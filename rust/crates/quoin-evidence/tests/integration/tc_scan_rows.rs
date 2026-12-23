@@ -175,6 +175,82 @@ fn a_sarif_message_that_is_given_by_its_id_gets_its_text() {
     assert_eq!(said, ["a.c was late", "out of memory", "n"]);
 }
 
+/// The order of SARIF 2.1.0, section 3.27.10.
+///
+/// Provenance: PLAT-2576
+#[trace("FR-034-AC-42")]
+#[test]
+fn a_sarif_result_without_a_level_gets_the_level_that_the_format_gives_it() {
+    let tool = json!({
+        "driver":{"name":"x","rules":[
+            {"id":"strict","defaultConfiguration":{"level":"error"}},
+            {"id":"plain"},
+            {"id":"open","defaultConfiguration":{"enabled":true}}]},
+        "extensions":[{"name":"pack","rules":[{"id":"own","defaultConfiguration":{"level":"note"}}]}]
+    });
+    let levels = |invocations: &Value, results: &Value| -> Vec<String> {
+        let log = json!({"runs":[{"tool":tool,"invocations":invocations,"results":results}]});
+        parse_sarif(&log.to_string())
+            .unwrap()
+            .findings
+            .into_iter()
+            .map(|finding| finding.severity.unwrap())
+            .collect()
+    };
+    let results = json!([
+        {"ruleId":"strict"},
+        {"ruleId":"strict/part"},
+        {"ruleIndex":0},
+        {"ruleId":"strict","level":"note"},
+        {"ruleId":"strict","kind":"fail"},
+        {"ruleId":"strict","kind":"pass"},
+        {"ruleId":"plain"},
+        {"ruleId":"open"},
+        {"ruleId":"own"},
+        {"ruleId":"unknown"},
+        {"message":{"text":"m"}}
+    ]);
+    let stated = levels(&json!([{"executionSuccessful":true}]), &results);
+    assert_eq!(
+        stated,
+        [
+            "error", "error", "error", "note", "error", "none", "warning", "warning", "note",
+            "warning", "warning"
+        ]
+    );
+
+    let set = |descriptor: Value, level: &str| {
+        json!({"executionSuccessful":true,"ruleConfigurationOverrides":[
+            {"descriptor":descriptor,"configuration":{"level":level}}]})
+    };
+    let result = json!([{"ruleId":"strict"}, {"ruleId":"plain"}, {"ruleId":"own"}]);
+    let own = json!({"index":0,"toolComponent":{"name":"pack"}});
+    for (descriptor, expected) in [
+        (json!({"id":"strict"}), ["note", "warning", "note"]),
+        (json!({"index":1}), ["error", "note", "note"]),
+        (own, ["error", "warning", "error"]),
+    ] {
+        let level = if expected[2] == "error" {
+            "error"
+        } else {
+            "note"
+        };
+        let invocations = json!([set(descriptor, level)]);
+        assert_eq!(levels(&invocations, &result), expected, "{invocations}");
+    }
+    // With several invocations a result has to name its own.
+    let two = json!([
+        set(json!({"id":"plain"}), "note"),
+        set(json!({"id":"plain"}), "error")
+    ]);
+    let of = |index: i64| json!({"ruleId":"plain","provenance":{"invocationIndex":index}});
+    let named = json!([of(0), of(1), of(-1), {"ruleId":"plain"}]);
+    assert_eq!(
+        levels(&two, &named),
+        ["note", "error", "warning", "warning"]
+    );
+}
+
 #[trace("FR-034-AC-41")]
 #[test]
 fn sarif_results_with_further_locations_are_counted() {

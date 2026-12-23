@@ -199,6 +199,7 @@ mod tests {
                 })
                 .collect(),
             sections: BTreeMap::new(),
+            all_sections: Vec::new(),
             raw: String::new(),
             contract: Contract::NotChecked,
         }

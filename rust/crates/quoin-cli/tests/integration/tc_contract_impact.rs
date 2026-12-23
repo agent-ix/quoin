@@ -1562,6 +1562,57 @@ fn links_and_discriminators_are_references() {
     assert!(schema.contains("#/paths/~1pet/get"), "{schema:?}");
 }
 
+/// An API that keeps its paths in files of their own, and a second API with the
+/// same `operationId`.
+///
+/// Provenance: PLAT-2919
+#[trace("FR-271-AC-6")]
+#[test]
+fn a_link_finds_an_operation_in_a_referenced_file_and_in_a_callback() {
+    let repo = repository();
+    let path = repo.path();
+    let link = |name: &str| json!({"responses":{"200":{"description":"x","links":{"next":{"operationId":name}}}}});
+    let callback = json!({"responses":{},"callbacks":{"done":{"{$url}":{
+        "post":{"operationId":"notify","responses":{}}}}}});
+    let api = json!({"openapi":"3.1.0","info":{"title":"Orders","version":"1"},"paths":{
+        "/orders":{"$ref":"./paths/orders.json"},
+        "/jobs":{"post":callback},
+        "/first":{"get":link("read")},
+        "/second":{"get":link("notify")}}});
+    write(path, "openapi.json", &api.to_string());
+    let orders = |text: &str| {
+        json!({"get":{"operationId":"read","summary":text,"responses":{}}}).to_string()
+    };
+    write(path, "paths/orders.json", &orders("one"));
+    let alone = commit(path);
+    let data = report(&run(path, "contracts", &["--revision", &alone]), 0);
+    for (locator, name) in [
+        ("#/paths/~1first/get", "read"),
+        ("#/paths/~1second/get", "notify"),
+    ] {
+        assert_eq!(
+            resolved(&data, locator),
+            BTreeSet::from([name.to_owned()]),
+            "{locator}"
+        );
+    }
+    let other = json!({"openapi":"3.1.0","info":{"title":"Other","version":"1"},"paths":{
+        "/other":{"get":{"operationId":"read","responses":{}}}}});
+    write(path, "other/openapi.json", &other.to_string());
+    let base = commit(path);
+    write(path, "paths/orders.json", &orders("two"));
+    let head = commit(path);
+    let data = report(&run(path, "impact", &["--base", &base, "--head", &head]), 0);
+    assert!(
+        data["contracts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|hit| hit["change"] == "affected" && hit["id"]["locator"] == "#/paths/~1first/get"),
+        "{data}"
+    );
+}
+
 /// Provenance: PLAT-2919
 #[trace("FR-271-AC-6")]
 #[test]
@@ -1617,6 +1668,11 @@ fn a_contract_in_a_format_that_is_not_supported_is_a_gap() {
             "$schema: http://json-schema.org/draft-03/schema#\ntype: object\n",
             "draft-03",
         ),
+        (
+            "own.yaml",
+            "$schema: https://example.com/dialect\ntype: object\nproperties: {}\n",
+            "example.com",
+        ),
     ] {
         let repo = repository();
         let path = repo.path();
@@ -1666,6 +1722,15 @@ fn a_schema_is_read_in_yaml_and_without_its_format_member() {
     let others = [
         ("settings.json", r#"{"properties":{"color":"KIND"}}"#),
         ("build.yaml", "definitions:\n  steps: [KIND]\n"),
+        // The schema of the file for an editor.
+        (
+            "tsconfig.json",
+            r#"{"$schema":"https://json.schemastore.org/tsconfig","compilerOptions":{"target":"KIND"}}"#,
+        ),
+        (
+            "workspace.yaml",
+            "$schema: https://moonrepo.dev/schemas/workspace.json\nprojects: [KIND]\n",
+        ),
     ];
     let mut revisions = Vec::new();
     for kind in ["string", "integer"] {
@@ -1689,7 +1754,15 @@ fn a_schema_is_read_in_yaml_and_without_its_format_member() {
         .collect();
     let expected: BTreeSet<&str> = schemas.iter().map(|(file, _)| *file).collect();
     assert_eq!(changed, expected);
-    assert_eq!(data["set_aside"], json!(["build.yaml", "settings.json"]));
+    assert_eq!(
+        data["set_aside"],
+        json!([
+            "build.yaml",
+            "settings.json",
+            "tsconfig.json",
+            "workspace.yaml"
+        ])
+    );
 }
 
 /// Provenance: PLAT-2576
@@ -1737,7 +1810,9 @@ fn criteria_in_a_table_with_other_headings_join_the_code() {
         "--head",
         &head,
     ];
-    let data = report(&run(path, "impact", &args), 0);
+    // The requirement links no contract, which is a gap of its own.
+    let data = report(&run(path, "impact", &args), 1);
+    assert!(!gaps_of(&data, "unlinked_requirement").is_empty(), "{data}");
     assert!(
         data["written"]
             .as_array()

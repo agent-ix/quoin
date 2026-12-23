@@ -462,7 +462,12 @@ fn enum_for(
         ));
     };
     let Some(declared) = property.get("enum") else {
-        return Ok(None);
+        return match values_elsewhere(property) {
+            Some(keyword) => Err(format!(
+                "property '{field}' in schema '{reference}' has no direct `enum`, and its `{keyword}` can hold the values, which is not read"
+            )),
+            None => Ok(None),
+        };
     };
     let Some(values) = declared.as_array() else {
         return Err(format!(
@@ -479,6 +484,34 @@ fn enum_for(
             })
             .collect(),
     ))
+}
+
+/// The keyword of a property without a direct `enum` that can limit its values
+/// all the same. A property is open only where no such keyword stands.
+fn values_elsewhere(property: &Value) -> Option<&'static str> {
+    let limits =
+        |schema: &Value| schema.get("enum").is_some() || values_elsewhere(schema).is_some();
+    for keyword in ["const", "$ref", "$dynamicRef", "$recursiveRef"] {
+        if property.get(keyword).is_some() {
+            return Some(keyword);
+        }
+    }
+    [
+        "allOf",
+        "anyOf",
+        "oneOf",
+        "items",
+        "prefixItems",
+        "contains",
+        "then",
+        "else",
+    ]
+    .into_iter()
+    .find(|keyword| match property.get(keyword) {
+        Some(Value::Array(schemas)) => schemas.iter().any(limits),
+        Some(schema) => limits(schema),
+        None => false,
+    })
 }
 
 #[cfg(test)]

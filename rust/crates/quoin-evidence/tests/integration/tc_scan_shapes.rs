@@ -173,7 +173,7 @@ fn a_cargo_audit_member_of_another_type_is_refused() {
             json!(1),
             "package.name",
         ),
-        ("/warnings", json!([]), "`warnings` is not an object"),
+        ("/warnings", json!(["x"]), "`warnings` is not an object"),
         ("/warnings/yanked", json!("a"), "`warnings.yanked`"),
         ("/settings", json!("all"), "`settings` is not an object"),
         ("/lockfile", json!(3), "`lockfile` is not an object"),

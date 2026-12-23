@@ -176,3 +176,31 @@ pub struct FindingResult {
     /// Typed penetration-test or fuzzing campaign context.
     pub security_test: Option<crate::types::SecurityTestEvidence>,
 }
+
+impl FindingResult {
+    /// The result with each message and note on one line. A record refuses a
+    /// text with a control character, and the messages of many tools have
+    /// several lines. A message without any other character is none.
+    #[implements("FR-034-AC-43")]
+    #[must_use]
+    pub fn on_one_line(mut self) -> Self {
+        let line = |text: &str| {
+            let text: String = text
+                .chars()
+                .map(|character| {
+                    if character.is_control() {
+                        ' '
+                    } else {
+                        character
+                    }
+                })
+                .collect();
+            Some(text.trim().to_owned()).filter(|text| !text.is_empty())
+        };
+        for finding in &mut self.findings {
+            finding.message = finding.message.as_deref().and_then(line);
+        }
+        self.notes = self.notes.iter().filter_map(|note| line(note)).collect();
+        self
+    }
+}

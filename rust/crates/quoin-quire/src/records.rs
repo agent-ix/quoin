@@ -76,11 +76,34 @@ impl PlacedTable {
     /// `None` for a table outside every such section.
     #[must_use]
     pub fn section(&self) -> Option<&str> {
-        self.headings
-            .iter()
-            .find(|heading| heading.level == 2)
-            .map(|heading| heading.text.as_str())
+        section_of(&self.headings)
     }
+}
+
+/// The text directly below a heading, up to the next heading of any level.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlacedText {
+    /// The headings above the text, outermost first. The last one is its own.
+    /// Empty for the text before the first heading.
+    pub headings: Vec<Heading>,
+    /// The text, as the engine's parser reads it.
+    pub text: String,
+}
+
+impl PlacedText {
+    /// The heading of the level-2 section that holds the text, at any depth.
+    /// `None` for a text outside every such section.
+    #[must_use]
+    pub fn section(&self) -> Option<&str> {
+        section_of(&self.headings)
+    }
+}
+
+fn section_of(headings: &[Heading]) -> Option<&str> {
+    headings
+        .iter()
+        .find(|heading| heading.level == 2)
+        .map(|heading| heading.text.as_str())
 }
 
 impl From<quire_rs::TableResult> for Table {
@@ -134,8 +157,12 @@ pub struct Document {
     /// block is an example and not data, and is not here.
     pub all_tables: Vec<PlacedTable>,
     /// The text of each level-2 section, by section heading, as the engine's
-    /// parser reads it.
+    /// parser reads it. It leaves out the text under a deeper heading and, of
+    /// two sections with the same heading, the first.
+    /// [`Document::all_sections`] has them.
     pub sections: BTreeMap<String, String>,
+    /// The text below every heading of the document, in document order.
+    pub all_sections: Vec<PlacedText>,
     /// The verbatim file text.
     pub raw: String,
     /// The result of the declared-contract check.
@@ -152,6 +179,16 @@ impl Document {
             .iter()
             .filter(move |placed| placed.section() == Some(heading))
             .map(|placed| &placed.table)
+    }
+
+    /// Every text of the sections with this level-2 heading, in document order:
+    /// also those under a deeper heading, and those of a second section with the
+    /// same heading.
+    #[implements("FR-029-AC-30")]
+    pub fn sections_of<'a>(&'a self, heading: &'a str) -> impl Iterator<Item = &'a PlacedText> {
+        self.all_sections
+            .iter()
+            .filter(move |placed| placed.section() == Some(heading))
     }
 
     /// The links the frontmatter `relationships` declare, sorted and distinct
@@ -378,6 +415,7 @@ fn read_document(
             Some((section.heading.clone(), Table::from(table)))
         })
         .collect();
+    let all_sections = all_sections(found.body());
     Ok(Some(Document {
         path: found.path.clone(),
         id: found.id.clone(),
@@ -385,41 +423,57 @@ fn read_document(
         frontmatter: frontmatter.clone(),
         edges: relationships(frontmatter),
         tables,
-        all_tables: all_tables(found.body()),
+        all_tables: all_tables(&all_sections),
         sections: section_text,
+        all_sections,
         raw: found.raw().to_owned(),
         contract,
     }))
 }
 
-/// Every table of the document with the headings above it, in document order.
-#[implements("FR-029-AC-28")]
-fn all_tables(body: &QuireDocument) -> Vec<PlacedTable> {
-    let mut found = Vec::new();
-    place_tables(
-        body.preamble.as_deref().unwrap_or_default(),
-        &[],
-        &mut found,
-    );
-    collect_tables(&body.sections, &mut Vec::new(), &mut found);
+/// The text below every heading, in document order.
+#[implements("FR-029-AC-30")]
+fn all_sections(body: &QuireDocument) -> Vec<PlacedText> {
+    let mut found: Vec<PlacedText> = body
+        .preamble
+        .iter()
+        .map(|text| PlacedText {
+            headings: Vec::new(),
+            text: text.clone(),
+        })
+        .collect();
+    collect_sections(&body.sections, &mut Vec::new(), &mut found);
     found
 }
 
 /// Headings have six levels, so this recursion is at most six deep.
-fn collect_tables(
+fn collect_sections(
     sections: &[QuireSection],
     above: &mut Vec<Heading>,
-    found: &mut Vec<PlacedTable>,
+    found: &mut Vec<PlacedText>,
 ) {
     for section in sections {
         above.push(Heading {
             level: section.level,
             text: section.heading.clone(),
         });
-        place_tables(&section.content, above, found);
-        collect_tables(&section.children, above, found);
+        found.push(PlacedText {
+            headings: above.clone(),
+            text: section.content.clone(),
+        });
+        collect_sections(&section.children, above, found);
         above.pop();
     }
+}
+
+/// Every table of the document with the headings above it, in document order.
+#[implements("FR-029-AC-28")]
+fn all_tables(sections: &[PlacedText]) -> Vec<PlacedTable> {
+    let mut found = Vec::new();
+    for section in sections {
+        place_tables(&section.text, &section.headings, &mut found);
+    }
+    found
 }
 
 /// Add the tables of `content`, the text below the last of `headings`.

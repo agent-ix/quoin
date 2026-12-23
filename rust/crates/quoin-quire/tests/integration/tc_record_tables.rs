@@ -90,6 +90,34 @@ fn every_table_of_a_section_is_given_in_document_order() {
     assert_eq!(control.tables_of("Other").count(), 0);
 }
 
+/// Provenance: PLAT-2814
+#[trace("FR-029-AC-30")]
+#[test]
+fn the_text_below_every_heading_is_given_in_document_order() {
+    let document = read(
+        "before\n\n# FR-001: x\n\ntitle\n\n## Parts\n\none\n\n### Small\n\ntwo\n\n## Other\n\nthree\n\n## Parts\n\nfour\n",
+    );
+    let texts: Vec<&str> = document
+        .all_sections
+        .iter()
+        .map(|placed| placed.text.trim())
+        .collect();
+    assert_eq!(texts, ["before", "title", "one", "two", "three", "four"]);
+    let parts: Vec<(&str, &str)> = document
+        .sections_of("Parts")
+        .map(|placed| {
+            let own = placed.headings.last().unwrap();
+            (own.text.as_str(), placed.text.trim())
+        })
+        .collect();
+    assert_eq!(
+        parts,
+        [("Parts", "one"), ("Small", "two"), ("Parts", "four")]
+    );
+    // The older member is as before.
+    assert_eq!(document.sections["Parts"].trim(), "four");
+}
+
 #[trace("FR-029-AC-28")]
 #[test]
 fn a_table_is_given_with_the_headings_above_it() {

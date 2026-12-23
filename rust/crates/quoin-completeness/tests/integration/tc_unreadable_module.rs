@@ -115,6 +115,16 @@ fn a_vocabulary_without_known_values_is_not_a_pass_unless_its_schema_leaves_it_o
         Some("not JSON".to_owned()),
         Some(r#"{"properties":{"another":{}}}"#.to_owned()),
         Some(field(r#"{"enum":"security"}"#)),
+        Some(field(r##"{"$ref":"#/$defs/attribute"}"##)),
+        Some(field(r#"{"const":"security"}"#)),
+        Some(field(r#"{"type":"array","items":{"enum":["security"]}}"#)),
+        Some(field(
+            r#"{"allOf":[{"type":"string"},{"enum":["security"]}]}"#,
+        )),
+        Some(field(r##"{"anyOf":[{"type":"null"},{"$ref":"#/x"}]}"##)),
+        Some(field(
+            r#"{"oneOf":[{"const":"security"},{"const":"safety"}]}"#,
+        )),
     ] {
         for strict in [false, true] {
             assert_eq!(
@@ -124,8 +134,17 @@ fn a_vocabulary_without_known_values_is_not_a_pass_unless_its_schema_leaves_it_o
             );
         }
     }
-    let open = field(r#"{"type":"string"}"#);
-    assert_eq!(verdict(Some(&open), true), (Verdict::Pass, true));
+    for open in [
+        r#"{"type":"string"}"#,
+        r#"{"type":"array","items":{"type":"string"}}"#,
+        r#"{"anyOf":[{"type":"string"},{"type":"null"}]}"#,
+    ] {
+        assert_eq!(
+            verdict(Some(&field(open)), true),
+            (Verdict::Pass, true),
+            "{open}"
+        );
+    }
 }
 
 #[trace("FR-037-AC-14")]

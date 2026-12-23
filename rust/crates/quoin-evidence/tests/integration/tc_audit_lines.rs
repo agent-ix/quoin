@@ -29,8 +29,8 @@ fn a_correct_run_is_stored_without_a_finding() {
     assert!(parse_audit_script(REAL).is_ok());
 }
 
-/// A word for a failure is no result by itself: only the whole line says
-/// whether it means one, so the line is kept and nobody guesses.
+/// A word for a failure is no result by itself: its place and the count beside
+/// it decide.
 #[trace("FR-036-AC-12")]
 #[test]
 fn a_line_that_states_no_result_is_kept_with_its_number_and_text() {
@@ -39,12 +39,16 @@ fn a_line_that_states_no_result_is_kept_with_its_number_and_text() {
         "Errors: 0",
         "FAILURES: 0",
         "NO ERRORS",
-        "layering: 2 violations",
-        "2 violations",
-        "5 checks, 1 FAILED",
+        "layering: 0 violations",
+        "2 violations allowed",
+        "3 known errors",
+        "allowed violations: 2",
+        "12 error handlers read",
+        "layering: errors are listed in the log",
+        "core::error",
+        "uses core::Error (allowed)",
         "Compiling thiserror v2.0.0",
         "test result: ok. 3 passed; 0 failed; 0 ignored",
-        "a: failed hosts are listed",
         "make[1]: Entering directory '/work'",
     ] {
         let result = parse_audit_script(&format!("deps: OK\n{line}\n")).unwrap();
@@ -55,6 +59,44 @@ fn a_line_that_states_no_result_is_kept_with_its_number_and_text() {
             [format!("line 2 states no result: {line:?}")],
             "{line}"
         );
+    }
+}
+
+/// A line that states a failure in other words than `<name>: FAIL` is never only
+/// a note, because a note changes no verdict.
+///
+/// Provenance: PLAT-2576
+#[trace("FR-036-AC-10")]
+#[test]
+fn a_line_that_states_a_failure_in_its_own_words_is_a_finding() {
+    for line in [
+        "layering: failed because core imports cli",
+        "layering: Error in 3 files",
+        "layering: broken since core imports cli",
+        "layering: 2 violations",
+        "2 violations",
+        "found 1 error",
+        "1 rule failed",
+        "1,000 errors",
+        "5 checks, 1 FAILED",
+        "12 passed, 0 errors, 3 failures",
+        "Error count: 2",
+        "FAILURES: 3",
+        "errors=1",
+        "bash: audits/x.sh: No such file or directory",
+        "/bin/sh: 1: cargo-deny: not found",
+        "audits/x.sh: line 3: jq: command not found",
+        "audits/x.sh: line 9: syntax error near unexpected token `fi'",
+        "fatal: not a git repository",
+        "Segmentation fault (core dumped)",
+        "deps: OK, but layering: failed because core imports cli",
+        "deps: OK - 3 errors",
+    ] {
+        let result = parse_audit_script(&format!("deps: OK\n{line}\n")).unwrap();
+        assert_eq!(result.findings.len(), 1, "{line}");
+        assert_eq!(result.findings[0].rule_id, "unclassified", "{line}");
+        assert_eq!(result.findings[0].message.as_deref(), Some(line));
+        assert_eq!(result.notes, [] as [&str; 0], "{line}");
     }
 }
 
@@ -97,6 +139,36 @@ fn the_first_twenty_lines_are_shown_and_the_others_counted() {
     assert_eq!(
         notes[20],
         "further lines that are not read as a result, from line 22: 5"
+    );
+}
+
+/// A line that can matter is shown however many lines stand before it.
+///
+/// Provenance: PLAT-2576
+#[trace("FR-036-AC-12")]
+#[test]
+fn a_line_with_a_word_for_a_failure_is_always_shown() {
+    let filler = "x".repeat(300);
+    let raw = format!(
+        "deps: OK\n{}see what failed in the log\n{filler} cannot continue\nnoise\n",
+        "noise\n".repeat(30)
+    );
+    let result = parse_audit_script(&raw).unwrap();
+    assert_eq!(result.findings, []);
+    let notes = result.notes;
+    assert_eq!(notes.len(), 23, "{notes:#?}");
+    assert_eq!(
+        notes[20],
+        "line 32 states no result: \"see what failed in the log\""
+    );
+    assert!(
+        notes[21].ends_with("x\u{2026}cannot continue\""),
+        "{}",
+        notes[21]
+    );
+    assert_eq!(
+        notes[22],
+        "further lines that are not read as a result, from line 22: 11"
     );
 }
 

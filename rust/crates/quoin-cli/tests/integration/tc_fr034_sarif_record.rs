@@ -364,14 +364,32 @@ fn what_a_scan_report_says_beside_its_results_is_named_in_the_answer() {
     assert!(payload(&quiet).get("unrepresented").is_none());
 }
 
+/// Many scanners write messages of several lines.
+///
+/// Provenance: PLAT-2576
+#[trace("FR-034-AC-43")]
+#[test]
+fn a_message_with_line_breaks_is_recorded_on_one_line() {
+    let results = json!([
+        {"ruleId":"r","message":{"text":"Unsafe call.\n\tUse `run`.\n"}},
+        {"ruleId":"r","message":{"text":"\n"}}
+    ]);
+    let log = json!({"runs":[{"tool":{"driver":{"name":"semgrep"}},"results":results}]});
+    let fixture = Fixture::new();
+    let answer = payload(&fixture.attempt("sarif", "semgrep 1.2.3", &log.to_string(), &["--json"]));
+    let scan = fixture.read_scan(&answer);
+    assert_eq!(scan["findings"][0]["message"], "Unsafe call.  Use `run`.");
+    assert_eq!(scan["findings"][1].get("message"), None);
+}
+
 /// The record of an audit script keeps the lines that are no result.
 #[trace("FR-036-AC-12")]
 #[test]
 fn a_line_of_an_audit_script_that_states_no_result_is_stored_as_a_note() {
-    let text = "Boundary checks\n=====\n\nlayering: OK\n2 violations\n";
+    let text = "Boundary checks\n=====\n\nlayering: OK\n2 files skipped\n";
     let named = json!([
         "line 1 states no result: \"Boundary checks\"",
-        "line 5 states no result: \"2 violations\""
+        "line 5 states no result: \"2 files skipped\""
     ]);
     let fixture = Fixture::new();
     let answer = payload(&fixture.attempt("audit-script", "audits 1.0.0", text, &["--json"]));

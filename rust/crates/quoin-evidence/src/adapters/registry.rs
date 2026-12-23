@@ -128,7 +128,7 @@ impl FindingAdapter {
         if lockfile.is_some() && !matches!(self.parse, FindingParser::ResultsAndLockfile(_)) {
             return Err(refuse_lockfile(self.name));
         }
-        match self.parse {
+        let result = match self.parse {
             FindingParser::Results(parse) => parse(results),
             FindingParser::ResultsAndPolicy(parse) => {
                 let policy = policy.ok_or_else(|| {
@@ -141,7 +141,8 @@ impl FindingAdapter {
             }
             FindingParser::ProducerResult(parse) => parse(results, artifact),
             FindingParser::ResultsAndLockfile(parse) => parse(results, lockfile),
-        }
+        }?;
+        Ok(result.on_one_line())
     }
 }
 

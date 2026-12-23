@@ -65,7 +65,7 @@ pub(super) fn parse(
     let format = hint.or_else(|| {
         if value.get("openapi").is_some() {
             Some(Format::OpenApi)
-        } else if value.get("$schema").is_some() || schema_shaped(&value) {
+        } else if states_schema(&value) {
             Some(Format::JsonSchema)
         } else {
             None
@@ -81,6 +81,33 @@ pub(super) fn parse(
         json: Some(value),
         ..Parsed::from(records)
     }))
+}
+
+/// Whether a document is a JSON Schema. Configuration files have a `$schema`
+/// too, which names the schema of the file for an editor. So a dialect that is
+/// not of json-schema.org needs the form of a schema beside it.
+#[implements("FR-271-AC-5")]
+fn states_schema(value: &Value) -> bool {
+    let Some(dialect) = value.get("$schema") else {
+        return schema_shaped(value);
+    };
+    let published = dialect
+        .as_str()
+        .and_then(|dialect| dialect.split_once("://"))
+        .is_some_and(|(_, place)| place.starts_with("json-schema.org/"));
+    let described = value
+        .get("type")
+        .and_then(Value::as_str)
+        .is_some_and(|name| {
+            matches!(
+                name,
+                "array" | "boolean" | "integer" | "null" | "number" | "object" | "string"
+            )
+        });
+    let combined = ["allOf", "anyOf", "oneOf"]
+        .iter()
+        .any(|key| value.get(key).is_some_and(Value::is_array));
+    published || described || combined || value.get("$ref").is_some() || schema_shaped(value)
 }
 
 /// Whether a document without `$schema` has the form of a JSON Schema: a root
@@ -425,12 +452,7 @@ fn openapi(path: &str, value: &Value) -> Result<Vec<Record>, String> {
             .iter()
             .filter(|(category, _)| !category.starts_with("x-"))
         {
-            let position = match category.as_str() {
-                "callbacks" => Position::Names,
-                "examples" => Position::Example,
-                "links" => Position::Link,
-                _ => Position::Definition,
-            };
+            let position = component_position(category);
             for (name, content) in object(entries)? {
                 records.push(definition(
                     Format::OpenApi,
@@ -444,6 +466,16 @@ fn openapi(path: &str, value: &Value) -> Result<Vec<Record>, String> {
         }
     }
     Ok(records)
+}
+
+/// What stands under a name in this category of the components.
+fn component_position(category: &str) -> Position {
+    match category {
+        "callbacks" => Position::Names,
+        "examples" => Position::Example,
+        "links" => Position::Link,
+        _ => Position::Definition,
+    }
 }
 
 fn openapi_item(
@@ -688,8 +720,8 @@ pub(super) fn resolve(
 /// The names by which one part of an `OpenAPI` document refers to another
 /// without a reference.
 pub(super) struct Names<'a> {
-    operations: BTreeMap<&'a str, Vec<&'a Id>>,
-    schemas: BTreeMap<&'a str, Vec<&'a Id>>,
+    operations: BTreeMap<&'a str, BTreeSet<&'a Id>>,
+    schemas: BTreeMap<&'a str, BTreeSet<&'a Id>>,
 }
 
 impl<'a> Names<'a> {
@@ -698,27 +730,72 @@ impl<'a> Names<'a> {
             operations: BTreeMap::new(),
             schemas: BTreeMap::new(),
         };
-        for record in inputs
-            .values()
-            .flat_map(|source| &source.records)
-            .filter(|record| record.id.format == Format::OpenApi)
-        {
-            if record.kind == Kind::Operation {
-                if let Some(name) = record.definition.get("operationId").and_then(Value::as_str) {
-                    names.operations.entry(name).or_default().push(&record.id);
+        for record in inputs.values().flat_map(|source| &source.records) {
+            let position = match record.id.format {
+                Format::Protobuf => continue,
+                // A file that a document refers to, such as one with a path.
+                Format::JsonSchema => Position::Open,
+                Format::OpenApi => {
+                    let component = record.id.locator.strip_prefix("#/components/");
+                    let category = component.and_then(|place| place.split_once('/'));
+                    if let Some(("schemas", name)) = category {
+                        names.schemas.entry(name).or_default().insert(&record.id);
+                    }
+                    category.map_or(Position::Definition, |(category, _)| {
+                        component_position(category)
+                    })
                 }
-            } else if let Some(name) = record.id.locator.strip_prefix("#/components/schemas/") {
-                names.schemas.entry(name).or_default().push(&record.id);
+            };
+            let mut found = Vec::new();
+            if record.kind == Kind::Operation {
+                found.extend(operation_id(&record.definition));
+            }
+            operation_ids(&record.definition, position, &mut found);
+            for name in found {
+                names.operations.entry(name).or_default().insert(&record.id);
             }
         }
         names
     }
 }
 
+fn operation_id(operation: &Value) -> Option<&str> {
+    operation.get("operationId").and_then(Value::as_str)
+}
+
+/// The ids of the operations below `value`: of a path item in a file of its
+/// own, among the components, or of a callback.
+fn operation_ids<'a>(value: &'a Value, position: Position, found: &mut Vec<&'a str>) {
+    if let Some(map) = value.as_object() {
+        for (key, value) in map {
+            let Some(below) = position.member(key, value) else {
+                continue;
+            };
+            if matches!(position, Position::Definition | Position::Open) {
+                if METHODS.contains(&key.as_str()) {
+                    found.extend(operation_id(value));
+                } else if key == "additionalOperations" {
+                    let operations = value.as_object().into_iter().flat_map(Map::values);
+                    found.extend(operations.filter_map(operation_id));
+                }
+            }
+            operation_ids(value, below, found);
+        }
+    } else if let Some(values) = value.as_array() {
+        for value in values {
+            operation_ids(value, position, found);
+        }
+    }
+}
+
 /// The records with a name: those of the same document, else those of every
 /// document. A document that others refer to can name a part of the document
 /// that refers to it.
-fn nearest(named: Option<&Vec<&Id>>, path: &str, remaining: usize) -> Result<Option<Vec<Id>>, ()> {
+fn nearest(
+    named: Option<&BTreeSet<&Id>>,
+    path: &str,
+    remaining: usize,
+) -> Result<Option<Vec<Id>>, ()> {
     let Some(named) = named else {
         return Ok(None);
     };

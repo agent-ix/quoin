@@ -142,6 +142,9 @@ pub fn parse_sarif(raw: &str) -> Result<FindingResult, EvidenceError> {
     })
 }
 
+/// The level of a result for which nothing states one.
+const DEFAULT_LEVEL: &str = "warning";
+
 fn refuse_sarif(message: impl Into<String>) -> EvidenceError {
     EvidenceError::adapter("sarif", message)
 }
@@ -160,15 +163,19 @@ struct Tool<'a> {
     driver: Option<&'a Value>,
     extensions: &'a [Value],
     name: Option<String>,
+    /// The invocations of the run, which can configure the rules of the tool.
+    invocations: &'a [Value],
 }
 
 impl<'a> Tool<'a> {
     fn read(members: Members<'_>, run: &'a Value) -> Result<Self, EvidenceError> {
+        let invocations = listed(members, run, "invocations")?;
         let Some(tool) = members.object(run, "tool")? else {
             return Ok(Self {
                 driver: None,
                 extensions: &[],
                 name: None,
+                invocations,
             });
         };
         let driver = members.object(tool, "tool.driver")?;
@@ -186,6 +193,7 @@ impl<'a> Tool<'a> {
             driver,
             extensions: listed(members, tool, "tool.extensions")?,
             name,
+            invocations,
         })
     }
 
@@ -242,22 +250,12 @@ impl<'a> Tool<'a> {
         descriptor: Option<&str>,
         id: &str,
     ) -> Result<Option<&'a str>, EvidenceError> {
-        let path = format!("tool component.{list}");
         if let Some(descriptor) = descriptor {
-            for component in self.components() {
-                for entry in listed(members, component, &path)? {
-                    // `CA1000/1` is a part of the rule `CA1000`.
-                    let named = members
-                        .name(entry, &format!("{path}.id"))?
-                        .and_then(|name| descriptor.strip_prefix(name))
-                        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
-                    if named {
-                        let strings = format!("{path}.messageStrings");
-                        let text = stated_text(members, entry, &strings, id)?;
-                        if text.is_some() {
-                            return Ok(text);
-                        }
-                    }
+            let strings = format!("tool component.{list}.messageStrings");
+            for entry in self.descriptors(members, list, descriptor)? {
+                let text = stated_text(members, entry, &strings, id)?;
+                if text.is_some() {
+                    return Ok(text);
                 }
             }
         }
@@ -270,6 +268,128 @@ impl<'a> Tool<'a> {
             )?;
             if text.is_some() {
                 return Ok(text);
+            }
+        }
+        Ok(None)
+    }
+
+    /// The entries of the components' `list` that describe `id`.
+    fn descriptors(
+        &self,
+        members: Members<'_>,
+        list: &str,
+        id: &str,
+    ) -> Result<Vec<&'a Value>, EvidenceError> {
+        let path = format!("tool component.{list}");
+        let mut found = Vec::new();
+        for component in self.components() {
+            for entry in listed(members, component, &path)? {
+                let name = members.name(entry, &format!("{path}.id"))?;
+                if name.is_some_and(|name| describes(name, id)) {
+                    found.push(entry);
+                }
+            }
+        }
+        Ok(found)
+    }
+
+    /// The id of the rule at `place` in the rules of `component`.
+    fn rule_at(
+        members: Members<'_>,
+        component: Option<&'a Value>,
+        place: Option<i64>,
+    ) -> Result<Option<&'a str>, EvidenceError> {
+        let (Some(component), Some(place)) = (
+            component,
+            place.and_then(|place| usize::try_from(place).ok()),
+        ) else {
+            return Ok(None);
+        };
+        listed(members, component, "tool component.rules")?
+            .get(place)
+            .map_or(Ok(None), |rule| {
+                members.name(rule, "tool component.rules.id")
+            })
+    }
+
+    /// The level of a result, in the order of SARIF 2.1.0, section 3.27.10: its
+    /// own, `none` for a `kind` other than `fail`, an override of its invocation,
+    /// the default of its rule, `warning`.
+    #[implements("FR-034-AC-42")]
+    fn level(
+        &self,
+        members: Members<'_>,
+        result: &Value,
+        rule: Option<&str>,
+    ) -> Result<String, EvidenceError> {
+        let kind = members.name(result, "kind")?;
+        if let Some(level) = members.name(result, "level")? {
+            return Ok(level.to_owned());
+        }
+        if kind.is_some_and(|kind| kind != "fail") {
+            return Ok("none".to_owned());
+        }
+        let Some(rule) = rule else {
+            return Ok(DEFAULT_LEVEL.to_owned());
+        };
+        if let Some(level) = self.overridden_level(members, result, rule)? {
+            return Ok(level.to_owned());
+        }
+        let path = "tool component.rules.defaultConfiguration";
+        for entry in self.descriptors(members, "rules", rule)? {
+            if let Some(configuration) = members.object(entry, path)?
+                && let Some(level) = members.name(configuration, &format!("{path}.level"))?
+            {
+                return Ok(level.to_owned());
+            }
+        }
+        Ok(DEFAULT_LEVEL.to_owned())
+    }
+
+    /// The level that the invocation of a result sets for `rule`. A result that
+    /// names no invocation comes from the only one of its run.
+    fn overridden_level(
+        &self,
+        members: Members<'_>,
+        result: &Value,
+        rule: &str,
+    ) -> Result<Option<&'a str>, EvidenceError> {
+        let stated = match members.object(result, "provenance")? {
+            Some(provenance) => members.integer(provenance, "provenance.invocationIndex")?,
+            None => None,
+        };
+        // `-1` is the default of the format for "no index".
+        let invocation = match (stated.filter(|index| *index >= 0), self.invocations) {
+            (None, [only]) => Some(only),
+            (None, _) => None,
+            (Some(index), all) => usize::try_from(index).ok().and_then(|index| all.get(index)),
+        };
+        let Some(invocation) = invocation else {
+            return Ok(None);
+        };
+        let path = "invocations.ruleConfigurationOverrides";
+        for entry in listed(members, invocation, path)? {
+            let (Some(descriptor), Some(configuration)) = (
+                members.object(entry, &format!("{path}.descriptor"))?,
+                members.object(entry, &format!("{path}.configuration"))?,
+            ) else {
+                continue;
+            };
+            let mut named = members
+                .name(descriptor, &format!("{path}.descriptor.id"))?
+                .map(ToOwned::to_owned);
+            if named.is_none() {
+                let place = members.integer(descriptor, &format!("{path}.descriptor.index"))?;
+                let reference = format!("{path}.descriptor.toolComponent");
+                let component = match members.object(descriptor, &reference)? {
+                    Some(reference) => self.named(members, reference)?,
+                    None => self.driver,
+                };
+                named = Self::rule_at(members, component, place)?.map(ToOwned::to_owned);
+            }
+            let level = members.name(configuration, &format!("{path}.configuration.level"))?;
+            if level.is_some() && named.is_some_and(|name| describes(&name, rule)) {
+                return Ok(level);
             }
         }
         Ok(None)
@@ -299,6 +419,13 @@ impl<'a> Tool<'a> {
         }
         Ok(self.driver)
     }
+}
+
+/// Whether the entry `name` describes `id`: `CA1000/1` is a part of the rule
+/// `CA1000`.
+fn describes(name: &str, id: &str) -> bool {
+    id.strip_prefix(name)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
 /// The text of the entry `id` in the map of messages that `path` ends with.
@@ -492,7 +619,7 @@ fn notifications(
 }
 
 /// One SARIF result as a finding.
-#[implements("FR-034-AC-4", "FR-034-AC-39", "FR-034-AC-41")]
+#[implements("FR-034-AC-4", "FR-034-AC-39", "FR-034-AC-41", "FR-034-AC-42")]
 fn sarif_finding(
     members: Members<'_>,
     result: &Value,
@@ -500,7 +627,7 @@ fn sarif_finding(
 ) -> Result<Finding, EvidenceError> {
     let rule = rule_id(members, result, tool)?;
     let mut finding = Finding::new(rule.unwrap_or(UNCLASSIFIED));
-    finding.severity = members.text(result, "level")?.map(ToOwned::to_owned);
+    finding.severity = Some(tool.level(members, result, rule)?);
     if let Some(message) = members.object(result, "message")? {
         finding.message = tool.message(members, message, "message", "rules", rule)?;
     }
@@ -551,17 +678,7 @@ fn rule_id<'a>(
     } else if id.is_some() {
         return Ok(id);
     }
-    let (Some(component), Some(place)) = (
-        component,
-        place.and_then(|place| usize::try_from(place).ok()),
-    ) else {
-        return Ok(None);
-    };
-    listed(members, component, "tool component.rules")?
-        .get(place)
-        .map_or(Ok(None), |rule| {
-            members.name(rule, "tool component.rules.id")
-        })
+    Tool::rule_at(members, component, place)
 }
 
 /// Parse `cargo audit --json` output.

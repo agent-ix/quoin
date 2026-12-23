@@ -18,10 +18,10 @@
 //! `rulesEvaluated` counts every such line of either kind. A file with no recognised
 //! line means no audit ran, and that is vacuous (FR-034).
 //!
-//! **No line is left out, and no word is searched for.** A search for words such
-//! as `FAILED` finds a failure in `Error count: 0` and none in `2 violations`.
-//! So only lines of a stated form are results. Every other line is named in a
-//! note of the record, because nobody can say that it states no failure.
+//! **No line is left out.** A line that states a failure in one of the forms
+//! below is a finding. A failure word alone is none: `Error count: 0` holds one.
+//! Every other line is named in a note of the record, because nobody can say
+//! that it states no failure.
 
 use std::sync::LazyLock;
 
@@ -51,7 +51,8 @@ static CONTROL: LazyLock<Regex> = LazyLock::new(|| literal_regex(r"\x1b\[[0-9;?]
 /// so that `a: failed hosts are listed` is no verdict.
 static LINE: LazyLock<Regex> = LazyLock::new(|| {
     literal_regex(concat!(
-        r"^(.+?):\s*(?:(OK)\b|(?:FAIL|FAILED|FAILURE|ERROR|BROKEN)\b",
+        // `core::error` is a path and no verdict.
+        r"^(.*?[^:]):\s*(?:(OK)\b|(?:FAIL|FAILED|FAILURE|ERROR|BROKEN)\b",
         r"|(?i:fail|failed|failure|error|broken)(?:\s*[:\-\x{2013}\x{2014}(]|[.,]|$))",
     ))
 });
@@ -64,8 +65,9 @@ static SEPARATOR: LazyLock<Regex> =
 const FAILED: [&str; 5] = ["FAIL", "FAILED", "FAILURE", "ERROR", "BROKEN"];
 
 /// The forms in which common tools state a failure without a named rule: TAP,
-/// compilers and test runners, dependency-cruiser, `make`, and the reports that
-/// Python and Rust programs print when they stop.
+/// compilers and test runners, dependency-cruiser, `make`, the reports that
+/// Python and Rust programs print when they stop, and those of a shell or of
+/// the system about a program that could not start or was stopped.
 static FAILURE_LINE: LazyLock<Regex> = LazyLock::new(|| {
     literal_regex(concat!(
         r"^(?i:not ok)\b",
@@ -76,8 +78,60 @@ static FAILURE_LINE: LazyLock<Regex> = LazyLock::new(|| {
         r"|^\S*make(?:\[\d+\])?: \*\*\* ",
         r"|^Traceback \(most recent call last\):",
         r"|^thread '.*'.* panicked at",
+        r"|^(?i:fatal)(?: error)?: ",
+        r"|: (?:No such file or directory|Permission denied|command not found|Exec format error)$",
+        r"|^\S*sh: .*: (?:not found|cannot execute\b.*|syntax error\b.*)$",
+        r"|^(?:Segmentation fault|Aborted|Killed|Terminated)\b",
     ))
 });
+
+/// `<name>: failed ...`: a failure word directly after a name, with the text
+/// after it.
+static NAMED_FAILURE: LazyLock<Regex> = LazyLock::new(|| {
+    literal_regex(concat!(
+        r"(?i)[^:]:\s*",
+        r"(?:fails?|failed|failure|error|broken|violated|violation)\b(.*)$",
+    ))
+});
+
+/// A count of zero after a failure word.
+static ZERO: LazyLock<Regex> =
+    LazyLock::new(|| literal_regex(r"(?i)^\s*(?:count|total)?\s*[:=]?\s*0\b"));
+
+/// `2 violations` or `1 rule failed`, with the word before and after it.
+static COUNT_BEFORE: LazyLock<Regex> = LazyLock::new(|| {
+    literal_regex(concat!(
+        r"(?i)(?:^|[^\w.\-])(\d[\d,]*)\s+(?:(\w+)\s+)?",
+        r"(violations?|failures?|errors?|failed|broken)\b(?:\s+\(?(\w+))?",
+    ))
+});
+
+/// `violations: 2` or `Error count: 2`, with the word before it.
+static COUNT_AFTER: LazyLock<Regex> = LazyLock::new(|| {
+    literal_regex(concat!(
+        r"(?i)(?:\b(\w+)\s+)?\b(?:violations?|failures?|errors?|failed|broken)",
+        r"(?:\s+(?:count|total|found))?\s*[:=]\s*(\d[\d,]*)\b",
+    ))
+});
+
+/// Words that say that a count of violations is no failure of this run.
+const ACCEPTED: [&str; 15] = [
+    "accepted",
+    "allowed",
+    "excluded",
+    "expected",
+    "fixed",
+    "ignored",
+    "known",
+    "max",
+    "maximum",
+    "permitted",
+    "resolved",
+    "suppressed",
+    "tolerated",
+    "waived",
+    "whitelisted",
+];
 
 /// `<text> <verdict>` at the end of a line, as import-linter writes it, with the
 /// word before the verdict, which can make a count of it.
@@ -88,9 +142,13 @@ static FAILURE_END: LazyLock<Regex> =
 static LATER_FAILURE: LazyLock<Regex> =
     LazyLock::new(|| literal_regex(r":\s*(?:FAIL|FAILED|FAILURE|ERROR|BROKEN)\b"));
 
-/// A word for a failure, in any case.
+/// A word for a failure, in any case. A line with one is shown, never counted.
 static FAILURE_WORD: LazyLock<Regex> = LazyLock::new(|| {
-    literal_regex(r"(?i)\b(?:fail|failed|failures?|errors?|broken|violations?)\b")
+    literal_regex(concat!(
+        r"(?i)\b(?:fail(?:s|ed|ing|ures?)?|errors?|broken|violat(?:es|ed|ions?)|fatal",
+        r"|panic(?:s|ked)?|abort(?:s|ed)?|killed|crash(?:es|ed)?|denied|cannot|exceptions?",
+        r"|time(?:d )?out)\b",
+    ))
 });
 
 /// What can follow `OK`: nothing, or a mark and a reason.
@@ -100,7 +158,7 @@ static REASON: LazyLock<Regex> =
 /// How many characters of a line a note shows.
 const SHOWN_CHARACTERS: usize = 200;
 
-/// How many lines the notes show one by one.
+/// How many lines without a word for a failure the notes show one by one.
 const SHOWN_LINES: usize = 20;
 
 /// Acceptance-criterion ids named in a trailing parenthetical.
@@ -137,6 +195,46 @@ fn ends_in_failure(line: &str) -> bool {
         })
 }
 
+/// Whether a line gives a count above zero of violations, failures or errors
+/// that it does not call accepted.
+fn counts_failures(line: &str) -> bool {
+    let accepted = |word: Option<regex::Match<'_>>| {
+        word.is_some_and(|word| {
+            ACCEPTED
+                .iter()
+                .any(|accepted| word.as_str().eq_ignore_ascii_case(accepted))
+        })
+    };
+    let zero = |count: &str| count.chars().all(|digit| matches!(digit, '0' | ','));
+    COUNT_BEFORE.captures_iter(line).any(|count| {
+        let (number, word) = (
+            count.get(1).map_or("0", |number| number.as_str()),
+            count.get(3).map_or("", |word| word.as_str()),
+        );
+        // `12 error handlers` counts handlers.
+        let one = ["violation", "failure", "error"]
+            .iter()
+            .any(|noun| word.eq_ignore_ascii_case(noun));
+        !zero(number)
+            && (!one || number == "1")
+            && !accepted(count.get(2))
+            && !accepted(count.get(4))
+    }) || COUNT_AFTER.captures_iter(line).any(|count| {
+        !accepted(count.get(1)) && count.get(2).is_some_and(|number| !zero(number.as_str()))
+    })
+}
+
+/// Whether a line that is no result of a rule states a failure.
+fn states_failure(line: &str) -> bool {
+    FAILURE_LINE.is_match(line)
+        || ends_in_failure(line)
+        || counts_failures(line)
+        || NAMED_FAILURE
+            .captures(line)
+            .and_then(|failure| failure.get(1))
+            .is_some_and(|rest| !ZERO.is_match(rest.as_str()))
+}
+
 /// Whether the text breaks off between `<name>:` and the end of a verdict.
 fn breaks_off(line: &str) -> bool {
     line.rsplit_once(':').is_some_and(|(name, rest)| {
@@ -149,7 +247,8 @@ fn breaks_off(line: &str) -> bool {
 }
 
 /// The lines that are not read as a result or not read whole, as notes: the
-/// first ones each with its text, the others with their number.
+/// first ones and each with a word for a failure with its text, the others with
+/// their number.
 #[derive(Default)]
 struct Named {
     notes: Vec<String>,
@@ -159,10 +258,14 @@ struct Named {
 
 impl Named {
     fn push(&mut self, number: usize, says: &str, line: &str) {
-        if self.notes.len() < SHOWN_LINES {
+        if self.notes.len() < SHOWN_LINES || FAILURE_WORD.is_match(line) {
             let mut shown: String = line.chars().take(SHOWN_CHARACTERS).collect();
-            if shown.len() < line.len() {
+            let end = shown.len();
+            if end < line.len() {
                 shown.push('\u{2026}');
+                let word = FAILURE_WORD.find_iter(line).find(|word| word.end() > end);
+                let later = word.and_then(|word| line.get(word.start()..));
+                shown.extend(later.unwrap_or_default().chars().take(SHOWN_CHARACTERS));
             }
             self.notes.push(format!("line {number} {says}: {shown:?}"));
             return;
@@ -228,12 +331,12 @@ pub fn parse_audit_script(raw: &str) -> Result<FindingResult, EvidenceError> {
                 continue;
             };
             let rest = line.get(passed.end()..).unwrap_or_default();
-            if LATER_FAILURE.is_match(line) || ends_in_failure(line) {
+            if LATER_FAILURE.is_match(line) || states_failure(line) {
                 findings.push(violation(UNCLASSIFIED, line));
             } else if !REASON.is_match(rest) || FAILURE_WORD.is_match(line) {
                 named.push(number, "says more than that a rule passed", line);
             }
-        } else if FAILURE_LINE.is_match(line) || ends_in_failure(line) {
+        } else if states_failure(line) {
             findings.push(violation(UNCLASSIFIED, line));
         } else {
             if line.chars().any(char::is_alphanumeric) {
