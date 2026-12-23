@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! The two records of the role independence report (FR-297): a `release_roles`
+//! The two records of the role independence report (FR-299): a `release_roles`
 //! document and the `independence_policy` it references, each as
 //! `quire extract --semantic` gives it.
 
@@ -58,7 +58,7 @@ fn refused(message: impl Into<String>) -> RoleRecordError {
 /// # Errors
 /// When the modules do not load, a document fails validation or extraction, or
 /// the reference does not name exactly one policy.
-#[implements("FR-297-AC-6")]
+#[implements("FR-299-AC-6")]
 pub fn read(
     scope: &Path,
     selection: &ModuleSelection,

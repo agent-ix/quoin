@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! `quoin role-independence` (FR-297): the arguments and the two renderings of
+//! `quoin role-independence` (FR-299): the arguments and the two renderings of
 //! the report of `agent-ix-role-independence`.
 
 use std::fmt::Write as _;
@@ -84,7 +84,7 @@ fn refused(message: &str) -> ShellError {
     }
 }
 
-#[implements("FR-297-AC-1", "FR-297-AC-2", "FR-297-AC-3")]
+#[implements("FR-299-AC-1", "FR-299-AC-2", "FR-299-AC-3")]
 pub(crate) fn run(matches: &ArgMatches) -> Result<Response, ShellError> {
     let document = matches
         .get_one::<PathBuf>("document")
@@ -138,7 +138,7 @@ fn typed<T: DeserializeOwned>(record: &serde_json::Value, path: &Path) -> Result
     T::deserialize(record).map_err(|error| refused(&format!("{}: {error}", path.display())))
 }
 
-#[implements("FR-297-AC-5")]
+#[implements("FR-299-AC-5")]
 fn report(records: &RoleRecords, trails: &[ApprovalTrail]) -> Result<Report, ShellError> {
     let policy: IndependencePolicy = typed(&records.policy, &records.policy_path)?;
     let roles: ReleaseRoles = typed(&records.roles, &records.roles_path)?;
@@ -170,7 +170,7 @@ fn name<T: Serialize>(value: &T) -> String {
         .unwrap_or_default()
 }
 
-#[implements("FR-297-AC-4")]
+#[implements("FR-299-AC-4")]
 fn text(report: &Report, records: &RoleRecords) -> String {
     let mut out = String::new();
     // Writing to a `String` cannot fail.

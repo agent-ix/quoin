@@ -401,7 +401,7 @@ allow-git = [
     "https://github.com/agent-ix/ix-trace-rs",
     # The schemas of a monitoring session (FR-280) and the rules over sink writes (FR-281).
     "https://github.com/agent-ix/spec-objects-security",
-    # The records and the report of the role independence command (FR-297).
+    # The records and the report of the role independence command (FR-299).
     "https://github.com/agent-ix/spec-objects-safety",
     # PLAT-989: shared RFC 8785 encoding, also used by the core boundary.
     "https://github.com/agent-ix/filament-canonical",

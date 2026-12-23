@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! `quoin role-independence` over the records of a project (FR-297), with the
+//! `quoin role-independence` over the records of a project (FR-299), with the
 //! `spec-objects-safety` module at the pin of `default-modules.yaml`.
 
 #![allow(
@@ -250,7 +250,7 @@ fn assert_refused(project: &Project, word: &str) {
     }
 }
 
-#[trace("FR-297-AC-7")]
+#[trace("FR-299-AC-7")]
 #[test]
 fn tc_2993_001_the_pinned_safety_module_declares_both_types() {
     let manifest = fs::read_to_string(MODULE.1.join("manifest.yaml")).unwrap();
@@ -259,7 +259,7 @@ fn tc_2993_001_the_pinned_safety_module_declares_both_types() {
     }
 }
 
-#[trace("FR-297-AC-1")]
+#[trace("FR-299-AC-1")]
 #[test]
 fn tc_2993_002_a_release_that_meets_the_policy_is_met() {
     let project = Project::new(&people(), &roles(), &trails());
@@ -283,7 +283,7 @@ fn tc_2993_002_a_release_that_meets_the_policy_is_met() {
     }
 }
 
-#[trace("FR-297-AC-2")]
+#[trace("FR-299-AC-2")]
 #[test]
 fn tc_2993_003_an_author_who_verified_is_not_met() {
     let mut held = roles();
@@ -292,7 +292,7 @@ fn tc_2993_003_an_author_who_verified_is_not_met() {
     assert_not_met_with(&project, "not_met", &["same_person"]);
 }
 
-#[trace("FR-297-AC-3")]
+#[trace("FR-299-AC-3")]
 #[test]
 fn tc_2993_004_missing_facts_are_never_met() {
     let mut held = roles();
@@ -316,7 +316,7 @@ fn tc_2993_004_missing_facts_are_never_met() {
     );
 }
 
-#[trace("FR-297-AC-4")]
+#[trace("FR-299-AC-4")]
 #[test]
 fn tc_2993_005_each_finding_code_of_the_crate_is_printed() {
     let mut listed = people();
@@ -351,7 +351,7 @@ fn tc_2993_005_each_finding_code_of_the_crate_is_printed() {
     );
 }
 
-#[trace("FR-297-AC-5")]
+#[trace("FR-299-AC-5")]
 #[test]
 fn tc_2993_006_contradicting_trails_give_the_error_code() {
     let mut twice = trails();
@@ -359,7 +359,7 @@ fn tc_2993_006_contradicting_trails_give_the_error_code() {
     assert_refused(&Project::new(&people(), &roles(), &twice), "repeated_trail");
 }
 
-#[trace("FR-297-AC-6")]
+#[trace("FR-299-AC-6")]
 #[test]
 fn tc_2993_007_a_document_that_cannot_be_read_in_full_gives_no_report() {
     let mut listed = people();

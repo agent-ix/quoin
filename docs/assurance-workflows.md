@@ -48,7 +48,7 @@ reports. See the [v0.47.0 migration note](release-notes/v0.47.0.md).
 
 `quoin role-independence` reports who held each role in a release and which
 rules of your independence policy are not met or cannot be shown
-([FR-297](../spec/functional/FR-297-role-independence-report-command.md)).
+([FR-299](../spec/functional/FR-299-role-independence-report-command.md)).
 Write the `release_roles` record, copy a policy into `spec/`, reference it from
 the record with a `references` relationship, and pass each approval trail of
 Engineering Assurance:

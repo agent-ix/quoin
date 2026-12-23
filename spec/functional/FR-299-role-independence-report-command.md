@@ -1,5 +1,5 @@
 ---
-id: FR-297
+id: FR-299
 title: "Report the role independence of a release from a project's records"
 type: FR
 relationships:
@@ -9,7 +9,7 @@ relationships:
     type: "references"
 ---
 
-# FR-297: Report the role independence of a release from a project's records
+# FR-299: Report the role independence of a release from a project's records
 
 ## Description
 
@@ -56,13 +56,13 @@ the policy and the crate. Quoin adds none of its own.
 
 | ID | Criteria | Verification |
 |----|----------|--------------|
-| FR-297-AC-1 | For a project with a release record, the rail policy that the module ships and complete trails, `quoin role-independence` exits 0 and prints the outcome `met` as text, and with `--json` the report of the crate, also with `--strict`. | Test |
-| FR-297-AC-2 | A release in which the author verified their own work is `not_met` with the finding `same_person`; `--strict` exits 1 after the report, and without it the exit status is 0. | Test |
-| FR-297-AC-3 | A role without a holder, an unknown person, an absent trail and an incomplete trail each give their finding and the outcome `missing`, never `met`, and `--strict` exits 1. | Test |
-| FR-297-AC-4 | The findings `approval_not_standing`, `person_contradicted`, `role_without_rules` and `spelling_unclear` are printed as text and as JSON. | Test |
-| FR-297-AC-5 | Two trails for one record give exit status 2, no report and the code `repeated_trail`. | Test |
-| FR-297-AC-6 | A document with a row that fails validation, a document that references no policy or two, and a reference that names no policy give exit status 2 and no report. | Test |
-| FR-297-AC-7 | A default installation declares `release_roles` and `independence_policy`: the pin of `spec-objects-safety` in `default-modules.yaml` is a release or commit that holds them. | Test |
+| FR-299-AC-1 | For a project with a release record, the rail policy that the module ships and complete trails, `quoin role-independence` exits 0 and prints the outcome `met` as text, and with `--json` the report of the crate, also with `--strict`. | Test |
+| FR-299-AC-2 | A release in which the author verified their own work is `not_met` with the finding `same_person`; `--strict` exits 1 after the report, and without it the exit status is 0. | Test |
+| FR-299-AC-3 | A role without a holder, an unknown person, an absent trail and an incomplete trail each give their finding and the outcome `missing`, never `met`, and `--strict` exits 1. | Test |
+| FR-299-AC-4 | The findings `approval_not_standing`, `person_contradicted`, `role_without_rules` and `spelling_unclear` are printed as text and as JSON. | Test |
+| FR-299-AC-5 | Two trails for one record give exit status 2, no report and the code `repeated_trail`. | Test |
+| FR-299-AC-6 | A document with a row that fails validation, a document that references no policy or two, and a reference that names no policy give exit status 2 and no report. | Test |
+| FR-299-AC-7 | A default installation declares `release_roles` and `independence_policy`: the pin of `spec-objects-safety` in `default-modules.yaml` is a release or commit that holds them. | Test |
 
 ## Dependencies
 
