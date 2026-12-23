@@ -21,12 +21,13 @@
 //! kind and an optional path, returned alongside the report, and the caller
 //! decides what to show.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use aho_corasick::AhoCorasick;
 use ix_trace_rs::implements;
 use quire_rs::Registry;
-use quoin_quire_types::UnreadableSource;
+use quoin_quire_types::{CoverageMatrixBinder, UnreadableSource};
 
 use crate::error::{Error, Result};
 use crate::ids::{ModuleRoot, ScopeRoot};
@@ -251,15 +252,17 @@ pub fn require_design_matrix_compatible_model(registry: &Registry) -> Result<()>
 }
 
 /// The source files that the symbol walk could not read or parse, each with the
-/// criteria whose own id, or that of a test case in their row, its bytes hold.
+/// criteria whose own id, or that of a test case in their row, its bytes hold, and the
+/// names of the tests in `tests` that they contain.
 ///
 /// A trace tag binds the exact id that it writes out, and a range binds none, so a
 /// file without the id holds no tag for it.
-#[implements("FR-030-AC-49")]
+#[implements("FR-030-AC-49", "FR-030-AC-62")]
 pub(crate) fn unreadable_sources(
     scope: &ScopeRoot,
     notices: &[Notice],
     obligations: &[quire_rs::Obligation],
+    tests: &[CoverageMatrixBinder],
 ) -> Vec<UnreadableSource> {
     let is_unread = |notice: &&Notice| notice.kind == NoticeKind::SourceUnreadable;
     let unread: Vec<&Notice> = notices.iter().filter(is_unread).collect();
@@ -273,22 +276,50 @@ pub(crate) fn unreadable_sources(
     let (ids, criteria): (Vec<&String>, Vec<&String>) = rows.unzip();
     // Without a search every file may hold every tag, which is the stricter answer.
     let search = AhoCorasick::new(ids).ok();
-    let held_by = |path: &String| {
-        let bytes = std::fs::read(scope.as_path().join(path)).ok()?;
+    let names: BTreeSet<&str> = tests.iter().map(|it| it.qualified_name.as_str()).collect();
+    let names: Vec<&str> = names.into_iter().collect();
+    let words = AhoCorasick::new(names.iter().map(|name| last_word(name))).ok();
+    let named_in = |bytes: &[u8]| -> BTreeSet<String> {
+        let is_word =
+            |at: Option<&u8>| at.is_some_and(|it| it.is_ascii_alphanumeric() || *it == b'_');
+        let found = words
+            .iter()
+            .flat_map(|words| words.find_overlapping_iter(bytes));
+        let found = found.filter(|at| {
+            let before = at.start().checked_sub(1).and_then(|it| bytes.get(it));
+            !is_word(before) && !is_word(bytes.get(at.end()))
+        });
+        let words = found.filter_map(|at| names.get(at.pattern().as_usize()));
+        words.map(|name| (*name).to_owned()).collect()
+    };
+    let held_by = |bytes: &[u8]| {
         let search = search.as_ref().filter(|_| !bytes.contains(&0))?;
         // `FR-1-AC-1` is not in `FR-1-AC-12`.
         let is_whole = |end: usize| !bytes.get(end).is_some_and(u8::is_ascii_digit);
-        let found = search.find_overlapping_iter(&bytes);
+        let found = search.find_overlapping_iter(bytes);
         let found = found.filter(|at| is_whole(at.end()));
-        let named = found.filter_map(|at| criteria.get(at.pattern().as_usize()));
-        Some(named.map(|criterion| (*criterion).clone()).collect())
+        let tagged = found.filter_map(|at| criteria.get(at.pattern().as_usize()));
+        Some(tagged.map(|criterion| (*criterion).clone()).collect())
     };
     let paths = unread.iter().filter_map(|notice| notice.path.as_ref());
-    let files = paths.map(|path| UnreadableSource {
-        path: path.clone(),
-        criteria: held_by(path),
+    let files = paths.map(|path| {
+        let bytes = std::fs::read(scope.as_path().join(path)).ok();
+        UnreadableSource {
+            path: path.clone(),
+            criteria: bytes.as_deref().and_then(held_by),
+            names: bytes.as_deref().map_or_default(named_in),
+        }
     });
     files.collect()
+}
+
+/// The name a test has in its own file: `works` of `tests::works` and `Pump.works`. A
+/// title with spaces is taken whole.
+fn last_word(name: &str) -> &str {
+    if name.contains(char::is_whitespace) {
+        return name;
+    }
+    name.rsplit([':', '.']).next().unwrap_or(name)
 }
 
 /// Collect what the source-symbol walk said, keeping the files it could not
@@ -424,11 +455,50 @@ mod tests {
         let expected: Vec<UnreadableSource> = files
             .iter()
             .map(|(name, _, ids)| UnreadableSource {
+                names: BTreeSet::new(),
                 path: (*name).to_owned(),
                 criteria: ids.map(|ids| ids.iter().map(|id| (*id).to_owned()).collect()),
             })
             .collect();
-        assert_eq!(unreadable_sources(&scope, &notices, &rows), expected);
+        assert_eq!(unreadable_sources(&scope, &notices, &rows, &[]), expected);
+    }
+
+    /// An unread file may hold a second test of each name that its bytes hold as a
+    /// whole word, whatever the module or class before it.
+    #[trace("FR-030-AC-62")]
+    #[test]
+    fn an_unread_file_holds_the_test_names_that_its_bytes_hold() {
+        let root = tempdir();
+        let test = |name: &str| CoverageMatrixBinder {
+            path: "tests/a.rs".to_owned(),
+            line: 1,
+            column: 1,
+            qualified_name: name.to_owned(),
+            kind: "function".to_owned(),
+            ignored: false,
+        };
+        let tests = ["works", "tests::runs", "Pump.stops", "opens the valve"].map(test);
+        let scope = ScopeRoot::open(&root).expect("directory exists");
+        for (bytes, expected) in [
+            ("fn works() {", &["works"][..]),
+            ("fn works_well() { it_works(); }", &[]),
+            (
+                "fn runs() {} def stops(self):",
+                &["Pump.stops", "tests::runs"],
+            ),
+            ("it('opens the valve', () => {", &["opens the valve"]),
+            ("it('opens it')", &[]),
+        ] {
+            std::fs::write(root.join("b.rs"), bytes).expect("fixture file");
+            let notices = [Notice {
+                kind: NoticeKind::SourceUnreadable,
+                message: "unreadable".to_owned(),
+                path: Some("b.rs".to_owned()),
+            }];
+            let found = unreadable_sources(&scope, &notices, &[], &tests);
+            let names: Vec<&String> = found.iter().flat_map(|it| &it.names).collect();
+            assert_eq!(names, expected, "{bytes}");
+        }
     }
 
     #[trace("FR-096")]

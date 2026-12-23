@@ -378,6 +378,10 @@ pub struct UnreadableSource {
     /// plain text or could not be had: the file may hold any tag then.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub criteria: Option<BTreeSet<String>>,
+    /// The names of the tests found elsewhere that the bytes contain, so the file may
+    /// hold another test of each.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub names: BTreeSet<String>,
 }
 
 /// The one default module that reads criteria. It reads those of the documents of the

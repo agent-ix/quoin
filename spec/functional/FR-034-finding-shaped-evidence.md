@@ -105,7 +105,7 @@ The cargo-audit adapter is verified against output captured with `cargo audit --
 | FR-034-AC-6 | The cargo-audit adapter parses `cargo audit --json` output, reading the advisory-database size as the rule count. | Test |
 | FR-034-AC-7 | Each cargo-audit warning kind is kept as its own severity rather than flattened. | Test |
 | FR-034-AC-8 | Malformed input and output that is not cargo-audit's are rejected; an advisory with no id is skipped. | Test |
-| FR-034-AC-9 | A clean scan discharges its binding: the obligation is neither `undischarged` nor `vacuous-evidence`. | Test |
+| FR-034-AC-9 | A clean scan discharges its binding: the obligation is neither `undischarged` nor `vacuous-evidence`. With no other evidence it is not healthy either: the check `scan-result` is not evaluated (FR-032-AC-59). | Test |
 | FR-034-AC-10 | A scan that evaluated **no rules** is reported `vacuous-evidence` at `high`. | Test |
 | FR-034-AC-11 | When the tool reports no rule count the vacuity check stays silent. | Test |
 | FR-034-AC-12 | Every run-shaped check pairs a binding with **its own** suite's run when a scan is also bound to the same obligation. | Test |
@@ -124,6 +124,7 @@ The cargo-audit adapter is verified against output captured with `cargo audit --
 | FR-034-AC-25 | A cargo-deny summary counting more errors and warnings than the diagnostics read is refused, so a failed run printed under `--log-level off` is not a clean scan. | Test |
 | FR-034-AC-26 | A cargo-deny summary must name at least one check, appear once and last, and the checks it names are recorded as the ruleset; a diagnostic with no id is kept as `unclassified`. | Test |
 | FR-034-AC-27 | A `FindingRecord` written with an `evaluated` list keeps it on read and gc, and one written without it reads back without the field and with no claim of coverage. | Test |
+| FR-034-AC-44 | A SARIF result whose `kind` is `pass`, `notApplicable` or `informational` states no problem, and one whose `suppressions` are not empty and all accepted (`status` is `accepted` or absent) was accepted. Such a finding is recorded with the member `closed`, which holds the kind or `suppressed`, and is not open for FR-032-AC-59. A result with a suppression that is `underReview` or `rejected`, and one of any other kind, has no `closed`. | Test |
 
 ### An optional list of what the scan evaluated
 

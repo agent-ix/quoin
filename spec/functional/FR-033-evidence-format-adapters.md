@@ -223,6 +223,35 @@ A project that sets non-default `python_classes`, and any class collected throug
 `unittest.TestCase` whatever its name, are out of scope: such classes are not
 recognised, and their cases are recorded as module-level functions.
 
+The report names the module of each case in `classname`, relative to pytest's root
+directory, and its `file` attribute, when it writes one, is relative to it as well. The
+adapter hands the file over as the module file of the entry: a relative `file`, or the
+one of `classname` (`tests.test_bolus` is `tests/test_bolus.py`). `quoin evidence record`
+finds the source file that it means. An absolute `file` is read as every other path.
+
+One `<testsuite>` is one run of pytest, and it has one root directory. The directories
+that can be the root are the repository root and each folder above a source file that
+Quoin knows. When none of them holds a module file of the run, or the folder of the
+repository has the name of the first part of a module file, pytest can also have run
+above the repository. A root directory fits when it holds every module file of the run
+that one of them holds, whether or not Quire lists a test in it.
+
+- When exactly one root directory fits, it decides for every case of the run.
+- When several fit, the path of each case is unclear (`**/` and the module file, FR-030),
+  so the result is ambiguous. It does not matter in which of their files Quire lists a
+  test of the symbol, because a file can hold a test that Quire does not list, for
+  example an imported one.
+- When none fits, the modules of the run contradict each other, and the path of each case
+  is unclear.
+
+A module file that no root directory holds stays as reported. A case whose symbol the
+source does not hold gets no path from its module, and keeps its `file`.
+
+The same rule holds for the relative `file` of a case in the JUnit report of any other
+tool, for example Jest. There the whole report is one run, because such a tool writes one
+`<testsuite>` for each file. An absolute `file`, and one with `..`, is read as in every
+other format.
+
 A pytest case obtains trace ids from the `trace` property that the FR-120 emitter
 writes from the `trace` marker on the test. A case without the property has none.
 The store therefore detects an unbound run from the entries alone: a case whose
@@ -267,6 +296,7 @@ record every run as bound to nothing.
 | FR-033-AC-19 | A report that cannot be read completely (not well-formed, cut off, unreadable encoding, DOCTYPE with an internal subset, over the size or depth limit) is refused with the results file, line, column and reason, and nothing of it is stored. | Test |
 | FR-033-AC-20 | A case's outcome follows the table of this requirement, including a case that the report marks as not run by an attribute, a PHPUnit `<warning>`, and a `<rerunFailure>` or `<rerunError>` without a `<failure>`. A `status` or `result` word that is not in the table, on a case that no child element decides, is refused with the word and the case named. A case stored as `pass` that holds an unknown child element, or an attribute that may state another result, gives a warning that names it. These warnings come first, and warnings about names or counts never displace them. A failure that no entry would carry or name is refused; every other case is stored, one without a usable name under a substitute name and with a warning. | Test |
 | FR-033-AC-21 | A suite that declares failures or errors is refused when nothing below it shows a failure, an error, a flaky or a rerun element, unless only the root declares errors, with `failures="0"` and every case in a suite below it. Those errors, and every other declared count that is higher or lower than the cases show, are recorded with a warning on stderr and an unchanged exit status. | Test |
+| FR-033-AC-22 | In a pytest report without `file` attributes, two tests of one name in two modules are recorded with the file of each, below the repository root and when pytest ran in a subdirectory. A skipped tagged test beside a passing untagged one of the same name does not bind the criterion, and a passing tagged one binds it, in both orders. With `tests/test_api.py` and `svc/tests/test_api.py` that both hold the test, a report that names only `tests.test_api` binds neither and the recording names both files; one that also names a module that only `svc/` holds is a run in `svc/`, and its pass counts for the test there and never for the one at the root. Two `<testsuite>` elements are judged apart. The same holds for relative `file` attributes, as the family `xunit1` writes them. A case whose module file exists in the root directory is that of this file, also when Quire lists no such test in it: with a skip in `tests/test_api.py` and a pass in `svc/tests/test_api.py`, the tagged test at the root is skipped. When no root directory holds all modules of a run, or more than one does, no case of it counts for a test, also when Quire lists the test in only one of the files. In the report of another tool the relative `file` attributes of all suites tell the root directory in the same way: a pass of `src/api.test.ts` in a run in `packages/b` is not one of the tagged test in `src/api.test.ts` of the repository. | Test |
 
 ## Constraints
 

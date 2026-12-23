@@ -61,8 +61,9 @@ fn compute_with_spec_loader(
         &report,
     )?;
     let (scope, rows) = (&request.scope, &report.obligations);
+    let tests = &walked.source_symbols;
     Ok(Outcome {
-        unread: crate::modules::unreadable_sources(scope, &walked.notices, rows),
+        unread: crate::modules::unreadable_sources(scope, &walked.notices, rows, tests),
         recognition: crate::recognition::of(request, &walked.registry, &walked.spec, rows),
         report,
         design_matrix,

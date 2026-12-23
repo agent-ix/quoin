@@ -1393,3 +1393,37 @@ fn the_runs_sent_to_the_matrix_are_bounded_and_read_the_same_identity() {
         detail_runs(reduced.as_array().unwrap(), &["unit"]),
     );
 }
+
+/// A result of a test of the same name in another file is not counted, and a run that
+/// holds nothing else is not the run of the binding.
+#[trace("FR-115-AC-33")]
+#[test]
+fn a_run_that_holds_only_a_namesake_is_not_the_run_of_the_binding() {
+    let run = |day: u32, results: &[(&str, &str)]| {
+        let entries: Vec<_> = results.iter().map(|(_, it)| ("tc_1", *it)).collect();
+        let (file, at) = (
+            format!("runs/unit/{day}.json"),
+            format!("2026-11-0{day}T00:00:00Z"),
+        );
+        let mut run = retained(&file, "unit", &at, &entries, None);
+        for (entry, (path, _)) in run.record.entries.iter_mut().zip(results) {
+            entry.path = Some((*path).to_owned());
+        }
+        run
+    };
+    let all = [
+        run(1, &[("tests/b.rs", "fail"), ("tests/a.rs", "pass")]),
+        run(2, &[("tests/b.rs", "pass")]),
+    ];
+    let mut bindings = bindings_of(&[("unit", "tc_1")]);
+    let files = ["tests/a.rs".to_owned()].into();
+    let symbol = bindings[0].symbols[0].clone();
+    bindings[0].files.insert(symbol, files);
+    let bounded = bounded_runs(&bindings, &all);
+    let left: Vec<_> = bounded
+        .iter()
+        .map(|run| (run.file.as_str(), run.entries.len()))
+        .collect();
+    assert_eq!(left, [("runs/unit/1.json", 1)]);
+    assert_eq!(bounded[0].entries[0].path.as_deref(), Some("tests/a.rs"));
+}
