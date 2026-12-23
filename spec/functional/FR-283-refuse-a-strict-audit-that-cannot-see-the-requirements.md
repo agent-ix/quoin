@@ -69,8 +69,13 @@ what was not audited.
   another table of the section has all the columns, the table without them is a legend
   and states nothing.
 - A row of these sections without an id is named by its section and its number, for
-  example "Acceptance Criteria row 2". A table of configuration dimensions without one of
-  its columns is named "Configuration Dimensions table".
+  example "Acceptance Criteria row 2".
+- A table of configuration dimensions states a criterion when at least two of its rows
+  have a dimension with two or more values, separated by commas. A table that does not,
+  because a column is missing, a cell is empty or `Values` holds one value, for example
+  `linux/wasm`, is named "Configuration Dimensions table". A table with one row only,
+  whose dimension has two or more values, states nothing: one dimension has no
+  combinations to cover.
 - In any other section, and in a document of any other type, a table row states a
   criterion when its first cell or its cell `ID` starts with the `id` of the document,
   followed by `-AC-` or `-CON-` and a number.
@@ -84,7 +89,8 @@ what was not audited.
   section, is the decision of that module, and those rows are not reported. An exclusion
   for one section or document type does not hide another one. A row that a module reads
   and gives no obligation, because a column has another name or a cell is empty, is
-  reported.
+  reported. The dropped row of a table of configuration dimensions that still states its
+  criterion is not reported by itself.
 
 ### What the audit says
 
@@ -92,7 +98,7 @@ what was not audited.
 |---|---|---|
 | Unrecognized criteria in documents of the types `FR`, `NFR` and `interface`, and `spec-artifacts-process` is not loaded | names the number of criteria, the first ids with their documents, the default modules that are not loaded, and the repair | exits 1 |
 | A binding to a criterion that no loaded module recognizes | names the criterion and the repair | exits 1 |
-| Any other unrecognized criteria, no binding to them | names the number, the first ids and documents: "read by no installed module, not audited", or "read by no loaded module" when `--module` or the repository selects the modules. It says to check the headings and the columns of the tables, or to load a module that defines the criteria | does not fail for this reason |
+| Any other unrecognized criteria, no binding to them | names the number, the first ids and documents: "read by no installed module, not audited", or "read by no loaded module" when `--module` or the repository selects the modules. It says to check the headings, columns and cells of the tables, or to load a module that defines the criteria | does not fail for this reason |
 
 - No default module reads the criteria of another document type, so loading one is no
   repair for them, and they do not fail the audit.
@@ -151,6 +157,8 @@ what was not audited.
 | FR-283-AC-16 | With `spec-artifacts-process` not loaded, `quoin evidence audit --strict` exits 1 and names the criterion when its id is spelled differently from the `id` of its document, and when the column `ID` is not the first one. | Test |
 | FR-283-AC-17 | From a cell with several ids, each id is read without the character that follows it. With such a cell and every criterion recognized, the audit prints no diagnostic about criteria. | Test |
 | FR-283-AC-18 | With `--module` for a module that reads none of them, and in a repository that is itself a module, criteria in a document of a type of the project's own do not fail `quoin evidence audit --strict`, and are named as not audited. A criterion in a document of the type `FR` still fails it. | Test |
+| FR-283-AC-19 | With every default module loaded, a table of configuration dimensions with both columns is named as not audited when `Values` holds `linux/wasm` or an empty cell and fewer than two usable dimensions are left. A table with one row, whose dimension has two values, is not named. | Test |
+| FR-283-AC-20 | The document types, sections and columns of the table in the Behavior section are those of the obligation sources that `spec-artifacts-process` declares at its pinned release, and no other default module declares one for another section. | Test |
 
 ## Dependencies
 
