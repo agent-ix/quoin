@@ -18,6 +18,10 @@ const DECISION_KIND: u64 = 5;
 const MCDC_BRANCH_KIND: u64 = 6;
 /// The region kind of a macro use.
 const EXPANSION_KIND: u64 = 1;
+/// The region kind of code that the preprocessor left out.
+const SKIPPED_KIND: u64 = 2;
+/// The region kind of the space between a condition and its statement.
+const GAP_KIND: u64 = 3;
 /// The region kind of a branch that no MC/DC record holds.
 const PLAIN_BRANCH_KIND: u64 = 4;
 
@@ -131,6 +135,21 @@ pub struct Expansion {
     pub expanded: u64,
 }
 
+/// A region of a function that tells how its conditions stand to each other.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Region {
+    /// The index of its function in [`Export::functions`].
+    pub function: usize,
+    /// Which of the files of its function holds it.
+    pub file_id: u64,
+    /// First line and column.
+    pub start: (u64, u64),
+    /// Line and column after the last.
+    pub end: (u64, u64),
+    /// A gap after a condition; else code that was skipped.
+    pub is_gap: bool,
+}
+
 /// What Quoin reads from an export.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Export {
@@ -142,6 +161,8 @@ pub struct Export {
     pub branches: Vec<Branch>,
     /// Each macro use that holds a branch.
     pub expansions: Vec<Expansion>,
+    /// Each gap and skipped region.
+    pub regions: Vec<Region>,
     /// Each file of the export.
     pub files: BTreeSet<String>,
 }
@@ -334,6 +355,7 @@ pub fn parse_export(text: &str) -> Result<Export, EvidenceError> {
         decisions: Vec::new(),
         branches: Vec::new(),
         expansions: Vec::new(),
+        regions: Vec::new(),
         files: BTreeSet::new(),
     };
     for data in &document.data {
@@ -386,6 +408,18 @@ fn read_data(data: &Data, export: &mut Export) -> Result<(), EvidenceError> {
         }
         export.branches.append(&mut branches);
         export.expansions.append(&mut expansions);
+        for row in function.regions.iter().filter(|row| row.len() > 7) {
+            let kind = number(row, 7)?;
+            if matches!(kind, SKIPPED_KIND | GAP_KIND) {
+                export.regions.push(Region {
+                    function: index,
+                    file_id: number(row, 5)?,
+                    start: (number(row, 0)?, number(row, 1)?),
+                    end: (number(row, 2)?, number(row, 3)?),
+                    is_gap: kind == GAP_KIND,
+                });
+            }
+        }
     }
     let total = counted(&data.totals);
     if held < total {
@@ -406,23 +440,27 @@ fn read_data(data: &Data, export: &mut Export) -> Result<(), EvidenceError> {
     Ok(())
 }
 
-/// The C keywords that may stand alone between two conditions of different
-/// decisions, as in `if (a) if (b)`.
-const KEYWORDS: [&str; 8] = [
-    "case", "do", "else", "for", "if", "return", "switch", "while",
+/// The C keywords that no expression holds.
+const KEYWORDS: [&str; 9] = [
+    "case", "do", "else", "for", "goto", "if", "return", "switch", "while",
 ];
 
-/// The tokens of a piece of C, without blanks, line splices and comments. A name
-/// or number is one token, and so is `&&` and `||`.
+/// The tokens of a piece of C, without blanks, line splices, comments, quoted
+/// text and preprocessor lines. A name or number is one token, and so is `&&`
+/// and `||`.
 fn tokens(source: &[u8]) -> Vec<&[u8]> {
     let is_word = |byte: &u8| byte.is_ascii_alphanumeric() || *byte == b'_';
     let mut out = Vec::new();
     let mut rest = source;
+    let mut line_start = false;
     while let Some(first) = rest.first() {
-        let length = if let Some(length) = skipped(rest).filter(|_| !matches!(first, b'"' | b'\''))
-        {
+        let length = if let Some(length) = skipped(rest) {
+            line_start |= *first == b'\n';
             length
+        } else if line_start && *first == b'#' {
+            directive(rest)
         } else {
+            line_start = false;
             let length = if is_word(first) {
                 rest.iter().take_while(|byte| is_word(byte)).count()
             } else if rest.starts_with(b"&&") || rest.starts_with(b"||") {
@@ -438,26 +476,49 @@ fn tokens(source: &[u8]) -> Vec<&[u8]> {
     out
 }
 
-/// Whether what stands between two conditions joins them into one decision: an
-/// operator, or a name that stands for one.
-fn joins(between: &[u8]) -> bool {
-    let tokens = tokens(between);
-    let is_name = |token: &[u8]| {
-        token
-            .first()
-            .is_some_and(|byte| byte.is_ascii_alphabetic() || *byte == b'_')
-            && !KEYWORDS.iter().any(|keyword| keyword.as_bytes() == token)
-    };
-    if matches!(tokens.as_slice(), [name] | [name, b"!"] if is_name(name)) {
-        return true;
+/// How many bytes of the preprocessor line `rest` starts with, with the lines
+/// that continue it.
+fn directive(rest: &[u8]) -> usize {
+    let mut at = 0;
+    while let Some(left) = rest.get(at..).filter(|left| !left.is_empty()) {
+        if left.starts_with(b"\\\n") {
+            at += 2;
+        } else if left.starts_with(b"\n") {
+            break;
+        } else {
+            at += skipped(left)
+                .filter(|_| left.starts_with(b"/*"))
+                .unwrap_or(1);
+        }
     }
-    let mut operators = tokens
-        .into_iter()
-        .filter(|token| !matches!(*token, b"(" | b")" | b"!"));
-    matches!(
-        (operators.next(), operators.next()),
-        (Some(b"&&" | b"||" | b"and" | b"or"), None)
-    )
+    at
+}
+
+/// Whether what stands between two conditions shows that they belong to two
+/// decisions. Whatever does not show it joins them.
+fn separates(between: &[u8]) -> bool {
+    let tokens = tokens(between);
+    let has_operator = tokens
+        .iter()
+        .any(|token| matches!(*token, b"&&" | b"||" | b"and" | b"or"));
+    let mut open = Vec::new();
+    let mut inside = vec![false; tokens.len()];
+    for (at, token) in tokens.iter().enumerate() {
+        if *token == b"(" {
+            open.push(at);
+        } else if *token == b")"
+            && let Some(from) = open.pop()
+        {
+            for it in inside.iter_mut().take(at).skip(from) {
+                *it = true;
+            }
+        }
+    }
+    tokens.iter().zip(inside).any(|(token, inside)| {
+        matches!(*token, b";" | b"{" | b"}")
+            || KEYWORDS.iter().any(|keyword| keyword.as_bytes() == *token)
+            || (!has_operator && !inside && matches!(*token, b"?" | b":" | b","))
+    })
 }
 
 /// How many bytes of blank, line splice, comment or quoted text `rest` starts
@@ -535,29 +596,27 @@ struct Item {
 
 impl Item {
     fn holds(&self, other: &Self) -> bool {
-        self.start <= other.start
-            && other.end <= self.end
-            && (self.start, self.end) != (other.start, other.end)
+        self.start <= other.start && other.end <= self.end
     }
 }
 
-/// The branches and macro uses of one function.
+/// The branches, macro uses and regions of one function.
 struct Written<'a> {
     branches: &'a [&'a Branch],
     expansions: &'a [&'a Expansion],
+    regions: &'a [&'a Region],
     sources: &'a BTreeMap<&'a str, &'a [u8]>,
 }
 
 impl Written<'_> {
-    /// The outermost conditions of the file `file_id`. `found` takes the file
-    /// and line of each compound condition without MC/DC data, here or in a
-    /// macro used here.
-    fn conditions(
+    /// Each condition of the file `file_id` and its name, the macro uses with
+    /// conditions among them.
+    fn items(
         &self,
         file_id: u64,
         depth: usize,
         found: &mut Option<(String, u64)>,
-    ) -> Vec<Item> {
+    ) -> (Vec<Item>, Option<&str>) {
         let mut items = Vec::new();
         let mut file = None;
         for branch in self.branches.iter().filter(|it| it.file_id == file_id) {
@@ -567,6 +626,14 @@ impl Written<'_> {
             };
             let lines = Lines::of(source);
             if let Some((start, end)) = lines.offset(branch.start).zip(lines.offset(branch.end)) {
+                // The branch of a system macro has an empty span at its name.
+                let end = if start == end {
+                    let name = source.get(start..).unwrap_or_default();
+                    let is_word = |byte: &&u8| byte.is_ascii_alphanumeric() || **byte == b'_';
+                    use_end(source, start + name.iter().take_while(is_word).count())
+                } else {
+                    end
+                };
                 items.push(Item {
                     start,
                     end,
@@ -596,42 +663,100 @@ impl Written<'_> {
                 });
             }
         }
-        // What a measured condition holds is no condition beside its neighbours.
-        let all = items.clone();
-        items.retain(|item| !all.iter().any(|it| !it.is_plain && it.holds(item)));
-        items.sort_unstable_by_key(|it| (it.start, it.end));
-        if let Some((file, source)) = file.and_then(|file| self.sources.get_key_value(file)) {
-            let line = items.windows(2).find_map(|pair| {
-                let [left, right] = pair else { return None };
-                if !left.is_plain && !right.is_plain {
-                    return None;
+        (items, file)
+    }
+
+    /// The outermost conditions of the file `file_id`. `found` takes the file
+    /// and line of each compound condition without MC/DC data, here or in a
+    /// macro used here.
+    fn conditions(
+        &self,
+        file_id: u64,
+        depth: usize,
+        found: &mut Option<(String, u64)>,
+    ) -> Vec<Item> {
+        let (mut items, file) = self.items(file_id, depth, found);
+        // An outer condition before what it holds; one span once.
+        items.sort_by_key(|it| (it.start, std::cmp::Reverse(it.end)));
+        items.dedup_by(|next, kept| {
+            let same = (next.start, next.end) == (kept.start, kept.end);
+            kept.is_plain |= same && next.is_plain;
+            same
+        });
+        let Some((file, source)) = file.and_then(|file| self.sources.get_key_value(file)) else {
+            return items;
+        };
+        // The conditions that hold the one at hand, and the last one inside each.
+        let mut holders: Vec<Item> = Vec::new();
+        let mut last: Vec<Option<Item>> = vec![None];
+        let mut outermost = Vec::new();
+        for item in items {
+            while holders.last().is_some_and(|it| !it.holds(&item)) {
+                holders.pop();
+                last.pop();
+            }
+            if holders.is_empty() {
+                outermost.push(item);
+            }
+            if let Some(before) = last.last_mut()
+                && let Some(left) = before.replace(item)
+                && (left.is_plain || item.is_plain)
+                && !self.apart(file_id, source, &left, &item)
+                && found.is_none()
+            {
+                *found = Some(((*file).to_owned(), item.line));
+            }
+            holders.push(item);
+            last.push(None);
+        }
+        outermost
+    }
+
+    /// Whether two neighbouring conditions are two decisions.
+    fn apart(&self, file_id: u64, source: &[u8], left: &Item, right: &Item) -> bool {
+        let Some(between) = source.get(left.end..right.start) else {
+            return false;
+        };
+        let lines = Lines::of(source);
+        let mut between = between.to_vec();
+        for region in self.regions.iter().filter(|it| it.file_id == file_id) {
+            let Some(start) = lines.offset(region.start) else {
+                continue;
+            };
+            if region.is_gap {
+                if (left.end..=right.start).contains(&start) {
+                    return true;
                 }
-                joins(source.get(left.end..right.start)?).then_some(right.line)
-            });
-            if let Some(line) = line.filter(|_| found.is_none()) {
-                *found = Some(((*file).to_owned(), line));
+            } else if let Some(end) = lines.offset(region.end) {
+                for (at, byte) in (left.end..).zip(between.iter_mut()) {
+                    if (start..end).contains(&at) && *byte != b'\n' {
+                        *byte = b' ';
+                    }
+                }
             }
         }
-        items.retain(|item| !all.iter().any(|it| it.holds(item)));
-        items
+        separates(&between)
     }
 }
 
 /// The file and line of the first compound condition that llvm-cov did not
-/// measure: two conditions of one function, of which one has no MC/DC record,
-/// that an operator joins. A condition that a macro writes stands where the
-/// macro is used. `sources` holds each file that `branches` and `expansions`
-/// name.
+/// measure: two neighbouring conditions of one function, of which one has no
+/// MC/DC record, that nothing shows to be two decisions. Conditions within
+/// another are compared among themselves; a condition that a macro writes stands
+/// where the macro is used. `sources` holds each file that `branches` and
+/// `expansions` name.
 #[must_use]
-#[implements("FR-298-AC-2")]
+#[implements("FR-298-AC-2", "FR-298-AC-9")]
 pub fn unmeasured_compound(
     branches: &[&Branch],
     expansions: &[&Expansion],
+    regions: &[&Region],
     sources: &BTreeMap<&str, &[u8]>,
 ) -> Option<(String, u64)> {
     let written = Written {
         branches,
         expansions,
+        regions,
         sources,
     };
     let roots: BTreeSet<u64> = branches
@@ -681,32 +806,35 @@ pub fn is_decision(branch: &Branch, source: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::joins;
+    use super::separates;
     use ix_trace_rs::trace;
 
-    #[trace("FR-298-AC-2")]
+    #[trace("FR-298-AC-2", "FR-298-AC-9")]
     #[test]
-    fn only_an_operator_or_its_name_joins_two_conditions() {
-        for between in [
-            " && ",
-            ") || !(",
-            " && // both\n      ",
-            " /* a && b */ && ",
-            " and ",
-            " AND ",
-        ] {
-            assert!(joins(between.as_bytes()), "{between:?}");
-        }
+    fn only_what_shows_two_decisions_separates_two_conditions() {
         for between in [
             ") if (",
-            ") else if (",
             ") return ",
-            ") log(",
-            "; // && \n x = ",
+            "; x = ",
+            ") {\n",
             " ? ",
-            " & ",
+            ") + (x ? ",
+            ", ",
         ] {
-            assert!(!joins(between.as_bytes()), "{between:?}");
+            assert!(separates(between.as_bytes()), "{between:?}");
+        }
+        for between in [
+            " && ",
+            " ",
+            " AND ",
+            ") log(",
+            " /* ; */ ",
+            " \"if ;\" ",
+            "\n#define X ;\n && ",
+            " && (0, ",
+            " f(a, b) ",
+        ] {
+            assert!(!separates(between.as_bytes()), "{between:?}");
         }
     }
 }

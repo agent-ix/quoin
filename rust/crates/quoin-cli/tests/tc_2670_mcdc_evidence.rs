@@ -736,7 +736,13 @@ fn tc_2670_a_compound_condition_of_any_shape_without_mcdc_data_is_refused() {
 #[trace("FR-298-AC-9")]
 #[test]
 fn tc_2670_decisions_of_one_condition_that_stand_close_together_are_accepted() {
-    let tree = half_measured("src/separate.c", include_str!("fixtures/mcdc/src/separate.c"));
-    let output = tree.record(include_str!("fixtures/mcdc/separate.json"), "2026-12-02T00:00:00Z");
+    let tree = half_measured(
+        "src/separate.c",
+        include_str!("fixtures/mcdc/src/separate.c"),
+    );
+    let output = tree.record(
+        include_str!("fixtures/mcdc/separate.json"),
+        "2026-12-02T00:00:00Z",
+    );
     assert!(output.status.success(), "{output:?}");
 }

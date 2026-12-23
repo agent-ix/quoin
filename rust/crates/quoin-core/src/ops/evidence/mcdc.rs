@@ -11,7 +11,8 @@ use ix_trace_rs::implements;
 use quoin_evidence::adapters::FindingResult;
 use quoin_evidence::mcdc::exceptions::{EXCEPTIONS_FILE, Exception, parse_exceptions};
 use quoin_evidence::mcdc::export::{
-    Branch, Expansion, Export, ExportDecision, is_decision, parse_export, unmeasured_compound,
+    Branch, Expansion, Export, ExportDecision, Region, is_decision, parse_export,
+    unmeasured_compound,
 };
 use quoin_evidence::mcdc::{
     Condition, MCDC_ADAPTER, McdcDecision, McdcEvidence, McdcFunction, TestRun, UNCOVERED_RULE,
@@ -287,6 +288,10 @@ fn add_single_conditions(
         functions.entry(used.function).or_default().1.push(used);
     }
     functions.retain(|_, (branches, _)| branches.iter().any(|it| it.is_plain));
+    let mut regions: BTreeMap<usize, Vec<&Region>> = BTreeMap::new();
+    for region in &export.regions {
+        regions.entry(region.function).or_default().push(region);
+    }
     let mut read: BTreeMap<&str, Vec<u8>> = BTreeMap::new();
     for (branches, expansions) in functions.values() {
         let names = branches
@@ -309,8 +314,9 @@ fn add_single_conditions(
         .map(|(name, source)| (*name, source.as_slice()))
         .collect();
     let mut singles = Vec::new();
-    for (branches, expansions) in functions.values() {
-        if let Some((name, line)) = unmeasured_compound(branches, expansions, &sources) {
+    for (function, (branches, expansions)) in &functions {
+        let regions = regions.get(function).map_or(&[][..], Vec::as_slice);
+        if let Some((name, line)) = unmeasured_compound(branches, expansions, regions, &sources) {
             let path = paths.get(&name).unwrap_or(&name);
             return Err(refused(
                 op,
