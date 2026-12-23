@@ -15,11 +15,8 @@ use quoin_finding_types::first_files;
 
 use crate::origin::{Files, SourceState};
 use crate::source::{is_absolute, normal, path_below};
+use crate::types::binding::{id_mark, open_mark};
 use crate::types::{Outcome, RunEntry, SymbolOrigin};
-
-/// In the files of a counted binding: a passing or skipped result without a path is
-/// not known to be the test's.
-pub(crate) const NO_FILE: &str = "";
 
 /// The results of one bound test in one run.
 #[derive(Debug, Default)]
@@ -28,11 +25,17 @@ pub(crate) struct Own<'r> {
     results: Vec<(&'r RunEntry, bool)>,
     /// The files that say where the test is now, or `None` when only the name does.
     pub(crate) files: Option<BTreeSet<String>>,
+    /// For a reader, the paths whose passes and skips are the test's only when they state
+    /// the criterion, and the ids that do so.
+    marks: BTreeSet<String>,
     /// Whether a result of the name belongs to another test.
     has_other: bool,
-    /// Whether no file of the test holds it any more, and its tag did not move.
+    /// Whether no file of the test holds it any more, and it did not move.
     pub(crate) is_gone: bool,
 }
+
+/// A result, the file of the repository that it names, and whether it states the criterion.
+type Named<'r> = (&'r RunEntry, Option<String>, bool);
 
 /// Whether a result without a trace id is that of a test with the criterion's tag.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,23 +81,12 @@ impl Own<'_> {
     ) -> Option<BTreeSet<String>> {
         let paths = self.results.iter().map(|(entry, _)| entry.path.as_deref());
         let named: BTreeSet<&str> = paths.flatten().collect();
-        let is_left_out = |(entry, is_open): &(&RunEntry, bool)| {
-            *is_open && entry.path.is_none() && !is_failure(entry.outcome)
-        };
-        let is_own_nameless = |(entry, is_open): &(&RunEntry, bool)| {
-            !is_open && entry.path.is_none() && !is_failure(entry.outcome)
-        };
-        let leaves_out =
-            self.results.iter().any(is_left_out) && !self.results.iter().any(is_own_nameless);
         let is_told = stored.is_none_or(|stored| named.iter().all(|path| stored.contains(*path)));
-        if is_told && !self.has_other && !leaves_out && named.len() < 2 {
+        if is_told && !self.has_other && self.marks.is_empty() && named.len() < 2 {
             return None;
         }
-        let mut files: BTreeSet<String> = named.into_iter().map(str::to_owned).collect();
-        if leaves_out {
-            files.insert(NO_FILE.to_owned());
-        }
-        Some(files)
+        let files = named.into_iter().map(str::to_owned);
+        Some(files.chain(self.marks.iter().cloned()).collect())
     }
 }
 
@@ -129,46 +121,43 @@ impl SourceState {
         }
         let held = held.into_iter().flat_map(BTreeMap::keys);
         let mut fitting = held.filter(|file| ends_with_path(&written, file));
-        match (fitting.next(), fitting.next()) {
-            (Some(only), None) => Cow::Borrowed(only),
+        match (fitting.next(), fitting.next(), self.longest_file(&written)) {
+            // A longer path of the repository fits as well.
+            (Some(only), None, Some(file)) if file.len() > only.len() => Cow::Borrowed(path),
+            (Some(only), None, _) => Cow::Borrowed(only),
+            (None, _, Some(file)) => Cow::Owned(file),
             _ => Cow::Borrowed(path),
         }
     }
 
-    /// The file with a test of the name that `module`, a path below a root that the
-    /// report does not name, stands for. A module that no file fits stays as it is.
-    /// `None` when several fit, or when the source holds no test of the name.
-    #[implements("FR-033-AC-22")]
-    fn file_of_module(&self, test: &str, module: &str) -> Option<String> {
-        let held = self.tests.get(test)?;
-        if held.contains_key(module) {
-            return Some(module.to_owned());
-        }
-        let fits = |file: &&String| ends_with_path(file, module) || ends_with_path(module, file);
-        let mut fitting = held.keys().filter(fits);
-        match (fitting.next(), fitting.next()) {
-            (Some(_), Some(_)) => None,
-            (only, _) => Some(only.map_or_else(|| module.to_owned(), Clone::clone)),
-        }
+    /// Whether the repository has this file.
+    fn has_file(&self, file: &str) -> bool {
+        let root = self.roots.first().filter(|_| !is_absolute(file));
+        !climbs(file) && root.is_some_and(|root| root.join(file).is_file())
     }
 
-    /// `entries` with the repository path of each file that they name. `modules` holds
-    /// the module file of an entry that names none, by its index.
-    #[must_use]
-    pub fn with_files(
-        &self,
-        mut entries: Vec<RunEntry>,
-        modules: &BTreeMap<usize, String>,
-    ) -> Vec<RunEntry> {
-        for (index, entry) in entries.iter_mut().enumerate() {
-            let test = entry.symbol.as_str();
-            entry.path = match (&entry.path, modules.get(&index)) {
-                (Some(path), _) => Some(self.file_of(test, path).into_owned()),
-                (None, Some(module)) => self.file_of_module(test, module),
-                (None, None) => None,
-            };
-        }
-        entries
+    /// The longest path of a file of the repository that the absolute `path` ends with.
+    fn longest_file(&self, path: &str) -> Option<String> {
+        let ends = path.match_indices('/').map(|(at, _)| at + 1);
+        let mut ends = ends.filter_map(|at| path.get(at..));
+        ends.find(|end| !end.is_empty() && self.has_file(end))
+            .map(str::to_owned)
+    }
+
+    /// Whether `file` was read and holds no test of the name, although others do: a
+    /// result that names it is that of a test which Quire does not list.
+    #[implements("FR-030-AC-66")]
+    fn is_of_another(&self, test: &str, file: &str) -> bool {
+        let held = self.tests.get(test);
+        held.is_some_and(|held| !held.contains_key(file))
+            && !self.unread.contains(file)
+            && self.has_file(file)
+    }
+
+    /// Whether `file`, which stands for a path of a result, is an absolute path that
+    /// several files of the repository fit.
+    fn is_doubtful(&self, file: &str) -> bool {
+        is_absolute(file) && self.longest_file(file).is_some()
     }
 
     /// The repository path of the file that `entry` names.
@@ -186,7 +175,7 @@ impl SourceState {
     }
 
     /// The unread files that may hold a test of the name.
-    fn unread_with<'a>(&'a self, test: &str) -> impl Iterator<Item = &'a String> {
+    pub(crate) fn unread_with<'a>(&'a self, test: &str) -> impl Iterator<Item = &'a String> {
         let named = self.unread_names.get(test).into_iter().flatten();
         named.chain(&self.opaque)
     }
@@ -233,7 +222,8 @@ impl SourceState {
         match (held.get(&*file), carriers.get(&*file)) {
             (Some(all), Some(tagged)) if all.len() == tagged.len() => Claim::Own,
             (Some(_), Some(_)) => Claim::Open,
-            (None, _) if count > 1 => Claim::Open,
+            (None, _) if self.is_of_another(test, &file) => Claim::None,
+            (None, _) if count > 1 || self.is_doubtful(&file) => Claim::Open,
             _ => Claim::None,
         }
     }
@@ -241,10 +231,55 @@ impl SourceState {
     /// The criteria whose tag the test of `entry` may carry, when the result does not
     /// say which test of the name ran.
     pub fn open_criteria<'a>(&'a self, entry: &'a RunEntry) -> impl Iterator<Item = &'a str> {
+        let test = entry.symbol.as_str();
+        let held = self.tests.get(test).into_iter().flat_map(BTreeMap::values);
+        let is_known = match entry.path.as_deref() {
+            None => self.is_walked && !self.is_maybe_elsewhere(test),
+            Some(path) => !self.is_doubtful(&self.file_of(test, path)),
+        };
+        // The only test of a name needs no look at each criterion.
+        let is_sure = is_known && held.map(BTreeSet::len).sum::<usize>() < 2;
         let all = self.carriers.keys().map(String::as_str);
-        all.filter(|criterion| {
+        all.filter(move |criterion| !is_sure).filter(|criterion| {
             !self.states(criterion, entry) && self.claim(criterion, entry) == Claim::Open
         })
+    }
+
+    /// What the files and the results of `test` tell. The three sets are those of
+    /// [`Sight`].
+    fn sight<'a>(
+        &self,
+        test: &str,
+        (held, carriers, stored): (&'a Files, &'a Files, &'a BTreeSet<String>),
+        named: &[Named<'_>],
+    ) -> Sight<'a> {
+        let files = |is_wanted: &dyn Fn(&String, bool) -> bool| -> BTreeSet<String> {
+            let named = named.iter();
+            let files = named.filter_map(|(_, file, states)| Some((file.as_ref()?, *states)));
+            files
+                .filter(|(file, states)| is_wanted(file, *states))
+                .map(|(file, _)| file.clone())
+                .collect()
+        };
+        let paths = files(&|_, _| true);
+        Sight {
+            held,
+            carriers,
+            stored,
+            stated: files(&|_, states| states),
+            is_stated: named.iter().any(|(.., states)| *states),
+            of_another: files(&|file, _| self.is_of_another(test, file)),
+            is_doubtful: paths.iter().any(|file| self.is_doubtful(file)),
+            paths,
+        }
+    }
+
+    /// Whether a result of `test` without a path can be that of another test.
+    fn is_nameless_shared(&self, test: &str, held: &Files, carriers: &Files) -> bool {
+        let count: usize = held.values().map(BTreeSet::len).sum();
+        !held.is_empty()
+            && (self.is_maybe_elsewhere(test)
+                || (count > 1 && !Self::is_one_file(held, Some(carriers))))
     }
 
     /// The results in `named`, all of the test's name, that belong to the bound test.
@@ -270,40 +305,35 @@ impl SourceState {
             let path = entry.path.as_deref();
             path.map(|path| self.file_of(test, path).into_owned())
         };
-        let named: Vec<(&'r RunEntry, Option<String>, bool)> = named
+        let named: Vec<Named<'r>> = named
             .iter()
             .map(|entry| (*entry, file(entry), self.states(criterion, entry)))
             .collect();
-        let sight = Sight {
-            held,
-            carriers,
-            stored,
-            paths: named
-                .iter()
-                .filter_map(|(_, file, _)| file.clone())
-                .collect(),
-            stated: named
-                .iter()
-                .filter(|(.., states)| *states)
-                .filter_map(|(_, file, _)| file.clone())
-                .collect(),
-            is_stated: named.iter().any(|(.., states)| *states),
-        };
+        let sight = self.sight(test, (held, carriers, stored), &named);
         let place = sight.place(origin);
-        let is_mixed = held.is_empty() && is_mixed(&named);
+        let is_unlisted = held.is_empty() && (sight.is_stated || is_mixed(&named));
+        let is_unread = !stored.is_disjoint(&self.unread);
         let mut own = Own {
-            is_gone: place.is_gone,
+            is_gone: !is_unread && sight.is_gone(&named),
             ..Own::default()
         };
         let mut has_nameless = false;
         let mut failing = BTreeSet::new();
         for (entry, file, states) in &named {
             let is_failure = is_failure(entry.outcome);
+            let is_stored = file.as_ref().is_some_and(|file| stored.contains(file));
+            if own.is_gone && !states && !is_stored {
+                own.has_other = true;
+                continue;
+            }
+            // Whether a result here that states nothing can be another test's.
+            let mut is_shared = is_unlisted;
             let is_open = match file {
                 Some(file) => {
                     let is_counted = stored.contains(file) || carriers.contains_key(file);
                     let is_kept = is_failure && is_counted;
-                    if !place.files.contains(file) && !is_kept {
+                    let is_place = place.files.contains(file);
+                    if !is_place && !is_kept {
                         own.has_other = true;
                         continue;
                     }
@@ -311,16 +341,17 @@ impl SourceState {
                     if is_kept {
                         failing.insert(file.clone());
                     }
-                    !states && !is_kept && (is_mixed || place.is_open || sight.is_shared(file))
+                    is_shared |= !is_place || place.is_open || sight.is_shared(file);
+                    !states && !is_kept && is_shared
                 }
-                None if *states => false,
-                None if held.is_empty() => is_mixed,
                 None => {
-                    let count: usize = held.values().map(BTreeSet::len).sum();
-                    self.is_maybe_elsewhere(test)
-                        || (count > 1 && !Self::is_one_file(held, Some(carriers)))
+                    is_shared |= self.is_nameless_shared(test, held, carriers);
+                    !states && is_shared
                 }
             };
+            if is_shared {
+                own.marks.insert(open_mark(entry.path.as_deref()));
+            }
             has_nameless |= file.is_none() && (!is_open || place.files.is_empty());
             own.results.push((entry, is_open));
         }
@@ -330,13 +361,17 @@ impl SourceState {
             place.files
         };
         files.extend(failing);
+        if !own.marks.is_empty() {
+            let cases = self.cases.get(criterion).into_iter().flatten();
+            own.marks.extend(cases.map(|case| id_mark(case)));
+        }
         own.files = (!has_nameless && !files.is_empty()).then_some(files);
         own
     }
 }
 
 /// Whether `path` is `end`, or ends with it at a folder boundary.
-fn ends_with_path(path: &str, end: &str) -> bool {
+pub(crate) fn ends_with_path(path: &str, end: &str) -> bool {
     let before = path.strip_suffix(end);
     before.is_some_and(|before| before.is_empty() || before.ends_with('/'))
 }
@@ -348,7 +383,7 @@ fn climbs(path: &str) -> bool {
 
 /// Whether some of the results that do not state the criterion passed and some were
 /// skipped, and they are not one test in several configurations.
-fn is_mixed(named: &[(&RunEntry, Option<String>, bool)]) -> bool {
+fn is_mixed(named: &[Named<'_>]) -> bool {
     let unstated: Vec<&RunEntry> = named
         .iter()
         .filter(|(.., states)| !states)
@@ -372,6 +407,10 @@ struct Sight<'a> {
     paths: BTreeSet<String>,
     stated: BTreeSet<String>,
     is_stated: bool,
+    /// The files that the results name and that are another test's.
+    of_another: BTreeSet<String>,
+    /// Whether a path fits several files of the repository.
+    is_doubtful: bool,
 }
 
 /// The files whose results are the bound test's.
@@ -382,7 +421,6 @@ struct Place {
     is_open: bool,
     /// The files that still hold the test when the run has no result of it.
     kept: BTreeSet<String>,
-    is_gone: bool,
 }
 
 impl Sight<'_> {
@@ -390,6 +428,25 @@ impl Sight<'_> {
     fn is_shared(&self, file: &str) -> bool {
         let (all, tagged) = (self.held.get(file), self.carriers.get(file));
         all.is_some_and(|all| all.len() > 1 && tagged.is_none_or(|it| it.len() < all.len()))
+    }
+
+    /// Whether no stored file holds the test any more and it did not move: no result is
+    /// known to be its own, or each file that holds the name now has a result of its own
+    /// test beside it.
+    #[implements("FR-030-AC-64")]
+    fn is_gone(&self, named: &[Named<'_>]) -> bool {
+        let is_left = self.stored.iter().any(|file| self.held.contains_key(file));
+        if self.stored.is_empty() || is_left || self.held.is_empty() || !self.carriers.is_empty() {
+            return false;
+        }
+        let is_stored = |file: &Option<String>| {
+            let file = file.as_ref();
+            file.is_some_and(|file| self.stored.contains(file))
+        };
+        let is_own = |(_, file, states): &Named<'_>| *states || is_stored(file);
+        let others = named.iter().filter(|it| !is_own(it));
+        let others: BTreeSet<&String> = others.filter_map(|(_, file, _)| file.as_ref()).collect();
+        !named.iter().any(is_own) || self.held.keys().all(|file| others.contains(file))
     }
 
     fn place(&self, origin: Option<SymbolOrigin>) -> Place {
@@ -428,7 +485,10 @@ impl Sight<'_> {
             };
         }
         let kept: BTreeSet<String> = self.stored.iter().filter(is_held).cloned().collect();
-        let left = gone(&self.paths);
+        let mut left = gone(&self.paths);
+        if !self.stored.is_empty() {
+            left.retain(|file| !self.of_another.contains(file));
+        }
         if !left.is_empty() {
             let count: usize = self.held.values().map(BTreeSet::len).sum();
             let without = self.held.keys().filter(|it| !self.paths.contains(*it));
@@ -441,9 +501,10 @@ impl Sight<'_> {
                 || !kept.is_empty()
                 || without.count() > 1
                 || left.iter().any(is_spelling);
+            let is_unsure = self.is_doubtful || !left.is_disjoint(&self.of_another);
             return Place {
                 files: left,
-                is_open: count > 1 && is_open,
+                is_open: is_unsure || (count > 1 && is_open),
                 ..Place::default()
             };
         }
@@ -453,17 +514,9 @@ impl Sight<'_> {
                 ..Place::default()
             };
         }
-        // The files of a test that once carried the tag were read, and none holds it.
-        if !self.stored.is_empty()
-            && matches!(
-                origin,
-                Some(SymbolOrigin::Tagged | SymbolOrigin::LostTagged)
-            )
-        {
-            return Place {
-                is_gone: self.carriers.is_empty() && !self.paths.is_empty(),
-                ..Place::default()
-            };
+        // No file of the test holds it any more, so the results are another test's.
+        if !self.stored.is_empty() {
+            return Place::default();
         }
         Place {
             is_open: self.paths.len() > 1,

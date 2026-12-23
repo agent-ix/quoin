@@ -15,11 +15,13 @@ use ix_trace_rs::implements;
 use quoin_finding_types::{UnbackedReason, UnbackedTest};
 use quoin_quire_types::{CoverageMatrixRequirement, Obligation};
 
+use crate::adapters::ReportModule;
 use crate::error::EvidenceError;
 use crate::ids::{ObligationId, SuiteId, SymbolId};
 use crate::join::ObligationJoin;
 use crate::origin::{SourceState, count_keeping};
 use crate::paths::{RUNS_DIR, record_path};
+use crate::report_modules::is_same_result;
 use crate::source::EvidenceSource;
 use crate::store::{
     bind, latest_run, open_questions, read_bindings, write_analysis_pair, write_bindings, write_run,
@@ -135,26 +137,32 @@ pub fn record_run_with_analysis_projection<S: EvidenceSource + ?Sized>(
 }
 
 /// `entries` with the repository path of each file that they name, for a run of `suite`
-/// at `timestamp`. A run that the store holds as it was written keeps its paths, so
-/// recording it again is no change.
+/// at `timestamp`. When the store holds that run and `entries` say the same, they keep
+/// the stored paths, so recording it again is no change, wherever the tests are now.
 ///
 /// # Errors
 ///
 /// [`EvidenceError::StoreIo`] when the store cannot be read.
-#[implements("FR-030-AC-59", "FR-033-AC-22")]
+#[implements("FR-030-AC-59", "FR-030-AC-67", "FR-033-AC-22")]
 pub fn entries_with_files<S: EvidenceSource + ?Sized>(
     source: &S,
     (suite, timestamp): (&SuiteId, &str),
     entries: Vec<RunEntry>,
-    modules: &BTreeMap<usize, String>,
+    modules: &BTreeMap<usize, ReportModule>,
     state: &SourceState,
 ) -> Result<Vec<RunEntry>, EvidenceError> {
     let stored = source.read(&record_path(RUNS_DIR, suite, timestamp))?;
     let stored = stored.and_then(|text| serde_json::from_str::<RunRecord>(&text).ok());
-    if stored.is_some_and(|run| run.entries == entries) {
-        return Ok(entries);
+    let is_same = |stored: &[RunEntry]| {
+        let pairs = stored.iter().zip(&entries).enumerate();
+        let mut pairs = pairs.map(|(at, (was, is))| (was, is, modules.get(&at)));
+        stored.len() == entries.len()
+            && pairs.all(|(was, is, module)| is_same_result(was, is, module))
+    };
+    match stored {
+        Some(run) if is_same(&run.entries) => Ok(run.entries),
+        _ => Ok(state.with_files(entries, modules)),
     }
-    Ok(state.with_files(entries, modules))
 }
 
 #[implements("FR-030-AC-46")]

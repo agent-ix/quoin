@@ -10,7 +10,6 @@ use serde::{Deserialize, Serialize};
 
 use super::{Outcome, RunEntry, RunRecord};
 use crate::ids::{ObligationId, SuiteId, SymbolId};
-use crate::results::NO_FILE;
 
 /// Separation facts carried by one evidence relationship.
 ///
@@ -76,6 +75,17 @@ pub enum SymbolOrigin {
     LostTagged,
 }
 
+/// Among the files of a counted binding: a pass or a skip with this path, or without
+/// one, is the test's only when it states the criterion.
+pub(crate) fn open_mark(path: Option<&str>) -> String {
+    format!("?{}", path.unwrap_or_default())
+}
+
+/// Among the files of a counted binding: a result with this id states the criterion.
+pub(crate) fn id_mark(id: &str) -> String {
+    format!("#{id}")
+}
+
 /// One obligation bound to the evidence that discharges it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -92,7 +102,8 @@ pub struct Binding {
     pub origins: BTreeMap<SymbolId, SymbolOrigin>,
     /// The source files, relative to the project root, in which the last recording
     /// found each symbol. In a counted binding they are the files whose results are the
-    /// symbol's, and [`Binding::holds`] reads them.
+    /// symbol's, with the marks of [`open_mark`] and [`id_mark`], and [`Binding::holds`]
+    /// reads them.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub files: BTreeMap<SymbolId, BTreeSet<String>>,
     /// Separation facts, for profile-selected independence checks.
@@ -101,45 +112,46 @@ pub struct Binding {
 }
 
 impl Binding {
-    /// Whether a result of `symbol` with this path belongs to the binding.
+    /// Whether a result of `symbol` with this path and these trace ids belongs to the
+    /// binding.
     ///
-    /// The one question every reader of a counted binding asks. A test of the same
-    /// name in another file is another test.
+    /// The one question every reader of a counted binding asks, of each result by
+    /// itself. A test of the same name in another file is another test, and a result
+    /// that does not say which test ran is not taken for the bound one's.
     #[implements("FR-030-AC-57")]
     #[must_use]
-    pub fn holds(&self, symbol: &str, path: Option<&str>, outcome: Outcome) -> bool {
+    pub fn holds(
+        &self,
+        symbol: &str,
+        path: Option<&str>,
+        outcome: Outcome,
+        trace_ids: Option<&[String]>,
+    ) -> bool {
         let Some(symbol) = self.symbols.iter().find(|own| own.as_str() == symbol) else {
             return false;
         };
         let Some(files) = self.files.get(symbol) else {
             return true;
         };
-        let is_failure = matches!(outcome, Outcome::Fail | Outcome::Error);
-        path.map_or_else(
-            || is_failure || !files.contains(NO_FILE),
-            |path| files.contains(path),
-        )
+        if path.is_some_and(|path| !files.contains(path)) {
+            return false;
+        }
+        let states = |id: &String| *id == self.obligation.as_str() || files.contains(&id_mark(id));
+        matches!(outcome, Outcome::Fail | Outcome::Error)
+            || !files.contains(&open_mark(path))
+            || trace_ids.into_iter().flatten().any(states)
     }
 
     /// The results of `symbol` in `run` that belong to the binding.
-    ///
-    /// When a result without a path states the obligation, one that does not is another
-    /// test's, and only its failure is kept.
     pub fn results<'r>(
         &self,
         symbol: &SymbolId,
         run: &'r RunRecord,
     ) -> impl Iterator<Item = &'r RunEntry> {
         let named = run.entries.iter().filter(move |it| it.symbol == *symbol);
-        let states = |it: &RunEntry| {
-            let mut ids = it.trace_ids.iter().flatten();
-            ids.any(|id| id == self.obligation.as_str())
-        };
-        let is_stated = named.clone().any(|it| it.path.is_none() && states(it));
         named.filter(move |it| {
-            let is_failure = matches!(it.outcome, Outcome::Fail | Outcome::Error);
-            let is_other = is_stated && it.path.is_none() && !is_failure && !states(it);
-            !is_other && self.holds(it.symbol.as_str(), it.path.as_deref(), it.outcome)
+            let ids = it.trace_ids.as_deref();
+            self.holds(it.symbol.as_str(), it.path.as_deref(), it.outcome, ids)
         })
     }
 

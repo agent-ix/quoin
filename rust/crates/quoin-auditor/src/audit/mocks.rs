@@ -206,7 +206,10 @@ pub fn mocked_bindings<'a>(
         // A stand-in in the file of a result that is another test's is that test's.
         let path = injection.path.as_deref();
         let mut in_file = results().filter(|it| path.is_some() && it.path.as_deref() == path);
-        let is_held = |it: &RunEntry| binding.holds(symbol.as_str(), path, it.outcome);
+        let is_held = |it: &RunEntry| {
+            let ids = it.trace_ids.as_deref();
+            binding.holds(symbol.as_str(), path, it.outcome, ids)
+        };
         let is_other = in_file.clone().next().is_some() && !in_file.any(is_held);
         (*symbol == injection.symbol && !is_other)
             || (same_test_symbol(symbol.as_str(), injection.symbol.as_str()) && !is_result())

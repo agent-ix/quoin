@@ -56,7 +56,7 @@ pub struct SourceState {
     /// files that may hold its tag. [`EVERY`] stands for all of them.
     partial: BTreeMap<String, BTreeSet<String>>,
     /// Every unread file.
-    unread: BTreeSet<String>,
+    pub(crate) unread: BTreeSet<String>,
 }
 
 /// What the store holds about one test of a criterion.

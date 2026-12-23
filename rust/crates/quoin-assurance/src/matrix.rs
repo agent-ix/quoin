@@ -89,6 +89,9 @@ pub struct MatrixRunEntry {
     /// The file that the producer named, when it named one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
+    /// The ids that the producer stated, when it stated any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trace_ids: Option<Vec<String>>,
 }
 
 impl From<&RetainedRun> for MatrixRun {
@@ -107,6 +110,7 @@ impl From<&RetainedRun> for MatrixRun {
                     symbol: entry.symbol.as_str().to_owned(),
                     outcome: entry.outcome,
                     path: entry.path.clone(),
+                    trace_ids: entry.trace_ids.clone(),
                 })
                 .collect(),
         }
@@ -944,7 +948,8 @@ fn selected_run(binding: &Binding, runs: &[MatrixRun]) -> Option<RunIdentity> {
 }
 
 fn is_bound(binding: &Binding, entry: &MatrixRunEntry) -> bool {
-    binding.holds(&entry.symbol, entry.path.as_deref(), entry.outcome)
+    let ids = entry.trace_ids.as_deref();
+    binding.holds(&entry.symbol, entry.path.as_deref(), entry.outcome, ids)
 }
 
 /// The index of the newest run of the binding's suite that holds an entry the

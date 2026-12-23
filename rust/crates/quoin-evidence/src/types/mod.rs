@@ -14,7 +14,7 @@
 //! store already holds and break NFR-025.
 
 mod assurance;
-mod binding;
+pub(crate) mod binding;
 mod independence;
 mod mock;
 mod run;

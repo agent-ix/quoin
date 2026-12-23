@@ -15,7 +15,7 @@ use std::sync::LazyLock;
 use ix_trace_rs::implements;
 use regex::Regex;
 
-use super::AdapterResult;
+use super::{AdapterResult, ReportModule};
 use crate::error::EvidenceError;
 use crate::types::{Outcome, RunEntry};
 
@@ -216,6 +216,8 @@ pub fn parse_junit_for_tool(raw: &str, tool: &str) -> Result<AdapterResult, Evid
     let pytest = is_pytest(tool);
     let mut entries: Vec<RunEntry> = Vec::new();
     let mut modules = BTreeMap::new();
+    // One `<testsuite>` is one run of pytest. A name in a comment only parts a run.
+    let (mut run, mut seen) = (0, 0);
     for capture in TESTCASE.captures_iter(raw) {
         let attrs = capture
             .get(1)
@@ -236,7 +238,21 @@ pub fn parse_junit_for_tool(raw: &str, tool: &str) -> Result<AdapterResult, Evid
         entry.path = attrs.get("file").cloned();
         entry.trace_ids = trace_ids(body);
         if pytest && entry.path.is_none() {
+            let start = capture.get(0).map_or(seen, |case| case.start());
+            let before = raw.get(seen..start).unwrap_or_default();
+            let suites = before
+                .match_indices("<testsuite")
+                .map(|(at, tag)| at + tag.len());
+            run += suites
+                .filter(|end| {
+                    before
+                        .get(*end..)
+                        .is_some_and(|rest| !rest.starts_with('s'))
+                })
+                .count();
+            seen = start;
             let module = pytest_module(classname, name);
+            let module = module.map(|file| ReportModule { file, run });
             modules.extend(module.map(|module| (entries.len(), module)));
         }
         entries.push(entry);

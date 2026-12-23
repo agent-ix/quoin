@@ -342,13 +342,12 @@ pub fn count_stored(
     // Qualification judges the stored tests only: a trace id of a run does not
     // answer a question that the recording left open (FR-276-AC-20).
     let stored = count(bindings.clone(), &runs, &source).bindings;
-    let mut open = Vec::new();
+    let mut known = BTreeSet::new();
+    collect_ids(&field(coverage, "obligations")?, &mut known);
     if with_trace_ids {
-        let mut known = BTreeSet::new();
-        collect_ids(&field(coverage, "obligations")?, &mut known);
         bindings = trace_bindings(bindings, &runs, &known);
-        open = open_tests(&bindings, &runs, &source, &known);
     }
+    let open = open_tests(&bindings, &runs, &source, &known);
     let mut counted = count(bindings, &runs, &source);
     counted.unbacked.extend(open);
     counted.unbacked.sort();
