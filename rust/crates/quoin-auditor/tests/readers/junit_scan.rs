@@ -94,6 +94,8 @@ pub(crate) struct Seen {
     /// The same without the marks of findings F1 and F2 on PLAT-2548.
     stated_before: Vec<Outcome>,
     has_unknown_word: bool,
+    /// A mark that this version does not know and that may state another result.
+    has_strange_mark: bool,
     is_decided: bool,
 }
 
@@ -127,13 +129,14 @@ impl Seen {
                         seen.say(outcome, true);
                     }
                 }
-                _ => {}
+                _ => seen.has_strange_mark |= is_strange(name, value.trim()),
             }
         }
         seen
     }
 
-    fn element(&mut self, name: &str) {
+    /// An element in the case; `is_child` when no other element is around it.
+    fn element(&mut self, name: &str, is_child: bool) {
         let (outcome, is_open) = match name {
             "error" => (Outcome::Error, false),
             "failure" => (Outcome::Fail, false),
@@ -141,10 +144,46 @@ impl Seen {
             "rerunError" => (Outcome::Error, true),
             "rerunFailure" => (Outcome::Fail, true),
             "aborted" | "warning" => (Outcome::Skip, true),
-            _ => return,
+            "flakyFailure" | "flakyError" | "system-out" | "system-err" | "properties"
+            | "property" => return,
+            _ => {
+                self.has_strange_mark |= is_child;
+                return;
+            }
         };
         self.is_decided = true;
         self.say(outcome, is_open);
+    }
+}
+
+/// "A mark that Quoin does not know does not pass in silence": an attribute that
+/// may state another result.
+fn is_strange(name: &str, value: &str) -> bool {
+    const NAMES: [&str; 10] = [
+        "name",
+        "classname",
+        "class",
+        "file",
+        "group",
+        "type_param",
+        "value_param",
+        "displayname",
+        "parameters",
+        "uniqueid",
+    ];
+    let name = name.to_ascii_lowercase();
+    let value = value.to_ascii_lowercase();
+    let is_number = value.parse::<f64>().is_ok();
+    let is_no = matches!(value.as_str(), "false" | "no");
+    match of_word(&name) {
+        Some(Outcome::Pass) => is_no,
+        Some(_) => !is_no && !value.is_empty() && !is_number,
+        None if name == "executed" => is_no,
+        None => {
+            !NAMES.contains(&name.as_str())
+                && !is_number
+                && of_word(&value).is_some_and(|outcome| outcome != Outcome::Pass)
+        }
     }
 }
 
@@ -157,6 +196,8 @@ fn worst(stated: &[Outcome]) -> Outcome {
 pub(crate) fn scan(text: &str) -> Vec<Seen> {
     let mut cases: Vec<Seen> = Vec::new();
     let mut is_inside = false;
+    // The elements that are open inside the case.
+    let mut depth = 0_usize;
     let mut rest = text;
     while let Some(at) = rest.find('<') {
         rest = &rest[at + 1..];
@@ -180,15 +221,17 @@ pub(crate) fn scan(text: &str) -> Vec<Seen> {
         let local = name.split_once(':').map_or(name, |(_, local)| local);
         match (is_end, local) {
             (true, "testcase") => is_inside = false,
-            (true, _) => {}
+            (true, _) => depth = depth.saturating_sub(1),
             (false, "testcase") => {
                 cases.push(Seen::new(&read_attributes(attributes)));
                 is_inside = !is_empty;
+                depth = 0;
             }
             (false, _) => {
                 if let (true, Some(case)) = (is_inside, cases.last_mut()) {
-                    case.element(local);
+                    case.element(local, depth == 0);
                 }
+                depth += usize::from(!is_empty);
             }
         }
     }
@@ -250,21 +293,22 @@ fn decode(text: &str) -> String {
     decoded
 }
 
-type Entries = Vec<(String, Outcome)>;
+/// The entries, and whether something was said about the report.
+type Entries = (Vec<(String, Outcome)>, bool);
 
 fn read(text: &str, tool: &str) -> Result<Entries, String> {
     let read = parse_junit_for_tool(text, tool).map_err(|error| error.to_string())?;
+    let has_warning = !read.warnings.is_empty();
     let entries = read.entries.into_iter();
-    Ok(entries
-        .map(|entry| (entry.symbol.as_str().to_owned(), entry.outcome))
-        .collect())
+    let entries = entries.map(|entry| (entry.symbol.as_str().to_owned(), entry.outcome));
+    Ok((entries.collect(), has_warning))
 }
 
 /// Hold what is read from `text`, and from its first `cut` bytes, against the
 /// scan of the whole.
 pub(crate) fn check(text: &str, tool: &str, cut: usize) -> Checked {
     let mut checked = Checked::default();
-    let entries = match read(text, tool) {
+    let (entries, has_warning) = match read(text, tool) {
         Ok(entries) => entries,
         Err(reason) => {
             checked.has("refused");
@@ -297,7 +341,14 @@ pub(crate) fn check(text: &str, tool: &str, cut: usize) -> Checked {
         .rev()
         .find(|&at| text.is_char_boundary(at));
     let start = &text[..end.unwrap_or(0)];
-    let of_start = read(start, tool);
+    let of_start = read(start, tool).map(|(entries, _)| entries);
+    let passes_strangely =
+        |case: &Seen| case.has_strange_mark && case.outcome() == Some(Outcome::Pass);
+    if !has_warning && outcomes == stated && seen.iter().any(passes_strangely) {
+        checked.ticket("PLAT-2548", "strange mark without a warning");
+        checked.broken = Some(format!("a strange mark passes in silence in {text}"));
+        return checked;
+    }
     checked.broken = if outcomes != stated {
         Some(format!("stored {outcomes:?}\nstated {stated:?}\nin {text}"))
     } else if let Some(((symbol, _), case)) = misnamed {

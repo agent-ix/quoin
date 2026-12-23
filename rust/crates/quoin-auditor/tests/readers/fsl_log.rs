@@ -49,7 +49,6 @@ pub(crate) fn check(bytes: &[u8]) -> Checked {
     let end = r#"{"end":true}"#.to_owned();
     let is_empty = log.is_empty();
     match spoiled {
-        1 => {}
         2 => log.push(end.clone()),
         3 if !is_empty => log.insert(0, end.clone()),
         4 => log.push(observation(log.len() + 1, "health")),
@@ -57,7 +56,7 @@ pub(crate) fn check(bytes: &[u8]) -> Checked {
         6 => log.push("{\"observation\":".to_owned()),
         _ => {}
     }
-    // The log's end marker.
+    // The log's end marker, which case 1 leaves out.
     if spoiled != 1 {
         log.push(end);
     }
@@ -96,7 +95,7 @@ pub(crate) fn check(bytes: &[u8]) -> Checked {
         (entries.collect(), pending.map(|it| it.symbol).collect())
     });
     let document = format!("{output}\nand the log\n{log}");
-    checked.compare(&document, read, is_whole.then_some(&want));
+    checked.compare(&document, &read, is_whole.then_some(&want));
     checked
 }
 

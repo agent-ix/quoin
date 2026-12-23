@@ -67,7 +67,7 @@ pub(crate) fn check_entries(bytes: &[u8]) -> Checked {
             entries.map(|entry| (entry.symbol.as_str().to_owned(), entry.outcome, entry.path));
         entries.collect::<Vec<_>>()
     });
-    checked.compare(&text, read, (!must_refuse).then_some(&want));
+    checked.compare(&text, &read, (!must_refuse).then_some(&want));
     checked
 }
 
@@ -142,6 +142,6 @@ pub(crate) fn check_bindings(bytes: &[u8]) -> Checked {
             .map_err(|error| error.to_string())?;
         serde_json::from_str::<Value>(&written.unwrap_or_default()).map_err(|it| it.to_string())
     });
-    checked.compare(&text, read, (!must_refuse).then_some(&graph));
+    checked.compare(&text, &read, (!must_refuse).then_some(&graph));
     checked
 }

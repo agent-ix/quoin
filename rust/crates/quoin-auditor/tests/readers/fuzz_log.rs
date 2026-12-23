@@ -94,6 +94,6 @@ pub(crate) fn check(bytes: &[u8]) -> Checked {
         let rules = result.findings.into_iter().map(|finding| finding.rule_id);
         rules.collect::<Vec<_>>()
     });
-    checked.compare(&text, read, (!must_refuse).then_some(&findings));
+    checked.compare(&text, &read, (!must_refuse).then_some(&findings));
     checked
 }

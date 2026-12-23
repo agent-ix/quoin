@@ -34,7 +34,7 @@ pub(crate) fn check(bytes: &[u8]) -> Checked {
         });
         components.collect::<Vec<Component>>()
     });
-    checked.compare(&text, read, Some(&want));
+    checked.compare(&text, &read, Some(&want));
     checked
 }
 

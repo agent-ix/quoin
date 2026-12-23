@@ -83,7 +83,7 @@ pub(crate) fn check(bytes: &[u8]) -> Checked {
         });
         (found.collect(), result.rules_evaluated)
     });
-    checked.compare(&text, read, (!must_refuse).then_some(&want));
+    checked.compare(&text, &read, (!must_refuse).then_some(&want));
     checked
 }
 

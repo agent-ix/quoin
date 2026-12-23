@@ -84,10 +84,13 @@ fn holds_with(check: Check, what: &'static str) {
     });
 }
 
-/// The regular expressions that this reader used before PLAT-2548 fail on most
-/// of these reports.
-#[trace("FR-033-AC-16")]
-#[ignore = "PLAT-2548: the report is read with regular expressions"]
+#[trace(
+    "FR-033-AC-16",
+    "FR-033-AC-18",
+    "FR-033-AC-19",
+    "FR-033-AC-20",
+    "FR-033-AC-21"
+)]
 #[test]
 fn a_junit_report_is_read_whole_or_refused() {
     holds(
@@ -140,9 +143,41 @@ fn the_scan_of_a_junit_report_finds_the_cases_that_were_written() {
     }
 }
 
+/// The reports that real tools wrote, whole and cut at many places.
+#[trace("FR-033-AC-18", "FR-033-AC-19")]
+#[test]
+fn the_reports_of_real_tools_hold_against_the_scan() {
+    let folder = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../quoin-evidence/tests/fixtures/junit"
+    );
+    let mut count = 0;
+    for file in std::fs::read_dir(folder).expect("the reports of the adapter tests") {
+        let path = file.expect("a file").path();
+        if path.extension().is_none_or(|it| it != "xml") {
+            continue;
+        }
+        count += 1;
+        let text = std::fs::read_to_string(&path).expect("UTF-8");
+        for part in 0..64 {
+            for tool in ["pytest 9.2.0", "another 1.0"] {
+                let checked = junit_scan::check(&text, tool, text.len() * part / 64);
+                assert!(checked.has.contains("accepted"), "{}", path.display());
+                assert_eq!(checked.broken, None, "{}", path.display());
+            }
+        }
+    }
+    assert!(count >= 6, "only {count} reports");
+}
+
 /// The same reports, judged by the scan as the fuzz target judges any text.
-#[trace("FR-033-AC-16")]
-#[ignore = "PLAT-2548: the report is read with regular expressions"]
+#[trace(
+    "FR-033-AC-16",
+    "FR-033-AC-18",
+    "FR-033-AC-19",
+    "FR-033-AC-20",
+    "FR-033-AC-21"
+)]
 #[test]
 fn a_junit_report_holds_against_the_scan_of_its_text() {
     let check: Check = |bytes| {
@@ -163,7 +198,7 @@ macro_rules! open {
 }
 
 open! {
-    #[trace("FR-033-AC-5")]
+    #[trace("FR-033-AC-20")]
     #[ignore = "PLAT-2548, findings F1 and F2: such a case is stored as a pass"]
     a_case_that_did_not_run_or_failed_again_is_no_pass: junit::check, "mark of F1 or F2";
 

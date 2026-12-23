@@ -69,11 +69,11 @@ impl Checked {
     pub(crate) fn compare<T: PartialEq + std::fmt::Debug>(
         &mut self,
         document: &str,
-        got: Result<T, String>,
+        got: &Result<T, String>,
         want: Option<&T>,
     ) {
         self.has(if want.is_some() { "sound" } else { "to refuse" });
-        let broken = match (&got, want) {
+        let broken = match (got, want) {
             (Ok(got), Some(want)) => got != want,
             (Err(_), None) => false,
             _ => true,

@@ -4,6 +4,8 @@
 //! those cases, each once with its own name and outcome, or the report is
 //! refused (FR-033-AC-18 to AC-21, AC-16; FR-120-AC-1, AC-3).
 
+use std::fmt::Write as _;
+
 use quoin_evidence::Outcome;
 use quoin_evidence::adapters::parse_junit_for_tool;
 
@@ -54,7 +56,7 @@ const fn refused(attributes: &'static str) -> Mark {
     }
 }
 
-static MARKS: [Mark; 40] = [
+static MARKS: [Mark; 43] = [
     mark("", "", Outcome::Pass),
     mark("", "<failure/>", Outcome::Fail),
     mark("", "<error/>", Outcome::Error),
@@ -110,6 +112,10 @@ static MARKS: [Mark; 40] = [
         )
     },
     mark("", "<failure/><rerunFailure/>", Outcome::Fail),
+    // Unknown to Quoin: a pass, of which `junit_scan` wants a warning.
+    mark("", "<verdict>bad</verdict>", Outcome::Pass),
+    mark(" executed=\"false\"", "", Outcome::Pass),
+    mark(" state=\"failed\"", "", Outcome::Pass),
     open("", "<failure/><rerunError/>", Outcome::Error),
     open("", "<rerunFailure/>", Outcome::Fail),
     open("", "<rerunError>again</rerunError>", Outcome::Error),
@@ -154,7 +160,7 @@ pub(crate) fn check(bytes: &[u8]) -> Checked {
         });
         entries.collect::<Vec<_>>()
     });
-    checked.compare(&report.text, read, report.cases.as_ref());
+    checked.compare(&report.text, &read, report.cases.as_ref());
     checked
 }
 
@@ -212,11 +218,11 @@ pub(crate) fn report(bytes: &[u8]) -> Report {
 
 impl Writer<'_> {
     fn start(&mut self, element: &str) {
-        self.text += &format!("<{}{element}", self.prefix);
+        let _ = write!(self.text, "<{}{element}", self.prefix);
     }
 
     fn end(&mut self, element: &str) {
-        self.text += &format!("</{}{element}>", self.prefix);
+        let _ = write!(self.text, "</{}{element}>", self.prefix);
     }
 
     fn document(&mut self) {
@@ -376,18 +382,17 @@ impl Writer<'_> {
             self.body(mark.body);
             self.end("testcase");
         }
-        match mark.outcome {
-            Some(outcome) => self.cases.push(Case {
+        if let Some(outcome) = mark.outcome {
+            self.cases.push(Case {
                 symbol,
                 outcome,
                 file: file.map(str::to_owned),
                 traces: (!traces.is_empty())
                     .then(|| traces.iter().map(|&id| id.to_owned()).collect()),
-            }),
-            None => {
-                self.checked.has("unknown word");
-                self.must_refuse = true;
-            }
+            });
+        } else {
+            self.checked.has("unknown word");
+            self.must_refuse = true;
         }
         mark.shows_failure
     }
@@ -415,7 +420,7 @@ impl Writer<'_> {
         let listed = traces.join(",");
         if self.choices.one_in(4) {
             self.checked.has("property with text");
-            self.text += &format!("><![CDATA[{listed}]]>");
+            let _ = write!(self.text, "><![CDATA[{listed}]]>");
             self.end("property");
         } else {
             self.attribute("value", &listed);
@@ -437,11 +442,11 @@ impl Writer<'_> {
                 '"' if quote == '"' => written += "&quot;",
                 '\'' if quote == '\'' => written += "&apos;",
                 _ if is_referenced && at == 0 => {
-                    written += &format!("&#x{:x};", u32::from(letter));
+                    let _ = write!(written, "&#x{:x};", u32::from(letter));
                 }
                 _ => written.push(letter),
             }
         }
-        self.text += &format!(" {name}={quote}{written}{quote}");
+        let _ = write!(self.text, " {name}={quote}{written}{quote}");
     }
 }
