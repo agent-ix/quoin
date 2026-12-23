@@ -15,7 +15,11 @@ use quoin_core::runtime::dispatch;
 /// Invoke a core operation through the retained runtime.
 #[implements("FR-029-AC-18")]
 pub(crate) fn invoke(operation: &str, request: &serde_json::Value) -> Result<Response, String> {
-    settle_dispatch(operation, dispatch(operation, request, &settings()))
+    settle_dispatch(
+        operation,
+        request,
+        dispatch(operation, request, &settings()),
+    )
 }
 
 #[cfg(test)]

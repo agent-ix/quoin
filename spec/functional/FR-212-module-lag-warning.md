@@ -22,6 +22,11 @@ running CLI's pins. `quoin module doctor` and `quoin catalog validate` SHALL
 warn for each default module that is installed at a release other than, and not
 newer than, the release the running CLI pins.
 
+A module that is not there at all is a different problem: Quoin then does not know
+the requirements or rules that the module defines. `quoin module doctor` SHALL
+report each default module that is missing, and each recorded module whose files
+are gone, and fail.
+
 ## Inputs
 
 - The committed default-module manifest and the install registry.
@@ -31,7 +36,10 @@ newer than, the release the running CLI pins.
 - One warning diagnostic per such module, naming the module, its installed ref
   and its pinned ref, and stating the command that installs the pinned release:
   `quoin module ensure-defaults`.
-- Warnings never change an exit status.
+- One error diagnostic per missing module, naming the module, whether it is not
+  installed, its folder is gone or it cannot be read, and the repair command.
+- Warnings never change an exit status. A missing module makes
+  `quoin module doctor` exit 1.
 
 ## Behavior
 
@@ -43,7 +51,7 @@ newer than, the release the running CLI pins.
   branch, for example) and differs from the pin, the warning says the module is
   not at the pinned release.
 - A module that is not installed, or is installed at the pinned or a newer
-  release, is not reported.
+  release, is not reported as lagging.
 - `quoin module ensure-defaults` SHALL re-resolve each installed default module
   whose ref is older than or incomparable with its pin, leaving modules at the
   pin or at a newer semantic version unchanged.
@@ -51,6 +59,23 @@ newer than, the release the running CLI pins.
 - `quoin module doctor` SHALL print one summary line stating how many installed
   modules were warned about.
 - `quoin module doctor` SHALL exit zero when the only findings are warnings.
+- A module is missing for `quoin module doctor` when no `manifest.yaml` is in the
+  folder that the install registry records for it, when the engine cannot read the
+  module there, or, for an enabled default module, when the registry does not record
+  it. A module of that name that the engine loads from its search path is not missing.
+- The repair command is `quoin module ensure-defaults` for a default module and
+  `quoin module install` for another one. For a recorded module whose files are
+  gone, the diagnostic SHALL also name `quoin module remove <name>`, for a person
+  who does not want the module. For a module that cannot be read, the repair starts with
+  `quoin module remove <name>`, because an install leaves files that are there as they are.
+- A default module that a person removed on purpose is still reported, because the
+  command compares the install with the whole default set. For a default module that is
+  not recorded, the diagnostic SHALL say that exit status 1 is then expected, and that
+  other modules can depend on the removed one. What an audit does without it is in
+  [FR-283](./FR-283-refuse-a-strict-audit-that-cannot-see-the-requirements.md).
+- The command SHALL look at the config root of
+  [FR-004](./FR-004-resolve-config-root.md), as the engine does. A repair command SHALL
+  name that root when `--config-root`, `IX_CONFIG_ROOT` or `IX_HOME` selected it.
 - `quoin catalog validate` SHALL print the warnings and keep the exit status it
   has without them.
 - When the lag check fails after the catalog loads,
@@ -69,6 +94,12 @@ newer than, the release the running CLI pins.
 | FR-212-AC-6 | `quoin catalog validate` prints the warnings and exits zero when the catalog is valid                                                                        | Test         |
 | FR-212-AC-7 | When the lag check fails after the catalog loads, the check yields a warning diagnostic in place of the lag warnings and does not change the exit status of `quoin catalog validate` | Test         |
 | FR-212-AC-8 | `quoin module ensure-defaults` updates an installed default module whose ref is older than or incomparable with its pin, leaves an at-pin or newer semantic release untouched, and a second call performs no further resolution. | Test |
+| FR-212-AC-9 | When the folder of a recorded default module is gone, `quoin module doctor` exits 1, and its diagnostic names the module, the folder, `quoin module ensure-defaults` and `quoin module remove`. | Test |
+| FR-212-AC-10 | When an enabled default module is not recorded, `quoin module doctor` exits 1 and its diagnostic says that the module is not installed and names `quoin module ensure-defaults`. It also says that exit code 1 is expected when the module was removed on purpose, and that other modules can depend on it. It makes no promise about other commands. | Test |
+| FR-212-AC-11 | A recorded module that is not a default one and whose folder is gone is reported in the same way, with `quoin module install` as the repair. | Test |
+| FR-212-AC-12 | A default module that the engine finds in `IX_FILAMENT_MODULES_PATH` is not missing. | Test |
+| FR-212-AC-13 | A recorded module whose `manifest.yaml` cannot be read makes `quoin module doctor` exit 1, and its diagnostic names the module, the folder and `quoin module remove` as the first step of the repair. | Test |
+| FR-212-AC-14 | With `--config-root`, `quoin module doctor` checks the modules of that root, and the repair commands of the missing-module and the lag diagnostics name it. | Test |
 
 ## Dependencies
 

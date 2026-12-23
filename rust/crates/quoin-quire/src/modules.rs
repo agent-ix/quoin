@@ -22,6 +22,7 @@
 //! decides what to show.
 
 use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 
 use aho_corasick::AhoCorasick;
 use ix_trace_rs::implements;
@@ -97,13 +98,26 @@ pub enum ModuleSelection {
     Closed(Vec<ModuleRoot>),
     /// The module rooted at the scope itself, when `<scope>/manifest.yaml`
     /// exists; otherwise ambient discovery.
-    ScopeOrAmbient,
-    /// Ambient discovery only (`IX_FILAMENT_MODULES_PATH`, then the default
-    /// install root).
-    Ambient,
+    ///
+    /// Carries the config root as [`Self::Ambient`] does.
+    ScopeOrAmbient(Option<PathBuf>),
+    /// Ambient discovery only: the roots of `IX_FILAMENT_MODULES_PATH` and
+    /// `IX_SCHEMA_PATH`, then the modules installed below the config root that the
+    /// caller chose (FR-004), or below the engine's own default without one.
+    Ambient(Option<PathBuf>),
 }
 
 impl ModuleSelection {
+    /// Whether the engine finds the modules of this scope by itself.
+    #[must_use]
+    pub fn is_ambient(&self, scope: &ScopeRoot) -> bool {
+        match self {
+            Self::Closed(_) => false,
+            Self::ScopeOrAmbient(_) => !scope.as_path().join("manifest.yaml").is_file(),
+            Self::Ambient(_) => true,
+        }
+    }
+
     /// Load the registry this selection names, collecting its notices.
     ///
     /// # Errors
@@ -115,7 +129,7 @@ impl ModuleSelection {
     pub fn resolve(&self, scope: &ScopeRoot, notices: &mut Vec<Notice>) -> Result<Registry> {
         let registry = match self {
             Self::Closed(roots) => {
-                let paths: Vec<&std::path::Path> = roots.iter().map(ModuleRoot::as_path).collect();
+                let paths: Vec<&Path> = roots.iter().map(ModuleRoot::as_path).collect();
                 let registry =
                     Registry::load_module_set(&paths).map_err(|error| Error::ModuleLoad {
                         // The root that fails alone is the one to name; a set
@@ -143,7 +157,7 @@ impl ModuleSelection {
                 }
                 registry
             }
-            Self::ScopeOrAmbient if scope.as_path().join("manifest.yaml").is_file() => {
+            Self::ScopeOrAmbient(_) if !self.is_ambient(scope) => {
                 let root = scope.as_path();
                 let registry = Registry::load_module(root).map_err(|error| Error::ModuleLoad {
                     path: root.to_path_buf(),
@@ -160,8 +174,12 @@ impl ModuleSelection {
                 }
                 registry
             }
-            Self::ScopeOrAmbient | Self::Ambient => {
-                Registry::from_env().map_err(|error| Error::ModuleLoad {
+            Self::ScopeOrAmbient(home) | Self::Ambient(home) => {
+                let registry = home.as_deref().map_or_else(Registry::from_env, |home| {
+                    let roots = search_roots(home);
+                    Registry::load_from(&roots.iter().map(PathBuf::as_path).collect::<Vec<_>>())
+                });
+                registry.map_err(|error| Error::ModuleLoad {
                     path: scope.as_path().to_path_buf(),
                     reason: error.to_string(),
                 })?
@@ -180,6 +198,20 @@ impl ModuleSelection {
         }
         Ok(registry)
     }
+}
+
+/// Where [`Registry::from_env`] looks for modules, with this config root in place of
+/// `IX_HOME`.
+#[implements("FR-004-AC-5")]
+fn search_roots(home: &Path) -> Vec<PathBuf> {
+    let mut roots: Vec<PathBuf> = ["IX_FILAMENT_MODULES_PATH", "IX_SCHEMA_PATH"]
+        .into_iter()
+        .filter_map(std::env::var_os)
+        .flat_map(|value| std::env::split_paths(&value).collect::<Vec<_>>())
+        .filter(|root| !root.as_os_str().is_empty())
+        .collect();
+    roots.push(home.join("filament").join("modules"));
+    roots
 }
 
 /// Refuse when any traceability declaration of the selected modules was

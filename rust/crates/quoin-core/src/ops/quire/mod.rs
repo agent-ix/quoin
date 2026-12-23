@@ -196,6 +196,7 @@ fn coverage_payload(
             .collect(),
         source_symbols: outcome.source_symbols.clone(),
         unreadable_sources: outcome.unread.clone(),
+        recognition: outcome.recognition.clone(),
         carried_vocabulary: report.carried_vocabulary.clone(),
         formalization_identities: include_formalization_identities.then(|| {
             report
@@ -307,6 +308,7 @@ pub fn design_matrix(
             coverage_matrix,
             source_symbols: outcome.source_symbols,
             unreadable_sources: outcome.unread,
+            recognition: outcome.recognition,
             design_matrix_errors,
             parented_target_groups,
             carried_vocabulary: outcome.report.carried_vocabulary,

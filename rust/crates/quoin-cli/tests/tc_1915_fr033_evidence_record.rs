@@ -210,7 +210,7 @@ fn tc_1915_malformed_conformance_row_after_valid_row_writes_no_run_or_binding() 
 fn tc_fr277_fsl_monitor_records_a_summary_only_with_its_complete_log() {
     let fixture = Fixture::new();
     let summary = r#"{"clauses":[{"basis":"closed-scope","category":"success","clause":"Audited","disposition":{"category":"success","stage":"evaluate"},"settled":false,"settlement":{"step":"1","trigger":"finish"}}],"format":"filament.monitor-summary/1","records":2,"refused":0}"#;
-    let observation = r#"{"observation":{"sample":{"kind":{"integer":"2"},"actor":{"kind":"string","text":""},"item":{"kind":"string","text":""},"action":{"kind":"string","text":""},"classification":{"kind":"string","text":""}}},"stamp":"0"}"#;
+    let observation = r#"{"observation":{"sample":{"kind":{"integer":"0"},"actor":{"kind":"string","text":""},"item":{"kind":"string","text":""},"action":{"kind":"string","text":""},"classification":{"kind":"string","text":""}}},"stamp":"0"}"#;
     let log = fixture.home.path().join("records.jsonl");
     let extra = [
         "--log",
@@ -249,6 +249,98 @@ fn tc_fr277_fsl_monitor_records_a_summary_only_with_its_complete_log() {
             "traceIds": ["FR-001-AC-1"]
         }])
     );
+}
+
+/// `fsl` answers `success` for a log in which nothing was accessed. The run is
+/// kept as a skip that binds nothing, and the command says so and exits 1.
+/// Provenance: PLAT-2609
+#[trace("FR-277-AC-10")]
+#[test]
+fn tc_2609_a_monitored_log_without_an_access_binds_nothing_and_exits_1() {
+    let observation = |kind: &str| {
+        format!(
+            r#"{{"observation":{{"sample":{{"kind":{{"integer":"{kind}"}},"actor":{{"kind":"string","text":""}},"item":{{"kind":"string","text":""}},"action":{{"kind":"string","text":""}},"classification":{{"kind":"string","text":""}}}}}},"stamp":"0"}}"#
+        )
+    };
+    let end = "{\"end\":true}\n";
+    for (log_text, records, outcome, status) in [
+        (end.to_owned(), 1, "skip", 1),
+        (format!("{}\n{end}", observation("1")), 2, "skip", 1),
+        (format!("{}\n{end}", observation("2")), 2, "skip", 1),
+        (format!("{}\n{end}", observation("0")), 2, "pass", 0),
+    ] {
+        let fixture = Fixture::new();
+        let log = fixture.home.path().join("records.jsonl");
+        fs::write(&log, &log_text).expect("observation log");
+        let summary = format!(
+            r#"{{"clauses":[{{"basis":"closed-scope","category":"success","clause":"Audited","disposition":{{"category":"success","stage":"evaluate"}},"settled":false,"settlement":{{"step":"1","trigger":"finish"}}}}],"format":"filament.monitor-summary/1","records":{records},"refused":0}}"#
+        );
+        let output = fixture.record_with(
+            Some("fsl-monitor"),
+            "fsl monitor 0.3.1",
+            &summary,
+            "SUITE-MONITOR",
+            &[
+                "--log",
+                log.to_str().expect("UTF-8 log path"),
+                "--discharges",
+                "FR-001-AC-1",
+            ],
+        );
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(status), "{log_text}: {stderr}");
+        assert_eq!(
+            stderr.contains("nothing observed"),
+            outcome == "skip",
+            "{log_text}: {stderr}"
+        );
+        assert_eq!(
+            fixture.stored_run(&output)["entries"],
+            serde_json::json!([{
+                "symbol": "fsl-monitor:Audited",
+                "outcome": outcome,
+                "traceIds": ["FR-001-AC-1"]
+            }])
+        );
+        let payload: Value = serde_json::from_slice(&output.stdout).expect("JSON response");
+        let bound = if outcome == "pass" {
+            serde_json::json!(["FR-001-AC-1"])
+        } else {
+            serde_json::json!([])
+        };
+        assert_eq!(payload["bound"], bound, "{log_text}");
+    }
+}
+
+/// Neither line takes the place of the other: the log holds no access, and no
+/// requirement states the criterion that the clause was to discharge.
+/// Provenance: PLAT-2609
+#[trace("FR-277-AC-10", "FR-030-AC-32", "FR-030-AC-33")]
+#[test]
+fn tc_2609_an_unknown_criterion_and_a_log_without_an_access_are_both_named() {
+    let fixture = Fixture::new();
+    let log = fixture.home.path().join("records.jsonl");
+    fs::write(&log, "{\"end\":true}\n").expect("observation log");
+    let output = fixture.record_with(
+        Some("fsl-monitor"),
+        "fsl monitor 0.3.1",
+        r#"{"clauses":[{"basis":"closed-scope","category":"success","clause":"Audited","disposition":{"category":"success","stage":"evaluate"},"settled":false,"settlement":{"step":"1","trigger":"finish"}}],"format":"filament.monitor-summary/1","records":1,"refused":0}"#,
+        "SUITE-MONITOR",
+        &[
+            "--log",
+            log.to_str().expect("UTF-8 log path"),
+            "--discharges",
+            "FR-404-AC-1",
+        ],
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    assert!(
+        stderr.contains("unmatched trace ids: FR-404-AC-1"),
+        "{stderr}"
+    );
+    assert!(stderr.contains("nothing observed"), "{stderr}");
+    assert!(!stderr.contains("no entry carries a trace id"), "{stderr}");
 }
 
 #[trace("FR-033-AC-19")]
