@@ -211,6 +211,30 @@ fn errors_that_only_the_root_declares_are_recorded_with_a_warning() {
     }
 }
 
+#[trace("FR-033-AC-21")]
+#[test]
+fn a_case_without_a_verdict_is_expected_among_the_cases_that_did_not_run() {
+    let warned = "<testcase name='w'><warning/></testcase>";
+    // PHPUnit 8 and 9 count it under `warnings` and not under `skipped`.
+    let phpunit = suite("tests='1' warnings='1' failures='0' skipped='0'", warned);
+    assert_eq!(warnings(&phpunit), Vec::<String>::new());
+    for (counts, notice) in [
+        (
+            "skipped='0'",
+            "declares 0 skipped and disabled but lists 2; every listed case is recorded",
+        ),
+        (
+            "warnings='1' skipped='0'",
+            "declares 1 skipped, disabled and warnings but lists 2; every listed case is recorded",
+        ),
+    ] {
+        assert_eq!(
+            warnings(&suite(counts, &warned.repeat(2))),
+            [format!("junit: line 1, column 1: <testsuite> {notice}")]
+        );
+    }
+}
+
 #[trace("FR-033-AC-20", "FR-033-AC-21")]
 #[test]
 fn a_doubtful_pass_is_listed_first_and_no_other_warning_hides_it() {

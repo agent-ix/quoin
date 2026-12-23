@@ -153,6 +153,7 @@ mod tests {
         assert_eq!(qualified_name("a.b.tc001", "tc001"), "a::b::tc001");
         assert_eq!(qualified_name("a::tc001", "tc001"), "a::tc001");
         assert_eq!(qualified_name("a.b", "tc001"), "a::b::tc001");
+        assert_eq!(qualified_name("a.b", ""), "a::b");
     }
 
     #[test]
