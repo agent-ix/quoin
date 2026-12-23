@@ -19,7 +19,6 @@ use std::time::{Duration, Instant};
 
 use ix_trace_rs::trace;
 use rustix::process::Signal;
-use serde_json::json;
 
 use crate::monitoring_support::{HOLDS, Site, WARD, files, until};
 use crate::monitoring_ward::{Stream, Ward, at};
@@ -165,7 +164,13 @@ fn tc_2566_014_a_store_that_takes_no_file_is_refused_and_a_refusal_makes_no_dire
     fs::write(runs.join(".trial-1"), "trial").unwrap();
     ward.watch(Stream::new(1, 1, 0), &[])
         .assert_found("pass", &[]);
+    // Neither is a suite whose first session has begun and stored nothing yet.
+    for family in ["runs", "analysis-reports"] {
+        fs::create_dir(site.evidence().join(family).join("LAB")).unwrap();
+    }
     let audit = ward.assert_healthy();
     assert_eq!(audit["monitoringSessions"].as_array().unwrap().len(), 1);
-    assert_ne!(audit["monitoringSeries"], json!([]));
+    assert_eq!(audit["monitoringSeries"].as_array().unwrap().len(), 1);
+    let (_, matrix) = ward.matrix();
+    assert!(matrix.to_string().contains(r#""evidence_status":"bound""#));
 }
