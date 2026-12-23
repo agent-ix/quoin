@@ -106,7 +106,10 @@ impl Repo {
     fn record_with(&self, suite: &str, second: u32, extra: &[&str]) -> Output {
         let timestamp = format!("2026-12-22T00:00:0{second}Z");
         let mut arguments = vec!["evidence", "record", "--module", ".", "--suite", suite];
-        arguments.extend(["--adapter", "entries", "--tool", "runner 1.0.0"]);
+        if !extra.contains(&"--adapter") {
+            arguments.extend(["--adapter", "entries"]);
+        }
+        arguments.extend(["--tool", "runner 1.0.0"]);
         arguments.extend(["--timestamp", &timestamp]);
         if !extra.contains(&"--results") {
             arguments.extend(["--results", "target/results.json"]);
@@ -324,6 +327,11 @@ fn a_source_that_nobody_knows_is_not_guessed() {
     let text = String::from_utf8(output.stdout).unwrap();
     let line = "  source not known: imported-result";
     assert!(text.lines().any(|it| it == line), "{text}");
+
+    let output = repo.record_with("SUITE-1", 3, &["--imported", "--adapter", "sarif"]);
+    assert!(!output.status.success());
+    let message = String::from_utf8_lossy(&output.stderr);
+    assert!(message.contains("--imported"), "{message}");
 
     // Standard input has no time at which it was written.
     let mut child = Command::new(env!("CARGO_BIN_EXE_quoin"))

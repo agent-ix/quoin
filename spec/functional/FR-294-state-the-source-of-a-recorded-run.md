@@ -130,7 +130,8 @@ the same content. A path is relative to `--repo` and has no `/` at its end.
   readable, byte for byte.
 - A path that is in neither list was not covered as far as the record knows. A reader
   SHALL NOT take it as unchanged.
-- The run of a monitoring session has no `source`: it is about a running system.
+- The run of a monitoring session has no `source`: it is about a running system. A scan
+  record has none either. Both SHALL refuse `--imported`.
 
 ## Limits
 
@@ -154,7 +155,7 @@ the same content. A path is relative to `--repo` and has no `/` at its end.
 | FR-294-AC-5 | A run on a branch that lacks a change of the main branch differs from the merge of the two. | Test |
 | FR-294-AC-6 | A path without a file, in or around the evidence store, with a submodule below it, or with a `filter` attribute is in `unstated` with its reason and not in `objects`; the other paths of the run are still stated. | Test |
 | FR-294-AC-7 | A covered file that was edited, added or deleted after the results file was written gives `changed-after-results` for each covered path that contains it. | Test |
-| FR-294-AC-8 | Outside a Git repository, with `--imported`, and with results from standard input the source is `not-known` with the reason of each. | Test |
+| FR-294-AC-8 | Outside a Git repository, with `--imported`, and with results from standard input the source is `not-known` with the reason of each. A scan with `--imported` is refused. | Test |
 | FR-294-AC-9 | A link below a covered folder that leads over a second link to a file outside that folder adds the object of the second link and of the file. A covered path that passes through a link adds the link and the end. A link out of the repository gives `outside-repository`, links in a circle give `link-loop`, and a link to nothing gives `no-file`; each names the link, and the folder keeps its id. | Test |
 | FR-294-AC-10 | An invalid footprint file, and an entry of the suite with a pattern or a `..` part, are refused naming the entry, and no file of the store changes. A suite without an entry gets its tests and documents. | Test |
 | FR-294-AC-11 | A record with `schemaVersion` 1 reads and is written back byte for byte. A record with `source` and another version, with version 3 and no `source`, with a path in both lists, or with a malformed mode or id is refused. | Test |
