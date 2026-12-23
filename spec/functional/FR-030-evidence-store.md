@@ -180,7 +180,8 @@ people to click through it.
   retention or `.gitignore` decision touches one directory.
 - `gc` SHALL also retain, for each standing failure, the latest run that holds
   it, and the latest pass that ended a failure of a retained run
-  (FR-030-AC-53, FR-030-AC-54). [Which failures stand](#a-run-that-holds-a-standing-failure-stays)
+  (FR-030-AC-53, FR-030-AC-54). For a test that has a standing
+  failure and results in several files, `gc` retains the latest run of each file. [Which failures stand](#a-run-that-holds-a-standing-failure-stays)
   is the rule of FR-032.
 - `gc` SHALL also retain each run and scan whose path, or the path of its companion
   document, [another record of the store names](#a-record-that-another-record-names-stays)
@@ -762,6 +763,9 @@ undischarged with the evidence sitting right there.
 | FR-030-AC-65 | `./tests/b.rs`, `tests\b.rs` and `tests/x/../b.rs` name `tests/b.rs`. No spelling of the path of a namesake makes its result one of the tagged test; a path with `..` that matches no file is ambiguous when several tests have the name. | Test |
 | FR-030-AC-66 | A pass whose path names a file of the repository in which Quire lists no test of the name, while the stored file still holds the test, is another test's: the finding is `vacuous-evidence` and `--strict` fails. The same pass with a path that names no file of the repository is ambiguous, also after the only other test of the name was deleted together with that file. | Test |
 | FR-030-AC-67 | Recording the same results again at the same timestamp is a no-op after the test moved to another file, for a path of another checkout and for a pytest report. Results that name another file are refused. A pass without a path or a trace id that bound nothing because two tests had the name binds nothing either when it is recorded again after one of them is deleted. | Test |
+| FR-030-AC-68 | A failing or errored result of a run that states its source is stored with `foundInSource` when the source holds a test of its name, in the file that it names when it names one. Recording a stored run again keeps what the record says. The release handoff leaves the member out of the report input. | Test |
+| FR-030-AC-69 | When `bindings.json` holds no origin for a test that an earlier run of its suite with a stated source passed, a recording takes the origin for `tagged`: a test that lost its tag since does not count, also after an older version rewrote the file. | Test |
+| FR-030-AC-70 | A `bindings.json` with another `schemaVersion` than 1, or with a member that this version does not know, is refused by name and left as it is. The members that older versions wrote are read. | Test |
 
 > **CR note (PLAT-2544, 2026-12-22):** A reader took the first result of a name, so a
 > passing test in another file stood in for a skipped, failed or missing bound test.
@@ -771,6 +775,9 @@ undischarged with the evidence sitting right there.
 
 > **CR note (PLAT-2609, 2026-12-22):** FR-030-AC-34 excepts a monitored log in which
 > nothing was observed, and FR-030-AC-33 speaks of the lines of AC-32 and AC-33 only.
+
+> **CR note (PLAT-2543, PLAT-2568, 2026-12-23):** FR-030-AC-68 to FR-030-AC-70 are
+> new. An older version that rewrote `bindings.json` made a withdrawn test count again.
 
 > **CR note (PLAT-2920, 2026-12-22):** A new run states the Git object ids of what it
 > covered in the member `source`, with `schemaVersion` 3 (FR-296). FR-030-AC-1 still
