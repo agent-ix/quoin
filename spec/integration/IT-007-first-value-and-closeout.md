@@ -20,7 +20,10 @@ The customer journey suite of [IT-004](./IT-004-customer-journey-acceptance.md)
 runs both cases on its stated stack. The approvals of
 [IT-005](./IT-005-onboarding-handoff-rehearsal.md) come before any use of the
 stand-in for the client repository. Quire reports the trace link, Quoin records
-the test run and Dossier generates the report that the client reviews.
+the test run and Dossier generates the report. The client reviews two files: the
+trace output of Quire, which names the test and its place, and the report of
+Dossier, which names the requirement and its gaps. The report alone names no test
+and no repository, so equal requirements give equal reports.
 
 ## Preconditions
 
@@ -32,9 +35,9 @@ can be made on another date.
 ## Inputs
 
 An attempt to record first value states what it rests on: the installation, or a
-report with the repository it was made from and its SHA-256. A client review
-states the reviewer, the date, the criterion, the SHA-256 of the reviewed report
-and whether the reviewer accepts it.
+report with the repository it was made from and the SHA-256 of the trace output and
+of the report. A client review states the reviewer, the date, the criterion, the
+SHA-256 of both files that the reviewer read, and whether the reviewer accepts them.
 
 An evaluation decision states the date, the criterion, the reviewer and the
 support owner. The decisions are:
@@ -53,26 +56,29 @@ date, or not applicable with a reason. It lists every open item with its state.
 ## Test Procedure
 
 1. In `REG11-FIRST-VALUE-01`, probe the versions of the stack and try to record
-   first value from this installation. Then record a run and generate the report
-   in our own sample repository, and try again. Then obtain the approvals of
-   IT-005, do the same in the stand-in repository, and try again without a
-   review.
+   first value from this installation. Then trace the criterion, record a run and
+   generate the report in our own sample repository, and try again. Then obtain
+   the approvals of IT-005, do the same in the stand-in repository, and try again
+   without a review.
    - IT-007-SC-01: the three attempts are refused with `installation_only`,
      `own_sample` and `no_client_review`, in this order. A review does not turn
      an installation or our own sample into first value. First value stays
-     pending after each refusal, and the stand-in repository is used only after
-     the approvals.
+     pending after each refusal. The stand-in repository is used once, and no use
+     of it comes before the last approval.
 2. Present reviews of the stand-in report that lack one thing each: the name of
    the reviewer, a valid date, the criterion, the right criterion, the right
-   report, or the acceptance.
+   report, the right trace output, or the acceptance. Also present the review of
+   our own sample for the stand-in.
    - IT-007-SC-02: each is refused with its own reason: `reviewer_not_named`,
      `review_not_dated`, `criterion_not_named`, `other_criterion`,
      `other_report` and `rejected_by_reviewer`. A name or a date of blanks
-     counts as missing.
+     counts as missing. Another trace output or another report gives
+     `other_report`. So does the review of our own sample: its trace output names
+     another test, although both reports can be the same.
 3. Present a review with a name, a date, the agreed criterion and the SHA-256 of
-   the report that Dossier wrote in this case.
+   the trace output and of the report that Quire and Dossier wrote in this case.
    - IT-007-SC-03: first value is recorded with exactly this reviewer, date,
-     criterion and digest. The report says that the reviewer is made up, and
+     criterion and both digests. The report says that the reviewer is made up, and
      states client acceptance as not requested.
 4. In `REG11-CLOSEOUT-01`, make each decision of the table above, on Day 7 or on
    Day 30. Leave out the date, the criterion, the reviewer, the support owner

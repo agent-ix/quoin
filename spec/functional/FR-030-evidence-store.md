@@ -372,7 +372,8 @@ one that a session made, when an ordinary run took the place of the sessions
 the bindings that it counts, and that state decides what the sessions are worth.
 
 A test can also be **marked as skipped** in the source: Rust `#[ignore]`, `.skip` and
-its aliases in JavaScript and TypeScript, an unconditional skip decorator in Python.
+its aliases in JavaScript and TypeScript, an unconditional skip decorator in Python,
+`IGNORE_TEST` of CppUTest and a `DISABLED_` name of GoogleTest in C and C++.
 Quire reports this mark for each test (`ignored`). A recording stores, for each test
 that it binds, whether the source marked it then, in the optional member
 `skipMarked` of the binding. After the table says that a test counts, and unless one
