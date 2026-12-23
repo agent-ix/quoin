@@ -161,10 +161,11 @@ impl Tree {
     /// Record the results of [`FIRST_RUN`] as a run at this second.
     fn record(&self, second: u32) {
         let run: Value = serde_json::from_str(FIRST_RUN).unwrap();
-        self.write(
-            "results.json",
-            &json!({ "entries": run["entries"] }).to_string(),
-        );
+        self.record_results(second, &run["entries"]);
+    }
+
+    fn record_results(&self, second: u32, entries: &Value) {
+        self.write("results.json", &json!({ "entries": entries }).to_string());
         let timestamp = format!("2026-12-22T00:00:0{second}Z");
         let mut arguments = vec!["evidence", "record", "--module", ".", "--suite", "SUITE-1"];
         arguments.extend(["--adapter", "entries", "--tool", "ctest 3.30.0"]);
@@ -594,6 +595,111 @@ fn a_module_with_c_and_cpp_tag_forms_that_comes_later_withdraws_only_removed_tag
             ["test_starts_off: tag-removed", "Panel.Stops: tag-removed"]
         );
     }
+}
+
+/// One passing result per criterion, in the order of the criteria.
+fn passes(symbols: [&str; 3]) -> Value {
+    let ids = ["FR-001-AC-1", "FR-001-AC-2", "FR-001-AC-3"];
+    let entry = |(symbol, id)| json!({"symbol": symbol, "outcome": "pass", "traceIds": [id]});
+    symbols.into_iter().zip(ids).map(entry).collect()
+}
+
+/// A header of a C++ project that ends in `.h` and names the criteria. The results
+/// carry names that the source does not have: a `TEST_P` instance, a tagged Rust
+/// test as cargo-nextest reports it, and a test in a language that is not read.
+#[trace("FR-030-AC-46")]
+#[test]
+fn a_cpp_header_named_h_that_names_the_criteria_takes_no_evidence_away() {
+    let tree = Tree::untagged();
+    tree.write(
+        "include/lamp.h",
+        "#pragma once
+#include \"device.h\"
+// Implements FR-001-AC-1, FR-001-AC-2 and FR-001-AC-3.
+class Lamp : public Device {
+ public:
+  bool on() const override { return on_; }
+ private:
+  bool on_ = false;
+};
+",
+    );
+    tree.write(
+        "tests/lamp_test.cpp",
+        "#include <gtest/gtest.h>
+#include \"lamp.h\"
+class LampP : public ::testing::TestWithParam<int> {};
+TEST_P(LampP, StartsOff) { Lamp lamp; EXPECT_FALSE(lamp.on()); }
+INSTANTIATE_TEST_SUITE_P(All, LampP, ::testing::Values(1, 2));
+",
+    );
+    tree.write(
+        "tests/alarm.rs",
+        "#[trace(\"FR-001-AC-2\")]\n#[test]\nfn raises() {}\n",
+    );
+    tree.write(
+        "tests/lamp_test.go",
+        "package lamp\nimport \"testing\"\nfunc TestTurnsOn(t *testing.T) {}\n",
+    );
+    let results = passes([
+        "All/LampP.StartsOff/0",
+        "alarm-crate::alarm::raises",
+        "TestTurnsOn",
+    ]);
+    tree.record_results(1, &results);
+    tree.assert_counts(1);
+    let matrix = tree.quoin(&["matrix", "--module", "."]);
+    assert_eq!(diagnostics(&matrix, "source-unreadable"), []);
+}
+
+/// A Unity runner that also registers a test of another file.
+#[trace("FR-029-AC-24", "FR-030-AC-46")]
+#[test]
+fn a_unity_runner_with_a_test_of_another_file_keeps_its_own_tests() {
+    let runner = C_TEST
+        .replace("int main", "void test_other(void);\n\nint main")
+        .replace("    return", "    RUN_TEST(test_other);\n    return");
+    let tree = Tree::new(&with_forms(), &runner, CPP_TEST);
+    tree.write("tests/test_other.c", "void test_other(void) {}\n");
+    let results = passes(["test_starts_off", "Panel.Stops", "test_other"]);
+    tree.record_results(1, &results);
+    tree.assert_counts(1);
+    let matrix = tree.quoin(&["matrix", "--module", "."]);
+    let warnings = diagnostics(&matrix, "source-warning");
+    assert!(
+        warnings.iter().any(|(message, _)| {
+            message.starts_with("unbound-registration: tests/test_lamp.c:")
+                && message.contains("RUN_TEST(test_other)")
+        }),
+        "{warnings:?}"
+    );
+    let status = tree.matrix();
+    assert_eq!(
+        status[0],
+        row("FR-001-AC-1", "tagged", &["tests/test_lamp.c"])
+    );
+}
+
+/// A Unity test in a `.h` that also holds a C++ class. The class came after the
+/// recording, so a test that is no longer found would be withdrawn.
+#[trace("FR-029-AC-24", "FR-030-AC-46")]
+#[test]
+fn a_unity_test_in_a_header_with_a_guarded_cpp_class_stays_a_test() {
+    let tree = Tree::new(&with_forms(), "", CPP_TEST);
+    tree.write("tests/test_lamp.h", C_TEST);
+    tree.record(1);
+    tree.assert_counts(1);
+    let class = "#ifdef __cplusplus
+class Lamp { public: bool on() const { return on_; } bool on_; };
+#endif
+
+int main";
+    tree.write("tests/test_lamp.h", &C_TEST.replace("int main", class));
+    tree.assert_counts(1);
+    assert_eq!(
+        tree.matrix()[0],
+        row("FR-001-AC-1", "tagged", &["tests/test_lamp.h"])
+    );
 }
 
 /// Stdout with the temporary repository's own path removed.
