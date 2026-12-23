@@ -109,9 +109,9 @@ for use by the [Dossier operational-evidence report](ix://agent-ix/dossier/FR-06
     read as if the file were damaged.
 - No gap SHALL advise the user to record the digest of a file that is already kept, or to
   write a new record for such a file. That would turn a changed file into confirmed evidence.
-  If the record holds no digest, or names several files, the gap SHALL give only the advice
-  to import the evidence again from its source system, as a version-2 record with one
-  raw-evidence file, and SHALL NOT state the digest that the kept file has now.
+  For each of the last two reasons, the gap SHALL give only the advice to import the
+  evidence again from its source system, as a version-2 record with one raw-evidence file,
+  and SHALL NOT state the digest that the kept file has now.
 - A claim shows that the file has the digest in the record. Quoin cannot tell whether the
   file was changed before its digest was recorded.
 - If a record names no raw evidence, a gap SHALL say so.
@@ -143,7 +143,7 @@ for use by the [Dossier operational-evidence report](ix://agent-ix/dossier/FR-06
 | FR-060-AC-14 | A record without a digest, a record with several raw-evidence files of which one lacks the digest, a file outside the evidence store, a file that exists and cannot be read, a directory at the path of the file, and a record that names no raw evidence give no claim, and a gap states the reason. The report is still built, and no gap contains the path of the repository on the host. | Test |
 | FR-060-AC-15 | Unconfirmed raw evidence removes no counterevidence, declared gap or unknown state, and the other records of the report keep their claims. | Test |
 | FR-060-AC-16 | A record that names several raw-evidence files keeps its claim when every file has the record's digest: the same path twice, or a file and its exact copy. If one file differs, the record gives no claim, and only that file gets a gap. | Test |
-| FR-060-AC-17 | For a record without a digest, and for a file that differs in a record with several files, the gap advises only to import the evidence again from its source system, as a version-2 record with one raw-evidence file. The operational entry does not contain the digest that the kept file has now. | Test |
+| FR-060-AC-17 | For a readable file of a record without a digest, and for a file that differs in a record with several files, the gap advises only to import the evidence again from its source system, as a version-2 record with one raw-evidence file. The operational entry does not contain the digest that the kept file has now. | Test |
 
 ## Constraints
 
