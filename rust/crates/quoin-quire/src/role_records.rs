@@ -5,6 +5,8 @@
 //! document and the `independence_policy` it references, each as
 //! `quire extract --semantic` gives it.
 
+mod accounting;
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -13,9 +15,7 @@ use quire_rs::semantic::{
     BundleIndex, ConstructReferences, RelationVocabulary, RequiredSections, SemanticContext,
     SemanticSeverity,
 };
-use quire_rs::{
-    ExtractionDsl, LoadedDocument, Locator, LocatorPrimitive, Registry, WalkOptions, load_repo_with,
-};
+use quire_rs::{LoadedDocument, Registry, WalkOptions, load_repo_with};
 use serde_json::Value;
 
 use crate::ids::ScopeRoot;
@@ -203,91 +203,6 @@ fn referenced<'a>(
     }
 }
 
-/// The sections that `dsl` reads a table from, with the columns of each.
-fn record_tables(dsl: &ExtractionDsl) -> Vec<(&str, &[String])> {
-    dsl.yield_pattern
-        .r#match
-        .iter()
-        .flat_map(|locators| locators.values())
-        .flat_map(|locator| match locator {
-            Locator::Primitive(primitive) => std::slice::from_ref(primitive),
-            Locator::Fallback(chain) => chain.as_slice(),
-            _ => &[],
-        })
-        .filter_map(|primitive| match primitive {
-            LocatorPrimitive::TableRow {
-                under_section: Some(section),
-                assert: Some(assert),
-                ..
-            } => Some((section.as_str(), assert.columns.as_deref()?)),
-            _ => None,
-        })
-        .collect()
-}
-
-/// Refuse a table that extraction would pass over without a word: a second
-/// block of rows in a record section, as a blank line inside a table makes, and
-/// a table with the columns of a record key in any other section.
-#[implements("FR-299-AC-10")]
-fn refuse_unread_rows(path: &str, text: &str, dsl: &ExtractionDsl) -> Result<(), RoleRecordError> {
-    let tables = record_tables(dsl);
-    let mut read: Vec<&str> = Vec::new();
-    let mut heading = "";
-    let mut fenced = false;
-    let mut in_block = false;
-    for (index, line) in text.lines().enumerate() {
-        let trimmed = line.trim();
-        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
-            fenced = !fenced;
-            in_block = false;
-            continue;
-        }
-        let level = trimmed.len() - trimmed.trim_start_matches('#').len();
-        if !fenced && (1..=2).contains(&level) {
-            heading = trimmed.trim_matches('#').trim();
-            in_block = false;
-            continue;
-        }
-        if !trimmed.contains('|') {
-            in_block = false;
-            continue;
-        }
-        if std::mem::replace(&mut in_block, true) {
-            continue;
-        }
-        let number = index + 1;
-        if let Some((section, _)) = tables
-            .iter()
-            .find(|(section, _)| section.eq_ignore_ascii_case(heading))
-        {
-            if read.contains(section) {
-                return Err(refused(format!(
-                    "{path}:{number}: a row outside the table of `## {section}`, which would not be read"
-                )));
-            }
-            read.push(section);
-        } else if !fenced {
-            let cells: Vec<&str> = trimmed
-                .trim_matches('|')
-                .split('|')
-                .map(str::trim)
-                .collect();
-            if let Some((section, _)) = tables.iter().find(|(_, columns)| {
-                columns.len() == cells.len()
-                    && columns
-                        .iter()
-                        .zip(&cells)
-                        .all(|(column, cell)| column.eq_ignore_ascii_case(cell))
-            }) {
-                return Err(refused(format!(
-                    "{path}:{number}: a table with the columns of `## {section}` in `## {heading}`, which would not be read"
-                )));
-            }
-        }
-    }
-    Ok(())
-}
-
 /// Validate one document and extract its semantic record.
 fn record(
     registry: &Registry,
@@ -338,7 +253,6 @@ fn record(
     }
     let mut required = RequiredSections::default();
     if let Some(dsl) = archetype.body_extraction() {
-        refuse_unread_rows(&path, text, dsl)?;
         context = context.with_body_extraction(dsl);
         required = RequiredSections::from_extraction(dsl);
     }
@@ -351,6 +265,11 @@ fn record(
         .collect();
     if !errors.is_empty() {
         return Err(refused(errors.join("\n")));
+    }
+    if let Some(dsl) = archetype.body_extraction() {
+        let sources = extraction.record_sources.as_deref().unwrap_or_default();
+        accounting::refuse_unread_rows(text, dsl, sources)
+            .map_err(|message| refused(format!("{path}:{message}")))?;
     }
     let record = extraction
         .record
