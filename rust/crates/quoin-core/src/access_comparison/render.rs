@@ -46,7 +46,7 @@ impl ComparisonReport {
         for list in List::ALL {
             let _ = write!(text, "\n### {}\n\n", list.title());
             let rows: Vec<_> = self.in_list(list).map(|entry| cells(entry, list)).collect();
-            let remark = if list == List::Undecided {
+            let heading = if list == List::Undecided {
                 "Reason"
             } else {
                 "Approved access"
@@ -60,7 +60,7 @@ impl ComparisonReport {
                     "Action",
                     "Item",
                     "Destination",
-                    last,
+                    heading,
                 ],
                 &rows,
                 "None in the supplied rows.",
