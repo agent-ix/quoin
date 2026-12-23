@@ -42,6 +42,7 @@ Nothing is written into `spec/spec.md` because the artifacts are the record.
 - The skill SHALL run `quire validate` over the artifacts it wrote and report failures.
 - The skill's template and example SHALL be a `control` and a `scope_exclusion` artifact, replacing the Section 19 template and example.
 - The skill's `scope_exclusion` template SHALL list, as the values of `## Decision`, the values the `ScopeExclusion` schema of the spec-objects-security module pinned in `default-modules.yaml` accepts (spec-objects-security FR-016).
+- `SKILL.md` SHALL name, as the sections of a `scope_exclusion` artifact, the sections that schema requires and `## Expires at` for a `temporary_exception`, and SHALL say that the recorded decision is not itself an approval.
 - The skill SHALL cite NIST SP 800-53 as Rev 5.2.0, the version of the clause set key `nist/sp800-53@5.2.0` ([FR-172](./FR-172-clause-set-sources-and-licence-boundary.md)).
 - The change to the skill SHALL correct each NIST SP 800-53 and OWASP ASVS control number that the skill cites and that either is not a control of the cited release of the free source or identifies a control other than the one the citing row describes. A row that carries a shortened, older or reworded title of the control its number identifies is not wrong, and the change does not rename it.
 - When an ASVS chapter id or title differs from the cited release, the change to the skill SHALL replace it with the cited release's chapter id and title.
@@ -85,6 +86,7 @@ Nothing is written into `spec/spec.md` because the artifacts are the record.
 | FR-171-AC-14 | Before and after a skill run, `.ix/source-profile.yaml` and the evaluated profile context are unchanged; the skill authors neither selection nor product facts. | Test (TC-008) |
 | FR-171-AC-15 | If profile evaluation exits nonzero, emits no document, or emits an invalid `source-profile-evaluation-v1` document, the skill reports the failure, emits no control or exclusion, and does not map any clause. | Test (TC-012) |
 | FR-171-AC-16 | The `## Decision` values that the `scope_exclusion` template lists are exactly those the `ScopeExclusion` schema of the module pinned in `default-modules.yaml` accepts, `not_applicable` among them. | Test |
+| FR-171-AC-17 | The sections that `SKILL.md` names for a `scope_exclusion` artifact are exactly those the pinned `ScopeExclusion` schema requires, plus `## Expires at`, which it gives for `temporary_exception` only; it says that the decision is not itself an approval. | Test |
 
 ## Dependencies
 
