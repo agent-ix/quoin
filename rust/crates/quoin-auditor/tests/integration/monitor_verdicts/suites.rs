@@ -51,6 +51,8 @@ enum Attested {
     /// It lists what is there, by an admitted signer.
     Rightly,
     OtherCriterion,
+    /// It lists the files of a session of another time.
+    OtherSession,
     SignerNotAdmitted,
     /// It lists the run and not the document.
     RunOnly,
@@ -61,7 +63,7 @@ enum Attested {
 impl Attested {
     fn closes(self, files: Files) -> bool {
         match self {
-            Self::No | Self::OtherCriterion | Self::SignerNotAdmitted => false,
+            Self::No | Self::OtherCriterion | Self::OtherSession | Self::SignerNotAdmitted => false,
             Self::Rightly => true,
             Self::RunOnly => files == Files::NoDocument,
             Self::WithDocument => files != Files::NoDocument,
@@ -186,7 +188,7 @@ fn store_session(store: &mut MemoryEvidence, suite: &SuiteId, made: &Made) {
         }
     }
     let run = serde_json::to_string(&run).expect("a run is JSON");
-    let (run_path, document_path) = paths(suite, record);
+    let (run_path, document_path) = paths(suite, record.recorded);
     let mut write = |path: &str, text: &str| {
         store.write(path, text.as_bytes()).expect("a memory store");
     };
@@ -200,8 +202,8 @@ fn store_session(store: &mut MemoryEvidence, suite: &SuiteId, made: &Made) {
     }
 }
 
-fn paths(suite: &SuiteId, record: &Record) -> (String, String) {
-    let at = stamp(record.recorded);
+fn paths(suite: &SuiteId, recorded: i64) -> (String, String) {
+    let at = stamp(recorded);
     (
         record_path(RUNS_DIR, suite, &at),
         record_path(ANALYSIS_REPORTS_DIR, suite, &at),
@@ -211,7 +213,8 @@ fn paths(suite: &SuiteId, record: &Record) -> (String, String) {
 fn closing(suite: &SuiteId, made: &Made) -> Option<Closing> {
     let record = &made.record;
     let missing = record.files == Files::NoDocument;
-    let (run, document) = paths(suite, record);
+    let elsewhere = i64::from(made.attested == Attested::OtherSession) * 86_400;
+    let (run, document) = paths(suite, record.recorded + elsewhere);
     let criterion = match made.attested {
         Attested::No => return None,
         Attested::OtherCriterion => 1 - record.criterion,
@@ -448,6 +451,7 @@ prop_compose! {
             2 => Just(Attested::No),
             5 => Just(Attested::Rightly),
             1 => Just(Attested::OtherCriterion),
+            1 => Just(Attested::OtherSession),
             1 => Just(Attested::SignerNotAdmitted),
             1 => Just(Attested::RunOnly),
             1 => Just(Attested::WithDocument),
