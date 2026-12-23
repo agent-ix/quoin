@@ -248,6 +248,14 @@ fn parse_libfuzzer_named(raw: &str, tool: &'static str) -> Result<FindingResult,
     for (index, run) in runs.iter().enumerate() {
         unrepresented.extend(run.ended(index.saturating_add(1), tool)?);
     }
+    let notes = runs
+        .iter()
+        .enumerate()
+        .filter_map(|(index, run)| {
+            run.uncovered
+                .map(|line| format!("run {}: {line}", index.saturating_add(1)))
+        })
+        .collect();
     let findings = linked_crashes(&artifacts, &document.anomaly_refs, "libfuzzer")?;
     Ok(fuzz_result(
         tool,
@@ -258,6 +266,7 @@ fn parse_libfuzzer_named(raw: &str, tool: &'static str) -> Result<FindingResult,
             execution: Vec::new(),
             corpus,
             unrepresented,
+            notes,
         },
     ))
 }
@@ -280,6 +289,9 @@ static RUN_EXECUTIONS: LazyLock<Regex> =
 
 const RUN_INTERRUPTED: &str = "libFuzzer: run interrupted; exiting";
 
+/// The line of a run in which no input reached new code.
+const RUN_WITHOUT_COVERAGE: &str = "WARNING: no interesting inputs were found so far";
+
 /// Compile a pattern that is a source literal.
 #[allow(
     clippy::expect_used,
@@ -297,6 +309,8 @@ struct FuzzRun<'a> {
     done: bool,
     interrupted: Option<&'a str>,
     error: Option<&'a str>,
+    /// The warning that no input reached new code.
+    uncovered: Option<&'a str>,
     /// An input that is not a slow unit was saved.
     saved_input: bool,
     /// The highest number of executions that a line states.
@@ -312,7 +326,9 @@ impl<'a> FuzzRun<'a> {
             let count = count.and_then(|count| count.as_str().parse().ok());
             self.executions = self.executions.max(count.unwrap_or(0));
         }
-        if line.contains(RUN_INTERRUPTED) {
+        if line.starts_with(RUN_WITHOUT_COVERAGE) {
+            self.uncovered = self.uncovered.or(Some(line));
+        } else if line.contains(RUN_INTERRUPTED) {
             self.interrupted = Some(line);
         } else if self.error.is_none()
             && RUN_FAILED.is_match(line)
@@ -472,6 +488,7 @@ pub fn parse_afl_plus_plus(raw: &str) -> Result<FindingResult, EvidenceError> {
             })
             .into_iter()
             .collect(),
+        notes: Vec::new(),
     };
     Ok(fuzz_result("afl++", document, findings, metrics))
 }
@@ -483,6 +500,8 @@ struct CampaignMetrics {
     corpus: Option<CorpusReport>,
     /// What the report says that the record does not carry.
     unrepresented: Vec<UnrepresentedResult>,
+    /// What the report leaves open about what the campaign tested.
+    notes: Vec<String>,
 }
 
 /// A corpus unit count, and its size as the producer wrote it.
@@ -505,7 +524,7 @@ fn fuzz_result(
         rules_evaluated: None,
         evaluated: None,
         unrepresented: (!metrics.unrepresented.is_empty()).then_some(metrics.unrepresented),
-        notes: Vec::new(),
+        notes: metrics.notes,
         security_test: Some(SecurityTestEvidence::Fuzzing {
             target: document.target,
             harness: document.harness,

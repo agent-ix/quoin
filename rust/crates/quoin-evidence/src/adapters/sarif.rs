@@ -84,9 +84,9 @@ pub fn parse_sarif(raw: &str) -> Result<FindingResult, EvidenceError> {
         let label = format!("run {}", index.saturating_add(1));
         let members = SARIF.at(&label);
         let tool = Tool::read(members, run)?;
-        notes.extend(refuse_unfinished(members, &label, run)?);
+        notes.extend(refuse_unfinished(members, &label, run, &tool)?);
         for invocation in listed(members, run, "invocations")? {
-            for (level, message) in notifications(members, invocation)? {
+            for (level, message) in notifications(members, invocation, &tool)? {
                 unrepresented.push(UnrepresentedResult {
                     symbol: tool.name.clone().unwrap_or_else(|| label.clone()),
                     state: level,
@@ -103,9 +103,23 @@ pub fn parse_sarif(raw: &str) -> Result<FindingResult, EvidenceError> {
                 "{label} has no `results` array — a scan that ran and found nothing states an empty one"
             ))
         })?;
+        let mut spread: u64 = 0;
         for (index, result) in results.iter().enumerate() {
             let label = format!("{label}, result {}", index.saturating_add(1));
-            findings.push(sarif_finding(SARIF.at(&label), result, &tool)?);
+            let members = SARIF.at(&label);
+            findings.push(sarif_finding(members, result, &tool)?);
+            if listed(members, result, "locations")?.len() > 1 {
+                spread = spread.saturating_add(1);
+            }
+        }
+        if spread > 0 {
+            unrepresented.push(UnrepresentedResult {
+                symbol: tool.name.clone().unwrap_or_else(|| label.clone()),
+                state: "further locations".to_owned(),
+                reason: format!(
+                    "{label} has results with more than one location: {spread}; the record holds the first location of each"
+                ),
+            });
         }
         if results.is_empty() && rules.is_none() {
             notes.push(format!(
@@ -192,6 +206,75 @@ impl<'a> Tool<'a> {
         Ok(total)
     }
 
+    /// The text of a message: its own, or the one that its `id` names in the
+    /// entry `descriptor` of the components' `list`, or in the messages that a
+    /// component states for all of them. An id without a text is named.
+    #[implements("FR-034-AC-41")]
+    fn message(
+        &self,
+        members: Members<'_>,
+        message: &Value,
+        path: &str,
+        list: &str,
+        descriptor: Option<&str>,
+    ) -> Result<Option<String>, EvidenceError> {
+        let text = members.name(message, &format!("{path}.text"))?;
+        let markdown = members.name(message, &format!("{path}.markdown"))?;
+        let id = members.name(message, &format!("{path}.id"))?;
+        let arguments = members.texts(message, &format!("{path}.arguments"))?;
+        if let Some(text) = text.or(markdown) {
+            return Ok(Some(filled(text, &arguments)));
+        }
+        let Some(id) = id else {
+            return Ok(None);
+        };
+        let text = self.message_string(members, list, descriptor, id)?;
+        Ok(Some(text.map_or_else(
+            || format!("message id {id}"),
+            |text| filled(text, &arguments),
+        )))
+    }
+
+    fn message_string(
+        &self,
+        members: Members<'_>,
+        list: &str,
+        descriptor: Option<&str>,
+        id: &str,
+    ) -> Result<Option<&'a str>, EvidenceError> {
+        let path = format!("tool component.{list}");
+        if let Some(descriptor) = descriptor {
+            for component in self.components() {
+                for entry in listed(members, component, &path)? {
+                    // `CA1000/1` is a part of the rule `CA1000`.
+                    let named = members
+                        .name(entry, &format!("{path}.id"))?
+                        .and_then(|name| descriptor.strip_prefix(name))
+                        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
+                    if named {
+                        let strings = format!("{path}.messageStrings");
+                        let text = stated_text(members, entry, &strings, id)?;
+                        if text.is_some() {
+                            return Ok(text);
+                        }
+                    }
+                }
+            }
+        }
+        for component in self.components() {
+            let text = stated_text(
+                members,
+                component,
+                "tool component.globalMessageStrings",
+                id,
+            )?;
+            if text.is_some() {
+                return Ok(text);
+            }
+        }
+        Ok(None)
+    }
+
     /// The component that a `toolComponent` reference names: an extension by
     /// index, or any component by guid or name. A reference that names nothing
     /// means the driver.
@@ -218,6 +301,62 @@ impl<'a> Tool<'a> {
     }
 }
 
+/// The text of the entry `id` in the map of messages that `path` ends with.
+fn stated_text<'a>(
+    members: Members<'_>,
+    object: &'a Value,
+    path: &str,
+    id: &str,
+) -> Result<Option<&'a str>, EvidenceError> {
+    let Some(entry) = members
+        .object(object, path)?
+        .and_then(|strings| strings.get(id))
+    else {
+        return Ok(None);
+    };
+    let text = members.name(entry, &format!("{path}.text"))?;
+    Ok(text.or(members.name(entry, &format!("{path}.markdown"))?))
+}
+
+/// `text` with its placeholders `{0}`, `{1}` replaced by the arguments. A
+/// doubled brace stands for one. Without arguments the text has no placeholder.
+fn filled(text: &str, arguments: &[&str]) -> String {
+    if arguments.is_empty() {
+        return text.to_owned();
+    }
+    let mut done = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find(['{', '}']) {
+        let (before, from) = rest.split_at(at);
+        done.push_str(before);
+        if let Some(after) = from.strip_prefix("{{") {
+            done.push('{');
+            rest = after;
+        } else if let Some(after) = from.strip_prefix("}}") {
+            done.push('}');
+            rest = after;
+        } else if let Some((argument, after)) = placeholder(from, arguments) {
+            done.push_str(argument);
+            rest = after;
+        } else {
+            let mut letters = from.chars();
+            done.extend(letters.next());
+            rest = letters.as_str();
+        }
+    }
+    done.push_str(rest);
+    done
+}
+
+/// The argument that the placeholder at the start of `text` names, and the text
+/// after it.
+fn placeholder<'a>(text: &'a str, arguments: &[&'a str]) -> Option<(&'a str, &'a str)> {
+    let inner = text.strip_prefix('{')?;
+    let (number, after) = inner.split_at(inner.find(|letter: char| !letter.is_ascii_digit())?);
+    let argument = arguments.get(number.parse::<usize>().ok()?)?;
+    Some((argument, after.strip_prefix('}')?))
+}
+
 /// Refuse a run that states that it failed or that its results are in another
 /// file, with the words of the report. The answer is a note for each invocation
 /// that does not say whether it succeeded, which the format demands.
@@ -226,6 +365,7 @@ fn refuse_unfinished(
     members: Members<'_>,
     label: &str,
     run: &Value,
+    tool: &Tool<'_>,
 ) -> Result<Vec<String>, EvidenceError> {
     let mut notes = Vec::new();
     for invocation in listed(members, run, "invocations")? {
@@ -258,7 +398,7 @@ fn refuse_unfinished(
         if succeeded == Some(false) || !stopped.is_empty() {
             said.extend(stopped);
             said.extend(
-                notifications(members, invocation)?
+                notifications(members, invocation, tool)?
                     .into_iter()
                     .map(|(level, message)| format!("{level}: {message}")),
             );
@@ -306,6 +446,7 @@ fn refuse_unfinished(
 fn notifications(
     members: Members<'_>,
     invocation: &Value,
+    tool: &Tool<'_>,
 ) -> Result<Vec<(String, String)>, EvidenceError> {
     let mut stated = Vec::new();
     for list in [
@@ -320,38 +461,48 @@ fn notifications(
             if matches!(level, "note" | "none") {
                 continue;
             }
-            let mut said = None;
-            for (object, texts) in [
-                ("message", ["text", "markdown", "id"].as_slice()),
-                ("exception", ["message"].as_slice()),
-                ("descriptor", ["id"].as_slice()),
-            ] {
+            let mut others = Vec::new();
+            for (object, text) in [("descriptor", "id"), ("exception", "message")] {
                 let path = format!("{path}.{object}");
-                if let Some(object) = members.object(notification, &path)? {
-                    for text in texts {
-                        said = said.or(members.name(object, &format!("{path}.{text}"))?);
-                    }
-                }
+                others.push(match members.object(notification, &path)? {
+                    Some(object) => members.name(object, &format!("{path}.{text}"))?,
+                    None => None,
+                });
             }
-            stated.push((level.to_owned(), said.unwrap_or("no text").to_owned()));
+            let descriptor = others.first().copied().flatten();
+            let path = format!("{path}.message");
+            let said = match members.object(notification, &path)? {
+                Some(message) => {
+                    tool.message(members, message, &path, "notifications", descriptor)?
+                }
+                None => None,
+            };
+            let said = said.or_else(|| {
+                // The exception says more than the id of the descriptor.
+                let other = others.iter().rev().copied().flatten().next();
+                other.map(ToOwned::to_owned)
+            });
+            stated.push((
+                level.to_owned(),
+                said.unwrap_or_else(|| "no text".to_owned()),
+            ));
         }
     }
     Ok(stated)
 }
 
 /// One SARIF result as a finding.
-#[implements("FR-034-AC-4", "FR-034-AC-39")]
+#[implements("FR-034-AC-4", "FR-034-AC-39", "FR-034-AC-41")]
 fn sarif_finding(
     members: Members<'_>,
     result: &Value,
     tool: &Tool<'_>,
 ) -> Result<Finding, EvidenceError> {
-    let mut finding = Finding::new(rule_id(members, result, tool)?.unwrap_or(UNCLASSIFIED));
+    let rule = rule_id(members, result, tool)?;
+    let mut finding = Finding::new(rule.unwrap_or(UNCLASSIFIED));
     finding.severity = members.text(result, "level")?.map(ToOwned::to_owned);
     if let Some(message) = members.object(result, "message")? {
-        finding.message = members
-            .text(message, "message.text")?
-            .map(ToOwned::to_owned);
+        finding.message = tool.message(members, message, "message", "rules", rule)?;
     }
     let Some(location) = listed(members, result, "locations")?.first() else {
         return Ok(finding);
