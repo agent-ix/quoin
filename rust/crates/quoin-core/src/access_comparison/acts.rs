@@ -273,9 +273,7 @@ fn is_outside(request: &ComparisonRequest, row: &ReadRow) -> bool {
 
 fn reference(request: &ComparisonRequest, row: &ReadRow) -> RowRef {
     RowRef {
-        source: (request.sources.get(row.source))
-            .map(|source| source.name.clone())
-            .unwrap_or_default(),
+        source: (request.sources.get(row.source)).map_or_default(|source| source.name.clone()),
         id: row.row.id.clone(),
         event: row.row.event,
         time: row.row.time.clone(),

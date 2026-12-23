@@ -171,8 +171,7 @@ impl<'a> Judge<'a> {
             Entry::Vacant(entry) => {
                 let limits = self.request.limits;
                 let conditions = (self.request.approved.get(phase.period))
-                    .map(|period| period.conditions.clone())
-                    .unwrap_or_default();
+                    .map_or_default(|period| period.conditions.clone());
                 let report = evaluate(
                     corpus,
                     &AccessRequest {

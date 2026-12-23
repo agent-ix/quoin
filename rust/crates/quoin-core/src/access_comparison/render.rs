@@ -46,7 +46,7 @@ impl ComparisonReport {
         for list in List::ALL {
             let _ = write!(text, "\n### {}\n\n", list.title());
             let rows: Vec<_> = self.in_list(list).map(|entry| cells(entry, list)).collect();
-            let last = if list == List::Undecided {
+            let remark = if list == List::Undecided {
                 "Reason"
             } else {
                 "Approved access"
@@ -120,7 +120,7 @@ impl ComparisonReport {
             .map(|found| {
                 [
                     code(&found.log),
-                    found.line.map(|line| line.to_string()).unwrap_or_default(),
+                    found.line.map_or_default(|line| line.to_string()),
                     code(found.problem.as_str()),
                 ]
             })
@@ -134,7 +134,7 @@ impl ComparisonReport {
                     code(&row.source),
                     code(&row.id),
                     row.event.as_str().to_owned(),
-                    row.time.as_deref().map(plain).unwrap_or_default(),
+                    row.time.as_deref().map_or_default(plain),
                 ]
             })
             .collect();
@@ -203,7 +203,7 @@ fn cells(entry: &Entry, list: List) -> [String; 7] {
     let rows: Vec<_> = (entry.rows.iter())
         .map(|row| format!("{} {}", code(&row.id), row.event.as_str()))
         .collect();
-    let last = if list == List::Undecided {
+    let remark = if list == List::Undecided {
         let reasons: Vec<_> = entry
             .reasons
             .iter()
@@ -220,7 +220,7 @@ fn cells(entry: &Entry, list: List) -> [String; 7] {
         word(&entry.action),
         word(&entry.item),
         word(&entry.destination),
-        last,
+        remark,
     ]
 }
 

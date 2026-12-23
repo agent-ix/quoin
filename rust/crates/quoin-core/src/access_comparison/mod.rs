@@ -85,9 +85,7 @@ pub fn compare(
     let coverage = coverage::coverage(request, &reading.logs);
     let logs = (reading.logs.into_iter())
         .map(|read| LogRead {
-            source: (request.sources.get(read.source))
-                .map(|source| source.name.clone())
-                .unwrap_or_default(),
+            source: (request.sources.get(read.source)).map_or_default(|source| source.name.clone()),
             log: read.name,
             exported_at: (read.header.as_ref())
                 .map(|header| header.exported_at.as_str().to_owned()),
