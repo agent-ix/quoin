@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 //! A stored monitoring session of which bytes were changed: it is not accepted,
-//! unless its two files still say the same (FR-280-AC-16).
+//! unless its two files still say the same, and its violation stays
+//! (FR-280-AC-16).
 
 use std::sync::LazyLock;
 
@@ -105,22 +106,31 @@ pub(crate) fn check(bytes: &[u8]) -> Checked {
 
     // White space in the run changes nothing. The run holds a digest of the
     // document's bytes, so there every change counts.
-    let is_document = which == 1;
-    let same = if is_document {
-        after == *before
-    } else {
-        serde_json::from_str::<Value>(&after).ok() == serde_json::from_str::<Value>(before).ok()
-    };
-    checked.has(if same { "unchanged" } else { "changed" });
+    let mut run = [&after, before].map(|text| serde_json::from_str::<Value>(text).ok());
+    let is_same = after == *before || (which == 0 && run[0] == run[1]);
+    // The document does not name the criterion, and FR-280-AC-16 does not say
+    // that a run which names another one is refused.
+    for run in run.iter_mut().flatten() {
+        if let Some(criterion) = run.pointer_mut("/entries/0/traceIds/0") {
+            *criterion = Value::Null;
+        }
+    }
+    let names_another = which == 0 && !is_same && run[0] == run[1];
+    checked.has(if is_same { "unchanged" } else { "changed" });
     let sessions = read_sessions(&store).map_err(|error| error.to_string());
     let broken = match &sessions {
         Err(error) => Some(format!("the store cannot be read: {error}")),
-        // The session never leaves the list, so nothing it said is lost.
-        Ok(found) if found.sessions.len() != 1 => Some("the session is not listed".to_owned()),
-        Ok(found) => {
-            let accepted = found.sessions.iter().all(|session| session.error.is_none());
-            (accepted != same).then(|| format!("accepted is {accepted}, the same is {same}"))
-        }
+        Ok(found) => match found.sessions.as_slice() {
+            // The other file still says that the rule was violated.
+            [session] if !session.violation => Some("the violation is gone".to_owned()),
+            [_] if names_another => None,
+            [session] => {
+                let is_accepted = session.error.is_none();
+                (is_accepted != is_same)
+                    .then(|| format!("accepted is {is_accepted}, the same is {is_same}"))
+            }
+            _ => Some("the session is not listed".to_owned()),
+        },
     };
     checked.broken = broken.map(|broken| format!("{broken}, with {path}:\n{after}"));
     checked
