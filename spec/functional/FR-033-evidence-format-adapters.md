@@ -145,6 +145,15 @@ recorded with a warning that names what was not understood when it holds:
 Other attributes are not reported: writers use them freely, and GoogleTest once wrote recorded
 properties as attributes.
 
+The reader cannot see what a report does not state:
+
+- Jest, through jest-junit, writes `test.todo` as a case with no mark, so it is stored as `pass`.
+  The only sign is a `tests` count that is lower than the number of cases. A test file that Jest
+  could not load is missing from the cases and from the counts, unless the setting
+  `reportTestSuiteErrors` of jest-junit is `"true"`.
+- Node writes a test that has subtests as a suite. When the test itself fails and its subtests
+  pass, no element states the failure.
+
 An `<error>`, `<failure>` or `<skipped>` element outside every case is refused: the report states a
 result that no entry would carry.
 
@@ -169,11 +178,22 @@ as not well-formed.
   `<rerunFailure>` or `<rerunError>` element. The rule holds for each suite element by itself: a
   failure in one suite does not explain what another suite declares, and a root that declares a
   failure which no suite below it shows is refused as well.
+- There is one exception. A root `<testsuites>` that declares errors and `failures="0"`, whose
+  cases all stand in suites below it, is recorded with a warning when no suite below declares a
+  failure or an error and no case shows one. gotestsum counts in the `errors` of its root the lines
+  that `go` writes to stderr, such as a compiler warning, and they are no test result.
 - Any other declared count that is higher or lower than the cases show is recorded. A warning names
   the element and both numbers on stderr, and the exit status does not change. Counts that one of
-  the ways of counting above explains, direct children or everything below, give no warning.
+  the ways of counting above explains, direct children or everything below, give no warning. The
+  warning for a `tests` count that is lower than the number of cases says that a case stored as
+  `pass` may not have run.
 - A `failures` or `errors` value that is not a whole number may declare a failure, so it is refused
   under the same condition and is a warning otherwise. For the other counts it is a warning.
+
+At most ten warnings of a kind are listed, and a closing line says how many of that kind are left
+out. The kinds, in the order they are written, are: a case stored as `pass` that may state another
+result, a case without a usable name, and a count. Many warnings of one kind therefore never hide
+another kind.
 
 ### A pytest case maps to the Python extractor's symbol
 
@@ -241,8 +261,8 @@ record every run as bound to nothing.
 | FR-033-AC-17 | A pytest case that carries no `trace` property is recorded with its outcome and no `traceIds`. The run it belongs to is an error under FR-030-AC-33 when no case carries one, and a case whose id no obligation states is listed as unmatched under FR-030-AC-32. | Test |
 | FR-033-AC-18 | A JUnit report is parsed as XML. A `>` in an attribute value, single quotes, character and entity references, CDATA, comments, `system-out` text, nested suites, self-closing cases, namespace prefixes, a byte order mark and CRLF line ends are read by the rules of XML: the stored entries are the cases of the report, each with its own name and outcome. | Test |
 | FR-033-AC-19 | A report that cannot be read completely (not well-formed, cut off, unreadable encoding, DOCTYPE with an internal subset, over the size or depth limit) is refused with the results file, line, column and reason, and nothing of it is stored. | Test |
-| FR-033-AC-20 | A case's outcome follows the table of this requirement, including a case that the report marks as not run by an attribute, a PHPUnit `<warning>`, and a `<rerunFailure>` or `<rerunError>` without a `<failure>`. A `status` or `result` word that is not in the table, on a case that no child element decides, is refused with the word and the case named. A case stored as `pass` that holds an unknown child element, or an attribute that may state another result, gives a warning that names it. A failure that no entry would carry or name is refused; every other case is stored, one without a usable name under a substitute name and with a warning. | Test |
-| FR-033-AC-21 | A suite that declares failures or errors is refused when nothing below it shows a failure, an error, a flaky or a rerun element. Every other declared count that is higher or lower than the cases show is recorded with a warning on stderr and an unchanged exit status. | Test |
+| FR-033-AC-20 | A case's outcome follows the table of this requirement, including a case that the report marks as not run by an attribute, a PHPUnit `<warning>`, and a `<rerunFailure>` or `<rerunError>` without a `<failure>`. A `status` or `result` word that is not in the table, on a case that no child element decides, is refused with the word and the case named. A case stored as `pass` that holds an unknown child element, or an attribute that may state another result, gives a warning that names it. These warnings come first, and warnings about names or counts never displace them. A failure that no entry would carry or name is refused; every other case is stored, one without a usable name under a substitute name and with a warning. | Test |
+| FR-033-AC-21 | A suite that declares failures or errors is refused when nothing below it shows a failure, an error, a flaky or a rerun element, unless only the root declares errors, with `failures="0"` and every case in a suite below it. Those errors, and every other declared count that is higher or lower than the cases show, are recorded with a warning on stderr and an unchanged exit status. | Test |
 
 ## Constraints
 

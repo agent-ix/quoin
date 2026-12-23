@@ -102,7 +102,7 @@ file path, and the evidence store reports an ambiguous join (FR-030-AC-18).
 | FR-120-AC-3 | The JUnit adapter records a case's `file` attribute, and the normalized shape its `path` field, as the entry's path. | Test |
 | FR-120-AC-4 | The join of an entry to a symbol, and the ambiguity report for an entry with no path, are those of FR-030-AC-18; the adapter performs neither and reads no source file. | Inspection |
 | FR-120-AC-5 | A failing, erroring or skipped tagged test produces an entry with that outcome and its ids, and that entry discharges nothing. A `<testcase>` with no `trace` property produces an entry with the case's outcome and no `traceIds`, which binds no obligation and discharges nothing. | Test |
-| FR-120-AC-6 | A case with a `<flakyFailure>` or `<rerunFailure>` child records the outcome of its final attempt. | Test |
+| FR-120-AC-6 | A case with a `<flakyFailure>` or `<rerunFailure>` child records the outcome of its final attempt: a `<flakyFailure>` alone is `pass`, because the test passed on a retry, and a `<rerunFailure>` is `fail`, because the retry failed again. | Test |
 
 ## Constraints
 
