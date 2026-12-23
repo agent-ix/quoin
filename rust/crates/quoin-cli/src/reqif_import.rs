@@ -2568,6 +2568,131 @@ mod tests {
         );
     }
 
+    /// The fixture with the title encoded as `attribute` and as `element`.
+    fn title_forms(attribute: &str, element: &str) -> [String; 2] {
+        let id = &mapping().attribute_definitions["IX_REQUIREMENT_TITLE"];
+        let definition = format!(
+            "<DEFINITION><ATTRIBUTE-DEFINITION-STRING-REF>{id}</ATTRIBUTE-DEFINITION-STRING-REF></DEFINITION>"
+        );
+        let original = format!(
+            "<ATTRIBUTE-VALUE-STRING THE-VALUE=\"A requirement\">{definition}</ATTRIBUTE-VALUE-STRING>"
+        );
+        assert!(xml().contains(&original));
+        [
+            format!("<ATTRIBUTE-VALUE-STRING THE-VALUE=\"{attribute}\">{definition}</ATTRIBUTE-VALUE-STRING>"),
+            format!("<ATTRIBUTE-VALUE-STRING>{definition}{element}</ATTRIBUTE-VALUE-STRING>"),
+        ]
+        .map(|value| xml().replace(&original, &value))
+    }
+
+    fn title(source: &str) -> Result<String, String> {
+        parse_source_items(source.as_bytes(), &mapping())
+            .map(|items| items[0].content.title.clone())
+            .map_err(|error| error.code.to_owned())
+    }
+
+    #[test]
+    #[trace("FR-254-AC-11")]
+    fn both_encodings_of_a_text_give_the_same_result() {
+        let unsafe_text = || Err("reqif.markdown-unroundtrippable".to_owned());
+        for (written, expected) in [
+            ("stays &lt; 10 bar", unsafe_text()),
+            ("stays &gt; 5 bar", unsafe_text()),
+            ("stays &#60; 10 bar", unsafe_text()),
+            ("stays &#x3C; 10 bar", unsafe_text()),
+            ("heat &amp; pressure", Ok("heat & pressure".to_owned())),
+            (
+                "&#65;&#x42; &quot;C&quot; &apos;D&apos;",
+                Ok("AB \"C\" 'D'".to_owned()),
+            ),
+        ] {
+            let [attribute, element] =
+                title_forms(written, &format!("<THE-VALUE>{written}</THE-VALUE>"));
+            assert_eq!(title(&attribute), expected, "attribute: {written}");
+            assert_eq!(title(&element), expected, "element: {written}");
+        }
+        for (element, expected) in [
+            (
+                "<THE-VALUE><![CDATA[heat & pressure]]></THE-VALUE>",
+                Ok("heat & pressure".to_owned()),
+            ),
+            (
+                "<THE-VALUE><![CDATA[stays < 10 bar]]></THE-VALUE>",
+                unsafe_text(),
+            ),
+            (
+                "<THE-VALUE>heat<!-- a comment --> up</THE-VALUE>",
+                Ok("heat up".to_owned()),
+            ),
+        ] {
+            assert_eq!(title(&title_forms("", element)[1]), expected, "{element}");
+        }
+    }
+
+    #[test]
+    #[trace("FR-254-AC-11")]
+    fn a_value_that_cannot_be_read_exactly_is_refused() {
+        for (element, code) in [
+            ("<THE-VALUE>5 &euro;</THE-VALUE>", "reqif.xml-entity"),
+            (
+                "<THE-VALUE>a<b>c</b></THE-VALUE>",
+                "reqif.attribute-element",
+            ),
+            ("<THE-VALUE>a<br/>c</THE-VALUE>", "reqif.attribute-element"),
+            (
+                "<THE-VALUE>a</THE-VALUE><THE-VALUE>b</THE-VALUE>",
+                "reqif.duplicate-attribute-value",
+            ),
+            (
+                "<THE-VALUE>a</THE-VALUE><THE-VALUE/>",
+                "reqif.duplicate-attribute-value",
+            ),
+            ("<THE-VALUE>a</THE-VALUE>b", "reqif.attribute-text"),
+            ("<THE-VALUE>a</THE-VALUE>&lt;", "reqif.attribute-text"),
+        ] {
+            assert_eq!(
+                title(&title_forms("", element)[1]),
+                Err(code.to_owned()),
+                "{element}"
+            );
+        }
+        let without_definition = xml().replace(
+            "<VALUES>",
+            "<VALUES><ATTRIBUTE-VALUE-STRING THE-VALUE=\"a\"/>",
+        );
+        assert_eq!(
+            title(&without_definition),
+            Err("reqif.attribute-definition-missing".to_owned())
+        );
+    }
+
+    #[test]
+    #[trace("FR-254-AC-5", "FR-254-AC-11")]
+    fn a_deletion_marker_is_read_in_every_spelling() {
+        for (value, refused) in [
+            ("true", true),
+            ("&#116;rue", true),
+            ("<![CDATA[true]]>", true),
+            ("false", false),
+        ] {
+            let source = xml()
+                .replace(
+                    "</SPEC-ATTRIBUTES>",
+                    "<ATTRIBUTE-DEFINITION-BOOLEAN IDENTIFIER=\"def-deleted\" LONG-NAME=\"ReqIF.ForeignDeleted\"/></SPEC-ATTRIBUTES>",
+                )
+                .replace(
+                    "<VALUES>",
+                    &format!("<VALUES><ATTRIBUTE-VALUE-BOOLEAN><DEFINITION><ATTRIBUTE-DEFINITION-BOOLEAN-REF>def-deleted</ATTRIBUTE-DEFINITION-BOOLEAN-REF></DEFINITION><THE-VALUE>{value}</THE-VALUE></ATTRIBUTE-VALUE-BOOLEAN>"),
+                );
+            let expected = if refused {
+                Err("reqif.tombstone-refused".to_owned())
+            } else {
+                Ok("A requirement".to_owned())
+            };
+            assert_eq!(title(&source), expected, "{value}");
+        }
+    }
+
     #[test]
     #[trace("FR-254-AC-1", "FR-254-AC-6")]
     fn accepts_standard_reqif_object_type_definition_path_and_rejects_old_path() {
