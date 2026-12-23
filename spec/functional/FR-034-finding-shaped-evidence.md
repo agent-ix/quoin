@@ -192,6 +192,7 @@ The cargo-audit adapter is verified against output captured with `cargo audit --
 | FR-034-AC-38 | A `FindingRecord` keeps its `notes` on read and gc, and one written without them reads back without the field. | Test |
 | FR-034-AC-39 | A member of a SARIF, cargo-audit, cargo-deny, OSV-Scanner, agent-eval or SBOM report that is present and of another type than its format gives it, such as a text in place of the list of invocations, is refused with its name and value. An absent member and `null` are a member that is not stated. | Test |
 | FR-034-AC-40 | When the summary of cargo-deny counts more notes than the output shows, the record has a note with the number for each check. When the check `advisories` has such notes, no package is listed as covered. A captured report of a run whose `deny.toml` ignores an advisory shows this. With the notes in the output, each is a finding and the list is given. | Test |
+| FR-034-AC-41 | A SARIF message without a text of its own, in a result or a notification, gets the text that its `id` names: in `messageStrings` of its rule or notification, else in `globalMessageStrings`. Its `arguments` replace the placeholders. An id without a text is recorded as `message id <id>`. The answer counts the results that name more than one location, of which the record holds the first. | Test |
 
 ### An optional list of what the scan evaluated
 

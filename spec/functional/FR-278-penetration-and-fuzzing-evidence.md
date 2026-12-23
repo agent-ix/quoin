@@ -74,6 +74,9 @@ because a later run is clean.
   log with the error line in the message. The crash cannot be linked to an
   artifact, and without one the record would read as clean. This covers crashes
   outside a fuzz unit, leaks at exit and errors after which the run went on.
+- A run in which no input reached new code warns that the target may lack
+  coverage instrumentation or may refuse every input. It is stored with this
+  warning as a note.
 - A run that was interrupted is stored, and the answer of `evidence record`
   names it in `unrepresented` (FR-034-AC-30).
 - An AFL++ `saved_hangs` above zero SHALL be stored as a finding `afl-hangs`
@@ -117,6 +120,7 @@ because a later run is clean.
 | FR-278-AC-9 | A real clean libFuzzer log is stored. The same log cut before its end, and one of two runs in a log without an end, are refused. An interrupted run is stored and named in `unrepresented`. | Test |
 | FR-278-AC-10 | An AFL++ report with `saved_hangs` above zero is stored with a finding `afl-hangs` and the metric; one without `saved_hangs` names that in `unrepresented`; a line without `:` and an `execs_done` of zero are refused. | Test |
 | FR-278-AC-11 | A libFuzzer log with an end whose rows and `Done` line all state 0 executions is refused, also as one of two runs; the same log with 1 execution is stored. | Test |
+| FR-278-AC-12 | A libFuzzer log with the line `WARNING: no interesting inputs were found so far` is stored with a note of the record that quotes the line and its run. A log without the line has no such note. | Test |
 
 ## Input examples
 
