@@ -83,14 +83,15 @@ struct WorkTree {
     private: BTreeSet<String>,
 }
 
-/// A file name that the ignore rule `rule` includes again. `None` for a rule that
-/// includes no file name.
+/// A name that the ignore rule `rule` includes again, ending in `/` when the rule
+/// names folders. `None` for a rule that includes no name.
 fn included_name(rule: &str) -> Option<String> {
     let pattern = rule.strip_prefix('!')?.trim_end();
-    // A rule that ends in `/` names folders.
-    if pattern.ends_with('/') {
-        return None;
-    }
+    // A rule that ends in `/` names folders, so the name is asked as a folder.
+    let (pattern, is_folder) = match pattern.strip_suffix('/') {
+        Some(pattern) => (pattern, true),
+        None => (pattern, false),
+    };
     let mut left = pattern.rsplit('/').next()?.chars();
     let mut name = String::new();
     while let Some(next) = left.next() {
@@ -110,7 +111,11 @@ fn included_name(rule: &str) -> Option<String> {
             _ => name.push(next),
         }
     }
-    (!matches!(name.as_str(), "" | "." | ".." | ".git")).then_some(name)
+    let is_name = !matches!(name.as_str(), "" | "." | ".." | ".git");
+    if is_folder {
+        name.push('/');
+    }
+    is_name.then_some(name)
 }
 
 fn is_at_or_below(path: &str, folder: &str) -> bool {

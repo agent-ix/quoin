@@ -146,7 +146,7 @@ impl Fixture {
     }
 
     /// The text report and the `--strict` exit code.
-    fn text(&self) -> (String, Option<i32>) {
+    pub(super) fn text(&self) -> (String, Option<i32>) {
         let output = self.quoin(&["evidence", "audit", "--module", ".", "--strict"]);
         (
             String::from_utf8(output.stdout).unwrap(),
@@ -205,7 +205,7 @@ fn never_run_only_failing_and_fixed_read_differently() {
     let (text, strict) = fixture.text();
     assert_eq!(
         text,
-        "[medium] undischarged: FR-001-AC-1 ran and failed, and no passing run is bound: SUITE-1:fsl-monitor:A failed in the run of 2026-12-22T00:00:01Z\n\n1 finding(s), 0 check(s) not evaluated, 0 healthy\n\nRecorded failures (no effect on findings or exit code):\n- FR-001-AC-1: SUITE-1:fsl-monitor:A failed in the run of 2026-12-22T00:00:01Z\n"
+        "[medium] undischarged: FR-001-AC-1 ran and failed, and no passing run is bound: SUITE-1:fsl-monitor:A failed in the run of 2026-12-22T00:00:01Z\n\n1 finding(s), 0 check(s) not evaluated, 0 healthy\n\nRecorded failures:\n- FR-001-AC-1: SUITE-1:fsl-monitor:A failed in the run of 2026-12-22T00:00:01Z\n"
     );
     assert_eq!(strict, Some(1));
 
@@ -216,7 +216,7 @@ fn never_run_only_failing_and_fixed_read_differently() {
 
 #[trace("FR-032-AC-24", "FR-032-AC-27", "FR-032-AC-28")]
 #[test]
-fn a_failure_beside_a_pass_is_printed_and_strict_still_passes() {
+fn a_failure_beside_a_pass_is_printed_and_fails_strict() {
     type Runs = &'static [(&'static str, &'static [(&'static str, &'static str)])];
     let cases: [(&str, Runs); 3] = [
         (
@@ -244,16 +244,16 @@ fn a_failure_beside_a_pass_is_printed_and_strict_still_passes() {
             fixture.monitor(suite, at, clauses);
         }
         let (text, strict) = fixture.text();
-        assert_eq!(
-            text,
-            format!(
-                "0 finding(s), 0 check(s) not evaluated, 1 healthy\n\nRecorded failures (no effect on findings or exit code):\n- FR-001-AC-1: {failure} failed in the run of 2026-12-22T00:00:01Z\n"
-            )
+        assert!(
+            text.contains(&format!(
+                "Recorded failures:\n- FR-001-AC-1: {failure} failed in the run of 2026-12-22T00:00:01Z\n"
+            )),
+            "{text}"
         );
-        assert_eq!(strict, Some(0));
+        assert_eq!(strict, Some(1), "{text}");
         let report = fixture.json();
-        assert_eq!(report["findings"], json!([]));
-        assert_eq!(report["healthy"], json!(["FR-001-AC-1"]));
+        assert_eq!(report["findings"][0]["kind"], "stale-evidence");
+        assert_eq!(report["healthy"], json!([]));
         assert_eq!(listed(&report), [failure]);
         assert_eq!(report["recordedFailures"][0]["outcome"], "fail");
     }
@@ -378,20 +378,16 @@ fn every_run_adapter_names_a_failure_that_carries_the_criterion() {
     }
 }
 
-/// The source test names the criterion where the producer did not, and stops
-/// naming it when its tag is removed. A failure that names the criterion itself,
-/// or a test case of its row, stays without the tag.
+/// A failure stays when the tag of its test is removed or its file is deleted: it
+/// names the criterion or a test case of its row, or its run says that the test
+/// carried the tag.
 #[trace("FR-032-AC-29", "FR-030-AC-46")]
 #[test]
 fn a_failure_outlives_its_source_tag_when_the_run_names_the_criterion() {
     let untraced = r#"{"entries":[{"symbol":"unit_case","outcome":"fail"}]}"#;
     let traced =
         |id: &str| untraced.replace("\"fail\"", &format!("\"fail\",\"traceIds\":[\"{id}\"]"));
-    for (results, stays) in [
-        (untraced.to_owned(), false),
-        (traced("FR-001-AC-1"), true),
-        (traced("TC-001"), true),
-    ] {
+    for results in [untraced.to_owned(), traced("FR-001-AC-1"), traced("TC-001")] {
         let fixture = Fixture::new();
         let spec = SPEC.replace("| It works. |  |", "| It works. | Test (TC-001) |");
         fs::write(fixture.repo.path().join("spec/FR-001.md"), spec).unwrap();
@@ -406,14 +402,12 @@ fn a_failure_outlives_its_source_tag_when_the_run_names_the_criterion() {
                 None => fs::remove_file(&source).unwrap(),
             }
             let report = fixture.json();
-            assert_eq!(listed(&report).len(), usize::from(stays), "{results}");
+            assert_eq!(listed(&report), ["SUITE-1:unit_case"], "{results}");
             let summary = report["findings"][0]["summary"].as_str().unwrap();
-            let says = if stays {
-                "FR-001-AC-1 ran and failed"
-            } else {
-                "no evidence is bound"
-            };
-            assert!(summary.starts_with(says), "{summary}");
+            assert!(
+                summary.starts_with("FR-001-AC-1 ran and failed"),
+                "{summary}"
+            );
         }
     }
 }

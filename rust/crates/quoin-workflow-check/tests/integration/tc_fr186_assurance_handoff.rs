@@ -48,7 +48,7 @@ fn package_files(root: &std::path::Path, relative: &std::path::Path, output: &mu
     }
 }
 
-#[trace("FR-186-AC-9")]
+#[trace("FR-186-AC-9", "FR-030-AC-68")]
 #[test]
 #[allow(
     clippy::too_many_lines,
@@ -169,6 +169,7 @@ fn handoff_freezes_release_members_and_preserves_absent_suite_evidence() {
     let mut stated: Value = serde_json::from_slice(failed_run).expect("parse run");
     stated["schemaVersion"] = json!(3);
     stated["source"] = json!({"state":"not-known","reason":"imported-result"});
+    stated["entries"][0]["foundInSource"] = json!(["FR-186-AC-9"]);
     let stated = serde_json::to_vec(&stated).expect("serialize run");
     write(&evidence.join("runs/SUITE-001/stated-run.json"), &stated);
 
