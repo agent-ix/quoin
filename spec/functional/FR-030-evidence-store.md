@@ -537,7 +537,8 @@ A run of another suite that names no file carries the criterion for none of seve
 tagged tests of the name. A name that only one test has is not affected by this section,
 whatever paths its results have. A recording keeps a test with the reason
 `several-tests` in the store, and stores as the files of a test only those of its own
-results. A later run whose results name their files decides it.
+results, with each file in which it failed. A later run whose results name their files
+decides it.
 
 ### A tool reports the id it knows
 
@@ -627,7 +628,7 @@ undischarged with the evidence sitting right there.
 | FR-030-AC-59 | A failure of a test of the name in a file stored with the binding, or in a file that holds the tagged test today, gives `stale-evidence` although another test of the criterion passes: after the test moved with its tag, after its tag was removed, and beside an untagged test of the name in the same file. | Test |
 | FR-030-AC-60 | A result without a path is ambiguous while an unread file contains the name of its test, or cannot be read at all, although only one test of the name was found. An unread file without the name changes nothing. | Test |
 | FR-030-AC-61 | A pass of the bound test's own file counts beside an ambiguous pass or skip, and does not hide an ambiguous failure. A result without a path that states the criterion by a trace id belongs to it. For a name that the source does not hold, only results without a trace id of the criterion are ambiguous when some passed and some were skipped. A binding stored without files takes the result of the file that holds the tagged test today. | Test |
-| FR-030-AC-62 | When no stored file of a test that carried the tag holds it any more, and only an untagged test of the name in another file has a result, the bound test is withdrawn as `test-removed`: it is not healthy, and a failure of the other test is not blamed on it. | Test |
+| FR-030-AC-62 | When no stored file of a test that carried the tag holds it any more, and only an untagged test of the name in another file has a result, the bound test is withdrawn as `test-removed`: it is not healthy, and a failure of the other test is not blamed on it. The next recording of the suite removes it. | Test |
 | FR-030-AC-63 | `./tests/b.rs`, `tests\b.rs` and `tests/x/../b.rs` name `tests/b.rs`. No spelling of the path of a namesake makes its result one of the tagged test; a path with `..` that matches no file is ambiguous when several tests have the name. | Test |
 
 > **CR note (PLAT-2544, 2026-12-22):** A reader took the first result of a name, so a

@@ -47,7 +47,7 @@ const fn is_failure(outcome: Outcome) -> bool {
     matches!(outcome, Outcome::Fail | Outcome::Error)
 }
 
-impl<'r> Own<'r> {
+impl Own<'_> {
     fn has(&self, is_wanted: impl Fn(Outcome, bool) -> bool) -> bool {
         let mut results = self.results.iter();
         results.any(|(entry, is_open)| is_wanted(entry.outcome, *is_open))
@@ -296,6 +296,7 @@ impl SourceState {
             ..Own::default()
         };
         let mut has_nameless = false;
+        let mut failing = BTreeSet::new();
         for (entry, file, states) in &named {
             let is_failure = is_failure(entry.outcome);
             let is_open = match file {
@@ -305,6 +306,10 @@ impl SourceState {
                     if !place.files.contains(file) && !is_kept {
                         own.has_other = true;
                         continue;
+                    }
+                    // The next recording has to know this file as one of the test.
+                    if is_kept {
+                        failing.insert(file.clone());
                     }
                     !states && !is_kept && (is_mixed || place.is_open || sight.is_shared(file))
                 }
@@ -319,11 +324,12 @@ impl SourceState {
             has_nameless |= file.is_none() && (!is_open || place.files.is_empty());
             own.results.push((entry, is_open));
         }
-        let files = if place.files.is_empty() {
+        let mut files = if place.files.is_empty() {
             place.kept
         } else {
             place.files
         };
+        files.extend(failing);
         own.files = (!has_nameless && !files.is_empty()).then_some(files);
         own
     }

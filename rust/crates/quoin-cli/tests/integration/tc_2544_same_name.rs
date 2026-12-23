@@ -551,9 +551,8 @@ fn recorded(fixture: &Fixture) -> String {
     record.extend(["--results", results.to_str().unwrap()]);
     let output = fixture.quoin(&record);
     assert_eq!(output.status.code(), Some(1));
-    let stored = fs::read(fixture.repo.path().join("spec/evidence/bindings.json")).unwrap();
-    let stored: Value = serde_json::from_slice(&stored).unwrap();
-    assert_eq!(stored["bindings"], json!([]));
+    let bindings = fixture.repo.path().join("spec/evidence/bindings.json");
+    assert!(!bindings.exists(), "nothing is bound");
     String::from_utf8(output.stderr).unwrap()
 }
 
@@ -731,33 +730,35 @@ fn an_unread_file_of_the_test_leaves_it_undecided() {
 }
 
 /// A tag that did not move with the test: the bound test is gone, and the namesake
-/// neither supports it nor is blamed on it.
+/// neither supports it nor is blamed on it. The next recording removes it.
 #[trace("FR-030-AC-62")]
 #[test]
 fn a_bound_test_that_is_gone_does_not_live_on_in_a_namesake() {
     const GONE: &str = "SUITE-1:works is withdrawn: the test is no longer in the source";
-    let gone = |name, second| Later {
-        name,
+    for outcome in ["pass", "fail", "skip"] {
+        let namesake = [(outcome, B, false)];
+        let fixture = play(&case("", &[], "", ""), &namesake);
+        fs::remove_file(fixture.repo.path().join("tests/a.rs")).unwrap();
+        for (is_recorded, detail) in [(false, GONE), (true, "no evidence is bound")] {
+            if is_recorded {
+                record(&fixture, 3, &namesake);
+            }
+            let (audit, strict, _, text) = read(&fixture);
+            assert!(text.contains(detail), "{outcome}: {text}");
+            assert_eq!(text.contains(GONE), !is_recorded, "{outcome}: {text}");
+            assert_eq!(audit["findings"][0]["kind"], "undischarged", "{audit}");
+            assert_eq!((&audit["healthy"], strict), (&json!([]), Some(1)));
+        }
+    }
+    check_later(&[Later {
+        name: "the test and its tag moved",
         before: [TAGGED, UNTAGGED, ""],
         first: BOTH,
-        after: ["", UNTAGGED, ""],
-        second,
-        status: "undischarged",
-        detail: GONE,
-    };
-    check_later(&[
-        gone("the namesake passed", &[("pass", B, false)]),
-        gone("the namesake failed", &[("fail", B, false)]),
-        gone("the namesake was skipped", &[("skip", B, false)]),
-        Later {
-            name: "the test and its tag moved",
-            after: ["", UNTAGGED, TAGGED],
-            second: &[("pass", Some("tests/c.rs"), false), ("fail", B, false)],
-            status: "bound",
-            detail: BOUND,
-            ..gone("", &[])
-        },
-    ]);
+        after: ["", UNTAGGED, TAGGED],
+        second: &[("pass", Some("tests/c.rs"), false), ("fail", B, false)],
+        status: "bound",
+        detail: BOUND,
+    }]);
 }
 
 /// Every way to write a path means the same file, and none turns the result of the
