@@ -686,6 +686,37 @@ fn run_source(
     source
 }
 
+/// The run adapters that take no `--discharges`, and those that alone take
+/// `--run-kind` and `--formal-rule-selection`.
+fn refuse_run_flags(
+    request: &RecordRequest,
+    adapter: &str,
+    discharges: bool,
+    op: &'static str,
+) -> Result<(), CoreError> {
+    if discharges && !DISCHARGING_ADAPTERS.contains(&adapter) {
+        return Err(CoreError::new(
+            CoreErrorCode::BadRequest,
+            format!(
+                "--discharges applies to finding-shaped recordings and the {} adapters; the {} adapter derives what it discharges from the trace ids its entries carry",
+                DISCHARGING_ADAPTERS.join(" and "),
+                adapter
+            ),
+        )
+        .with_context("op", op));
+    }
+    if adapter != "differential-report"
+        && (request.run_kind.is_some() || request.formal_rule_selection.is_some())
+    {
+        return Err(CoreError::new(
+            CoreErrorCode::BadRequest,
+            "--run-kind and --formal-rule-selection apply only to the differential-report adapter",
+        )
+        .with_context("op", op));
+    }
+    Ok(())
+}
+
 /// The run-shaped half of [`record`]: transcribe the entries and let
 /// `quoin_evidence::record::record_run` update the binding graph.
 #[implements("FR-030-AC-18", "FR-277-AC-6")]
@@ -709,26 +740,7 @@ fn record_entries(
     // `DISCHARGING_ADAPTERS` take `--discharges`: on a test run it would let a red suite
     // discharge a stated obligation.
     let stated = stated_obligations(&request.discharges);
-    if !stated.is_empty() && !DISCHARGING_ADAPTERS.contains(&adapter.name) {
-        return Err(CoreError::new(
-            CoreErrorCode::BadRequest,
-            format!(
-                "--discharges applies to finding-shaped recordings and the {} adapters; the {} adapter derives what it discharges from the trace ids its entries carry",
-                DISCHARGING_ADAPTERS.join(" and "),
-                adapter.name
-            ),
-        )
-        .with_context("op", op));
-    }
-    if adapter.name != "differential-report"
-        && (request.run_kind.is_some() || request.formal_rule_selection.is_some())
-    {
-        return Err(CoreError::new(
-            CoreErrorCode::BadRequest,
-            "--run-kind and --formal-rule-selection apply only to the differential-report adapter",
-        )
-        .with_context("op", op));
-    }
+    refuse_run_flags(request, adapter.name, !stated.is_empty(), op)?;
     let (known, unknown): (Vec<String>, Vec<String>) = stated
         .into_iter()
         .partition(|id| request.obligations.iter().any(|o| &o.id == id));
