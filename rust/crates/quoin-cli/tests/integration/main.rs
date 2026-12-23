@@ -51,6 +51,7 @@ mod tc_2526_uninspected_mocks;
 mod tc_2533_c_cpp_sources;
 mod tc_2543_failed_last;
 mod tc_2543_gc_open_failures;
+mod tc_2543_untagged_and_unread;
 mod tc_2544_same_name;
 mod tc_2565_missing_module;
 mod tc_2568_older_writer;

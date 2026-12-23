@@ -61,6 +61,36 @@ fn a_withdrawn_test_stays_withdrawn_after_an_older_version_writes() {
     assert_eq!(fixture.json()["healthy"], json!([]), "{text}");
 }
 
+/// `gc` keeps the run that says the test carried the tag.
+#[trace("FR-030-AC-69")]
+#[test]
+fn a_withdrawn_test_stays_withdrawn_after_gc_and_an_older_version() {
+    let fixture = Fixture::new();
+    source(&fixture, TAGGED);
+    record(&fixture, "SUITE-1", 1, PASS);
+    record(&fixture, "SUITE-2", 2, PASS);
+    source(&fixture, UNTAGGED);
+    record(&fixture, "SUITE-1", 3, PASS);
+    record(&fixture, "SUITE-2", 4, PASS);
+    let output = fixture.quoin(&["evidence", "gc"]);
+    assert!(output.status.success(), "{output:?}");
+
+    let mut stored = bindings(&fixture);
+    for binding in stored["bindings"].as_array_mut().unwrap() {
+        let binding = binding.as_object_mut().unwrap();
+        binding.remove("origins");
+        binding.remove("files");
+    }
+    write_bindings(&fixture, &stored);
+    record(&fixture, "SUITE-3", 5, PASS);
+    record(&fixture, "SUITE-1", 6, PASS);
+    record(&fixture, "SUITE-2", 7, PASS);
+
+    let (text, strict) = fixture.text();
+    assert_eq!(strict, Some(1), "{text}");
+    assert_eq!(fixture.json()["healthy"], json!([]), "{text}");
+}
+
 #[trace("FR-030-AC-70")]
 #[test]
 fn a_bindings_file_of_an_unknown_form_is_refused_by_name_and_kept() {
@@ -74,7 +104,15 @@ fn a_bindings_file_of_an_unknown_form_is_refused_by_name_and_kept() {
     unknown["bindings"][0]["provenance"] = json!("x");
     let path = fixture.repo.path().join("spec/evidence/bindings.json");
 
-    for (changed, named) in [(newer, "schemaVersion 2"), (unknown, "`provenance`")] {
+    let mut inside = stored.clone();
+    inside["bindings"][0]["lineage"] = json!({"zzz": 1});
+    let refused = [
+        (newer, "schemaVersion 2"),
+        (unknown, "`provenance`"),
+        (inside, "`lineage.zzz`"),
+    ];
+
+    for (changed, named) in refused {
         write_bindings(&fixture, &changed);
         let before = fs::read(&path).unwrap();
         let output = fixture.quoin(&["evidence", "audit", "--module", ".", "--strict"]);

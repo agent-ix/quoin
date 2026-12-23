@@ -1,0 +1,168 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Agent-IX
+
+//! A failure outlives the tag of its test, an unreadable run record, a move of its test
+//! and a garbage collection (FR-032-AC-29, AC-61, AC-62, FR-030-AC-56, AC-69).
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    reason = "integration-test bodies: a panic here is a failing test, which is the intended signal"
+)]
+
+use std::fs;
+
+use ix_trace_rs::trace;
+use serde_json::{Value, json};
+
+use crate::tc_2512_recorded_failures::Fixture;
+use crate::tc_2543_failed_last::{record, source};
+
+const WORKS: &str = "#[trace(\"FR-001-AC-1\")]\n#[test]\nfn works() {}\n";
+const OTHER: &str = "#[trace(\"FR-001-AC-1\")]\n#[test]\nfn other() {}\n";
+const UNTAGGED: &str = "#[test]\nfn other() {}\n";
+const WORKS_PASSED: (&str, &str, Option<&str>) = ("works", "pass", None);
+
+/// Record `SUITE-1` at `second`, no result naming a criterion.
+fn run(fixture: &Fixture, second: u32, results: &[(&str, &str, Option<&str>)]) {
+    let entries: Vec<Value> = results
+        .iter()
+        .map(|(symbol, outcome, path)| {
+            let mut entry = json!({"symbol": symbol, "outcome": outcome});
+            if let Some(path) = path {
+                entry["path"] = json!(path);
+            }
+            entry
+        })
+        .collect();
+    let results = json!({ "entries": entries }).to_string();
+    fixture.record("SUITE-1", second, ["entries", "t 1.0.0"], &results, &[]);
+    fixture.quoin(&["evidence", "inspect-mocks", "--suite", "SUITE-1"]);
+}
+
+fn write(fixture: &Fixture, file: &str, text: &str) {
+    fs::write(fixture.repo.path().join(file), text).unwrap();
+}
+
+fn gc(fixture: &Fixture) {
+    let output = fixture.quoin(&["evidence", "gc"]);
+    assert!(output.status.success(), "{output:?}");
+}
+
+fn assert_not_healthy(fixture: &Fixture) -> String {
+    let (text, strict) = fixture.text();
+    assert_eq!(strict, Some(1), "{text}");
+    assert_eq!(fixture.json()["healthy"], json!([]), "{text}");
+    text
+}
+
+fn assert_healthy(fixture: &Fixture) -> String {
+    let (text, strict) = fixture.text();
+    assert_eq!(strict, Some(0), "{text}");
+    assert_eq!(fixture.json()["healthy"], json!(["FR-001-AC-1"]), "{text}");
+    text
+}
+
+/// `works` passed and `other` failed, both tagged and neither result naming an id.
+fn one_failed_without_id() -> Fixture {
+    let fixture = Fixture::new();
+    source(&fixture, &format!("{WORKS}{OTHER}"));
+    run(&fixture, 1, &[WORKS_PASSED, ("other", "fail", None)]);
+    assert_not_healthy(&fixture);
+    fixture
+}
+
+#[trace("FR-032-AC-29", "FR-030-AC-53")]
+#[test]
+fn removing_the_tag_of_a_failed_test_does_not_end_its_failure() {
+    let fixture = one_failed_without_id();
+    source(&fixture, &format!("{WORKS}{UNTAGGED}"));
+    let text = assert_not_healthy(&fixture);
+    assert!(text.contains("Recorded failures"), "{text}");
+
+    run(&fixture, 2, &[WORKS_PASSED, ("other", "fail", None)]);
+    assert_not_healthy(&fixture);
+    gc(&fixture);
+    assert_not_healthy(&fixture);
+
+    run(&fixture, 3, &[WORKS_PASSED, ("other", "pass", None)]);
+    assert_healthy(&fixture);
+}
+
+#[trace("FR-032-AC-29", "FR-032-AC-61")]
+#[test]
+fn a_deleted_test_without_an_id_is_listed_as_gone() {
+    let fixture = one_failed_without_id();
+    source(&fixture, WORKS);
+    let text = assert_healthy(&fixture);
+    assert!(text.contains("(no longer in the source)"), "{text}");
+}
+
+#[trace("FR-032-AC-62")]
+#[test]
+fn a_run_record_that_cannot_be_read_leaves_nothing_healthy_and_is_named() {
+    let fixture = Fixture::new();
+    source(&fixture, &format!("{WORKS}{OTHER}"));
+    record(&fixture, "SUITE-1", 1, &[("other", "fail")]);
+    record(&fixture, "SUITE-2", 2, &[("works", "pass")]);
+    assert_not_healthy(&fixture);
+    let name = "runs/SUITE-1/2026-12-22T00~3A00~3A01Z.json";
+    write(
+        &fixture,
+        &format!("spec/evidence/{name}"),
+        "<<<<<<< ours\n",
+    );
+
+    let text = assert_not_healthy(&fixture);
+    assert!(text.contains(name), "{text}");
+    let report = fixture.json();
+    assert!(report["unevaluated"].to_string().contains(name), "{report}");
+}
+
+/// `gc` keeps the pass that ends the failure of a test which moved to another file.
+#[trace("FR-030-AC-56")]
+#[test]
+fn gc_keeps_the_pass_that_ends_the_failure_of_a_moved_test() {
+    let fixture = Fixture::new();
+    let (a, b) = (Some("tests/a.rs"), Some("tests/b.rs"));
+    source(&fixture, &format!("{WORKS}{OTHER}"));
+    let works = ("works", "pass", a);
+    run(&fixture, 1, &[works, ("other", "fail", a)]);
+    source(&fixture, WORKS);
+    write(&fixture, "tests/b.rs", OTHER);
+    run(&fixture, 2, &[works, ("other", "fail", b)]);
+    run(&fixture, 3, &[works, ("other", "pass", None)]);
+    run(&fixture, 4, &[works]);
+    let before = assert_healthy(&fixture);
+
+    gc(&fixture);
+
+    assert_eq!(assert_healthy(&fixture), before);
+}
+
+/// The failed test left its file and two other files hold a test of its name.
+#[trace("FR-032-AC-61")]
+#[test]
+fn a_later_pass_ends_the_failure_of_a_test_that_left_its_file() {
+    let [a, b, c] = ["tests/a.rs", "tests/b.rs", "tests/c.rs"].map(Some);
+    for passed_before_it_left in [false, true] {
+        let fixture = Fixture::new();
+        source(&fixture, &format!("{WORKS}{OTHER}"));
+        let works = ("works", "pass", a);
+        run(&fixture, 1, &[works, ("other", "fail", a)]);
+        if passed_before_it_left {
+            run(&fixture, 2, &[works, ("other", "pass", a)]);
+        }
+        source(&fixture, WORKS);
+        write(&fixture, "tests/b.rs", OTHER);
+        write(&fixture, "tests/c.rs", OTHER);
+        run(
+            &fixture,
+            3,
+            &[works, ("other", "pass", b), ("other", "pass", c)],
+        );
+
+        let text = assert_healthy(&fixture);
+        assert!(!text.contains("Recorded failures"), "{text}");
+    }
+}
