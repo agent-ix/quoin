@@ -21,6 +21,7 @@ mod tc_2400_population_set;
 mod tc_2500_paired_runs;
 mod tc_2607_raw_evidence_integrity;
 mod tc_2893_dated_claims;
+mod tc_2893_operational_attention;
 mod tc_3000_proportion_population;
 mod tc_3500_paired_verify;
 mod tc_3600_report_order;

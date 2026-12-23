@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
-//! FR-060-AC-18 to AC-25: a claim is a dated observation of one subject in one
+//! FR-060-AC-18 to AC-28: a claim is a dated observation of one subject in one
 //! environment, and a later record of the same control can stop it.
 //!
 //! The tests write a store to disk and read the finished report, because the
@@ -27,38 +27,43 @@ use crate::tc_2607_raw_evidence_integrity::{
     CHANGED, DECLARED_GAP, PATH, RAW, RAW_SHA256, exercised, monitoring, store, withheld, write,
 };
 
-const MORNING: &str = "2026-12-20T08:00:00Z";
-const NOON: &str = "2026-12-20T12:00:00Z";
+pub(crate) const MORNING: &str = "2026-12-20T08:00:00Z";
+pub(crate) const NOON: &str = "2026-12-20T12:00:00Z";
 const EVENING: &str = "2026-12-20T18:00:00Z";
 
 /// A monitoring capability of sensor-1 in production, with raw evidence of its
 /// own, so that a test can change the evidence of one record.
-fn observed(id: &str, status: &str, at: &str) -> Value {
+pub(crate) fn observed(id: &str, status: &str, at: &str) -> Value {
     let mut record = monitoring(id, status, &[raw_path(id).as_str()], RAW_SHA256);
     record["observed_at"] = json!(at);
     record
 }
 
-fn raw_path(id: &str) -> String {
+pub(crate) fn raw_path(id: &str) -> String {
     format!("raw_evidence/{id}.json")
 }
 
-/// A drill of the same control that was completed and observed at `at`.
-fn drilled(id: &str, outcome: &str, at: &str) -> Value {
-    let mut record = exercised(observed(id, "available", at));
-    record["exercise"]["started_at"] = json!(at);
-    record["exercise"]["completed_at"] = json!(at);
+/// A drill of the same control that was completed and recorded at `at`.
+pub(crate) fn drilled(id: &str, outcome: &str, at: &str) -> Value {
+    recorded_later(id, outcome, at, at)
+}
+
+/// A drill that was completed at `completed` and recorded at `recorded`.
+fn recorded_later(id: &str, outcome: &str, completed: &str, recorded: &str) -> Value {
+    let mut record = exercised(observed(id, "available", recorded));
+    record["exercise"]["started_at"] = json!(completed);
+    record["exercise"]["completed_at"] = json!(completed);
     record["exercise"]["outcome"] = json!(outcome);
     record
 }
 
-fn with(mut record: Value, pointer: &str, value: &str) -> Value {
+pub(crate) fn with(mut record: Value, pointer: &str, value: &str) -> Value {
     *record.pointer_mut(pointer).expect("a member of the record") = json!(value);
     record
 }
 
 /// A store with these records and their unchanged raw evidence.
-fn store_of(records: &[Value]) -> tempfile::TempDir {
+pub(crate) fn store_of(records: &[Value]) -> tempfile::TempDir {
     let workspace = tempfile::tempdir().expect("a writable workspace");
     for record in records {
         let id = record["record_id"].as_str().expect("an identity");
@@ -228,6 +233,7 @@ fn a_later_record_that_is_not_available_stops_the_claim() {
         assert_eq!(entry(&shown, "later").claims, Vec::<String>::new());
 
         // Doubt about the later record never helps the older claim.
+        let reason = format!("{reason}, and its raw evidence is not confirmed");
         write(workspace.path(), &raw_path("later"), CHANGED);
         let changed = entries(&workspace);
         assert_stopped(entry(&changed, "running"), &available(MORNING), &reason);
@@ -470,4 +476,122 @@ fn staging_does_not_speak_for_production() {
         entry(&up, "staging").counterevidence,
         [unavailable(NOON, "sensor-1", "staging")]
     );
+}
+
+/// The record of the drill is newer than the outage, but the drill is not.
+#[trace("FR-060-AC-26")]
+#[test]
+fn an_outage_after_the_exercise_stops_its_claim() {
+    let completed = "2026-12-20T11:10:00Z";
+    let outage = "2026-12-20T11:30:00Z";
+    let entries = entries(&store_of(&[
+        recorded_later("drill", "succeeded", completed, NOON),
+        observed("watch", "unavailable", outage),
+    ]));
+    assert_stopped(
+        entry(&entries, "drill"),
+        &drill_claim(completed),
+        &format!("record watch, observed at {outage}, states unavailable"),
+    );
+}
+
+#[trace("FR-060-AC-26")]
+#[test]
+fn a_newer_failed_exercise_stops_a_success_that_was_recorded_later() {
+    let (old, new) = ("2026-01-10T08:00:00Z", "2026-12-01T08:00:00Z");
+    let entries = entries(&store_of(&[
+        recorded_later("success", "succeeded", old, NOON),
+        drilled("failure", "failed", new),
+    ]));
+    assert_stopped(
+        entry(&entries, "success"),
+        &drill_claim(old),
+        &format!("record failure, completed at {new}, states outcome failed; clock not_applicable"),
+    );
+}
+
+#[trace("FR-060-AC-26")]
+#[test]
+fn an_old_failed_exercise_that_was_recorded_late_does_not_stop_a_newer_success() {
+    let (old, new) = ("2026-01-10T08:00:00Z", "2026-12-01T08:00:00Z");
+    let entries = entries(&store_of(&[
+        recorded_later("failure", "failed", old, NOON),
+        drilled("success", "succeeded", new),
+    ]));
+    assert_claims(entry(&entries, "success"), &drill_claim(new));
+    assert_eq!(entry(&entries, "failure").counterevidence.len(), 1);
+}
+
+/// Such as a correction of the first record.
+#[trace("FR-060-AC-26")]
+#[test]
+fn two_exercises_of_the_same_time_that_disagree_make_no_claim() {
+    let entries = entries(&store_of(&[
+        recorded_later("correction", "failed", MORNING, NOON),
+        recorded_later("success", "succeeded", MORNING, EVENING),
+    ]));
+    assert_stopped(
+        entry(&entries, "success"),
+        &drill_claim(MORNING),
+        &format!(
+            "record correction, completed at {MORNING}, states outcome failed; clock \
+             not_applicable"
+        ),
+    );
+}
+
+#[trace("FR-060-AC-27")]
+#[test]
+fn two_controls_of_different_kinds_with_one_id_do_not_affect_each_other() {
+    for outcome in ["succeeded", "failed"] {
+        let entries = entries(&store_of(&[
+            with(
+                drilled("rollback", "succeeded", MORNING),
+                "/control_kind",
+                "rollback",
+            ),
+            with(
+                drilled("kill-switch", outcome, NOON),
+                "/control_kind",
+                "kill_switch",
+            ),
+        ]));
+        assert_claims(
+            entry(&entries, "rollback"),
+            &drill_claim(MORNING).replace("monitoring", "rollback"),
+        );
+    }
+}
+
+/// The two spellings can mean one place, and only the user knows.
+#[trace("FR-060-AC-28")]
+#[test]
+fn a_near_spelling_of_the_environment_gives_a_gap_beside_the_claim() {
+    for spelling in ["Production", "production "] {
+        let other = |id: &str, status: &str, at: &str| {
+            with(observed(id, status, at), "/scope/environment", spelling)
+        };
+        let entries = entries(&store_of(&[
+            observed("watch", "available", MORNING),
+            // Not current, so no gap names it.
+            other("before", "available", MORNING),
+            other("outage", "unavailable", NOON),
+        ]));
+        let watch = entry(&entries, "watch");
+        assert_eq!(watch.claims, [available(MORNING)]);
+        assert_eq!(
+            watch.gaps,
+            [
+                DECLARED_GAP.to_owned(),
+                format!(
+                    "record outage, observed at {NOON}, is not compared with this record, because \
+                     it spells the environment \"{spelling}\" and not \"production\"; if both \
+                     mean the same, spell the name the same way in every record"
+                ),
+            ]
+        );
+        let before = entry(&entries, "before");
+        assert_eq!(before.claims, Vec::<String>::new());
+        assert_eq!(before.gaps.len(), 2, "{:?}", before.gaps);
+    }
 }
