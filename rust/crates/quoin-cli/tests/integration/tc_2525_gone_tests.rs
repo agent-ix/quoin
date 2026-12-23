@@ -24,8 +24,6 @@ const UNTAGGED: &str = "#[test]\nfn works() {}\n";
 /// `UNTAGGED` and `TAGGED` with a syntax error, so Quire reads no test in them.
 const BROKEN: &str = "#[test]\nfn works() {}\nfn broken( {{{\n";
 const BROKEN_TAGGED: &str = "#[trace(\"FR-001-AC-1\")]\n#[test]\nfn works() {}\nfn broken( {{{\n";
-const IN_MODULE: &str =
-    "mod alarm {\n    #[trace(\"FR-001-AC-1\")]\n    #[test]\n    fn works() {}\n}\n";
 const RENAMED: &str = "#[trace(\"FR-001-AC-1\")]\n#[test]\nfn renamed() {}\n";
 const TWO: &str = "#[trace(\"FR-001-AC-1\")]\n#[test]\nfn works() {}\n#[trace(\"FR-001-AC-1\")]\n#[test]\nfn other() {}\n";
 const TWO_WITHOUT_WORKS: &str = "#[trace(\"FR-001-AC-1\")]\n#[test]\nfn other() {}\n";
@@ -1150,11 +1148,16 @@ fn the_matrix_names_the_tests_that_carry_a_test_case_id() {
 #[trace("FR-030-AC-46", "FR-030-AC-47")]
 #[test]
 fn a_nextest_report_in_an_old_store_needs_one_new_recording() {
-    let report = r#"<testsuites name="nextest-run" tests="1" failures="0" errors="0"><testsuite name="alarm-crate" tests="1" disabled="0" errors="0" failures="0"><testcase name="alarm::works" classname="alarm-crate" time="0.004" file="tests/a.rs"><properties><property name="trace" value="FR-001-AC-1"/></properties></testcase></testsuite></testsuites>"#;
-    let fixture = play(&[Source(IN_MODULE)]);
-    // The package's name in front of a result's name is known from here.
-    let manifest = fixture.repo.path().join("Cargo.toml");
-    fs::write(manifest, "[package]\nname = \"alarm-crate\"\n").unwrap();
+    let report = r#"<testsuites name="nextest-run" tests="1" failures="0" errors="0"><testsuite name="alarm-crate" tests="1" disabled="0" errors="0" failures="0"><testcase name="alarm::works" classname="alarm-crate" time="0.004" file="src/alarm.rs"><properties><property name="trace" value="FR-001-AC-1"/></properties></testcase></testsuite></testsuites>"#;
+    let fixture = play(&[]);
+    let root = fixture.repo.path();
+    fs::write(
+        root.join("Cargo.toml"),
+        "[package]\nname = \"alarm-crate\"\n",
+    )
+    .unwrap();
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::write(root.join("src/alarm.rs"), TAGGED).unwrap();
     let record = |second| {
         fixture.record(
             "SUITE-1",
