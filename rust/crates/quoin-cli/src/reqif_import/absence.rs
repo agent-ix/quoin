@@ -162,14 +162,16 @@ enum NotComparedReason {
     SpecificationNotInFile,
     DifferentFile,
     OriginNotRecorded,
+    SourceNotInFile,
 }
 
 impl NotComparedReason {
-    const ALL: [Self; 4] = [
+    const ALL: [Self; 5] = [
         Self::FileIncomplete,
         Self::SpecificationNotInFile,
         Self::DifferentFile,
         Self::OriginNotRecorded,
+        Self::SourceNotInFile,
     ];
 
     fn sentence(self) -> &'static str {
@@ -184,6 +186,7 @@ impl NotComparedReason {
             Self::OriginNotRecorded => {
                 "Not compared, no earlier import recorded where they were seen:"
             }
+            Self::SourceNotInFile => "Not compared, the file holds no requirement of their source:",
         }
     }
 }
@@ -339,6 +342,25 @@ fn not_comparable(
     incomplete.then_some(NotComparedReason::FileIncomplete)
 }
 
+/// Why a requirement of a source the file holds nothing of is named, if it is:
+/// only when the file covers where it was last seen.
+#[implements("FR-254-AC-15")]
+fn of_absent_source(
+    entry: &StateEntry,
+    file: &str,
+    outline: &Outline,
+    incomplete: bool,
+) -> Option<NotComparedReason> {
+    let seen = entry.seen_in.as_ref()?;
+    (seen.file == file && seen.specifications.is_subset(&outline.specifications)).then_some(
+        if incomplete {
+            NotComparedReason::FileIncomplete
+        } else {
+            NotComparedReason::SourceNotInFile
+        },
+    )
+}
+
 /// Set the records in `state`, before this batch is staged, against the batch.
 #[implements("FR-254-AC-13", "FR-254-AC-14", "FR-254-AC-15", "FR-254-AC-16")]
 pub(super) fn compare(
@@ -355,7 +377,16 @@ pub(super) fn compare(
         ..Comparison::default()
     };
     for entry in &state.items {
-        if entry.retired || !namespaces.contains(entry.source_namespace.as_str()) {
+        if entry.retired {
+            continue;
+        }
+        if !namespaces.contains(entry.source_namespace.as_str()) {
+            if let Some(reason) = of_absent_source(entry, file, outline, incomplete) {
+                comparison.not_compared.push(NotCompared {
+                    requirement: Absent::of(entry),
+                    reason,
+                });
+            }
             continue;
         }
         if held.contains(&identity_key(&entry.source_namespace, &entry.item_id)) {

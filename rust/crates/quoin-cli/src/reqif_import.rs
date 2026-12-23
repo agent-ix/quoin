@@ -430,8 +430,9 @@ fn effective_projection(entry: &StateEntry) -> Result<&StoredProjection, ImportF
         })
 }
 
-/// Refuse a dependency on an item neither the batch nor the state holds, and an
-/// unreadable source timestamp.
+/// Refuse a dependency on an item neither the batch nor the state holds, a
+/// retired one not counting, and an unreadable source timestamp.
+#[implements("FR-254-AC-2", "FR-254-AC-17")]
 fn check_references(items: &[SourceItem], state: &ImportState) -> Result<(), ImportFailure> {
     let present: BTreeSet<(String, String)> = items
         .iter()
@@ -445,18 +446,35 @@ fn check_references(items: &[SourceItem], state: &ImportState) -> Result<(), Imp
             state
                 .items
                 .iter()
+                .filter(|entry| !entry.retired)
                 .map(|entry| (entry.source_namespace.clone(), entry.item_id.clone())),
         )
         .collect();
     for item in items {
         for dependency in &item.content.dependencies {
             if !present.contains(&(item.content.source_namespace.clone(), dependency.clone())) {
+                let retired = state.items.iter().find(|entry| {
+                    entry.retired
+                        && entry.source_namespace == item.content.source_namespace
+                        && entry.item_id == *dependency
+                });
+                let detail = retired.map_or_else(
+                    || {
+                        format!(
+                            "{} depends on missing source item {dependency}",
+                            item.content.item_id
+                        )
+                    },
+                    |entry| {
+                        format!(
+                            "{} depends on source item {dependency}, which is retired because its record {} was deleted; restore the record, for example from version control, or remove the dependency at its source",
+                            item.content.item_id, entry.relative_path
+                        )
+                    },
+                );
                 return Err(ImportFailure::refused(
                     "reqif.dependency-unresolved",
-                    format!(
-                        "{} depends on missing source item {dependency}",
-                        item.content.item_id
-                    ),
+                    detail,
                 ));
             }
         }

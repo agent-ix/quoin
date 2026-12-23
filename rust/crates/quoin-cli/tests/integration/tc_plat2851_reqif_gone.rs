@@ -298,10 +298,15 @@ fn another_file_or_project_is_never_reported_as_gone() {
     );
 
     let other_project = document("vendor/other", &["d"], &[("module-1", &["d"])]);
+    let report = repo.report("third.reqif", &other_project);
+    assert_eq!(report["notCompared"], json!([]), "{report}");
     let report = repo.report("first.reqif", &other_project);
     assert_eq!(report["goneCount"], 0, "{report}");
-    assert_eq!(report["compared"], 0, "{report}");
-    assert_eq!(report["notCompared"], json!([]));
+    assert_eq!(report["compared"], 1, "{report}");
+    assert_eq!(
+        named(&report, "notCompared"),
+        ["a source-not-in-file", "b source-not-in-file"]
+    );
 
     let records = repo.records();
     for (name, record) in before {
@@ -460,4 +465,53 @@ fn a_missing_record_of_a_held_or_unprovable_requirement_is_refused() {
         assert_eq!(repo.records(), records);
         assert_eq!(fs::read_to_string(&state_path).expect("state"), state);
     }
+}
+
+#[test]
+#[trace("FR-254-AC-15")]
+fn a_source_that_is_wholly_gone_from_its_file_is_named() {
+    let repo = Repository::new();
+    let both = whole(&["a", "b"]);
+    let (head, tail) = both
+        .split_once("<SPEC-OBJECT IDENTIFIER=\"b\">")
+        .expect("object b");
+    let both = format!(
+        "{head}<SPEC-OBJECT IDENTIFIER=\"b\">{}",
+        tail.replacen(PROJECT, "vendor/second", 1)
+    );
+    repo.text("requirements.reqif", &both);
+    let text = repo.text("requirements.reqif", &whole(&["a"]));
+    assert!(
+        text.contains("Not compared, the file holds no requirement of their source:"),
+        "{text}"
+    );
+    assert!(text.contains("item b"), "{text}");
+    assert!(!text.contains("gone from the file"), "{text}");
+}
+
+#[test]
+#[trace("FR-254-AC-17")]
+fn a_dependency_on_a_retired_requirement_is_refused() {
+    let repo = Repository::new();
+    let depends = |items: &[&str]| {
+        whole(items).replacen("THE-VALUE=\"None\"", "THE-VALUE=\"[&quot;b&quot;]\"", 1)
+    };
+    repo.text("requirements.reqif", &depends(&["a", "b"]));
+    fs::remove_file(repo.path(RECORD_B)).expect("a person deletes the record");
+    let records = repo.records();
+    let state_path = repo.path("scope/.quoin/reqif-import-state.json");
+    let state = fs::read_to_string(&state_path).expect("state");
+
+    let output = repo.run("requirements.reqif", &depends(&["a"]), &[]);
+    let diagnostics = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{diagnostics}");
+    for part in [
+        "reqif.dependency-unresolved",
+        "restore the record",
+        "remove the dependency at its source",
+    ] {
+        assert!(diagnostics.contains(part), "{part}: {diagnostics}");
+    }
+    assert_eq!(repo.records(), records);
+    assert_eq!(fs::read_to_string(&state_path).expect("state"), state);
 }
