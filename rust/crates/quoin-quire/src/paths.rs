@@ -19,16 +19,19 @@ mod age;
 mod declared;
 mod names;
 mod outside;
+mod unknown;
 mod unread;
 
 use self::declared::{Declared, Fault, Meeting};
 use self::names::Names;
 use self::outside::Outside;
+use self::unknown::Unapplied;
 use self::unread::Text;
 pub(crate) use self::unread::may_hold_record;
 use crate::{ModuleSelection, Notice, NoticeKind, ScopeRoot};
 
 pub use self::age::{Dating, Observation, read_time};
+pub use self::unknown::{NotApplied, NotAppliedKind};
 
 pub use quire_rs::path_query::{
     Address, Coverage, Direction, GapCode, JoinedEvidence, Occurrence, PathGap, PathHop,
@@ -145,6 +148,7 @@ pub struct Corpus {
     /// The age of the records, by available member.
     dating: BTreeMap<String, Dating>,
     outside: Outside,
+    unapplied: Unapplied,
     /// Where a record departs from its type.
     faults: BTreeMap<Address, BTreeSet<Fault>>,
     /// What can hide a relation of a record that shares its address.
@@ -348,7 +352,7 @@ impl Corpus {
             members.iter().any(|member| member.repo == repo)
         });
         let families = path_families(registry);
-        let (faults, doubled) = {
+        let (faults, doubled, unapplied) = {
             let declared = Declared::read(registry, &families);
             let names = Names::read(&records);
             let none = Text::default();
@@ -356,7 +360,22 @@ impl Corpus {
                 let text = texts.get(address).unwrap_or(&none);
                 declared.faults(address.repo(), record, text, &names)
             };
-            (find_faults(&records, judge), doubled_gaps(&doubled, judge))
+            let verbs = families
+                .values()
+                .filter_map(|family| family.get("verb")?.as_str())
+                .collect();
+            let loaded = unknown::Loaded {
+                records: &records,
+                texts: &texts,
+                verbs: &verbs,
+                declared: &declared,
+                names: &names,
+            };
+            (
+                find_faults(&records, judge),
+                doubled_gaps(&doubled, judge),
+                Unapplied::read(&loaded, |repo| dating.contains_key(repo)),
+            )
         };
         Ok(Self {
             modules: PathQueryModules::from_registry(registry),
@@ -368,6 +387,7 @@ impl Corpus {
             unread,
             dating,
             outside,
+            unapplied,
             faults,
             doubled,
             verbs: families
@@ -542,10 +562,11 @@ impl Corpus {
 
     /// Execute a typed sequence against all of this corpus's members.
     ///
-    /// Two more things are gaps here: a declaration that the search needs and
+    /// Three more things are gaps here: a declaration that the search needs and
     /// that names a record of a repository outside the members, as if that
-    /// repository were unavailable, and each fault of a record that the search
-    /// reaches or could have reached.
+    /// repository were unavailable, each fault of a record that the search
+    /// reaches or could have reached, and a relation to a record that is not
+    /// there and looks like one that the search looks for.
     ///
     /// # Errors
     /// Returns the native Quire request or policy error.
@@ -554,6 +575,7 @@ impl Corpus {
         let request = search.request(&self.members, search.seeds, search.steps, search.limits)?;
         let mut report = self.query(&request)?;
         add_gaps(&mut report, self.fault_gaps(search));
+        add_gaps(&mut report, self.lookalike_gaps(search));
         for (position, sources) in self.needed(search) {
             if let Some(step) = search.steps.get(position) {
                 self.locate_outside(search, step, sources, &mut report)?;

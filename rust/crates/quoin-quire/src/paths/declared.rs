@@ -32,6 +32,8 @@ const REFERENCES: &str = "references";
 const ROWS: &str = "relationship_row";
 /// The type of the records that access is given to. No path starts from it.
 const PRINCIPAL: &str = "principal";
+/// The type of the records that access is given on.
+const ASSET: &str = "asset";
 /// The type of the records that protect others.
 const CONTROL: &str = "control";
 /// The keys that say what a record is.
@@ -153,6 +155,7 @@ pub(super) struct Declared<'a> {
     registry: &'a Registry,
     contracts: BTreeMap<&'a str, Contract<'a>>,
     principal: Option<Contract<'a>>,
+    asset: Option<Contract<'a>>,
     vocabulary: Vocabulary<'a>,
 }
 
@@ -260,8 +263,43 @@ impl<'a> Declared<'a> {
             principal: registry
                 .archetype(PRINCIPAL)
                 .map(|archetype| read(PRINCIPAL, archetype)),
+            asset: registry
+                .archetype(ASSET)
+                .map(|archetype| read(ASSET, archetype)),
             vocabulary: Vocabulary::read(registry, families),
         }
+    }
+
+    /// Whether records of this type declare or receive access.
+    pub(super) fn is_access_type(&self, kind: &str) -> bool {
+        kind == PRINCIPAL || self.contracts.contains_key(kind)
+    }
+
+    /// The keys of a principal or an asset that its type does not declare and
+    /// that no fault of the record names.
+    #[implements("FR-268-AC-29")]
+    pub(super) fn unread_keys(
+        &self,
+        repo: &str,
+        record: &Record,
+        names: &Names<'_>,
+    ) -> Vec<String> {
+        let context = Context {
+            declared: self,
+            names,
+            repo,
+        };
+        let (contract, is_principal) = match record.kind() {
+            Some(PRINCIPAL) => (&self.principal, true),
+            Some(ASSET) => (&self.asset, false),
+            _ => return Vec::new(),
+        };
+        contract
+            .iter()
+            .flat_map(|contract| contract.undeclared_keys(&record.fields, &context))
+            .filter(|(key, value)| !(is_principal && context.can_relate(key, value)))
+            .map(|(key, _)| key.clone())
+            .collect()
     }
 
     /// The places at which a record of the member `repo` departs from its type.
@@ -491,12 +529,8 @@ impl<'a> Contract<'a> {
     /// The keys that the type does not declare, and the faults of the entries of
     /// `relationships`.
     fn undeclared(&self, fields: &Map<String, Value>, context: &Context<'_>) -> Vec<Fault> {
-        let paths = &context.declared.vocabulary.paths;
-        let keys = fields.iter().filter(|(key, value)| {
-            !self.known.contains(*key)
-                && (paths.contains(key.as_str()) || !readable(value) || self.refuses(key, value))
-        });
-        let mut faults: Vec<_> = keys
+        let mut faults: Vec<_> = self
+            .undeclared_keys(fields, context)
             .map(|(key, value)| {
                 Fault::new(key.clone(), Hides::any_if(context.can_relate(key, value)))
             })
@@ -505,6 +539,18 @@ impl<'a> Contract<'a> {
             faults.extend(self.entry_faults(index, entry, context));
         }
         faults
+    }
+
+    fn undeclared_keys<'f>(
+        &self,
+        fields: &'f Map<String, Value>,
+        context: &Context<'_>,
+    ) -> impl Iterator<Item = (&'f String, &'f Value)> {
+        let paths = &context.declared.vocabulary.paths;
+        fields.iter().filter(move |(key, value)| {
+            !self.known.contains(*key)
+                && (paths.contains(key.as_str()) || !readable(value) || self.refuses(key, value))
+        })
     }
 
     /// The faults of one entry of `relationships`. Quire reads `type` and
