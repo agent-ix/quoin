@@ -18,11 +18,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
 
 use agent_ix_monitoring_contracts::{
-    ENDED, EXAMPLES, Example, RESULTS_VALID, SINK_EXAMPLES, SinkExample, Verdict,
+    ENDED, EXAMPLES, Example, RESULTS_VALID, RULE, SINK_EXAMPLES, SinkExample, Verdict,
 };
 use quoin_evidence::monitoring::{
     Contracts, Counts, Findings, Judgement, Limits, Line, Moment, Period, Plan, Record, Rule,
-    Session, SessionIdentity, SessionResult, Step, Window, read_result,
+    Session, SessionEvents, SessionIdentity, SessionResult, Step, Watches, Window, read_result,
+    watches,
 };
 use serde_json::{Value, json};
 
@@ -54,9 +55,16 @@ pub(crate) fn sink_example(name: &str) -> &'static SinkExample {
         .unwrap_or_else(|| panic!("no example {name}"))
 }
 
+/// What a rule file says that its clause watches.
+pub(crate) fn watched(rule: &str, clause: &str) -> Watches {
+    let stated = watches(rule, clause).expect("a well-formed line");
+    stated.expect("a line for the clause")
+}
+
 pub(crate) fn plan(example: &Example) -> Plan {
     Plan {
         record: Record::access(),
+        watches: watched(RULE, "AccessIsAudited"),
         source: example.source.to_owned(),
         asked: example.asked.map(period),
         join: false,
@@ -68,8 +76,10 @@ pub(crate) fn plan(example: &Example) -> Plan {
 pub(crate) fn sink_plan(sink: &SinkExample) -> Plan {
     let request: Value = serde_json::from_str(sink.request).expect("a request");
     let clause = request["request"]["clauses"][0]["name"].as_str();
+    let clause = clause.expect("a clause");
     Plan {
-        record: Record::sink_write(clause.expect("a clause")).expect("kinds"),
+        record: Record::sink_write(clause).expect("kinds"),
+        watches: watched(sink.rule, clause),
         ..plan(&sink.example)
     }
 }
@@ -309,4 +319,25 @@ pub(crate) fn document(name: &str, days: (u8, u8)) -> SessionResult {
     document["period"] = json!({ "start": at(days.0), "end": at(days.1) });
     document["covered_until"] = at(days.1);
     read_result(&CONTRACTS, document.to_string().as_bytes()).expect("a valid document")
+}
+
+/// Events that a session with this result can have had. All its subject events were
+/// watched. Each such session has the number 1 as its first one and opened on the
+/// first day of the year, so that no two of them have a hole between them.
+pub(crate) fn events_of(result: &SessionResult) -> SessionEvents {
+    let (opened, closed) = ("2026-01-01T00:00:00Z", result.period.end.as_str());
+    let lines = result.windows + result.events.seen;
+    let positions = result.violations.positions.iter();
+    let listed = positions.map(|at| at.window_sequence.max(at.event_sequence));
+    let last = listed.fold(lines, u64::max);
+    let watched = result.subjects.seen;
+    let mut track = json!({ "watched": watched, "unclassified": 0 });
+    if result.windows > 0 {
+        track["span"] = json!({ "first": 1, "last": last, "opened": opened, "closed": closed });
+    }
+    if watched > 0 {
+        track["watched_between"] = json!({ "first": opened, "last": closed });
+    }
+    let events = json!({ "digest": "a".repeat(64), "lines": lines, "track": track });
+    serde_json::from_value(events).expect("events of a session")
 }

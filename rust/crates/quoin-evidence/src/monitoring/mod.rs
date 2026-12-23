@@ -21,6 +21,7 @@ mod stored;
 mod subject;
 mod taken;
 
+pub use agent_ix_flow_monitor::{Watches, watches, watches_line};
 pub(crate) use closing::STORE;
 pub use closing::{ClosedBy, Closing, Introduced, Listed, listed_sessions};
 pub use contracts::Contracts;
@@ -41,12 +42,13 @@ pub use session::{
 pub use state::{Fault, Standing, SuiteState, collectable, suite_state};
 pub use stored::{
     OrphanDocument, SESSION_ADAPTER, SessionKey, StoredSession, StoredSessions,
-    is_bound_by_session, is_session_run, session_run, session_run_with_events, session_symbol,
-    session_tool,
+    is_bound_by_session, is_session_run, is_support, session_run, session_run_with_events,
+    session_symbol, session_tool,
 };
 pub(crate) use stored::{differing_member, document_says_violation, entry_says_violation};
 pub use subject::{EventSchema, Record};
-pub use taken::SessionEvents;
+pub(crate) use taken::IN_RUN;
+pub use taken::{SessionEvents, Span, Track, WatchedBetween};
 
 use serde::{Deserialize, Serialize};
 

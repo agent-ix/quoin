@@ -14,6 +14,7 @@
 use std::collections::BTreeSet;
 
 use ix_trace_rs::trace;
+use quoin_evidence::error::EvidenceError;
 use quoin_evidence::ids::SuiteId;
 use quoin_evidence::monitoring::{
     Closing, Fault, Introduced, MonitoringReport, MonitoringStop, SessionFault, SessionKey,
@@ -28,13 +29,14 @@ use quoin_evidence::qualify::manual::{
 };
 use quoin_evidence::source::{EvidenceSource as _, MemoryEvidence};
 use quoin_evidence::store::{
-    gc, read_bindings, read_runs, read_sessions, validate_run_record, write_run, write_session,
+    SessionWritten, gc, read_bindings, read_runs, read_sessions, validate_run_record, write_run,
+    write_session, write_session_with_events,
 };
 use quoin_evidence::types::{Outcome, RunEntry, RunRecord};
 use quoin_quire_types::TargetLocus;
 use serde_json::{Value, json};
 
-use crate::monitoring_support::document;
+use crate::monitoring_support::{document, events_of};
 
 const CRITERION: &str = "FR-1-AC-1";
 const OTHER: &str = "FR-1-AC-2";
@@ -68,16 +70,20 @@ fn document_file(suite: &str, day: u8) -> String {
     file_of(ANALYSIS_REPORTS_DIR, suite, day)
 }
 
+/// Record a session with events that it can have had.
+fn write(
+    store: &mut MemoryEvidence,
+    key: &SessionKey,
+    result: &SessionResult,
+) -> Result<SessionWritten, EvidenceError> {
+    write_session_with_events(store, key, result, Some(&events_of(result)), None)
+}
+
 fn store(rows: &[Row]) -> MemoryEvidence {
     let mut store = MemoryEvidence::new();
     for (suite, name, days, recorded) in rows {
-        write_session(
-            &mut store,
-            &key(suite, *recorded),
-            &document(name, *days),
-            None,
-        )
-        .unwrap_or_else(|error| panic!("{suite} {name}: {error}"));
+        write(&mut store, &key(suite, *recorded), &document(name, *days))
+            .unwrap_or_else(|error| panic!("{suite} {name}: {error}"));
     }
     store
 }
@@ -204,7 +210,7 @@ fn tc_1555_051_the_same_session_again_changes_nothing_and_completes_a_pair() {
     ] {
         assert!(stop.contains(part), "{part} is not in {stop}");
     }
-    write_session(&mut crashed, &key(WARD, 2), &pass, None).unwrap();
+    write(&mut crashed, &key(WARD, 2), &pass).unwrap();
     assert_eq!(crashed, whole);
 }
 

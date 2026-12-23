@@ -76,6 +76,15 @@ pub struct SessionKey {
     pub criterion: String,
 }
 
+/// Whether a session with this result and these events supports its criterion: it
+/// is a `pass`, and its rule had something to check.
+#[implements("FR-280-AC-49")]
+#[must_use]
+pub fn is_support(result: &SessionResult, events: Option<&SessionEvents>) -> bool {
+    let watched = events.and_then(SessionEvents::track);
+    result.outcome == SessionOutcome::Pass && watched.is_some_and(|track| track.watched > 0)
+}
+
 /// The run of a session whose events are not at hand. See
 /// [`session_run_with_events`].
 #[must_use]
@@ -96,8 +105,10 @@ pub fn session_run_with_events(
 ) -> RunRecord {
     let symbol = session_symbol(&result.source, &result.rule.clause);
     let (symbol, outcome) = match result.outcome {
-        SessionOutcome::Pass => (symbol, Outcome::Pass),
-        SessionOutcome::NothingObserved | SessionOutcome::Incomplete => (symbol, Outcome::Skip),
+        SessionOutcome::Pass if is_support(result, events) => (symbol, Outcome::Pass),
+        SessionOutcome::Pass | SessionOutcome::NothingObserved | SessionOutcome::Incomplete => {
+            (symbol, Outcome::Skip)
+        }
         // Its own symbol, so that no later session passes it.
         SessionOutcome::Violation => (format!("{symbol}@{}", key.timestamp), Outcome::Fail),
     };
@@ -245,7 +256,7 @@ impl StoredSession {
                 && self
                     .result
                     .as_ref()
-                    .is_some_and(|result| result.outcome == SessionOutcome::Pass),
+                    .is_some_and(|result| is_support(result, self.events.as_ref())),
             violation: self.violation,
             document_missing: self.document_missing,
             closed,

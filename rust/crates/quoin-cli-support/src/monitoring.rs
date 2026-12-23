@@ -191,7 +191,7 @@ mod tests {
     use quoin_evidence::ids::SuiteId;
     use quoin_evidence::monitoring::{
         Contracts, Limits, Moment, Plan, Record, Rule, Session, SessionIdentity, SessionKey,
-        SessionResult,
+        SessionResult, watches,
     };
     use quoin_evidence::paths::{ANALYSIS_REPORTS_DIR, RUNS_DIR, record_path};
     use quoin_evidence::qualify::manual::{AdmittedInspection, Signed, Signer};
@@ -216,6 +216,12 @@ mod tests {
         let contracts = Contracts::load().expect("the schemas compile");
         let plan = Plan {
             record: Record::access(),
+            watches: watches(
+                "// watches AccessIsAudited: any category",
+                "AccessIsAudited",
+            )
+            .expect("a well-formed line")
+            .expect("a line for the clause"),
             source: "ward-records".to_owned(),
             asked: None,
             join: false,

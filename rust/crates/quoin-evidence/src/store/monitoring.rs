@@ -16,9 +16,9 @@ use super::{bind, read_bindings, write_bindings};
 use crate::error::EvidenceError;
 use crate::ids::{ObligationId, SuiteId};
 use crate::monitoring::{
-    Contracts, OrphanDocument, STORE, SessionEvents, SessionKey, SessionOutcome, SessionResult,
+    Contracts, IN_RUN, OrphanDocument, STORE, SessionEvents, SessionKey, SessionResult,
     StoredSession, StoredSessions, differing_member, document_says_violation, entry_says_violation,
-    is_session_run, read_result, session_run_with_events, session_symbol,
+    is_session_run, is_support, read_result, session_run_with_events, session_symbol,
 };
 use crate::paths::{
     ANALYSIS_REPORTS_DIR, RUNS_DIR, SCANS_DIR, record_path, stem_timestamp, suite_dir,
@@ -190,7 +190,7 @@ impl Files {
             Some(Ok(events)) => events,
             Some(Err(member)) => {
                 errors.push(format!(
-                    "{}: {member} is missing or malformed",
+                    "{}: {IN_RUN}{member} is missing or malformed",
                     self.run_path
                 ));
                 None
@@ -531,7 +531,8 @@ pub fn write_session<S: EvidenceSource + ?Sized>(
 /// Without `events`, a run that is already there keeps what it says about them.
 /// Values that `result` rules out are refused.
 ///
-/// Only a `pass` binds the criterion.
+/// Only a session that supports the criterion binds it: a `pass` whose rule had
+/// something to check.
 ///
 /// # Errors
 ///
@@ -568,7 +569,7 @@ pub fn write_session_with_events<S: EvidenceSource + ?Sized>(
     if let Some(fault) = events.and_then(|events| events.ruled_out_by(result)) {
         return Err(EvidenceError::MonitoringSession {
             at: run_path,
-            detail: fault.to_owned(),
+            detail: fault,
         });
     }
     let digest = quoin_store::attachment::sha256_hex(&document);
@@ -596,7 +597,7 @@ pub fn write_session_with_events<S: EvidenceSource + ?Sized>(
     let mut is_newly_bound = false;
     let publish = || -> Result<(), EvidenceError> {
         is_new_run = source.publish(&run_path, &run_bytes)?;
-        if result.outcome != SessionOutcome::Pass {
+        if !is_support(result, events) {
             return Ok(());
         }
         let outcome = bind(

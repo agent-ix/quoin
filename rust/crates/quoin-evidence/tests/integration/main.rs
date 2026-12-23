@@ -25,6 +25,7 @@ mod tc_fr276_policy_analysis;
 mod tc_fsl_monitor;
 mod tc_licence_policy;
 mod tc_monitoring_events;
+mod tc_monitoring_members;
 mod tc_monitoring_result;
 mod tc_monitoring_session;
 mod tc_monitoring_sinks;

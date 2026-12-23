@@ -5,8 +5,9 @@
 
 use std::path::{Path, PathBuf};
 
+use agent_ix_flow_monitor::{CATEGORIES, kinds};
 use ix_trace_rs::implements;
-use quoin_evidence::monitoring::Rule;
+use quoin_evidence::monitoring::{Rule, Watches, watches, watches_line};
 use quoin_store::attachment::sha256_hex;
 use serde::Deserialize;
 use serde::de::IgnoredAny;
@@ -16,6 +17,8 @@ use super::super::bounded_input;
 const FORMAT: &str = "native-monitor/1";
 /// The most bytes of a request or a rule file.
 const LARGEST_FILE: u64 = 4 * 1024 * 1024;
+/// The authority and the identity of the rule that spec-objects-security publishes.
+const PUBLISHED: (&str, &str) = ("agent-ix", "access-logging");
 
 /// A `native-monitor/1` request, as far as this command accepts one. A member
 /// that is not listed is refused, because it could name another file, whose
@@ -85,6 +88,8 @@ pub(super) struct RuleFiles {
     /// Without a symbolic link, so that `fsl` and this command read one file.
     pub(super) request: PathBuf,
     file: PathBuf,
+    /// The text of the rule file.
+    text: String,
     pub(super) rule: Rule,
 }
 
@@ -117,17 +122,49 @@ impl RuleFiles {
         let source = body.program.source;
         let file = path.parent().unwrap_or(&path).join(&source.file);
         let rule = read(&file).map_err(|error| refuse(format!("rule file {error}")))?;
+        let digest_of_rule = digest(&rule);
+        let text = String::from_utf8(rule)
+            .map_err(|_| refuse(format!("rule file {} is not UTF-8 text", file.display())))?;
         Ok(Self {
+            text,
             rule: Rule {
                 authority: source.authority,
                 identity: source.identity,
                 clause: clause.name.clone(),
-                digest: digest(&rule),
+                digest: digest_of_rule,
                 request_digest: digest(&bytes),
             },
             request: path,
             file,
         })
+    }
+
+    /// What the rule has to check. The rule file has to say it.
+    #[implements("FR-280-AC-50")]
+    pub(super) fn watches(&self) -> Result<Watches, String> {
+        let clause = &self.rule.clause;
+        let fault = match watches(&self.text, clause) {
+            Ok(Some(watches)) => return Ok(watches),
+            Ok(None) => format!("no `watches` line says what the clause {clause} has to check"),
+            Err(error) => error.to_string(),
+        };
+        let way_out = if (self.rule.authority.as_str(), self.rule.identity.as_str()) == PUBLISHED {
+            "update spec-objects-security to a release after 0.30.0, whose rule has the line"
+                .to_owned()
+        } else if kinds(clause).is_some() {
+            "write the rule again with quoin evidence monitor-rule".to_owned()
+        } else {
+            match (watches_line(clause, &CATEGORIES), watches_line(clause, &[])) {
+                (Ok(some), Ok(any)) => format!(
+                    "add the line \"{some}\" with the categories that the rule is about, or \"{any}\""
+                ),
+                (Err(error), _) | (_, Err(error)) => error.to_string(),
+            }
+        };
+        Err(format!(
+            "rule file {}: {fault}; {way_out}",
+            self.file.display()
+        ))
     }
 
     /// Whether both files still have the content they had at the start.

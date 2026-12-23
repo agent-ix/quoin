@@ -356,6 +356,7 @@ pub(super) fn run(arguments: &ArgMatches) -> Result<Response, String> {
     }
     let files = RuleFiles::read(&required(arguments, "request")?)?;
     let record_read = record_of(&required(arguments, "record")?, &files.rule.clause)?;
+    let watches = files.watches()?;
     let fsl = find_fsl(arguments.get_one::<String>("fsl"))?;
     let source = required(arguments, "source")?;
     let prepared = Prepared {
@@ -372,6 +373,7 @@ pub(super) fn run(arguments: &ArgMatches) -> Result<Response, String> {
         files,
         plan: Plan {
             record: record_read,
+            watches,
             source,
             asked: asked.period.clone(),
             join: asked.join,

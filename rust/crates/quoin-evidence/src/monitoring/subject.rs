@@ -4,8 +4,9 @@
 //! What the events of a session state (FR-280, The record of a session): the
 //! event schema, the events the rule is about, and where a close counts them.
 
-use agent_ix_flow_monitor::{KINDS, kinds};
+use agent_ix_flow_monitor::{CATEGORIES, KINDS, kinds};
 use ix_trace_rs::implements;
+use serde_json::Value;
 
 use super::event::Kind;
 
@@ -98,6 +99,29 @@ impl Record {
             .iter()
             .position(|counted| counted.is_subject && counted.code == code)
             .map_or(Kind::Other, Kind::Subject)
+    }
+
+    /// The data categories that an event states. `None` for an access that states
+    /// an empty one: nobody can tell whether it was about regulated data.
+    #[implements("FR-280-AC-48")]
+    pub(super) fn categories<'e>(&self, observation: &'e Value) -> Option<Vec<&'e str>> {
+        match self.schema {
+            EventSchema::Access => observation
+                .pointer("/sample/classification/text")
+                .and_then(Value::as_str)
+                .filter(|category| !category.is_empty())
+                .map(|category| vec![category]),
+            EventSchema::SinkWrite => {
+                let stated = observation
+                    .pointer("/sample/categories/set")
+                    .and_then(Value::as_array);
+                let named = stated.into_iter().flatten().filter_map(|category| {
+                    let place = category.get("integer")?.as_str()?.parse::<usize>().ok()?;
+                    CATEGORIES.get(place).copied()
+                });
+                Some(named.collect())
+            }
+        }
     }
 
     /// Where a window close states each of its numbers.

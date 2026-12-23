@@ -423,11 +423,17 @@ fn tc_2466_019_fewer_lines_than_the_document_counts_are_refused() {
 
 #[trace("FR-280-AC-44")]
 #[test]
-fn tc_2466_016_the_two_members_change_nothing_that_is_judged() {
+fn tc_2466_016_the_digest_and_the_number_change_nothing_that_is_judged() {
     let mut outcomes = BTreeSet::new();
     for example in EXAMPLES {
+        let findings = replay(plan(example), example).findings;
+        let lines = json!({ "digest": findings.taken.digest(), "lines": findings.taken.lines() });
+        let lines: SessionEvents = serde_json::from_value(lines).unwrap();
+        let result = result(findings);
         let judged = |has_events: bool| {
-            let store = store(example.name, has_events);
+            let mut store = MemoryEvidence::new();
+            let events = has_events.then_some(&lines);
+            write_session_with_events(&mut store, &key(), &result, events, None).unwrap();
             let sessions = read_sessions(&store).unwrap();
             let bindings = read_bindings(&store).unwrap().bindings;
             let known = BTreeSet::from([CRITERION]);

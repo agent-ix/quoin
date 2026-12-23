@@ -32,7 +32,7 @@ use quoin_evidence::adapters::{
     validate_monitor_log,
 };
 use quoin_evidence::monitoring::{
-    Contracts, Judgement, Limits, Line, Moment, Period, Plan, Record, Session, Window,
+    Contracts, Judgement, Limits, Line, Moment, Period, Plan, Record, Session, Window, watches,
 };
 use serde_json::{Value, json};
 
@@ -501,6 +501,9 @@ fn plan(example: &Example) -> Plan {
     let moment = |text| Moment::parse(text).expect("a real time");
     Plan {
         record: Record::access(),
+        watches: watches(RULE, "AccessIsAudited")
+            .expect("a well-formed line")
+            .expect("a line for the clause"),
         source: example.source.to_owned(),
         asked: example.asked.map(|(start, end)| Period {
             start: moment(start),
