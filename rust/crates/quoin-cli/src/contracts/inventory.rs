@@ -108,6 +108,7 @@ pub(super) enum GapCode {
     ReferenceUnresolved,
     WrittenUnavailable,
     RecordNotAnalysed,
+    SourceNotAnalysed,
     TraceIncomplete,
     UnlinkedRequirement,
     WrittenLinkUnresolved,
@@ -151,6 +152,11 @@ impl From<Vec<Record>> for Parsed {
 pub(super) struct Inventory {
     pub(super) tree_available: bool,
     pub(super) unavailable: BTreeSet<String>,
+    /// Sources that were read and hold no contract.
+    pub(super) without_contract: BTreeSet<String>,
+    /// Sources that could not be read and whose name promises no contract, with
+    /// the reason. They matter to a comparison that changes them.
+    pub(super) unread: BTreeMap<String, String>,
     pub(super) parsed_paths: BTreeSet<String>,
     pub(super) records: BTreeMap<Id, Record>,
     pub(super) gaps: Vec<Gap>,
@@ -159,6 +165,7 @@ pub(super) struct Inventory {
 enum Source {
     Parsed(Parsed),
     Unrecognized,
+    Unread(String),
     Unavailable(String),
 }
 
@@ -242,6 +249,11 @@ pub(super) fn import(repo: &Path, tree: &git::Tree) -> Inventory {
             }
             Source::Unrecognized => {
                 inventory.unavailable.insert(path.clone());
+                inventory.without_contract.insert(path.clone());
+            }
+            Source::Unread(reason) => {
+                inventory.unavailable.insert(path.clone());
+                inventory.unread.insert(path.clone(), reason);
             }
         }
     }
@@ -335,6 +347,7 @@ fn load_fragments(
             }
             Err(error) => {
                 inventory.unavailable.insert(path.clone());
+                inventory.without_contract.remove(&path);
                 inventory
                     .gaps
                     .push(gap(GapCode::SourceUnavailable, path, error));
@@ -343,7 +356,7 @@ fn load_fragments(
     }
 }
 
-fn candidate(path: &str) -> bool {
+pub(super) fn candidate(path: &str) -> bool {
     Path::new(path)
         .extension()
         .and_then(|extension| extension.to_str())
@@ -366,7 +379,7 @@ fn read(repo: &Path, path: &str, entry: &git::Entry, budget: &mut usize) -> Sour
     let text = match result {
         Ok(text) => text,
         Err(error) if hint.is_some() => return Source::Unavailable(error.to_string()),
-        Err(_) => return Source::Unrecognized,
+        Err(error) => return Source::Unread(error.to_string()),
     };
     if hint.is_none() && !json::has_marker(&text) {
         return Source::Unrecognized;

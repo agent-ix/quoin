@@ -17,7 +17,7 @@ use serde_json::Value;
 
 use super::git;
 use super::inventory::{self, Gap, GapCode, Id, Inventory};
-use super::{LocatedGap, Side, Site};
+use super::{LocatedGap, Side, Site, changed};
 
 const MAX_DOCUMENTS: usize = 4096;
 const MAX_CODE_FILES: usize = 512;
@@ -63,9 +63,11 @@ enum Document {
 pub(super) struct Catalog {
     artifacts: BTreeMap<String, Artifact>,
     owners: BTreeMap<String, String>,
-    path_ids: BTreeMap<String, String>,
-    not_analysed: BTreeMap<String, String>,
-    gaps: Vec<Gap>,
+    pub(super) path_ids: BTreeMap<String, String>,
+    pub(super) not_analysed: BTreeMap<String, String>,
+    /// Markdown under `spec/` without a type, which is no record.
+    pub(super) untyped: BTreeSet<String>,
+    pub(super) gaps: Vec<Gap>,
 }
 
 #[derive(Default)]
@@ -115,7 +117,10 @@ pub(super) fn catalog(repo: &Path, tree: &git::Tree) -> Catalog {
                 catalog.not_analysed.insert(path.clone(), kind);
                 continue;
             }
-            Ok(Document::Other) => continue,
+            Ok(Document::Other) => {
+                catalog.untyped.insert(path.clone());
+                continue;
+            }
             Err(error) => {
                 catalog
                     .gaps
@@ -157,7 +162,7 @@ pub(super) fn catalog(repo: &Path, tree: &git::Tree) -> Catalog {
     catalog
 }
 
-fn spec_path(path: &str) -> bool {
+pub(super) fn spec_path(path: &str) -> bool {
     path.starts_with("spec/") && Path::new(path).extension().is_some_and(|ext| ext == "md")
 }
 
@@ -375,7 +380,7 @@ fn criterion_ids(sections: &[QuireSection], ids: &mut BTreeSet<String>) {
     }
 }
 
-fn code_path(path: &str) -> bool {
+pub(super) fn code_path(path: &str) -> bool {
     !path.starts_with("spec/")
         && [
             ".rs", ".ts", ".tsx", ".js", ".py", ".go", ".java", ".cs", ".c", ".cpp", ".sh",
@@ -398,11 +403,7 @@ pub(super) fn seeds(input: &Input<'_>) -> Seeds {
     let (Ok(base), Ok(head)) = (&input.base.entries, &input.head.entries) else {
         return seeds;
     };
-    let changed: BTreeSet<_> = base
-        .keys()
-        .chain(head.keys())
-        .filter(|path| base.get(*path) != head.get(*path))
-        .collect();
+    let changed = changed::paths(base, head);
     for path in changed.iter().copied() {
         if !(path == "spec" || path.starts_with("spec/")) {
             continue;
@@ -479,7 +480,7 @@ fn traced_code<'a>(
                 path,
                 "traced code source limit",
             )));
-            break;
+            continue;
         }
         load_code(
             input,

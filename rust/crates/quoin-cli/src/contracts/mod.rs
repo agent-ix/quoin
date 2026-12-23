@@ -3,6 +3,7 @@
 
 //! Native, offline contract inventory and pull request summary (FR-271/FR-272).
 
+mod changed;
 mod git;
 mod impact;
 mod inventory;
@@ -117,6 +118,8 @@ struct Report<'a> {
     complete: bool,
     contracts: BTreeSet<impact::Hit>,
     written: BTreeSet<written::Hit>,
+    /// Changed files that can carry neither a contract nor a trace marker.
+    set_aside: BTreeSet<String>,
     gaps: Vec<LocatedGap>,
 }
 
@@ -358,6 +361,7 @@ fn run_impact(repo: &Path, args: &ArgMatches) -> Result<Response, String> {
         complete: false,
         contracts,
         written: BTreeSet::new(),
+        set_aside: BTreeSet::new(),
         gaps,
     };
     add_written_impact(
@@ -399,6 +403,22 @@ fn add_written_impact(
         head_catalog: &head_catalog,
     });
     report.gaps.append(&mut seeds.gaps);
+    let mut account = changed::account(
+        &changed::Snapshot {
+            side: Side::Base,
+            tree: base,
+            inventory: before,
+            catalog: &base_catalog,
+        },
+        &changed::Snapshot {
+            side: Side::Head,
+            tree: head,
+            inventory: after,
+            catalog: &head_catalog,
+        },
+    );
+    report.gaps.append(&mut account.gaps);
+    report.set_aside = account.set_aside;
     written::seed_native_links(
         &base_catalog,
         namespace,
