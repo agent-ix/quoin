@@ -487,8 +487,8 @@ of its row. The files of the bound test are those of the first line that names o
    test moved;
 3. the files that a result names and that hold no test of the name, or are unread. A
    path that names a file of the repository which was read is not one of them while
-   another file holds the name: that file is another test's, for example one of a kind
-   that Quire does not list;
+   another file holds the name and the store holds files for the test: that file is
+   another test's, for example one of a kind that Quire does not list;
 4. the stored files that still hold the test: the run has no result of it;
 5. every file that a result names, unless the store holds files for the test. None of
    them holds the test any more then, and the results are another test's.
@@ -506,9 +506,17 @@ means that file; otherwise `\` counts as `/`, and `.` and `..` are resolved firs
 with `..` that still matches no file that holds the name is no former file of the test. An absolute path below the repository
 root counts as the path below it. Any other absolute path, from another checkout or a CI
 machine, counts as the one file that holds a test of the name and whose full repository
-path it ends with, at a folder boundary; it names no file of the repository when several
-fit, or when it ends with the longer path of another file of the repository. `quoin evidence record` stores the file so found. A relative path from a subfolder
-is no path of the repository, so it names no file.
+path it ends with, at a folder boundary; it is **unclear** when several
+fit, or when it ends with the longer path of another file of the repository. `quoin evidence record` stores the file so found. A path that starts with `**/` is unclear too: the recording writes it for a pytest case
+whose folder the report does not tell
+([FR-033](./FR-033-evidence-format-adapters.md)). A result with an unclear path is
+judged as one without a path that several tests can have given.
+
+Quoin takes a relative path as one from the repository root, because a report does not
+say from where it counts. In a suite that ran in a subfolder and wrote paths relative to
+it, a path can name another file of the repository by chance. Only a pytest report has
+the modules that tell. For another tool the paths SHALL be absolute or relative to the
+repository root.
 
 A result with a path that is none of these files is another test's, with one exception:
 a **failure** counts against the bound test in every file that is stored with it and in
@@ -525,11 +533,14 @@ criterion and one of these holds:
 - its file holds several tests of the name, and not each of them carries the criterion;
 - its file comes from line 2, 3 or 5 and is not the only one that fits, or it can be
   the old file of more than one test;
-- its file comes from line 3, the source holds several tests of the name, and a stored
-  file still holds the test;
-- its file comes from line 3, is a file of the repository that was read, and the store
-  holds no files for the test;
-- its absolute path ends with the paths of several files of the repository;
+- its file comes from line 3, and the store holds files for the test or the file is one
+  of the repository that was read;
+- its file is one of the test only because another result with this path states the
+  criterion: the source holds no test of the name there, and the store does not have the
+  file for the test;
+- its path is unclear;
+- the recording of the run stored that its results with this path, or without one, were
+  ambiguous;
 - the source holds no test of the name, and another result states the criterion, or the
   run both passed and skipped it, unless each of these results names a configuration of
   its own.
@@ -554,11 +565,16 @@ the bound test. What was not read is never taken for absent:
   is unread, leaves the test not evaluated, also when another file holds the name.
 
 A run of another suite that names no file carries the criterion for none of several
-tagged tests of the name. When only one test has the name, a path that names no file of
-the repository is no reason to doubt its result. A recording keeps a test with the reason
+tagged tests of the name. A recording keeps a test with the reason
 `several-tests` in the store, and stores as the files of a test only those of its own
 results, with each file in which it failed. A later run whose results name their files
 decides it.
+
+A run stays ambiguous when the source changes: that the second test of the name is
+deleted later does not say which of them had passed. So the recording also stores, in
+the member `files` of the test, `?` and the path of each of its passing or skipped
+results that were ambiguous, or `?` alone for one without a path. The next recording of
+the suite writes this anew.
 
 Recording the same results again at the same timestamp changes nothing, also when the
 source has changed since then. The stored run keeps the paths that were found when it
@@ -647,16 +663,16 @@ undischarged with the evidence sitting right there.
 | FR-030-AC-50 | A test tagged with the id of a test case that a criterion's row names carries that criterion for FR-030-AC-46 and FR-030-AC-47: removing the tag, or moving it to another test, withdraws the evidence, and a store without origins counts it while the tag is in place. `quire.coverage` and `quire.design_matrix` list such tests per criterion in `test_case_binders`, an empty list when there is none, and change neither `binders` nor `status`. | Test |
 | FR-030-AC-51 | `gc` keeps the run and the document of each monitoring session that recorded a violation, of the newest session of the suite by covered period and of the newest by timestamp, and of each session that an Inspection attestation in the store lists. The retirement log names none of them, and `--dry-run` lists none. | Test |
 | FR-030-AC-52 | For a criterion that no source test names, a monitoring session that passes binds it, and recording a further session of any outcome in that suite, with the current coverage matrix, leaves the binding in place. Matrix and audit reads count it, whatever the source says of its tests. | Test |
-| FR-030-AC-57 | Matrix and audit reads decide which results of a run belong to a bound test by "Which result belongs to a bound test", and every order of the results gives the same answer. A result of a test of the same name in another file neither supports the bound test nor is blamed on it. Where the results do not say which test ran, the test is not evaluated with the reason `several-tests` and the files that hold the name, or stays as failed when one of them failed. A passing result that is ambiguous for a criterion and that no recording bound is listed in the same way, by the audit too. A store in which no test shares its name reads as before. A recording that holds only the namesake, or that leaves the bound test undecided, removes no evidence of the bound test. | Test |
+| FR-030-AC-57 | Matrix and audit reads decide which results of a run belong to a bound test by "Which result belongs to a bound test", and every order of the results gives the same answer. A result of a test of the same name in another file neither supports the bound test nor is blamed on it. Where the results do not say which test ran, the test is not evaluated with the reason `several-tests` and the files that hold the name, or stays as failed when one of them failed. A passing result that is ambiguous for a criterion and that no recording bound is listed in the same way, by the audit too. A store in which no test shares its name reads as before. A recording that holds only the namesake, or that leaves the bound test undecided, removes no evidence of the bound test. With a skip that states the criterion and an unstated pass, both with the same relative path of two crates, the pass counts for no test. A pass, or a pass and a skip, that were ambiguous when they were recorded stay so after the other test of the name is deleted, until the suite is recorded again. | Test |
 | FR-030-AC-58 | A stored test whose result names an unread file, while another stored file holds the test, is not evaluated and names the unread file. A stored test whose result names a readable file without the test, while its stored file is unread, is not evaluated, also when a tagged test of the name is in another file. | Test |
 | FR-030-AC-59 | A result whose absolute path lies below the repository root, or ends at a folder boundary with the full repository path of exactly one file that holds a test of the name, is a result of that file, and a recording stores the repository path. With two such files, or with a relative path from a subfolder, the result is ambiguous when several tests have the name. A file of the repository with a longer path that the result also ends with makes it ambiguous. | Test |
 | FR-030-AC-60 | A passing result without a trace id, whose test carries only the id of a test case in the criterion's row, binds nothing. `quoin evidence record` names the test and says that it needs the criterion's tag. | Test |
 | FR-030-AC-61 | A failure of a test of the name in a file stored with the binding, or in a file that holds the tagged test today, gives `stale-evidence` although another test of the criterion passes: after the test moved with its tag, after its tag was removed, and beside an untagged test of the name in the same file. | Test |
 | FR-030-AC-62 | A result without a path is ambiguous while an unread file contains the name of its test, or cannot be read at all, although only one test of the name was found. An unread file without the name changes nothing. | Test |
 | FR-030-AC-63 | A pass of the bound test's own file counts beside an ambiguous pass or skip, and does not hide an ambiguous failure. A result without a path that states the criterion by a trace id belongs to it. For a name that the source does not hold, only results without a trace id of the criterion are ambiguous when some passed and some were skipped. A binding stored without files takes the result of the file that holds the tagged test today. | Test |
-| FR-030-AC-64 | When no stored file of a test holds it any more, whether it carried the tag or was bound by a trace id, and only an untagged test of the name in another file has a result, with or without a path, the bound test is withdrawn as `test-removed`, also when the run holds its own older result beside that of the namesake: it is not healthy, and a failure of the other test is not blamed on it. The next recording of the suite removes it. | Test |
+| FR-030-AC-64 | When no stored file of a test holds it any more, whether it carried the tag or was bound by a trace id, and only an untagged test of the name in another file has a result, with or without a path, the bound test is withdrawn as `test-removed`, also when the run holds its own older result beside that of the namesake: it is not healthy, and a failure of the other test is not blamed on it. The next recording of the suite removes it. When the recorded run still holds its old result, the recording stores that the test was gone, and the criterion is not healthy either. | Test |
 | FR-030-AC-65 | `./tests/b.rs`, `tests\b.rs` and `tests/x/../b.rs` name `tests/b.rs`. No spelling of the path of a namesake makes its result one of the tagged test; a path with `..` that matches no file is ambiguous when several tests have the name. | Test |
-| FR-030-AC-66 | A pass whose path names a file of the repository in which Quire lists no test of the name, while the stored file still holds the test, is another test's: the finding is `vacuous-evidence` and `--strict` fails. The same pass with a path that names no file of the repository counts when only one test has the name. | Test |
+| FR-030-AC-66 | A pass whose path names a file of the repository in which Quire lists no test of the name, while the stored file still holds the test, is another test's: the finding is `vacuous-evidence` and `--strict` fails. The same pass with a path that names no file of the repository is ambiguous, also after the only other test of the name was deleted together with that file. | Test |
 | FR-030-AC-67 | Recording the same results again at the same timestamp is a no-op after the test moved to another file, for a path of another checkout and for a pytest report. Results that name another file are refused. | Test |
 
 > **CR note (PLAT-2544, 2026-12-22):** A reader took the first result of a name, so a

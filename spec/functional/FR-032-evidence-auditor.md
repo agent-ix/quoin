@@ -47,7 +47,10 @@ grading them the same teaches readers to skim both.
 Criticality can demand two independent methods. Two symbols in **one** suite
 share a harness, a fixture set and a failure mode, so counting them as two would
 let one broken assumption look like corroboration. Independence is measured in
-suites.
+suites, and only a suite in whose newest run a bound test passed is a method that says
+something. A suite whose bound tests were skipped is none, and neither is a scan, which
+exercises nothing. The independence checks of a profile (FR-094) and of a class (FR-160)
+compare the same suites.
 
 ### Method conformance is asked through the catalog
 
@@ -127,7 +130,8 @@ A passing test does not answer what a scan found. While the newest scan of a sui
 is bound to the criterion has an **open** finding, the check `scan-result` stays beside
 whatever the tests say, names the scan and the number of its open findings, and
 `--strict` does not pass. Every finding is open, whatever its severity word, except one
-of a penetration test whose retest closed it. A clean scan, or one with closed findings
+that the report itself closes: a finding of a penetration test whose retest closed it,
+and a SARIF result that is no problem or was accepted (FR-034-AC-44). A clean scan, or one with closed findings
 only, beside a passing test leaves the verdict to the test.
 
 A scan exercises nothing, so it is no real suite beside a mocked one, and neither is a
@@ -371,7 +375,7 @@ exempt by a kind: a C test run recorded as `Static` by mistake is still reported
 | FR-032-AC-5 | An obligation with no binding is reported undischarged at medium severity. | Test |
 | FR-032-AC-6 | A non-test-class method discharged by a test run is flagged; a test-class one is not; and with no catalog the question is not asked. | Test |
 | FR-032-AC-7 | A criticality demanding two independent methods is satisfied by two suites and not by two symbols in one, and does not apply below the threshold. | Test |
-| FR-032-AC-8 | Every check folds over **all** of an obligation's bindings: evidence is vacuous only when every symbol in every suite was skipped or absent, except for a suite of monitoring sessions that is not in a good state (AC-53), and multiplicity counts the distinct suites actually bound. | Test |
+| FR-032-AC-8 | Every check folds over **all** of an obligation's bindings: evidence is vacuous only when every symbol in every suite was skipped or absent, except for a suite of monitoring sessions that is not in a good state (AC-53), and multiplicity counts the distinct suites in whose newest run a bound test passed. A second suite in which every bound test was skipped, and a scan, are no second method: the finding is `insufficient-multiplicity`. | Test |
 | FR-032-AC-9 | Method conformance compares the run's declared `evidenceKind` against the kinds the catalog gives the declared method. A run declaring no kind is not judged: an undeclared kind means the question cannot be asked, which is different from the answer being yes. | Test |
 | FR-032-AC-10 | A declared method matching neither a catalog method id nor a catalog class is reported as `unknown-method`, never skipped in silence. | Test |
 | FR-032-AC-12 | The auditor reads the verification catalog from the **same ordered module set** the obligations were derived from. Repeatable `--module` arguments are forwarded individually, in supplied order, to native Quire coverage and the identical array supplies catalog loading; ambient installed modules and module-path settings cannot extend an explicit set. Omitted and single-module selection retain their existing behavior. | Inspection, Test |
@@ -418,7 +422,7 @@ exempt by a kind: a C test run recorded as `Static` by mistake is still reported
 | FR-032-AC-54 | For two tests of one name in different files of which one carries the criterion, `quoin evidence audit` and `quoin matrix` give the same answer for both orders of the results. The tagged one skipped or absent and the other one passed is `vacuous-evidence`, and `--strict` fails; the tagged one failed is `stale-evidence`; the tagged one passed and the other one skipped, failed or replaced by a stand-in is healthy. | Test |
 | FR-032-AC-55 | When the results do not say which of several tests of a name is the bound one (results without a path, two tests of the name in one file), a pass of one of them does not make the criterion healthy. With a failure among them the finding is `stale-evidence`; when all were skipped it is `vacuous-evidence`; otherwise the check `test-origin` is not evaluated and `--strict` fails. `unbackedTests` lists the test with the reason `several-tests` and `candidates`, the files that hold the name, at most ten and then the number left. The line says to record the run again with the file of each result, or to give each test the criterion's tag or a name of its own. A result that states the criterion decides by itself. The audit says the same of a passing result that no recording bound. | Test |
 | FR-032-AC-56 | A class method (FR-160) is met only by a passing result of the bound test: a skipped bound test beside a passing test of the same name in another file gives `class-method-missing` in both orders of the results. | Test |
-| FR-032-AC-57 | A criterion whose only evidence is a scan has one `scan-result` entry in `unevaluated` that names the suite, the tool, the number of findings and their severity words, is not healthy, and fails `quoin evidence audit --strict`. This holds for a scan with an error-level finding, for a clean scan and for a penetration test with an open finding. Beside a passing test in another suite, a clean scan and a penetration test whose findings were all closed by retest leave the criterion healthy; a scan with an open finding of any severity keeps the check, which names the scan, and `--strict` fails. | Test |
+| FR-032-AC-57 | A criterion whose only evidence is a scan has one `scan-result` entry in `unevaluated` that names the suite, the tool, the number of findings and their severity words, is not healthy, and fails `quoin evidence audit --strict`. This holds for a scan with an error-level finding, for a clean scan and for a penetration test with an open finding. Beside a passing test in another suite, a clean scan, a penetration test whose findings were all closed by retest and a SARIF scan whose results all passed or are suppressed leave the criterion healthy; a scan with an open finding of any severity keeps the check, which names the scan, and `--strict` fails. | Test |
 | FR-032-AC-58 | Whatever the bindings, runs, scans and inspections of a store, every obligation is either in `healthy` or named by at least one finding or not evaluated check, and never both. | Test |
 
 ## Dependencies
