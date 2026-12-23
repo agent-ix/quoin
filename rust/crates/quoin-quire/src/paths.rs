@@ -4,7 +4,7 @@
 //! Bounded Quire paths over named local or in-memory snapshots.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Component, PathBuf};
 
 use ix_trace_rs::implements;
 use quire_rs::Registry;
@@ -98,6 +98,17 @@ struct Loaded {
 
 type Relations = BTreeMap<Address, BTreeMap<String, BTreeSet<Address>>>;
 
+/// The records of the available members, before their relations are resolved.
+#[derive(Default)]
+struct Contents {
+    records: BTreeMap<Address, Option<Record>>,
+    /// The verbs of the relation tables in the bodies of the records.
+    rows: BTreeMap<Address, BTreeSet<String>>,
+    /// Files that were not read as records, by member.
+    unread: BTreeMap<String, BTreeSet<PathBuf>>,
+    corpus: Vec<CorpusMember>,
+}
+
 /// An immutable corpus prepared once for repeated path queries.
 pub struct Corpus {
     modules: PathQueryModules,
@@ -137,10 +148,7 @@ impl Corpus {
                 }
                 (_, Some(root)) if root.is_dir() => {
                     let load = load_repo(&root);
-                    let mut unread = unread::files(&load, &root, |path| {
-                        std::fs::read_to_string(path)
-                            .map_or(true, |text| unread::may_be_record(&text))
-                    });
+                    let mut unread = unread::files(&load, &root, unread::may_hold_record);
                     unread.extend(unread::passed_over(&root));
                     Ok((source.snapshot, Some(Loaded { load, root, unread })))
                 }
@@ -210,11 +218,8 @@ impl Corpus {
         {
             return Err(LoadError::ModuleFailure(notice.message.clone()));
         }
-        let modules = PathQueryModules::from_registry(&registry);
         let mut members = BTreeMap::new();
-        let mut records = BTreeMap::new();
-        let mut corpus = Vec::new();
-        let mut unread = BTreeMap::new();
+        let mut contents = Contents::default();
         for (mut snapshot, loaded) in loaded {
             let Some(sample) = Address::new(&snapshot.repo, "identity") else {
                 return Err(LoadError::InvalidSnapshot(snapshot.repo));
@@ -223,20 +228,8 @@ impl Corpus {
             if snapshot.revision.trim().is_empty() || members.contains_key(&snapshot.repo) {
                 return Err(LoadError::InvalidSnapshot(snapshot.repo));
             }
-            if let Some(Loaded {
-                load,
-                root,
-                unread: files,
-            }) = loaded
-            {
-                index_records(&snapshot, &load, &root, &mut records);
-                if !files.is_empty() {
-                    unread.insert(snapshot.repo.clone(), files);
-                }
-                corpus.push(CorpusMember {
-                    identity: Some(snapshot.repo.clone()),
-                    load,
-                });
+            if let Some(loaded) = loaded {
+                contents.add(&snapshot, loaded);
             }
             members.insert(snapshot.repo.clone(), snapshot);
         }
@@ -245,7 +238,22 @@ impl Corpus {
                 "no members specified".to_owned(),
             ));
         }
-        let members: Vec<_> = members.into_values().collect();
+        Self::resolve(&registry, members.into_values().collect(), contents)
+    }
+
+    /// Resolve the relations of the records and check each record against its
+    /// type.
+    fn resolve(
+        registry: &Registry,
+        members: Vec<QueryMember>,
+        contents: Contents,
+    ) -> Result<Self, LoadError> {
+        let Contents {
+            records,
+            rows,
+            unread,
+            corpus,
+        } = contents;
         let mut incoming = Relations::new();
         let mut outgoing = Relations::new();
         let index = if corpus.is_empty() {
@@ -253,33 +261,19 @@ impl Corpus {
         } else {
             let spec = Spec::from_members(corpus)
                 .map_err(|error| LoadError::InvalidCorpus(error.to_string()))?;
-            for edge in spec.edges() {
-                let endpoints = edge
-                    .source_repo
-                    .as_deref()
-                    .and_then(|repo| Address::new(repo, &edge.source))
-                    .zip(
-                        edge.target_repo
-                            .as_deref()
-                            .and_then(|repo| Address::new(repo, &edge.target)),
-                    );
-                if let Some((from, to)) = endpoints
-                    && records.get(&from).is_some_and(Option::is_some)
-                    && records.get(&to).is_some_and(Option::is_some)
-                {
-                    incoming
-                        .entry(to.clone())
-                        .or_default()
-                        .entry(edge.edge_type.clone())
-                        .or_default()
-                        .insert(from.clone());
-                    outgoing
-                        .entry(from)
-                        .or_default()
-                        .entry(edge.edge_type.clone())
-                        .or_default()
-                        .insert(to);
-                }
+            for (from, verb, to) in resolved_edges(&spec, &records) {
+                incoming
+                    .entry(to.clone())
+                    .or_default()
+                    .entry(verb.clone())
+                    .or_default()
+                    .insert(from.clone());
+                outgoing
+                    .entry(from)
+                    .or_default()
+                    .entry(verb)
+                    .or_default()
+                    .insert(to);
             }
             let observed: Vec<_> = members
                 .iter()
@@ -291,15 +285,15 @@ impl Corpus {
                     member
                 })
                 .collect();
-            Some(PathQueryCorpus::from_spec(&spec, &registry, &observed)?)
+            Some(PathQueryCorpus::from_spec(&spec, registry, &observed)?)
         };
         let outside = Outside::read(&records, |repo| {
             members.iter().any(|member| member.repo == repo)
         });
-        let families = path_families(&registry);
-        let faults = find_faults(&Declared::read(&registry, &families), &records);
+        let families = path_families(registry);
+        let faults = find_faults(&Declared::read(registry, &families), &records, &rows);
         Ok(Self {
-            modules,
+            modules: PathQueryModules::from_registry(registry),
             index,
             members,
             records,
@@ -356,11 +350,43 @@ impl Corpus {
         self.outside.repos(source, verb).next().is_some()
     }
 
-    /// Whether a record has a key that its type does not declare, or lacks one
-    /// that its type requires.
+    /// Whether a record departs from its type, or has relations that no query
+    /// reads.
     #[must_use]
     pub fn is_faulty(&self, address: &Address) -> bool {
         self.faults.contains_key(address)
+    }
+
+    /// The faults that matter to a caller that follows `verb` over
+    /// [`Self::related_sources`] from records of the type `kind`: each fault of a
+    /// record in `reached`, and each that can hide the relation of another one.
+    #[must_use]
+    #[implements("FR-269-AC-10")]
+    pub fn declaration_gaps(
+        &self,
+        kind: &str,
+        verb: &str,
+        reached: &BTreeSet<Address>,
+    ) -> Vec<PathGap> {
+        let verbs = [verb];
+        let mut gaps = Vec::new();
+        for (address, faults) in &self.faults {
+            let Some(record) = self.record(address).filter(|it| it.kind() == Some(kind)) else {
+                continue;
+            };
+            let followed = if reached.contains(address) {
+                verbs.as_slice()
+            } else {
+                &[]
+            };
+            gaps.extend(
+                faults
+                    .iter()
+                    .filter(|fault| fault.counts(followed, &verbs))
+                    .map(|fault| fault.gap(address, record)),
+            );
+        }
+        gaps
     }
 
     /// The records of one object or artifact type.
@@ -401,8 +427,8 @@ impl Corpus {
     ///
     /// Two more things are gaps here: a declaration that the search needs and
     /// that names a record of a repository outside the members, as if that
-    /// repository were unavailable, and each fault of a record whose relations
-    /// the search follows.
+    /// repository were unavailable, and each fault of a record that the search
+    /// reaches or could have reached.
     ///
     /// # Errors
     /// Returns the native Quire request or policy error.
@@ -419,45 +445,47 @@ impl Corpus {
         Ok(report)
     }
 
-    /// A record whose declarations the search looks for can be missing from it
-    /// because of a fault, so each such record counts. Behind a first forward step
-    /// the search asks the seeds only. A relation that a record lacks counts where
-    /// the search follows it.
+    /// The faults that can change the answer of a search.
+    ///
+    /// Each fault of a reached record counts. Another record counts only where a
+    /// reverse step looks for its declaration and the fault can be what hides it.
+    /// A forward step finds a record by its id, so there a fault hides nothing.
+    #[implements("FR-268-AC-17")]
     fn fault_gaps(&self, search: &Search<'_>) -> Vec<PathGap> {
+        if self.faults.is_empty() {
+            return Vec::new();
+        }
+        let reached = self.reached(search);
         let mut gaps = Vec::new();
         for (address, faults) in &self.faults {
-            let steps: Vec<_> = search
-                .steps
-                .iter()
-                .enumerate()
-                .filter(|(position, step)| {
-                    self.is_one_of(address, step.declaring_types())
-                        && (*position > 0
-                            || step.direction == Direction::Reverse
-                            || search.seeds.contains(address))
-                })
-                .map(|(_, step)| self.verb(step))
-                .collect();
             let Some(record) = self.record(address) else {
                 continue;
             };
-            if steps.is_empty() || !(search.admits)(address, record) {
+            if !(search.admits)(address, record) {
                 continue;
+            }
+            let mut followed = Vec::new();
+            let mut searched = Vec::new();
+            for (position, step) in search.steps.iter().enumerate() {
+                if !self.is_one_of(address, step.declaring_types()) {
+                    continue;
+                }
+                let at = match step.direction {
+                    Direction::Forward => position,
+                    Direction::Reverse => {
+                        searched.push(self.verb(step));
+                        outside::after(position, step)
+                    }
+                };
+                if reached.contains(&(address, at)) {
+                    followed.push(self.verb(step));
+                }
             }
             gaps.extend(
                 faults
                     .iter()
-                    .filter(|fault| {
-                        fault.relations.is_empty()
-                            || fault
-                                .relations
-                                .iter()
-                                .any(|relation| steps.contains(&relation.as_str()))
-                    })
-                    .map(|fault| {
-                        let reference = format!("{}: {}", record.path.display(), fault.place);
-                        gap(GapCode::InvalidDeclaration, address.repo(), reference)
-                    }),
+                    .filter(|fault| fault.counts(&followed, &searched))
+                    .map(|fault| fault.gap(address, record)),
             );
         }
         gaps
@@ -575,39 +603,67 @@ fn path_families(registry: &Registry) -> Map<String, Value> {
 fn find_faults(
     declared: &Declared<'_>,
     records: &BTreeMap<Address, Option<Record>>,
+    rows: &BTreeMap<Address, BTreeSet<String>>,
 ) -> BTreeMap<Address, BTreeSet<Fault>> {
+    let none = BTreeSet::new();
     records
         .iter()
         .filter_map(|(address, record)| {
-            let record = record.as_ref()?;
-            let faults = declared.faults(record.kind()?, &record.fields);
+            let faults = declared.faults(record.as_ref()?, rows.get(address).unwrap_or(&none));
             (!faults.is_empty()).then(|| (address.clone(), faults))
         })
         .collect()
 }
 
-fn index_records(
-    snapshot: &QueryMember,
-    load: &RepoLoad,
-    root: &Path,
-    records: &mut BTreeMap<Address, Option<Record>>,
-) {
-    for document in &load.documents {
-        let Some(address) = Address::new(&snapshot.repo, &document.id) else {
-            continue;
-        };
-        let record = document.frontmatter().and_then(|fields| {
-            let path = document.path.strip_prefix(root).ok()?;
-            Some(Record {
-                path: path.to_path_buf(),
-                revision: snapshot.revision.clone(),
-                fields: fields.clone(),
-            })
+/// The relations between two known records.
+fn resolved_edges(
+    spec: &Spec,
+    records: &BTreeMap<Address, Option<Record>>,
+) -> Vec<(Address, String, Address)> {
+    let known = |repo: Option<&str>, id: &str| {
+        Address::new(repo?, id).filter(|address| records.get(address).is_some_and(Option::is_some))
+    };
+    spec.edges()
+        .iter()
+        .filter_map(|edge| {
+            let from = known(edge.source_repo.as_deref(), &edge.source)?;
+            let to = known(edge.target_repo.as_deref(), &edge.target)?;
+            Some((from, edge.edge_type.clone(), to))
+        })
+        .collect()
+}
+
+impl Contents {
+    fn add(&mut self, snapshot: &QueryMember, loaded: Loaded) {
+        let Loaded { load, root, unread } = loaded;
+        for document in &load.documents {
+            let Some(address) = Address::new(&snapshot.repo, &document.id) else {
+                continue;
+            };
+            let record = document.frontmatter().and_then(|fields| {
+                let path = document.path.strip_prefix(&root).ok()?;
+                Some(Record {
+                    path: path.to_path_buf(),
+                    revision: snapshot.revision.clone(),
+                    fields: fields.clone(),
+                })
+            });
+            let rows = unread::relation_rows(document.raw());
+            if !rows.is_empty() {
+                self.rows.insert(address.clone(), rows);
+            }
+            self.records
+                .entry(address)
+                .and_modify(|value| *value = None)
+                .or_insert(record);
+        }
+        if !unread.is_empty() {
+            self.unread.insert(snapshot.repo.clone(), unread);
+        }
+        self.corpus.push(CorpusMember {
+            identity: Some(snapshot.repo.clone()),
+            load,
         });
-        records
-            .entry(address)
-            .and_modify(|value| *value = None)
-            .or_insert(record);
     }
 }
 

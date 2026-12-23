@@ -4,6 +4,7 @@
 //! What a snapshot holds and its load does not (FR-268).
 
 use std::collections::BTreeSet;
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use ignore::WalkBuilder;
@@ -24,13 +25,63 @@ pub(super) fn may_be_record(text: &str) -> bool {
     if first.starts_with(FENCE) || FENCE.starts_with(first) {
         return true;
     }
+    prose(text).any(|line| MEMBERS.iter().any(|member| line.starts_with(member)))
+}
+
+/// Whether a file that is not loaded can hold a record, damaged or whole. One
+/// that cannot be read can.
+#[implements("FR-268-AC-12", "FR-268-AC-13")]
+pub(super) fn may_hold_record(path: &Path) -> bool {
+    !path.is_file() || fs::read_to_string(path).map_or(true, |text| may_be_record(&text))
+}
+
+/// The lines outside code blocks.
+fn prose(text: &str) -> impl Iterator<Item = &str> {
     let mut in_code = false;
-    text.lines().any(|line| {
-        if line.trim_start().starts_with("```") || line.trim_start().starts_with("~~~") {
-            in_code = !in_code;
-        }
-        !in_code && MEMBERS.iter().any(|member| line.starts_with(member))
+    text.lines().filter(move |line| {
+        let is_fence = ["```", "~~~"]
+            .iter()
+            .any(|fence| line.trim_start().starts_with(fence));
+        in_code ^= is_fence;
+        !in_code && !is_fence
     })
+}
+
+/// The verbs in the relation table of a record: the table with a `Verb` column
+/// below the heading `## Relationships`.
+#[implements("FR-268-AC-16")]
+pub(super) fn relation_rows(text: &str) -> BTreeSet<String> {
+    let mut verbs = BTreeSet::new();
+    let mut is_section = false;
+    let mut column = None;
+    for line in prose(text) {
+        if let Some(heading) = line.strip_prefix("## ") {
+            is_section = heading.trim_end_matches(['#', ' ']).trim() == "Relationships";
+            column = None;
+        } else if !is_section || !line.contains('|') {
+            column = None;
+        } else if let Some(column) = column {
+            verbs.extend(
+                cells(line)
+                    .nth(column)
+                    .filter(|verb| verb.is_empty() || !verb.chars().all(|c| matches!(c, '-' | ':')))
+                    .map(str::to_owned),
+            );
+        } else {
+            column = cells(line).position(|cell| cell.eq_ignore_ascii_case("verb"));
+        }
+    }
+    verbs
+}
+
+/// The cells of one table line.
+fn cells(line: &str) -> impl Iterator<Item = &str> {
+    let line = line.trim();
+    let line = line.strip_prefix('|').unwrap_or(line);
+    line.strip_suffix('|')
+        .unwrap_or(line)
+        .split('|')
+        .map(|cell| cell.trim().trim_matches('`'))
 }
 
 /// The files that the load left out or could not place, below `root`.
@@ -68,9 +119,10 @@ pub(super) fn files(
 }
 
 /// What Quire's walk of `root` passes over without a word: a folder that
-/// cannot be listed, a link that leads out of `root`, and a Markdown file with
-/// another extension than `.md`. The walk is the one of Quire's `load_repo`, so
-/// an ignored or hidden file is none of them.
+/// cannot be listed, a link to a folder outside `root`, and a possible record
+/// behind such a link or in a Markdown file with another extension than `.md`.
+/// The walk is the one of Quire's `load_repo`, so an ignored or hidden file is
+/// none of them.
 #[implements("FR-268-AC-13")]
 pub(super) fn passed_over(root: &Path) -> BTreeSet<PathBuf> {
     let real_root = root.canonicalize().ok();
@@ -78,10 +130,10 @@ pub(super) fn passed_over(root: &Path) -> BTreeSet<PathBuf> {
         let Ok(target) = link.canonicalize() else {
             return is_markdown(link);
         };
-        (target.is_dir() || is_markdown(link))
-            && !real_root
-                .as_ref()
-                .is_some_and(|root| target.starts_with(root))
+        let is_outside = !real_root
+            .as_ref()
+            .is_some_and(|root| target.starts_with(root));
+        is_outside && (target.is_dir() || (is_markdown(link) && may_hold_record(link)))
     };
     let mut found = BTreeSet::new();
     let walk = WalkBuilder::new(root)
@@ -105,7 +157,10 @@ pub(super) fn passed_over(root: &Path) -> BTreeSet<PathBuf> {
             continue;
         };
         if (kind.is_symlink() && entry.depth() > 0 && leaves(path))
-            || (kind.is_file() && is_markdown(path) && path.extension() != Some("md".as_ref()))
+            || (kind.is_file()
+                && is_markdown(path)
+                && path.extension() != Some("md".as_ref())
+                && may_hold_record(path))
         {
             found.insert(below(root, path));
         }
@@ -142,7 +197,7 @@ fn below(root: &Path, path: &Path) -> PathBuf {
 mod tests {
     use ix_trace_rs::trace;
 
-    use super::may_be_record;
+    use super::{may_be_record, relation_rows};
 
     #[trace("FR-268-AC-12")]
     #[test]
@@ -166,6 +221,27 @@ mod tests {
             "- one\n- two\n",
         ] {
             assert!(!may_be_record(prose), "{prose:?}");
+        }
+    }
+
+    #[trace("FR-268-AC-16")]
+    #[test]
+    fn the_relation_table_is_found_by_its_heading_and_column() {
+        let table = "| Name | Verb | Target |\n|---|:--|---|\n| a | granted_to | B |\n| c | `in_scope` | D |\n";
+        let verbs = |text: &str| relation_rows(text).into_iter().collect::<Vec<_>>();
+        assert_eq!(
+            verbs(&format!(
+                "---\nid: G\n---\n# G\n\n## Relationships\n\n{table}"
+            )),
+            ["granted_to", "in_scope"]
+        );
+        for other in [
+            format!("## Notes\n\n{table}"),
+            format!("## Relationships\n\n```\n{table}```\n"),
+            format!("## Relationships\n\nNone.\n\n## History\n\n{table}"),
+            "## Relationships\n\n| Name | Verb |\n|---|---|\n".to_owned(),
+        ] {
+            assert!(verbs(&other).is_empty(), "{other}");
         }
     }
 }

@@ -54,7 +54,7 @@ macro_rules! family {
     };
 }
 
-const FAMILIES: &[Family] = &[
+pub(super) const FAMILIES: &[Family] = &[
     family!(ARCH, "maps_from", MAPPING, FIELD),
     family!(ARCH, "maps_to", MAPPING, FIELD),
     family!(ARCH, "located_in", FIELD, LOCATION),
@@ -139,8 +139,17 @@ fn mapping(
 }
 
 fn corpus(source: SnapshotDocuments) -> Corpus {
+    corpus_with(source, false)
+}
+
+/// Load the source, on request with types that refuse unknown and missing keys.
+fn corpus_with(source: SnapshotDocuments, strict: bool) -> Corpus {
     let scratch = tempfile::tempdir().expect("scope directory");
-    let modules = access_modules::roots(scratch.path(), FAMILIES)
+    let roots = access_modules::roots(scratch.path(), FAMILIES);
+    if strict {
+        access_modules::strict(&roots);
+    }
+    let modules = roots
         .iter()
         .map(ModuleRoot::open)
         .collect::<Result<Vec<_>, _>>()
@@ -1282,4 +1291,162 @@ fn a_mapping_without_a_source_leaves_no_destination_absent() {
         address: addr("MAP-B"),
     }));
     assert_extra(source, DeclarationStatus::Unknown, "unattached mapping");
+}
+
+/// The bound clinical trace with a reclassification and a delivering part, so
+/// that it passes every type that lineage reads.
+fn whole_trace() -> SnapshotDocuments {
+    let mut source = access_fixture(Coverage::Complete);
+    replace(
+        &mut source,
+        "RENAME",
+        "relationships:\n",
+        "relationships:\n  - {type: has_reclassification, target: 'DECISION'}\n",
+    );
+    record(
+        &mut source,
+        "class_reclassification",
+        "DECISION",
+        "status: approved\nowner: Data steward\nrationale: Aggregated\nevidence: [{reference: review, revision: r1}]",
+        &[
+            ("reclassifies_from", "HEALTH"),
+            ("reclassifies_to", "PUBLIC"),
+        ],
+    );
+    record(
+        &mut source,
+        "data_classification",
+        "PUBLIC",
+        "regulated_categories: [none]\ncharacteristics: [public:aggregate]",
+        &[],
+    );
+    record(
+        &mut source,
+        "part",
+        "GATEWAY",
+        "",
+        &[("delivers_to", "BACKUP")],
+    );
+    field(&mut source, "G", "GATEWAY", &[]);
+    mapping(&mut source, "MAP-G", "REPORT", "G", "kind: copy", &[]);
+    source
+}
+
+#[test]
+#[trace("FR-269-AC-10")]
+fn each_type_that_a_trace_passes_is_checked_for_misspelled_keys_and_relations() {
+    let whole = lineage(&corpus_with(whole_trace(), true), &bound_request()).expect("trace");
+    assert!(whole.path_gaps.is_empty(), "{:#?}", whole.path_gaps);
+    assert_eq!(
+        whole.destinations[&addr("EXTRA")].declaration,
+        DeclarationStatus::Absent
+    );
+
+    for (id, before, after, place) in [
+        (
+            "REPORT",
+            "{type: located_in",
+            "{typ: located_in",
+            "relationships[0].typ",
+        ),
+        ("REPORT", "field_path:", "note: x\nfield_path:", "note"),
+        (
+            "MAP-B",
+            "{type: maps_to",
+            "{typ: maps_to",
+            "relationships[1].typ",
+        ),
+        (
+            "MAP-B",
+            "{type: maps_from",
+            "{type: maps_form",
+            "relationships: maps_form",
+        ),
+        ("MAP-B", "kind:", "note: x\nkind:", "note"),
+        (
+            "MODEL-LINK",
+            "{type: delivers_to",
+            "{typ: delivers_to",
+            "relationships[1].typ",
+        ),
+        (
+            "MODEL-LINK",
+            "{type: scopes_field_lineage",
+            "{type: scope_field_lineage",
+            "relationships: scope_field_lineage",
+        ),
+        (
+            "BACKUP",
+            "kind:",
+            "audience_role: [nurse]\nkind:",
+            "audience_role",
+        ),
+        (
+            "GATEWAY",
+            "{type: delivers_to",
+            "{typ: delivers_to",
+            "relationships[0].typ",
+        ),
+        ("DECISION", "status:", "note: x\nstatus:", "note"),
+    ] {
+        let mut source = whole_trace();
+        replace(&mut source, id, before, after);
+        let report = lineage(&corpus_with(source, true), &bound_request()).expect("faulty trace");
+        let expected = format!("spec/{id}.md: {place}");
+        assert!(
+            report.path_gaps.iter().any(|gap| {
+                gap.code == GapCode::InvalidDeclaration
+                    && gap.reference.as_deref() == Some(expected.as_str())
+            }),
+            "{expected}: {:#?}",
+            report.path_gaps
+        );
+        assert_eq!(report.status, ReportStatus::Partial, "{expected}");
+        assert_eq!(
+            report.destinations[&addr("EXTRA")].declaration,
+            DeclarationStatus::Unknown,
+            "{expected}"
+        );
+    }
+}
+
+#[test]
+#[trace("FR-269-AC-10")]
+fn a_misspelled_scope_of_a_connection_that_no_mapping_uses_is_a_gap() {
+    let mut source = access_fixture(Coverage::Complete);
+    record(
+        &mut source,
+        "connection",
+        "SPARE-LINK",
+        "",
+        &[("scope_field_lineage", "REPORT")],
+    );
+    let report = lineage(&corpus_with(source, true), &bound_request()).expect("trace");
+    assert!(
+        report.path_gaps.iter().any(|gap| {
+            gap.code == GapCode::InvalidDeclaration
+                && gap.reference.as_deref()
+                    == Some("spec/SPARE-LINK.md: relationships: scope_field_lineage")
+        }),
+        "{:#?}",
+        report.path_gaps
+    );
+}
+
+#[test]
+#[trace("FR-269-AC-10")]
+fn a_key_of_a_mapping_that_the_trace_does_not_reach_is_no_gap() {
+    let mut source = access_fixture(Coverage::Complete);
+    field(&mut source, "OTHER", "STORE", &[]);
+    field(&mut source, "OTHER-COPY", "STORE", &[]);
+    mapping(
+        &mut source,
+        "MAP-OTHER",
+        "OTHER",
+        "OTHER-COPY",
+        "kind: copy\nnote: x",
+        &[],
+    );
+    let report = lineage(&corpus_with(source, true), &bound_request()).expect("trace");
+    assert!(report.path_gaps.is_empty(), "{:#?}", report.path_gaps);
 }

@@ -28,6 +28,25 @@ fn branch_members(branches: &[Branch]) -> (BTreeSet<Address>, BTreeSet<Address>)
     (fields, mappings)
 }
 
+/// The connections that scope one of the fields. The relation is read from the
+/// graph, so the faults that a search would report are added here.
+#[implements("FR-269-AC-3", "FR-269-AC-10")]
+fn scoping_connections(walk: &mut Walk<'_>, fields: &BTreeSet<Address>) -> BTreeSet<Address> {
+    let connections: BTreeSet<_> = fields
+        .iter()
+        .flat_map(|field| walk.corpus.related_sources(field, SCOPE))
+        .filter(|address| kind(walk, address) == Some("connection"))
+        .cloned()
+        .collect();
+    if !fields.is_empty() {
+        let gaps = walk
+            .corpus
+            .declaration_gaps("connection", SCOPE, &connections);
+        walk.path_gaps.extend(gaps);
+    }
+    connections
+}
+
 #[implements("FR-269-AC-1", "FR-269-AC-3", "FR-269-AC-5", "FR-269-AC-8")]
 pub(super) fn enrich(
     walk: &mut Walk<'_>,
@@ -35,7 +54,7 @@ pub(super) fn enrich(
 ) -> Result<BTreeSet<Address>, LineageError> {
     let (fields, mappings) = branch_members(branches);
     let mut destinations = BTreeSet::new();
-    let mut scoped_connections = BTreeSet::new();
+    let mut scoped_connections = scoping_connections(walk, &fields);
     for field in fields {
         let locations = walk.links(&field, &LOCATION_OF)?;
         if locations.len() != 1 || declared_count(walk.corpus.record(&field), LOCATION_OF.name) != 1
@@ -44,12 +63,6 @@ pub(super) fn enrich(
         }
         destinations.extend(locations.iter().filter_map(reached).cloned());
         walk.links(&field, &CLASSIFICATION)?;
-        scoped_connections.extend(
-            walk.corpus
-                .related_sources(&field, SCOPE)
-                .filter(|address| kind(walk, address) == Some("connection"))
-                .cloned(),
-        );
     }
 
     let seed_connections: BTreeSet<_> = walk

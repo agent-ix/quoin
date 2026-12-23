@@ -19,7 +19,7 @@ use super::{Address, Corpus, Direction, Record, Search, Step};
 pub(super) struct Outside(BTreeMap<Address, BTreeMap<String, BTreeSet<String>>>);
 
 /// A record in front of a step of a search.
-type State<'a> = (&'a Address, usize);
+pub(super) type State<'a> = (&'a Address, usize);
 
 /// Declarations whose target the search would need, by step.
 pub(super) type Needed<'a> = BTreeMap<usize, BTreeSet<&'a Address>>;
@@ -84,7 +84,7 @@ pub(super) fn repo(reference: &str) -> Option<String> {
 }
 
 /// The position after a hop: a repeated step can go on or end.
-fn after(position: usize, step: &Step) -> usize {
+pub(super) fn after(position: usize, step: &Step) -> usize {
     if step.repeat.max > 1 {
         position
     } else {
@@ -108,34 +108,27 @@ impl Corpus {
         if self.outside.0.is_empty() {
             return needed;
         }
-        let mut open: Vec<State<'a>> = search.seeds.iter().map(|seed| (seed, 0)).collect();
         let entries = self.entries(search);
-        open.extend(entries.iter().map(|(state, _)| *state));
-
-        let mut seen = BTreeSet::new();
         let mut before: BTreeMap<State<'a>, Vec<State<'a>>> = BTreeMap::new();
         let mut productive = Vec::new();
-        while let Some(state) = open.pop() {
+        self.explore(search, &entries, |state, next| {
             let (address, position) = state;
-            if !seen.insert(state) || !self.admitted(search, address) {
-                continue;
+            match search.steps.get(position) {
+                None => productive.push(state),
+                Some(step) => {
+                    if step.direction == Direction::Forward
+                        && self.is_one_of(address, step.from_types)
+                        && self.outside.names(address, self.verb(step))
+                    {
+                        productive.push(state);
+                        needed.entry(position).or_default().insert(address);
+                    }
+                }
             }
-            let Some(step) = search.steps.get(position) else {
-                productive.push(state);
-                continue;
-            };
-            if step.direction == Direction::Forward
-                && self.is_one_of(address, step.from_types)
-                && self.outside.names(address, self.verb(step))
-            {
-                productive.push(state);
-                needed.entry(position).or_default().insert(address);
+            for reached in next {
+                before.entry(*reached).or_default().push(state);
             }
-            for reached in self.next(state, step) {
-                before.entry(reached).or_default().push(state);
-                open.push(reached);
-            }
-        }
+        });
 
         let mut leads_on = BTreeSet::new();
         while let Some(state) = productive.pop() {
@@ -149,6 +142,38 @@ impl Corpus {
             }
         }
         needed
+    }
+
+    /// The records that the search comes to, also behind an unread record, each
+    /// with the position of the step in front of which it stands.
+    pub(super) fn reached<'a>(&'a self, search: &'a Search<'_>) -> BTreeSet<State<'a>> {
+        self.explore(search, &self.entries(search), |_, _| {})
+    }
+
+    /// Walk the search over the resolved relations from its seeds and `entries`,
+    /// and give each admitted state and the states behind it to `visit`.
+    fn explore<'a>(
+        &'a self,
+        search: &'a Search<'_>,
+        entries: &[(State<'a>, usize)],
+        mut visit: impl FnMut(State<'a>, &[State<'a>]),
+    ) -> BTreeSet<State<'a>> {
+        let mut open: Vec<State<'a>> = search.seeds.iter().map(|seed| (seed, 0)).collect();
+        open.extend(entries.iter().map(|(state, _)| *state));
+        let mut seen = BTreeSet::new();
+        while let Some(state) = open.pop() {
+            let (address, position) = state;
+            if !seen.insert(state) || !self.admitted(search, address) {
+                continue;
+            }
+            let next = search
+                .steps
+                .get(position)
+                .map_or_default(|step| self.next(state, step));
+            visit(state, &next);
+            open.extend(next);
+        }
+        seen
     }
 
     /// Where the search could go on after an unread record, by a reverse step

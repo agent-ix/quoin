@@ -269,14 +269,17 @@ fn load(sources: Vec<SnapshotDocuments>) -> Corpus {
     load_with(sources, false)
 }
 
-/// Load the sources, on request with grant and group types that refuse unknown
-/// and missing keys.
+/// Load the sources, on request with types that refuse unknown and missing keys.
 fn load_with(sources: Vec<SnapshotDocuments>, strict: bool) -> Corpus {
     let scratch = tempfile::tempdir().expect("scope");
     let roots = access_modules::roots(scratch.path(), &[]);
     if strict {
         access_modules::strict(&roots);
     }
+    load_from(scratch.path(), &roots, sources)
+}
+
+fn load_from(scope: &Path, roots: &[PathBuf], sources: Vec<SnapshotDocuments>) -> Corpus {
     let modules = roots
         .iter()
         .map(ModuleRoot::open)
@@ -284,7 +287,7 @@ fn load_with(sources: Vec<SnapshotDocuments>, strict: bool) -> Corpus {
         .expect("fixture module roots");
     Corpus::from_documents(
         &ModuleSelection::Closed(modules),
-        &ScopeRoot::open(scratch.path()).expect("open scope"),
+        &ScopeRoot::open(scope).expect("open scope"),
         sources,
     )
     .expect("load module-backed corpus")
@@ -1465,12 +1468,20 @@ fn a_local_snapshot_names_each_path_that_its_load_passes_over() {
     };
     let identity = scratch.path().join("member-0");
 
+    let elsewhere = scratch.path().join("elsewhere");
+    fs::create_dir(&elsewhere).expect("directory outside the root");
     symlink("DIRECT.md", identity.join("spec/ALIAS.md")).expect("link inside the root");
+    for prose in [
+        identity.join("README.markdown"),
+        identity.join("CHANGELOG.MD"),
+        elsewhere.join("NOTES.md"),
+    ] {
+        fs::write(prose, "# Directory export\n\nExported every night.\n").expect("prose");
+    }
+    symlink(elsewhere.join("NOTES.md"), identity.join("NOTES.md")).expect("link to prose");
     let inside = report();
     assert!(is_complete(&inside), "{:#?}", inside.gaps);
 
-    let elsewhere = scratch.path().join("elsewhere");
-    fs::create_dir(&elsewhere).expect("directory outside the root");
     fs::write(elsewhere.join("LINKED.md"), "---\nid: LINKED\n---\n").expect("linked record");
     symlink(&elsewhere, identity.join("more")).expect("directory link");
     symlink(elsewhere.join("LINKED.md"), identity.join("spec/LINKED.md")).expect("file link");
@@ -1557,6 +1568,268 @@ fn a_record_with_an_unknown_or_missing_key_is_not_judged_as_if_it_were_whole() {
     assert_eq!(decisions(&report).get("read"), Some(&Decision::Deny));
 }
 
+/// Whether a gap names the place in the record.
+fn names_fault(report: &AccessReport, repo: &str, id: &str, place: &str) -> bool {
+    let expected = format!("spec/{id}.md: {place}");
+    references(report, GapCode::InvalidDeclaration, repo).contains(&expected.as_str())
+}
+
+#[test]
+#[trace("FR-268-AC-14")]
+fn each_type_that_a_path_passes_is_checked_for_misspelled_keys_and_relations() {
+    let interval = "validity_interval:";
+    let noted = "ticket: CHG-1\nvalidity_interval:";
+    for (repo, id, before, after, place) in [
+        (
+            ID,
+            "DIRECT",
+            "type: granted_to",
+            "typ: granted_to",
+            "relationships[0].typ",
+        ),
+        (
+            ID,
+            "DUTY",
+            "type: has_member",
+            "typ: has_member",
+            "relationships[1].typ",
+        ),
+        (
+            ID,
+            "ASSIGNMENT",
+            "type: assigned_role",
+            "typ: assigned_role",
+            "relationships[1].typ",
+        ),
+        (ID, "ASSIGNMENT", interval, noted, "ticket"),
+        (
+            PLANT,
+            "SERVICE",
+            "type: grants",
+            "typ: grants",
+            "relationships[0].typ",
+        ),
+        (
+            PLANT,
+            "SERVICE",
+            "target:",
+            "taget:",
+            "relationships[0].taget",
+        ),
+        (PLANT, "SERVICE", "relationships:", "links:", "links"),
+        (
+            PLANT,
+            "SERVICE",
+            "type: grants",
+            "type: confers_permission",
+            "relationships: confers_permission",
+        ),
+        (
+            PLANT,
+            "PERM-configure",
+            "type: acts_on",
+            "typ: acts_on",
+            "relationships[0].typ",
+        ),
+        (
+            PLANT,
+            "PERM-configure",
+            "verb: configure",
+            "verb: configure\nconditions: approved_ticket",
+            "conditions",
+        ),
+    ] {
+        let mut sources = fixture(Coverage::Complete, &Facts::default());
+        edit(&mut sources, repo, id, before, after);
+        let loaded = load_with(sources, true);
+        for query in [vendor(AT), turbine(AT)] {
+            let report = evaluate(&loaded, &query).expect("faulty record");
+            let context = format!("{id}: {place}");
+            assert_unknown(&report, &context);
+            assert!(
+                names_fault(&report, repo, id, place),
+                "{context}: {:#?}",
+                report.gaps
+            );
+        }
+    }
+}
+
+#[test]
+#[trace("FR-268-AC-14")]
+fn a_delegation_is_checked_for_misspelled_keys_and_relations() {
+    for (before, after, place) in [
+        (
+            "type: delegated_to",
+            "typ: delegated_to",
+            "relationships[1].typ",
+        ),
+        (
+            "type: administers_grant",
+            "type: administer_grant",
+            "relationships: administer_grant",
+        ),
+        (
+            "validity_interval:",
+            "ticket: CHG-1\nvalidity_interval:",
+            "ticket",
+        ),
+    ] {
+        let mut sources = fixture(Coverage::Complete, &Facts::default());
+        edit(&mut sources, ID, "ISSUE", before, after);
+        let query = AccessQuery::Administrators {
+            target: addr(ID, "DIRECT"),
+            action: AdministrativeAction::IssueGrant,
+        };
+        let report =
+            evaluate(&load_with(sources, true), &request(query, AT)).expect("faulty delegation");
+        assert_unknown(&report, place);
+        assert!(
+            names_fault(&report, ID, "ISSUE", place),
+            "{place}: {:#?}",
+            report.gaps
+        );
+    }
+}
+
+#[test]
+#[trace("FR-268-AC-14")]
+fn a_key_that_a_module_of_the_project_declares_is_no_fault() {
+    let mut sources = fixture(Coverage::Complete, &Facts::default());
+    edit(
+        &mut sources,
+        ID,
+        "DIRECT",
+        "decision: allow",
+        "decision: allow\nticket: CHG-1",
+    );
+    let undeclared = evaluate(&load_with(sources.clone(), true), &vendor(AT)).expect("access");
+    assert_unknown(&undeclared, "ticket");
+    assert!(names_fault(&undeclared, ID, "DIRECT", "ticket"));
+
+    let scratch = tempfile::tempdir().expect("scope");
+    let mut roots = access_modules::roots(scratch.path(), &[]);
+    access_modules::strict(&roots);
+    roots.push(access_modules::own_key(scratch.path(), "ticket"));
+    let loaded = load_from(scratch.path(), &roots, sources);
+    let declared = evaluate(&loaded, &vendor(AT)).expect("access");
+    assert!(is_complete(&declared), "{:#?}", declared.gaps);
+    assert_eq!(decisions(&declared).get("read"), Some(&Decision::Allow));
+}
+
+#[test]
+#[trace("FR-268-AC-16")]
+fn relations_in_a_body_table_are_named_as_not_read() {
+    for (id, rows) in [
+        (
+            "DIRECT",
+            [
+                ("granted_to", "VENDOR"),
+                ("confers_permission", "ix://example/facility/PERM-read"),
+                ("applies_to_scope", "ix://example/facility/TURBINE"),
+            ],
+        ),
+        (
+            "ASSIGNMENT",
+            [
+                ("assigned_principal", "DUTY"),
+                ("assigned_role", "ix://example/facility/SERVICE"),
+                ("applies_to_scope", "ix://example/facility/TURBINE"),
+            ],
+        ),
+    ] {
+        let mut sources = fixture(Coverage::Complete, &Facts::default());
+        let path = PathBuf::from(format!("spec/{id}.md"));
+        let (_, raw) = sources
+            .iter_mut()
+            .flat_map(|source| &mut source.documents)
+            .find(|(file, _)| *file == path)
+            .expect("fixture declaration");
+        let (head, _) = raw.split_once("relationships:\n").expect("relations");
+        let mut table = format!(
+            "{head}---\n\n## Relationships\n\n| Name | Verb | Target | Multiplicity |\n| --- | --- | --- | --- |\n"
+        );
+        for (verb, target) in rows {
+            writeln!(table, "| {verb} | {verb} | {target} | 1 |").expect("write row");
+        }
+        *raw = table;
+        let loaded = load_with(sources, true);
+        for query in [vendor(AT), turbine(AT)] {
+            let report = evaluate(&loaded, &query).expect("relations in the body");
+            assert_unknown(&report, id);
+            assert_eq!(
+                references(&report, GapCode::PartialSource, ID),
+                [format!(
+                    "spec/{id}.md: relations stand in a body table, which this query does not read"
+                )]
+            );
+            let none: [&str; 0] = [];
+            assert_eq!(references(&report, GapCode::InvalidDeclaration, ID), none);
+        }
+    }
+}
+
+#[test]
+#[trace("FR-268-AC-17")]
+fn a_fault_counts_only_where_the_query_can_come_to_the_record() {
+    let keyed = |kind: &'static str, fields: &str, relations: &[(&'static str, &'static str)]| {
+        (
+            kind,
+            format!("{fields}\nconditions: none"),
+            relations.to_vec(),
+        )
+    };
+    let read = "ix://example/facility/PERM-read";
+    let asset = "ix://example/facility/TURBINE";
+    for ((kind, fields, relations), misspelled) in [
+        (keyed("role", "", &[("grants", read)]), false),
+        (
+            keyed(
+                "permission",
+                "tenant: cedar\nverb: inspect",
+                &[("acts_on", asset)],
+            ),
+            false,
+        ),
+        (
+            keyed(
+                "grant",
+                &format!("tenant: cedar\ndecision: allow\n{INTERVAL}"),
+                &[
+                    ("granted_to", "ADMIN"),
+                    ("confers_permission", read),
+                    ("applies_to_scope", asset),
+                ],
+            ),
+            false,
+        ),
+        (("role", String::new(), vec![("grants", read)]), true),
+    ] {
+        let mut sources = fixture(Coverage::Complete, &Facts::default());
+        let identity = sources.first_mut().expect("identity export");
+        record(identity, kind, "SPARE", &fields, &relations);
+        if misspelled {
+            edit(&mut sources, ID, "SPARE", "type: grants", "typ: grants");
+        }
+        let place = if misspelled {
+            "relationships[0].typ"
+        } else {
+            "conditions"
+        };
+        let loaded = load_with(sources, true);
+        let elsewhere = evaluate(&loaded, &vendor(AT)).expect("access of the vendor");
+        assert!(is_complete(&elsewhere), "{kind}: {:#?}", elsewhere.gaps);
+        assert_eq!(decisions(&elsewhere).get("read"), Some(&Decision::Allow));
+        let reached = evaluate(&loaded, &turbine(AT)).expect("access to the turbine");
+        assert_unknown(&reached, kind);
+        assert!(
+            names_fault(&reached, ID, "SPARE", place),
+            "{kind}: {:#?}",
+            reached.gaps
+        );
+    }
+}
+
 #[test]
 #[trace("FR-268-AC-14")]
 fn a_declared_key_and_a_fault_that_the_query_does_not_meet_are_no_gap() {
@@ -1568,6 +1841,11 @@ fn a_declared_key_and_a_fault_that_the_query_does_not_meet_are_no_gap() {
             "description: Read access\ntags: [vendor]\nrelationships:",
         ),
         ("DUTY", owner.as_str(), ""),
+        (
+            "DIRECT",
+            "relationships:",
+            "relationships:\n  - target: 'OWNER'",
+        ),
         (
             "DIRECT",
             "2026-12-21T11:00:00.000000Z'}",
