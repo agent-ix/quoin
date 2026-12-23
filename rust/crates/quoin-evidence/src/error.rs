@@ -202,6 +202,15 @@ pub enum EvidenceError {
         /// Which two statements disagree.
         detail: String,
     },
+    /// A monitoring session cannot be recorded in this suite, or a stored one
+    /// is not what its files say (FR-280).
+    #[error("{at}: {detail}")]
+    MonitoringSession {
+        /// The store file.
+        at: String,
+        /// What is wrong. It quotes no value of a document.
+        detail: String,
+    },
     /// A value has no canonical spelling, so it has no stored form.
     #[error("cannot canonicalize {what}: {detail}")]
     Canonicalization {
@@ -246,9 +255,9 @@ impl EvidenceError {
             }
             Self::InvalidRecord { .. } => EvidenceErrorCode::InvalidRecord,
             Self::PolicyUnknownObligations { .. } => EvidenceErrorCode::PolicyUnknownObligation,
-            Self::RecordIntegrity { .. } | Self::AnalysisPair { .. } => {
-                EvidenceErrorCode::RecordIntegrity
-            }
+            Self::RecordIntegrity { .. }
+            | Self::AnalysisPair { .. }
+            | Self::MonitoringSession { .. } => EvidenceErrorCode::RecordIntegrity,
             Self::Canonicalization { .. } => EvidenceErrorCode::Canonicalization,
             Self::ScenarioRefused { .. } => EvidenceErrorCode::ScenarioRefused,
             Self::CustomerArtifactRefused { .. } => EvidenceErrorCode::CustomerArtifactRefused,

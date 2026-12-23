@@ -15,6 +15,7 @@
 use ix_trace_rs::trace;
 use proptest::prelude::*;
 use quoin_auditor::audit::{AuditInput, audit};
+use quoin_evidence::monitoring::{Fault, MonitoringReport, SessionFault};
 use quoin_evidence::store::failure_history;
 use quoin_evidence::types::{Binding, Outcome, RunEntry, RunRecord, STORE_SCHEMA_VERSION};
 use quoin_evidence::{ObligationId, SuiteId, SymbolId};
@@ -354,6 +355,46 @@ fn the_history_changes_only_the_failures_and_the_unbound_summary() {
         .summary
         .clone_from(&without.findings[1].summary);
     assert_eq!(with, without);
+}
+
+/// An open violation of a monitoring session is no part of the run history, so
+/// it is listed without one. A session that is only no pass is no failure.
+#[trace("FR-032-AC-31", "FR-032-AC-52")]
+#[test]
+fn tc_1555_062_an_open_violation_is_listed_when_the_history_was_left_out() {
+    let fault = |timestamp: &str, fault: Fault| SessionFault {
+        obligation: ID.to_owned(),
+        suite: "ward".to_owned(),
+        timestamp: Some(timestamp.to_owned()),
+        symbol: "session".to_owned(),
+        fault,
+        text: "is what the session says".to_owned(),
+    };
+    let mut audited = input(
+        vec![bind("unit", "t::a")],
+        vec![run(
+            "unit",
+            T1,
+            &[("t::a", Outcome::Pass), ("t::b", Outcome::Fail)],
+        )],
+    );
+    audited.monitoring = Some(MonitoringReport {
+        faults: vec![
+            fault(T1, Fault::OpenViolation),
+            fault(T2, Fault::OpenViolation),
+            fault(T3, Fault::NotAPass),
+        ],
+        ..MonitoringReport::default()
+    });
+    let open = [T1, T2].map(|at| format!("ward:session fail {at}"));
+    let with = report(&audited);
+    assert_eq!(listed(&with)[..1], [format!("unit:t::b fail {T1}")]);
+    assert_eq!(listed(&with)[1..], open);
+    audited.run_history = Some(vec![]);
+    let without = report(&audited);
+    assert_eq!(listed(&without), open);
+    assert_eq!(without.findings, with.findings);
+    assert_eq!(without.healthy, Vec::<String>::new());
 }
 
 const SECOND: &str = "FR-9-AC-2";

@@ -3,12 +3,17 @@
 
 //! Retention: keep the latest record per suite.
 
+use std::collections::BTreeSet;
+
+use ix_trace_rs::implements;
 use serde_json::{Value, json};
 
 use crate::error::EvidenceError;
+use crate::monitoring::{SessionKey, StoredSession, collectable, session_run};
 use crate::paths::{ANALYSIS_REPORTS_DIR, RUNS_DIR, SCANS_DIR, suite_dir};
 use crate::source::EvidenceSource;
 use crate::store::codec::{canonical_bytes_of, decode};
+use crate::store::monitoring::{attested_files, sessions_of};
 use crate::store::records::{StoredRecord, list, list_recorded_suites};
 use crate::timestamp::parse_timestamp;
 use crate::types::{FindingRecord, Outcome, RunRecord, STORE_SCHEMA_VERSION};
@@ -70,6 +75,11 @@ impl Retire for FindingRecord {
 /// be the newest, and deleting the readable ones around it could leave no
 /// evidence of the suite at all. `gc` holds the store lock while it runs.
 ///
+/// A suite of monitoring sessions has its own rule: every violation, the two
+/// newest sessions and every session that an Inspection attestation lists are
+/// kept. Nothing of the suite is collected while one of its sessions is not
+/// accepted and while they name more than one criterion (FR-280-AC-22).
+///
 /// Mock inspections are deliberately **not** collected, matching the retained
 /// behaviour: an inspection record is the only evidence anybody looked, and
 /// there is no second place that fact is written.
@@ -87,6 +97,11 @@ pub fn gc<S: EvidenceSource + ?Sized>(
     let mut deleted = Vec::new();
     let mut retired = Vec::new();
     for suite in list_recorded_suites(source)? {
+        let sessions = sessions_of(source, &suite)?.sessions;
+        if !sessions.is_empty() {
+            collect_sessions(source, &sessions, skipped, &mut deleted, &mut retired)?;
+            continue;
+        }
         let before_runs = deleted.len();
         collect::<S, RunRecord>(source, &suite, skipped, &mut deleted, &mut retired)?;
         let removed_runs = deleted.get(before_runs..).unwrap_or_default().to_vec();
@@ -108,6 +123,81 @@ pub fn gc<S: EvidenceSource + ?Sized>(
     }
     deleted.sort();
     Ok(deleted)
+}
+
+/// Collect the sessions of one suite that decide nothing. No signature is
+/// checked here, so every attestation on disk protects what it lists.
+#[implements("FR-280-AC-22", "FR-030-AC-51")]
+fn collect_sessions<S: EvidenceSource + ?Sized>(
+    source: &S,
+    sessions: &[StoredSession],
+    skipped: &mut Vec<String>,
+    deleted: &mut Vec<String>,
+    retired: &mut Vec<(String, Value)>,
+) -> Result<(), EvidenceError> {
+    skipped.extend(
+        sessions
+            .iter()
+            .filter(|session| session.error.is_some())
+            .map(|session| session.run.clone()),
+    );
+    let criteria: BTreeSet<_> = sessions
+        .iter()
+        .map(|session| session.criterion.as_deref())
+        .collect();
+    let standings: Vec<_> = sessions
+        .iter()
+        .map(|session| session.standing(false))
+        .collect();
+    // Without the last session about one of them, that criterion would lose the
+    // suite and what keeps it from being healthy.
+    if criteria.len() > 1 {
+        return Ok(());
+    }
+    let collectable = collectable(&standings);
+    if collectable.is_empty() {
+        return Ok(());
+    }
+    let attested = match attested_files(source) {
+        Ok(attested) => attested,
+        Err(EvidenceError::MonitoringSession { at, .. }) => {
+            skipped.push(at);
+            return Ok(());
+        }
+        Err(other) => return Err(other),
+    };
+    for (index, session) in sessions.iter().enumerate() {
+        let (true, Some(result), Some(criterion)) = (
+            collectable.contains(&index),
+            &session.result,
+            &session.criterion,
+        ) else {
+            continue;
+        };
+        if session.files().any(|file| attested.contains(file)) {
+            continue;
+        }
+        let key = SessionKey {
+            suite: session.suite.clone(),
+            timestamp: session.timestamp.clone(),
+            criterion: criterion.clone(),
+        };
+        let run = session_run(&key, result, "");
+        retired.push((session.run.clone(), facts_of(&run, &session.run)));
+        deleted.extend(session.files().map(str::to_owned));
+    }
+    Ok(())
+}
+
+/// The facts of a record with its path, suite and timestamp.
+fn facts_of<T: Retire>(record: &T, path: &str) -> Value {
+    let mut facts = record.facts();
+    if let Some(object) = facts.as_object_mut() {
+        object.insert("path".to_owned(), json!(path));
+        object.insert("suite".to_owned(), json!(record.suite().as_str()));
+        object.insert("timestamp".to_owned(), json!(record.timestamp()));
+    }
+    facts
 }
 
 fn publish_retirement_log<S: EvidenceSource + ?Sized>(
@@ -216,13 +306,7 @@ where
             continue;
         }
         let path = format!("{directory}/{name}");
-        let mut facts = record.facts();
-        if let Some(object) = facts.as_object_mut() {
-            object.insert("path".to_owned(), json!(path));
-            object.insert("suite".to_owned(), json!(record.suite().as_str()));
-            object.insert("timestamp".to_owned(), json!(record.timestamp()));
-        }
-        retired.push((path.clone(), facts));
+        retired.push((path.clone(), facts_of(record, &path)));
         deleted.push(path);
     }
     Ok(())

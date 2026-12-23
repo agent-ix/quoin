@@ -994,3 +994,269 @@ fn a_signed_matrix_with_and_without_the_test_case_binders() {
         fs::remove_file(&output).expect("remove");
     }
 }
+
+/// The provenance does not name the suite of the sessions, and no binding does.
+#[trace("FR-185-AC-17")]
+#[test]
+fn tc_1555_151_a_monitoring_session_keeps_an_obligation_out_of_the_passed_tests() {
+    use agent_ix_monitoring_contracts::RESULTS_VALID;
+    use quoin_evidence::monitoring::{Contracts, SessionKey, read_result};
+    use quoin_evidence::paths::{ANALYSIS_REPORTS_DIR, record_path};
+    use quoin_evidence::store::write_session;
+    use quoin_evidence::{DiskEvidence, SuiteId};
+
+    let contracts = Contracts::load().expect("the schemas compile");
+    for (name, passed, warned, failed) in [
+        ("pass", json!(["FR-1-AC-1"]), json!([]), json!([])),
+        ("incomplete", json!([]), json!(["FR-1-AC-1"]), json!([])),
+        (
+            "nothing-observed",
+            json!([]),
+            json!(["FR-1-AC-1"]),
+            json!([]),
+        ),
+        ("violation", json!([]), json!([]), json!(["FR-1-AC-1"])),
+        ("damaged", json!([]), json!([]), json!(["FR-1-AC-1"])),
+    ] {
+        let (root, subject, evidence) = all_passing();
+        let output = root.path().join("statement.json");
+        let bindings = fs::read(evidence.join("bindings.json")).expect("bindings");
+        let recorded = if name == "damaged" { "pass" } else { name };
+        let (_, text) = RESULTS_VALID
+            .iter()
+            .find(|(valid, _)| *valid == recorded)
+            .expect("a shipped result");
+        let key = SessionKey {
+            suite: SuiteId::new("WARD"),
+            timestamp: "2026-03-02T12:00:00.000Z".to_owned(),
+            criterion: "FR-1-AC-1".to_owned(),
+        };
+        let result = read_result(&contracts, text.as_bytes()).expect("a valid result");
+        let mut store = DiskEvidence::at_path(&evidence);
+        write_session(&mut store, &key, &result, None).expect("a session");
+        fs::write(evidence.join("bindings.json"), bindings).expect("no session binds");
+        if name == "damaged" {
+            let file = record_path(ANALYSIS_REPORTS_DIR, &key.suite, &key.timestamp);
+            fs::remove_file(evidence.join(file)).expect("removed");
+        }
+        let provenance = write_provenance(&evidence, &["FR-1-AC-1"], &["suite-pass"], REVISION);
+        let exported = invoke_with(&subject, &output, &evidence, &provenance);
+        let stderr = String::from_utf8_lossy(&exported.stderr);
+        assert_eq!(exported.status.code(), Some(0), "{name}: {stderr}");
+        let (_, found_passed, found_warned, found_failed) = lists(&output);
+        assert_eq!(
+            (found_passed, found_warned, found_failed),
+            (passed, warned, failed),
+            "{name}"
+        );
+        let names_it = stderr.contains("WARD") && stderr.contains("2026-03-02T12:00:00.000Z");
+        assert_eq!(names_it, name != "pass", "{name}: {stderr}");
+    }
+}
+
+fn session_time(day: u8) -> String {
+    format!("2026-03-{day:02}T12:00:00.000Z")
+}
+
+/// Record a shipped session result over these days of March, and leave the
+/// bindings as they were.
+fn record_session(evidence: &Path, suite: &str, name: &str, days: (u8, u8), criterion: &str) {
+    use agent_ix_monitoring_contracts::RESULTS_VALID;
+    use quoin_evidence::monitoring::{Contracts, SessionKey, read_result};
+    use quoin_evidence::store::write_session;
+    use quoin_evidence::{DiskEvidence, SuiteId};
+
+    let (_, text) = RESULTS_VALID
+        .iter()
+        .find(|(valid, _)| *valid == name)
+        .expect("a shipped result");
+    let at = |day: u8| format!("2026-03-{day:02}T00:00:00Z");
+    let mut result: Value = serde_json::from_str(text).expect("JSON");
+    let members = result.as_object_mut().expect("an object");
+    let period = json!({ "start": at(days.0), "end": at(days.1) });
+    members.insert("period".to_owned(), period);
+    members.insert("covered_until".to_owned(), json!(at(days.1)));
+    let contracts = Contracts::load().expect("the schemas compile");
+    let result = read_result(&contracts, result.to_string().as_bytes()).expect("a valid result");
+    let key = SessionKey {
+        suite: SuiteId::new(suite),
+        timestamp: session_time(days.1),
+        criterion: criterion.to_owned(),
+    };
+    let bindings = fs::read(evidence.join("bindings.json")).expect("bindings");
+    write_session(&mut DiskEvidence::at_path(evidence), &key, &result, None).expect("a session");
+    fs::write(evidence.join("bindings.json"), bindings).expect("no session binds");
+}
+
+/// The sessions of the suite are about another criterion, so a binding to it
+/// takes the pass of the other suite away.
+#[trace("FR-185-AC-17", "FR-280-AC-29")]
+#[test]
+fn tc_1555_152_a_binding_to_sessions_about_another_criterion_fails_the_obligation() {
+    let criteria = [
+        json!({"id": "FR-1-AC-1", "static_status": "tagged", "method": "Test"}),
+        json!({"id": "FR-1-AC-2", "static_status": "tagged", "method": "Inspection"}),
+    ];
+    let bind = |suite: &str, symbols: &[&str]| {
+        let obligation = "FR-1-AC-1";
+        json!({"obligation": obligation, "suite": suite, "symbols": symbols})
+    };
+    let tested = bind("suite-pass", &["pass"]);
+    // A session made it, and an ordinary run took the place of all sessions.
+    let replaced = bind("suite-pass", &["fsl-monitor-session:ward:Rule", "pass"]);
+    let ward = ["WARD", "2026-03-02T12:00:00.000Z", "FR-1-AC-2"];
+    let lost = ["the suite suite-pass holds no monitoring session"];
+    let every = [&ward[..], &lost[..]].concat();
+    for (bindings, words) in [
+        (vec![tested.clone()], &[][..]),
+        (vec![tested, bind("WARD", &["pass"])], &ward[..]),
+        (vec![replaced], &lost[..]),
+    ] {
+        let (root, subject, evidence) = all_passing();
+        let graph = json!({"schemaVersion": 1, "bindings": bindings});
+        fs::write(evidence.join("bindings.json"), graph.to_string()).expect("bindings");
+        record_session(&evidence, "WARD", "pass", (1, 2), "FR-1-AC-2");
+        let provenance =
+            write_provenance_with_criteria(&evidence, &criteria, &["suite-pass"], REVISION);
+        let output = root.path().join("statement.json");
+        let exported = invoke_with(&subject, &output, &evidence, &provenance);
+        let stderr = String::from_utf8_lossy(&exported.stderr);
+        assert_eq!(exported.status.code(), Some(0), "{words:?}: {stderr}");
+        let (.., found) = lists(&output);
+        let failed = if words.is_empty() {
+            json!([])
+        } else {
+            json!(["FR-1-AC-1"])
+        };
+        assert_eq!(found, failed, "{words:?}");
+        // WARD has no signed run either; the words are those of the state.
+        for part in &every {
+            assert_eq!(
+                stderr.contains(part),
+                words.contains(part),
+                "{part}: {stderr}"
+            );
+        }
+    }
+}
+
+/// The run of a session, from the root of the store.
+fn session_run_file(suite: &str, day: u8) -> String {
+    let suite = quoin_evidence::SuiteId::new(suite);
+    quoin_evidence::paths::record_path(quoin_evidence::paths::RUNS_DIR, &suite, &session_time(day))
+}
+
+/// Either could hide a violation, so the export refuses as the audit stops.
+#[trace("FR-185-AC-18")]
+#[test]
+fn tc_1555_153_a_session_that_could_hide_a_violation_refuses_the_export() {
+    for (case, criterion, words) in [
+        ("a sound session", "FR-1-AC-1", None),
+        // No Test obligation, and still an id that the matrix knows.
+        ("a criterion with another method", "FR-1-AC-2", None),
+        ("a retired criterion", "FR-1-AC-3", None),
+        ("an unknown criterion", "FR-1-AC-7", Some("FR-1-AC-7")),
+        (
+            "a document without its run",
+            "FR-1-AC-1",
+            Some("quoin evidence record"),
+        ),
+    ] {
+        let (root, subject, evidence) = all_passing();
+        record_session(&evidence, "WARD", "violation", (1, 2), criterion);
+        if case == "a document without its run" {
+            fs::remove_file(evidence.join(session_run_file("WARD", 2))).expect("removed");
+        }
+        let criteria = [
+            json!({"id": "FR-1-AC-1", "static_status": "tagged", "method": "Test"}),
+            json!({"id": "FR-1-AC-2", "static_status": "tagged", "method": "Inspection"}),
+            json!({"id": "FR-1-AC-3", "static_status": "retired", "method": "Test"}),
+        ];
+        let provenance =
+            write_provenance_with_criteria(&evidence, &criteria, &["suite-pass"], REVISION);
+        let output = root.path().join("statement.json");
+        let exported = invoke_with(&subject, &output, &evidence, &provenance);
+        let stderr = String::from_utf8_lossy(&exported.stderr);
+        let Some(words) = words else {
+            assert_eq!(exported.status.code(), Some(0), "{case}: {stderr}");
+            continue;
+        };
+        assert_eq!(exported.status.code(), Some(3), "{case}: {stderr}");
+        for part in ["evidence_store_invalid", "WARD", words] {
+            assert!(stderr.contains(part), "{case}: {part} is not in {stderr}");
+        }
+        assert!(!output.exists(), "{case}");
+    }
+}
+
+/// The export reads no signature, so it takes nobody's word that a violation is
+/// closed.
+#[trace("FR-185-AC-17")]
+#[test]
+fn tc_1555_154_a_closed_violation_stays_in_the_failed_tests() {
+    let (root, subject, evidence) = all_passing();
+    record_session(&evidence, "WARD", "violation", (1, 2), "FR-1-AC-1");
+    record_session(&evidence, "WARD", "pass", (2, 3), "FR-1-AC-1");
+    let listed = ["runs", "analysis-reports"]
+        .map(|family| session_run_file("WARD", 2).replacen("runs", family, 1))
+        .map(|file| format!("spec/evidence/{file}"));
+    let question = json!({ "id": "Q1", "text": "?", "finding": "pass", "note": "late" });
+    let attestation = json!({
+        "protocol": "quoin.inspection-attestation/v1",
+        "targets": [{
+            "target": {
+                "source": "s", "document": "d", "id": "FR-1-AC-1", "origin": "criterion",
+            },
+            "material": listed,
+            "questions": [question],
+        }],
+        "procedure": "read",
+        "recording_tool": { "name": "recorder", "version": "1.0" },
+        "ci_not_applicable_reason": "requires-human-judgement",
+    });
+    write_inspection(&evidence, &attestation.to_string());
+    let output = root.path().join("statement.json");
+    let provenance = write_provenance(&evidence, &["FR-1-AC-1"], &["suite-pass"], REVISION);
+    let exported = invoke_with(&subject, &output, &evidence, &provenance);
+    let stderr = String::from_utf8_lossy(&exported.stderr);
+    assert_eq!(exported.status.code(), Some(0), "{stderr}");
+    let (_, passed, warned, failed) = lists(&output);
+    assert_eq!(
+        [passed, warned, failed],
+        [json!([]), json!([]), json!(["FR-1-AC-1"])]
+    );
+    assert!(
+        stderr.contains("recorded a violation that is open"),
+        "{stderr}"
+    );
+}
+
+fn write_inspection(evidence: &Path, text: &str) {
+    fs::create_dir_all(evidence.join("inspections")).expect("a directory");
+    fs::write(evidence.join("inspections/a.json"), text).expect("written");
+}
+
+/// Nobody can say what an inspection lists that cannot be read.
+#[trace("FR-185-AC-18")]
+#[test]
+fn tc_1555_155_an_unreadable_inspection_refuses_the_export_of_a_store_with_sessions() {
+    for has_session in [false, true] {
+        let (root, subject, evidence) = all_passing();
+        if has_session {
+            record_session(&evidence, "WARD", "pass", (1, 2), "FR-1-AC-1");
+        }
+        write_inspection(&evidence, "{");
+        let output = root.path().join("statement.json");
+        let provenance = write_provenance(&evidence, &["FR-1-AC-1"], &["suite-pass"], REVISION);
+        let exported = invoke_with(&subject, &output, &evidence, &provenance);
+        let stderr = String::from_utf8_lossy(&exported.stderr);
+        let expected = if has_session { 3 } else { 0 };
+        assert_eq!(exported.status.code(), Some(expected), "{stderr}");
+        assert_eq!(
+            stderr.contains("inspections/a.json"),
+            has_session,
+            "{stderr}"
+        );
+        assert_eq!(output.exists(), !has_session);
+    }
+}

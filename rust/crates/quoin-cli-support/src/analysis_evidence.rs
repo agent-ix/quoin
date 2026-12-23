@@ -11,6 +11,7 @@ use std::process::Output;
 use clap::ArgMatches;
 use ix_trace_rs::implements;
 use quoin_core::protocol::Diagnostic;
+use quoin_evidence::monitoring::StoredSessions;
 use quoin_evidence::paths::{ANALYSIS_REPORTS_DIR, RUNS_DIR, TRUST_DIR, record_path, suite_dir};
 use quoin_evidence::qualify::manual::Signer;
 use quoin_evidence::qualify::{
@@ -290,7 +291,20 @@ fn request(
     let canonical_repo = canonical_repo
         .to_str()
         .ok_or_else(|| "repository path is not UTF-8".to_owned())?;
-    let host = repository_observations(canonical_repo, inputs)?;
+    let mut host = repository_observations(canonical_repo, inputs)?;
+    let sessions = crate::monitoring::stored(audit_inputs)?;
+    let known = obligations
+        .iter()
+        .map(|obligation| obligation.id.as_str())
+        .collect();
+    host.monitoring = crate::monitoring::judge(
+        canonical_repo,
+        audit_inputs,
+        &sessions,
+        &host.inspections,
+        &known,
+    )?;
+    crate::monitoring::without_closings(&mut host.inspections, &sessions);
     let current_formal_rule_status = observations
         .iter()
         .any(|observation| observation.run_kind.as_deref() == Some("formal_rule"))
@@ -308,12 +322,18 @@ fn request(
             inputs,
             authorized: &authorized,
             current_formal_rule_status: current_formal_rule_status.as_ref(),
+            sessions: &sessions,
         },
     )?;
     // Both members are written by the counting rule, so a caller that hands on
     // the stored bindings without it is refused.
-    let bindings =
+    let mut bindings =
         decode_field::<Vec<Binding>>(audit_inputs, "stored_bindings")?.unwrap_or_default();
+    // A binding to a suite of sessions is no act either (FR-116-AC-28).
+    bindings.retain(|binding| {
+        let mut suites = sessions.sessions.iter().map(|session| &session.suite);
+        !suites.any(|suite| *suite == binding.suite)
+    });
     let unbacked_tests = decode_field(audit_inputs, "unbacked_tests")?.unwrap_or_default();
     let injections = decode_field::<Vec<MockInjection>>(audit_inputs, "injections")?;
     let mock_inspection_suites =
@@ -575,6 +595,8 @@ struct HostRead<'a> {
     inputs: &'a HostInputs,
     authorized: &'a [String],
     current_formal_rule_status: Option<&'a serde_json::Value>,
+    /// The monitoring sessions, whose runs and bindings are no act.
+    sessions: &'a StoredSessions,
 }
 
 impl HostRead<'_> {
@@ -587,6 +609,7 @@ impl HostRead<'_> {
 }
 
 /// Every retained run, and a diagnostic for each damaged policy analysis.
+#[implements("FR-116-AC-28")]
 fn retained_runs(
     repo: &str,
     read: &HostRead<'_>,
@@ -604,6 +627,15 @@ fn retained_runs(
         let directory = suite_dir(RUNS_DIR, &suite);
         for name in list_runs(&source, &suite).map_err(|error| error.to_string())? {
             let path = format!("{directory}/{name}");
+            // A session is judged by its own rule and qualifies nothing.
+            if read
+                .sessions
+                .sessions
+                .iter()
+                .any(|session| session.run == path)
+            {
+                continue;
+            }
             snapshots.push(RunSnapshot::read(&source, path, as_stored)?);
         }
     }
@@ -935,7 +967,7 @@ fn fresh_formal_rule_status(
 }
 
 /// The checked-out commit, as `git` measures it.
-fn measured_head(repo: &str) -> Option<String> {
+pub(crate) fn measured_head(repo: &str) -> Option<String> {
     if !quoin_store::trusted_git::is_work_tree_root(Path::new(repo)) {
         return None;
     }
@@ -1572,6 +1604,7 @@ mod tests {
                 &[],
                 &serde_json::json!({
                     "stored_bindings": counted, "unbacked_tests": gone,
+                    "bindings": [],
                     "injections": null, "mock_inspection_suites": null,
                     "uninspected_tests": null
                 }),
@@ -1597,7 +1630,10 @@ mod tests {
         let fixture = formal_rule_status_fixture();
         let repo_path = fixture.repo.path().to_str().expect("repository path");
         let verifier_marker = fixture.verifier_marker.clone();
-        let audit_inputs = serde_json::json!({"stored_bindings": [], "unbacked_tests": [], "injections": null, "mock_inspection_suites": null, "uninspected_tests": null});
+        let audit_inputs = serde_json::json!({
+            "bindings": [], "stored_bindings": [], "unbacked_tests": [], "injections": null, "mock_inspection_suites": null,
+            "uninspected_tests": null
+        });
         let (formal_request, _) = request(
             repo_path,
             &[],
@@ -1740,6 +1776,7 @@ mod tests {
                 inputs: &inputs,
                 authorized: &[],
                 current_formal_rule_status: None,
+                sessions: &super::StoredSessions::default(),
             };
             let root = self.repo.path().to_str().expect("UTF-8 temp path");
             super::retained_runs(root, &read).map(|(runs, diagnostics)| {
@@ -1923,7 +1960,10 @@ printf '{{"protocol":"engineering-assurance.signature-verify-result/v1","status"
             github_repository: Some("agent-ix/quoin".to_owned()),
             ..super::HostInputs::default()
         };
-        let audit_inputs = serde_json::json!({"stored_bindings": [], "unbacked_tests": [], "injections": null, "mock_inspection_suites": null, "uninspected_tests": null});
+        let audit_inputs = serde_json::json!({
+            "bindings": [], "stored_bindings": [], "unbacked_tests": [], "injections": null, "mock_inspection_suites": null,
+            "uninspected_tests": null
+        });
         let read = || {
             let (mut built, _) = request(
                 root.to_str().expect("repo path"),
@@ -2503,6 +2543,7 @@ printf '{"protocol":"engineering-assurance.signature-verify-result/v1","status":
             inputs: &inputs,
             authorized: &[],
             current_formal_rule_status: None,
+            sessions: &super::StoredSessions::default(),
         };
         let collected = super::collect_bundles(".", &snapshots, &read);
         assert!(matches!(

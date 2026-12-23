@@ -16,6 +16,7 @@ use ix_trace_rs::trace;
 use quoin_evidence::export::test_result::{
     ExportError, ExportScope, TestResult, TestResultPredicate, TestResultStatement, build_statement,
 };
+use quoin_evidence::monitoring::{Fault, MonitoringReport, SessionFault};
 use quoin_evidence::origin::SourceState;
 use quoin_evidence::types::{Binding, Outcome, RunEntry, RunRecord, SymbolOrigin};
 use quoin_evidence::{ObligationId, SuiteId, SymbolId};
@@ -51,6 +52,7 @@ fn stmt(
             source_revision: REVISION,
             required: &required,
             source: &source_of(bindings),
+            monitoring: None,
         },
     )
 }
@@ -418,6 +420,7 @@ fn scope<'a>(required: &'a BTreeSet<String>, source: &'a SourceState) -> ExportS
         source_revision: REVISION,
         required,
         source,
+        monitoring: None,
     }
 }
 
@@ -429,6 +432,35 @@ fn passing_pair() -> (Vec<Binding>, Vec<RunRecord>) {
             vec![traced_entry("ok", Outcome::Pass, "FR-9-AC-1")],
         )],
     )
+}
+
+/// The signed Test Matrix can name no test for a monitoring session.
+#[trace("FR-030-AC-52", "FR-185-AC-17")]
+#[test]
+fn a_bound_session_needs_no_test_in_the_signed_matrix() {
+    let symbol = "fsl-monitor-session:ward-records:AccessIsAudited";
+    let violation = format!("{symbol}@2026-03-02T12:00:00.000Z");
+    let bindings = [binding("FR-1-AC-1", "WARD", &[symbol])];
+    let required = required(&["FR-1-AC-1"]);
+    let mut partial = SourceState::default();
+    partial.set_partial("FR-1-AC-1");
+    let mut elsewhere = SourceState::default();
+    elsewhere.add_carrier("FR-1-AC-1", "tests/a.rs", "works");
+    for source in [SourceState::default(), partial, elsewhere] {
+        for (name, outcome, expected) in [
+            (symbol, Outcome::Pass, TestResult::Passed),
+            (symbol, Outcome::Skip, TestResult::Warned),
+            (violation.as_str(), Outcome::Fail, TestResult::Failed),
+        ] {
+            let runs = [run("WARD", vec![traced_entry(name, outcome, "FR-1-AC-1")])];
+            let statement = build_statement(subject(), &bindings, &runs, scope(&required, &source))
+                .expect("a statement");
+            assert_eq!(
+                statement.predicate.result, expected,
+                "{outcome:?} {source:?}"
+            );
+        }
+    }
 }
 
 /// A complete PASSED needs the declared population: a genuine one passes, and
@@ -570,5 +602,63 @@ fn a_test_the_signed_matrix_does_not_name_never_passes() {
                 "{origin:?} {source:?}"
             );
         }
+    }
+}
+
+/// What the sessions of a store say of one obligation.
+fn sessions(obligation: &str, fault: Fault) -> MonitoringReport {
+    MonitoringReport {
+        faults: vec![SessionFault {
+            obligation: obligation.to_owned(),
+            suite: "WARD".to_owned(),
+            timestamp: Some("2026-03-02T12:00:00.000Z".to_owned()),
+            symbol: "fsl-monitor-session:ward-records:AccessIsAudited".to_owned(),
+            fault,
+            text: String::new(),
+        }],
+        ..MonitoringReport::default()
+    }
+}
+
+/// The provenance names no session, so a session only takes a pass away.
+#[trace("FR-185-AC-17", "FR-280-AC-29")]
+#[test]
+fn tc_1555_061_a_session_takes_a_pass_away_and_gives_none() {
+    let (bindings, runs) = passing_pair();
+    let full = required(&["FR-9-AC-1"]);
+    let source = source_of(&bindings);
+    let lists = |runs: &[RunRecord], monitoring: &MonitoringReport| {
+        let scope = ExportScope {
+            source_revision: REVISION,
+            required: &full,
+            source: &source,
+            monitoring: Some(monitoring),
+        };
+        let predicate = build_statement(subject(), &bindings, runs, scope)
+            .unwrap()
+            .predicate;
+        [
+            predicate.passed_tests,
+            predicate.warned_tests,
+            predicate.failed_tests,
+        ]
+        .map(|list| list.len())
+    };
+    let good = MonitoringReport::default();
+    assert_eq!(lists(&runs, &good), [1, 0, 0]);
+    assert_eq!(lists(&[], &good), [0, 0, 1], "a session replaces no run");
+    let other = sessions("FR-9-AC-2", Fault::OpenViolation);
+    assert_eq!(lists(&runs, &other), [1, 0, 0]);
+    for (fault, expected) in [
+        (Fault::OpenViolation, [0, 0, 1]),
+        (Fault::NotAccepted, [0, 0, 1]),
+        (Fault::NotNamed, [0, 0, 1]),
+        (Fault::NotAPass, [0, 1, 0]),
+        (Fault::NoLaterPass, [0, 1, 0]),
+        (Fault::Ahead, [0, 1, 0]),
+    ] {
+        let state = sessions("FR-9-AC-1", fault);
+        assert_eq!(lists(&runs, &state), expected, "{fault:?}");
+        assert_eq!(lists(&[], &state), [0, 0, 1], "{fault:?}");
     }
 }

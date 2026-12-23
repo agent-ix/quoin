@@ -17,6 +17,11 @@ dependencies = [
 ]
 
 [[package]]
+name = "agent-ix-monitoring-contracts"
+version = "0.1.0"
+source = "git+https://github.com/agent-ix/spec-objects-security?tag=v0.30.0#b0c74eb53c4628d15cfa17185f3ba95544f576c3"
+
+[[package]]
 name = "agent-ix-semantic-schema"
 version = "0.3.0"
 source = "git+https://github.com/agent-ix/filament-core-data?rev=ebd2d68a0d7016080be615cf3cfaf8d73feefe71#ebd2d68a0d7016080be615cf3cfaf8d73feefe71"
@@ -3834,6 +3839,7 @@ dependencies = [
 name = "quoin-cli"
 version = "0.53.0"
 dependencies = [
+ "agent-ix-monitoring-contracts",
  "base64 0.22.1",
  "clap",
  "engineering-assurance",
@@ -4003,11 +4009,14 @@ dependencies = [
 name = "quoin-evidence"
 version = "0.53.0"
 dependencies = [
+ "agent-ix-monitoring-contracts",
+ "agent-ix-semantic-schema 0.3.1",
  "base64 0.22.1",
  "engineering-assurance",
  "filament-analyze",
  "ix-trace-rs",
  "quoin-finding-types",
+ "quoin-jsonschema",
  "quoin-quire-types",
  "quoin-store",
  "quoin-yaml",

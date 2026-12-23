@@ -32,6 +32,7 @@ use super::mocks::{mocked_bindings, mocked_finding, uninspected};
 use super::scores::{
     FloorSource, floor_for, multiplicity_finding, mutation_finding, surviving_mutant_findings,
 };
+use super::sessions;
 use super::stale::stale_evidence;
 use super::{ClassIndependenceAssessment, Indexed, Pass, is_insufficient};
 use crate::error::AuditorError;
@@ -65,10 +66,11 @@ pub(super) fn run(
     }
 
     if bindings.is_empty() {
-        match undecided_origin(indexed, obligation) {
-            Some(check) => pass.unevaluated.push(check),
-            None => pass.findings.push(undischarged(indexed, obligation)),
-        }
+        without_binding(input, indexed, obligation, &mut pass);
+        return Ok(pass);
+    }
+    if let Some(finding) = sessions::finding(input.monitoring.as_ref(), obligation) {
+        pass.findings.push(finding);
         return Ok(pass);
     }
     if let Some(finding) = stale_evidence(indexed, obligation, bindings) {
@@ -215,6 +217,24 @@ fn independence_failed(
     failed
 }
 
+/// What is said of an obligation that nothing counts for. A session that does not
+/// support it is a finding also when a test of it is undecided, so an open
+/// violation is never left out.
+#[implements("FR-032-AC-33", "FR-032-AC-51", "FR-032-AC-53")]
+fn without_binding(
+    input: &AuditInput,
+    indexed: &Indexed<'_>,
+    obligation: &Obligation,
+    pass: &mut Pass,
+) {
+    let undecided = undecided_origin(indexed, obligation);
+    let sessions = sessions::undischarged(input.monitoring.as_ref(), &obligation.id);
+    if undecided.is_none() || sessions.is_some() {
+        pass.findings.push(undischarged(input, indexed, obligation));
+    }
+    pass.unevaluated.extend(undecided);
+}
+
 /// The stored tests of an obligation that nothing counts for, when at least one
 /// of them is undecided. "No evidence is bound" would be false for it.
 #[implements("FR-032-AC-33")]
@@ -238,11 +258,14 @@ fn undecided_origin(indexed: &Indexed<'_>, obligation: &Obligation) -> Option<Un
 /// Nothing is bound to this obligation: it never ran, it ran and failed, or the
 /// source withdrew every test that was bound.
 #[implements("FR-032-AC-22", "FR-032-AC-23", "FR-032-AC-33")]
-fn undischarged(indexed: &Indexed<'_>, obligation: &Obligation) -> Finding {
+fn undischarged(input: &AuditInput, indexed: &Indexed<'_>, obligation: &Obligation) -> Finding {
+    let monitoring = input.monitoring.as_ref();
     let failures: Vec<String> = indexed
         .failures
         .iter()
         .filter(|failure| failure.obligation == obligation.id)
+        // Named with the sessions, which say more of it.
+        .filter(|failure| !sessions::is_monitoring(monitoring, failure))
         .map(ToString::to_string)
         .collect();
     let mut summary = if failures.is_empty() {
@@ -254,6 +277,9 @@ fn undischarged(indexed: &Indexed<'_>, obligation: &Obligation) -> Finding {
             failures.join("; ")
         )
     };
+    if let Some(sessions) = sessions::undischarged(monitoring, &obligation.id) {
+        summary = format!("{summary}; {sessions}");
+    }
     for test in indexed.uncounted(&obligation.id) {
         summary = format!("{summary}; {test}");
     }

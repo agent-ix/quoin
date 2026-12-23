@@ -44,6 +44,7 @@ pub mod independence;
 pub mod join;
 pub mod lean_proofs;
 pub mod mock_inspection;
+pub mod monitoring;
 pub mod observation;
 pub mod origin;
 pub mod paths;

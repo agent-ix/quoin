@@ -17,16 +17,19 @@ use serde::de::DeserializeOwned;
 use crate::adapters::matches_declared_tool;
 use crate::error::EvidenceError;
 use crate::ids::SuiteId;
+use crate::monitoring::is_session_run;
 use crate::paths::{
     ANALYSIS_REPORTS_DIR, MOCK_INSPECTIONS_DIR, RUNS_DIR, SCANS_DIR, record_path, suite_dir,
 };
 use crate::source::EvidenceSource;
 use crate::store::codec::{canonical_bytes_of, decode};
+use crate::store::monitoring::refuse_session_suite;
 use crate::store::policy_analysis::{check_pair, is_policy_analysis};
 use crate::timestamp::{TimestampKey, parse_timestamp};
 use crate::types::{
     FindingRecord, FuzzCrashEvidence, FuzzMetric, InspectedTests, MockInspectionRecord, RunRecord,
-    STORE_SCHEMA_VERSION, SecurityTestEvidence, UninspectedReason, qualified_spec_reference,
+    SESSION_RUN_VERSION, STORE_SCHEMA_VERSION, SecurityTestEvidence, UninspectedReason,
+    qualified_spec_reference,
 };
 
 /// What the store orders records by: the caller's timestamp, then the file name.
@@ -43,6 +46,9 @@ pub(crate) trait StoredRecord {
     fn suite(&self) -> &SuiteId;
     /// The caller-supplied ISO-8601 stamp.
     fn timestamp(&self) -> &str;
+
+    /// Whether a suite of monitoring sessions refuses it (FR-280-AC-27).
+    const IS_REFUSED_BESIDE_SESSIONS: bool;
 
     /// Refuse malformed fields before a key or bytes are published.
     fn validate(&self) -> Result<(), EvidenceError>;
@@ -65,6 +71,7 @@ pub fn validate_run_record(record: &RunRecord) -> Result<(), EvidenceError> {
 impl StoredRecord for RunRecord {
     const FAMILY: &'static str = RUNS_DIR;
     const LABEL: &'static str = "run record";
+    const IS_REFUSED_BESIDE_SESSIONS: bool = true;
 
     fn suite(&self) -> &SuiteId {
         &self.suite
@@ -74,13 +81,16 @@ impl StoredRecord for RunRecord {
     }
 
     fn validate(&self) -> Result<(), EvidenceError> {
-        validate_envelope(
+        validate_version(
             Self::LABEL,
             self.schema_version,
-            &self.suite,
-            &self.tool,
-            &self.timestamp,
+            if is_session_run(self) {
+                SESSION_RUN_VERSION
+            } else {
+                STORE_SCHEMA_VERSION
+            },
         )?;
+        validate_identity(Self::LABEL, &self.suite, &self.tool, &self.timestamp)?;
         optional_text(Self::LABEL, "evidenceKind", self.evidence_kind.as_deref())?;
         for (index, entry) in self.entries.iter().enumerate() {
             identity(
@@ -143,6 +153,7 @@ impl StoredRecord for RunRecord {
 impl StoredRecord for FindingRecord {
     const FAMILY: &'static str = SCANS_DIR;
     const LABEL: &'static str = "scan record";
+    const IS_REFUSED_BESIDE_SESSIONS: bool = true;
 
     fn suite(&self) -> &SuiteId {
         &self.suite
@@ -387,6 +398,7 @@ fn check_crash_links(
 impl StoredRecord for MockInspectionRecord {
     const FAMILY: &'static str = MOCK_INSPECTIONS_DIR;
     const LABEL: &'static str = "mock inspection record";
+    const IS_REFUSED_BESIDE_SESSIONS: bool = false;
 
     fn suite(&self) -> &SuiteId {
         &self.suite
@@ -554,12 +566,28 @@ fn validate_envelope(
     tool: &str,
     timestamp: &str,
 ) -> Result<TimestampKey, EvidenceError> {
-    if schema_version != STORE_SCHEMA_VERSION {
-        return Err(invalid(
+    validate_version(label, schema_version, STORE_SCHEMA_VERSION)?;
+    validate_identity(label, suite, tool, timestamp)
+}
+
+#[implements("FR-280-AC-28")]
+fn validate_version(label: &'static str, stated: u32, expected: u32) -> Result<(), EvidenceError> {
+    if stated == expected {
+        Ok(())
+    } else {
+        Err(invalid(
             label,
-            format!("schemaVersion: expected {STORE_SCHEMA_VERSION}"),
-        ));
+            format!("schemaVersion: expected {expected}"),
+        ))
     }
+}
+
+fn validate_identity(
+    label: &'static str,
+    suite: &SuiteId,
+    tool: &str,
+    timestamp: &str,
+) -> Result<TimestampKey, EvidenceError> {
     suite_id(label, "suite", suite)?;
     text(label, "tool", tool)?;
     parse_timestamp(timestamp).ok_or_else(|| {
@@ -582,9 +610,8 @@ fn path_of<T: StoredRecord>(record: &T) -> String {
 /// it would silently turn a recorded failure into a pass (PLAT-1791,
 /// FR-030-AC-3, 21 CFR 11.10(e)).
 ///
-/// The stored `schemaVersion` is always [`STORE_SCHEMA_VERSION`] regardless of
-/// what the caller put in the record, reproducing the retained
-/// `{ ...record, schemaVersion: STORE_SCHEMA_VERSION }` spread.
+/// A record with another `schemaVersion` than its kind has is refused before
+/// anything is written.
 ///
 /// # Errors
 ///
@@ -597,20 +624,12 @@ where
     T: StoredRecord + Serialize + Clone + DeserializeOwned,
 {
     record.validate()?;
+    if T::IS_REFUSED_BESIDE_SESSIONS {
+        refuse_session_suite(source, record.suite())?;
+    }
     let path = path_of(record);
     refuse_timestamp_alias::<S, T>(source, record, &path)?;
-    let mut value =
-        serde_json::to_value(record).map_err(|error| EvidenceError::Canonicalization {
-            what: T::LABEL,
-            detail: error.to_string(),
-        })?;
-    if let Some(object) = value.as_object_mut() {
-        object.insert(
-            "schemaVersion".to_owned(),
-            serde_json::Value::from(STORE_SCHEMA_VERSION),
-        );
-    }
-    let bytes = canonical_bytes_of(T::LABEL, &value)?;
+    let bytes = canonical_bytes_of(T::LABEL, record)?;
     source.publish(&path, &bytes)?;
     Ok(path)
 }
@@ -627,6 +646,7 @@ pub(crate) fn write_analysis_pair<S: EvidenceSource + ?Sized>(
     projection: &serde_json::Value,
 ) -> Result<String, EvidenceError> {
     record.validate()?;
+    refuse_session_suite(source, &record.suite)?;
     let run_path = path_of(record);
     refuse_timestamp_alias::<S, RunRecord>(source, record, &run_path)?;
     let projection_path = record_path(ANALYSIS_REPORTS_DIR, &record.suite, &record.timestamp);
@@ -634,18 +654,7 @@ pub(crate) fn write_analysis_pair<S: EvidenceSource + ?Sized>(
     if is_policy_analysis {
         check_pair(&projection_path, record, projection)?;
     }
-    let mut run_value =
-        serde_json::to_value(record).map_err(|error| EvidenceError::Canonicalization {
-            what: "run record",
-            detail: error.to_string(),
-        })?;
-    if let Some(object) = run_value.as_object_mut() {
-        object.insert(
-            "schemaVersion".to_owned(),
-            serde_json::Value::from(STORE_SCHEMA_VERSION),
-        );
-    }
-    let run_bytes = canonical_bytes_of("run record", &run_value)?;
+    let run_bytes = canonical_bytes_of("run record", record)?;
     let projection_bytes = canonical_bytes_of("analysis report projection", projection)?;
     let existing_run = source.read(&run_path)?;
     let existing_projection = source.read(&projection_path)?;
@@ -698,7 +707,7 @@ pub(crate) fn write_analysis_pair<S: EvidenceSource + ?Sized>(
 /// A second spelling for an instant would create a second path for one suite
 /// event. Refuse it, and refuse to append when an existing record is missing or
 /// malformed because its timestamp cannot be trusted for collision checks.
-fn refuse_timestamp_alias<S, T>(
+pub(super) fn refuse_timestamp_alias<S, T>(
     source: &S,
     record: &T,
     expected_path: &str,

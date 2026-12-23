@@ -9,6 +9,7 @@
 
 use std::collections::BTreeMap;
 
+use quoin_evidence::monitoring::MonitoringReport;
 use quoin_evidence::types::{
     Binding, FindingRecord, IndependenceAssessment, IndependencePolicy, MockInjection, RunRecord,
     SuiteUninspected,
@@ -109,4 +110,8 @@ pub struct AuditInput {
     /// from (`carried`), joined to its obligations by criterion id.
     #[serde(default)]
     pub coverage_matrix: Option<Vec<CoverageMatrixRequirement>>,
+    /// The state of the monitoring sessions of the store, already judged
+    /// (FR-280). Absent when the store holds none.
+    #[serde(default)]
+    pub monitoring: Option<MonitoringReport>,
 }

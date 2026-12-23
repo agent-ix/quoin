@@ -15,6 +15,7 @@ use quoin_finding_types::{UnbackedReason, UnbackedTest, first_files};
 use quoin_quire_types::{CoverageMatrixBinder, CoverageMatrixRequirement, UnreadableSource};
 
 use crate::ids::{SuiteId, SymbolId};
+use crate::monitoring::{is_bound_by_session, is_session_run};
 use crate::types::{Binding, Outcome, RunEntry, RunRecord, SymbolOrigin};
 
 /// Test name to the files that hold a test of that name.
@@ -330,8 +331,11 @@ pub struct Counted {
 ///
 /// Only passing evidence is taken away: a test that failed in the newest run
 /// stays, and so does every test of a suite without a run, because the audit
-/// reports both. A binding that names no test always counts.
-#[implements("FR-030-AC-46", "FR-032-AC-34")]
+/// reports both. A binding that names no test always counts. So does one to a
+/// suite of monitoring sessions and one that a session made, also when an ordinary
+/// run took the place of the sessions: no source test backs a session, and
+/// [`crate::monitoring::judge_sessions`] decides what it is worth.
+#[implements("FR-030-AC-46", "FR-030-AC-52", "FR-032-AC-34")]
 #[must_use]
 pub fn count(bindings: Vec<Binding>, runs: &[RunRecord], source: &SourceState) -> Counted {
     count_keeping(bindings, runs, source, |_| false)
@@ -345,7 +349,7 @@ pub(crate) fn count_keeping(
     is_kept: impl Fn(&UnbackedTest) -> bool,
 ) -> Counted {
     let mut suites: BTreeMap<&SuiteId, BTreeMap<&SymbolId, Vec<&RunEntry>>> = BTreeMap::new();
-    for run in runs {
+    for run in runs.iter().filter(|run| !is_session_run(run)) {
         let results = suites.entry(&run.suite).or_default();
         for entry in &run.entries {
             results.entry(&entry.symbol).or_default().push(entry);
@@ -355,7 +359,7 @@ pub(crate) fn count_keeping(
     for mut binding in bindings {
         let Some(results) = suites
             .get(&binding.suite)
-            .filter(|_| !binding.symbols.is_empty())
+            .filter(|_| !binding.symbols.is_empty() && !is_bound_by_session(&binding))
         else {
             counted.bindings.push(binding);
             continue;

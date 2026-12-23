@@ -90,7 +90,9 @@ people to click through it.
   `quoin.analysis-report-projection/v1` allowlisted projection paired with a
   differential-report run, or the canonical
   `authorization-policy-analysis-result/v1` source result paired with a
-  Cedar-analysis run, at the same suite and timestamp
+  Cedar-analysis run, or the canonical `monitoring-session-result/v1` document
+  paired with a monitoring-session run ([FR-280](./FR-280-run-and-record-a-monitoring-session.md)), at the same suite
+  and timestamp
 - `spec/evidence/bindings.json` — obligation → evidence, with the origin of each test
 - `spec/evidence/customer-artifacts/<artifact-id>.json` — one customer-supplied
   record or document, retained as a description and a locator, never as content
@@ -144,6 +146,19 @@ people to click through it.
   `traces` SHALL equal the matched entry's `traceIds`, and the result's
   `cedar_version` SHALL equal the immutable Cedar version in the run's tool
   identity. A mismatch invalidates the pair.
+- For a monitoring-session pair, the run's one entry carries the SHA-256 digest
+  of the document's stored bytes in `config.session_digest`, because the entry
+  alone does not repeat the counts and times of the document. The document is
+  published before the run. FR-280 states when a reader accepts the pair.
+- The `schemaVersion` of a monitoring-session run SHALL be 2 and that of every
+  other run 1, so that a Quoin that does not know sessions refuses the record
+  instead of misreading it (FR-280-AC-28).
+- A suite SHALL hold either monitoring sessions or other runs and scans. The
+  store SHALL refuse the other kind before it writes anything (FR-280-AC-27).
+- For a suite of monitoring sessions, `gc` SHALL keep both files of the newest
+  session by covered period, of the newest by timestamp, and of every session
+  that recorded a violation, whatever its age, and SHALL delete no session that an
+  Inspection attestation in the store lists (FR-030-AC-51).
 - When `gc` removes an analysis companion, the store SHALL remove its exact
   paired run in the same operation; when it retains that run, it SHALL retain
   the companion too.
@@ -348,6 +363,14 @@ and the audit reports the missing run. A binding that names no test, such as a
 clean scan bound through `--discharges`, always counts. One test that counts is
 enough for its criterion.
 
+A monitoring session ([FR-280](./FR-280-run-and-record-a-monitoring-session.md))
+is no test. The session itself is the evidence, no source test backs it, and its
+binding has no origin. Every binding to a suite whose newest run is a session
+SHALL count here, whatever the source says and whatever the table gives. So SHALL
+one that a session made, when an ordinary run took the place of the sessions
+(FR-280-AC-29). A reader SHALL judge the state of the sessions after this rule, on
+the bindings that it counts, and that state decides what the sessions are worth.
+
 The origin that a recording stores:
 
 | Found in the source at this recording | Stored before | Stored now |
@@ -463,7 +486,7 @@ undischarged with the evidence sitting right there.
 
 | ID | Criteria | Verification |
 |----|----------|--------------|
-| FR-030-AC-1 | The store root is `spec/evidence/`, and a run path is `runs/<SUITE-N>/<timestamp>.json`, the timestamp reduced to ASCII letters, digits and `-`. No run record carries a commit. An analysis companion is at `analysis-reports/<SUITE-N>/<timestamp>.json` under the same key: either an allowlisted differential-report projection or the canonical authorization-policy result. Neither companion adds a commit, derived content digest, CI association, signer principal or result/report field to `RunRecord`. | Test |
+| FR-030-AC-1 | The store root is `spec/evidence/`, and a run path is `runs/<SUITE-N>/<timestamp>.json`, the timestamp reduced to ASCII letters, digits and `-`. No run record carries a commit. An analysis companion is at `analysis-reports/<SUITE-N>/<timestamp>.json` under the same key: an allowlisted differential-report projection, the canonical authorization-policy result or the canonical monitoring-session result. No companion adds a commit, derived content digest, CI association, signer principal or result/report field to `RunRecord`. The one digest is `config.session_digest` in the entry of a monitoring session, which FR-280 defines; `config` is an existing member and the record has no new field. | Test |
 | FR-030-AC-2 | Writes are canonical and byte-identical across repeated serialization of the same record. | Test |
 | FR-030-AC-3 | Two suites at one timestamp produce separate records. A re-run at the same timestamp is idempotent when the record is identical and refused, with the stored record unchanged, when it differs (see FR-030-AC-22). For an analysis companion/run pair, identical replay is idempotent and any changed companion or run at the occupied key is refused with both files unchanged. | Test |
 | FR-030-AC-4 | A passing symbol binds its obligation; a failing or skipped symbol binds nothing while its run is still recorded. | Test |
@@ -508,17 +531,24 @@ undischarged with the evidence sitting right there.
 | FR-030-AC-43 | Before a normal suite runs, `quoin evidence suite-context` captures the suite identity, the installed Quoin version, environment, observation time, embedded anomaly set with its producer version, and expected tests from the supplied nextest lists. It uses the identities under which the tests will be recorded and refuses empty or duplicate inventories. | Test |
 | FR-030-AC-44 | `quoin evidence retain-suite` reads the validated store run, its matrix, and the saved suite context to produce retained validation-report input with exact test outcomes, coverage, and producer details. It preserves the identity of every expected test, including tests whose outcomes are absent, and carries the context's anomaly set with the producer version. | Test |
 | FR-030-AC-45 | A Cedar-analysis write interrupted after one member of the run/companion pair is published is completed by replaying the identical request; the replay leaves both matching files and their trace bindings, exactly one run record, and a further replay changes nothing. A replay with mismatched question `traces`/entry `traceIds` or Cedar tool/result version is refused without changing either member. | Test |
-| FR-030-AC-46 | Matrix and audit reads count a stored test by the table in "Which recorded tests still count", for every combination of its columns. When a suite is recorded with a run that is the suite's newest and was not stored before, the store removes from that suite's bindings only the tests that do not count, except one that failed in the new run and one that the new run connects to the criterion with a pass. Tests that count and the bindings of other suites stay, also when the new run holds only a part of the suite. No test leaves a criterion for which an unread file can hold a tag, and no test with the origin `tagged` or `untagged` leaves whose own file is unread. While the file of a test is unread, a test of the same name in another file does not take its place, whether or not it carries the tag. | Test |
+| FR-030-AC-46 | Matrix and audit reads count a stored test by the table in "Which recorded tests still count", for every combination of its columns. When a suite is recorded with a run that is the suite's newest and was not stored before, the store removes from that suite's bindings only the tests that do not count, except one that failed in the new run and one that the new run connects to the criterion with a pass. Tests that count and the bindings of other suites stay, also when the new run holds only a part of the suite. No test leaves a criterion for which an unread file can hold a tag, and no test with the origin `tagged` or `untagged` leaves whose own file is unread. While the file of a test is unread, a test of the same name in another file does not take its place, whether or not it carries the tag. The binding of a monitoring session always counts and is never removed for lack of a source test: the session itself is the evidence, and a criterion checked by a monitor often has no test (FR-030-AC-52). Recording an ordinary run after the sessions of the suite were removed does not remove it either (FR-280-AC-29). | Test |
 | FR-030-AC-47 | `bindings.json` holds an optional `origins` member per binding, with one entry per test whose origin is known: `tagged`, `untagged`, `absent-criterion-tagged`, `absent`, `lost` or `lost-tagged`. Each recording path that binds a test, a policy analysis included, stores it by the table of stored origins, so two tests of one binding can have different origins. The origin stored before is looked up for the same criterion and test in every suite, so a test that one suite's binding shows as once tagged does not count under another suite id after its tag or the test is gone, while a second test of that name in another file is judged by itself. The optional member `files` holds, for each test that was found, the source files in which the last recording found it, relative to the project root, so a store works in another checkout. The schema version stays 1, and a binding without one of these members reads as before. | Test |
 | FR-030-AC-48 | Recording a stored run again keeps every stored origin and all stored files, stores an origin for a test that has none only when the test carries the tag now, and removes nothing. | Test |
 | FR-030-AC-49 | While a source file that Quire could not read holds the id of the criterion or of a test case in its row, `quoin evidence record` stores no new origin for a test that it did not find. A test with the origin `tagged` or `untagged` that is not found while one of its stored files is unread is not evaluated, whether or not the file holds the id, and a recording in that state keeps its origin and its files. Without such a file, every test is decided as if every file had been read. A file whose bytes cannot be had or hold a NUL byte counts as holding every id. `quoin matrix`, `quoin evidence audit` and `quoin evidence record` give the unread files in a `source-unreadable` diagnostic: at most ten names, then the number left. | Test |
 | FR-030-AC-50 | A test tagged with the id of a test case that a criterion's row names carries that criterion for FR-030-AC-46 and FR-030-AC-47: removing the tag, or moving it to another test, withdraws the evidence, and a store without origins counts it while the tag is in place. `quire.coverage` and `quire.design_matrix` list such tests per criterion in `test_case_binders`, an empty list when there is none, and change neither `binders` nor `status`. | Test |
+| FR-030-AC-51 | `gc` keeps the run and the document of each monitoring session that recorded a violation, of the newest session of the suite by covered period and of the newest by timestamp, and of each session that an Inspection attestation in the store lists. The retirement log names none of them, and `--dry-run` lists none. | Test |
+| FR-030-AC-52 | For a criterion that no source test names, a monitoring session that passes binds it, and recording a further session of any outcome in that suite, with the current coverage matrix, leaves the binding in place. Matrix and audit reads count it, whatever the source says of its tests. | Test |
 
 > **CR note (PLAT-2525, 2026-12-22):** The store records the origin of each bound
 > test, and one rule decides for every reader which tests still count. FR-030-AC-46
 > is restated: a renamed or deleted test no longer counts, a failing test stays,
 > a test that was never tagged is no longer withdrawn, and a recording no longer
 > removes a whole binding for one withdrawn test. FR-030-AC-47 to FR-030-AC-50 are new.
+
+> **CR note (PLAT-1555, 2026-12-22):** A monitoring session is the third kind of
+> pair (FR-280). Its entry holds the digest of the document in `config`, and its
+> `schemaVersion` is 2; the fields of `RunRecord` do not change. AC-46 excepts its
+> binding. AC-51 and AC-52 are new.
 
 > **CR note (PLAT-2526, 2026-12-22):** A mock-inspection record states which tests
 > of the suite's newest run it inspected and which it did not. FR-030-AC-16 no

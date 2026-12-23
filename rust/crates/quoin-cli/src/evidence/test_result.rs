@@ -3,7 +3,7 @@
 
 //! The evidence-store adapter for `quoin evidence export-test-result` (FR-185).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -16,9 +16,10 @@ use quoin_evidence::export::provenance::{Provenance, check_signed_subjects, read
 use quoin_evidence::export::test_result::{
     ExportError, ExportScope, build_statement, check_subject,
 };
+use quoin_evidence::monitoring::{MonitoringReport, judge_sessions};
 use quoin_evidence::source::DiskEvidence;
-use quoin_evidence::store::{latest_runs, read_bindings};
-use quoin_evidence::types::RunRecord;
+use quoin_evidence::store::{attested_files, latest_runs, read_bindings, read_sessions};
+use quoin_evidence::types::{Binding, RunRecord};
 use quoin_store::store::{Content, StorePath, publish};
 use serde_json::Value;
 
@@ -49,7 +50,7 @@ pub(super) fn command() -> Command {
         )
 }
 
-#[implements("FR-185-AC-11")]
+#[implements("FR-185-AC-11", "FR-185-AC-17")]
 pub(super) fn run(arguments: &ArgMatches) -> Result<Response, String> {
     let subject_path = required(arguments, "subject")?;
     let output_path = PathBuf::from(required(arguments, "output")?);
@@ -108,24 +109,11 @@ pub(super) fn run(arguments: &ArgMatches) -> Result<Response, String> {
             )));
         }
     };
-    let mut skipped = Vec::new();
-    // Read only to refuse an unreadable store; the runs the statement rests on
-    // are the ones the provenance binds by digest, read below.
-    match latest_runs(&source, &mut skipped) {
-        Ok(_) => (),
-        Err(error) => {
-            return Ok(store_invalid(format!(
-                "{}: {error}",
-                evidence_path.display()
-            )));
-        }
-    }
-    if let Some(path) = skipped.first() {
-        return Ok(store_invalid(format!(
-            "{}: invalid run record",
-            evidence_path.join(path).display()
-        )));
-    }
+    let monitoring = match read_monitoring(&source, &evidence_path, &bindings, &provenance.criteria)
+    {
+        Ok(monitoring) => monitoring,
+        Err(message) => return Ok(store_invalid(message)),
+    };
 
     let runs = match bound_runs(&evidence_path, &provenance) {
         Ok(runs) => runs,
@@ -135,6 +123,7 @@ pub(super) fn run(arguments: &ArgMatches) -> Result<Response, String> {
         source_revision: &provenance.source_revision,
         required: &provenance.required,
         source: &provenance.source,
+        monitoring: Some(&monitoring),
     };
     let statement = match build_statement(subject, &bindings, &runs, scope) {
         Ok(statement) => statement,
@@ -150,9 +139,75 @@ pub(super) fn run(arguments: &ArgMatches) -> Result<Response, String> {
     if let Err(error) = publish_output(&output_path, &bytes) {
         return Ok(output_failed(error));
     }
-    Ok(Response::ok(serde_json::json!({
-        "rendered": format!("Exported in-toto Test Result statement to {}", output_path.display())
-    })))
+    Ok(Response {
+        diagnostics: held_back(&monitoring, &provenance),
+        ..Response::ok(serde_json::json!({
+            "rendered": format!("Exported in-toto Test Result statement to {}", output_path.display())
+        }))
+    })
+}
+
+/// The state of the monitoring sessions, once every run of the store was read.
+/// `criteria` are those of the signed Test Matrix, which is complete.
+#[implements("FR-185-AC-17", "FR-185-AC-18", "FR-280-AC-29")]
+fn read_monitoring(
+    source: &DiskEvidence,
+    evidence: &Path,
+    bindings: &[Binding],
+    criteria: &BTreeSet<String>,
+) -> Result<MonitoringReport, String> {
+    let mut skipped = Vec::new();
+    // Read only to refuse an unreadable store; the runs the statement rests on
+    // are the ones the provenance binds by digest.
+    latest_runs(source, &mut skipped)
+        .map_err(|error| format!("{}: {error}", evidence.display()))?;
+    let sessions = read_sessions(source).map_err(|error| error.to_string())?;
+    // A session that cannot be read fails its obligation and not the export.
+    skipped.retain(|path| !sessions.sessions.iter().any(|session| session.run == *path));
+    // An attestation that cannot be read refuses the export of a store with
+    // sessions, as it stops the audit.
+    if !sessions.sessions.is_empty() {
+        attested_files(source).map_err(|error| error.to_string())?;
+    }
+    let known = criteria.iter().map(String::as_str).collect();
+    // This command reads no git state, so it knows of no closed violation.
+    let monitoring =
+        judge_sessions(&sessions, bindings, &[], &known).map_err(|stop| stop.to_string())?;
+    match skipped.first() {
+        Some(path) => Err(format!(
+            "{}: invalid run record",
+            evidence.join(path).display()
+        )),
+        None => Ok(monitoring),
+    }
+}
+
+/// One diagnostic for each required obligation that a monitoring session keeps
+/// out of `passedTests`: the predicate has no member for a reason.
+#[implements("FR-185-AC-17")]
+fn held_back(monitoring: &MonitoringReport, provenance: &Provenance) -> Vec<Diagnostic> {
+    provenance
+        .required
+        .iter()
+        .filter_map(|obligation| {
+            let mut faults = monitoring.faults_of(obligation).peekable();
+            let first = faults.peek().copied()?;
+            let context = [
+                ("obligation", Some(obligation)),
+                ("suite", Some(&first.suite)),
+                ("timestamp", first.timestamp.as_ref()),
+            ];
+            let named: Vec<String> = faults.map(ToString::to_string).collect();
+            Some(Diagnostic {
+                code: "monitoring-session".to_owned(),
+                message: format!("{obligation} is not in passedTests: {}", named.join("; ")),
+                context: context
+                    .into_iter()
+                    .filter_map(|(name, value)| Some((name.to_owned(), value?.clone())))
+                    .collect(),
+            })
+        })
+        .collect()
 }
 
 fn read_provenance_files(provenance_path: &str, suites_path: &Path) -> Result<Provenance, String> {

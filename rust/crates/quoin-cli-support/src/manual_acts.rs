@@ -228,13 +228,16 @@ fn sign<T>(
     record: T,
 ) -> Signed<T> {
     let commit = introducing_commit(repo, &[(file.to_owned(), bytes)]);
-    let verifier = verifier.filter(|_| complete_history(repo));
     let signer = match (&commit, verifier) {
         (None, _) => {
             Signer::Unavailable("no commit introduced the record with these exact bytes".to_owned())
         }
-        (Some(_), None) => Signer::Unavailable(
-            "no signature verifier is configured, or the checkout history is shallow".to_owned(),
+        (Some(_), None) => {
+            Signer::Unavailable("no signature verifier is configured".to_owned())
+        }
+        (Some(_), Some(_)) if !complete_history(repo) => Signer::Unavailable(
+            "the checkout does not hold the whole history of the repository; fetch it with `git fetch --unshallow`, or with `fetch-depth: 0` in a workflow"
+                .to_owned(),
         ),
         (Some(commit), Some(verifier)) => admitted_signer(repo, commit, verifier),
     };

@@ -16,6 +16,7 @@ use super::{
     licence_policy, osv_scanner, sarif, sbom, security_testing,
 };
 use crate::error::EvidenceError;
+use crate::monitoring::SESSION_ADAPTER;
 
 /// One run-shaped adapter: a name, a `--help` line, the tool strings it claims,
 /// and a pure text→entries function.
@@ -207,6 +208,13 @@ pub static ADAPTERS: &[RunAdapter] = &[
         tools: &["fsl monitor"],
         reports_tests: false,
         parse: fsl_monitor::parse_summary_without_log,
+    },
+    RunAdapter {
+        name: SESSION_ADAPTER,
+        summary: "Result document of a monitoring session (monitoring-session-result/v1), kept beside its run. Selected only by this name.",
+        tools: &[],
+        reports_tests: false,
+        parse: fsl_monitor::parse_session_without_store,
     },
 ];
 
@@ -479,6 +487,7 @@ mod tests {
                 "differential-report",
                 "cedar-analysis",
                 "fsl-monitor",
+                "fsl-monitor-session",
                 "sarif",
                 "audit-script",
                 "cargo-audit",

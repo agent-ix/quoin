@@ -470,16 +470,18 @@ fn a_stand_in_in_no_test_of_the_run_is_recorded_with_its_place() {
     let sources = [(
         "test_press.py",
         "class TestPanel:\n    def test_stops(self):\n        MockPress.stops()\n\n\
-         class TestPress:\n    def test_stops(self):\n        pass\n\nguard = MockGuard.open()\n",
+         class TestPress:\n    def test_stops(self):\n        pass\n\nguard = MockGuard.open()\n\
+         clock = MockClock.now()\n",
     )];
-    let found = inspect(
-        &sources,
-        &run(
-            "pytest 8.3.2",
-            None,
-            passed(&["TestPress.test_stops", "test_stops"]),
-        ),
-    );
+    let inspected = |names: &[&str]| inspect(&sources, &run("pytest 8.3.2", None, passed(names)));
+    let line = |found: &MockInspection| found.tests.not_inspected[0].line;
+
+    // Each class has its result, so line 9 is the first that no result places.
+    let found = inspected(&["TestPanel.test_stops", "TestPress.test_stops"]);
+    assert_eq!(line(&found), Some(9));
+
+    // The bare name fits both classes and does not say that the panel's ran.
+    let found = inspected(&["TestPress.test_stops", "test_stops"]);
     let injections: Vec<(&str, Option<u64>)> = found
         .injections
         .iter()
@@ -493,15 +495,15 @@ fn a_stand_in_in_no_test_of_the_run_is_recorded_with_its_place() {
                 "symbol": "TestPress.test_stops",
                 "reason": "unplaced-stand-in",
                 "path": "test_press.py",
-                "line": 9
+                "line": 3
             },
             { "symbol": "test_stops", "reason": "several-tests" }
         ])
     );
     assert_eq!(
         found.tests.not_inspected[0].to_string(),
-        "TestPress.test_stops: test_press.py:9 uses a stand-in outside every test that the run \
-         has a result of, so this test may confirm the stand-in and not the real thing"
+        "TestPress.test_stops: test_press.py:3 uses a stand-in that is in no test known to have \
+         run, so this test may confirm the stand-in and not the real thing"
     );
 }
 

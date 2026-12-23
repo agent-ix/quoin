@@ -49,6 +49,8 @@ pub struct Provenance {
     pub source_revision: String,
     /// Every active Test obligation in the signed Test Matrix.
     pub required: BTreeSet<String>,
+    /// Every criterion of the signed Test Matrix, whatever its status and method.
+    pub criteria: BTreeSet<String>,
     /// The tests the signed Test Matrix names for each criterion. The matrix
     /// lists no untagged test, so this state cannot say that one is gone.
     pub source: SourceState,
@@ -184,7 +186,11 @@ pub fn read_provenance(envelope: &[u8], suites_md: &[u8]) -> Result<Provenance, 
     if quoin_store::attachment::sha256_hex(suites_md) != payload.suite_declarations_sha256 {
         return Err(ProvenanceError::SuiteDeclarationsMismatch);
     }
-    let (required, source) = active_criteria(&payload.test_matrix)?;
+    let Criteria {
+        required,
+        all,
+        source,
+    } = criteria_of(&payload.test_matrix)?;
     if required.is_empty() {
         return Err(ProvenanceError::EmptyMatrix);
     }
@@ -222,6 +228,7 @@ pub fn read_provenance(envelope: &[u8], suites_md: &[u8]) -> Result<Provenance, 
     Ok(Provenance {
         source_revision: payload.source_revision,
         required,
+        criteria: all,
         source,
         runs,
         subjects,
@@ -294,7 +301,18 @@ fn parse_subjects(values: Vec<Value>) -> Result<BTreeSet<ProvenanceSubject>, Pro
     Ok(subjects)
 }
 
-/// The active Test criteria of the signed Test Matrix, the `requirements` array
+/// The criteria of a signed Test Matrix.
+#[derive(Debug, Default)]
+struct Criteria {
+    /// The active ones with the method Test.
+    required: BTreeSet<String>,
+    /// All of them.
+    all: BTreeSet<String>,
+    /// The tests that the matrix names for each criterion.
+    source: SourceState,
+}
+
+/// The criteria of the signed Test Matrix, the `requirements` array
 /// `quoin matrix --json` writes. Active criteria with other verification methods
 /// remain in signed provenance but are not Test Result obligations. A row or
 /// criterion without an id, `static_status` or method refuses. Beside them, the
@@ -306,10 +324,9 @@ fn parse_subjects(values: Vec<Value>) -> Result<BTreeSet<ProvenanceSubject>, Pro
     "FR-185-AC-16",
     "FR-186-AC-6"
 )]
-fn active_criteria(rows: &[Value]) -> Result<(BTreeSet<String>, SourceState), ProvenanceError> {
+fn criteria_of(rows: &[Value]) -> Result<Criteria, ProvenanceError> {
     let malformed = |what: &str| ProvenanceError::Payload(format!("testMatrix: {what}"));
-    let mut required = BTreeSet::new();
-    let mut source = SourceState::default();
+    let mut found = Criteria::default();
     for row in rows {
         let criteria = row
             .get("criteria")
@@ -330,22 +347,23 @@ fn active_criteria(rows: &[Value]) -> Result<(BTreeSet<String>, SourceState), Pr
                 .and_then(Value::as_str)
                 .ok_or_else(|| malformed("a criterion has no method"))?;
             if status != "retired" && method == "Test" {
-                required.insert(id.to_owned());
+                found.required.insert(id.to_owned());
             }
             let list = |name: &str| criterion.get(name).and_then(Value::as_array);
             let named = list("test_case_binders");
             if named.is_none() {
-                source.set_partial(id);
+                found.source.set_partial(id);
             }
             for binder in list("binders").into_iter().chain(named).flatten() {
                 let text = |name: &str| binder.get(name).and_then(Value::as_str);
                 if let (Some(path), Some(test)) = (text("path"), text("qualified_name")) {
-                    source.add_carrier(id, path, test);
+                    found.source.add_carrier(id, path, test);
                 }
             }
+            found.all.insert(id.to_owned());
         }
     }
-    Ok((required, source))
+    Ok(found)
 }
 
 /// The suite a release run records.
@@ -371,7 +389,7 @@ pub fn build_release_predicate(
         .get("requirements")
         .and_then(Value::as_array)
         .ok_or_else(|| ProvenanceError::Payload("testMatrix: no requirements array".to_owned()))?;
-    if active_criteria(rows)?.0.is_empty() {
+    if criteria_of(rows)?.required.is_empty() {
         return Err(ProvenanceError::EmptyMatrix);
     }
     if !is_commit(source_revision) {

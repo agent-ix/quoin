@@ -9,6 +9,8 @@ mod effective_access;
 mod entitlement_snapshots;
 mod field_lineage;
 mod lean_proof_observation;
+#[cfg(unix)]
+mod monitoring_support;
 #[path = "../pack_support/mod.rs"]
 mod pack_support;
 mod policy_analysis;
@@ -63,6 +65,10 @@ mod tc_graph_command;
 mod tc_ix_config_root;
 mod tc_live_help_contracts;
 mod tc_module_command;
+#[cfg(unix)]
+mod tc_monitor_command;
+#[cfg(unix)]
+mod tc_monitoring_states;
 mod tc_nfr044_selftest_offline;
 mod tc_observe_command;
 mod tc_plat1806_record_exit;

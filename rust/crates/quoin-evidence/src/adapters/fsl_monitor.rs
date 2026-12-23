@@ -14,6 +14,7 @@ use quoin_store::{JsonValue, parse_strict_json_str};
 
 use super::{AdapterResult, UnrepresentedResult};
 use crate::error::EvidenceError;
+use crate::monitoring::SESSION_ADAPTER;
 use crate::types::{Outcome, RunEntry};
 
 const SUMMARY_FORMAT: &str = "filament.monitor-summary/1";
@@ -26,6 +27,88 @@ fn refuse(message: impl Into<String>) -> EvidenceError {
     EvidenceError::adapter("fsl-monitor", message)
 }
 
+/// The final category of one monitored clause (FSL FR-644).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MonitorCategory {
+    /// The clause holds.
+    Success,
+    /// The clause does not hold.
+    Violation,
+    /// The log ended before the clause was decided.
+    Pending,
+    /// The clause has no value on this log.
+    Undefined,
+    /// The observations do not decide the clause.
+    Indeterminate,
+    /// The clause was refused.
+    Refusal,
+    /// The clause needs something this `fsl` does not support.
+    Unsupported,
+    /// A limit of `fsl` was reached.
+    Incomplete,
+    /// The method used cannot decide the clause.
+    Inconclusive,
+    /// Any category this version does not know.
+    Other,
+}
+
+impl MonitorCategory {
+    /// Read a category as the summary spells it.
+    #[must_use]
+    pub fn from_code(code: &str) -> Self {
+        match code {
+            "success" => Self::Success,
+            "violation" => Self::Violation,
+            "pending" => Self::Pending,
+            "undefined" => Self::Undefined,
+            "indeterminate" => Self::Indeterminate,
+            "refusal" => Self::Refusal,
+            "unsupported" => Self::Unsupported,
+            "incomplete" => Self::Incomplete,
+            "inconclusive" => Self::Inconclusive,
+            _ => Self::Other,
+        }
+    }
+
+    /// The process exit status FSL FR-285 gives a run of one such clause.
+    #[must_use]
+    pub const fn exit_status(self) -> i32 {
+        match self {
+            Self::Success | Self::Pending => 0,
+            Self::Violation | Self::Undefined => 10,
+            Self::Indeterminate => 11,
+            Self::Refusal => 20,
+            Self::Unsupported => 21,
+            Self::Incomplete | Self::Inconclusive => 22,
+            Self::Other => 30,
+        }
+    }
+}
+
+/// One clause of a checked monitor summary.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MonitorClause {
+    /// The clause name.
+    pub name: String,
+    /// Its final category.
+    pub category: MonitorCategory,
+    /// The stamp of the observation at which it was decided, when `fsl` names one.
+    pub position: Option<u64>,
+}
+
+/// The exit status FSL FR-285 gives a run whose clauses ended in these
+/// categories, or `None` for no clause.
+#[must_use]
+#[implements("FR-277-AC-7")]
+pub fn monitor_exit_status(categories: &[MonitorCategory]) -> Option<i32> {
+    const MOST_SEVERE_FIRST: [i32; 7] = [30, 20, 21, 22, 10, 11, 0];
+    MOST_SEVERE_FIRST.into_iter().find(|status| {
+        categories
+            .iter()
+            .any(|category| category.exit_status() == *status)
+    })
+}
+
 /// Refuse a summary parsed without the accompanying log.
 ///
 /// # Errors
@@ -34,6 +117,19 @@ fn refuse(message: impl Into<String>) -> EvidenceError {
 pub fn parse_summary_without_log(_output: &str) -> Result<AdapterResult, EvidenceError> {
     Err(refuse(
         "--log <file> is required to validate the monitor summary",
+    ))
+}
+
+/// Refuse the result document of a session as entries.
+///
+/// # Errors
+///
+/// Always: a session is stored as a run with its document, which the recorder
+/// writes, and the document names no criterion.
+pub fn parse_session_without_store(_document: &str) -> Result<AdapterResult, EvidenceError> {
+    Err(EvidenceError::adapter(
+        SESSION_ADAPTER,
+        "a session document is read only when it is recorded, with --suite, --timestamp and --discharges",
     ))
 }
 
@@ -56,6 +152,43 @@ pub fn parse_fsl_monitor(output: &str, log: &str) -> Result<AdapterResult, Evide
     validate_monitor_log(log)?;
     let mut entries = Vec::new();
     let mut unrepresented = Vec::new();
+    for clause in read_monitor_summary(output, log.lines().count())? {
+        let symbol = format!("fsl-monitor:{}", clause.name);
+        match clause.category {
+            MonitorCategory::Success => entries.push(RunEntry::new(symbol, Outcome::Pass)),
+            MonitorCategory::Violation => entries.push(RunEntry::new(symbol, Outcome::Fail)),
+            MonitorCategory::Pending => unrepresented.push(UnrepresentedResult {
+                symbol,
+                state: "pending".to_owned(),
+                reason: "trace ended with the clause still pending".to_owned(),
+            }),
+            MonitorCategory::Undefined
+            | MonitorCategory::Indeterminate
+            | MonitorCategory::Refusal
+            | MonitorCategory::Unsupported
+            | MonitorCategory::Incomplete
+            | MonitorCategory::Inconclusive
+            | MonitorCategory::Other => entries.push(RunEntry::new(symbol, Outcome::Error)),
+        }
+    }
+
+    let mut result = AdapterResult::from_entries(entries);
+    result.unrepresented = (!unrepresented.is_empty()).then_some(unrepresented);
+    Ok(result)
+}
+
+/// The clauses of the final summary of one run over a log of `lines` lines, its
+/// end line included.
+///
+/// # Errors
+///
+/// Refuses an absent or invalid summary, any refused record, a record count
+/// other than `lines`, provider-item output, and duplicate clause names.
+#[implements("FR-277-AC-5", "FR-277-AC-8")]
+pub fn read_monitor_summary(
+    output: &str,
+    lines: usize,
+) -> Result<Vec<MonitorClause>, EvidenceError> {
     let summary = read_summary(output)?;
     let [clauses, records, refused] = members(
         "monitor summary",
@@ -66,7 +199,6 @@ pub fn parse_fsl_monitor(output: &str, log: &str) -> Result<AdapterResult, Evide
     if !is_count(refused, 0) {
         return Err(refuse("monitor summary refused is not 0"));
     }
-    let lines = log.lines().count();
     if !is_count(records, lines) {
         return Err(refuse(format!(
             "monitor summary records is not the observation log line count {lines}"
@@ -76,29 +208,18 @@ pub fn parse_fsl_monitor(output: &str, log: &str) -> Result<AdapterResult, Evide
         return Err(refuse("monitor summary clauses is not an array"));
     };
     let mut names = BTreeSet::new();
+    let mut read = Vec::with_capacity(clauses.len());
     for clause in clauses {
-        let (name, category) = read_clause(clause)?;
-        if !names.insert(name) {
+        let clause = read_clause(clause)?;
+        if !names.insert(clause.name.clone()) {
             return Err(refuse(format!(
-                "monitor summary repeats clause name {name:?}"
+                "monitor summary repeats clause name {:?}",
+                clause.name
             )));
         }
-        let symbol = format!("fsl-monitor:{name}");
-        match category {
-            "success" => entries.push(RunEntry::new(symbol, Outcome::Pass)),
-            "violation" => entries.push(RunEntry::new(symbol, Outcome::Fail)),
-            "pending" => unrepresented.push(UnrepresentedResult {
-                symbol,
-                state: "pending".to_owned(),
-                reason: "trace ended with the clause still pending".to_owned(),
-            }),
-            _ => entries.push(RunEntry::new(symbol, Outcome::Error)),
-        }
+        read.push(clause);
     }
-
-    let mut result = AdapterResult::from_entries(entries);
-    result.unrepresented = (!unrepresented.is_empty()).then_some(unrepresented);
-    Ok(result)
+    Ok(read)
 }
 
 /// Validate the FR-055 observation log before a caller invokes FSL.
@@ -188,8 +309,8 @@ fn format_of(line: &JsonValue) -> Option<&str> {
     line.as_object().ok()?.get("format")?.as_str()
 }
 
-/// The name and category of one FSL FR-644 summary clause.
-fn read_clause(clause: &JsonValue) -> Result<(&str, &str), EvidenceError> {
+/// One FSL FR-644 summary clause.
+fn read_clause(clause: &JsonValue) -> Result<MonitorClause, EvidenceError> {
     let what = "monitor summary clause";
     let [name, settled, category, basis, disposition, settlement] = members(
         what,
@@ -222,22 +343,29 @@ fn read_clause(clause: &JsonValue) -> Result<(&str, &str), EvidenceError> {
             "{what} category differs from its disposition category"
         )));
     }
-    if *settled != JsonValue::Bool(settled_before_the_end(settlement)?) {
+    let (settled_early, position) = read_settlement(settlement)?;
+    if *settled != JsonValue::Bool(settled_early) {
         return Err(refuse(format!(
             "{what} settled flag disagrees with its settlement trigger"
         )));
     }
-    Ok((text(what, name)?, category))
+    Ok(MonitorClause {
+        name: text(what, name)?.to_owned(),
+        category: MonitorCategory::from_code(category),
+        position,
+    })
 }
 
 /// Check one FSL FR-644 settlement, whose members depend on its trigger, and
-/// say whether the clause settled before the stream ended.
-fn settled_before_the_end(settlement: &JsonValue) -> Result<bool, EvidenceError> {
+/// say whether the clause settled before the stream ended, and at which
+/// observation.
+fn read_settlement(settlement: &JsonValue) -> Result<(bool, Option<u64>), EvidenceError> {
     let what = "monitor summary settlement";
     let trigger = settlement
         .as_object()
         .ok()
         .and_then(|settlement| settlement.get("trigger")?.as_str());
+    let mut decided_at = None;
     let (step, settled) = match trigger {
         Some("decided") => {
             let [step, basis, horizon, position] = members(
@@ -249,7 +377,7 @@ fn settled_before_the_end(settlement: &JsonValue) -> Result<bool, EvidenceError>
             text(what, basis)?;
             text(what, horizon)?;
             if *position != JsonValue::Null {
-                require_decimal(what, position)?;
+                decided_at = Some(decimal(what, position)?);
             }
             (step, true)
         }
@@ -264,8 +392,8 @@ fn settled_before_the_end(settlement: &JsonValue) -> Result<bool, EvidenceError>
         }
         _ => return Err(refuse(format!("{what} has no known trigger"))),
     };
-    require_decimal(what, step)?;
-    Ok(settled)
+    decimal(what, step)?;
+    Ok((settled, decided_at))
 }
 
 /// Read one line, refusing duplicate member names at every depth.
@@ -305,13 +433,13 @@ fn text<'a>(what: &str, value: &'a JsonValue) -> Result<&'a str, EvidenceError> 
         .ok_or_else(|| refuse(format!("{what} has a member that is not a string")))
 }
 
-fn require_decimal(what: &str, value: &JsonValue) -> Result<(), EvidenceError> {
+fn decimal(what: &str, value: &JsonValue) -> Result<u64, EvidenceError> {
     let digits = text(what, value)?;
-    if digits.parse::<u64>().is_ok_and(|n| n.to_string() == digits) {
-        Ok(())
-    } else {
-        Err(refuse(format!("{what} has a count that is not decimal")))
-    }
+    digits
+        .parse::<u64>()
+        .ok()
+        .filter(|number| number.to_string() == digits)
+        .ok_or_else(|| refuse(format!("{what} has a count that is not decimal")))
 }
 
 fn is_count(value: &JsonValue, expected: usize) -> bool {

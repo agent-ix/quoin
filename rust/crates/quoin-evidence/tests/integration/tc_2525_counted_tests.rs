@@ -14,15 +14,20 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ix_trace_rs::trace;
+use quoin_evidence::monitoring::{Fault, SessionKey, judge_sessions};
 use quoin_evidence::origin::{SourceState, StoredTest, count};
 use quoin_evidence::record::{
     RecordRequest, record_run_with_analysis_projection, record_run_with_coverage_matrix,
 };
-use quoin_evidence::store::{read_bindings, write_bindings};
+use quoin_evidence::store::{
+    audit_runs, read_bindings, read_sessions, write_bindings, write_run, write_session,
+};
 use quoin_evidence::types::{Binding, Outcome, RunEntry, RunRecord, SymbolOrigin};
 use quoin_evidence::{MemoryEvidence, ObligationId, SuiteId, SymbolId};
 use quoin_quire_types::{Obligation, UnreadableSource};
 use serde_json::json;
+
+use crate::monitoring_support::document;
 
 const SPEC: &str = include_str!("../../../../../spec/functional/FR-030-evidence-store.md");
 const ID: &str = "FR-001-AC-1";
@@ -300,6 +305,83 @@ fn tests_are_judged_one_by_one_and_listed_in_order() {
         .map(|test| (test.suite.as_str(), test.symbol.as_str()))
         .collect();
     assert_eq!(listed, [("SUITE-0", "other"), (SUITE, "other")]);
+}
+
+/// Record a session of March that ends on `day`.
+fn session(store: &mut MemoryEvidence, name: &str, day: u8) {
+    let key = SessionKey {
+        suite: SuiteId::new(SUITE),
+        timestamp: format!("2026-03-{day:02}T12:00:00.000Z"),
+        criterion: ID.to_owned(),
+    };
+    write_session(store, &key, &document(name, (day - 1, day)), None).expect("a session");
+}
+
+/// No source test backs a session, so nothing the source says takes a binding to
+/// its suite away, and the state of the sessions is judged on what is counted.
+#[trace("FR-030-AC-52", "FR-280-AC-18", "FR-280-AC-29")]
+#[test]
+fn a_session_counts_whatever_the_source_says() {
+    const OTHER: &str = "FR-001-AC-2";
+    let mut passed = MemoryEvidence::new();
+    session(&mut passed, "pass", 2);
+    let bound = read_bindings(&passed).expect("the store reads").bindings;
+    let [binding] = bound.as_slice() else {
+        panic!("the pass binds: {bound:?}");
+    };
+    assert!(binding.origins.is_empty(), "{binding:?}");
+
+    // As a signed Test Matrix without a tagged test, and as a scanned source.
+    let mut states = vec![SourceState::default()];
+    for now in NOW {
+        for elsewhere in YES_NO {
+            states.extend([false, true].map(|unreadable| source(now, elsewhere, unreadable)));
+        }
+    }
+    // A test of the same name that does not carry the criterion.
+    let mut namesake = source("gone", "yes", false);
+    namesake.add_test(HERE, binding.symbols[0].as_str());
+    states.push(namesake);
+
+    let mut open = passed.clone();
+    session(&mut open, "violation", 3);
+    // Bound by hand to a suite whose sessions are about the first criterion.
+    let mut by_hand = passed.clone();
+    let mut other = binding.clone();
+    other.obligation = ObligationId::new(OTHER);
+    other.symbols = vec![SymbolId::new("works")];
+    write_bindings(&mut by_hand, &[binding.clone(), other]).expect("the bindings are written");
+
+    // An ordinary run in the place of the only session.
+    let mut replaced = MemoryEvidence::new();
+    write_bindings(&mut replaced, &bound).expect("the binding is written");
+    let ordinary = run(vec![RunEntry::new("works".to_owned(), Outcome::Pass)]);
+    write_run(&mut replaced, &ordinary).expect("the run is written");
+
+    for (store, expected) in [
+        (replaced, vec![(ID, Fault::NotNamed)]),
+        (passed, vec![]),
+        (open, vec![(ID, Fault::OpenViolation)]),
+        (by_hand, vec![(OTHER, Fault::NotNamed)]),
+    ] {
+        let stored = read_bindings(&store).expect("the store reads").bindings;
+        let runs = audit_runs(&store, &mut Vec::new()).expect("the store reads");
+        let sessions = read_sessions(&store).expect("the store reads");
+        for state in &states {
+            let counted = count(stored.clone(), &runs.newest, state);
+            assert!(counted.unbacked.is_empty(), "{state:?}: {counted:?}");
+            assert_eq!(counted.bindings, stored, "{state:?}");
+            let known = BTreeSet::from([ID, OTHER]);
+            let report = judge_sessions(&sessions, &counted.bindings, &[], &known)
+                .expect("the sessions are judged");
+            let faults: Vec<_> = report
+                .faults
+                .iter()
+                .map(|fault| (fault.obligation.as_str(), fault.fault))
+                .collect();
+            assert_eq!(faults, expected, "{state:?}");
+        }
+    }
 }
 
 fn obligation() -> Obligation {

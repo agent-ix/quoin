@@ -22,6 +22,7 @@ use quoin_auditor::catalog::{
     load_method_catalog_from,
 };
 use quoin_evidence::ids::{ObligationId, SuiteId, SymbolId};
+use quoin_evidence::monitoring::{Fault, MonitoringReport, SessionFault};
 use quoin_evidence::types::{
     Binding, Finding as ScanFinding, FindingRecord, MUTATION_SCORE_METRIC, MockInjection, Outcome,
     RunEntry, RunRecord, STORE_SCHEMA_VERSION, SuiteUninspected, Survivor, UninspectedReason,
@@ -1176,4 +1177,43 @@ fn stored_tests_that_do_not_count_are_named_and_decide_nothing_beside_one_that_d
     let out = audited(vec![bind(id, "unit", &["t::counts"])], &[&gone, &unknown]);
     assert_eq!(out.healthy, [id]);
     assert_eq!(out.unbacked_tests, [gone, unknown]);
+}
+
+/// An undecided test does not hide that the monitoring sessions of its criterion
+/// fail: the report has the finding and the check.
+#[trace("FR-032-AC-33", "FR-032-AC-51", "FR-032-AC-53")]
+#[test]
+fn an_undecided_test_does_not_hide_a_monitoring_session() {
+    let id = "FR-9-AC-1";
+    let unknown = unbacked("t::unknown", UnbackedReason::OriginNotRecorded);
+    for fault in [Fault::OpenViolation, Fault::NotAPass] {
+        let fault = SessionFault {
+            obligation: id.to_owned(),
+            suite: "ward".to_owned(),
+            timestamp: Some("2026-12-22T00:00:00.000Z".to_owned()),
+            symbol: "session".to_owned(),
+            fault,
+            text: "is what the session says".to_owned(),
+        };
+        let named = fault.to_string();
+        let out = report(&AuditInput {
+            unbacked_tests: vec![unknown.clone()],
+            monitoring: Some(MonitoringReport {
+                faults: vec![fault],
+                ..MonitoringReport::default()
+            }),
+            ..input(
+                vec![ob(id, "the system SHALL do the thing")],
+                vec![],
+                vec![],
+            )
+        });
+        assert_eq!(out.healthy, Vec::<String>::new());
+        assert_eq!(out.unevaluated.len(), 1, "{:?}", out.unevaluated);
+        assert_eq!(out.unevaluated[0].check, "test-origin");
+        assert_eq!(out.findings.len(), 1, "{:?}", out.findings);
+        let summary = &of_kind(&out, "undischarged", id)[0].summary;
+        assert!(summary.contains(&unknown.to_string()), "{summary}");
+        assert!(summary.contains(&named), "{summary}");
+    }
 }
