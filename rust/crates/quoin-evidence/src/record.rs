@@ -173,19 +173,12 @@ pub fn entries_with_files<S: EvidenceSource + ?Sized>(
     }
 }
 
-#[implements("FR-030-AC-46")]
-fn record_run_inner<S: EvidenceSource + ?Sized>(
-    source: &mut S,
+/// The run that `request` stores, and whether the store holds that run already.
+#[implements("FR-296-AC-12")]
+fn run_to_store<S: EvidenceSource + ?Sized>(
+    source: &S,
     request: &RecordRequest,
-    obligations: &[Obligation],
-    coverage_matrix: &[CoverageMatrixRequirement],
-    state: &SourceState,
-    projection: Option<&serde_json::Value>,
-) -> Result<RecordOutcome, EvidenceError> {
-    // From the run write to the graph write. `bindings.json` is read, extended
-    // and rewritten whole, so a second recorder that read before this one wrote
-    // would drop this recorder's bindings (PLAT-1791, FR-030-AC-20).
-    let _lock = source.lock_store()?;
+) -> Result<(RunRecord, bool), EvidenceError> {
     let mut run = RunRecord {
         schema_version: if request.source.is_some() {
             SOURCE_RUN_VERSION
@@ -201,8 +194,24 @@ fn record_run_inner<S: EvidenceSource + ?Sized>(
     };
     let record = record_path(RUNS_DIR, &run.suite, &run.timestamp);
     let stored = source.read(&record)?;
-    let is_replay = stored.is_some();
     keep_stored_source(&mut run, stored.as_deref());
+    Ok((run, stored.is_some()))
+}
+
+#[implements("FR-030-AC-46")]
+fn record_run_inner<S: EvidenceSource + ?Sized>(
+    source: &mut S,
+    request: &RecordRequest,
+    obligations: &[Obligation],
+    coverage_matrix: &[CoverageMatrixRequirement],
+    state: &SourceState,
+    projection: Option<&serde_json::Value>,
+) -> Result<RecordOutcome, EvidenceError> {
+    // From the run write to the graph write. `bindings.json` is read, extended
+    // and rewritten whole, so a second recorder that read before this one wrote
+    // would drop this recorder's bindings (PLAT-1791, FR-030-AC-20).
+    let _lock = source.lock_store()?;
+    let (run, is_replay) = run_to_store(source, request)?;
     let run_path = match projection {
         Some(projection) => write_analysis_pair(source, &run, projection)?,
         None => write_run(source, &run)?,

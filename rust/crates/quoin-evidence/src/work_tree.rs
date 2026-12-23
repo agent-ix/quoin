@@ -882,7 +882,7 @@ impl WorkTree {
     reason = "test fixtures may panic"
 )]
 mod tests {
-    use std::collections::BTreeSet;
+    use std::collections::{BTreeMap, BTreeSet};
     use std::fs;
     use std::process::Command;
     use std::time::Duration;
@@ -911,13 +911,12 @@ mod tests {
         std::thread::sleep(Duration::from_millis(50));
         fs::write(repo.path().join("a.rs"), "two\n").unwrap();
         let covered = BTreeSet::from(["a.rs".to_owned()]);
-        let RunSource::Read {
-            objects, unstated, ..
-        } = tree.state(&covered, written).unwrap()
-        else {
-            panic!("the source is read");
+        let source = tree.state(&covered, written).unwrap();
+        let expected = RunSource::Read {
+            objects: BTreeMap::new(),
+            unstated: BTreeMap::from([("a.rs".to_owned(), UnstatedReason::ChangedAfterResults)]),
+            unstated_tests: BTreeMap::new(),
         };
-        assert!(objects.is_empty(), "{objects:?}");
-        assert_eq!(unstated["a.rs"], UnstatedReason::ChangedAfterResults);
+        assert_eq!(source, expected);
     }
 }
