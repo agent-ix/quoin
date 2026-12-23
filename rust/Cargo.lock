@@ -4176,6 +4176,7 @@ name = "quoin-quire"
 version = "0.54.0"
 dependencies = [
  "aho-corasick",
+ "ignore",
  "ix-trace-rs",
  "quire-fixtures",
  "quire-rs",

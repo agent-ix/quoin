@@ -28,6 +28,7 @@ use serde_json::{Map, Value};
 use crate::error::{Error, Result};
 use crate::ids::ScopeRoot;
 use crate::modules::ModuleSelection;
+use crate::paths::may_hold_record;
 
 const PARALLEL_READ_THRESHOLD: usize = 64;
 const MAX_READ_WORKERS: usize = 4;
@@ -229,10 +230,13 @@ pub struct Corpus {
     pub documents: Vec<Document>,
     /// The files the walker could not load, ordered by path.
     pub unreadable: Vec<Unreadable>,
-    /// The files that open a frontmatter fence (`---`) yet yield no parseable
-    /// frontmatter, omit a non-empty `type`, or fail the identity fields of a
-    /// checked type's declared contract. A file with no fence at all is not
-    /// listed. They contribute no document, ordered by path.
+    /// The files that can be a record and give none, ordered by path: the
+    /// frontmatter cannot be parsed, omits a non-empty `type`, or fails the
+    /// identity fields of a checked type's declared contract. A file without
+    /// frontmatter is one if it is empty, has a NUL byte, starts with a fence
+    /// (`---`) or a part of one, or has a line outside a code block that starts
+    /// with `id:`, `type:`, `object:` or `relationships:`. Other prose is not
+    /// listed.
     pub malformed: Vec<PathBuf>,
 }
 
@@ -329,7 +333,7 @@ fn read_below(
         .iter()
         .filter_map(|diagnostic| match diagnostic {
             Diagnostic::DocumentWithoutFrontmatter { path, malformed } => {
-                (*malformed || opens_a_fence(path)).then(|| path.clone())
+                (*malformed || may_hold_record(path)).then(|| path.clone())
             }
             _ => None,
         })
@@ -549,16 +553,6 @@ pub fn frontmatter_unparseable(path: &Path) -> bool {
     std::fs::read_to_string(path).is_ok_and(|text| {
         quire_rs::parser::extract_frontmatter(&text).status
             == quire_rs::parser::FrontmatterStatus::Malformed
-    })
-}
-
-/// Whether the file's text opens with a frontmatter fence line.
-fn opens_a_fence(path: &Path) -> bool {
-    std::fs::read_to_string(path).is_ok_and(|text| {
-        text.trim_start_matches('\u{feff}')
-            .lines()
-            .next()
-            .is_some_and(|line| line.trim_end() == "---")
     })
 }
 
