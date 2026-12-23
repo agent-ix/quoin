@@ -505,12 +505,16 @@ fn without_code_blocks(text: &str) -> String {
     reason = "test fixtures may panic, and a panic is the failure report"
 )]
 mod tests {
-    use super::{CRITERIA_SECTIONS, criterion_ids, ids_in, stated_in, without_code_blocks};
+    use super::{
+        CRITERIA_SECTIONS, TraceTarget, criterion_ids, ids_in, stated_in, without_code_blocks,
+    };
     use crate::coverage::{Request, compute};
     use crate::ids::{ModuleRoot, ScopeRoot};
     use crate::modules::ModuleSelection;
     use ix_trace_rs::trace;
-    use quoin_quire_types::{Recognition, UnrecognizedCriterion};
+    use quoin_quire_types::{CRITERIA_MODULE, Recognition, UnrecognizedCriterion};
+    use std::collections::BTreeSet;
+    use std::path::PathBuf;
 
     #[trace("FR-283-AC-11", "FR-283-AC-17")]
     #[test]
@@ -679,5 +683,82 @@ mod tests {
                 ("FR-002-CON-1", "spec/drafts/FR-002.md"),
             ])
         );
+    }
+
+    /// Both for the module alone, and for all default modules together, so that another
+    /// one with a source of its own is noticed.
+    #[trace("FR-283-AC-20")]
+    #[test]
+    fn the_fixed_sections_are_those_of_the_pinned_modules() {
+        let home = std::env::var_os("IX_HOME").map_or_else(
+            || std::env::home_dir().expect("a home").join(".ix"),
+            PathBuf::from,
+        );
+        let scope = tempfile::tempdir().expect("a scope");
+        let scope = ScopeRoot::open(scope.path()).expect("a scope");
+        let defaults: Vec<&str> = include_str!("../../../../default-modules.yaml")
+            .lines()
+            .filter_map(|line| line.trim_start().strip_prefix("- name: "))
+            .collect();
+        assert!(defaults.contains(&CRITERIA_MODULE), "{defaults:?}");
+        let fixed: BTreeSet<(String, String, Vec<String>)> = CRITERIA_SECTIONS
+            .iter()
+            .flat_map(|section| {
+                section.document_types.iter().map(|document_type| {
+                    (
+                        (*document_type).to_owned(),
+                        section.heading.to_owned(),
+                        section
+                            .columns
+                            .iter()
+                            .map(|&name| name.to_owned())
+                            .collect(),
+                    )
+                })
+            })
+            .collect();
+        for names in [&[CRITERIA_MODULE][..], &defaults] {
+            let roots = names.iter().map(|name| {
+                ModuleRoot::open(home.join("filament/modules").join(name)).expect(
+                    "this test needs the default modules: run `quoin module ensure-defaults`",
+                )
+            });
+            let registry = ModuleSelection::Closed(roots.collect())
+                .resolve(&scope, &mut Vec::new())
+                .unwrap_or_else(|error| panic!("{names:?}: {error}"));
+            let model = registry.traceability().expect("a traceability model");
+            let mut declared = BTreeSet::new();
+            for source in &model.obligations {
+                let target = source.target.as_ref().map(|name| {
+                    let mut targets = model.trace_targets.iter();
+                    targets
+                        .find(|target| target.name == *name)
+                        .expect("a declared target")
+                });
+                let (archetype, section) = target.map_or_else(
+                    || (source.archetype.clone(), source.section.as_ref()),
+                    |target| (Some(target.archetype.clone()), target.section.as_ref()),
+                );
+                let columns: Vec<String> = match &source.combinatorial {
+                    Some(space) => {
+                        vec![space.dimension_column.clone(), space.values_column.clone()]
+                    }
+                    None => target
+                        .and_then(TraceTarget::id_column)
+                        .into_iter()
+                        .chain([source.statement_column.as_str()])
+                        .map(str::to_owned)
+                        .collect(),
+                };
+                for heading in section.expect("a section").names() {
+                    declared.insert((
+                        archetype.clone().expect("a document type"),
+                        heading.clone(),
+                        columns.clone(),
+                    ));
+                }
+            }
+            assert_eq!(declared, fixed, "{names:?}");
+        }
     }
 }

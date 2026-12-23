@@ -922,3 +922,46 @@ fn rows_of_an_own_type_fail_no_audit_with_a_module_selection() {
     );
     assert!(errors.contains(CRITERIA), "{errors}");
 }
+
+/// A requirement whose only section is a table of configuration dimensions.
+fn dimensions(rows: &str) -> String {
+    format!(
+        "---\nid: FR-001\ntype: FR\ntitle: Fixture\n---\n\n## Configuration Dimensions\n\n| Dimension | Values |\n|-----------|--------|\n{rows}"
+    )
+}
+
+/// Values are separated by commas, so these tables leave no pair of dimensions to
+/// combine. One dimension alone has no combinations by its nature.
+#[trace("FR-283-AC-19")]
+#[test]
+fn a_table_of_dimensions_without_a_pair_is_named() {
+    let slash = "| target | linux/wasm |\n| features | default/full |\n";
+    let empty = "| target | |\n| features | default, full |\n";
+    let single = "| target | linux, wasm |\n";
+    for rows in [slash, empty] {
+        for (modules, site) in [("fixture", Site::complete()), ("pinned", Site::pinned())] {
+            let site = site.with("spec/FR-001.md", &dimensions(rows));
+            let output = site.strict_audit();
+            let errors = stderr(&output);
+            assert_eq!(output.status.code(), Some(0), "{modules}: {errors}");
+            let note = "not audited (1): Configuration Dimensions table in spec/FR-001.md";
+            assert!(errors.contains(note), "{modules}, {rows}: {errors}");
+            let text = stdout(&output);
+            assert!(text.contains(note), "{modules}, {rows}: {text}");
+            assert!(!text.contains("nothing to report"), "{modules}: {text}");
+        }
+    }
+    let report = Site::complete()
+        .with("spec/FR-001.md", &dimensions(single))
+        .json_audit();
+    assert!(report.get("criteriaNotAudited").is_none(), "{report}");
+    // A row that the engine drops does not name the table that still has a pair.
+    let rows = format!("{single}| features | default, full |\n| mode | fast/slow |\n");
+    let report = Site::new(&[TYPES])
+        .with("spec/FR-001.md", &dimensions(&rows))
+        .json_audit();
+    assert_eq!(
+        report["criteriaNotAudited"],
+        json!([{ "id": "FR-001-CFG-1", "document": "spec/FR-001.md" }])
+    );
+}
