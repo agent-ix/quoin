@@ -11,6 +11,8 @@
 )]
 
 mod installed_binary;
+#[cfg(unix)]
+mod seeded_fault;
 
 use installed_binary::quoin_binary;
 
@@ -22,7 +24,7 @@ use std::time::{Duration, Instant};
 
 use ix_trace_rs::trace;
 
-#[trace("FR-235-AC-1", "FR-235-AC-10")]
+#[trace("FR-235-AC-1")]
 #[test]
 fn tc_selftest_runner_cli_reports_exact_installed_version() {
     let output = Command::new(quoin_binary())
@@ -66,14 +68,36 @@ fn tc_selftest_runner_cli_lists_configured_test_ids() {
         String::from_utf8_lossy(&output.stderr)
     );
     let actual = String::from_utf8(output.stdout).expect("self-test list is UTF-8");
-    assert!(
-        actual.contains("tc_selftest_runner_cli_reports_exact_installed_version"),
-        "the configured version check is absent from selftest --list: {actual:?}"
+    let shipped = include_str!("../selftest-tests.txt")
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .filter_map(|line| line.split_once(' '))
+        .map(|(_, name)| name)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        actual.lines().collect::<Vec<_>>(),
+        shipped,
+        "the listed ids differ"
     );
-    assert!(
-        actual.contains("tc_selftest_runner_cli_lists_configured_test_ids"),
-        "the configured list check is absent from selftest --list: {actual:?}"
-    );
+
+    // Self-tests run on Linux only, so only there is the id reached.
+    if cfg!(target_os = "linux") {
+        let root = tempfile::tempdir().expect("a temporary directory");
+        let record = root.path().join("record.json");
+        let refused = Command::new(quoin_binary())
+            .current_dir(root.path())
+            .args(["selftest", "--run", "--case", "no-such-case", "--out"])
+            .arg(&record)
+            .output()
+            .expect("the selected Quoin binary starts");
+        assert!(!refused.status.success());
+        assert!(
+            String::from_utf8_lossy(&refused.stderr).contains("no-such-case"),
+            "{}",
+            String::from_utf8_lossy(&refused.stderr)
+        );
+        assert!(!record.exists(), "a record was written");
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -209,9 +233,97 @@ fn a_one_byte_stdout_mismatch_fails_the_case_and_names_it_and_its_criteria() {
         let result = &record["results"][0];
         assert_eq!(result["status"], status, "{record}");
         assert_eq!(result["id"], CASE);
+        assert_eq!(result["criteria"], serde_json::json!(["FR-235-AC-1"]));
+    }
+}
+
+/// A faulted tool, seen by the real shipped check, fails the kit. The runner
+/// installed here is this test executable, which holds that check. The fault
+/// is in what the check reads: a tool that states another version.
+#[cfg(target_os = "linux")]
+#[trace("FR-297-AC-5")]
+#[test]
+fn tc_selftest_kit_reports_fail_for_a_tool_with_a_seeded_fault() {
+    const CHECK: &str = "tc_selftest_runner_cli_reports_exact_installed_version";
+    let quoin = quoin_binary();
+    let version = Command::new(&quoin)
+        .arg("--version")
+        .output()
+        .expect("quoin starts");
+    let version = String::from_utf8(version.stdout).expect("version is UTF-8");
+    for (faulted, expected) in [(false, "pass"), (true, "fail")] {
+        let root = tempfile::tempdir().expect("a temporary root");
+        let directory = root.path().join(format!(
+            "cache/quoin/selftest/v{}/{}-unknown-linux-gnu",
+            version.trim(),
+            std::env::consts::ARCH
+        ));
+        std::fs::create_dir_all(&directory).expect("runner cache");
+        let runner = std::env::current_exe().expect("this test executable");
+        let tool = root.path().join("tool");
+        let fault = if faulted {
+            "if [ \"$1\" = --version ]; then echo 0.0.0-seeded; exit 0; fi\n"
+        } else {
+            ""
+        };
+        write_runner(
+            &tool,
+            &format!("#!/bin/sh\n{fault}exec '{}' \"$@\"\n", quoin.display()),
+        );
+        write_runner(
+            &directory.join("tc_selftest_runner"),
+            &format!(
+                "#!/bin/sh\nQUOIN_SELFTEST_BINARY='{}' exec '{}' \"$@\"\n",
+                tool.display(),
+                runner.display()
+            ),
+        );
+        let kit = root.path().join("kit.md");
+        let output = Command::new(&quoin)
+            .current_dir(root.path())
+            .args([
+                "selftest",
+                "--run",
+                "--case",
+                CHECK,
+                "--out",
+                "selftest.json",
+                "--kit",
+            ])
+            .arg(&kit)
+            .env("QUOIN_SELFTEST_CACHE_DIR", root.path().join("cache"))
+            .output()
+            .expect("quoin starts");
         assert_eq!(
-            result["criteria"],
-            serde_json::json!(["FR-235-AC-1", "FR-235-AC-10"])
+            output.status.success(),
+            !faulted,
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let kit = std::fs::read_to_string(&kit).expect("the kit");
+        let row = kit
+            .lines()
+            .find(|line| line.starts_with(&format!("| `{CHECK}` |")))
+            .expect("the check's row");
+        assert!(row.ends_with(&format!("| {expected} |")), "{row}");
+        // The function's other test was not selected, so it did not run.
+        let function = if faulted { "fail" } else { "not run" };
+        assert!(
+            kit.contains(&format!("| Self-test | {function} |")),
+            "{kit}"
         );
     }
+}
+
+/// The Self-test function: a tool that leaves tests off its list.
+#[cfg(unix)]
+#[trace("FR-297-AC-5")]
+#[test]
+fn a_list_that_drops_tests_fails_the_self_test_check() {
+    seeded_fault::require_failure(
+        "tc_selftest_runner_cli_lists_configured_test_ids",
+        "the listed ids differ",
+        r#"if [ "$1" = selftest ] && [ "$2" = --list ]; then "$REAL" "$@" | head -2; exit 0; fi
+exec "$REAL" "$@""#,
+    );
 }
