@@ -130,7 +130,7 @@ pub(super) fn relation_rows(text: &str) -> BTreeSet<(String, String)> {
             let cell = |column: usize| cells(line).nth(column).unwrap_or_default().to_owned();
             let verb = cell(verb);
             if verb.is_empty() || !verb.chars().all(|c| matches!(c, '-' | ':')) {
-                rows.insert((verb, target.map(cell).unwrap_or_default()));
+                rows.insert((verb, target.map_or_default(cell)));
             }
         } else {
             let column = |name| cells(line).position(|cell| cell.eq_ignore_ascii_case(name));
