@@ -379,3 +379,85 @@ fn an_incomplete_file_claims_nothing_gone() {
     assert_eq!(named(&report, "notCompared"), ["b file-incomplete"]);
     assert_eq!(repo.records(), before);
 }
+
+const RECORD_B: &str = "scope/spec/functional/FR-002-requirement-b.md";
+
+#[test]
+#[trace("FR-254-AC-17")]
+fn deleting_the_record_of_a_gone_requirement_retires_it_once() {
+    let repo = Repository::new();
+    repo.text("requirements.reqif", &whole(&["a", "b"]));
+    let original = fs::read_to_string(repo.path(RECORD_B)).expect("record of b");
+    assert!(original.contains("FR-002-AC-1"), "{original}");
+    fs::remove_file(repo.path(RECORD_B)).expect("a person deletes the record");
+
+    let text = repo.text("requirements.reqif", &whole(&["a"]));
+    assert!(
+        text.contains("1 requirement whose record was deleted is no longer in the file. It is retired from the import state:"),
+        "{text}"
+    );
+    assert!(text.contains("item b"), "{text}");
+    assert!(!repo.path(RECORD_B).exists());
+
+    let report = repo.report("requirements.reqif", &whole(&["a"]));
+    assert_eq!(report["retired"], json!([]), "{report}");
+    assert_eq!(report["goneCount"], 0, "{report}");
+    assert_eq!(report["compared"], 1, "{report}");
+
+    repo.text("requirements.reqif", &whole(&["a", "c"]));
+    assert!(
+        repo.path("scope/spec/functional/FR-003-requirement-c.md")
+            .is_file(),
+        "a new requirement does not take the retired id"
+    );
+
+    let report = repo.report("requirements.reqif", &whole(&["a", "b", "c"]));
+    assert_eq!(report["created"], 1, "{report}");
+    let returned = fs::read_to_string(repo.path(RECORD_B)).expect("record of b again");
+    assert!(returned.contains("id: FR-002"), "{returned}");
+    assert!(returned.contains("FR-002-AC-1"), "{returned}");
+    let report = repo.report("requirements.reqif", &whole(&["a", "b", "c"]));
+    assert_eq!(report["unchanged"], 3, "{report}");
+}
+
+#[test]
+#[trace("FR-254-AC-17")]
+fn only_a_file_that_covers_a_deleted_record_retires_it() {
+    let repo = Repository::new();
+    repo.text("requirements.reqif", &whole(&["a", "b"]));
+    fs::remove_file(repo.path(RECORD_B)).expect("a person deletes the record");
+
+    let other_module = document(PROJECT, &["c"], &[("module-2", &["c"])]);
+    let report = repo.report("second.reqif", &other_module);
+    assert_eq!(report["retired"], json!([]), "{report}");
+
+    let report = repo.report("requirements.reqif", &whole(&["a"]));
+    assert_eq!(named(&report, "retired"), ["b"]);
+    assert_eq!(report["goneCount"], 0, "{report}");
+}
+
+#[test]
+#[trace("FR-254-AC-18")]
+fn a_missing_record_of_a_held_or_unprovable_requirement_is_refused() {
+    let repo = Repository::new();
+    repo.text("requirements.reqif", &whole(&["a", "b"]));
+    fs::remove_file(repo.path(RECORD_B)).expect("a person deletes the record");
+    let records = repo.records();
+    let state_path = repo.path("scope/.quoin/reqif-import-state.json");
+    let state = fs::read_to_string(&state_path).expect("state");
+
+    let partial = document(PROJECT, &["a"], &[("module-1", &["a", "b"])]);
+    for (reqif, why) in [
+        (whole(&["a", "b"]), "is still in the file"),
+        (partial, "the file is incomplete"),
+    ] {
+        let output = repo.run("requirements.reqif", &reqif, &[]);
+        let diagnostics = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "{diagnostics}");
+        for part in ["reqif.record-missing", why, "restore the record"] {
+            assert!(diagnostics.contains(part), "{part}: {diagnostics}");
+        }
+        assert_eq!(repo.records(), records);
+        assert_eq!(fs::read_to_string(&state_path).expect("state"), state);
+    }
+}
