@@ -1059,9 +1059,9 @@ fn tc_2993_020_a_role_in_a_table_with_other_headers_gives_no_report() {
         "ver",
         "implementer",
     ));
-    let wrong: Vec<String> = cases
+    let cases = cases
         .into_iter()
-        .filter_map(|(name, after, person, role)| {
+        .map(|(name, after, person, role)| {
             let project = placed("", "", &after);
             rewrite(
                 &project,
@@ -1069,6 +1069,19 @@ fn tc_2993_020_a_role_in_a_table_with_other_headers_gives_no_report() {
                 "| brake | SIL 4 |\n",
                 "| brake | SIL 4 |\n| door | SIL 4 |\n",
             );
+            (name, project, person, role)
+        })
+        .collect();
+    assert_unstated(cases);
+}
+
+/// Each named project, whose last line gives `person` the role `role`, is
+/// refused with that line, person and role.
+#[track_caller]
+fn assert_unstated(cases: Vec<(&str, Project, &str, &str)>) {
+    let wrong: Vec<String> = cases
+        .into_iter()
+        .filter_map(|(name, project, person, role)| {
             let content = fs::read_to_string(project.dir.path().join(ROLES_FILE)).unwrap();
             let line = content.lines().count();
             let output = project.run(&["--strict"]);
@@ -1080,6 +1093,70 @@ fn tc_2993_020_a_role_in_a_table_with_other_headers_gives_no_report() {
             (!is_right).then(|| format!("{name}: {:?} {error}", output.status.code()))
         })
         .collect();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// A release that meets the policy, whose verifier is written surname first,
+/// with `after` at the end of the document.
+fn surname_first(after: &str) -> Project {
+    let project = placed("", "", after);
+    for (from, to) in [
+        (
+            "| ver | ver@example.org |",
+            "| Smith, Ada | ver@example.org |",
+        ),
+        ("| verifier | ver |", "| verifier | Smith, Ada |"),
+    ] {
+        rewrite(&project, ROLES_FILE, from, to);
+    }
+    project
+}
+
+#[trace("FR-299-AC-10")]
+#[test]
+fn tc_2993_022_a_value_that_holds_a_divider_is_recognised() {
+    let mut cases: Vec<_> = [
+        ("a name with a comma", "Smith, Ada"),
+        ("a list with a semicolon", "Smith, Ada; Jones, Bob"),
+        ("a list with a line break", "Smith, Ada<br>Jones, Bob"),
+    ]
+    .into_iter()
+    .map(|(name, cell)| {
+        let team = roster(
+            "## Team",
+            "| Name | Role |",
+            &format!("| {cell} | implementer |"),
+        );
+        (name, surname_first(&team), "Smith, Ada", "implementer")
+    })
+    .collect();
+    let project = placed(
+        "",
+        "",
+        &roster(
+            "## Team",
+            "| Part | Name | Role |",
+            "| doors and brakes | des | implementer |",
+        ),
+    );
+    rewrite(
+        &project,
+        ROLES_FILE,
+        "| brake | SIL 4 |\n",
+        "| brake | SIL 4 |\n| doors and brakes | SIL 4 |\n",
+    );
+    cases.push(("an item with the word and", project, "des", "implementer"));
+    assert_unstated(cases);
+}
+
+#[trace("FR-299-AC-12")]
+#[test]
+fn tc_2993_023_a_name_with_a_comma_that_agrees_with_roles_leaves_the_report() {
+    let team = roster("## Team", "| Name | Role |", "| Smith, Ada | verifier |");
+    let wrong = wrong(
+        vec![("a team table".to_owned(), surname_first(&team), Vec::new())],
+        0,
+    );
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
