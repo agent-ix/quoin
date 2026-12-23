@@ -2535,7 +2535,7 @@ fn effective_access_from_a_principal_names_a_grant_to_an_unknown_id() {
         let place = format!("spec/TYPO.md: granted_to: {recipient}");
         assert_eq!(
             references(&report, GapCode::DanglingTarget, ID),
-            [place.as_str()]
+            [recipient]
         );
         assert!(named(&report, "unknown_target", ID, &place), "{recipient}");
     }
@@ -2543,12 +2543,25 @@ fn effective_access_from_a_principal_names_a_grant_to_an_unknown_id() {
 
 #[test]
 #[trace("FR-268-AC-28")]
-fn a_relation_to_a_record_that_nothing_confuses_with_the_asked_one_is_only_named() {
+fn a_relation_to_a_record_that_is_not_there_keeps_the_answer_partial() {
     let ended = "validity_interval: {start: '2026-12-21T01:00:00Z', end: '2026-12-21T02:00:00Z'}";
     for (recipient, interval, asked) in [
+        // A removed principal, also in a grant that has ended.
         ("GONE", INTERVAL, "VENDOR"),
-        ("VENDRO", ended, "VENDOR"),
-        ("P-18", INTERVAL, "P-17"),
+        ("GONE", ended, "VENDOR"),
+        // A mistyped number.
+        ("P-71", INTERVAL, "P-17"),
+        ("P-1", INTERVAL, "P-17"),
+        // The asked id in another form.
+        ("ix://example/VENDOR", INTERVAL, "VENDOR"),
+        ("identity/VENDOR", INTERVAL, "VENDOR"),
+        ("example/identity/VENDOR", INTERVAL, "VENDOR"),
+        ("ix://example/identity/VENDOR/", INTERVAL, "VENDOR"),
+        ("ix://example/identity/VENDOR.md", INTERVAL, "VENDOR"),
+        ("ix://example/identity/VENDOR#1", INTERVAL, "VENDOR"),
+        ("ix:/example/identity/VENDOR", INTERVAL, "VENDOR"),
+        ("IX://example/identity/VENDOR", INTERVAL, "VENDOR"),
+        ("[[VENDOR]]", INTERVAL, "VENDOR"),
     ] {
         let mut sources = fixture(Coverage::Complete, &Facts::default());
         record(
@@ -2566,9 +2579,52 @@ fn a_relation_to_a_record_that_nothing_confuses_with_the_asked_one_is_only_named
             AT,
         );
         let report = evaluate(&load(sources), &query).expect("recipient without a record");
-        assert!(is_complete(&report), "{recipient}: {:#?}", report.gaps);
+        assert_eq!(report.absence, Decision::Unknown, "{recipient}");
+        assert_eq!(report.status, ReportStatus::Partial, "{recipient}");
+        assert!(
+            references(&report, GapCode::DanglingTarget, ID).contains(&recipient),
+            "{recipient}: {:#?}",
+            report.gaps
+        );
         let place = format!("spec/OLD.md: granted_to: {recipient}");
         assert!(named(&report, "unknown_target", ID, &place), "{recipient}");
+    }
+}
+
+#[test]
+#[trace("FR-268-AC-30")]
+fn a_query_from_an_asset_keeps_a_relation_to_a_record_that_is_not_there() {
+    for (kind, verb, missing) in [
+        ("grant", "confers_permission", "ix://example/facility/PERM-gone"),
+        ("role_assignment", "assigned_role", "ix://example/facility/ROLE-gone"),
+    ] {
+        let mut sources = fixture(Coverage::Complete, &Facts::default());
+        let to = if kind == "grant" {
+            "granted_to"
+        } else {
+            "assigned_principal"
+        };
+        record(
+            sources.first_mut().expect("identity export"),
+            kind,
+            "LOST",
+            &format!("tenant: cedar\ndecision: allow\n{INTERVAL}"),
+            &[
+                (to, "VENDOR"),
+                (verb, missing),
+                ("applies_to_scope", "ix://example/facility/TURBINE"),
+            ],
+        );
+        let report = evaluate(&load(sources), &turbine(AT)).expect("missing target");
+        assert_eq!(report.status, ReportStatus::Partial, "{verb}");
+        assert_eq!(report.absence, Decision::Unknown, "{verb}");
+        assert!(
+            references(&report, GapCode::DanglingTarget, ID).contains(&missing),
+            "{verb}: {:#?}",
+            report.gaps
+        );
+        let place = format!("spec/LOST.md: {verb}: {missing}");
+        assert!(named(&report, "unknown_target", ID, &place), "{verb}");
     }
 }
 
