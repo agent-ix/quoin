@@ -157,6 +157,95 @@ fn any_other_higher_count_is_recorded_with_a_warning() {
 
 #[trace("FR-033-AC-21")]
 #[test]
+fn errors_that_only_the_root_declares_are_recorded_with_a_warning() {
+    let quiet = suite("tests='1' failures='0'", PASSED);
+    let root = |counts: &str, inside: &str| format!("<testsuites {counts}>{inside}</testsuites>");
+    let result = parse_junit(&root("tests='1' failures='0' errors='1'", &quiet))
+        .expect("no suite and no case failed");
+    assert_eq!(result.entries.len(), 1);
+    assert_eq!(
+        result.warnings,
+        [
+            "junit: line 1, column 1: <testsuites> declares 1 error and failures=\"0\", but no suite \
+             below it declares one and no case shows one; gotestsum counts there the lines that \
+             `go` writes to stderr. Every listed case is recorded"
+        ]
+    );
+
+    // Everything else that states an error stays refused.
+    for (xml, declares) in [
+        // The root does not say that nothing failed.
+        (root("errors='1'", &quiet), "<testsuites> declares 1 error"),
+        (
+            root("failures='1' errors='1'", &quiet),
+            "<testsuites> declares 1 failure and 1 error",
+        ),
+        (
+            root("failures='0' errors='x'", &quiet),
+            "<testsuites> declares errors=\"x\", which is not a whole number,",
+        ),
+        // A case stands outside every suite below.
+        (
+            root("failures='0' errors='1'", &format!("{quiet}{PASSED}")),
+            "<testsuites> declares 1 error",
+        ),
+        // A suite states it too, or states it alone.
+        (
+            root(
+                "failures='0' errors='1'",
+                &suite("failures='0' errors='1'", PASSED),
+            ),
+            "<testsuite> declares 1 error",
+        ),
+        (
+            suite("failures='0' errors='1'", &quiet),
+            "<testsuite> declares 1 error",
+        ),
+        // Not the root.
+        (
+            root("", &root("failures='0' errors='1'", &quiet)),
+            "<testsuites> declares 1 error",
+        ),
+    ] {
+        assert_failure_without_a_case(&xml, declares);
+    }
+}
+
+#[trace("FR-033-AC-20", "FR-033-AC-21")]
+#[test]
+fn a_doubtful_pass_is_listed_first_and_no_other_warning_hides_it() {
+    let doubtful = "<testcase name='t' state='failed'/>";
+    let nameless = suite("", "<testcase/>").repeat(11);
+    let counts = suite("tests='5'", PASSED).repeat(11);
+    let listed = warnings(&format!(
+        "<testsuites>{counts}{nameless}{}</testsuites>",
+        suite("", doubtful)
+    ));
+    // One doubtful pass, then ten and a closing line of each other kind.
+    assert_eq!(listed.len(), 1 + 11 + 11, "{listed:?}");
+    let first = listed.first().map(String::as_str).unwrap_or_default();
+    assert!(
+        first.contains("the case \"t\" is recorded as passed"),
+        "{first}"
+    );
+    assert_eq!(
+        listed.get(11).map(String::as_str),
+        Some("junit: further cases without a test name, not listed: 1")
+    );
+    assert_eq!(
+        listed.last().map(String::as_str),
+        Some("junit: further warnings about counts, not listed: 1")
+    );
+
+    let many = suite("", &doubtful.repeat(13));
+    assert_eq!(
+        warnings(&many).last().map(String::as_str),
+        Some("junit: further cases recorded as passed that may not have passed, not listed: 3")
+    );
+}
+
+#[trace("FR-033-AC-21")]
+#[test]
 fn only_the_first_warnings_are_listed() {
     let xml = format!(
         "<testsuites>{}</testsuites>",
@@ -166,7 +255,7 @@ fn only_the_first_warnings_are_listed() {
     assert_eq!(warnings.len(), 11);
     assert_eq!(
         warnings.last().map(String::as_str),
-        Some("junit: 15 more warnings are not listed")
+        Some("junit: further warnings about counts, not listed: 15")
     );
 }
 
@@ -183,7 +272,8 @@ fn a_lower_count_is_recorded_with_a_warning() {
         result.warnings,
         [
             "junit: line 1, column 1: <testsuite> declares 1 tests but lists 2; every listed case \
-             is recorded",
+             is recorded, but one recorded as passed may not have run: Jest lists `test.todo` as \
+             a passing case and does not count it",
             "junit: line 1, column 1: <testsuite> declares 0 failures and errors but lists 1; \
              every listed case is recorded",
         ]

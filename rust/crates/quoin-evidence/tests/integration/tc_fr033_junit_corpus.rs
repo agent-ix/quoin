@@ -224,6 +224,67 @@ fn gotestsum() {
     );
 }
 
+/// gotestsum counts what `go` writes to stderr as errors of the root.
+#[trace("FR-033-AC-18", "FR-033-AC-21")]
+#[test]
+fn gotestsum_counts_messages_of_go_as_errors() {
+    check_with_warnings(
+        include_str!("../fixtures/junit/gotestsum-no-packages.xml"),
+        "gotestsum 1.13.0",
+        &[("example::com/p::TestA", Pass)],
+        &["<testsuites> declares 1 error and failures=\"0\", but no suite below it declares one"],
+    );
+    check_with_warnings(
+        include_str!("../fixtures/junit/gotestsum-compiler-warning.xml"),
+        "gotestsum 1.13.0",
+        &[
+            ("example::com/panel::TestSpeed/rig", Skip),
+            ("example::com/panel::TestTwo", Pass),
+            ("example::com/panel::TestSpeed/above_>_3", Pass),
+            ("example::com/panel::TestSpeed", Pass),
+        ],
+        &["<testsuites> declares 3 errors and failures=\"0\", but no suite below it declares one"],
+    );
+}
+
+/// Jest writes `test.todo("brakes")` as a passing case; only the count of tests
+/// tells.
+#[trace("FR-033-AC-18", "FR-033-AC-21")]
+#[test]
+fn jest() {
+    let hint = "declares 2 tests but lists 3; every listed case is recorded, but one recorded as \
+                passed may not have run";
+    check_with_warnings(
+        include_str!("../fixtures/junit/jest.xml"),
+        "jest 30.5.2",
+        &[("stops", Pass), ("brakes", Pass), ("rig", Skip)],
+        &[hint, hint],
+    );
+}
+
+/// doctest counts assertions.
+#[trace("FR-033-AC-18", "FR-033-AC-21")]
+#[test]
+fn doctest() {
+    check_with_warnings(
+        include_str!("../fixtures/junit/doctest.xml"),
+        "doctest 2.5.0",
+        &[("d::cpp::panel stops", Pass), ("d::cpp::panel > 3", Pass)],
+        &["declares 4 tests but its cases show 2"],
+    );
+    check_with_warnings(
+        include_str!("../fixtures/junit/doctest-marks.xml"),
+        "doctest 2.5.0",
+        &[
+            ("d2::cpp::should fail but did not", Error),
+            ("d2::cpp::may fail", Fail),
+            ("d2::cpp::slow", Error),
+            ("d2::cpp::ok", Pass),
+        ],
+        &["declares 3 tests but lists 4"],
+    );
+}
+
 #[trace("FR-033-AC-18", "FR-033-AC-20")]
 #[test]
 fn googletest() {
