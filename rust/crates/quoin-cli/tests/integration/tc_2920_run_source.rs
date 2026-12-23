@@ -584,13 +584,52 @@ fn a_folder_above_that_was_replaced_is_not_taken_for_the_source_of_the_run() {
 #[trace("FR-296-AC-7")]
 #[test]
 fn an_untracked_file_deleted_from_its_own_folder_after_the_results_is_noticed() {
-    let repo = Repo::new(CORE);
-    repo.write("src/core/new/c.rs", "not tracked\n");
-    let source = run_after(&repo, |repo| {
-        fs::remove_file(repo.path("src/core/new/c.rs")).unwrap();
-    });
+    // An allow list ignores every name that it does not include again.
+    let allow_list = "*\n!*/\n!*.rs\n!*.md\n!*.yaml\n!.gitignore\n";
+    for ignored in ["", allow_list] {
+        let repo = Repo::new(CORE);
+        repo.write(".gitignore", ignored);
+        repo.write("src/core/new/c.rs", "not tracked\n");
+        let source = run_after(&repo, |repo| {
+            fs::remove_file(repo.path("src/core/new/c.rs")).unwrap();
+        });
+        let expected = json!({ "src/core": "changed-after-results" });
+        assert_eq!(source["unstated"], expected, "{ignored:?}: {source}");
+    }
+}
+
+#[cfg(unix)]
+#[trace("FR-296-AC-7")]
+#[test]
+fn a_folder_above_the_repository_option_that_was_replaced_is_noticed() {
+    let repo = Repo {
+        fixture: Fixture::new(),
+    };
+    repo.write(
+        "mono/pkg/spec/FR-001.md",
+        &fs::read_to_string(repo.path("spec/FR-001.md")).unwrap(),
+    );
+    repo.write("mono/pkg/tests/a.rs", TAGGED);
+    repo.write("mono/pkg/src/core/a.rs", "pub fn a() {}\n");
+    repo.write("mono/pkg/spec/evidence/footprints.yaml", CORE);
+    repo.git(&["init", "--quiet", "--initial-branch=main"]);
+    repo.commit("base");
+    repo.write("tried/pkg/src/core/a.rs", "tried\n");
+    // The suite runs on `tried`, and then the files of before are back.
+    fs::rename(repo.path("mono"), repo.path("orig")).unwrap();
+    fs::rename(repo.path("tried"), repo.path("mono")).unwrap();
+    repo.results(PASS);
+    tick();
+    fs::rename(repo.path("mono"), repo.path("tried")).unwrap();
+    fs::rename(repo.path("orig"), repo.path("mono")).unwrap();
+    let output = repo.record_with("SUITE-1", 1, &["--repo", "mono/pkg"]);
+    assert!(output.status.success(), "{output:?}");
+    let run = repo.path("mono/pkg/spec/evidence/runs/SUITE-1/2026-12-22T00~3A00~3A01Z.json");
+    let run: Value = serde_json::from_slice(&fs::read(run).unwrap()).unwrap();
+    let source = &run["source"];
     let expected = json!({ "src/core": "changed-after-results" });
     assert_eq!(source["unstated"], expected, "{source}");
+    assert!(source["objects"]["src/core"].is_null(), "{source}");
 }
 
 #[trace("FR-296-AC-7")]
