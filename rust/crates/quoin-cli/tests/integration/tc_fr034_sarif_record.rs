@@ -14,6 +14,9 @@ use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+const AUDIT_REAL: &str =
+    include_str!("../../../../../tests/fixtures/evidence/cargo-audit-real.json");
+
 const MODULE: &str = r##"name: quoin-cli-fr034-sarif-fixture
 version: 0.1.0
 description: Fixture for FR-034 SARIF recording
