@@ -51,18 +51,35 @@ the policy and the crate. Quoin adds none of its own.
   not name exactly one policy. A row that cannot be read is never left out of a report.
 - When the crate refuses the inputs because they contradict each other, the command SHALL print
   the error code of the crate, in the form `repeated_trail`, and its message.
-- The command SHALL refuse a document of the two that has a table row in a section of the record
-  outside the one table of that section, or a table with the columns of a record key in a section
-  that its type does not declare.
+- The command SHALL account for each line of the two documents: a line that looks like record data
+  is a row that extraction delivered to the report, or the document is refused with the number of
+  the line. This holds in every place, also in a code block, a comment and a quote. A line looks
+  like record data when it is
+  - in a section of the record: the line directly below its table, unless it is blank, a heading, a
+    quote or a comment; a line that starts or ends with a pipe; a further table; or a line with as
+    many cells as the table has columns that does not end like a sentence;
+  - in any other section: a table in which two headers name columns of one record table, in any
+    order and with any other header, or whose only header is the only column of one; a line outside
+    a table with a pipe at both ends and as many cells as a record table has columns; or a line
+    without them that has a value of the record in its column;
+  - in any section: a line of an HTML table.
+- A pipe in a sentence is no row: the command SHALL accept a text with a pipe in a code span, and a
+  text with a pipe that ends like a sentence or has fewer cells than the table of its section.
 - The command SHALL refuse its inputs when another `release_roles` document below `spec/` has the
-  same product and release, without regard to case and spacing, and name both documents.
+  same product and release, and name both documents. Case, spacing, hyphens, a `v` or a word such
+  as `release` before the number and a last `.0` make no other release.
+- The command SHALL refuse its inputs, and name the file, when a file below `spec/` that does not
+  load can be such a document: it cannot be read, or it has a damaged frontmatter or none and names
+  the type or has the sections of the record. A document whose type or object is another spelling of
+  `release_roles` is refused too.
 - The command SHALL print each finding under the code the crate gives it.
 - For each approval that a role names, the command SHALL give no report unless all of this holds:
   the record is stored below `spec/evidence/change-assurance/records/<id>/` of the scope
   (`record_not_stored`); the `record_digest` of a supplied trail of the record is the digest of its
   newest stored revision (`record_digest_mismatch`, with both digests); a release history is
-  supplied (`release_history_missing`); and it lists the record at that newest revision
-  (`approval_not_in_release`).
+  supplied (`release_history_missing`); it lists no higher revision of the record than the newest
+  stored one (`stored_record_outdated`, with both revisions); and it lists the record at that
+  newest revision (`approval_not_in_release`).
 - The command reads files only. It runs no program, verifies no signature and writes nothing.
 
 ## Acceptance Criteria
@@ -78,8 +95,11 @@ the policy and the crate. Quoin adds none of its own.
 | FR-299-AC-7 | A default installation declares `release_roles` and `independence_policy`: the pin of `spec-objects-safety` in `default-modules.yaml` is a release or commit that holds them. | Test |
 | FR-299-AC-8 | A trail over an older revision of a record or over a made-up digest, and an approval of a record that is not stored, give exit status 2 and no report; the message for a digest names both digests. | Test |
 | FR-299-AC-9 | An approval without a release history, or whose record and newest revision the history does not list, gives exit status 2 and no report, as does a history of another protocol. | Test |
-| FR-299-AC-10 | A table row after a blank line in a record section of either document, and a table with the columns of a record key in an undeclared section, give exit status 2 and no report. | Test |
-| FR-299-AC-11 | A second `release_roles` document for the same product and release gives exit status 2, no report and both document names; one for another release does not. | Test |
+| FR-299-AC-10 | Record data that extraction does not deliver gives exit status 2, no report and the number of its line, in either document: a row after a blank line, a comment, a `#12` line or a commented heading, above the header, without outer pipes, in a code block, and a table with the columns of a record table elsewhere, also with more, fewer, reordered or bold headers and after a code block that holds another fence. | Test |
+| FR-299-AC-11 | A second `release_roles` document for the same product and release gives exit status 2, no report and both document names, also when it writes `v2.4.0` for `2.4.0`; one for another release does not. | Test |
+| FR-299-AC-12 | A sentence with a pipe above or below a table of the record, in a code span or not, and a table with other columns in another section leave the report as it is. | Test |
+| FR-299-AC-13 | A second `release_roles` document that is not UTF-8, has a damaged or unclosed frontmatter or a misspelt type gives exit status 2, no report and its name; a README without frontmatter does not. | Test |
+| FR-299-AC-14 | A release history that lists a higher revision of an approval record than the newest stored one gives exit status 2, no report and both revisions. | Test |
 
 ## Dependencies
 

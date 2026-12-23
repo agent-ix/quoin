@@ -654,3 +654,449 @@ fn tc_2993_011_a_second_document_for_the_release_gives_no_report() {
     let error = text(&output.stderr);
     assert!(error.contains("release_history_missing"), "{error}");
 }
+
+const ROLES_FILE: &str = "spec/RELEASE-ROLES-001.md";
+/// A row that makes the verifier an implementer: read, the release is not met.
+const BAD: &str = "| brake | implementer | ver | none |\n";
+/// The same facts without outer pipes.
+const BARE: &str = "brake | implementer | ver | none\n";
+const HEADER: &str = "| Item | Role | Person | Approval |\n| --- | --- | --- | --- |\n";
+const LAST_ROLE: &str = "| brake | assessor | ass | CAR-ASS |\n";
+
+/// Put `below` directly below the table of Roles, `after` at the end of the
+/// document and `before` above the first section.
+fn placed(before: &str, below: &str, after: &str) -> Project {
+    let project = Project::new(&people(), &roles(), &trails());
+    let path = project.dir.path().join(ROLES_FILE);
+    let content = fs::read_to_string(&path).unwrap();
+    assert_eq!(content.matches(LAST_ROLE).count(), 1);
+    let content = content
+        .replace("## Release\n", &format!("{before}## Release\n"))
+        .replace(LAST_ROLE, &format!("{LAST_ROLE}{below}"));
+    fs::write(&path, content + after).unwrap();
+    project
+}
+
+/// Run each named project once with `--strict` and give those that do not
+/// answer with `status` and, on standard error, one of `words`.
+fn wrong(cases: Vec<(String, Project, Vec<String>)>, status: i32) -> Vec<String> {
+    cases
+        .into_iter()
+        .filter_map(|(name, project, words)| {
+            let output = project.run(&["--strict"]);
+            let error = text(&output.stderr);
+            let is_right = output.status.code() == Some(status)
+                && output.stdout.is_empty() == (status == 2)
+                && (words.is_empty() || words.iter().any(|word| error.contains(word)));
+            (!is_right).then(|| format!("{name}: {:?} {error}", output.status.code()))
+        })
+        .collect()
+}
+
+#[trace("FR-299-AC-10")]
+#[test]
+fn tc_2993_013_record_data_that_is_not_delivered_gives_no_report() {
+    let code = "````\n```\n````\n\n";
+    let table = |title: &str, rows: &str| format!("\n{title}\n\n{rows}");
+    let mut cases: Vec<(&str, Project)> = [
+        ("without outer pipes", BARE.to_owned()),
+        (
+            "unspaced, without outer pipes",
+            "brake|implementer|ver|none\n".to_owned(),
+        ),
+        ("one cell and no pipe", "door\n".to_owned()),
+        (
+            "without the last pipe, apart",
+            format!("\n{}", BAD.replace("none |", "none")),
+        ),
+        (
+            "without the first pipe, apart",
+            format!("\n{}", BAD.replacen("| ", "", 1)),
+        ),
+        ("without outer pipes, apart", format!("\n{BARE}")),
+        (
+            "after a number sign",
+            format!("\n#12 adds one more row:\n{BAD}"),
+        ),
+        (
+            "after a number sign at once",
+            format!("#12 adds one more row:\n{BAD}"),
+        ),
+        ("after a comment", format!("<!-- more -->\n{BAD}")),
+        (
+            "after a commented heading",
+            format!("\n<!--\n## old\n-->\n\n{BAD}"),
+        ),
+        (
+            "after a commented heading, without outer pipes",
+            format!("\n<!--\n## old\n-->\n\n{BARE}"),
+        ),
+        ("in a comment", format!("\n<!-- {} -->\n", BAD.trim())),
+        ("in a quote", format!("\n> {BAD}")),
+        ("in an indented code block", format!("\n    {BAD}")),
+        (
+            "in a list below a level 3 heading",
+            format!("\n### More\n\n1. {BAD}"),
+        ),
+        (
+            "a code span and nothing else",
+            format!("\n`{}`\n", BAD.trim()),
+        ),
+        (
+            "bold cells",
+            "\n**brake** | **implementer** | **ver** | none\n".to_owned(),
+        ),
+        ("escaped pipes", format!("\n{}", BAD.replace('|', "\\|"))),
+        (
+            "after a lone carriage return",
+            format!("\nA note.\r{}\rThat is all.\n", BAD.trim()),
+        ),
+        (
+            "an HTML table",
+            "\n<table><tr><td>brake</td><td>implementer</td><td>ver</td></tr></table>\n".to_owned(),
+        ),
+        ("a second table", format!("\n{HEADER}{BAD}")),
+        (
+            "a second section",
+            table("## Roles", &format!("{HEADER}{BAD}")),
+        ),
+        (
+            "a numbered second section",
+            table("## 2. Roles", &format!("{HEADER}{BAD}")),
+        ),
+        ("a second section, rows alone", table("##\tRoles", BAD)),
+    ]
+    .into_iter()
+    .map(|(name, below)| (name, placed("", &below, "")))
+    .collect();
+    cases.extend(
+        [
+            ("four ticks around three", code),
+            ("three ticks around tildes", "```\n~~~\n```\n\n"),
+            (
+                "tildes in a list",
+                "- text\n\n  ~~~ x\n\nText.\n\n  ~~~\n\n",
+            ),
+        ]
+        .into_iter()
+        .flat_map(|(name, before)| {
+            [
+                (name, placed(before, &format!("\n{BAD}"), "")),
+                (
+                    name,
+                    placed(
+                        before,
+                        &table("## More roles", &format!("{HEADER}{BAD}")),
+                        "",
+                    ),
+                ),
+            ]
+        }),
+    );
+    let other = [
+        ("the columns", format!("{HEADER}{BAD}")),
+        ("the columns without outer pipes", format!("Item | Role | Person | Approval\n--- | --- | --- | ---\n{BARE}")),
+        ("one more column", "| Item | Role | Person | Approval | Note |\n|---|---|---|---|---|\n| brake | implementer | ver | none | x |\n".to_owned()),
+        ("one column fewer", "| Item | Role | Person |\n|---|---|---|\n| brake | implementer | ver |\n".to_owned()),
+        ("another order", "| Role | Item | Person | Approval |\n|---|---|---|---|\n| implementer | brake | ver | none |\n".to_owned()),
+        ("bold headers", "| **Item** | **Role** | **Person** | **Approval** |\n|---|---|---|---|\n| brake | implementer | ver | none |\n".to_owned()),
+        ("longer headers in small letters", "| `item` | role held | persons | approval record |\n|:-:|:-:|:-:|:-:|\n| brake | implementer | ver | none |\n".to_owned()),
+        ("the columns in a quote", format!("> {}> {BAD}", HEADER.replace("|\n|", "|\n> |"))),
+        ("the columns in a code block", format!("```\n{HEADER}{BAD}```\n")),
+        ("the columns in a comment", format!("<!--\n{HEADER}{BAD}-->\n")),
+        ("rows alone", BAD.to_owned()),
+        ("a row without outer pipes", BARE.to_owned()),
+        ("the rows below another table", format!("| Topic | Text |\n| --- | --- |\n| a | b |\n{HEADER}{BAD}")),
+        ("a wider row in another table", format!("| Topic | Text |\n| --- | --- |\n| a | b |\n{BAD}")),
+    ];
+    for (name, rows) in &other {
+        cases.push((name, placed("", "", &table("## More roles", rows))));
+        cases.push((name, placed(&format!("{rows}\n"), "", "")));
+    }
+    // Code spans of three ticks open no code block in Markdown.
+    cases.push((
+        "after a code span of three ticks",
+        placed(
+            "",
+            "",
+            &format!("\n```quoin``` prints it.\n\n## More roles\n\n{HEADER}{BAD}"),
+        ),
+    ));
+    for (name, from, to) in [
+        ("above the header", HEADER, format!("{BAD}{HEADER}")),
+        (
+            "above the header, without outer pipes",
+            HEADER,
+            format!("{BARE}{HEADER}"),
+        ),
+        (
+            "a heading above the row",
+            LAST_ROLE,
+            format!("{LAST_ROLE}# Notes\n\n{BAD}"),
+        ),
+    ] {
+        let project = Project::new(&people(), &roles(), &trails());
+        rewrite(&project, ROLES_FILE, from, &to);
+        cases.push((name, project));
+    }
+    for (name, from, to) in [
+        (
+            "an item without outer pipes",
+            "| brake | SIL 4 |\n",
+            "| brake | SIL 4 |\n\ndoor | SIL 4\n",
+        ),
+        (
+            "a person apart",
+            "| ass | ass@example.org | Example Assessors | Rail | none |\n",
+            "\n| ass | ass@example.org | Example Assessors | Rail | none |\n",
+        ),
+        (
+            "a second release",
+            "| Brake controller | 2.4.0 |\n",
+            "| Brake controller | 2.4.0 |\n\nDoor controller | 2.4.0\n",
+        ),
+    ] {
+        let project = Project::new(&people(), &roles(), &trails());
+        rewrite(&project, ROLES_FILE, from, to);
+        cases.push((name, project));
+    }
+    for (name, from, to) in [
+        (
+            "a policy rule without outer pipes",
+            "| SIL 3 | validator | project_manager | reporting_line | csa, kealu, heicon |\n",
+            "\nSIL 3 | validator | project_manager | reporting_line | csa, kealu, heicon\n",
+        ),
+        ("a policy level apart", "| SIL 4 |\n", "\nSIL 4 |\n"),
+        (
+            "a policy rule below another heading",
+            "## Limits\n",
+            "## Limits\n\n| SIL 0 | verifier | validator | person | csa |\n",
+        ),
+    ] {
+        let project = Project::new(&people(), &roles(), &trails());
+        rewrite(&project, "spec/POLICY.md", from, to);
+        cases.push((name, project));
+    }
+    let cases = cases
+        .into_iter()
+        .map(|(name, project)| (name.to_owned(), project, vec!["spec/".to_owned()]))
+        .collect();
+    let wrong = wrong(cases, 2);
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[trace("FR-299-AC-12")]
+#[test]
+fn tc_2993_014_a_sentence_with_a_pipe_leaves_the_report() {
+    let mut cases: Vec<(String, Project)> = [
+        "A reader can grep for `verifier|validator`.",
+        "A role is a verifier|validator, or another one.",
+        "The verifier|validator signs after the test, and this\nsentence goes on.",
+        "Write a row as `| item | role | person | approval |`.",
+        "The roles are verifier | validator | assessor | tester.",
+        "Approvals are written as `id | none`",
+    ]
+    .into_iter()
+    .flat_map(|sentence| {
+        let above = Project::new(&people(), &roles(), &trails());
+        rewrite(
+            &above,
+            ROLES_FILE,
+            HEADER,
+            &format!("{sentence}\n\n{HEADER}"),
+        );
+        let items = Project::new(&people(), &roles(), &trails());
+        rewrite(
+            &items,
+            ROLES_FILE,
+            "## People",
+            "A level is `SIL 3 | SIL 4`, or SIL 1|SIL 2.\n\n## People",
+        );
+        [
+            (format!("above: {sentence}"), above),
+            (format!("in Items, and above: {sentence}"), items),
+            (
+                format!("below: {sentence}"),
+                placed("", &format!("\n{sentence}\n"), ""),
+            ),
+            (
+                format!("elsewhere: {sentence}"),
+                placed(
+                    &format!("{sentence}\n\n"),
+                    "",
+                    &format!("\n## Notes\n\n{sentence}\n"),
+                ),
+            ),
+        ]
+    })
+    .collect();
+    for (name, rows) in [
+        (
+            "another table",
+            "| Item | Drawing |\n| --- | --- |\n| brake | D-12 |\n",
+        ),
+        (
+            "a table about columns",
+            "| Column | Meaning |\n| --- | --- |\n| Role | what a person did for an item |\n| Person | who held the role |\n",
+        ),
+        (
+            "a command",
+            "```sh\ncat log.txt | grep verifier\n  | sort\n```\n",
+        ),
+        (
+            "a comment",
+            "<!-- `Reports to` is a person, or `none`. -->\n",
+        ),
+        ("text above a rule", "Use a|b.\n---\n"),
+    ] {
+        cases.push((
+            name.to_owned(),
+            placed("", "", &format!("\n## Notes\n\n{rows}")),
+        ));
+    }
+    cases.push((
+        "a comment below".to_owned(),
+        placed("", "<!-- the end -->\n", ""),
+    ));
+    let windows = Project::new(&people(), &roles(), &trails());
+    let path = windows.dir.path().join(ROLES_FILE);
+    let content = fs::read_to_string(&path).unwrap().replace('\n', "\r\n");
+    fs::write(&path, content).unwrap();
+    cases.push(("Windows line ends".to_owned(), windows));
+    let cases = cases
+        .into_iter()
+        .map(|(name, project)| (name, project, Vec::new()))
+        .collect();
+    let wrong = wrong(cases, 0);
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// A second document for the release, in which the verifier implemented.
+fn second() -> String {
+    let project = placed("", BAD, "");
+    fs::read_to_string(project.dir.path().join(ROLES_FILE))
+        .unwrap()
+        .replace("RELEASE-ROLES-001", "RELEASE-ROLES-002")
+}
+
+/// A project that is met, with `content` as the file `name` below `spec/`.
+fn beside(name: &str, content: impl AsRef<[u8]>) -> Project {
+    let project = Project::new(&people(), &roles(), &trails());
+    fs::write(project.dir.path().join("spec").join(name), content).unwrap();
+    project
+}
+
+#[trace("FR-299-AC-11")]
+#[test]
+fn tc_2993_015_another_spelling_of_the_release_is_the_same_release() {
+    let mut cases = Vec::new();
+    for release in ["2.4.0", "v2.4.0", "V 2.4.0", "Release 2.4.0", "2.4"] {
+        for product in ["Brake controller", "brake-controller"] {
+            let row = format!("| {product} | {release} |");
+            let content = second().replace("| Brake controller | 2.4.0 |", &row);
+            cases.push((row, beside("R2.md", content), vec!["spec/R2.md".to_owned()]));
+        }
+    }
+    let wrong_same = wrong(cases, 2);
+    assert!(wrong_same.is_empty(), "{}", wrong_same.join("\n"));
+    let mut cases = Vec::new();
+    for row in [
+        "| Brake controller | 2.4.1 |",
+        "| Brake controller | v2.40 |",
+        "| Brake controller | 2.4.0-rc1 |",
+        "| Door controller | 2.4.0 |",
+    ] {
+        let content = second().replace("| Brake controller | 2.4.0 |", row);
+        cases.push((row.to_owned(), beside("R2.md", content), Vec::new()));
+    }
+    let wrong_other = wrong(cases, 0);
+    assert!(wrong_other.is_empty(), "{}", wrong_other.join("\n"));
+}
+
+#[trace("FR-299-AC-13")]
+#[test]
+fn tc_2993_016_a_second_document_that_does_not_load_gives_no_report() {
+    let second = second();
+    let mut not_utf8 = second.clone().into_bytes();
+    not_utf8.extend(b"\xff\n");
+    let file = |name: &str, content: Vec<u8>| {
+        let path = format!("spec/{name}");
+        (path.clone(), beside(name, content), vec![path])
+    };
+    let mut cases = vec![file("NOT-UTF-8.md", not_utf8)];
+    for (name, from, to) in [
+        (
+            "OPEN-QUOTE.md",
+            "title: \"BrakeRoles\"",
+            "title: \"BrakeRoles",
+        ),
+        ("NO-END.md", "\n---\n#", "\n#"),
+        ("NO-START.md", "---\nid", "id"),
+        ("LATE-START.md", "---\nid", "\n---\nid"),
+        ("NO-FRONTMATTER-TYPE.md", "type: release_roles\n", ""),
+        (
+            "TYPE.md",
+            "type: release_roles\nobject: release_roles",
+            "type: Release-Roles\nobject: Release-Roles",
+        ),
+        (
+            "OTHER-TYPE.md",
+            "type: release_roles\nobject: release_roles",
+            "type: release_rolls\nobject: release_rolls",
+        ),
+        ("SECOND.markdown", "x", "x"),
+    ] {
+        let content = second.replacen(from, to, 1);
+        assert!(name == "SECOND.markdown" || content != second, "{name}");
+        cases.push(file(name, content.into_bytes()));
+    }
+    let linked = Project::new(&people(), &roles(), &trails());
+    fs::write(linked.dir.path().join("R2.md"), &second).unwrap();
+    std::os::unix::fs::symlink("../R2.md", linked.dir.path().join("spec/LINK.md")).unwrap();
+    cases.push(("a link".to_owned(), linked, vec!["spec/LINK.md".to_owned()]));
+    let refused = wrong(cases, 2);
+    assert!(refused.is_empty(), "{}", refused.join("\n"));
+
+    let cases = [
+        ("README.md", "# Specification\n\nThe release_roles document is RELEASE-ROLES-001.\n"),
+        ("FR-1.md", "---\nid: FR-1\ntitle: \"open\ntype: FR\n---\n# FR-1\n"),
+        ("NOTE.md", "---\nid: NOTE-1\ntitle: \"Note\"\ntype: note\n---\n# Note\n\nSee the release_roles document.\n"),
+    ]
+    .map(|(name, content)| (name.to_owned(), beside(name, content), Vec::new()));
+    let refused = wrong(cases.into(), 0);
+    assert!(refused.is_empty(), "{}", refused.join("\n"));
+}
+
+#[trace("FR-299-AC-14")]
+#[test]
+fn tc_2993_017_a_checkout_behind_the_release_history_gives_no_report() {
+    let project = Project::new(&people(), &roles(), &trails());
+    let released = project.history.clone().unwrap();
+    for listed in [
+        &[
+            ("CAR-VER", 1),
+            ("CAR-VER", 2),
+            ("CAR-VAL", 1),
+            ("CAR-ASS", 1),
+        ][..],
+        &[("CAR-VER", 3), ("CAR-VAL", 1), ("CAR-ASS", 1)],
+    ] {
+        fs::write(&released, history(listed).to_string()).unwrap();
+        assert_refused(&project, "stored_record_outdated");
+        let newest = listed.iter().map(|(_, revision)| revision).max().unwrap();
+        assert_refused(&project, &format!("lists revision {newest} of CAR-VER"));
+        assert_refused(&project, "revision 1");
+    }
+    // An earlier revision beside the stored one was merged for this release too.
+    let project = Project::new(&people(), &roles(), &trails()[1..]);
+    store(project.dir.path(), "CAR-VER", 2);
+    let released = project.history.clone().unwrap();
+    let listed = [
+        ("CAR-VER", 1),
+        ("CAR-VER", 2),
+        ("CAR-VAL", 1),
+        ("CAR-ASS", 1),
+    ];
+    fs::write(&released, history(&listed).to_string()).unwrap();
+    assert_eq!(project.report()["outcome"], "missing");
+}
