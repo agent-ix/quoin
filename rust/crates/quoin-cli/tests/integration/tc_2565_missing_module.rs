@@ -285,7 +285,7 @@ fn a_missing_default_module_does_not_pass_a_strict_audit() {
     let output = site.strict_audit();
     let errors = stderr(&output);
     assert_eq!(output.status.code(), Some(1), "{errors}");
-    assert!(errors.contains("QM033_MODULE_MISSING"), "{errors}");
+    assert!(errors.contains("QM036_MODULE_MISSING"), "{errors}");
     let folder = site.folder(CRITERIA);
     assert!(
         errors.contains(&format!(
@@ -308,7 +308,7 @@ fn a_missing_module_fails_a_strict_audit_beside_a_module_with_criteria() {
     let site = Site::new(&[OWN, CRITERIA]).losing(CRITERIA);
     let output = site.strict_audit();
     assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
-    assert!(stderr(&output).contains("QM033_MODULE_MISSING"));
+    assert!(stderr(&output).contains("QM036_MODULE_MISSING"));
 }
 
 #[trace("FR-283-AC-2")]
@@ -322,7 +322,7 @@ fn criteria_that_no_module_recognizes_do_not_pass_a_strict_audit() {
         let output = site.strict_audit();
         let errors = stderr(&output);
         assert_eq!(output.status.code(), Some(1), "{errors}");
-        assert!(!errors.contains("QM033_MODULE_MISSING"), "{errors}");
+        assert!(!errors.contains("QM036_MODULE_MISSING"), "{errors}");
         assert!(errors.contains("requirements-not-recognized"), "{errors}");
         assert!(
             errors.contains("no loaded module recognizes (1): FR-001-AC-1 in spec/FR-001.md"),
@@ -418,7 +418,7 @@ fn a_repository_without_criteria_passes_a_strict_audit() {
         let output = site.strict_audit();
         assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
         for code in [
-            "QM033_MODULE_MISSING",
+            "QM036_MODULE_MISSING",
             "requirements-not-recognized",
             "criteria-not-audited",
         ] {
@@ -468,7 +468,7 @@ fn a_customer_with_modules_of_their_own_keeps_the_answer() {
     for output in [removed.strict_audit(), gone.quoin(&named)] {
         assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
         assert_eq!(stdout(&output), stdout(&expected));
-        assert!(!stderr(&output).contains("QM033_MODULE_MISSING"));
+        assert!(!stderr(&output).contains("QM036_MODULE_MISSING"));
         assert!(!stderr(&output).contains("requirements-not-recognized"));
     }
 }
@@ -507,7 +507,7 @@ fn the_matrix_names_the_missing_module_and_keeps_its_exit_status() {
     let output = site.quoin(&["matrix"]);
     assert_eq!(output.status.code(), whole.status.code());
     let errors = stderr(&output);
-    assert!(errors.contains("QM033_MODULE_MISSING"), "{errors}");
+    assert!(errors.contains("QM036_MODULE_MISSING"), "{errors}");
     assert!(errors.contains(CRITERIA), "{errors}");
 }
 
@@ -529,7 +529,7 @@ fn a_missing_module_fails_strict_completeness() {
     let output = site.quoin(&strict);
     assert_eq!(output.status.code(), Some(1), "{}", stdout(&output));
     let errors = stderr(&output);
-    assert!(errors.contains("QM033_MODULE_MISSING"), "{errors}");
+    assert!(errors.contains("QM036_MODULE_MISSING"), "{errors}");
     assert!(errors.contains(CRITERIA), "{errors}");
     let advisory = site.quoin(&["completeness", "--bundle", bundle.to_str().unwrap()]);
     assert_eq!(advisory.status.code(), Some(0), "{}", stderr(&advisory));
@@ -688,7 +688,7 @@ fn a_module_that_cannot_be_read_fails_the_audit_and_the_doctor() {
         let output = site.quoin(command);
         let errors = stderr(&output);
         assert_eq!(output.status.code(), Some(1), "{errors}");
-        assert!(errors.contains("QM033_MODULE_MISSING"), "{errors}");
+        assert!(errors.contains("QM036_MODULE_MISSING"), "{errors}");
         let folder = site.folder(CRITERIA);
         assert!(
             errors.contains(&format!("{} cannot be read as a module", folder.display())),

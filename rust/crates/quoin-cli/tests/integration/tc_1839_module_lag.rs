@@ -208,7 +208,7 @@ fn doctor_fails_when_the_folder_of_a_default_module_is_gone() {
     assert!(stdout.contains("1 module(s) missing"), "{stdout}");
     assert!(!stdout.contains("are at this CLI's pins"), "{stdout}");
     for part in [
-        "QM033_MODULE_MISSING",
+        "QM036_MODULE_MISSING",
         &format!("default module {MISSING_MODULE} is recorded as installed"),
         &folder.display().to_string(),
         &repair(&home, "ensure-defaults"),
@@ -287,7 +287,7 @@ fn doctor_accepts_a_module_that_the_engine_finds_in_its_search_path() {
     let output = doctor(&home, Some(search_path.path()));
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(0), "{stderr}");
-    assert!(!stderr.contains("QM033_MODULE_MISSING"), "{stderr}");
+    assert!(!stderr.contains("QM036_MODULE_MISSING"), "{stderr}");
 }
 
 /// The registry of the caller's `IX_HOME` is not the one in use, and a command that
