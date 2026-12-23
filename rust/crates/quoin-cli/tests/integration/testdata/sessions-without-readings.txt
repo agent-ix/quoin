@@ -1,0 +1,6042 @@
+== access complete
+exit: Some(0)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: held in every window of this session
+  period: 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+  covered until 2026-03-02T08:10:00+01:00
+  windows: 2
+  events received: 4 of 4 stated
+  subject events received: 2 of 2 stated
+  events that the rule had to check: 2
+  gaps: 0
+  violations: 0
+  rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+-- stderr
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "7fb07ba51dcb61ed90ac23e9ad108b33f48f3dc6d88c20d80db65b4635f2ad3c",
+        "session_outcome": "pass"
+      },
+      "outcome": "pass",
+      "symbol": "fsl-monitor-session:ward-records:AccessIsAudited",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T08:10:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 4,
+    "seen": 4
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 0,
+    "ranges": []
+  },
+  "lines": {
+    "count": 6,
+    "digest": "sha256:2b7eae5bed904997a7186ea896ae015677278c8ba98d6b38260830c310f832d8"
+  },
+  "outcome": "pass",
+  "period": {
+    "end": "2026-03-02T08:10:00+01:00",
+    "start": "2026-03-02T08:00:00+01:00"
+  },
+  "reasons": [],
+  "record": "numbered-monitor-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "AccessIsAudited",
+    "digest": "sha256:b470a10f7595e5c84c7f172b672e739ffd47f2b29dd5223594e7b80ae765ce60",
+    "identity": "access-logging",
+    "request_digest": "sha256:ee86968c5cf2aa6bb86b3b08b8dbbd9dc036ad913d034f228b5fd612156635ca"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-records",
+  "span": {
+    "closed": "2026-03-02T08:10:00+01:00",
+    "first_sequence": 41,
+    "last_sequence": 46,
+    "opened": "2026-03-02T08:00:00+01:00"
+  },
+  "subjects": {
+    "expected": 2,
+    "seen": 2
+  },
+  "violations": {
+    "count": 0,
+    "positions": []
+  },
+  "watched": {
+    "count": 2,
+    "first": "2026-03-02T08:01:12.250+01:00",
+    "last": "2026-03-02T08:06:30+01:00",
+    "unclassified": 0
+  },
+  "windows": 2
+}
+
+== access other-offset
+exit: Some(0)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: held in every window of this session
+  period: 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+  covered until 2026-03-02T08:10:00+01:00
+  windows: 2
+  events received: 4 of 4 stated
+  subject events received: 2 of 2 stated
+  events that the rule had to check: 2
+  gaps: 0
+  violations: 0
+  rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+-- stderr
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "bcf83e89bca59b09832da7ae94ad8e4dda0d51dfaf6e2f5f4f6c577e12e73c08",
+        "session_outcome": "pass"
+      },
+      "outcome": "pass",
+      "symbol": "fsl-monitor-session:ward-records:AccessIsAudited",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T08:10:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 4,
+    "seen": 4
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 0,
+    "ranges": []
+  },
+  "lines": {
+    "count": 6,
+    "digest": "sha256:01e9099ecddee61c202411996cddb5273f0739a15426b413d5dedd7184b665c6"
+  },
+  "outcome": "pass",
+  "period": {
+    "end": "2026-03-02T08:10:00+01:00",
+    "start": "2026-03-02T08:00:00+01:00"
+  },
+  "reasons": [],
+  "record": "numbered-monitor-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "AccessIsAudited",
+    "digest": "sha256:b470a10f7595e5c84c7f172b672e739ffd47f2b29dd5223594e7b80ae765ce60",
+    "identity": "access-logging",
+    "request_digest": "sha256:ee86968c5cf2aa6bb86b3b08b8dbbd9dc036ad913d034f228b5fd612156635ca"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-records",
+  "span": {
+    "closed": "2026-03-02T08:10:00+01:00",
+    "first_sequence": 41,
+    "last_sequence": 46,
+    "opened": "2026-03-02T08:00:00+01:00"
+  },
+  "subjects": {
+    "expected": 2,
+    "seen": 2
+  },
+  "violations": {
+    "count": 0,
+    "positions": []
+  },
+  "watched": {
+    "count": 2,
+    "first": "2026-03-02T08:01:12.250+01:00",
+    "last": "2026-03-02T08:06:30+01:00",
+    "unclassified": 0
+  },
+  "windows": 2
+}
+
+== access duplicate
+exit: Some(0)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: held in every window of this session
+  period: 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+  covered until 2026-03-02T08:10:00+01:00
+  windows: 2
+  events received: 4 of 4 stated
+  subject events received: 2 of 2 stated
+  events that the rule had to check: 2
+  gaps: 0
+  violations: 0
+  rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+-- stderr
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "6b639dc38cfcb14de22982fef4e1386cc979d47ae14e640f8d7b677b970b5665",
+        "session_outcome": "pass"
+      },
+      "outcome": "pass",
+      "symbol": "fsl-monitor-session:ward-records:AccessIsAudited",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T08:10:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 4,
+    "seen": 4
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 0,
+    "ranges": []
+  },
+  "lines": {
+    "count": 7,
+    "digest": "sha256:8d75c6f47c0bdfd5a6062680a2b1c4f065727345e4d75a07b7f9988c00de16f0"
+  },
+  "outcome": "pass",
+  "period": {
+    "end": "2026-03-02T08:10:00+01:00",
+    "start": "2026-03-02T08:00:00+01:00"
+  },
+  "reasons": [],
+  "record": "numbered-monitor-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "AccessIsAudited",
+    "digest": "sha256:b470a10f7595e5c84c7f172b672e739ffd47f2b29dd5223594e7b80ae765ce60",
+    "identity": "access-logging",
+    "request_digest": "sha256:ee86968c5cf2aa6bb86b3b08b8dbbd9dc036ad913d034f228b5fd612156635ca"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-records",
+  "span": {
+    "closed": "2026-03-02T08:10:00+01:00",
+    "first_sequence": 41,
+    "last_sequence": 46,
+    "opened": "2026-03-02T08:00:00+01:00"
+  },
+  "subjects": {
+    "expected": 2,
+    "seen": 2
+  },
+  "violations": {
+    "count": 0,
+    "positions": []
+  },
+  "watched": {
+    "count": 2,
+    "first": "2026-03-02T08:01:12.250+01:00",
+    "last": "2026-03-02T08:06:30+01:00",
+    "unclassified": 0
+  },
+  "windows": 2
+}
+
+== access empty-window
+exit: Some(0)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: held in every window of this session
+  period: 2026-03-02T08:00:00+01:00 to 2026-03-02T08:15:00+01:00
+  covered until 2026-03-02T08:15:00+01:00
+  windows: 3
+  events received: 4 of 4 stated
+  subject events received: 2 of 2 stated
+  events that the rule had to check: 2
+  gaps: 0
+  violations: 0
+  rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+-- stderr
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "27bf84edbc1cd397053a8e984be94d465b5434793e6784d0f7b44bc3103effae",
+        "session_outcome": "pass"
+      },
+      "outcome": "pass",
+      "symbol": "fsl-monitor-session:ward-records:AccessIsAudited",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T08:15:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 4,
+    "seen": 4
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 0,
+    "ranges": []
+  },
+  "lines": {
+    "count": 7,
+    "digest": "sha256:17a93423ce26b6c798934aab942bd5d0e2673cc24b4c9c75ee653f038273b166"
+  },
+  "outcome": "pass",
+  "period": {
+    "end": "2026-03-02T08:15:00+01:00",
+    "start": "2026-03-02T08:00:00+01:00"
+  },
+  "reasons": [],
+  "record": "numbered-monitor-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "AccessIsAudited",
+    "digest": "sha256:b470a10f7595e5c84c7f172b672e739ffd47f2b29dd5223594e7b80ae765ce60",
+    "identity": "access-logging",
+    "request_digest": "sha256:ee86968c5cf2aa6bb86b3b08b8dbbd9dc036ad913d034f228b5fd612156635ca"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-records",
+  "span": {
+    "closed": "2026-03-02T08:15:00+01:00",
+    "first_sequence": 41,
+    "last_sequence": 47,
+    "opened": "2026-03-02T08:00:00+01:00"
+  },
+  "subjects": {
+    "expected": 2,
+    "seen": 2
+  },
+  "violations": {
+    "count": 0,
+    "positions": []
+  },
+  "watched": {
+    "count": 2,
+    "first": "2026-03-02T08:01:12.250+01:00",
+    "last": "2026-03-02T08:06:30+01:00",
+    "unclassified": 0
+  },
+  "windows": 3
+}
+
+== access confirmed-empty
+exit: Some(1)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: nothing observed that the rule is about
+  reasons: no_subject_event
+  period: 2026-03-02T08:05:00+01:00 to 2026-03-02T08:15:00+01:00
+  covered until 2026-03-02T08:15:00+01:00
+  windows: 2
+  events received: 0 of 0 stated
+  subject events received: 0 of 0 stated
+  events that the rule had to check: 0
+  gaps: 0
+  violations: 0
+  rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+-- stderr
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "9a2cc8eb3b5839532225ea4d4710c340e748cdbe60469726647118a47cf6fe8d",
+        "session_outcome": "nothing_observed"
+      },
+      "outcome": "skip",
+      "symbol": "fsl-monitor-session:ward-records:AccessIsAudited",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T08:15:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 0,
+    "seen": 0
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 0,
+    "ranges": []
+  },
+  "lines": {
+    "count": 2,
+    "digest": "sha256:b18fef33ca90ca6918f3768f1e35d957b51e47c26c8a8486bff007aba5ca481f"
+  },
+  "outcome": "nothing_observed",
+  "period": {
+    "end": "2026-03-02T08:15:00+01:00",
+    "start": "2026-03-02T08:05:00+01:00"
+  },
+  "reasons": [
+    "no_subject_event"
+  ],
+  "record": "numbered-monitor-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "AccessIsAudited",
+    "digest": "sha256:b470a10f7595e5c84c7f172b672e739ffd47f2b29dd5223594e7b80ae765ce60",
+    "identity": "access-logging",
+    "request_digest": "sha256:ee86968c5cf2aa6bb86b3b08b8dbbd9dc036ad913d034f228b5fd612156635ca"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-records",
+  "span": {
+    "closed": "2026-03-02T08:15:00+01:00",
+    "first_sequence": 46,
+    "last_sequence": 47,
+    "opened": "2026-03-02T08:05:00+01:00"
+  },
+  "subjects": {
+    "expected": 0,
+    "seen": 0
+  },
+  "violations": {
+    "count": 0,
+    "positions": []
+  },
+  "watched": {
+    "count": 0,
+    "unclassified": 0
+  },
+  "windows": 2
+}
+
+== access violation
+exit: Some(1)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: violation
+  reasons: rule_violated
+  period: 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+  covered until 2026-03-02T08:10:00+01:00
+  windows: 2
+  events received: 4 of 4 stated
+  subject events received: 2 of 2 stated
+  events that the rule had to check: 2
+  gaps: 0
+  violations: 1
+  rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+-- stderr
+violation: window close 46, event 44
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "139b1db9604357ccfc3287a4910813c80e43f6272ac2be736f177ade24771f49",
+        "session_outcome": "violation"
+      },
+      "outcome": "fail",
+      "symbol": "fsl-monitor-session:ward-records:AccessIsAudited@<clock>",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T08:10:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 4,
+    "seen": 4
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 0,
+    "ranges": []
+  },
+  "lines": {
+    "count": 6,
+    "digest": "sha256:3fbd8750d1f07bead49d9835ad7a8bb2e60cfa4d3af13cae6f2260a5702ffa0e"
+  },
+  "outcome": "violation",
+  "period": {
+    "end": "2026-03-02T08:10:00+01:00",
+    "start": "2026-03-02T08:00:00+01:00"
+  },
+  "reasons": [
+    "rule_violated"
+  ],
+  "record": "numbered-monitor-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "AccessIsAudited",
+    "digest": "sha256:b470a10f7595e5c84c7f172b672e739ffd47f2b29dd5223594e7b80ae765ce60",
+    "identity": "access-logging",
+    "request_digest": "sha256:ee86968c5cf2aa6bb86b3b08b8dbbd9dc036ad913d034f228b5fd612156635ca"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-records",
+  "span": {
+    "closed": "2026-03-02T08:10:00+01:00",
+    "first_sequence": 41,
+    "last_sequence": 46,
+    "opened": "2026-03-02T08:00:00+01:00"
+  },
+  "subjects": {
+    "expected": 2,
+    "seen": 2
+  },
+  "violations": {
+    "count": 1,
+    "positions": [
+      {
+        "event_sequence": 44,
+        "window_sequence": 46
+      }
+    ]
+  },
+  "watched": {
+    "count": 2,
+    "first": "2026-03-02T08:01:12.250+01:00",
+    "last": "2026-03-02T08:06:30+01:00",
+    "unclassified": 0
+  },
+  "windows": 2
+}
+
+== access silent
+exit: Some(1)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: incomplete: no_window
+  reasons: no_window
+  period: <clock> to <clock>
+  no covered period
+  windows: 0
+  events received: 0 of 0 stated
+  subject events received: 0 of 0 stated
+  events that the rule had to check: 0
+  gaps: 0
+  violations: 0
+  rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+-- stderr
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "<digest>",
+        "session_outcome": "incomplete"
+      },
+      "outcome": "skip",
+      "symbol": "fsl-monitor-session:ward-records:AccessIsAudited",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "<clock>",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 0,
+    "seen": 0
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 0,
+    "ranges": []
+  },
+  "lines": {
+    "count": 0,
+    "digest": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "outcome": "incomplete",
+  "period": {
+    "end": "<clock>",
+    "start": "<clock>"
+  },
+  "reasons": [
+    "no_window"
+  ],
+  "record": "numbered-monitor-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "AccessIsAudited",
+    "digest": "sha256:b470a10f7595e5c84c7f172b672e739ffd47f2b29dd5223594e7b80ae765ce60",
+    "identity": "access-logging",
+    "request_digest": "sha256:ee86968c5cf2aa6bb86b3b08b8dbbd9dc036ad913d034f228b5fd612156635ca"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-records",
+  "subjects": {
+    "expected": 0,
+    "seen": 0
+  },
+  "violations": {
+    "count": 0,
+    "positions": []
+  },
+  "watched": {
+    "count": 0,
+    "unclassified": 0
+  },
+  "windows": 0
+}
+
+== access lost-event
+exit: Some(1)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: incomplete: sequence_gap
+  reasons: sequence_gap
+  period: 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+  covered until 2026-03-02T08:05:00+01:00
+  windows: 2
+  events received: 3 of 4 stated
+  subject events received: 2 of 2 stated
+  events that the rule had to check: 2
+  gaps: 1
+  violations: 0
+  rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+  lost in the suite: no session judged every event from 2026-03-02T08:05:00+01:00 to 2026-03-02T08:10:00+01:00
+-- stderr
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "cbfa0c8ad05bd9cc06b6732d3d320fd9aa1e4c8be15917e3418b3e12ace1eb0a",
+        "session_outcome": "incomplete"
+      },
+      "outcome": "skip",
+      "symbol": "fsl-monitor-session:ward-records:AccessIsAudited",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T08:05:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 4,
+    "seen": 3
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 1,
+    "ranges": [
+      {
+        "first": 45,
+        "last": 45
+      }
+    ]
+  },
+  "lines": {
+    "count": 5,
+    "digest": "sha256:c8dc247f0ea272e0bd2b7aa94fa10196bafefe6e06c106ab873031a78e465a0f"
+  },
+  "outcome": "incomplete",
+  "period": {
+    "end": "2026-03-02T08:10:00+01:00",
+    "start": "2026-03-02T08:00:00+01:00"
+  },
+  "reasons": [
+    "sequence_gap"
+  ],
+  "record": "numbered-monitor-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "AccessIsAudited",
+    "digest": "sha256:b470a10f7595e5c84c7f172b672e739ffd47f2b29dd5223594e7b80ae765ce60",
+    "identity": "access-logging",
+    "request_digest": "sha256:ee86968c5cf2aa6bb86b3b08b8dbbd9dc036ad913d034f228b5fd612156635ca"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-records",
+  "span": {
+    "closed": "2026-03-02T08:10:00+01:00",
+    "first_sequence": 41,
+    "last_sequence": 46,
+    "opened": "2026-03-02T08:00:00+01:00"
+  },
+  "subjects": {
+    "expected": 2,
+    "seen": 2
+  },
+  "violations": {
+    "count": 0,
+    "positions": []
+  },
+  "watched": {
+    "count": 2,
+    "first": "2026-03-02T08:01:12.250+01:00",
+    "last": "2026-03-02T08:06:30+01:00",
+    "unclassified": 0
+  },
+  "windows": 2
+}
+
+== access lost-first-event
+exit: Some(1)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: incomplete: sequence_gap
+  reasons: sequence_gap
+  period: 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+  no covered period
+  windows: 2
+  events received: 3 of 4 stated
+  subject events received: 1 of 2 stated
+  events that the rule had to check: 1
+  gaps: 1
+  violations: 0
+  rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+  lost in the suite: no session judged every event from 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+-- stderr
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "28994e02a8a9cbf8d8beb19f932a95ac9c7bfe5ee40d0ff1cb21debae002c3e0",
+        "session_outcome": "incomplete"
+      },
+      "outcome": "skip",
+      "symbol": "fsl-monitor-session:ward-records:AccessIsAudited",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T08:00:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 4,
+    "seen": 3
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 1,
+    "ranges": [
+      {
+        "first": 41,
+        "last": 41
+      }
+    ]
+  },
+  "lines": {
+    "count": 5,
+    "digest": "sha256:c4fdfa1f91d378c92843f8312f323d9e321ef5995004be929c28e55a5b708f46"
+  },
+  "outcome": "incomplete",
+  "period": {
+    "end": "2026-03-02T08:10:00+01:00",
+    "start": "2026-03-02T08:00:00+01:00"
+  },
+  "reasons": [
+    "sequence_gap"
+  ],
+  "record": "numbered-monitor-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "AccessIsAudited",
+    "digest": "sha256:b470a10f7595e5c84c7f172b672e739ffd47f2b29dd5223594e7b80ae765ce60",
+    "identity": "access-logging",
+    "request_digest": "sha256:ee86968c5cf2aa6bb86b3b08b8dbbd9dc036ad913d034f228b5fd612156635ca"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-records",
+  "span": {
+    "closed": "2026-03-02T08:10:00+01:00",
+    "first_sequence": 41,
+    "last_sequence": 46,
+    "opened": "2026-03-02T08:00:00+01:00"
+  },
+  "subjects": {
+    "expected": 2,
+    "seen": 1
+  },
+  "violations": {
+    "count": 0,
+    "positions": []
+  },
+  "watched": {
+    "count": 1,
+    "first": "2026-03-02T08:06:30+01:00",
+    "last": "2026-03-02T08:06:30+01:00",
+    "unclassified": 0
+  },
+  "windows": 2
+}
+
+== access lost-close
+exit: Some(1)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: incomplete: sequence_gap, window_mismatch
+  reasons: sequence_gap, window_mismatch
+  period: 2026-03-02T08:05:00+01:00 to 2026-03-02T08:10:00+01:00
+  covered until 2026-03-02T08:10:00+01:00
+  windows: 1
+  events received: 2 of 2 stated
+  subject events received: 1 of 1 stated
+  events that the rule had to check: 1
+  gaps: 1
+  violations: 0
+  rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+  lost in the suite: events 43 to 43 are in no session, at 2026-03-02T08:05:00+01:00
+-- stderr
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "2a83cbd34e6c4c7c4ac8ea0314e12acab0b1b31d2fa78f2ed5fa8382fd5cfffe",
+        "session_outcome": "incomplete"
+      },
+      "outcome": "skip",
+      "symbol": "fsl-monitor-session:ward-records:AccessIsAudited",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T08:10:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 2,
+    "seen": 2
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 1,
+    "ranges": [
+      {
+        "first": 43,
+        "last": 43
+      }
+    ]
+  },
+  "lines": {
+    "count": 5,
+    "digest": "sha256:3e945272824c5ee30df6e13a40452b1a4d879107ec153a427811719bfa9dbf5e"
+  },
+  "outcome": "incomplete",
+  "period": {
+    "end": "2026-03-02T08:10:00+01:00",
+    "start": "2026-03-02T08:05:00+01:00"
+  },
+  "reasons": [
+    "sequence_gap",
+    "window_mismatch"
+  ],
+  "record": "numbered-monitor-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "AccessIsAudited",
+    "digest": "sha256:b470a10f7595e5c84c7f172b672e739ffd47f2b29dd5223594e7b80ae765ce60",
+    "identity": "access-logging",
+    "request_digest": "sha256:ee86968c5cf2aa6bb86b3b08b8dbbd9dc036ad913d034f228b5fd612156635ca"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-records",
+  "span": {
+    "closed": "2026-03-02T08:10:00+01:00",
+    "first_sequence": 44,
+    "last_sequence": 46,
+    "opened": "2026-03-02T08:05:00+01:00"
+  },
+  "subjects": {
+    "expected": 1,
+    "seen": 1
+  },
+  "violations": {
+    "count": 0,
+    "positions": []
+  },
+  "watched": {
+    "count": 1,
+    "first": "2026-03-02T08:06:30+01:00",
+    "last": "2026-03-02T08:06:30+01:00",
+    "unclassified": 0
+  },
+  "windows": 1
+}
+
+== access cut-window
+exit: Some(1)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: incomplete: stream_cut
+  reasons: stream_cut
+  period: 2026-03-02T08:00:00+01:00 to 2026-03-02T08:06:31+01:00
+  covered until 2026-03-02T08:05:00+01:00
+  windows: 1
+  events received: 2 of 2 stated
+  subject events received: 1 of 1 stated
+  events that the rule had to check: 1
+  gaps: 0
+  violations: 0
+  rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+  lost in the suite: no session judged every event from 2026-03-02T08:05:00+01:00 to 2026-03-02T08:06:31+01:00
+-- stderr
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "5845a0e615640b6242bac9e633e0349a0033d382de71f79153a51cdba8db62ad",
+        "session_outcome": "incomplete"
+      },
+      "outcome": "skip",
+      "symbol": "fsl-monitor-session:ward-records:AccessIsAudited",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T08:05:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 2,
+    "seen": 2
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 0,
+    "ranges": []
+  },
+  "lines": {
+    "count": 5,
+    "digest": "sha256:1e0412925350719a928a7617a499d3161f7489c7ea08e356df6f27e93e58ff61"
+  },
+  "outcome": "incomplete",
+  "period": {
+    "end": "2026-03-02T08:06:31+01:00",
+    "start": "2026-03-02T08:00:00+01:00"
+  },
+  "reasons": [
+    "stream_cut"
+  ],
+  "record": "numbered-monitor-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "AccessIsAudited",
+    "digest": "sha256:b470a10f7595e5c84c7f172b672e739ffd47f2b29dd5223594e7b80ae765ce60",
+    "identity": "access-logging",
+    "request_digest": "sha256:ee86968c5cf2aa6bb86b3b08b8dbbd9dc036ad913d034f228b5fd612156635ca"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-records",
+  "span": {
+    "closed": "2026-03-02T08:05:00+01:00",
+    "first_sequence": 41,
+    "last_sequence": 43,
+    "opened": "2026-03-02T08:00:00+01:00"
+  },
+  "subjects": {
+    "expected": 1,
+    "seen": 1
+  },
+  "violations": {
+    "count": 0,
+    "positions": []
+  },
+  "watched": {
+    "count": 1,
+    "first": "2026-03-02T08:01:12.250+01:00",
+    "last": "2026-03-02T08:01:12.250+01:00",
+    "unclassified": 0
+  },
+  "windows": 1
+}
+
+== access no-close
+exit: Some(1)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: incomplete: stream_cut, no_window
+  reasons: stream_cut, no_window
+  period: <clock> to <clock>
+  no covered period
+  windows: 0
+  events received: 0 of 0 stated
+  subject events received: 0 of 0 stated
+  events that the rule had to check: 0
+  gaps: 0
+  violations: 0
+  rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+-- stderr
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "<digest>",
+        "session_outcome": "incomplete"
+      },
+      "outcome": "skip",
+      "symbol": "fsl-monitor-session:ward-records:AccessIsAudited",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "<clock>",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 0,
+    "seen": 0
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 0,
+    "ranges": []
+  },
+  "lines": {
+    "count": 2,
+    "digest": "sha256:d09937c1c9fbafe85aefa8fa52aeefc5728a0bbe137fb54726f4c3766104ce38"
+  },
+  "outcome": "incomplete",
+  "period": {
+    "end": "<clock>",
+    "start": "<clock>"
+  },
+  "reasons": [
+    "stream_cut",
+    "no_window"
+  ],
+  "record": "numbered-monitor-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "AccessIsAudited",
+    "digest": "sha256:b470a10f7595e5c84c7f172b672e739ffd47f2b29dd5223594e7b80ae765ce60",
+    "identity": "access-logging",
+    "request_digest": "sha256:ee86968c5cf2aa6bb86b3b08b8dbbd9dc036ad913d034f228b5fd612156635ca"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-records",
+  "subjects": {
+    "expected": 0,
+    "seen": 0
+  },
+  "violations": {
+    "count": 0,
+    "positions": []
+  },
+  "watched": {
+    "count": 0,
+    "unclassified": 0
+  },
+  "windows": 0
+}
+
+== access refused-last-close
+exit: Some(1)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: incomplete: event_refused, stream_cut
+  reasons: event_refused, stream_cut
+  period: 2026-03-02T08:00:00+01:00 to 2026-03-02T08:06:31+01:00
+  covered until 2026-03-02T08:05:00+01:00
+  windows: 1
+  events received: 2 of 2 stated
+  subject events received: 1 of 1 stated
+  events that the rule had to check: 1
+  gaps: 0
+  violations: 0
+  rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+  refused lines: 1
+    line 6: the event names another source
+  lost in the suite: no session judged every event from 2026-03-02T08:00:00+01:00 to 2026-03-02T08:06:31+01:00
+-- stderr
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "13433848ce2a59c181de409300c87622b0dabdf1a7a0991ee3a0ae7ae3720278",
+        "session_outcome": "incomplete"
+      },
+      "outcome": "skip",
+      "symbol": "fsl-monitor-session:ward-records:AccessIsAudited",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T08:05:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 2,
+    "seen": 2
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 0,
+    "ranges": []
+  },
+  "lines": {
+    "count": 6,
+    "digest": "sha256:5b08890d057ffadde5cbc1b4765145a8b6a458c30042c4671c790ee05036d28d"
+  },
+  "outcome": "incomplete",
+  "period": {
+    "end": "2026-03-02T08:06:31+01:00",
+    "start": "2026-03-02T08:00:00+01:00"
+  },
+  "reasons": [
+    "event_refused",
+    "stream_cut"
+  ],
+  "record": "numbered-monitor-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "AccessIsAudited",
+    "digest": "sha256:b470a10f7595e5c84c7f172b672e739ffd47f2b29dd5223594e7b80ae765ce60",
+    "identity": "access-logging",
+    "request_digest": "sha256:ee86968c5cf2aa6bb86b3b08b8dbbd9dc036ad913d034f228b5fd612156635ca"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-records",
+  "span": {
+    "closed": "2026-03-02T08:05:00+01:00",
+    "first_sequence": 41,
+    "last_sequence": 43,
+    "opened": "2026-03-02T08:00:00+01:00"
+  },
+  "subjects": {
+    "expected": 1,
+    "seen": 1
+  },
+  "violations": {
+    "count": 0,
+    "positions": []
+  },
+  "watched": {
+    "count": 1,
+    "first": "2026-03-02T08:01:12.250+01:00",
+    "last": "2026-03-02T08:01:12.250+01:00",
+    "unclassified": 0
+  },
+  "windows": 1
+}
+
+== access reordered-pair
+exit: Some(1)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: incomplete: sequence_gap, sequence_conflict
+  reasons: sequence_gap, sequence_conflict
+  period: 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+  covered until 2026-03-02T08:05:00+01:00
+  windows: 2
+  events received: 3 of 4 stated
+  subject events received: 1 of 2 stated
+  events that the rule had to check: 1
+  gaps: 1
+  violations: 0
+  rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+  lost in the suite: no session judged every event from 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+-- stderr
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "aaeacd861858d4a0b45140b4134e740a15ab1f5c6533468bd68d16113a4989ee",
+        "session_outcome": "incomplete"
+      },
+      "outcome": "skip",
+      "symbol": "fsl-monitor-session:ward-records:AccessIsAudited",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T08:05:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 4,
+    "seen": 3
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 1,
+    "ranges": [
+      {
+        "first": 44,
+        "last": 44
+      }
+    ]
+  },
+  "lines": {
+    "count": 6,
+    "digest": "sha256:cb3c689965059909e3178040b866c88dbe1884e9d88ab6098e92a115c8187a77"
+  },
+  "outcome": "incomplete",
+  "period": {
+    "end": "2026-03-02T08:10:00+01:00",
+    "start": "2026-03-02T08:00:00+01:00"
+  },
+  "reasons": [
+    "sequence_gap",
+    "sequence_conflict"
+  ],
+  "record": "numbered-monitor-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "AccessIsAudited",
+    "digest": "sha256:b470a10f7595e5c84c7f172b672e739ffd47f2b29dd5223594e7b80ae765ce60",
+    "identity": "access-logging",
+    "request_digest": "sha256:ee86968c5cf2aa6bb86b3b08b8dbbd9dc036ad913d034f228b5fd612156635ca"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-records",
+  "span": {
+    "closed": "2026-03-02T08:10:00+01:00",
+    "first_sequence": 41,
+    "last_sequence": 46,
+    "opened": "2026-03-02T08:00:00+01:00"
+  },
+  "subjects": {
+    "expected": 2,
+    "seen": 1
+  },
+  "violations": {
+    "count": 0,
+    "positions": []
+  },
+  "watched": {
+    "count": 1,
+    "first": "2026-03-02T08:01:12.250+01:00",
+    "last": "2026-03-02T08:01:12.250+01:00",
+    "unclassified": 0
+  },
+  "windows": 2
+}
+
+== access number-used-twice
+exit: Some(1)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: incomplete: sequence_conflict
+  reasons: sequence_conflict
+  period: 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+  no covered period
+  windows: 2
+  events received: 4 of 4 stated
+  subject events received: 2 of 2 stated
+  events that the rule had to check: 2
+  gaps: 0
+  violations: 0
+  rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+  lost in the suite: no session judged every event from 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+-- stderr
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "f9f96be9a727926477ec3b02e1052a1d1ee4990776df2f0002da150e484c68a6",
+        "session_outcome": "incomplete"
+      },
+      "outcome": "skip",
+      "symbol": "fsl-monitor-session:ward-records:AccessIsAudited",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T08:00:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 4,
+    "seen": 4
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 0,
+    "ranges": []
+  },
+  "lines": {
+    "count": 7,
+    "digest": "sha256:b1c547dcd6a3726e223383726735d700341248d42a0c7640474c9ddb4c7b9342"
+  },
+  "outcome": "incomplete",
+  "period": {
+    "end": "2026-03-02T08:10:00+01:00",
+    "start": "2026-03-02T08:00:00+01:00"
+  },
+  "reasons": [
+    "sequence_conflict"
+  ],
+  "record": "numbered-monitor-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "AccessIsAudited",
+    "digest": "sha256:b470a10f7595e5c84c7f172b672e739ffd47f2b29dd5223594e7b80ae765ce60",
+    "identity": "access-logging",
+    "request_digest": "sha256:ee86968c5cf2aa6bb86b3b08b8dbbd9dc036ad913d034f228b5fd612156635ca"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-records",
+  "span": {
+    "closed": "2026-03-02T08:10:00+01:00",
+    "first_sequence": 41,
+    "last_sequence": 46,
+    "opened": "2026-03-02T08:00:00+01:00"
+  },
+  "subjects": {
+    "expected": 2,
+    "seen": 2
+  },
+  "violations": {
+    "count": 0,
+    "positions": []
+  },
+  "watched": {
+    "count": 2,
+    "first": "2026-03-02T08:01:12.250+01:00",
+    "last": "2026-03-02T08:06:30+01:00",
+    "unclassified": 0
+  },
+  "windows": 2
+}
+
+== access damaged-line
+exit: Some(1)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: incomplete: sequence_gap, event_refused
+  reasons: sequence_gap, event_refused
+  period: 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+  no covered period
+  windows: 2
+  events received: 3 of 4 stated
+  subject events received: 2 of 2 stated
+  events that the rule had to check: 2
+  gaps: 1
+  violations: 0
+  rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+  refused lines: 1
+    line 2: the line is not one JSON object without a repeated member or an unpaired surrogate
+  lost in the suite: no session judged every event from 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+-- stderr
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "418905a720d49e3f8ba6f8649ec592a96573adf028310345d6997998328f497f",
+        "session_outcome": "incomplete"
+      },
+      "outcome": "skip",
+      "symbol": "fsl-monitor-session:ward-records:AccessIsAudited",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T08:00:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 4,
+    "seen": 3
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 1,
+    "ranges": [
+      {
+        "first": 42,
+        "last": 42
+      }
+    ]
+  },
+  "lines": {
+    "count": 6,
+    "digest": "sha256:0563250644bc85d602574ef8d183d23c4cf411a8daeacd7114e26262c587031f"
+  },
+  "outcome": "incomplete",
+  "period": {
+    "end": "2026-03-02T08:10:00+01:00",
+    "start": "2026-03-02T08:00:00+01:00"
+  },
+  "reasons": [
+    "sequence_gap",
+    "event_refused"
+  ],
+  "record": "numbered-monitor-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "AccessIsAudited",
+    "digest": "sha256:b470a10f7595e5c84c7f172b672e739ffd47f2b29dd5223594e7b80ae765ce60",
+    "identity": "access-logging",
+    "request_digest": "sha256:ee86968c5cf2aa6bb86b3b08b8dbbd9dc036ad913d034f228b5fd612156635ca"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-records",
+  "span": {
+    "closed": "2026-03-02T08:10:00+01:00",
+    "first_sequence": 41,
+    "last_sequence": 46,
+    "opened": "2026-03-02T08:00:00+01:00"
+  },
+  "subjects": {
+    "expected": 2,
+    "seen": 2
+  },
+  "violations": {
+    "count": 0,
+    "positions": []
+  },
+  "watched": {
+    "count": 2,
+    "first": "2026-03-02T08:01:12.250+01:00",
+    "last": "2026-03-02T08:06:30+01:00",
+    "unclassified": 0
+  },
+  "windows": 2
+}
+
+== access repeated-member
+exit: Some(1)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: incomplete: sequence_gap, event_refused
+  reasons: sequence_gap, event_refused
+  period: 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+  no covered period
+  windows: 2
+  events received: 3 of 4 stated
+  subject events received: 2 of 2 stated
+  events that the rule had to check: 2
+  gaps: 1
+  violations: 0
+  rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+  refused lines: 1
+    line 2: the line is not one JSON object without a repeated member or an unpaired surrogate
+  lost in the suite: no session judged every event from 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+-- stderr
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "b12f372180749dde608b5cbf238ad792481f584cf3868447420abbb80a54cfd6",
+        "session_outcome": "incomplete"
+      },
+      "outcome": "skip",
+      "symbol": "fsl-monitor-session:ward-records:AccessIsAudited",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T08:00:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 4,
+    "seen": 3
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 1,
+    "ranges": [
+      {
+        "first": 42,
+        "last": 42
+      }
+    ]
+  },
+  "lines": {
+    "count": 6,
+    "digest": "sha256:cc0b1a4fff70d5aa71811d9159e2e2741bf4332b74b779c77304b5f16bcb6da7"
+  },
+  "outcome": "incomplete",
+  "period": {
+    "end": "2026-03-02T08:10:00+01:00",
+    "start": "2026-03-02T08:00:00+01:00"
+  },
+  "reasons": [
+    "sequence_gap",
+    "event_refused"
+  ],
+  "record": "numbered-monitor-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "AccessIsAudited",
+    "digest": "sha256:b470a10f7595e5c84c7f172b672e739ffd47f2b29dd5223594e7b80ae765ce60",
+    "identity": "access-logging",
+    "request_digest": "sha256:ee86968c5cf2aa6bb86b3b08b8dbbd9dc036ad913d034f228b5fd612156635ca"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-records",
+  "span": {
+    "closed": "2026-03-02T08:10:00+01:00",
+    "first_sequence": 41,
+    "last_sequence": 46,
+    "opened": "2026-03-02T08:00:00+01:00"
+  },
+  "subjects": {
+    "expected": 2,
+    "seen": 2
+  },
+  "violations": {
+    "count": 0,
+    "positions": []
+  },
+  "watched": {
+    "count": 2,
+    "first": "2026-03-02T08:01:12.250+01:00",
+    "last": "2026-03-02T08:06:30+01:00",
+    "unclassified": 0
+  },
+  "windows": 2
+}
+
+== access impossible-date
+exit: Some(1)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: incomplete: sequence_gap, event_refused
+  reasons: sequence_gap, event_refused
+  period: 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+  no covered period
+  windows: 2
+  events received: 3 of 4 stated
+  subject events received: 2 of 2 stated
+  events that the rule had to check: 2
+  gaps: 1
+  violations: 0
+  rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+  refused lines: 1
+    line 2: a time names no real instant
+  lost in the suite: no session judged every event from 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+-- stderr
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "0d88fac25b3be9fd6dd0c71652a7b0a361b2608c1bfc2051d521efc9171b2853",
+        "session_outcome": "incomplete"
+      },
+      "outcome": "skip",
+      "symbol": "fsl-monitor-session:ward-records:AccessIsAudited",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T08:00:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 4,
+    "seen": 3
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 1,
+    "ranges": [
+      {
+        "first": 42,
+        "last": 42
+      }
+    ]
+  },
+  "lines": {
+    "count": 6,
+    "digest": "sha256:7814bd0098c02940100cac3349ce5f6010829764de69e6b0f82a31e7b18d107e"
+  },
+  "outcome": "incomplete",
+  "period": {
+    "end": "2026-03-02T08:10:00+01:00",
+    "start": "2026-03-02T08:00:00+01:00"
+  },
+  "reasons": [
+    "sequence_gap",
+    "event_refused"
+  ],
+  "record": "numbered-monitor-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "AccessIsAudited",
+    "digest": "sha256:b470a10f7595e5c84c7f172b672e739ffd47f2b29dd5223594e7b80ae765ce60",
+    "identity": "access-logging",
+    "request_digest": "sha256:ee86968c5cf2aa6bb86b3b08b8dbbd9dc036ad913d034f228b5fd612156635ca"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-records",
+  "span": {
+    "closed": "2026-03-02T08:10:00+01:00",
+    "first_sequence": 41,
+    "last_sequence": 46,
+    "opened": "2026-03-02T08:00:00+01:00"
+  },
+  "subjects": {
+    "expected": 2,
+    "seen": 2
+  },
+  "violations": {
+    "count": 0,
+    "positions": []
+  },
+  "watched": {
+    "count": 2,
+    "first": "2026-03-02T08:01:12.250+01:00",
+    "last": "2026-03-02T08:06:30+01:00",
+    "unclassified": 0
+  },
+  "windows": 2
+}
+
+== access second-60
+exit: Some(1)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: incomplete: sequence_gap, event_refused
+  reasons: sequence_gap, event_refused
+  period: 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+  no covered period
+  windows: 2
+  events received: 3 of 4 stated
+  subject events received: 2 of 2 stated
+  events that the rule had to check: 2
+  gaps: 1
+  violations: 0
+  rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+  refused lines: 1
+    line 2: a time names no real instant
+  lost in the suite: no session judged every event from 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+-- stderr
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "d398c77f5e00eb7ee2e22b596b67deda4c8a445cf4a11c882f357c8c16920c3d",
+        "session_outcome": "incomplete"
+      },
+      "outcome": "skip",
+      "symbol": "fsl-monitor-session:ward-records:AccessIsAudited",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T08:00:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 4,
+    "seen": 3
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 1,
+    "ranges": [
+      {
+        "first": 42,
+        "last": 42
+      }
+    ]
+  },
+  "lines": {
+    "count": 6,
+    "digest": "sha256:69c0c049e9c715744bcb26d133800dbc9ce62fce2f76615d9dcff8fe878822bc"
+  },
+  "outcome": "incomplete",
+  "period": {
+    "end": "2026-03-02T08:10:00+01:00",
+    "start": "2026-03-02T08:00:00+01:00"
+  },
+  "reasons": [
+    "sequence_gap",
+    "event_refused"
+  ],
+  "record": "numbered-monitor-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "AccessIsAudited",
+    "digest": "sha256:b470a10f7595e5c84c7f172b672e739ffd47f2b29dd5223594e7b80ae765ce60",
+    "identity": "access-logging",
+    "request_digest": "sha256:ee86968c5cf2aa6bb86b3b08b8dbbd9dc036ad913d034f228b5fd612156635ca"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-records",
+  "span": {
+    "closed": "2026-03-02T08:10:00+01:00",
+    "first_sequence": 41,
+    "last_sequence": 46,
+    "opened": "2026-03-02T08:00:00+01:00"
+  },
+  "subjects": {
+    "expected": 2,
+    "seen": 2
+  },
+  "violations": {
+    "count": 0,
+    "positions": []
+  },
+  "watched": {
+    "count": 2,
+    "first": "2026-03-02T08:01:12.250+01:00",
+    "last": "2026-03-02T08:06:30+01:00",
+    "unclassified": 0
+  },
+  "windows": 2
+}
+
+== access count-of-minus-zero
+exit: Some(1)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: incomplete: event_refused
+  reasons: event_refused
+  period: 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+  covered until 2026-03-02T08:10:00+01:00
+  windows: 2
+  events received: 4 of 4 stated
+  subject events received: 2 of 2 stated
+  events that the rule had to check: 2
+  gaps: 0
+  violations: 0
+  rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+  refused lines: 1
+    line 7: an integer is written with a fraction or an exponent, or as -0
+  lost in the suite: no session judged every event from 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+-- stderr
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "f2a8f57013b46cd4029bd5ebeddec4ab3e66309b982b503a3962a1640c7b4151",
+        "session_outcome": "incomplete"
+      },
+      "outcome": "skip",
+      "symbol": "fsl-monitor-session:ward-records:AccessIsAudited",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T08:10:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 4,
+    "seen": 4
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 0,
+    "ranges": []
+  },
+  "lines": {
+    "count": 7,
+    "digest": "sha256:c9997edf4546436395487abd7ca5533c4232cdac8e610b6a64b2aea0e0368870"
+  },
+  "outcome": "incomplete",
+  "period": {
+    "end": "2026-03-02T08:10:00+01:00",
+    "start": "2026-03-02T08:00:00+01:00"
+  },
+  "reasons": [
+    "event_refused"
+  ],
+  "record": "numbered-monitor-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "AccessIsAudited",
+    "digest": "sha256:b470a10f7595e5c84c7f172b672e739ffd47f2b29dd5223594e7b80ae765ce60",
+    "identity": "access-logging",
+    "request_digest": "sha256:ee86968c5cf2aa6bb86b3b08b8dbbd9dc036ad913d034f228b5fd612156635ca"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-records",
+  "span": {
+    "closed": "2026-03-02T08:10:00+01:00",
+    "first_sequence": 41,
+    "last_sequence": 46,
+    "opened": "2026-03-02T08:00:00+01:00"
+  },
+  "subjects": {
+    "expected": 2,
+    "seen": 2
+  },
+  "violations": {
+    "count": 0,
+    "positions": []
+  },
+  "watched": {
+    "count": 2,
+    "first": "2026-03-02T08:01:12.250+01:00",
+    "last": "2026-03-02T08:06:30+01:00",
+    "unclassified": 0
+  },
+  "windows": 2
+}
+
+== access sequence-with-fraction
+exit: Some(1)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: incomplete: sequence_gap, event_refused
+  reasons: sequence_gap, event_refused
+  period: 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+  no covered period
+  windows: 2
+  events received: 3 of 4 stated
+  subject events received: 1 of 2 stated
+  events that the rule had to check: 1
+  gaps: 1
+  violations: 0
+  rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+  refused lines: 1
+    line 1: an integer is written with a fraction or an exponent, or as -0
+  lost in the suite: no session judged every event from 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+-- stderr
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "62049956bbeba398997e8383e64979b0a06345e0cf7ab005ab554e1c01b2b8cb",
+        "session_outcome": "incomplete"
+      },
+      "outcome": "skip",
+      "symbol": "fsl-monitor-session:ward-records:AccessIsAudited",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T08:00:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 4,
+    "seen": 3
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 1,
+    "ranges": [
+      {
+        "first": 41,
+        "last": 41
+      }
+    ]
+  },
+  "lines": {
+    "count": 6,
+    "digest": "sha256:8c818e43d0f5c860a67edc6e581e7edd7445fb5e9cc86a58641e3efddab5cb11"
+  },
+  "outcome": "incomplete",
+  "period": {
+    "end": "2026-03-02T08:10:00+01:00",
+    "start": "2026-03-02T08:00:00+01:00"
+  },
+  "reasons": [
+    "sequence_gap",
+    "event_refused"
+  ],
+  "record": "numbered-monitor-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "AccessIsAudited",
+    "digest": "sha256:b470a10f7595e5c84c7f172b672e739ffd47f2b29dd5223594e7b80ae765ce60",
+    "identity": "access-logging",
+    "request_digest": "sha256:ee86968c5cf2aa6bb86b3b08b8dbbd9dc036ad913d034f228b5fd612156635ca"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-records",
+  "span": {
+    "closed": "2026-03-02T08:10:00+01:00",
+    "first_sequence": 41,
+    "last_sequence": 46,
+    "opened": "2026-03-02T08:00:00+01:00"
+  },
+  "subjects": {
+    "expected": 2,
+    "seen": 1
+  },
+  "violations": {
+    "count": 0,
+    "positions": []
+  },
+  "watched": {
+    "count": 1,
+    "first": "2026-03-02T08:06:30+01:00",
+    "last": "2026-03-02T08:06:30+01:00",
+    "unclassified": 0
+  },
+  "windows": 2
+}
+
+== access refused-close
+exit: Some(1)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: incomplete: sequence_gap, event_refused, window_mismatch
+  reasons: sequence_gap, event_refused, window_mismatch
+  period: 2026-03-02T08:05:00+01:00 to 2026-03-02T08:10:00+01:00
+  covered until 2026-03-02T08:10:00+01:00
+  windows: 1
+  events received: 2 of 2 stated
+  subject events received: 1 of 1 stated
+  events that the rule had to check: 1
+  gaps: 1
+  violations: 0
+  rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+  refused lines: 1
+    line 3: the line is no numbered-monitor-event/v1
+  lost in the suite: events 43 to 43 are in no session, at 2026-03-02T08:05:00+01:00
+  lost in the suite: no session judged every event from 2026-03-02T08:05:00+01:00 to 2026-03-02T08:10:00+01:00
+-- stderr
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "d4a99eb5d31e02b508ce2304a00213bba627c4f2566833ef5a92f03bcedb4cac",
+        "session_outcome": "incomplete"
+      },
+      "outcome": "skip",
+      "symbol": "fsl-monitor-session:ward-records:AccessIsAudited",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T08:10:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 2,
+    "seen": 2
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 1,
+    "ranges": [
+      {
+        "first": 43,
+        "last": 43
+      }
+    ]
+  },
+  "lines": {
+    "count": 6,
+    "digest": "sha256:10ec85dd6a7bc3a260d5b663f2d5ea62240a705057e165ab347b3593fa766318"
+  },
+  "outcome": "incomplete",
+  "period": {
+    "end": "2026-03-02T08:10:00+01:00",
+    "start": "2026-03-02T08:05:00+01:00"
+  },
+  "reasons": [
+    "sequence_gap",
+    "event_refused",
+    "window_mismatch"
+  ],
+  "record": "numbered-monitor-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "AccessIsAudited",
+    "digest": "sha256:b470a10f7595e5c84c7f172b672e739ffd47f2b29dd5223594e7b80ae765ce60",
+    "identity": "access-logging",
+    "request_digest": "sha256:ee86968c5cf2aa6bb86b3b08b8dbbd9dc036ad913d034f228b5fd612156635ca"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-records",
+  "span": {
+    "closed": "2026-03-02T08:10:00+01:00",
+    "first_sequence": 44,
+    "last_sequence": 46,
+    "opened": "2026-03-02T08:05:00+01:00"
+  },
+  "subjects": {
+    "expected": 1,
+    "seen": 1
+  },
+  "violations": {
+    "count": 0,
+    "positions": []
+  },
+  "watched": {
+    "count": 1,
+    "first": "2026-03-02T08:06:30+01:00",
+    "last": "2026-03-02T08:06:30+01:00",
+    "unclassified": 0
+  },
+  "windows": 1
+}
+
+== access empty-line
+exit: Some(1)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: incomplete: event_refused
+  reasons: event_refused
+  period: 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+  covered until 2026-03-02T08:10:00+01:00
+  windows: 2
+  events received: 4 of 4 stated
+  subject events received: 2 of 2 stated
+  events that the rule had to check: 2
+  gaps: 0
+  violations: 0
+  rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+  refused lines: 1
+    line 7: the line is not one JSON object without a repeated member or an unpaired surrogate
+  lost in the suite: no session judged every event from 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+-- stderr
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "be67d0bd6bf350087fbd251097c4e4394c5115706506eb920711bbc7a6c6c20a",
+        "session_outcome": "incomplete"
+      },
+      "outcome": "skip",
+      "symbol": "fsl-monitor-session:ward-records:AccessIsAudited",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T08:10:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 4,
+    "seen": 4
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 0,
+    "ranges": []
+  },
+  "lines": {
+    "count": 7,
+    "digest": "sha256:a3dab3cd87946229653b55fb094dc916111669049b453f8b0307787a239f0af5"
+  },
+  "outcome": "incomplete",
+  "period": {
+    "end": "2026-03-02T08:10:00+01:00",
+    "start": "2026-03-02T08:00:00+01:00"
+  },
+  "reasons": [
+    "event_refused"
+  ],
+  "record": "numbered-monitor-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "AccessIsAudited",
+    "digest": "sha256:b470a10f7595e5c84c7f172b672e739ffd47f2b29dd5223594e7b80ae765ce60",
+    "identity": "access-logging",
+    "request_digest": "sha256:ee86968c5cf2aa6bb86b3b08b8dbbd9dc036ad913d034f228b5fd612156635ca"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-records",
+  "span": {
+    "closed": "2026-03-02T08:10:00+01:00",
+    "first_sequence": 41,
+    "last_sequence": 46,
+    "opened": "2026-03-02T08:00:00+01:00"
+  },
+  "subjects": {
+    "expected": 2,
+    "seen": 2
+  },
+  "violations": {
+    "count": 0,
+    "positions": []
+  },
+  "watched": {
+    "count": 2,
+    "first": "2026-03-02T08:01:12.250+01:00",
+    "last": "2026-03-02T08:06:30+01:00",
+    "unclassified": 0
+  },
+  "windows": 2
+}
+
+== access refused-only-close
+exit: Some(1)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: incomplete: event_refused, no_window
+  reasons: event_refused, no_window
+  period: <clock> to <clock>
+  no covered period
+  windows: 0
+  events received: 0 of 0 stated
+  subject events received: 0 of 0 stated
+  events that the rule had to check: 0
+  gaps: 0
+  violations: 0
+  rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+  refused lines: 1
+    line 1: the line is no numbered-monitor-event/v1
+-- stderr
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "<digest>",
+        "session_outcome": "incomplete"
+      },
+      "outcome": "skip",
+      "symbol": "fsl-monitor-session:ward-records:AccessIsAudited",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "<clock>",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 0,
+    "seen": 0
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 0,
+    "ranges": []
+  },
+  "lines": {
+    "count": 1,
+    "digest": "sha256:da848ede5bcab18f4f004c45607ede62272bece6333a34241c079e6f85a452bb"
+  },
+  "outcome": "incomplete",
+  "period": {
+    "end": "<clock>",
+    "start": "<clock>"
+  },
+  "reasons": [
+    "event_refused",
+    "no_window"
+  ],
+  "record": "numbered-monitor-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "AccessIsAudited",
+    "digest": "sha256:b470a10f7595e5c84c7f172b672e739ffd47f2b29dd5223594e7b80ae765ce60",
+    "identity": "access-logging",
+    "request_digest": "sha256:ee86968c5cf2aa6bb86b3b08b8dbbd9dc036ad913d034f228b5fd612156635ca"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-records",
+  "subjects": {
+    "expected": 0,
+    "seen": 0
+  },
+  "violations": {
+    "count": 0,
+    "positions": []
+  },
+  "watched": {
+    "count": 0,
+    "unclassified": 0
+  },
+  "windows": 0
+}
+
+== access refused-first-close
+exit: Some(1)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: incomplete: event_refused
+  reasons: event_refused
+  period: 2026-03-02T08:05:00+01:00 to 2026-03-02T08:10:00+01:00
+  covered until 2026-03-02T08:10:00+01:00
+  windows: 1
+  events received: 2 of 2 stated
+  subject events received: 1 of 1 stated
+  events that the rule had to check: 1
+  gaps: 0
+  violations: 0
+  rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+  refused lines: 1
+    line 1: the line is no numbered-monitor-event/v1
+  lost in the suite: no session judged every event from 2026-03-02T08:05:00+01:00 to 2026-03-02T08:10:00+01:00
+-- stderr
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "abce432338fd10353b7354d56d409cdd401f5a4b9f5402646be0501547f9934b",
+        "session_outcome": "incomplete"
+      },
+      "outcome": "skip",
+      "symbol": "fsl-monitor-session:ward-records:AccessIsAudited",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T08:10:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 2,
+    "seen": 2
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 0,
+    "ranges": []
+  },
+  "lines": {
+    "count": 4,
+    "digest": "sha256:324c1dd91376b4307e8a9aadcc0e080ce14cc0c2fd5778b02f650d553234bd57"
+  },
+  "outcome": "incomplete",
+  "period": {
+    "end": "2026-03-02T08:10:00+01:00",
+    "start": "2026-03-02T08:05:00+01:00"
+  },
+  "reasons": [
+    "event_refused"
+  ],
+  "record": "numbered-monitor-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "AccessIsAudited",
+    "digest": "sha256:b470a10f7595e5c84c7f172b672e739ffd47f2b29dd5223594e7b80ae765ce60",
+    "identity": "access-logging",
+    "request_digest": "sha256:ee86968c5cf2aa6bb86b3b08b8dbbd9dc036ad913d034f228b5fd612156635ca"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-records",
+  "span": {
+    "closed": "2026-03-02T08:10:00+01:00",
+    "first_sequence": 44,
+    "last_sequence": 46,
+    "opened": "2026-03-02T08:05:00+01:00"
+  },
+  "subjects": {
+    "expected": 1,
+    "seen": 1
+  },
+  "violations": {
+    "count": 0,
+    "positions": []
+  },
+  "watched": {
+    "count": 1,
+    "first": "2026-03-02T08:06:30+01:00",
+    "last": "2026-03-02T08:06:30+01:00",
+    "unclassified": 0
+  },
+  "windows": 1
+}
+
+== access refused-empty-close
+exit: Some(1)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: incomplete: event_refused
+  reasons: event_refused
+  period: 2026-03-02T08:00:00+01:00 to 2026-03-02T08:05:00+01:00
+  covered until 2026-03-02T08:05:00+01:00
+  windows: 1
+  events received: 2 of 2 stated
+  subject events received: 1 of 1 stated
+  events that the rule had to check: 1
+  gaps: 0
+  violations: 0
+  rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+  refused lines: 1
+    line 4: the line is no numbered-monitor-event/v1
+  lost in the suite: no session judged every event from 2026-03-02T08:00:00+01:00 to 2026-03-02T08:05:00+01:00
+-- stderr
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "f672472759e6a3bd239173696f744abe396baf52a624975cc8c113c2aa9ba03b",
+        "session_outcome": "incomplete"
+      },
+      "outcome": "skip",
+      "symbol": "fsl-monitor-session:ward-records:AccessIsAudited",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T08:05:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 2,
+    "seen": 2
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 0,
+    "ranges": []
+  },
+  "lines": {
+    "count": 4,
+    "digest": "sha256:a313f234bcf543d6da8f66860717879faf9a89bb95aeb7efa3b90919cd5133dd"
+  },
+  "outcome": "incomplete",
+  "period": {
+    "end": "2026-03-02T08:05:00+01:00",
+    "start": "2026-03-02T08:00:00+01:00"
+  },
+  "reasons": [
+    "event_refused"
+  ],
+  "record": "numbered-monitor-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "AccessIsAudited",
+    "digest": "sha256:b470a10f7595e5c84c7f172b672e739ffd47f2b29dd5223594e7b80ae765ce60",
+    "identity": "access-logging",
+    "request_digest": "sha256:ee86968c5cf2aa6bb86b3b08b8dbbd9dc036ad913d034f228b5fd612156635ca"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-records",
+  "span": {
+    "closed": "2026-03-02T08:05:00+01:00",
+    "first_sequence": 41,
+    "last_sequence": 43,
+    "opened": "2026-03-02T08:00:00+01:00"
+  },
+  "subjects": {
+    "expected": 1,
+    "seen": 1
+  },
+  "violations": {
+    "count": 0,
+    "positions": []
+  },
+  "watched": {
+    "count": 1,
+    "first": "2026-03-02T08:01:12.250+01:00",
+    "last": "2026-03-02T08:01:12.250+01:00",
+    "unclassified": 0
+  },
+  "windows": 1
+}
+
+== access other-source
+exit: Some(1)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: incomplete: sequence_gap, event_refused
+  reasons: sequence_gap, event_refused
+  period: 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+  covered until 2026-03-02T08:05:00+01:00
+  windows: 2
+  events received: 3 of 4 stated
+  subject events received: 1 of 2 stated
+  events that the rule had to check: 1
+  gaps: 1
+  violations: 0
+  rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+  refused lines: 1
+    line 4: the event names another source
+  lost in the suite: no session judged every event from 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+-- stderr
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "f0da41c8f6738f99eb38e0a1502ae90e8be786f08e6737ffd319a4e9f4d412f2",
+        "session_outcome": "incomplete"
+      },
+      "outcome": "skip",
+      "symbol": "fsl-monitor-session:ward-records:AccessIsAudited",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T08:05:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 4,
+    "seen": 3
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 1,
+    "ranges": [
+      {
+        "first": 44,
+        "last": 44
+      }
+    ]
+  },
+  "lines": {
+    "count": 6,
+    "digest": "sha256:39f9ac499cfe0467f5b814d2c8e8a52df1c2e015efa9751e960dcea2732a07c7"
+  },
+  "outcome": "incomplete",
+  "period": {
+    "end": "2026-03-02T08:10:00+01:00",
+    "start": "2026-03-02T08:00:00+01:00"
+  },
+  "reasons": [
+    "sequence_gap",
+    "event_refused"
+  ],
+  "record": "numbered-monitor-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "AccessIsAudited",
+    "digest": "sha256:b470a10f7595e5c84c7f172b672e739ffd47f2b29dd5223594e7b80ae765ce60",
+    "identity": "access-logging",
+    "request_digest": "sha256:ee86968c5cf2aa6bb86b3b08b8dbbd9dc036ad913d034f228b5fd612156635ca"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-records",
+  "span": {
+    "closed": "2026-03-02T08:10:00+01:00",
+    "first_sequence": 41,
+    "last_sequence": 46,
+    "opened": "2026-03-02T08:00:00+01:00"
+  },
+  "subjects": {
+    "expected": 2,
+    "seen": 1
+  },
+  "violations": {
+    "count": 0,
+    "positions": []
+  },
+  "watched": {
+    "count": 1,
+    "first": "2026-03-02T08:01:12.250+01:00",
+    "last": "2026-03-02T08:01:12.250+01:00",
+    "unclassified": 0
+  },
+  "windows": 2
+}
+
+== access wrong-access-count
+exit: Some(1)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: incomplete: window_mismatch
+  reasons: window_mismatch
+  period: 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+  covered until 2026-03-02T08:05:00+01:00
+  windows: 2
+  events received: 4 of 4 stated
+  subject events received: 2 of 3 stated
+  events that the rule had to check: 2
+  gaps: 0
+  violations: 0
+  rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+  access events: window close 46 states 2, received 1 (1 such windows in all)
+  lost in the suite: no session judged every event from 2026-03-02T08:05:00+01:00 to 2026-03-02T08:10:00+01:00
+-- stderr
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "0fd2353be47066716b98ee60ab3168cb93f169496279fbcc4ea97689cdf66b61",
+        "session_outcome": "incomplete"
+      },
+      "outcome": "skip",
+      "symbol": "fsl-monitor-session:ward-records:AccessIsAudited",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T08:05:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 4,
+    "seen": 4
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 0,
+    "ranges": []
+  },
+  "lines": {
+    "count": 6,
+    "digest": "sha256:3c9fa8a6351f563b1c11bceacb60f0dbd9855b65011b46b377f61f00e0795362"
+  },
+  "outcome": "incomplete",
+  "period": {
+    "end": "2026-03-02T08:10:00+01:00",
+    "start": "2026-03-02T08:00:00+01:00"
+  },
+  "reasons": [
+    "window_mismatch"
+  ],
+  "record": "numbered-monitor-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "AccessIsAudited",
+    "digest": "sha256:b470a10f7595e5c84c7f172b672e739ffd47f2b29dd5223594e7b80ae765ce60",
+    "identity": "access-logging",
+    "request_digest": "sha256:ee86968c5cf2aa6bb86b3b08b8dbbd9dc036ad913d034f228b5fd612156635ca"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-records",
+  "span": {
+    "closed": "2026-03-02T08:10:00+01:00",
+    "first_sequence": 41,
+    "last_sequence": 46,
+    "opened": "2026-03-02T08:00:00+01:00"
+  },
+  "subjects": {
+    "expected": 3,
+    "seen": 2
+  },
+  "violations": {
+    "count": 0,
+    "positions": []
+  },
+  "watched": {
+    "count": 2,
+    "first": "2026-03-02T08:01:12.250+01:00",
+    "last": "2026-03-02T08:06:30+01:00",
+    "unclassified": 0
+  },
+  "windows": 2
+}
+
+== access conflict-after-close
+exit: Some(1)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: incomplete: sequence_conflict
+  reasons: sequence_conflict
+  period: 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+  covered until 2026-03-02T08:10:00+01:00
+  windows: 2
+  events received: 4 of 4 stated
+  subject events received: 2 of 2 stated
+  events that the rule had to check: 2
+  gaps: 0
+  violations: 0
+  rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+  lost in the suite: no session judged every event from 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+-- stderr
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "648f6232045ca4419a76b56f094059948e13904a176b3a34bec49c0986ee1048",
+        "session_outcome": "incomplete"
+      },
+      "outcome": "skip",
+      "symbol": "fsl-monitor-session:ward-records:AccessIsAudited",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T08:10:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 4,
+    "seen": 4
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 0,
+    "ranges": []
+  },
+  "lines": {
+    "count": 7,
+    "digest": "sha256:f3fea61b10d6e31018e2698a79617ea9ab0423b1ce69f6beedf450c69608c8be"
+  },
+  "outcome": "incomplete",
+  "period": {
+    "end": "2026-03-02T08:10:00+01:00",
+    "start": "2026-03-02T08:00:00+01:00"
+  },
+  "reasons": [
+    "sequence_conflict"
+  ],
+  "record": "numbered-monitor-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "AccessIsAudited",
+    "digest": "sha256:b470a10f7595e5c84c7f172b672e739ffd47f2b29dd5223594e7b80ae765ce60",
+    "identity": "access-logging",
+    "request_digest": "sha256:ee86968c5cf2aa6bb86b3b08b8dbbd9dc036ad913d034f228b5fd612156635ca"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-records",
+  "span": {
+    "closed": "2026-03-02T08:10:00+01:00",
+    "first_sequence": 41,
+    "last_sequence": 46,
+    "opened": "2026-03-02T08:00:00+01:00"
+  },
+  "subjects": {
+    "expected": 2,
+    "seen": 2
+  },
+  "violations": {
+    "count": 0,
+    "positions": []
+  },
+  "watched": {
+    "count": 2,
+    "first": "2026-03-02T08:01:12.250+01:00",
+    "last": "2026-03-02T08:06:30+01:00",
+    "unclassified": 0
+  },
+  "windows": 2
+}
+
+== access skipped-number
+exit: Some(1)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: incomplete: sequence_gap, window_mismatch
+  reasons: sequence_gap, window_mismatch
+  period: 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+  covered until 2026-03-02T08:05:00+01:00
+  windows: 2
+  events received: 4 of 4 stated
+  subject events received: 2 of 2 stated
+  events that the rule had to check: 2
+  gaps: 1
+  violations: 0
+  rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+  lost in the suite: no session judged every event from 2026-03-02T08:05:00+01:00 to 2026-03-02T08:10:00+01:00
+-- stderr
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "fe3a1b16843b7668b3ae1b4cad4c925c6bb8125d759ceef43764e1c6c78b00e6",
+        "session_outcome": "incomplete"
+      },
+      "outcome": "skip",
+      "symbol": "fsl-monitor-session:ward-records:AccessIsAudited",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T08:05:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 4,
+    "seen": 4
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 1,
+    "ranges": [
+      {
+        "first": 44,
+        "last": 44
+      }
+    ]
+  },
+  "lines": {
+    "count": 6,
+    "digest": "sha256:592d2fbb2d926338d11f4930d378e09727d4bc2584197805d339b717278aec9e"
+  },
+  "outcome": "incomplete",
+  "period": {
+    "end": "2026-03-02T08:10:00+01:00",
+    "start": "2026-03-02T08:00:00+01:00"
+  },
+  "reasons": [
+    "sequence_gap",
+    "window_mismatch"
+  ],
+  "record": "numbered-monitor-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "AccessIsAudited",
+    "digest": "sha256:b470a10f7595e5c84c7f172b672e739ffd47f2b29dd5223594e7b80ae765ce60",
+    "identity": "access-logging",
+    "request_digest": "sha256:ee86968c5cf2aa6bb86b3b08b8dbbd9dc036ad913d034f228b5fd612156635ca"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-records",
+  "span": {
+    "closed": "2026-03-02T08:10:00+01:00",
+    "first_sequence": 41,
+    "last_sequence": 47,
+    "opened": "2026-03-02T08:00:00+01:00"
+  },
+  "subjects": {
+    "expected": 2,
+    "seen": 2
+  },
+  "violations": {
+    "count": 0,
+    "positions": []
+  },
+  "watched": {
+    "count": 2,
+    "first": "2026-03-02T08:01:12.250+01:00",
+    "last": "2026-03-02T08:06:30+01:00",
+    "unclassified": 0
+  },
+  "windows": 2
+}
+
+== access impossible-count
+exit: Some(1)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: incomplete: window_mismatch
+  reasons: window_mismatch
+  period: 2026-03-02T08:00:00+01:00 to 2026-03-02T08:05:00+01:00
+  no covered period
+  windows: 1
+  events received: 0 of 0 stated
+  subject events received: 0 of 0 stated
+  events that the rule had to check: 0
+  gaps: 0
+  violations: 0
+  rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+  lost in the suite: no session judged every event from 2026-03-02T08:00:00+01:00 to 2026-03-02T08:05:00+01:00
+-- stderr
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "0c0374d10f82f58858383478cb20ea30a96f531e0903b6a67b4da03647f6b0f0",
+        "session_outcome": "incomplete"
+      },
+      "outcome": "skip",
+      "symbol": "fsl-monitor-session:ward-records:AccessIsAudited",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T08:00:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 0,
+    "seen": 0
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 0,
+    "ranges": []
+  },
+  "lines": {
+    "count": 1,
+    "digest": "sha256:52691ac854ed97f734173c8693bbb036cf27448ede16a21bfe0e2c060a7afb7f"
+  },
+  "outcome": "incomplete",
+  "period": {
+    "end": "2026-03-02T08:05:00+01:00",
+    "start": "2026-03-02T08:00:00+01:00"
+  },
+  "reasons": [
+    "window_mismatch"
+  ],
+  "record": "numbered-monitor-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "AccessIsAudited",
+    "digest": "sha256:b470a10f7595e5c84c7f172b672e739ffd47f2b29dd5223594e7b80ae765ce60",
+    "identity": "access-logging",
+    "request_digest": "sha256:ee86968c5cf2aa6bb86b3b08b8dbbd9dc036ad913d034f228b5fd612156635ca"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-records",
+  "span": {
+    "closed": "2026-03-02T08:05:00+01:00",
+    "first_sequence": 1,
+    "last_sequence": 1,
+    "opened": "2026-03-02T08:00:00+01:00"
+  },
+  "subjects": {
+    "expected": 0,
+    "seen": 0
+  },
+  "violations": {
+    "count": 0,
+    "positions": []
+  },
+  "watched": {
+    "count": 0,
+    "unclassified": 0
+  },
+  "windows": 1
+}
+
+== access close-before-opened
+exit: Some(1)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: incomplete: window_mismatch
+  reasons: window_mismatch
+  period: 2026-03-02T08:00:00+01:00 to 2026-03-02T08:04:00+01:00
+  covered until 2026-03-02T08:05:00+01:00
+  windows: 2
+  events received: 4 of 4 stated
+  subject events received: 2 of 2 stated
+  events that the rule had to check: 2
+  gaps: 0
+  violations: 0
+  rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+-- stderr
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "7744070fd9e323c7e94a70d7933f30268612dd15d3f7b5566d60e405a43141bb",
+        "session_outcome": "incomplete"
+      },
+      "outcome": "skip",
+      "symbol": "fsl-monitor-session:ward-records:AccessIsAudited",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T08:05:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 4,
+    "seen": 4
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 0,
+    "ranges": []
+  },
+  "lines": {
+    "count": 6,
+    "digest": "sha256:3f06acaeff8732c6e454c35128670ad9ea08f2be0c498f74e2488f26289f7a5f"
+  },
+  "outcome": "incomplete",
+  "period": {
+    "end": "2026-03-02T08:04:00+01:00",
+    "start": "2026-03-02T08:00:00+01:00"
+  },
+  "reasons": [
+    "window_mismatch"
+  ],
+  "record": "numbered-monitor-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "AccessIsAudited",
+    "digest": "sha256:b470a10f7595e5c84c7f172b672e739ffd47f2b29dd5223594e7b80ae765ce60",
+    "identity": "access-logging",
+    "request_digest": "sha256:ee86968c5cf2aa6bb86b3b08b8dbbd9dc036ad913d034f228b5fd612156635ca"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-records",
+  "span": {
+    "closed": "2026-03-02T08:04:00+01:00",
+    "first_sequence": 41,
+    "last_sequence": 46,
+    "opened": "2026-03-02T08:00:00+01:00"
+  },
+  "subjects": {
+    "expected": 2,
+    "seen": 2
+  },
+  "violations": {
+    "count": 0,
+    "positions": []
+  },
+  "watched": {
+    "count": 2,
+    "first": "2026-03-02T08:01:12.250+01:00",
+    "last": "2026-03-02T08:03:30+01:00",
+    "unclassified": 0
+  },
+  "windows": 2
+}
+
+== access understated-count
+exit: Some(1)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: incomplete: window_mismatch
+  reasons: window_mismatch
+  period: 2026-03-02T08:00:00+01:00 to 2026-03-02T08:05:00+01:00
+  no covered period
+  windows: 1
+  events received: 1 of 1 stated
+  subject events received: 0 of 0 stated
+  events that the rule had to check: 0
+  gaps: 0
+  violations: 0
+  rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+  lost in the suite: no session judged every event from 2026-03-02T08:00:00+01:00 to 2026-03-02T08:05:00+01:00
+-- stderr
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "526a13b83d76d30df8d5b2c4da1a1f641dd2e9e7e0d1cdfbb625b096be819ebd",
+        "session_outcome": "incomplete"
+      },
+      "outcome": "skip",
+      "symbol": "fsl-monitor-session:ward-records:AccessIsAudited",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T08:00:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 1,
+    "seen": 1
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 0,
+    "ranges": []
+  },
+  "lines": {
+    "count": 3,
+    "digest": "sha256:d22baeb0b16da619820fc5dcaaf40f14da5e7afa2aff6bf2d85d7504f7cc0696"
+  },
+  "outcome": "incomplete",
+  "period": {
+    "end": "2026-03-02T08:05:00+01:00",
+    "start": "2026-03-02T08:00:00+01:00"
+  },
+  "reasons": [
+    "window_mismatch"
+  ],
+  "record": "numbered-monitor-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "AccessIsAudited",
+    "digest": "sha256:b470a10f7595e5c84c7f172b672e739ffd47f2b29dd5223594e7b80ae765ce60",
+    "identity": "access-logging",
+    "request_digest": "sha256:ee86968c5cf2aa6bb86b3b08b8dbbd9dc036ad913d034f228b5fd612156635ca"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-records",
+  "span": {
+    "closed": "2026-03-02T08:05:00+01:00",
+    "first_sequence": 42,
+    "last_sequence": 43,
+    "opened": "2026-03-02T08:00:00+01:00"
+  },
+  "subjects": {
+    "expected": 0,
+    "seen": 0
+  },
+  "violations": {
+    "count": 0,
+    "positions": []
+  },
+  "watched": {
+    "count": 0,
+    "unclassified": 0
+  },
+  "windows": 1
+}
+
+== access oversized-count
+exit: Some(1)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: incomplete: window_mismatch
+  reasons: window_mismatch
+  period: 2026-03-02T08:00:00+01:00 to 2026-03-02T08:05:00+01:00
+  no covered period
+  windows: 1
+  events received: 0 of 0 stated
+  subject events received: 0 of 0 stated
+  events that the rule had to check: 0
+  gaps: 0
+  violations: 0
+  rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+  lost in the suite: no session judged every event from 2026-03-02T08:00:00+01:00 to 2026-03-02T08:05:00+01:00
+-- stderr
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "8cd368cef5dc091603372b99928f42e6eb6fab6796ed67cd5d8f691222bf388d",
+        "session_outcome": "incomplete"
+      },
+      "outcome": "skip",
+      "symbol": "fsl-monitor-session:ward-records:AccessIsAudited",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T08:00:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 0,
+    "seen": 0
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 0,
+    "ranges": []
+  },
+  "lines": {
+    "count": 3,
+    "digest": "sha256:8863f11b1364596bd7079817e21893aaf4f5b50ab08c722233759bd6022fe8ba"
+  },
+  "outcome": "incomplete",
+  "period": {
+    "end": "2026-03-02T08:05:00+01:00",
+    "start": "2026-03-02T08:00:00+01:00"
+  },
+  "reasons": [
+    "window_mismatch"
+  ],
+  "record": "numbered-monitor-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "AccessIsAudited",
+    "digest": "sha256:b470a10f7595e5c84c7f172b672e739ffd47f2b29dd5223594e7b80ae765ce60",
+    "identity": "access-logging",
+    "request_digest": "sha256:ee86968c5cf2aa6bb86b3b08b8dbbd9dc036ad913d034f228b5fd612156635ca"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-records",
+  "span": {
+    "closed": "2026-03-02T08:05:00+01:00",
+    "first_sequence": 1,
+    "last_sequence": 3,
+    "opened": "2026-03-02T08:00:00+01:00"
+  },
+  "subjects": {
+    "expected": 0,
+    "seen": 0
+  },
+  "violations": {
+    "count": 0,
+    "positions": []
+  },
+  "watched": {
+    "count": 0,
+    "unclassified": 0
+  },
+  "windows": 1
+}
+
+== access count-over-earlier-close
+exit: Some(1)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: incomplete: window_mismatch
+  reasons: window_mismatch
+  period: 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+  covered until 2026-03-02T08:05:00+01:00
+  windows: 2
+  events received: 2 of 2 stated
+  subject events received: 1 of 1 stated
+  events that the rule had to check: 1
+  gaps: 0
+  violations: 0
+  rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+  lost in the suite: no session judged every event from 2026-03-02T08:05:00+01:00 to 2026-03-02T08:10:00+01:00
+-- stderr
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "53f85d6aef603e4ba3e1414d9ae36afa0ce54700bc6c315f966a8c27da934868",
+        "session_outcome": "incomplete"
+      },
+      "outcome": "skip",
+      "symbol": "fsl-monitor-session:ward-records:AccessIsAudited",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T08:05:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 2,
+    "seen": 2
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 0,
+    "ranges": []
+  },
+  "lines": {
+    "count": 6,
+    "digest": "sha256:847093801df13c2bc8fcf9e63c14aeb0e41c0e0a222911502188700905ca7f8d"
+  },
+  "outcome": "incomplete",
+  "period": {
+    "end": "2026-03-02T08:10:00+01:00",
+    "start": "2026-03-02T08:00:00+01:00"
+  },
+  "reasons": [
+    "window_mismatch"
+  ],
+  "record": "numbered-monitor-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "AccessIsAudited",
+    "digest": "sha256:b470a10f7595e5c84c7f172b672e739ffd47f2b29dd5223594e7b80ae765ce60",
+    "identity": "access-logging",
+    "request_digest": "sha256:ee86968c5cf2aa6bb86b3b08b8dbbd9dc036ad913d034f228b5fd612156635ca"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-records",
+  "span": {
+    "closed": "2026-03-02T08:10:00+01:00",
+    "first_sequence": 41,
+    "last_sequence": 46,
+    "opened": "2026-03-02T08:00:00+01:00"
+  },
+  "subjects": {
+    "expected": 1,
+    "seen": 1
+  },
+  "violations": {
+    "count": 0,
+    "positions": []
+  },
+  "watched": {
+    "count": 1,
+    "first": "2026-03-02T08:01:12.250+01:00",
+    "last": "2026-03-02T08:01:12.250+01:00",
+    "unclassified": 0
+  },
+  "windows": 2
+}
+
+== access restart-inside-window
+exit: Some(1)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: incomplete: window_mismatch
+  reasons: window_mismatch
+  period: 2026-03-02T08:03:00+01:00 to 2026-03-02T08:05:00+01:00
+  no covered period
+  windows: 1
+  events received: 2 of 2 stated
+  subject events received: 1 of 1 stated
+  events that the rule had to check: 1
+  gaps: 0
+  violations: 0
+  rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+  lost in the suite: no session judged every event from 2026-03-02T08:03:00+01:00 to 2026-03-02T08:05:00+01:00
+-- stderr
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "65bf5720c4b36ce69a817e044b3a095f8dfcb37e5664c5cd8ebb420e907e45ad",
+        "session_outcome": "incomplete"
+      },
+      "outcome": "skip",
+      "symbol": "fsl-monitor-session:ward-records:AccessIsAudited",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T08:03:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 2,
+    "seen": 2
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 0,
+    "ranges": []
+  },
+  "lines": {
+    "count": 4,
+    "digest": "sha256:0aeab3d96f231280d0843abd9e6f6553ac1aacbe6365a64332f50659e6b28551"
+  },
+  "outcome": "incomplete",
+  "period": {
+    "end": "2026-03-02T08:05:00+01:00",
+    "start": "2026-03-02T08:03:00+01:00"
+  },
+  "reasons": [
+    "window_mismatch"
+  ],
+  "record": "numbered-monitor-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "AccessIsAudited",
+    "digest": "sha256:b470a10f7595e5c84c7f172b672e739ffd47f2b29dd5223594e7b80ae765ce60",
+    "identity": "access-logging",
+    "request_digest": "sha256:ee86968c5cf2aa6bb86b3b08b8dbbd9dc036ad913d034f228b5fd612156635ca"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-records",
+  "span": {
+    "closed": "2026-03-02T08:05:00+01:00",
+    "first_sequence": 42,
+    "last_sequence": 44,
+    "opened": "2026-03-02T08:03:00+01:00"
+  },
+  "subjects": {
+    "expected": 1,
+    "seen": 1
+  },
+  "violations": {
+    "count": 0,
+    "positions": []
+  },
+  "watched": {
+    "count": 1,
+    "first": "2026-03-02T08:04:00+01:00",
+    "last": "2026-03-02T08:04:00+01:00",
+    "unclassified": 0
+  },
+  "windows": 1
+}
+
+== access restart-between-windows
+exit: Some(1)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: incomplete: window_mismatch
+  reasons: window_mismatch
+  period: 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+  covered until 2026-03-02T08:05:00+01:00
+  windows: 2
+  events received: 4 of 4 stated
+  subject events received: 2 of 2 stated
+  events that the rule had to check: 2
+  gaps: 0
+  violations: 0
+  rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+  lost in the suite: no session judged every event from 2026-03-02T08:05:00+01:00 to 2026-03-02T08:10:00+01:00
+-- stderr
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "a2a1e9a3a79baec695a8ba086e8ecc6bb2637ee1f77bd52764138740ab89546d",
+        "session_outcome": "incomplete"
+      },
+      "outcome": "skip",
+      "symbol": "fsl-monitor-session:ward-records:AccessIsAudited",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T08:05:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 4,
+    "seen": 4
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 0,
+    "ranges": []
+  },
+  "lines": {
+    "count": 6,
+    "digest": "sha256:4a8730305f7afbb7e471a360ce03e26bbb8de463362ab70d9031f4cd77cce33e"
+  },
+  "outcome": "incomplete",
+  "period": {
+    "end": "2026-03-02T08:10:00+01:00",
+    "start": "2026-03-02T08:00:00+01:00"
+  },
+  "reasons": [
+    "window_mismatch"
+  ],
+  "record": "numbered-monitor-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "AccessIsAudited",
+    "digest": "sha256:b470a10f7595e5c84c7f172b672e739ffd47f2b29dd5223594e7b80ae765ce60",
+    "identity": "access-logging",
+    "request_digest": "sha256:ee86968c5cf2aa6bb86b3b08b8dbbd9dc036ad913d034f228b5fd612156635ca"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-records",
+  "span": {
+    "closed": "2026-03-02T08:10:00+01:00",
+    "first_sequence": 41,
+    "last_sequence": 46,
+    "opened": "2026-03-02T08:00:00+01:00"
+  },
+  "subjects": {
+    "expected": 2,
+    "seen": 2
+  },
+  "violations": {
+    "count": 0,
+    "positions": []
+  },
+  "watched": {
+    "count": 2,
+    "first": "2026-03-02T08:01:12.250+01:00",
+    "last": "2026-03-02T08:06:30+01:00",
+    "unclassified": 0
+  },
+  "windows": 2
+}
+
+== access restart-with-jump
+exit: Some(1)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: incomplete: sequence_gap, window_mismatch
+  reasons: sequence_gap, window_mismatch
+  period: 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+  covered until 2026-03-02T08:05:00+01:00
+  windows: 2
+  events received: 4 of 4 stated
+  subject events received: 2 of 2 stated
+  events that the rule had to check: 2
+  gaps: 1
+  violations: 0
+  rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+  lost in the suite: no session judged every event from 2026-03-02T08:05:00+01:00 to 2026-03-02T08:10:00+01:00
+-- stderr
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "b37bfcba5bcf7fd013bc095c3175d3e17b4c1f00fe89757c487432477e812a91",
+        "session_outcome": "incomplete"
+      },
+      "outcome": "skip",
+      "symbol": "fsl-monitor-session:ward-records:AccessIsAudited",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T08:05:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 4,
+    "seen": 4
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 1,
+    "ranges": [
+      {
+        "first": 44,
+        "last": 1043
+      }
+    ]
+  },
+  "lines": {
+    "count": 6,
+    "digest": "sha256:8980800ad6264674daaba6a91f92a7d275564851a5d6c4e9875ba6df706be1a6"
+  },
+  "outcome": "incomplete",
+  "period": {
+    "end": "2026-03-02T08:10:00+01:00",
+    "start": "2026-03-02T08:00:00+01:00"
+  },
+  "reasons": [
+    "sequence_gap",
+    "window_mismatch"
+  ],
+  "record": "numbered-monitor-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "AccessIsAudited",
+    "digest": "sha256:b470a10f7595e5c84c7f172b672e739ffd47f2b29dd5223594e7b80ae765ce60",
+    "identity": "access-logging",
+    "request_digest": "sha256:ee86968c5cf2aa6bb86b3b08b8dbbd9dc036ad913d034f228b5fd612156635ca"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-records",
+  "span": {
+    "closed": "2026-03-02T08:10:00+01:00",
+    "first_sequence": 41,
+    "last_sequence": 1046,
+    "opened": "2026-03-02T08:00:00+01:00"
+  },
+  "subjects": {
+    "expected": 2,
+    "seen": 2
+  },
+  "violations": {
+    "count": 0,
+    "positions": []
+  },
+  "watched": {
+    "count": 2,
+    "first": "2026-03-02T08:01:12.250+01:00",
+    "last": "2026-03-02T08:06:30+01:00",
+    "unclassified": 0
+  },
+  "windows": 2
+}
+
+== access violation-after-lost-close
+exit: Some(1)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: violation
+  reasons: rule_violated, sequence_gap, window_mismatch
+  period: 2026-03-02T07:55:00+01:00 to 2026-03-02T08:10:00+01:00
+  covered until 2026-03-02T08:00:00+01:00
+  windows: 2
+  events received: 2 of 2 stated
+  subject events received: 1 of 1 stated
+  events that the rule had to check: 1
+  gaps: 1
+  violations: 1
+  rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+  lost in the suite: no session judged every event from 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+-- stderr
+violation: window close 46, event 44
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "be7a3de85c3cef43e92dd0623f3b1c76e7969953762843b7a3397bcdfdda8136",
+        "session_outcome": "violation"
+      },
+      "outcome": "fail",
+      "symbol": "fsl-monitor-session:ward-records:AccessIsAudited@<clock>",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T08:00:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 2,
+    "seen": 2
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 1,
+    "ranges": [
+      {
+        "first": 43,
+        "last": 43
+      }
+    ]
+  },
+  "lines": {
+    "count": 6,
+    "digest": "sha256:d93a6fb819d09ecb2acd2073d02276682bb450aabb2809bb5592567a7c305015"
+  },
+  "outcome": "violation",
+  "period": {
+    "end": "2026-03-02T08:10:00+01:00",
+    "start": "2026-03-02T07:55:00+01:00"
+  },
+  "reasons": [
+    "rule_violated",
+    "sequence_gap",
+    "window_mismatch"
+  ],
+  "record": "numbered-monitor-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "AccessIsAudited",
+    "digest": "sha256:b470a10f7595e5c84c7f172b672e739ffd47f2b29dd5223594e7b80ae765ce60",
+    "identity": "access-logging",
+    "request_digest": "sha256:ee86968c5cf2aa6bb86b3b08b8dbbd9dc036ad913d034f228b5fd612156635ca"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-records",
+  "span": {
+    "closed": "2026-03-02T08:10:00+01:00",
+    "first_sequence": 40,
+    "last_sequence": 46,
+    "opened": "2026-03-02T07:55:00+01:00"
+  },
+  "subjects": {
+    "expected": 1,
+    "seen": 1
+  },
+  "violations": {
+    "count": 1,
+    "positions": [
+      {
+        "event_sequence": 44,
+        "window_sequence": 46
+      }
+    ]
+  },
+  "watched": {
+    "count": 1,
+    "first": "2026-03-02T08:06:30+01:00",
+    "last": "2026-03-02T08:06:30+01:00",
+    "unclassified": 0
+  },
+  "windows": 2
+}
+
+== access violation-after-restart
+exit: Some(1)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: violation
+  reasons: rule_violated, window_mismatch
+  period: 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+  covered until 2026-03-02T08:05:00+01:00
+  windows: 2
+  events received: 4 of 4 stated
+  subject events received: 2 of 2 stated
+  events that the rule had to check: 2
+  gaps: 0
+  violations: 1
+  rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+  lost in the suite: no session judged every event from 2026-03-02T08:05:00+01:00 to 2026-03-02T08:10:00+01:00
+-- stderr
+violation: window close 46, event 44
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "c5c06e1731c706c981ae55874ef4cc3f6155b47dc88f703d28faed431414bd70",
+        "session_outcome": "violation"
+      },
+      "outcome": "fail",
+      "symbol": "fsl-monitor-session:ward-records:AccessIsAudited@<clock>",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T08:05:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 4,
+    "seen": 4
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 0,
+    "ranges": []
+  },
+  "lines": {
+    "count": 6,
+    "digest": "sha256:69f9704d5fa73a3c26b6bb625ce3457413cc05deb888f42c9d42072fe8f65924"
+  },
+  "outcome": "violation",
+  "period": {
+    "end": "2026-03-02T08:10:00+01:00",
+    "start": "2026-03-02T08:00:00+01:00"
+  },
+  "reasons": [
+    "rule_violated",
+    "window_mismatch"
+  ],
+  "record": "numbered-monitor-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "AccessIsAudited",
+    "digest": "sha256:b470a10f7595e5c84c7f172b672e739ffd47f2b29dd5223594e7b80ae765ce60",
+    "identity": "access-logging",
+    "request_digest": "sha256:ee86968c5cf2aa6bb86b3b08b8dbbd9dc036ad913d034f228b5fd612156635ca"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-records",
+  "span": {
+    "closed": "2026-03-02T08:10:00+01:00",
+    "first_sequence": 41,
+    "last_sequence": 46,
+    "opened": "2026-03-02T08:00:00+01:00"
+  },
+  "subjects": {
+    "expected": 2,
+    "seen": 2
+  },
+  "violations": {
+    "count": 1,
+    "positions": [
+      {
+        "event_sequence": 44,
+        "window_sequence": 46
+      }
+    ]
+  },
+  "watched": {
+    "count": 2,
+    "first": "2026-03-02T08:01:12.250+01:00",
+    "last": "2026-03-02T08:06:30+01:00",
+    "unclassified": 0
+  },
+  "windows": 2
+}
+
+== access silent-asked
+exit: Some(1)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: incomplete: no_window
+  reasons: no_window
+  period: 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+  no covered period
+  windows: 0
+  events received: 0 of 0 stated
+  subject events received: 0 of 0 stated
+  events that the rule had to check: 0
+  gaps: 0
+  violations: 0
+  rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+  lost in the suite: no session judged every event from 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+-- stderr
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "d1e612c1793054570578e781a5683796069526bf0d8c00a11b6021be7eee5ea6",
+        "session_outcome": "incomplete"
+      },
+      "outcome": "skip",
+      "symbol": "fsl-monitor-session:ward-records:AccessIsAudited",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T08:00:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 0,
+    "seen": 0
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 0,
+    "ranges": []
+  },
+  "lines": {
+    "count": 0,
+    "digest": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "outcome": "incomplete",
+  "period": {
+    "end": "2026-03-02T08:10:00+01:00",
+    "start": "2026-03-02T08:00:00+01:00"
+  },
+  "reasons": [
+    "no_window"
+  ],
+  "record": "numbered-monitor-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "AccessIsAudited",
+    "digest": "sha256:b470a10f7595e5c84c7f172b672e739ffd47f2b29dd5223594e7b80ae765ce60",
+    "identity": "access-logging",
+    "request_digest": "sha256:ee86968c5cf2aa6bb86b3b08b8dbbd9dc036ad913d034f228b5fd612156635ca"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-records",
+  "subjects": {
+    "expected": 0,
+    "seen": 0
+  },
+  "violations": {
+    "count": 0,
+    "positions": []
+  },
+  "watched": {
+    "count": 0,
+    "unclassified": 0
+  },
+  "windows": 0
+}
+
+== access violation-after-period-asked
+exit: Some(0)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: held in every window of this session
+  period: 2026-03-02T08:00:00+01:00 to 2026-03-02T08:05:00+01:00
+  covered until 2026-03-02T08:05:00+01:00
+  windows: 1
+  events received: 2 of 2 stated
+  subject events received: 1 of 1 stated
+  events that the rule had to check: 1
+  gaps: 0
+  violations: 0
+  rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+  the file goes on after the window close that reaches --to; what follows was not judged
+-- stderr
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "494d577a8293b5cc944311f3054ddc537906f0e1450177fda6a5343cb27e4aa4",
+        "session_outcome": "pass"
+      },
+      "outcome": "pass",
+      "symbol": "fsl-monitor-session:ward-records:AccessIsAudited",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T08:05:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 2,
+    "seen": 2
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 0,
+    "ranges": []
+  },
+  "lines": {
+    "count": 3,
+    "digest": "sha256:bc4c90ddabcb531afa9f61330113a0c3eb887c0006bc122369c6ca3f5d0b7847"
+  },
+  "outcome": "pass",
+  "period": {
+    "end": "2026-03-02T08:05:00+01:00",
+    "start": "2026-03-02T08:00:00+01:00"
+  },
+  "reasons": [],
+  "record": "numbered-monitor-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "AccessIsAudited",
+    "digest": "sha256:b470a10f7595e5c84c7f172b672e739ffd47f2b29dd5223594e7b80ae765ce60",
+    "identity": "access-logging",
+    "request_digest": "sha256:ee86968c5cf2aa6bb86b3b08b8dbbd9dc036ad913d034f228b5fd612156635ca"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-records",
+  "span": {
+    "closed": "2026-03-02T08:05:00+01:00",
+    "first_sequence": 41,
+    "last_sequence": 43,
+    "opened": "2026-03-02T08:00:00+01:00"
+  },
+  "subjects": {
+    "expected": 1,
+    "seen": 1
+  },
+  "violations": {
+    "count": 0,
+    "positions": []
+  },
+  "watched": {
+    "count": 1,
+    "first": "2026-03-02T08:01:12.250+01:00",
+    "last": "2026-03-02T08:01:12.250+01:00",
+    "unclassified": 0
+  },
+  "windows": 1
+}
+
+== access complete-asked-exactly
+exit: Some(0)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: held in every window of this session
+  period: 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+  covered until 2026-03-02T08:10:00+01:00
+  windows: 2
+  events received: 4 of 4 stated
+  subject events received: 2 of 2 stated
+  events that the rule had to check: 2
+  gaps: 0
+  violations: 0
+  rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+-- stderr
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "7fb07ba51dcb61ed90ac23e9ad108b33f48f3dc6d88c20d80db65b4635f2ad3c",
+        "session_outcome": "pass"
+      },
+      "outcome": "pass",
+      "symbol": "fsl-monitor-session:ward-records:AccessIsAudited",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T08:10:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 4,
+    "seen": 4
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 0,
+    "ranges": []
+  },
+  "lines": {
+    "count": 6,
+    "digest": "sha256:2b7eae5bed904997a7186ea896ae015677278c8ba98d6b38260830c310f832d8"
+  },
+  "outcome": "pass",
+  "period": {
+    "end": "2026-03-02T08:10:00+01:00",
+    "start": "2026-03-02T08:00:00+01:00"
+  },
+  "reasons": [],
+  "record": "numbered-monitor-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "AccessIsAudited",
+    "digest": "sha256:b470a10f7595e5c84c7f172b672e739ffd47f2b29dd5223594e7b80ae765ce60",
+    "identity": "access-logging",
+    "request_digest": "sha256:ee86968c5cf2aa6bb86b3b08b8dbbd9dc036ad913d034f228b5fd612156635ca"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-records",
+  "span": {
+    "closed": "2026-03-02T08:10:00+01:00",
+    "first_sequence": 41,
+    "last_sequence": 46,
+    "opened": "2026-03-02T08:00:00+01:00"
+  },
+  "subjects": {
+    "expected": 2,
+    "seen": 2
+  },
+  "violations": {
+    "count": 0,
+    "positions": []
+  },
+  "watched": {
+    "count": 2,
+    "first": "2026-03-02T08:01:12.250+01:00",
+    "last": "2026-03-02T08:06:30+01:00",
+    "unclassified": 0
+  },
+  "windows": 2
+}
+
+== access complete-asked-for-less
+exit: Some(0)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: held in every window of this session
+  period: 2026-03-02T08:01:00+01:00 to 2026-03-02T08:09:00+01:00
+  covered until 2026-03-02T08:10:00+01:00
+  windows: 2
+  events received: 4 of 4 stated
+  subject events received: 2 of 2 stated
+  events that the rule had to check: 2
+  gaps: 0
+  violations: 0
+  rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+-- stderr
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "575e8d41f52e9fa2a5c9d30ed7ff8b3f6d15ab07c16778117dd1c89088f01148",
+        "session_outcome": "pass"
+      },
+      "outcome": "pass",
+      "symbol": "fsl-monitor-session:ward-records:AccessIsAudited",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T08:10:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 4,
+    "seen": 4
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 0,
+    "ranges": []
+  },
+  "lines": {
+    "count": 6,
+    "digest": "sha256:2b7eae5bed904997a7186ea896ae015677278c8ba98d6b38260830c310f832d8"
+  },
+  "outcome": "pass",
+  "period": {
+    "end": "2026-03-02T08:09:00+01:00",
+    "start": "2026-03-02T08:01:00+01:00"
+  },
+  "reasons": [],
+  "record": "numbered-monitor-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "AccessIsAudited",
+    "digest": "sha256:b470a10f7595e5c84c7f172b672e739ffd47f2b29dd5223594e7b80ae765ce60",
+    "identity": "access-logging",
+    "request_digest": "sha256:ee86968c5cf2aa6bb86b3b08b8dbbd9dc036ad913d034f228b5fd612156635ca"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-records",
+  "span": {
+    "closed": "2026-03-02T08:10:00+01:00",
+    "first_sequence": 41,
+    "last_sequence": 46,
+    "opened": "2026-03-02T08:00:00+01:00"
+  },
+  "subjects": {
+    "expected": 2,
+    "seen": 2
+  },
+  "violations": {
+    "count": 0,
+    "positions": []
+  },
+  "watched": {
+    "count": 2,
+    "first": "2026-03-02T08:01:12.250+01:00",
+    "last": "2026-03-02T08:06:30+01:00",
+    "unclassified": 0
+  },
+  "windows": 2
+}
+
+== access complete-asked-from-earlier
+exit: Some(1)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: incomplete: stream_cut
+  reasons: stream_cut
+  period: 2026-03-02T07:59:00+01:00 to 2026-03-02T08:10:00+01:00
+  no covered period
+  windows: 2
+  events received: 4 of 4 stated
+  subject events received: 2 of 2 stated
+  events that the rule had to check: 2
+  gaps: 0
+  violations: 0
+  rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+  lost in the suite: no session judged every event from 2026-03-02T07:59:00+01:00 to 2026-03-02T08:10:00+01:00
+-- stderr
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "6ed8e579ac4e0673e043a4e704049c7c1551320738fce8ffdb77e0c932fdb9cb",
+        "session_outcome": "incomplete"
+      },
+      "outcome": "skip",
+      "symbol": "fsl-monitor-session:ward-records:AccessIsAudited",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T07:59:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 4,
+    "seen": 4
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 0,
+    "ranges": []
+  },
+  "lines": {
+    "count": 6,
+    "digest": "sha256:2b7eae5bed904997a7186ea896ae015677278c8ba98d6b38260830c310f832d8"
+  },
+  "outcome": "incomplete",
+  "period": {
+    "end": "2026-03-02T08:10:00+01:00",
+    "start": "2026-03-02T07:59:00+01:00"
+  },
+  "reasons": [
+    "stream_cut"
+  ],
+  "record": "numbered-monitor-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "AccessIsAudited",
+    "digest": "sha256:b470a10f7595e5c84c7f172b672e739ffd47f2b29dd5223594e7b80ae765ce60",
+    "identity": "access-logging",
+    "request_digest": "sha256:ee86968c5cf2aa6bb86b3b08b8dbbd9dc036ad913d034f228b5fd612156635ca"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-records",
+  "span": {
+    "closed": "2026-03-02T08:10:00+01:00",
+    "first_sequence": 41,
+    "last_sequence": 46,
+    "opened": "2026-03-02T08:00:00+01:00"
+  },
+  "subjects": {
+    "expected": 2,
+    "seen": 2
+  },
+  "violations": {
+    "count": 0,
+    "positions": []
+  },
+  "watched": {
+    "count": 2,
+    "first": "2026-03-02T08:01:12.250+01:00",
+    "last": "2026-03-02T08:06:30+01:00",
+    "unclassified": 0
+  },
+  "windows": 2
+}
+
+== access complete-asked-to-later
+exit: Some(1)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: incomplete: stream_cut
+  reasons: stream_cut
+  period: 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:01+01:00
+  covered until 2026-03-02T08:10:00+01:00
+  windows: 2
+  events received: 4 of 4 stated
+  subject events received: 2 of 2 stated
+  events that the rule had to check: 2
+  gaps: 0
+  violations: 0
+  rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+  lost in the suite: no session judged every event from 2026-03-02T08:10:00+01:00 to 2026-03-02T08:10:01+01:00
+-- stderr
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "d8278d6175ecbb4637278aa63b5caca44656503e19fe8f250b471fb40d8dbb79",
+        "session_outcome": "incomplete"
+      },
+      "outcome": "skip",
+      "symbol": "fsl-monitor-session:ward-records:AccessIsAudited",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T08:10:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 4,
+    "seen": 4
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 0,
+    "ranges": []
+  },
+  "lines": {
+    "count": 6,
+    "digest": "sha256:2b7eae5bed904997a7186ea896ae015677278c8ba98d6b38260830c310f832d8"
+  },
+  "outcome": "incomplete",
+  "period": {
+    "end": "2026-03-02T08:10:01+01:00",
+    "start": "2026-03-02T08:00:00+01:00"
+  },
+  "reasons": [
+    "stream_cut"
+  ],
+  "record": "numbered-monitor-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "AccessIsAudited",
+    "digest": "sha256:b470a10f7595e5c84c7f172b672e739ffd47f2b29dd5223594e7b80ae765ce60",
+    "identity": "access-logging",
+    "request_digest": "sha256:ee86968c5cf2aa6bb86b3b08b8dbbd9dc036ad913d034f228b5fd612156635ca"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-records",
+  "span": {
+    "closed": "2026-03-02T08:10:00+01:00",
+    "first_sequence": 41,
+    "last_sequence": 46,
+    "opened": "2026-03-02T08:00:00+01:00"
+  },
+  "subjects": {
+    "expected": 2,
+    "seen": 2
+  },
+  "violations": {
+    "count": 0,
+    "positions": []
+  },
+  "watched": {
+    "count": 2,
+    "first": "2026-03-02T08:01:12.250+01:00",
+    "last": "2026-03-02T08:06:30+01:00",
+    "unclassified": 0
+  },
+  "windows": 2
+}
+
+== access complete-asked-after-it
+exit: Some(1)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: incomplete: stream_cut
+  reasons: stream_cut
+  period: 2026-03-02T08:11:00+01:00 to 2026-03-02T08:20:00+01:00
+  no covered period
+  windows: 2
+  events received: 4 of 4 stated
+  subject events received: 2 of 2 stated
+  events that the rule had to check: 2
+  gaps: 0
+  violations: 0
+  rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+  lost in the suite: no session judged every event from 2026-03-02T08:00:00+01:00 to 2026-03-02T08:20:00+01:00
+-- stderr
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "0eb6d7f41e84ea9c0643699a07efcc5f497767df513fe78f51df793de8075320",
+        "session_outcome": "incomplete"
+      },
+      "outcome": "skip",
+      "symbol": "fsl-monitor-session:ward-records:AccessIsAudited",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T08:11:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 4,
+    "seen": 4
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 0,
+    "ranges": []
+  },
+  "lines": {
+    "count": 6,
+    "digest": "sha256:2b7eae5bed904997a7186ea896ae015677278c8ba98d6b38260830c310f832d8"
+  },
+  "outcome": "incomplete",
+  "period": {
+    "end": "2026-03-02T08:20:00+01:00",
+    "start": "2026-03-02T08:11:00+01:00"
+  },
+  "reasons": [
+    "stream_cut"
+  ],
+  "record": "numbered-monitor-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "AccessIsAudited",
+    "digest": "sha256:b470a10f7595e5c84c7f172b672e739ffd47f2b29dd5223594e7b80ae765ce60",
+    "identity": "access-logging",
+    "request_digest": "sha256:ee86968c5cf2aa6bb86b3b08b8dbbd9dc036ad913d034f228b5fd612156635ca"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-records",
+  "span": {
+    "closed": "2026-03-02T08:10:00+01:00",
+    "first_sequence": 41,
+    "last_sequence": 46,
+    "opened": "2026-03-02T08:00:00+01:00"
+  },
+  "subjects": {
+    "expected": 2,
+    "seen": 2
+  },
+  "violations": {
+    "count": 0,
+    "positions": []
+  },
+  "watched": {
+    "count": 2,
+    "first": "2026-03-02T08:01:12.250+01:00",
+    "last": "2026-03-02T08:06:30+01:00",
+    "unclassified": 0
+  },
+  "windows": 2
+}
+
+== sink-write covered-write
+exit: Some(0)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: held in every window of this session
+  period: 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+  covered until 2026-03-02T08:10:00+01:00
+  windows: 2
+  events received: 3 of 3 stated
+  subject events received: 2 of 2 stated
+  events that the rule had to check: 2
+  gaps: 0
+  violations: 0
+  rule: agent-ix health-in-llm-prompt-or-tool-call, clause HealthInLlmPromptOrToolCall_kinds_56, rule 85e9be76ebae, request 21aa8d0b285a
+-- stderr
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "578fa98e1fe22f9648621f0b4f699ad13eeeb1f1274f9f5524a91b9d4c7d0ba1",
+        "session_outcome": "pass"
+      },
+      "outcome": "pass",
+      "symbol": "fsl-monitor-session:ward-app:HealthInLlmPromptOrToolCall_kinds_56",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T08:10:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 3,
+    "seen": 3
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 0,
+    "ranges": []
+  },
+  "lines": {
+    "count": 5,
+    "digest": "sha256:7115ef9407b10786c4fb0b071309bad9d01871d9a9444e30043b3cec8a05a598"
+  },
+  "outcome": "pass",
+  "period": {
+    "end": "2026-03-02T08:10:00+01:00",
+    "start": "2026-03-02T08:00:00+01:00"
+  },
+  "reasons": [],
+  "record": "numbered-sink-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "HealthInLlmPromptOrToolCall_kinds_56",
+    "digest": "sha256:85e9be76ebae6e452b0025f6465b4af85b79ddbbcc871bbfbfda67aef66ab925",
+    "identity": "health-in-llm-prompt-or-tool-call",
+    "request_digest": "sha256:21aa8d0b285a8bb5aedf218b5f0db7bc159fd5f9f5ddf8f255cd9c7f4682e626"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-app",
+  "span": {
+    "closed": "2026-03-02T08:10:00+01:00",
+    "first_sequence": 11,
+    "last_sequence": 15,
+    "opened": "2026-03-02T08:00:00+01:00"
+  },
+  "subjects": {
+    "expected": 2,
+    "seen": 2
+  },
+  "violations": {
+    "count": 0,
+    "positions": []
+  },
+  "watched": {
+    "count": 2,
+    "first": "2026-03-02T08:01:12.250+01:00",
+    "last": "2026-03-02T08:06:30+01:00",
+    "unclassified": 0
+  },
+  "windows": 2
+}
+
+== sink-write uncovered-write
+exit: Some(1)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: violation
+  reasons: rule_violated
+  period: 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+  covered until 2026-03-02T08:10:00+01:00
+  windows: 2
+  events received: 3 of 3 stated
+  subject events received: 2 of 2 stated
+  events that the rule had to check: 2
+  gaps: 0
+  violations: 1
+  rule: agent-ix health-in-llm-prompt-or-tool-call, clause HealthInLlmPromptOrToolCall_kinds_56, rule 85e9be76ebae, request 21aa8d0b285a
+-- stderr
+violation: window close 15, event 14
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "36d4d797ab80e63f8fa41f4dbb4ca7743b6cd330b4538694e5d5d976cb67898c",
+        "session_outcome": "violation"
+      },
+      "outcome": "fail",
+      "symbol": "fsl-monitor-session:ward-app:HealthInLlmPromptOrToolCall_kinds_56@<clock>",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T08:10:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 3,
+    "seen": 3
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 0,
+    "ranges": []
+  },
+  "lines": {
+    "count": 5,
+    "digest": "sha256:39676b924567ce30fb7a394eac04bf23d02b9b7056ceae499df0a524a0b8c13f"
+  },
+  "outcome": "violation",
+  "period": {
+    "end": "2026-03-02T08:10:00+01:00",
+    "start": "2026-03-02T08:00:00+01:00"
+  },
+  "reasons": [
+    "rule_violated"
+  ],
+  "record": "numbered-sink-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "HealthInLlmPromptOrToolCall_kinds_56",
+    "digest": "sha256:85e9be76ebae6e452b0025f6465b4af85b79ddbbcc871bbfbfda67aef66ab925",
+    "identity": "health-in-llm-prompt-or-tool-call",
+    "request_digest": "sha256:21aa8d0b285a8bb5aedf218b5f0db7bc159fd5f9f5ddf8f255cd9c7f4682e626"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-app",
+  "span": {
+    "closed": "2026-03-02T08:10:00+01:00",
+    "first_sequence": 11,
+    "last_sequence": 15,
+    "opened": "2026-03-02T08:00:00+01:00"
+  },
+  "subjects": {
+    "expected": 2,
+    "seen": 2
+  },
+  "violations": {
+    "count": 1,
+    "positions": [
+      {
+        "event_sequence": 14,
+        "window_sequence": 15
+      }
+    ]
+  },
+  "watched": {
+    "count": 2,
+    "first": "2026-03-02T08:01:12.250+01:00",
+    "last": "2026-03-02T08:06:30+01:00",
+    "unclassified": 0
+  },
+  "windows": 2
+}
+
+== sink-write other-kinds
+exit: Some(1)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: nothing observed that the rule is about
+  reasons: no_subject_event
+  period: 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+  covered until 2026-03-02T08:10:00+01:00
+  windows: 2
+  events received: 3 of 3 stated
+  subject events received: 0 of 0 stated
+  events that the rule had to check: 0
+  gaps: 0
+  violations: 0
+  rule: agent-ix health-in-llm-prompt-or-tool-call, clause HealthInLlmPromptOrToolCall_kinds_56, rule 85e9be76ebae, request 21aa8d0b285a
+-- stderr
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "ebb618154f080bc3b055e52943d2aad6d4273d8b3bde71db59035df23a83dd1f",
+        "session_outcome": "nothing_observed"
+      },
+      "outcome": "skip",
+      "symbol": "fsl-monitor-session:ward-app:HealthInLlmPromptOrToolCall_kinds_56",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T08:10:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 3,
+    "seen": 3
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 0,
+    "ranges": []
+  },
+  "lines": {
+    "count": 5,
+    "digest": "sha256:c3da5d24a738ec3209b21012136128900ad2ea18df9bf09465668fac093c3dc5"
+  },
+  "outcome": "nothing_observed",
+  "period": {
+    "end": "2026-03-02T08:10:00+01:00",
+    "start": "2026-03-02T08:00:00+01:00"
+  },
+  "reasons": [
+    "no_subject_event"
+  ],
+  "record": "numbered-sink-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "HealthInLlmPromptOrToolCall_kinds_56",
+    "digest": "sha256:85e9be76ebae6e452b0025f6465b4af85b79ddbbcc871bbfbfda67aef66ab925",
+    "identity": "health-in-llm-prompt-or-tool-call",
+    "request_digest": "sha256:21aa8d0b285a8bb5aedf218b5f0db7bc159fd5f9f5ddf8f255cd9c7f4682e626"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-app",
+  "span": {
+    "closed": "2026-03-02T08:10:00+01:00",
+    "first_sequence": 11,
+    "last_sequence": 15,
+    "opened": "2026-03-02T08:00:00+01:00"
+  },
+  "subjects": {
+    "expected": 0,
+    "seen": 0
+  },
+  "violations": {
+    "count": 0,
+    "positions": []
+  },
+  "watched": {
+    "count": 0,
+    "unclassified": 0
+  },
+  "windows": 2
+}
+
+== sink-write unknown-kind
+exit: Some(1)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: incomplete: sequence_gap, event_refused
+  reasons: sequence_gap, event_refused
+  period: 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+  covered until 2026-03-02T08:05:00+01:00
+  windows: 2
+  events received: 2 of 3 stated
+  subject events received: 1 of 2 stated
+  events that the rule had to check: 1
+  gaps: 1
+  violations: 0
+  rule: agent-ix health-in-llm-prompt-or-tool-call, clause HealthInLlmPromptOrToolCall_kinds_56, rule 85e9be76ebae, request 21aa8d0b285a
+  refused lines: 1
+    line 4: the line is no numbered-sink-event/v1
+  lost in the suite: no session judged every event from 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+-- stderr
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "4ff062dfeadf8434ced5ddce1841956cffab1a95b226549d389a7f65dc606720",
+        "session_outcome": "incomplete"
+      },
+      "outcome": "skip",
+      "symbol": "fsl-monitor-session:ward-app:HealthInLlmPromptOrToolCall_kinds_56",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T08:05:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 3,
+    "seen": 2
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 1,
+    "ranges": [
+      {
+        "first": 14,
+        "last": 14
+      }
+    ]
+  },
+  "lines": {
+    "count": 5,
+    "digest": "sha256:b5666f82f4ac8849b781c7a20949fa1265cdbc6b857a697012d4c68ed09df6d8"
+  },
+  "outcome": "incomplete",
+  "period": {
+    "end": "2026-03-02T08:10:00+01:00",
+    "start": "2026-03-02T08:00:00+01:00"
+  },
+  "reasons": [
+    "sequence_gap",
+    "event_refused"
+  ],
+  "record": "numbered-sink-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "HealthInLlmPromptOrToolCall_kinds_56",
+    "digest": "sha256:85e9be76ebae6e452b0025f6465b4af85b79ddbbcc871bbfbfda67aef66ab925",
+    "identity": "health-in-llm-prompt-or-tool-call",
+    "request_digest": "sha256:21aa8d0b285a8bb5aedf218b5f0db7bc159fd5f9f5ddf8f255cd9c7f4682e626"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-app",
+  "span": {
+    "closed": "2026-03-02T08:10:00+01:00",
+    "first_sequence": 11,
+    "last_sequence": 15,
+    "opened": "2026-03-02T08:00:00+01:00"
+  },
+  "subjects": {
+    "expected": 2,
+    "seen": 1
+  },
+  "violations": {
+    "count": 0,
+    "positions": []
+  },
+  "watched": {
+    "count": 1,
+    "first": "2026-03-02T08:01:12.250+01:00",
+    "last": "2026-03-02T08:01:12.250+01:00",
+    "unclassified": 0
+  },
+  "windows": 2
+}
+
+== sink-write no-categories
+exit: Some(1)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: incomplete: sequence_gap, event_refused
+  reasons: sequence_gap, event_refused
+  period: 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+  covered until 2026-03-02T08:05:00+01:00
+  windows: 2
+  events received: 2 of 3 stated
+  subject events received: 1 of 2 stated
+  events that the rule had to check: 1
+  gaps: 1
+  violations: 0
+  rule: agent-ix health-in-llm-prompt-or-tool-call, clause HealthInLlmPromptOrToolCall_kinds_56, rule 85e9be76ebae, request 21aa8d0b285a
+  refused lines: 1
+    line 4: the line is no numbered-sink-event/v1
+  lost in the suite: no session judged every event from 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+-- stderr
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "e9afb4880e519c17048eea8d4f41e82fe98782e95e61299c45acd1770a6a96f3",
+        "session_outcome": "incomplete"
+      },
+      "outcome": "skip",
+      "symbol": "fsl-monitor-session:ward-app:HealthInLlmPromptOrToolCall_kinds_56",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T08:05:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 3,
+    "seen": 2
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 1,
+    "ranges": [
+      {
+        "first": 14,
+        "last": 14
+      }
+    ]
+  },
+  "lines": {
+    "count": 5,
+    "digest": "sha256:c90fbb491dcddba07848d1006aee6d7b59b0ae84d5fd74fc420cca589d3b3016"
+  },
+  "outcome": "incomplete",
+  "period": {
+    "end": "2026-03-02T08:10:00+01:00",
+    "start": "2026-03-02T08:00:00+01:00"
+  },
+  "reasons": [
+    "sequence_gap",
+    "event_refused"
+  ],
+  "record": "numbered-sink-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "HealthInLlmPromptOrToolCall_kinds_56",
+    "digest": "sha256:85e9be76ebae6e452b0025f6465b4af85b79ddbbcc871bbfbfda67aef66ab925",
+    "identity": "health-in-llm-prompt-or-tool-call",
+    "request_digest": "sha256:21aa8d0b285a8bb5aedf218b5f0db7bc159fd5f9f5ddf8f255cd9c7f4682e626"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-app",
+  "span": {
+    "closed": "2026-03-02T08:10:00+01:00",
+    "first_sequence": 11,
+    "last_sequence": 15,
+    "opened": "2026-03-02T08:00:00+01:00"
+  },
+  "subjects": {
+    "expected": 2,
+    "seen": 1
+  },
+  "violations": {
+    "count": 0,
+    "positions": []
+  },
+  "watched": {
+    "count": 1,
+    "first": "2026-03-02T08:01:12.250+01:00",
+    "last": "2026-03-02T08:01:12.250+01:00",
+    "unclassified": 0
+  },
+  "windows": 2
+}
+
+== sink-write no-provider
+exit: Some(1)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: incomplete: sequence_gap, event_refused
+  reasons: sequence_gap, event_refused
+  period: 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+  covered until 2026-03-02T08:05:00+01:00
+  windows: 2
+  events received: 2 of 3 stated
+  subject events received: 1 of 2 stated
+  events that the rule had to check: 1
+  gaps: 1
+  violations: 0
+  rule: agent-ix health-in-llm-prompt-or-tool-call, clause HealthInLlmPromptOrToolCall_kinds_56, rule 85e9be76ebae, request 21aa8d0b285a
+  refused lines: 1
+    line 4: the line is no numbered-sink-event/v1
+  lost in the suite: no session judged every event from 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+-- stderr
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "b6d20ce6e0a18a340533c82eaf13cecda7ba0bd12ed76958e24707dceda952bb",
+        "session_outcome": "incomplete"
+      },
+      "outcome": "skip",
+      "symbol": "fsl-monitor-session:ward-app:HealthInLlmPromptOrToolCall_kinds_56",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T08:05:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 3,
+    "seen": 2
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 1,
+    "ranges": [
+      {
+        "first": 14,
+        "last": 14
+      }
+    ]
+  },
+  "lines": {
+    "count": 5,
+    "digest": "sha256:7dbe9cc4b44fa1b24a5316bb09d936ec5758e097fa91ffc905ae545b050eec2f"
+  },
+  "outcome": "incomplete",
+  "period": {
+    "end": "2026-03-02T08:10:00+01:00",
+    "start": "2026-03-02T08:00:00+01:00"
+  },
+  "reasons": [
+    "sequence_gap",
+    "event_refused"
+  ],
+  "record": "numbered-sink-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "HealthInLlmPromptOrToolCall_kinds_56",
+    "digest": "sha256:85e9be76ebae6e452b0025f6465b4af85b79ddbbcc871bbfbfda67aef66ab925",
+    "identity": "health-in-llm-prompt-or-tool-call",
+    "request_digest": "sha256:21aa8d0b285a8bb5aedf218b5f0db7bc159fd5f9f5ddf8f255cd9c7f4682e626"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-app",
+  "span": {
+    "closed": "2026-03-02T08:10:00+01:00",
+    "first_sequence": 11,
+    "last_sequence": 15,
+    "opened": "2026-03-02T08:00:00+01:00"
+  },
+  "subjects": {
+    "expected": 2,
+    "seen": 1
+  },
+  "violations": {
+    "count": 0,
+    "positions": []
+  },
+  "watched": {
+    "count": 1,
+    "first": "2026-03-02T08:01:12.250+01:00",
+    "last": "2026-03-02T08:01:12.250+01:00",
+    "unclassified": 0
+  },
+  "windows": 2
+}
+
+== sink-write write-without-close
+exit: Some(1)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: incomplete: stream_cut
+  reasons: stream_cut
+  period: 2026-03-02T08:00:00+01:00 to 2026-03-02T08:06:30+01:00
+  covered until 2026-03-02T08:05:00+01:00
+  windows: 1
+  events received: 2 of 2 stated
+  subject events received: 1 of 1 stated
+  events that the rule had to check: 1
+  gaps: 0
+  violations: 0
+  rule: agent-ix health-in-llm-prompt-or-tool-call, clause HealthInLlmPromptOrToolCall_kinds_56, rule 85e9be76ebae, request 21aa8d0b285a
+  lost in the suite: no session judged every event from 2026-03-02T08:05:00+01:00 to 2026-03-02T08:06:30+01:00
+-- stderr
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "f745de9b553f23723e74e751fc36d9250db27592d0df6839bcd425867d0ae189",
+        "session_outcome": "incomplete"
+      },
+      "outcome": "skip",
+      "symbol": "fsl-monitor-session:ward-app:HealthInLlmPromptOrToolCall_kinds_56",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T08:05:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 2,
+    "seen": 2
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 0,
+    "ranges": []
+  },
+  "lines": {
+    "count": 4,
+    "digest": "sha256:0d444ac5498d4a451b10a8de745360519ef7ed272d565ae96a12f7c35beb1f85"
+  },
+  "outcome": "incomplete",
+  "period": {
+    "end": "2026-03-02T08:06:30+01:00",
+    "start": "2026-03-02T08:00:00+01:00"
+  },
+  "reasons": [
+    "stream_cut"
+  ],
+  "record": "numbered-sink-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "HealthInLlmPromptOrToolCall_kinds_56",
+    "digest": "sha256:85e9be76ebae6e452b0025f6465b4af85b79ddbbcc871bbfbfda67aef66ab925",
+    "identity": "health-in-llm-prompt-or-tool-call",
+    "request_digest": "sha256:21aa8d0b285a8bb5aedf218b5f0db7bc159fd5f9f5ddf8f255cd9c7f4682e626"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-app",
+  "span": {
+    "closed": "2026-03-02T08:05:00+01:00",
+    "first_sequence": 11,
+    "last_sequence": 13,
+    "opened": "2026-03-02T08:00:00+01:00"
+  },
+  "subjects": {
+    "expected": 1,
+    "seen": 1
+  },
+  "violations": {
+    "count": 0,
+    "positions": []
+  },
+  "watched": {
+    "count": 1,
+    "first": "2026-03-02T08:01:12.250+01:00",
+    "last": "2026-03-02T08:01:12.250+01:00",
+    "unclassified": 0
+  },
+  "windows": 1
+}
+
+== sink-write subject-count-off
+exit: Some(1)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: incomplete: window_mismatch
+  reasons: window_mismatch
+  period: 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+  covered until 2026-03-02T08:05:00+01:00
+  windows: 2
+  events received: 3 of 3 stated
+  subject events received: 2 of 3 stated
+  events that the rule had to check: 2
+  gaps: 0
+  violations: 0
+  rule: agent-ix health-in-llm-prompt-or-tool-call, clause HealthInLlmPromptOrToolCall_kinds_56, rule 85e9be76ebae, request 21aa8d0b285a
+  tool_call events: window close 15 states 2, received 1 (1 such windows in all)
+  lost in the suite: no session judged every event from 2026-03-02T08:05:00+01:00 to 2026-03-02T08:10:00+01:00
+-- stderr
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "a6a70b3aff0a1f869b93d1596d581b6141c385e12e62dd836fbc327d952a2862",
+        "session_outcome": "incomplete"
+      },
+      "outcome": "skip",
+      "symbol": "fsl-monitor-session:ward-app:HealthInLlmPromptOrToolCall_kinds_56",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T08:05:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 3,
+    "seen": 3
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 0,
+    "ranges": []
+  },
+  "lines": {
+    "count": 5,
+    "digest": "sha256:5fb39c234225268cf0387b2f81eacea67648e7da28d0796d4c15ebd910471993"
+  },
+  "outcome": "incomplete",
+  "period": {
+    "end": "2026-03-02T08:10:00+01:00",
+    "start": "2026-03-02T08:00:00+01:00"
+  },
+  "reasons": [
+    "window_mismatch"
+  ],
+  "record": "numbered-sink-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "HealthInLlmPromptOrToolCall_kinds_56",
+    "digest": "sha256:85e9be76ebae6e452b0025f6465b4af85b79ddbbcc871bbfbfda67aef66ab925",
+    "identity": "health-in-llm-prompt-or-tool-call",
+    "request_digest": "sha256:21aa8d0b285a8bb5aedf218b5f0db7bc159fd5f9f5ddf8f255cd9c7f4682e626"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-app",
+  "span": {
+    "closed": "2026-03-02T08:10:00+01:00",
+    "first_sequence": 11,
+    "last_sequence": 15,
+    "opened": "2026-03-02T08:00:00+01:00"
+  },
+  "subjects": {
+    "expected": 3,
+    "seen": 2
+  },
+  "violations": {
+    "count": 0,
+    "positions": []
+  },
+  "watched": {
+    "count": 2,
+    "first": "2026-03-02T08:01:12.250+01:00",
+    "last": "2026-03-02T08:06:30+01:00",
+    "unclassified": 0
+  },
+  "windows": 2
+}
+
+== sink-write swapped-kinds
+exit: Some(1)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: incomplete: window_mismatch
+  reasons: window_mismatch
+  period: 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+  no covered period
+  windows: 2
+  events received: 3 of 3 stated
+  subject events received: 2 of 2 stated
+  events that the rule had to check: 2
+  gaps: 0
+  violations: 0
+  rule: agent-ix health-in-llm-prompt-or-tool-call, clause HealthInLlmPromptOrToolCall_kinds_56, rule 85e9be76ebae, request 21aa8d0b285a
+  llm_prompt events: window close 13 states 0, received 1 (1 such windows in all)
+  tool_call events: window close 13 states 1, received 0 (1 such windows in all)
+  lost in the suite: no session judged every event from 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+-- stderr
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "c690505b5955aded5242d4dd653ce4c92ca615bc6e3631115660691d869e4ed2",
+        "session_outcome": "incomplete"
+      },
+      "outcome": "skip",
+      "symbol": "fsl-monitor-session:ward-app:HealthInLlmPromptOrToolCall_kinds_56",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T08:00:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 3,
+    "seen": 3
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 0,
+    "ranges": []
+  },
+  "lines": {
+    "count": 5,
+    "digest": "sha256:8092cf4198cc4267c35705084b1d9f10601d4dae0297849a9993be85a0203eca"
+  },
+  "outcome": "incomplete",
+  "period": {
+    "end": "2026-03-02T08:10:00+01:00",
+    "start": "2026-03-02T08:00:00+01:00"
+  },
+  "reasons": [
+    "window_mismatch"
+  ],
+  "record": "numbered-sink-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "HealthInLlmPromptOrToolCall_kinds_56",
+    "digest": "sha256:85e9be76ebae6e452b0025f6465b4af85b79ddbbcc871bbfbfda67aef66ab925",
+    "identity": "health-in-llm-prompt-or-tool-call",
+    "request_digest": "sha256:21aa8d0b285a8bb5aedf218b5f0db7bc159fd5f9f5ddf8f255cd9c7f4682e626"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-app",
+  "span": {
+    "closed": "2026-03-02T08:10:00+01:00",
+    "first_sequence": 11,
+    "last_sequence": 15,
+    "opened": "2026-03-02T08:00:00+01:00"
+  },
+  "subjects": {
+    "expected": 2,
+    "seen": 2
+  },
+  "violations": {
+    "count": 0,
+    "positions": []
+  },
+  "watched": {
+    "count": 2,
+    "first": "2026-03-02T08:01:12.250+01:00",
+    "last": "2026-03-02T08:06:30+01:00",
+    "unclassified": 0
+  },
+  "windows": 2
+}
+
+== sink-write other-count-off
+exit: Some(0)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: held in every window of this session
+  period: 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+  covered until 2026-03-02T08:10:00+01:00
+  windows: 2
+  events received: 3 of 3 stated
+  subject events received: 2 of 2 stated
+  events that the rule had to check: 2
+  gaps: 0
+  violations: 0
+  rule: agent-ix health-in-llm-prompt-or-tool-call, clause HealthInLlmPromptOrToolCall_kinds_56, rule 85e9be76ebae, request 21aa8d0b285a
+-- stderr
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "54c916f5b42f0f79f194ea69f83a3eecf1f73044cc64c6a839b0ba50a26b6a48",
+        "session_outcome": "pass"
+      },
+      "outcome": "pass",
+      "symbol": "fsl-monitor-session:ward-app:HealthInLlmPromptOrToolCall_kinds_56",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T08:10:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 3,
+    "seen": 3
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 0,
+    "ranges": []
+  },
+  "lines": {
+    "count": 5,
+    "digest": "sha256:a4c3beb95844b4e3b207218848391deef1a8bff51a3858731759a52dd3942fe2"
+  },
+  "outcome": "pass",
+  "period": {
+    "end": "2026-03-02T08:10:00+01:00",
+    "start": "2026-03-02T08:00:00+01:00"
+  },
+  "reasons": [],
+  "record": "numbered-sink-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "HealthInLlmPromptOrToolCall_kinds_56",
+    "digest": "sha256:85e9be76ebae6e452b0025f6465b4af85b79ddbbcc871bbfbfda67aef66ab925",
+    "identity": "health-in-llm-prompt-or-tool-call",
+    "request_digest": "sha256:21aa8d0b285a8bb5aedf218b5f0db7bc159fd5f9f5ddf8f255cd9c7f4682e626"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-app",
+  "span": {
+    "closed": "2026-03-02T08:10:00+01:00",
+    "first_sequence": 11,
+    "last_sequence": 15,
+    "opened": "2026-03-02T08:00:00+01:00"
+  },
+  "subjects": {
+    "expected": 2,
+    "seen": 2
+  },
+  "violations": {
+    "count": 0,
+    "positions": []
+  },
+  "watched": {
+    "count": 2,
+    "first": "2026-03-02T08:01:12.250+01:00",
+    "last": "2026-03-02T08:06:30+01:00",
+    "unclassified": 0
+  },
+  "windows": 2
+}
+
+== sink-write screen-for-treatment
+exit: Some(0)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: held in every window of this session
+  period: 2026-03-02T08:00:00+01:00 to 2026-03-02T08:05:00+01:00
+  covered until 2026-03-02T08:05:00+01:00
+  windows: 1
+  events received: 1 of 1 stated
+  subject events received: 1 of 1 stated
+  events that the rule had to check: 1
+  gaps: 0
+  violations: 0
+  rule: agent-ix health-display-for-treatment-only, clause HealthDisplayForTreatmentOnly_kinds_1, rule 421ea6dd7438, request a38d97fd7e19
+-- stderr
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "1165b0ecebbde2f7bfe3bd1c933af7a471430b20e65a8763b40a34ab06c6ea2e",
+        "session_outcome": "pass"
+      },
+      "outcome": "pass",
+      "symbol": "fsl-monitor-session:ward-app:HealthDisplayForTreatmentOnly_kinds_1",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T08:05:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 1,
+    "seen": 1
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 0,
+    "ranges": []
+  },
+  "lines": {
+    "count": 2,
+    "digest": "sha256:65569af0dbe5501c4225e83485b34b9d9558e9990970b7c2390cfa1135f907cd"
+  },
+  "outcome": "pass",
+  "period": {
+    "end": "2026-03-02T08:05:00+01:00",
+    "start": "2026-03-02T08:00:00+01:00"
+  },
+  "reasons": [],
+  "record": "numbered-sink-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "HealthDisplayForTreatmentOnly_kinds_1",
+    "digest": "sha256:421ea6dd74381d1ce357efc9b69ef3c7430ddfeb3d465b5cadc7bb4f1a05a5ab",
+    "identity": "health-display-for-treatment-only",
+    "request_digest": "sha256:a38d97fd7e192d08adeb4b3b73deebd3ffbae69f04e1329c87ba2d808ed0b016"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-app",
+  "span": {
+    "closed": "2026-03-02T08:05:00+01:00",
+    "first_sequence": 11,
+    "last_sequence": 12,
+    "opened": "2026-03-02T08:00:00+01:00"
+  },
+  "subjects": {
+    "expected": 1,
+    "seen": 1
+  },
+  "violations": {
+    "count": 0,
+    "positions": []
+  },
+  "watched": {
+    "count": 1,
+    "first": "2026-03-02T08:01:12.250+01:00",
+    "last": "2026-03-02T08:01:12.250+01:00",
+    "unclassified": 0
+  },
+  "windows": 1
+}
+
+== sink-write screen-for-invoicing
+exit: Some(1)
+-- stdout
+recorded WARD
+  run: ./spec/evidence/runs/WARD/<key>.json
+  document: ./spec/evidence/analysis-reports/WARD/<key>.json
+  outcome: violation
+  reasons: rule_violated
+  period: 2026-03-02T08:00:00+01:00 to 2026-03-02T08:05:00+01:00
+  covered until 2026-03-02T08:05:00+01:00
+  windows: 1
+  events received: 1 of 1 stated
+  subject events received: 1 of 1 stated
+  events that the rule had to check: 1
+  gaps: 0
+  violations: 1
+  rule: agent-ix health-display-for-treatment-only, clause HealthDisplayForTreatmentOnly_kinds_1, rule 421ea6dd7438, request a38d97fd7e19
+-- stderr
+violation: window close 12, event 11
+-- run
+{
+  "entries": [
+    {
+      "config": {
+        "session_digest": "a26ef13aa11607cc11e83adf9e9eaadf1092f4166ecfbe0810a12d1d7a442a8e",
+        "session_outcome": "violation"
+      },
+      "outcome": "fail",
+      "symbol": "fsl-monitor-session:ward-app:HealthDisplayForTreatmentOnly_kinds_1@<clock>",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 2,
+  "suite": "WARD",
+  "timestamp": "<clock>",
+  "tool": "fsl monitor 0.3.1"
+}
+
+-- document
+{
+  "covered_until": "2026-03-02T08:05:00+01:00",
+  "criterion": "FR-001-AC-1",
+  "ended": true,
+  "events": {
+    "expected": 1,
+    "seen": 1
+  },
+  "faults": [],
+  "fsl_version": "0.3.1",
+  "gaps": {
+    "count": 0,
+    "ranges": []
+  },
+  "lines": {
+    "count": 2,
+    "digest": "sha256:6a9478a1d673cd6885f626d6a8c433c47de393695109c1cc13d3fbdbd9344c52"
+  },
+  "outcome": "violation",
+  "period": {
+    "end": "2026-03-02T08:05:00+01:00",
+    "start": "2026-03-02T08:00:00+01:00"
+  },
+  "reasons": [
+    "rule_violated"
+  ],
+  "record": "numbered-sink-event/v1",
+  "replaces_rule": [],
+  "rule": {
+    "authority": "agent-ix",
+    "clause": "HealthDisplayForTreatmentOnly_kinds_1",
+    "digest": "sha256:421ea6dd74381d1ce357efc9b69ef3c7430ddfeb3d465b5cadc7bb4f1a05a5ab",
+    "identity": "health-display-for-treatment-only",
+    "request_digest": "sha256:a38d97fd7e192d08adeb4b3b73deebd3ffbae69f04e1329c87ba2d808ed0b016"
+  },
+  "schema": "monitoring-session-result/v2",
+  "source": "ward-app",
+  "span": {
+    "closed": "2026-03-02T08:05:00+01:00",
+    "first_sequence": 11,
+    "last_sequence": 12,
+    "opened": "2026-03-02T08:00:00+01:00"
+  },
+  "subjects": {
+    "expected": 1,
+    "seen": 1
+  },
+  "violations": {
+    "count": 1,
+    "positions": [
+      {
+        "event_sequence": 11,
+        "window_sequence": 12
+      }
+    ]
+  },
+  "watched": {
+    "count": 1,
+    "first": "2026-03-02T08:01:12.250+01:00",
+    "last": "2026-03-02T08:01:12.250+01:00",
+    "unclassified": 0
+  },
+  "windows": 1
+}
+

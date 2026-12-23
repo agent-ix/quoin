@@ -21,7 +21,9 @@ use quoin_core::access_comparison::{
 };
 use quoin_core::error::CoreErrorCode;
 use quoin_jsonschema::SchemaValidator;
-use quoin_quire::paths::{Address, Corpus, Coverage, QueryMember, ReportStatus, SnapshotDocuments};
+use quoin_quire::paths::{
+    Address, Corpus, Coverage, Dating, QueryMember, ReportStatus, SnapshotDocuments,
+};
 use quoin_quire::{ModuleRoot, ModuleSelection, ScopeRoot};
 use serde_json::{Value, json};
 
@@ -140,6 +142,7 @@ impl Approved {
                     revision: "approved-1".to_owned(),
                     coverage: Coverage::Complete,
                 },
+                dating: Dating::MadeForTheQuery,
                 documents: self.0,
             }],
         )
@@ -160,6 +163,7 @@ fn approved(in_force: &Value) -> Value {
         "in_force": in_force,
         "members": [{
             "snapshot": { "repo": REPO, "revision": "approved-1", "coverage": "complete" },
+            "observation": { "observed_at": in_force["start"], "fresh_until": in_force["end"] },
             "root": "approved",
         }],
     })
@@ -947,7 +951,7 @@ fn a_period_that_is_also_stated_as_incomplete_is_not_covered() {
     }
 
     // A damaged log still says that rows are missing.
-    let (cut, _) = correction.split_once("{\"end\"").expect("end line");
+    let (cut, _) = correction.rsplit_once("{\"end\"").expect("end line");
     let report = run(&request, &complete, cut);
     assert_eq!(
         covered(&report, 0),
@@ -1186,7 +1190,7 @@ fn diagnostic(output: &Output) -> String {
 }
 
 #[test]
-#[trace("FR-293-AC-12")]
+#[trace("FR-293-AC-7", "FR-293-AC-12")]
 fn the_exit_code_is_zero_only_for_a_clean_and_covered_window() {
     let request = request();
     let clean = log(&[read("R-1", "09:10:00")]);
@@ -1196,6 +1200,19 @@ fn the_exit_code_is_zero_only_for_a_clean_and_covered_window() {
     assert_eq!(report["schema"], "quoin.access-comparison/v1");
     assert_eq!(report["status"], "complete");
     assert_eq!(report["entries"][0]["lists"], json!(["allowed_and_done"]));
+
+    // Records of unstated age, or too old for the row, decide nothing.
+    let stale = period("08:00:00", "09:00:00");
+    let observation = json!({ "observed_at": stale["start"], "fresh_until": stale["end"] });
+    for observation in [Value::Null, observation] {
+        let mut undated = request.clone();
+        undated["approved"][0]["members"][0]["observation"] = observation;
+        let output = run_cli(&undated.to_string(), &clean, &["--json"]);
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        assert_eq!(diagnostic(&output), "CORE_INCONCLUSIVE");
+        let report: Value = serde_json::from_slice(&output.stdout).expect("report JSON");
+        assert_eq!(report["entries"][0]["reasons"], json!(["access_unknown"]));
+    }
 
     let late = log(&[read("R-1", "11:00:00")]);
     let output = run_cli(&request.to_string(), &late, &[]);

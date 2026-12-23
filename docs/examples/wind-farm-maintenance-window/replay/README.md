@@ -14,7 +14,9 @@ the logging systems. Quoin did not observe an action, and the command is no moni
 - **The approved access** in `../inputs`, the same records as in the
   [walkthrough](../README.md): grant `G-T7` allows `VENDOR` to read the vibration of
   T7 from 09:00 to 11:00. The flow records declare two places for the readings,
-  `HISTORIAN` and `SUPPLIER-ANALYTICS`.
+  `HISTORIAN` and `SUPPLIER-ANALYTICS`. Each snapshot states when it
+  was observed. The open access snapshot counts until 10:30, and a row after that time
+  is undecided.
 - **Two logs of the source `AUDIT`**, `audit-t7-open.jsonl` and
   `audit-t7-expired.jsonl`. They hold the rows and the stated coverage of the two
   audit exports in the wind reference fixture, `tests/fixtures/wind-reference/v1`. The

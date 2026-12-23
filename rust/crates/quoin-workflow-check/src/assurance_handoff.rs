@@ -637,20 +637,22 @@ fn normalize_suite_records(evidence_root: &Path, members: &mut Vec<Member>) -> R
         let Ok(mut record) = serde_json::from_slice::<Value>(&source_bytes) else {
             continue;
         };
-        if record.get("schemaVersion").and_then(Value::as_u64) != Some(1)
+        let version = record.get("schemaVersion").and_then(Value::as_u64);
+        if !matches!(version, Some(1 | 3))
             || record.get("suite").and_then(Value::as_str) != Some("SUITE-001")
             || record.get("evidenceKind").and_then(Value::as_str) != Some("Unit")
             || record.get("entries").and_then(Value::as_array).is_none()
         {
             continue;
         }
-        let Some(evidence_kind) = record
-            .as_object_mut()
-            .and_then(|record| record.get_mut("evidenceKind"))
-        else {
+        let Some(fields) = record.as_object_mut() else {
             continue;
         };
-        *evidence_kind = Value::String("test".to_owned());
+        fields.insert("evidenceKind".to_owned(), json!("test"));
+        // The pinned renderer reads only the form of a run without a source. The
+        // original record stays in the package (FR-296).
+        fields.insert("schemaVersion".to_owned(), json!(1));
+        fields.remove("source");
         let bytes = serde_json::to_vec_pretty(&record)
             .map_err(|error| format!("release_handoff_serialize_failed:{error}"))?;
         let relative = relative

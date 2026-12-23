@@ -12,8 +12,11 @@ mod field_lineage;
 #[cfg(unix)]
 mod flow_model;
 mod lean_proof_observation;
+mod monitoring_events;
 #[cfg(unix)]
 mod monitoring_support;
+#[cfg(unix)]
+mod monitoring_ward;
 #[path = "../pack_support/mod.rs"]
 mod pack_support;
 mod policy_analysis;
@@ -47,6 +50,10 @@ mod tc_2512_recorded_failures;
 mod tc_2525_gone_tests;
 mod tc_2526_uninspected_mocks;
 mod tc_2533_c_cpp_sources;
+mod tc_2544_same_name;
+mod tc_2565_missing_module;
+mod tc_2599_scan_only;
+mod tc_2920_run_source;
 mod tc_3003_nfr_populations;
 mod tc_3513_paired_verify_command;
 mod tc_961_verify_command;
@@ -72,13 +79,23 @@ mod tc_module_command;
 #[cfg(unix)]
 mod tc_monitor_command;
 #[cfg(unix)]
+mod tc_monitor_events;
+#[cfg(unix)]
 mod tc_monitor_rule;
 #[cfg(unix)]
 mod tc_monitor_sinks;
 #[cfg(all(unix, feature = "fsl-monitor-integration"))]
 mod tc_monitor_sinks_fsl;
 #[cfg(unix)]
+mod tc_monitoring_running;
+#[cfg(unix)]
+mod tc_monitoring_series;
+#[cfg(unix)]
 mod tc_monitoring_states;
+#[cfg(unix)]
+mod tc_monitoring_unchanged;
+#[cfg(unix)]
+mod tc_monitoring_watches;
 mod tc_nfr044_selftest_offline;
 mod tc_observe_command;
 mod tc_plat1806_record_exit;

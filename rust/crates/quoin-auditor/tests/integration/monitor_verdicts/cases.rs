@@ -9,8 +9,8 @@
 use std::collections::BTreeMap;
 
 use super::model::{
-    Bad, Binding, Change, EVENT_LIMIT, Event, Fault, Files, Input, Kind, Line, Outcome, Reason,
-    Record, Verdict,
+    Bad, Binding, Change, EVENT_LIMIT, Event, Fault, Files, Hole, Input, Kind, Line, LostClose,
+    Outcome, Reason, Record, Track, Verdict,
 };
 
 /// The time at which every session here ended.
@@ -590,8 +590,16 @@ pub(crate) struct StateCase {
     pub(crate) fault: Option<Fault>,
 }
 
-/// A session over `start..end` recorded at `recorded`, for criterion 0.
+/// How many numbers a source has used at an instant: one window of three each 50
+/// seconds, long before the first session here.
+fn sent(at: i64) -> u64 {
+    u64::try_from((at + 1_000_000_000).div_euclid(50) * 3).expect("a time after the first")
+}
+
+/// A session over `start..end` recorded at `recorded`, for criterion 0, of a source
+/// that never stops.
 fn rec(start: i64, end: i64, recorded: i64, outcome: Outcome) -> Record {
+    let first = sent(start) + 1;
     Record {
         criterion: 0,
         recorded,
@@ -601,7 +609,63 @@ fn rec(start: i64, end: i64, recorded: i64, outcome: Outcome) -> Record {
         closed: false,
         source: 0,
         rule: 0,
+        track: Some(Track {
+            numbers: Some((first, sent(end).max(first + 2))),
+            watched: true,
+            replaces: None,
+            lost: None,
+        }),
     }
+}
+/// The session with another part of what version 2 says.
+fn track(record: Record, change: impl FnOnce(&mut Track)) -> Record {
+    let track = record.track.map(|mut track| {
+        change(&mut track);
+        track
+    });
+    Record { track, ..record }
+}
+/// The source had begun to number again, or had skipped numbers.
+fn numbered(record: Record, first: u64) -> Record {
+    track(record, |track| {
+        track.numbers = track
+            .numbers
+            .map(|(before, last)| (first, first + last - before));
+    })
+}
+/// The close of its first window was lost, the number before its first one.
+fn lost_first_close(record: Record, goes_on: bool) -> Record {
+    track(record, |track| {
+        track.lost = Some(LostClose { below: 1, goes_on });
+    })
+}
+/// It received lines and no window close in the period that was asked for.
+fn asked_without_window(record: Record) -> Record {
+    track(record, |track| track.numbers = None)
+}
+/// It received lines and no window close, and nobody asked for a period.
+fn without_window(record: Record) -> Record {
+    let ended = record.period.1;
+    Record {
+        period: (ended, ended),
+        ..asked_without_window(record)
+    }
+}
+fn unwatched(record: Record) -> Record {
+    track(record, |track| track.watched = false)
+}
+fn first_version(record: Record) -> Record {
+    Record {
+        track: None,
+        ..record
+    }
+}
+fn under(record: Record, rule: u8, replaces: Option<u8>) -> Record {
+    let record = track(record, |track| track.replaces = replaces);
+    Record { rule, ..record }
+}
+fn from_source(record: Record, source: u8) -> Record {
+    Record { source, ..record }
 }
 fn closed(record: Record) -> Record {
     Record {
@@ -650,6 +714,479 @@ fn many(
 }
 
 pub(crate) fn states() -> Vec<StateCase> {
+    let mut cases = one_rule_and_no_loss();
+    cases.extend(losses());
+    cases.extend(rules_and_subjects());
+    cases.extend(criteria());
+    cases
+}
+
+/// A suite of one criterion that has lost something. Its last session follows one before
+/// it, so that the state is good and only the hole says it.
+pub(crate) struct Healed {
+    pub(crate) name: &'static str,
+    pub(crate) suite: Vec<Record>,
+    /// The sessions behind a hole, by index.
+    pub(crate) behind: Vec<usize>,
+    pub(crate) holes: Vec<Hole>,
+}
+
+pub(crate) fn healed() -> Vec<Healed> {
+    use Outcome::{Incomplete, Pass, Violation};
+    let case = |name, suite, behind: &[usize], holes| Healed {
+        name,
+        suite,
+        behind: behind.to_vec(),
+        holes,
+    };
+    // Lines that nothing places before the first session, which opened at 100.
+    let unplaced = |recorded: i64| Hole {
+        between: (100, 100),
+        missing: None,
+        sessions: vec![recorded],
+    };
+    let numbers = |between, first, last| Hole {
+        between,
+        missing: Some((first, last)),
+        sessions: vec![],
+    };
+    let first = rec(100, 200, 200, Pass);
+    let last = rec(200, 300, 300, Pass);
+    // From another first number, with as many numbers as its time has.
+    let again = numbered(first, 1);
+    let after_again = numbered(last, sent(200) - sent(100) + 1);
+    let jumped = numbered(rec(100, 300, 300, Pass), sent(200) + 10);
+    let after_jumped = numbered(
+        rec(300, 400, 400, Pass),
+        sent(200) + 10 + sent(300) - sent(100),
+    );
+    let torn = lost_first_close(rec(100, 200, 200, Incomplete), true);
+    vec![
+        case("two that follow", vec![first, last], &[], vec![]),
+        case(
+            "a lost close of the first window of the first session",
+            vec![torn, last],
+            &[0],
+            vec![numbers((100, 100), sent(100), sent(100))],
+        ),
+        case(
+            "events that no session has",
+            vec![rec(-100, 0, 0, Pass), first, last],
+            &[1],
+            vec![numbers((0, 100), sent(0) + 1, sent(100))],
+        ),
+        case(
+            "two holes",
+            vec![
+                rec(-100, 0, 0, Pass),
+                first,
+                rec(300, 400, 400, Pass),
+                rec(400, 500, 500, Pass),
+            ],
+            &[1, 2],
+            vec![
+                numbers((0, 100), sent(0) + 1, sent(100)),
+                numbers((200, 300), sent(200) + 1, sent(300)),
+            ],
+        ),
+        case(
+            "numbers that a source began again",
+            // The later two have lower numbers than the first, so they come before it.
+            vec![rec(0, 100, 100, Pass), again, after_again],
+            &[0, 1],
+            vec![
+                Hole {
+                    between: (0, 0),
+                    missing: None,
+                    sessions: vec![200, 300],
+                },
+                Hole {
+                    between: (100, 100),
+                    missing: None,
+                    sessions: vec![],
+                },
+            ],
+        ),
+        case(
+            "numbers that jumped while the other one was running",
+            vec![rec(0, 200, 200, Pass), jumped, after_jumped],
+            &[1],
+            vec![numbers((100, 200), sent(200) + 1, sent(200) + 9)],
+        ),
+        case(
+            "a closed violation without its document",
+            vec![
+                closed(files(rec(0, 100, 100, Violation), Files::NoDocument)),
+                first,
+                last,
+            ],
+            &[1],
+            vec![unplaced(100)],
+        ),
+        case(
+            "lines without a window close, recorded before the first",
+            vec![without_window(rec(0, 150, 150, Incomplete)), first, last],
+            &[1],
+            vec![unplaced(150)],
+        ),
+        case(
+            "lines without a window close, recorded after the first",
+            vec![first, without_window(rec(0, 250, 250, Incomplete)), last],
+            &[0],
+            vec![unplaced(250)],
+        ),
+        case(
+            "lines of a period that begins before the last close of the first",
+            vec![
+                first,
+                asked_without_window(rec(199, 250, 250, Incomplete)),
+                last,
+            ],
+            &[0],
+            vec![unplaced(250)],
+        ),
+        case(
+            "lines of a period that begins at the last close of the first",
+            vec![
+                first,
+                asked_without_window(rec(200, 250, 250, Incomplete)),
+                last,
+            ],
+            &[],
+            vec![],
+        ),
+        case(
+            "lines of such a period, recorded before the first",
+            vec![
+                asked_without_window(rec(200, 300, 310, Incomplete)),
+                rec(100, 200, 320, Pass),
+                rec(200, 300, 330, Pass),
+            ],
+            &[],
+            vec![],
+        ),
+    ]
+}
+
+/// "What was lost between two sessions", and what the rule had to check.
+fn losses() -> Vec<StateCase> {
+    use Fault::{NewestIsNoPass, OpenViolation};
+    use Outcome::{Incomplete, Pass, Violation};
+    let pass = rec(0, 100, 100, Pass);
+    let after = rec(200, 300, 300, Pass);
+    let follows = rec(300, 400, 400, Pass);
+    let quiet = "says its numbers, and version 1 does not";
+    vec![
+        one(
+            "events between two sessions that nobody received",
+            "it is no beginning and follows no session",
+            &[pass, after],
+            Some(NewestIsNoPass),
+        ),
+        one(
+            "a hole, and a session that follows",
+            "the next session that follows the one behind the hole makes it good",
+            &[pass, after, follows],
+            None,
+        ),
+        one(
+            "a hole, and two sessions that overlap",
+            "two sessions that overlap do so at once",
+            &[pass, after, rec(250, 350, 350, Pass)],
+            None,
+        ),
+        one(
+            "a hole that a file filled later",
+            "recording the missing part from saved events fills it",
+            &[pass, after, rec(100, 200, 500, Pass)],
+            None,
+        ),
+        one(
+            "a pause",
+            "the source did not record, and no event is missing",
+            &[pass, numbered(after, sent(100) + 1)],
+            None,
+        ),
+        one(
+            "a source that began to number again",
+            "when no number is missing there, the source began to number again",
+            &[pass, numbered(rec(100, 200, 200, Pass), 1)],
+            Some(NewestIsNoPass),
+        ),
+        one(
+            "the next number at an earlier time",
+            "and the times agree",
+            &[pass, numbered(rec(50, 150, 200, Pass), sent(100) + 1)],
+            Some(NewestIsNoPass),
+        ),
+        one(
+            "two sessions that begin at the same event",
+            "none has a lower first number, and none opened earlier",
+            &[pass, rec(0, 200, 200, Pass)],
+            None,
+        ),
+        one(
+            "an incomplete session behind a hole, and one that follows",
+            "the next session that supports the criterion and follows",
+            &[pass, rec(200, 300, 300, Incomplete), follows],
+            None,
+        ),
+        one(
+            "no window close, and a session with a window from before that one ended",
+            "it comes before S unless its document shows that it cannot",
+            &[
+                without_window(rec(0, 150, 150, Incomplete)),
+                rec(100, 200, 200, Pass),
+            ],
+            Some(NewestIsNoPass),
+        ),
+        one(
+            "the same, and one that follows",
+            "the next session that supports the criterion and follows",
+            &[
+                without_window(rec(0, 150, 150, Incomplete)),
+                rec(100, 200, 200, Pass),
+                after,
+            ],
+            None,
+        ),
+        one(
+            "no window close, and one that follows the session before it",
+            "it is no beginning and follows no session",
+            &[
+                pass,
+                without_window(rec(100, 150, 150, Incomplete)),
+                rec(100, 200, 200, Pass),
+            ],
+            None,
+        ),
+        one(
+            "a closed violation without its document, and one later pass",
+            "a session without a readable document comes before every one",
+            &[
+                closed(files(rec(0, 100, 100, Violation), Files::NoDocument)),
+                rec(100, 200, 200, Pass),
+            ],
+            Some(NewestIsNoPass),
+        ),
+        one(
+            "nothing to check in the newest session",
+            "a pass without a watched event supports nothing",
+            &[pass, unwatched(rec(100, 200, 200, Pass))],
+            Some(NewestIsNoPass),
+        ),
+        one(
+            "nothing to check in an older session",
+            "a later session with a watched event makes it good",
+            &[pass, unwatched(rec(100, 200, 200, Pass)), after],
+            None,
+        ),
+        one(
+            "a pass of version 1",
+            "its pass supports nothing",
+            &[first_version(pass)],
+            Some(NewestIsNoPass),
+        ),
+        one(
+            "one session after version 1",
+            quiet,
+            &[first_version(pass), rec(100, 200, 200, Pass)],
+            Some(NewestIsNoPass),
+        ),
+        one(
+            "two sessions after version 1",
+            quiet,
+            &[first_version(pass), rec(100, 200, 200, Pass), after],
+            None,
+        ),
+        one(
+            "a violation of version 1",
+            "its violation counts in full",
+            &[
+                first_version(rec(0, 100, 100, Violation)),
+                rec(100, 200, 200, Pass),
+                after,
+            ],
+            Some(OpenViolation),
+        ),
+    ]
+}
+
+/// "Another version of the rule", and another subject.
+fn rules_and_subjects() -> Vec<StateCase> {
+    use Fault::{NewestIsNoPass, OpenViolation, OtherSubject, RuleNotStated};
+    use Outcome::{Incomplete, Pass, Violation};
+    let old = rec(0, 100, 100, Pass);
+    let second = rec(100, 200, 200, Pass);
+    let third = rec(200, 300, 300, Pass);
+    let speaks = "a statement speaks only for sessions before it";
+    vec![
+        one(
+            "a rule that changed in silence",
+            "no later session covers it",
+            &[old, under(second, 1, None)],
+            Some(RuleNotStated),
+        ),
+        one(
+            "a rule that changed with a statement",
+            "or one that the later session says it replaces",
+            &[old, under(second, 1, Some(0))],
+            None,
+        ),
+        one(
+            "a statement that names another rule",
+            "or one that the later session says it replaces",
+            &[old, under(second, 1, Some(3))],
+            Some(RuleNotStated),
+        ),
+        one(
+            "a statement that was forgotten and made later",
+            "a statement that was forgotten can be made by any later session",
+            &[old, under(second, 1, None), under(third, 1, Some(0))],
+            None,
+        ),
+        one(
+            "the old rule once more after the statement",
+            speaks,
+            &[
+                old,
+                under(second, 1, Some(0)),
+                rec(150, 200, 250, Pass),
+                under(third, 1, None),
+            ],
+            Some(RuleNotStated),
+        ),
+        one(
+            "an old version that comes back in silence",
+            "when an old version comes back, that needs a statement of its own",
+            &[old, under(second, 1, Some(0)), third],
+            Some(RuleNotStated),
+        ),
+        one(
+            "an old version that comes back with a statement",
+            "when an old version comes back, that needs a statement of its own",
+            &[old, under(second, 1, Some(0)), under(third, 0, Some(1))],
+            None,
+        ),
+        one(
+            "a change that was taken back",
+            "the version in force is that of the newest session by timestamp",
+            &[old, under(rec(100, 200, 150, Incomplete), 1, None), third],
+            Some(RuleNotStated),
+        ),
+        one(
+            "a violation under the rule that was replaced",
+            "a violation that a monitor finds under a replaced rule counts",
+            &[
+                old,
+                under(second, 1, Some(0)),
+                rec(150, 250, 250, Violation),
+            ],
+            Some(OpenViolation),
+        ),
+        one(
+            "a changed rule behind a hole",
+            "the first of these that applies",
+            &[old, under(third, 1, None)],
+            Some(RuleNotStated),
+        ),
+        one(
+            "a stated rule behind a hole",
+            "it is no beginning and follows no session",
+            &[old, under(third, 1, Some(0))],
+            Some(NewestIsNoPass),
+        ),
+        many(
+            "two suites under two rules",
+            "Quoin does not compare two suites",
+            &[&[old], &[under(old, 1, None)]],
+            None,
+        ),
+        one(
+            "two sources in one suite",
+            "has another source than the one in force",
+            &[from_source(old, 1), second],
+            Some(OtherSubject),
+        ),
+        one(
+            "a closed violation of another source, without its document",
+            "its run names the source",
+            &[
+                closed(files(
+                    from_source(rec(0, 100, 100, Violation), 1),
+                    Files::NoDocument,
+                )),
+                second,
+                third,
+            ],
+            Some(OtherSubject),
+        ),
+    ]
+}
+
+/// Which sessions of a suite count for a criterion.
+fn criteria() -> Vec<StateCase> {
+    use Fault::{NotAccepted, OpenViolation};
+    use Outcome::{Incomplete, Pass, Violation};
+    let pass = rec(0, 100, 100, Pass);
+    let confirmed = "a document of version 2 confirms the criterion";
+    let unconfirmed = "a session that nothing confirms counts for every criterion";
+    vec![
+        one(
+            "a violation about another criterion",
+            confirmed,
+            &[about(rec(0, 100, 50, Violation), 1), pass],
+            None,
+        ),
+        one(
+            "a violation of version 1 about another criterion",
+            unconfirmed,
+            &[
+                first_version(about(rec(-100, 0, 50, Violation), 1)),
+                pass,
+                rec(100, 200, 200, Pass),
+            ],
+            Some(OpenViolation),
+        ),
+        one(
+            "a pass of version 1 about another criterion",
+            "only a pass hides nothing",
+            &[first_version(about(rec(100, 200, 200, Pass), 1)), pass],
+            None,
+        ),
+        one(
+            "an older session of version 1 about another criterion",
+            unconfirmed,
+            &[
+                first_version(about(rec(-100, 0, 50, Incomplete), 1)),
+                pass,
+                rec(100, 200, 200, Pass),
+            ],
+            None,
+        ),
+        one(
+            "a pass whose run names another criterion than its document",
+            unconfirmed,
+            &[
+                files(about(rec(100, 200, 200, Pass), 1), Files::OtherCriterion),
+                pass,
+            ],
+            Some(NotAccepted),
+        ),
+        one(
+            "a violation whose run cannot be read, about another criterion",
+            unconfirmed,
+            &[
+                files(about(rec(0, 100, 50, Violation), 1), Files::RunUnreadable),
+                pass,
+            ],
+            Some(OpenViolation),
+        ),
+    ]
+}
+
+/// Sessions of version 2 under one rule that follow each other.
+fn one_rule_and_no_loss() -> Vec<StateCase> {
     use Fault::{BindingDoesNotCount, NewestIsNoPass, NotAccepted, OpenViolation};
     use Outcome::{Incomplete, NothingObserved, Pass, Violation};
     let pass = rec(0, 100, 100, Pass);
@@ -794,9 +1331,13 @@ pub(crate) fn states() -> Vec<StateCase> {
             Some(OpenViolation),
         ),
         one(
-            "a closed violation without its document, and a later pass",
+            "a closed violation without its document, and two later passes",
             "except a violation without a document that a person has closed",
-            &[closed(files(broken, Files::NoDocument)), later],
+            &[
+                closed(files(broken, Files::NoDocument)),
+                later,
+                rec(200, 300, 300, Pass),
+            ],
             None,
         ),
         one(

@@ -4,8 +4,8 @@
 //! The crate boundary error (FR-037; EPIC #373 FR-096).
 //!
 //! Deliberately small. Almost everything this crate meets that is wrong with an
-//! input is **reported, not raised**: an unreadable module contributes no
-//! declaration, a document whose frontmatter will not parse lands in
+//! input is **reported, not raised**: an unreadable module lands in
+//! `unreadable_modules`, a document whose frontmatter will not parse lands in
 //! `unreadable`, and a vocabulary that cannot be resolved lands in `unresolved`.
 //! That is the design: the check exists to stop silent green, so swallowing a
 //! bad input would be the defect. What remains here is the small set of

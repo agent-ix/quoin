@@ -99,6 +99,18 @@
       "required": ["schema", "request", "policy", "members", "decisions", "absence", "supporting_paths", "inputs", "gaps", "truncation", "status"],
       "properties": {
         "schema": { "const": "quoin.effective-access/v1" },
+        "observations": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["observed_at", "fresh_until"],
+            "properties": {
+              "observed_at": { "$ref": "entitlement-snapshot-v1.schema.json#/$defs/instant" },
+              "fresh_until": { "$ref": "entitlement-snapshot-v1.schema.json#/$defs/instant" }
+            }
+          }
+        },
         "decisions": {
           "type": "array",
           "items": {
@@ -120,17 +132,20 @@
       "properties": {
         "kind": { "enum": [
           "overdue_membership", "orphaned_account", "principal_missing_from_directory",
-          "widened_permission", "missing_configured_permission", "missing_removal", "withdrawal_unproven"
+          "widened_permission", "missing_configured_permission", "missing_removal", "withdrawal_unproven",
+          "export_not_used"
         ] },
         "edge": { "$ref": "#/$defs/membershipOrigin" },
         "principal": { "$ref": "entitlement-snapshot-v1.schema.json#/$defs/address" },
         "source": { "$ref": "#/$defs/source" },
         "export_id": { "type": "string" },
         "origin": { "$ref": "#/$defs/rowOrigin" },
-        "access": { "$ref": "#/$defs/accessKey" }
+        "access": { "$ref": "#/$defs/accessKey" },
+        "reason": { "enum": ["effective_after_as_of", "captured_after_known_at"] }
       },
       "additionalProperties": false,
       "allOf": [
+        { "if": { "properties": { "kind": { "const": "export_not_used" } } }, "then": { "required": ["source", "export_id", "reason"] } },
         { "if": { "properties": { "kind": { "const": "overdue_membership" } } }, "then": { "required": ["edge"] } },
         { "if": { "properties": { "kind": { "const": "orphaned_account" } } }, "then": { "required": ["principal", "source", "export_id"] } },
         { "if": { "properties": { "kind": { "const": "principal_missing_from_directory" } } }, "then": { "required": ["principal", "origin"] } },
