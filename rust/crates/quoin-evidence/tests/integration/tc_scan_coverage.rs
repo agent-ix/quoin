@@ -230,6 +230,7 @@ fn a_setting_that_limited_a_cargo_audit_run_is_quoted() {
         ("severity", json!("high")),
         ("target_arch", json!(["x86_64"])),
         ("target_os", json!(["linux"])),
+        ("informational_warnings", json!(["unmaintained", "unsound"])),
     ] {
         let limited = audit(&json!(1), |report| report["settings"][name] = value.clone());
         let notes = scan("cargo-audit", &limited, None).unwrap().notes;
@@ -239,6 +240,61 @@ fn a_setting_that_limited_a_cargo_audit_run_is_quoted() {
             "{notes:?}"
         );
     }
+}
+
+const DENY_IGNORED: &str = include_str!("../fixtures/cargo-deny-ignored-real.jsonl");
+
+/// `cargo-deny-ignored-real.jsonl` is a captured run over this repository,
+/// whose `deny.toml` ignores one advisory.
+#[trace("FR-034-AC-40")]
+#[test]
+fn a_package_whose_advisory_cargo_deny_ignored_is_not_listed_as_covered() {
+    let named = |summary: &str| {
+        let result = scan("cargo-deny", summary, Some(LOCKFILE)).unwrap();
+        assert_eq!(result.evaluated, None, "{summary}");
+        result.notes
+    };
+    let hidden = r#"{"type":"summary","fields":{"advisories":{"errors":0,"warnings":0,"helps":0,"notes":2}}}"#;
+    for raw in [hidden, DENY_IGNORED] {
+        let result = scan("cargo-deny", raw, None).unwrap();
+        assert_eq!(result.findings, []);
+        let notes = named(raw);
+        assert!(
+            notes[0].contains("notes that the output does not show (advisories ")
+                && notes[0].contains("deny.toml ignores"),
+            "{notes:?}"
+        );
+        assert!(notes[1].contains("leaves out notes"), "{notes:?}");
+    }
+
+    // The same run with `--log-level info` shows the note, which is a finding.
+    let shown = r#"{"type":"diagnostic","fields":{"severity":"note","code":"advisory-ignored","message":"advisory was ignored","graphs":[{"Krate":{"name":"itoa","version":"1.0.19"}}]}}"#;
+    let whole = format!("{shown}\n{}", hidden.replace("\"notes\":2", "\"notes\":1"));
+    let result = scan("cargo-deny", &whole, Some(LOCKFILE)).unwrap();
+    assert_eq!(result.findings[0].path.as_deref(), Some(COVERED[0]));
+    assert_eq!(result.evaluated.unwrap(), COVERED);
+
+    // A hidden note of another check says nothing about the advisories.
+    let licences = r#"{"type":"summary","fields":{"advisories":{"errors":0,"warnings":0,"notes":0},"licenses":{"errors":0,"warnings":0,"notes":1}}}"#;
+    let result = scan("cargo-deny", licences, Some(LOCKFILE)).unwrap();
+    assert_eq!(result.evaluated.unwrap(), COVERED);
+    assert!(
+        result.notes[0].contains("(licenses 1)"),
+        "{:?}",
+        result.notes
+    );
+}
+
+#[trace("FR-034-AC-34")]
+#[test]
+fn the_default_kinds_of_cargo_audit_warnings_are_no_limit() {
+    let whole = audit(&json!(1), |report| {
+        report["settings"]["informational_warnings"] = json!(["notice", "unsound", "unmaintained"]);
+    });
+    assert_eq!(
+        scan("cargo-audit", &whole, None).unwrap().notes,
+        [] as [&str; 0]
+    );
 }
 
 #[trace("FR-034-AC-35")]

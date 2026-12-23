@@ -1479,6 +1479,275 @@ fn literal_data_adds_no_reference_and_a_fragment_of_names_is_followed() {
     assert_eq!(declared, ["#/enum", "other.yaml"]);
 }
 
+/// An `OpenAPI` document in which operations and schemas name each other
+/// without `$ref`.
+fn named_references(target: &str, kind: &str) -> Value {
+    let link = |members: Value| json!({"responses": {"200": {"description": "d", "links": {"default": members}}}});
+    json!({
+        "openapi": "3.1.0",
+        "info": {"title": "API", "version": "1"},
+        "paths": {
+            "/target": {"get": {"operationId": "read", "summary": target, "responses": {}}},
+            "/by-id": {"get": link(json!({"operationId": "read", "parameters": {"operationRef": "nowhere.yaml"}}))},
+            "/by-ref": {"get": link(json!({"operationRef": "#/paths/~1target/get"}))},
+            "/pet": {"get": {"responses": {"200": {"description": "d", "content": {"a/b": {"schema": {
+                "oneOf": [{"type": "object"}],
+                "discriminator": {"propertyName": "kind", "mapping": {
+                    "default": "Dog", "cat": "#/components/schemas/Cat"}}
+            }}}}}}}
+        },
+        "components": {
+            "schemas": {"Dog": {"type": kind}, "Cat": {"type": "string"}},
+            "links": {"shared": {"operationId": "read"}}
+        }
+    })
+}
+
+/// Provenance: PLAT-2919
+#[trace("FR-271-AC-6")]
+#[test]
+fn links_and_discriminators_are_references() {
+    let repo = repository();
+    let path = repo.path();
+    write(
+        path,
+        "openapi.json",
+        &named_references("one", "string").to_string(),
+    );
+    let base = commit(path);
+    let data = report(&run(path, "contracts", &["--revision", &base]), 0);
+    for (locator, declared) in [
+        ("#/paths/~1by-id/get", ["read"].as_slice()),
+        ("#/paths/~1by-ref/get", ["#/paths/~1target/get"].as_slice()),
+        ("#/components/links/shared", ["read"].as_slice()),
+        (
+            "#/paths/~1pet/get",
+            ["#/components/schemas/Cat", "Dog"].as_slice(),
+        ),
+        ("#/paths/~1target/get", [].as_slice()),
+    ] {
+        let declared: BTreeSet<String> = declared.iter().map(ToString::to_string).collect();
+        assert_eq!(resolved(&data, locator), declared, "{locator}");
+    }
+    let impact = |head: &str| {
+        let data = report(&run(path, "impact", &["--base", &base, "--head", head]), 0);
+        data["contracts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|hit| hit["change"] == "affected")
+            .map(|hit| hit["id"]["locator"].as_str().unwrap().to_owned())
+            .collect::<BTreeSet<_>>()
+    };
+    write(
+        path,
+        "openapi.json",
+        &named_references("two", "string").to_string(),
+    );
+    let target = impact(&commit(path));
+    for locator in [
+        "#/paths/~1by-id/get",
+        "#/paths/~1by-ref/get",
+        "#/components/links/shared",
+    ] {
+        assert!(target.contains(locator), "{locator}: {target:?}");
+    }
+    assert!(!target.contains("#/paths/~1pet/get"), "{target:?}");
+    write(
+        path,
+        "openapi.json",
+        &named_references("one", "integer").to_string(),
+    );
+    let schema = impact(&commit(path));
+    assert!(schema.contains("#/paths/~1pet/get"), "{schema:?}");
+}
+
+/// Provenance: PLAT-2919
+#[trace("FR-271-AC-6")]
+#[test]
+fn a_link_or_a_mapping_without_a_target_is_a_gap() {
+    let repo = repository();
+    let path = repo.path();
+    let mut document = named_references("one", "string");
+    document["paths"]["/by-id"]["get"]["responses"]["200"]["links"]["default"]["operationId"] =
+        json!("absent");
+    document["components"]["schemas"]
+        .as_object_mut()
+        .unwrap()
+        .remove("Dog");
+    write(path, "openapi.json", &document.to_string());
+    let revision = commit(path);
+    let data = report(&run(path, "contracts", &["--revision", &revision]), 1);
+    let details: Vec<&str> = data["gaps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|gap| gap["code"] == "reference_unresolved")
+        .map(|gap| gap["detail"].as_str().unwrap())
+        .collect();
+    assert_eq!(details.len(), 2, "{data}");
+    for name in ["absent", "Dog"] {
+        assert!(
+            details.iter().any(|detail| detail.contains(name)),
+            "{details:?}"
+        );
+    }
+}
+
+/// A contract in a format that is not analysed never reads as covered.
+///
+/// Provenance: PLAT-2576
+#[trace("FR-271-AC-5", "FR-272-AC-10")]
+#[test]
+fn a_contract_in_a_format_that_is_not_supported_is_a_gap() {
+    for (file, source, said) in [
+        (
+            "events.yaml",
+            "asyncapi: 3.0.0\ninfo: {title: Events, version: '1'}\n",
+            "AsyncAPI",
+        ),
+        (
+            "orders.json",
+            r#"{"swagger":"2.0","info":{"title":"Orders","version":"1"},"paths":{}}"#,
+            "Swagger",
+        ),
+        ("swagger.yaml", "swagger: '2.0'\npaths: {}\n", "Swagger"),
+        (
+            "old.yaml",
+            "$schema: http://json-schema.org/draft-03/schema#\ntype: object\n",
+            "draft-03",
+        ),
+    ] {
+        let repo = repository();
+        let path = repo.path();
+        write(path, "openapi.yaml", &openapi("Same"));
+        let base = commit(path);
+        write(path, file, source);
+        let head = commit(path);
+        let named = |data: &Value| {
+            data["gaps"].as_array().unwrap().iter().any(|gap| {
+                gap["code"] == "source_unavailable"
+                    && gap["path"] == file
+                    && gap["detail"].as_str().unwrap().contains(said)
+            })
+        };
+        let impact = report(&run(path, "impact", &["--base", &base, "--head", &head]), 1);
+        assert_eq!(impact["complete"], false, "{file}");
+        assert_eq!(impact["set_aside"], json!([]), "{file}");
+        assert!(named(&impact), "{impact}");
+        let contracts = report(&run(path, "contracts", &["--revision", &head]), 1);
+        assert!(named(&contracts), "{contracts}");
+    }
+}
+
+/// Provenance: PLAT-2576
+#[trace("FR-271-AC-5")]
+#[test]
+fn a_schema_is_read_in_yaml_and_without_its_format_member() {
+    let repo = repository();
+    let path = repo.path();
+    let schemas = [
+        (
+            "order.yaml",
+            "$schema: https://json-schema.org/draft/2020-12/schema\ntype: object\n",
+        ),
+        (
+            "plain.yaml",
+            "type: object\nproperties:\n  id: {type: KIND}\n",
+        ),
+        (
+            "listed.json",
+            r#"{"required":["id"],"properties":{"id":{"type":"KIND"}}}"#,
+        ),
+        ("named.json", r#"{"definitions":{"Id":{"type":"KIND"}}}"#),
+        ("defs.yaml", "$defs:\n  Id: {type: KIND}\n"),
+    ];
+    // The words of a schema in a file that is none.
+    let others = [
+        ("settings.json", r#"{"properties":{"color":"KIND"}}"#),
+        ("build.yaml", "definitions:\n  steps: [KIND]\n"),
+    ];
+    let mut revisions = Vec::new();
+    for kind in ["string", "integer"] {
+        for (file, text) in schemas.iter().chain(&others) {
+            write(path, file, &text.replace("KIND", kind));
+        }
+        write(
+            path,
+            "order.yaml",
+            &format!("{}title: {kind}\n", schemas[0].1),
+        );
+        revisions.push(commit(path));
+    }
+    let args = ["--base", &revisions[0], "--head", &revisions[1]];
+    let data = report(&run(path, "impact", &args), 0);
+    let changed: BTreeSet<&str> = data["contracts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|hit| hit["id"]["path"].as_str().unwrap())
+        .collect();
+    let expected: BTreeSet<&str> = schemas.iter().map(|(file, _)| *file).collect();
+    assert_eq!(changed, expected);
+    assert_eq!(data["set_aside"], json!(["build.yaml", "settings.json"]));
+}
+
+/// Provenance: PLAT-2576
+#[trace("FR-271-AC-5")]
+#[test]
+fn a_file_that_cannot_be_read_leaves_the_inventory_open() {
+    let repo = repository();
+    let path = repo.path();
+    write(path, "openapi.yaml", &openapi("Same"));
+    write(path, "broken.yaml", "properties: [\n");
+    let revision = commit(path);
+    let data = report(&run(path, "contracts", &["--revision", &revision]), 1);
+    let gaps = data["gaps"].as_array().unwrap();
+    assert!(
+        gaps.iter()
+            .any(|gap| gap["path"] == "broken.yaml" && gap["code"] == "source_not_analysed"),
+        "{data}"
+    );
+}
+
+/// Provenance: PLAT-2576
+#[trace("FR-272-AC-10")]
+#[test]
+fn criteria_in_a_table_with_other_headings_join_the_code() {
+    let repo = repository();
+    let path = repo.path();
+    let table = "| Nr | Text |\n|---|---|\n| FR-001-AC-1 | Returns an order. |\n";
+    write(
+        path,
+        "spec/FR-001.md",
+        &format!("---\nid: FR-001\ntype: FR\n---\n# Order\n\n## Acceptance Criteria\n\n{table}"),
+    );
+    let source = |value: u8| {
+        format!("#[implements(\"FR-001-AC-1\")]\nfn read_order() -> u8 {{ {value} }}\n")
+    };
+    write(path, "src/lib.rs", &source(1));
+    let base = commit(path);
+    write(path, "src/lib.rs", &source(2));
+    let head = commit(path);
+    let args = [
+        "--namespace",
+        "example/shop",
+        "--base",
+        &base,
+        "--head",
+        &head,
+    ];
+    let data = report(&run(path, "impact", &args), 0);
+    assert!(
+        data["written"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["id"] == "ix://example/shop/FR-001"),
+        "{data}"
+    );
+}
+
 /// The sorted `(side, path)` pairs of the gaps with `code`.
 fn gaps_of(data: &Value, code: &str) -> Vec<(String, String)> {
     let mut gaps: Vec<_> = data["gaps"]

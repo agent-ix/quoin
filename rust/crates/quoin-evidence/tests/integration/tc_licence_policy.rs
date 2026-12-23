@@ -280,6 +280,37 @@ fn tc_1671_006_bans_match_by_purl_equality() {
     assert_eq!(banned.len(), 2);
 }
 
+/// A package can state several purls, and a ban of any of them holds for it.
+#[trace("FR-150-AC-20")]
+#[test]
+fn a_ban_matches_every_purl_of_a_package_and_a_repeated_one_is_covered_once() {
+    let package = |purls: &[&str]| {
+        let refs: Vec<_> = purls
+            .iter()
+            .map(|purl| serde_json::json!({"referenceType": "purl", "referenceLocator": purl}))
+            .collect();
+        serde_json::json!({"name": "p", "licenseDeclared": "MIT", "externalRefs": refs})
+    };
+    let sbom = serde_json::json!({"spdxVersion": "SPDX-2.3", "packages": [
+        package(&["pkg:npm/p@1", "pkg:github/acme/p@1"]),
+        package(&["pkg:npm/p@1"]),
+    ]})
+    .to_string();
+    let policy = "format: licence-policy-v1\nallow: [MIT]\nban:\n  - purl: pkg:github/acme/p\n";
+    assert_eq!(
+        run(&sbom, policy),
+        [finding(
+            "package-banned",
+            "banned",
+            "banned by pkg:github/acme/p",
+            "pkg:npm/p@1"
+        )]
+    );
+    let result = parse_licence_policy(&sbom, policy).unwrap();
+    assert_eq!(result.evaluated.unwrap(), ["pkg:npm/p@1"]);
+    assert_eq!(result.rules_evaluated, Some(2));
+}
+
 /// All-allowed is a scan with no findings that evaluated its components; an
 /// empty SBOM evaluates none, which is vacuous.
 #[trace("FR-150-AC-5", "FR-150-AC-15")]

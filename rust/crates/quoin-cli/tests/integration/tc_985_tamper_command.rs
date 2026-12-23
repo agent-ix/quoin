@@ -669,6 +669,39 @@ fn tc_2808_an_unreadable_plan_revision_is_named_and_leaves_the_question_open() {
     }
 }
 
+/// In another encoding, the text does not show the name of the plan either, so
+/// it cannot be told from another document.
+///
+/// Provenance: PLAT-2576
+#[trace("FR-108-AC-27")]
+#[test]
+fn a_plan_revision_in_another_encoding_is_named_and_leaves_the_question_open() {
+    for encoding in ["utf-16", "latin-1"] {
+        let repo = tempfile::tempdir().unwrap();
+        init_with_plan(repo.path(), "MP-961-gate.md");
+        let path = repo.path().join(PLAN);
+        let honest = std::fs::read_to_string(&path).unwrap();
+        let loosened = honest.replace("threshold: 0.8", "threshold: 0.1");
+        assert_ne!(loosened, honest);
+        let earlier: Vec<u8> = if encoding == "utf-16" {
+            loosened.encode_utf16().flat_map(u16::to_le_bytes).collect()
+        } else {
+            [loosened.as_bytes(), b"\ncaf\xe9\n"].concat()
+        };
+        std::fs::write(&path, earlier).unwrap();
+        commit_all(repo.path(), "the earlier revision");
+        std::fs::write(&path, honest).unwrap();
+        commit_all(repo.path(), "the plan as it was");
+        record(repo.path(), "2.json", "2026-09-01T00:00:00Z");
+        commit_all(repo.path(), "record the pass");
+
+        let (status, payload, stderr) = verdict(repo.path(), "MP-961");
+        assert_eq!(status, Some(1), "{encoding}: {payload}");
+        assert!(reasons(&payload).contains(&OPEN.to_owned()), "{payload}");
+        assert!(stderr.contains("text"), "{encoding}: {stderr}");
+    }
+}
+
 /// The definition was loosened in a revision with a repeated key. Whether the
 /// reader takes the last value or refuses the key, the plan is not accepted.
 ///

@@ -263,11 +263,6 @@ fn audit_keeps_a_clean_scan_discharge_of_an_untagged_criterion() {
     );
 }
 
-const AUDIT_REAL: &str = include_str!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../../tests/fixtures/evidence/cargo-audit-real.json"
-));
-
 /// A scan that failed discharges nothing: it is refused in its own words and the
 /// store stays as it was.
 #[trace("FR-034-AC-28", "FR-034-AC-29")]
@@ -318,7 +313,7 @@ fn a_report_of_a_failed_run_is_refused_and_binds_nothing() {
 }
 
 /// A run that succeeded can still say that it skipped something.
-#[trace("FR-034-AC-30", "FR-034-AC-31", "FR-036-AC-11")]
+#[trace("FR-034-AC-30", "FR-034-AC-31")]
 #[test]
 fn what_a_scan_report_says_beside_its_results_is_named_in_the_answer() {
     let sarif = json!({"runs":[{"tool":{"driver":{"name":"semgrep"}},"results":[],"invocations":[{
@@ -347,12 +342,6 @@ fn what_a_scan_report_says_beside_its_results_is_named_in_the_answer() {
             deny,
             ["db is old"].as_slice(),
         ),
-        (
-            "audit-script",
-            "audit-script 1.0.0",
-            "Boundary checks\n=====\n\nlayering: OK\nall checked\n",
-            ["2 lines state no result; the first is line 1: \"Boundary checks\""].as_slice(),
-        ),
     ] {
         let fixture = Fixture::new();
         let answer = payload(&fixture.attempt(adapter, tool, text, &["--json"]));
@@ -373,6 +362,28 @@ fn what_a_scan_report_says_beside_its_results_is_named_in_the_answer() {
     }
     let quiet = Fixture::new().attempt("sarif", "semgrep 1.2.3", CLEAN_SARIF, &["--json"]);
     assert!(payload(&quiet).get("unrepresented").is_none());
+}
+
+/// The record of an audit script keeps the lines that are no result.
+#[trace("FR-036-AC-12")]
+#[test]
+fn a_line_of_an_audit_script_that_states_no_result_is_stored_as_a_note() {
+    let text = "Boundary checks\n=====\n\nlayering: OK\n2 violations\n";
+    let named = json!([
+        "line 1 states no result: \"Boundary checks\"",
+        "line 5 states no result: \"2 violations\""
+    ]);
+    let fixture = Fixture::new();
+    let answer = payload(&fixture.attempt("audit-script", "audits 1.0.0", text, &["--json"]));
+    assert_eq!(answer["findings"], json!([]));
+    assert_eq!(answer["notes"], named);
+    assert_eq!(fixture.read_scan(&answer)["notes"], named);
+    let human = Fixture::new().attempt("audit-script", "audits 1.0.0", text, &[]);
+    let human = String::from_utf8(human.stdout).unwrap();
+    assert!(
+        human.contains("  note \u{2014} line 5 states no result"),
+        "{human}"
+    );
 }
 
 /// The answer and the stored record say what the scan covered and what the

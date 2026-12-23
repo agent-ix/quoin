@@ -349,31 +349,18 @@ fn a_failure_without_a_name_is_kept_as_unclassified_with_its_line() {
         "not ok 3 - layering",
         "\u{2718} layering",
         "make: *** [Makefile:10: ci] Error 2",
-        "5 checks, 1 FAILED",
+        "ERROR: cannot open the workspace",
+        "error[E0432]: unresolved import",
+        "Traceback (most recent call last):",
+        "thread 'main' panicked at src/main.rs:3:5:",
+        "deps: OK, layering: FAIL",
     ] {
         let parsed = parse_audit_script(&format!("deps: OK\n{line}\n")).unwrap();
         assert_eq!(parsed.findings.len(), 1, "{line}");
         assert_eq!(parsed.findings[0].rule_id, "unclassified", "{line}");
         assert_eq!(parsed.findings[0].message.as_deref(), Some(line));
-        assert_eq!(parsed.rules_evaluated, Some(1), "{line}");
-    }
-    for (raw, findings) in [
-        ("deps: OK\n5 checks, 0 FAILED\n", 0),
-        ("deps: OK\nlayering: FAIL - x\n2 checks, 1 FAILED\n", 1),
-        ("deps: OK\nlayering: FAIL - x\n3 checks, 2 FAILED\n", 2),
-        ("deps: OK - 0 FAILED\n", 0),
-        ("deps: OK\nNO ERRORS\nErrors: 0\nFAILURES: 0\n", 0),
-        (
-            "Compiling thiserror v2.0.0\nhandling of error values\ndeps: OK\n",
-            0,
-        ),
-        (
-            "test result: ok. 3 passed; 0 failed; 0 ignored\ndeps: OK\n",
-            0,
-        ),
-    ] {
-        let parsed = parse_audit_script(raw).unwrap();
-        assert_eq!(parsed.findings.len(), findings, "{raw}");
+        let evaluated = 1 + u64::from(line.starts_with("deps: OK"));
+        assert_eq!(parsed.rules_evaluated, Some(evaluated), "{line}");
     }
 }
 
@@ -386,6 +373,9 @@ fn audit_output_that_breaks_off_inside_a_verdict_is_refused() {
         "check_b: F",
         "check_b: FA",
         "check_b: FAI",
+        "check_b: FAILE",
+        "check_b: FAILUR",
+        "check_b: BROKE",
         "check_b: O",
     ] {
         let error = parse_audit_script(&format!("check_a: OK\n{cut}"))

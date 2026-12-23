@@ -92,6 +92,42 @@ fn a_module_without_a_declaration_is_read_and_the_bundle_passes() {
     }
 }
 
+/// Nobody knows how many values such a vocabulary has, or whether a document
+/// claims them.
+///
+/// Provenance: PLAT-2576
+#[trace("FR-037-AC-15")]
+#[test]
+fn a_vocabulary_without_known_values_is_not_a_pass_unless_its_schema_leaves_it_open() {
+    let verdict = |schema: Option<&str>, strict: bool| {
+        let mut other = module("other", MANIFEST);
+        other.schemas = schema
+            .map(|text| ("nfr.json".to_owned(), SchemaSource::Text(text.to_owned())))
+            .into_iter()
+            .collect();
+        let assessment = assess("security", strict, vec![other]);
+        assert_eq!(assessment.unresolved.len(), 1, "{schema:?}");
+        (assessment.verdict, assessment.unresolved[0].open)
+    };
+    let field = |members: &str| format!(r#"{{"properties":{{"quality_attribute":{members}}}}}"#);
+    for schema in [
+        None,
+        Some("not JSON".to_owned()),
+        Some(r#"{"properties":{"another":{}}}"#.to_owned()),
+        Some(field(r#"{"enum":"security"}"#)),
+    ] {
+        for strict in [false, true] {
+            assert_eq!(
+                verdict(schema.as_deref(), strict),
+                (Verdict::Unchecked, false),
+                "{schema:?}"
+            );
+        }
+    }
+    let open = field(r#"{"type":"string"}"#);
+    assert_eq!(verdict(Some(&open), true), (Verdict::Pass, true));
+}
+
 #[trace("FR-037-AC-14")]
 #[test]
 fn a_gap_keeps_its_verdict_beside_an_unreadable_module() {
@@ -118,6 +154,26 @@ fn a_module_that_the_caller_could_not_open_is_kept_before_the_others() {
         .map(|entry| entry.module.as_str())
         .collect();
     assert_eq!(named, ["locked", "other"]);
+}
+
+#[trace("FR-037-AC-14")]
+#[test]
+fn the_disk_reader_names_a_further_module_in_the_same_folder() {
+    let temp = tempfile::tempdir().unwrap();
+    for name in ["first", "second"] {
+        std::fs::create_dir(temp.path().join(name)).unwrap();
+        std::fs::write(temp.path().join(name).join("manifest.yaml"), "name: m\n").unwrap();
+    }
+    let assessment = assess_bundle(&AssessOptions {
+        bundle_root: temp.path().join("spec"),
+        strict: false,
+        module_roots: vec![temp.path().to_path_buf()],
+    });
+    let [named] = assessment.unreadable_modules.as_slice() else {
+        unreachable!("one module is named: {assessment:?}");
+    };
+    assert!(named.module.ends_with("second"), "{named:?}");
+    assert!(named.reason.contains("more than one module"), "{named:?}");
 }
 
 #[trace("FR-037-AC-14")]
