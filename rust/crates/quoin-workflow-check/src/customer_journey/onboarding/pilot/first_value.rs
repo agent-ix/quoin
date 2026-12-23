@@ -2,21 +2,31 @@
 // Copyright (C) 2026 Agent-IX
 
 //! What counts as first value (IT-007): a client review, with a name and a date, of
-//! exactly the report that was made from the client's repository.
+//! exactly the files that were made from the client's repository.
 
 use super::super::Repository;
 use ix_trace_rs::implements;
 use serde::Serialize;
+
+/// The SHA-256 of the two files that a client reviews. The report alone names no test
+/// and no repository, so equal requirements give equal reports.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub(super) struct Files {
+    /// The output of `quire trace`, which names the test and its place.
+    pub(super) trace_sha256: String,
+    /// The report of Dossier.
+    pub(super) report_sha256: String,
+}
 
 /// What an attempt to record first value rests on.
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Basis<'a> {
     /// The products are installed.
     Installation,
-    /// A report was made from this repository.
+    /// These files were made from this repository.
     Report {
         repository: Repository,
-        sha256: &'a str,
+        files: &'a Files,
     },
 }
 
@@ -38,8 +48,8 @@ pub(super) struct Review {
     pub(super) reviewer: String,
     pub(super) date: String,
     pub(super) criterion: String,
-    /// The report that the reviewer read.
-    pub(super) sha256: String,
+    /// What the reviewer read.
+    pub(super) files: Files,
     pub(super) accepts: bool,
 }
 
@@ -64,7 +74,8 @@ pub(super) struct FirstValue {
     reviewer: String,
     date: String,
     criterion: String,
-    report_sha256: String,
+    #[serde(flatten)]
+    files: Files,
 }
 
 impl FirstValue {
@@ -109,8 +120,8 @@ pub(super) fn record(
         } => return Err(Refusal::OwnSample),
         Basis::Report {
             repository: Repository::StandIn,
-            sha256,
-        } => sha256,
+            files,
+        } => files,
     };
     let review = review.ok_or(Refusal::NoClientReview)?;
     let reviewer = stated(&review.reviewer).ok_or(Refusal::ReviewerNotNamed)?;
@@ -119,7 +130,7 @@ pub(super) fn record(
     if reviewed != criterion {
         return Err(Refusal::OtherCriterion);
     }
-    if review.sha256 != made {
+    if review.files != *made {
         return Err(Refusal::OtherReport);
     }
     if !review.accepts {
@@ -129,7 +140,7 @@ pub(super) fn record(
         reviewer: reviewer.to_owned(),
         date: date.to_owned(),
         criterion: reviewed.to_owned(),
-        report_sha256: made.to_owned(),
+        files: made.clone(),
     })
 }
 
@@ -142,16 +153,24 @@ pub(super) mod tests {
     use super::*;
     use ix_trace_rs::trace;
     use serde_json::json;
+    use std::sync::LazyLock;
 
     const CRITERION: &str = "FR-001-AC-1";
-    const REPORT: &str = "aaaa";
+    static FILES: LazyLock<Files> = LazyLock::new(|| files("stand-in trace", "report"));
+
+    fn files(trace: &str, report: &str) -> Files {
+        Files {
+            trace_sha256: trace.to_owned(),
+            report_sha256: report.to_owned(),
+        }
+    }
 
     fn review() -> Review {
         Review {
             reviewer: "Made-up Client Reviewer".to_owned(),
             date: "2026-12-07".to_owned(),
             criterion: CRITERION.to_owned(),
-            sha256: REPORT.to_owned(),
+            files: FILES.clone(),
             accepts: true,
         }
     }
@@ -159,7 +178,7 @@ pub(super) mod tests {
     fn report(repository: Repository) -> Basis<'static> {
         Basis::Report {
             repository,
-            sha256: REPORT,
+            files: &FILES,
         }
     }
 
@@ -195,7 +214,7 @@ pub(super) mod tests {
     #[test]
     fn a_review_that_lacks_one_thing_is_refused_for_that_thing() {
         type Change = fn(&mut Review);
-        let cases: [(Change, Refusal); 12] = [
+        let cases: [(Change, Refusal); 13] = [
             (|it| it.reviewer.clear(), Refusal::ReviewerNotNamed),
             (
                 |it| it.reviewer = " \t".to_owned(),
@@ -224,7 +243,15 @@ pub(super) mod tests {
                 |it| it.criterion = "FR-001-AC-12".to_owned(),
                 Refusal::OtherCriterion,
             ),
-            (|it| it.sha256 = "bbbb".to_owned(), Refusal::OtherReport),
+            // Our own sample: another test, and the same report.
+            (
+                |it| it.files = files("sample trace", "report"),
+                Refusal::OtherReport,
+            ),
+            (
+                |it| it.files = files("stand-in trace", "other"),
+                Refusal::OtherReport,
+            ),
             (|it| it.accepts = false, Refusal::RejectedByReviewer),
         ];
         for (change, expected) in cases {
@@ -244,7 +271,8 @@ pub(super) mod tests {
                 "reviewer": "Made-up Client Reviewer",
                 "date": "2026-12-07",
                 "criterion": CRITERION,
-                "report_sha256": REPORT,
+                "trace_sha256": "stand-in trace",
+                "report_sha256": "report",
             })
         );
     }

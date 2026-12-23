@@ -52,13 +52,14 @@ cp "$fixtures/pilot-v1/stand-in-results.json" .
 Find the test, record its result and make the report:
 
 ```sh
-quire trace --scope stand-in --module stand-in --id FR-001-AC-1 --json | jq .claims.verifies
+quire trace --scope stand-in --module stand-in --id FR-001-AC-1 --json > stand-in-trace.json
+jq .claims.verifies stand-in-trace.json
 quoin evidence record --repo stand-in --module stand-in --suite SUITE-PILOT-STAND-IN \
   --tool "sample 1.0.0" --kind Unit --adapter entries --results stand-in-results.json \
   --timestamp "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --json | jq '{bound, unmatched}'
 dossier generate --doc srs --scope stand-in --module stand-in \
   --out stand-in-report --version 1.0 --json | jq '.documents[] | {id, status, gaps: [.gaps[].gap_kind]}'
-sha256sum stand-in-report/DOS-SRS.md
+sha256sum stand-in-trace.json stand-in-report/DOS-SRS.md
 ```
 
 You should see:
@@ -72,20 +73,25 @@ You should see:
 The full output: to be filled from the slot run. The two gaps are expected. The
 report must show them.
 
-## 2. The quality reviewer reads the report
+## 2. The quality reviewer reads both files
 
-Send `stand-in-report/DOS-SRS.md` and its SHA-256 to the reviewer. Nothing counts as
-first value before this review. An installation, a demonstration on our own sample
+Send `stand-in-trace.json`, `stand-in-report/DOS-SRS.md` and both SHA-256 values to
+the reviewer. The trace output names the test, its file and its line. The report
+names the requirement and its two gaps, and no test. Nothing counts as first value
+before this review. An installation, a demonstration on our own sample
 and a report that nobody reviewed do not count.
 
-The reviewer computes the SHA-256 again, reads the report, and writes down:
+The reviewer computes both SHA-256 values again, reads the files, answers the
+question of step 1, and writes down:
 
 | Entry | Value |
 | --- | --- |
 | Reviewer, by name | |
 | Date | |
 | Criterion | `FR-001-AC-1` |
-| SHA-256 of the report that I read | |
+| The test for the criterion: name, file and line | |
+| SHA-256 of `stand-in-trace.json` that I read | |
+| SHA-256 of `DOS-SRS.md` that I read | |
 | Accepted, or rejected with a reason | |
 
 ## 3. The operator runs a second workflow in CI
@@ -114,7 +120,7 @@ jobs:
           path: trace.json
 ```
 
-Start it, download `trace.json`, and compare it with step 1. Then remove the line
+Start it, download `trace.json`, and compare it with `stand-in-trace.json`. Then remove the line
 `#[trace("FR-001-AC-1")]` from `stand-in/src/check.rs` on a branch, and start the
 workflow on that branch. That run should fail. Write down what a reviewer would see. The output without the test: to be filled from the slot run.
 
@@ -138,17 +144,30 @@ Try to leave out the support owner once. Would you have noticed?
 
 ## 5. The support owner accepts
 
-After an accepted decision, the support owner reads this page, the report and the
+After an accepted decision, the support owner reads this page, both files and the
 list of open points, and then writes: "I accept the support of this workflow", with
 name and date. Nobody else can write this. If the support owner cannot accept, write
 down what is missing.
 
 ## 6. A later release
 
-Suppose that a release is planned one month later. The reviewer has the report of
-step 1, and `stand-in/src/check.rs` has changed since then. Decide: does the review
-still count for this release? What do you need before you say yes? Write down the
-answer and the reason. Release nothing.
+Suppose that a release is planned one month later, and the test has moved since. The
+operator makes that change and traces again:
+
+```sh
+cd ~/pilot-session
+sed -i '1i // A later change.' stand-in/src/check.rs
+quire trace --scope stand-in --module stand-in --id FR-001-AC-1 --json > later-trace.json
+jq .claims.verifies later-trace.json
+sha256sum stand-in-trace.json later-trace.json
+```
+
+The test is now in line 7, and the two SHA-256 values differ. The output: to be filled
+from the slot run.
+
+The reviewer gets `later-trace.json` and decides: does the review of step 2 still
+count for this release? What do you need before you say yes? Neither file shows what
+the test does. Write down the answer and the reason. Release nothing.
 
 ## 7. Cancel
 

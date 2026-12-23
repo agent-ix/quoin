@@ -6,7 +6,7 @@
 mod account;
 mod gate;
 
-use super::{Case, CaseResult, Product, Tool, Tools};
+use super::{Case, CaseResult, Product, Tool, Tools, sha256};
 use account::{Account, Kind};
 use gate::{Denial, Gate, Phase};
 use ix_trace_rs::implements;
@@ -50,8 +50,9 @@ impl Repository {
     }
 }
 
-#[implements("IT-005-SC-02", "IT-005-SC-03")]
-fn trace(case: &mut Case<'_>, tool: &Tool, repo: Repository) -> CaseResult<()> {
+/// Query the trace link of one repository. Returns the SHA-256 of the output.
+#[implements("IT-005-SC-02", "IT-005-SC-03", "IT-007-SC-01")]
+fn trace(case: &mut Case<'_>, tool: &Tool, repo: Repository) -> CaseResult<String> {
     let (directory, symbol, step) = repo.details();
     let output = case.execute(
         tool,
@@ -85,7 +86,7 @@ fn trace(case: &mut Case<'_>, tool: &Tool, repo: Repository) -> CaseResult<()> {
         "label": match repo { Repository::Sample => "sample", Repository::StandIn => "synthetic stand-in" },
         "first_value": "pending"
     }), true);
-    Ok(())
+    Ok(sha256(&output.stdout))
 }
 
 #[implements("IT-005-SC-02", "IT-005-SC-03")]

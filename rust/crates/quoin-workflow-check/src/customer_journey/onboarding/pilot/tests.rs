@@ -6,6 +6,7 @@
 #![allow(
     clippy::unwrap_used,
     clippy::indexing_slicing,
+    clippy::panic,
     reason = "test assertions must report the unmet criterion"
 )]
 
@@ -123,7 +124,15 @@ pub(in crate::customer_journey) fn assert_first_value(report: &Value) {
     assert_eq!(recorded["reviewer"], "Made-up Client Reviewer");
     assert_eq!(recorded["date"], "2026-12-07");
     assert_eq!(recorded["criterion"], "FR-001-AC-1");
-    assert_eq!(recorded["report_sha256"].as_str().unwrap().len(), 64);
+    let files = facts(report, "review_files", "/files");
+    let [sample, stand_in] = files.as_slice() else {
+        panic!("files of two repositories: {files:?}");
+    };
+    assert_ne!(sample["trace_sha256"], stand_in["trace_sha256"]);
+    for name in ["trace_sha256", "report_sha256"] {
+        assert_eq!(recorded[name], stand_in[name]);
+        assert_eq!(recorded[name].as_str().unwrap().len(), 64);
+    }
 
     assert!(uses_stand_in_once_after_approvals(report));
 }

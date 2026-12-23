@@ -141,10 +141,12 @@ rehearsal. Every person, date and decision in it is made up.
 | The products are installed | `installation_only` |
 | A report on our own sample | `own_sample` |
 | A report that no client reviewed | `no_client_review` |
-| A review that lacks a name, a date or the criterion, or is about another report or criterion, or rejects the report | One reason each, see IT-007 |
+| A review that lacks a name, a date or the criterion, or is about another criterion, trace output or report, or rejects them | One reason each, see IT-007 |
 
 It is recorded only from a review with a name, a date and the criterion, of exactly
-the report that Dossier wrote in this case.
+the trace output and the report that Quire and Dossier wrote in this case. The review
+names the SHA-256 of both: the report names no test, so the report on our own sample
+can be the same file.
 
 `REG11-CLOSEOUT-01` makes the decisions of Day 7 and Day 30 (accepted, rejected,
 blocked, extended, closed), hands over to the support owner, and cancels before first

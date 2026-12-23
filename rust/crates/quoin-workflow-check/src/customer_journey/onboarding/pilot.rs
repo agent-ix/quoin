@@ -15,7 +15,7 @@ use crate::customer_journey::sample::Journey;
 use crate::customer_journey::{Case, CaseResult, Failure, Outcome, Product, Tools, sha256};
 use evaluation::{Cancellation, Closeout, Decision, Entry, Evaluation, Phase, Settlement};
 use evaluation::{Refusal, Unresolved};
-use first_value::{Basis, FirstValue, Review};
+use first_value::{Basis, Files, FirstValue, Review};
 use ix_trace_rs::implements;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -101,13 +101,13 @@ impl Pilot {
         Ok(pilot)
     }
 
-    /// The made-up client review of the report with this digest.
-    fn review(&self, sha256: &str) -> Review {
+    /// The made-up client review of these files.
+    fn review(&self, files: &Files) -> Review {
         Review {
             reviewer: self.review.reviewer.clone(),
             date: self.review.date.clone(),
             criterion: self.criterion.clone(),
-            sha256: sha256.to_owned(),
+            files: files.clone(),
             accepts: self.review.accepts,
         }
     }
@@ -119,17 +119,28 @@ impl Pilot {
     }
 }
 
-/// Record a run and make the report in one repository. Returns the digest of the
-/// report.
+/// Trace the criterion, record a run and make the report in one repository. Returns
+/// what a client reviews.
 #[implements("IT-007-SC-01")]
-fn produce(case: &mut Case<'_>, tools: &Tools, repository: Repository) -> CaseResult<String> {
-    trace(case, &tools.quire, repository)?;
+fn produce(case: &mut Case<'_>, tools: &Tools, repository: Repository) -> CaseResult<Files> {
+    let trace_sha256 = trace(case, &tools.quire, repository)?;
     let journey = journey(repository);
     case.record_run(&tools.quoin, journey)?;
     case.generate_dossier(&tools.dossier, journey)?;
     let report = fs::read(case.repo(journey.document));
     let report = report.map_err(|_| failure("pilot_report", "document_unreadable"))?;
-    Ok(sha256(&report))
+    let files = Files {
+        trace_sha256,
+        report_sha256: sha256(&report),
+    };
+    case.note(
+        Product::Suite,
+        "review_files",
+        "the trace output and the report that a client reviews",
+        json!({"repository": journey.directory, "files": files}),
+        true,
+    );
+    Ok(files)
 }
 
 /// Try to record first value and check the answer.
@@ -146,7 +157,7 @@ fn try_first_value(
     case.note(
         Product::Suite,
         "first_value_decision",
-        "first value only from a named and dated client review of the report",
+        "first value only from a named and dated client review of both files",
         json!({
             "basis": basis.label(),
             "review": review.map(|_| "made up for this test"),
@@ -167,7 +178,7 @@ fn try_first_value(
 
 /// Make the report of the stand-in repository, after the approvals of IT-005.
 #[implements("IT-007-SC-01")]
-fn produce_after_approvals(case: &mut Case<'_>, tools: &Tools) -> CaseResult<String> {
+fn produce_after_approvals(case: &mut Case<'_>, tools: &Tools) -> CaseResult<Files> {
     let account = Account::load(case, tools)?;
     let mut gate = Gate::new();
     attempt(case, &mut gate, tools, 1, Some(Denial::UnconfirmedScope))?;
@@ -187,7 +198,11 @@ fn establish(case: &mut Case<'_>, tools: &Tools, pilot: &Pilot) -> CaseResult<Fi
     let criterion = pilot.criterion.as_str();
 
     let basis = Basis::Installation;
-    let review = pilot.review(&sha256(b"another report"));
+    let unrelated = Files {
+        trace_sha256: sha256(b"another trace"),
+        report_sha256: sha256(b"another report"),
+    };
+    let review = pilot.review(&unrelated);
     let refusal = Some(Refusal::InstallationOnly);
     try_first_value(case, criterion, basis, None, refusal)?;
     try_first_value(case, criterion, basis, Some(&review), refusal)?;
@@ -196,7 +211,7 @@ fn establish(case: &mut Case<'_>, tools: &Tools, pilot: &Pilot) -> CaseResult<Fi
     let sample_review = pilot.review(&sample);
     let basis = Basis::Report {
         repository: Repository::Sample,
-        sha256: &sample,
+        files: &sample,
     };
     let refusal = Some(Refusal::OwnSample);
     try_first_value(case, criterion, basis, None, refusal)?;
@@ -205,14 +220,14 @@ fn establish(case: &mut Case<'_>, tools: &Tools, pilot: &Pilot) -> CaseResult<Fi
     let made = produce_after_approvals(case, tools)?;
     let basis = Basis::Report {
         repository: Repository::StandIn,
-        sha256: &made,
+        files: &made,
     };
     try_first_value(case, criterion, basis, None, Some(Refusal::NoClientReview))?;
     case.check(
         Product::Suite,
         "sample_differs",
-        "a review of our sample names other files than one of the stand-in",
-        sample != made,
+        "the trace output of our sample is another file than that of the stand-in",
+        sample.trace_sha256 != made.trace_sha256,
     )?;
     let refusal = Some(Refusal::OtherReport);
     try_first_value(case, criterion, basis, Some(&sample_review), refusal)?;
@@ -223,7 +238,7 @@ fn establish(case: &mut Case<'_>, tools: &Tools, pilot: &Pilot) -> CaseResult<Fi
         (|it| it.criterion.clear(), Refusal::CriterionNotNamed),
         (|it| it.criterion.push('2'), Refusal::OtherCriterion),
         (
-            |it| it.sha256 = sha256(b"another report"),
+            |it| it.files.report_sha256 = sha256(b"another report"),
             Refusal::OtherReport,
         ),
         (|it| it.accepts = false, Refusal::RejectedByReviewer),
