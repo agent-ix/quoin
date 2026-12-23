@@ -76,7 +76,8 @@ Instants are ISO 8601 with a time, seconds and an offset, such as
   either the document itself or the member that the mapping's `rows` path names.
   A UTF-8 byte order mark at the start is accepted.
 - When the mapping names more than one `setting` column, their texts joined by
-  ` / ` are the setting.
+  ` / ` are the setting. The command SHALL refuse a row in which one of these texts
+  contains ` / `, because two different rows could then give one setting.
 - The command SHALL refuse the whole export, write nothing and name the row when a
   row cannot be read, has another number of fields than the header, has no
   setting, repeats a setting, has no value, has both a value and an export
@@ -107,8 +108,8 @@ Instants are ISO 8601 with a time, seconds and an offset, such as
   not later than the earlier one by revision and by capture time. Freshness ends
   at `fresh_until` itself.
 - With a limit on the later source, an item that is only in the earlier manifest
-  is `not_seen`. A later manifest without a `source` is a prepared inventory of
-  its scope (FR-273), so a missing item is `removed` there.
+  is `not_seen`. Two manifests without a `source` are prepared inventories of
+  their scope (FR-273), so an item that the later one lacks is `removed`.
 - Quoin SHALL call two baselines unchanged only when there is no limit and no
   difference.
 - Each row of the difference has the item ID and both digests in the form of a

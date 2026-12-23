@@ -3877,6 +3877,7 @@ dependencies = [
  "quire-rs",
  "quoin-assurance",
  "quoin-auditor",
+ "quoin-change-assurance",
  "quoin-cli-support",
  "quoin-completeness",
  "quoin-config",

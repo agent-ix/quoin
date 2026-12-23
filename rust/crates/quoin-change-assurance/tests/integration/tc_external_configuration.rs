@@ -28,11 +28,11 @@ use quoin_jsonschema::SchemaValidator;
 use quoin_store::{JsonValue, canonical_bytes, parse_strict_json};
 use serde_json::{Value, json};
 
-fn native(value: &Value) -> JsonValue {
+pub(crate) fn native(value: &Value) -> JsonValue {
     parse_strict_json(&serde_json::to_vec(value).unwrap()).unwrap()
 }
 
-fn wire(value: &JsonValue) -> Value {
+pub(crate) fn wire(value: &JsonValue) -> Value {
     serde_json::from_slice(&canonical_bytes(value).unwrap()).unwrap()
 }
 
@@ -40,7 +40,7 @@ fn item(id: &str, kind: &str, bytes: &[u8]) -> Value {
     json!({"item_id": id, "kind": kind, "digest": record_digest(bytes)})
 }
 
-fn manifest(revision: u64, scope: &str, items: &[Value]) -> Value {
+pub(crate) fn manifest(revision: u64, scope: &str, items: &[Value]) -> Value {
     json!({"schema_version": 1, "baseline_id": "operator:inventory",
         "revision": revision, "coverage_scope_id": scope, "items": items})
 }
@@ -52,11 +52,11 @@ fn manifest_bytes(revision: u64, scope: &str, items: &[Value]) -> Vec<u8> {
         .unwrap()
 }
 
-fn reference(revision: u64, bytes: &[u8]) -> Value {
+pub(crate) fn reference(revision: u64, bytes: &[u8]) -> Value {
     json!({"baseline_id": "operator:inventory", "revision": revision, "digest": record_digest(bytes)})
 }
 
-fn check(input: &VerificationInput) -> VerificationReceipt {
+pub(crate) fn check(input: &VerificationInput) -> VerificationReceipt {
     verify_change_assurance(input, None).unwrap()
 }
 
@@ -64,7 +64,7 @@ fn validate_asset(asset: &str, instance: &Value) {
     assert!(asset_is_valid(asset, instance), "{instance}");
 }
 
-fn asset_is_valid(asset: &str, instance: &Value) -> bool {
+pub(crate) fn asset_is_valid(asset: &str, instance: &Value) -> bool {
     let schema = serde_json::from_str(asset).unwrap();
     let validator =
         SchemaValidator::compile_vendored(Path::new("external.json"), &schema, &[]).unwrap();
@@ -122,18 +122,24 @@ fn canonical_baseline_preserves_kinds_and_distinct_ids_with_identical_bytes() {
     }
 }
 
-fn change(id: &str, kind: &str, before: Option<&[u8]>, after: Option<&[u8]>, proof: &str) -> Value {
+pub(crate) fn change(
+    id: &str,
+    kind: &str,
+    before: Option<&[u8]>,
+    after: Option<&[u8]>,
+    proof: &str,
+) -> Value {
     json!({"item_id": id, "kind": kind, "before_digest": before.map(record_digest),
         "after_digest": after.map(record_digest), "proof_id": proof})
 }
 
-fn set_record(input: &mut VerificationInput, record: &Value) {
+pub(crate) fn set_record(input: &mut VerificationInput, record: &Value) {
     let prepared = prepare_change_record(&native(record)).unwrap();
     let bytes = record_bytes(&prepared).unwrap();
     input.record = RetainedChangeRecord::from_bytes(&bytes).unwrap();
 }
 
-fn set_observation(input: &mut VerificationInput, observation: &Value) {
+pub(crate) fn set_observation(input: &mut VerificationInput, observation: &Value) {
     let bytes = serde_json::to_vec(observation).unwrap();
     let mut attestation = wire(&input.attestations[0].attestation);
     attestation["retained_output"]["size_bytes"] = json!(bytes.len());
@@ -141,7 +147,7 @@ fn set_observation(input: &mut VerificationInput, observation: &Value) {
     input.attestations[0].output = Some(bytes);
 }
 
-fn approve(input: &mut VerificationInput, digest: &str) {
+pub(crate) fn approve(input: &mut VerificationInput, digest: &str) {
     let mut history = wire(input.decision_history.as_ref().unwrap());
     history["events"][0]["payload"]["verified_approval"] = json!({
         "protocol": "engineering-assurance.approval-verify-result/v1",
@@ -159,7 +165,7 @@ fn approve(input: &mut VerificationInput, digest: &str) {
     input.decision_history = Some(native(&history));
 }
 
-fn with_item(removal: bool) -> (VerificationInput, Value) {
+pub(crate) fn with_item(removal: bool) -> (VerificationInput, Value) {
     let mut input = common::base_input();
     let retained = item(OTHER, "device_configuration", b"fixed");
     let before = manifest_bytes(
@@ -765,17 +771,17 @@ fn approval_of_exact_record_bytes_is_separate_from_observation() {
     assert!(rejected.decision_event.unwrap().claimed_approval.is_none());
 }
 
-const SETTING_SCOPE: &str = "client:finance-production";
-const ENVIRONMENT: &str = "tenant 100, production";
+pub(crate) const SETTING_SCOPE: &str = "client:finance-production";
+pub(crate) const ENVIRONMENT: &str = "tenant 100, production";
 
 /// The item identity of `setting`, written out from its definition.
-fn setting_id(setting: &str) -> String {
+pub(crate) fn setting_id(setting: &str) -> String {
     let named = json!({"environment": ENVIRONMENT, "setting": setting});
     let digest = record_digest(&canonical_bytes(&native(&named)).unwrap());
     format!("erp:{}", &digest["sha256:".len()..][..32])
 }
 
-fn setting(name: &str, state: &Value) -> Value {
+pub(crate) fn setting(name: &str, state: &Value) -> Value {
     json!({
         "item_id": setting_id(name), "kind": "system_setting",
         "digest": record_digest(&canonical_bytes(&native(state)).unwrap()),
@@ -784,7 +790,7 @@ fn setting(name: &str, state: &Value) -> Value {
     })
 }
 
-fn settings_manifest(revision: u64, captured_at: &str, items: &[Value]) -> Value {
+pub(crate) fn settings_manifest(revision: u64, captured_at: &str, items: &[Value]) -> Value {
     let mut manifest = manifest(revision, SETTING_SCOPE, items);
     manifest["source"] = json!({
         "system": "erp", "environment": ENVIRONMENT, "captured_at": captured_at,
