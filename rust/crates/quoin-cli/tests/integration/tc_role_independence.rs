@@ -693,12 +693,25 @@ fn wrong(cases: Vec<(String, Project, Vec<String>)>, status: i32) -> Vec<String>
         .collect()
 }
 
+#[track_caller]
+fn assert_no_report_for(cases: Vec<(&str, Project)>) {
+    let cases = cases
+        .into_iter()
+        .map(|(name, project)| (name.to_owned(), project, vec!["spec/".to_owned()]))
+        .collect();
+    let wrong = wrong(cases, 2);
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// A titled section with `rows`.
+fn table(title: &str, rows: &str) -> String {
+    format!("\n{title}\n\n{rows}")
+}
+
 #[trace("FR-299-AC-10")]
 #[test]
 fn tc_2993_013_record_data_that_is_not_delivered_gives_no_report() {
-    let code = "````\n```\n````\n\n";
-    let table = |title: &str, rows: &str| format!("\n{title}\n\n{rows}");
-    let mut cases: Vec<(&str, Project)> = [
+    let cases = [
         ("without outer pipes", BARE.to_owned()),
         (
             "unspaced, without outer pipes",
@@ -769,6 +782,14 @@ fn tc_2993_013_record_data_that_is_not_delivered_gives_no_report() {
     .into_iter()
     .map(|(name, below)| (name, placed("", &below, "")))
     .collect();
+    assert_no_report_for(cases);
+}
+
+#[trace("FR-299-AC-10")]
+#[test]
+fn tc_2993_018_record_data_in_another_section_gives_no_report() {
+    let code = "````\n```\n````\n\n";
+    let mut cases = Vec::new();
     cases.extend(
         [
             ("four ticks around three", code),
@@ -822,6 +843,13 @@ fn tc_2993_013_record_data_that_is_not_delivered_gives_no_report() {
             &format!("\n```quoin``` prints it.\n\n## More roles\n\n{HEADER}{BAD}"),
         ),
     ));
+    assert_no_report_for(cases);
+}
+
+#[trace("FR-299-AC-10")]
+#[test]
+fn tc_2993_019_record_data_beside_any_table_gives_no_report() {
+    let mut cases = Vec::new();
     for (name, from, to) in [
         ("above the header", HEADER, format!("{BAD}{HEADER}")),
         (
@@ -877,12 +905,7 @@ fn tc_2993_013_record_data_that_is_not_delivered_gives_no_report() {
         rewrite(&project, "spec/POLICY.md", from, to);
         cases.push((name, project));
     }
-    let cases = cases
-        .into_iter()
-        .map(|(name, project)| (name.to_owned(), project, vec!["spec/".to_owned()]))
-        .collect();
-    let wrong = wrong(cases, 2);
-    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert_no_report_for(cases);
 }
 
 #[trace("FR-299-AC-12")]
