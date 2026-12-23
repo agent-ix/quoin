@@ -404,7 +404,7 @@ fn read(repo: &Path, path: &str, entry: &git::Entry, budget: &mut usize) -> Sour
         Err(error) if hint.is_some() => return Source::Unavailable(error.to_string()),
         Err(error) => return Source::Unread(error.to_string()),
     };
-    let sure = hint.is_some() || json::has_marker(&text);
+    let sure = hint.is_some() || json::names_openapi(&text);
     if !sure && !json::may_hold_contract(&text) {
         return Source::Unrecognized;
     }

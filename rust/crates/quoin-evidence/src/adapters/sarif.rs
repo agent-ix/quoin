@@ -103,24 +103,15 @@ pub fn parse_sarif(raw: &str) -> Result<FindingResult, EvidenceError> {
                 "{label} has no `results` array — a scan that ran and found nothing states an empty one"
             ))
         })?;
-        let mut spread: u64 = 0;
+        let mut places = Places::default();
         for (index, result) in results.iter().enumerate() {
             let label = format!("{label}, result {}", index.saturating_add(1));
             let members = SARIF.at(&label);
-            findings.push(sarif_finding(members, result, &tool)?);
-            if listed(members, result, "locations")?.len() > 1 {
-                spread = spread.saturating_add(1);
-            }
+            let finding = sarif_finding(members, result, &tool)?;
+            places.count(listed(members, result, "locations")?.len(), &finding);
+            findings.push(finding);
         }
-        if spread > 0 {
-            unrepresented.push(UnrepresentedResult {
-                symbol: tool.name.clone().unwrap_or_else(|| label.clone()),
-                state: "further locations".to_owned(),
-                reason: format!(
-                    "{label} has results with more than one location: {spread}; the record holds the first location of each"
-                ),
-            });
-        }
+        unrepresented.extend(places.named(&label, tool.name.as_deref()));
         if results.is_empty() && rules.is_none() {
             notes.push(format!(
                 "{label} of {} declares no rules and has no results, so the report does not say what was checked",
@@ -158,6 +149,59 @@ fn listed<'a>(
     Ok(members.objects(object, path)?.unwrap_or_default())
 }
 
+/// The results whose locations the record does not hold whole.
+#[derive(Default)]
+struct Places {
+    further: u64,
+    without_file: u64,
+}
+
+impl Places {
+    fn count(&mut self, stated: usize, finding: &Finding) {
+        self.further = self.further.saturating_add(u64::from(stated > 1));
+        let lost = stated > 0 && finding.path.is_none();
+        self.without_file = self.without_file.saturating_add(u64::from(lost));
+    }
+
+    /// Each count above zero in words, for the run `label` of `tool`.
+    #[implements("FR-034-AC-41", "FR-034-AC-44")]
+    fn named(&self, label: &str, tool: Option<&str>) -> Vec<UnrepresentedResult> {
+        let (further, without_file) = (self.further, self.without_file);
+        [
+            (
+                further,
+                "further locations",
+                format!(
+                    "{label} has results with more than one location: {further}; the record holds the first location of each"
+                ),
+            ),
+            (
+                without_file,
+                "location without a file",
+                format!(
+                    "{label} has results with a first location that names no file: {without_file}; the record holds them without a path"
+                ),
+            ),
+        ]
+        .into_iter()
+        .filter(|(count, _, _)| *count > 0)
+        .map(|(_, state, reason)| UnrepresentedResult {
+            symbol: tool.unwrap_or(label).to_owned(),
+            state: state.to_owned(),
+            reason,
+        })
+        .collect()
+    }
+}
+
+/// How a log names a rule or a notification: by its id, or by its place in the
+/// list of a tool component.
+struct Reference<'a> {
+    id: Option<&'a str>,
+    place: Option<i64>,
+    component: Option<&'a Value>,
+}
+
 /// The tool of a run: its driver and its extensions, which are components.
 struct Tool<'a> {
     driver: Option<&'a Value>,
@@ -165,17 +209,21 @@ struct Tool<'a> {
     name: Option<String>,
     /// The invocations of the run, which can configure the rules of the tool.
     invocations: &'a [Value],
+    /// The files of the run, which a location can name by their place.
+    artifacts: &'a [Value],
 }
 
 impl<'a> Tool<'a> {
     fn read(members: Members<'_>, run: &'a Value) -> Result<Self, EvidenceError> {
         let invocations = listed(members, run, "invocations")?;
+        let artifacts = listed(members, run, "artifacts")?;
         let Some(tool) = members.object(run, "tool")? else {
             return Ok(Self {
                 driver: None,
                 extensions: &[],
                 name: None,
                 invocations,
+                artifacts,
             });
         };
         let driver = members.object(tool, "tool.driver")?;
@@ -194,6 +242,7 @@ impl<'a> Tool<'a> {
             extensions: listed(members, tool, "tool.extensions")?,
             name,
             invocations,
+            artifacts,
         })
     }
 
@@ -215,7 +264,7 @@ impl<'a> Tool<'a> {
     }
 
     /// The text of a message: its own, or the one that its `id` names in the
-    /// entry `descriptor` of the components' `list`, or in the messages that a
+    /// entry `named` of the components' `list`, or in the messages that a
     /// component states for all of them. An id without a text is named.
     #[implements("FR-034-AC-41")]
     fn message(
@@ -224,7 +273,7 @@ impl<'a> Tool<'a> {
         message: &Value,
         path: &str,
         list: &str,
-        descriptor: Option<&str>,
+        named: &Reference<'a>,
     ) -> Result<Option<String>, EvidenceError> {
         let text = members.name(message, &format!("{path}.text"))?;
         let markdown = members.name(message, &format!("{path}.markdown"))?;
@@ -236,7 +285,7 @@ impl<'a> Tool<'a> {
         let Some(id) = id else {
             return Ok(None);
         };
-        let text = self.message_string(members, list, descriptor, id)?;
+        let text = self.message_string(members, list, named, id)?;
         Ok(Some(text.map_or_else(
             || format!("message id {id}"),
             |text| filled(text, &arguments),
@@ -247,16 +296,14 @@ impl<'a> Tool<'a> {
         &self,
         members: Members<'_>,
         list: &str,
-        descriptor: Option<&str>,
+        named: &Reference<'a>,
         id: &str,
     ) -> Result<Option<&'a str>, EvidenceError> {
-        if let Some(descriptor) = descriptor {
+        if let Some(entry) = self.descriptor(members, list, named)? {
             let strings = format!("tool component.{list}.messageStrings");
-            for entry in self.descriptors(members, list, descriptor)? {
-                let text = stated_text(members, entry, &strings, id)?;
-                if text.is_some() {
-                    return Ok(text);
-                }
+            let text = stated_text(members, entry, &strings, id)?;
+            if text.is_some() {
+                return Ok(text);
             }
         }
         for component in self.components() {
@@ -273,43 +320,138 @@ impl<'a> Tool<'a> {
         Ok(None)
     }
 
-    /// The entries of the components' `list` that describe `id`.
-    fn descriptors(
+    /// The entry of the components' `list` that `named` means: the one at its
+    /// place, else the one with its id, else the nearest parent of this id. Of
+    /// two with the same id, the one of the named component goes first.
+    #[implements("FR-034-AC-42")]
+    fn descriptor(
         &self,
         members: Members<'_>,
         list: &str,
-        id: &str,
-    ) -> Result<Vec<&'a Value>, EvidenceError> {
+        named: &Reference<'a>,
+    ) -> Result<Option<&'a Value>, EvidenceError> {
         let path = format!("tool component.{list}");
-        let mut found = Vec::new();
-        for component in self.components() {
+        let id_path = format!("{path}.id");
+        let place = named.place.and_then(|place| usize::try_from(place).ok());
+        if let (Some(component), Some(place)) = (named.component, place)
+            && let Some(entry) = listed(members, component, &path)?.get(place)
+        {
+            let name = members.name(entry, &id_path)?;
+            // A place that contradicts the id is no better than none.
+            if name
+                .zip(named.id)
+                .is_none_or(|(name, id)| describes(name, id))
+            {
+                return Ok(Some(entry));
+            }
+        }
+        let Some(id) = named.id else {
+            return Ok(None);
+        };
+        let mut nearest: Option<(usize, &'a Value)> = None;
+        for component in named.component.into_iter().chain(self.components()) {
             for entry in listed(members, component, &path)? {
-                let name = members.name(entry, &format!("{path}.id"))?;
-                if name.is_some_and(|name| describes(name, id)) {
-                    found.push(entry);
+                let Some(name) = members.name(entry, &id_path)? else {
+                    continue;
+                };
+                if describes(name, id) && nearest.is_none_or(|(length, _)| name.len() > length) {
+                    nearest = Some((name.len(), entry));
                 }
             }
         }
-        Ok(found)
+        Ok(nearest.map(|(_, entry)| entry))
     }
 
-    /// The id of the rule at `place` in the rules of `component`.
-    fn rule_at(
+    /// The id that `named` states, else the one of the entry at its place.
+    fn id_of(
+        &self,
         members: Members<'_>,
-        component: Option<&'a Value>,
-        place: Option<i64>,
+        list: &str,
+        named: &Reference<'a>,
     ) -> Result<Option<&'a str>, EvidenceError> {
-        let (Some(component), Some(place)) = (
+        if named.id.is_some() {
+            return Ok(named.id);
+        }
+        match self.descriptor(members, list, named)? {
+            Some(entry) => members.name(entry, &format!("tool component.{list}.id")),
+            None => Ok(None),
+        }
+    }
+
+    /// The reference `object` to an entry of the components' `list`.
+    fn reference(
+        &self,
+        members: Members<'_>,
+        list: &str,
+        object: &'a Value,
+        path: &str,
+    ) -> Result<Reference<'a>, EvidenceError> {
+        let component = match members.object(object, &format!("{path}.toolComponent"))? {
+            Some(reference) => self.named(members, reference)?,
+            None => self.driver,
+        };
+        let mut named = Reference {
+            id: members.name(object, &format!("{path}.id"))?,
+            place: members.integer(object, &format!("{path}.index"))?,
             component,
-            place.and_then(|place| usize::try_from(place).ok()),
-        ) else {
+        };
+        named.id = self.id_of(members, list, &named)?;
+        Ok(named)
+    }
+
+    /// The rule a result names, by `ruleId` and `ruleIndex` or by `rule`.
+    #[implements("FR-034-AC-4")]
+    fn rule(
+        &self,
+        members: Members<'_>,
+        result: &'a Value,
+    ) -> Result<Reference<'a>, EvidenceError> {
+        let id = members.name(result, "ruleId")?;
+        // `-1` is the default of the format for "no index".
+        let place = members
+            .integer(result, "ruleIndex")?
+            .filter(|place| *place >= 0);
+        let nested = match members.object(result, "rule")? {
+            Some(rule) => self.reference(members, "rules", rule, "rule")?,
+            None => Reference {
+                id: None,
+                place: None,
+                component: self.driver,
+            },
+        };
+        let mut rule = Reference {
+            id: id.or(nested.id),
+            place: place.or(nested.place),
+            component: nested.component,
+        };
+        rule.id = self.id_of(members, "rules", &rule)?;
+        Ok(rule)
+    }
+
+    /// The path of the file that a location names: its own `uri`, or the one of
+    /// the file at its `index` in the files of the run.
+    #[implements("FR-034-AC-44")]
+    fn file(
+        &self,
+        members: Members<'_>,
+        artifact: &'a Value,
+        path: &str,
+    ) -> Result<Option<&'a str>, EvidenceError> {
+        let uri = members.name(artifact, &format!("{path}.uri"))?;
+        let place = members.integer(artifact, &format!("{path}.index"))?;
+        if uri.is_some() {
+            return Ok(uri);
+        }
+        let Some(file) = place
+            .and_then(|place| usize::try_from(place).ok())
+            .and_then(|place| self.artifacts.get(place))
+        else {
             return Ok(None);
         };
-        listed(members, component, "tool component.rules")?
-            .get(place)
-            .map_or(Ok(None), |rule| {
-                members.name(rule, "tool component.rules.id")
-            })
+        match members.object(file, "artifacts.location")? {
+            Some(location) => members.name(location, "artifacts.location.uri"),
+            None => Ok(None),
+        }
     }
 
     /// The level of a result, in the order of SARIF 2.1.0, section 3.27.10: its
@@ -320,7 +462,7 @@ impl<'a> Tool<'a> {
         &self,
         members: Members<'_>,
         result: &Value,
-        rule: Option<&str>,
+        rule: &Reference<'a>,
     ) -> Result<String, EvidenceError> {
         let kind = members.name(result, "kind")?;
         if let Some(level) = members.name(result, "level")? {
@@ -329,30 +471,29 @@ impl<'a> Tool<'a> {
         if kind.is_some_and(|kind| kind != "fail") {
             return Ok("none".to_owned());
         }
-        let Some(rule) = rule else {
-            return Ok(DEFAULT_LEVEL.to_owned());
-        };
-        if let Some(level) = self.overridden_level(members, result, rule)? {
+        let entry = self.descriptor(members, "rules", rule)?;
+        if let Some(level) = self.overridden_level(members, result, rule, entry)? {
             return Ok(level.to_owned());
         }
         let path = "tool component.rules.defaultConfiguration";
-        for entry in self.descriptors(members, "rules", rule)? {
-            if let Some(configuration) = members.object(entry, path)?
-                && let Some(level) = members.name(configuration, &format!("{path}.level"))?
-            {
-                return Ok(level.to_owned());
-            }
+        if let Some(entry) = entry
+            && let Some(configuration) = members.object(entry, path)?
+            && let Some(level) = members.name(configuration, &format!("{path}.level"))?
+        {
+            return Ok(level.to_owned());
         }
         Ok(DEFAULT_LEVEL.to_owned())
     }
 
-    /// The level that the invocation of a result sets for `rule`. A result that
-    /// names no invocation comes from the only one of its run.
+    /// The level that the invocation of a result sets for `rule`, which `entry`
+    /// describes. A result that names no invocation comes from the only one of
+    /// its run.
     fn overridden_level(
         &self,
         members: Members<'_>,
         result: &Value,
-        rule: &str,
+        rule: &Reference<'a>,
+        entry: Option<&'a Value>,
     ) -> Result<Option<&'a str>, EvidenceError> {
         let stated = match members.object(result, "provenance")? {
             Some(provenance) => members.integer(provenance, "provenance.invocationIndex")?,
@@ -368,31 +509,34 @@ impl<'a> Tool<'a> {
             return Ok(None);
         };
         let path = "invocations.ruleConfigurationOverrides";
-        for entry in listed(members, invocation, path)? {
+        let mut nearest: Option<(usize, &'a str)> = None;
+        for set in listed(members, invocation, path)? {
             let (Some(descriptor), Some(configuration)) = (
-                members.object(entry, &format!("{path}.descriptor"))?,
-                members.object(entry, &format!("{path}.configuration"))?,
+                members.object(set, &format!("{path}.descriptor"))?,
+                members.object(set, &format!("{path}.configuration"))?,
             ) else {
                 continue;
             };
-            let mut named = members
-                .name(descriptor, &format!("{path}.descriptor.id"))?
-                .map(ToOwned::to_owned);
-            if named.is_none() {
-                let place = members.integer(descriptor, &format!("{path}.descriptor.index"))?;
-                let reference = format!("{path}.descriptor.toolComponent");
-                let component = match members.object(descriptor, &reference)? {
-                    Some(reference) => self.named(members, reference)?,
-                    None => self.driver,
-                };
-                named = Self::rule_at(members, component, place)?.map(ToOwned::to_owned);
-            }
+            let set =
+                self.reference(members, "rules", descriptor, &format!("{path}.descriptor"))?;
+            let same = match (self.descriptor(members, "rules", &set)?, entry) {
+                (Some(set), Some(entry)) => std::ptr::eq(set, entry),
+                _ => set.id.is_some(),
+            };
+            // With `a` and `a/b` set, the second one counts for `a/b`.
+            let length = match (set.id, rule.id) {
+                (Some(set), Some(rule)) => describes(set, rule).then_some(set.len()),
+                (None, None) => Some(0),
+                _ => None,
+            };
             let level = members.name(configuration, &format!("{path}.configuration.level"))?;
-            if level.is_some() && named.is_some_and(|name| describes(&name, rule)) {
-                return Ok(level);
+            if let (true, Some(level), Some(length)) = (same, level, length)
+                && nearest.is_none_or(|(other, _)| length > other)
+            {
+                nearest = Some((length, level));
             }
         }
-        Ok(None)
+        Ok(nearest.map(|(_, level)| level))
     }
 
     /// The component that a `toolComponent` reference names: an extension by
@@ -570,10 +714,10 @@ fn refuse_unfinished(
 /// The error and warning notifications of one invocation: level and text.
 /// `warning` is the level of a notification that states none.
 #[implements("FR-034-AC-30")]
-fn notifications(
+fn notifications<'a>(
     members: Members<'_>,
-    invocation: &Value,
-    tool: &Tool<'_>,
+    invocation: &'a Value,
+    tool: &Tool<'a>,
 ) -> Result<Vec<(String, String)>, EvidenceError> {
     let mut stated = Vec::new();
     for list in [
@@ -588,27 +732,27 @@ fn notifications(
             if matches!(level, "note" | "none") {
                 continue;
             }
-            let mut others = Vec::new();
-            for (object, text) in [("descriptor", "id"), ("exception", "message")] {
-                let path = format!("{path}.{object}");
-                others.push(match members.object(notification, &path)? {
-                    Some(object) => members.name(object, &format!("{path}.{text}"))?,
-                    None => None,
-                });
-            }
-            let descriptor = others.first().copied().flatten();
-            let path = format!("{path}.message");
-            let said = match members.object(notification, &path)? {
-                Some(message) => {
-                    tool.message(members, message, &path, "notifications", descriptor)?
-                }
+            let place = format!("{path}.descriptor");
+            let named = match members.object(notification, &place)? {
+                Some(descriptor) => tool.reference(members, "notifications", descriptor, &place)?,
+                None => Reference {
+                    id: None,
+                    place: None,
+                    component: None,
+                },
+            };
+            let place = format!("{path}.exception");
+            let exception = match members.object(notification, &place)? {
+                Some(exception) => members.name(exception, &format!("{place}.message"))?,
                 None => None,
             };
-            let said = said.or_else(|| {
-                // The exception says more than the id of the descriptor.
-                let other = others.iter().rev().copied().flatten().next();
-                other.map(ToOwned::to_owned)
-            });
+            let place = format!("{path}.message");
+            let said = match members.object(notification, &place)? {
+                Some(message) => tool.message(members, message, &place, "notifications", &named)?,
+                None => None,
+            };
+            // The exception says more than the id of the descriptor.
+            let said = said.or_else(|| exception.or(named.id).map(ToOwned::to_owned));
             stated.push((
                 level.to_owned(),
                 said.unwrap_or_else(|| "no text".to_owned()),
@@ -620,16 +764,16 @@ fn notifications(
 
 /// One SARIF result as a finding.
 #[implements("FR-034-AC-4", "FR-034-AC-39", "FR-034-AC-41", "FR-034-AC-42")]
-fn sarif_finding(
+fn sarif_finding<'a>(
     members: Members<'_>,
-    result: &Value,
-    tool: &Tool<'_>,
+    result: &'a Value,
+    tool: &Tool<'a>,
 ) -> Result<Finding, EvidenceError> {
-    let rule = rule_id(members, result, tool)?;
-    let mut finding = Finding::new(rule.unwrap_or(UNCLASSIFIED));
-    finding.severity = Some(tool.level(members, result, rule)?);
+    let rule = tool.rule(members, result)?;
+    let mut finding = Finding::new(rule.id.unwrap_or(UNCLASSIFIED));
+    finding.severity = Some(tool.level(members, result, &rule)?);
     if let Some(message) = members.object(result, "message")? {
-        finding.message = tool.message(members, message, "message", "rules", rule)?;
+        finding.message = tool.message(members, message, "message", "rules", &rule)?;
     }
     let Some(location) = listed(members, result, "locations")?.first() else {
         return Ok(finding);
@@ -639,8 +783,8 @@ fn sarif_finding(
         return Ok(finding);
     };
     if let Some(artifact) = members.object(location, &format!("{path}.artifactLocation"))? {
-        finding.path = members
-            .text(artifact, &format!("{path}.artifactLocation.uri"))?
+        finding.path = tool
+            .file(members, artifact, &format!("{path}.artifactLocation"))?
             .map(ToOwned::to_owned);
     }
     if let Some(region) = members.object(location, &format!("{path}.region"))? {
@@ -651,34 +795,6 @@ fn sarif_finding(
             .and_then(|line| u64::try_from(line).ok());
     }
     Ok(finding)
-}
-
-/// The id of the rule a result names, by id or by its place in the rules of a
-/// tool component. `None` when it names none that the log declares.
-fn rule_id<'a>(
-    members: Members<'_>,
-    result: &'a Value,
-    tool: &Tool<'a>,
-) -> Result<Option<&'a str>, EvidenceError> {
-    let id = members.name(result, "ruleId")?;
-    let mut place = members.integer(result, "ruleIndex")?;
-    let mut component = tool.driver;
-    if let Some(rule) = members.object(result, "rule")? {
-        let nested = members.name(rule, "rule.id")?;
-        if let Some(id) = id.or(nested) {
-            return Ok(Some(id));
-        }
-        // `-1` is the default of the format for "no index".
-        place = place
-            .filter(|place| *place >= 0)
-            .or(members.integer(rule, "rule.index")?);
-        if let Some(reference) = members.object(rule, "rule.toolComponent")? {
-            component = tool.named(members, reference)?;
-        }
-    } else if id.is_some() {
-        return Ok(id);
-    }
-    Tool::rule_at(members, component, place)
 }
 
 /// Parse `cargo audit --json` output.

@@ -30,17 +30,26 @@ pub(super) fn format_hint(path: &str) -> Option<Format> {
     }
 }
 
-pub(super) fn has_marker(text: &str) -> bool {
-    text.contains("openapi") || text.contains("$schema")
+/// Whether the text names the one format that no other file names.
+pub(super) fn names_openapi(text: &str) -> bool {
+    text.contains("openapi")
 }
 
 /// Whether the text holds a word that a contract without a sure marker holds
-/// too. Many other files hold one, so a file that cannot be read after this
-/// matters only to a comparison that changes it.
+/// too. Many other files hold one, such as `$schema` in a configuration file. So
+/// a file that cannot be read after this matters only to a comparison that
+/// changes it.
 pub(super) fn may_hold_contract(text: &str) -> bool {
-    ["asyncapi", "swagger", "$defs", "definitions", "properties"]
-        .iter()
-        .any(|word| text.contains(word))
+    [
+        "$schema",
+        "asyncapi",
+        "swagger",
+        "$defs",
+        "definitions",
+        "properties",
+    ]
+    .iter()
+    .any(|word| text.contains(word))
 }
 
 #[implements("FR-271-AC-1", "FR-271-AC-3", "FR-271-AC-5")]
@@ -95,19 +104,36 @@ fn states_schema(value: &Value) -> bool {
         .as_str()
         .and_then(|dialect| dialect.split_once("://"))
         .is_some_and(|(_, place)| place.starts_with("json-schema.org/"));
-    let described = value
-        .get("type")
-        .and_then(Value::as_str)
-        .is_some_and(|name| {
+    let type_name = |name: &Value| {
+        name.as_str().is_some_and(|name| {
             matches!(
                 name,
                 "array" | "boolean" | "integer" | "null" | "number" | "object" | "string"
             )
-        });
-    let combined = ["allOf", "anyOf", "oneOf"]
+        })
+    };
+    let described = value.get("type").is_some_and(|kind| match kind.as_array() {
+        Some(names) => !names.is_empty() && names.iter().all(type_name),
+        None => type_name(kind),
+    });
+    let listed = ["allOf", "anyOf", "oneOf", "enum"]
         .iter()
         .any(|key| value.get(key).is_some_and(Value::is_array));
-    published || described || combined || value.get("$ref").is_some() || schema_shaped(value)
+    // Each value of `properties` is a schema: an object, or `true` or `false`.
+    let members = value
+        .get("properties")
+        .and_then(Value::as_object)
+        .is_some_and(|members| {
+            members
+                .values()
+                .all(|member| member.is_object() || member.is_boolean())
+        });
+    published
+        || described
+        || listed
+        || members
+        || value.get("$ref").is_some()
+        || schema_shaped(value)
 }
 
 /// Whether a document without `$schema` has the form of a JSON Schema: a root

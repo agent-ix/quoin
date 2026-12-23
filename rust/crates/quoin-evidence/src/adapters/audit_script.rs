@@ -48,12 +48,15 @@ static CONTROL: LazyLock<Regex> = LazyLock::new(|| literal_regex(r"\x1b\[[0-9;?]
 /// `quire-rs/scripts/audits/README.md`: *"All scripts SHALL exit 0 on success
 /// and non-zero on violation, with descriptive stderr output."* A failure in
 /// lower case counts only where the word ends the line or punctuation follows,
-/// so that `a: failed hosts are listed` is no verdict.
+/// so that `a: failed hosts are listed` is no verdict. In `error.rs`,
+/// `error-log` and `error::Kind` the word is a part of a name.
 static LINE: LazyLock<Regex> = LazyLock::new(|| {
     literal_regex(concat!(
         // `core::error` is a path and no verdict.
-        r"^(.*?[^:]):\s*(?:(OK)\b|(?:FAIL|FAILED|FAILURE|ERROR|BROKEN)\b",
-        r"|(?i:fail|failed|failure|error|broken)(?:\s*[:\-\x{2013}\x{2014}(]|[.,]|$))",
+        r"^(.*?[^:]):\s*(?:(OK)\b|(?i:not\s+ok)\b",
+        r"|(?:FAIL|FAILED|FAILURE|ERROR|BROKEN)(?:$|[^\w.,]|[.,]+(?:\s|$))",
+        r"|(?i:fail|failed|failure|error|broken)",
+        r"(?:$|\s*:(?:[^:]|$)|\s*[\x{2013}\x{2014}(]|\s+-|-(?:\s|$)|[.,]+(?:\s|$)))",
     ))
 });
 
@@ -86,11 +89,13 @@ static FAILURE_LINE: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 /// `<name>: failed ...`: a failure word directly after a name, with the text
-/// after it.
+/// after it. As in [`LINE`], the word is not a part of a name such as
+/// `error.rs`.
 static NAMED_FAILURE: LazyLock<Regex> = LazyLock::new(|| {
     literal_regex(concat!(
         r"(?i)[^:]:\s*",
-        r"(?:fails?|failed|failure|error|broken|violated|violation)\b(.*)$",
+        r"(?:fail(?:s|ed|ing|ure)?|error|broken|violated|violation)",
+        r"((?:[^\w.,:/\\\-].*|[.,/\\\-]+(?:\s.*)?|:(?:[^:].*)?)?)$",
     ))
 });
 
@@ -98,27 +103,43 @@ static NAMED_FAILURE: LazyLock<Regex> = LazyLock::new(|| {
 static ZERO: LazyLock<Regex> =
     LazyLock::new(|| literal_regex(r"(?i)^\s*(?:count|total)?\s*[:=]?\s*0\b"));
 
-/// `2 violations` or `1 rule failed`, with the word before and after it.
+/// `2 violations`, `3 new boundary violations`, `1 rule failed` or `0 of 12
+/// failed`: the count, up to three words before the word for a failure, this
+/// word and the one after it.
 static COUNT_BEFORE: LazyLock<Regex> = LazyLock::new(|| {
     literal_regex(concat!(
-        r"(?i)(?:^|[^\w.\-])(\d[\d,]*)\s+(?:(\w+)\s+)?",
-        r"(violations?|failures?|errors?|failed|broken)\b(?:\s+\(?(\w+))?",
+        r"(?i)(?:^|[^\w.\-])(\d[\d,]*)",
+        r"(?:(?:\s*/\s*|\s+(?:out\s+)?of\s+(?:the\s+)?)\d[\d,]*)?",
+        r"\s+((?:[^\W\d][\w'\-]*\s+){0,3}?)",
+        r"(violations|failures|errors|fail(?:s|ed|ing)?|broken|violated)\b",
+        r"(?:\s+\(?([^\W\d]\w*))?",
+    ))
+});
+
+/// The same for one failure. `12 error handlers` counts handlers.
+static COUNT_ONE: LazyLock<Regex> = LazyLock::new(|| {
+    literal_regex(concat!(
+        r"(?i)(?:^|[^\w.\-])(1)\s+((?:[^\W\d][\w'\-]*\s+){0,3}?)",
+        r"(violation|failure|error)\b(?:\s+\(?([^\W\d]\w*))?",
     ))
 });
 
 /// `violations: 2` or `Error count: 2`, with the word before it.
 static COUNT_AFTER: LazyLock<Regex> = LazyLock::new(|| {
     literal_regex(concat!(
-        r"(?i)(?:\b(\w+)\s+)?\b(?:violations?|failures?|errors?|failed|broken)",
+        r"(?i)(?:\b(\w+)\s+)?",
+        r"\b(?:violations?|failures?|errors?|fail(?:s|ed|ing)?|broken|violated)",
         r"(?:\s+(?:count|total|found))?\s*[:=]\s*(\d[\d,]*)\b",
     ))
 });
 
 /// Words that say that a count of violations is no failure of this run.
-const ACCEPTED: [&str; 15] = [
+const ACCEPTED: [&str; 18] = [
     "accepted",
     "allowed",
     "excluded",
+    "exempt",
+    "exempted",
     "expected",
     "fixed",
     "ignored",
@@ -127,20 +148,30 @@ const ACCEPTED: [&str; 15] = [
     "maximum",
     "permitted",
     "resolved",
+    "sanctioned",
     "suppressed",
     "tolerated",
     "waived",
     "whitelisted",
 ];
 
+/// Words that turn `4 rules violated` into its opposite, as in `4 rules not
+/// violated`.
+const NEGATED: [&str; 3] = ["never", "none", "not"];
+
+/// Words after which a noun is not what the number counts, as in `12 files
+/// without errors` and `12 files for violations`.
+const UNCOUNTED: [&str; 4] = ["for", "no", "without", "zero"];
+
 /// `<text> <verdict>` at the end of a line, as import-linter writes it, with the
 /// word before the verdict, which can make a count of it.
-static FAILURE_END: LazyLock<Regex> =
-    LazyLock::new(|| literal_regex(r"(?:^|\s)(\S+)\s+(?:FAIL|FAILED|FAILURE|ERROR|BROKEN)[.!]?$"));
+static FAILURE_END: LazyLock<Regex> = LazyLock::new(|| {
+    literal_regex(r"(?:^|(?:^|\s)(\S+)\s+)(?:FAIL|FAILED|FAILURE|ERROR|BROKEN|NOT OK)[.!]?$")
+});
 
 /// A second result after the first one of a line.
 static LATER_FAILURE: LazyLock<Regex> =
-    LazyLock::new(|| literal_regex(r":\s*(?:FAIL|FAILED|FAILURE|ERROR|BROKEN)\b"));
+    LazyLock::new(|| literal_regex(r":\s*(?:FAIL|FAILED|FAILURE|ERROR|BROKEN|(?i:not\s+ok))\b"));
 
 /// A word for a failure, in any case. A line with one is shown, never counted.
 static FAILURE_WORD: LazyLock<Regex> = LazyLock::new(|| {
@@ -183,45 +214,59 @@ fn trace_ids_of(message: &str) -> Option<Vec<String>> {
     (!ids.is_empty()).then_some(ids)
 }
 
-/// Whether a line ends with the verdict of a rule that failed. `3 FAILED` is a
-/// total, and `no ERROR` states none.
+/// Whether a line is or ends with the verdict of a rule that failed. `3 FAILED`
+/// is a total, and `no ERROR` states none.
 fn ends_in_failure(line: &str) -> bool {
-    FAILURE_END
-        .captures(line)
-        .and_then(|end| end.get(1))
-        .is_some_and(|before| {
+    FAILURE_END.captures(line).is_some_and(|end| {
+        end.get(1).is_none_or(|before| {
             let before = before.as_str();
             !before.eq_ignore_ascii_case("no") && !before.chars().all(|c| c.is_ascii_digit())
         })
+    })
+}
+
+fn is_one_of(words: &[&str], word: &str) -> bool {
+    words.iter().any(|listed| listed.eq_ignore_ascii_case(word))
+}
+
+/// Whether a count that [`COUNT_BEFORE`] or [`COUNT_ONE`] found is one of
+/// failures that the line does not call accepted.
+fn is_failure_count(count: &regex::Captures<'_>) -> bool {
+    let part = |index: usize| count.get(index).map_or("", |part| part.as_str());
+    let words: Vec<&str> = part(2).split_whitespace().collect();
+    let has = |list: &[&str]| words.iter().any(|word| is_one_of(list, word));
+    let word = part(3).to_ascii_lowercase();
+    let noun = ["violation", "failure", "error"]
+        .iter()
+        .any(|noun| word.starts_with(noun));
+    let failures = if noun {
+        // `2 not allowed violations` are failures.
+        !has(&UNCOUNTED) && (has(&NEGATED) || !has(&ACCEPTED))
+    } else {
+        // In `3 allowed imports broken` the imports are allowed.
+        let last = words.last().copied().unwrap_or_default();
+        !has(&NEGATED) && !is_one_of(&ACCEPTED, last)
+    };
+    failures && !is_zero(part(1)) && !is_one_of(&ACCEPTED, part(4))
+}
+
+fn is_zero(count: &str) -> bool {
+    count.chars().all(|digit| matches!(digit, '0' | ','))
 }
 
 /// Whether a line gives a count above zero of violations, failures or errors
 /// that it does not call accepted.
 fn counts_failures(line: &str) -> bool {
-    let accepted = |word: Option<regex::Match<'_>>| {
-        word.is_some_and(|word| {
-            ACCEPTED
-                .iter()
-                .any(|accepted| word.as_str().eq_ignore_ascii_case(accepted))
-        })
+    let after = |count: &regex::Captures<'_>| {
+        let accepted = count
+            .get(1)
+            .is_some_and(|word| is_one_of(&ACCEPTED, word.as_str()));
+        !accepted && count.get(2).is_some_and(|number| !is_zero(number.as_str()))
     };
-    let zero = |count: &str| count.chars().all(|digit| matches!(digit, '0' | ','));
-    COUNT_BEFORE.captures_iter(line).any(|count| {
-        let (number, word) = (
-            count.get(1).map_or("0", |number| number.as_str()),
-            count.get(3).map_or("", |word| word.as_str()),
-        );
-        // `12 error handlers` counts handlers.
-        let one = ["violation", "failure", "error"]
-            .iter()
-            .any(|noun| word.eq_ignore_ascii_case(noun));
-        !zero(number)
-            && (!one || number == "1")
-            && !accepted(count.get(2))
-            && !accepted(count.get(4))
-    }) || COUNT_AFTER.captures_iter(line).any(|count| {
-        !accepted(count.get(1)) && count.get(2).is_some_and(|number| !zero(number.as_str()))
-    })
+    [&COUNT_BEFORE, &COUNT_ONE].iter().any(|form| {
+        form.captures_iter(line)
+            .any(|count| is_failure_count(&count))
+    }) || COUNT_AFTER.captures_iter(line).any(|count| after(&count))
 }
 
 /// Whether a line that is no result of a rule states a failure.
@@ -239,10 +284,12 @@ fn states_failure(line: &str) -> bool {
 fn breaks_off(line: &str) -> bool {
     line.rsplit_once(':').is_some_and(|(name, rest)| {
         let rest = rest.trim();
+        // `NO` alone can be the whole line.
         !name.is_empty()
-            && std::iter::once("OK")
-                .chain(FAILED)
-                .any(|verdict| verdict != rest && verdict.starts_with(rest))
+            && (matches!(rest, "NOT" | "NOT O")
+                || std::iter::once("OK")
+                    .chain(FAILED)
+                    .any(|verdict| verdict != rest && verdict.starts_with(rest)))
     })
 }
 
@@ -331,7 +378,11 @@ pub fn parse_audit_script(raw: &str) -> Result<FindingResult, EvidenceError> {
                 continue;
             };
             let rest = line.get(passed.end()..).unwrap_or_default();
-            if LATER_FAILURE.is_match(line) || states_failure(line) {
+            // The name states nothing: `error handling: OK` is a pass.
+            let said = line.get(passed.start()..).unwrap_or_default();
+            let reason = rest
+                .trim_start_matches(&[' ', ',', '.', ';', ':', '(', '-', '\u{2013}', '\u{2014}']);
+            if LATER_FAILURE.is_match(said) || states_failure(said) || states_failure(reason) {
                 findings.push(violation(UNCLASSIFIED, line));
             } else if !REASON.is_match(rest) || FAILURE_WORD.is_match(line) {
                 named.push(number, "says more than that a rule passed", line);
@@ -373,6 +424,10 @@ pub fn parse_audit_script(raw: &str) -> Result<FindingResult, EvidenceError> {
     })
 }
 
+fn after_word(text: &str) -> &str {
+    text.trim_start_matches(|character: char| character.is_ascii_alphabetic())
+}
+
 /// The text after the verdict that follows the name ending at `name_end`.
 fn reason_of(line: &str, name_end: usize) -> &str {
     let verdict = line
@@ -380,7 +435,14 @@ fn reason_of(line: &str, name_end: usize) -> &str {
         .unwrap_or_default()
         .trim_start_matches(':')
         .trim_start();
-    let rest = verdict.trim_start_matches(|character: char| character.is_ascii_alphabetic());
+    let rest = after_word(verdict);
+    let first = verdict.get(..verdict.len().saturating_sub(rest.len()));
+    let rest = if first.is_some_and(|word| word.eq_ignore_ascii_case("not")) {
+        // `not ok` is a verdict of two words.
+        after_word(rest.trim_start())
+    } else {
+        rest
+    };
     SEPARATOR
         .find(rest)
         .and_then(|separator| rest.get(separator.end()..))
