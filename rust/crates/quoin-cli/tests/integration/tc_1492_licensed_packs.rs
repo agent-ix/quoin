@@ -303,21 +303,36 @@ fn assert_names_both_files(output: &str) {
 fn tc_2546_100_a_module_that_declares_one_clause_set_twice_is_not_installed() {
     let scratch = scratch();
     let home = scratch.path().join("ix-home");
+    let store = home.join("filament");
     let src = scratch.path().join("src");
     let install = |module: &std::path::Path| {
         let arguments = ["module", "install", &source_arg(module)];
         quoin(&home, scratch.path(), &arguments, &[])
     };
-    let plain = install(&write_module(&src, "plain-module", "none"));
-    assert!(plain.status.success(), "{}", text(&plain));
-    let before = snapshot(&home.join("filament"));
+    let refuse = |module: &std::path::Path, installed: &str| {
+        let before = snapshot(&store);
+        let refused = install(module);
+        assert!(!refused.status.success(), "{}", text(&refused));
+        assert_names_both_files(&text(&refused));
+        assert!(text(&refused).contains(installed), "{}", text(&refused));
+        assert_eq!(snapshot(&store), before);
+    };
+
+    let repeated = write_module(&src.join("repeated"), "widget-pack", "licensed");
+    repeat_rules(&repeated);
+    refuse(&repeated, "nothing was installed");
+    assert!(!store.exists(), "a refused first install leaves nothing");
 
     let module = write_module(&src, "widget-pack", "licensed");
+    let installed = install(&module);
+    assert!(installed.status.success(), "{}", text(&installed));
+
+    // The folder that the installed version came from gets the second file.
     repeat_rules(&module);
-    let refused = install(&module);
-    assert!(!refused.status.success(), "{}", text(&refused));
-    assert_names_both_files(&text(&refused));
-    assert_eq!(snapshot(&home.join("filament")), before);
+    refuse(&module, "the installed copy was left untouched");
+    // That folder is gone, and the refused version comes from another one.
+    std::fs::remove_dir_all(&module).unwrap();
+    refuse(&repeated, "the installed copy was left untouched");
 }
 
 #[trace("FR-282-AC-5")]

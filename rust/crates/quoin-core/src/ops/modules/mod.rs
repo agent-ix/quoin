@@ -108,7 +108,7 @@ pub fn list(
 ///   when `source` is not a source argument this build understands.
 /// - [`CoreErrorCode::Refused`] when a bounded field exceeds its ceiling.
 /// - Whatever [`map_error`] makes of the host's failure — including the
-///   semantic-contract rejection that rolls the previous version back.
+///   semantic-contract rejection, which leaves the installed version in place.
 pub fn install(
     request: &serde_json::Value,
     capabilities: &Capabilities<'_>,

@@ -396,13 +396,13 @@ pub enum ModulesError {
     },
 
     /// An installed module violated the semantic contract.
-    #[error("{code}: module {name} rejected: semantic contract violations\n{report}", code = ModulesErrorCode::SemanticContractViolation)]
+    #[error("{code}: module {name} rejected: semantic contract violations ({rollback})\n{report}", code = ModulesErrorCode::SemanticContractViolation)]
     SemanticContractViolation {
         /// The offending module.
         name: ModuleName,
         /// The gate's rendered diagnostics.
         report: String,
-        /// Whether the previous version was restored, and any failure doing so.
+        /// Whether a version of the module is still installed.
         rollback: RollbackOutcome,
     },
 
@@ -448,7 +448,7 @@ pub enum ModulesError {
         path: PathBuf,
         /// The load error.
         detail: String,
-        /// Whether the previous version was restored, and any failure doing so.
+        /// Whether a version of the module is still installed.
         rollback: RollbackOutcome,
     },
 
@@ -482,41 +482,28 @@ pub enum ModulesError {
     NpmRegistryUnsupported,
 }
 
-/// What happened to the previous version when an install was rejected.
+/// What a refused module left in the modules directory.
 ///
-/// Carried as typed data rather than appended to the message, so a caller can
-/// tell "your module is unchanged" from "your module is now absent" without
-/// reading prose.
+/// A module is judged before it replaces anything, so a refusal never has a
+/// previous version to restore. Carried as typed data rather than appended to
+/// the message, so a caller can tell "your module is unchanged" from "you have
+/// no such module" without reading prose.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RollbackOutcome {
-    /// Nothing was installed, so nothing was undone.
+    /// A version of the module is installed, and it was not touched.
     ///
-    /// The violation was found by re-reading a module that was **already**
-    /// installed — the reconcile path's re-validation (FR-070, NFR-017) — not
-    /// by judging an install in progress. Saying `RemovedFreshInstall` there
-    /// would tell the author their copy is gone when it is still on disk,
-    /// exactly the confusion this enum exists to prevent.
+    /// Either an install of another version was refused, or re-reading the
+    /// installed module itself found the violation (FR-070, NFR-017).
     NotAttempted,
-    /// There was no previous version; the freshly installed copy was removed.
-    RemovedFreshInstall,
-    /// The previous version was restored.
-    Restored,
-    /// Restoring the previous version also failed.
-    Failed {
-        /// Why it failed. The rejection is still the primary error.
-        detail: String,
-    },
+    /// No version of the module is installed, and none was added.
+    NothingInstalled,
 }
 
 impl std::fmt::Display for RollbackOutcome {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::NotAttempted => f.write_str("the installed copy was left untouched"),
-            Self::RemovedFreshInstall => f.write_str("the partial install was removed"),
-            Self::Restored => f.write_str("the previous version was restored"),
-            Self::Failed { detail } => {
-                write!(f, "restoring the previous version also failed: {detail}")
-            }
+            Self::NothingInstalled => f.write_str("nothing was installed"),
         }
     }
 }

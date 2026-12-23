@@ -194,7 +194,7 @@ fn tc_381_280_install_lists_and_removes_a_path_module() {
     );
 }
 
-#[trace("FR-019-AC-2")]
+#[trace("FR-019-AC-2", "FR-019-AC-5")]
 #[test]
 fn tc_381_281_a_rejected_reinstall_restores_the_previous_version() {
     let h = home();
@@ -221,7 +221,7 @@ fn tc_381_281_a_rejected_reinstall_restores_the_previous_version() {
 
     match err {
         ModulesError::SemanticContractViolation { rollback, .. } => {
-            assert_eq!(rollback, RollbackOutcome::Restored);
+            assert_eq!(rollback, RollbackOutcome::NotAttempted);
         }
         other => panic!("expected a contract violation, got {other}"),
     }
@@ -229,7 +229,7 @@ fn tc_381_281_a_rejected_reinstall_restores_the_previous_version() {
     // The previous content, not the rejected content, is what is on disk.
     let target = h.paths.target_root.join("mod");
     assert_eq!(
-        fs::read_to_string(target.join("artifacts").join("marker.txt")).expect("restored"),
+        fs::read_to_string(target.join("artifacts").join("marker.txt")).expect("still installed"),
         "good",
         "a rejected reinstall must leave the previous version in place"
     );
@@ -241,12 +241,12 @@ fn tc_381_281_a_rejected_reinstall_restores_the_previous_version() {
         entry
             .resolved_path
             .contains(&good.to_string_lossy().to_string()),
-        "the registry must point at the restored source, got {}",
+        "the registry must point at the installed source, got {}",
         entry.resolved_path
     );
 }
 
-#[trace("FR-019-AC-2")]
+#[trace("FR-019-AC-2", "FR-019-AC-6")]
 #[test]
 fn tc_381_282_a_rejected_first_install_leaves_nothing_behind() {
     let h = home();
@@ -260,20 +260,105 @@ fn tc_381_282_a_rejected_first_install_leaves_nothing_behind() {
     let err = installer
         .install_ad_hoc(&source)
         .expect_err("the gate refuses this module");
+    assert!(err.to_string().contains("nothing was installed"), "{err}");
     match err {
         ModulesError::SemanticContractViolation { rollback, .. } => {
-            assert_eq!(rollback, RollbackOutcome::RemovedFreshInstall);
+            assert_eq!(rollback, RollbackOutcome::NothingInstalled);
         }
         other => panic!("expected a contract violation, got {other}"),
     }
-    assert!(!h.paths.target_root.join("mod").exists());
-    assert_eq!(
-        ModuleRegistry::read(&h.paths.registry_path)
-            .expect("registry")
-            .plugins
-            .len(),
-        0
+    assert!(
+        !h.fixtures.with_file_name("ixhome").exists(),
+        "no registry file and no directory is left behind"
     );
+}
+
+/// The registry file and every file and directory of the modules directory.
+fn installed_state(paths: &InstallPaths) -> (Option<Vec<u8>>, Vec<(PathBuf, Vec<u8>)>) {
+    let modules = module_store_snapshot(&paths.target_root)
+        .into_iter()
+        .map(|(path, content, _)| (path, content))
+        .collect();
+    (fs::read(&paths.registry_path).ok(), modules)
+}
+
+/// Refuse `source` over the installed version of `mod` and require that
+/// nothing on disk changed, and that the message says so.
+fn assert_refused_without_change(h: &Home, resolver: &CountingResolver, source: &Source) {
+    let gate = RefusingGate {
+        refuse: vec!["mod".to_owned()],
+    };
+    let before = installed_state(&h.paths);
+    let error = ModuleInstaller::new(h.paths.clone(), resolver, &gate, &NoPacks)
+        .install_ad_hoc(source)
+        .expect_err("the gate refuses this module");
+    let message = error.to_string();
+    assert!(
+        message.contains("the installed copy was left untouched"),
+        "{message}"
+    );
+    match error {
+        ModulesError::SemanticContractViolation { rollback, .. } => {
+            assert_eq!(rollback, RollbackOutcome::NotAttempted);
+        }
+        other => panic!("expected a contract violation, got {other}"),
+    }
+    assert_eq!(installed_state(&h.paths), before);
+}
+
+#[trace("FR-019-AC-5")]
+#[test]
+fn tc_2546_020_a_refused_path_source_changes_nothing_when_the_previous_source_did() {
+    let h = home();
+    let source_dir = write_module(&h.fixtures, "mod", "good");
+    let resolver = CountingResolver::new();
+    let path = |dir: &Path| Source::Path {
+        path: dir.to_string_lossy().into_owned(),
+    };
+    ModuleInstaller::new(h.paths.clone(), &resolver, &PermissiveGate, &NoPacks)
+        .install_ad_hoc(&path(&source_dir))
+        .expect("first install");
+
+    // The folder that the installed version came from now holds the refused one.
+    write_module(&h.fixtures, "mod", "bad");
+    fs::write(source_dir.join("added.yaml"), "").expect("added file");
+    assert_refused_without_change(&h, &resolver, &path(&source_dir));
+
+    // It is gone, and the refused version comes from somewhere else.
+    fs::remove_dir_all(&source_dir).expect("previous source removed");
+    let other = write_module(&h.fixtures.join("other"), "mod", "bad");
+    assert_refused_without_change(&h, &resolver, &path(&other));
+    assert_eq!(
+        fs::read_to_string(h.paths.target_root.join("mod/artifacts/marker.txt"))
+            .expect("still installed"),
+        "good"
+    );
+}
+
+#[trace("FR-019-AC-5")]
+#[test]
+fn tc_2546_021_a_refused_git_source_does_not_fetch_the_previous_version_again() {
+    const URL: &str = "https://github.com/agent-ix/fixture.git";
+    let h = home();
+    let good = write_module(&h.fixtures.join("v1"), "mod", "good");
+    let bad = write_module(&h.fixtures.join("v2"), "mod", "bad");
+    let source = |revision: &str| Source::Git {
+        url: URL.to_owned(),
+        r#ref: Some(revision.to_owned()),
+    };
+    ModuleInstaller::new(
+        h.paths.clone(),
+        &CountingResolver::new().serving(URL, "v1", good),
+        &PermissiveGate,
+        &NoPacks,
+    )
+    .install_ad_hoc(&source("v1"))
+    .expect("first install");
+
+    // This remote no longer has the installed revision.
+    let resolver = CountingResolver::new().serving(URL, "v2", bad);
+    assert_refused_without_change(&h, &resolver, &source("v2"));
+    assert_eq!(resolver.calls(), 1, "only the refused revision is resolved");
 }
 
 fn git_manifest(name: &str, r#ref: &str) -> MarketplaceManifest {

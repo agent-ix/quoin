@@ -205,7 +205,7 @@ pub(super) fn error_with_code(code: ModulesErrorCode) -> ModulesError {
         ModulesErrorCode::SemanticContractViolation => ModulesError::SemanticContractViolation {
             name: ModuleName::new("bad").unwrap(),
             report: "error: import not in contract".to_owned(),
-            rollback: RollbackOutcome::Restored,
+            rollback: RollbackOutcome::NothingInstalled,
         },
         ModulesErrorCode::RegistryUnwritable => ModulesError::RegistryUnwritable {
             path: std::path::PathBuf::from("/h/filament/registry.json"),

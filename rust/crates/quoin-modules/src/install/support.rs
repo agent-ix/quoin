@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use ix_trace_rs::implements;
-use tempfile::Builder;
+use tempfile::{Builder, TempDir};
 
 use crate::error::ModulesError;
 use crate::install::MATERIALIZED_MARKER;
@@ -40,66 +40,134 @@ pub(super) fn join_checked(base: &Path, sub: &str) -> Result<PathBuf, ModulesErr
     Ok(base.join(sub))
 }
 
-/// Replace `target` with a copy of `content_root`.
-#[implements("FR-099-AC-11")]
-pub(super) fn materialize(content_root: &Path, target: &Path) -> Result<(), ModulesError> {
-    let parent = target
-        .parent()
-        .ok_or_else(|| ModulesError::MaterializeFailed {
-            target: target.to_path_buf(),
-            source: std::io::Error::new(std::io::ErrorKind::InvalidInput, "target has no parent"),
-        })?;
-    fs::create_dir_all(parent).map_err(|source| ModulesError::MaterializeFailed {
-        target: parent.to_path_buf(),
-        source,
-    })?;
-    let staging = Builder::new()
-        .prefix("module-install-")
-        .tempdir_in(parent)
-        .map_err(|source| ModulesError::MaterializeFailed {
-            target: parent.to_path_buf(),
-            source,
-        })?;
-    let staged = staging.path().join("new");
-    copy_dir(content_root, &staged)?;
-    fs::write(staged.join(MATERIALIZED_MARKER), b"").map_err(|source| {
-        ModulesError::MaterializeFailed {
-            target: staged.join(MATERIALIZED_MARKER),
-            source,
-        }
-    })?;
+/// The directories that an install created on the way to the modules directory.
+///
+/// Dropping it removes those that are still empty, so an install that puts no
+/// module in place leaves no directory behind either.
+#[derive(Debug)]
+struct CreatedDirs(Vec<PathBuf>);
 
-    let previous = staging.path().join("previous");
-    let had_previous = match fs::rename(target, &previous) {
-        Ok(()) => true,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
-        Err(source) => {
-            return Err(ModulesError::MaterializeFailed {
-                target: target.to_path_buf(),
-                source,
-            });
-        }
-    };
-    if let Err(source) = fs::rename(&staged, target) {
-        if had_previous && let Err(restore_error) = fs::rename(&previous, target) {
-            let retained_backup = staging.keep();
-            return Err(ModulesError::MaterializeFailed {
-                target: target.to_path_buf(),
-                source: std::io::Error::new(
-                    restore_error.kind(),
-                    format!(
-                        "install failed ({source}); restoring prior module failed ({restore_error}); previous module retained at {}",
-                        retained_backup.join("previous").display()
-                    ),
-                ),
-            });
-        }
-        return Err(ModulesError::MaterializeFailed {
-            target: target.to_path_buf(),
-            source,
-        });
+impl CreatedDirs {
+    /// Create `dir` and every missing parent.
+    fn up_to(dir: &Path) -> Result<Self, ModulesError> {
+        let missing = Self(
+            dir.ancestors()
+                .take_while(|ancestor| !ancestor.exists())
+                .map(Path::to_path_buf)
+                .collect(),
+        );
+        fs::create_dir_all(dir).map_err(|source| failed(dir, source))?;
+        Ok(missing)
     }
-    Ok(())
+}
+
+impl Drop for CreatedDirs {
+    fn drop(&mut self) {
+        for dir in &self.0 {
+            // Fails on a directory with content, which has to stay.
+            let _ = fs::remove_dir(dir);
+        }
+    }
+}
+
+/// A complete copy of a module that is not installed yet.
+///
+/// It lives in a temporary directory beside the installed modules, so putting
+/// it in place is a rename. Dropping it removes the copy.
+#[derive(Debug)]
+pub(super) struct StagedModule {
+    // Declared before `_created`: the staging directory has to be gone before
+    // the modules directory can be empty.
+    staging: TempDir,
+    _created: CreatedDirs,
+}
+
+impl StagedModule {
+    /// Copy `content_root` beside the modules in `modules_dir`.
+    #[implements("FR-019-AC-6", "FR-099-AC-11")]
+    pub(super) fn copy(content_root: &Path, modules_dir: &Path) -> Result<Self, ModulesError> {
+        let created = CreatedDirs::up_to(modules_dir)?;
+        let staging = Builder::new()
+            .prefix("module-install-")
+            .tempdir_in(modules_dir)
+            .map_err(|source| failed(modules_dir, source))?;
+        let staged = Self {
+            staging,
+            _created: created,
+        };
+        let root = staged.root();
+        copy_dir(content_root, &root)?;
+        let marker = root.join(MATERIALIZED_MARKER);
+        fs::write(&marker, b"").map_err(|source| failed(&marker, source))?;
+        Ok(staged)
+    }
+
+    /// The root of the copy.
+    pub(super) fn root(&self) -> PathBuf {
+        self.staging.path().join("new")
+    }
+
+    /// Put the copy at `target`, then run `record`. When either fails, whatever
+    /// was at `target` is moved back.
+    ///
+    /// The two renames are not one step: a process that is killed between them
+    /// leaves the previous module in the staging directory.
+    #[implements("FR-019-AC-7")]
+    pub(super) fn install(
+        self,
+        target: &Path,
+        record: impl FnOnce() -> Result<(), ModulesError>,
+    ) -> Result<(), ModulesError> {
+        let previous = self.staging.path().join("previous");
+        let had_previous =
+            move_if_present(target, &previous).map_err(|source| failed(target, source))?;
+        let placed = fs::rename(self.root(), target).map_err(|source| failed(target, source));
+        let Err(failure) = placed.and_then(|()| record()) else {
+            return Ok(());
+        };
+
+        let refused = self.staging.path().join("refused");
+        let (error, state) = match move_if_present(target, &refused) {
+            Err(error) => (error, "holds the new version, which is not recorded"),
+            Ok(_) if !had_previous => return Err(failure),
+            Ok(_) => match fs::rename(&previous, target) {
+                Ok(()) => return Err(failure),
+                Err(error) => (error, "holds no module"),
+            },
+        };
+        let kept = self.staging.keep().join("previous");
+        let place = if kept.is_dir() {
+            format!("; the previous version is kept at {}", kept.display())
+        } else {
+            String::new()
+        };
+        Err(failed(
+            target,
+            std::io::Error::new(
+                error.kind(),
+                format!(
+                    "{failure}; undoing the install also failed ({error}): {} now {state}{place}",
+                    target.display()
+                ),
+            ),
+        ))
+    }
+}
+
+fn failed(target: &Path, source: std::io::Error) -> ModulesError {
+    ModulesError::MaterializeFailed {
+        target: target.to_path_buf(),
+        source,
+    }
+}
+
+/// Rename `from`, reporting whether it was there.
+fn move_if_present(from: &Path, to: &Path) -> std::io::Result<bool> {
+    match fs::rename(from, to) {
+        Ok(()) => Ok(true),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
+    }
 }
 
 pub(super) fn remove_dir_if_present(path: &Path) -> Result<(), ModulesError> {
@@ -118,15 +186,11 @@ pub(super) fn remove_dir_if_present(path: &Path) -> Result<(), ModulesError> {
 /// A symlink in a source tree can point outside the module, so it is not
 /// followed and not recreated — the same rule the git tree extraction applies.
 pub(super) fn copy_dir(from: &Path, to: &Path) -> Result<(), ModulesError> {
-    let fail = |target: &Path, source: std::io::Error| ModulesError::MaterializeFailed {
-        target: target.to_path_buf(),
-        source,
-    };
-    fs::create_dir_all(to).map_err(|e| fail(to, e))?;
-    let entries = fs::read_dir(from).map_err(|e| fail(from, e))?;
+    fs::create_dir_all(to).map_err(|e| failed(to, e))?;
+    let entries = fs::read_dir(from).map_err(|e| failed(from, e))?;
     for entry in entries {
-        let entry = entry.map_err(|e| fail(from, e))?;
-        let file_type = entry.file_type().map_err(|e| fail(from, e))?;
+        let entry = entry.map_err(|e| failed(from, e))?;
+        let file_type = entry.file_type().map_err(|e| failed(from, e))?;
         let target = to.join(entry.file_name());
         if file_type.is_symlink() {
             continue;
@@ -134,7 +198,7 @@ pub(super) fn copy_dir(from: &Path, to: &Path) -> Result<(), ModulesError> {
         if file_type.is_dir() {
             copy_dir(&entry.path(), &target)?;
         } else {
-            fs::copy(entry.path(), &target).map_err(|e| fail(&target, e))?;
+            fs::copy(entry.path(), &target).map_err(|e| failed(&target, e))?;
         }
     }
     Ok(())
@@ -182,39 +246,143 @@ pub(super) fn civil_from_days(z: i64) -> (i64, u32, u32) {
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        reason = "in a test, a panic IS the failure report; the production lints stand"
+    )]
     use ix_trace_rs::trace;
     use tempfile::tempdir;
 
-    use super::{MATERIALIZED_MARKER, materialize};
+    use super::*;
 
-    #[trace("FR-099-AC-11")]
+    /// A module directory whose one file holds `content`.
+    fn module(dir: &Path, content: &str) {
+        fs::create_dir_all(dir).expect("module directory");
+        fs::write(dir.join("rules.yaml"), content).expect("module file");
+    }
+
+    fn content(dir: &Path) -> Option<String> {
+        fs::read_to_string(dir.join("rules.yaml")).ok()
+    }
+
+    /// The names in `dir`, sorted.
+    fn names(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(dir)
+            .expect("directory is readable")
+            .map(|entry| entry.expect("entry").file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    }
+
+    fn unrecorded() -> ModulesError {
+        ModulesError::RegistryUnwritable {
+            path: PathBuf::from("registry.json"),
+            source: std::io::Error::other("disk full"),
+        }
+    }
+
+    /// The staging directory of the one install in progress in `modules`.
+    fn staging_in(modules: &Path) -> PathBuf {
+        fs::read_dir(modules)
+            .expect("directory is readable")
+            .map(|entry| entry.expect("entry").path())
+            .find(|path| {
+                path.file_name()
+                    .is_some_and(|name| name.to_string_lossy().starts_with("module-install-"))
+            })
+            .expect("an install is in progress")
+    }
+
+    #[trace("FR-099-AC-11", "FR-019-AC-6")]
     #[test]
     fn tc_1915_failed_materialization_does_not_publish_completion_marker() {
-        let scratch_result = tempdir();
-        assert!(scratch_result.is_ok(), "scratch directory is created");
-        let Some(scratch) = scratch_result.ok() else {
-            return;
-        };
+        let scratch = tempdir().expect("scratch directory");
         let missing_source = scratch.path().join("missing-source");
-        let target = scratch.path().join("modules/module");
+        let modules = scratch.path().join("filament/modules");
 
-        let materialized = materialize(&missing_source, &target);
-        assert!(
-            materialized.is_err(),
-            "an unreadable source tree cannot be materialized"
-        );
-        let Some(error) = materialized.err() else {
-            return;
+        let error = StagedModule::copy(&missing_source, &modules)
+            .expect_err("an unreadable source tree cannot be copied");
+        assert!(matches!(error, ModulesError::MaterializeFailed { .. }));
+        assert_eq!(names(scratch.path()), [] as [String; 0]);
+    }
+
+    #[trace("FR-019-AC-7")]
+    #[test]
+    fn tc_2546_010_a_module_that_cannot_be_recorded_gives_the_previous_one_back() {
+        let scratch = tempdir().expect("scratch directory");
+        let (source, modules) = (scratch.path().join("src"), scratch.path().join("modules"));
+        let target = modules.join("mod");
+        module(&source, "new");
+
+        let staged = StagedModule::copy(&source, &modules).expect("copied");
+        let error = staged
+            .install(&target, || {
+                assert_eq!(content(&target).as_deref(), Some("new"));
+                Err(unrecorded())
+            })
+            .expect_err("the record fails");
+        assert!(matches!(error, ModulesError::RegistryUnwritable { .. }));
+        assert!(!modules.exists(), "a failed first install leaves nothing");
+
+        module(&target, "old");
+        let staged = StagedModule::copy(&source, &modules).expect("copied");
+        let error = staged
+            .install(&target, || Err(unrecorded()))
+            .expect_err("the record fails");
+        assert!(matches!(error, ModulesError::RegistryUnwritable { .. }));
+        assert_eq!(content(&target).as_deref(), Some("old"));
+        assert_eq!(names(&modules), ["mod"]);
+    }
+
+    /// Replace `old` by `new` in an install that cannot be recorded, with
+    /// `sabotage` applied to its staging directory before the undo.
+    ///
+    /// The message has to state what is on disk: `installed` at the target, and
+    /// the place of the previous version only when it is `kept`.
+    fn assert_failed_undo(sabotage: impl Fn(&Path), installed: Option<&str>, kept: bool) {
+        let scratch = tempdir().expect("scratch directory");
+        let (source, modules) = (scratch.path().join("src"), scratch.path().join("modules"));
+        let target = modules.join("mod");
+        module(&source, "new");
+        module(&target, "old");
+
+        let staged = StagedModule::copy(&source, &modules).expect("copied");
+        let error = staged
+            .install(&target, || {
+                sabotage(&staging_in(&modules));
+                Err(unrecorded())
+            })
+            .expect_err("the record fails");
+
+        let message = error.to_string();
+        let state = match installed {
+            Some(_) => "now holds the new version",
+            None => "now holds no module",
         };
+        for part in ["disk full", state] {
+            assert!(message.contains(part), "no {part}: {message}");
+        }
+        assert!(!message.contains("restored"), "{message}");
+        assert_eq!(content(&target).as_deref(), installed, "{message}");
+        let previous = staging_in(&modules).join("previous");
+        let place = format!("the previous version is kept at {}", previous.display());
+        assert_eq!(message.contains(&place), kept, "{message}");
+        assert_eq!(content(&previous).as_deref(), kept.then_some("old"));
+    }
 
-        assert!(matches!(
-            error,
-            crate::error::ModulesError::MaterializeFailed { .. }
-        ));
-        assert!(!target.exists(), "a failed copy leaves no target root");
-        assert!(
-            !target.join(MATERIALIZED_MARKER).exists(),
-            "an incomplete target has no completion marker"
-        );
+    #[trace("FR-019-AC-7")]
+    #[test]
+    fn tc_2546_011_a_failed_undo_states_what_is_installed_now() {
+        let block_refused = |staging: &Path| module(&staging.join("refused"), "in the way");
+        let lose_previous = |staging: &Path| fs::remove_dir_all(staging.join("previous")).unwrap();
+        let block_and_lose = |staging: &Path| {
+            block_refused(staging);
+            lose_previous(staging);
+        };
+        assert_failed_undo(block_refused, Some("new"), true);
+        assert_failed_undo(lose_previous, None, false);
+        assert_failed_undo(block_and_lose, Some("new"), false);
     }
 }
