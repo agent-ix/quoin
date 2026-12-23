@@ -15,31 +15,150 @@ use crate::module_name::read_manifest;
 /// The manifest lists whose entries can name schema files.
 const TYPE_SECTIONS: [&str; 3] = ["archetypes", "artifact_types", "object_types"];
 
-/// The files that `manifest` names and that its copied module lacks, by path.
-///
-/// A file under a key that a reader opens has to be there. Any other text of
-/// the manifest counts only when it names one of `links`, which are the places
-/// of the symbolic links that the copy left out: whether such a text is meant as
-/// a file is not known otherwise.
-#[implements("FR-019-AC-10")]
-pub(super) fn missing(manifest: &Path, links: &[PathBuf]) -> Result<Vec<PathBuf>, ModulesError> {
-    let document = read_manifest(manifest)?;
-    let module = manifest.parent().unwrap_or(Path::new(""));
-    let mut texts = Vec::new();
-    collect_texts(&document, &mut texts);
+/// Where the module that is being installed will stand, and where its copy is.
+pub(super) struct Place<'a> {
+    /// The root of the copy.
+    pub(super) copy: &'a Path,
+    /// The symbolic links that the copy left out, relative to its root.
+    pub(super) links: Vec<&'a Path>,
+    /// The folder of this module once it is installed.
+    pub(super) target: &'a Path,
+    /// The folder of all installed modules.
+    pub(super) modules: &'a Path,
+    /// The folders of the installed modules.
+    pub(super) installed: Vec<PathBuf>,
+}
 
-    let mut missing: BTreeSet<PathBuf> = read_files(&document)
-        .into_iter()
-        .map(|file| normalized(&module.join(file)))
-        .filter(|file| !file.is_file())
-        .collect();
-    missing.extend(
-        texts
-            .into_iter()
-            .map(|text| normalized(&module.join(text)))
-            .filter(|file| links.iter().any(|link| file.starts_with(link))),
-    );
-    Ok(missing.into_iter().collect())
+/// What the files that a manifest names mean for its install.
+#[derive(Debug, Default)]
+pub(super) struct NamedFiles {
+    /// Why the module cannot be installed, one line for each file.
+    pub(super) problems: Vec<String>,
+    /// Whether one of the problems is a symbolic link.
+    pub(super) through_link: bool,
+    /// The files of other installed modules that this module reads.
+    pub(super) neighbours: Vec<PathBuf>,
+}
+
+/// Why a path cannot be followed to its end.
+enum Stop {
+    Link(PathBuf),
+    LeavesModules,
+}
+
+impl Place<'_> {
+    /// Judge the files that `manifest`, the one of the copy, names.
+    ///
+    /// A file under a key that a reader opens has to be in the copy or in
+    /// another installed module. Any other text of the manifest counts only when
+    /// it leads to a symbolic link of this module: whether such a text is meant
+    /// as a file is not known otherwise.
+    #[implements("FR-019-AC-10", "FR-019-AC-11")]
+    pub(super) fn judge(&self, manifest: &Path) -> Result<NamedFiles, ModulesError> {
+        let document = read_manifest(manifest)?;
+        let folder = manifest.parent().unwrap_or(self.copy);
+        let start = folder.strip_prefix(self.copy).map_or_else(
+            |_| self.target.to_path_buf(),
+            |nested| self.target.join(nested),
+        );
+        let mut named = NamedFiles::default();
+        let read: BTreeSet<&str> = read_files(&document).into_iter().collect();
+        for text in &read {
+            self.judge_read_file(&start, text, &mut named);
+        }
+        let mut texts = Vec::new();
+        collect_texts(&document, &mut texts);
+        let others: BTreeSet<&str> = texts.into_iter().filter(|t| !read.contains(t)).collect();
+        for text in others {
+            if let Err(Stop::Link(link)) = self.follow(&start, text)
+                && link.starts_with(self.target)
+            {
+                named.refuse_link(text, &self.now(&link));
+            }
+        }
+        Ok(named)
+    }
+
+    fn judge_read_file(&self, start: &Path, text: &str, named: &mut NamedFiles) {
+        let leaves = || format!("the manifest names `{text}`, which leaves the modules folder");
+        let file = match self.follow(start, text) {
+            Ok(file) => file,
+            Err(Stop::Link(link)) => return named.refuse_link(text, &self.now(&link)),
+            Err(Stop::LeavesModules) => return named.problems.push(leaves()),
+        };
+        if file.starts_with(self.target) {
+            let copied = self.now(&file);
+            if !copied.is_file() {
+                named.problems.push(format!(
+                    "the manifest names `{text}`, but the module has no regular file {}",
+                    copied.display()
+                ));
+            }
+            return;
+        }
+        let installed = self.installed.iter().any(|module| file.starts_with(module));
+        if installed && file.is_file() {
+            named.neighbours.push(file);
+            return;
+        }
+        let neighbour = file
+            .strip_prefix(self.modules)
+            .ok()
+            .and_then(|file| file.components().next());
+        named.problems.push(neighbour.map_or_else(leaves, |module| {
+            let module = module.as_os_str().display();
+            format!(
+                "the manifest names `{text}`, a file that no installed module has; first install \
+                 the module `{module}`, in a version with this file"
+            )
+        }));
+    }
+
+    /// Follow `text` from `start`, both in terms of the installed module.
+    fn follow(&self, start: &Path, text: &str) -> Result<PathBuf, Stop> {
+        let mut at = start.to_path_buf();
+        for component in Path::new(text).components() {
+            match component {
+                Component::CurDir => {}
+                Component::ParentDir => {
+                    at.pop();
+                }
+                Component::Normal(name) => at.push(name),
+                Component::RootDir | Component::Prefix(_) => return Err(Stop::LeavesModules),
+            }
+            if !at.starts_with(self.modules) {
+                return Err(Stop::LeavesModules);
+            }
+            if self.is_link(&at) {
+                return Err(Stop::Link(at));
+            }
+        }
+        Ok(at)
+    }
+
+    fn is_link(&self, at: &Path) -> bool {
+        match at.strip_prefix(self.target) {
+            Ok(own) => self.links.contains(&own),
+            // The modules folder itself can be a link: that is up to its user.
+            Err(_) => at != self.modules && at.is_symlink(),
+        }
+    }
+
+    /// Where a file of the installed module is during the install.
+    fn now(&self, at: &Path) -> PathBuf {
+        at.strip_prefix(self.target)
+            .map_or_else(|_| at.to_path_buf(), |own| self.copy.join(own))
+    }
+}
+
+impl NamedFiles {
+    fn refuse_link(&mut self, text: &str, link: &Path) {
+        self.through_link = true;
+        self.problems.push(format!(
+            "the manifest names `{text}`, which leads to the symbolic link {}",
+            link.display()
+        ));
+    }
 }
 
 /// The files under the keys that a reader of the module opens.
@@ -83,21 +202,6 @@ fn collect_texts<'a>(value: &'a Value, texts: &mut Vec<&'a str>) {
     }
 }
 
-/// `path` without `.` and `..`, decided on the text alone.
-fn normalized(path: &Path) -> PathBuf {
-    let mut normalized = PathBuf::new();
-    for component in path.components() {
-        match component {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                normalized.pop();
-            }
-            other => normalized.push(other),
-        }
-    }
-    normalized
-}
-
 #[cfg(test)]
 mod tests {
     #![allow(
@@ -111,14 +215,34 @@ mod tests {
 
     use super::*;
 
+    /// Judge `manifest` for the module `mod`, whose copy is in `scratch`, beside
+    /// the installed module `other`.
+    fn judge(scratch: &Path, manifest: &str, links: &[&str]) -> NamedFiles {
+        let copy = scratch.join("copy/mod");
+        let modules = scratch.join("modules");
+        fs::create_dir_all(&copy).expect("copy");
+        fs::write(copy.join("present.yaml"), "").expect("file of the module");
+        for module in ["other", "unrecorded"] {
+            fs::create_dir_all(modules.join(module)).expect("installed module");
+            fs::write(modules.join(module).join("shared.json"), "{}").expect("shared file");
+        }
+        fs::write(copy.join("manifest.yaml"), manifest).expect("manifest");
+        let place = Place {
+            copy: &copy,
+            links: links.iter().map(Path::new).collect(),
+            target: &modules.join("mod"),
+            modules: &modules,
+            installed: vec![modules.join("other"), modules.join("mod")],
+        };
+        place.judge(&copy.join("manifest.yaml")).expect("judged")
+    }
+
     #[trace("FR-019-AC-10")]
     #[test]
     fn tc_2546_016_every_file_that_the_manifest_names_has_to_be_in_the_copy() {
         let scratch = tempfile::tempdir().expect("scratch directory");
-        let root = scratch.path();
-        let manifest = root.join("manifest.yaml");
-        fs::write(
-            &manifest,
+        let named = judge(
+            scratch.path(),
             "name: mod\n\
              description: a text that names no file\n\
              clause_sets: [rules.yaml, present.yaml]\n\
@@ -130,24 +254,65 @@ mod tests {
              object_types:\n\
              \x20 - {name: o, data_schema: {schema: schemas/o.json}}\n\
              \x20 - {name: inline, data_schema: {type: object}}\n\
+             \x20 - {name: own, data_schema: {schema: ../mod/present.yaml}}\n\
              archetypes:\n\
-             \x20 - {name: t, frontmatter_schema_ref: linked/deep/t.json}\n",
-        )
-        .expect("manifest");
-        fs::write(root.join("present.yaml"), "").expect("clause set");
-
-        let links = ["examples/linked.md", "linked", "unnamed.md"].map(|link| root.join(link));
+             \x20 - {name: t, frontmatter_schema_ref: linked/deep/../t.json}\n",
+            &["examples/linked.md", "linked", "unnamed.md"],
+        );
         let expected = [
-            "examples/linked.md",
-            "linked/deep/t.json",
+            "./schemas/a.json",
+            "linked/deep/../t.json",
             "rules.yaml",
-            "schemas/a.json",
             "schemas/o.json",
             "schemas/record.json",
+            "examples/linked.md",
         ];
-        assert_eq!(
-            missing(&manifest, &links).unwrap(),
-            expected.map(|file| root.join(file))
-        );
+        assert_eq!(named.problems.len(), expected.len(), "{named:?}");
+        for (problem, text) in named.problems.iter().zip(expected) {
+            let start = format!("the manifest names `{text}`, ");
+            assert!(problem.starts_with(&start), "no {text}: {problem}");
+        }
+        assert!(named.through_link);
+        assert_eq!(named.neighbours, [] as [PathBuf; 0]);
+    }
+
+    #[trace("FR-019-AC-11")]
+    #[test]
+    fn tc_2546_017_a_reference_that_leaves_the_module_is_judged_where_it_will_stand() {
+        let scratch = tempfile::tempdir().expect("scratch directory");
+        let judged = |reference: &str| {
+            let manifest = format!(
+                "name: mod\nartifact_types:\n  - {{name: a, frontmatter_schema_ref: {reference}}}\n"
+            );
+            judge(scratch.path(), &manifest, &[])
+        };
+        let shared = scratch.path().join("modules/other/shared.json");
+        let accepted = judged("../other/shared.json");
+        assert_eq!(accepted.neighbours, [shared]);
+        assert_eq!(accepted.problems, [] as [String; 0]);
+
+        let install_first = |module: &str| format!("first install the module `{module}`");
+        for (reference, reason) in [
+            ("../other/absent.json", install_first("other")),
+            ("../absent/shared.json", install_first("absent")),
+            ("../unrecorded/shared.json", install_first("unrecorded")),
+            ("..", "leaves the modules folder".to_owned()),
+            (
+                "../../modules/other/shared.json",
+                "leaves the modules folder".to_owned(),
+            ),
+            (
+                "/modules/other/shared.json",
+                "leaves the modules folder".to_owned(),
+            ),
+        ] {
+            let refused = judged(reference);
+            assert_eq!(refused.neighbours, [] as [PathBuf; 0], "{reference}");
+            assert_eq!(refused.problems.len(), 1, "{refused:?}");
+            let problem = refused.problems.concat();
+            for part in [format!("names `{reference}`"), reason] {
+                assert!(problem.contains(&part), "no {part}: {problem}");
+            }
+        }
     }
 }

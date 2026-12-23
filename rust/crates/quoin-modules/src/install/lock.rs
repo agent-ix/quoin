@@ -69,7 +69,8 @@ impl StoreLock {
 ///
 /// A reader of installed modules looks for a manifest one level below such a
 /// folder, so it has to ask this first. A module can have a name with the same
-/// start; it holds its own manifest and not only these states.
+/// start; it holds its own manifest and not only these states. A hidden file,
+/// such as one that a file manager writes into every folder, decides nothing.
 #[must_use]
 #[implements("FR-019-AC-8")]
 pub fn is_install_leftover(folder: &Path) -> bool {
@@ -79,9 +80,9 @@ pub fn is_install_leftover(folder: &Path) -> bool {
         && fs::read_dir(folder).is_ok_and(|mut entries| {
             entries.all(|entry| {
                 entry.is_ok_and(|entry| {
-                    STATES
-                        .iter()
-                        .any(|state| entry.file_name().to_str() == Some(*state))
+                    let name = entry.file_name();
+                    let name = name.to_string_lossy();
+                    name.starts_with('.') || STATES.contains(&name.as_ref())
                 })
             })
         })
@@ -194,6 +195,9 @@ mod tests {
         module(folder("module-install-AbC123").join("previous"));
         module(folder("module-install-AbC123").join("new"));
         fs::create_dir_all(folder("module-install-Zz9999")).expect("staging folder");
+        for name in ["module-install-AbC123", "module-install-Zz9999"] {
+            fs::write(folder(name).join(".DS_Store"), "").expect("file of a file manager");
+        }
         // Modules with such a name, with the manifest at the root and nested.
         module(folder("module-install-tools"));
         fs::create_dir_all(folder("module-install-tools").join("new")).expect("own folder");

@@ -43,7 +43,15 @@ directory and drop its registry entry.
   manifest does not name is left out, and the module is installed.
 - A git source carries no symbolic links. `plugin install` SHALL also refuse a module
   when a clause-set file, a `frontmatter_schema_ref`, or the `schema` of a `data_schema`
-  or a `record_validation` is not a regular file of the copy, and name that file.
+  or a `record_validation` is not a regular file, and name that file.
+- `plugin install` SHALL judge a reference of these keys that leaves the module, such as
+  `../<module>/schemas/shared.json`, from the place where the module will stand, and not
+  from the source or the staging folder. It is accepted when it ends in a regular file of
+  another module that the registry lists.
+- When no installed module has that file, `plugin install` SHALL refuse the module, give
+  the reference as the manifest writes it and name the module to install first.
+- `plugin install` SHALL refuse a reference that leaves the modules directory, also when
+  it returns to it, and one that passes through a symbolic link of an installed module.
 - The staging folder SHALL be `.quoin-install/<random>/<state>/<module>` in the modules
   directory, where the state is `new`, `previous` or `refused`. A reader of installed
   modules opens a folder of the modules directory and the folders directly below it, so
@@ -51,7 +59,7 @@ directory and drop its registry entry.
 - Releases before v0.54.0 staged in `module-install-<random>/<state>` in the modules
   directory, with the module directly in the state folder.
 - A reader of installed modules SHALL NOT take such a folder for a module. A folder with such a name that holds anything
-  other than the three states is a module.
+  other than the three states and hidden files is a module.
 - When the module is refused, or its copy cannot be completed, `plugin install` SHALL
   leave the registry file and the modules directory as they were, for every source kind,
   for a first install and for a replacement.
@@ -100,6 +108,7 @@ directory and drop its registry entry.
 | FR-019-AC-8 | A staging folder, of this release or of an earlier one, that holds a module in the state `new`, `previous` or `refused` changes the result of no reader: `catalog list`, `catalog methods`, `completeness` and the clause-set reader answer as without it. `plugin list` exits zero and names the folder and how to remove it, and the folder is still there afterwards | Test |
 | FR-019-AC-9 | Two processes that install two modules at the same time leave both modules and both records. While one process holds the lock, a second one stops after the limit with `QM033_MODULE_STORE_BUSY` and changes nothing. After a process is killed during an install, the next install succeeds without waiting | Test |
 | FR-019-AC-10 | A module is refused when its manifest, or any file or folder of a file that the manifest names, is a symbolic link, with and without clause sets, for a first install and over an installed version. A link that the manifest does not name does not refuse it. The message names the file in the source and says that links are not copied, and the installed version stays in place | Test |
+| FR-019-AC-11 | A module whose `frontmatter_schema_ref` names a file of another module installs when that module is installed and has the file, with and without clause sets of its own. When the file is missing, the install is refused, and the message holds the reference as written and the name of the module to install first. A reference that leaves the modules directory, or that passes through a link in the other module, is refused. No message names a path in the staging folder | Test |
 
 ## Dependencies
 

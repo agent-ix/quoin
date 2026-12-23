@@ -483,6 +483,96 @@ fn tc_2546_104_no_file_that_the_manifest_names_may_be_a_symbolic_link() {
     refuse_links("the installed copy was left untouched");
 }
 
+/// A reference into another module is judged against the installed modules, with
+/// and without clause sets in the module that has it.
+#[trace("FR-019-AC-11")]
+#[test]
+fn tc_2546_105_a_schema_of_another_installed_module_is_accepted_once_it_is_there() {
+    let scratch = scratch();
+    let home = scratch.path().join("ix-home");
+    let store = home.join("filament");
+    let src = scratch.path().join("src");
+    let refer = |module: &std::path::Path, reference: &str| {
+        let manifest = module.join("manifest.yaml");
+        let text = std::fs::read_to_string(&manifest).unwrap();
+        let types = text.find("artifact_types:").unwrap_or(text.len());
+        let own = &text[..types];
+        let entry =
+            format!("artifact_types:\n  - {{name: widget, frontmatter_schema_ref: {reference}}}\n");
+        std::fs::write(&manifest, format!("{own}{entry}")).unwrap();
+    };
+    let install = |module: &std::path::Path| {
+        let arguments = ["module", "install", &source_arg(module)];
+        quoin(&home, scratch.path(), &arguments, &[])
+    };
+    let refuse = |module: &std::path::Path, parts: &[&str]| {
+        let before = snapshot(&store);
+        let refused = install(module);
+        let output = text(&refused);
+        assert!(!refused.status.success(), "{output}");
+        for part in ["QM026_PACK_LOAD_FAILED", "nothing was installed"]
+            .iter()
+            .chain(parts)
+        {
+            assert!(output.contains(part), "no {part}: {output}");
+        }
+        assert!(!output.contains(".quoin-install"), "{output}");
+        assert_eq!(snapshot(&store), before);
+    };
+
+    let shared = "../widget-base/schemas/shared.json";
+    // Not beside the other sources: a sibling of the source decides nothing.
+    let base = write_module(&scratch.path().join("base"), "widget-base", "original");
+    std::fs::create_dir(base.join("schemas")).unwrap();
+    std::fs::write(
+        base.join("schemas/shared.json"),
+        r#"{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object"}"#,
+    )
+    .unwrap();
+    let with_clauses = write_module(&src, "widget-pack", "original");
+    let without_clauses = src.join("widget-types");
+    std::fs::create_dir_all(&without_clauses).unwrap();
+    std::fs::write(
+        without_clauses.join("manifest.yaml"),
+        "name: widget-types\nversion: 0.1.0\n",
+    )
+    .unwrap();
+    let modules = [&with_clauses, &without_clauses];
+
+    for module in modules {
+        refer(module, shared);
+        let named = format!("`{shared}`");
+        refuse(module, &[&named, "first install the module `widget-base`"]);
+    }
+    let installed = install(&base);
+    assert!(installed.status.success(), "{}", text(&installed));
+    for module in modules {
+        let outside = "../../registry.json";
+        refer(module, outside);
+        refuse(
+            module,
+            &["`../../registry.json`", "leaves the modules folder"],
+        );
+    }
+    #[cfg(unix)]
+    {
+        let link = store.join("modules/widget-base/linked.json");
+        std::os::unix::fs::symlink(base.join("schemas/shared.json"), &link).unwrap();
+        for module in modules {
+            refer(module, "../widget-base/linked.json");
+            refuse(module, &["symbolic link", &link.display().to_string()]);
+        }
+        std::fs::remove_file(link).unwrap();
+    }
+    for module in modules {
+        refer(module, shared);
+        let installed = install(module);
+        assert!(installed.status.success(), "{}", text(&installed));
+    }
+    let listed = quoin(&home, scratch.path(), &["module", "list"], &[]);
+    assert!(!text(&listed).contains("loadError"), "{}", text(&listed));
+}
+
 #[trace("FR-019-AC-8")]
 #[test]
 fn tc_2546_103_the_clause_set_reader_ignores_what_an_install_left_behind() {

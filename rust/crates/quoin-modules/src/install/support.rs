@@ -12,8 +12,10 @@ use tempfile::{Builder, TempDir};
 
 use crate::error::ModulesError;
 use crate::ids::ModuleName;
-use crate::install::{MATERIALIZED_MARKER, named_files};
+use crate::install::MATERIALIZED_MARKER;
+use crate::install::named_files::{NamedFiles, Place};
 use crate::pack::RestrictedSet;
+use crate::registry::ModuleRegistry;
 use crate::source::Source;
 
 /// The sets as `authority/id@version`, comma separated.
@@ -143,23 +145,50 @@ impl StagedModule {
         self.place("new")
     }
 
-    /// The files that the copied `manifest` names and that the copy lacks.
-    pub(super) fn missing_files(&self, manifest: &Path) -> Result<Vec<PathBuf>, ModulesError> {
-        let links: Vec<PathBuf> = self
-            .links
-            .iter()
-            .filter_map(|link| link.strip_prefix(&self.source).ok())
-            .map(|link| self.root().join(link))
-            .collect();
-        named_files::missing(manifest, &links)
+    /// Judge the files that the copied `manifest` names, for a module that will
+    /// stand at `target` in `modules_dir`, beside those of `registry`.
+    ///
+    /// A file that the module reads from another installed module is copied to
+    /// the same place beside this copy, so the copy loads as the module will.
+    pub(super) fn named_files(
+        &self,
+        manifest: &Path,
+        target: &Path,
+        modules_dir: &Path,
+        registry: &ModuleRegistry,
+    ) -> Result<NamedFiles, ModulesError> {
+        let root = self.root();
+        let place = Place {
+            copy: &root,
+            links: self
+                .links
+                .iter()
+                .filter_map(|link| link.strip_prefix(&self.source).ok())
+                .collect(),
+            target,
+            modules: modules_dir,
+            installed: registry
+                .plugins
+                .iter()
+                .map(|module| module.name.dir_under(modules_dir))
+                .collect(),
+        };
+        let named = place.judge(manifest)?;
+        for file in &named.neighbours {
+            if let Ok(neighbour) = file.strip_prefix(modules_dir) {
+                let beside = self.staging.path().join("new").join(neighbour);
+                beside
+                    .parent()
+                    .map_or(Ok(()), fs::create_dir_all)
+                    .and_then(|()| fs::copy(file, &beside))
+                    .map_err(|source| failed(target, source))?;
+            }
+        }
+        Ok(named)
     }
 
-    /// Whether `file`, in the copy or in the source, is a symbolic link in the
-    /// source or is below one.
+    /// Whether `file` of the source is a symbolic link or is below one.
     pub(super) fn is_link(&self, file: &Path) -> bool {
-        let file = file
-            .strip_prefix(self.root())
-            .map_or_else(|_| file.to_path_buf(), |file| self.source.join(file));
         self.links.iter().any(|link| file.starts_with(link))
     }
 

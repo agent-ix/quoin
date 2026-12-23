@@ -168,7 +168,13 @@ impl<'a> ModuleInstaller<'a> {
         self.install_source(source, None, None, Origin::AdHoc)
     }
 
-    #[implements("FR-019-AC-5", "FR-019-AC-9", "FR-019-AC-10", "FR-282-AC-4")]
+    #[implements(
+        "FR-019-AC-5",
+        "FR-019-AC-9",
+        "FR-019-AC-10",
+        "FR-019-AC-11",
+        "FR-282-AC-4"
+    )]
     fn install_source(
         &self,
         source: &Source,
@@ -210,24 +216,27 @@ impl<'a> ModuleInstaller<'a> {
         };
         let unloaded = match locate_manifest(&staged.root()) {
             Ok(copied) => {
+                let modules_dir = &self.paths.target_root;
+                let named = staged.named_files(&copied, &target, modules_dir, &registry);
+                let problem = match named {
+                    // The gate would only say that the file is absent, and its
+                    // place in the source holds a link.
+                    Ok(named) if named.through_link => {
+                        return Err(not_loaded(&named.problems.join("\n")));
+                    }
+                    Ok(named) if named.problems.is_empty() => None,
+                    Ok(named) => Some(named.problems.join("\n")),
+                    Err(error) => Some(error.to_string()),
+                };
                 let load_error =
                     self.refuse_unplaceable_pack(source, origin, &name, &content_root, &copied)?;
-                match staged.missing_files(&copied) {
-                    Ok(missing) if missing.is_empty() => load_error,
-                    Ok(missing) => {
-                        let report = render_missing(&missing);
-                        // The gate would only say that the file is absent, and
-                        // its place in the source holds a link.
-                        if missing.iter().any(|file| staged.is_link(file)) {
-                            return Err(not_loaded(&report));
-                        }
-                        Some(load_error.unwrap_or(report))
-                    }
-                    Err(error) => Some(load_error.unwrap_or_else(|| error.to_string())),
-                }
+                problem.or(load_error)
             }
             Err(_) if staged.is_link(&manifest) => {
-                return Err(not_loaded(&render_missing(&[manifest])));
+                return Err(not_loaded(&format!(
+                    "the manifest is not a regular file: {}",
+                    manifest.display()
+                )));
             }
             Err(error) => Some(error.to_string()),
         };
@@ -348,15 +357,6 @@ impl<'a> ModuleInstaller<'a> {
             }
         }
     }
-}
-
-/// One line for each file of a module that an install needs and does not have.
-fn render_missing(files: &[PathBuf]) -> String {
-    files
-        .iter()
-        .map(|file| format!("the module needs the regular file {}", file.display()))
-        .collect::<Vec<_>>()
-        .join("\n")
 }
 
 #[cfg(test)]
