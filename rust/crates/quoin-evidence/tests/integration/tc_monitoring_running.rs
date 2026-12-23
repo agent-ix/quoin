@@ -35,11 +35,11 @@ fn key(second: u8) -> SessionKey {
 /// A session with this many violations so far.
 fn violated(count: u64) -> SessionResult {
     let mut result = document("violation", (1, 2));
-    let first = result.violations.positions[0].clone();
+    let first = result.violations.positions[0];
     result.violations.count = count;
     result.violations.positions = (0..count)
         .map(|window| {
-            let mut position = first.clone();
+            let mut position = first;
             position.window_sequence += 3 * window;
             position.event_sequence += 3 * window;
             position

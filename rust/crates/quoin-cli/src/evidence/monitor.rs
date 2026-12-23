@@ -654,12 +654,12 @@ fn record(
         .collect();
     let series = prepared.series();
     let path = |name: &str| stored.get(name).cloned().unwrap_or(Value::Null);
-    let mut payload = json!({});
+    let mut payload = serde_json::Map::new();
     let rendered = if as_json {
         let unread = series.as_ref().err().map(|error| summary::unread(error));
         let warnings: Vec<String> = left.into_iter().chain(unread).collect();
         if !warnings.is_empty() {
-            payload["warning"] = json!(warnings.join("\n"));
+            payload.insert("warning".to_owned(), json!(warnings.join("\n")));
         }
         serde_json::to_string_pretty(&Shown {
             run_path: path("run_path"),
@@ -683,13 +683,13 @@ fn record(
         lines.extend(summary::of_suite(series));
         lines.join("\n")
     };
-    payload["rendered"] = json!(rendered);
+    payload.insert("rendered".to_owned(), json!(rendered));
     Ok(Response {
         outcome: if is_support(result) {
             Outcome::Ok
         } else {
             Outcome::Partial
         },
-        ..Response::ok(payload)
+        ..Response::ok(Value::Object(payload))
     })
 }

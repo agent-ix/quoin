@@ -155,7 +155,7 @@ trait Change: Sized {
     }
 
     /// About this source, or one that nobody can tell.
-    fn from_source(self, source: Option<&str>) -> Standing {
+    fn with_source(self, source: Option<&str>) -> Standing {
         self.change(|it| {
             it.source = source.map(str::to_owned);
             if let (Some(subject), Some(source)) = (&mut it.subject, source) {
@@ -177,7 +177,7 @@ fn recorded_in_order(mut sessions: Vec<Standing>) -> Vec<Standing> {
     let mut latest = None;
     for session in &mut sessions {
         if session.recorded <= latest {
-            let minute = (0..).find(|minute| Some(at(*minute)) > latest);
+            let minute = (0..10_000).find(|minute| Some(at(*minute)) > latest);
             session.recorded = minute.map(at);
         }
         latest.clone_from(&session.recorded);
@@ -188,6 +188,9 @@ fn recorded_in_order(mut sessions: Vec<Standing>) -> Vec<Standing> {
 fn faults(sessions: &[Standing]) -> Vec<(usize, Fault)> {
     series(sessions).faults.into_iter().collect()
 }
+
+/// A name, the sessions and the faults they have.
+type Case = (&'static str, Vec<Standing>, Vec<(usize, Fault)>);
 
 /// Each sequence with the first fault of each session that has one.
 #[trace(
@@ -216,7 +219,7 @@ fn tc_2566_030_each_sequence_gives_the_state_that_was_worked_out_by_hand() {
     let far = |kind| session(kind, (500, 502), (20, 30));
     let further = |kind| session(kind, (503, 510), (30, 40));
     let filling = |kind| session(kind, (10, 499), (10, 20));
-    let cases: Vec<(&str, Vec<Standing>, Vec<(usize, Fault)>)> = vec![
+    let cases: Vec<Case> = vec![
         ("nothing", vec![], vec![]),
         ("one", vec![first(Held)], vec![]),
         ("two that follow", vec![first(Held), second(Held)], vec![]),
@@ -437,7 +440,7 @@ fn tc_2566_030_each_sequence_gives_the_state_that_was_worked_out_by_hand() {
                 first(Violation)
                     .closed()
                     .without_document()
-                    .from_source(Some("other")),
+                    .with_source(Some("other")),
                 second(Held),
                 third(Held),
             ],
@@ -449,7 +452,7 @@ fn tc_2566_030_each_sequence_gives_the_state_that_was_worked_out_by_hand() {
                 first(Violation)
                     .closed()
                     .without_document()
-                    .from_source(None),
+                    .with_source(None),
                 second(Held),
                 third(Held),
             ],
@@ -568,7 +571,7 @@ fn tc_2566_030_each_sequence_gives_the_state_that_was_worked_out_by_hand() {
         ),
         (
             "two sources",
-            vec![first(Held).from_source(Some("other")), second(Held)],
+            vec![first(Held).with_source(Some("other")), second(Held)],
             vec![(0, OtherSubject)],
         ),
         (
@@ -1190,8 +1193,11 @@ fn tc_2610_013_a_longer_period_never_has_a_better_claim() {
     for _ in 0..20_000 {
         let sessions = store(&mut dice);
         let found = series(&sessions);
-        let (start, end) = (dice.below(30), 31 + dice.below(20));
-        let (inner_start, inner_end) = (start + dice.below(10), end - dice.below(10));
+        // A store covers some twenty minutes, so most periods have to be shorter.
+        let start = dice.below(30);
+        let end = start + 1 + dice.below(20);
+        let inner_start = start + dice.below(10);
+        let inner_end = end.saturating_sub(dice.below(10));
         if inner_start >= inner_end {
             continue;
         }

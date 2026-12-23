@@ -189,12 +189,12 @@ fn tc_2566_013_a_store_that_is_held_does_not_hold_the_line_back() {
     held.lock().unwrap();
     let begun = Instant::now();
     fs::write(go, "").unwrap();
-    let line = live.first_words();
+    let said = live.first_words();
     let waited = begun.elapsed();
     assert!(waited < Duration::from_secs(12), "{waited:?}");
     let start = "violation: window close 3, event 1; not stored: ";
-    assert!(line.starts_with(start), "{line}");
-    assert!(line.contains("another command writes"), "{line}");
+    assert!(said.starts_with(start), "{said}");
+    assert!(said.contains("another command writes"), "{said}");
     drop(held);
     live.send(&Stream::new(4, 1, 5).text());
     let session = live.wait(&ward.site);

@@ -880,7 +880,7 @@ fn tc_2566_062_a_confirmed_violation_holds_only_its_own_criterion_back() {
         merged.write(&path, text.as_bytes()).unwrap();
     }
     change(&mut merged, &run_file(WARD, 4), |run| {
-        run["suite"] = json!(WARD)
+        run["suite"] = json!(WARD);
     });
     let report = judge(&merged, &[]).unwrap();
     assert_eq!(

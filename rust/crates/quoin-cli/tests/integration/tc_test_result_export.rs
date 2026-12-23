@@ -1112,7 +1112,7 @@ fn numbered_pass(days: (u8, u8), (first, last): (u64, u64), watched: u64) -> Val
             "span",
             json!({
                 "first_sequence": first, "last_sequence": last,
-                "opened": result["period"]["start"], "closed": result["period"]["end"],
+                "opened": result.pointer("/period/start"), "closed": result.pointer("/period/end"),
             }),
         ),
         ("watched", json!({ "count": watched, "unclassified": 0 })),
@@ -1122,8 +1122,9 @@ fn numbered_pass(days: (u8, u8), (first, last): (u64, u64), watched: u64) -> Val
         object.insert(name.to_owned(), value);
     }
     if watched > 0 {
-        let start = result["period"]["start"].clone();
-        let object = result["watched"].as_object_mut().expect("an object");
+        let start = result.pointer("/period/start").cloned().expect("a start");
+        let watched = result.pointer_mut("/watched").expect("the member");
+        let object = watched.as_object_mut().expect("an object");
         object.insert("first".to_owned(), start.clone());
         object.insert("last".to_owned(), start);
     }
@@ -1186,7 +1187,8 @@ fn tc_2613_050_a_pass_with_nothing_to_check_is_in_the_warned_tests() {
 fn tc_2567_050_the_export_names_the_rule_of_every_suite_that_a_pass_rests_on() {
     let ward = numbered_pass((1, 2), (1, 9), 1);
     let mut lab = ward.clone();
-    let rule = lab["rule"].as_object_mut().expect("an object");
+    let rule = lab.pointer_mut("/rule").expect("the member");
+    let rule = rule.as_object_mut().expect("an object");
     rule.insert("clause".to_owned(), json!("Weaker"));
     rule.insert(
         "digest".to_owned(),
@@ -1207,7 +1209,8 @@ fn tc_2567_050_the_export_names_the_rule_of_every_suite_that_a_pass_rests_on() {
         let line = named.iter().find(|line| line.contains(suite));
         let line = line.expect("a line for each suite");
         for member in ["clause", "digest", "request_digest"] {
-            let stated = session["rule"][member].as_str().expect("a text");
+            let stated = session.pointer(&format!("/rule/{member}"));
+            let stated = stated.and_then(Value::as_str).expect("a text");
             assert!(line.contains(stated), "{stated} is not in {line}");
         }
     }

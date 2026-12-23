@@ -622,7 +622,7 @@ fn tc_2566_024_every_document_that_a_session_can_give_is_accepted() {
             streams.extend([lost, repeated, refused, turned]);
         }
         for (number, stream) in streams.iter().enumerate() {
-            let text: String = stream.iter().map(|line| format!("{line}\n")).collect();
+            let text: String = stream.iter().map(|line| line.to_string() + "\n").collect();
             for join in [false, true] {
                 let plan = Plan {
                     join,
