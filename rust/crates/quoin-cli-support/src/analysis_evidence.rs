@@ -32,7 +32,7 @@ use quoin_quire_types::Obligation;
 use quoin_store::trusted_git::holds;
 
 use crate::ci_collector::{Collected, Collector, NotAdmitted, Subject};
-use crate::core_runtime::Failure;
+use crate::core_runtime::{Failure, settings};
 use crate::run_observation::RunObservationFile;
 
 /// Carry an exact native target onto a CLI obligation only where both the
@@ -202,9 +202,10 @@ pub fn compute(
     host: &HostInputs,
 ) -> Result<(quoin_quire::evidence::Outcome, Vec<Diagnostic>), Failure> {
     let (request, diagnostics) = request(repo, module_paths, audit_inputs, obligations, host)?;
+    let is_ambient = request.scope.modules.is_ambient(&request.scope.scope);
     quoin_quire::evidence::compute(&request)
         .map(|outcome| (outcome, diagnostics))
-        .map_err(|error| Failure::from_quire(&error, "evidence.compute"))
+        .map_err(|error| Failure::from_quire(&error, "evidence.compute", is_ambient))
 }
 
 /// What the matrix takes from one engine result.
@@ -232,8 +233,9 @@ pub(crate) fn compute_for_matrix(
     host: &HostInputs,
 ) -> Result<MatrixAnalysis, Failure> {
     let (request, diagnostics) = request(repo, module_paths, audit_inputs, obligations, host)?;
+    let is_ambient = request.scope.modules.is_ambient(&request.scope.scope);
     let (outcome, design) = quoin_quire::evidence::compute_for_matrix(&request)
-        .map_err(|error| Failure::from_quire(&error, "evidence.compute_for_matrix"))?;
+        .map_err(|error| Failure::from_quire(&error, "evidence.compute_for_matrix", is_ambient))?;
     let rows = serde_json::to_value(design.entries)
         .map_err(|error| format!("analysis design matrix is malformed: {error}"))?;
     let design_errors = design
@@ -565,7 +567,7 @@ pub fn module_selection(paths: &[String]) -> Result<ModuleSelection, String> {
         // the selected model before ambient discovery. The matrix and release
         // snapshot pass no module flags by default, and their analysis join
         // must use the same model as the coverage walk.
-        return Ok(ModuleSelection::ScopeOrAmbient);
+        return Ok(ModuleSelection::ScopeOrAmbient(settings().ix_home));
     }
     let roots = paths
         .iter()

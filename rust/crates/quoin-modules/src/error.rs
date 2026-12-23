@@ -90,6 +90,9 @@ pub enum ModulesErrorCode {
     InstallLeftover,
     /// The file that guards the module store could not be opened or locked.
     StoreLockUnavailable,
+    /// The files of an installed module are gone, or a default module is not
+    /// installed. Carried on a diagnostic, never raised.
+    ModuleMissing,
 }
 
 impl ModulesErrorCode {
@@ -132,6 +135,7 @@ impl ModulesErrorCode {
             Self::StoreBusy => "QM033_MODULE_STORE_BUSY",
             Self::InstallLeftover => "QM034_INSTALL_LEFTOVER",
             Self::StoreLockUnavailable => "QM035_MODULE_STORE_LOCK_UNAVAILABLE",
+            Self::ModuleMissing => "QM036_MODULE_MISSING",
         }
     }
 
@@ -174,6 +178,7 @@ impl ModulesErrorCode {
             Self::StoreBusy,
             Self::InstallLeftover,
             Self::StoreLockUnavailable,
+            Self::ModuleMissing,
         ]
     }
 

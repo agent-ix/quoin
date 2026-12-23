@@ -28,6 +28,7 @@ use serde_json::{Value, json};
 
 use crate::monitoring_events::{first_version, placed};
 use crate::monitoring_support::{CRITERION, SPEC, Site, WARD, files, json};
+use crate::tc_2512_recorded_failures::ACCESS_LOG;
 
 const LAB: &str = "LAB";
 const TESTS: &str = "TESTS";
@@ -251,9 +252,9 @@ impl Store {
 
     fn passing_run(&self, suite: &str, day: u8) -> &Self {
         let log = self.site.home.path().join("log");
-        fs::write(&log, "{\"end\":true}\n").unwrap();
+        fs::write(&log, ACCESS_LOG).unwrap();
         let summary = json!({
-            "format": "filament.monitor-summary/1", "records": 1, "refused": 0,
+            "format": "filament.monitor-summary/1", "records": 2, "refused": 0,
             "clauses": [{
                 "clause": "A", "settled": false, "category": "success", "basis": "closed-scope",
                 "disposition": { "category": "success", "stage": "evaluate" },
@@ -964,11 +965,11 @@ fn tc_1555_144_a_session_binds_a_criterion_without_a_test_and_stays_bound() {
     let before = files(&store.site.evidence());
     let log = store.site.home.path().join("log");
     let results = store.site.home.path().join("results");
-    fs::write(&log, "{\"end\":true}\n").unwrap();
+    fs::write(&log, ACCESS_LOG).unwrap();
     fs::write(
         &results,
         json!({
-            "format": "filament.monitor-summary/1", "records": 1, "refused": 0,
+            "format": "filament.monitor-summary/1", "records": 2, "refused": 0,
             "clauses": [{
                 "clause": "A", "settled": false, "category": "success", "basis": "closed-scope",
                 "disposition": { "category": "success", "stage": "evaluate" },
