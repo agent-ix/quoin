@@ -187,6 +187,15 @@ impl MeasurementSource for DiskMeasurement {
         Ok(())
     }
 
+    fn raw_evidence_reader(
+        &self,
+        path: &RawEvidencePath,
+    ) -> Result<Box<dyn std::io::Read + '_>, MeasurementError> {
+        let resolved = self.resolve_raw_evidence(path)?;
+        let file = std::fs::File::open(&resolved).map_err(|error| io(&resolved, &error))?;
+        Ok(Box::new(file))
+    }
+
     fn retained_evidence_text(&self, path: &RawEvidencePath) -> Result<String, MeasurementError> {
         let target = store_root(&self.repo).join(path.as_str());
         std::fs::read_to_string(&target).map_err(|error| io(&target, &error))

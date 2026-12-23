@@ -18,12 +18,13 @@ use std::path::Path;
 
 use ix_trace_rs::trace;
 use quoin_measurement::operational::github_release::produce_github_release_operational;
-use quoin_measurement::operational::report::render_operational_report;
+use quoin_measurement::operational::integrity::CheckedOperationalRecord;
+use quoin_measurement::operational::report::{build_operational_report, render_operational_report};
 use quoin_measurement::source::SystemClock;
 use quoin_measurement::{
-    DiskMeasurement, IntakeOrder, OperationalReportEntry, build_measurement_report,
-    build_portfolio_report, render_measurement_report, render_measurement_report_json,
-    render_portfolio_report_json,
+    DiskMeasurement, IntakeOrder, MemoryMeasurement, OperationalReportEntry,
+    build_measurement_report, build_portfolio_report, render_measurement_report,
+    render_measurement_report_json, render_portfolio_report_json,
 };
 use serde_json::{Value, json};
 
@@ -427,6 +428,25 @@ fn unconfirmed_raw_evidence_leaves_the_rest_of_the_report() {
     );
     let human = render_operational_report(&entries);
     assert_eq!(human.matches(CLAIM).count(), 1);
+}
+
+/// The schema refuses such a record, so only a library caller can reach the gap.
+#[trace("FR-060-AC-14")]
+#[test]
+fn a_record_that_names_no_raw_evidence_makes_no_claim() {
+    let record = monitoring("watch", "available", &[], RAW_SHA256);
+    let workspace = store_with(&record);
+    let root = workspace.path();
+    let refused = build_measurement_report(&DiskMeasurement::new(root), root, &IntakeOrder::none())
+        .expect_err("the schema requires raw evidence");
+    assert!(refused.to_string().contains("/raw_evidence"), "{refused}");
+
+    let typed = serde_json::from_value(record).expect("the typed record reads");
+    let checked = CheckedOperationalRecord::check(&MemoryMeasurement::new(), typed);
+    assert_withheld(
+        &build_operational_report(&[checked])[0],
+        &["record watch names no raw evidence".to_owned()],
+    );
 }
 
 /// A line break in a path must not add a line of its own to the gaps.

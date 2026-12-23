@@ -366,6 +366,14 @@ deadline and the retry interval are unchanged; only their source is injectable,
 so `tests/tc_472_operational_lock.rs` can state the refusal instead of sleeping
 ten seconds for it.
 
+### §11.9 — a claim needs confirmed raw evidence
+
+`operational-report.ts:17-85` projects a claim from the record alone, so the claim
+outlived a raw-evidence file that was changed or deleted. `build_operational_report`
+takes `integrity::CheckedOperationalRecord` instead: without the digest in the record
+on every raw-evidence file, the entry has no claim, and gaps give the reason
+(FR-060-AC-12 to AC-15).
+
 # Wave 4 — intake, the record-id encoding, and the agent-eval producer (quoin#471)
 
 `src/measurement/intervention.ts` and `src/measurement/agent-eval-intervention.ts`,
