@@ -1,0 +1,709 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Agent-IX
+
+//! Two tests of one name: which result the real commands take for the bound test
+//! (FR-030, "Which result belongs to a bound test").
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    reason = "integration-test bodies: a panic here is a failing test, which is the intended signal"
+)]
+
+use std::fs;
+
+use ix_trace_rs::trace;
+use serde_json::{Value, json};
+
+use crate::tc_2512_recorded_failures::Fixture;
+
+const ID: &str = "FR-001-AC-1";
+const TAGGED: &str = "#[trace(\"FR-001-AC-1\")]\n#[test]\nfn works() {}\n";
+const UNTAGGED: &str = "#[test]\nfn works() {}\n";
+/// One file with two tests of the name, of which the first or both carry the tag.
+const TWICE: &str = "#[cfg(unix)]\n#[trace(\"FR-001-AC-1\")]\n#[test]\nfn works() {}\n#[cfg(not(unix))]\n#[test]\nfn works() {}\n";
+const TWICE_TAGGED: &str = "#[cfg(unix)]\n#[trace(\"FR-001-AC-1\")]\n#[test]\nfn works() {}\n#[cfg(not(unix))]\n#[trace(\"FR-001-AC-1\")]\n#[test]\nfn works() {}\n";
+/// Files with a syntax error, so Quire reads no test in them.
+const BROKEN: &str = "#[test]\nfn works() {}\nfn broken( {{{\n";
+const BROKEN_OTHER: &str = "#[test]\nfn unrelated() {}\nfn broken( {{{\n";
+
+const A: Option<&str> = Some("tests/a.rs");
+const B: Option<&str> = Some("tests/b.rs");
+const NOT_SAID: &str = "SUITE-1:works is not evaluated: the results do not say which test of this name ran (tests/a.rs, tests/b.rs); record the run again with the file of each result, relative to the repository, or give each test the criterion's tag or a name of its own";
+const NOT_SAID_IN_A: &str = "which test of this name ran (tests/a.rs); record the run again";
+const FAILED_NOT_SAID: &str = "SUITE-1:works failed and stays until its suite is recorded again: the results do not say which test of this name ran (tests/a.rs, tests/b.rs)";
+const VACUOUS: &str =
+    "every symbol bound to FR-001-AC-1 was skipped or absent from its run: SUITE-1:works";
+const FAILED: &str = "is bound to SUITE-1:works, which reported failed";
+const BOUND: &str = "bound by SUITE-1 (run 2026-12-22T00:00:02Z)";
+
+/// The outcome of a result of `works`, the file it names, and whether it states the
+/// criterion.
+type Said<'a> = (&'a str, Option<&'a str>, bool);
+
+/// What happens to the repository between the last recording and the audit.
+#[derive(Clone, Copy, PartialEq)]
+enum Then {
+    Nothing,
+    /// The store loses its origins and files, as one of an earlier version.
+    Forget,
+    /// `tests/a.rs` moves to `tests/c.rs`.
+    Move,
+    /// Both.
+    MoveAndForget,
+}
+
+struct Case {
+    name: &'static str,
+    /// `tests/a.rs` and `tests/b.rs`.
+    sources: [&'static str; 2],
+    first: &'static [Said<'static>],
+    second: &'static [Said<'static>],
+    then: Then,
+    status: &'static str,
+    detail: &'static str,
+}
+
+/// Both tests pass, each with its file.
+const BOTH: &[Said<'_>] = &[("pass", A, false), ("pass", B, false)];
+const ONE: &[Said<'_>] = &[("pass", A, false)];
+const NO_FILE: &[Said<'_>] = &[("pass", None, false)];
+/// The bound test skipped and its namesake passed, and the other way round.
+const SKIPPED: &[Said<'_>] = &[("skip", A, false), ("pass", B, false)];
+const PASSED: &[Said<'_>] = &[("pass", A, false), ("skip", B, false)];
+
+const fn case(
+    name: &'static str,
+    second: &'static [Said<'static>],
+    status: &'static str,
+    detail: &'static str,
+) -> Case {
+    Case {
+        name,
+        sources: [TAGGED, UNTAGGED],
+        first: BOTH,
+        second,
+        then: Then::Nothing,
+        status,
+        detail,
+    }
+}
+
+const fn then(then: Then, case: Case) -> Case {
+    Case { then, ..case }
+}
+
+/// The case with other sources and another first run.
+const fn with(sources: [&'static str; 2], first: &'static [Said<'static>], case: Case) -> Case {
+    Case {
+        sources,
+        first,
+        ..case
+    }
+}
+
+const CASES: &[Case] = &[
+    case("bound test skipped", SKIPPED, "suspect", VACUOUS),
+    case(
+        "bound test failed",
+        &[("fail", A, false), ("pass", B, false)],
+        "stale",
+        FAILED,
+    ),
+    case(
+        "bound test errored and failed",
+        &[("fail", A, false), ("error", A, false), ("pass", B, false)],
+        "stale",
+        "which reported error",
+    ),
+    case(
+        "bound test missing",
+        &[("pass", B, false)],
+        "suspect",
+        VACUOUS,
+    ),
+    case("namesake skipped", PASSED, "bound", BOUND),
+    case(
+        "namesake failed",
+        &[("pass", A, false), ("fail", B, false)],
+        "bound",
+        BOUND,
+    ),
+    case(
+        "the result in the other file states the criterion",
+        &[("skip", A, false), ("pass", B, true)],
+        "bound",
+        BOUND,
+    ),
+    case("no file, one passed", NO_FILE, "undischarged", NOT_SAID),
+    case(
+        "no file, one passed and one was skipped",
+        &[("pass", None, false), ("skip", None, false)],
+        "undischarged",
+        NOT_SAID,
+    ),
+    case(
+        "no file, both passed",
+        &[("pass", None, false), ("pass", None, false)],
+        "undischarged",
+        NOT_SAID,
+    ),
+    case(
+        "own pass beside a skip without a file",
+        &[("pass", A, false), ("skip", None, false)],
+        "bound",
+        BOUND,
+    ),
+    case(
+        "own pass beside a failure without a file",
+        &[("pass", A, false), ("fail", None, false)],
+        "stale",
+        FAILED_NOT_SAID,
+    ),
+    case(
+        "own skip beside a pass without a file",
+        &[("skip", A, false), ("pass", None, false)],
+        "undischarged",
+        NOT_SAID,
+    ),
+    case(
+        "no file, one passed and one failed",
+        &[("pass", None, false), ("fail", None, false)],
+        "stale",
+        FAILED_NOT_SAID,
+    ),
+    case(
+        "no file, both skipped",
+        &[("skip", None, false), ("skip", None, false)],
+        "suspect",
+        VACUOUS,
+    ),
+    case(
+        "no file, the result states the criterion",
+        &[("pass", None, true), ("skip", None, false)],
+        "bound",
+        BOUND,
+    ),
+    case(
+        "files relative to a subfolder",
+        &[("pass", Some("a.rs"), false), ("skip", Some("b.rs"), false)],
+        "undischarged",
+        NOT_SAID,
+    ),
+    then(
+        Then::Forget,
+        case("old store, skipped", SKIPPED, "suspect", VACUOUS),
+    ),
+    then(
+        Then::Forget,
+        case("old store, passed", PASSED, "bound", BOUND),
+    ),
+    then(
+        Then::Forget,
+        case(
+            "old store, no file",
+            &[("pass", None, false), ("skip", None, false)],
+            "undischarged",
+            NOT_SAID,
+        ),
+    ),
+    then(
+        Then::Move,
+        case("skipped, then moved", SKIPPED, "suspect", VACUOUS),
+    ),
+    then(
+        Then::Move,
+        case("passed, then moved", PASSED, "bound", BOUND),
+    ),
+    then(
+        Then::MoveAndForget,
+        case(
+            "old store, skipped, then moved",
+            SKIPPED,
+            "suspect",
+            VACUOUS,
+        ),
+    ),
+    then(
+        Then::MoveAndForget,
+        case("old store, passed, then moved", PASSED, "bound", BOUND),
+    ),
+    with(
+        [TAGGED, TAGGED],
+        BOTH,
+        case("both carry the criterion", SKIPPED, "bound", BOUND),
+    ),
+    with(
+        [UNTAGGED, UNTAGGED],
+        &[("pass", A, true)],
+        case("never tagged, skipped", SKIPPED, "suspect", VACUOUS),
+    ),
+    with(
+        [UNTAGGED, UNTAGGED],
+        &[("pass", A, true)],
+        case(
+            "never tagged, missing",
+            &[("pass", B, false)],
+            "suspect",
+            VACUOUS,
+        ),
+    ),
+    // The first run binds nothing here, and the second one passes without a file.
+    with(
+        [TAGGED, UNTAGGED],
+        &[("skip", None, false)],
+        case("never bound, no file", NO_FILE, "undischarged", NOT_SAID),
+    ),
+    with(
+        [TAGGED, TAGGED],
+        &[("skip", None, false)],
+        case(
+            "never bound, no file, both carry the criterion",
+            NO_FILE,
+            "undischarged",
+            NOT_SAID,
+        ),
+    ),
+    with(
+        [TWICE, ""],
+        &[("pass", A, true)],
+        case(
+            "twice in one file, one was skipped",
+            &[("pass", A, false), ("skip", A, false)],
+            "undischarged",
+            NOT_SAID_IN_A,
+        ),
+    ),
+    with(
+        [TWICE, ""],
+        &[("pass", A, true)],
+        case(
+            "twice in one file, one is missing",
+            ONE,
+            "undischarged",
+            NOT_SAID_IN_A,
+        ),
+    ),
+    with(
+        [TWICE, ""],
+        &[("pass", A, true)],
+        case(
+            "twice in one file, one failed",
+            &[("pass", A, false), ("fail", A, false)],
+            "stale",
+            FAILED,
+        ),
+    ),
+    with(
+        [TWICE_TAGGED, ""],
+        ONE,
+        case("twice in one file, both with the tag", ONE, "bound", BOUND),
+    ),
+    with(
+        [TWICE_TAGGED, ""],
+        ONE,
+        case(
+            "twice in one file, both with the tag, no file in the result",
+            NO_FILE,
+            "bound",
+            BOUND,
+        ),
+    ),
+    with(
+        [TAGGED, ""],
+        ONE,
+        case(
+            "no namesake, two results",
+            &[("pass", A, false), ("skip", A, false)],
+            "bound",
+            BOUND,
+        ),
+    ),
+    with(
+        [TAGGED, ""],
+        ONE,
+        case("no namesake, no file", NO_FILE, "bound", BOUND),
+    ),
+    with(
+        [TAGGED, BROKEN],
+        ONE,
+        case(
+            "an unread file holds the name",
+            NO_FILE,
+            "undischarged",
+            "ran (tests/a.rs, tests/b.rs (unread));",
+        ),
+    ),
+    with(
+        [TAGGED, BROKEN],
+        ONE,
+        case(
+            "an unread file, own pass with its file",
+            ONE,
+            "bound",
+            BOUND,
+        ),
+    ),
+    with(
+        [TAGGED, BROKEN_OTHER],
+        ONE,
+        case("an unread file without the name", NO_FILE, "bound", BOUND),
+    ),
+];
+
+/// Record these entries as run `second` of the suite, and inspect it for mocks.
+fn record_entries(fixture: &Fixture, second: u32, entries: &[Value]) {
+    let results = json!({ "entries": entries }).to_string();
+    fixture.record("SUITE-1", second, ["entries", "t 1.0.0"], &results, &[]);
+    fixture.quoin(&["evidence", "inspect-mocks", "--suite", "SUITE-1"]);
+}
+
+/// Record results of `works`.
+fn record(fixture: &Fixture, second: u32, said: &[Said<'_>]) {
+    let entries: Vec<Value> = said
+        .iter()
+        .map(|(outcome, path, states)| {
+            let mut entry = json!({"symbol": "works", "outcome": outcome});
+            if let Some(path) = path {
+                entry["path"] = json!(path);
+            }
+            if *states {
+                entry["traceIds"] = json!([ID]);
+            }
+            entry
+        })
+        .collect();
+    record_entries(fixture, second, &entries);
+}
+
+fn play(case: &Case, second: &[Said<'_>]) -> Fixture {
+    let fixture = Fixture::new();
+    let tests = fixture.repo.path().join("tests");
+    for (file, text) in ["a.rs", "b.rs"].iter().zip(case.sources) {
+        fs::write(tests.join(file), text).unwrap();
+    }
+    record(&fixture, 1, case.first);
+    record(&fixture, 2, second);
+    if matches!(case.then, Then::Move | Then::MoveAndForget) {
+        fs::rename(tests.join("a.rs"), tests.join("c.rs")).unwrap();
+    }
+    if matches!(case.then, Then::Forget | Then::MoveAndForget) {
+        let path = fixture.repo.path().join("spec/evidence/bindings.json");
+        let mut stored: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        let binding = stored["bindings"][0].as_object_mut().unwrap();
+        binding.remove("origins").unwrap();
+        binding.remove("files");
+        fs::write(&path, stored.to_string()).unwrap();
+    }
+    fixture
+}
+
+/// The audit report, the exit code of `--strict`, the criterion of `quoin matrix
+/// --json` and the text of `quoin matrix`.
+fn read(fixture: &Fixture) -> (Value, Option<i32>, Value, String) {
+    let strict = fixture.quoin(&["evidence", "audit", "--module", ".", "--strict"]);
+    let json = fixture.quoin(&["matrix", "--module", ".", "--json"]);
+    let matrix: Value = serde_json::from_slice(&json.stdout).unwrap();
+    let text = fixture.quoin(&["matrix", "--module", "."]);
+    (
+        fixture.json(),
+        strict.status.code(),
+        matrix["requirements"][0]["criteria"][0].clone(),
+        String::from_utf8(text.stdout).unwrap(),
+    )
+}
+
+/// `quoin evidence audit --strict` and `quoin matrix` give the bound test its own
+/// result, in both orders of the results.
+#[trace(
+    "FR-029-AC-25",
+    "FR-030-AC-18",
+    "FR-030-AC-55",
+    "FR-030-AC-57",
+    "FR-030-AC-59",
+    "FR-030-AC-60",
+    "FR-030-AC-61",
+    "FR-032-AC-4",
+    "FR-032-AC-54",
+    "FR-032-AC-55",
+    "FR-115-AC-33"
+)]
+#[test]
+fn the_bound_test_has_its_own_result_in_every_order() {
+    let mut wrong = Vec::new();
+    for case in CASES {
+        let mut reversed = case.second.to_vec();
+        reversed.reverse();
+        let forward = read(&play(case, case.second));
+        let backward = read(&play(case, &reversed));
+        if forward != backward {
+            wrong.push(format!("{}: the order decides", case.name));
+        }
+        for (audit, strict, criterion, text) in [forward, backward] {
+            let is_healthy = audit["healthy"] == json!([ID]);
+            let status = criterion["evidence_status"].as_str().unwrap();
+            if status != case.status
+                || !text.contains(case.detail)
+                || is_healthy != (case.status == "bound")
+                || (strict == Some(0)) != is_healthy
+            {
+                let line = text.lines().last().unwrap_or_default();
+                wrong.push(format!(
+                    "{}: expected {} with {:?}, got {status}, healthy {is_healthy}, strict {strict:?}: {line}",
+                    case.name, case.status, case.detail
+                ));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// A failure of a test that moved, or that lost its tag, is not lost behind another
+/// passing test of the criterion, with and without a tagged namesake elsewhere.
+#[trace("FR-030-AC-59", "FR-032-AC-34")]
+#[test]
+fn a_failure_in_a_file_of_the_test_stays_beside_another_passing_test() {
+    let entry = |symbol: &str, outcome: &str, path: &str| json!({"symbol": symbol, "outcome": outcome, "path": path});
+    // `tests/a.rs` and `tests/b.rs` after the first run, and the file that fails.
+    for (sources, failing) in [
+        (["", TAGGED], "tests/b.rs"),
+        ([UNTAGGED, ""], "tests/a.rs"),
+        ([UNTAGGED, TAGGED], "tests/a.rs"),
+    ] {
+        for is_reversed in [false, true] {
+            let fixture = Fixture::new();
+            let tests = fixture.repo.path().join("tests");
+            fs::write(tests.join("a.rs"), TAGGED).unwrap();
+            fs::write(tests.join("u.rs"), TAGGED.replace("works", "other")).unwrap();
+            let other = entry("other", "pass", "tests/u.rs");
+            record_entries(
+                &fixture,
+                1,
+                &[entry("works", "pass", "tests/a.rs"), other.clone()],
+            );
+            for (file, text) in ["a.rs", "b.rs"].iter().zip(sources) {
+                fs::write(tests.join(file), text).unwrap();
+            }
+            let mut second = vec![entry("works", "fail", failing), other];
+            if sources[1] == TAGGED && failing == "tests/a.rs" {
+                second.push(entry("works", "pass", "tests/b.rs"));
+            }
+            if is_reversed {
+                second.reverse();
+            }
+            record_entries(&fixture, 2, &second);
+            let (audit, strict, criterion, _) = read(&fixture);
+            let label = format!("{sources:?}, {is_reversed}: {criterion}");
+            assert_eq!(audit["findings"][0]["kind"], "stale-evidence", "{label}");
+            assert_eq!(
+                (&audit["healthy"], strict),
+                (&json!([]), Some(1)),
+                "{label}"
+            );
+        }
+    }
+}
+
+/// The matrix counts the outcomes of the bound test only.
+#[trace("FR-115-AC-33")]
+#[test]
+fn the_matrix_counts_no_outcome_of_a_namesake() {
+    let case = CASES.iter().find(|case| case.name == "namesake failed");
+    let case = case.unwrap();
+    let (_, _, criterion, text) = read(&play(case, case.second));
+    let bound = &criterion["evidence_detail"]["bindings"][0];
+    let expected = json!({"pass": 1, "fail": 0, "skip": 0, "error": 0});
+    assert_eq!(bound["run"]["outcomes"], expected, "{text}");
+}
+
+/// A recording of the namesake alone, or one that leaves the bound test undecided,
+/// does not remove the bound test, so a later full run decides again.
+#[trace("FR-030-AC-55")]
+#[test]
+fn a_recording_without_a_result_of_the_bound_test_removes_nothing() {
+    for between in [&[("pass", B, false)][..], NO_FILE] {
+        let fixture = play(&case("", &[], "", ""), between);
+        let path = fixture.repo.path().join("spec/evidence/bindings.json");
+        let stored: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+        assert_eq!(stored["bindings"][0]["symbols"], json!(["works"]));
+        assert_eq!(
+            stored["bindings"][0]["files"],
+            json!({"works": ["tests/a.rs"]})
+        );
+        record(&fixture, 3, BOTH);
+        let (audit, strict, ..) = read(&fixture);
+        assert_eq!((&audit["healthy"], strict), (&json!([ID]), Some(0)));
+    }
+}
+
+/// The text that `quoin evidence record` gives for one passing `works`, which binds
+/// nothing.
+fn recorded(fixture: &Fixture) -> String {
+    let results = fixture.repo.path().join("results.json");
+    fs::write(
+        &results,
+        r#"{"entries":[{"symbol":"works","outcome":"pass"}]}"#,
+    )
+    .unwrap();
+    let mut record = "evidence record --module . --suite SUITE-1 --adapter entries --tool t"
+        .split(' ')
+        .collect::<Vec<_>>();
+    record.extend(["--results", results.to_str().unwrap()]);
+    let output = fixture.quoin(&record);
+    assert_eq!(output.status.code(), Some(1));
+    let stored = fs::read(fixture.repo.path().join("spec/evidence/bindings.json")).unwrap();
+    let stored: Value = serde_json::from_slice(&stored).unwrap();
+    assert_eq!(stored["bindings"], json!([]));
+    String::from_utf8(output.stderr).unwrap()
+}
+
+/// A result that does not say which test ran binds nothing, and the recording names
+/// the files that hold, or may hold, the name.
+#[trace("FR-030-AC-18", "FR-030-AC-60")]
+#[test]
+fn a_recording_names_the_candidates_of_an_ambiguous_result() {
+    for (twin, expected) in [
+        (
+            UNTAGGED,
+            "ambiguous run symbols: works (tests/a.rs, tests/b.rs)",
+        ),
+        (
+            BROKEN,
+            "ambiguous run symbols: works (tests/a.rs, tests/b.rs (unread))",
+        ),
+    ] {
+        let fixture = Fixture::new();
+        let tests = fixture.repo.path().join("tests");
+        fs::write(tests.join("a.rs"), TAGGED).unwrap();
+        fs::write(tests.join("b.rs"), twin).unwrap();
+        let said = recorded(&fixture);
+        assert!(said.contains(expected), "{said}");
+    }
+}
+
+/// A test with only the id of a test case is not joined by its name, and the
+/// recording says what it needs.
+#[trace("FR-030-AC-58")]
+#[test]
+fn a_test_with_only_a_test_case_id_needs_the_tag_of_the_criterion() {
+    let fixture = Fixture::new();
+    let repo = fixture.repo.path();
+    let spec = fs::read_to_string(repo.join("spec/FR-001.md")).unwrap();
+    let row = spec.replace("| It works. |  |", "| It works. | (TC-001) |");
+    assert_ne!(row, spec);
+    fs::write(repo.join("spec/FR-001.md"), row).unwrap();
+    fs::write(repo.join("tests/a.rs"), TAGGED.replace(ID, "TC-001")).unwrap();
+    let said = recorded(&fixture);
+    let expected =
+        "works carries only a test case id of FR-001-AC-1: give the test the criterion's tag";
+    assert!(said.contains(expected), "{said}");
+    let (audit, strict, ..) = read(&fixture);
+    assert_eq!((&audit["healthy"], strict), (&json!([]), Some(1)));
+}
+
+/// An absolute path means the file below the repository root, or the one file whose
+/// full repository path it ends with.
+#[trace("FR-030-AC-57")]
+#[test]
+fn an_absolute_path_names_the_file_that_it_ends_with() {
+    // The folder of each path, whether a third test lies in `app/tests/a.rs`, and
+    // whether the paths tell the tests apart.
+    for (root, is_nested, is_known) in [
+        ("inside", false, true),
+        ("inside", true, true),
+        ("/ci/checkout", false, true),
+        ("/ci/app", true, false),
+    ] {
+        for (outcomes, is_healthy) in [(["pass", "skip"], true), (["skip", "pass"], false)] {
+            let fixture = Fixture::new();
+            let repo = fixture.repo.path();
+            fs::write(repo.join("tests/a.rs"), TAGGED).unwrap();
+            fs::write(repo.join("tests/b.rs"), UNTAGGED).unwrap();
+            if is_nested {
+                fs::create_dir_all(repo.join("app/tests")).unwrap();
+                fs::write(repo.join("app/tests/a.rs"), UNTAGGED).unwrap();
+            }
+            let folder = if root == "inside" {
+                repo.to_str().unwrap()
+            } else {
+                root
+            };
+            let paths = ["tests/a.rs", "tests/b.rs"].map(|path| format!("{folder}/{path}"));
+            let said = [
+                (outcomes[0], Some(paths[0].as_str()), false),
+                (outcomes[1], Some(paths[1].as_str()), false),
+            ];
+            for said in [said, [said[1], said[0]]] {
+                record(&fixture, 1, &said);
+                let (audit, strict, criterion, _) = read(&fixture);
+                let label = format!("{root}, nested {is_nested}, {said:?}: {criterion}");
+                let is_healthy = is_known && is_healthy;
+                let expected = if is_healthy { json!([ID]) } else { json!([]) };
+                assert_eq!(audit["healthy"], expected, "{label}");
+                assert_eq!(strict == Some(0), is_healthy, "{label}");
+                fs::remove_dir_all(repo.join("spec/evidence")).unwrap();
+            }
+        }
+    }
+}
+
+const PYTEST: &str = "      - name: python-trace\n        language: python\n        pattern: '@pytest\\.mark\\.trace\\(([^)]*)\\)'\n        template: \"@pytest.mark.trace({ids})\"\n";
+
+/// A pytest report as it is written by default: no `file`, and the module of the test
+/// in `classname`. Each case is a module and whether its `test_limit` was skipped.
+fn junit(cases: &[(&str, bool)]) -> String {
+    let cases: String = cases
+        .iter()
+        .map(|(module, is_skipped)| {
+            let body = if *is_skipped {
+                "<skipped type=\"pytest.skip\" message=\"no device\">no device</skipped>"
+            } else {
+                ""
+            };
+            format!("<testcase classname=\"{module}\" name=\"test_limit\">{body}</testcase>")
+        })
+        .collect();
+    format!("<testsuites><testsuite name=\"pytest\">{cases}</testsuite></testsuites>")
+}
+
+/// The module in a pytest report tells two tests of one name apart, so an ordinary
+/// project keeps its evidence and a namesake gives none.
+#[trace("FR-030-AC-18", "FR-030-AC-55", "FR-033-AC-18")]
+#[test]
+fn the_module_of_a_pytest_case_tells_namesakes_apart() {
+    const TEST: &str = "def test_limit():\n    assert True\n";
+    let tagged = format!("import pytest\n\n@pytest.mark.trace(\"{ID}\")\n{TEST}");
+    // pytest ran in the repository, in a folder of it, and in the folder above it.
+    for (folder, root) in [
+        ("tests", "tests"),
+        ("py/tests", "tests"),
+        ("tests", "repo.tests"),
+    ] {
+        let (plain, bound) = (format!("{root}.test_a"), format!("{root}.test_b"));
+        let (plain, bound) = (plain.as_str(), bound.as_str());
+        let runs: [(&[(&str, bool)], bool); 5] = [
+            (&[(bound, false), (plain, true)], true),
+            (&[(plain, true), (bound, false)], true),
+            (&[(bound, true), (plain, false)], false),
+            (&[(plain, false), (bound, true)], false),
+            (&[(plain, false)], false),
+        ];
+        for (cases, is_healthy) in runs {
+            let fixture = Fixture::new();
+            let manifest = fixture.repo.path().join("manifest.yaml");
+            let module = fs::read_to_string(&manifest).unwrap();
+            fs::write(manifest, module + PYTEST).unwrap();
+            let tests = fixture.repo.path().join(folder);
+            fs::create_dir_all(&tests).unwrap();
+            fs::write(tests.join("test_a.py"), TEST).unwrap();
+            fs::write(tests.join("test_b.py"), &tagged).unwrap();
+            fixture.record("PY", 1, ["junit", "pytest 8.3.4"], &junit(cases), &[]);
+            fixture.quoin(&["evidence", "inspect-mocks", "--suite", "PY"]);
+            let (audit, strict, criterion, _) = read(&fixture);
+            let label = format!("{folder}, {cases:?}: {criterion}");
+            let expected = if is_healthy { json!([ID]) } else { json!([]) };
+            assert_eq!(audit["healthy"], expected, "{label}");
+            assert_eq!(strict == Some(0), is_healthy, "{label}");
+        }
+    }
+}
