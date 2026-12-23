@@ -1799,6 +1799,36 @@ fn a_file_that_cannot_be_read_leaves_the_inventory_open() {
     );
 }
 
+/// A schema that cannot be read can depend on the changed one.
+///
+/// Provenance: PLAT-2576
+#[trace("FR-271-AC-5")]
+#[test]
+fn a_published_schema_that_cannot_be_read_opens_every_comparison() {
+    let repo = repository();
+    let path = repo.path();
+    write(
+        path,
+        "order.json",
+        "{\n  // The order.\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"$ref\": \"address.json\"\n}\n",
+    );
+    let address = |kind: &str| {
+        json!({"$schema":"https://json-schema.org/draft/2020-12/schema","type":kind}).to_string()
+    };
+    write(path, "address.json", &address("string"));
+    let base = commit(path);
+    write(path, "address.json", &address("object"));
+    let head = commit(path);
+    let data = report(&run(path, "impact", &["--base", &base, "--head", &head]), 1);
+    assert_eq!(data["complete"], false, "{data}");
+    assert!(
+        gaps_of(&data, "source_unavailable")
+            .iter()
+            .any(|(_, file)| file == "order.json"),
+        "{data}"
+    );
+}
+
 /// A configuration file with comments is no JSON. It says nothing about a
 /// comparison that does not change it.
 ///
