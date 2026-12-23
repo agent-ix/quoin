@@ -20,7 +20,7 @@ use ix_trace_rs::implements;
 use quoin_evidence::monitoring::RuleVersion;
 use quoin_evidence::parse_timestamp;
 use quoin_evidence::qualify::RetainedRun;
-use quoin_evidence::types::{Binding, BindingsFile, Outcome};
+use quoin_evidence::types::{Binding, BindingsFile, ImageDigest, Outcome};
 pub use quoin_finding_types::StaleCause;
 use quoin_finding_types::{AuditReport, Finding, FindingKind};
 use quoin_quire_types::{
@@ -60,6 +60,58 @@ pub struct MatrixInput {
     /// reduces the store's. Absent when the host supplies none.
     #[serde(default)]
     pub runs: Vec<MatrixRun>,
+    /// The image results of each criterion (FR-300), as [`image_results`] reads
+    /// them from the store.
+    #[serde(default)]
+    pub images: BTreeMap<String, BTreeSet<ImageResult>>,
+}
+
+/// One result of a built image that states a criterion, in the newest run of
+/// its suite (FR-300).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ImageResult {
+    /// The image the result is of.
+    pub image: ImageDigest,
+    /// The suite of the run.
+    pub suite: String,
+    /// The run's recorded timestamp.
+    pub timestamp: String,
+    /// What the producer said.
+    pub outcome: Outcome,
+}
+
+/// The image results of each criterion that the newest run of each suite states,
+/// passing or not. Unlike [`bounded_runs`] it needs no binding: an image that
+/// never passed has none.
+#[implements("FR-300-AC-4")]
+#[must_use]
+pub fn image_results(retained: &[RetainedRun]) -> BTreeMap<String, BTreeSet<ImageResult>> {
+    let mut newest: BTreeMap<&str, &RetainedRun> = BTreeMap::new();
+    let order = |run: &RetainedRun| (parse_timestamp(&run.record.timestamp), run.file.clone());
+    for run in retained {
+        let held = newest.entry(run.record.suite.as_str()).or_insert(run);
+        if order(run) > order(held) {
+            *held = run;
+        }
+    }
+    let mut results: BTreeMap<String, BTreeSet<ImageResult>> = BTreeMap::new();
+    for (suite, run) in newest {
+        for entry in &run.record.entries {
+            let Some(image) = entry.image() else {
+                continue;
+            };
+            for id in entry.trace_ids.iter().flatten() {
+                results.entry(id.clone()).or_default().insert(ImageResult {
+                    image: image.clone(),
+                    suite: suite.to_owned(),
+                    timestamp: run.record.timestamp.clone(),
+                    outcome: entry.outcome,
+                });
+            }
+        }
+    }
+    results
 }
 
 /// One retained run record, as `matrix.build` reads it (FR-196, "Run-identity
@@ -330,6 +382,10 @@ pub struct MatrixCriterion {
     /// Everything the evidence status was read from. Total: present on every
     /// criterion, each list empty rather than absent when nothing applies.
     pub evidence_detail: EvidenceDetail,
+    /// The image results that state the criterion (FR-300). Omitted when there
+    /// is none, and no part of [`MatrixCriterion::evidence_status`].
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub images: BTreeSet<ImageResult>,
     /// FR-078 analysis items matching this criterion's exact native identity.
     /// Present on every criterion when the analysis bridge input is supplied.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -700,6 +756,7 @@ pub fn build(input: &MatrixInput) -> Result<MatrixOutput, MatrixRefusal> {
                 &bindings,
                 &unevaluated,
                 classes,
+                &input.images,
                 input.analysis_evidence.as_ref(),
                 input.coverage.as_deref().unwrap_or_default(),
             );
@@ -747,6 +804,7 @@ pub fn build(input: &MatrixInput) -> Result<MatrixOutput, MatrixRefusal> {
                     &bindings,
                     &unevaluated,
                     classes,
+                    &input.images,
                     input.analysis_evidence.as_ref(),
                     input.coverage.as_deref().unwrap_or_default(),
                 );
@@ -953,6 +1011,7 @@ fn add_criterion(
     bindings: &BTreeMap<&str, Vec<BindingDetail>>,
     unevaluated: &BTreeMap<&str, Vec<String>>,
     classes: Option<&serde_json::Value>,
+    images: &BTreeMap<String, BTreeSet<ImageResult>>,
     analysis_evidence: Option<&AnalysisEvidenceInput>,
     coverage: &[MatrixCoverageRequirement],
 ) {
@@ -984,6 +1043,7 @@ fn add_criterion(
                 .map(ToOwned::to_owned),
             evidence_status,
             evidence_detail: detail,
+            images: images.get(id).cloned().unwrap_or_default(),
             analysis_evidence: analysis_evidence_for(
                 criterion.identity.as_ref(),
                 analysis_evidence,

@@ -3896,6 +3896,7 @@ dependencies = [
  "quoin-core",
  "quoin-delivery",
  "quoin-evidence",
+ "quoin-evidence-types",
  "quoin-graph-analysis",
  "quoin-jsonschema",
  "quoin-measurement",
@@ -4051,6 +4052,7 @@ dependencies = [
  "filament-analyze",
  "ix-trace-rs",
  "quick-xml",
+ "quoin-evidence-types",
  "quoin-finding-types",
  "quoin-jsonschema",
  "quoin-quire-types",
@@ -4073,6 +4075,8 @@ dependencies = [
 name = "quoin-evidence-types"
 version = "0.54.0"
 dependencies = [
+ "ix-trace-rs",
+ "schemars 1.2.2",
  "serde",
  "serde_json",
 ]

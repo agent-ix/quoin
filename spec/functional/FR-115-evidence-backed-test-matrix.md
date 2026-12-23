@@ -280,6 +280,9 @@ does not change quire-rs FR-078 or its `CoverageReport` schema.
   does not compare two suites, so a reader sees here that one of them has another rule.
   The text shows the same below the table. It is absent without a session, and changes no
   `evidence_status`.
+- A criterion carries `images`, the image results of the input's `images` member that
+  state it (FR-300). The member is omitted when there is none, and it changes no
+  `evidence_status`.
 - A requirement carries `implements`: the marks from the input whose id is the
   requirement or one of its criteria. The marks of the requirement come first,
   then those of each criterion in the order of `criteria`, and for one id by path
