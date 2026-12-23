@@ -22,7 +22,7 @@ use crate::types::Outcome;
 const MAX_REPORT_BYTES: usize = 64 * 1024 * 1024;
 /// The deepest nesting of elements that is read.
 const MAX_DEPTH: usize = 64;
-/// The most warnings that are listed one by one.
+/// The most warnings of one kind that are listed one by one.
 const MAX_WARNINGS: usize = 10;
 /// The most characters of a report's own text that a message repeats.
 const MAX_QUOTED: usize = 80;
@@ -475,36 +475,75 @@ fn check_encoding(declaration: &BytesDecl<'_>, raw: &str, offset: usize) -> Resu
     )
 }
 
+/// What a warning is about. Each kind has a limit of its own, so that routine
+/// notes about counts never hide a pass that may be none.
+#[derive(Clone, Copy)]
+enum Kind {
+    DoubtfulPass,
+    Name,
+    Count,
+}
+
+/// The warnings of one kind.
+#[derive(Default)]
+struct Warnings {
+    listed: Vec<String>,
+    unlisted: u64,
+}
+
+impl Warnings {
+    /// The listed ones, and a line that says how many are left out.
+    fn lines(self, kind: Kind) -> impl Iterator<Item = String> {
+        let what = match kind {
+            Kind::DoubtfulPass => "cases recorded as passed that may not have passed",
+            Kind::Name => "cases without a test name",
+            Kind::Count => "warnings about counts",
+        };
+        let rest = (self.unlisted > 0)
+            .then(|| format!("junit: further {what}, not listed: {}", self.unlisted));
+        self.listed.into_iter().chain(rest)
+    }
+}
+
 struct State {
     symbol_of: SymbolOf,
     stack: Vec<Frame>,
     case: Option<OpenCase>,
     root_seen: bool,
     cases: Vec<Case>,
-    warnings: Vec<String>,
-    unlisted_warnings: u64,
+    doubtful_passes: Warnings,
+    names: Warnings,
+    counts: Warnings,
 }
 
 impl State {
-    const fn new(symbol_of: SymbolOf) -> Self {
+    fn new(symbol_of: SymbolOf) -> Self {
         Self {
             symbol_of,
             stack: Vec::new(),
             case: None,
             root_seen: false,
             cases: Vec::new(),
-            warnings: Vec::new(),
-            unlisted_warnings: 0,
+            doubtful_passes: Warnings::default(),
+            names: Warnings::default(),
+            counts: Warnings::default(),
         }
     }
 
-    /// Note something that refuses nothing. Only the first few are listed.
-    fn warn(&mut self, raw: &str, offset: usize, message: &str) {
-        if self.warnings.len() < MAX_WARNINGS {
-            self.warnings
+    /// Note something that refuses nothing. Only the first few of a kind are
+    /// listed.
+    fn warn(&mut self, kind: Kind, raw: &str, offset: usize, message: &str) {
+        let warnings = match kind {
+            Kind::DoubtfulPass => &mut self.doubtful_passes,
+            Kind::Name => &mut self.names,
+            Kind::Count => &mut self.counts,
+        };
+        if warnings.listed.len() < MAX_WARNINGS {
+            warnings
+                .listed
                 .push(format!("junit: {}: {message}", position(raw, offset)));
         } else {
-            self.unlisted_warnings = self.unlisted_warnings.saturating_add(1);
+            warnings.unlisted = warnings.unlisted.saturating_add(1);
         }
     }
 
@@ -657,6 +696,7 @@ impl State {
                 UNNAMED_CASE.clone_into(&mut symbol);
             }
             self.warn(
+                Kind::Name,
                 raw,
                 offset,
                 &format!(
@@ -668,6 +708,7 @@ impl State {
 
         if let (Outcome::Pass, Some(unclear)) = (outcome, unclear) {
             self.warn(
+                Kind::DoubtfulPass,
                 raw,
                 offset,
                 &format!(
@@ -707,15 +748,17 @@ impl State {
         })
     }
 
+    /// Refuse a suite that declares a failure or an error which nothing below
+    /// it shows. `true` when only a root declares errors, which is a warning.
     #[implements("FR-033-AC-21")]
-    fn close_suite(&mut self, suite: Suite, raw: &str) -> Result<(), Refusal> {
+    fn failure_without_a_case(&mut self, suite: &Suite, raw: &str) -> Result<bool, Refusal> {
         let Suite {
             element,
             offset,
             declared,
             all,
             direct,
-            empty_suites,
+            ..
         } = suite;
         let stated: Vec<String> = [
             declared.failures.states_a_failure("failures", "failure"),
@@ -724,22 +767,58 @@ impl State {
         .into_iter()
         .flatten()
         .collect();
-        if !stated.is_empty() && all.failures == 0 {
+        if stated.is_empty() || all.failures > 0 {
+            return Ok(false);
+        }
+        let stated = stated.join(" and ");
+        // A suite below that declared a failure has already been refused.
+        let only_root_errors = self.stack.is_empty()
+            && *element == "testsuites"
+            && matches!(declared.failures, Count::Number(0))
+            && matches!(declared.errors, Count::Number(_))
+            && all.cases > 0
+            && direct.cases == 0;
+        if !only_root_errors {
             return refuse(
-                offset,
+                *offset,
                 format!(
-                    "<{element}> declares {} but no case below it shows a failure or an error: \
-                     the test that failed cannot be named",
-                    stated.join(" and ")
+                    "<{element}> declares {stated} but no case below it shows a failure or an \
+                     error: the test that failed cannot be named"
                 ),
             );
         }
+        self.warn(
+            Kind::Count,
+            raw,
+            *offset,
+            &format!(
+                "<{element}> declares {stated} and failures=\"0\", but no suite below it declares \
+                 one and no case shows one; gotestsum counts there the lines that `go` writes to \
+                 stderr. Every listed case is recorded"
+            ),
+        );
+        Ok(true)
+    }
+
+    #[implements("FR-033-AC-21")]
+    fn close_suite(&mut self, suite: Suite, raw: &str) -> Result<(), Refusal> {
+        let only_root_errors = self.failure_without_a_case(&suite, raw)?;
+        let Suite {
+            element,
+            offset,
+            declared,
+            all,
+            direct,
+            empty_suites,
+        } = suite;
 
         // Writers count direct children or everything below; a root counts
         // everything below. Between the two, nothing is worth a warning.
         let listed = if element == "testsuites" { all } else { direct };
         let failures = match (declared.failures.number(), declared.errors.number()) {
             (None, None) => None,
+            // Its own warning says it.
+            _ if only_root_errors => None,
             (failures, errors) => Some(failures.unwrap_or(0).saturating_add(errors.unwrap_or(0))),
         };
         let disabled = declared.disabled.number();
@@ -758,6 +837,7 @@ impl State {
             let Some(stated) = stated else { continue };
             if stated > most {
                 self.warn(
+                    Kind::Count,
                     raw,
                     offset,
                     &format!(
@@ -767,12 +847,19 @@ impl State {
                     ),
                 );
             } else if stated < least {
+                let doubt = if name == "tests" {
+                    ", but one recorded as passed may not have run: Jest lists `test.todo` as a \
+                     passing case and does not count it"
+                } else {
+                    ""
+                };
                 self.warn(
+                    Kind::Count,
                     raw,
                     offset,
                     &format!(
                         "<{element}> declares {stated} {name} but lists {least}; every listed \
-                         case is recorded"
+                         case is recorded{doubt}"
                     ),
                 );
             }
@@ -800,6 +887,7 @@ impl State {
         ] {
             if let Count::Unreadable(value) = count {
                 self.warn(
+                    Kind::Count,
                     raw,
                     offset,
                     &format!(
@@ -949,13 +1037,15 @@ pub(super) fn read(raw: &str, symbol_of: SymbolOf) -> Result<Report, String> {
             refusal.reason
         )
     })?;
-    let mut warnings = state.warnings;
-    if state.unlisted_warnings > 0 {
-        warnings.push(format!(
-            "junit: {} more warnings are not listed",
-            state.unlisted_warnings
-        ));
-    }
+    // A doubtful pass is the only sign of a wrong result, so it comes first.
+    let warnings = [
+        (state.doubtful_passes, Kind::DoubtfulPass),
+        (state.names, Kind::Name),
+        (state.counts, Kind::Count),
+    ]
+    .into_iter()
+    .flat_map(|(warnings, kind)| warnings.lines(kind))
+    .collect();
     Ok(Report {
         cases: state.cases,
         warnings,
