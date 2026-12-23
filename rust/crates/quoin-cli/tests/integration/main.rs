@@ -13,6 +13,8 @@ mod flow_model;
 mod lean_proof_observation;
 #[cfg(unix)]
 mod monitoring_support;
+#[cfg(unix)]
+mod monitoring_ward;
 #[path = "../pack_support/mod.rs"]
 mod pack_support;
 mod policy_analysis;
@@ -78,6 +80,8 @@ mod tc_monitor_rule;
 mod tc_monitor_sinks;
 #[cfg(all(unix, feature = "fsl-monitor-integration"))]
 mod tc_monitor_sinks_fsl;
+#[cfg(unix)]
+mod tc_monitoring_series;
 #[cfg(unix)]
 mod tc_monitoring_states;
 mod tc_nfr044_selftest_offline;
