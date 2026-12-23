@@ -37,10 +37,10 @@ nothing that reads runs or scans can meet a coverage figure.
 
 ## Inputs
 
-| Adapter | Selected by a `--tool` that contains | Read | Checked against |
+| Adapter | Selected by a `--tool` that contains | Read | Written by |
 | --- | --- | --- | --- |
-| `lcov` | `lcov`, `llvm-cov` | A tracefile | The lcov reporter of vitest 5.1 with the v8 and istanbul providers, `coverage lcov` of coverage.py 7.18, `llvm-cov export --format=lcov` of LLVM 23.1 |
-| `cobertura` | `cobertura`, `coverage.py` | A Cobertura `coverage` document | The cobertura reporter of vitest 5.1 with both providers, `coverage xml` of coverage.py 7.18, gocover-cobertura 1.6 |
+| `lcov` | `lcov`, `llvm-cov` | A tracefile | The lcov reporter of vitest, `coverage lcov` of coverage.py, `llvm-cov export --format=lcov` |
+| `cobertura` | `cobertura`, `coverage.py` | A Cobertura `coverage` document | The cobertura reporter of vitest, `coverage xml` of coverage.py |
 
 Neither format carries a version that Quoin could check, so the report is accepted or refused by its
 content alone. A suite whose declared tool is a test runner, such as `vitest`, names the adapter with
@@ -49,7 +49,7 @@ content alone. A suite whose declared tool is a test runner, such as `vitest`, n
 ## Outputs
 
 One coverage record for each recording, under `coverage/` in the evidence store. It carries the suite,
-the timestamp, the tool and the commit like a run record, and one item for each file of the report,
+the timestamp and the tool like a run record, and one item for each file of the report,
 sorted by path:
 
 ```json
@@ -61,7 +61,17 @@ sorted by path:
 ```
 
 `branches` is always present. Its other value is `"not-measured"`. The record holds counts and no
-percentage. `statedTotals` is present only when the stated totals differ from the counted figures.
+percentage.
+
+`statedTotals` is a member of the record and never of a file. It gives what the report states for all
+its files together, as a count under `lines`, under `branches`, or both:
+
+```json
+"statedTotals": { "branches": { "covered": 4, "valid": 9 } }
+```
+
+A member is present only when a stated total of that kind differs from the counted figure and the rules
+below accept the difference. For lcov the count is the sum of the totals of its files.
 
 ## Behavior
 
@@ -81,11 +91,11 @@ percentage. `statedTotals` is present only when the stated totals differ from th
 A rate is never proof. For a run without branch measurement coverage.py writes `branch-rate="0"`,
 other writers put `1`, and llvm-cov writes `BRF:0` for every file.
 
-- A report shows that branches were measured when it lists at least one branch: a `BRDA` record, a
-  `BRF` above zero, a line with `branch="true"`, or a `branches-valid` above zero. When it lists none,
+- A report shows that branches were measured when it lists at least one branch, a `BRDA` record or a
+  line with `branch="true"`, or when its Cobertura `branches-valid` is above zero. Otherwise
   the branches of every file SHALL be not measured, whatever its rates and zero totals say. This is a
   normal, accepted report.
-- In a report that lists a branch, a file without a listed branch SHALL be `0` of `0` when its own
+- In a report that shows this, a file without a listed branch SHALL be `0` of `0` when its own
   record says so, which is `BRF:0` in lcov and a `branch-rate` of `1` on each of its classes in
   Cobertura. Otherwise the branches of that file SHALL be not measured.
 
@@ -95,23 +105,34 @@ Record one suite for each tool to keep them apart.
 
 ### Stated totals
 
-- A Cobertura report whose stated line totals differ from the counted figures SHALL be refused.
-- For lcov totals and for Cobertura branch totals, writers count differently: llvm-cov counts a line
-  once for each function that contains it, so `LF` can be above and `LH` below the listed lines, and
-  istanbul's Cobertura totals include branches on lines it does not list. Such a difference SHALL be
-  kept in the record as `statedTotals` and named in a warning on stderr, and SHALL NOT change the
-  exit status.
-- Stated totals that contradict the report SHALL be refused: `covered` above `valid`, zero stated
-  for a file that lists lines or branches, a number above zero stated for a file that lists no line,
-  or Cobertura branch totals below the listed branches.
+A stated total that differs from the counted figure is a sign that a part of the report is missing.
+
+- A report with such a difference SHALL be refused, with the two exceptions below. This holds for `LF`,
+  `LH`, `BRF` and `BRH` of each file and for `lines-valid` and `lines-covered` of a Cobertura report. A
+  file with `BRF:4` and no `BRDA` record is such a case. So is one total of a pair without the other. A
+  report that states no totals at all is not refused for it.
+- **Line totals of llvm-cov.** llvm-cov counts a line once for each function that contains it, so for a
+  closure or a generic function `LF` can be above and `LH` below the listed lines. When `--tool` names
+  `llvm-cov`, a difference in `LF` or `LH` SHALL be kept, except `LH` above `LF`, `LF:0` for a file that
+  lists lines, and an `LF` above zero for a file that lists none, which are refused.
+- **Branch totals of Cobertura.** The writer of vitest counts branches on lines that it does not list.
+  `branches-valid` or `branches-covered` above the listed branches SHALL be kept. A total below them, or
+  `branches-covered` above `branches-valid`, is refused.
+
+A kept difference SHALL be stored in `statedTotals` and named in a warning on stderr with both numbers.
+It SHALL NOT change the exit status.
 
 ### Paths
 
 - Each path SHALL be stored relative to the repository root. A path that the report writes as absolute
   is made relative when it lies below the root. The `filename` of a Cobertura class is joined to the
   `source` of the report.
-- A path outside the repository, a path with a `..` segment, and a Cobertura report with more than one
-  distinct `source`, where a relative `filename` could belong to any of them, SHALL be refused.
+- A path outside the repository and a path with a `..` segment SHALL be refused.
+- An empty `source` SHALL mean the repository root, as coverage.py writes it with `relative_files`.
+- A Cobertura report with more than one distinct `source` SHALL be refused, because a `filename` could
+  belong to any of them. coverage.py writes such a report when its `source` setting names more than one
+  directory. The message SHALL name the way out: record the output of `coverage lcov`, whose paths are
+  relative to the project.
 
 ### Refusals
 
@@ -130,16 +151,22 @@ names the results file, the reason, and the line where there is one. A report is
 - has a line without a number or a hit count, or a line with `branch="true"` and no readable
   `condition-coverage`.
 
-An lcov tracefile that was cut exactly between two files cannot be told from a complete one.
+An lcov tracefile that was cut exactly between two files cannot be told from a complete one: the format
+states no number of files. For llvm-cov, lost line records cannot be told from its own way of counting
+either. `quoin evidence record --help` and the how-to page SHALL state both.
 
 ### Reading the figures back
 
 - `quoin evidence coverage` SHALL print the newest coverage record of each suite, or of the suite named
   with `--suite`, and SHALL run no tool and write nothing. `--json` prints the stored records. The
-  human view prints for each file the line count, and the branch count or `not measured`.
+  human view prints for each file the line count, and the branch count or `not measured`. When the
+  record has `statedTotals`, the human view SHALL print the stated and the counted total side by side.
 - `--suite` with a suite that has no coverage record SHALL be an error that names the suite.
 - `gc` SHALL treat coverage records like the runs of [FR-030](./FR-030-evidence-store.md): it keeps the
   newest of each suite and names each deleted one, with its file count, in the retirement log.
+- A suite of monitoring sessions ([FR-280](./FR-280-run-and-record-a-monitoring-session.md)) holds no
+  other records. A coverage record SHALL be refused for such a suite, and a session for a suite that
+  holds a coverage record.
 
 ### What a coverage record does not do
 
@@ -156,18 +183,20 @@ An lcov tracefile that was cut exactly between two files cannot be told from a c
 | FR-290-AC-2 | The adapter is the one named by `--adapter`, else the one that `--tool` selects: `llvm-cov 23.1.1` selects `lcov`, `coverage.py 7.18.0` selects `cobertura`, and `vitest 5.1.2` alone still selects `junit`, which refuses a coverage report. | Test |
 | FR-290-AC-3 | A file with 6 of 9 lines and 4 of 9 branches is stored with these two counts; no percentage is in the stored record. | Test |
 | FR-290-AC-4 | A report that lists no branch is accepted with `"not-measured"` for each file: Cobertura with `branch-rate="0"`, Cobertura with `branch-rate="1"`, Cobertura without the attribute, lcov with `BRF:0` for each file, and lcov without `BRF`. | Test |
-| FR-290-AC-5 | In a report that lists a branch, a file without one is stored as `0` of `0` for `BRF:0` or a class `branch-rate` of `1`, and as `"not-measured"` without `BRF` or with a class `branch-rate` of `0`. A file whose branches were all missed is stored as `0` of its number of branches. | Test |
+| FR-290-AC-5 | In a report that shows that branches were measured, a file without a listed branch is stored as `0` of `0` for `BRF:0` or a class `branch-rate` of `1`, and as `"not-measured"` without `BRF` or with a class `branch-rate` of `0`. A file whose branches were all missed is stored as `0` of its number of branches. | Test |
 | FR-290-AC-6 | Lines repeated under `methods` are not counted, and two Cobertura classes with one `filename` and different lines are one file with the lines of both. | Test |
-| FR-290-AC-7 | An llvm-cov report whose `LF` is above its listed lines and one whose `LH` is below its covered lines are recorded with the counted figures, `statedTotals` and a warning on stderr, exit status 0. A report whose totals agree has no `statedTotals` and no warning. The same holds for Cobertura branch totals above the listed branches. | Test |
-| FR-290-AC-8 | Refused, with the results file and the reason, and with an unchanged store: Cobertura `lines-valid` or `lines-covered` that differs from the listed lines, Cobertura branch totals below the listed branches, `LH` above `LF`, `BRH` above `BRF`, `LF:0` for a file with lines, and `LF:3` for a file without one. | Test |
+| FR-290-AC-7 | With `--tool "llvm-cov 23.1.1"`, a report whose `LF` is above its listed lines and one whose `LH` is below its covered lines are recorded with the counted figures, with the stated ones under `statedTotals.lines`, a warning on stderr that gives both, and exit status 0. The same holds under `statedTotals.branches` for Cobertura branch totals above the listed branches. A report whose totals agree has no `statedTotals` and no warning. | Test |
+| FR-290-AC-8 | Refused, with the results file and the reason, and with an unchanged store: a coverage.py tracefile from which three `DA` records were removed; any other lcov file whose `LF`, `LH`, `BRF` or `BRH` differs from its records, the reports of AC-7 under another `--tool` and `BRF:4` without a `BRDA` record among them; one total of a pair without the other; with llvm-cov, a differing `BRF` or `BRH`, `LH` above `LF`, `LF:0` for a file with lines and `LF:3` for a file without one; Cobertura line totals that differ from the listed lines, and Cobertura branch totals below the listed branches. | Test |
 | FR-290-AC-9 | Refused in the same way: a missing file, an empty file, a report with no file, a report with no line, a repeated `SF`, a repeated line in one file, and a report above 64 MiB. | Test |
 | FR-290-AC-10 | Refused in the same way for lcov, with the line number: an unknown record, a file without `end_of_record` at the end of the input or before the next `SF`, a `DA` outside a file, and a count that is negative or no whole number. | Test |
 | FR-290-AC-11 | Refused in the same way for Cobertura: a document cut off inside an element, another root element, a DOCTYPE with an internal subset, a reference to an entity XML does not predefine, 65 nested elements, an unreadable `condition-coverage`, and `branch="true"` without one. A DOCTYPE that names an external DTD is accepted, and nothing is opened or fetched for it. | Test |
-| FR-290-AC-12 | An absolute path below the repository root is stored relative to it, and a `filename` is joined to the single `source`. An absolute path outside the root, a `..` segment and a second distinct `source` are refused. | Test |
-| FR-290-AC-13 | `quoin evidence coverage --json` returns the newest record of each suite as it is stored, `--suite` returns that suite's alone, the human view prints `not measured` for branches that were not measured, and a suite without a coverage record is an error that names it. | Test |
+| FR-290-AC-12 | An absolute path below the repository root is stored relative to it, and a `filename` is joined to the single `source`. An empty `source` is the root. An absolute path outside the root and a `..` segment are refused, and so is a second distinct `source`, with a message that names `coverage lcov`. | Test |
+| FR-290-AC-13 | `quoin evidence coverage --json` returns the newest record of each suite as it is stored, `--suite` returns that suite's alone, the human view prints `not measured` for branches that were not measured and, for a record with `statedTotals`, the stated beside the counted total, and a suite without a coverage record is an error that names it. | Test |
 | FR-290-AC-14 | Adding coverage records to a store, for a suite with a binding and for one without, leaves the `quoin evidence audit --json` output unchanged; a criterion under a mutation floor with nothing but full coverage recorded stays `unmeasured-mutation-score`. | Test |
 | FR-290-AC-15 | `quoin evidence record --discharges <id>` with a coverage adapter is refused and stores nothing. | Test |
 | FR-290-AC-16 | `gc` keeps the newest coverage record of a suite and deletes an older one after it has named it in the retirement log; `--dry-run` deletes nothing. | Test |
+| FR-290-AC-17 | A coverage record for a suite that holds a monitoring session is refused, and so is a session for a suite that holds a coverage record; the store is unchanged. | Test |
+| FR-290-AC-18 | `quoin evidence record --help` and the how-to page state that an lcov tracefile cut between two files is accepted, that lost line records of llvm-cov cannot be noticed, and that `coverage lcov` is the way to record a coverage.py project with more than one source directory. | Test |
 
 ## Constraints
 

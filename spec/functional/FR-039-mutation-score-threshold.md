@@ -71,12 +71,24 @@ score and nothing else — and the floor filters on `metric: mutation-score`. Th
 this replaces scoped scores by the run's `tool` against the catalog's `mutation-testing.tooling`,
 which named a method id inside the engine, was a tool allowlist by another name (a consumer using
 an unlisted mutation tool got `unmeasured` while holding a real score), and did not generalize to
-the next numeric threshold. The catalog now stays out of the check entirely; a coverage or latency
-floor is a filter change, not a new scoping mechanism.
+the next numeric threshold. The catalog now stays out of the check entirely; a latency floor is a
+filter change, not a new scoping mechanism. A coverage figure is no entry of a run at all
+([FR-290](./FR-290-line-and-branch-coverage-evidence.md)).
 
 An entry without a `metric` is not a mutation score, and there is deliberately no fallback read of
-the tool string: a pre-discriminator record does not satisfy a floor — the remedy is re-recording
-through the adapter, which labels every entry.
+the tool string: a pre-discriminator record does not satisfy a floor. Recording the report again
+through its adapter labels every entry, but does not by itself bring the score to the floor; see the
+next section.
+
+### A mutation run in a suite of its own does not reach the floor
+
+The floor reads the newest run of each suite that is **bound** to the obligation. The entries of the
+mutation adapters `cargo-mutants`, `stryker` and `mutmut` name production code, carry no criterion id
+and bind nothing ([FR-033](./FR-033-evidence-format-adapters.md)). Their scores therefore reach no
+floor, and the obligation stays `unmeasured-mutation-score` however good the score is. The floor judges
+a score only where the same run also holds the results that bind the suite, which today is a document of
+the normalized `entries` shape with the test results and the labelled scores together. This is a gap in
+how a mutation run is attributed to the tests it ran, not a statement about the tests.
 
 ### A percentage is refused, not accepted
 

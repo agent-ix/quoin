@@ -101,6 +101,13 @@ of its tool into the same three classes, and one rule makes the entries from the
 - An entry SHALL carry no trace id and no evidence kind, like a cargo-mutants entry. The survivors of
   an entry follow the bounds of [FR-039](./FR-039-mutation-score-threshold.md).
 
+**The limit of an unbound entry.** The mutation floor reads the scores of a suite that is bound to a
+criterion. An entry of these three adapters binds nothing, and `--discharges` is refused for them, so a
+mutation run in a suite of its own never reaches the floor: the audit reports
+`unmeasured-mutation-score` whatever the score is. Recording the mutation run in the suite of the tests
+is no way out. It becomes the newest run of that suite, the bound tests are absent from it, and the
+audit reports `vacuous-evidence`. The scores are kept and can be read from the store.
+
 Stryker and mutmut count a timeout as detected in their own score, and mutmut counts a mutant that
 only its type check caught as not killed. Quoin's score can therefore differ from the one the tool
 prints. A timeout never raises it.
@@ -121,8 +128,14 @@ writes run totals only. The adapter reads the text of `mutmut results --all true
 survivor keeps the mutant name, which `mutmut show` accepts, with its status and no line. A text
 without a final line end, a line of another form, a mutant listed twice and a function whose mutant
 numbers do not run from 1 without a gap are refused. A text without one killed mutant is refused too,
-because `mutmut results` without `--all true` leaves the killed ones out; the message names the option.
-A text that was cut between two functions cannot be told from a complete one.
+because `mutmut results` without `--all true` leaves the killed ones out; the message names both
+causes, the missing option and a run that killed nothing.
+
+The text states no total, so a text that was cut at the end of any line cannot be told from a complete
+one. What is lost can be a survivor: when only `f__mutmut_1: killed` is left of a function whose second
+mutant survived, the function has the score 1. `quoin evidence record --help` and the how-to page SHALL
+say so and SHALL tell the user to write the output of the command to a file directly and to compare its
+number of lines with the `total` of `mutmut export-cicd-stats`.
 
 ### A pytest case maps to the Python extractor's symbol
 
@@ -192,9 +205,10 @@ record every run as bound to nothing.
 | FR-033-AC-31 | The `mutmut` adapter gives one entry for each function, `<module>.<function>` or `<module>.<Class>.<method>`, without a `path`. `survived`, `no tests`, `timeout`, `suspicious` and `segfault` count as survived; `skipped` and `caught by type check` change no score. | Test |
 | FR-033-AC-32 | A mutation report is refused, with the reason, when a mutant is `Pending`, `not checked` or `check was interrupted by user`, when a status is in no row of the table, and when no mutant is in the ratio. | Test |
 | FR-033-AC-33 | A Stryker report is refused when it is empty, cut off or no JSON, has no `files`, has a `schemaVersion` other than 1 or 2, lists a file twice, repeats a mutant id in one file, has a mutant without a status or start line, or names an absolute path or one with a `..` segment. | Test |
-| FR-033-AC-34 | A mutmut text is refused when it is empty, has no final line end, has a line of another form, lists a mutant twice, or misses a number between two mutants of a function. The output of `mutmut results` without `--all true` for a run with killed and surviving mutants is refused with a message that names `--all true`. | Test |
+| FR-033-AC-34 | A mutmut text is refused when it is empty, has no final line end, has a line of another form, lists a mutant twice, or when the mutant numbers of a function do not start at 1 or have a gap. A text without a killed mutant is refused with a message that names `--all true` and a run that killed nothing; the output of `mutmut results` without `--all true` is such a text. | Test |
 | FR-033-AC-35 | `quoin evidence record` with `--tool "stryker 10.2.0"` or `--tool "mutmut 3.10.0"` selects the adapter and stores the score, the metric and the survivors of a real report; the entries carry no trace id, `--discharges` is refused, and a refused report leaves the store unchanged. | Test |
-| FR-033-AC-36 | A Stryker and a mutmut entry recorded in a suite that is bound to a criterion are judged by the mutation floor of FR-039: a score below the floor gives `insufficient-mutation-score` and one `surviving-mutant` for each kept survivor, and scores at or above it give neither. | Test |
+| FR-033-AC-36 | Each entry of a Stryker or mutmut report carries its score with `metric: mutation-score`, and recording the report leaves the bindings of the store unchanged. | Test |
+| FR-033-AC-37 | `quoin evidence record --help` and the how-to page state that a mutmut text cut at the end of a line is accepted, that a survivor can be lost by it, and how to compare the number of mutants. | Test |
 
 ## Constraints
 
