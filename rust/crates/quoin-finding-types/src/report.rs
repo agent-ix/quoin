@@ -22,8 +22,8 @@ pub struct UnevaluatedCheck {
     /// A `String` for the same reason as [`Finding::kind`]: the retained
     /// declaration is a one-member union, erased before it reaches the wire,
     /// and a second member added upstream must read here rather than fail.
-    /// It holds [`UnevaluatedCheck::MOCKED_CONFIRMATION`] or
-    /// [`UnevaluatedCheck::TEST_ORIGIN`].
+    /// It holds [`UnevaluatedCheck::MOCKED_CONFIRMATION`],
+    /// [`UnevaluatedCheck::TEST_ORIGIN`] or [`UnevaluatedCheck::SCAN_RESULT`].
     pub check: String,
     /// The obligation the check was about.
     pub obligation: String,
@@ -45,6 +45,8 @@ impl UnevaluatedCheck {
     /// The store cannot say whether a passing test still speaks for the
     /// criterion (FR-032-AC-33).
     pub const TEST_ORIGIN: &'static str = "test-origin";
+    /// Only scans are bound, and a scan holds no pass or fail (FR-032-AC-57).
+    pub const SCAN_RESULT: &'static str = "scan-result";
 }
 
 /// Why the source does not back a stored test (FR-030, "Which recorded tests

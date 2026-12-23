@@ -109,7 +109,8 @@ pub(super) fn run(
     }
 
     // Every remaining check reasons over run entries, so a binding backed only
-    // by a scan has nothing more to answer here.
+    // by a scan has nothing more to answer here. When no other binding has, that is
+    // said, or the obligation would be in no list of the report.
     let paired: Vec<Paired<'_>> = bindings
         .iter()
         .filter_map(|binding| {
@@ -120,6 +121,8 @@ pub(super) fn run(
         })
         .collect();
     if paired.is_empty() {
+        pass.unevaluated
+            .push(scan_only(indexed, obligation, bindings));
         return Ok(pass);
     }
 
@@ -332,6 +335,44 @@ fn vacuous_scan(
     ))
 }
 
+/// The check of an obligation that only scans speak for. A scan holds no pass or fail,
+/// so neither a clean one nor one with findings makes the obligation healthy.
+#[implements("FR-032-AC-57")]
+fn scan_only(
+    indexed: &Indexed<'_>,
+    obligation: &Obligation,
+    bindings: &[&Binding],
+) -> UnevaluatedCheck {
+    let suites: BTreeSet<&str> = bindings.iter().map(|it| it.suite.as_str()).collect();
+    let scans = suites.iter().filter_map(|it| indexed.scans_by_suite.get(it));
+    let scans: Vec<String> = scans
+        .map(|scan| {
+            let words = scan.findings.iter().filter_map(|it| it.severity.as_deref());
+            let words: BTreeSet<&str> = words.collect();
+            let words = words.into_iter().collect::<Vec<_>>().join(", ");
+            let found = match (scan.findings.len(), words.as_str()) {
+                (0, _) => "no findings".to_owned(),
+                (1, "") => "1 finding".to_owned(),
+                (1, words) => format!("1 finding ({words})"),
+                (count, "") => format!("{count} findings"),
+                (count, words) => format!("{count} findings ({words})"),
+            };
+            format!("{} ({}) reported {found}", scan.suite, scan.tool)
+        })
+        .collect();
+    UnevaluatedCheck {
+        check: UnevaluatedCheck::SCAN_RESULT.to_owned(),
+        obligation: obligation.id.clone(),
+        suites: suites.into_iter().map(str::to_owned).collect(),
+        reason: format!(
+            "only a scan is bound, and a scan does not say whether the criterion holds: {}. \
+             Record a test run for it",
+            scans.join("; ")
+        ),
+        other: quoin_finding_types::OtherMembers::new(),
+    }
+}
+
 /// ── 3. Vacuous evidence ──
 ///
 /// Vacuous only when EVERY symbol in EVERY suite was skipped or absent. One
@@ -373,6 +414,9 @@ fn vacuous_run(obligation: &Obligation, paired: &[Paired<'_>]) -> Option<Finding
 /// Only for an obligation whose statement declares a configuration space
 /// (quire-rs requirement 61, the combinatorial grammar). [`parse_space`] returning [`None`] IS the test for that,
 /// so there is no second flag to keep in agreement with the first.
+///
+/// Only a passed result of a bound test reaches a combination.
+#[implements("FR-035-AC-10", "FR-035-AC-13")]
 fn combinatorial_gap(
     obligation: &Obligation,
     paired: &[Paired<'_>],
@@ -382,7 +426,11 @@ fn combinatorial_gap(
     };
     let configs: Vec<Configuration> = paired
         .iter()
-        .flat_map(|(_, run)| run.entries.iter())
+        .flat_map(|(binding, run)| {
+            let symbols = binding.symbols.iter();
+            symbols.flat_map(|symbol| binding.results(symbol, run))
+        })
+        .filter(|entry| entry.outcome == Outcome::Pass)
         .filter_map(|entry| entry.config.as_ref())
         .map(|config| {
             config
@@ -409,8 +457,8 @@ fn combinatorial_gap(
         // which is what the gap list makes impossible to do quietly.
         Severity::medium(),
         format!(
-            "{id} demands {demanded} {strength}-way combinations and its runs reached \
-             {covered}. Never run: {gaps}{tail}",
+            "{id} demands {demanded} {strength}-way combinations and its bound tests passed \
+             in {covered}. Without a pass: {gaps}{tail}",
             id = obligation.id,
             demanded = coverage.demanded,
             strength = coverage.strength,
