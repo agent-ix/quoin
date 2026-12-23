@@ -682,10 +682,12 @@ fn resolved_history(
 /// failure of that file that no pass has ended is read as naming none. A pass
 /// keeps its file, so it does not end the failure of a namesake in another one.
 ///
-/// The history still names a left file that is deleted from the repository at `root`:
-/// of each of its failures, the result is an entry with that file and no criterion,
-/// with the position of its run. Without it a pass that names no file could end the
-/// failure in another file.
+/// The history still names a left file that had a result beside another file of the
+/// name in one run, or that is deleted from the repository at `root`: of each of its
+/// failures, the result is an entry with that file and no criterion, with the
+/// position of its run. Without it a pass that names no file could end the failure
+/// in the other file. A file that is kept and never shared a run is where the test
+/// moved from.
 #[implements("FR-032-AC-25", "FR-032-AC-61")]
 fn end_left_failures(
     history: &mut [RunRecord],
@@ -703,6 +705,19 @@ fn end_left_failures(
             *last = (*last).max(at);
         }
     }
+    let mut beside = BTreeSet::new();
+    for run in history.iter() {
+        let mut files = BTreeMap::<&SymbolId, BTreeSet<&String>>::new();
+        for entry in &run.entries {
+            if entry.outcome != RunOutcome::Skip {
+                files.entry(&entry.symbol).or_default().extend(&entry.path);
+            }
+        }
+        for (symbol, files) in files.into_iter().filter(|(_, files)| files.len() > 1) {
+            let keys = files.into_iter().cloned();
+            beside.extend(keys.map(|file| (run.suite.clone(), symbol.clone(), Some(file))));
+        }
+    }
     let mut file_names = Vec::new();
     for (index, run) in history.iter_mut().enumerate() {
         let at = parse_timestamp(&run.timestamp);
@@ -713,10 +728,12 @@ fn end_left_failures(
                 return true;
             }
             let is_failure = matches!(entry.outcome, RunOutcome::Fail | RunOutcome::Error);
+            let is_beside = beside.contains(&key);
             let ended = passed.get(&(key.0, key.1)).is_some_and(|pass| *pass > at);
             if is_failure {
                 let file = entry.path.take();
-                if file.as_ref().is_some_and(|file| !root.join(file).is_file()) {
+                let is_named = |file: &String| is_beside || !root.join(file).is_file();
+                if file.as_ref().is_some_and(is_named) {
                     let name = RunEntry {
                         path: file,
                         trace_ids: Some(Vec::new()),
