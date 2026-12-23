@@ -754,7 +754,7 @@ fn tc_1555_060_a_binding_counts_only_when_a_session_names_the_criterion() {
 /// The document of a session under another version of the rule.
 fn with_rule(name: &str, days: (u8, u8), clause: &str, digit: &str) -> SessionResult {
     let mut result = document(name, days);
-    result.rule.clause = clause.to_owned();
+    clause.clone_into(&mut result.rule.clause);
     result.rule.digest = format!("sha256:{}", digit.repeat(64));
     result
 }

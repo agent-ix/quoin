@@ -163,7 +163,7 @@ fn tc_2566_040_a_store_that_fails_anywhere_keeps_what_was_said_to_be_stored() {
                 assert_eq!(running.stored().is_some(), said > 0);
                 if !running.is_pending() {
                     let stored = read_sessions(&store).unwrap();
-                    assert!(stored.without_run.is_empty());
+                    assert_eq!(stored.without_run, []);
                     assert_eq!(stored.sessions.len(), 1);
                 }
             }
