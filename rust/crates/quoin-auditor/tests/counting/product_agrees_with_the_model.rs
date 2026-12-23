@@ -13,7 +13,7 @@ use crate::cases::{Case, cases, criteria, ruled_cases};
 use crate::histories::{histories, namesakes};
 use crate::model::{Model, Recorded, Step, Verdict};
 use crate::model_agrees_with_the_text::{differences, row_number};
-use crate::product::Product;
+use crate::product::{Product, request};
 
 fn judge_product(cases: Vec<Case>) -> Vec<String> {
     let mut found = Vec::new();
@@ -52,6 +52,26 @@ fn the_product_gives_the_hand_worked_answers() {
 fn the_product_tells_tests_of_equal_names_apart() {
     let found = judge_product(ruled_cases());
     assert!(found.is_empty(), "{}", found.join("\n"));
+}
+
+proptest! {
+    /// The model tells runs apart by their members, the product by what it is
+    /// given. A difference that is not written would read as a wrong answer.
+    #[test]
+    fn different_runs_are_written_differently(steps in histories()) {
+        let runs = steps.iter().filter_map(|step| match step {
+            Step::Record(run) => Some(run),
+            _ => None,
+        });
+        let runs: Vec<_> = runs.collect();
+        for (number, run) in runs.iter().enumerate() {
+            for other in runs.iter().skip(number + 1).filter(|other| *other != run) {
+                let written = [run, other].map(|run| format!("{:?}", request(run)));
+                let [run, other] = &written;
+                prop_assert_ne!(run, other);
+            }
+        }
+    }
 }
 
 /// How often the histories reached something.

@@ -57,6 +57,26 @@ fn outcome(outcome: Outcome) -> quoin_evidence::Outcome {
     }
 }
 
+/// A run as the product is given it.
+pub(crate) fn request(run: &Run) -> RecordRequest {
+    let entries = run.entries.iter().map(|entry| {
+        let traces: Vec<_> = entry.traces.iter().cloned().collect();
+        RunEntry {
+            path: entry.path.clone(),
+            trace_ids: (!traces.is_empty()).then_some(traces),
+            ..RunEntry::new(entry.test.as_str(), outcome(entry.outcome))
+        }
+    });
+    RecordRequest {
+        suite: SuiteId::new(&run.suite),
+        tool: "runner 1.0.0".to_owned(),
+        evidence_kind: None,
+        lineage: None,
+        timestamp: stamp(run.at, run.millis),
+        entries: entries.collect(),
+    }
+}
+
 impl Product {
     pub(crate) fn new(criteria: Vec<Criterion>) -> Self {
         Self {
@@ -95,22 +115,7 @@ impl Product {
     }
 
     fn record(&mut self, run: &Run) -> Recorded {
-        let entries = run.entries.iter().map(|entry| {
-            let traces: Vec<_> = entry.traces.iter().cloned().collect();
-            RunEntry {
-                path: entry.path.clone(),
-                trace_ids: (!traces.is_empty()).then_some(traces),
-                ..RunEntry::new(entry.test.as_str(), outcome(entry.outcome))
-            }
-        });
-        let request = RecordRequest {
-            suite: SuiteId::new(&run.suite),
-            tool: "runner 1.0.0".to_owned(),
-            evidence_kind: None,
-            lineage: None,
-            timestamp: stamp(run.at, run.millis),
-            entries: entries.collect(),
-        };
+        let request = request(run);
         let before = self.store.clone();
         let recorded = record_run_with_coverage_matrix(
             &mut self.store,
