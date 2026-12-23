@@ -24,6 +24,7 @@ use quoin_evidence::store::{
 };
 use quoin_evidence::types::{Binding, Outcome, RunEntry, RunRecord, SymbolOrigin};
 use quoin_evidence::{MemoryEvidence, ObligationId, SuiteId, SymbolId};
+use quoin_finding_types::UnbackedReason;
 use quoin_quire_types::{Obligation, UnreadableSource};
 use serde_json::json;
 
@@ -1004,6 +1005,120 @@ fn a_recording_does_not_take_a_namesake_for_a_test_in_an_unread_file() {
             assert_eq!(held(&store, SUITE), before, "recorded, {path:?}");
         }
     }
+}
+
+/// The suites of the tests that do not count, each with the reason, read with the
+/// newest runs of `store`.
+fn not_counted(store: &MemoryEvidence, state: &SourceState) -> Vec<(String, UnbackedReason)> {
+    let bindings = read_bindings(store).expect("the store reads").bindings;
+    let runs = audit_runs(store, &mut Vec::new()).expect("the store reads");
+    let unbacked = count(bindings, &runs.newest, state).unbacked;
+    let named = unbacked.into_iter().map(|test| (test.suite, test.reason));
+    named.collect()
+}
+
+/// A result that names an unread file takes neither the origin nor the files of a
+/// namesake that another suite recorded, whichever of the two is recorded first.
+#[trace("FR-030-AC-46", "FR-030-AC-47", "FR-030-AC-49")]
+#[test]
+fn an_unread_file_keeps_a_test_apart_from_the_namesake_of_another_suite() {
+    use SymbolOrigin::{Absent, AbsentCriterionTagged, Tagged, Untagged};
+    const THERE: &str = "tests/b.rs";
+    const OTHER: &str = "SUITE-2";
+    let nothing = Vec::<String>::new();
+    for (is_tagged, own, namesake) in [
+        (false, Absent, Untagged),
+        (true, AbsentCriterionTagged, Tagged),
+    ] {
+        for order in [
+            [(SUITE, HERE), (OTHER, THERE)],
+            [(OTHER, THERE), (SUITE, HERE)],
+        ] {
+            let mut state = holding(&[THERE], &[HERE]);
+            if is_tagged {
+                state.add_carrier(ID, THERE, "works");
+            }
+            let mut store = MemoryEvidence::new();
+            for (second, (suite, path)) in (1..).zip(order) {
+                record_in(&mut store, (suite, second), Some(path), &state);
+            }
+            let label = format!("{order:?}, namesake tagged: {is_tagged}");
+            let expected = (Some(own), nothing.clone());
+            assert_eq!(held(&store, SUITE), expected, "{label}");
+            let expected = (Some(namesake), vec![THERE.to_owned()]);
+            assert_eq!(held(&store, OTHER), expected, "{label}");
+            assert_eq!(not_counted(&store, &state), [], "{label}");
+            if !is_tagged {
+                // The namesake is deleted, and only its own evidence goes with it.
+                let gone = [(OTHER.to_owned(), UnbackedReason::TestRemoved)];
+                let deleted = holding(&[], &[HERE]);
+                assert_eq!(not_counted(&store, &deleted), gone, "{label}");
+            }
+        }
+    }
+
+    // The file of the namesake is the unread one. The recorded test never had a tag,
+    // so nothing says that it lost one.
+    let mut store = MemoryEvidence::new();
+    let mut at_first = holding(&[HERE], &[]);
+    at_first.add_carrier(ID, THERE, "works");
+    record_in(&mut store, (OTHER, 1), Some(THERE), &at_first);
+    let later = holding(&[HERE], &[THERE]);
+    record_in(&mut store, (SUITE, 2), Some(HERE), &later);
+    let expected = (Some(Untagged), vec![HERE.to_owned()]);
+    assert_eq!(held(&store, SUITE), expected);
+    let unread = [(OTHER.to_owned(), UnbackedReason::SourceUnreadable)];
+    assert_eq!(not_counted(&store, &later), unread);
+}
+
+/// A result names a file without the test, and the stored file is unread.
+#[trace("FR-030-AC-46", "FR-030-AC-49")]
+#[test]
+fn a_result_from_elsewhere_does_not_lose_a_test_whose_stored_file_is_unread() {
+    let mut store = MemoryEvidence::new();
+    record_in(&mut store, (SUITE, 1), Some(HERE), &holding(&[HERE], &[]));
+    let before = held(&store, SUITE);
+    let expected = (Some(SymbolOrigin::Untagged), vec![HERE.to_owned()]);
+    assert_eq!(before, expected);
+    let hidden = holding(&[], &[HERE]);
+    record_in(&mut store, (SUITE, 2), Some("tests/c.rs"), &hidden);
+    assert_eq!(held(&store, SUITE), before);
+    let unread = [(SUITE.to_owned(), UnbackedReason::SourceUnreadable)];
+    assert_eq!(not_counted(&store, &hidden), unread);
+}
+
+/// Two results of one test name two files. The one that holds it decides, although
+/// the other is unread.
+#[trace("FR-030-AC-46", "FR-030-AC-47")]
+#[test]
+fn a_named_file_that_holds_the_test_decides_beside_an_unread_one() {
+    const THERE: &str = "tests/b.rs";
+    let mut request = request(1, &[("works", Outcome::Pass), ("works", Outcome::Pass)]);
+    for (entry, path) in request.entries.iter_mut().zip([HERE, THERE]) {
+        entry.path = Some(path.to_owned());
+    }
+    let state = holding(&[THERE], &[HERE]);
+    let mut store = MemoryEvidence::new();
+    record_run_with_coverage_matrix(&mut store, &request, &[obligation()], &[], &state)
+        .expect("the run is recorded");
+    let expected = (Some(SymbolOrigin::Untagged), vec![THERE.to_owned()]);
+    assert_eq!(held(&store, SUITE), expected);
+    assert_eq!(not_counted(&store, &state), []);
+}
+
+/// The message names the unread file that only the result names.
+#[trace("FR-030-AC-49", "FR-032-AC-32")]
+#[test]
+fn the_unread_file_of_the_result_is_named() {
+    let mut entry = RunEntry::new("works", Outcome::Pass);
+    entry.path = Some(HERE.to_owned());
+    let runs = [run(vec![entry])];
+    let binding = bound(Some(SymbolOrigin::Untagged));
+    let counted = count(vec![binding], &runs, &holding(&["tests/b.rs"], &[HERE]));
+    let [test] = counted.unbacked.as_slice() else {
+        panic!("one test does not count: {counted:?}");
+    };
+    assert_eq!(test.unread, HERE);
 }
 
 /// Recording a stored run again leaves the files as they are, also when the store

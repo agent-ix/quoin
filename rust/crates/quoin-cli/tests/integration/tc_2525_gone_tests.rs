@@ -46,6 +46,7 @@ const UNREADABLE_STRAY: &str = "SUITE-1:works is not evaluated: the test was not
 const SKIPPED: &str = "SUITE-1:works[case-1] is not evaluated: the store does not say whether the test was in the source; the newest run skipped it, so it needs a run in which it passes";
 const FAILED_WITHOUT_TAG: &str = "SUITE-1:works failed and stays until its suite is recorded";
 const BOUND: &str = "bound by SUITE-1 (run 2026-12-22T00:00:01Z)";
+const BOUND_BY_1_AT_2: &str = "bound by SUITE-1 (run 2026-12-22T00:00:02Z)";
 const BOUND_BY_3: &str = "bound by SUITE-1 (run 2026-12-22T00:00:03Z)";
 /// The test counts, but the newest mock inspection does not answer for its result
 /// (FR-032-AC-39), as for a name that no test function in the source has.
@@ -97,6 +98,7 @@ use Step::{
 };
 
 const PASS: &[(&str, &str)] = &[("works", "pass")];
+const SKIP: &[(&str, &str)] = &[("works", "skip")];
 const FAIL: &[(&str, &str)] = &[("works", "fail")];
 const OTHER_PASS: &[(&str, &str)] = &[("other", "pass")];
 const UNRELATED: &[(&str, &str)] = &[("unrelated", "skip")];
@@ -762,6 +764,54 @@ const STORIES: &[Story] = &[
         ],
         status: "undischarged",
         detail: UNREADABLE,
+    },
+    Story {
+        name: "its file does not parse, another suite holds a tagged namesake and then skips it",
+        steps: &[
+            Source(BROKEN),
+            Twin(TAGGED),
+            PassIn("SUITE-2", 1, "tests/b.rs"),
+            PassIn("SUITE-1", 2, "tests/a.rs"),
+            Other(3, SKIP),
+        ],
+        status: "bound",
+        detail: BOUND_BY_1_AT_2,
+    },
+    Story {
+        name: "its file does not parse, the namesake of another suite is recorded first and deleted",
+        steps: &[
+            Source(BROKEN),
+            Twin(UNTAGGED),
+            PassIn("SUITE-2", 1, "tests/b.rs"),
+            PassIn("SUITE-1", 2, "tests/a.rs"),
+            Twin(""),
+        ],
+        status: "bound",
+        detail: "SUITE-2:works is withdrawn: the test is no longer in the source",
+    },
+    Story {
+        name: "its file does not parse, the namesake of another suite is recorded second and deleted",
+        steps: &[
+            Source(BROKEN),
+            Twin(UNTAGGED),
+            PassIn("SUITE-1", 1, "tests/a.rs"),
+            PassIn("SUITE-2", 2, "tests/b.rs"),
+            Twin(""),
+        ],
+        status: "bound",
+        detail: "SUITE-2:works is withdrawn: the test is no longer in the source",
+    },
+    Story {
+        name: "never tagged, the file of the tagged namesake of another suite does not parse",
+        steps: &[
+            Source(UNTAGGED),
+            Twin(TAGGED),
+            PassIn("SUITE-2", 1, "tests/b.rs"),
+            Twin(BROKEN),
+            PassIn("SUITE-1", 2, "tests/a.rs"),
+        ],
+        status: "bound",
+        detail: BOUND_BY_1_AT_2,
     },
     Story {
         name: "generated name, skipped in each run",

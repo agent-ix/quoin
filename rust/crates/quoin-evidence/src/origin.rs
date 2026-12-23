@@ -236,7 +236,7 @@ impl SourceState {
     /// `newest` are the newest runs of the suites in `stored`. The origin of another
     /// suite is left out when it says that the test was never in the source, or when
     /// it is that of another test of the same name: the source holds both side by
-    /// side. A stored test whose results name no file is one that carries the
+    /// side, and an unread file may hold what a result names there. A stored test whose results name no file is one that carries the
     /// criterion.
     #[implements("FR-030-AC-47")]
     pub(crate) fn stored_test(
@@ -248,7 +248,8 @@ impl SourceState {
         newest: &[RunRecord],
     ) -> StoredTest {
         let files = |places: &Places| places.get(test.as_str()).cloned().unwrap_or_default();
-        let held = files(&self.tests);
+        let mut held = files(&self.tests);
+        held.extend(self.unread.iter().cloned());
         let here = paths_in(&run.entries, test).unwrap_or_default();
         let is_another_test = |suite: &SuiteId| {
             let other = newest.iter().find(|run| run.suite == *suite);

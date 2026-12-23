@@ -395,7 +395,8 @@ different files:
 - The file of the stored test is the one that the newest run of its suite names. If
   that run names none, it is a file whose test of that name carries the criterion.
 
-When a file is not known, or no longer holds the test, the two count as one test.
+An unread file counts as still holding the test here. When a file is not known, or no
+longer holds the test, the two count as one test.
 Recording a stored run again looks at the suite's own origin only.
 
 The files are stored in `files` beside `origins`, for each test, as paths relative to
