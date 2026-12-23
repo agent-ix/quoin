@@ -293,16 +293,20 @@ fn received() -> Vec<SessionCase> {
             PERIOD,
             (Incomplete, &[SequenceConflict], 40),
         ),
-        case(
-            "a violation after the end of the period",
-            "a session ends at the first close not before period.end",
-            [
-                whole(),
-                vec![a(7, 50), bad(Bad::CutShort), c(9, 60, 40, 2, 1)],
-            ]
-            .concat(),
-            PERIOD,
-            (Pass, &[], 40),
+        verdict(
+            case(
+                "a violation and a cut line after the end of the period",
+                "a session ends at the first close not before period.end",
+                [
+                    whole(),
+                    vec![a(7, 50), u(8, 51), c(9, 60, 40, 2, 1), bad(Bad::CutShort)],
+                ]
+                .concat(),
+                PERIOD,
+                (Pass, &[], 40),
+            ),
+            9,
+            Verdict::Broken(Some(7)),
         ),
         case(
             "a period of one instant",

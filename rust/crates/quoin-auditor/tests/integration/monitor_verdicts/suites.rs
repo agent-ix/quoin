@@ -460,6 +460,10 @@ prop_compose! {
     ) -> Made {
         let period = (start * 1_000, (start + length) * 1_000);
         let odd = |of: Mix| u8::from(is_odd && mix == of);
+        // Where a suite names two criteria, nothing shows which of them an
+        // unreadable run is about, nor whether an attestation names the right one.
+        let is_unknown = mix == Mix::Criterion && files == Files::RunUnreadable;
+        let attested = if is_unknown { Attested::No } else { attested };
         Made {
             record: Record {
                 criterion: criterion ^ odd(Mix::Criterion),

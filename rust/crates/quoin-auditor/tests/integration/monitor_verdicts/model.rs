@@ -3,8 +3,9 @@
 
 //! A reference model of the verdicts of monitoring sessions.
 //!
-//! It is written from the text of FR-280, FR-032 and FR-061 of
-//! spec-objects-security, not from the code, and it is kept as plain as the text.
+//! It follows the text of FR-280, FR-032 and FR-061 of spec-objects-security and
+//! is kept as plain as the text; `mod.rs` says which parts are older than any
+//! look at the code.
 //! It evaluates no monitor rule: the verdict of a window is an input.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -431,7 +432,7 @@ pub(crate) struct Record {
     /// A signed closing attestation that counts lists it.
     pub(crate) closed: bool,
     pub(crate) source: u8,
-    /// Which rule file it was judged with: its digest.
+    /// Which rule file it was judged with: its digest. Only the document says it.
     pub(crate) rule: u8,
 }
 
@@ -477,12 +478,11 @@ pub(crate) fn faults(suite: &[Record]) -> BTreeSet<Fault> {
             found.insert(Fault::NotAccepted);
         }
     }
-    let same =
-        |left: &Record, right: &Record| (left.source, left.rule) == (right.source, right.rule);
-    if suite
-        .windows(2)
-        .any(|pair| matches!(pair, [left, right] if !same(left, right)))
-    {
+    let sources: BTreeSet<u8> = suite.iter().map(|r| r.source).collect();
+    // Nobody can read the rule of a session without its document.
+    let with_document = suite.iter().filter(|r| r.files != Files::NoDocument);
+    let rules: BTreeSet<u8> = with_document.map(|r| r.rule).collect();
+    if sources.len() > 1 || rules.len() > 1 {
         found.insert(Fault::Mixed);
     }
     let counts = |r: &Record| {

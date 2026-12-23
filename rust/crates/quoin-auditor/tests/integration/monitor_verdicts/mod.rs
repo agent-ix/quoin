@@ -2,7 +2,16 @@
 // Copyright (C) 2026 Agent-IX
 
 //! The verdicts of monitoring sessions (FR-280, FR-032), compared with a model
-//! that was written from the requirement text alone, before the code was read.
+//! of the requirement text.
+//!
+//! The first commit holds the model and the hand cases as they were before the
+//! code was read. These parts came after it, also from the text, but by a person
+//! who then knew the code, so agreement on them says less: `model::stops`,
+//! `model::counting`, unreadable and missing runs, `Input::join`, `Input::limit`,
+//! and `Fault::Mixed`.
+//!
+//! The model uses only what the lines or the stored files show. A test that wants
+//! two answers for the same files can never pass.
 
 #![allow(
     clippy::panic,
@@ -25,10 +34,8 @@ mod suites;
 
 use std::collections::BTreeSet;
 
-use ix_trace_rs::trace;
-
+/// Checks the model, not the product, so it is evidence for no criterion.
 #[test]
-#[trace("FR-280-AC-2")]
 fn the_model_gives_the_session_worked_by_hand() {
     for case in cases::sessions() {
         let got = model::session(&case.input);
@@ -43,8 +50,8 @@ fn the_model_gives_the_session_worked_by_hand() {
     }
 }
 
+/// Checks the model, not the product, so it is evidence for no criterion.
 #[test]
-#[trace("FR-280-AC-25")]
 fn the_model_gives_the_state_worked_by_hand() {
     for case in cases::states() {
         let (name, clause) = (case.name, case.clause);

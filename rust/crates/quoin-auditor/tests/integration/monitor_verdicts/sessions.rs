@@ -391,9 +391,11 @@ proptest! {
         ..ProptestConfig::with_cases(CASES)
     })]
 
-    /// Without the inputs on which FR-280 was decided after this version.
+    /// Without the inputs on which FR-280 was decided after this version. The
+    /// assumption goes when PLAT-2567 is done: until then no test runs an input
+    /// that depends on two of the decisions.
     #[test]
-    #[trace("FR-280-AC-2", "FR-280-AC-4", "FR-280-AC-5", "FR-280-AC-6", "FR-280-AC-9")]
+    #[trace("FR-280-AC-4", "FR-280-AC-5", "FR-280-AC-6", "FR-280-AC-9")]
     fn a_session_reports_what_the_text_says(input in input()) {
         prop_assume!(model::session(&input).decided.is_empty());
         agrees(&input)?;
@@ -428,7 +430,7 @@ proptest! {
 }
 
 #[test]
-#[trace("FR-280-AC-2", "FR-280-AC-9", "FR-280-AC-10")]
+#[trace("FR-280-AC-9", "FR-280-AC-10")]
 fn a_session_reports_what_was_worked_by_hand() {
     for case in cases::sessions() {
         let found = run(&case.input).findings;
