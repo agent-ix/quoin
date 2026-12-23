@@ -87,3 +87,11 @@ In the summary, in the section `Monitoring sessions` of the audit, and in its fi
 | FR-292-AC-10 | A reading session follows another one, stands behind a hole and is closed by an attestation as FR-280 states for the other records. | Test |
 | FR-292-AC-11 | The run, the document and the outputs for every access and sink-write example are byte for byte those from before this requirement, apart from times. | Test |
 | FR-292-AC-12 | After sessions over readings with a marked name and a marked value, neither is in a file of the store or in an output. | Test |
+
+## Dependencies
+
+- **Upstream**: [FR-280](./FR-280-run-and-record-a-monitoring-session.md) owns the
+  session; [FR-061](ix://agent-ix/spec-objects-security/FR-061) and
+  [FR-067](ix://agent-ix/spec-objects-security/FR-067) of spec-objects-security own
+  the result document and the numbered reading event.
+- **Downstream**: [FR-032](./FR-032-evidence-auditor.md) reports the sessions.
