@@ -273,6 +273,7 @@ fn an_empty_model_from_dropped_declarations_is_qq_1022_in_every_compute() {
         bindings: Vec::new(),
         injections: None,
         mock_inspection_suites: None,
+        uninspected_tests: Vec::new(),
         host: quoin_evidence::qualify::HostObservations::default(),
     };
     let errors = [
@@ -314,6 +315,7 @@ fn the_direct_readers_of_the_model_refuse_on_a_dropped_declaration() {
         bindings: Vec::new(),
         injections: None,
         mock_inspection_suites: None,
+        uninspected_tests: Vec::new(),
         host: quoin_evidence::qualify::HostObservations::default(),
     };
     let computed = evidence::compute(&evidence_request)

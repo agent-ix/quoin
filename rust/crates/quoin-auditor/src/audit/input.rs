@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 
 use quoin_evidence::types::{
     Binding, FindingRecord, IndependenceAssessment, IndependencePolicy, MockInjection, RunRecord,
+    SuiteUninspected,
 };
 use quoin_quire_types::{CoverageMatrixRequirement, Obligation};
 use serde::Deserialize;
@@ -47,6 +48,10 @@ pub struct AuditInput {
     /// Suites with a current completed inspection, including clean inspections.
     #[serde(default)]
     pub mock_inspection_suites: Option<Vec<String>>,
+    /// The tests an inspected suite's newest inspection does not answer for. The
+    /// check is not evaluated for an obligation bound to one of them.
+    #[serde(default)]
+    pub uninspected_tests: Vec<SuiteUninspected>,
     /// Suites whose newest finding-shaped scan evaluated no rules (FR-034).
     ///
     /// Answered by the store rather than recomputed here, and answered as a

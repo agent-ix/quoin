@@ -35,8 +35,10 @@ quoin matrix --repo .
 quoin evidence audit --repo .
 ```
 
-The run records one synthetic passing result. The matrix shows
-`FR-001-AC-1` as `bound`.
+The run records one synthetic passing result. `inspect-mocks` finds its test in
+`tests/sensor_status.rs` and reports `tests inspected: 1 of 1`. The matrix shows
+`FR-001-AC-1` as `bound`. When the command reports a test as `NOT INSPECTED`,
+see [Inspect tests for mocks](../../how-to-inspect-tests-for-mocks.md).
 
 ## Prepare the change history
 

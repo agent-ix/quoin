@@ -11,7 +11,8 @@ root with the modules used by the project's specification.
 
 1. Review the requirements and their trace-linked results with
    `quoin matrix --repo .`. Review evidence findings with
-   `quoin evidence audit --repo .`.
+   `quoin evidence audit --repo .`. A check that is not evaluated is open; see
+   [Inspect tests for mocks](how-to-inspect-tests-for-mocks.md).
 2. Retain the [dependency scan results](how-to-record-dependency-scans.md),
    including the software bill of materials and any license-policy findings.
 3. [Write the change-assurance record](how-to-write-a-change-record.md) for the

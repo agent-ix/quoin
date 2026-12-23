@@ -24,7 +24,8 @@ use quoin_auditor::catalog::{
 use quoin_evidence::ids::{ObligationId, SuiteId, SymbolId};
 use quoin_evidence::types::{
     Binding, Finding as ScanFinding, FindingRecord, MUTATION_SCORE_METRIC, MockInjection, Outcome,
-    RunEntry, RunRecord, STORE_SCHEMA_VERSION, Survivor,
+    RunEntry, RunRecord, STORE_SCHEMA_VERSION, SuiteUninspected, Survivor, UninspectedReason,
+    UninspectedTest,
 };
 use quoin_finding_types::{AuditReport, Finding, Severity};
 use quoin_quire_types::Obligation;
@@ -167,6 +168,65 @@ fn a_passing_run_at_head_is_healthy_and_silent() {
     let out = report(&audited);
     assert!(out.findings.is_empty(), "{:?}", out.findings);
     assert_eq!(out.healthy, ["FR-9-AC-1"]);
+}
+
+/// A bound test that the inspection did not read leaves the check open for its
+/// obligation alone, and a long list is counted rather than printed.
+#[trace("FR-032-AC-39", "FR-032-AC-40")]
+#[test]
+fn a_test_that_was_not_inspected_leaves_its_obligation_not_evaluated() {
+    let names = ["u1", "u2", "u3", "u4", "u5", "u6", "u7"];
+    let unread = [&["read"][..], &names[..]].concat();
+    let mut audited = input(
+        vec![ob("FR-9-AC-1", "one"), ob("FR-9-AC-2", "two")],
+        vec![
+            bind("FR-9-AC-1", "unit", &unread),
+            bind("FR-9-AC-2", "unit", &["read"]),
+        ],
+        vec![run_of(
+            "unit",
+            None,
+            unread.iter().map(|name| pass(name)).collect(),
+        )],
+    );
+    let because = |reason: UninspectedReason| {
+        let tests = names.iter().map(|name| SymbolId::new(*name));
+        vec![SuiteUninspected {
+            suite: SuiteId::new("unit"),
+            tests: tests
+                .map(|symbol| UninspectedTest::new(&symbol, reason, None))
+                .collect(),
+        }]
+    };
+    // Bound tests were left out, so no caller calls the suite inspected; the
+    // tests the inspection does answer for are still answered.
+    audited.mock_inspection_suites = Some(Vec::new());
+    audited.uninspected_tests = because(UninspectedReason::NoTestFound);
+    let out = report(&audited);
+    assert_eq!(out.healthy, ["FR-9-AC-2"]);
+    assert_eq!(out.unevaluated.len(), 1);
+    let check = &out.unevaluated[0];
+    assert_eq!(check.obligation, "FR-9-AC-1");
+    assert_eq!(check.suites, ["unit"]);
+    let reason = &check.reason;
+    assert!(
+        reason.starts_with("tests of unit were not inspected for mocks: u1: no Rust"),
+        "{reason}"
+    );
+    assert!(reason.ends_with("; and 2 more."), "{reason}");
+
+    audited.uninspected_tests = because(UninspectedReason::NotStated);
+    let reason = &report(&audited).unevaluated[0].reason;
+    assert!(
+        reason.ends_with(" Run quoin evidence inspect-mocks --suite unit again."),
+        "{reason}"
+    );
+
+    // With no inspection of the suite at all, nothing is answered.
+    audited.uninspected_tests = Vec::new();
+    let out = report(&audited);
+    assert_eq!(out.healthy, [] as [&str; 0]);
+    assert_eq!(out.unevaluated.len(), 2);
 }
 
 /// A clean finding scan discharges its binding without becoming vacuous.
@@ -546,6 +606,26 @@ fn only_mocked_bindings_make_a_mocked_confirmation() {
         of_kind(&unrelated, "mocked-confirmation", "FR-9-AC-1").len(),
         0
     );
+}
+
+/// `stops` and `press::stops` are two results of one run: the stand-in of the
+/// first says nothing of the second, although the names join.
+#[trace("FR-032-AC-43", "FR-032-AC-15")]
+#[test]
+fn a_stand_in_of_one_result_is_not_reported_for_another() {
+    let build = |results: &[&str]| {
+        let entries = results.iter().map(|name| pass(name)).collect();
+        let mut audited = input(
+            vec![ob("FR-9-AC-1", "the parser SHALL reject malformed input")],
+            vec![bind("FR-9-AC-1", "unit", &["press::stops"])],
+            vec![run_of("unit", None, entries)],
+        );
+        audited.injections = Some(vec![injection("unit", "stops", &["fake_parser_reject"])]);
+        let report = report(&audited);
+        of_kind(&report, "mocked-confirmation", "FR-9-AC-1").len()
+    };
+    assert_eq!(build(&["press::stops", "stops"]), 0);
+    assert_eq!(build(&["press::stops"]), 1);
 }
 
 /// The auditor skips a check it cannot perform when the catalog is absent.

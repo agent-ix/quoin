@@ -25,8 +25,8 @@ use crate::store::codec::{canonical_bytes_of, decode};
 use crate::store::policy_analysis::{check_pair, is_policy_analysis};
 use crate::timestamp::{TimestampKey, parse_timestamp};
 use crate::types::{
-    FindingRecord, FuzzCrashEvidence, FuzzMetric, MockInspectionRecord, RunRecord,
-    STORE_SCHEMA_VERSION, SecurityTestEvidence, qualified_spec_reference,
+    FindingRecord, FuzzCrashEvidence, FuzzMetric, InspectedTests, MockInspectionRecord, RunRecord,
+    STORE_SCHEMA_VERSION, SecurityTestEvidence, UninspectedReason, qualified_spec_reference,
 };
 
 /// What the store orders records by: the caller's timestamp, then the file name.
@@ -440,20 +440,70 @@ impl StoredRecord for MockInspectionRecord {
                 ));
             }
             if let Some(path) = injection.path.as_deref() {
-                text(Self::LABEL, &format!("injections[{index}].path"), path)?;
-                if path.starts_with('/')
-                    || path.contains('\\')
-                    || path.split('/').any(|segment| segment == "..")
-                {
-                    return Err(invalid(
-                        Self::LABEL,
-                        format!("injections[{index}].path: must be a repository-relative path"),
-                    ));
-                }
+                repository_path(Self::LABEL, &format!("injections[{index}].path"), path)?;
             }
         }
-        Ok(())
+        self.tests.as_ref().map_or(Ok(()), inspected_tests)
     }
+}
+
+/// What a record may say about the tests it answers for: each test once, sorted,
+/// and only a reason that an inspection itself can have.
+#[implements("FR-032-AC-35")]
+fn inspected_tests(tests: &InspectedTests) -> Result<(), EvidenceError> {
+    let label = MockInspectionRecord::LABEL;
+    optional_text(label, "tests.run", tests.run.as_deref())?;
+    for (index, symbol) in tests.inspected.iter().enumerate() {
+        identity(label, &format!("tests.inspected[{index}]"), symbol.as_str())?;
+    }
+    for (index, test) in tests.not_inspected.iter().enumerate() {
+        let field = format!("tests.notInspected[{index}]");
+        identity(label, &format!("{field}.symbol"), test.symbol.as_str())?;
+        if test.reason.is_outdated() {
+            return Err(invalid(
+                label,
+                format!("{field}.reason: only a reader of an older record gives this reason"),
+            ));
+        }
+        if let Some(path) = test.path.as_deref() {
+            let field = format!("{field}.path");
+            match test.reason {
+                // As the result recorded it, when it matches no file.
+                UninspectedReason::LanguageNotRead
+                | UninspectedReason::FileNotRead
+                | UninspectedReason::PathOutsideRepository => text(label, &field, path)?,
+                _ => repository_path(label, &field, path)?,
+            }
+        }
+        if tests.inspected.binary_search(&test.symbol).is_ok() {
+            return Err(invalid(
+                label,
+                format!("{field}.symbol: is also in tests.inspected"),
+            ));
+        }
+    }
+    let not_inspected = tests.not_inspected.iter().map(|test| &test.symbol);
+    if !tests.inspected.is_sorted_by(|a, b| a < b) || !not_inspected.is_sorted_by(|a, b| a < b) {
+        return Err(invalid(
+            label,
+            "tests: each list must be sorted and name a test once",
+        ));
+    }
+    Ok(())
+}
+
+fn repository_path(label: &'static str, field: &str, path: &str) -> Result<(), EvidenceError> {
+    text(label, field, path)?;
+    if path.starts_with('/')
+        || path.contains('\\')
+        || path.split('/').any(|segment| segment == "..")
+    {
+        return Err(invalid(
+            label,
+            format!("{field}: must be a repository-relative path"),
+        ));
+    }
+    Ok(())
 }
 
 fn invalid(label: &'static str, detail: impl Into<String>) -> EvidenceError {

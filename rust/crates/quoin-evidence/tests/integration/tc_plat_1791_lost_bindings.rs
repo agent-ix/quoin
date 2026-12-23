@@ -457,6 +457,7 @@ fn scan_and_mock_inspection_rewrites_with_different_content_are_refused() {
         tool: tool.to_owned(),
         timestamp: "2026-11-22T00:00:00Z".to_owned(),
         injections: Vec::new(),
+        tests: None,
     };
     write_mock_inspection(&mut store, &inspection("inspector 1.0.0")).unwrap();
     let error = write_mock_inspection(&mut store, &inspection("inspector 2.0.0")).unwrap_err();

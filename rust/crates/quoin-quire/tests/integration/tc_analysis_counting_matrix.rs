@@ -266,6 +266,7 @@ fn count(
         bindings,
         injections: Some(Vec::new()),
         mock_inspection_suites: Some(suites.into_iter().collect()),
+        uninspected_tests: Vec::new(),
         host,
     })
     .unwrap()
@@ -356,6 +357,7 @@ fn healthy_audit_alone_does_not_supply_a_positive_analysis_decision() {
         runs: recorded.runs().into_iter().map(|run| run.record).collect(),
         injections: Some(Vec::new()),
         mock_inspection_suites: Some(vec!["analysis-suite".to_owned()]),
+        uninspected_tests: Vec::new(),
         ..quoin_auditor::AuditInput::default()
     })
     .unwrap();

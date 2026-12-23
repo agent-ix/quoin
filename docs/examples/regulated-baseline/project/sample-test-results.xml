@@ -1,5 +1,5 @@
 <testsuite name="example-checks">
-  <testcase name="matrix-shows-coverage">
+  <testcase name="matrix_shows_coverage">
     <properties>
       <property name="trace" value="FR-001-AC-1"/>
     </properties>

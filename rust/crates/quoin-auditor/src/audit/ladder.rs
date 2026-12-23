@@ -14,21 +14,19 @@
 //! readable in one screen of [`run`] and no rung can silently fall through
 //! into the next one's data.
 
-use std::collections::BTreeSet;
-
 use ix_trace_rs::implements;
 use quoin_combinatorial::js;
 use quoin_combinatorial::{
     Configuration, DimensionName, DimensionValue, parse_space, tway_coverage,
 };
 use quoin_evidence::types::{Binding, IndependenceStatus, Outcome, RunRecord};
-use quoin_finding_types::{Finding, FindingKind, Severity, UnevaluatedCheck};
+use quoin_finding_types::{Finding, FindingKind, Severity};
 use quoin_quire_types::Obligation;
 
 use super::class::{SOURCE_PROFILE, independence_finding, with_class};
 use super::input::AuditInput;
 use super::method::{method_conformance, unknown_method_finding};
-use super::mocks::{mocked_bindings, mocked_finding};
+use super::mocks::{mocked_bindings, mocked_finding, uninspected};
 use super::scores::{
     FloorSource, floor_for, multiplicity_finding, mutation_finding, surviving_mutant_findings,
 };
@@ -74,10 +72,15 @@ pub(super) fn run(
     }
 
     // ── Mocked confirmation (#204) ──
-    if let Some(check) = uninspected_suites(indexed, obligation, bindings) {
+    if let Some(check) = uninspected(indexed, obligation, bindings) {
         pass.unevaluated.push(check);
     }
-    let mocked = mocked_bindings(obligation, bindings, indexed.injections);
+    let mocked = mocked_bindings(
+        obligation,
+        bindings,
+        indexed.injections,
+        &indexed.runs_by_suite,
+    );
     // Reported only when EVERY binding is mocked. One suite standing in a
     // dependency while another exercises the real path is ordinary test design.
     if !mocked.is_empty()
@@ -233,48 +236,6 @@ fn undischarged(indexed: &Indexed<'_>, obligation: &Obligation) -> Finding {
         Severity::medium(),
         summary,
     )
-}
-
-/// Run-backed suites with no current mock inspection.
-///
-/// An absent inspection means "nobody looked", never "nothing was mocked", so
-/// the result is recorded under `unevaluated` rather than granting a clean
-/// bill (#204).
-fn uninspected_suites(
-    indexed: &Indexed<'_>,
-    obligation: &Obligation,
-    bindings: &[&Binding],
-) -> Option<UnevaluatedCheck> {
-    let mut uninspected: Vec<&str> = bindings
-        .iter()
-        // Finding-shaped scans do not execute test source and therefore cannot
-        // inject the behavior under verification.
-        .filter(|binding| indexed.runs_by_suite.contains_key(binding.suite.as_str()))
-        .map(|binding| binding.suite.as_str())
-        .filter(|suite| !indexed.inspected_suites.iter().any(|seen| seen == suite))
-        .collect::<BTreeSet<&str>>()
-        .into_iter()
-        .collect();
-    if uninspected.is_empty() {
-        return None;
-    }
-    uninspected.sort_by(|left, right| js::compare(left, right));
-    Some(UnevaluatedCheck {
-        check: UnevaluatedCheck::MOCKED_CONFIRMATION.to_owned(),
-        obligation: obligation.id.clone(),
-        suites: uninspected
-            .iter()
-            .map(|suite| (*suite).to_owned())
-            .collect(),
-        reason: format!(
-            "no current mock inspection exists for {suites}. Run quoin evidence \
-             inspect-mocks for each suite.",
-            suites = uninspected.join(", ")
-        ),
-        // The auditor writes exactly the four members it declares; the map is
-        // `quoin-finding-types`' passthrough for a member added upstream.
-        other: quoin_finding_types::OtherMembers::new(),
-    })
 }
 
 /// ── Finding-shaped vacuity ──

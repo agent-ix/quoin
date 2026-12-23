@@ -45,8 +45,8 @@ use crate::error::EvidenceError;
 
 /// Where the evidence store reads and writes.
 ///
-/// Every method takes a store-root-relative, `/`-separated path except the two
-/// `source_*` members, which take repository-relative ones.
+/// Every method takes a store-root-relative, `/`-separated path except the
+/// `source_*` members and `has_file`, which take repository-relative ones.
 pub trait EvidenceSource {
     /// The text at a store path, or `None` when nothing is there.
     ///
@@ -116,8 +116,8 @@ pub trait EvidenceSource {
     /// [`EvidenceError::StoreIo`] when the lock cannot be taken.
     fn lock_store(&mut self) -> Result<StoreLock, EvidenceError>;
 
-    /// Every inspectable source file in the repository, repository-relative and
-    /// sorted.
+    /// Every source file in the repository, repository-relative and sorted, in
+    /// the languages the inspection reads and in those it does not.
     ///
     /// # Errors
     ///
@@ -130,6 +130,39 @@ pub trait EvidenceSource {
     ///
     /// [`EvidenceError::StoreIo`] when the file cannot be read.
     fn source_text(&self, path: &str) -> Result<String, EvidenceError>;
+
+    /// The text of one repository source file, with each byte sequence that is
+    /// not UTF-8 replaced: enough to look a name up in a file that nothing
+    /// parses, whatever its encoding.
+    ///
+    /// # Errors
+    ///
+    /// [`EvidenceError::StoreIo`] when the file cannot be read.
+    fn source_text_lossy(&self, path: &str) -> Result<String, EvidenceError> {
+        self.source_text(path)
+    }
+
+    /// Whether the repository holds a file of this name, letter for letter, in
+    /// any folder.
+    fn has_file(&self, _path: &str) -> bool {
+        false
+    }
+
+    /// Every folder that holds a package manifest, folders that
+    /// [`EvidenceSource::source_files`] leaves out included, but never those of
+    /// installed packages or build output.
+    ///
+    /// # Errors
+    ///
+    /// [`EvidenceError::StoreIo`] when the walk cannot complete.
+    fn package_folders(&self) -> Result<Vec<String>, EvidenceError> {
+        Ok(Vec::new())
+    }
+
+    /// The repository path of an absolute path, or `None` outside of it.
+    fn path_in_repository(&self, _absolute: &str) -> Option<String> {
+        None
+    }
 }
 
 /// The writer lock of a store; released when dropped.
@@ -163,11 +196,73 @@ fn is_json(name: &str) -> bool {
         .is_some_and(|extension| extension == "json")
 }
 
-/// Source extensions the mock inspection reads.
-const SOURCE_EXTENSIONS: &[&str] = &["rs", "py", "ts", "tsx", "js", "jsx"];
+/// Source extensions the mock inspection walks. It reads test functions in the
+/// first two lines; in the others it looks up the name of a result whose tool
+/// and file say nothing. For such a result, a test in a language that is missing
+/// here can be taken for a test of the same name in a file that is read. Shell
+/// scripts run tests and define none.
+const SOURCE_EXTENSIONS: &[&str] = &[
+    "rs", "py", //
+    "ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs", //
+    "c", "h", "cu", "pyx", "c++", "h++", "cc", "cpp", "cxx", "hh", "hpp", "hxx", "inl", "ipp",
+    "ino", "m", "mm", //
+    "go", "java", "kt", "kts", "scala", "groovy", "cs", "fs", "vb", "swift", "dart", "zig", //
+    "rb", "php", "pl", "t", "lua", "r", "jl", "ex", "exs", "erl", "hs", "ml", "clj",
+    "lean", //
+    "bats", "adb", "ads", "f90", "pas", "robot", "feature", "sv", "v", "vhd", //
+    "vue", "svelte", "cmake",
+];
+
+/// Build files, which hold the names of the tests that a build system runs.
+const BUILD_FILES: &[&str] = &["CMakeLists.txt", "meson.build"];
+
+/// Files that make a folder a package, and so one a test runner starts in.
+const PACKAGE_MANIFESTS: &[&str] = &[
+    "Cargo.toml",
+    "package.json",
+    "pyproject.toml",
+    "setup.py",
+    "setup.cfg",
+    "pytest.ini",
+    "tox.ini",
+];
+
+/// Whether a path is source in a language the mock inspection walks.
+pub(crate) fn is_source(path: &str) -> bool {
+    let name = path.rsplit_once('/').map_or(path, |(_, name)| name);
+    let extension = name.rsplit_once('.').map(|(_, extension)| extension);
+    // `press_test.C` is C++; case only decides whether a file is read.
+    let extension = extension.map(str::to_ascii_lowercase);
+    BUILD_FILES.contains(&name)
+        || extension.is_some_and(|extension| SOURCE_EXTENSIONS.contains(&extension.as_str()))
+}
+
+fn is_manifest(name: &str) -> bool {
+    PACKAGE_MANIFESTS.contains(&name)
+}
+
+/// Whether a folder holds installed packages or build output.
+fn is_generated(folder: &str) -> bool {
+    EXCLUDED_DIRECTORIES.contains(&folder) && !matches!(folder, "spec" | "vendor")
+}
+
+/// The folders on a path, outermost first.
+fn folders_of(path: &str) -> impl Iterator<Item = &str> {
+    path.rsplit_once('/')
+        .into_iter()
+        .flat_map(|(folders, _)| folders.split('/'))
+}
 
 /// Directories the mock-injection walk never descends into.
-const EXCLUDED_DIRECTORIES: &[&str] = &[".git", "dist", "node_modules", "spec", "target", "vendor"];
+const EXCLUDED_DIRECTORIES: &[&str] = &[
+    ".git",
+    "dist",
+    "node_modules",
+    "site-packages",
+    "spec",
+    "target",
+    "vendor",
+];
 
 impl DiskEvidence {
     /// Open the store of a repository.
@@ -267,6 +362,39 @@ impl DiskEvidence {
         Ok(names)
     }
 
+    fn source_path(&self, path: &str) -> PathBuf {
+        let mut resolved = self.repo.clone();
+        for segment in path.split('/').filter(|segment| !segment.is_empty()) {
+            resolved.push(segment);
+        }
+        resolved
+    }
+
+    fn source_bytes(&self, path: &str) -> Result<Vec<u8>, EvidenceError> {
+        std::fs::read(self.source_path(path)).map_err(io("read", path))
+    }
+
+    fn walk_packages(&self, directory: &Path, out: &mut Vec<String>) -> Result<(), EvidenceError> {
+        let Ok(read) = std::fs::read_dir(directory) else {
+            return Ok(());
+        };
+        let mut is_package = false;
+        for entry in read {
+            let entry = entry.map_err(io("list", &directory.to_string_lossy()))?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let is_folder = entry.file_type().is_ok_and(|kind| kind.is_dir());
+            let path = entry.path();
+            if is_folder && !is_generated(&name) && path != self.root {
+                self.walk_packages(&path, out)?;
+            }
+            is_package |= !is_folder && is_manifest(&name);
+        }
+        if is_package && let Ok(relative) = directory.strip_prefix(&self.repo) {
+            out.push(relative.to_string_lossy().replace('\\', "/"));
+        }
+        Ok(())
+    }
+
     fn walk_sources(&self, directory: &Path, out: &mut Vec<String>) -> Result<(), EvidenceError> {
         let Ok(read) = std::fs::read_dir(directory) else {
             return Ok(());
@@ -284,10 +412,7 @@ impl DiskEvidence {
                 }
                 self.walk_sources(&path, out)?;
             } else if file_type.is_file()
-                && path
-                    .extension()
-                    .and_then(|extension| extension.to_str())
-                    .is_some_and(|extension| SOURCE_EXTENSIONS.contains(&extension))
+                && is_source(&name)
                 && let Ok(relative) = path.strip_prefix(&self.repo)
             {
                 out.push(relative.to_string_lossy().replace('\\', "/"));
@@ -411,13 +536,37 @@ impl EvidenceSource for DiskEvidence {
         Ok(out)
     }
 
+    fn has_file(&self, path: &str) -> bool {
+        let resolved = self.source_path(path);
+        // Some file systems find `a.PY` under `a.py`.
+        let named = std::fs::canonicalize(&resolved).ok();
+        let is_named = named.is_some_and(|named| named.file_name() == resolved.file_name());
+        resolved.is_file() && is_named
+    }
+
+    fn package_folders(&self) -> Result<Vec<String>, EvidenceError> {
+        let mut out = Vec::new();
+        self.walk_packages(&self.repo, &mut out)?;
+        out.sort();
+        Ok(out)
+    }
+
+    fn path_in_repository(&self, absolute: &str) -> Option<String> {
+        let roots = [std::path::absolute(&self.repo), self.repo.canonicalize()];
+        let inside = roots.iter().flatten().find_map(|root| {
+            let inside = Path::new(absolute).strip_prefix(root).ok()?;
+            Some(inside.to_string_lossy().replace('\\', "/"))
+        });
+        inside.filter(|inside| !inside.is_empty())
+    }
+
+    fn source_text_lossy(&self, path: &str) -> Result<String, EvidenceError> {
+        let bytes = self.source_bytes(path)?;
+        Ok(String::from_utf8_lossy(&bytes).into_owned())
+    }
+
     fn source_text(&self, path: &str) -> Result<String, EvidenceError> {
-        let mut resolved = self.repo.clone();
-        for segment in path.split('/').filter(|segment| !segment.is_empty()) {
-            resolved.push(segment);
-        }
-        let bytes = std::fs::read(&resolved).map_err(io("read", path))?;
-        String::from_utf8(bytes).map_err(|error| EvidenceError::StoreIo {
+        String::from_utf8(self.source_bytes(path)?).map_err(|error| EvidenceError::StoreIo {
             operation: "read",
             path: path.to_owned(),
             detail: format!("source content is not valid UTF-8: {error}"),
@@ -546,7 +695,23 @@ impl EvidenceSource for MemoryEvidence {
     }
 
     fn source_files(&self) -> Result<Vec<String>, EvidenceError> {
-        Ok(self.sources.keys().cloned().collect())
+        let files = self.sources.keys().filter(|path| {
+            is_source(path) && !folders_of(path).any(|name| EXCLUDED_DIRECTORIES.contains(&name))
+        });
+        Ok(files.cloned().collect())
+    }
+
+    fn has_file(&self, path: &str) -> bool {
+        self.sources.contains_key(path)
+    }
+
+    fn package_folders(&self) -> Result<Vec<String>, EvidenceError> {
+        let folders = self.sources.keys().filter_map(|path| {
+            let (folder, name) = path.rsplit_once('/').unwrap_or(("", path));
+            (is_manifest(name) && !folders_of(path).any(is_generated)).then(|| folder.to_owned())
+        });
+        let folders: std::collections::BTreeSet<String> = folders.collect();
+        Ok(folders.into_iter().collect())
     }
 
     fn source_text(&self, path: &str) -> Result<String, EvidenceError> {
