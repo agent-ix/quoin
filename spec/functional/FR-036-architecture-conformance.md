@@ -69,6 +69,23 @@ exactly backwards.
 
 Audit-script output names no producer, so the adapter reports no tool identity and a scan is accepted under whichever claimed tool the suite declares; the tool-identity check still binds scanners that do name themselves.
 
+### What a line of the output is
+
+Colour codes, surrounding spaces and a leading list mark (`*`, `-` or `•`) are not part of a line. Then each line is
+one of these:
+
+- **A result:** `<name>: <verdict>`, optionally followed by a reason. The name is any text, spaces and `/` included,
+  up to the first verdict. `OK` is a rule that passed. `FAIL`, `FAILED`, `FAILURE`, `ERROR` and `BROKEN` are a rule
+  that failed, in lower case only where the word ends the line or punctuation follows it.
+- **A failure without a name:** any other line that states a failure: one of those words in capitals or `VIOLATION`,
+  `not ok` or `error` at its start, a cross mark, or the `***` line of `make`. It is kept as a finding
+  `unclassified` with the line as its message. A count of zero states no failure. Nor does a total that is no higher
+  than the failures read.
+- **No result:** every other line with a letter or digit, such as a heading. Such lines are counted, and the count and
+  the first of them are named in the answer of `evidence record`. A line without a letter or digit is ignored.
+
+A last line that breaks off inside its verdict is refused: the output was cut.
+
 Output carrying no recognised line is rejected outright. No audit ran, and recording it would
 manufacture conformance evidence from a file that proves nothing.
 
@@ -129,6 +146,8 @@ behind a dynamic expression.
 | FR-036-AC-7 | No workspace crate depends on `quoin-cli`: the CLI is a leaf and the engine crates load without it. | Test |
 | FR-036-AC-8 | The executables quoin's production code starts are limited to its fixed dependencies (`git`, `gh`, `ix-flow`, `node`, `engineering-assurance`, `quoin`, `quoin-selftest-runner`, and `/bin/sh`), `fsl` for `quoin evidence monitor` only, the operator's own `$EDITOR` (`config edit`), the command the operator gives `quoin observe`, and tool paths explicitly supplied through configured runtime/capability inputs; build scripts and the developer tools `quoin-suite-trace` and `quoin-workflow-check` are not part of the engine. A start of `fsl` in any other source file fails the check. | Test |
 | FR-036-AC-9 | A scan recorded under any tool the adapter claims, with or without `--adapter audit-script`, is accepted and written as a scan. | Test |
+| FR-036-AC-10 | A failing line whose name holds a space or `/`, one with a leading list mark, one with colour codes and one that says `FAILED` each become the same finding as the plain `FAIL` line. A line that states a failure without the form `<name>: <verdict>` becomes a finding `unclassified`. | Test |
+| FR-036-AC-11 | Lines that state no result are counted and the first is named in `unrepresented`; output whose last line breaks off inside its verdict is refused with the number of that line. | Test |
 
 ## Constraints
 

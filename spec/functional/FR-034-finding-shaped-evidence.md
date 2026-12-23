@@ -41,6 +41,23 @@ one: `cargo audit --json` emits `vulnerabilities.found: false` beside the adviso
 whose `runs` array is **empty** is rejected — that file proves nothing executed, and recording it
 would manufacture the exact evidence this record type exists to distinguish.
 
+### Nothing is left out in silence
+
+A scan with findings that is stored without them reads exactly like a clean one. So every scan reader SHALL use
+every row of its input, or refuse the input, or name what it did not use:
+
+- A row that can be read but not named is a finding with the rule id `unclassified`. It keeps every other fact the
+  row states.
+- A row that cannot be read refuses the report.
+- Text that states no result, such as a notification of a run that succeeded, is named in `unrepresented` of the
+  `evidence record` answer, with its state and a reason. The human answer prints it as `not transcribed`. Nothing
+  that states a failure of the scanned code goes there.
+
+A report also says things about its own run. A report that says that its run failed, that it found more than it
+lists, or that its results are in another file SHALL be refused, with the statement of the tool in the message. A
+refused scan writes nothing, so it discharges nothing. The refusal holds also when the failed report lists results:
+a stored scan discharges its binding whatever its findings are, and nobody knows what a failed run did not reach.
+
 ### Vacuity means something different here
 
 For a run, vacuity is *every bound symbol skipped*. For a scan there are no symbols, so that
@@ -100,11 +117,11 @@ The cargo-audit adapter is verified against output captured with `cargo audit --
 | FR-034-AC-1 | A SARIF run with an empty `results` array is read as a scan that executed, reporting the tool and how many rules it evaluated. | Test |
 | FR-034-AC-2 | A SARIF log whose `runs` array is empty is **rejected** — it proves no scan executed. | Test |
 | FR-034-AC-3 | The SARIF adapter reads rule id, level, message and first location. | Test |
-| FR-034-AC-4 | The nested `rule.id` form is accepted; a result naming no rule at all is skipped. | Test |
+| FR-034-AC-4 | The rule of a SARIF result is its `ruleId`, else `rule.id`, else the rule that `ruleIndex` or `rule.index` names in the rules of the driver or, through `rule.toolComponent`, of an extension. A result whose rule stays unknown is kept as `unclassified`, with its level, message and location. A result that is no object, or whose `ruleId`, `ruleIndex` or `rule` has a wrong type, is refused with its position. | Test |
 | FR-034-AC-5 | Malformed SARIF and a log with no `runs` array are rejected. | Test |
 | FR-034-AC-6 | The cargo-audit adapter parses `cargo audit --json` output, reading the advisory-database size as the rule count. | Test |
 | FR-034-AC-7 | Each cargo-audit warning kind is kept as its own severity rather than flattened. | Test |
-| FR-034-AC-8 | Malformed input and output that is not cargo-audit's are rejected; an advisory with no id is skipped. | Test |
+| FR-034-AC-8 | Malformed input and output that is not cargo-audit's are rejected. An entry with no advisory id, such as a `yanked` warning, is kept as `unclassified` with its kind as severity and its package. An entry that is no object is refused. | Test |
 | FR-034-AC-9 | A clean scan discharges its binding: the obligation is neither `undischarged` nor `vacuous-evidence`. | Test |
 | FR-034-AC-10 | A scan that evaluated **no rules** is reported `vacuous-evidence` at `high`. | Test |
 | FR-034-AC-11 | When the tool reports no rule count the vacuity check stays silent. | Test |
@@ -124,6 +141,12 @@ The cargo-audit adapter is verified against output captured with `cargo audit --
 | FR-034-AC-25 | A cargo-deny summary counting more errors and warnings than the diagnostics read is refused, so a failed run printed under `--log-level off` is not a clean scan. | Test |
 | FR-034-AC-26 | A cargo-deny summary must name at least one check, appear once and last, and the checks it names are recorded as the ruleset; a diagnostic with no id is kept as `unclassified`. | Test |
 | FR-034-AC-27 | A `FindingRecord` written with an `evaluated` list keeps it on read and gc, and one written without it reads back without the field and with no claim of coverage. | Test |
+| FR-034-AC-28 | A SARIF run is refused, and nothing is written, when an invocation states `executionSuccessful: false`, with or without results; when `results` is absent or null; and when `externalPropertyFileReferences` names results or invocations, or `inlineExternalProperties` holds results. The message quotes what the report states. | Test |
+| FR-034-AC-29 | A cargo-audit report is refused when `vulnerabilities` states more than its `list` holds, by `found` or by `count`, when `list` is absent, and when a `warnings` kind holds no list. | Test |
+| FR-034-AC-30 | An error or warning notification of a SARIF run that succeeded is named in `unrepresented` with its level and text, in the human answer and in `--json`, and the scan is recorded. | Test |
+| FR-034-AC-31 | A cargo-deny diagnostic without `fields`, and a summary whose error or warning count cannot be read, are refused; a line of another type is named in `unrepresented`. | Test |
+| FR-034-AC-32 | An OSV-Scanner run that ended with status 1, which says that it found something, is refused when its report lists no vulnerability. | Test |
+| FR-034-AC-33 | `rulesEvaluated` of a SARIF run counts the rules that the extensions declare as well as those of the driver. | Test |
 
 ### An optional list of what the scan evaluated
 
