@@ -381,7 +381,13 @@ text had no time and no subject, and an old record kept its claim after a later 
 the same control said `unavailable`. `observation.rs` compares the records of one control,
 service, environment and subject, and every line about the state of a control names all
 four and the time (FR-060-AC-18 to AC-28). A record that says it was observed after it was
-pulled has a wrong time and is left out of this comparison (FR-060-AC-32).
+pulled has a wrong time, so it makes no claim and replaces no other record (FR-060-AC-32).
+Only a newer record with confirmed raw evidence replaces an outage, an unknown state or a
+failed exercise (FR-060-AC-34).
+
+`operational.ts:174-230` let an exercise discharge an obligation that was completed after the
+record was pulled. `discharge.rs` refuses it with a reason, after all retained checks
+(FR-060-AC-33).
 
 ### §11.11 — the summary and the portfolio name operational records
 

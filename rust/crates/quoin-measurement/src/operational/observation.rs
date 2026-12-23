@@ -6,6 +6,10 @@
 //! record alone, so a claim outlived a later record of the same control that
 //! said the control had stopped. Here the records of one control in one place
 //! are compared before one of them makes a claim (FR-060).
+//!
+//! Doubt about a record never supports a claim and never removes a warning. So
+//! a warning ends only with a newer record that is confirmed, and a warning
+//! that is in doubt itself still stops older claims.
 
 use std::collections::BTreeMap;
 
@@ -37,7 +41,7 @@ const NAMES: [&str; 5] = [
 /// clocks of two systems can differ by this much.
 const CLOCK_TOLERANCE_MILLIS: i64 = 5 * 60 * 1000;
 
-/// Every record that can be compared with others.
+/// Every record that has something to say about others.
 pub(super) struct Observations<'a> {
     /// The records of each place.
     places: BTreeMap<Place<'a>, Vec<Observation<'a>>>,
@@ -50,7 +54,22 @@ pub(super) struct Observations<'a> {
 #[derive(Clone, Copy)]
 struct Observation<'a> {
     at: i64,
+    /// Whether no time of the record is wrong.
+    possible: bool,
+    /// Whether another record replaces this one.
+    replaced: bool,
     checked: &'a CheckedOperationalRecord,
+}
+
+impl Observation<'_> {
+    fn shape(&self) -> OperationalRecordShape {
+        self.checked.record().record_shape()
+    }
+
+    /// Whether the record says that something is wrong with the control.
+    fn warns(&self) -> bool {
+        !affirms(self.checked.record())
+    }
 }
 
 /// What the other records leave of the claim of one record.
@@ -69,14 +88,24 @@ impl<'a> Observations<'a> {
         let mut places: BTreeMap<Place<'a>, Vec<Observation<'a>>> = BTreeMap::new();
         for &checked in records {
             let record = checked.record();
-            if incomparable(record).is_some() {
+            let possible = wrong_time(record).is_none();
+            if no_place_or_time(record).is_some() || (!possible && affirms(record)) {
                 continue;
             }
             if let Some(at) = instant(happened_at(record)) {
-                places
-                    .entry(place(record))
-                    .or_default()
-                    .push(Observation { at, checked });
+                places.entry(place(record)).or_default().push(Observation {
+                    at,
+                    possible,
+                    replaced: false,
+                    checked,
+                });
+            }
+        }
+        for peers in places.values_mut() {
+            let all = peers.as_slice();
+            let replaced: Vec<bool> = all.iter().map(|own| is_replaced(own, all)).collect();
+            for (own, replaced) in peers.iter_mut().zip(replaced) {
+                own.replaced = replaced;
             }
         }
         let mut alike: BTreeMap<[String; 5], Vec<Place<'a>>> = BTreeMap::new();
@@ -90,16 +119,15 @@ impl<'a> Observations<'a> {
         self.places.get(place).map_or_default(Vec::as_slice)
     }
 
-    /// Whether no record of the same shape and place is newer, or ended the
-    /// clock that this one left open. A record that cannot be compared is
-    /// current too: nothing else speaks for it.
+    /// Whether no other record replaces this one. A record in doubt is current
+    /// too, until the store has a right one.
     pub(super) fn is_current(&self, record: &OperationalEvidenceRecord) -> bool {
         let peers = self.at(&place(record));
-        let newest = newest_of(peers, record.record_shape());
-        incomparable(record).is_some()
-            || newest
+        doubt(record).is_some()
+            || peers
                 .iter()
-                .any(|peer| std::ptr::eq(peer.checked.record(), record))
+                .find(|peer| std::ptr::eq(peer.checked.record(), record))
+                .is_none_or(|own| !own.replaced)
     }
 
     /// One line for each current record whose place is spelled almost like the
@@ -135,7 +163,9 @@ impl<'a> Observations<'a> {
         "FR-060-AC-23",
         "FR-060-AC-25",
         "FR-060-AC-26",
-        "FR-060-AC-27"
+        "FR-060-AC-27",
+        "FR-060-AC-32",
+        "FR-060-AC-34"
     )]
     pub(super) fn standing(&self, checked: &CheckedOperationalRecord) -> Standing {
         let record = checked.record();
@@ -150,56 +180,62 @@ impl<'a> Observations<'a> {
             return Standing::Stopped("it cannot be compared with the other records".to_owned());
         };
 
-        let newest = newest_of(peers, record.record_shape());
         // An exercise needs its control, but not the other way round: a failed
         // exercise does not show that the control is not there.
-        let capabilities = match record {
-            OperationalEvidenceRecord::StandingCapability(_) => Vec::new(),
+        let against = newest_warning(peers, own.shape(), own.at).or_else(|| match record {
+            OperationalEvidenceRecord::StandingCapability(_) => None,
             OperationalEvidenceRecord::Exercise(_) => {
-                newest_of(peers, OperationalRecordShape::StandingCapability)
+                newest_warning(peers, OperationalRecordShape::StandingCapability, own.at)
             }
-        };
-        let against = newest
-            .iter()
-            .chain(&capabilities)
-            .find(|peer| peer.at >= own.at && !affirms(peer.checked.record()));
+        });
         if let Some(against) = against {
-            return Standing::Stopped(stated(against.checked));
+            return Standing::Stopped(stated(against));
         }
 
-        let Some(first) = newest.first().filter(|peer| peer.at > own.at) else {
+        // Nothing warns, so these are the newest records of the shape.
+        let mut newer = peers.iter().filter(|peer| {
+            peer.shape() == own.shape() && peer.at > own.at && !peer.warns() && !peer.replaced
+        });
+        let Some(first) = newer.next() else {
             return Standing::Claims;
         };
-        let confirmed = newest
-            .iter()
+        let confirmed = std::iter::once(first)
+            .chain(newer)
             .find(|peer| peer.checked.raw_evidence_confirmed());
         match confirmed {
             Some(newer) => {
                 Standing::History(format!("{}, is newer", named(newer.checked.record())))
             }
-            None => Standing::Stopped(stated(first.checked)),
+            None => Standing::Stopped(stated(first)),
         }
     }
 }
 
-/// The records of `shape` with the newest time among `peers`, without those
-/// whose open clock another of them ended.
-fn newest_of<'a>(peers: &[Observation<'a>], shape: OperationalRecordShape) -> Vec<Observation<'a>> {
-    let of_shape = || {
-        peers
-            .iter()
-            .filter(|peer| peer.checked.record().record_shape() == shape)
-    };
-    let last = of_shape().map(|peer| peer.at).max();
-    let newest: Vec<Observation<'a>> = of_shape()
-        .filter(|peer| Some(peer.at) == last)
-        .copied()
-        .collect();
-    newest
+/// Whether a record among `peers` replaces `own`: it is newer, or it ended the
+/// clock that `own` left open. Only a confirmed record replaces a warning.
+#[implements("FR-060-AC-34")]
+fn is_replaced(own: &Observation<'_>, peers: &[Observation<'_>]) -> bool {
+    peers.iter().any(|by| {
+        by.shape() == own.shape()
+            && by.possible
+            && (!own.warns() || by.checked.raw_evidence_confirmed())
+            && (by.at > own.at || ended_clock(own, by))
+    })
+}
+
+/// The newest warning of `shape` that no record replaced, if it is not older
+/// than `since`. The first one, if several have the same time.
+fn newest_warning<'b, 'a>(
+    peers: &'b [Observation<'a>],
+    shape: OperationalRecordShape,
+    since: i64,
+) -> Option<&'b Observation<'a>> {
+    peers
         .iter()
-        .filter(|peer| !newest.iter().any(|other| ended_clock(peer, other)))
-        .copied()
-        .collect()
+        .rev()
+        .filter(|peer| peer.shape() == shape && peer.at >= since)
+        .filter(|peer| peer.warns() && !peer.replaced)
+        .max_by_key(|peer| peer.at)
 }
 
 /// Whether `later` says the same as `open` and also how its clock ended. Both
@@ -286,29 +322,55 @@ pub(super) fn happened_at(record: &OperationalEvidenceRecord) -> &WireInstant {
     }
 }
 
-/// Why the record cannot say what it is about, or when. Such a record makes no
-/// claim and says nothing about the claims of others.
-///
-/// Intake refuses an empty subject and a time that cannot be read, but the typed
-/// record can hold them. It accepts a time after the pull.
-#[implements("FR-060-AC-24", "FR-060-AC-32")]
-pub(super) fn incomparable(record: &OperationalEvidenceRecord) -> Option<String> {
+/// When the clock of an exercise ended. The validation of a record compares
+/// this time only with the start and the deadline of the clock.
+fn clock_ended_at(record: &OperationalEvidenceRecord) -> Option<&WireInstant> {
+    let OperationalEvidenceRecord::Exercise(record) = record else {
+        return None;
+    };
+    match &record.exercise.clock {
+        ExerciseClock::WithClock { completed_at, .. } => completed_at.as_ref(),
+        ExerciseClock::NotApplicable { .. } => None,
+    }
+}
+
+/// Why the record makes no claim, whatever the other records say. Such a record
+/// discharges no obligation either.
+#[implements("FR-060-AC-24", "FR-060-AC-32", "FR-060-AC-33")]
+pub(super) fn doubt(record: &OperationalEvidenceRecord) -> Option<String> {
+    no_place_or_time(record).or_else(|| wrong_time(record))
+}
+
+/// Why the record cannot be compared with others: it does not say what it is
+/// about, or when. Intake refuses such a record, but the typed one can hold it.
+fn no_place_or_time(record: &OperationalEvidenceRecord) -> Option<String> {
     let base = record.base();
     if base.subject.id.as_str().trim().is_empty() {
         return Some("its subject is empty".to_owned());
     }
-    let times = [&base.observed_at, happened_at(record)];
-    if let Some(time) = times.into_iter().find(|time| instant(time).is_none()) {
-        return Some(format!("its time \"{time}\" cannot be read"));
-    }
+    [&base.observed_at, happened_at(record)]
+        .into_iter()
+        .find(|time| instant(time).is_none())
+        .map(|time| format!("its time \"{time}\" cannot be read"))
+}
+
+/// Why one of the times of the record is wrong: nothing is observed after it was
+/// pulled. Intake accepts such a record.
+fn wrong_time(record: &OperationalEvidenceRecord) -> Option<String> {
+    let base = record.base();
     let pulled_at = &base.source.as_ref()?.pulled_at;
     let Some(pulled) = instant(pulled_at) else {
         return Some(format!("its pull time \"{pulled_at}\" cannot be read"));
     };
     let latest = pulled.saturating_add(CLOCK_TOLERANCE_MILLIS);
-    let time = times
-        .into_iter()
-        .find(|time| instant(time).is_some_and(|at| at > latest))?;
+    let time = [
+        Some(&base.observed_at),
+        Some(happened_at(record)),
+        clock_ended_at(record),
+    ]
+    .into_iter()
+    .flatten()
+    .find(|time| instant(time).is_some_and(|at| at > latest))?;
     Some(format!(
         "its time \"{time}\" is more than 5 minutes after \"{pulled_at}\", when it was pulled \
          from its source system; what to do: check both times, and import the evidence again from \
@@ -362,13 +424,22 @@ fn named(record: &OperationalEvidenceRecord) -> String {
     )
 }
 
-/// What a record that stops a claim states, and whether that is confirmed.
-fn stated(checked: &CheckedOperationalRecord) -> String {
-    let record = checked.record();
-    let doubt = if checked.raw_evidence_confirmed() {
+/// What a record that stops a claim states, and what is in doubt about it.
+fn stated(peer: &Observation<'_>) -> String {
+    let record = peer.checked.record();
+    let evidence = if peer.checked.raw_evidence_confirmed() {
         ""
     } else {
         ", and its raw evidence is not confirmed"
     };
-    format!("{}, states {}{doubt}", named(record), state(record))
+    let time = if peer.possible {
+        ""
+    } else {
+        ", and one of its times is wrong"
+    };
+    format!(
+        "{}, states {}{evidence}{time}",
+        named(record),
+        state(record)
+    )
 }
