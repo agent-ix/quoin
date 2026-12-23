@@ -762,7 +762,10 @@ fn a_folder_included_again_with_a_slash_is_looked_at() {
                     fs::remove_dir(repo.path("src/core/gen/keep")).unwrap();
                 }
             });
-            assert_ne!(source["objects"]["src/core"], without, "{ignored}: {source}");
+            assert_ne!(
+                source["objects"]["src/core"], without,
+                "{ignored}: {source}"
+            );
             assert_eq!(
                 source["unstated"],
                 json!({ "src/core": "changed-after-results" }),

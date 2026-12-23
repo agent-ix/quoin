@@ -17,9 +17,11 @@ use proptest::prelude::*;
 use quoin_auditor::audit::{AuditInput, audit};
 use quoin_evidence::monitoring::{Fault, MonitoringReport, SessionFault};
 use quoin_evidence::store::failure_history;
-use quoin_evidence::types::{Binding, Outcome, RunEntry, RunRecord, STORE_SCHEMA_VERSION};
+use quoin_evidence::types::{
+    Binding, GoneTest, Outcome, RunEntry, RunRecord, STORE_SCHEMA_VERSION,
+};
 use quoin_evidence::{ObligationId, SuiteId, SymbolId};
-use quoin_finding_types::{AuditReport, Severity};
+use quoin_finding_types::{AuditReport, Severity, StaleCause, UnevaluatedCheck};
 use quoin_quire_types::Obligation;
 
 const ID: &str = "FR-9-AC-1";
@@ -146,10 +148,10 @@ fn a_criterion_whose_runs_all_failed_says_so_and_names_each_failure() {
     assert_eq!(out.recorded_failures.len(), 2);
 }
 
-/// Beside a pass a failure is listed and nothing else moves.
+/// Beside a pass a failure takes the criterion out of the healthy set.
 #[trace("FR-032-AC-24")]
 #[test]
-fn a_failure_beside_a_pass_is_listed_and_changes_nothing_else() {
+fn a_failure_beside_a_pass_is_a_finding() {
     let pass = ("t::a", Outcome::Pass);
     let fail = ("t::b", Outcome::Fail);
     let cases = [
@@ -171,14 +173,16 @@ fn a_failure_beside_a_pass_is_listed_and_changes_nothing_else() {
     ));
     assert_eq!(clean.healthy, [ID]);
     for (name, history, suite) in cases {
-        let mut out = report(&input(vec![bind("unit", "t::a")], history));
+        let out = report(&input(vec![bind("unit", "t::a")], history));
         assert_eq!(
             listed(&out),
             [format!("{suite}:t::b fail 2026-12-22T00:00:01Z")],
             "{name}"
         );
-        out.recorded_failures.clear();
-        assert_eq!(out, clean, "{name}");
+        assert_eq!(out.healthy, Vec::<String>::new(), "{name}");
+        assert_eq!(out.findings.len(), 1, "{name}");
+        assert_eq!(out.findings[0].kind, "stale-evidence", "{name}");
+        assert_eq!(out.findings[0].cause, Some(StaleCause::FailedRun), "{name}");
     }
 }
 
@@ -316,10 +320,11 @@ fn without_a_history_the_newest_runs_are_the_history() {
     );
 }
 
-/// Supplying the history moves the list and the unbound summary, nothing else.
+/// Supplying the history moves the list, the unbound summary and the finding of a test
+/// that failed last, nothing else.
 #[trace("FR-032-AC-29")]
 #[test]
-fn the_history_changes_only_the_failures_and_the_unbound_summary() {
+fn the_history_changes_only_what_names_a_failure() {
     let ids = ["FR-9-AC-1", "FR-9-AC-2", "FR-9-AC-3"];
     let on = |id: &str, symbol| Binding {
         obligation: ObligationId::new(id),
@@ -349,12 +354,19 @@ fn the_history_changes_only_the_failures_and_the_unbound_summary() {
     assert_eq!(without.recorded_failures.len(), 0);
     let symbols: Vec<&str> = with.recorded_failures.iter().map(|f| &*f.symbol).collect();
     assert_eq!(symbols, ["beside", "stale", "unbound"]);
+    assert_eq!(with.healthy, Vec::<String>::new());
+    let beside = with.findings.remove(0);
+    assert_eq!(
+        (beside.obligation.as_str(), beside.kind.as_str()),
+        (ids[0], "stale-evidence")
+    );
     assert_ne!(with.findings[1].summary, without.findings[1].summary);
 
     with.recorded_failures.clear();
     with.findings[1]
         .summary
         .clone_from(&without.findings[1].summary);
+    with.healthy.clone_from(&without.healthy);
     assert_eq!(with, without);
 }
 
@@ -464,4 +476,38 @@ fn the_reduced_history_does_not_grow_with_the_number_of_runs() {
         serde_json::to_string(&reduced).unwrap().len()
     };
     assert_eq!(size(1), size(1000));
+}
+
+#[trace("FR-032-AC-61")]
+#[test]
+fn a_failure_of_a_test_that_is_gone_is_listed_and_changes_nothing() {
+    let history = vec![run(
+        "unit",
+        T1,
+        &[("t::a", Outcome::Pass), ("t::b", Outcome::Fail)],
+    )];
+    let mut given = input(vec![bind("unit", "t::a")], history);
+    given.gone_tests = vec![GoneTest {
+        suite: SuiteId::new("unit"),
+        symbol: SymbolId::new("t::b"),
+    }];
+    let out = report(&given);
+    assert_eq!(out.healthy, [ID]);
+    assert_eq!(out.findings, vec![]);
+    assert!(out.recorded_failures[0].no_longer_in_source);
+}
+
+#[trace("FR-032-AC-31")]
+#[test]
+fn an_audit_without_its_history_calls_no_criterion_healthy() {
+    let history = vec![run("unit", T1, &[("t::a", Outcome::Pass)])];
+    let mut given = input(vec![bind("unit", "t::a")], history);
+    given.run_history = Some(Vec::new());
+    given.history_left_out = true;
+    let out = report(&given);
+    assert_eq!(out.healthy, Vec::<String>::new());
+    assert_eq!(
+        out.unevaluated[0].check,
+        UnevaluatedCheck::RECORDED_FAILURES
+    );
 }
