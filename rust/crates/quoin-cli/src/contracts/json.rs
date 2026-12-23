@@ -52,7 +52,7 @@ pub(super) fn parse(
     });
     let records = match format {
         Some(Format::OpenApi) => openapi(path, &value)?,
-        Some(Format::JsonSchema) => json_schema(path, &value)?,
+        Some(Format::JsonSchema) => json_schema(path, (Position::Definition, &value))?,
         Some(Format::Protobuf) | None => return Ok(None),
     };
     Ok(Some(Parsed {
@@ -76,10 +76,16 @@ fn document(path: &str, text: &str) -> Result<Value, String> {
     }
 }
 
-#[implements("FR-271-AC-2")]
+#[implements("FR-271-AC-2", "FR-271-AC-4")]
 pub(super) fn fragment(path: &str, text: &str) -> Result<Parsed, String> {
     let value = document(path, text)?;
-    let records = json_schema(path, &value)?;
+    // Without a format marker the root can also be a map of chosen names.
+    let position = if value.get("$schema").is_some() {
+        Position::Definition
+    } else {
+        Position::Open
+    };
+    let records = json_schema(path, (position, &value))?;
     Ok(Parsed {
         json: Some(value),
         ..Parsed::from(records)
@@ -108,17 +114,96 @@ fn segment(text: &str) -> String {
     text.replace('~', "~0").replace('/', "~1")
 }
 
+/// What stands at a place of a document. The same word is a member of the
+/// format at one place and a name that its author chose at another.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Position {
+    /// An object of the format, whose members the format defines.
+    Definition,
+    /// A map from chosen names to definitions.
+    Names,
+    /// A map from chosen names to such maps, as `callbacks` is.
+    NamedMaps,
+    /// An Example Object, whose value is literal data.
+    Example,
+    /// A map from chosen names to Example Objects.
+    Examples,
+    /// A place that Quoin does not know. Nothing below it is skipped.
+    Open,
+}
+
+impl Position {
+    /// The position of the member `key`, or `None` where it is literal data.
+    #[implements("FR-271-AC-4")]
+    fn member(self, key: &str, value: &Value) -> Option<Self> {
+        match self {
+            Self::Open => Some(Self::Open),
+            Self::Names => Some(Self::Definition),
+            Self::NamedMaps => Some(Self::Names),
+            Self::Examples => Some(Self::Example),
+            Self::Example => {
+                (!matches!(key, "value" | "dataValue" | "serializedValue")).then_some(Self::Open)
+            }
+            Self::Definition => match key {
+                "default" | "example" | "enum" | "const" => None,
+                "examples" => value.is_object().then_some(Self::Examples),
+                "callbacks" => Some(Self::NamedMaps),
+                "$defs"
+                | "additionalOperations"
+                | "content"
+                | "definitions"
+                | "dependencies"
+                | "dependentSchemas"
+                | "encoding"
+                | "headers"
+                | "links"
+                | "patternProperties"
+                | "properties"
+                | "responses"
+                | "variables" => Some(Self::Names),
+                "additionalItems"
+                | "additionalProperties"
+                | "allOf"
+                | "anyOf"
+                | "contains"
+                | "contentSchema"
+                | "else"
+                | "if"
+                | "itemEncoding"
+                | "itemSchema"
+                | "items"
+                | "not"
+                | "oneOf"
+                | "parameters"
+                | "prefixEncoding"
+                | "prefixItems"
+                | "propertyNames"
+                | "requestBody"
+                | "schema"
+                | "server"
+                | "servers"
+                | "then"
+                | "unevaluatedItems"
+                | "unevaluatedProperties" => Some(Self::Definition),
+                key if METHODS.contains(&key) => Some(Self::Definition),
+                _ => Some(Self::Open),
+            },
+        }
+    }
+}
+
 fn definition(
     format: Format,
     path: &str,
     locator: String,
     kind: Kind,
-    body: Value,
+    (position, body): (Position, Value),
     service: Option<String>,
 ) -> Record {
     let mut references = BTreeSet::new();
     collect_refs(
         &body,
+        position,
         false,
         format == Format::JsonSchema && locator == "#",
         &mut references,
@@ -129,14 +214,18 @@ fn definition(
     record
 }
 
+#[implements("FR-271-AC-4")]
 fn collect_refs(
     value: &Value,
+    position: Position,
     resource_base: bool,
     resource_root: bool,
     refs: &mut BTreeSet<Reference>,
 ) {
     if let Some(map) = value.as_object() {
-        let resource_base = resource_base || (!resource_root && map.contains_key("$id"));
+        // A chosen name `$id` sets no base for the names beside it.
+        let names = matches!(position, Position::Names | Position::NamedMaps);
+        let resource_base = resource_base || (!resource_root && !names && map.contains_key("$id"));
         for (key, value) in map {
             if key == "$ref"
                 && let Some(raw) = value.as_str()
@@ -152,13 +241,13 @@ fn collect_refs(
                     raw: raw.to_owned(),
                     resource_base: true,
                 });
-            } else if !matches!(key.as_str(), "example" | "default" | "enum" | "const") {
-                collect_refs(value, resource_base, false, refs);
+            } else if let Some(position) = position.member(key, value) {
+                collect_refs(value, position, resource_base, false, refs);
             }
         }
     } else if let Some(values) = value.as_array() {
         for value in values {
-            collect_refs(value, resource_base, false, refs);
+            collect_refs(value, position, resource_base, false, refs);
         }
     }
 }
@@ -197,7 +286,7 @@ fn openapi(path: &str, value: &Value) -> Result<Vec<Record>, String> {
                 path,
                 format!("#/{key}"),
                 Kind::Component,
-                context.clone(),
+                (Position::Definition, context.clone()),
                 service.clone(),
             ));
         }
@@ -222,13 +311,18 @@ fn openapi(path: &str, value: &Value) -> Result<Vec<Record>, String> {
             .iter()
             .filter(|(category, _)| !category.starts_with("x-"))
         {
+            let position = match category.as_str() {
+                "callbacks" => Position::Names,
+                "examples" => Position::Example,
+                _ => Position::Definition,
+            };
             for (name, content) in object(entries)? {
                 records.push(definition(
                     Format::OpenApi,
                     path,
                     format!("#/components/{}/{}", segment(category), segment(name)),
                     Kind::Component,
-                    content.clone(),
+                    (position, content.clone()),
                     service.clone(),
                 ));
             }
@@ -253,7 +347,7 @@ fn openapi_item(
                 path,
                 format!("{pointer}/{key}"),
                 Kind::Component,
-                context.clone(),
+                (Position::Definition, context.clone()),
                 service.map(str::to_owned),
             ));
         }
@@ -264,7 +358,7 @@ fn openapi_item(
             path,
             pointer.to_owned(),
             Kind::Component,
-            Value::Object(item.clone()),
+            (Position::Definition, Value::Object(item.clone())),
             service.map(str::to_owned),
         ));
     }
@@ -314,7 +408,7 @@ fn operation(
         path,
         format!("{pointer}/{method}"),
         Kind::Operation,
-        body.clone(),
+        (Position::Definition, body.clone()),
         service.map(str::to_owned),
     );
     let mut depends = |raw| {
@@ -354,7 +448,7 @@ fn operation(
     Ok(result)
 }
 
-fn json_schema(path: &str, body: &Value) -> Result<Vec<Record>, String> {
+fn json_schema(path: &str, (position, body): (Position, &Value)) -> Result<Vec<Record>, String> {
     if !(body.is_object() || body.is_boolean()) {
         return Err("expected a JSON Schema object or boolean".to_owned());
     }
@@ -372,14 +466,14 @@ fn json_schema(path: &str, body: &Value) -> Result<Vec<Record>, String> {
         }
     }
     let mut records = Vec::new();
-    schema_nodes(path, "#", body, &mut records)?;
+    schema_nodes(path, "#", (position, body), &mut records)?;
     Ok(records)
 }
 
 fn schema_nodes(
     path: &str,
     pointer: &str,
-    body: &Value,
+    (position, body): (Position, &Value),
     records: &mut Vec<Record>,
 ) -> Result<(), String> {
     if !(body.is_object() || body.is_boolean()) {
@@ -392,7 +486,7 @@ fn schema_nodes(
                 schema_nodes(
                     path,
                     &format!("{pointer}/{container}/{}", segment(name)),
-                    content,
+                    (position, content),
                     records,
                 )?;
             }
@@ -406,7 +500,7 @@ fn schema_nodes(
         path,
         pointer.to_owned(),
         Kind::Schema,
-        normalized,
+        (position, normalized),
         None,
     ));
     Ok(())
