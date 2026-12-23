@@ -162,13 +162,15 @@ neither `classname` nor `name` or because nothing is left of the name after the 
 below, is handled by its outcome. If it failed or errored, the report is refused, because no entry
 could name the failure. Otherwise it is stored and a warning names its position on stderr. Its
 symbol is then its `classname` and `name` joined by the `::` rule, or `(unnamed test case)` when it
-has neither.
+has neither. The rule writes the dots of a `classname` as `::` also when there is no `name`:
+`classname="tests.test_yaml"` alone is `tests::test_yaml`, in the entry and in every message.
 
 A `<testsuite>` or `<testsuites>` element may declare `tests`, `failures`, `errors`, `skipped` and
 `disabled`. Writers count differently. Some count the direct children of a suite, a nested suite
 counting as one, and some every case below it. Some count subtests (pytest 9), a teardown error as
 a further test (pytest), assertions (doctest, Catch2), every attempt of a repeated test (Gradle),
-or an ignored test that they do not list (Rust's libtest). A declared count that differs from the
+or an ignored test that they do not list (Rust's libtest). PHPUnit 8 and 9 count a case with a
+`<warning>` in the attribute `warnings` and not in `skipped`. A declared count that differs from the
 cases therefore does not prove that one is missing, and a file that was cut off is already refused
 as not well-formed.
 
@@ -184,7 +186,9 @@ as not well-formed.
   that `go` writes to stderr, such as a compiler warning, and they are no test result.
 - Any other declared count that is higher or lower than the cases show is recorded. A warning names
   the element and both numbers on stderr, and the exit status does not change. Counts that one of
-  the ways of counting above explains, direct children or everything below, give no warning. The
+  the ways of counting above explains, direct children or everything below, give no warning. Cases
+  that did not run are compared with the sum of `skipped`, `disabled` and `warnings`, so a complete
+  PHPUnit report gives none. The
   warning for a `tests` count that is lower than the number of cases says that a case stored as
   `pass` may not have run.
 - A `failures` or `errors` value that is not a whole number may declare a failure, so it is refused
