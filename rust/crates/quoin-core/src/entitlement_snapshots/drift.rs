@@ -234,6 +234,17 @@ fn foreign_group(approved: &Corpus, scope: &str, node: &Address) -> bool {
     })
 }
 
+/// The groups on the path that are of another tenant in the `approved` declarations.
+fn foreign_groups<'path>(
+    approved: &Corpus,
+    scope: &str,
+    path: &'path PathWitness,
+) -> Vec<&'path Address> {
+    nodes(path)
+        .filter(|node| foreign_group(approved, scope, node))
+        .collect()
+}
+
 fn denied(candidate: &Candidate) -> bool {
     candidate.outcome == CandidateOutcome::Deny
 }
@@ -298,7 +309,8 @@ pub(super) fn without_earlier_approval(
 }
 
 /// The accesses that the earlier point denies only because a group on a path is of
-/// another tenant in the `approved` declarations, which are the current ones.
+/// another tenant in the `approved` declarations, which are the current ones. A path does
+/// not count if a denial applied whenever these groups were of the evaluated tenant.
 #[implements("FR-270-AC-14")]
 pub(super) fn earlier_unjudged(
     previous: &PointReport<'_>,
@@ -312,9 +324,7 @@ pub(super) fn earlier_unjudged(
     };
     let closed_by_groups = |candidate: &Candidate| {
         let path = &candidate.path;
-        let groups = nodes(path)
-            .filter(|node| foreign_group(approved, scope, node))
-            .count();
+        let groups = foreign_groups(approved, scope, path).len();
         // Each foreign record on the path gives one `TenantMismatch`, so more closing
         // reasons than foreign groups means that something else closes it too.
         let closing = candidate.reasons.iter().filter(|reason| {
@@ -330,6 +340,17 @@ pub(super) fn earlier_unjudged(
         });
         groups > 0 && closing.count() == groups && !nodes(path).any(is_denial)
     };
+    // Whether a denial applies if every foreign group on the path of `allowance` is of
+    // the evaluated tenant: these groups are all that keeps the denial from applying.
+    let denied_with = |allowance: &Candidate, candidates: &[Candidate]| {
+        let assumed = foreign_groups(approved, scope, &allowance.path);
+        candidates.iter().any(|candidate| {
+            let groups = foreign_groups(approved, scope, &candidate.path);
+            nodes(&candidate.path).any(is_denial)
+                && candidate.reasons.len() == groups.len()
+                && groups.iter().all(|group| assumed.contains(group))
+        })
+    };
     let disabled = |principal: &Address| {
         previous.account_restrictions.get(principal) == Some(&AccountRestriction::Disabled)
     };
@@ -338,7 +359,9 @@ pub(super) fn earlier_unjudged(
         .filter(|decision| {
             decision.decision == Decision::Deny
                 && !decision.candidates.iter().any(denied)
-                && decision.candidates.iter().any(closed_by_groups)
+                && decision.candidates.iter().any(|candidate| {
+                    closed_by_groups(candidate) && !denied_with(candidate, &decision.candidates)
+                })
                 && !disabled(&decision.principal)
         })
         .filter_map(AccessKey::operational)

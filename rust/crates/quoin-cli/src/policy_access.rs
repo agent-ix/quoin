@@ -81,7 +81,7 @@ pub(crate) fn command() -> Command {
         ))
 }
 
-#[implements("FR-279-AC-5", "FR-279-AC-10", "FR-279-AC-12")]
+#[implements("FR-279-AC-5", "FR-279-AC-10", "FR-279-AC-12", "FR-279-AC-13")]
 pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
     let (scope, modules, request) = open::<Request>(arguments, "policy access request")?;
     let directory = scope.as_path();
