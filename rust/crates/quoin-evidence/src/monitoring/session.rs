@@ -623,6 +623,7 @@ impl<'c> Session<'c> {
     /// Whether this event shows that no further fault follows the close that
     /// ended the period: a newer one that is no fault. A number between it and
     /// the last one received can have been a fault, so it is a gap.
+    #[implements("FR-292-AC-13")]
     fn passes_the_period(&mut self, event: &Event) -> bool {
         let newest = self.received.last().map_or(0, |(number, _)| *number);
         if event.number <= newest || event.kind == Kind::Fault {

@@ -503,6 +503,7 @@ fn check(result: &SessionResult) -> Result<(), ResultRefusal> {
 }
 
 /// The rules for the members that version 2 adds.
+#[implements("FR-292-AC-7")]
 fn check_followed(result: &SessionResult, followed: &Followed) -> Result<(), ResultRefusal> {
     let Followed {
         record,

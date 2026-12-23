@@ -73,7 +73,7 @@ entries:
       url: agent-ix/spec-objects-security
       path: spec_objects_security
       # A commit: no release has the rule with the `watches` line yet.
-      ref: 83f4b2d70d1e755d0aa24a02184b2aa674ab07b2
+      ref: 9356f617c1c26891960ef0762d6dbcedb38b1c88
 
   - name: spec-objects-safety
     defaultEnabled: true

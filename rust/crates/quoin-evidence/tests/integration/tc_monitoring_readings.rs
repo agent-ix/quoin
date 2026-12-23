@@ -177,7 +177,7 @@ fn tc_2815_002_an_event_of_another_record_is_refused() {
         assert_eq!(ran.findings.outcome, SessionOutcome::Incomplete);
         assert!(ran.steps.iter().all(|step| step.refused.is_some()));
         assert!(ran.findings.reasons.contains(&Reason::EventRefused));
-        assert!(ran.judged.is_empty());
+        assert_eq!(ran.judged, Vec::<u64>::new());
     }
 }
 

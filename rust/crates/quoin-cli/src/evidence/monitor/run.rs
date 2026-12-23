@@ -284,7 +284,8 @@ mod tests {
         let refused = changed("refused", json!(1));
         assert_eq!(judged(0, &refused), Err(Failure::Refused));
         let mut violation = summary("violation");
-        violation["refused"] = json!(1);
+        let members = violation.as_object_mut().expect("an object");
+        members.insert("refused".to_owned(), json!(1));
         let beside = Ok(Judgement::ViolatedBesideRefusal { position: None });
         assert_eq!(judged(10, &violation), beside);
         let twice = format!("{good}\n{good}\n");
@@ -311,5 +312,18 @@ mod tests {
         ] {
             assert_eq!(verdict(ended, "Audited", 3), expected);
         }
+    }
+
+    /// What `fsl` 0.3.1 printed for a window with a reading that lacks a value of
+    /// the rule and a reading that breaks it, with exit status 10.
+    #[trace("FR-292-AC-14")]
+    #[test]
+    fn tc_2815_015_a_violation_beside_a_refused_reading_is_read_from_fsl() {
+        let output = include_str!("testdata/refused-and-violation.jsonl");
+        let read = verdict(exited(10, output), "AlarmWhenWarm", 3);
+        assert_eq!(
+            read,
+            Ok(Judgement::ViolatedBesideRefusal { position: Some(0) })
+        );
     }
 }

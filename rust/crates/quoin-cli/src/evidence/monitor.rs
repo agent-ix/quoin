@@ -534,7 +534,7 @@ struct Watch<'a, 'b> {
 }
 
 /// Give the session its lines until it ends.
-#[implements("FR-280-AC-1", "FR-280-AC-11", "FR-280-AC-12")]
+#[implements("FR-280-AC-1", "FR-280-AC-11", "FR-280-AC-12", "FR-292-AC-13")]
 fn read_events(
     asked: &Asked,
     deadline: Option<OffsetDateTime>,
