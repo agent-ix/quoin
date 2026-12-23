@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use agent_ix_flow_monitor::{CATEGORIES, kinds};
 use ix_trace_rs::implements;
-use quoin_evidence::monitoring::{Rule, Watches, watches, watches_line};
+use quoin_evidence::monitoring::{Rule, Watches, reading_watches_forms, watches, watches_line};
 use quoin_store::attachment::sha256_hex;
 use serde::Deserialize;
 use serde::de::IgnoredAny;
@@ -141,16 +141,36 @@ impl RuleFiles {
         })
     }
 
-    /// What the rule has to check. The rule file has to say it.
-    #[implements("FR-280-AC-50")]
-    pub(super) fn watches(&self) -> Result<Watches, String> {
+    /// What the rule has to check. The rule file has to say it, about readings
+    /// when the session reads them and about categories when it does not.
+    #[implements("FR-280-AC-50", "FR-292-AC-9")]
+    pub(super) fn watches(&self, of_readings: bool) -> Result<Watches, String> {
         let clause = &self.rule.clause;
         let refuse = |fault: &str| Err(format!("rule file {}: {fault}", self.file.display()));
+        let how = || {
+            if of_readings {
+                let [any, with] = reading_watches_forms(clause);
+                format!("add the line \"{any}\", or \"{with}\"")
+            } else {
+                self.how_to_get_a_line().unwrap_or_else(|error| error)
+            }
+        };
         match watches(&self.text, clause) {
-            Ok(Some(watches)) => Ok(watches),
+            Ok(Some(watches)) if watches.is_about_readings() == of_readings => Ok(watches),
+            Ok(Some(_)) => {
+                let (found, read) = if of_readings {
+                    ("categories", "readings")
+                } else {
+                    ("readings", "accesses or writes")
+                };
+                refuse(&format!(
+                    "the `watches` line of the clause {clause} is about {found}, and the session reads {read}; in its place, {}",
+                    how()
+                ))
+            }
             Ok(None) => refuse(&format!(
                 "no `watches` line says what the clause {clause} has to check; {}",
-                self.how_to_get_a_line().unwrap_or_else(|error| error)
+                how()
             )),
             Err(error) => refuse(&format!("{error}; correct that line")),
         }

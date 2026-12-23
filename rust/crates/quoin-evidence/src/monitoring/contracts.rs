@@ -7,8 +7,8 @@
 use std::path::Path;
 
 use agent_ix_monitoring_contracts::{
-    EVENT_SCHEMA_ID, EXTERNAL_SCHEMA_IDS, RESULT_SCHEMA_ID, RESULT_V1_SCHEMA_ID, SCHEMAS,
-    SINK_EVENT_SCHEMA_ID,
+    EVENT_SCHEMA_ID, EXTERNAL_SCHEMA_IDS, READING_EVENT_SCHEMA_ID, RESULT_SCHEMA_ID,
+    RESULT_V1_SCHEMA_ID, SCHEMAS, SINK_EVENT_SCHEMA_ID,
 };
 use quoin_jsonschema::SchemaValidator;
 use serde_json::{Value, json};
@@ -19,18 +19,19 @@ use crate::error::EvidenceError;
 /// The name of the first version of the session result.
 const RESULT_V1: &str = "monitoring-session-result/v1";
 
-/// The compiled schemas of the two numbered events and of both versions of the session
+/// The compiled schemas of the three numbered events and of both versions of the session
 /// result.
 #[derive(Debug)]
 pub struct Contracts {
     access_event: SchemaValidator,
     sink_event: SchemaValidator,
+    reading_event: SchemaValidator,
     result_v1: SchemaValidator,
     result: SchemaValidator,
 }
 
 impl Contracts {
-    /// Compile the four schemas.
+    /// Compile the five schemas.
     ///
     /// # Errors
     ///
@@ -58,6 +59,7 @@ impl Contracts {
         Ok(Self {
             access_event: compile(EVENT_SCHEMA_ID)?,
             sink_event: compile(SINK_EVENT_SCHEMA_ID)?,
+            reading_event: compile(READING_EVENT_SCHEMA_ID)?,
             result_v1: compile(RESULT_V1_SCHEMA_ID)?,
             result: compile(RESULT_SCHEMA_ID)?,
         })
@@ -77,6 +79,7 @@ impl Contracts {
         match schema {
             EventSchema::Access => &self.access_event,
             EventSchema::SinkWrite => &self.sink_event,
+            EventSchema::Reading => &self.reading_event,
         }
     }
 }

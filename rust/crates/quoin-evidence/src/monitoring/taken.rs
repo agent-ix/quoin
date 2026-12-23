@@ -31,6 +31,53 @@ pub struct Span {
     pub closed: Moment,
 }
 
+/// Why a source of readings says it could not state them all, in alphabetical order.
+/// No cause decides an outcome.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum Cause {
+    /// The recording was cancelled.
+    Cancelled,
+    /// The recording was killed, or had not ended.
+    Killed,
+    /// A reading came later than the source allows.
+    Late,
+    /// The recording was stopped at a limit.
+    Limit,
+    /// A check of the source was stopped before its end.
+    MonitorStopped,
+    /// The recording has no end mark.
+    NoEnd,
+    /// A reading came after a later one.
+    OutOfOrder,
+    /// Something arrived that is no usable reading.
+    Refused,
+    /// A reading came more than once.
+    Repeated,
+    /// What is known about the recording contradicts itself or cannot be read.
+    Unclear,
+}
+
+impl Cause {
+    /// The spelling of the result document.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Cancelled => "cancelled",
+            Self::Killed => "killed",
+            Self::Late => "late",
+            Self::Limit => "limit",
+            Self::MonitorStopped => "monitor_stopped",
+            Self::NoEnd => "no_end",
+            Self::OutOfOrder => "out_of_order",
+            Self::Refused => "refused",
+            Self::Repeated => "repeated",
+            Self::Unclear => "unclear",
+        }
+    }
+}
+
 /// What the rule had to check.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -82,6 +129,8 @@ pub struct Followed {
     pub watched: Watched,
     /// The lines that it took.
     pub lines: Lines,
+    /// The causes of the faults received. Empty unless the record is of readings.
+    pub faults: BTreeSet<Cause>,
     /// `false` in the record of a session that has not ended.
     pub ended: bool,
 }

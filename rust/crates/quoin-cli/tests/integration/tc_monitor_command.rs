@@ -721,8 +721,6 @@ fn tc_1555_134_a_document_that_the_store_refused_is_printed_and_recorded_later()
             "/covered_until: ",
         ),
         ("/lines/count", json!(1), "/lines/count: "),
-        // The events of such a session are none that the rule is about.
-        ("/record", json!("numbered-reading-event/v1"), "/record: "),
     ] {
         let mut broken = document.clone();
         *broken.pointer_mut(pointer).unwrap() = value;
