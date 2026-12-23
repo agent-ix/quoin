@@ -24,6 +24,7 @@ use quoin_quire_types::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
+use std::path::Path;
 
 use super::{json_arg, repo_arg, required};
 use crate::analysis_evidence::HostInputs;
@@ -655,7 +656,7 @@ fn resolved_history(
             }
         }
     }
-    let file_names = end_left_failures(&mut history, &left);
+    let file_names = end_left_failures(&mut history, &left, Path::new(repo));
     for entry in history.iter_mut().flat_map(|run| &mut run.entries) {
         if entry.outcome != RunOutcome::Pass {
             let named = join.obligations_of(entry).into_iter().map(str::to_owned);
@@ -681,13 +682,15 @@ fn resolved_history(
 /// failure of that file that no pass has ended is read as naming none. A pass
 /// keeps its file, so it does not end the failure of a namesake in another one.
 ///
-/// The history still names each file that was left: of each of its failures, the
-/// result is an entry with that file and no criterion, with the position of its run.
-/// Without it a pass that names no file could end the failure in another file.
+/// The history still names a left file that is deleted from the repository at `root`:
+/// of each of its failures, the result is an entry with that file and no criterion,
+/// with the position of its run. Without it a pass that names no file could end the
+/// failure in another file.
 #[implements("FR-032-AC-25", "FR-032-AC-61")]
 fn end_left_failures(
     history: &mut [RunRecord],
     left: &BTreeSet<(SuiteId, SymbolId, Option<String>)>,
+    root: &Path,
 ) -> Vec<(usize, RunEntry)> {
     let mut passed = BTreeMap::new();
     for run in history.iter() {
@@ -712,12 +715,15 @@ fn end_left_failures(
             let is_failure = matches!(entry.outcome, RunOutcome::Fail | RunOutcome::Error);
             let ended = passed.get(&(key.0, key.1)).is_some_and(|pass| *pass > at);
             if is_failure {
-                let name = RunEntry {
-                    path: entry.path.take(),
-                    trace_ids: Some(Vec::new()),
-                    ..RunEntry::new(entry.symbol.as_str(), entry.outcome)
-                };
-                file_names.push((index, name));
+                let file = entry.path.take();
+                if file.as_ref().is_some_and(|file| !root.join(file).is_file()) {
+                    let name = RunEntry {
+                        path: file,
+                        trace_ids: Some(Vec::new()),
+                        ..RunEntry::new(entry.symbol.as_str(), entry.outcome)
+                    };
+                    file_names.push((index, name));
+                }
             }
             !(is_failure && ended)
         });
@@ -776,7 +782,7 @@ fn source_state(coverage: &serde_json::Value, repo: &str) -> Result<SourceState,
     let tests: Vec<CoverageMatrixBinder> = list(coverage, "source_symbols")?;
     let unread: Vec<UnreadableSource> = list(coverage, "unreadable_sources")?;
     let mut state = SourceState::scanned(&matrix, &tests, &unread);
-    state.set_root(std::path::Path::new(repo));
+    state.set_root(Path::new(repo));
     for obligation in list::<serde_json::Value>(coverage, "obligations")? {
         let cases = obligation.get("target_ids").and_then(|ids| ids.as_array());
         let cases = cases.into_iter().flatten().filter_map(|id| id.as_str());
