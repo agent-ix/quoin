@@ -15,9 +15,13 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+use ix_trace_rs::implements;
 use serde_json::Value;
 
 use crate::ids::{ArtifactTypeName, FrontmatterField, VocabularyName};
+
+/// The reason for a module folder in which no manifest was found.
+const NO_MANIFEST: &str = "it has no manifest.yaml, and no folder directly in it has one";
 
 /// One `traceability.vocabulary_coverage` entry, with its values resolved.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,6 +90,20 @@ pub struct UnresolvedDeclaration {
     pub reason: String,
 }
 
+/// A module whose declarations could not be read, and why (FR-037-AC-14).
+///
+/// Its vocabularies are unknown, not absent. A report that left it out would
+/// read as complete over the modules that remain.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct UnreadableModule {
+    /// The module: its folder, or the label the caller gave it.
+    pub module: String,
+    /// Why its declarations could not be read.
+    pub reason: String,
+}
+
 /// Every module's declared vocabulary coverage.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct VocabularyDeclarations {
@@ -93,6 +111,8 @@ pub struct VocabularyDeclarations {
     pub declarations: Vec<VocabularyDeclaration>,
     /// Declarations whose vocabulary could not be resolved, and why.
     pub unresolved: Vec<UnresolvedDeclaration>,
+    /// Modules whose declarations could not be read, and why.
+    pub unreadable_modules: Vec<UnreadableModule>,
 }
 
 /// The module root for a candidate path: the path itself if it holds a
@@ -145,23 +165,35 @@ pub fn locate_module_root(candidate: &Path) -> Option<PathBuf> {
 /// emits findings quoin cannot explain, and silence there is worse than an
 /// empty list.
 ///
-/// An unreadable or unparseable module is skipped: that is the advisor's
-/// diagnostic to report, and a module that cannot be parsed declares no
-/// coverage, which is the honest reading here.
+/// A module that cannot be found, opened or parsed is named in
+/// `unreadable_modules`: nobody knows which vocabularies it declares.
+#[implements("FR-037-AC-14")]
 #[must_use]
 pub fn load_vocabulary_coverage(module_roots: &[PathBuf]) -> VocabularyDeclarations {
     let mut sources: Vec<ModuleSource> = Vec::new();
+    let mut unreadable_modules: Vec<UnreadableModule> = Vec::new();
     let mut seen_roots: BTreeSet<PathBuf> = BTreeSet::new();
 
     for candidate in module_roots {
         let Some(module_root) = locate_module_root(candidate) else {
+            unreadable_modules.push(UnreadableModule {
+                module: candidate.to_string_lossy().into_owned(),
+                reason: NO_MANIFEST.to_owned(),
+            });
             continue;
         };
         if !seen_roots.insert(module_root.clone()) {
             continue;
         }
-        let Ok(manifest) = std::fs::read_to_string(module_root.join("manifest.yaml")) else {
-            continue;
+        let manifest = match std::fs::read_to_string(module_root.join("manifest.yaml")) {
+            Ok(manifest) => manifest,
+            Err(error) => {
+                unreadable_modules.push(UnreadableModule {
+                    module: module_root.to_string_lossy().into_owned(),
+                    reason: format!("manifest.yaml cannot be read: {error}"),
+                });
+                continue;
+            }
         };
         // Only the refs this manifest actually names. Reading every JSON file
         // under the module root would be a cheaper line here and a wider blast
@@ -184,7 +216,10 @@ pub fn load_vocabulary_coverage(module_roots: &[PathBuf]) -> VocabularyDeclarati
         });
     }
 
-    declarations_from_sources(&sources)
+    let mut out = declarations_from_sources(&sources);
+    unreadable_modules.append(&mut out.unreadable_modules);
+    out.unreadable_modules = unreadable_modules;
+    out
 }
 
 /// Every `frontmatter_schema_ref` a manifest's `vocabulary_coverage` entries
@@ -259,34 +294,39 @@ fn schema_ref_for(manifest: &Value, artifact_type: &str) -> Result<String, Strin
 /// (quoin#445). The filesystem shell above is the only other caller, so there is
 /// one resolver and not two.
 ///
-/// A module whose manifest does not parse, or is not a mapping, contributes
-/// nothing — that is the advisor's diagnostic to report, and a module that
-/// cannot be parsed declares no coverage.
+/// A module whose manifest does not parse, or does not have the shape that the
+/// coverage is read from, is named in `unreadable_modules`.
+#[implements("FR-037-AC-14")]
 #[must_use]
 pub fn declarations_from_sources(modules: &[ModuleSource]) -> VocabularyDeclarations {
     let mut out = VocabularyDeclarations::default();
 
     for module in modules {
-        let Ok(manifest) = quoin_yaml::from_str(&module.manifest) else {
-            continue;
+        let mut unreadable = |reason: String| {
+            out.unreadable_modules.push(UnreadableModule {
+                module: module.label.clone(),
+                reason,
+            });
         };
-        let Some(manifest_map) = manifest.as_object() else {
-            continue;
+        let manifest = match quoin_yaml::from_str(&module.manifest) {
+            Ok(manifest) => manifest,
+            Err(error) => {
+                unreadable(format!("manifest.yaml does not parse: {error}"));
+                continue;
+            }
+        };
+        let entries = match coverage_entries(&manifest) {
+            Ok(entries) => entries,
+            Err(reason) => {
+                unreadable(reason.to_owned());
+                continue;
+            }
         };
 
-        let module_name = manifest_map
+        let module_name = manifest
             .get("name")
             .and_then(Value::as_str)
             .map_or_else(|| module.label.clone(), str::to_owned);
-
-        let Some(entries) = manifest_map
-            .get("traceability")
-            .and_then(Value::as_object)
-            .and_then(|t| t.get("vocabulary_coverage"))
-            .and_then(Value::as_array)
-        else {
-            continue;
-        };
 
         for raw in entries {
             let name = VocabularyName::new(string_at(raw, "name"));
@@ -310,6 +350,26 @@ pub fn declarations_from_sources(modules: &[ModuleSource]) -> VocabularyDeclarat
         }
     }
     out
+}
+
+/// The `vocabulary_coverage` entries of a parsed manifest: none when it
+/// declares none, and a reason when the manifest does not have the shape they
+/// are read from.
+fn coverage_entries(manifest: &Value) -> Result<&[Value], &'static str> {
+    let members = manifest
+        .as_object()
+        .ok_or("manifest.yaml is not a mapping")?;
+    let traceability = match members.get("traceability") {
+        None | Some(Value::Null) => return Ok(&[]),
+        Some(declared) => declared
+            .as_object()
+            .ok_or("`traceability` in manifest.yaml is not a mapping")?,
+    };
+    match traceability.get("vocabulary_coverage") {
+        None | Some(Value::Null) => Ok(&[]),
+        Some(Value::Array(entries)) => Ok(entries),
+        Some(_) => Err("`traceability.vocabulary_coverage` in manifest.yaml is not a list"),
+    }
 }
 
 /// `String(raw[key] ?? "")` for the scalar shapes a manifest carries.

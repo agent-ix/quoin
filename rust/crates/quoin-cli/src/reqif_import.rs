@@ -1857,7 +1857,7 @@ fn valid_source_namespace(value: &str) -> bool {
     has_instance && has_project && !value.chars().any(char::is_whitespace)
 }
 
-#[implements("FR-254-AC-8")]
+#[implements("FR-254-AC-8", "FR-254-AC-12")]
 fn validate_module(module: &Path) -> Result<(), ImportFailure> {
     let schema_path = module.join("schemas/FR.json");
     let schema_bytes = read_bounded_regular(&schema_path, 1024 * 1024, "FR schema")?;
@@ -1876,10 +1876,16 @@ fn validate_module(module: &Path) -> Result<(), ImportFailure> {
     }
     let mappings_path = module.join("mappings.yaml");
     let mapping_text = fs::read_to_string(&mappings_path).map_err(|error| {
-        ImportFailure::refused("reqif.module-mapping-unreadable", error.to_string())
+        ImportFailure::refused(
+            "reqif.module-mapping-unreadable",
+            format!("{}: {error}", mappings_path.display()),
+        )
     })?;
     let mapping: Value = quoin_yaml::from_str_without_aliases(&mapping_text).map_err(|error| {
-        ImportFailure::refused("reqif.module-mapping-invalid", error.to_string())
+        ImportFailure::refused(
+            "reqif.module-mapping-invalid",
+            format!("{}: {error}", mappings_path.display()),
+        )
     })?;
     if mapping
         .pointer("/models/FR/properties/externalSource/kind")
@@ -3300,6 +3306,46 @@ mod tests {
                 .expect_err("empty objects still count against limit")
                 .code,
             "reqif.object-limit"
+        );
+    }
+
+    /// Provenance: PLAT-2808
+    #[test]
+    #[trace("FR-254-AC-12")]
+    fn an_unreadable_module_mapping_is_named_with_its_file() {
+        let temp = tempfile::tempdir().expect("temporary directory");
+        let module = temp.path().join("module");
+        fs::create_dir_all(module.join("schemas")).expect("schema directory");
+        fs::write(
+            module.join("schemas/FR.json"),
+            r#"{"properties":{"externalSource":{"$ref":"externalSource.json"}}}"#,
+        )
+        .expect("schema");
+        let path = module.join("mappings.yaml");
+        let refused = |code: &str| {
+            let failure = validate_module(&module).expect_err("the mapping is refused");
+            assert_eq!(failure.code, code);
+            assert!(
+                failure.detail.contains(&path.display().to_string()),
+                "{}",
+                failure.detail
+            );
+        };
+
+        refused("reqif.module-mapping-unreadable");
+        fs::write(&path, "models: [\n").expect("broken mapping");
+        refused("reqif.module-mapping-invalid");
+
+        // A reader that takes the last value of a repeated key finds an
+        // incompatible mapping here; one that refuses the key names the file.
+        fs::write(&path, "models: {}\nmodels: {}\n").expect("mapping with a repeated key");
+        let failure = validate_module(&module).expect_err("the mapping is refused");
+        assert!(
+            failure.code == "reqif.module-incompatible"
+                || failure.detail.contains(&path.display().to_string()),
+            "{}: {}",
+            failure.code,
+            failure.detail
         );
     }
 
