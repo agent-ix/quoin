@@ -8,11 +8,13 @@
 //! an anomaly or vulnerability identity from an artifact name.
 
 use std::collections::BTreeMap;
+use std::sync::LazyLock;
 
 use ix_trace_rs::implements;
+use regex::Regex;
 use serde::Deserialize;
 
-use super::FindingResult;
+use super::{FindingResult, UnrepresentedResult};
 use crate::error::EvidenceError;
 use crate::timestamp::parse_timestamp;
 use crate::types::{
@@ -236,6 +238,9 @@ fn parse_libfuzzer_named(raw: &str, tool: &'static str) -> Result<FindingResult,
             }
         }
     }
+    for (index, run) in runs.iter().enumerate() {
+        run.refuse_unsaved_error(index.saturating_add(1))?;
+    }
     let coverage = coverage
         .ok_or_else(|| refused("libfuzzer", "output has no libFuzzer cov/ft progress row"))?;
     let mut unrepresented = Vec::new();
@@ -306,8 +311,22 @@ impl<'a> FuzzRun<'a> {
         }
     }
 
-    /// Refuse the run unless it saved a crash or ended; name an interruption.
-    #[implements("FR-278-AC-8", "FR-278-AC-9")]
+    /// Refuse a run that reports an error and saved no input to link it to.
+    #[implements("FR-278-AC-8")]
+    fn refuse_unsaved_error(&self, number: usize) -> Result<(), EvidenceError> {
+        match self.error {
+            Some(error) if !self.saved_input => Err(refused(
+                "libfuzzer",
+                format!(
+                    "run {number} reports an error but no saved input, so it is not a clean campaign: {error}"
+                ),
+            )),
+            _ => Ok(()),
+        }
+    }
+
+    /// Refuse a run that neither saved a crash nor ended; name an interruption.
+    #[implements("FR-278-AC-9")]
     fn ended(
         &self,
         number: usize,
@@ -315,14 +334,6 @@ impl<'a> FuzzRun<'a> {
     ) -> Result<Option<UnrepresentedResult>, EvidenceError> {
         if self.saved_input {
             return Ok(None);
-        }
-        if let Some(error) = self.error {
-            return Err(refused(
-                "libfuzzer",
-                format!(
-                    "run {number} reports an error but no saved input, so it is not a clean campaign: {error}"
-                ),
-            ));
         }
         if let Some(line) = self.interrupted {
             return Ok(Some(UnrepresentedResult {

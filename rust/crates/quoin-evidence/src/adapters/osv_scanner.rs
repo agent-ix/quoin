@@ -204,42 +204,24 @@ pub fn parse_osv_scanner(
             let group_severities = group_severities(item.get("groups"));
 
             for (vulnerability_index, vulnerability) in vulnerabilities.iter().enumerate() {
-                let vuln_label = format!(
+                let label = format!(
                     "{label}, vulnerability {}",
                     vulnerability_index.saturating_add(1)
                 );
-                let id = vulnerability
-                    .get("id")
-                    .and_then(Value::as_str)
-                    .filter(|id| !id.is_empty())
-                    .ok_or_else(|| refuse(format!("{vuln_label} has no non-empty `id`")))?;
-                let mut finding = Finding::new(id);
-                finding.path = Some(path.clone());
-                finding.severity = group_severities.get(id).cloned();
-                finding.message = vulnerability
-                    .get("summary")
-                    .and_then(Value::as_str)
-                    .filter(|summary| !summary.is_empty())
-                    .map(ToOwned::to_owned)
-                    .or_else(|| Some(id.to_owned()));
-                findings.push(finding);
+                findings.push(vulnerability_finding(
+                    &label,
+                    vulnerability,
+                    &path,
+                    &group_severities,
+                )?);
             }
-            for violation in item
-                .get("license_violations")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-            {
-                let mut finding = Finding::new(UNCLASSIFIED);
-                finding.path = Some(path.clone());
-                finding.severity = Some("license_violation".to_owned());
-                finding.message = Some(
-                    violation
-                        .as_str()
-                        .map_or_else(|| violation.to_string(), ToOwned::to_owned),
-                );
-                findings.push(finding);
-            }
+            findings.extend(
+                item.get("license_violations")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .map(|violation| licence_violation(violation, &path)),
+            );
         }
     }
     if found && findings.is_empty() {
@@ -257,6 +239,43 @@ pub fn parse_osv_scanner(
         unrepresented: None,
         security_test: None,
     })
+}
+
+/// One entry of `vulnerabilities` as a finding at its package.
+fn vulnerability_finding(
+    label: &str,
+    vulnerability: &Value,
+    path: &str,
+    severities: &BTreeMap<String, String>,
+) -> Result<Finding, EvidenceError> {
+    let id = vulnerability
+        .get("id")
+        .and_then(Value::as_str)
+        .filter(|id| !id.is_empty())
+        .ok_or_else(|| refuse(format!("{label} has no non-empty `id`")))?;
+    let mut finding = Finding::new(id);
+    finding.path = Some(path.to_owned());
+    finding.severity = severities.get(id).cloned();
+    finding.message = vulnerability
+        .get("summary")
+        .and_then(Value::as_str)
+        .filter(|summary| !summary.is_empty())
+        .map(ToOwned::to_owned)
+        .or_else(|| Some(id.to_owned()));
+    Ok(finding)
+}
+
+/// One entry of `license_violations`, which names a licence and no rule.
+fn licence_violation(violation: &Value, path: &str) -> Finding {
+    let mut finding = Finding::new(UNCLASSIFIED);
+    finding.path = Some(path.to_owned());
+    finding.severity = Some("license_violation".to_owned());
+    finding.message = Some(
+        violation
+            .as_str()
+            .map_or_else(|| violation.to_string(), ToOwned::to_owned),
+    );
+    finding
 }
 
 fn refuse(message: impl Into<String>) -> EvidenceError {
