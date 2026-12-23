@@ -36,10 +36,15 @@
 //! [`DiskEvidence`] writes with [`quoin_store::store::publish`] with [`StorePath::Named`](quoin_store::store::StorePath::Named) for a
 //! mutable named record and [`quoin_store::store::publish`] with [`StorePath::ContentAddressed`](quoin_store::store::StorePath::ContentAddressed) for
 //! a retained one (the #394 durability decision). Neither this module nor any
-//! other in this crate opens a file for writing itself.
+//! other in this crate opens a record for writing itself.
+//! [`DiskEvidence::prepare_directory`] writes a file that is no record, and removes it.
 
 use std::collections::BTreeMap;
+use std::fs::TryLockError;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use ix_trace_rs::implements;
 
 use crate::error::EvidenceError;
 
@@ -102,6 +107,16 @@ pub trait EvidenceSource {
     ///
     /// [`EvidenceError::StoreIo`] when the file exists and cannot be removed.
     fn remove(&mut self, path: &str) -> Result<(), EvidenceError>;
+
+    /// Make the removals from a store directory last over a loss of power. A source
+    /// without directories has nothing to do.
+    ///
+    /// # Errors
+    ///
+    /// [`EvidenceError::StoreIo`] when the directory cannot be synced.
+    fn sync_directory(&mut self, _directory: &str) -> Result<(), EvidenceError> {
+        Ok(())
+    }
 
     /// Take the store's writer lock, held until the returned guard drops.
     ///
@@ -184,7 +199,12 @@ impl StoreLock {
 pub struct DiskEvidence {
     repo: PathBuf,
     root: PathBuf,
+    /// How long to wait for the writer lock. `None` waits as long as it takes.
+    lock_wait: Option<Duration>,
 }
+
+/// How long to sleep between two tries to take the writer lock.
+const LOCK_LOOK: Duration = Duration::from_millis(20);
 
 /// Whether a store file name is one of the store's JSON records.
 ///
@@ -270,7 +290,54 @@ impl DiskEvidence {
     pub fn new(repo: impl Into<PathBuf>) -> Self {
         let repo = repo.into();
         let root = quoin_store::store::store_root(&repo);
-        Self { repo, root }
+        Self {
+            repo,
+            root,
+            lock_wait: None,
+        }
+    }
+
+    /// The same store, whose lock is refused when another holder keeps it longer than
+    /// this.
+    #[must_use]
+    pub const fn waiting_at_most(mut self, wait: Duration) -> Self {
+        self.lock_wait = Some(wait);
+        self
+    }
+
+    /// Make a store directory in which files can be written, and try it. Every directory
+    /// that is new is synced into the one that holds it. No reader sees the file of the
+    /// trial, also when a crash leaves it behind.
+    ///
+    /// # Errors
+    ///
+    /// [`EvidenceError::StoreIo`] when nothing can be written there.
+    #[implements("FR-280-AC-63")]
+    pub fn prepare_directory(&mut self, directory: &str) -> Result<(), EvidenceError> {
+        let resolved = self.resolve_inside("create", directory)?;
+        let missing: Vec<&Path> = resolved
+            .ancestors()
+            .take_while(|ancestor| !ancestor.exists())
+            .collect();
+        for new in missing.into_iter().rev() {
+            match std::fs::create_dir(new) {
+                Err(error) if error.kind() != std::io::ErrorKind::AlreadyExists => {
+                    return Err(io("create", directory)(error));
+                }
+                _ => {}
+            }
+            if let Some(parent) = new.parent() {
+                sync(directory, parent)?;
+            }
+        }
+        let trial = resolved.join(format!(".trial-{}", std::process::id()));
+        let written = std::fs::write(&trial, b"trial");
+        // A full disk can leave an empty file.
+        let removed = std::fs::remove_file(&trial);
+        written
+            .and(removed)
+            .map_err(io("write a file in", directory))?;
+        sync(directory, &resolved)
     }
 
     /// Open an evidence store at an explicitly selected directory.
@@ -282,7 +349,11 @@ impl DiskEvidence {
             .and_then(Path::parent)
             .unwrap_or_else(|| Path::new("."))
             .to_path_buf();
-        Self { repo, root }
+        Self {
+            repo,
+            root,
+            lock_wait: None,
+        }
     }
 
     /// The repository this store belongs to.
@@ -444,6 +515,11 @@ fn store_io<'a>(
     }
 }
 
+/// Sync `directory`, which an error names as `path`.
+fn sync(path: &str, directory: &Path) -> Result<(), EvidenceError> {
+    quoin_store::store::fsync_directory(directory).map_err(store_io("sync", path))
+}
+
 impl EvidenceSource for DiskEvidence {
     fn read(&self, path: &str) -> Result<Option<String>, EvidenceError> {
         self.read_bytes(path)?
@@ -509,6 +585,15 @@ impl EvidenceSource for DiskEvidence {
         }
     }
 
+    fn sync_directory(&mut self, directory: &str) -> Result<(), EvidenceError> {
+        let resolved = self.resolve_inside("sync", directory)?;
+        if resolved.is_dir() {
+            sync(directory, &resolved)
+        } else {
+            Ok(())
+        }
+    }
+
     fn lock_store(&mut self) -> Result<StoreLock, EvidenceError> {
         // Unix locks the store directory itself, so nothing is created in a
         // consumer's tree for git to report as untracked. Elsewhere a directory
@@ -524,8 +609,22 @@ impl EvidenceSource for DiskEvidence {
             .write(true)
             .open(self.root.join(".lock"))
             .map_err(io("open", ".lock"))?;
-        file.lock().map_err(io("lock", "store"))?;
-        Ok(StoreLock(Some(file)))
+        let Some(wait) = self.lock_wait else {
+            file.lock().map_err(io("lock", "store"))?;
+            return Ok(StoreLock(Some(file)));
+        };
+        let begun = Instant::now();
+        loop {
+            match file.try_lock() {
+                Ok(()) => return Ok(StoreLock(Some(file))),
+                Err(TryLockError::Error(error)) => return Err(io("lock", "store")(error)),
+                Err(TryLockError::WouldBlock) if begun.elapsed() >= wait => {
+                    let error = "another command writes in the store";
+                    return Err(io("lock", "store")(std::io::Error::other(error)));
+                }
+                Err(TryLockError::WouldBlock) => std::thread::sleep(LOCK_LOOK),
+            }
+        }
     }
 
     fn source_files(&self) -> Result<Vec<String>, EvidenceError> {

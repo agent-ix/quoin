@@ -8,6 +8,7 @@
 //! leave out: the input, the clock, the signals and the processes. No content of
 //! an event leaves it, except to the stdin of `fsl`.
 
+mod keep;
 mod process;
 mod reader;
 mod rule;
@@ -15,6 +16,7 @@ mod run;
 mod signals;
 mod summary;
 
+use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::io::{Read, Write as _};
 use std::path::{Path, PathBuf};
@@ -26,17 +28,20 @@ use ix_trace_rs::implements;
 use quoin_core::protocol::Response;
 use quoin_evidence::ids::SuiteId;
 use quoin_evidence::monitoring::{
-    Contracts, DifferingKind, End, Limits, Line, Moment, Period, Plan, Record, SESSION_ADAPTER,
-    Session, SessionEvents, SessionIdentity, SessionKey, SessionOutcome, SessionResult,
-    read_result, session_run, session_tool,
+    Contracts, DifferingKind, End, Limits, Line, Moment, Period, Plan, Record, RuleVersion,
+    SESSION_ADAPTER, SeriesReport, Session, SessionEvents, SessionIdentity, SessionKey,
+    SessionResult, Standing, is_support, read_result, session_run, session_tool, suite_series,
 };
 use quoin_evidence::source::DiskEvidence;
-use quoin_evidence::store::{SuiteSubject, check_session_suite, validate_run_record};
-use quoin_store::attachment::sha256_hex;
+use quoin_evidence::store::{
+    SuiteSubject, check_session_suite, session_directories, sessions_of, validate_run_record,
+};
+use quoin_store::attachment::{is_sha256_hex, sha256_hex};
 use serde::Serialize;
 use serde_json::{Value, json};
 use time::OffsetDateTime;
 
+use self::keep::Keeper;
 use self::reader::{Next, Reader, Received};
 use self::rule::RuleFiles;
 use self::run::Monitor;
@@ -58,7 +63,9 @@ Reads numbered events from stdin or a file, one on each line, runs `fsl monitor`
 
 With --record access the events are numbered-monitor-event/v1. With --record sink-write they are numbered-sink-event/v1, and the rule is one that `quoin evidence monitor-rule` wrote: its clause name states the kinds of sink that it is about.
 
-Exit code 0 is a recorded pass. Exit code 1 is every other recorded outcome (violation, incomplete, nothing observed that the rule is about) and a refusal, which records nothing. Each window with a violation is named on stderr at once.
+Exit code 0 is a recorded pass in which the rule had something to check. Exit code 1 is every other recorded session (violation, incomplete, nothing observed that the rule is about, nothing that it had to check) and a refusal, which records nothing. It speaks of this session alone: `quoin evidence audit` judges the sessions of the suite together.
+
+Each window with a violation is stored and then named on stderr at once, so that it stays known when the session is killed. The line says so when the store did not take it.
 
 The first interrupt stops the reading, judges the windows received so far and records the session. The second also stops the monitor that is running.";
 
@@ -88,6 +95,10 @@ pub(super) fn command() -> Command {
         .arg(argument("from", "TIME", "Start of the period asked for, as an RFC 3339 time. Needs --to. Required on stdin."))
         .arg(argument("to", "TIME", "End of the period asked for. The session ends at the first window close that reaches it. Needs --from. Required on stdin."))
         .arg(argument("grace", "SECONDS", "How long after --to to wait for that window close. Only on stdin. Default 300."))
+        .arg(
+            argument("replaces-rule", "SHA256", "Digest of a rule file or a request that the one of this session replaces. Can be given more than once.")
+                .action(ArgAction::Append),
+        )
         .arg(argument("fsl", "PATH", "The fsl executable. Without it, fsl is looked up on PATH."))
         .arg(repo_arg().help("Repository root."))
         .arg(argument("module", "DIR", "Module directory supplying the traceability model."))
@@ -201,10 +212,81 @@ struct Prepared {
     fsl: PathBuf,
     files: RuleFiles,
     identity: SessionIdentity,
+    /// The digests that the rule is said to replace.
+    replaces: BTreeSet<String>,
     plan: Plan,
 }
 
 impl Prepared {
+    fn suite(&self) -> SuiteId {
+        SuiteId::new(&self.suite)
+    }
+
+    /// Say what the next audit will miss when the rule is another one than before.
+    #[implements("FR-280-AC-54")]
+    fn compare_rules(&self) -> Result<Vec<String>, String> {
+        let store = DiskEvidence::new(&self.repo);
+        let stored = sessions_of(&store, &self.suite()).map_err(|error| error.to_string())?;
+        let sessions = stored.sessions.iter();
+        let sessions: Vec<Standing> = sessions.map(|it| it.standing(false)).collect();
+        let version = RuleVersion::of(&self.identity.rule);
+        let own = Standing {
+            recorded: Some(now()?.0),
+            version: Some(version.clone()),
+            replaces: self.replaces.clone(),
+            ..Standing::default()
+        };
+        let mut lines = Vec::new();
+        let mut had = BTreeSet::new();
+        for session in &sessions {
+            let Some(old) = &session.version else {
+                continue;
+            };
+            had.extend(old.digests());
+            let mut all = sessions.iter().chain([&own]);
+            if *old == version || all.any(|later| later.covers(session)) {
+                continue;
+            }
+            let line = format!(
+                "the suite {} has a session under another version of the rule: {old}. This session is under {version}. If this one replaces it, say so with {}; until a session does, the criterion is not healthy",
+                self.suite,
+                old.options(&version)
+            );
+            if !lines.contains(&line) {
+                lines.push(line);
+            }
+        }
+        let unknown = self.replaces.iter().filter(|it| !had.contains(it.as_str()));
+        lines.extend(unknown.map(|digest| {
+            format!(
+                "--replaces-rule {digest}: no session of the suite {} had it",
+                self.suite
+            )
+        }));
+        Ok(lines)
+    }
+
+    /// Make the two directories of the suite, and refuse a store in which nothing can
+    /// be written.
+    #[implements("FR-280-AC-63")]
+    fn prepare_store(&self) -> Result<(), String> {
+        let mut store = DiskEvidence::new(&self.repo);
+        for directory in session_directories(&self.suite()) {
+            store
+                .prepare_directory(&directory)
+                .map_err(|error| error.to_string())?;
+        }
+        Ok(())
+    }
+
+    /// What the suite says together, with the session that was just recorded.
+    #[implements("FR-280-AC-65")]
+    fn series(&self) -> Result<Option<SeriesReport>, String> {
+        let (store, suite) = (DiskEvidence::new(&self.repo), self.suite());
+        let stored = sessions_of(&store, &suite).map_err(|error| error.to_string())?;
+        Ok(suite_series(&stored, &suite, &self.criterion))
+    }
+
     /// Refuse whatever could not be recorded in the end.
     #[implements("FR-280-AC-13", "FR-280-AC-27")]
     fn check(&self, contracts: &Contracts) -> Result<(), String> {
@@ -286,13 +368,15 @@ impl Prepared {
     }
 
     /// How to record a document that the store did not take.
-    fn repair(&self, timestamp: &str) -> String {
-        format!(
-            "quoin evidence record --adapter {SESSION_ADAPTER} --suite {} --discharges {} --timestamp {timestamp} --tool \"{}\" --results <file with the document>",
+    fn repair(&self, timestamp: &str, events: &SessionEvents) -> Result<String, String> {
+        // It has numbers, times and digests, and so nothing that a shell reads in quotes.
+        let events = serde_json::to_string(events).map_err(|error| error.to_string())?;
+        Ok(format!(
+            "quoin evidence record --adapter {SESSION_ADAPTER} --suite {} --discharges {} --timestamp {timestamp} --tool \"{}\" --session-events '{events}' --results <file with the document>",
             self.suite,
             self.criterion,
             session_tool(&self.identity.fsl_version)
-        )
+        ))
     }
 }
 
@@ -327,6 +411,26 @@ fn one_criterion(arguments: &ArgMatches) -> Result<String, String> {
     }
 }
 
+/// The digests that the rule is said to replace, without the name of the algorithm.
+#[implements("FR-280-AC-54")]
+fn replaced(arguments: &ArgMatches) -> Result<BTreeSet<String>, String> {
+    let given = arguments.get_many::<String>("replaces-rule");
+    given
+        .into_iter()
+        .flatten()
+        .map(|text| {
+            let digest = text.strip_prefix("sha256:").unwrap_or(text);
+            is_sha256_hex(digest)
+                .then(|| digest.to_owned())
+                .ok_or_else(|| {
+                    format!(
+                        "--replaces-rule {text}: a SHA-256 digest has 64 lower-case hexadecimal digits"
+                    )
+                })
+        })
+        .collect()
+}
+
 /// The record that the session reads, for a rule with this clause.
 #[implements("FR-280-AC-35", "FR-280-AC-36")]
 fn record_of(stated: &str, clause: &str) -> Result<Record, String> {
@@ -343,6 +447,7 @@ fn record_of(stated: &str, clause: &str) -> Result<Record, String> {
 /// Run and record one session.
 pub(super) fn run(arguments: &ArgMatches) -> Result<Response, String> {
     let asked = Asked::read(arguments)?;
+    let replaces = replaced(arguments)?;
     let criterion = one_criterion(arguments)?;
     let repo = required(arguments, "repo")?;
     let modules: Vec<&String> = arguments.get_one::<String>("module").into_iter().collect();
@@ -370,6 +475,7 @@ pub(super) fn run(arguments: &ArgMatches) -> Result<Response, String> {
         },
         fsl,
         files,
+        replaces,
         plan: Plan {
             record: record_read,
             watches,
@@ -383,37 +489,57 @@ pub(super) fn run(arguments: &ArgMatches) -> Result<Response, String> {
     prepared.check(&contracts)?;
     let input = asked.open()?;
     let signals = Signals::listen()?;
+    let compared = prepared.compare_rules()?;
+    prepared.prepare_store()?;
+    for line in compared {
+        let _ = writeln!(std::io::stderr(), "{line}");
+    }
     let reader = Reader::start(input, prepared.plan.limits.line_bytes);
     let mut monitor = Monitor::new(&prepared.fsl, &prepared.files, signals);
     let mut session = Session::new(&contracts, prepared.plan.clone());
     let mut notes = Notes::default();
+    let mut keeper = Keeper::new(
+        &prepared.repo,
+        (&prepared.suite, &prepared.criterion),
+        &prepared.identity,
+        &prepared.replaces,
+    );
     let deadline = asked.deadline(OffsetDateTime::now_utc());
     read_events(
         &asked,
         deadline,
         &reader,
         &mut session,
-        &mut monitor,
-        &mut notes,
+        &mut Watch {
+            monitor: &mut monitor,
+            keeper: &mut keeper,
+            notes: &mut notes,
+        },
     );
     if !session.has_changed_rule() && !prepared.files.are_unchanged() {
         session.rule_changed();
     }
-    let (ended, timestamp) = now()?;
+    let (ended, timestamp) = keeper.now()?;
     let findings = session.finish(&ended);
     notes.limits.clone_from(&findings.limits);
     notes.differing.clone_from(&findings.differing);
     notes.failed = monitor.failed;
-    let events = findings.taken.clone();
+    let events = findings.taken.replacing(&prepared.replaces);
     let result = SessionResult::new(prepared.identity.clone(), findings);
-    record(
-        &prepared,
-        &timestamp,
-        &result,
-        &events,
-        &notes,
-        arguments.get_flag("json"),
-    )
+    let taken = Taken {
+        timestamp: &timestamp,
+        result: &result,
+        events: &events,
+        notes: &notes,
+    };
+    record(&prepared, keeper, &taken, arguments.get_flag("json"))
+}
+
+/// What judges the lines, stores what they show, and notes the rest.
+struct Watch<'a, 'b> {
+    monitor: &'a mut Monitor<'b>,
+    keeper: &'a mut Keeper<'b>,
+    notes: &'a mut Notes,
 }
 
 /// Give the session its lines until it ends.
@@ -423,9 +549,13 @@ fn read_events(
     deadline: Option<OffsetDateTime>,
     reader: &Reader,
     session: &mut Session<'_>,
-    monitor: &mut Monitor<'_>,
-    notes: &mut Notes,
+    watch: &mut Watch<'_, '_>,
 ) {
+    let Watch {
+        monitor,
+        keeper,
+        notes,
+    } = watch;
     let mut is_stopping = false;
     loop {
         let is_over = monitor.signals.stops_reading()
@@ -457,15 +587,7 @@ fn read_events(
             }
         };
         let step = session.line(line, &mut |window| monitor.judge(window));
-        if let Some(violation) = step.violation {
-            // At once, so that it is known also when nothing is recorded.
-            let _ = writeln!(
-                std::io::stderr(),
-                "violation: window close {}, event {}",
-                violation.window_sequence,
-                violation.event_sequence
-            );
-        }
+        keeper.after_line(session, step.violation);
         if let Some(refused) = step.refused {
             notes.refuse(refused);
         }
@@ -485,18 +607,39 @@ struct Shown<'a> {
     document: &'a SessionResult,
     #[serde(skip_serializing_if = "<[_]>::is_empty")]
     differing_kinds: &'a [DifferingKind],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    series: Option<SeriesReport>,
+}
+
+/// A session that has ended.
+struct Taken<'a> {
+    timestamp: &'a str,
+    result: &'a SessionResult,
+    events: &'a SessionEvents,
+    notes: &'a Notes,
 }
 
 /// Store the session and say what it found.
-#[implements("FR-280-AC-4", "FR-280-AC-5", "FR-280-AC-6", "FR-280-AC-17")]
+#[implements(
+    "FR-280-AC-4",
+    "FR-280-AC-5",
+    "FR-280-AC-6",
+    "FR-280-AC-17",
+    "FR-280-AC-49",
+    "FR-280-AC-65"
+)]
 fn record(
     prepared: &Prepared,
-    timestamp: &str,
-    result: &SessionResult,
-    events: &SessionEvents,
-    notes: &Notes,
+    keeper: Keeper<'_>,
+    taken: &Taken<'_>,
     as_json: bool,
 ) -> Result<Response, String> {
+    let Taken {
+        timestamp,
+        result,
+        events,
+        notes,
+    } = *taken;
     let bytes = result.bytes().map_err(|error| error.to_string())?;
     let document = String::from_utf8(bytes).map_err(|error| error.to_string())?;
     let stored = match prepared.record(timestamp, &document, events) {
@@ -506,8 +649,11 @@ fn record(
                 payload: json!({
                     "rendered": document.trim_end(),
                     "warning": format!(
-                        "nothing was recorded: {error}\nThe session is the document on stdout. Record it with:\n  {}",
-                        prepared.repair(timestamp)
+                        "nothing was recorded: {error}\nThe session is the document on stdout. Record it with:\n  {}{}",
+                        prepared.repair(timestamp, events)?,
+                        keeper.stored().map(|stored| format!(
+                            "\nThe store has the record {stored}, which this session made before its end."
+                        )).unwrap_or_default()
                     ),
                 }),
                 diagnostics: Vec::new(),
@@ -515,13 +661,20 @@ fn record(
             });
         }
     };
+    let left = keeper.end();
+    let series = prepared.series();
     let path = |name: &str| stored.get(name).cloned().unwrap_or(Value::Null);
+    let mut payload = json!({});
     let rendered = if as_json {
+        if let Err(error) = &series {
+            payload["warning"] = json!(summary::unread(error));
+        }
         serde_json::to_string_pretty(&Shown {
             run_path: path("run_path"),
             document_path: path("document_path"),
             document: result,
             differing_kinds: &notes.differing,
+            series: series.ok().flatten(),
         })
         .map_err(|error| error.to_string())?
     } else {
@@ -534,14 +687,19 @@ fn record(
             ),
         ];
         lines.extend(summary::lines(result, events, notes));
+        lines.extend(left.iter().map(|left| {
+            format!("  the record {left}, which this session made before its end, could not be removed; it is about the same violation")
+        }));
+        lines.extend(summary::of_suite(series));
         lines.join("\n")
     };
+    payload["rendered"] = json!(rendered);
     Ok(Response {
-        outcome: if result.outcome == SessionOutcome::Pass {
+        outcome: if is_support(result, Some(events)) {
             Outcome::Ok
         } else {
             Outcome::Partial
         },
-        ..Response::ok(json!({ "rendered": rendered }))
+        ..Response::ok(payload)
     })
 }

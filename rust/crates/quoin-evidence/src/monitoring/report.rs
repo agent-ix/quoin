@@ -20,6 +20,7 @@ use super::stored::{
     SESSION_ADAPTER, StoredSession, StoredSessions, is_bound_by_session, session_tool,
 };
 use super::taken::{SessionEvents, Track};
+use crate::ids::SuiteId;
 use crate::types::Binding;
 
 /// Whether a person closed a violation.
@@ -280,6 +281,30 @@ pub fn judge_sessions(
         ))
     });
     Ok(report)
+}
+
+/// What the sessions of `suite` about `criterion` say together. `None` without one.
+#[implements("FR-280-AC-65")]
+#[must_use]
+pub fn suite_series(
+    stored: &StoredSessions,
+    suite: &SuiteId,
+    criterion: &str,
+) -> Option<SeriesReport> {
+    let standings: Vec<Standing> = stored
+        .sessions
+        .iter()
+        .filter(|session| session.suite == *suite)
+        .filter(|session| {
+            let named = session.criterion.as_deref();
+            named.is_none_or(|named| named == criterion)
+        })
+        // Whether a violation was closed changes nothing in the series.
+        .map(|session| session.standing(false))
+        .collect();
+    let found = series(&standings);
+    let report = || SeriesReport::new(criterion, suite.as_str(), &standings, &found);
+    (!standings.is_empty()).then(report)
 }
 
 /// The bindings that a session made to a suite that holds none any more.

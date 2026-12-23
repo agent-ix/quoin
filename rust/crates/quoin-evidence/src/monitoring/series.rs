@@ -60,6 +60,13 @@ impl RuleVersion {
         }
     }
 
+    /// The hexadecimal digits of both digests.
+    pub fn digests(&self) -> impl Iterator<Item = &str> {
+        [&self.digest, &self.request_digest]
+            .map(|it| digits(it))
+            .into_iter()
+    }
+
     /// The digests that a session with the version `later` has to say it replaces.
     pub fn replaced_by<'a>(&'a self, later: &Self) -> impl Iterator<Item = &'a str> {
         let pairs = [
@@ -187,9 +194,10 @@ impl Standing {
         }
     }
 
-    /// Whether it says that its rule replaces the version of `earlier`, or has the
-    /// same rule.
-    fn covers(&self, earlier: &Self) -> bool {
+    /// Whether it was recorded later, and says that its rule replaces the version of
+    /// `earlier` or has the same one.
+    #[must_use]
+    pub fn covers(&self, earlier: &Self) -> bool {
         let (Some(own), Some(version)) = (&self.version, &earlier.version) else {
             return false;
         };

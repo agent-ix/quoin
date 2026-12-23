@@ -15,6 +15,7 @@
 
 use ix_trace_rs::trace;
 use rustix::process::Signal;
+use serde_json::Value;
 
 use crate::monitoring_support::HOLDS;
 use crate::monitoring_ward::{Stream, Ward, at};
@@ -26,7 +27,6 @@ const STALE: &str = "stale-evidence";
 /// The two clean sessions follow each other, so that nothing but the record of the
 /// killed one can hold the criterion back.
 #[trace("FR-280-AC-59")]
-#[ignore = "PLAT-2566"]
 #[test]
 fn tc_2566_001_a_killed_session_that_saw_a_violation_is_not_healthy_after_two_clean_ones() {
     let ward = Ward::new();
@@ -55,6 +55,54 @@ fn tc_2567_001_a_change_of_the_rule_that_nobody_states_is_not_healthy() {
     ward.watch(Stream::new(4, 1, 5), &[])
         .assert_found("pass", &[]);
     ward.assert_held_back(VACUOUS, &[&replaced[..12], &ward.rule_digest()[..12]]);
+}
+
+/// The text of the command has what the next one needs.
+#[trace("FR-280-AC-53", "FR-280-AC-54")]
+#[test]
+fn tc_2567_002_the_monitor_prints_the_options_that_state_a_change() {
+    let ward = Ward::new();
+    ward.watch(Stream::new(1, 1, 0), &[]);
+    let old = ward.change_rule("one more comment");
+    let new = ward.rule_digest();
+    let session = ward.watch(Stream::new(4, 1, 5), &[]);
+    session.assert_found("pass", &[]);
+    let option = format!("--replaces-rule {old}");
+    for part in [&old[..12], &new[..12], &option] {
+        assert!(session.stderr.contains(part), "{}", session.stderr);
+    }
+
+    let stated = format!("sha256:{old}");
+    let session = ward.watch(Stream::new(7, 1, 10), &[("--replaces-rule", &stated)]);
+    session.assert_found("pass", &[]);
+    assert_eq!(session.stderr, "");
+    let audit = ward.assert_healthy();
+    let changes = &audit["monitoringSeries"][0]["rule_changes"];
+    assert_eq!(changes.as_array().map(Vec::len), Some(1), "{audit}");
+    assert_ne!(changes[0].get("stated_by"), None, "{audit}");
+
+    let unknown = "0".repeat(64);
+    let session = ward.watch(Stream::new(10, 1, 15), &[("--replaces-rule", &unknown)]);
+    session.assert_found("pass", &[]);
+    let note = format!("--replaces-rule {unknown}: no session of the suite WARD had it\n");
+    assert_eq!(session.stderr, note);
+}
+
+/// The monitor under the old rule still runs when the new one has begun.
+#[trace("FR-280-AC-55")]
+#[test]
+fn tc_2567_003_a_violation_under_the_replaced_rule_is_stored() {
+    let ward = Ward::new();
+    let path = ward.site.tool("access_logging.fsl");
+    let before = std::fs::read(&path).unwrap();
+    ward.watch(Stream::new(1, 1, 0), &[]);
+    let old = ward.change_rule("one more comment");
+    ward.watch(Stream::new(4, 2, 5), &[("--replaces-rule", &old)]);
+    ward.assert_healthy();
+    std::fs::write(path, before).unwrap();
+    ward.told(Stream::new(4, 1, 5), &[VIOLATED], &[])
+        .assert_found("violation", &["rule_violated"]);
+    ward.assert_held_back(STALE, &["violation that is open"]);
 }
 
 /// The numbers follow on in the control, and in nothing else does it differ.
@@ -102,6 +150,26 @@ fn tc_2610_002_the_audit_names_a_healed_hole_in_text_and_json() {
     assert!(text.contains("events 10 to 499"), "{text}");
 }
 
+#[trace("FR-280-AC-65")]
+#[test]
+fn tc_2610_004_the_monitor_names_what_its_suite_lost_and_where_it_paused() {
+    let ward = Ward::new();
+    let first = ward.watch(Stream::new(1, 3, 0), &[]);
+    assert!(!first.stdout.contains("in the suite"), "{}", first.stdout);
+    let behind = ward.watch(Stream::new(500, 1, 30), &[]);
+    let words = "lost in the suite: events 10 to 499";
+    assert!(behind.stdout.contains(words), "{}", behind.stdout);
+
+    let later = ward.watch(Stream::new(503, 1, 45), &[("--json", "")]);
+    let shown: Value = serde_json::from_str(&later.stdout).unwrap();
+    let series = &shown["series"];
+    assert_eq!(series["holes"][0]["missing"]["last"], 499, "{shown}");
+    assert_eq!(series["pauses"].as_array().map(Vec::len), Some(1));
+    let last = ward.watch(Stream::new(506, 1, 50), &[]);
+    let paused = "the source paused from ";
+    assert!(last.stdout.contains(paused), "{}", last.stdout);
+}
+
 /// The state now is one thing, and what was lost before is another.
 #[trace("FR-115-AC-33", "FR-280-AC-64")]
 #[test]
@@ -131,7 +199,6 @@ fn tc_2610_003_the_matrix_names_a_healed_hole_and_no_pause() {
 }
 
 #[trace("FR-280-AC-49")]
-#[ignore = "PLAT-2613"]
 #[test]
 fn tc_2613_001_a_pass_without_a_watched_event_supports_nothing() {
     let ward = Ward::new();

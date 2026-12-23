@@ -23,7 +23,7 @@ use rustix::process::Signal;
 use serde_json::{Value, json};
 
 use crate::monitoring_support::{
-    CRITERION, HOLDS, Session, Site, WARD, example, files, json, split, steps, until,
+    CRITERION, HOLDS, Session, Site, WARD, example, files, forget_events, json, split, steps, until,
 };
 
 const FROM: &str = "2026-03-02T08:00:00+01:00";
@@ -690,18 +690,20 @@ fn tc_1555_134_a_document_that_the_store_refused_is_printed_and_recorded_later()
     );
     let stderr = String::from_utf8(output.stderr).unwrap();
     let repair = "quoin evidence record --adapter fsl-monitor-session --suite WARD --discharges FR-001-AC-1 --timestamp ";
-    let timestamp = stderr
+    let (_, command) = stderr
         .split_once(repair)
-        .and_then(|(_, rest)| rest.split_whitespace().next())
         .unwrap_or_else(|| panic!("no repair command in {stderr}"));
+    let timestamp = command.split_whitespace().next().unwrap();
+    let (_, events) = command.split_once(" --session-events '").unwrap();
+    let (events, _) = events.split_once('\'').unwrap();
     let document: Value = serde_json::from_slice(&output.stdout).expect("the document alone");
     assert_eq!(document["outcome"], "pass");
     fs::remove_file(other).unwrap();
 
     let results = site.home.path().join("document");
-    let record = |document: &[u8], tool: &str, timestamp: &str| {
+    let record = |document: &[u8], tool: &str, timestamp: &str, events: &str| {
         fs::write(&results, document).unwrap();
-        site.quoin(&[
+        let command = [
             "evidence",
             "record",
             "--module",
@@ -718,7 +720,14 @@ fn tc_1555_134_a_document_that_the_store_refused_is_printed_and_recorded_later()
             tool,
             "--results",
             results.to_str().unwrap(),
-        ])
+        ];
+        let events = ["--session-events", events];
+        let given = if events[1].is_empty() {
+            &[]
+        } else {
+            &events[..]
+        };
+        site.quoin(&[&command[..], given].concat())
     };
     // What the command would not have written is refused.
     let mut broken = document.clone();
@@ -727,39 +736,49 @@ fn tc_1555_134_a_document_that_the_store_refused_is_printed_and_recorded_later()
         broken.to_string().as_bytes(),
         "fsl monitor 0.3.1",
         timestamp,
+        events,
     );
     assert!(!refused.status.success());
     assert!(String::from_utf8_lossy(&refused.stderr).contains("covered_until"));
-    let refused = record(&output.stdout, "fsl monitor 0.3.2", timestamp);
+    let refused = record(&output.stdout, "fsl monitor 0.3.2", timestamp, events);
     assert!(!refused.status.success());
+    let too_few = json!({ "digest": "a".repeat(64), "lines": 1 }).to_string();
+    for (events, words) in [
+        (too_few.as_str(), "session_events_lines"),
+        ("{", "--session-events is no JSON"),
+    ] {
+        let refused = record(&output.stdout, "fsl monitor 0.3.1", timestamp, events);
+        let error = String::from_utf8_lossy(&refused.stderr);
+        assert!(!refused.status.success(), "{events}");
+        assert!(error.contains(words), "{words} is not in {error}");
+    }
     assert_eq!(files(&site.evidence()), Vec::<std::path::PathBuf>::new());
 
-    let recorded = record(&output.stdout, "fsl monitor 0.3.1", timestamp);
+    let recorded = record(&output.stdout, "fsl monitor 0.3.1", timestamp, events);
     let error = String::from_utf8_lossy(&recorded.stderr);
     assert!(recorded.status.success(), "{error}");
     let stored = site.finished(&recorded);
     assert_eq!(stored.document(), document);
 
-    // The same pair as that of a session that was stored at once, but for
-    // what the run says about the events, which are not at hand.
+    // The same pair as that of a session that was stored at once. Without what the
+    // run says about the events, it says nothing about them.
     site.tell(&[HOLDS, HOLDS]);
     let direct = site.session(complete, &[]);
     let (run, stored_document) = direct.files.clone().unwrap();
     let bytes = fs::read(&stored_document).unwrap();
-    let mut expected = json(&run);
+    let expected = json(&run);
+    let mut forgotten = expected.clone();
+    forget_events(&mut forgotten);
     let timestamp = expected["timestamp"].as_str().unwrap().to_owned();
-    let config = expected["entries"][0]["config"].as_object_mut().unwrap();
-    assert!(config.remove("session_events_digest").is_some());
-    assert!(config.remove("session_events_lines").is_some());
-    fs::remove_file(&run).unwrap();
-    fs::remove_file(&stored_document).unwrap();
-    assert!(
-        record(&bytes, "fsl monitor 0.3.1", &timestamp)
-            .status
-            .success()
-    );
-    assert_eq!(json(&run), expected);
-    assert_eq!(fs::read(&stored_document).unwrap(), bytes);
+    let config = &stored.run()["entries"][0]["config"];
+    assert_eq!(*config, expected["entries"][0]["config"], "the same lines");
+    for (events, expected) in [(events, expected), ("", forgotten)] {
+        fs::remove_file(&run).unwrap();
+        fs::remove_file(&stored_document).unwrap();
+        record(&bytes, "fsl monitor 0.3.1", &timestamp, events);
+        assert_eq!(json(&run), expected);
+        assert_eq!(fs::read(&stored_document).unwrap(), bytes);
+    }
 }
 
 #[trace("FR-280-AC-4", "FR-280-AC-7")]

@@ -11,6 +11,7 @@ mod field_lineage;
 #[cfg(unix)]
 mod flow_model;
 mod lean_proof_observation;
+mod monitoring_events;
 #[cfg(unix)]
 mod monitoring_support;
 #[cfg(unix)]
@@ -80,6 +81,8 @@ mod tc_monitor_rule;
 mod tc_monitor_sinks;
 #[cfg(all(unix, feature = "fsl-monitor-integration"))]
 mod tc_monitor_sinks_fsl;
+#[cfg(unix)]
+mod tc_monitoring_running;
 #[cfg(unix)]
 mod tc_monitoring_series;
 #[cfg(unix)]

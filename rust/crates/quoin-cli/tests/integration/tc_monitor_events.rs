@@ -100,10 +100,10 @@ fn tc_2466_033_a_line_that_a_signal_cuts_off_is_not_taken() {
     assert_eq!(events(&session), of(&whole));
 }
 
-/// The audit and the matrix are those of the same store without the members.
+/// The audit and the matrix are those of the same store with other lines.
 #[trace("FR-280-AC-44")]
 #[test]
-fn tc_2466_031_the_members_change_neither_the_audit_nor_the_matrix() {
+fn tc_2466_031_the_two_members_change_neither_the_audit_nor_the_matrix() {
     for name in ["complete", "violation"] {
         let example = example(name);
         let site = Site::new();
@@ -121,9 +121,16 @@ fn tc_2466_031_the_members_change_neither_the_audit_nor_the_matrix() {
         assert_ne!(with_members[0]["monitoringSessions"], json!([]));
         let mut run = session.run();
         let config = run["entries"][0]["config"].as_object_mut().unwrap();
-        assert!(config.remove("session_events_digest").is_some());
-        assert!(config.remove("session_events_lines").is_some());
+        config.insert("session_events_digest".to_owned(), json!("0".repeat(64)));
+        config.insert("session_events_lines".to_owned(), json!("999"));
         fs::write(&session.files.as_ref().unwrap().0, run.to_string()).unwrap();
-        assert_eq!(shown(), with_members, "{name}");
+        // The list of sessions shows the two values, and nothing follows from them.
+        let mut other = shown();
+        let events = |shown: &[Value; 2]| shown[0]["monitoringSessions"][0]["events"].clone();
+        let (seen, changed) = (events(&with_members), events(&other));
+        assert_eq!(changed["lines"], 999);
+        assert_eq!(changed["track"], seen["track"]);
+        other[0]["monitoringSessions"][0]["events"] = seen;
+        assert_eq!(other, with_members, "{name}");
     }
 }

@@ -20,6 +20,8 @@ use ix_trace_rs::trace;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
+use crate::monitoring_events::events_of;
+
 const REVISION: &str = "0123456789abcdef0123456789abcdef01234567";
 
 /// A signed criterion whose tag is on every test of the fixtures.
@@ -1002,7 +1004,7 @@ fn tc_1555_151_a_monitoring_session_keeps_an_obligation_out_of_the_passed_tests(
     use agent_ix_monitoring_contracts::RESULTS_VALID;
     use quoin_evidence::monitoring::{Contracts, SessionKey, read_result};
     use quoin_evidence::paths::{ANALYSIS_REPORTS_DIR, record_path};
-    use quoin_evidence::store::write_session;
+    use quoin_evidence::store::write_session_with_events;
     use quoin_evidence::{DiskEvidence, SuiteId};
 
     let contracts = Contracts::load().expect("the schemas compile");
@@ -1017,11 +1019,15 @@ fn tc_1555_151_a_monitoring_session_keeps_an_obligation_out_of_the_passed_tests(
         ),
         ("violation", json!([]), json!([]), json!(["FR-1-AC-1"])),
         ("damaged", json!([]), json!([]), json!(["FR-1-AC-1"])),
+        ("by hand", json!([]), json!(["FR-1-AC-1"]), json!([])),
     ] {
         let (root, subject, evidence) = all_passing();
         let output = root.path().join("statement.json");
         let bindings = fs::read(evidence.join("bindings.json")).expect("bindings");
-        let recorded = if name == "damaged" { "pass" } else { name };
+        let recorded = match name {
+            "damaged" | "by hand" => "pass",
+            name => name,
+        };
         let (_, text) = RESULTS_VALID
             .iter()
             .find(|(valid, _)| *valid == recorded)
@@ -1032,8 +1038,11 @@ fn tc_1555_151_a_monitoring_session_keeps_an_obligation_out_of_the_passed_tests(
             criterion: "FR-1-AC-1".to_owned(),
         };
         let result = read_result(&contracts, text.as_bytes()).expect("a valid result");
+        let events = events_of(&serde_json::from_str(text).expect("JSON"));
+        let events = serde_json::from_value(events).expect("events of a session");
+        let events = Some(&events).filter(|_| name != "by hand");
         let mut store = DiskEvidence::at_path(&evidence);
-        write_session(&mut store, &key, &result, None).expect("a session");
+        write_session_with_events(&mut store, &key, &result, events, None).expect("a session");
         fs::write(evidence.join("bindings.json"), bindings).expect("no session binds");
         if name == "damaged" {
             let file = record_path(ANALYSIS_REPORTS_DIR, &key.suite, &key.timestamp);
@@ -1063,7 +1072,7 @@ fn session_time(day: u8) -> String {
 fn record_session(evidence: &Path, suite: &str, name: &str, days: (u8, u8), criterion: &str) {
     use agent_ix_monitoring_contracts::RESULTS_VALID;
     use quoin_evidence::monitoring::{Contracts, SessionKey, read_result};
-    use quoin_evidence::store::write_session;
+    use quoin_evidence::store::write_session_with_events;
     use quoin_evidence::{DiskEvidence, SuiteId};
 
     let (_, text) = RESULTS_VALID
@@ -1076,6 +1085,7 @@ fn record_session(evidence: &Path, suite: &str, name: &str, days: (u8, u8), crit
     let period = json!({ "start": at(days.0), "end": at(days.1) });
     members.insert("period".to_owned(), period);
     members.insert("covered_until".to_owned(), json!(at(days.1)));
+    let events = serde_json::from_value(events_of(&result)).expect("events of a session");
     let contracts = Contracts::load().expect("the schemas compile");
     let result = read_result(&contracts, result.to_string().as_bytes()).expect("a valid result");
     let key = SessionKey {
@@ -1084,7 +1094,8 @@ fn record_session(evidence: &Path, suite: &str, name: &str, days: (u8, u8), crit
         criterion: criterion.to_owned(),
     };
     let bindings = fs::read(evidence.join("bindings.json")).expect("bindings");
-    write_session(&mut DiskEvidence::at_path(evidence), &key, &result, None).expect("a session");
+    let mut store = DiskEvidence::at_path(evidence);
+    write_session_with_events(&mut store, &key, &result, Some(&events), None).expect("a session");
     fs::write(evidence.join("bindings.json"), bindings).expect("no session binds");
 }
 

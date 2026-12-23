@@ -6,8 +6,8 @@
 
 use ix_trace_rs::implements;
 use quoin_evidence::monitoring::{
-    Counts, DifferingKind, Limit, LimitNote, Refused, RuleVersion, SessionEvents, SessionResult,
-    coverage_words, outcome_words,
+    Counts, DifferingKind, Limit, LimitNote, Refused, RuleVersion, SeriesReport, SessionEvents,
+    SessionResult, coverage_words, outcome_words,
 };
 
 use super::run::Failure;
@@ -120,6 +120,32 @@ pub(super) fn lines(result: &SessionResult, events: &SessionEvents, notes: &Note
         );
     }
     lines
+}
+
+/// What the suite of the session lost, and where its source paused.
+#[implements("FR-280-AC-65")]
+pub(super) fn of_suite(series: Result<Option<SeriesReport>, String>) -> Vec<String> {
+    let series = match series {
+        Ok(Some(series)) => series,
+        Ok(None) => return Vec::new(),
+        Err(error) => {
+            return vec![format!("  {}", unread(&error))];
+        }
+    };
+    let lost = series.lost.iter();
+    let lost = lost.map(|lost| format!("  lost in the suite: {lost}"));
+    let paused = series.pauses.iter().map(|pause| {
+        format!(
+            "  the source paused from {} to {}; no event number is missing",
+            pause.from, pause.to
+        )
+    });
+    lost.chain(paused).collect()
+}
+
+/// What to say when the suite of a session that was recorded cannot be read.
+pub(super) fn unread(error: &str) -> String {
+    format!("the other sessions of the suite cannot be read: {error}")
 }
 
 fn limit(note: &LimitNote) -> String {

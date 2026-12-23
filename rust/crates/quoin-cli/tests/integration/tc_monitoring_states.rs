@@ -26,7 +26,8 @@ use quoin_evidence::paths::{ANALYSIS_REPORTS_DIR, RUNS_DIR, record_path};
 use quoin_test_support::write_script;
 use serde_json::{Value, json};
 
-use crate::monitoring_support::{CRITERION, SPEC, Site, WARD, files};
+use crate::monitoring_events::events_of;
+use crate::monitoring_support::{CRITERION, SPEC, Site, WARD, files, forget_events, json};
 
 const LAB: &str = "LAB";
 const TESTS: &str = "TESTS";
@@ -193,8 +194,15 @@ impl Store {
 
     /// Record a session with a shipped result about these days.
     fn session(&self, suite: &str, name: &str, days: (u8, u8), day: u8) -> &Self {
-        let document = result(name, days).to_string();
-        self.record(suite, day, "fsl-monitor-session", &document, &[]);
+        let result = result(name, days);
+        let extra = ["--session-events", &events_of(&result).to_string()];
+        self.record(
+            suite,
+            day,
+            "fsl-monitor-session",
+            &result.to_string(),
+            &extra,
+        );
         self
     }
 
@@ -514,7 +522,8 @@ fn tc_1555_140_the_audit_and_the_matrix_follow_the_state_of_the_sessions() {
                 fs::remove_file(store.document(WARD, 2)).unwrap();
                 store.attest(&[store.run(WARD, 2)], SIGNED);
             },
-            HEALTHY,
+            // Nobody can tell what the pass follows.
+            NO_PASS,
         ),
         (
             "a document that was removed after the closing",
@@ -679,7 +688,7 @@ fn tc_1555_141_the_report_names_the_session_and_who_closed_it() {
     for part in [WARD, "2026-03-02T12:00:00.000Z"] {
         assert!(finding.contains(part), "{part} is not in {finding}");
     }
-    let open = "Monitoring sessions:\n- FR-001-AC-1 WARD 2026-03-02T12:00:00.000Z: violation, open, covered until 2026-03-02T00:00:00Z\n- FR-001-AC-1 WARD 2026-03-04T12:00:00.000Z: held in every window, covered until 2026-03-04T00:00:00Z\n";
+    let open = "Monitoring sessions:\n- FR-001-AC-1 WARD 2026-03-02T12:00:00.000Z: violation, open, covered until 2026-03-02T00:00:00Z\n- FR-001-AC-1 WARD 2026-03-04T12:00:00.000Z: held in every window of this session, covered until 2026-03-04T00:00:00Z\n";
     let text = store.text();
     assert!(text.contains(open), "{text}");
     assert!(!text.contains("Recorded failures"), "{text}");
@@ -706,17 +715,12 @@ fn tc_1555_141_the_report_names_the_session_and_who_closed_it() {
     let closed = format!("violation, closed by owner@example.invalid on {day}, covered until");
     assert!(store.text().contains(&closed), "{}", store.text());
 
-    // Collection removes the pass between the two and changes no finding.
-    let before = (store.judged(), store.text());
+    // Collection removes no session, and so no gap between two of them appears.
+    let before = files(&store.site.evidence());
     let output = store.site.quoin(&["evidence", "gc", "--json"]);
     let collected: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(
-        collected["deleted"].as_array().unwrap().len(),
-        2,
-        "{collected}"
-    );
-    assert!(!store.run(WARD, 3).exists() && !store.document(WARD, 3).exists());
-    assert_eq!((store.judged(), store.text()), before);
+    assert_eq!(collected["deleted"], json!([]), "{collected}");
+    assert_eq!(files(&store.site.evidence()), before);
 }
 
 /// A reader that cannot check who closed a violation shows it as open, and so
@@ -800,17 +804,19 @@ fn tc_1555_142_a_closing_that_cannot_be_checked_leaves_the_violation_open() {
 fn tc_1555_143_a_store_that_could_hide_a_violation_stops_both_commands() {
     let store = Store::new();
     store.session(WARD, "violation", (1, 2), 2);
-    let run = fs::read(store.run(WARD, 2)).unwrap();
+    let mut run = json(&store.run(WARD, 2));
     fs::remove_file(store.run(WARD, 2)).unwrap();
     let words = [
         "quoin evidence record --adapter fsl-monitor-session --suite WARD",
         "--timestamp 2026-03-02T12:00:00.000Z",
     ];
     store.assert_stops(&words);
-    // The command it names completes the pair with the same bytes.
+    // The command it names completes the pair. What the run said about the events is
+    // lost.
     let document = fs::read_to_string(store.document(WARD, 2)).unwrap();
     store.record(WARD, 2, "fsl-monitor-session", &document, &[]);
-    assert_eq!(fs::read(store.run(WARD, 2)).unwrap(), run);
+    forget_events(&mut run);
+    assert_eq!(json(&store.run(WARD, 2)), run);
     store.assert_judged("repaired", UNBOUND);
 
     fs::write(store.run(WARD, 2), "{").unwrap();
@@ -926,8 +932,10 @@ fn tc_1555_145_a_binding_to_sessions_about_another_criterion_does_not_count() {
     store
         .session(WARD, "pass", (1, 2), 2)
         .session(WARD, "pass", (2, 3), 3);
-    let document = result("pass", (1, 4)).to_string();
-    store.record_about(OTHER, (LAB, 4), "fsl-monitor-session", &document, &[]);
+    let lab = result("pass", (1, 4));
+    let events = ["--session-events", &events_of(&lab).to_string()];
+    let lab = lab.to_string();
+    store.record_about(OTHER, (LAB, 4), "fsl-monitor-session", &lab, &events);
     assert_eq!(judged(OTHER), ["bound"]);
     store.rebind(|bindings| {
         let ward = bindings.iter().find(|binding| binding["suite"] == WARD);
@@ -973,9 +981,13 @@ fn tc_1555_146_an_inspection_for_mocks_has_no_test_of_a_session_to_read() {
     let stand_in = "#[test]\nfn access() {\n    FakeAccess::audited();\n}\n";
     write("tests/ward.rs", stand_in);
     let session = |days: (u8, u8), day: u8| {
-        let document = result("pass", days).to_string();
-        let tool = ("fsl-monitor-session", "fsl monitor 0.3.1");
-        store.store_run(CRITERION, (WARD, day), tool, &document, &[]);
+        let result = result("pass", days);
+        let events = ["--session-events", &events_of(&result).to_string()];
+        let (tool, result) = (
+            ("fsl-monitor-session", "fsl monitor 0.3.1"),
+            result.to_string(),
+        );
+        store.store_run(CRITERION, (WARD, day), tool, &result, &events);
     };
     // The suites whose mocks are not known, and the healthy criteria.
     let judged = || {

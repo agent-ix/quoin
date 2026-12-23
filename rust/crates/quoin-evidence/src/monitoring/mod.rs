@@ -34,7 +34,7 @@ pub use event::Refusal;
 pub use moment::{Moment, Period};
 pub use report::{
     MonitoringReport, MonitoringStop, SessionFault, SessionReport, ViolationReport,
-    ViolationStanding, coverage_words, judge_sessions, outcome_words,
+    ViolationStanding, coverage_words, judge_sessions, outcome_words, suite_series,
 };
 pub use series::{
     Claim, Fault, Hole, HoleKind, Lack, NoPeriod, PeriodClaim, RuleChange, RuleVersion, Series,

@@ -353,7 +353,11 @@ pub fn read_sessions<S: EvidenceSource + ?Sized>(
 }
 
 /// The sessions of one suite.
-pub(super) fn sessions_of<S: EvidenceSource + ?Sized>(
+///
+/// # Errors
+///
+/// Those of [`read_sessions`].
+pub fn sessions_of<S: EvidenceSource + ?Sized>(
     source: &S,
     suite: &SuiteId,
 ) -> Result<StoredSessions, EvidenceError> {

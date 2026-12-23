@@ -78,7 +78,8 @@ fn stream(write: &Write) -> String {
     lines.join("\n") + "\n"
 }
 
-/// Hold one write under the rule of an example to an outcome.
+/// Hold one write under the rule of an example to an outcome. Both rules that are
+/// used here watch health data and nothing else.
 #[track_caller]
 fn assert_write(rule: &SinkExample, write: &Write, outcome: &str) -> Site {
     let site = Site::for_sinks(rule);
@@ -89,7 +90,11 @@ fn assert_write(rule: &SinkExample, write: &Write, outcome: &str) -> Site {
     } else {
         &[]
     };
-    session.assert_found(outcome, reasons);
+    if outcome == "pass" && write.categories != HEALTH {
+        session.assert_unwatched();
+    } else {
+        session.assert_found(outcome, reasons);
+    }
     let request: Value = serde_json::from_str(rule.request).unwrap();
     assert_eq!(
         session.document()["rule"]["identity"],
