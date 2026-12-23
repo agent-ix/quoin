@@ -321,8 +321,9 @@ clean sessions later the criterion would look healthy.
   that differs from the one FR-285 gives its category.
 - A `violation` that the monitor finds beside a refused line SHALL be kept, for
   every record. The window is `monitor_failed` as well and is not covered. The
-  violation SHALL name the event of the line at which the monitor decided it, and
-  the window close when the output of the monitor does not say which line that is.
+  violation SHALL name the event at the position that the summary names, counted
+  without the refused lines, and the window close when
+  the output does not say which line that is.
 - After each run, and once more when the session ends, the command SHALL compare
   the rule file and the request with the digests read at the start. After a
   difference it SHALL give the reason `rule_changed`, SHALL NOT use the verdict
