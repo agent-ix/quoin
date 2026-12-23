@@ -92,6 +92,8 @@ arguments SHALL yield an error.
   inputs as gaps. Quoin SHALL retain the source path, revision and side
   declared by a trace gap. For a gap without a specific source revision,
   Quoin SHALL identify the comparison as the source.
+- A Quire finding that only qualifies which tests to run, because Quire
+  FR-099 also selects tests, SHALL NOT be a gap.
 - Quoin SHALL account for every changed file. Each is one of these:
   - **analysed:** a written artifact, a contract source of FR-271, or source code
     that the Quire engine compares;
@@ -145,3 +147,4 @@ form.
 | FR-272-AC-8 | A change of only an image, a lock file, a README and a settings file gives complete coverage; the JSON report names the four paths in `set_aside` and the Markdown summary gives their number. Without such a file the summary has no line about it and `set_aside` is empty. | Test |
 | FR-272-AC-9 | An operation whose `default` response uses a changed schema is reported as affected. | Test |
 | FR-272-AC-10 | A changed contract in a format or dialect that Quoin does not support gives incomplete coverage and a gap with its path, and is not set aside. A changed symbol that implements a criterion reports its requirement also when the criteria table has another heading than `ID` over the ids. | Test |
+| FR-272-AC-11 | A changed Rust test, under a model that declares no test tag form, gives no trace gap. | Test |
