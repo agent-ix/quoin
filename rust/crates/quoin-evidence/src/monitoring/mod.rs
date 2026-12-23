@@ -38,7 +38,7 @@ pub use report::{
 };
 pub use series::{
     Claim, Fault, Hole, HoleKind, Lack, NoPeriod, PeriodClaim, RuleChange, RuleVersion, Series,
-    Standing, Stretch, Subject, collectable, lost, period_claim, series,
+    Standing, Stretch, Subject, lost, period_claim, series,
 };
 pub use series_report::{ClaimReport, RuleSince, SeriesReport};
 pub use session::{

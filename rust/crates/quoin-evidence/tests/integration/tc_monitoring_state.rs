@@ -15,7 +15,7 @@
 use std::collections::BTreeSet;
 
 use ix_trace_rs::trace;
-use quoin_evidence::monitoring::{Fault, Moment, Period, Standing, collectable, series};
+use quoin_evidence::monitoring::{Fault, Moment, Period, Standing, series};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
@@ -386,19 +386,4 @@ fn tc_1555_043_a_violation_is_open_until_closed_and_then_needs_a_later_pass() {
         ])]),
         [vec![(0, Fault::Ahead)]]
     );
-}
-
-#[trace("FR-280-AC-22")]
-#[test]
-fn tc_1555_045_no_session_may_be_deleted() {
-    use Kind::{Neither, Pass, Violation};
-    let all = [
-        over(Pass, 1, 1),
-        over(Violation, 2, 2),
-        over(Pass, 9, 3),
-        over(Neither, 3, 4),
-        over(Pass, 4, 5),
-    ];
-    let removed = collectable(&standings(&suite(&all)));
-    assert_eq!(removed, BTreeSet::new());
 }

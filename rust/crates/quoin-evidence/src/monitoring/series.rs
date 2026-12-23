@@ -937,11 +937,3 @@ pub fn lost(sessions: &[Standing], series: &Series) -> Vec<Lack> {
     }
     lost
 }
-
-/// The sessions of a suite that may be deleted: none. Whether a session follows
-/// another one can be read only from the sessions themselves.
-#[implements("FR-280-AC-22", "FR-030-AC-51")]
-#[must_use]
-pub const fn collectable(_sessions: &[Standing]) -> BTreeSet<usize> {
-    BTreeSet::new()
-}
