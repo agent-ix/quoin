@@ -109,7 +109,8 @@ schema, reads none from the network, and hashes none.
   on stderr with the code `source-unreadable`. The file **SHALL NOT** change the
   output on stdout or the exit status, except where FR-030-AC-49 leaves a test not
   evaluated: the file holds the id of its criterion or of a test case in the
-  criterion's row, or the stored test was last found in the file.
+  criterion's row, or the stored test was last found in the file. A file with a NUL
+  byte (UTF-16, for example) counts as holding every id.
 
 ## Constraints
 
@@ -146,7 +147,7 @@ schema, reads none from the network, and hashes none.
 | FR-029-AC-22 | The trace-tag walk behind `quoin-suite-trace`, `quoin formal-rules status`, the formal-rules declaration reader, the evidence compute, and `quoin_quire::assurance::build` each refuse with `QQ-1022` on a scope with a dropped declaration. | Test |
 | FR-029-AC-23 | For each command named in the Behavior list, the same scope without a dropped declaration exits 0 and produces that command's normal output: its report, matrix, export, record or dossier. | Test |
 | FR-029-AC-24 | A tagged C test and a tagged C++ test, under a module that declares a C and a C++ comment tag form, each count as tagged in `quoin matrix`; the same tree under a module without those forms exits 0. | Test |
-| FR-029-AC-25 | For each command named for source warnings, a tree with a source declaration the engine warns about writes `source-warning` with that file to stderr, names a source file the engine cannot read under `source-unreadable`, and writes the same stdout and exit status as the tree without them when the unread file holds no id of a criterion or of a test case in its row, and no stored test was last found in it. When it holds the id of a criterion, `quoin matrix` and `quoin evidence audit` show a recorded test of that criterion that the source does not name as not evaluated (FR-030-AC-49), and the tests of every other criterion as without the file. | Test |
+| FR-029-AC-25 | For each command named for source warnings, a tree with a source declaration the engine warns about writes `source-warning` with that file to stderr, names a source file the engine cannot read under `source-unreadable`, and writes the same stdout and exit status as the tree without them when the unread file is plain text, holds no id of a criterion or of a test case in its row, and no stored test was last found in it. When it holds the id of a criterion, `quoin matrix` and `quoin evidence audit` show a recorded test of that criterion that the source does not name as not evaluated (FR-030-AC-49), and the tests of every other criterion as without the file. | Test |
 | FR-029-AC-26 | A tree with more than ten source warnings of one kind writes ten of them and then one line with the number left, for each such kind on its own. | Test |
 
 ## Dependencies
