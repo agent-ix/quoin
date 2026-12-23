@@ -26,6 +26,7 @@ mod entries;
 mod fsl_monitor;
 mod junit;
 mod licence_policy;
+mod lockfile;
 mod osv_scanner;
 mod registry;
 mod sarif;
@@ -56,9 +57,9 @@ pub use junit::{parse_junit, parse_junit_for_tool, qualified_name};
 pub use licence_policy::parse_licence_policy;
 pub use osv_scanner::{AdvisoryReportArtifact, osv_advisory_artifact, parse_osv_scanner};
 pub use registry::{
-    ADAPTERS, AdapterSelection, FINDING_ADAPTERS, FindingAdapter, FindingParser, RunAdapter,
-    adapter_names, matches_declared_tool, refuse_artifact, refuse_policy, reports_tests,
-    select_adapter, select_finding_adapter,
+    ADAPTERS, AdapterSelection, FINDING_ADAPTERS, FindingAdapter, FindingInputs, FindingParser,
+    RunAdapter, adapter_names, matches_declared_tool, refuse_artifact, refuse_lockfile,
+    refuse_policy, reports_tests, select_adapter, select_finding_adapter,
 };
 pub use sarif::{parse_cargo_audit, parse_sarif};
 pub use sbom::{
@@ -157,6 +158,9 @@ pub struct FindingResult {
     /// What the report says beside its results. `None` when it says nothing
     /// more, never `Some(vec![])`, as in [`AdapterResult::unrepresented`].
     pub unrepresented: Option<Vec<UnrepresentedResult>>,
+    /// What the report leaves open about what the scan checked, in sentences
+    /// that the record keeps (FR-034).
+    pub notes: Vec<String>,
     /// Typed penetration-test or fuzzing campaign context.
     pub security_test: Option<crate::types::SecurityTestEvidence>,
 }

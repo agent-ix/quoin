@@ -20,7 +20,7 @@
 use ix_trace_rs::implements;
 use serde_json::Value;
 
-use super::{FindingResult, UNCLASSIFIED, UnrepresentedResult};
+use super::{FindingResult, UNCLASSIFIED, UnrepresentedResult, lockfile};
 use crate::error::EvidenceError;
 use crate::types::Finding;
 
@@ -127,8 +127,35 @@ pub fn parse_cargo_deny(raw: &str) -> Result<FindingResult, EvidenceError> {
         ruleset: Some(names.join(",")),
         rules_evaluated: None,
         unrepresented: (!unrepresented.is_empty()).then_some(unrepresented),
+        notes: Vec::new(),
         security_test: None,
     })
+}
+
+/// [`parse_cargo_deny`] with the `Cargo.lock` that the run read, which gives the
+/// packages it covered.
+///
+/// # Errors
+///
+/// As [`parse_cargo_deny`], and refuses a file that is no known `Cargo.lock`.
+#[implements("FR-034-AC-36", "FR-034-AC-37")]
+pub(super) fn cargo_deny_scan(
+    raw: &str,
+    lockfile: Option<&str>,
+) -> Result<FindingResult, EvidenceError> {
+    let mut result = parse_cargo_deny(raw)?;
+    let advisories = result
+        .ruleset
+        .as_deref()
+        .is_some_and(|checks| checks.split(',').any(|check| check == "advisories"));
+    let withheld = (!advisories).then_some("the run did not include the `advisories` check");
+    lockfile::cover("cargo-deny", &mut result, lockfile, None, withheld)?;
+    if result.evaluated.is_some() {
+        result.notes.push(
+            "cargo-deny does not report packages that its configuration left out ([graph] targets, exclusions, features); the list of covered packages holds for a run without such a limit".to_owned(),
+        );
+    }
+    Ok(result)
 }
 
 fn refuse(message: impl Into<String>) -> EvidenceError {

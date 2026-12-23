@@ -131,6 +131,7 @@ pub(crate) fn command() -> Command {
                 .arg(Arg::new("results").long("results").required(true).help("Run results; - reads stdin. For osv-scanner, the engineering-assurance producer-execute result line."))
                 .arg(Arg::new("log").long("log").help("Observation log paired with the fsl-monitor summary; refused by every other adapter. Record each part of a split log under its own suite. Supply both from one run: a summary of another log with the same line count is not detected, and the exit status is not seen."))
                 .arg(Arg::new("capability-root").long("capability-root").value_name("DIR").help("capabilityRoot of the producer request, where the advisory-report artifact is read; required by the osv-scanner adapter and refused by every other."))
+                .arg(Arg::new("lockfile").long("lockfile").value_name("FILE").help("The Cargo.lock that the scan read; with it the cargo-audit and cargo-deny adapters record which packages the scan covered. Refused by every other adapter."))
                 .arg(repo_arg().help("Repository root."))
                 .arg(Arg::new("module").long("module").help("Module directory supplying the traceability model."))
                 .arg(Arg::new("timestamp").long("timestamp").help("ISO-8601 run time. Defaults to now."))
@@ -220,7 +221,8 @@ fn record_run(arguments: &ArgMatches) -> Result<Response, String> {
         })
         .transpose()?;
     let formal_rule_selection = read_formal_rule_selection(arguments)?;
-    let policy = read_policy(arguments)?;
+    let policy = read_text(arguments, "policy")?;
+    let lockfile = read_text(arguments, "lockfile")?;
     let artifact = read_producer_artifact(arguments, &results)?;
     let lineage = arguments
         .get_one::<String>("lineage")
@@ -244,7 +246,7 @@ fn record_run(arguments: &ArgMatches) -> Result<Response, String> {
         "evidence.record",
         &serde_json::json!({
             "repo": repo, "suite": required(arguments, "suite")?, "tool": required(arguments, "tool")?,
-            "kind": arguments.get_one::<String>("kind"), "lineage": lineage, "timestamp": timestamp, "adapter": arguments.get_one::<String>("adapter"), "policy": policy, "artifact": artifact, "results": results, "log": log, "discharges": discharges, "obligations": audit::list::<serde_json::Value>(&coverage.payload, "obligations")?,
+            "kind": arguments.get_one::<String>("kind"), "lineage": lineage, "timestamp": timestamp, "adapter": arguments.get_one::<String>("adapter"), "policy": policy, "artifact": artifact, "lockfile": lockfile, "results": results, "log": log, "discharges": discharges, "obligations": audit::list::<serde_json::Value>(&coverage.payload, "obligations")?,
             "run_kind": arguments.get_one::<String>("run-kind"), "formal_rule_selection": formal_rule_selection,
             "coverage_matrix": audit::list::<serde_json::Value>(&coverage.payload, "coverage_matrix")?, "source_symbols": audit::list::<serde_json::Value>(&coverage.payload, "source_symbols")?, "unreadable_sources": audit::list::<serde_json::Value>(&coverage.payload, "unreadable_sources")?,
         }),
@@ -255,43 +257,57 @@ fn record_run(arguments: &ArgMatches) -> Result<Response, String> {
         if arguments.get_flag("json") {
             return serde_json::to_string_pretty(payload).map_err(|error| error.to_string());
         }
-        match payload.get("kind").and_then(serde_json::Value::as_str) {
-            Some(kind @ ("scan" | "run")) => {
-                let (what, path) = if kind == "scan" {
-                    ("recorded scan", "scan_path")
-                } else {
-                    ("recorded", "run_path")
-                };
-                let recorded = format!(
-                    "{what} {} → {}",
-                    required(arguments, "suite")?,
-                    payload
-                        .get(path)
-                        .and_then(serde_json::Value::as_str)
-                        .unwrap_or("")
-                );
-                let named = payload
-                    .get("unrepresented")
-                    .and_then(serde_json::Value::as_array)
-                    .into_iter()
-                    .flatten()
-                    .map(|item| {
-                        let field = |name| item.get(name).and_then(serde_json::Value::as_str);
-                        format!(
-                            "  not transcribed — {} reported {}: {}",
-                            field("symbol").unwrap_or(""),
-                            field("state").unwrap_or(""),
-                            field("reason").unwrap_or("")
-                        )
-                    });
-                Ok(std::iter::once(recorded)
-                    .chain(named)
-                    .collect::<Vec<_>>()
-                    .join("\n"))
-            }
-            _ => Err("evidence.record returned an unknown payload kind".to_owned()),
-        }
+        recorded_answer(&required(arguments, "suite")?, payload)
     })
+}
+
+/// The human answer: where the record is, and what of the results is not in it
+/// or stays open.
+#[implements("FR-034-AC-30", "FR-034-AC-35")]
+fn recorded_answer(suite: &str, payload: &serde_json::Value) -> Result<String, String> {
+    match payload.get("kind").and_then(serde_json::Value::as_str) {
+        Some(kind @ ("scan" | "run")) => {
+            let (what, path) = if kind == "scan" {
+                ("recorded scan", "scan_path")
+            } else {
+                ("recorded", "run_path")
+            };
+            let recorded = format!(
+                "{what} {suite} → {}",
+                payload
+                    .get(path)
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("")
+            );
+            let named = payload
+                .get("unrepresented")
+                .and_then(serde_json::Value::as_array)
+                .into_iter()
+                .flatten()
+                .map(|item| {
+                    let field = |name| item.get(name).and_then(serde_json::Value::as_str);
+                    format!(
+                        "  not transcribed — {} reported {}: {}",
+                        field("symbol").unwrap_or(""),
+                        field("state").unwrap_or(""),
+                        field("reason").unwrap_or("")
+                    )
+                });
+            let notes = payload
+                .get("notes")
+                .and_then(serde_json::Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(serde_json::Value::as_str)
+                .map(|note| format!("  note — {note}"));
+            Ok(std::iter::once(recorded)
+                .chain(named)
+                .chain(notes)
+                .collect::<Vec<_>>()
+                .join("\n"))
+        }
+        _ => Err("evidence.record returned an unknown payload kind".to_owned()),
+    }
 }
 
 fn read_formal_rule_selection(arguments: &ArgMatches) -> Result<Option<serde_json::Value>, String> {
@@ -305,12 +321,13 @@ fn read_formal_rule_selection(arguments: &ArgMatches) -> Result<Option<serde_jso
         .transpose()
 }
 
-fn read_policy(arguments: &ArgMatches) -> Result<Option<String>, String> {
+/// The text of the file that the option `name` gives.
+fn read_text(arguments: &ArgMatches, name: &str) -> Result<Option<String>, String> {
     arguments
-        .get_one::<String>("policy")
+        .get_one::<String>(name)
         .map(|path| {
             String::from_utf8(bounded_input(path, MAX_RECORD_RESULTS_BYTES)?)
-                .map_err(|error| format!("policy is not UTF-8: {error}"))
+                .map_err(|error| format!("{name} is not UTF-8: {error}"))
         })
         .transpose()
 }

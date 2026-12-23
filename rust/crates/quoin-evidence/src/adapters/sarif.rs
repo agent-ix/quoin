@@ -17,7 +17,7 @@
 use ix_trace_rs::implements;
 use serde_json::{Map, Value};
 
-use super::{FindingResult, UNCLASSIFIED, UnrepresentedResult};
+use super::{FindingResult, UNCLASSIFIED, UnrepresentedResult, lockfile};
 use crate::error::EvidenceError;
 use crate::types::Finding;
 
@@ -32,7 +32,13 @@ use crate::types::Finding;
 /// Refuses input that is not JSON, a log with no `runs` array or an empty one,
 /// a run without a `results` array, a run that states a failure or names
 /// external results, and a result whose shape cannot be read.
-#[implements("FR-034-AC-3", "FR-034-AC-28", "FR-034-AC-30", "FR-034-AC-33")]
+#[implements(
+    "FR-034-AC-3",
+    "FR-034-AC-28",
+    "FR-034-AC-30",
+    "FR-034-AC-33",
+    "FR-034-AC-35"
+)]
 pub fn parse_sarif(raw: &str) -> Result<FindingResult, EvidenceError> {
     let log = quoin_store::parse_external(raw.as_bytes())
         .map_err(|error| refuse_sarif(format!("input is not JSON: {error}")))?;
@@ -67,6 +73,7 @@ pub fn parse_sarif(raw: &str) -> Result<FindingResult, EvidenceError> {
     // question that cannot be asked. Defaulting to 0 and omitting it when 0
     // erased exactly that difference.
     let mut rules_evaluated: Option<u64> = None;
+    let mut notes: Vec<String> = Vec::new();
     for (index, run) in runs.iter().enumerate() {
         let label = format!("run {}", index.saturating_add(1));
         let tool = run.get("tool");
@@ -86,7 +93,7 @@ pub fn parse_sarif(raw: &str) -> Result<FindingResult, EvidenceError> {
                 reason: message,
             }),
         );
-        tools.extend(name);
+        let mut states_rules = false;
         for rules in driver
             .into_iter()
             .chain(extensions)
@@ -94,6 +101,7 @@ pub fn parse_sarif(raw: &str) -> Result<FindingResult, EvidenceError> {
         {
             let count = u64::try_from(rules.len()).unwrap_or(u64::MAX);
             rules_evaluated = Some(rules_evaluated.unwrap_or(0).saturating_add(count));
+            states_rules = true;
         }
         let results = run.get("results").and_then(Value::as_array).ok_or_else(|| {
             refuse_sarif(format!(
@@ -104,6 +112,13 @@ pub fn parse_sarif(raw: &str) -> Result<FindingResult, EvidenceError> {
             let label = format!("{label}, result {}", index.saturating_add(1));
             findings.push(sarif_finding(&label, result, driver, extensions)?);
         }
+        if results.is_empty() && !states_rules {
+            notes.push(format!(
+                "{label} of {} declares no rules and has no results, so the report does not say what was checked",
+                name.as_deref().unwrap_or("a tool without a name")
+            ));
+        }
+        tools.extend(name);
     }
 
     Ok(FindingResult {
@@ -113,6 +128,7 @@ pub fn parse_sarif(raw: &str) -> Result<FindingResult, EvidenceError> {
         ruleset: None,
         rules_evaluated,
         unrepresented: (!unrepresented.is_empty()).then_some(unrepresented),
+        notes,
         security_test: None,
     })
 }
@@ -339,10 +355,31 @@ fn component_named<'a>(
 /// # Errors
 ///
 /// Refuses input that is not JSON, input with no `vulnerabilities` object or no
-/// `list` in it, a report that states more vulnerabilities than it lists, and
-/// an entry that is not an object.
-#[implements("FR-034-AC-6", "FR-034-AC-8", "FR-034-AC-20", "FR-034-AC-29")]
+/// `list` in it, a report that states more vulnerabilities than it lists, one
+/// that read a lock file without packages, and an entry that is not an object.
 pub fn parse_cargo_audit(raw: &str) -> Result<FindingResult, EvidenceError> {
+    cargo_audit_scan(raw, None)
+}
+
+/// [`parse_cargo_audit`] with the `Cargo.lock` that the run read, which gives
+/// the packages it covered.
+///
+/// # Errors
+///
+/// As [`parse_cargo_audit`], and refuses a file that is no known `Cargo.lock`.
+#[implements(
+    "FR-034-AC-6",
+    "FR-034-AC-8",
+    "FR-034-AC-20",
+    "FR-034-AC-29",
+    "FR-034-AC-34",
+    "FR-034-AC-36",
+    "FR-034-AC-37"
+)]
+pub(super) fn cargo_audit_scan(
+    raw: &str,
+    lockfile: Option<&str>,
+) -> Result<FindingResult, EvidenceError> {
     let report = quoin_store::parse_external(raw.as_bytes())
         .map_err(|error| refuse_audit(format!("input is not JSON: {error}")))?;
     let vulnerabilities = report.get("vulnerabilities").ok_or_else(|| {
@@ -364,6 +401,9 @@ pub fn parse_cargo_audit(raw: &str) -> Result<FindingResult, EvidenceError> {
             "`vulnerabilities` says found: true but lists none — the report is not complete",
         ));
     }
+
+    let dependencies = dependency_count(&report)?;
+    let limits = audit_limits(&report);
 
     let mut findings: Vec<Finding> = Vec::new();
     for entry in listed {
@@ -403,8 +443,13 @@ pub fn parse_cargo_audit(raw: &str) -> Result<FindingResult, EvidenceError> {
         }
         Some(_) => return Err(refuse_audit("`warnings` is not an object")),
     }
+    let withheld = (!limits.is_empty()).then_some("its settings limited the run");
+    let mut notes = limits;
+    if dependencies.is_none() {
+        notes.push("the report does not state how many packages it read".to_owned());
+    }
 
-    Ok(FindingResult {
+    let mut result = FindingResult {
         findings,
         tool: Some("cargo-audit".to_owned()),
         evaluated: None,
@@ -414,8 +459,45 @@ pub fn parse_cargo_audit(raw: &str) -> Result<FindingResult, EvidenceError> {
             .and_then(|database| database.get("advisory-count"))
             .and_then(Value::as_u64),
         unrepresented: None,
+        notes,
         security_test: None,
-    })
+    };
+    lockfile::cover("cargo-audit", &mut result, lockfile, dependencies, withheld)?;
+    Ok(result)
+}
+
+/// How many packages the run read, where the report states it.
+#[implements("FR-034-AC-34")]
+fn dependency_count(report: &Value) -> Result<Option<u64>, EvidenceError> {
+    let Some(stated) = report
+        .get("lockfile")
+        .and_then(|lockfile| lockfile.get("dependency-count"))
+        .filter(|count| !count.is_null())
+    else {
+        return Ok(None);
+    };
+    match stated.as_u64() {
+        Some(count) if count > 0 => Ok(Some(count)),
+        _ => Err(refuse_audit(format!(
+            "`lockfile.dependency-count` is {stated}, so the run read no package and proves nothing"
+        ))),
+    }
+}
+
+/// The settings by which a run left advisories out, each as a note.
+#[implements("FR-034-AC-34")]
+fn audit_limits(report: &Value) -> Vec<String> {
+    let settings = report.get("settings");
+    ["ignore", "severity", "target_arch", "target_os"]
+        .into_iter()
+        .filter_map(|name| {
+            let value = settings?.get(name)?;
+            let unset = value.is_null() || value.as_array().is_some_and(Vec::is_empty);
+            (!unset).then(|| {
+                format!("the run was limited by its setting `{name}`: {value}; what this left out is not in the report")
+            })
+        })
+        .collect()
 }
 
 fn refuse_audit(message: impl Into<String>) -> EvidenceError {

@@ -205,6 +205,7 @@ pub fn parse_audit_script(raw: &str) -> Result<FindingResult, EvidenceError> {
                 },
             }]
         }),
+        notes: Vec::new(),
         security_test: None,
     })
 }

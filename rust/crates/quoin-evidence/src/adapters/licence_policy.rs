@@ -293,6 +293,7 @@ fn evaluate(inventory: &Inventory, policy: &Policy) -> FindingResult {
         rules_evaluated: Some(u64::try_from(evaluated).unwrap_or(u64::MAX)),
         evaluated: Some(components.iter().map(|c| c.symbol.clone()).collect()),
         unrepresented: (!inventory.incomplete.is_empty()).then(|| inventory.incomplete.clone()),
+        notes: Vec::new(),
         security_test: None,
     }
 }

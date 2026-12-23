@@ -214,6 +214,9 @@ impl StoredRecord for FindingRecord {
                 identity(Self::LABEL, &format!("evaluated[{index}]"), symbol)?;
             }
         }
+        for (index, note) in self.notes.iter().enumerate() {
+            optional_text(Self::LABEL, &format!("notes[{index}]"), Some(note))?;
+        }
         validate_security_test(self)?;
         Ok(())
     }

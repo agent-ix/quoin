@@ -70,37 +70,63 @@ pub enum FindingParser {
     /// A producer-execution result line and the text of the artifact it names
     /// (`osv-scanner`, FR-149).
     ProducerResult(fn(&str, Option<&str>) -> Result<FindingResult, EvidenceError>),
+    /// The results and, where the caller gives it, the `Cargo.lock` that the
+    /// scan read (`cargo-audit` and `cargo-deny`, FR-034-AC-36).
+    ResultsAndLockfile(fn(&str, Option<&str>) -> Result<FindingResult, EvidenceError>),
+}
+
+/// The files that some adapters read beside the results.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct FindingInputs<'a> {
+    /// The person-authored policy file.
+    pub policy: Option<&'a str>,
+    /// The artifact that a producer result names.
+    pub artifact: Option<&'a str>,
+    /// The `Cargo.lock` that the scan read.
+    pub lockfile: Option<&'a str>,
 }
 
 impl FindingAdapter {
-    /// Run the adapter over its inputs, for a caller that holds no producer
-    /// artifact.
+    /// Run the adapter for a caller that holds no input but a policy.
     ///
     /// # Errors
     ///
-    /// As [`FindingAdapter::run_with_artifact`] with no artifact.
+    /// As [`FindingAdapter::run_with`].
     pub fn run(&self, results: &str, policy: Option<&str>) -> Result<FindingResult, EvidenceError> {
-        self.run_with_artifact(results, policy, None)
+        self.run_with(
+            results,
+            FindingInputs {
+                policy,
+                ..FindingInputs::default()
+            },
+        )
     }
 
     /// Run the adapter over its inputs.
     ///
     /// # Errors
     ///
-    /// Refuses a policy or artifact given to an adapter that takes none, and a
+    /// Refuses a policy, artifact or lock file given to an adapter that takes none, and a
     /// missing one for an adapter that needs it, each naming the adapter; and
     /// whatever the parser refuses.
-    pub fn run_with_artifact(
+    pub fn run_with(
         &self,
         results: &str,
-        policy: Option<&str>,
-        artifact: Option<&str>,
+        inputs: FindingInputs<'_>,
     ) -> Result<FindingResult, EvidenceError> {
+        let FindingInputs {
+            policy,
+            artifact,
+            lockfile,
+        } = inputs;
         if policy.is_some() && !matches!(self.parse, FindingParser::ResultsAndPolicy(_)) {
             return Err(refuse_policy(self.name));
         }
         if artifact.is_some() && !matches!(self.parse, FindingParser::ProducerResult(_)) {
             return Err(refuse_artifact(self.name));
+        }
+        if lockfile.is_some() && !matches!(self.parse, FindingParser::ResultsAndLockfile(_)) {
+            return Err(refuse_lockfile(self.name));
         }
         match self.parse {
             FindingParser::Results(parse) => parse(results),
@@ -114,6 +140,7 @@ impl FindingAdapter {
                 parse(results, policy)
             }
             FindingParser::ProducerResult(parse) => parse(results, artifact),
+            FindingParser::ResultsAndLockfile(parse) => parse(results, lockfile),
         }
     }
 }
@@ -124,6 +151,15 @@ pub fn refuse_artifact(adapter: &str) -> EvidenceError {
     EvidenceError::adapter(
         adapter,
         "--capability-root applies only to the osv-scanner adapter; nothing was recorded",
+    )
+}
+
+/// `--lockfile` given to an adapter that reads none (FR-034-AC-37).
+#[must_use]
+pub fn refuse_lockfile(adapter: &str) -> EvidenceError {
+    EvidenceError::adapter(
+        adapter,
+        "--lockfile applies only to the cargo-audit and cargo-deny adapters; nothing was recorded",
     )
 }
 
@@ -240,9 +276,9 @@ pub static FINDING_ADAPTERS: &[FindingAdapter] = &[
     },
     FindingAdapter {
         name: "cargo-audit",
-        summary: "cargo audit --json — RUSTSEC advisories and warning kinds.",
+        summary: "cargo audit --json — RUSTSEC advisories and warning kinds; --lockfile lists what was covered.",
         tools: &["cargo-audit", "cargo audit"],
-        parse: FindingParser::Results(sarif::parse_cargo_audit),
+        parse: FindingParser::ResultsAndLockfile(sarif::cargo_audit_scan),
     },
     FindingAdapter {
         name: "pen-test",
@@ -270,9 +306,9 @@ pub static FINDING_ADAPTERS: &[FindingAdapter] = &[
     },
     FindingAdapter {
         name: "cargo-deny",
-        summary: "cargo deny --format json check — advisory, ban, licence and source diagnostics.",
+        summary: "cargo deny --format json check — advisory, ban, licence and source diagnostics; --lockfile lists what was covered.",
         tools: &["cargo-deny", "cargo deny"],
-        parse: FindingParser::Results(cargo_deny::parse_cargo_deny),
+        parse: FindingParser::ResultsAndLockfile(cargo_deny::cargo_deny_scan),
     },
     FindingAdapter {
         name: "osv-scanner",

@@ -298,6 +298,9 @@ pub enum ParseResultsPayload {
         /// What the scan report says beside its results (FR-034-AC-30).
         #[serde(skip_serializing_if = "Option::is_none")]
         unrepresented: Option<Vec<UnrepresentedView>>,
+        /// What the report leaves open about what was checked (FR-034-AC-35).
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        notes: Vec<String>,
     },
 }
 
@@ -441,6 +444,9 @@ pub enum RecordPayload {
         /// What the scan report says beside its results (FR-034-AC-30).
         #[serde(skip_serializing_if = "Option::is_none")]
         unrepresented: Option<Vec<UnrepresentedView>>,
+        /// What the report leaves open about what was checked (FR-034-AC-35).
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        notes: Vec<String>,
     },
 }
 

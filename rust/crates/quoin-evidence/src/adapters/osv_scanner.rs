@@ -4,7 +4,7 @@
 //! OSV-Scanner's finding adapter (FR-149), kept pure over the supplied producer
 //! result and report text.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path};
 
 use ix_trace_rs::implements;
@@ -113,7 +113,7 @@ fn completed_run(result: &str) -> Result<(AdvisoryReportArtifact, bool), Evidenc
 /// OSV-Scanner writes one under `--all-packages`.
 ///
 /// The report does not identify its database or how many rules were evaluated;
-/// both facts stay unset. A finding's path is the package purl where present,
+/// both facts stay unset. Every package it names is listed as evaluated. A finding's path is the package purl where present,
 /// otherwise its `name@version` identity.
 ///
 /// # Errors
@@ -128,27 +128,15 @@ fn completed_run(result: &str) -> Result<(AdvisoryReportArtifact, bool), Evidenc
     "FR-149",
     "FR-149-AC-2",
     "FR-149-AC-14",
-    "FR-149-AC-15"
+    "FR-149-AC-15",
+    "FR-149-AC-16"
 )]
 pub fn parse_osv_scanner(
     result: &str,
     report: Option<&str>,
 ) -> Result<FindingResult, EvidenceError> {
     let (artifact, found) = completed_run(result)?;
-    let raw = report.ok_or_else(|| {
-        refuse(
-            "usage: --capability-root <dir> is required (the producer request's capabilityRoot, \
-             which holds the advisory-report artifact)",
-        )
-    })?;
-    if u64::try_from(raw.len()).ok() != Some(artifact.byte_length) {
-        return Err(refuse(format!(
-            "{} is {} bytes, but the producer result records {}",
-            artifact.path,
-            raw.len(),
-            artifact.byte_length
-        )));
-    }
+    let raw = report_text(&artifact, report)?;
     let report: Value =
         serde_json::from_str(raw).map_err(|error| refuse(format!("input is not JSON: {error}")))?;
     if !report.is_object() {
@@ -166,6 +154,8 @@ pub fn parse_osv_scanner(
         })?;
 
     let mut findings = Vec::new();
+    let mut evaluated: Vec<String> = Vec::new();
+    let mut listed = BTreeSet::new();
     for (source_index, source) in results.iter().enumerate() {
         let source_label = format!("source {}", source_index.saturating_add(1));
         let packages = source
@@ -192,6 +182,9 @@ pub fn parse_osv_scanner(
                     "{label} has no valid package identity (purl or name and version)"
                 ))
             })?;
+            if listed.insert(path.clone()) {
+                evaluated.push(path.clone());
+            }
             let vulnerabilities: &[Value] = match item.get("vulnerabilities") {
                 None => &[],
                 Some(Value::Array(vulnerabilities)) => vulnerabilities,
@@ -233,12 +226,35 @@ pub fn parse_osv_scanner(
     Ok(FindingResult {
         findings,
         tool: Some("osv-scanner".to_owned()),
-        evaluated: None,
+        evaluated: Some(evaluated),
         ruleset: None,
         rules_evaluated: None,
         unrepresented: None,
+        notes: Vec::new(),
         security_test: None,
     })
+}
+
+/// The report text, which must be there and have the length the run recorded.
+fn report_text<'a>(
+    artifact: &AdvisoryReportArtifact,
+    report: Option<&'a str>,
+) -> Result<&'a str, EvidenceError> {
+    let raw = report.ok_or_else(|| {
+        refuse(
+            "usage: --capability-root <dir> is required (the producer request's capabilityRoot, \
+             which holds the advisory-report artifact)",
+        )
+    })?;
+    if u64::try_from(raw.len()).ok() != Some(artifact.byte_length) {
+        return Err(refuse(format!(
+            "{} is {} bytes, but the producer result records {}",
+            artifact.path,
+            raw.len(),
+            artifact.byte_length
+        )));
+    }
+    Ok(raw)
 }
 
 /// One entry of `vulnerabilities` as a finding at its package.
