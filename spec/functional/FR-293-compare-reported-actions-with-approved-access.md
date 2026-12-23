@@ -48,7 +48,10 @@ directory.
 The caller states the periods of `approved`, the names and the clock tolerance.
 Quoin SHALL say so in the report, because it cannot check them. The tolerance says
 how far the clock of the source can be from the clock of the approvals, 0 to 86,400
-seconds. All logs together have at most 10,000 lines.
+seconds.
+
+A request has at most 64 approved periods and 1,024 logs. All logs together have at
+most 10,000 lines and 64 MiB, and at most 100 rows have the same attempt.
 
 ### The activity log
 
@@ -73,8 +76,9 @@ value.
   without an execution. The rows of one source with the same `attempt` belong
   together, and an entry shows all of them. A row without an `attempt` stands
   alone.
-- When no part of the time of an entry can lie in the window, Quoin SHALL list its
-  rows as outside the window and judge nothing.
+- When no row of an entry can lie in the window, Quoin SHALL list its rows as
+  outside the window and judge nothing. Otherwise it judges the entry at the time of
+  its execution, or of its denial if nothing was done.
 - The order of the rows and of the logs SHALL NOT change an entry.
 
 ### Permission at the time of the action
@@ -114,11 +118,12 @@ value.
 | `denied_not_reported_done` | The source reports a denial, no execution, and nothing makes the entry undecided. |
 | `undecided` | At least one reason below holds. |
 
-An entry can be in several lists.
+An entry can be in several lists. `no_access_in_force`, `access_unknown`,
+`access_not_approved` and `near_a_change` do not apply when nothing was done.
 
 | Reason | Meaning |
 | --- | --- |
-| `unknown_actor`, `unknown_action`, `unknown_item` | The row has none, the request does not name it, or the records in force have no record of a fitting type for it. |
+| `unknown_actor`, `unknown_action`, `unknown_item` | No row of the entry states one, the request does not name it, or the records in force have no record of a fitting type for it. |
 | `time_not_stated`, `time_without_zone`, `time_unreadable`, `time_after_export` | The time cannot be compared. A time later than the export contradicts the clock of the source. |
 | `no_access_in_force` | No approved period holds the time. |
 | `access_unknown` | FR-268 gives `unknown`. |
@@ -153,7 +158,7 @@ names an unreadable line by its number and never repeats its content.
 | Problem | Meaning | Damaged |
 | --- | --- | --- |
 | `no_header` | The first line is no readable `log` line. The log states no coverage. | yes |
-| `unreadable_line` | A line is no line of the format. | yes |
+| `unreadable_line` | A line is no line of the format, or a second `log` line. | yes |
 | `no_end` | The log is cut off: it has no `end` line. | yes |
 | `row_count_differs` | The `end` line states another number of rows. | yes |
 | `lines_after_end` | The log continues after its `end` line. | yes |
@@ -196,7 +201,7 @@ covered or a log has a problem.
 | FR-293-AC-9 | Periods without a log, with a partial export and within the clock tolerance of an edge have their state. A source without a log and a log without stated coverage leave the whole window `not_covered`. None of these runs ends with exit 0 or says that no action took place. | Test |
 | FR-293-AC-10 | A log that is cut off, inside a line or between two lines, one with an unreadable line, one without its header, one with a wrong row count and one with lines after its end each have their problem, and their coverage is `damaged` or absent. The readable rows are still judged. The content of the unreadable line is in no output. | Test |
 | FR-293-AC-11 | An empty log, a repeated row and rows out of order each have their problem. The entries of a log do not change when its rows are in another order or repeated. | Test |
-| FR-293-AC-12 | The command exits 0 only for a complete comparison without a finding, 1 with a report and the stated diagnostic, 2 for a log of another source, and 3 without a report for an unknown field, a repeated key, overlapping approved periods or an empty window. | Test |
+| FR-293-AC-12 | The command exits 0 only for a complete comparison without a finding, 1 with a report and the stated diagnostic, 2 for a log of another source and for more than 10,000 lines, and 3 without a report for an unknown field, a repeated key, overlapping approved periods or an empty window. | Test |
 | FR-293-AC-13 | The published schema accepts each line of the wind example logs and refuses a row with an additional field, as the reader does. | Test |
 | FR-293-AC-14 | The table in the published wind farm example is the output of the command over the committed request, and its two audit logs have the rows and the coverage of the wind reference fixture. | Test |
 
