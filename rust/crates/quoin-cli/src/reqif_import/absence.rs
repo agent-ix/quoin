@@ -16,6 +16,7 @@ use quick_xml::events::{BytesStart, Event};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
+use std::path::Path;
 
 /// Where the last import that held a requirement saw it.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -213,6 +214,109 @@ pub(super) struct Comparison {
     gone_count: usize,
     gone: Vec<Absent>,
     not_compared: Vec<NotCompared>,
+    /// Requirements retired by this import, their records deleted.
+    retired: Vec<Absent>,
+}
+
+impl Absent {
+    fn of(entry: &StateEntry) -> Self {
+        Self {
+            local_id: entry.local_id.clone(),
+            path: entry.relative_path.clone(),
+            source_namespace: entry.source_namespace.clone(),
+            item_id: entry.item_id.clone(),
+        }
+    }
+}
+
+/// The namespaces and the source identities of a batch.
+fn sources(items: &[SourceItem]) -> (BTreeSet<&str>, BTreeSet<String>) {
+    items
+        .iter()
+        .map(|item| {
+            (
+                item.content.source_namespace.as_str(),
+                identity_key(&item.content.source_namespace, &item.content.item_id),
+            )
+        })
+        .unzip()
+}
+
+/// What the deleted records of the state came to.
+#[derive(Debug, Default)]
+pub(super) struct Settled {
+    retired: Vec<Absent>,
+    /// Whether the state has to be written for it.
+    pub(super) changed: bool,
+}
+
+fn record_missing(entry: &StateEntry, why: &str) -> ImportFailure {
+    ImportFailure::refused(
+        "reqif.record-missing",
+        format!(
+            "{}: the record {} is missing and {why}; restore the record, for example from version control, or remove the requirement at its source and import a complete file",
+            entry.local_id, entry.relative_path
+        ),
+    )
+}
+
+/// Retire each requirement whose record a person deleted and the file shows to
+/// be gone, and take back a retired one whose record is there again.
+#[implements("FR-254-AC-17", "FR-254-AC-18")]
+pub(super) fn settle_missing_records(
+    scope: &Path,
+    state: &mut ImportState,
+    items: &[SourceItem],
+    file: &str,
+    outline: &Outline,
+) -> Result<Settled, ImportFailure> {
+    let (namespaces, held) = sources(items);
+    let incomplete = !outline.missing_objects(items).is_empty();
+    let mut settled = Settled::default();
+    for entry in &mut state.items {
+        // Without a current projection the record is still to be written.
+        if entry.current.is_none() {
+            continue;
+        }
+        let present = scope
+            .join(&entry.relative_path)
+            .try_exists()
+            .map_err(|error| {
+                ImportFailure::refused("reqif.record-unreadable", error.to_string())
+            })?;
+        if present {
+            settled.changed |= std::mem::take(&mut entry.retired);
+            continue;
+        }
+        if entry.retired {
+            continue;
+        }
+        if held.contains(&identity_key(&entry.source_namespace, &entry.item_id)) {
+            return Err(record_missing(
+                entry,
+                "its requirement is still in the file",
+            ));
+        }
+        if incomplete {
+            return Err(record_missing(
+                entry,
+                "the file is incomplete, so it cannot show that its requirement is gone",
+            ));
+        }
+        // Another source's file decides nothing about this record.
+        if namespaces.contains(entry.source_namespace.as_str())
+            && matches!(
+                not_comparable(entry, file, outline, incomplete),
+                None | Some(NotComparedReason::OriginNotRecorded)
+            )
+        {
+            entry.current = entry.pending.take().or_else(|| entry.current.take());
+            entry.retired = true;
+            settled.changed = true;
+            settled.retired.push(Absent::of(entry));
+        }
+    }
+    Ok(settled)
 }
 
 /// Why `entry` cannot be claimed as gone from this file, if it cannot.
@@ -242,40 +346,31 @@ pub(super) fn compare(
     items: &[SourceItem],
     file: &str,
     outline: &Outline,
+    settled: Settled,
 ) -> Comparison {
-    let namespaces: BTreeSet<&str> = items
-        .iter()
-        .map(|item| item.content.source_namespace.as_str())
-        .collect();
-    let held: BTreeSet<String> = items
-        .iter()
-        .map(|item| identity_key(&item.content.source_namespace, &item.content.item_id))
-        .collect();
+    let (namespaces, held) = sources(items);
     let incomplete = !outline.missing_objects(items).is_empty();
-    let mut comparison = Comparison::default();
+    let mut comparison = Comparison {
+        retired: settled.retired,
+        ..Comparison::default()
+    };
     for entry in &state.items {
-        if !namespaces.contains(entry.source_namespace.as_str()) {
+        if entry.retired || !namespaces.contains(entry.source_namespace.as_str()) {
             continue;
         }
         if held.contains(&identity_key(&entry.source_namespace, &entry.item_id)) {
             comparison.compared += 1;
             continue;
         }
-        let requirement = Absent {
-            local_id: entry.local_id.clone(),
-            path: entry.relative_path.clone(),
-            source_namespace: entry.source_namespace.clone(),
-            item_id: entry.item_id.clone(),
-        };
-        match not_comparable(entry, file, outline, incomplete) {
-            Some(reason) => comparison.not_compared.push(NotCompared {
+        let requirement = Absent::of(entry);
+        if let Some(reason) = not_comparable(entry, file, outline, incomplete) {
+            comparison.not_compared.push(NotCompared {
                 requirement,
                 reason,
-            }),
-            None => {
-                comparison.compared += 1;
-                comparison.gone.push(requirement);
-            }
+            });
+        } else {
+            comparison.compared += 1;
+            comparison.gone.push(requirement);
         }
     }
     comparison.gone_count = comparison.gone.len();
@@ -295,7 +390,8 @@ impl Comparison {
     #[implements("FR-254-AC-13", "FR-254-AC-14", "FR-254-AC-15", "FR-254-AC-16")]
     pub(super) fn text(&self) -> String {
         let mut out = String::new();
-        match (self.gone_count, self.compared, self.not_compared.is_empty()) {
+        let all_held = self.not_compared.is_empty() && self.retired.is_empty();
+        match (self.gone_count, self.compared, all_held) {
             (0, 0, true) => {
                 out.push_str("\nNo earlier requirement of this source: nothing to compare.");
             }
@@ -338,6 +434,21 @@ impl Comparison {
                     push_line(&mut out, &absent.requirement);
                 }
             }
+        }
+        match self.retired.len() {
+            0 => {}
+            1 => out.push_str(
+                "\n1 requirement whose record was deleted is no longer in the file. It is retired from the import state:",
+            ),
+            retired => {
+                let _ = write!(
+                    out,
+                    "\n{retired} requirements whose records were deleted are no longer in the file. They are retired from the import state:"
+                );
+            }
+        }
+        for requirement in &self.retired {
+            push_line(&mut out, requirement);
         }
         out
     }
