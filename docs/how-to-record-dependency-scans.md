@@ -70,11 +70,21 @@ clean package from one that was not scanned. Quoin leaves the list out and says 
 in a note when:
 
 - the file holds another number of packages than the cargo-audit report counts;
-- the settings of cargo-audit ignore advisories or limit the severity or target;
-- cargo-deny ran without the `advisories` check.
+- the settings of cargo-audit ignore advisories, limit the severity or target, or
+  leave out a kind of `informational_warnings`;
+- cargo-deny ran without the `advisories` check;
+- `[advisories] ignore` in `deny.toml` left out an advisory that a package has.
 
-cargo-deny does not report packages that `deny.toml` leaves out. Use `--lockfile`
-for it only when `[graph]` sets no `targets` and no `exclude`.
+In the last case cargo-deny counts the advisory and does not print it. Add
+`--log-level info` before `check` to print it. Quoin then records it as a finding with
+the severity `note`, and gives the list.
+
+cargo-deny does not report the other limits of `deny.toml`. Use `--lockfile` for it
+only under these conditions:
+
+- `[graph]` sets no `targets` and no `exclude`.
+- `[advisories]` sets `unmaintained` and `unsound` to `"all"`. Without the setting,
+  `unsound` covers only packages on which the workspace depends directly.
 
 ## Record an OSV-Scanner scan
 
