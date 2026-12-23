@@ -234,6 +234,40 @@ rev=$(sed -n 's/.*"revision":"\([0-9a-f]*\)".*/\1/p')
 printf '{"protocol":"engineering-assurance.signature-verify-result/v1","kind":"commit","status":"signed_valid","verified_commit_id":"%s","signer":{"mapping":"mapped","principal":"owner@example.invalid"}}\n' "$rev"
 "#;
 
+/// Record the decision to rely on a hand-written inspection attestation.
+#[cfg(unix)]
+fn rely_on_hand_written(fixture: &Fixture, tools: &std::path::Path) {
+    let context = json!({
+        "name": "hand-written", "version": "1", "configuration": "none",
+        "validationCorpus": "checklist", "inputContract": "quoin.inspection-attestation/v1",
+        "environment": "workstation",
+    });
+    let trust = json!({
+        "schemaVersion": 1, "id": "ETD-1", "decision": "relied-upon",
+        "use": {
+            "id": "qualify-inspection-act", "intendedFunction": "record findings",
+            "permittedDecisions": ["qualify-inspection-act"],
+        },
+        "acceptedContext": context, "observedContext": context,
+        "revalidateOn": [
+            "producer-version", "configuration", "validation-corpus", "input-contract",
+            "environment",
+        ],
+        "validationEvidence": [{ "id": "review-1", "reference": "docs/checklist.md" }],
+        "limitations": [], "owner": "owner@example.invalid",
+        "decidedAt": "2026-12-01T00:00:00Z",
+    });
+    let decision = tools.join("trust.json");
+    fs::write(&decision, trust.to_string()).unwrap();
+    let relied = fixture.quoin(&[
+        "evidence",
+        "trust",
+        "--decision",
+        decision.to_str().unwrap(),
+    ]);
+    assert!(relied.status.success(), "{relied:?}");
+}
+
 /// A signed attestation of an ordinary run qualifies its criterion only while the
 /// run is there, so `gc` keeps the run.
 #[cfg(unix)]
@@ -273,35 +307,7 @@ fn a_signed_inspection_of_a_run_qualifies_after_gc_as_before_it() {
     for at in [1, 2] {
         fixture.record("SUITE-1", at, RUNNER, &passed, &[]);
     }
-    let context = json!({
-        "name": "hand-written", "version": "1", "configuration": "none",
-        "validationCorpus": "checklist", "inputContract": "quoin.inspection-attestation/v1",
-        "environment": "workstation",
-    });
-    let trust = json!({
-        "schemaVersion": 1, "id": "ETD-1", "decision": "relied-upon",
-        "use": {
-            "id": "qualify-inspection-act", "intendedFunction": "record findings",
-            "permittedDecisions": ["qualify-inspection-act"],
-        },
-        "acceptedContext": context, "observedContext": context,
-        "revalidateOn": [
-            "producer-version", "configuration", "validation-corpus", "input-contract",
-            "environment",
-        ],
-        "validationEvidence": [{ "id": "review-1", "reference": "docs/checklist.md" }],
-        "limitations": [], "owner": "owner@example.invalid",
-        "decidedAt": "2026-12-01T00:00:00Z",
-    });
-    let decision = tools.path().join("trust.json");
-    fs::write(&decision, trust.to_string()).unwrap();
-    let relied = fixture.quoin(&[
-        "evidence",
-        "trust",
-        "--decision",
-        decision.to_str().unwrap(),
-    ]);
-    assert!(relied.status.success(), "{relied:?}");
+    rely_on_hand_written(&fixture, tools.path());
     commit("record");
     let attestation = json!({
         "protocol": "quoin.inspection-attestation/v1",
