@@ -58,8 +58,8 @@ impl CheckedOperationalRecord {
         self.raw_evidence_gaps.is_empty()
     }
 
-    /// Why the raw evidence is not confirmed: one line for each file, ordered by
-    /// path. Empty when it is confirmed.
+    /// Why the raw evidence is not confirmed, and what the user can do: one line
+    /// for each file, ordered by path. Empty when it is confirmed.
     #[must_use]
     pub fn raw_evidence_gaps(&self) -> &[String] {
         &self.raw_evidence_gaps
@@ -95,34 +95,49 @@ fn raw_evidence_gaps<S: MeasurementSource + ?Sized>(
         || "none".to_owned(),
         |digest| format!("{} {}", digest.algorithm, digest.value),
     );
-    let names = base.raw_evidence.len();
     let mut paths: Vec<&str> = base
         .raw_evidence
         .iter()
         .map(|reference| reference.path.as_str())
         .collect();
     paths.sort_unstable();
+    paths.dedup();
+    let names = paths.len();
     paths
         .into_iter()
         .filter_map(|path| {
-            let (finding, of_file) = match file_digest(source, path, algorithm) {
-                Err(reason) => (format!("cannot be checked ({reason})"), "none".to_owned()),
+            let (finding, of_file, remedy) = match file_digest(source, path, algorithm) {
+                Err(reason) => (
+                    format!("cannot be checked ({reason})"),
+                    "none".to_owned(),
+                    "make the recorded file readable under spec/evidence, or import the evidence \
+                     again",
+                ),
                 Ok(actual) => {
-                    let finding = match stated {
+                    let (finding, remedy) = match stated {
                         Some(digest) if digest.value == actual => return None,
-                        Some(_) if names > 1 => format!(
-                            "cannot be compared, because one digest cannot cover several files \
-                             and the record names {names}"
+                        Some(_) if names > 1 => (
+                            format!(
+                                "cannot be compared, because one digest cannot cover several \
+                                 files and the record names {names}"
+                            ),
+                            "write one record for each file",
                         ),
-                        Some(_) => "does not have the digest in the record".to_owned(),
-                        None => "cannot be compared, because the record holds no digest".to_owned(),
+                        Some(_) => (
+                            "does not have the digest in the record".to_owned(),
+                            "restore the recorded file, or import the evidence again",
+                        ),
+                        None => (
+                            "cannot be compared, because the record holds no digest".to_owned(),
+                            "write a new version 2 record with the digest of the file",
+                        ),
                     };
-                    (finding, format!("{algorithm} {actual}"))
+                    (finding, format!("{algorithm} {actual}"), remedy)
                 }
             };
             Some(single_line_text(&format!(
                 "record {}: raw evidence file {path} {finding}; digest in the record: \
-                 {in_record}; digest of the file: {of_file}",
+                 {in_record}; digest of the file: {of_file}; what to do: {remedy}",
                 base.record_id
             )))
         })

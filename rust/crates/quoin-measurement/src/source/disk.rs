@@ -5,6 +5,7 @@
 //! Split out of `source.rs` when quoin#471's and quoin#472's waves met on one
 //! tree; see that module's header for the contract this implements.
 
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use quoin_store::store::store_root;
@@ -44,31 +45,33 @@ impl DiskMeasurement {
     fn resolve_raw_evidence(&self, path: &RawEvidencePath) -> Result<PathBuf, MeasurementError> {
         let root = store_root(&self.repo);
         let target = root.join(path.as_str());
-        // `existsSync(target) || !statSync(target).isFile()` is one refusal
-        // with one sentence in the oracle, so a missing file and a directory
-        // read the same way here too.
-        let metadata = std::fs::metadata(&target).map_err(|_| absent(path))?;
+        // One code for the three cases, as the caller can use none of them. The
+        // sentence differs, because the reader of the report acts on it.
+        let metadata = std::fs::metadata(&target).map_err(|error| match error.kind() {
+            ErrorKind::NotFound | ErrorKind::NotADirectory => {
+                unusable("retained evidence file is absent", path)
+            }
+            _ => unusable("retained evidence file cannot be read", path),
+        })?;
         if !metadata.is_file() {
-            return Err(absent(path));
+            return Err(unusable("retained evidence path is not a file", path));
         }
         let real_root = root.canonicalize().map_err(|error| io(&root, &error))?;
         let real_target = target.canonicalize().map_err(|error| io(&target, &error))?;
         if real_target.starts_with(&real_root) {
             Ok(real_target)
         } else {
-            Err(MeasurementError::new(
-                MeasurementErrorCode::RawEvidencePathUnsafe,
-                format!("path resolves outside evidence store: {path}"),
-            ))
+            Err(unusable("path resolves outside evidence store", path))
         }
     }
 }
 
-/// `retained evidence file is absent: <path>` — `intervention.ts:202`.
-fn absent(path: &RawEvidencePath) -> MeasurementError {
+/// `<reason>: <path>`, as `intervention.ts:202`. The path is the one in the
+/// record and never the resolved one, which would name this host's folders.
+fn unusable(reason: &str, path: &RawEvidencePath) -> MeasurementError {
     MeasurementError::new(
         MeasurementErrorCode::RawEvidencePathUnsafe,
-        format!("retained evidence file is absent: {path}"),
+        format!("{reason}: {path}"),
     )
 }
 

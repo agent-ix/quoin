@@ -76,7 +76,13 @@ pub fn build_operational_report(
 }
 
 /// One record's entry.
-#[implements("FR-060-AC-12", "FR-060-AC-13", "FR-060-AC-14", "FR-060-AC-15")]
+#[implements(
+    "FR-060-AC-12",
+    "FR-060-AC-13",
+    "FR-060-AC-14",
+    "FR-060-AC-15",
+    "FR-060-AC-16"
+)]
 fn entry_for(checked: &CheckedOperationalRecord) -> OperationalReportEntry {
     let record = checked.record();
     let base = record.base();

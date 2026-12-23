@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
-//! FR-060-AC-12 to AC-15: the report makes an operational claim only while the
+//! FR-060-AC-12 to AC-16: the report makes an operational claim only while the
 //! raw evidence behind it has the digest that the record states.
 //!
 //! Every test writes a store to disk and reads the finished report, because the
@@ -45,6 +45,11 @@ const SUPPORT: &str = "surface sensor console; coverage one sensor";
 const WITHHELD: &str =
     "no claim is made about monitoring control sensor-watch: its raw evidence is not confirmed";
 const DECLARED_GAP: &str = "one sensor only";
+/// What each gap tells the user to do.
+const TO_DO_CHANGED: &str = "restore the recorded file, or import the evidence again";
+const TO_DO_FILE: &str =
+    "make the recorded file readable under spec/evidence, or import the evidence again";
+const TO_DO_DIGEST: &str = "write a new version 2 record with the digest of the file";
 
 /// A version-2 monitoring capability that names `paths` as raw evidence.
 fn monitoring(id: &str, status: &str, paths: &[&str], digest: &str) -> Value {
@@ -237,7 +242,8 @@ fn changed_raw_evidence_removes_the_claim() {
         &entry(workspace.path()),
         &[format!(
             "record watch: raw evidence file {PATH} does not have the digest in the record; \
-             digest in the record: sha256 {RAW_SHA256}; digest of the file: sha256 {CHANGED_SHA256}"
+             digest in the record: sha256 {RAW_SHA256}; digest of the file: sha256 {CHANGED_SHA256}; \
+             what to do: {TO_DO_CHANGED}"
         )],
     );
 }
@@ -251,7 +257,8 @@ fn deleted_raw_evidence_removes_the_claim() {
         &entry(workspace.path()),
         &[format!(
             "record watch: raw evidence file {PATH} cannot be checked (retained evidence file is \
-             absent: {PATH}); digest in the record: sha256 {RAW_SHA256}; digest of the file: none"
+             absent: {PATH}); digest in the record: sha256 {RAW_SHA256}; digest of the file: none; \
+             what to do: {TO_DO_FILE}"
         )],
     );
 }
@@ -264,7 +271,8 @@ fn a_record_digest_of_zeros_removes_the_claim() {
         &entry(workspace.path()),
         &[format!(
             "record watch: raw evidence file {PATH} does not have the digest in the record; \
-             digest in the record: sha256 {ZEROS}; digest of the file: sha256 {RAW_SHA256}"
+             digest in the record: sha256 {ZEROS}; digest of the file: sha256 {RAW_SHA256}; \
+             what to do: {TO_DO_CHANGED}"
         )],
     );
 }
@@ -320,6 +328,10 @@ fn the_records_of_the_github_release_producer_make_no_claim() {
                 raw.path
             );
             assert!(gap.starts_with(&start), "{gap}");
+            assert!(
+                gap.ends_with(&format!("; what to do: {TO_DO_DIGEST}")),
+                "{gap}"
+            );
         }
     }
 }
@@ -334,12 +346,13 @@ fn a_version_2_record_without_a_source_makes_no_claim() {
         &entry(workspace.path()),
         &[format!(
             "record watch: raw evidence file {PATH} cannot be compared, because the record holds \
-             no digest; digest in the record: none; digest of the file: sha256 {RAW_SHA256}"
+             no digest; digest in the record: none; digest of the file: sha256 {RAW_SHA256}; \
+             what to do: {TO_DO_DIGEST}"
         )],
     );
 }
 
-#[trace("FR-060-AC-14")]
+#[trace("FR-060-AC-14", "FR-060-AC-16")]
 #[test]
 fn one_digest_does_not_cover_several_raw_evidence_files() {
     let second = "raw_evidence/validation.json";
@@ -351,7 +364,8 @@ fn one_digest_does_not_cover_several_raw_evidence_files() {
         &[format!(
             "record watch: raw evidence file {second} cannot be compared, because one digest \
              cannot cover several files and the record names 2; digest in the record: sha256 \
-             {RAW_SHA256}; digest of the file: sha256 {CHANGED_SHA256}"
+             {RAW_SHA256}; digest of the file: sha256 {CHANGED_SHA256}; what to do: write one \
+             record for each file"
         )],
     );
 }
@@ -367,7 +381,8 @@ fn a_file_outside_the_evidence_store_is_not_read() {
         &entry(workspace.path()),
         &[format!(
             "record watch: raw evidence file {outside} cannot be checked (unsafe relative path \
-             \"{outside}\"); digest in the record: sha256 {RAW_SHA256}; digest of the file: none"
+             \"{outside}\"); digest in the record: sha256 {RAW_SHA256}; digest of the file: none; \
+             what to do: {TO_DO_FILE}"
         )],
     );
 
@@ -383,7 +398,91 @@ fn a_file_outside_the_evidence_store_is_not_read() {
         &[format!(
             "record watch: raw evidence file {PATH} cannot be checked (path resolves outside \
              evidence store: {PATH}); digest in the record: sha256 {RAW_SHA256}; \
-             digest of the file: none"
+             digest of the file: none; \
+             what to do: {TO_DO_FILE}"
+        )],
+    );
+}
+
+/// Each file here exists and has no bytes to compare. The report is still
+/// built, and it does not name a folder of this host.
+#[cfg(unix)]
+#[trace("FR-060-AC-14")]
+#[test]
+fn a_file_that_cannot_be_read_makes_no_claim() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let assert_unreadable = |root: &Path, reason: &str| {
+        let entry = entry(root);
+        assert_withheld(
+            &entry,
+            &[format!(
+                "record watch: raw evidence file {PATH} cannot be checked ({reason}); digest in \
+                 the record: sha256 {RAW_SHA256}; digest of the file: none; what to do: \
+                 {TO_DO_FILE}"
+            )],
+        );
+        let shown = render_operational_report(&[entry]);
+        assert!(!shown.contains(&root.display().to_string()), "{shown}");
+    };
+    let record = monitoring("watch", "available", &[PATH], RAW_SHA256);
+
+    let directory = store_with(&record);
+    let raw = directory.path().join("spec/evidence").join(PATH);
+    std::fs::remove_file(&raw).unwrap();
+    std::fs::create_dir(&raw).unwrap();
+    assert_unreadable(
+        directory.path(),
+        &format!("retained evidence path is not a file: {PATH}"),
+    );
+
+    // The permission bits do not stop root, so these two cases need another user.
+    let mode = |path: &Path, mode: u32| {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    let locked = store_with(&record);
+    let raw = locked.path().join("spec/evidence").join(PATH);
+    mode(&raw, 0o000);
+    if std::fs::File::open(&raw).is_ok() {
+        return;
+    }
+    assert_unreadable(locked.path(), "the file cannot be read");
+
+    mode(&raw, 0o644);
+    let folder = raw.parent().unwrap();
+    mode(folder, 0o000);
+    let reported = std::panic::catch_unwind(|| {
+        assert_unreadable(
+            locked.path(),
+            &format!("retained evidence file cannot be read: {PATH}"),
+        );
+    });
+    // Without this the temporary folder cannot be deleted.
+    mode(folder, 0o755);
+    reported.unwrap();
+}
+
+#[trace("FR-060-AC-16")]
+#[test]
+fn several_files_with_the_digest_keep_the_claim() {
+    let copy = "raw_evidence/copy.json";
+    for paths in [[PATH, PATH], [PATH, copy]] {
+        let workspace = store_with(&monitoring("watch", "available", &paths, RAW_SHA256));
+        write(workspace.path(), copy, RAW);
+        let kept = entry(workspace.path());
+        assert_eq!(kept.claims, [CLAIM], "{paths:?}");
+        assert_eq!(kept.gaps, [DECLARED_GAP], "{paths:?}");
+    }
+
+    // The same path twice is one file, so one gap says that this file changed.
+    let twice = store_with(&monitoring("watch", "available", &[PATH, PATH], RAW_SHA256));
+    write(twice.path(), PATH, CHANGED);
+    assert_withheld(
+        &entry(twice.path()),
+        &[format!(
+            "record watch: raw evidence file {PATH} does not have the digest in the record; \
+             digest in the record: sha256 {RAW_SHA256}; digest of the file: sha256 \
+             {CHANGED_SHA256}; what to do: {TO_DO_CHANGED}"
         )],
     );
 }
@@ -407,7 +506,8 @@ fn unconfirmed_raw_evidence_leaves_the_rest_of_the_report() {
     let missing = |id: &str| {
         format!(
             "record {id}: raw evidence file {gone} cannot be checked (retained evidence file is \
-             absent: {gone}); digest in the record: sha256 {RAW_SHA256}; digest of the file: none"
+             absent: {gone}); digest in the record: sha256 {RAW_SHA256}; digest of the file: none; \
+             what to do: {TO_DO_FILE}"
         )
     };
     assert_eq!(
