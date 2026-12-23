@@ -26,7 +26,9 @@ use quoin_evidence::types::{
     Binding, FindingRecord, IndependenceStatus, MockInjection, Outcome, RetestState, RunRecord,
     SecurityTestEvidence,
 };
-use quoin_finding_types::{Finding, FindingKind, Severity, UnevaluatedCheck};
+use quoin_finding_types::{
+    Finding, FindingKind, OtherMembers, Severity, StaleCause, UnevaluatedCheck,
+};
 use quoin_quire_types::Obligation;
 
 use super::class::{SOURCE_PROFILE, independence_finding, with_class};
@@ -89,7 +91,9 @@ pub(super) fn run(
         let open = open_scan_findings(indexed, obligation, bindings);
         pass.unevaluated.extend(open);
     }
-    if let Some(finding) = stale_evidence(indexed, obligation, bindings) {
+    // A test that failed last counts, also when another test of the criterion passes.
+    let stale = stale_evidence(indexed, obligation, bindings);
+    if let Some(finding) = stale.or_else(|| failed_last(input, indexed, obligation)) {
         pass.findings.push(finding);
         return Ok(pass);
     }
@@ -171,8 +175,62 @@ pub(super) fn run(
         }
         return Ok(pass);
     }
-    pass.completed = true;
+    complete(input, obligation, bindings, &mut pass);
     Ok(pass)
+}
+
+/// The first test that failed last and is still there (FR-032-AC-24). A failure of a
+/// monitoring session is judged by the state of its sessions instead.
+#[implements("FR-032-AC-24", "FR-032-AC-61")]
+fn failed_last(
+    input: &AuditInput,
+    indexed: &Indexed<'_>,
+    obligation: &Obligation,
+) -> Option<Finding> {
+    let monitoring = input.monitoring.as_ref();
+    let failure = indexed.failures.iter().find(|failure| {
+        failure.obligation == obligation.id
+            && !failure.no_longer_in_source
+            && !failure.is_listed_only
+            && !sessions::is_monitoring(monitoring, failure)
+    })?;
+    let summary = format!(
+        "{} has a test that failed last: {failure}. It clears when a later run of that suite \
+         passes the test, or when the test is gone from the source.",
+        obligation.id
+    );
+    let finding = Finding::new(
+        FindingKind::STALE_EVIDENCE,
+        &obligation.id,
+        Severity::high(),
+        summary,
+    );
+    Some(finding.with_cause(StaleCause::FailedRun))
+}
+
+/// The ladder ran to its end. When the run history did not fit, or a run record
+/// cannot be read, a failure of the criterion may stand unseen, so that is said.
+#[implements("FR-032-AC-31", "FR-032-AC-62")]
+fn complete(input: &AuditInput, obligation: &Obligation, bindings: &[&Binding], pass: &mut Pass) {
+    pass.completed = true;
+    let why = if !input.unreadable_runs.is_empty() {
+        format!(
+            "the run record {} cannot be read",
+            input.unreadable_runs.join(", ")
+        )
+    } else if input.history_left_out {
+        "the run history does not fit the audit request".to_owned()
+    } else {
+        return;
+    };
+    let suites: BTreeSet<&str> = bindings.iter().map(|it| it.suite.as_str()).collect();
+    pass.unevaluated.push(UnevaluatedCheck {
+        check: UnevaluatedCheck::RECORDED_FAILURES.to_owned(),
+        obligation: obligation.id.clone(),
+        suites: suites.into_iter().map(str::to_owned).collect(),
+        reason: format!("{why}, so a test that failed last cannot be seen"),
+        other: OtherMembers::new(),
+    });
 }
 
 /// Whether the suite exercised the behaviour itself: none of its bound tests has a
