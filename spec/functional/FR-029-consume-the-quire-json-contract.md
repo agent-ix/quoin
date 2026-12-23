@@ -160,6 +160,7 @@ AC-10).
 | FR-029-AC-27 | For a relationship target that is a bare id, a full address of this repository, one of another repository with the same id, and one with another letter case in the owner, the record reader gives each target exactly as written beside its short id and its type. Each spelling is a link of its own. | Test |
 | FR-029-AC-28 | For a section with two tables and a sentence between them, a table under a level-3 heading of the section, a second section with the same heading, a table under the document title and one before the first heading, the record reader gives each table in document order with the headings above it. The member with the first table of each level-2 section is the same as before. A section with one table gives this one table in both. A table in a fenced code block is not given. | Test |
 | FR-029-AC-29 | A document whose parts stand in two tables of one section, under a sub-heading and in a second section with the same heading gives every part, in document order. | Test |
+| FR-029-AC-30 | For a document with text before the first heading, under the title, in a level-2 section, under a level-3 heading of it and in a second section with the same heading, the record reader gives each text in document order with the headings above it. The member with one text for each level-2 section is the same as before. | Test |
 
 ## Dependencies
 
