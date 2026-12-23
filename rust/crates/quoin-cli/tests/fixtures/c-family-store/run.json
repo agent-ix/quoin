@@ -1,0 +1,29 @@
+{
+  "entries": [
+    {
+      "outcome": "pass",
+      "symbol": "test_starts_off",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    },
+    {
+      "outcome": "pass",
+      "symbol": "Panel.Stops",
+      "traceIds": [
+        "FR-001-AC-2"
+      ]
+    },
+    {
+      "outcome": "pass",
+      "symbol": "lamp_turns_on",
+      "traceIds": [
+        "FR-001-AC-3"
+      ]
+    }
+  ],
+  "schemaVersion": 1,
+  "suite": "SUITE-1",
+  "timestamp": "2026-12-22T00:00:01Z",
+  "tool": "ctest 3.30.0"
+}

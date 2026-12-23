@@ -112,9 +112,9 @@ impl QuireHost for FakeEngine {
             .clone_from(&self.carried_vocabulary);
         Ok(quoin_quire::coverage::Outcome {
             report,
-            // Notices are produced and deliberately not carried; see the
-            // module header and quoin#513. A double that emitted none could not
-            // distinguish "dropped" from "never there".
+            // A corpus notice is not carried (only source warnings are); a
+            // double that emitted none could not distinguish "dropped" from
+            // "never there".
             notices: vec![quoin_quire::Notice {
                 kind: quoin_quire::NoticeKind::Corpus,
                 message: "an advisory nobody has ever been shown".to_owned(),

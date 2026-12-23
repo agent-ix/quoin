@@ -271,9 +271,7 @@ fn assemble_with_operation(
         report.insert("recordedFailuresOmitted".to_owned(), code);
     }
     audited.diagnostics.extend(left_out);
-    audited
-        .diagnostics
-        .extend(unreadable_sources(&coverage.payload));
+    audited.diagnostics.extend(source_diagnostics(&coverage));
     if !audited.outcome.carries_payload() {
         return Ok(Assembly::Declined(audited));
     }
@@ -469,6 +467,14 @@ fn source_state(coverage: &serde_json::Value) -> Result<SourceState, String> {
     let tests: Vec<CoverageMatrixBinder> = list(coverage, "source_symbols")?;
     let unread: Vec<UnreadableSource> = list(coverage, "unreadable_sources")?;
     Ok(SourceState::scanned(&matrix, &tests, &unread))
+}
+
+/// What a coverage run says about the source that it could not count or read.
+#[implements("FR-029-AC-25")]
+#[must_use]
+pub fn source_diagnostics(coverage: &Response) -> Vec<Diagnostic> {
+    let unread = unreadable_sources(&coverage.payload);
+    coverage.diagnostics.iter().cloned().chain(unread).collect()
 }
 
 /// Name the source files that Quire could not read: a test in one of them looks

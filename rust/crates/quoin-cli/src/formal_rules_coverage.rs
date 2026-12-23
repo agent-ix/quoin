@@ -214,8 +214,10 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
         &analysis_dispositions,
     )?;
     let rendered = render_report(&report, arguments.get_flag("json"))?;
+    let mut diagnostics = crate::evidence::audit::source_diagnostics(&coverage);
+    diagnostics.extend(damaged);
     Ok(Response {
-        diagnostics: damaged,
+        diagnostics,
         ..Response::ok(json!({"rendered": rendered}))
     })
 }

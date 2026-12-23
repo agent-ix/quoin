@@ -1,0 +1,26 @@
+{
+  "bindings": [
+    {
+      "obligation": "FR-001-AC-1",
+      "suite": "SUITE-1",
+      "symbols": [
+        "test_starts_off"
+      ]
+    },
+    {
+      "obligation": "FR-001-AC-2",
+      "suite": "SUITE-1",
+      "symbols": [
+        "Panel.Stops"
+      ]
+    },
+    {
+      "obligation": "FR-001-AC-3",
+      "suite": "SUITE-1",
+      "symbols": [
+        "lamp_turns_on"
+      ]
+    }
+  ],
+  "schemaVersion": 1
+}
