@@ -64,6 +64,10 @@ CycloneDX carries `purl` at the component; SPDX 2.3 keeps it in
 tool produced the document, and a binding is only as good as the identity it
 names.
 
+An SPDX package can state several purls, for example one of its registry and one of its source repository. They name one
+component, so it has one entry, under the first purl. The inventory keeps the others, a ban of any of them holds
+([FR-150](./FR-150-licence-and-ban-policy-findings.md)), and the answer of `evidence record` names them.
+
 Where a component carries neither purl nor name it gets **no entry and no invented name**. A fabricated symbol
 binds to nothing *and* inflates the count that proves the inventory is non-empty — it would make an
 unreadable SBOM look healthier than an empty one. It is not left out in silence either: the answer of
@@ -78,6 +82,11 @@ those in it. The components in `metadata.component` belong to the inventory too.
 does not, nor do the tools that made the document (`metadata.tools`), `services`, or the history of a component
 (`pedigree`). SPDX has no nesting: every package is in one list. For SPDX 3 a `software_Package` and its
 subtypes `ai_AIPackage` and `dataset_DatasetPackage` are packages.
+
+cargo-cyclonedx lists the library and the programs that a product is built into in `metadata.component.components`,
+with the package and version of the product. These are the product and no part of it. Read as components, they would
+be judged by the licence policy for the parts of the product. So an entry there whose purl has the type, namespace,
+name and version of the product's own purl is counted in the answer and not in the inventory.
 
 There is one reader and one inventory type. The run adapter and the licence check ([FR-150](./FR-150-licence-and-ban-policy-findings.md))
 both use it, so neither can see a component that the other misses.
@@ -184,6 +193,8 @@ callers ([FR-141](ix://agent-ix/dossier/FR-141)); the run entries it emits are u
 | FR-041-AC-15 | A list of components or packages that is not a list, and an entry in it that is not an object, are refused with the place; a document nested deeper than 128 levels is refused without a crash, and one with 60 levels of components is read whole. | Test |
 | FR-041-AC-16 | A CycloneDX `compositions` entry with an `aggregate` other than `complete`, and a reference to another SPDX document in SPDX 2.3 and in SPDX 3, are each named in the answer, and the inventory is recorded. | Test |
 | FR-041-AC-17 | An SPDX 3 `ai_AIPackage` and a `dataset_DatasetPackage` are read as packages. | Test |
+| FR-041-AC-18 | A package that states several purls, in SPDX 2.3 or in each form that SPDX 3 allows, is one component. Its first purl names its entry, the inventory holds the others, and the answer counts them and names the first ten. An identifier that an SPDX 3 document names and does not hold is counted. | Test |
+| FR-041-AC-19 | An entry of `metadata.component.components` with the package and version of the described product is not in the inventory; the answer counts such entries. The components in it, and an entry of another package or version, are in the inventory. | Test |
 
 ## Constraints
 

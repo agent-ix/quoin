@@ -81,7 +81,9 @@ provenance digest.
   batch before writes when a source value cannot round-trip through generated
   Markdown without changing its parsed text. Acceptance-criterion table
   separators SHALL be escaped; values that would create unsupported HTML or
-  inline Markdown structure SHALL be refused. Values with line separators or
+  inline Markdown structure SHALL be refused. A `<` creates such structure
+  before a letter, `/`, `!` or `?`, and a `>` at the start of a value; as a
+  comparison, such as `< 10 bar` or `>= 5`, both are kept. Values with line separators or
   leading/trailing whitespace SHALL be refused because Markdown can normalize
   those boundaries.
 - The importer SHALL validate the whole selected batch before writing. The
@@ -168,5 +170,5 @@ provenance digest.
 | FR-254-AC-8 | The importer refuses before writes when the installed module lacks the required `external_source` FR schema and mapping; generated fixture records validate with the compatible module. | Test |
 | FR-254-AC-9 | A test tagged to an imported criterion produces a `verifies` relation naming that criterion through normal Quire trace and a matrix binder naming the test source before and after same-revision re-import; the reviewable diff shows a changed source requirement on re-import. | Integration |
 | FR-254-AC-10 | A held scope lock excludes a second ReqIF import for the same scope while allowing a lock for a different scope. The same scope can be locked again after the first import releases its lock. | Test |
-| FR-254-AC-11 | A value with `&lt;`, `&gt;`, `&amp;`, `&quot;`, a decimal and a hexadecimal character reference, or a CDATA section gives the same result as a nested element and as an attribute: `a & b` is written exactly, and a text with `<` or `>` is refused before writes. An undeclared entity, an element inside the value, a second `THE-VALUE` element and a value without a definition are refused. A `ReqIF.ForeignDeleted` value of `true` written with a character reference or CDATA is a deletion marker. | Test |
+| FR-254-AC-11 | A value with `&lt;`, `&gt;`, `&amp;`, `&quot;`, a decimal and a hexadecimal character reference, or a CDATA section gives the same result as a nested element and as an attribute: `a & b`, `a < 10` and `a >= 5` are written exactly, and a text in which `<` or `>` would be Markdown or HTML structure is refused before writes. White space around a definition reference is no part of the id. An undeclared entity, an element inside the value, a second `THE-VALUE` element and a value without a definition are refused. A `ReqIF.ForeignDeleted` value of `true` written with a character reference or CDATA is a deletion marker. | Test |
 | FR-254-AC-12 | A refusal because `mappings.yaml` of the installed module cannot be opened or does not parse states the path of that file. | Test |

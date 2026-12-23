@@ -77,7 +77,9 @@ asking for strict completeness is told that completeness cannot be known.
 
 A module that cannot be read has the same effect. Its vocabularies are unknown, not absent, so a
 bundle with nothing else against it is `UNCHECKED` and the report names the module
-(`FR-037-AC-14`).
+(`FR-037-AC-14`). The same holds for a declared vocabulary whose values cannot be resolved, for example because its
+schema file is missing (`FR-037-AC-15`): nobody knows how many values are not covered. An open vocabulary is
+different. Its schema was read and lists no values, so there is nothing to count.
 
 ### Advisory by default
 
@@ -114,7 +116,8 @@ tell an owned value from an excused one without opening documents. Filed as `age
 | FR-037-AC-11 | `quoin completeness --strict` exits non-zero on gaps alone. | Test |
 | FR-037-AC-12 | A bundle with no declared vocabulary reports `UNCHECKED`, never `PASS`. | Test |
 | FR-037-AC-13 | The unowned set quoin reports equals the one the bundle read yields for the same declaration. | Test |
-| FR-037-AC-14 | A module that `quoin completeness` is given or finds installed, and whose declarations it cannot read, is named with the reason: in `unreadableModules` of the report and on stderr. This holds when no `manifest.yaml` is found, when it cannot be opened, is larger than 1 MiB or does not parse, and when the manifest, `traceability` or `vocabulary_coverage` does not have the declared shape. A bundle that would be `PASS` is then `UNCHECKED`; `CONDITIONAL` and `FAIL` stay. | Test |
+| FR-037-AC-14 | A module that `quoin completeness` is given or finds installed, and whose declarations it cannot read, is named with the reason: in `unreadableModules` of the report and on stderr. This holds when no `manifest.yaml` is found, when an installed link leads nowhere, when the manifest cannot be opened, is larger than 1 MiB or does not parse, when the manifest, `traceability` or `vocabulary_coverage` does not have the declared shape, and for each further module in a folder of which only the first is read. A bundle that would be `PASS` is then `UNCHECKED`; `CONDITIONAL` and `FAIL` stay. | Test |
+| FR-037-AC-15 | A bundle that would be `PASS` is `UNCHECKED` when the values of a declared vocabulary cannot be resolved, for example because its schema file is missing. A field whose schema was read and declares no `enum` is an open vocabulary: it is named, has `open: true` in the report, and changes no verdict. | Test |
 
 ## Constraints
 

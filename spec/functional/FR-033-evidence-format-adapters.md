@@ -147,6 +147,7 @@ record every run as bound to nothing.
 | FR-033-AC-23 | An agent-eval result without an id is refused with its position. A cargo-mutants report is refused when its baseline did not succeed, when an outcome cannot be read, or when it counts more caught, missed or timed-out mutants than its outcomes list; a mutant outside any function is an entry under the name of its file. | Test |
 | FR-033-AC-24 | A cargo-mutants report that counts more unviable mutants, more mutants that were only built, or more mutants in total than its outcomes list is refused. For a report that is recorded, the answer names the number of unviable mutants, and of mutants that were only built, and says so when the report does not state that the run ended. For every adapter the answer names the number of surviving mutants beyond the 25 that an entry keeps. | Test |
 | FR-033-AC-25 | An agent-eval report is refused when its `successRate` does not match its results, when it says `ok: false` and lists no failed scenario, and when a scenario ran 0 times. A `passRate` that cannot be read is named in the answer and the scenario is recorded without a score. | Test |
+| FR-033-AC-26 | An agent-eval scenario is refused when its `passRate` is no share of its runs, such as `5/3`, and when it says `ok: true` and fewer runs passed than were made. | Test |
 
 ## Constraints
 

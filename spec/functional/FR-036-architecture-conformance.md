@@ -71,20 +71,37 @@ Audit-script output names no producer, so the adapter reports no tool identity a
 
 ### What a line of the output is
 
-Colour codes, surrounding spaces and a leading list mark (`*`, `-` or `•`) are not part of a line. Then each line is
-one of these:
+**Only a line in a stated form is a result. Every other line is kept as text, and no word is searched for.** A
+script can write a failure in any words, so a list of failure words always misses one: `2 violations` holds none
+of them, and `Error count: 0` holds one and states no failure. The reader therefore does not decide what an unknown
+line means. It keeps the line in the record, where a person can see it.
+
+A refusal of every output with an unknown line would be safer, but it would refuse correct runs. The scripts in
+`quire-rs/scripts/audits/` print the reason of each allowed exception below a result, and `make` prints the command
+it runs.
+
+Colour codes, surrounding spaces and a leading list mark (`*`, `-` or `•`) are not part of a line. A carriage return
+ends a line too. Then each line is one of these:
 
 - **A result:** `<name>: <verdict>`, optionally followed by a reason. The name is any text, spaces and `/` included,
   up to the first verdict. `OK` is a rule that passed. `FAIL`, `FAILED`, `FAILURE`, `ERROR` and `BROKEN` are a rule
   that failed, in lower case only where the word ends the line or punctuation follows it.
-- **A failure without a name:** any other line that states a failure: one of those words in capitals or `VIOLATION`,
-  `not ok` or `error` at its start, a cross mark, or the `***` line of `make`. It is kept as a finding
-  `unclassified` with the line as its message. A count of zero states no failure. Nor does a total that is no higher
-  than the failures read.
-- **No result:** every other line with a letter or digit, such as a heading. Such lines are counted, and the count and
-  the first of them are named in the answer of `evidence record`. A line without a letter or digit is ignored.
+- **A passing result that says more:** a line that starts with a passing result and holds a failing one after it is
+  counted as a rule and is a finding `unclassified`. One in which text follows `OK` without a mark, or that holds a
+  word for a failure, is a rule that passed, and a note keeps the line.
+- **A failure without a name**, which is a finding `unclassified` with the line as its message. The forms are:
+  - `not ok` at the start (TAP);
+  - `error:` or `error[<code>]:` at the start, followed by anything but a 0;
+  - a failing verdict at the start, followed by text that is no number;
+  - `<text> <failing verdict>` at the end, unless the word before the verdict is a number or `no`;
+  - `error <rule>: <text>` (dependency-cruiser);
+  - a cross mark at the start or the end;
+  - `make: *** `, `Traceback (most recent call last):` and `thread '<name>' panicked at`.
+- **Any other line** with a letter or digit is a note of the record with its number and text. The notes show the first
+  20 such lines with up to 200 characters each, and give the number of the others.
 
-A last line that breaks off inside its verdict is refused: the output was cut.
+A last line that breaks off inside a verdict is refused: the output was cut. An output that was cut at a line break
+does not show it, because these scripts print no end mark.
 
 Output carrying no recognised line is rejected outright. No audit ran, and recording it would
 manufacture conformance evidence from a file that proves nothing.
@@ -146,8 +163,9 @@ behind a dynamic expression.
 | FR-036-AC-7 | No workspace crate depends on `quoin-cli`: the CLI is a leaf and the engine crates load without it. | Test |
 | FR-036-AC-8 | The executables quoin's production code starts are limited to its fixed dependencies (`git`, `gh`, `ix-flow`, `node`, `engineering-assurance`, `quoin`, `quoin-selftest-runner`, and `/bin/sh`), `fsl` for `quoin evidence monitor` only, the operator's own `$EDITOR` (`config edit`), the command the operator gives `quoin observe`, and tool paths explicitly supplied through configured runtime/capability inputs; build scripts and the developer tools `quoin-suite-trace` and `quoin-workflow-check` are not part of the engine. A start of `fsl` in any other source file fails the check. | Test |
 | FR-036-AC-9 | A scan recorded under any tool the adapter claims, with or without `--adapter audit-script`, is accepted and written as a scan. | Test |
-| FR-036-AC-10 | A failing line whose name holds a space or `/`, one with a leading list mark, one with colour codes and one that says `FAILED` each become the same finding as the plain `FAIL` line. A line that states a failure without the form `<name>: <verdict>` becomes a finding `unclassified`. | Test |
-| FR-036-AC-11 | Lines that state no result are counted and the first is named in `unrepresented`; output whose last line breaks off inside its verdict is refused with the number of that line. | Test |
+| FR-036-AC-10 | A failing line whose name holds a space or `/`, one with a leading list mark, one with colour codes and one that says `FAILED` each become the same finding as the plain `FAIL` line. A line in one of the stated forms of a failure without a name becomes a finding `unclassified` with the line as its message, and so does a line that starts with a passing result and states a failing one after it. | Test |
+| FR-036-AC-11 | Output whose last line breaks off inside a verdict, at any letter of `OK`, `FAIL`, `FAILED`, `FAILURE`, `ERROR` or `BROKEN`, is refused with the number of that line. | Test |
+| FR-036-AC-12 | Every other line with a letter or digit, such as `2 violations`, `Error count: 0` or `layering: failed because core imports cli`, is a note of the record with its number and text, and so is a passing line that says more than that. The first 20 are shown, the others are counted with the number of the first of them. The captured output of a correct run, with details below its results, is recorded without a finding. | Test |
 
 ## Constraints
 

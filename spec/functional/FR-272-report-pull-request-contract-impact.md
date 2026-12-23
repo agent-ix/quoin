@@ -84,7 +84,9 @@ arguments SHALL yield an error.
 - Quoin SHALL use changed Git paths to select Quire-parsed written artifacts.
   Quoin SHALL use changed line ranges and the Quire FR-099 impact engine to
   collect bound trace ids for changed source symbols. Quoin SHALL resolve
-  criterion ids to their declared owner on the matching revision. Quoin SHALL
+  criterion ids to their declared owner on the matching revision. The ids of a
+  criteria table stand in its column `ID`, or in the first column in which every
+  cell is an id below the id of the requirement. Quoin SHALL
   retain the path, side and reason for each seed, including deleted
   requirements on the base side. Quoin SHALL surface unavailable or unlinked
   inputs as gaps. Quoin SHALL retain the source path, revision and side
@@ -100,7 +102,9 @@ arguments SHALL yield an error.
     These are images, fonts, audio and video, style sheets, lock files, Markdown,
     reStructuredText and AsciiDoc text, licence and ignore files, TOML, INI and
     properties settings, and a JSON or YAML file that Quoin read and that holds no
-    contract. The report names each path, and the summary gives their number.
+    contract. The report names each path, and the summary gives their number. A
+    contract in a format that Quoin does not support is a gap, not such a file
+    (FR-271).
   Quoin SHALL report complete coverage only when there is no gap.
 - Quoin SHALL use repository-qualified written artifact identities and
   explicit, revision-matched links to find written contracts and services,
@@ -140,3 +144,4 @@ form.
 | FR-272-AC-7 | A change of a file with the extension `.cc`, `.h`, `.hpp`, `.jsx`, `.mjs`, `.kt`, `.rb` or `.swift`, one with an unknown extension, one with none, a changed symbolic link outside `spec/`, and a changed JSON or YAML file that cannot be read each give incomplete coverage and a gap with the path, as `.cpp` and `.ts` do. | Test |
 | FR-272-AC-8 | A change of only an image, a lock file, a README and a settings file gives complete coverage; the JSON report names the four paths in `set_aside` and the Markdown summary gives their number. Without such a file the summary has no line about it and `set_aside` is empty. | Test |
 | FR-272-AC-9 | An operation whose `default` response uses a changed schema is reported as affected. | Test |
+| FR-272-AC-10 | A changed contract in a format or dialect that Quoin does not support gives incomplete coverage and a gap with its path, and is not set aside. A changed symbol that implements a criterion reports its requirement also when the criteria table has another heading than `ID` over the ids. | Test |

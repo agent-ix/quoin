@@ -53,6 +53,9 @@ every row of its input, or refuse the input, or name what it did not use:
   `evidence record` answer, with its state and a reason. The human answer prints it as `not transcribed`. Nothing
   that states a failure of the scanned code goes there.
 
+- A member that is present and of another type than its format gives it refuses the report. Read as an absent
+  member, a text in place of a list would be an empty list, and the scan would look clean.
+
 A report also says things about its own run. A report that says that its run failed, that it found more than it
 lists, or that its results are in another file SHALL be refused, with the statement of the tool in the message. A
 refused scan writes nothing, so it discharges nothing. The refusal holds also when the failed report lists results:
@@ -68,6 +71,30 @@ cargo-audit report can lack the count or state that the run set advisories aside
 say what it leaves open: in `notes` of the `FindingRecord`, in `notes` of the `evidence record` answer, and as a
 `note` line of the human answer. `notes` is a list of sentences, written only when there is one. A record without it
 reads back without it, as every record written before it does. A note changes no verdict.
+
+What each adapter does with an empty but well-formed result:
+
+| Adapter | Empty result | What is recorded |
+| --- | --- | --- |
+| `sarif` | no run in `runs`, or no `results` | refused |
+| `sarif` | `results: []` with a list of rules | a clean scan with the number of rules; 0 rules is vacuous and binds nothing |
+| `sarif` | `results: []` without a list of rules | a clean scan with a note that nobody can see what was checked |
+| `cargo-audit` | 0 packages read, or no list of vulnerabilities | refused |
+| `cargo-audit` | packages read, no vulnerability | a clean scan; a note when the number of packages is not stated |
+| `cargo-deny` | no summary, or a summary that names no check | refused |
+| `cargo-deny` | a summary with zero counts | a clean scan of the checks that it names |
+| `osv-scanner` | no source, or a source without a package | refused |
+| `audit-script` | no line that states a result | refused |
+| `licence-policy` | an SBOM without a component | a scan of 0 components, which is vacuous and binds nothing |
+| `pen-test` | no finding | refused; it needs at least one entry |
+| `libfuzzer`, `cargo-fuzz`, `afl++` | 0 executions | refused |
+| `sbom` | no component | a run without an entry, which binds nothing |
+| `entries` | `entries: []` | a run without an entry, which binds nothing |
+| `junit`, `agent-eval`, `contract-conformance` | no test case, scenario or row | refused |
+| `cargo-mutants` | no mutant that could be tested | refused |
+
+The adapters `fsl-monitor`, `fsl-monitor-session`, `differential-report` and `cedar-analysis` read one document of a
+fixed form with its own rules (FR-277, FR-280, FR-151, FR-276).
 
 ### Vacuity means something different here
 
@@ -152,17 +179,19 @@ The cargo-audit adapter is verified against output captured with `cargo audit --
 | FR-034-AC-25 | A cargo-deny summary counting more errors and warnings than the diagnostics read is refused, so a failed run printed under `--log-level off` is not a clean scan. | Test |
 | FR-034-AC-26 | A cargo-deny summary must name at least one check, appear once and last, and the checks it names are recorded as the ruleset; a diagnostic with no id is kept as `unclassified`. | Test |
 | FR-034-AC-27 | A `FindingRecord` written with an `evaluated` list keeps it on read and gc, and one written without it reads back without the field and with no claim of coverage. | Test |
-| FR-034-AC-28 | A SARIF run is refused, and nothing is written, when an invocation states `executionSuccessful: false`, with or without results; when `results` is absent or null; and when `externalPropertyFileReferences` names results or invocations, or `inlineExternalProperties` holds results. The message quotes what the report states. | Test |
+| FR-034-AC-28 | A SARIF run is refused, and nothing is written, when an invocation states `executionSuccessful: false`, an exit signal or a start failure, with or without results; when `results` is absent or null; and when `externalPropertyFileReferences` or `inlineExternalProperties` holds results or invocations. The message quotes what the report states. An invocation without `executionSuccessful` is recorded with a note that the outcome is not stated. | Test |
 | FR-034-AC-29 | A cargo-audit report is refused when `vulnerabilities` states more than its `list` holds, by `found` or by `count`, when `list` is absent, and when a `warnings` kind holds no list. | Test |
 | FR-034-AC-30 | An error or warning notification of a SARIF run that succeeded is named in `unrepresented` with its level and text, in the human answer and in `--json`, and the scan is recorded. | Test |
-| FR-034-AC-31 | A cargo-deny diagnostic without `fields`, and a summary whose error or warning count cannot be read, are refused; a line of another type is named in `unrepresented`. | Test |
+| FR-034-AC-31 | A cargo-deny diagnostic without `fields`, a summary entry that is no object, and a summary whose error or warning count cannot be read, are refused; a line of another type is named in `unrepresented`. | Test |
 | FR-034-AC-32 | An OSV-Scanner run that ended with status 1, which says that it found something, is refused when its report lists nothing. A licence violation in the report is a finding `unclassified` at its package. | Test |
 | FR-034-AC-33 | `rulesEvaluated` of a SARIF run counts the rules that the extensions declare as well as those of the driver. | Test |
-| FR-034-AC-34 | A cargo-audit report whose `lockfile.dependency-count` is 0 or no number is refused with the value in the message, and nothing is written. A report without the count is recorded with a note that it is unknown. A report whose `settings` ignore advisories, or limit the severity or the target, is recorded with a note that quotes the setting. | Test |
+| FR-034-AC-34 | A cargo-audit report whose `lockfile.dependency-count` is 0 or no number is refused with the value in the message, and nothing is written. A report without the count is recorded with a note that it is unknown. A report whose `settings` ignore advisories, limit the severity or the target, or name fewer `informational_warnings` than `notice`, `unmaintained` and `unsound`, is recorded with a note that quotes the setting. | Test |
 | FR-034-AC-35 | A SARIF run whose tool declares no rule list and that has no results is recorded, with a note in the record and in the answer that the report does not say what was checked. A run that declares rules, or has results, gets no such note. | Test |
 | FR-034-AC-36 | With `--lockfile <Cargo.lock>`, a cargo-audit scan and a cargo-deny scan with the `advisories` check list in `evaluated`, as `name@version`, each package of the lock file that comes from crates.io, also when it has a finding; a note counts the packages from elsewhere. Without `--lockfile` the list is absent. | Test |
-| FR-034-AC-37 | The list is absent, and a note says why, when the lock file holds another number of packages than the cargo-audit report counts, when the cargo-audit run was limited by its settings, and when a cargo-deny run did not include `advisories`. A file that is no `Cargo.lock` of a known version is refused, and so is `--lockfile` with any other adapter. | Test |
+| FR-034-AC-37 | The list is absent, and a note says why, when the lock file holds another number of packages than the cargo-audit report counts, when the cargo-audit run was limited by its settings, when a cargo-deny run did not include `advisories`, and when the output of cargo-deny leaves out notes of `advisories` (FR-034-AC-40). A file that is no `Cargo.lock` of a known version is refused, and so is `--lockfile` with any other adapter. | Test |
 | FR-034-AC-38 | A `FindingRecord` keeps its `notes` on read and gc, and one written without them reads back without the field. | Test |
+| FR-034-AC-39 | A member of a SARIF, cargo-audit, cargo-deny, OSV-Scanner, agent-eval or SBOM report that is present and of another type than its format gives it, such as a text in place of the list of invocations, is refused with its name and value. An absent member and `null` are a member that is not stated. | Test |
+| FR-034-AC-40 | When the summary of cargo-deny counts more notes than the output shows, the record has a note with the number for each check. When the check `advisories` has such notes, no package is listed as covered. A captured report of a run whose `deny.toml` ignores an advisory shows this. With the notes in the output, each is a finding and the list is given. | Test |
 
 ### An optional list of what the scan evaluated
 
@@ -174,9 +203,16 @@ was evaluated only if it is listed; where it is absent, nothing is claimed. It a
 
 The output of cargo-audit and cargo-deny names only packages with a finding, so the list comes from the `Cargo.lock` that
 the run read, which the caller gives with `--lockfile`. RustSec advisories are about packages of crates.io; a path, Git
-or other registry source is not covered and not listed. `cargo-deny` does not report which packages its configuration
-left out (`[graph]` targets, exclusions and features), so a list for it rests on a run without such a limit. A note in
-the record says this.
+or other registry source is not covered and not listed.
+
+`cargo-deny` treats an advisory that `deny.toml` ignores as a note, and its normal log level prints no note. Only the
+summary counts it. When the summary counts more notes for `advisories` than the output shows, a package with a known
+advisory could stand in the list as covered, so no list is given. `--log-level info` prints the notes, which are then
+findings.
+
+The output of `cargo-deny` does not state the rest of its configuration: the `[graph]` targets, exclusions and
+features, and the scope of `unmaintained` and `unsound`. A list for it rests on a run without such a limit, and a note
+in the record says this.
 
 ### Reachability is part of the contract
 

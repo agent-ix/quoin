@@ -34,9 +34,21 @@ service, the normalized source definition and its declared references.
   also retain reusable OpenAPI components and protobuf service declarations.
 - Quoin SHALL discover tracked protobuf files by extension and OpenAPI
   and JSON Schema documents by recognized names or root format markers.
-  Quoin SHALL accept OpenAPI in YAML or JSON, protobuf source, and JSON
-  Schema in JSON. A source with a recognized name and invalid contents,
+  Quoin SHALL accept OpenAPI and JSON Schema in YAML or JSON, and protobuf
+  source. A source with a recognized name and invalid contents,
   unsupported dialect, or unreadable data SHALL produce a source gap.
+- A document without a format marker is a JSON Schema when its root has the
+  form of one: an object `properties` beside `type: object` or a list
+  `required`, or an object `$defs` or `definitions` that holds only objects,
+  one of them with a member of a schema. Other JSON and YAML files hold no
+  contract that Quoin can recognize.
+- A root member `asyncapi`, or `swagger` without `openapi`, marks a contract
+  in a format that Quoin does not analyse. Quoin SHALL name such a source as
+  unavailable. So SHALL it do with a schema whose `$schema` names an
+  unsupported dialect.
+- A JSON or YAML file that holds a word of a contract and that Quoin cannot
+  read leaves it open whether the file is one. Quoin SHALL name it as not
+  analysed.
 - Quoin SHALL require string `info.title` and `info.version` in OpenAPI 3.
   For OpenAPI 3.0, Quoin SHALL require an object-valued `paths` member.
   For OpenAPI 3.1 and 3.2, Quoin SHALL require at least one object-valued
@@ -61,6 +73,13 @@ service, the normalized source definition and its declared references.
   follow it. Below a member that Quoin does not know, and in a referenced
   fragment without a format marker, the position is unknown and Quoin SHALL skip
   nothing: a reference too many shows as a gap, and one too few would not.
+- A document can also name an operation or a schema without `$ref`. Quoin
+  SHALL follow the `operationRef` and the `operationId` of a Link Object, and
+  each value of `discriminator.mapping`. An `operationId` names an operation
+  of the same document, else of any document of the revision. A value of
+  `mapping` is the name of a schema of the same document, else of any
+  document, else a reference. The values that a Link sends (`parameters` and
+  `requestBody`) are data.
 - When invoked, Quoin SHALL regenerate the inventory from the
   selected commit. When a definition changes, Quoin SHALL preserve its
   identity and update its content. When a definition is absent in a
@@ -79,3 +98,5 @@ FR-271 reads the local Git object store and supplies the inventory to FR-272.
 | FR-271-AC-2 | Local references, including references to a bare YAML schema, resolve against the selected commit. A reference whose expanded targets would exceed the edge limit yields an incomplete result without those targets. Remote or unresolved references report a gap and cause no network reads. | Test |
 | FR-271-AC-3 | Malformed, unsupported or oversized recognized inputs are named as unavailable. An OpenAPI 3.0 document with missing `paths` or `info.version` is unavailable, while a valid empty `paths` object establishes an empty operation inventory. Running the command twice on the same commit produces byte-identical output even when the checkout has uncommitted edits. | Test |
 | FR-271-AC-4 | A reference in a response, a header, a media type, a property, a pattern property, a definition and a component that is named `default`, `example`, `enum` or `const` is resolved, in OpenAPI and in JSON Schema, and also in a fragment whose root maps these names. A `$ref` member inside literal data of each of the four members, in a list of `examples` and in the value of an Example Object adds no reference and no gap. | Test |
+| FR-271-AC-5 | A JSON Schema in YAML gives records as in JSON. So does a JSON or YAML file without a format marker whose root describes an object with `properties`, or holds named schemas in `$defs` or `definitions`. An AsyncAPI document, a Swagger 2 document and a schema of an unsupported dialect are named as unavailable, whatever their file name is. A JSON or YAML file that can hold a contract and cannot be read is a gap of the inventory. | Test |
+| FR-271-AC-6 | The `operationId` and the `operationRef` of a Link Object, in a response and in a component, and each value of `discriminator.mapping`, as a schema name and as a reference, resolve to the operation or schema that they name. A changed schema that an operation reaches only through a `mapping` reports this operation as affected. A name without a target is a gap. | Test |
