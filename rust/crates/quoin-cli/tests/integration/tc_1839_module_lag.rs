@@ -227,6 +227,12 @@ fn doctor_fails_when_a_default_module_was_never_installed() {
         )),
         "{stderr}"
     );
+    for part in [
+        "If you removed it on purpose, exit code 1 is expected here",
+        "`quoin evidence audit --strict` does not fail because of it",
+    ] {
+        assert!(stderr.contains(part), "{part} is not in {stderr}");
+    }
 }
 
 #[test]
