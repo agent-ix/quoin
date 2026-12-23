@@ -90,6 +90,11 @@ traversed FR-103 relation and the source location of each reported record.
   trace. A proposed or rejected reclassification changes no class, so its
   references are no gap. A connection that scopes a field in such a repository
   counts as explicitly scoped.
+- Quoin SHALL apply the rule of [FR-268](./FR-268-effective-access.md) for the age
+  of a snapshot. When a member has no observation, or one that does not cover the
+  instant of the request, the gap is in `path_gaps` and no destination is declared
+  or absent: each one is unknown. The paths found in the records stay in the
+  report, which lists the stated `observations`.
 - For each reached field location and delivery sink and each additional
   supplied destination binding, Quoin SHALL return the FR-268 resource
   access report at the request scope and instant when both binding endpoints resolve.
@@ -127,6 +132,7 @@ unavailable or incomplete snapshots SHALL produce a partial report.
 | FR-269-AC-9 | A mapping without a source, which no search from a source field finds, is an `incomplete_mapping` gap that names it, and an unreached bound destination is unknown. | Test |
 | FR-269-AC-10 | A misspelled key or relation on a field, a field mapping, a connection, a part, a sink or a reclassification that the trace reads is an `invalid_declaration` gap that names it, and an unreached bound destination is unknown. So is a connection whose `scopes_field_lineage` relation is misspelled. A record of another type with this relation to a traced field is a `type_mismatch` gap. An undeclared key on a mapping that the trace does not reach is no gap. | Test |
 | FR-269-AC-11 | In the published wind farm example, the open window declares the historian and the supplier analytics, and the report is complete. With the supplier mapping cut off inside its frontmatter, or with a misspelled relation in it, the report is partial and the supplier analytics are unknown. | Test |
+| FR-269-AC-12 | A flow repository without an observation, or with one that ended before the instant of the request, makes the report partial, with a gap in `path_gaps` that names it. A destination that the trace reaches and one that it does not reach are both unknown, no access is allowed at either, and the paths stay listed. In the published wind farm example, the records of the open window declare no destination for 11:05. | Test |
 
 ## Dependencies
 
