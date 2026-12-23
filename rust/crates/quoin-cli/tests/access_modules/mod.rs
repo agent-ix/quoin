@@ -284,7 +284,7 @@ fn contract(kind: &str) -> Option<(&'static [&'static str], Value)> {
                 ])),
             ]),
         ),
-        "asset" => (&["tenant", "asset_type"], json!([])),
+        "asset" => (&["tenant", "asset_type"], json!([{}])),
         "access_group" => (
             &["tenant"],
             json!([

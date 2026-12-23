@@ -185,7 +185,6 @@ fn is_one_apart(left: &str, right: &str) -> bool {
         return false;
     };
     match (left, right) {
-        ([], []) => false,
         ([], [_]) | ([_], []) => true,
         ([a, rest @ ..], [b, other @ ..]) => {
             rest == other
