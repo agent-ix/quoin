@@ -515,7 +515,15 @@ also apply. A publisher can implement them outside schema validation.
         "release_id": {"$ref":"#/$defs/local_id"},
         "action": {"$ref":"#/$defs/action"},
         "interval": {"$ref":"#/$defs/interval"},
-        "grantee_role": {"const":"supplier_diagnostician"}
+        "grantee_role": {
+          "enum": [
+            "supplier_diagnostician",
+            "group_admin",
+            "approver",
+            "operator_reviewer",
+            "independent_reviewer"
+          ]
+        }
       },
       "required": [
         "kind",
