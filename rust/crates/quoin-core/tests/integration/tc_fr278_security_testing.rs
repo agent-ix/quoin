@@ -13,6 +13,7 @@ use std::fs;
 
 use ix_trace_rs::trace;
 use quoin_core::runtime::{RuntimeSettings, dispatch};
+use quoin_evidence::adapters::parse_libfuzzer;
 use serde_json::{Value, json};
 
 fn repo() -> tempfile::TempDir {
@@ -834,6 +835,31 @@ fn tc_fr278_afl_hangs_are_a_finding() {
         );
         assert!(error.contains(said), "{said}: {error}");
     }
+}
+
+/// Hand-written after the format of libFuzzer.
+#[trace("FR-278-AC-12")]
+#[test]
+fn tc_fr278_a_run_that_reached_no_new_code_is_stored_with_its_warning() {
+    let run = |warning: &str| {
+        format!(
+            "INFO: Seed: 7\n{warning}#9 INITED cov: 1 ft: 1\n#9 DONE cov: 1 ft: 1\nDone 9 runs in 0 second(s)\n"
+        )
+    };
+    let warned = run(
+        "WARNING: no interesting inputs were found so far. Is the code instrumented for coverage?\n",
+    );
+    let notes = |output: &str| {
+        let campaign = campaign("libfuzzer", output, &[]).to_string();
+        parse_libfuzzer(&campaign).unwrap().notes
+    };
+    assert_eq!(
+        notes(&format!("{}{warned}", run(""))),
+        [
+            "run 2: WARNING: no interesting inputs were found so far. Is the code instrumented for coverage?"
+        ]
+    );
+    assert_eq!(notes(&run("")), Vec::<String>::new());
 }
 
 /// Hand-written after the format of libFuzzer.

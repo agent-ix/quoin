@@ -120,6 +120,81 @@ fn an_unreadable_sarif_result_is_refused_with_its_position() {
     }
 }
 
+#[trace("FR-034-AC-41")]
+#[test]
+fn a_sarif_message_that_is_given_by_its_id_gets_its_text() {
+    let tool = json!({
+        "driver":{"name":"x",
+            "rules":[{"id":"r","messageStrings":{"m.1":{"text":"{0} is {{not}} used by {1}{2}"}}}],
+            "notifications":[{"id":"n","messageStrings":{"late":{"text":"{0} was late"}}}],
+            "globalMessageStrings":{"all":{"text":"for all rules"}}},
+        "extensions":[{"name":"e","rules":[{"id":"s","messageStrings":{"m.1":{"text":"of s"}}}]}]
+    });
+    for (rule, message, text) in [
+        (
+            "r",
+            json!({"id":"m.1","arguments":["a","b"]}),
+            "a is {not} used by b{2}",
+        ),
+        (
+            "r/part",
+            json!({"id":"m.1"}),
+            "{0} is {{not}} used by {1}{2}",
+        ),
+        ("s", json!({"id":"m.1"}), "of s"),
+        ("s", json!({"id":"all"}), "for all rules"),
+        ("s", json!({"id":"other"}), "message id other"),
+        ("r", json!({"markdown":"*bad*"}), "*bad*"),
+        ("r", json!({"text":"{0} bad","id":"m.1"}), "{0} bad"),
+        ("r", json!({"text":"{0} bad","arguments":["a"]}), "a bad"),
+    ] {
+        let result = json!({"ruleId":rule,"message":message});
+        let parsed = parse_sarif(&sarif(&tool, &json!([result]))).unwrap();
+        let said: Vec<_> = parsed
+            .findings
+            .iter()
+            .map(|finding| finding.message.as_deref())
+            .collect();
+        assert_eq!(said, [Some(text)], "{rule} {message}");
+    }
+
+    let log = json!({"runs":[{"tool":tool,"results":[],"invocations":[{
+        "executionSuccessful":true,
+        "toolExecutionNotifications":[
+            {"descriptor":{"id":"n"},"message":{"id":"late","arguments":["a.c"]}},
+            {"descriptor":{"id":"n"},"exception":{"message":"out of memory"}},
+            {"descriptor":{"id":"n"}}]
+    }]}]});
+    let parsed = parse_sarif(&log.to_string()).unwrap();
+    let said: Vec<String> = parsed
+        .unrepresented
+        .unwrap()
+        .into_iter()
+        .map(|entry| entry.reason)
+        .collect();
+    assert_eq!(said, ["a.c was late", "out of memory", "n"]);
+}
+
+#[trace("FR-034-AC-41")]
+#[test]
+fn sarif_results_with_further_locations_are_counted() {
+    let place = |uri: &str| json!({"physicalLocation":{"artifactLocation":{"uri":uri}}});
+    let tool = json!({"driver":{"name":"x"}});
+    let one = json!({"ruleId":"r","locations":[place("a.c")]});
+    let two = json!({"ruleId":"r","locations":[place("a.c"),place("b.c")]});
+    let parsed = parse_sarif(&sarif(&tool, &json!([one, two]))).unwrap();
+    assert_eq!(parsed.findings.len(), 2);
+    let named = parsed.unrepresented.unwrap();
+    assert_eq!(named.len(), 1, "{named:?}");
+    assert_eq!(named[0].state, "further locations");
+    assert!(
+        named[0].reason.contains("more than one location: 1;"),
+        "{named:?}"
+    );
+    let parsed = parse_sarif(&sarif(&tool, &json!([one]))).unwrap();
+    assert!(parsed.unrepresented.is_none());
+}
+
 #[trace("FR-034-AC-28")]
 #[test]
 fn a_sarif_run_that_failed_or_lists_no_results_is_refused_in_its_own_words() {
