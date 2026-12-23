@@ -1400,7 +1400,9 @@ fn documents_with(groups: &[(&str, &str)]) -> Vec<SnapshotDocuments> {
     let directory = members.find(|member| member.snapshot.repo == DIRECTORY);
     let directory = directory.expect("approved directory");
     for (group, tenant) in groups {
-        record(directory, group, "access_group", tenant, &[]);
+        // The published type requires the owner. Ownership gives no access.
+        let owner = [("owned_by_principal", "VENDOR")];
+        record(directory, group, "access_group", tenant, &owner);
     }
     documents
 }
