@@ -299,6 +299,123 @@ fn an_unknown_word_is_refused_unless_an_element_decides() {
     assert!(message.len() < 500, "{}", message.len());
 }
 
+#[trace("FR-033-AC-20")]
+#[test]
+fn a_case_that_did_not_run_or_gave_no_verdict_never_passes() {
+    let xml = concat!(
+        "<testsuites>",
+        // PHPUnit 9: a broken data provider, and a deprecated assertion.
+        "<testsuite tests='2' assertions='1' errors='0' warnings='2' failures='0' skipped='0'>",
+        "<testcase name='Warning'><warning type='PHPUnit\\Framework\\Warning'>The data provider is invalid</warning></testcase>",
+        "<testcase name='deprecated' class='K' classname='K'><warning/></testcase>",
+        "</testsuite>",
+        // The Eclipse export.
+        "<testsuite name='K'>",
+        "<testcase name='ignored' classname='K' time='0.0' ignored='true'/>",
+        "<testcase name='stopped' classname='K' incomplete='true'/>",
+        "<testcase name='assumption' classname='K'><aborted/></testcase>",
+        "<testcase name='failed' classname='K' incomplete='true'><failure/></testcase>",
+        "<testcase name='ran' classname='K' ignored='false' incomplete='false' dynamicTest='true'/>",
+        "</testsuite></testsuites>",
+    );
+    let result = parse_junit(xml).expect("the report reads");
+    assert_eq!(result.warnings, Vec::<String>::new());
+    assert_eq!(
+        read(xml),
+        [
+            case("Warning", Outcome::Skip),
+            case("K::deprecated", Outcome::Skip),
+            case("K::ignored", Outcome::Skip),
+            case("K::stopped", Outcome::Skip),
+            case("K::assumption", Outcome::Skip),
+            case("K::failed", Outcome::Fail),
+            case("K::ran", Outcome::Pass),
+        ]
+    );
+    // Any word of the table can be the name of the attribute.
+    for (outcome, words) in WORDS {
+        for word in words
+            .iter()
+            .filter(|word| word.starts_with(char::is_alphabetic))
+        {
+            let xml = format!("<testsuite><testcase name='t' {word}=' TRUE '/></testsuite>");
+            assert_eq!(read(&xml), [case("t", outcome)], "{xml}");
+        }
+    }
+}
+
+#[trace("FR-033-AC-20")]
+#[test]
+fn a_passing_case_with_an_unknown_mark_gives_a_warning_that_names_it() {
+    let report = |attributes: &str, children: &str| {
+        format!("<testsuite><testcase name='t'{attributes}>{children}</testcase></testsuite>")
+    };
+    for (attributes, children, named) in [
+        ("", "<risky/>", "<risky>"),
+        (
+            "",
+            "<system-out/><x:verdict xmlns:x='u'>no</x:verdict><b/>",
+            "<x:verdict>",
+        ),
+        (" state='failed'", "", "state=\"failed\""),
+        (" outcome=' Skipped'", "", "outcome=\" Skipped\""),
+        (" success='False'", "", "success=\"False\""),
+        (" executed='no'", "", "executed=\"no\""),
+        (" failure='late &gt; 2 s'", "", "failure=\"late > 2 s\""),
+    ] {
+        let result = parse_junit(&report(attributes, children)).expect("the report reads");
+        let outcomes: Vec<Outcome> = result.entries.iter().map(|entry| entry.outcome).collect();
+        assert_eq!(outcomes, [Outcome::Pass], "{named}");
+        assert_eq!(
+            result.warnings,
+            [format!(
+                "junit: line 1, column 12: the case \"t\" is recorded as passed, but Quoin does \
+                 not know what {named} in it means"
+            )]
+        );
+        // The same mark on a case that did not pass hides nothing.
+        let failed = report(attributes, &format!("{children}<failure/>"));
+        let result = parse_junit(&failed).expect("the report reads");
+        assert_eq!(result.warnings, Vec::<String>::new(), "{failed}");
+    }
+    // What writers put on a case that passed.
+    for (attributes, children) in [
+        (
+            "",
+            "<properties><property name='a' value='failed'/><other/></properties>",
+        ),
+        (
+            "",
+            "<property name='a' value='b'/><system-out><risky/></system-out><system-err/>",
+        ),
+        (
+            "",
+            "<flakyFailure><stackTrace/></flakyFailure><flakyError/>",
+        ),
+        (
+            " classname='error' file='skipped' group='pending' class='failed'",
+            "",
+        ),
+        (
+            " type_param='disabled' value_param='error' displayname='ignored'",
+            "",
+        ),
+        (" parameters='fail' uniqueid='error'", ""),
+        (
+            " assertions='0' time='0' line='0' timeout='30' disabled='0' failed=''",
+            "",
+        ),
+        (
+            " skipped='false' error='no' passed='true' executed='true' owner='x'",
+            "",
+        ),
+    ] {
+        let xml = report(attributes, children);
+        let result = parse_junit(&xml).expect("the report reads");
+        assert_eq!(result.warnings, Vec::<String>::new(), "{xml}");
+    }
+}
+
 #[trace("FR-033-AC-20", "FR-033-AC-7", "FR-033-AC-16")]
 #[test]
 fn a_case_without_a_test_name_is_refused_when_it_failed_and_kept_otherwise() {
@@ -372,10 +489,13 @@ fn a_case_without_a_test_name_is_refused_when_it_failed_and_kept_otherwise() {
 #[test]
 fn surefire_rerun_elements_keep_the_final_attempt() {
     let xml = concat!(
-        "<testsuite tests='3' failures='1' errors='0'>",
+        "<testsuite tests='5' failures='2' errors='1'>",
         "<testcase name='flaky'><flakyFailure><stackTrace>x</stackTrace></flakyFailure></testcase>",
         "<testcase name='flaky-error'><flakyError/></testcase>",
         "<testcase name='failed'><failure/><rerunFailure/></testcase>",
+        // Only the later attempts: a test that passed in the end has none.
+        "<testcase name='failed-again'><rerunFailure/></testcase>",
+        "<testcase name='broken-again'><rerunError/></testcase>",
         "</testsuite>",
     );
     assert_eq!(
@@ -384,6 +504,8 @@ fn surefire_rerun_elements_keep_the_final_attempt() {
             case("flaky", Outcome::Pass),
             case("flaky-error", Outcome::Pass),
             case("failed", Outcome::Fail),
+            case("failed-again", Outcome::Fail),
+            case("broken-again", Outcome::Error),
         ]
     );
 }

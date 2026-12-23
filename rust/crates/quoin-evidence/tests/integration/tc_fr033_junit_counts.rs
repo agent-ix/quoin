@@ -166,7 +166,7 @@ fn only_the_first_warnings_are_listed() {
     assert_eq!(warnings.len(), 11);
     assert_eq!(
         warnings.last().map(String::as_str),
-        Some("junit: 15 more warnings about counts or names are not listed")
+        Some("junit: 15 more warnings are not listed")
     );
 }
 
