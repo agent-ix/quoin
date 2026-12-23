@@ -88,8 +88,8 @@ impl Retire for RunRecord {
     /// ([`Endings`]). The audit resolves those paths and drops a file that the test
     /// has left, so it can end more: for a failure that stands here, the latest later
     /// pass of each path stays. A symbol with several files and a standing failure
-    /// keeps the latest run and the latest failing run of each file, or the audit
-    /// could not tell which file it has left. A failure without a trace id is kept as
+    /// keeps the latest run, the latest failing run and the latest run beside another
+    /// file of each file, or the audit could not tell which file it has left. A failure without a trace id is kept as
     /// well, because only the source can say which criterion it belongs to.
     #[implements("FR-030-AC-53", "FR-030-AC-54", "FR-030-AC-56", "FR-030-AC-69")]
     fn keep_needed(records: &[Readable<Self>], bindings: &[&Binding], kept: &mut BTreeSet<usize>) {
@@ -119,6 +119,10 @@ impl Retire for RunRecord {
             .filter(|(_, named)| named.len() > 1)
             .collect();
         kept.extend(several.values().flat_map(|named| named.values().copied()));
+        let shared = several
+            .keys()
+            .filter_map(|symbol| endings.shared.get(symbol));
+        kept.extend(shared.flat_map(|files| files.values().copied()));
         let failed = last_failed.into_iter();
         kept.extend(
             failed

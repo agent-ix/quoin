@@ -23,6 +23,8 @@ pub(super) struct Endings<'a, At> {
     pub(super) passes: BTreeMap<&'a SymbolId, BTreeMap<Option<&'a str>, (At, usize)>>,
     /// The latest run that names each file of a symbol.
     pub(super) files: BTreeMap<&'a SymbolId, BTreeMap<&'a str, usize>>,
+    /// The latest run in which each file of a symbol stood beside another one.
+    pub(super) shared: BTreeMap<&'a SymbolId, BTreeMap<&'a str, usize>>,
 }
 
 impl<'a, At: Ord + Copy> Endings<'a, At> {
@@ -31,18 +33,25 @@ impl<'a, At: Ord + Copy> Endings<'a, At> {
         let mut found = Self {
             passes: BTreeMap::new(),
             files: BTreeMap::new(),
+            shared: BTreeMap::new(),
         };
         for (index, (at, run)) in runs.enumerate() {
+            let mut beside = BTreeMap::<&SymbolId, BTreeSet<&str>>::new();
             for entry in run.entries.iter().filter(|it| it.outcome != Outcome::Skip) {
                 let files = found.files.entry(&entry.symbol).or_default();
                 if let Some(path) = entry.path.as_deref() {
                     files.insert(path, index);
+                    beside.entry(&entry.symbol).or_default().insert(path);
                 }
                 if entry.outcome == Outcome::Pass {
                     let paths = found.passes.entry(&entry.symbol).or_default();
                     let last = paths.entry(entry.path.as_deref()).or_insert((at, index));
                     *last = (*last).max((at, index));
                 }
+            }
+            for (symbol, paths) in beside.into_iter().filter(|(_, paths)| paths.len() > 1) {
+                let shared = found.shared.entry(symbol).or_default();
+                shared.extend(paths.into_iter().map(|path| (path, index)));
             }
         }
         found
@@ -123,7 +132,9 @@ pub fn audit_runs<S: EvidenceSource + ?Sized>(
 
 /// One suite's runs, reduced to what decides which failures stand: the latest
 /// failure per symbol, path and trace-id set, and the latest pass per path of
-/// each symbol that failed.
+/// each symbol that failed. Where a file of such a symbol stood beside another one in
+/// a run, the latest such run keeps its results, since the audit reads from it that
+/// the two are not one test that moved.
 ///
 /// An older failure stands only if the kept one does, and an older pass ends no
 /// failure the kept one does not, so the rule answers as over all the runs.
@@ -181,6 +192,29 @@ pub fn failure_history(runs: &[RunRecord]) -> Vec<RunRecord> {
                 trace_ids: ids.map(|ids| ids.into_iter().map(str::to_owned).collect()),
                 ..RunEntry::new(symbol.as_str(), outcome)
             });
+        }
+    }
+    for symbol in failed {
+        let shared = endings.shared.get(symbol).into_iter().flatten();
+        for index in shared.map(|(_, index)| *index).collect::<BTreeSet<_>>() {
+            let Some(run) = runs.get(index) else {
+                continue;
+            };
+            let held = kept.entry(index).or_default();
+            for entry in &run.entries {
+                let is_result = entry.symbol == *symbol && entry.outcome != Outcome::Skip;
+                if is_result
+                    && !held
+                        .iter()
+                        .any(|it| it.symbol == *symbol && it.path == entry.path)
+                {
+                    held.push(RunEntry {
+                        path: entry.path.clone(),
+                        trace_ids: entry.trace_ids.clone(),
+                        ..RunEntry::new(entry.symbol.as_str(), entry.outcome)
+                    });
+                }
+            }
         }
     }
     let runs = runs.iter().enumerate();
