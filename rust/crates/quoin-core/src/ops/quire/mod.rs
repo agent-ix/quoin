@@ -62,6 +62,7 @@ use std::path::{Path, PathBuf};
 use ix_trace_rs::implements;
 use quoin_auditor::advise::PropertyShape;
 use quoin_evidence::join::ObligationJoin;
+use quoin_evidence::origin::SourceState;
 use quoin_quire_types::{
     CoverageDiagnostic, CoverageMatrixBinder, CoverageMatrixCriterion, CoverageMatrixRequirement,
     CoverageMatrixUnbackedClaim, Obligation,
@@ -231,7 +232,7 @@ fn test_case_binders(
     obligations: &[Obligation],
     claims: &[(String, CoverageMatrixBinder)],
 ) -> TestCaseBinders {
-    let join = ObligationJoin::new(obligations, &[]);
+    let join = ObligationJoin::new(obligations, &[], &SourceState::default());
     let mut named = TestCaseBinders::new();
     for (id, test) in claims {
         for criterion in join.by_trace_id(id).into_iter().filter(|own| own != id) {

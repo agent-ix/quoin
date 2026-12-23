@@ -326,7 +326,7 @@ fn classify(
         for symbol in &binding.symbols {
             let mut found = false;
             let mut trace_matches = false;
-            for entry in run.entries.iter().filter(|entry| entry.symbol == *symbol) {
+            for entry in binding.results(symbol, run) {
                 found = true;
                 trace_matches |= entry
                     .trace_ids

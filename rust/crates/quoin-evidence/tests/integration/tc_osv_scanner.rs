@@ -147,6 +147,7 @@ fn synthetic_vulnerability_is_transcribed_and_tool_selection_is_registered() {
             path: Some("pkg:npm/left-pad@1.3.0".to_owned()),
             line: None,
             trace_ids: None,
+            closed: None,
         }]
     );
 }

@@ -15,7 +15,7 @@ use quoin_evidence::join::ObligationJoin;
 use quoin_evidence::monitoring::{SessionReport, is_session_run};
 use quoin_evidence::origin::{SourceState, count};
 use quoin_evidence::types::{Binding, IndependencePolicy, Outcome as RunOutcome, RunRecord};
-use quoin_finding_types::{RecordedFailure, UnbackedTest, first_files};
+use quoin_finding_types::{RecordedFailure, UnbackedReason, UnbackedTest, first_files};
 use quoin_quire_types::{
     CoverageMatrixBinder, CoverageMatrixRequirement, Obligation, UnreadableSource,
 };
@@ -228,16 +228,16 @@ fn assemble_with_operation(
         return Ok(Assembly::Declined(catalog));
     }
     let with_trace_ids = coverage_operation == "quire.design_matrix";
-    count_stored(&mut store.payload, &coverage.payload, with_trace_ids)?;
+    count_stored(&mut store.payload, &coverage.payload, repo, with_trace_ids)?;
     let bindings = field(&store.payload, "bindings")?;
     let runs = field(&store.payload, "runs")?;
-    let independence = independence_assessments(&policy, &bindings)?;
+    let independence = independence_assessments(&policy, &bindings, &runs)?;
     if let Some(payload) = store.payload.as_object_mut() {
         payload.insert("independence".to_owned(), independence.clone());
     }
     // It judges the sessions on the bindings that count, so it comes after them.
     let monitoring = monitoring_report(repo, &store.payload, host, &obligations)?;
-    let history = resolved_history(&mut store.payload, &coverage.payload)?;
+    let history = resolved_history(&mut store.payload, &coverage.payload, repo)?;
     let scans = field(&store.payload, "scans")?;
     let mut input = serde_json::json!({
         "obligations": obligations,
@@ -330,6 +330,7 @@ fn monitoring_report(
 pub fn count_stored(
     store: &mut serde_json::Value,
     coverage: &serde_json::Value,
+    repo: &str,
     with_trace_ids: bool,
 ) -> Result<(), String> {
     let malformed =
@@ -337,14 +338,19 @@ pub fn count_stored(
     let mut bindings: Vec<Binding> =
         serde_json::from_value(field(store, "bindings")?).map_err(malformed)?;
     let runs: Vec<RunRecord> = serde_json::from_value(field(store, "runs")?).map_err(malformed)?;
-    let source = source_state(coverage)?;
+    let source = source_state(coverage, repo)?;
     // Qualification judges the stored tests only: a trace id of a run does not
     // answer a question that the recording left open (FR-276-AC-20).
     let stored = count(bindings.clone(), &runs, &source).bindings;
+    let mut known = BTreeSet::new();
+    collect_ids(&field(coverage, "obligations")?, &mut known);
     if with_trace_ids {
-        bindings = trace_bindings(bindings, &runs, &field(coverage, "obligations")?);
+        bindings = trace_bindings(bindings, &runs, &known);
     }
-    let counted = count(bindings, &runs, &source);
+    let open = open_tests(&bindings, &runs, &source, &known);
+    let mut counted = count(bindings, &runs, &source);
+    counted.unbacked.extend(open);
+    counted.unbacked.sort();
     if let Some(store) = store.as_object_mut() {
         store.insert("bindings".to_owned(), serde_json::json!(counted.bindings));
         store.insert("stored_bindings".to_owned(), serde_json::json!(stored));
@@ -359,10 +365,8 @@ pub fn count_stored(
 fn trace_bindings(
     mut bindings: Vec<Binding>,
     runs: &[RunRecord],
-    obligations: &serde_json::Value,
+    known: &BTreeSet<String>,
 ) -> Vec<Binding> {
-    let mut known = BTreeSet::new();
-    collect_ids(obligations, &mut known);
     for run in runs {
         // A session binds only when it passed: a closed violation or an
         // incomplete session is no evidence that has gone stale.
@@ -382,19 +386,18 @@ fn trace_bindings(
                         && !binding.symbols.is_empty()
                 });
                 if let Some(binding) = binding {
-                    if !binding.symbols.contains(&entry.symbol) {
-                        binding.symbols.push(entry.symbol.clone());
-                        binding.symbols.sort();
-                    }
+                    binding.add_stated(&entry.symbol, run);
                 } else {
-                    bindings.push(Binding {
+                    let mut binding = Binding {
                         obligation: ObligationId::new(obligation),
                         suite: run.suite.clone(),
-                        symbols: vec![entry.symbol.clone()],
+                        symbols: Vec::new(),
                         origins: BTreeMap::new(),
                         files: BTreeMap::new(),
                         lineage: None,
-                    });
+                    };
+                    binding.add_stated(&entry.symbol, run);
+                    bindings.push(binding);
                 }
             }
         }
@@ -407,12 +410,50 @@ fn trace_bindings(
     bindings
 }
 
+/// The tests that no binding holds because their passing result does not say which test
+/// of the name ran, so the criterion they may belong to is listed with the reason.
+#[implements("FR-030-AC-57")]
+fn open_tests(
+    bindings: &[Binding],
+    runs: &[RunRecord],
+    source: &SourceState,
+    known: &BTreeSet<String>,
+) -> Vec<UnbackedTest> {
+    let mut open = BTreeSet::new();
+    for run in runs.iter().filter(|run| !is_session_run(run)) {
+        let passed = run.entries.iter();
+        for entry in passed.filter(|entry| entry.outcome == RunOutcome::Pass) {
+            for criterion in source.open_criteria(entry) {
+                let is_bound = bindings.iter().any(|binding| {
+                    binding.obligation.as_str() == criterion
+                        && binding.suite == run.suite
+                        && binding.symbols.contains(&entry.symbol)
+                });
+                if known.contains(criterion) && !is_bound {
+                    open.insert(UnbackedTest {
+                        obligation: criterion.to_owned(),
+                        suite: run.suite.as_str().to_owned(),
+                        symbol: entry.symbol.as_str().to_owned(),
+                        reason: UnbackedReason::SeveralTests,
+                        failed: false,
+                        skipped: false,
+                        unread: String::new(),
+                        candidates: source.candidates(entry.symbol.as_str()),
+                    });
+                }
+            }
+        }
+    }
+    open.into_iter().collect()
+}
+
 /// Take the store's run history and name, in each failing entry's trace ids,
 /// the obligations a passing one would bind; `null` when the store served none.
 #[implements("FR-032-AC-29")]
 fn resolved_history(
     store: &mut serde_json::Value,
     coverage: &serde_json::Value,
+    repo: &str,
 ) -> Result<serde_json::Value, String> {
     let Some(history) = store
         .as_object_mut()
@@ -425,8 +466,10 @@ fn resolved_history(
     let obligations: Vec<Obligation> =
         serde_json::from_value(field(coverage, "obligations")?).map_err(malformed)?;
     let matrix: Vec<CoverageMatrixRequirement> = list(coverage, "coverage_matrix")?;
-    let join = ObligationJoin::new(&obligations, &matrix);
+    let source = source_state(coverage, repo)?;
+    let join = ObligationJoin::new(&obligations, &matrix, &source);
     for entry in history.iter_mut().flat_map(|run| &mut run.entries) {
+        entry.path = source.path_of(entry);
         if entry.outcome != RunOutcome::Pass {
             let named = join.obligations_of(entry);
             entry.trace_ids = Some(named.into_iter().map(str::to_owned).collect());
@@ -462,11 +505,20 @@ fn drop_oversized_history(
 
 /// The source's tests and their tags, from a `quire.coverage` or
 /// `quire.design_matrix` payload.
-fn source_state(coverage: &serde_json::Value) -> Result<SourceState, String> {
+fn source_state(coverage: &serde_json::Value, repo: &str) -> Result<SourceState, String> {
     let matrix: Vec<CoverageMatrixRequirement> = list(coverage, "coverage_matrix")?;
     let tests: Vec<CoverageMatrixBinder> = list(coverage, "source_symbols")?;
     let unread: Vec<UnreadableSource> = list(coverage, "unreadable_sources")?;
-    Ok(SourceState::scanned(&matrix, &tests, &unread))
+    let mut state = SourceState::scanned(&matrix, &tests, &unread);
+    state.set_root(std::path::Path::new(repo));
+    for obligation in list::<serde_json::Value>(coverage, "obligations")? {
+        let cases = obligation.get("target_ids").and_then(|ids| ids.as_array());
+        let cases = cases.into_iter().flatten().filter_map(|id| id.as_str());
+        if let Some(id) = obligation.get("id").and_then(|id| id.as_str()) {
+            cases.for_each(|case| state.add_case(id, case));
+        }
+    }
+    Ok(state)
 }
 
 /// What a coverage run says about the source that it could not count or read.
@@ -493,9 +545,13 @@ pub fn unreadable_sources(coverage: &serde_json::Value) -> Option<Diagnostic> {
     })
 }
 
+/// The assessment of each requirement over the suites in whose newest run a bound test
+/// passed.
+#[implements("FR-094-AC-6")]
 fn independence_assessments(
     policy: &serde_json::Value,
     bindings: &serde_json::Value,
+    runs: &serde_json::Value,
 ) -> Result<serde_json::Value, String> {
     if policy.is_null() {
         return Ok(serde_json::json!([]));
@@ -504,6 +560,12 @@ fn independence_assessments(
         .map_err(|error| format!("independence policy is malformed: {error}"))?;
     let bindings: Vec<Binding> = serde_json::from_value(bindings.clone())
         .map_err(|error| format!("evidence bindings are malformed: {error}"))?;
+    let runs: Vec<RunRecord> = serde_json::from_value(runs.clone())
+        .map_err(|error| format!("evidence runs are malformed: {error}"))?;
+    let has_passed = |binding: &Binding| {
+        let mut runs = runs.iter().filter(|run| run.suite == binding.suite);
+        runs.any(|run| binding.has_passed(run))
+    };
     let assessments = policy
         .requirements
         .iter()
@@ -511,6 +573,7 @@ fn independence_assessments(
             let matching: Vec<Binding> = bindings
                 .iter()
                 .filter(|binding| binding.obligation == requirement.obligation)
+                .filter(|binding| has_passed(binding))
                 .cloned()
                 .collect();
             assess_independence(&policy.profile, requirement, &matching)
@@ -1162,7 +1225,7 @@ mod tests {
                 "timestamp": "2026-01-01T00:00:00Z", "entries": entries
             }]
         });
-        count_stored(&mut store, coverage, with_trace_ids).expect("the bindings are counted");
+        count_stored(&mut store, coverage, ".", with_trace_ids).expect("the bindings are counted");
         (store["bindings"].take(), store["unbacked_tests"].take())
     }
 
@@ -1259,7 +1322,7 @@ mod tests {
                 "runs": [{"schemaVersion": 1, "suite": "unit", "tool": "t 1.0.0",
                     "timestamp": "2026-12-22T00:00:00Z", "entries": entries}]
             });
-            count_stored(&mut store, &coverage(tests), true).expect("the store is counted");
+            count_stored(&mut store, &coverage(tests), ".", true).expect("the store is counted");
             let read = store["stored_bindings"].as_array().map(Vec::len);
             assert_eq!(read, Some(expected), "{store}");
         }
@@ -1330,7 +1393,7 @@ mod tests {
         assert!(notice.message.ends_with(", 8.rs, 9.rs and 2 more"));
     }
 
-    #[trace("FR-094-AC-3")]
+    #[trace("FR-094-AC-3", "FR-094-AC-6")]
     #[test]
     fn tc_2503_independence_requirements_ignore_other_obligation_bindings() {
         let policy = serde_json::json!({
@@ -1347,11 +1410,32 @@ mod tests {
             {"obligation": "FR-001-AC-2", "suite": "ac2b", "symbols": ["test_c"], "lineage": {"actor": "second"}}
         ]);
 
-        let assessments = independence_assessments(&policy, &bindings).expect("assessments");
+        let runs = |last: &str| {
+            let run = |(suite, symbol, outcome): (&str, &str, &str)| {
+                serde_json::json!({
+                    "schemaVersion": 1, "suite": suite, "tool": "t 1.0.0",
+                    "timestamp": "2026-12-22T00:00:00Z",
+                    "entries": [{"symbol": symbol, "outcome": outcome}]
+                })
+            };
+            let runs = [
+                ("ac1", "test_a", "pass"),
+                ("ac2a", "test_b", "pass"),
+                ("ac2b", "test_c", last),
+            ];
+            serde_json::Value::from_iter(runs.map(run))
+        };
+        let assessments =
+            independence_assessments(&policy, &bindings, &runs("pass")).expect("assessments");
 
         assert_eq!(assessments[0]["obligation"], "FR-001-AC-1");
         assert_eq!(assessments[0]["status"], "insufficient");
         assert_eq!(assessments[1]["obligation"], "FR-001-AC-2");
         assert_eq!(assessments[1]["status"], "satisfied");
+
+        // A skipped suite is no second line.
+        let assessments =
+            independence_assessments(&policy, &bindings, &runs("skip")).expect("assessments");
+        assert_eq!(assessments[1]["status"], "insufficient");
     }
 }
