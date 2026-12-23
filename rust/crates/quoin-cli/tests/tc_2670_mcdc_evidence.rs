@@ -731,6 +731,31 @@ fn tc_2670_a_compound_condition_of_any_shape_without_mcdc_data_is_refused() {
             include_str!("fixtures/mcdc/src/objname.c"),
             include_str!("fixtures/mcdc/objname.json"),
         ),
+        (
+            "src/check.c",
+            include_str!("fixtures/mcdc/src/check.c"),
+            include_str!("fixtures/mcdc/check.json"),
+        ),
+        (
+            "src/checkgroups.c",
+            include_str!("fixtures/mcdc/src/checkgroups.c"),
+            include_str!("fixtures/mcdc/checkgroups.json"),
+        ),
+        (
+            "src/require.c",
+            include_str!("fixtures/mcdc/src/require.c"),
+            include_str!("fixtures/mcdc/require.json"),
+        ),
+        (
+            "src/assertarg.c",
+            include_str!("fixtures/mcdc/src/assertarg.c"),
+            include_str!("fixtures/mcdc/assertarg.json"),
+        ),
+        (
+            "src/forward.c",
+            include_str!("fixtures/mcdc/src/forward.c"),
+            include_str!("fixtures/mcdc/forward.json"),
+        ),
     ] {
         let tree = half_measured(name, source);
         let output = tree.record(export, "2026-12-02T00:00:00Z");
@@ -754,5 +779,14 @@ fn tc_2670_decisions_of_one_condition_that_stand_close_together_are_accepted() {
         include_str!("fixtures/mcdc/separate.json"),
         "2026-12-02T00:00:00Z",
     );
+    assert!(output.status.success(), "{output:?}");
+}
+
+#[trace("FR-298-AC-2")]
+#[test]
+fn tc_2670_a_compound_macro_argument_built_with_mcdc_is_recorded() {
+    let tree = half_measured("src/check.c", include_str!("fixtures/mcdc/src/check.c"));
+    let export = include_str!("fixtures/mcdc/check-measured.json");
+    let output = tree.record(export, "2026-12-02T00:00:00Z");
     assert!(output.status.success(), "{output:?}");
 }

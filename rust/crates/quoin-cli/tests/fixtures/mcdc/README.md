@@ -21,7 +21,7 @@ export_to dose summary-only.json --summary-only
 clang -O0 $B src/dose.c -o nomc && export_to nomc no-mcdc.json
 
 # One file of a program built without MC/DC, and main2.c with it.
-for pair in plain:mixed commented:commented aliased:aliased macros:macros halfmacro:halfmacro tailop:tailop headop:headop nested:nested directive:directive system:system separate:separate objtail:objtail objname:objname; do
+for pair in plain:mixed commented:commented aliased:aliased macros:macros halfmacro:halfmacro tailop:tailop headop:headop nested:nested directive:directive system:system separate:separate objtail:objtail objname:objname check:check checkgroups:checkgroups require:require assertarg:assertarg forward:forward; do
   n=${pair%:*}
   clang $B -c "src/$n.c" -o "$n.o"
   clang $B -fcoverage-mcdc -c src/main2.c -o main2.o
@@ -30,3 +30,5 @@ done
 ```
 
 The upstream files come from the same commands with `clang-N`, `llvm-profdata-N` and `llvm-cov-N`.
+
+`check-measured.json` is `check.c` of the loop above built with MC/DC like `main2.c`.
