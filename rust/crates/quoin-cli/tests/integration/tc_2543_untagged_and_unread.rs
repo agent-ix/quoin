@@ -204,6 +204,34 @@ fn deleting_a_file_that_passed_does_not_end_the_failure_in_another() {
     assert!(text.contains("Recorded failures"), "{text}");
 }
 
+/// Two files hold a test of the name, both failed, the later pass names no file and
+/// one of the files is deleted: nothing shows that the other has passed.
+#[trace("FR-032-AC-25", "FR-032-AC-61")]
+#[test]
+fn a_pass_without_a_file_does_not_end_the_failure_beside_a_deleted_file() {
+    let fixture = Fixture::new();
+    let (b, c) = (Some("tests/b.rs"), Some("tests/c.rs"));
+    source(&fixture, WORKS);
+    write(&fixture, "tests/b.rs", OTHER);
+    write(&fixture, "tests/c.rs", OTHER);
+    run_with_id(
+        &fixture,
+        1,
+        &[WORKS_PASSED, ("other", "fail", b), ("other", "fail", c)],
+    );
+    run_with_id(&fixture, 2, &[WORKS_PASSED, ("other", "pass", None)]);
+    assert_not_healthy(&fixture);
+
+    fs::remove_file(fixture.repo.path().join("tests/b.rs")).unwrap();
+
+    let before = assert_not_healthy(&fixture);
+    assert!(before.contains("Recorded failures"), "{before}");
+
+    gc(&fixture);
+
+    assert_eq!(assert_not_healthy(&fixture), before);
+}
+
 /// A failure that says nothing about its source takes no criterion from an earlier
 /// failure that a pass has ended, so `gc` cannot change the answer.
 #[trace("FR-030-AC-56", "FR-032-AC-29")]
