@@ -945,16 +945,34 @@ impl CliFixture {
     }
 
     fn add_export(&mut self, name: &str, snapshot: &Snapshot) {
-        let bytes = serde_json::to_vec(snapshot).expect("encode snapshot observation");
-        fs::write(self.scratch.path().join(name), bytes).expect("write export");
+        self.write_export(name, snapshot);
         let exports = self.request["exports"].as_array_mut();
         exports.expect("exports").push(json!(name));
     }
 
     fn replace_head_export(&self, snapshot: &Snapshot) {
-        let bytes = serde_json::to_vec(snapshot).expect("encode snapshot observation");
-        fs::write(self.scratch.path().join("cloud-1200.json"), bytes).expect("replace head export");
+        self.write_export("cloud-1200.json", snapshot);
     }
+
+    fn write_export(&self, name: &str, snapshot: &Snapshot) {
+        let bytes = serde_json::to_vec(snapshot).expect("encode snapshot observation");
+        fs::write(self.scratch.path().join(name), bytes).expect("write export");
+    }
+}
+
+fn report_validator() -> SchemaValidator {
+    let contract: Value = serde_json::from_str(DRIFT_REPORT_SCHEMA).expect("report schema JSON");
+    let export: Value = serde_json::from_str(EXPORT_SCHEMA).expect("export schema JSON");
+    let export_uri = export["$id"]
+        .as_str()
+        .expect("export schema URI")
+        .to_owned();
+    SchemaValidator::compile_vendored(
+        Path::new("entitlement-drift-v1.schema.json"),
+        &contract,
+        &[(&export_uri, export)],
+    )
+    .expect("compiled release evidence schema")
 }
 
 fn read_release_report(output: &std::process::Output, validator: &SchemaValidator) -> Value {
@@ -984,18 +1002,7 @@ fn json_read_change(report: &Value) -> &Value {
 #[trace("FR-270-AC-6")]
 fn cli_returns_offline_evidence_and_rejects_invalid_requests() {
     let mut cli = CliFixture::new();
-    let contract: Value = serde_json::from_str(DRIFT_REPORT_SCHEMA).expect("report schema JSON");
-    let export: Value = serde_json::from_str(EXPORT_SCHEMA).expect("export schema JSON");
-    let export_uri = export["$id"]
-        .as_str()
-        .expect("export schema URI")
-        .to_owned();
-    let validator = SchemaValidator::compile_vendored(
-        Path::new("entitlement-drift-v1.schema.json"),
-        &contract,
-        &[(&export_uri, export)],
-    )
-    .expect("compiled release evidence schema");
+    let validator = report_validator();
     let report = read_release_report(&cli.run(), &validator);
     assert_eq!(report["schema"], "quoin.entitlement-drift/v1");
     assert_eq!(
@@ -1109,19 +1116,19 @@ fn exports_without_a_part() -> [(Snapshot, &'static str); 4] {
     [
         (
             unlisted,
-            "unlisted_entitlement_source: export cloud-b-1200 of cedar-cloud-b (cloud_iam)",
+            "unlisted_entitlement_source: export cloud-b-1200 of cedar-cloud-b (cloud_iam) is not of one of the sources: add the source to `sources`",
         ),
         (
             other_kind,
-            "unlisted_entitlement_source: export cloud-as-database of cedar-cloud (database)",
+            "unlisted_entitlement_source: export cloud-as-database of cedar-cloud (database) is not of one of the sources: add the source to `sources`",
         ),
         (
             directory,
-            "omitted_entitlement_directory: export directory-0900 of cedar-directory-b (directory)",
+            "omitted_entitlement_directory: export directory-0900 of cedar-directory-b (directory) is not of one of the sources: add the source to `sources`",
         ),
         (
             tenant,
-            "foreign_entitlement_export: export cloud-birch of cedar-cloud (cloud_iam) is of tenant birch",
+            "foreign_entitlement_export: export cloud-birch of cedar-cloud (cloud_iam) is of tenant birch: use one request for each tenant",
         ),
     ]
 }
@@ -1290,42 +1297,137 @@ fn an_older_observation_than_the_previous_one_proves_no_removal() {
     );
 }
 
+/// The approved declarations with these directory groups and their tenants.
+fn with_groups(groups: &[(&str, &str)]) -> Setup {
+    let mut documents = approved_documents();
+    let mut members = documents.iter_mut();
+    let directory = members.find(|member| member.snapshot.repo == DIRECTORY);
+    let directory = directory.expect("approved directory");
+    for (group, tenant) in groups {
+        record(directory, group, "access_group", tenant, &[]);
+    }
+    Setup::with_documents(documents)
+}
+
+/// The changes of the read access from 10:00 to 11:00, and whether its
+/// withdrawal is unproven. Its approval ends at 11:00.
+fn read_loss(earlier: &Setup, current: &Setup, history: &History) -> (Vec<AccessChange>, bool) {
+    let points = [(BEFORE, BEFORE), (MID, CAPTURE)];
+    let report = current
+        .vendor_since(&earlier.approved, history, points, &sources())
+        .expect("report");
+    let changes = report
+        .access_changes
+        .iter()
+        .filter(|delta| delta.access.action == "read")
+        .map(|delta| delta.change)
+        .collect();
+    let mut findings = report.current.findings.iter();
+    let withdrawal = findings.any(|finding| {
+        matches!(finding, Finding::WithdrawalUnproven { access } if access.action == "read")
+    });
+    (changes, withdrawal)
+}
+
 #[test]
 #[trace("FR-270-AC-10")]
 fn a_group_that_moves_to_another_tenant_proves_no_removal() {
-    let with_operators = |tenant: &str| {
-        let mut documents = approved_documents();
-        let mut members = documents.iter_mut();
-        let directory = members.find(|member| member.snapshot.repo == DIRECTORY);
-        let directory = directory.expect("approved directory");
-        record(directory, "OPERATORS", "access_group", tenant, &[]);
-        Setup::with_documents(documents)
-    };
-    let (cedar, birch) = (
-        with_operators("tenant: cedar"),
-        with_operators("tenant: birch"),
-    );
+    let cedar = with_groups(&[("OPERATORS", "tenant: cedar")]);
+    let birch = with_groups(&[("OPERATORS", "tenant: birch")]);
     let history = history();
     // The direct grant ends at the current point. That of the group goes on.
-    for (earlier, access, unproven) in [
-        (&cedar, AccessChange::RemovalUnproven, true),
-        (&birch, AccessChange::Removed, false),
-    ] {
-        let points = [(BEFORE, BEFORE), (MID, CAPTURE)];
-        let report = birch
-            .vendor_since(&earlier.approved, &history, points, &sources())
-            .expect("report");
-        let changes: Vec<_> = report
-            .access_changes
-            .iter()
-            .filter(|delta| delta.access.action == "read")
-            .map(|delta| delta.change)
-            .collect();
-        assert_eq!(changes, [access]);
-        let mut findings = report.current.findings.iter();
-        let withdrawal = findings.any(|finding| {
-            matches!(finding, Finding::WithdrawalUnproven { access } if access.action == "read")
-        });
-        assert_eq!(withdrawal, unproven);
+    assert_eq!(
+        read_loss(&cedar, &birch, &history),
+        (vec![AccessChange::RemovalUnproven], true)
+    );
+    assert_eq!(
+        read_loss(&birch, &birch, &history),
+        (vec![AccessChange::Removed], false)
+    );
+}
+
+#[test]
+#[trace("FR-270-AC-10")]
+fn a_moved_group_with_a_new_grant_proves_no_removal() {
+    let mut history = History::default();
+    for (name, _) in FIXTURES {
+        let mut export = fixture(name);
+        if name == "cloud-0900.json" {
+            export
+                .grants
+                .retain(|grant| grant.id != "cloud-nested-read");
+        }
+        history.ingest(export).expect("valid export");
     }
+    let birch = with_groups(&[("OPERATORS", "tenant: birch")]);
+    // Without an approved record, the group is of the requested tenant.
+    for earlier in [with_groups(&[("OPERATORS", "tenant: cedar")]), Setup::new()] {
+        assert_eq!(
+            read_loss(&earlier, &birch, &history),
+            (vec![AccessChange::RemovalUnproven], true)
+        );
+    }
+}
+
+#[test]
+#[trace("FR-270-AC-10")]
+fn a_moved_group_beside_one_without_a_tenant_proves_no_removal() {
+    let earlier = with_groups(&[("OPERATORS", "tenant: cedar")]);
+    let current = with_groups(&[("OPERATORS", "tenant: birch"), ("VENDORS", "")]);
+    assert_eq!(
+        read_loss(&earlier, &current, &history()),
+        (vec![AccessChange::RemovalUnproven], true)
+    );
+}
+
+#[test]
+#[trace("FR-270-AC-11")]
+fn cli_names_an_export_that_its_times_leave_out() {
+    let mut cli = CliFixture::new();
+    let mut ended = fixture("cloud-1100.json");
+    ended.grants.retain(|grant| grant.id == "cloud-direct-read");
+    cli.write_export("cloud-1100.json", &ended);
+    let mut correction = still_allowed("cloud-1100-corrected");
+    correction.effective_at = at(MID);
+    correction.captured_at = at("2026-12-21T11:10:00Z");
+    cli.add_export("cloud-1100-corrected.json", &correction);
+    let left_out = |report: &Value| -> Vec<Value> {
+        let findings = report["current"]["findings"].as_array().expect("findings");
+        findings
+            .iter()
+            .filter(|finding| finding["kind"] == "export_not_used")
+            .cloned()
+            .collect()
+    };
+    let named = |export_id: &str, reason: &str| {
+        json!({
+            "kind": "export_not_used",
+            "source": { "source_authority": "cedar-cloud", "source_kind": "cloud_iam" },
+            "export_id": export_id,
+            "reason": reason
+        })
+    };
+    let later = named("cloud-1200", "effective_after_as_of");
+
+    let validator = report_validator();
+    let report = read_release_report(&cli.run(), &validator);
+    assert_eq!(json_read_change(&report)["change"], "removed");
+    assert_eq!(
+        left_out(&report),
+        [
+            named("cloud-1100-corrected", "captured_after_known_at"),
+            later.clone()
+        ]
+    );
+
+    cli.request["known_at"] = json!("2026-12-21T11:10:00Z");
+    let report = read_release_report(&cli.run(), &validator);
+    assert_eq!(left_out(&report), [later]);
+    let mut findings = report["current"]["findings"]
+        .as_array()
+        .expect("findings")
+        .iter();
+    assert!(findings.any(|finding| {
+        finding["kind"] == "missing_removal" && finding["access"]["action"] == "read"
+    }));
 }
