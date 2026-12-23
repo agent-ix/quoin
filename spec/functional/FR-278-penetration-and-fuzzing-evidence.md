@@ -67,6 +67,9 @@ because a later run is clean.
   crash. Any other run SHALL state its end: a `DONE` progress row, a
   `Done <n> runs in` line, or `run interrupted; exiting`. A log without that
   line was cut or its process was killed, and is refused.
+- A run that saved no input SHALL show at least one execution, in the number of a
+  progress row or in `Done <n> runs in`. A run without one tested nothing and is
+  refused.
 - A libFuzzer or sanitizer error in a run that saved no input SHALL refuse the
   log with the error line in the message. The crash cannot be linked to an
   artifact, and without one the record would read as clean. This covers crashes
@@ -113,6 +116,7 @@ because a later run is clean.
 | FR-278-AC-8 | Real libFuzzer logs of a crash, a timeout, an out-of-memory error and a leak are refused without the matching anomaly reference and stored as a finding with it. Each of these logs without its `Test unit written` line, a crash outside a fuzz unit, a leak at exit, and a sanitizer error before a regular end are refused with the error line, and nothing is written. | Test |
 | FR-278-AC-9 | A real clean libFuzzer log is stored. The same log cut before its end, and one of two runs in a log without an end, are refused. An interrupted run is stored and named in `unrepresented`. | Test |
 | FR-278-AC-10 | An AFL++ report with `saved_hangs` above zero is stored with a finding `afl-hangs` and the metric; one without `saved_hangs` names that in `unrepresented`; a line without `:` and an `execs_done` of zero are refused. | Test |
+| FR-278-AC-11 | A libFuzzer log with an end whose rows and `Done` line all state 0 executions is refused, also as one of two runs; the same log with 1 execution is stored. | Test |
 
 ## Input examples
 
