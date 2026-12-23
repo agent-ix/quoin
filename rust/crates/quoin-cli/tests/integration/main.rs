@@ -86,6 +86,7 @@ mod tc_plat_1789_signed_approval_chain;
 mod tc_plat_1791_gc_cli;
 mod tc_release_artifact;
 mod tc_release_provenance_command;
+mod tc_released_stores;
 mod tc_selftest_command;
 mod tc_semantic_sweep_command;
 mod tc_shell_contract;
