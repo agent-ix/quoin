@@ -28,6 +28,9 @@ const FAIL: &str =
     r#"{"entries":[{"symbol":"works","outcome":"fail","traceIds":["FR-001-AC-1"]}]}"#;
 const CORE: &str = "protocol: quoin.evidence-footprint/v1\nsuites:\n  SUITE-1: [src/core]\n";
 
+/// What a case does to the files of a repository.
+type Change = fn(&Repo);
+
 /// A repository with one criterion, its test and a covered folder, all committed.
 struct Repo {
     fixture: Fixture,
@@ -212,7 +215,7 @@ fn a_rebase_over_another_change_differs_only_when_it_is_covered() {
 #[trace("FR-296-AC-4")]
 #[test]
 fn uncommitted_edits_are_in_the_ids() {
-    let edit: [(&str, fn(&Repo)); 3] = [
+    let edit: [(&str, Change); 3] = [
         ("edited", |repo| repo.write("src/core/a.rs", "edited\n")),
         ("new", |repo| repo.write("src/core/new/c.rs", "new\n")),
         ("deleted", |repo| {
@@ -289,7 +292,7 @@ fn a_file_name_that_is_not_utf8_is_not_stated() {
 #[trace("FR-296-AC-7")]
 #[test]
 fn a_change_after_the_results_is_not_taken_for_the_source_of_the_run() {
-    let changes: [(&str, fn(&Repo)); 4] = [
+    let changes: [(&str, Change); 4] = [
         ("src/core", |repo| repo.write("src/core/a.rs", "edited\n")),
         ("src/core", |repo| repo.write("src/core/sub/c.rs", "new\n")),
         ("src/core", |repo| {
