@@ -38,6 +38,10 @@ use crate::capabilities::ModuleHost;
 #[derive(Default)]
 pub(crate) struct FakeHost {
     pub(crate) modules: Vec<InstalledModule>,
+    /// What `install_leftovers` answers.
+    pub(crate) leftovers: Vec<std::path::PathBuf>,
+    /// Whether `install_leftovers` fails instead.
+    pub(crate) leftovers_unreadable: bool,
     pub(crate) fail_with: Option<ModulesErrorCode>,
     /// An installed module whose manifest no longer satisfies the contract.
     ///
@@ -86,6 +90,19 @@ impl ModuleHost for FakeHost {
     fn list(&self, home: Option<&Path>) -> Result<Vec<InstalledModule>, ModulesError> {
         self.record(format!("list({home:?})"));
         self.fail().map_or_else(|| Ok(self.modules.clone()), Err)
+    }
+
+    fn install_leftovers(
+        &self,
+        _home: Option<&Path>,
+    ) -> Result<Vec<std::path::PathBuf>, ModulesError> {
+        if self.leftovers_unreadable {
+            return Err(ModulesError::MaterializeFailed {
+                target: "/h/filament/modules".into(),
+                source: std::io::Error::other("permission denied"),
+            });
+        }
+        Ok(self.leftovers.clone())
     }
 
     fn is_pack(&self, module: &InstalledModule) -> Result<bool, String> {
@@ -205,7 +222,7 @@ pub(super) fn error_with_code(code: ModulesErrorCode) -> ModulesError {
         ModulesErrorCode::SemanticContractViolation => ModulesError::SemanticContractViolation {
             name: ModuleName::new("bad").unwrap(),
             report: "error: import not in contract".to_owned(),
-            rollback: RollbackOutcome::Restored,
+            rollback: RollbackOutcome::NothingInstalled,
         },
         ModulesErrorCode::RegistryUnwritable => ModulesError::RegistryUnwritable {
             path: std::path::PathBuf::from("/h/filament/registry.json"),
