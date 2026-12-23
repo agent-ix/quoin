@@ -7,6 +7,8 @@
 //! bounded interchange batch before writing records and retains criterion
 //! identities in a small versioned repository state file.
 
+mod absence;
+
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use ix_cli_kit::exit::Outcome;
 use ix_trace_rs::implements;
@@ -227,6 +229,9 @@ struct StateEntry {
     relative_path: String,
     current: Option<StoredProjection>,
     pending: Option<StoredProjection>,
+    /// Absent in state written before sightings were recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    seen_in: Option<absence::SeenIn>,
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
@@ -259,6 +264,8 @@ struct RawAttributeValue {
 
 #[derive(Clone, Debug)]
 struct SourceItem {
+    /// The `SPEC-OBJECT` identifier, which specifications list.
+    transport_id: String,
     content: Projection,
     revision: Option<String>,
     revision_kind: Option<RevisionKind>,
@@ -285,31 +292,36 @@ struct ImportResult {
     imported: usize,
     updated: usize,
     unchanged: usize,
+    comparison: absence::Comparison,
     diagnostics: Vec<Diagnostic>,
 }
 
 impl ImportResult {
+    /// The shell prints `rendered`, so it carries the JSON report when asked.
+    #[implements("FR-254-AC-13")]
     fn response(self, json: bool) -> Response {
-        let rendered = format!(
-            "ReqIF import: {} created, {} updated, {} unchanged",
-            self.imported, self.updated, self.unchanged
-        );
+        let rendered = if json {
+            let mut report = serde_json::json!(self.comparison);
+            report["created"] = self.imported.into();
+            report["updated"] = self.updated.into();
+            report["unchanged"] = self.unchanged.into();
+            format!("{report:#}")
+        } else {
+            format!(
+                "ReqIF import: {} created, {} updated, {} unchanged{}",
+                self.imported,
+                self.updated,
+                self.unchanged,
+                self.comparison.text()
+            )
+        };
         let outcome = if self.diagnostics.is_empty() {
             Outcome::Ok
         } else {
             Outcome::Partial
         };
         Response {
-            payload: if json {
-                serde_json::json!({
-                    "created": self.imported,
-                    "updated": self.updated,
-                    "unchanged": self.unchanged,
-                    "rendered": rendered,
-                })
-            } else {
-                serde_json::json!({ "rendered": rendered })
-            },
+            payload: serde_json::json!({ "rendered": rendered }),
             diagnostics: self.diagnostics,
             outcome,
         }
@@ -593,6 +605,7 @@ fn stage_item(
             relative_path,
             current: None,
             pending: Some(stored),
+            seen_in: None,
         });
         result.imported += 1;
     }
@@ -605,7 +618,8 @@ fn stage_item(
     "FR-254-AC-4",
     "FR-254-AC-5",
     "FR-254-AC-8",
-    "FR-254-AC-10"
+    "FR-254-AC-10",
+    "FR-254-AC-16"
 )]
 fn import_reqif(
     input_path: &Path,
@@ -625,6 +639,11 @@ fn import_reqif(
             "ReqIF input contains no importable SPEC-OBJECT records",
         ));
     }
+    let outline = absence::read_outline(&input)?;
+    let file_name = input_path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
 
     let (scope, records_dir) = open_scope(scope_path)?;
     let state_path = scope.join(STATE_RELATIVE_PATH);
@@ -646,7 +665,12 @@ fn import_reqif(
             .cmp(&(&right.content.source_namespace, &right.content.item_id))
     });
 
-    for item in new_items {
+    result.comparison = absence::compare(&state, &new_items, &file_name, &outline);
+    if let Some(diagnostic) = incomplete_file(&outline.missing_objects(&new_items)) {
+        result.diagnostics.push(diagnostic);
+    }
+
+    for item in &new_items {
         let identity = identity_key(&item.content.source_namespace, &item.content.item_id);
         if !seen.insert(identity) {
             return Err(ImportFailure::refused(
@@ -657,15 +681,31 @@ fn import_reqif(
                 ),
             ));
         }
-        stage_item(&mut state, &item, &mut next_local_number, &mut result)?;
+        stage_item(&mut state, item, &mut next_local_number, &mut result)?;
     }
 
-    if state.items.iter().any(|entry| entry.pending.is_some()) {
+    let sighted = absence::record_sightings(&mut state, &new_items, &file_name, &outline);
+    if sighted || state.items.iter().any(|entry| entry.pending.is_some()) {
         before_journal_write(&scope);
         write_state(&scope, &state_path, &state)?;
         reconcile_pending(&scope, &state_path, &mut state)?;
     }
     Ok(result)
+}
+
+/// The diagnostic for a file whose specifications list objects it does not
+/// hold.
+#[implements("FR-254-AC-16")]
+fn incomplete_file(missing: &[&str]) -> Option<Diagnostic> {
+    let first = missing.first()?;
+    Some(Diagnostic {
+        code: "reqif.file-incomplete".to_owned(),
+        message: format!(
+            "the specifications list {} object(s) that the file does not hold, the first is \"{first}\"; no requirement is claimed as gone",
+            missing.len()
+        ),
+        context: BTreeMap::new(),
+    })
 }
 
 #[cfg(not(windows))]
@@ -1467,6 +1507,7 @@ fn parse_source_items(
             }
         }
         result.push(SourceItem {
+            transport_id: object.reqif_id,
             content,
             revision,
             revision_kind,
@@ -3041,6 +3082,7 @@ mod tests {
             relative_path: "spec/functional/FR-001-a-requirement.md".to_owned(),
             current: None,
             pending: None,
+            seen_in: None,
         };
         let content = Projection {
             source_namespace: entry.source_namespace.clone(),
@@ -3267,6 +3309,7 @@ mod tests {
             relative_path,
             current: None,
             pending: None,
+            seen_in: None,
         };
         let pending = StoredProjection {
             revision: "2".to_owned(),
@@ -3323,6 +3366,7 @@ mod tests {
             relative_path,
             current: None,
             pending: None,
+            seen_in: None,
         };
         let make_projection = |revision: &str, description: &str| StoredProjection {
             revision: revision.to_owned(),
