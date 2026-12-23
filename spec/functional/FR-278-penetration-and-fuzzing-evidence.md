@@ -38,8 +38,10 @@ because a later run is clean.
   those references from output text or filenames.
 - `quoin evidence record --adapter pen-test --results <file>` SHALL accept only
   the `pen-test-evidence-v1` JSON object shown below. The `schemaVersion`,
-  `scope`, `tester`, `independent`, `startedAt`, `endedAt`, and non-empty
-  `findings` fields are required. Each finding requires `findingId`,
+  `scope`, `tester`, `independent`, `startedAt`, `endedAt`, and `findings`
+  fields are required. `scope` is not empty and `tester` is not blank. An empty
+  `findings` list states a test that found nothing: Quoin SHALL accept it and
+  store the scan without a finding. Each finding requires `findingId`,
   `vulnerabilityRef`, and `retest`; `severity` and `message` are optional.
 - `quoin evidence record` SHALL accept the `fuzzing-evidence-v1` JSON object
   shown below as `--results` for the `cargo-fuzz`, `libfuzzer`, and `afl++`
@@ -121,6 +123,7 @@ because a later run is clean.
 | FR-278-AC-10 | An AFL++ report with `saved_hangs` above zero is stored with a finding `afl-hangs` and the metric; one without `saved_hangs` names that in `unrepresented`; a line without `:` and an `execs_done` of zero are refused. | Test |
 | FR-278-AC-11 | A libFuzzer log with an end whose rows and `Done` line all state 0 executions is refused, also as one of two runs; the same log with 1 execution is stored. | Test |
 | FR-278-AC-12 | A libFuzzer log with the line `WARNING: no interesting inputs were found so far` is stored with a note of the record that quotes the line and its run. A log without the line has no such note. | Test |
+| FR-278-AC-13 | A penetration-test envelope with a scope, a tester and an empty `findings` list is stored as a finding-shaped record with no finding, binds the criteria it discharges, and is reported by the audit as a scan with no open finding; with an empty scope or a blank tester it is refused without a write. | Test |
 
 ## Input examples
 
