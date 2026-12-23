@@ -210,3 +210,23 @@ fn tc_1564_043_check_refuses_a_file_that_it_cannot_read() {
     assert_eq!((output.status.code(), stdout.as_str()), (Some(1), ""));
     assert!(stderr.contains("cannot read"), "{stderr}");
 }
+
+/// Neither file is replaced when the other one cannot be.
+#[trace("FR-281-AC-3")]
+#[test]
+fn tc_1564_045_a_directory_in_the_place_of_a_file_is_refused_before_a_write() {
+    for (taken, other) in [("request.json", "rule.fsl"), ("rule.fsl", "request.json")] {
+        let model = Model::new();
+        fs::create_dir_all(model.out.join(taken)).unwrap();
+        fs::write(model.out.join(other), "older").unwrap();
+        let output = model.run(flow_model::RULE, &[]);
+        let (stdout, stderr) = said(&output);
+        assert_eq!((output.status.code(), stdout.as_str()), (Some(1), ""));
+        let cause = format!("{taken} is a directory");
+        assert!(stderr.contains(&cause), "{stderr}");
+        let older = (model.out.join(other), b"older".to_vec());
+        assert_eq!(contents(&model.out), [older]);
+        assert!(model.out.join(taken).is_dir());
+        assert_eq!(fs::read_dir(&model.out).unwrap().count(), 2);
+    }
+}

@@ -103,8 +103,14 @@ fn said(out: &Path, files: &[&str], what: &str, outcome: Outcome) -> Response {
 }
 
 /// Write each file beside its place and move it there, so that nobody reads half
-/// of one.
+/// of one. A directory in the place of either is refused before anything is written.
 fn write(out: &Path, files: &[(&str, String)]) -> std::io::Result<()> {
+    for (name, _) in files {
+        if std::fs::symlink_metadata(out.join(name)).is_ok_and(|found| found.is_dir()) {
+            let cause = format!("{name} is a directory");
+            return Err(std::io::Error::new(ErrorKind::IsADirectory, cause));
+        }
+    }
     std::fs::create_dir_all(out)?;
     let staging = tempfile::Builder::new()
         .prefix(".monitor-rule-")

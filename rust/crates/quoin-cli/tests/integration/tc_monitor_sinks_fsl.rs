@@ -135,7 +135,7 @@ fn tc_1564_051_a_live_stream_and_a_file_give_the_same_document_with_the_monitor(
 
 /// The cases of the rule about prompts and tool calls. Each sink has the facts
 /// that its rule file lists.
-#[trace("FR-280-AC-33")]
+#[trace("FR-280-AC-33", "FR-280-AC-38")]
 #[test]
 fn tc_1566_052_a_prompt_or_tool_call_with_health_data_needs_an_agreement() {
     let rule = sink_example("covered-write");
@@ -163,7 +163,10 @@ fn tc_1566_052_a_prompt_or_tool_call_with_health_data_needs_an_agreement() {
             provider,
         };
         eprintln!("kind {kind} at {sink}, {categories:?}, provider {provider:?}");
-        assert_write(rule, &write, outcome);
+        let site = assert_write(rule, &write, outcome);
+        if (kind, sink, categories) == (PROMPT, "SINK-DRAFT", HEALTH) {
+            assert_open(&site, "health-in-llm-prompt-or-tool-call");
+        }
     }
 }
 
