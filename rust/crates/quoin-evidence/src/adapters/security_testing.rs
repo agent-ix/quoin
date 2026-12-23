@@ -179,8 +179,9 @@ fn parse_fuzz_envelope(raw: &str, adapter: &'static str) -> Result<FuzzDocument,
 ///
 /// # Errors
 ///
-/// Refuses an incomplete envelope, a report without a libFuzzer progress row,
-/// or crash artifacts that do not match the explicit anomaly links.
+/// Refuses an incomplete envelope, a report without a libFuzzer progress row, a
+/// run that reports an error without a saved input or that has no end, and
+/// crash artifacts that do not match the explicit anomaly links.
 #[implements("FR-278-AC-2")]
 pub fn parse_cargo_fuzz(raw: &str) -> Result<FindingResult, EvidenceError> {
     parse_libfuzzer_named(raw, "cargo-fuzz")
@@ -202,7 +203,14 @@ fn parse_libfuzzer_named(raw: &str, tool: &'static str) -> Result<FindingResult,
     let mut corpus = None;
     let mut artifacts = Vec::new();
     let mut slow_unit = false;
+    let mut runs = vec![FuzzRun::default()];
     for line in document.output.lines() {
+        if line.starts_with("INFO: Seed:") && runs.last().is_some_and(|run| run.seeded) {
+            runs.push(FuzzRun::default());
+        }
+        if let Some(run) = runs.last_mut() {
+            run.read(line);
+        }
         if line.contains("Slowest unit:") {
             slow_unit = true;
         }
@@ -222,11 +230,18 @@ fn parse_libfuzzer_named(raw: &str, tool: &'static str) -> Result<FindingResult,
             slow_unit = false;
             if !is_slow_unit {
                 artifacts.push(artifact);
+                if let Some(run) = runs.last_mut() {
+                    run.saved_input = true;
+                }
             }
         }
     }
     let coverage = coverage
         .ok_or_else(|| refused("libfuzzer", "output has no libFuzzer cov/ft progress row"))?;
+    let mut unrepresented = Vec::new();
+    for (index, run) in runs.iter().enumerate() {
+        unrepresented.extend(run.ended(index.saturating_add(1), tool)?);
+    }
     let findings = linked_crashes(&artifacts, &document.anomaly_refs, "libfuzzer")?;
     Ok(fuzz_result(
         tool,
@@ -236,8 +251,96 @@ fn parse_libfuzzer_named(raw: &str, tool: &'static str) -> Result<FindingResult,
             coverage,
             execution: Vec::new(),
             corpus,
+            unrepresented,
         },
     ))
+}
+
+/// The end of a run, by its last progress row or its closing line.
+static RUN_ENDED: LazyLock<Regex> =
+    LazyLock::new(|| literal_regex(r"^(?:#\d+\s+DONE\b|Done \d+ runs? in )"));
+
+/// An error of libFuzzer or of a sanitizer, or the exit that cargo-fuzz reports.
+static RUN_FAILED: LazyLock<Regex> = LazyLock::new(|| {
+    literal_regex(concat!(
+        r"^(?:=+\d+=+\s*)?(?:ERROR: |WARNING: \w+Sanitizer: |SUMMARY: )",
+        r"|: runtime error: |^Error: Fuzz target exited",
+    ))
+});
+
+const RUN_INTERRUPTED: &str = "libFuzzer: run interrupted; exiting";
+
+/// Compile a pattern that is a source literal.
+#[allow(
+    clippy::expect_used,
+    reason = "patterns are module literals that the tests of FR-278 run; a failure here is a typo caught by the suite, not a runtime condition"
+)]
+fn literal_regex(pattern: &'static str) -> Regex {
+    Regex::new(pattern).expect("adapter pattern literal must compile")
+}
+
+/// What one libFuzzer process says about itself.
+#[derive(Default)]
+struct FuzzRun<'a> {
+    /// The `INFO: Seed:` line that starts a run was read.
+    seeded: bool,
+    done: bool,
+    interrupted: Option<&'a str>,
+    error: Option<&'a str>,
+    /// An input that is not a slow unit was saved.
+    saved_input: bool,
+}
+
+impl<'a> FuzzRun<'a> {
+    fn read(&mut self, line: &'a str) {
+        self.seeded |= line.starts_with("INFO: Seed:");
+        self.done |= RUN_ENDED.is_match(line);
+        if line.contains(RUN_INTERRUPTED) {
+            self.interrupted = Some(line);
+        } else if self.error.is_none()
+            && RUN_FAILED.is_match(line)
+            // cargo-fuzz reports the exit status of an interrupted run too.
+            && !(self.interrupted.is_some() && line.starts_with("Error: Fuzz target exited"))
+        {
+            self.error = Some(line);
+        }
+    }
+
+    /// Refuse the run unless it saved a crash or ended; name an interruption.
+    #[implements("FR-278-AC-8", "FR-278-AC-9")]
+    fn ended(
+        &self,
+        number: usize,
+        tool: &'static str,
+    ) -> Result<Option<UnrepresentedResult>, EvidenceError> {
+        if self.saved_input {
+            return Ok(None);
+        }
+        if let Some(error) = self.error {
+            return Err(refused(
+                "libfuzzer",
+                format!(
+                    "run {number} reports an error but no saved input, so it is not a clean campaign: {error}"
+                ),
+            ));
+        }
+        if let Some(line) = self.interrupted {
+            return Ok(Some(UnrepresentedResult {
+                symbol: tool.to_owned(),
+                state: "interrupted".to_owned(),
+                reason: format!("run {number} did not end by itself: {line}"),
+            }));
+        }
+        if self.done {
+            return Ok(None);
+        }
+        Err(refused(
+            "libfuzzer",
+            format!(
+                "run {number} has no end (`DONE` or `Done <n> runs in`), so the log was cut or the process was killed"
+            ),
+        ))
+    }
 }
 
 fn libfuzzer_artifact(line: &str) -> Result<String, EvidenceError> {
@@ -260,16 +363,23 @@ fn libfuzzer_artifact(line: &str) -> Result<String, EvidenceError> {
 ///
 /// # Errors
 ///
-/// Refuses missing stats, invalid metric values, or a unique crash count that
-/// differs from the explicit anomaly link count.
-#[implements("FR-278-AC-3")]
+/// Refuses missing stats, a line that is no `key : value`, invalid metric
+/// values, a campaign without an execution, or a unique crash count that differs
+/// from the explicit anomaly link count.
+#[implements("FR-278-AC-3", "FR-278-AC-10")]
 pub fn parse_afl_plus_plus(raw: &str) -> Result<FindingResult, EvidenceError> {
     let document = parse_fuzz_envelope(raw, "afl++")?;
     let mut values = BTreeMap::new();
-    for line in document.output.lines() {
-        let Some((key, value)) = line.split_once(':') else {
+    for (index, line) in document.output.lines().enumerate() {
+        if line.trim().is_empty() {
             continue;
-        };
+        }
+        let (key, value) = line.split_once(':').ok_or_else(|| {
+            refused(
+                "afl++",
+                format!("line {} of fuzzer_stats is no `key : value`", index.saturating_add(1)),
+            )
+        })?;
         if values.insert(key.trim(), value.trim()).is_some() {
             return Err(refused("afl++", format!("fuzzer_stats repeats {key}")));
         }
@@ -288,8 +398,18 @@ pub fn parse_afl_plus_plus(raw: &str) -> Result<FindingResult, EvidenceError> {
     }
     let corpus_count = read_count("corpus_count")?;
     let execs_done = read_count("execs_done")?;
+    if execs_done == 0 {
+        return Err(refused(
+            "afl++",
+            "execs_done is 0 — the target was never executed",
+        ));
+    }
     let edges = read_count("edges_found")?;
-    let findings = document
+    let saved_hangs = values
+        .contains_key("saved_hangs")
+        .then(|| read_count("saved_hangs"))
+        .transpose()?;
+    let mut findings: Vec<Finding> = document
         .anomaly_refs
         .iter()
         .map(|link| {
@@ -298,14 +418,30 @@ pub fn parse_afl_plus_plus(raw: &str) -> Result<FindingResult, EvidenceError> {
             finding
         })
         .collect();
+    if let Some(hangs) = saved_hangs.filter(|hangs| *hangs > 0) {
+        let mut finding = Finding::new("afl-hangs");
+        finding.message = Some(format!("saved_hangs: {hangs}"));
+        findings.push(finding);
+    }
+    let mut execution = vec![
+        metric("saved_crashes", saved_crashes),
+        metric("corpus_count", corpus_count),
+        metric("execs_done", execs_done),
+    ];
+    execution.extend(saved_hangs.map(|hangs| metric("saved_hangs", hangs)));
     let metrics = CampaignMetrics {
         coverage: vec![metric("edges_found", edges)],
-        execution: vec![
-            metric("saved_crashes", saved_crashes),
-            metric("corpus_count", corpus_count),
-            metric("execs_done", execs_done),
-        ],
+        execution,
         corpus: None,
+        unrepresented: saved_hangs
+            .is_none()
+            .then(|| UnrepresentedResult {
+                symbol: "afl++".to_owned(),
+                state: "missing".to_owned(),
+                reason: "fuzzer_stats has no saved_hangs, so hangs are not known".to_owned(),
+            })
+            .into_iter()
+            .collect(),
     };
     Ok(fuzz_result("afl++", document, findings, metrics))
 }
@@ -315,6 +451,8 @@ struct CampaignMetrics {
     coverage: Vec<FuzzMetric>,
     execution: Vec<FuzzMetric>,
     corpus: Option<CorpusReport>,
+    /// What the report says that the record does not carry.
+    unrepresented: Vec<UnrepresentedResult>,
 }
 
 /// A corpus unit count, and its size as the producer wrote it.
@@ -336,7 +474,7 @@ fn fuzz_result(
         ruleset: Some(document.target.clone()),
         rules_evaluated: None,
         evaluated: None,
-        unrepresented: None,
+        unrepresented: (!metrics.unrepresented.is_empty()).then_some(metrics.unrepresented),
         security_test: Some(SecurityTestEvidence::Fuzzing {
             target: document.target,
             harness: document.harness,
@@ -430,6 +568,8 @@ fn parse_libfuzzer_corpus(value: &str) -> Result<CorpusReport, EvidenceError> {
     if let Some(size) = &size {
         let number = size
             .strip_suffix("Kb")
+            .or_else(|| size.strip_suffix("KB"))
+            .or_else(|| size.strip_suffix("MB"))
             .or_else(|| size.strip_suffix("Mb"))
             .or_else(|| size.strip_suffix('b'))
             .or_else(|| size.strip_suffix('B'));

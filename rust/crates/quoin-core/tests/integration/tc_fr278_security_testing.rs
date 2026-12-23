@@ -402,7 +402,7 @@ fn tc_fr278_fuzzer_identity_rejects_wrapper_for_declared_alias() {
         "durationSeconds": 10,
         "corpus": "sha256:corpus-a",
         "anomalyRefs": [],
-        "output": "#1 INITED cov: 1 ft: 2"
+        "output": "#1 INITED cov: 1 ft: 2\n#1 DONE cov: 1 ft: 2"
     });
     let error = rejected(
         &dir,
@@ -426,7 +426,7 @@ fn tc_fr278_omitted_zero_libfuzzer_counter_is_zero() {
         "durationSeconds": 60,
         "corpus": "sha256:corpus-zero",
         "anomalyRefs": [],
-        "output": "#200 INITED cov: 5"
+        "output": "#200 INITED cov: 5\n#200 DONE cov: 5"
     });
     let response = request(&dir, "SUITE-ZERO", "", "libFuzzer 1.0.0", &fuzz.to_string());
     assert_eq!(
@@ -638,4 +638,184 @@ fn tc_fr278_afl_stats_refuse_each_missing_metric() {
     }
     assert!(!dir.path().join("spec/evidence/scans").exists());
     assert!(!dir.path().join("spec/evidence/bindings.json").exists());
+}
+
+/// The logs under `tests/fixtures/evidence/libfuzzer/` are real libFuzzer output
+/// (see the README beside them).
+macro_rules! log {
+    ($name:literal) => {
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../tests/fixtures/evidence/libfuzzer/",
+            $name,
+            ".log"
+        ))
+    };
+}
+
+fn campaign(harness: &str, output: &str, artifacts: &[&str]) -> Value {
+    let links: Vec<Value> = artifacts
+        .iter()
+        .map(|artifact| json!({"artifact": artifact, "anomalyRef": "ix://agent-ix/quoin/spec/anomalies/ANOM-001"}))
+        .collect();
+    json!({
+        "schemaVersion": "fuzzing-evidence-v1",
+        "target": "parser::fuzz_target",
+        "harness": harness,
+        "durationSeconds": 20,
+        "corpus": "sha256:corpus-a",
+        "anomalyRefs": links,
+        "output": output
+    })
+}
+
+/// The path of the first input the log says it saved.
+fn saved(log: &str) -> &str {
+    let line = log
+        .lines()
+        .find(|line| line.contains("Test unit written to "))
+        .unwrap();
+    line.split_once("Test unit written to ").unwrap().1
+}
+
+fn without(log: &str, text: &str) -> String {
+    log.lines()
+        .filter(|line| !line.contains(text))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn refused_log(output: &str) -> String {
+    let dir = repo();
+    let error = rejected(
+        &dir,
+        "SUITE-FUZZ",
+        "libfuzzer",
+        "libFuzzer 1.0.0",
+        &campaign("libfuzzer", output, &[]),
+    );
+    assert!(!dir.path().join("spec/evidence/scans").exists());
+    error
+}
+
+#[trace("FR-278-AC-8")]
+#[test]
+fn tc_fr278_a_failed_libfuzzer_run_is_a_crash_or_is_refused() {
+    for (log, said) in [
+        (log!("crash"), "ERROR: AddressSanitizer"),
+        (log!("panic"), "ERROR: libFuzzer: deadly signal"),
+        (log!("timeout"), "ERROR: libFuzzer: timeout"),
+        (log!("oom"), "ERROR: libFuzzer: out-of-memory"),
+        (log!("leak"), "ERROR: LeakSanitizer"),
+    ] {
+        let error = refused_log(log);
+        assert!(error.contains("do not match anomalyRefs"), "{said}: {error}");
+        let error = refused_log(&without(log, "Test unit written to"));
+        assert!(error.contains(said), "{said}: {error}");
+
+        let artifact = saved(log);
+        let response = request(
+            &repo(),
+            "SUITE-FUZZ",
+            "libfuzzer",
+            "libFuzzer 1.0.0",
+            &campaign("libfuzzer", log, &[artifact]).to_string(),
+        );
+        assert_eq!(response["findings"][0]["path"], artifact, "{said}");
+    }
+    let error = refused_log(log!("crash-at-start"));
+    assert!(error.contains("ERROR: AddressSanitizer"), "{error}");
+
+    // Hand-written after the format of the sanitizers, on a run that ends
+    // regularly.
+    let row = "#8 INITED cov: 3 ft: 7 corp: 2/9b exec/s: 0 rss: 31Mb\n";
+    let end = "#90 DONE cov: 3 ft: 7 corp: 2/9b exec/s: 45 rss: 31Mb\nDone 90 runs in 2 second(s)\n";
+    for (before, after, said) in [
+        ("parse.c:7:12: runtime error: signed integer overflow: 2147483647 + 1 cannot be represented in type 'int'\n", "", "signed integer overflow"),
+        ("WARNING: ThreadSanitizer: data race (pid=7)\nSUMMARY: ThreadSanitizer: data race parse.c:7 in parse\n", "", "data race"),
+        ("", "==7==ERROR: LeakSanitizer: detected memory leaks\nSUMMARY: AddressSanitizer: 8 byte(s) leaked in 1 allocation(s).\n", "detected memory leaks"),
+    ] {
+        let error = refused_log(&format!("{row}{before}{end}{after}"));
+        assert!(error.contains(said), "{said}: {error}");
+    }
+}
+
+#[trace("FR-278-AC-9")]
+#[test]
+fn tc_fr278_a_libfuzzer_run_without_an_end_is_refused() {
+    let clean = log!("clean");
+    let store = |output: &str| {
+        request(
+            &repo(),
+            "SUITE-FUZZ",
+            "libfuzzer",
+            "libFuzzer 1.0.0",
+            &campaign("libfuzzer", output, &[]).to_string(),
+        )
+    };
+    let response = store(clean);
+    assert_eq!(response["findings"], json!([]));
+    assert!(response.get("unrepresented").is_none(), "{response}");
+
+    let cut: String = clean
+        .lines()
+        .take_while(|line| !line.contains("DONE"))
+        .flat_map(|line| [line, "\n"])
+        .collect();
+    assert!(cut.contains("cov:"), "the cut log still has a progress row");
+    let error = refused_log(&cut);
+    assert!(error.contains("run 1 has no end"), "{error}");
+    let error = refused_log(&format!("{clean}{cut}"));
+    assert!(error.contains("run 2 has no end"), "{error}");
+
+    let response = store(log!("interrupted"));
+    assert_eq!(response["findings"], json!([]));
+    let named = response["unrepresented"][0]["reason"].as_str().unwrap();
+    assert!(named.contains("run interrupted; exiting"), "{named}");
+}
+
+/// Hand-written after the format of AFL++ 4.31c.
+#[trace("FR-278-AC-10")]
+#[test]
+fn tc_fr278_afl_hangs_are_a_finding() {
+    let stats = "start_time        : 1797900000\nexecs_done        : 900\ncorpus_count      : 22\nedges_found       : 90\nsaved_crashes     : 0\n";
+    let store = |output: String| {
+        request(
+            &repo(),
+            "SUITE-AFL",
+            "afl++",
+            "afl++ 4.31c",
+            &campaign("afl++", &output, &[]).to_string(),
+        )
+    };
+    let clean = store(format!("{stats}saved_hangs       : 0\n"));
+    assert_eq!(clean["findings"], json!([]));
+    assert!(clean.get("unrepresented").is_none(), "{clean}");
+    assert_eq!(
+        clean["security_test"]["execution_metrics"][3],
+        json!({"name": "saved_hangs", "value": 0})
+    );
+
+    let hung = store(format!("{stats}saved_hangs       : 9\n"));
+    assert_eq!(hung["findings"][0]["ruleId"], "afl-hangs", "{hung}");
+    let message = hung["findings"][0]["message"].as_str().unwrap();
+    assert!(message.contains('9'), "{message}");
+
+    let silent = store(stats.to_owned());
+    assert_eq!(silent["unrepresented"][0]["state"], "missing", "{silent}");
+
+    for (output, said) in [
+        (format!("{stats}saved_hangs"), "line 6"),
+        (format!("{stats}saved_hangs : many"), "saved_hangs"),
+        (stats.replace("900", "0"), "execs_done"),
+    ] {
+        let error = rejected(
+            &repo(),
+            "SUITE-AFL",
+            "afl++",
+            "afl++ 4.31c",
+            &campaign("afl++", &output, &[]),
+        );
+        assert!(error.contains(said), "{said}: {error}");
+    }
 }
