@@ -205,12 +205,7 @@ pub(super) fn project(
     for (index, item) in evidence.iter().enumerate() {
         let repo = format!("{PROJECTED_NAMESPACE}source-{index}");
         let snapshot = item.snapshot;
-        let revision = snapshot.map_or("unavailable", |snapshot| &snapshot.export_id);
-        let observation = snapshot.map(|snapshot| Observation {
-            observed_at: snapshot.effective_at.clone(),
-            fresh_until: snapshot.fresh_until.clone(),
-        });
-        let mut member = member(&repo, revision, item.coverage, observation.into());
+        let mut member = source_member(&repo, item);
         if let Some(snapshot) = snapshot {
             for (index, row) in snapshot.grants.iter().enumerate() {
                 bindings.add(approved, &request.scope, &row.asset)?;
@@ -371,6 +366,18 @@ fn add_grant(
 
 fn generated_address(member: &SnapshotDocuments, id: &str) -> Result<Address, SnapshotError> {
     Address::new(&member.snapshot.repo, id).ok_or(SnapshotError::InvalidProjection)
+}
+
+/// The empty member of a source, dated by the export that was selected.
+fn source_member(repo: &str, item: &SourceEvidence<'_>) -> SnapshotDocuments {
+    let revision = item
+        .snapshot
+        .map_or("unavailable", |snapshot| &snapshot.export_id);
+    let observation = item.snapshot.map(|snapshot| Observation {
+        observed_at: snapshot.effective_at.clone(),
+        fresh_until: snapshot.fresh_until.clone(),
+    });
+    member(repo, revision, item.coverage, observation.into())
 }
 
 fn member(repo: &str, revision: &str, coverage: Coverage, dating: Dating) -> SnapshotDocuments {
