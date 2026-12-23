@@ -99,6 +99,18 @@
       "required": ["schema", "request", "policy", "members", "decisions", "absence", "supporting_paths", "inputs", "gaps", "truncation", "status"],
       "properties": {
         "schema": { "const": "quoin.effective-access/v1" },
+        "observations": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["observed_at", "fresh_until"],
+            "properties": {
+              "observed_at": { "$ref": "entitlement-snapshot-v1.schema.json#/$defs/instant" },
+              "fresh_until": { "$ref": "entitlement-snapshot-v1.schema.json#/$defs/instant" }
+            }
+          }
+        },
         "decisions": {
           "type": "array",
           "items": {

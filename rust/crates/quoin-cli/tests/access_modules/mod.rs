@@ -224,6 +224,10 @@ pub(super) fn strict(roots: &[PathBuf]) {
             .expect("object types")
         {
             let kind = object["name"].as_str().expect("type name").to_owned();
+            // The published control type lists its one relation.
+            if kind == "control" {
+                object["allowed_links"] = json!({ "protects": ["*"] });
+            }
             let Some((members, rules)) = contract(&kind) else {
                 continue;
             };
