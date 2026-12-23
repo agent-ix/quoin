@@ -137,6 +137,45 @@ fn verdict(binding: Binding, runs: &[RunRecord], state: &SourceState) -> (bool, 
     (!counted.bindings.is_empty(), listed)
 }
 
+/// The result names an unread file, and what `cells` say of the test is true of a
+/// namesake in another file only: the row is that of a test that is gone.
+fn beside_a_namesake(
+    [stored, now, elsewhere, unreadable, newest]: [&str; 5],
+    runs: &[RunRecord],
+    state: &SourceState,
+    result: &impl Fn([&str; 5]) -> (usize, String),
+) {
+    let mut runs = runs.to_vec();
+    for entry in runs.iter_mut().flat_map(|run| &mut run.entries) {
+        entry.path = Some("tests/unread.rs".to_owned());
+    }
+    let is_found_before = ["tagged", "untagged"].contains(&stored);
+    let row = |newest| {
+        let elsewhere = if now == "tagged" { "yes" } else { elsewhere };
+        let matters = if is_found_before { "yes" } else { unreadable };
+        result([stored, "gone", elsewhere, matters, newest]).1
+    };
+    let expected = match row(newest).as_str() {
+        "counts" => (true, None),
+        "stays" => (
+            true,
+            Some(row("not failed")).filter(|quiet| quiet != "counts"),
+        ),
+        reason => (false, Some(reason.to_owned())),
+    };
+    let label = format!("{stored}, namesake {now}, {elsewhere}, {unreadable}, {newest}");
+    let by_path = verdict(bound(origin(stored)), &runs, state);
+    assert_eq!(by_path, expected, "{label}");
+    // Without a path the stored file decides.
+    if is_found_before && newest != "no record" {
+        for entry in runs.iter_mut().flat_map(|run| &mut run.entries) {
+            entry.path = None;
+        }
+        let binding = found_in(bound(origin(stored)), &["tests/unread.rs"]);
+        assert_eq!(verdict(binding, &runs, state), expected, "{label}, no path");
+    }
+}
+
 /// Every combination of the table's columns is one row, and the code gives that
 /// row's result. A failed test stays, listed as the row without the failure says.
 #[trace("FR-030-AC-46", "FR-032-AC-34")]
@@ -182,13 +221,7 @@ fn the_rule_gives_the_result_of_the_one_row_that_fits() {
                             reason => (false, Some(reason.to_owned())),
                         };
                         assert_eq!((is_counted, listed), expected, "{cells:?}");
-                        // A file without the id matters for the test last found in it.
-                        if unreadable == "yes" && ["tagged", "untagged"].contains(&stored) {
-                            let state = source(now, elsewhere, false);
-                            let binding = found_in(bound(origin(stored)), &["tests/unread.rs"]);
-                            let by_file = verdict(binding, &runs, &state);
-                            assert_eq!(by_file, expected, "{cells:?} by its file");
-                        }
+                        beside_a_namesake(cells, &runs, &state, &result);
                     }
                 }
             }
@@ -846,6 +879,49 @@ fn a_recording_stores_the_files_in_which_it_found_a_test() {
     assert_eq!(held(&store, SUITE), before);
     record(&mut store, 3, &["other"], &holding(&[], &[]));
     assert!(!stored(&store).contains_key("works"));
+}
+
+/// A namesake in another file does not take the place of a test whose file is unread:
+/// not at a first recording, not for a stored test, and not when the test is left out.
+#[trace("FR-030-AC-46", "FR-030-AC-47", "FR-030-AC-49")]
+#[test]
+fn a_recording_does_not_take_a_namesake_for_a_test_in_an_unread_file() {
+    use SymbolOrigin::{Absent, AbsentCriterionTagged, Tagged};
+    const THERE: &str = "tests/b.rs";
+    let beside = |is_tagged: bool, ids: &[&str]| {
+        let mut state = SourceState::default();
+        if is_tagged {
+            state.add_carrier(ID, THERE, "works");
+        } else {
+            state.add_test(THERE, "works");
+        }
+        state.set_scanned(&[unread(HERE, Some(ids))]);
+        state
+    };
+    for (is_tagged, first) in [(false, Absent), (true, AbsentCriterionTagged)] {
+        let plain = beside(is_tagged, &[]);
+        let mut store = MemoryEvidence::new();
+        let origin = record_in(&mut store, (SUITE, 1), Some(HERE), &plain);
+        assert_eq!(origin, Some(first), "namesake tagged: {is_tagged}");
+        assert_eq!(held(&store, SUITE).1, Vec::<String>::new());
+
+        let mut store = MemoryEvidence::new();
+        let with_id = beside(is_tagged, &[ID]);
+        let origin = record_in(&mut store, (SUITE, 1), Some(HERE), &with_id);
+        assert_eq!(origin, None, "namesake tagged: {is_tagged}");
+
+        for path in [Some(HERE), None] {
+            let mut store = MemoryEvidence::new();
+            let at_first = source("tagged", "no", false);
+            record_in(&mut store, (SUITE, 1), path, &at_first);
+            let before = (Some(Tagged), vec![HERE.to_owned()]);
+            assert_eq!(held(&store, SUITE), before);
+            record(&mut store, 2, &["other"], &plain);
+            assert_eq!(held(&store, SUITE), before, "left out, {path:?}");
+            record_in(&mut store, (SUITE, 3), path, &plain);
+            assert_eq!(held(&store, SUITE), before, "recorded, {path:?}");
+        }
+    }
 }
 
 /// Recording a stored run again leaves the files as they are, also when the store

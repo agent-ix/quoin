@@ -21,6 +21,9 @@ use crate::tc_2512_recorded_failures::Fixture;
 const ID: &str = "FR-001-AC-1";
 const TAGGED: &str = "#[trace(\"FR-001-AC-1\")]\n#[test]\nfn works() {}\n";
 const UNTAGGED: &str = "#[test]\nfn works() {}\n";
+/// `UNTAGGED` and `TAGGED` with a syntax error, so Quire reads no test in them.
+const BROKEN: &str = "#[test]\nfn works() {}\nfn broken( {{{\n";
+const BROKEN_TAGGED: &str = "#[trace(\"FR-001-AC-1\")]\n#[test]\nfn works() {}\nfn broken( {{{\n";
 const RENAMED: &str = "#[trace(\"FR-001-AC-1\")]\n#[test]\nfn renamed() {}\n";
 const TWO: &str = "#[trace(\"FR-001-AC-1\")]\n#[test]\nfn works() {}\n#[trace(\"FR-001-AC-1\")]\n#[test]\nfn other() {}\n";
 const TWO_WITHOUT_WORKS: &str = "#[trace(\"FR-001-AC-1\")]\n#[test]\nfn other() {}\n";
@@ -631,6 +634,127 @@ const STORIES: &[Story] = &[
         ],
         status: "undischarged",
         detail: TEST_REMOVED,
+    },
+    Story {
+        name: "tag removed, tagged namesake, then its file does not parse",
+        steps: &[
+            Source(TAGGED),
+            Twin(TAGGED),
+            PassIn("SUITE-1", 1, "tests/a.rs"),
+            Source(UNTAGGED),
+            Source(BROKEN),
+        ],
+        status: "undischarged",
+        detail: UNREADABLE,
+    },
+    Story {
+        name: "tag removed, tagged namesake, its file did not parse for a while",
+        steps: &[
+            Source(TAGGED),
+            Twin(TAGGED),
+            PassIn("SUITE-1", 1, "tests/a.rs"),
+            Source(BROKEN),
+            Source(UNTAGGED),
+        ],
+        status: "undischarged",
+        detail: TAG_REMOVED,
+    },
+    Story {
+        name: "tagged namesake, its file did not parse and is deleted",
+        steps: &[
+            Source(TAGGED),
+            Twin(TAGGED),
+            PassIn("SUITE-1", 1, "tests/a.rs"),
+            Source(BROKEN),
+            Delete,
+        ],
+        status: "bound",
+        detail: BOUND,
+    },
+    Story {
+        name: "tag kept, untagged namesake, then its file does not parse",
+        steps: &[
+            Source(TAGGED),
+            Twin(UNTAGGED),
+            PassIn("SUITE-1", 1, "tests/a.rs"),
+            Source(BROKEN_TAGGED),
+        ],
+        status: "undischarged",
+        detail: UNREADABLE,
+    },
+    Story {
+        name: "untagged namesake, its file does not parse, the suite is recorded without it",
+        steps: &[
+            Source(TAGGED),
+            Twin(UNTAGGED),
+            PassIn("SUITE-1", 1, "tests/a.rs"),
+            Source(BROKEN),
+            RecordBare(2, UNRELATED),
+        ],
+        status: "undischarged",
+        detail: UNREADABLE,
+    },
+    Story {
+        name: "no file in the results, a tagged namesake comes later, its file does not parse",
+        steps: &[
+            Source(TAGGED),
+            Record(1, PASS),
+            Twin(TAGGED),
+            Source(BROKEN),
+        ],
+        status: "undischarged",
+        detail: UNREADABLE,
+    },
+    Story {
+        name: "no file in the results, two files hold the test, one does not parse",
+        steps: &[
+            Source(TAGGED),
+            Twin(TAGGED),
+            Record(1, PASS),
+            Source(BROKEN),
+        ],
+        status: "bound",
+        detail: BOUND,
+    },
+    Story {
+        name: "first recorded while its file does not parse, untagged namesake",
+        steps: &[
+            Source(BROKEN),
+            Twin(UNTAGGED),
+            PassIn("SUITE-1", 1, "tests/a.rs"),
+        ],
+        status: "bound",
+        detail: BOUND,
+    },
+    Story {
+        name: "first recorded while its file does not parse, tagged namesake",
+        steps: &[
+            Source(BROKEN),
+            Twin(TAGGED),
+            PassIn("SUITE-1", 1, "tests/a.rs"),
+        ],
+        status: "bound",
+        detail: BOUND,
+    },
+    Story {
+        name: "first recorded while its file with the tag does not parse, untagged namesake",
+        steps: &[
+            Source(BROKEN_TAGGED),
+            Twin(UNTAGGED),
+            PassIn("SUITE-1", 1, "tests/a.rs"),
+        ],
+        status: "undischarged",
+        detail: UNREADABLE,
+    },
+    Story {
+        name: "first recorded while its file with the tag does not parse, tagged namesake",
+        steps: &[
+            Source(BROKEN_TAGGED),
+            Twin(TAGGED),
+            PassIn("SUITE-1", 1, "tests/a.rs"),
+        ],
+        status: "undischarged",
+        detail: UNREADABLE,
     },
     Story {
         name: "generated name, skipped in each run",

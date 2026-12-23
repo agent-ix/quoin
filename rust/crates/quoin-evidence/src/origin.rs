@@ -60,6 +60,8 @@ enum Now {
     Tagged,
     Untagged,
     Gone,
+    /// Not found, and a file of the test is unread.
+    Hidden,
     /// Nothing carries the tag, and the source state lists no untagged test.
     NotTagged,
 }
@@ -125,26 +127,45 @@ impl SourceState {
         self.is_walked && !is_partial(criterion) && !is_partial(EVERY)
     }
 
-    /// The unread files that may hold the criterion's tag, or a test that was last
-    /// found in `files`, for a reader.
-    fn unread_files(&self, criterion: &str, files: &BTreeSet<String>) -> String {
+    /// The unread files that may hold the criterion's tag, or the test whose files
+    /// are `own`, for a reader.
+    fn unread_files<'a>(&'a self, criterion: &str, own: impl Iterator<Item = &'a str>) -> String {
         let tags = [criterion, EVERY].map(|key| self.partial.get(key));
-        let tags = tags.into_iter().flatten().flatten();
-        let all: BTreeSet<&String> = tags.chain(self.unread.intersection(files)).collect();
-        first_files(all.into_iter().map(String::as_str))
+        let tags = tags.into_iter().flatten().flatten().map(String::as_str);
+        let own = own.filter(|file| self.unread.contains(*file));
+        let all: BTreeSet<&str> = tags.chain(own).collect();
+        first_files(all.into_iter())
     }
 
-    /// Where `test` is now, given the files its results name.
+    /// Where `test` is now, given the files its results name and those the store
+    /// holds for it.
     ///
-    /// The file decides only while it still holds the test. Otherwise the name
-    /// does, so a test that moved with its name and tag is the same test.
-    fn locate(&self, criterion: &str, test: &str, paths: Option<&BTreeSet<&str>>) -> Now {
+    /// The file decides only while it still holds the test or is unread. Otherwise
+    /// the name does, so a test that moved with its name and tag is the same test.
+    #[implements("FR-030-AC-46")]
+    fn locate(
+        &self,
+        criterion: &str,
+        test: &str,
+        paths: Option<&BTreeSet<&str>>,
+        stored: &BTreeSet<String>,
+    ) -> Now {
         let named = |places: &Places, exact: bool| {
             places.get(test).is_some_and(|files| {
                 !exact || paths.is_some_and(|paths| paths.iter().any(|path| files.contains(*path)))
             })
         };
         let exact = named(&self.tests, true);
+        let is_stored_unread = !stored.is_disjoint(&self.unread);
+        let is_hidden = if let Some(paths) = paths {
+            !exact && paths.iter().any(|path| self.unread.contains(*path))
+        } else {
+            let held = self.tests.get(test);
+            is_stored_unread && held.is_none_or(|held| held.is_disjoint(stored))
+        };
+        if is_hidden {
+            return Now::Hidden;
+        }
         let carriers = self.carriers.get(criterion);
         if carriers.is_some_and(|carriers| named(carriers, exact)) {
             Now::Tagged
@@ -152,6 +173,8 @@ impl SourceState {
             Now::NotTagged
         } else if named(&self.tests, exact) {
             Now::Untagged
+        } else if is_stored_unread {
+            Now::Hidden
         } else {
             Now::Gone
         }
@@ -175,24 +198,26 @@ impl SourceState {
         use SymbolOrigin::{Absent, AbsentCriterionTagged, Lost, LostTagged, Tagged, Untagged};
         let results = entries.iter().filter(|entry| entry.symbol == *test);
         let paths = paths_of(results);
-        let now = self.locate(criterion, test.as_str(), paths.as_ref());
         let StoredTest { origin, files } = before;
+        let now = self.locate(criterion, test.as_str(), paths.as_ref(), &files);
         if is_replay {
             let origin = origin.or((now == Now::Tagged).then_some(Tagged));
             return StoredTest { origin, files };
         }
-        let is_unread = !files.is_disjoint(&self.unread);
         let origin = match (now, origin) {
             (Now::Tagged, _) | (Now::Untagged, Some(Tagged | LostTagged)) => Some(Tagged),
             (Now::Untagged, _) => Some(Untagged),
-            (Now::NotTagged, _) => origin,
-            (Now::Gone, _) if is_unread || !self.is_complete(criterion) => origin,
-            (Now::Gone, Some(Tagged | LostTagged)) => Some(LostTagged),
-            (Now::Gone, Some(Untagged | Lost)) => Some(Lost),
-            (Now::Gone, _) if self.carriers.contains_key(criterion) => Some(AbsentCriterionTagged),
-            (Now::Gone, _) => Some(Absent),
+            (Now::NotTagged, _) | (Now::Hidden, Some(Tagged | Untagged)) => origin,
+            _ if !self.is_complete(criterion) => origin,
+            (_, Some(Tagged | LostTagged)) => Some(LostTagged),
+            (_, Some(Untagged | Lost)) => Some(Lost),
+            _ if self.carriers.contains_key(criterion) => Some(AbsentCriterionTagged),
+            _ => Some(Absent),
         };
         let mut held = self.tests.get(test.as_str()).cloned().unwrap_or_default();
+        if now == Now::Hidden {
+            held.clear();
+        }
         let is_named = |file: &String| paths.iter().any(|it| it.contains(file.as_str()));
         if held.iter().any(is_named) {
             held.retain(is_named);
@@ -246,15 +271,13 @@ impl SourceState {
         before
     }
 
-    /// Why a test does not count, or `None` when it does. `files` are those in which
-    /// the last recording found it.
+    /// Why a test does not count, or `None` when it does.
     #[implements("FR-030-AC-46")]
     fn unbacked(
         &self,
         criterion: &str,
         origin: Option<SymbolOrigin>,
         now: Now,
-        files: &BTreeSet<String>,
     ) -> Option<UnbackedReason> {
         use SymbolOrigin::{Absent, AbsentCriterionTagged, Lost, LostTagged, Tagged, Untagged};
         match (origin, now) {
@@ -266,10 +289,10 @@ impl SourceState {
             (Some(Tagged), Now::Untagged | Now::NotTagged) => Some(UnbackedReason::TagRemoved),
             (Some(AbsentCriterionTagged), _) if self.carriers.contains_key(criterion) => None,
             (None, Now::Untagged) => Some(UnbackedReason::OriginNotRecorded),
-            (_, Now::Untagged | Now::Gone) if self.is_walked && !self.is_complete(criterion) => {
-                Some(UnbackedReason::SourceUnreadable)
-            }
-            (Some(Tagged | Untagged), Now::Gone) if !files.is_disjoint(&self.unread) => {
+            (Some(Tagged | Untagged), Now::Hidden) => Some(UnbackedReason::SourceUnreadable),
+            (_, Now::Untagged | Now::Gone | Now::Hidden)
+                if self.is_walked && !self.is_complete(criterion) =>
+            {
                 Some(UnbackedReason::SourceUnreadable)
             }
             (Some(Tagged | Untagged), Now::Gone) => Some(UnbackedReason::TestRemoved),
@@ -343,16 +366,18 @@ pub(crate) fn count_keeping(
         binding.symbols.retain(|symbol| {
             let results = results.get(symbol).map_or(&[][..], Vec::as_slice);
             let paths = paths_of(results.iter().copied());
-            let now = source.locate(criterion, symbol.as_str(), paths.as_ref());
-            let origin = origins.get(symbol).copied();
             let files = files.get(symbol).unwrap_or(&no_file);
-            let Some(reason) = source.unbacked(criterion, origin, now, files) else {
+            let now = source.locate(criterion, symbol.as_str(), paths.as_ref(), files);
+            let origin = origins.get(symbol).copied();
+            let Some(reason) = source.unbacked(criterion, origin, now) else {
                 return true;
             };
             let outcomes: Vec<Outcome> = results.iter().map(|entry| entry.outcome).collect();
             let failed = outcomes.contains(&Outcome::Fail) || outcomes.contains(&Outcome::Error);
             let is_unread = reason == UnbackedReason::SourceUnreadable;
-            let unread = is_unread.then(|| source.unread_files(criterion, files));
+            let own = files.iter().map(String::as_str);
+            let own = own.chain(paths.iter().flatten().copied());
+            let unread = is_unread.then(|| source.unread_files(criterion, own));
             let unread = unread.unwrap_or_default();
             let test = UnbackedTest {
                 obligation: criterion.to_owned(),
