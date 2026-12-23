@@ -102,7 +102,11 @@ ends a line too. Then each line is one of these:
   - a failing verdict at the start, followed by text that is no number;
   - `<text> <failing verdict>` at the end, and a failing verdict that is the whole line. In lower case only `failed`
     and `not ok` count here, because a line such as `stops on error` states no result. After a number, `no`, `not`,
-    `never`, `none` or `nothing` it is no such line, and in `0 rules failed` the count decides;
+    `never`, `none` or `nothing` it is no such line, and in `0 rules failed` the count decides. `no` or `none` also
+    takes back a verdict further on in the same clause, with no comma, colon or semicolon between and at most three
+    words before the verdict, a number not counted: `No rules failed` and `none of the 12 rules failed` state no
+    failure, `no cycles, layering failed` states one. This holds for a count of what `failed`, is `failing`, `broken`,
+    `violated` or `not ok` too;
   - `error <rule>: <text>` (dependency-cruiser);
   - `<name>: ` and directly after it `fail`, `fails`, `failed`, `failing`, `failure`, `error`, `broken`, `violated` or
     `violation` in any case, with any text behind it but a count of zero;
@@ -188,7 +192,7 @@ behind a dynamic expression.
 | FR-036-AC-9 | A scan recorded under any tool the adapter claims, with or without `--adapter audit-script`, is accepted and written as a scan. | Test |
 | FR-036-AC-10 | A failing line whose name holds a space or `/`, one with a leading list mark, one with colour codes and one that says `FAILED` or `not ok` each become the same finding as the plain `FAIL` line. A line in one of the stated forms of a failure without a name, such as `layering: 2 violations`, `3 new boundary violations`, `2 rules violated`, `layering: 3 violations (expected 0)`, `layering failed`, `layering: failed because core imports cli`, `5 checks, 1 FAILED` or `bash: audits/x.sh: No such file or directory`, becomes a finding `unclassified` with the line as its message, and so does a line that starts with a passing result and states a failure after it. | Test |
 | FR-036-AC-11 | Output whose last line breaks off inside a verdict, at any letter of `OK`, `FAIL`, `FAILED`, `FAILURE`, `ERROR` or `BROKEN`, or after `NOT`, is refused with the number of that line. | Test |
-| FR-036-AC-12 | Every other line with a letter or digit, such as `Error count: 0`, `0 of 12 failed`, `2 violations allowed`, `3 violations (max 5)`, `scanning: error.rs` or `make[1]: Entering directory '/work'`, is a note of the record with its number and text, and so is a passing line that says more than that, such as `deps: OK (2 violations allowed)`. A rule whose name holds a word for a failure, such as `error handling: OK`, passes. The first 20 and each line with a word for a failure are shown, the others are counted with the number of the first of them. The captured output of a correct run, with details below its results, is recorded without a finding. | Test |
+| FR-036-AC-12 | Every other line with a letter or digit, such as `Error count: 0`, `0 of 12 failed`, `2 violations allowed`, `3 violations (max 5)`, `scanning: error.rs` or `make[1]: Entering directory '/work'`, is a note of the record with its number and text, and so is a passing line that says more than that, such as `deps: OK (2 violations allowed)`. A rule whose name holds a word for a failure, such as `error handling: OK`, passes. So is a line that denies the failure in the same clause, such as `none of the 12 rules failed`. The first 20 and each line with a word for a failure are shown, the others are counted with the number of the first of them. The captured output of a correct run, with details below its results, is recorded without a finding. | Test |
 
 ## Constraints
 
