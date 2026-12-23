@@ -94,7 +94,7 @@ pub(crate) fn lag_diagnostics_or_warning(
     check.unwrap_or_else(|detail| vec![unchecked(&detail)])
 }
 
-#[implements("FR-212-AC-1", "FR-212-AC-14")]
+#[implements("FR-212-AC-1", "FR-212-AC-14", "FR-212-AC-15")]
 fn lag_warnings(
     manifest: &quoin_modules::MarketplaceManifest,
     registry: &quoin_modules::ModuleRegistry,
@@ -117,16 +117,29 @@ fn lag_warnings(
                     "is at {installed}, not at the pinned release {}",
                     lag.pinned_ref
                 ),
+                quoin_modules::LagKind::CommitPin => format!(
+                    "is at {installed}, and this CLI's default is the unreleased commit {}",
+                    lag.pinned_ref
+                ),
+            };
+            let repair = match lag.kind {
+                quoin_modules::LagKind::Older | quoin_modules::LagKind::Incomparable => {
+                    format!(
+                        "run {} to install the pinned release",
+                        module_command("ensure-defaults")
+                    )
+                }
+                quoin_modules::LagKind::CommitPin => format!(
+                    "Quoin cannot tell whether you chose this install, so it stays; run `{} && {}` to move it to the default",
+                    module_command(&format!("remove {}", lag.name)).trim_matches('`'),
+                    module_command("ensure-defaults").trim_matches('`')
+                ),
             };
             quoin_core::protocol::Diagnostic {
                 code: quoin_modules::ModulesErrorCode::ModuleLagsPin
                     .as_str()
                     .to_owned(),
-                message: format!(
-                    "installed module {} {state}; run {} to install the pinned release",
-                    lag.name,
-                    module_command("ensure-defaults")
-                ),
+                message: format!("installed module {} {state}; {repair}", lag.name),
                 context: std::collections::BTreeMap::from([
                     ("module".to_owned(), lag.name.to_string()),
                     ("installed".to_owned(), installed),
@@ -362,7 +375,7 @@ fn remove(arguments: &ArgMatches) -> Result<Response, String> {
     render(response, |_| Ok(format!("removed {name}")))
 }
 
-#[implements("FR-212-AC-8")]
+#[implements("FR-212-AC-8", "FR-212-AC-15")]
 fn ensure_defaults() -> Result<Response, String> {
     let mut ensured = invoke(
         "modules.ensure_defaults",
@@ -386,6 +399,9 @@ fn ensure_defaults() -> Result<Response, String> {
         Outcome::Ok
     };
     ensured.diagnostics.extend(listed.diagnostics);
+    ensured
+        .diagnostics
+        .extend(lag_diagnostics_or_warning(lag_diagnostics()));
     Ok(Response {
         payload: serde_json::json!({ "rendered": rendered }),
         diagnostics: ensured.diagnostics,
@@ -594,6 +610,38 @@ mod tests {
                 entry.name
             );
         }
+    }
+
+    #[trace("FR-212-AC-15")]
+    #[test]
+    fn a_module_at_another_ref_than_its_commit_pin_gets_the_command_that_moves_it() {
+        let commit = "a".repeat(40);
+        let manifest = quoin_modules::MarketplaceManifest::from_yaml(&format!(
+            "schemaVersion: 1\nentries:\n  - name: process\n    source: {{ type: github, repo: o/r, ref: {commit} }}\n"
+        ))
+        .unwrap();
+        let registry = serde_json::from_value(serde_json::json!({
+            "schemaVersion": 1,
+            "plugins": [{
+                "name": "process", "source": { "type": "github", "repo": "o/r", "ref": "v0.45.0" },
+                "ref": "v0.45.0", "resolvedPath": "/c", "targetPath": "/t",
+                "installedAt": "2026-01-01T00:00:00Z",
+            }],
+        }))
+        .unwrap();
+        let diagnostics = super::lag_warnings(&manifest, &registry);
+        let [diagnostic] = diagnostics.as_slice() else {
+            panic!("expected one diagnostic, got {diagnostics:?}");
+        };
+        assert_eq!(diagnostic.code, "QM032_MODULE_LAGS_PIN");
+        for part in [
+            "installed module process is at v0.45.0",
+            commit.as_str(),
+            "`quoin module remove process && quoin module ensure-defaults`",
+        ] {
+            assert!(diagnostic.message.contains(part), "{}", diagnostic.message);
+        }
+        assert!(!diagnostic.message.contains('\n'));
     }
 
     #[trace("FR-212-AC-7")]

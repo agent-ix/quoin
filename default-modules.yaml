@@ -40,7 +40,8 @@ entries:
       type: git-subdir
       url: agent-ix/spec-artifacts-process
       path: spec_artifacts_process
-      ref: v0.45.0
+      # The C and C++ `implements` forms are in no release yet; the next one replaces this.
+      ref: "9c064703441e72d35296d0d398a2f083411743c3"
 
   - name: spec-objects-business
     defaultEnabled: true
