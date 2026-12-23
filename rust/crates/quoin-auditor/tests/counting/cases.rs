@@ -1313,12 +1313,12 @@ fn suites_and_names() -> Vec<Case> {
         ),
         case(
             "a result without a path whose name is tagged in two files",
-            "FR-030-AC-18: joined to none",
+            "FR-030-AC-57: an ambiguous pass that no recording bound is listed",
             vec![
                 source(vec![file(A, &[(T, &[C1])]), file(B, &[(T, &[C1])])]),
                 run(S1, 1, vec![pass(T)]),
             ],
-            vec![want(C1, Undischarged)],
+            vec![want(C1, NotEvaluated).out(S1, T, SeveralTests)],
         ),
         case(
             "the same with a trace id",
@@ -1560,14 +1560,14 @@ fn namesakes() -> Vec<Case> {
         ),
         case(
             "the result names an unread file and the stored file holds the test",
-            "a result of another file",
+            "FR-030-AC-58: not evaluated and names the unread file",
             vec![
                 tagged(),
                 run(S1, 1, vec![pass(T).at(A)]),
                 source(vec![file(A, &[(T, &[C1])]), unread(B, &[])]),
                 run(S1, 2, vec![skip(T).at(B)]),
             ],
-            vacuous(),
+            vec![want(C1, NotEvaluated).out(S1, T, SourceUnreadable)],
         ),
         case(
             "the stored file is unread and the result names another without the test",
@@ -1604,18 +1604,18 @@ fn results_without_a_file() -> Vec<Case> {
     vec![
         case(
             "the name in two files, the first one tagged, binds nothing",
-            "OQ-6: 'recording binds nothing by it'",
+            "FR-030-AC-57: an ambiguous pass that no recording bound is listed",
             vec![one_tagged(), run(S1, 1, vec![pass(T)])],
-            vec![want(C1, Undischarged)],
+            vec![want(C1, NotEvaluated).out(S1, T, SeveralTests)],
         ),
         case(
             "the name in two files, the second one tagged, binds nothing",
-            "OQ-6: 'recording binds nothing by it'",
+            "FR-030-AC-57: an ambiguous pass that no recording bound is listed",
             vec![
                 source(vec![file(A, &[(T, &[])]), file(B, &[(T, &[C1])])]),
                 run(S1, 1, vec![pass(T)]),
             ],
-            vec![want(C1, Undischarged)],
+            vec![want(C1, NotEvaluated).out(S1, T, SeveralTests)],
         ),
         case(
             "an ambiguous pass of a bound test",
@@ -1631,9 +1631,9 @@ fn results_without_a_file() -> Vec<Case> {
         ),
         case(
             "an ambiguous failure",
-            "'unless an ambiguous result failed (stale-evidence)'",
+            "'an ambiguous one failed: listed with the reason several-tests'",
             both_ran(one_tagged(), vec![pass(T), fail(T)]),
-            vec![want(C1, Stale(Cause::FailedRun)).counts(S1, T)],
+            vec![want(C1, Stale(Cause::FailedRun)).kept(S1, T, SeveralTests)],
         ),
         case(
             "only ambiguous skips",
@@ -1649,9 +1649,9 @@ fn results_without_a_file() -> Vec<Case> {
         ),
         case(
             "G1: the test's own pass beside an ambiguous failure",
-            "stale-evidence",
+            "'an ambiguous one failed: listed with the reason several-tests'",
             both_ran(one_tagged(), vec![pass(T).at(A), fail(T)]),
-            vec![want(C1, Stale(Cause::FailedRun)).counts(S1, T)],
+            vec![want(C1, Stale(Cause::FailedRun)).kept(S1, T, SeveralTests)],
         ),
         case(
             "G1: the test's own pass beside an ambiguous skip",
@@ -1661,9 +1661,20 @@ fn results_without_a_file() -> Vec<Case> {
         ),
         case(
             "G1: the test's own skip beside an ambiguous pass",
-            "the own result decides",
+            "'an ambiguous one passed: not evaluated'",
             both_ran(one_tagged(), vec![pass(T), skip(T).at(A)]),
-            vec![want(C1, Vacuous).counts(S1, T)],
+            vec![want(C1, NotEvaluated).out(S1, T, SeveralTests)],
+        ),
+        case(
+            "an ambiguous pass of a name that was nowhere, after the source has the test",
+            "FR-030-AC-57: 'the recording stores ? for each ambiguous result', so it stays so",
+            vec![
+                source(vec![file(A, &[(U, &[C1])])]),
+                run(S1, 1, vec![pass(T).names(C1)]),
+                run(S1, 2, vec![pass(T), skip(T).names(C1)]),
+                source(vec![file(A, &[(U, &[C1]), (T, &[C1])])]),
+            ],
+            several(),
         ),
         case(
             "a name that is nowhere passes and is skipped",
@@ -1686,21 +1697,21 @@ fn results_without_a_file() -> Vec<Case> {
         ),
         case(
             "H2: an unread file without an id holds the name too",
-            "a possible namesake, so recording binds nothing by the name",
+            "FR-030-AC-57: an ambiguous pass that no recording bound is listed",
             vec![
                 source(vec![file(A, &[(T, &[C1])]), unread_with(B, T)]),
                 run(S1, 1, vec![pass(T)]),
             ],
-            vec![want(C1, Undischarged)],
+            vec![want(C1, NotEvaluated).out(S1, T, SeveralTests)],
         ),
         case(
             "H2: the bytes of another file cannot be had",
-            "a possible namesake, so recording binds nothing by the name",
+            "FR-030-AC-57: an ambiguous pass that no recording bound is listed",
             vec![
                 source(vec![file(A, &[(T, &[C1])]), opaque(B)]),
                 run(S1, 1, vec![pass(T)]),
             ],
-            vec![want(C1, Undischarged)],
+            vec![want(C1, NotEvaluated).out(S1, T, SeveralTests)],
         ),
         case(
             "an unread file holds neither the id nor the name",
@@ -1713,12 +1724,12 @@ fn results_without_a_file() -> Vec<Case> {
         ),
         case(
             "an unread file holds the id, and the result has no file",
-            "'recording does not join by name alone'",
+            "FR-030-AC-62: 'an unread file without the name changes nothing'",
             vec![
                 source(vec![file(A, &[(T, &[C1])]), unread(B, &[C1])]),
                 run(S1, 1, vec![pass(T)]),
             ],
-            vec![want(C1, Undischarged)],
+            vec![want(C1, Healthy).counts(S1, T)],
         ),
         case(
             "the same for a test that was bound earlier",

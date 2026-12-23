@@ -24,6 +24,10 @@ pub(crate) enum Open {
     /// Whether garbage collection deleted the run that is recorded again. Only the
     /// names of the runs that it must keep are given (FR-030-AC-53 to AC-56).
     CollectedRun,
+    /// Whether a pass that no recording bound, and that names a read file without
+    /// the test, is ambiguous for a test of the name in another file. The lines
+    /// that choose the files speak of a bound test only.
+    UnboundInAnotherFile,
     /// OQ-4: whether another suite's test of that name is the same test.
     WhichNamesake,
 }
@@ -1079,12 +1083,16 @@ impl Model {
         };
         // "The file that its result names, if that file holds the test, and
         // otherwise every file that holds a test of that name."
-        let mut files = named.clone();
-        let failed = results.own.iter().filter(|entry| entry.outcome.failed());
-        files.extend(failed.filter_map(|entry| entry.path.clone()));
-        files.retain(|path| self.is_held_by(test, path));
-        if files.is_empty() {
-            files = self.holders(test);
+        // Taken for each result by itself.
+        let mut files = BTreeSet::new();
+        for entry in &results.own {
+            let held = entry.path.iter().filter(|path| self.is_held_by(test, path));
+            let held: BTreeSet<_> = held.cloned().collect();
+            if !held.is_empty() {
+                files.extend(held);
+            } else if entry.outcome == Outcome::Pass {
+                files.extend(self.holders(test));
+            }
         }
         Ok(Stored {
             origin: Some(found),
@@ -1228,7 +1236,7 @@ impl Model {
                 }
             }
         }
-        unbacked.extend(self.unbound_and_undecided());
+        unbacked.extend(self.unbound_and_undecided()?);
         let mut verdicts = BTreeMap::new();
         for criterion in &self.criteria {
             let verdict = self.verdict(criterion, &counted, &unbacked);
@@ -1244,7 +1252,7 @@ impl Model {
 
     /// "A passing result that is ambiguous for a criterion and that no recording
     /// bound is listed in the same way" (FR-030-AC-57).
-    fn unbound_and_undecided(&self) -> BTreeSet<Unbacked> {
+    fn unbound_and_undecided(&self) -> Result<BTreeSet<Unbacked>, Open> {
         let suites: BTreeSet<_> = self.runs.iter().map(|run| run.suite.as_str()).collect();
         let mut found = BTreeSet::new();
         for run in suites.into_iter().filter_map(|suite| self.newest(suite)) {
@@ -1261,6 +1269,12 @@ impl Model {
                     }
                     let results = self.results_of(run, criterion, test, &BTreeSet::new());
                     if results.is_undecided() {
+                        let mut passes = results.ambiguous.iter();
+                        if passes.all(|entry| {
+                            matches!(self.place(entry.path.as_ref(), test), Place::File(_))
+                        }) {
+                            return Err(Open::UnboundInAnotherFile);
+                        }
                         found.insert(Unbacked {
                             criterion: criterion.id.clone(),
                             suite: run.suite.clone(),
@@ -1272,7 +1286,7 @@ impl Model {
                 }
             }
         }
-        found
+        Ok(found)
     }
 
     fn verdict(
