@@ -247,7 +247,7 @@ fn a_doubtful_pass_is_listed_first_and_no_other_warning_hides_it() {
     ));
     // One doubtful pass, then ten and a closing line of each other kind.
     assert_eq!(listed.len(), 1 + 11 + 11, "{listed:?}");
-    let first = listed.first().map(String::as_str).unwrap_or_default();
+    let first = listed.first().map_or("", String::as_str);
     assert!(
         first.contains("the case \"t\" is recorded as passed"),
         "{first}"
