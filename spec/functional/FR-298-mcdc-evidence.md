@@ -47,13 +47,16 @@ justifies it), `reason` and `date` (`YYYY-MM-DD`).
 Each of these SHALL refuse the recording, and nothing is written:
 
 - an input that is not an llvm-cov JSON export of a known format version;
-- an export without one MC/DC record, such as one of a program built without `-fcoverage-mcdc`;
+- an export without one MC/DC record. llvm-cov writes none for a decision of one condition, so a program with only
+  such decisions built with `-fcoverage-mcdc` cannot be told from one built without it, and the message says so;
 - a partial export: a file or the totals count more MC/DC conditions than the records hold, such as an export
   made with `--summary-only`;
 - a compound condition that the export counts as separate branches and holds no MC/DC record for, such as a file
   of the same program that was built without `-fcoverage-mcdc`. Two branches are one compound condition when only
   comments, parentheses, `!` and one of `&&`, `||`, `and`, `or` stand between them, or only one name that is no
-  keyword, which is a macro that stands for an operator;
+  keyword, which is a macro that stands for an operator. A condition that a macro writes stands, for this, where the
+  macro is used, with its arguments (the expansion regions of the export), so that conditions of two macro uses are
+  compared as those written in place;
 - a file of a decision or branch that is outside `--repo`;
 - results without a time of writing (standard input);
 - a source file of the export that Quoin cannot state (FR-296), such as one changed after the export was written;
@@ -113,13 +116,13 @@ The command exits 0 only when the scan is current, each listed requirement is `c
 | ID | Criteria | Verification |
 |----|----------|--------------|
 | FR-298-AC-1 | A real `llvm-cov export` with MC/DC is read into one decision per record with the covered flag of each condition, and recorded as a scan with the test run and the Git object of each source file. | Test |
-| FR-298-AC-2 | An export without MC/DC records, a `--summary-only` export, an export of a program of which one file was built without `-fcoverage-mcdc` (also with a comment or a macro operator in the compound condition), and an input that is no llvm-cov export are refused, and nothing is written. | Test |
+| FR-298-AC-2 | An export without MC/DC records, a `--summary-only` export, an export of a program of which one file was built without `-fcoverage-mcdc` (also with a comment, a macro operator or macro operands in the compound condition), and an input that is no llvm-cov export are refused, and nothing is written. | Test |
 | FR-298-AC-3 | A recording is refused without `--test-run`, with a run that does not exist, with a run of another version of a source file, and after a source file changed since the export was written. | Test |
 | FR-298-AC-4 | Each uncovered condition is an open finding, and an excepted one a closed finding. An exception without a name, a reason or a date is refused. One for another object of the file, or for a covered condition, does not apply and is named in the notes. | Test |
 | FR-298-AC-5 | The report shows each decision with its covered, uncovered and excepted conditions and links it to the requirement that marks its function; an excepted condition shows name, reason and date. | Test |
 | FR-298-AC-6 | The report states `missing-data` for a marked file that is not in the export and for marked code without a reported decision, and after a source file of the export or of the test run changed or was added it shows no condition as covered. It exits 1 in each of these cases. | Test |
 | FR-298-AC-7 | A one-condition decision is reported beside the compound ones, uncovered unless it was true and false; a constant and a `case` are not reported. | Test |
-| FR-298-AC-8 | Real exports of LLVM 18, 19 and 20 (format 2) are read as those of format 3, with a decision that a macro writes. | Test |
+| FR-298-AC-8 | Real exports of LLVM 18, 19 and 20 (format 2) are read as those of format 3, with a decision that a macro writes and one whose conditions macros write. | Test |
 
 ## Dependencies
 
