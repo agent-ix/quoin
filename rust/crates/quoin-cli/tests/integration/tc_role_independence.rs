@@ -994,6 +994,131 @@ fn tc_2993_014_a_sentence_with_a_pipe_leaves_the_report() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// A section after Roles with one table.
+fn roster(title: &str, header: &str, rows: &str) -> String {
+    let rule = "| --- ".repeat(header.matches('|').count() - 1);
+    table(title, &format!("{header}\n{rule}|\n{rows}\n"))
+}
+
+#[trace("FR-299-AC-10")]
+#[test]
+fn tc_2993_020_a_role_in_a_table_with_other_headers_gives_no_report() {
+    let team = |row: &str| roster("## Team", "| Name | Role |", row);
+    let mut cases = vec![
+        (
+            "a team table",
+            team("| ver | implementer |"),
+            "ver",
+            "implementer",
+        ),
+        (
+            "additional roles",
+            roster(
+                "## Additional roles",
+                "| Component | Role | Name | Sign-off |",
+                "| brake | implementer | ver | none |",
+            ),
+            "ver",
+            "implementer",
+        ),
+        (
+            "a stand-in table",
+            roster(
+                "## Stand-ins",
+                "| Name | Role | From | To |",
+                "| ver | implementer | May | June |",
+            ),
+            "ver",
+            "implementer",
+        ),
+        (
+            "an item for which the person has no such role",
+            roster(
+                "## Team",
+                "| Part | Name | Role |",
+                "| door | des | implementer |",
+            ),
+            "des",
+            "implementer",
+        ),
+    ];
+    for (name, cell) in [
+        ("a comma", "verifier, implementer"),
+        ("a semicolon", "verifier; implementer"),
+        ("a slash", "verifier/implementer"),
+        ("an ampersand", "verifier & implementer"),
+        ("a line break", "verifier<br>implementer"),
+        ("the word and", "Verifier and Implementers"),
+    ] {
+        let row = format!("| ver | {cell} |");
+        cases.push((name, team(&row), "ver", "implementer"));
+    }
+    cases.push((
+        "an identity",
+        team("| **ver@example.org** | implementer |"),
+        "ver",
+        "implementer",
+    ));
+    let wrong: Vec<String> = cases
+        .into_iter()
+        .filter_map(|(name, after, person, role)| {
+            let project = placed("", "", &after);
+            rewrite(
+                &project,
+                ROLES_FILE,
+                "| brake | SIL 4 |\n",
+                "| brake | SIL 4 |\n| door | SIL 4 |\n",
+            );
+            let content = fs::read_to_string(project.dir.path().join(ROLES_FILE)).unwrap();
+            let line = content.lines().count();
+            let output = project.run(&["--strict"]);
+            let error = text(&output.stderr);
+            let expected = format!(":{line}: a table gives `{person}` the role `{role}`");
+            let is_right = output.status.code() == Some(2)
+                && output.stdout.is_empty()
+                && error.contains(&expected);
+            (!is_right).then(|| format!("{name}: {:?} {error}", output.status.code()))
+        })
+        .collect();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[trace("FR-299-AC-12")]
+#[test]
+fn tc_2993_021_a_table_that_agrees_with_roles_leaves_the_report() {
+    let cases = [
+        (
+            "a team table",
+            roster(
+                "## Team",
+                "| Name | Role |",
+                "| des | designer and implementer |\n| ver@example.org | verifier |",
+            ),
+        ),
+        (
+            "a revision history",
+            roster(
+                "## History",
+                "| Revision | Author | Change |",
+                "| 2 | ver | the implementer section was rewritten |",
+            ),
+        ),
+        (
+            "a table of terms",
+            roster(
+                "## Terms",
+                "| Term | Meaning |",
+                "| implementer | who builds an item |\n| verifier | who checks it |",
+            ),
+        ),
+    ]
+    .into_iter()
+    .map(|(name, after)| (name.to_owned(), placed("", "", &after), Vec::new()))
+    .collect();
+    let wrong = wrong(cases, 0);
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// A second document for the release, in which the verifier implemented.
 fn second() -> String {
     let project = placed("", BAD, "");
