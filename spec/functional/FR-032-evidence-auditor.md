@@ -374,12 +374,19 @@ exempt by a kind: a C test run recorded as `Static` by mistake is still reported
 | FR-032-AC-51 | A bound obligation with an open monitoring violation yields exactly one `stale-evidence` finding, at high severity with `cause` `failed-run`, that names each open session, and is not healthy, also when the newest session of that suite and every other bound suite passed. Without a binding it yields the `undischarged` finding that names the session. A closed violation yields no `stale-evidence`. Until a session of that suite over a later period passes, it yields `vacuous-evidence` that says so; after that, the findings are those of a store without it. | Test |
 | FR-032-AC-52 | `recordedFailures` lists an open monitoring violation, one item for each session, and no closed one, also when the run history was left out. The text report shows it under `Monitoring sessions` and not under the heading of AC-27, which says that its entries have no effect. | Test |
 | FR-032-AC-53 | With a newest session, by covered period or by timestamp, that observed nothing or is incomplete, a bound obligation yields `vacuous-evidence` whose summary names that session, its outcome and its reasons, and is not healthy. This holds when another suite passes its test, and when no session of that suite ever passed. Without a binding it yields `undischarged` with the same facts. With two suites of sessions, one good state does not make up for the other. A session that is not accepted yields `stale-evidence` with `cause` `missing-run`. A store without a monitoring session, and without a binding that one made, gives the same report as before, byte for byte. | Test |
+| FR-032-AC-57 | The auditor compares a stand-in with a criterion by the words of both. A name is split at separators, between a small and a capital letter, before the last capital of an acronym that a word follows, and between letters and digits: `HTTPClientMock` is `http`, `client`, `mock`. `MockBrake::new`, `FakePress::new`, `MockEmergencyBrake::new`, `mockBrake`, `BrakeMock` and `mock_brake` each give a `mocked-confirmation` finding for "The emergency brake stops the press.", and `MockClock::new` gives none. A type that names itself a stand-in is also compared without its method, so `MockBrake::default` gives the finding. The words `mock`, `fake`, `stub` and `spy` say nothing of the subject, so a name is also compared without them: `MockBrakeController` and `FakePressDriver` give the finding, and `MockClockController` gives none. A name that matched before without this split still matches. Words are compared as they are written: a plural is another word. | Test |
 
 ## Dependencies
 
 - **Upstream**: [FR-030](./FR-030-evidence-store.md) (the store it reads), [FR-031](./FR-031-catalog-driven-advisor.md) (the catalog method conformance is checked against), quire-rs [FR-053](ix://agent-ix/quire-rs/FR-053) (the obligations it compares)
 - **Downstream**: [FR-115](./FR-115-evidence-backed-test-matrix.md) (consumes `cause` verbatim) and [FR-167](ix://agent-ix/dossier/FR-167) (via FR-115); the consuming workflow decides whether a finding blocks; this command reports and, under `--strict` or a class policy's `gate: true`, exits non-zero
 
+> **CR note (PLAT-2586, 2026-12-22):** AC-15 compared `MockBrake` as one word
+> with the words of the criterion, so a test whose only object was
+> `MockBrake::new()` was healthy for a criterion about the brake. AC-57 says how
+> a name is split. The inspection record holds the name as the source has it, so
+> an existing record needs no new inspection.
+>
 > **CR note (PLAT-1555, 2026-12-22):** A violation that a monitoring session
 > recorded is not superseded by a later pass and keeps its criterion out of the
 > healthy set until a signed record closes it and a later period passes. Every

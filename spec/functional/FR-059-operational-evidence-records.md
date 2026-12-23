@@ -392,7 +392,10 @@ The table declares the record's top-level fields and their cardinality. Which ke
 - Every raw-evidence path SHALL be a normalized relative path within the evidence
   store. Absolute paths, parent traversal, and paths that resolve outside the
   evidence store SHALL be refused.
-- Raw evidence carries its path and media type; no digest or size is recorded or compared.
+- A raw-evidence reference carries its path and media type, and no digest or size. This
+  version of the record therefore cannot show that a raw-evidence file is unchanged, and
+  the report makes no claim from it ([FR-060](./FR-060-operational-evidence-intake-report.md)).
+  A record that supports a claim uses version 2 with a `source` digest (FR-252).
 
 Version 2 of this schema, with general control kinds, a system-of-record source and supported records, is specified in
 [FR-252](./FR-252-operational-evidence-v2.md); this version is unchanged by it.
