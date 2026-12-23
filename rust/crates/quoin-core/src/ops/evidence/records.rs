@@ -30,8 +30,8 @@ use quoin_evidence::record::{
 };
 use quoin_evidence::scenario::{INTAKE_CONTRACT, INTAKE_OWNER, write_scenario_evidence};
 use quoin_evidence::store::{
-    bind, read_bindings, write_bindings, write_mock_inspection, write_scan, write_session,
-    write_trust_decision,
+    bind, read_bindings, write_bindings, write_mock_inspection, write_scan,
+    write_session_with_events, write_trust_decision,
 };
 use quoin_evidence::trust::assess_trust;
 use quoin_evidence::types::{
@@ -101,6 +101,13 @@ pub fn record(
     let host = host(capabilities, op)?;
     if request.adapter.as_deref() == Some(SESSION_ADAPTER) {
         return Ok(Response::ok(record_session(&request, host, op)?));
+    }
+    if request.session_events.is_some() {
+        return Err(CoreError::new(
+            CoreErrorCode::BadRequest,
+            "session_events applies only to the fsl-monitor-session adapter",
+        )
+        .with_context("op", op));
     }
     // Finding-shaped first, and that ORDER is the rule: `select_adapter` has a
     // default, so a scan that fell through here would be parsed as entries and
@@ -356,8 +363,14 @@ fn record_session(
     };
     let root = host.store_root(Path::new(&request.repo));
     host.with_store(Path::new(&request.repo), &mut |source| {
-        let written = write_session(source, &key, &result, request.lineage.clone())
-            .map_err(|error| map_error(&error, op))?;
+        let written = write_session_with_events(
+            source,
+            &key,
+            &result,
+            request.session_events.as_ref(),
+            request.lineage.clone(),
+        )
+        .map_err(|error| map_error(&error, op))?;
         value(&RecordPayload::Run {
             run_path: absolute(&root, &written.run_path),
             document_path: Some(absolute(&root, &written.document_path)),

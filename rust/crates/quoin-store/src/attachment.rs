@@ -24,8 +24,14 @@ pub const SHA256_HEX_LEN: usize = 64;
 /// The lowercase hex SHA-256 of `bytes`.
 #[must_use]
 pub fn sha256_hex(bytes: &[u8]) -> String {
+    hex(&Sha256::digest(bytes))
+}
+
+/// The lowercase hex digits of a digest that the caller computed in parts.
+#[must_use]
+pub fn hex(digest: &[u8]) -> String {
     let mut hex = String::with_capacity(SHA256_HEX_LEN);
-    for byte in Sha256::digest(bytes) {
+    for byte in digest {
         // Writing to a `String` cannot fail.
         let _ = write!(hex, "{byte:02x}");
     }

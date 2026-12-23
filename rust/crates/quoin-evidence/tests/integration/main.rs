@@ -37,3 +37,4 @@ mod tc_spdx_fixtures;
 mod tc_syft_cyclonedx;
 mod tc_test_result_export;
 mod tc_test_result_provenance;
+mod tc_monitoring_events;

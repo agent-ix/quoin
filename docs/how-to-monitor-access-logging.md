@@ -97,7 +97,9 @@ quoin evidence audit --engineering-assurance "$(command -v engineering-assurance
 ```
 
 The record holds counts, times and event numbers. It holds no person, no item and
-no other content of an event.
+no other content of an event. The run also holds the SHA-256 digest of the
+lines that were judged, `session_events_digest`, and their number. If you keep the
+events, you can show with it that they are the ones that were judged.
 
 ## Close a violation
 
