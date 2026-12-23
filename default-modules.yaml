@@ -41,7 +41,7 @@ entries:
       url: agent-ix/spec-artifacts-process
       path: spec_artifacts_process
       # The C and C++ `implements` forms are in no release yet; the next one replaces this.
-      ref: "0000000000000000000000000000000000000000"
+      ref: "9c064703441e72d35296d0d398a2f083411743c3"
 
   - name: spec-objects-business
     defaultEnabled: true
