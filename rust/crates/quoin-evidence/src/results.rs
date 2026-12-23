@@ -234,6 +234,19 @@ impl SourceState {
         ids.any(|id| id == criterion || cases.is_some_and(|cases| cases.contains(id)))
     }
 
+    /// The marks to store for the passes and skips in `results` that do not state the
+    /// criterion.
+    #[implements("FR-030-AC-57")]
+    pub(crate) fn silent_marks(
+        &self,
+        criterion: &str,
+        results: &[&RunEntry],
+    ) -> impl Iterator<Item = String> {
+        let silent = results.iter().filter(|it| !self.states(criterion, it));
+        let silent = silent.filter(|it| !is_failure(it.outcome));
+        silent.map(|it| open_mark(it.path.as_deref()))
+    }
+
     /// The unread files that may hold a test of the name.
     pub(crate) fn unread_with<'a>(&'a self, test: &str) -> impl Iterator<Item = &'a String> {
         let named = self.unread_names.get(test).into_iter().flatten();

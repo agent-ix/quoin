@@ -46,8 +46,15 @@ fn the_product_gives_the_hand_worked_answers() {
     assert!(found.is_empty(), "{}", found.join("\n"));
 }
 
-#[trace("FR-032-AC-4", "FR-032-AC-17")]
-#[ignore = "PLAT-3031: an ambiguous pass of a name that is nowhere gets no mark"]
+#[trace(
+    "FR-030-AC-57",
+    "FR-030-AC-58",
+    "FR-030-AC-62",
+    "FR-030-AC-63",
+    "FR-030-AC-65",
+    "FR-032-AC-4",
+    "FR-032-AC-17"
+)]
 #[test]
 fn the_product_tells_tests_of_equal_names_apart() {
     let found = judge_product(ruled_cases());
@@ -229,8 +236,7 @@ fn any_history_gives_the_answer_of_the_model() {
     assert_reached(&tally, &wanted);
 }
 
-#[trace("FR-032-AC-4", "FR-032-AC-17")]
-#[ignore = "PLAT-2544: a test is its name and its file"]
+#[trace("FR-030-AC-57", "FR-032-AC-4", "FR-032-AC-17")]
 #[test]
 fn any_history_of_two_tests_of_one_name_gives_the_answer_of_the_model() {
     let tally = check(1_500, &namesakes());
@@ -242,10 +248,4 @@ fn any_history_of_two_tests_of_one_name_gives_the_answer_of_the_model() {
         ("verdict Stale(FailedRun)", 5),
     ];
     assert_reached(&tally, &wanted);
-}
-
-#[ignore = "PLAT-2544: a test is its name and its file"]
-#[test]
-fn any_history_gives_the_answer_of_the_design_for_equal_names() {
-    check(1_500, &histories());
 }

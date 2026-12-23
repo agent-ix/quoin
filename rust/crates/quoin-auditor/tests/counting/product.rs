@@ -7,7 +7,7 @@
 //! No expected answer is worked out here.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::fs;
 
 use quoin_auditor::{AuditInput, audit};
 use quoin_evidence::join::ObligationJoin;
@@ -23,6 +23,7 @@ use quoin_quire_types::{
     CoverageMatrixBinder, CoverageMatrixCriterion, CoverageMatrixRequirement, Obligation,
     UnreadableSource,
 };
+use tempfile::TempDir;
 
 use crate::model::{
     Bytes, Cause, Criterion, Failure, File, Origin, Outcome, ROOT, Reason, Recorded, Report, Run,
@@ -32,6 +33,8 @@ use crate::model::{
 pub(crate) struct Product {
     criteria: Vec<Criterion>,
     source: Vec<File>,
+    /// The repository: whether it has a file decides whose result a path is.
+    repo: TempDir,
     store: MemoryEvidence,
 }
 
@@ -86,13 +89,14 @@ impl Product {
         Self {
             criteria,
             source: Vec::new(),
+            repo: TempDir::new().expect("a folder for the repository"),
             store: MemoryEvidence::new(),
         }
     }
 
     pub(crate) fn step(&mut self, step: &Step) -> Option<Recorded> {
         match step {
-            Step::Source(files) => self.source.clone_from(files),
+            Step::Source(files) => self.write_source(files),
             Step::Record(run) => return Some(self.record(run)),
             Step::Forget => {
                 let mut bindings = self.bindings();
@@ -121,8 +125,26 @@ impl Product {
         None
     }
 
+    fn write_source(&mut self, files: &[File]) {
+        for file in &self.source {
+            fs::remove_file(self.repo.path().join(&file.path)).expect("the file is removed");
+        }
+        for file in files {
+            let path = self.repo.path().join(&file.path);
+            let folder = path.parent().expect("a file is in a folder");
+            fs::create_dir_all(folder).expect("the folder is made");
+            fs::write(&path, "").expect("the file is written");
+        }
+        self.source = files.to_vec();
+    }
+
     fn record(&mut self, run: &Run) -> Recorded {
-        let request = request(run);
+        let mut request = request(run);
+        for path in request.entries.iter_mut().filter_map(|it| it.path.as_mut()) {
+            if let Some(inside) = path.strip_prefix(ROOT).filter(|it| it.starts_with('/')) {
+                *path = format!("{}{inside}", self.repo.path().display());
+            }
+        }
         let (obligations, matrix, state) = (self.obligations(), self.matrix(), self.state());
         let before = self.store.clone();
         let recorded = record_run_with_coverage_matrix(
@@ -235,7 +257,7 @@ impl Product {
             })
             .collect();
         let mut state = SourceState::scanned(&self.matrix(), &tests, &unread);
-        state.set_root(Path::new(ROOT));
+        state.set_root(self.repo.path());
         for criterion in &self.criteria {
             for case in &criterion.test_cases {
                 state.add_case(&criterion.id, case);

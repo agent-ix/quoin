@@ -61,7 +61,8 @@ pub(crate) fn clear_open(bindings: &mut [Binding], suite: &SuiteId) {
 }
 
 /// Store which results of `run`, the newest one of its suite, are ambiguous on the
-/// source of today. A later change of the source does not make them clear.
+/// source of today, also those of a test that the source does not hold. A later change of
+/// the source does not make them clear.
 ///
 /// `known` are the earlier bindings when an older run was recorded after `run`. `run` did
 /// not bind a test that is not among them, so its silent results do not count for it.
@@ -85,9 +86,6 @@ pub(crate) fn mark_open(
             let Some(results) = results.get(symbol) else {
                 continue;
             };
-            if !source.tests.contains_key(symbol.as_str()) {
-                continue;
-            }
             let files = binding.files.get(symbol).unwrap_or(&nowhere);
             let origin = binding.origins.get(symbol).copied();
             let criterion = binding.obligation.as_str();
@@ -96,7 +94,7 @@ pub(crate) fn mark_open(
                 let own = source.own(criterion, symbol.as_str(), results, files, origin);
                 own.open_marks().collect()
             } else {
-                silent_marks(criterion, symbol, run)
+                source.silent_marks(criterion, results).collect()
             };
             if !open.is_empty() {
                 let files = binding.files.entry(symbol.clone()).or_default();
