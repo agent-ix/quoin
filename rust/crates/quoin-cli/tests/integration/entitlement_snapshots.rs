@@ -1425,6 +1425,12 @@ fn cli_proves_no_loss_through_a_foreign_group_without_earlier_approved_members()
     );
     assert!(read_withdrawal_is_unproven(&report));
 
+    let message = read_advice(&output);
+    assert!(message.contains("it is not proven that"), "{message}");
+}
+
+/// The message of the only diagnostic, which is about the read access.
+fn read_advice(output: &std::process::Output) -> String {
     let advice: Value = serde_json::from_slice(&output.stderr).expect("diagnostics on stderr");
     let advice = advice.as_array().expect("a list of diagnostics");
     assert_eq!(advice.len(), 1, "{advice:?}");
@@ -1443,6 +1449,7 @@ fn cli_proves_no_loss_through_a_foreign_group_without_earlier_approved_members()
         message.contains("give previous.approved_members"),
         "{message}"
     );
+    message.to_owned()
 }
 
 #[test]
@@ -1474,7 +1481,97 @@ fn cli_reads_the_loss_from_earlier_approved_members_or_from_ended_grants() {
     assert_eq!(output.stderr, b"");
 }
 
-/// A change of the grants in `cloud-1100.json`.
+/// A request without earlier approved members. The read access has one grant, to
+/// `OPERATORS`, now a group of another tenant. It is active at the earlier point and
+/// revoked at the current one.
+fn only_through_a_foreign_group() -> CliFixture {
+    let cli = left_through_a_foreign_group();
+    for name in ["cloud-0900.json", "cloud-1100.json"] {
+        let mut export = fixture(name);
+        export
+            .grants
+            .retain(|grant| grant.id != "cloud-direct-read");
+        if name == "cloud-1100.json" {
+            grant(&mut export, "cloud-nested-read").revoked_at = Some(at(MID));
+        }
+        cli.write_export(name, &export);
+    }
+    cli
+}
+
+/// How the read access changed, if the report shows a change.
+fn read_change(report: &Value) -> Option<&Value> {
+    let changes = report["access_changes"].as_array().expect("access changes");
+    let mut changes = changes.iter();
+    let change = changes.find(|change| change["access"]["action"] == "read")?;
+    Some(&change["change"])
+}
+
+#[test]
+#[trace("FR-270-AC-14")]
+fn cli_names_an_earlier_access_that_it_cannot_judge() {
+    let validator = report_validator();
+    let output = only_through_a_foreign_group().run();
+    let report = read_release_report(&output, &validator);
+    assert_eq!(read_change(&report), None);
+    assert!(!read_withdrawal_is_unproven(&report));
+    let message = read_advice(&output);
+    assert!(message.contains("at the previous point"), "{message}");
+
+    for (tenant, change) in [
+        ("tenant: cedar", Some(&json!("removed"))),
+        ("tenant: birch", None),
+    ] {
+        let mut cli = only_through_a_foreign_group();
+        cli.since(documents_with(&[("OPERATORS", tenant)]));
+        let output = cli.run();
+        let report = read_release_report(&output, &validator);
+        assert_eq!(read_change(&report), change, "{tenant}");
+        assert_eq!(output.stderr, b"", "{tenant}");
+    }
+}
+
+#[test]
+#[trace("FR-270-AC-14")]
+fn cli_gives_no_advice_on_an_earlier_access_that_is_closed_anyway() {
+    let revoked: EditGrants = |export| {
+        grant(export, "cloud-nested-read").revoked_at = Some(at("2026-12-21T09:30:00Z"));
+    };
+    let denied: EditGrants = |export| {
+        let mut denial = grant(export, "cloud-nested-read").clone();
+        "cloud-deny-read".clone_into(&mut denial.id);
+        denial.grantee = addr(DIRECTORY, "VENDOR");
+        denial.decision = GrantEffect::Deny;
+        export.grants.push(denial);
+    };
+    let denies: EditGrants = |export| {
+        grant(export, "cloud-nested-read").decision = GrantEffect::Deny;
+    };
+    let disabled: EditGrants = |export| {
+        for account in &mut export.accounts {
+            account.status = AccountStatus::Disabled;
+        }
+    };
+    let validator = report_validator();
+    for (what, name, edit) in [
+        ("the grant was revoked", "cloud-0900.json", revoked),
+        ("a denial applied", "cloud-0900.json", denied),
+        ("the grant is a denial", "cloud-0900.json", denies),
+        ("the account was disabled", "directory.json", disabled),
+    ] {
+        let cli = only_through_a_foreign_group();
+        let text = fs::read(cli.scratch.path().join(name)).expect("export");
+        let mut export = serde_json::from_slice(&text).expect("snapshot");
+        edit(&mut export);
+        cli.write_export(name, &export);
+        let output = cli.run();
+        let report = read_release_report(&output, &validator);
+        assert_eq!(read_change(&report), None, "{what}");
+        assert_eq!(output.stderr, b"", "{what}");
+    }
+}
+
+/// A change of one export.
 type EditGrants = fn(&mut Snapshot);
 
 fn grant<'export>(export: &'export mut Snapshot, id: &str) -> &'export mut Grant {

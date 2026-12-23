@@ -962,25 +962,27 @@ fn a_nested_group_gives_the_role_by_the_rules_of_effective_access() {
     }
 }
 
+fn vibration_grant(id: &str, grantee: &str) -> Value {
+    json!({
+        "id": id, "grantee": grantee, "action": "read_vibration", "decision": "allow",
+        "asset": {
+            "governed_asset": "ix://example/wind-facility/T7-INVENTORY",
+            "security_asset": T7
+        },
+        "effective_at": "2026-12-01T00:00:00Z"
+    })
+}
+
 #[trace("FR-279-AC-12")]
 #[test]
 fn a_loss_through_a_foreign_group_needs_the_earlier_approved_members() {
     let wind = Wind::new();
     wind.set(DIRECTORY, "memberships", members(&[(CHILD, VENDOR)]));
     approve_child(&wind, "tenant: south-reach\n");
-    let grant = |id: &str, grantee: &str| {
-        json!({
-            "id": id, "grantee": grantee, "action": "read_vibration", "decision": "allow",
-            "asset": {
-                "governed_asset": "ix://example/wind-facility/T7-INVENTORY",
-                "security_asset": T7
-            },
-            "effective_at": "2026-12-01T00:00:00Z"
-        })
-    };
-    let mut ended = grant("direct", VENDOR);
+    let mut ended = vibration_grant("direct", VENDOR);
     ended["revoked_at"] = json!("2026-12-21T11:00:00Z");
-    wind.set(DATABASE, "grants", json!([ended, grant("child", CHILD)]));
+    let child = vibration_grant("child", CHILD);
+    wind.set(DATABASE, "grants", json!([ended, child]));
 
     let output = wind.run(&["policy-analysis", "access"], &wind.request);
     let message = stderr(&output);
@@ -994,6 +996,34 @@ fn a_loss_through_a_foreign_group_needs_the_earlier_approved_members() {
     );
     for part in [VENDOR, T7, "give previous.approved_members"] {
         assert!(message.contains(part), "{part} is not in {message}");
+    }
+}
+
+#[trace("FR-279-AC-13")]
+#[test]
+fn an_earlier_access_through_a_foreign_group_cannot_be_judged() {
+    let wind = Wind::new();
+    wind.set(DIRECTORY, "memberships", members(&[(CHILD, VENDOR)]));
+    approve_child(&wind, "tenant: south-reach\n");
+    let mut child = vibration_grant("child", CHILD);
+    // Revoked between the points, or before both. Then the access is closed anyway.
+    for (revoked_at, advised) in [
+        ("2026-12-21T11:00:00Z", true),
+        ("2026-12-21T09:00:00Z", false),
+    ] {
+        child["revoked_at"] = json!(revoked_at);
+        wind.set(DATABASE, "grants", json!([child]));
+        let output = wind.run(&["policy-analysis", "access"], &wind.request);
+        let message = stderr(&output);
+        assert!(output.status.success(), "{message}");
+        let report: Value = serde_json::from_slice(&output.stdout).expect("report JSON");
+        assert_eq!(
+            list(&report["access"][T7]["access_changes"]),
+            [] as [Value; 0]
+        );
+        for part in [VENDOR, T7, "give previous.approved_members"] {
+            assert_eq!(message.contains(part), advised, "{part}: {message}");
+        }
     }
 }
 
