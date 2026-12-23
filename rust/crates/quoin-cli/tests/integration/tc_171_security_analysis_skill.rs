@@ -34,6 +34,8 @@ use ix_trace_rs::trace;
 use quoin_modules::IxHome;
 use serde_json::Value;
 
+use crate::tc_monitoring_watches::pinned_security_module;
+
 fn repo_root() -> PathBuf {
     // Canonicalised: `quire` rejects `..` in a document path.
     std::fs::canonicalize(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.."))
@@ -545,6 +547,40 @@ fn the_exclusion_names_a_bundle_artifact_and_a_clause_that_resolves() {
         component_ids.contains(&responsible),
         "{responsible} is a bundle artifact"
     );
+}
+
+/// The values the template's `Decision:` comment bullet lists: its first
+/// sentence, split at commas and `or`.
+fn template_decisions(template: &str) -> BTreeSet<String> {
+    let (_, bullet) = template
+        .split_once("- Decision:")
+        .expect("a Decision bullet");
+    let (sentence, _) = bullet.split_once('.').expect("a closed sentence");
+    sentence
+        .split(|c: char| c == ',' || c.is_whitespace())
+        .filter(|word| !word.is_empty() && *word != "or")
+        .map(str::to_owned)
+        .collect()
+}
+
+#[trace("FR-171-AC-16")]
+#[test]
+fn the_exclusion_template_lists_the_decisions_of_the_pinned_module() {
+    let cache = tempfile::tempdir().unwrap();
+    let schema = pinned_security_module(cache.path()).join("schemas/ScopeExclusion.json");
+    let schema: Value = serde_json::from_str(&read(&schema)).unwrap();
+    let pattern = schema["properties"]["decision"]["pattern"]
+        .as_str()
+        .expect("a decision pattern");
+    let accepted: BTreeSet<String> = pattern
+        .strip_prefix("^(")
+        .and_then(|rest| rest.strip_suffix(")$"))
+        .expect("the pattern is an alternation of values")
+        .split('|')
+        .map(str::to_owned)
+        .collect();
+    let template = read(&skill_dir().join("assets/scope-exclusion-template.md"));
+    assert_eq!(template_decisions(&template), accepted);
 }
 
 #[test]
