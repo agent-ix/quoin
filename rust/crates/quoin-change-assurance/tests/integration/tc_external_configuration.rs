@@ -166,9 +166,14 @@ pub(crate) fn approve(input: &mut VerificationInput, digest: &str) {
 }
 
 pub(crate) fn with_item(removal: bool) -> (VerificationInput, Value) {
+    with_item_from(removal, None)
+}
+
+/// [`with_item`] with a prior manifest that states the given source.
+pub(crate) fn with_item_from(removal: bool, source: Option<Value>) -> (VerificationInput, Value) {
     let mut input = common::base_input();
     let retained = item(OTHER, "device_configuration", b"fixed");
-    let before = manifest_bytes(
+    let mut prior = manifest(
         1,
         SCOPE,
         &[
@@ -176,6 +181,13 @@ pub(crate) fn with_item(removal: bool) -> (VerificationInput, Value) {
             retained.clone(),
         ],
     );
+    if let Some(source) = source {
+        prior["source"] = source;
+    }
+    let before = BaselineManifest::from_json(&native(&prior))
+        .unwrap()
+        .canonical_bytes()
+        .unwrap();
     let mut after_rows = vec![retained];
     if !removal {
         after_rows.push(item(DEVICE, "device_configuration", b"after"));

@@ -76,8 +76,10 @@ Instants are ISO 8601 with a time, seconds and an offset, such as
   either the document itself or the member that the mapping's `rows` path names.
   A UTF-8 byte order mark at the start is accepted.
 - When the mapping names more than one `setting` column, their texts joined by
-  ` / ` are the setting. The command SHALL refuse a row in which one of these texts
-  contains ` / `, because two different rows could then give one setting.
+  ` / ` are the setting. The command SHALL refuse a row when splitting that setting
+  at each ` / ` from the left does not give these texts back, because two different
+  rows could then give one setting. A text that contains ` / `, and a text that ends
+  in ` /` before another one, are such texts.
 - The command SHALL refuse the whole export, write nothing and name the row when a
   row cannot be read, has another number of fields than the header, has no
   setting, repeats a setting, has no value, has both a value and an export
@@ -97,7 +99,7 @@ Instants are ISO 8601 with a time, seconds and an offset, such as
 | --- | --- |
 | Only in the later manifest | `added`, or `first_seen` when the earlier source is partial |
 | In both, with another kind or digest | `changed` |
-| In both, equal, with another stated `changed_at` or `changed_by`, or with a `changed_at` after the earlier capture | `changed_in_between`: the same value, changed in between |
+| In both, equal, with another stated `changed_at` or `changed_by`, with a `changed_at` after the earlier capture, or with a `changed_by` that only the later manifest states, unless its `changed_at` is at or before the earlier capture | `changed_in_between`: the same value, changed in between |
 | Only in the earlier manifest | `removed`, or `not_seen` when the later source cannot show that the item is gone |
 
 - Quoin SHALL refuse to compare manifests of another baseline ID, coverage scope,
@@ -119,6 +121,12 @@ Instants are ISO 8601 with a time, seconds and an offset, such as
 - In the delta check, `changed_in_between` needs no delta row. When a source is
   partial, the check is incomplete with `external_coverage_incomplete`, unless a
   delta row contradicts the manifests, which is invalid.
+- In the delta check, manifests that have a `source` of another system or
+  environment are not compared: the check is invalid with
+  `external_scope_mismatch`. When the earlier manifest has a `source` and the later
+  one has none, or was not captured after it, the later one cannot show what the
+  system holds now. The check is then incomplete with
+  `external_coverage_incomplete`, unless a delta row contradicts the manifests.
 
 ## Error Conditions
 
@@ -140,7 +148,7 @@ accepts is refused by size; one baseline per coverage scope keeps both small.
 | FR-294-AC-8 | An import without `--completeness` or `--fresh-until` is partial, and the output says which argument is missing. It names the columns that were not read. | Test |
 | FR-294-AC-9 | JSON numbers keep every digit of the export, and a string is another value than a number, a boolean or null with the same text. | Test |
 | FR-294-AC-10 | After an approved delta from one value to another, a later export without a change gives the same before and after digests as the delta row, although the manifest digest is another one. | Test |
-| FR-294-AC-11 | The delta check over a partial source is incomplete, and invalid when a delta row contradicts the manifests. | Test |
+| FR-294-AC-11 | The delta check over a partial source is incomplete, and invalid when a delta row contradicts the manifests. It is also incomplete when the later manifest is undated or not captured after the earlier one, and it is invalid with `external_scope_mismatch` for another system or environment. | Test |
 | FR-294-AC-12 | The mapping schema and the mapping reader accept and refuse the same mappings. | Test |
 
 ## Constraints

@@ -276,11 +276,24 @@ impl ExternalConfiguration {
         prior: &BaselineManifest,
         candidate: &BaselineManifest,
     ) -> Result<(), Reason> {
-        if prior.coverage_scope_id() != candidate.coverage_scope_id() {
+        let sources = prior.source().zip(candidate.source());
+        if prior.coverage_scope_id() != candidate.coverage_scope_id()
+            || sources.is_some_and(|(before, after)| {
+                before.system() != after.system() || before.environment() != after.environment()
+            })
+        {
             return Err(Reason::ExternalScopeMismatch);
         }
+        // A candidate that is not shown to be later says nothing about what the
+        // system holds now.
+        let shown_later = prior.source().is_none_or(|before| {
+            candidate
+                .source()
+                .is_some_and(|after| after.captured_at().is_after(before.captured_at()))
+        });
+        let absence_shown = shown_later && !candidate.is_partial();
         let mut declared = self.changes.iter().peekable();
-        for difference in item_differences(prior, candidate, !candidate.is_partial()) {
+        for difference in item_differences(prior, candidate, absence_shown) {
             let open = match difference {
                 ItemDifference::ChangedInBetween { .. } => continue,
                 ItemDifference::FirstSeen(_) | ItemDifference::NotSeen(_) => true,
@@ -288,7 +301,7 @@ impl ExternalConfiguration {
                 | ItemDifference::Changed { .. }
                 | ItemDifference::Removed(_) => false,
             };
-            // A partial source leaves it open whether this item changed.
+            // A partial or old source leaves it open whether this item changed.
             if open
                 && declared
                     .peek()
@@ -306,7 +319,7 @@ impl ExternalConfiguration {
         if declared.next().is_some() {
             return Err(Reason::ExternalDeltaMismatch);
         }
-        if prior.is_partial() || candidate.is_partial() {
+        if prior.is_partial() || candidate.is_partial() || !shown_later {
             return Err(Reason::ExternalCoverageIncomplete);
         }
         Ok(())

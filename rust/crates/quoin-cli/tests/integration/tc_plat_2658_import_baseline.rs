@@ -337,7 +337,12 @@ fn a_refused_import_names_the_cause_and_writes_nothing() {
         (
             "joined.json",
             "S,T,V\na,b / c,1\n".to_owned(),
-            "row 1: a setting column contains \" / \"",
+            "row 1: a setting column contains or completes \" / \"",
+        ),
+        (
+            "joined.json",
+            "S,T,V\na /,b,1\n".to_owned(),
+            "row 1: a setting column contains or completes \" / \"",
         ),
         ("mapping.json", format!("{header}\n"), "no rows"),
         ("mapping.json", String::new(), "no rows"),

@@ -150,10 +150,17 @@ fn states_a_change_between(
     after: &SystemSetting,
     captured_at: Option<&Moment>,
 ) -> bool {
-    let another_person = before
-        .changed_by()
-        .zip(after.changed_by())
-        .is_some_and(|(before, after)| before != after);
+    // A person whom only the later export states changed the setting in between,
+    // unless its change time is at or before the earlier capture.
+    let placed_before_the_capture = after
+        .changed_at()
+        .zip(captured_at)
+        .is_some_and(|(changed_at, captured_at)| !changed_at.is_after(captured_at));
+    let another_person = after.changed_by().is_some_and(|person| {
+        before
+            .changed_by()
+            .map_or(!placed_before_the_capture, |earlier| earlier != person)
+    });
     let another_time = before
         .changed_at()
         .zip(after.changed_at())

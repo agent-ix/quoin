@@ -26,6 +26,7 @@ use serde_json::{Value, json};
 use crate::tc_external_configuration::{
     ENVIRONMENT, approve, asset_is_valid, change, check, manifest, native, reference,
     set_observation, set_record, setting, setting_id, settings_manifest, wire, with_item,
+    with_item_from,
 };
 
 const JANUARY: &str = "2026-01-31T10:00:00Z";
@@ -138,6 +139,30 @@ fn a_later_change_time_alone_is_no_delta() {
         );
         assert!(!comparison.is_unchanged());
     }
+
+    // A person whom only the later export states, with no change time.
+    let mut unattributed = value("set.back", "10");
+    let mut attributed = unattributed.clone();
+    for member in ["changed_by", "changed_at"] {
+        unattributed.as_object_mut().unwrap().remove(member);
+    }
+    attributed.as_object_mut().unwrap().remove("changed_at");
+    attributed["changed_by"] = json!("eve");
+    let unattributed = formed(&settings_manifest(1, JANUARY, &[unattributed]));
+    let candidate = formed(&settings_manifest(2, FEBRUARY, &[attributed]));
+    let as_of = moment("2026-03-01T00:00:00Z");
+    assert_eq!(
+        found(&BaselineComparison::new(&unattributed, &candidate, &as_of).unwrap()),
+        [("changed_in_between", "set.back".to_owned())]
+    );
+    // With a change time before the earlier capture the person changed nothing
+    // in between.
+    let candidate = formed(&settings_manifest(2, FEBRUARY, &[value("set.back", "10")]));
+    assert!(
+        BaselineComparison::new(&unattributed, &candidate, &as_of)
+            .unwrap()
+            .is_unchanged()
+    );
 
     // The same instant in another offset is no other time, and the earlier
     // manifest need not have stated one.
@@ -323,25 +348,34 @@ fn with_setting_change(
     completeness: &str,
 ) -> (VerificationInput, Value) {
     let (old, new) = (value("limit", "1000"), value("limit", "2000"));
-    let prior = settings_manifest(1, JANUARY, &[slice::from_ref(&old), before].concat());
-    let mut candidate = settings_manifest(2, FEBRUARY, &[slice::from_ref(&new), after].concat());
+    let prior = settings_manifest(1, JANUARY, &[&[old], before].concat());
+    let mut candidate = settings_manifest(2, FEBRUARY, &[&[new], after].concat());
     candidate["source"]["completeness"] = json!(completeness);
-    let bytes = [&prior, &candidate].map(|manifest| formed(manifest).canonical_bytes().unwrap());
-    let candidate_reference = reference_to(&candidate, &bytes[1]);
+    with_manifests(&prior, &candidate)
+}
+
+/// A verified record over the two manifests, with one delta row for `limit`.
+/// The row is an addition when the prior manifest lacks the setting.
+fn with_manifests(prior: &Value, candidate: &Value) -> (VerificationInput, Value) {
+    let limit = setting_id("limit");
+    let digest_in = |manifest: &Value| {
+        manifest["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["item_id"] == json!(limit))
+            .map_or(Value::Null, digest_of)
+    };
+    let bytes = [prior, candidate].map(|manifest| formed(manifest).canonical_bytes().unwrap());
+    let candidate_reference = reference_to(candidate, &bytes[1]);
 
     let (mut input, mut observation) = with_item(false);
     let mut record = wire(input.record.document());
-    let mut row = change(
-        &setting_id("limit"),
-        "system_setting",
-        None,
-        None,
-        "proof-1",
-    );
-    row["before_digest"] = digest_of(&old);
-    row["after_digest"] = digest_of(&new);
+    let mut row = change(&limit, "system_setting", None, None, "proof-1");
+    row["before_digest"] = digest_in(prior);
+    row["after_digest"] = digest_in(candidate);
     record["external_configuration"] = json!({
-        "prior": reference_to(&prior, &bytes[0]), "candidate": candidate_reference,
+        "prior": reference_to(prior, &bytes[0]), "candidate": candidate_reference,
         "changes": [row.clone()],
     });
     assert!(asset_is_valid(CHANGE_ASSURANCE_RECORD_V2, &record));
@@ -349,8 +383,8 @@ fn with_setting_change(
     observation["candidate"] = candidate_reference;
     observation["record_digest"] = json!(input.record.digest());
     observation["coverage_scope_id"] = candidate["coverage_scope_id"].clone();
-    observation["item_id"] = json!(setting_id("limit"));
-    observation["observed_digest"] = digest_of(&new);
+    observation["item_id"] = json!(limit);
+    observation["observed_digest"] = digest_in(candidate);
     set_observation(&mut input, &observation);
     let digest = input.record.digest().to_owned();
     approve(&mut input, &digest);
@@ -495,4 +529,82 @@ fn the_mapping_schema_and_the_mapping_reader_agree() {
             "the reader on {mapping}"
         );
     }
+}
+
+#[trace("FR-294-AC-11")]
+#[test]
+fn the_delta_check_is_incomplete_over_a_partial_prior_export() {
+    let limit = value("limit", "2000");
+    let extra = value("extra", "1");
+    for (prior_items, candidate_items) in [
+        // Nothing differs beside the declared change.
+        (vec![value("limit", "1000")], vec![limit.clone()]),
+        // An item that only the candidate has, and no row declares it.
+        (vec![value("limit", "1000")], vec![limit.clone(), extra]),
+        // An item that only the candidate has, declared as an addition.
+        (vec![], vec![limit]),
+    ] {
+        let mut prior = settings_manifest(1, JANUARY, &prior_items);
+        prior["source"]["completeness"] = json!("partial");
+        let candidate = settings_manifest(2, FEBRUARY, &candidate_items);
+        let receipt = check(&with_manifests(&prior, &candidate).0);
+        assert_eq!(receipt.reasons, [Reason::ExternalCoverageIncomplete]);
+        assert_eq!(receipt.outcome, Outcome::Incomplete);
+    }
+}
+
+#[trace("FR-294-AC-11")]
+#[test]
+fn the_delta_check_is_not_valid_over_a_candidate_that_is_not_later() {
+    let prior = settings_manifest(1, FEBRUARY, &[value("limit", "1000")]);
+    for captured_at in [JANUARY, FEBRUARY] {
+        let candidate = settings_manifest(2, captured_at, &[value("limit", "2000")]);
+        let receipt = check(&with_manifests(&prior, &candidate).0);
+        assert_eq!(
+            receipt.reasons,
+            [Reason::ExternalCoverageIncomplete],
+            "{captured_at}"
+        );
+        assert_eq!(receipt.outcome, Outcome::Incomplete);
+    }
+
+    // An undated candidate is not shown to be later either.
+    let source = settings_manifest(1, JANUARY, &[])["source"].clone();
+    let (input, _) = with_item_from(false, Some(source));
+    let receipt = check(&input);
+    assert_eq!(receipt.reasons, [Reason::ExternalCoverageIncomplete]);
+    assert_eq!(receipt.outcome, Outcome::Incomplete);
+}
+
+#[trace("FR-294-AC-11")]
+#[test]
+fn the_delta_check_does_not_compare_another_system_or_environment() {
+    let candidate = settings_manifest(2, FEBRUARY, &[value("limit", "2000")]);
+    for (member, other) in [("system", "crm"), ("environment", "test")] {
+        let mut prior = settings_manifest(1, JANUARY, &[]);
+        prior["source"][member] = json!(other);
+        let receipt = check(&with_manifests(&prior, &candidate).0);
+        assert_eq!(receipt.reasons, [Reason::ExternalScopeMismatch], "{member}");
+        assert_eq!(receipt.outcome, Outcome::Invalid);
+    }
+}
+
+/// The later manifest has no source, so it cannot show that the patch is gone.
+#[trace("FR-294-AC-5")]
+#[test]
+fn an_undated_later_manifest_shows_no_removal_from_a_dated_one() {
+    let patch = json!({"item_id": "a:one", "kind": "patch", "digest": record_digest(b"p")});
+    let prior = formed(&settings_manifest(1, JANUARY, &[patch]));
+    let mut undated = settings_manifest(2, FEBRUARY, &[]);
+    undated.as_object_mut().unwrap().remove("source");
+    let candidate = formed(&undated);
+    let comparison = BaselineComparison::new(&prior, &candidate, &moment(FEBRUARY)).unwrap();
+    assert!(matches!(
+        comparison.differences(),
+        [ItemDifference::NotSeen(item)] if item.id() == "a:one"
+    ));
+    assert_eq!(
+        comparison.limits(),
+        [ComparisonLimit::CandidateWithoutSource]
+    );
 }

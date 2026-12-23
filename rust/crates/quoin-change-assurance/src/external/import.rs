@@ -368,13 +368,15 @@ impl Columns {
         if parts.iter().all(|part| part.is_empty()) {
             return Err("the row has no setting".to_owned());
         }
-        // Two different rows must not join to one name.
-        if parts.len() > 1 && parts.iter().any(|part| part.contains(SETTING_SEPARATOR)) {
+        let name = parts.join(SETTING_SEPARATOR);
+        // Two different rows must not join to one name: a name is taken only when
+        // splitting it gives back the texts of its own row.
+        if parts.len() > 1 && !name.split(SETTING_SEPARATOR).eq(parts) {
             return Err(format!(
-                "a setting column contains {SETTING_SEPARATOR:?}, which joins the columns"
+                "a setting column contains or completes {SETTING_SEPARATOR:?}, which joins the columns"
             ));
         }
-        Ok(parts.join(SETTING_SEPARATOR))
+        Ok(name)
     }
 
     fn content(&self, row: &ExportRow) -> Result<SettingContent, String> {
