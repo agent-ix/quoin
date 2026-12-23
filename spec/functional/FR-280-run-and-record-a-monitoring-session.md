@@ -310,6 +310,7 @@ document. The run therefore says which lines were judged:
   writes SHALL have neither member, and nothing else in it SHALL differ. Recording
   the document of a stored session again changes nothing, also when the stored run
   has both members.
+- A record of another adapter that states the two values SHALL be refused.
 - A reader SHALL give both values with the session and SHALL accept a run without
   them. It SHALL NOT accept a run with only one of them, or with one that does not
   have the form above. The two members change no outcome, no state of a suite and no
@@ -642,7 +643,7 @@ so:
 | FR-280-AC-40 | With `fsl monitor`, a request whose clause names other kinds than its rule file gives `incomplete` with `monitor_failed`, for a stream that breaks the rule and for one that does not. | Integration |
 | FR-280-AC-41 | Two streams that give a byte-identical result document, and differ in an actor, a sink category, a provider or a time inside a window, give different digests. The same lines give the same digest and number from stdin and from a file, with and without a line feed after the last one, and for a file the digest is the SHA-256 of its lines up to the window close that ended the session. A refused line, an empty line and a repeated event change digest and number. A line after the end of the session, a line over the limit of lines and, with `--join`, a line before the session begins change neither. | Test |
 | FR-280-AC-42 | A line over the length limit gives the same digest whether the reader skipped it or handed it over, and another one than the stream without it, with an empty line in its place and with a line at the limit in its place. | Test |
-| FR-280-AC-43 | The run that `quoin evidence monitor` writes has both members, and a reader gives them as a digest and a number. A run that `quoin evidence record` writes has neither and is accepted. Recording the document of a stored session again leaves its run as it is. | Test |
+| FR-280-AC-43 | The run that `quoin evidence monitor` writes has both members, and a reader gives them as a digest and a number. A run that `quoin evidence record` writes has neither and is accepted. Recording the document of a stored session again leaves its run as it is. A record of another adapter that states the two values is refused, and nothing is stored. | Test |
 | FR-280-AC-44 | A run with only one of the two members, with a digest of another length, in upper case or with another character, or with a number that is empty, signed, has a leading zero, a fraction or another character, or is over 2^53 - 1, is not accepted. The error names the member and quotes no value. For a run that is accepted, the audit, the matrix and the binding are those of the run without the two members. | Test |
 | FR-280-AC-45 | With `fsl monitor`, two streams of sink writes with the same verdicts that differ in one provider are recorded with byte-identical documents and different digests. | Integration |
 
