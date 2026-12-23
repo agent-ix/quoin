@@ -19,6 +19,7 @@ workspace = true
 
 [dependencies]
 aho-corasick = { workspace = true }
+ignore = { workspace = true }
 # The package version does not move with every engine change; the commit pin
 # selects the exact engine API.
 #

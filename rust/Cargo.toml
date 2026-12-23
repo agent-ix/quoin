@@ -173,6 +173,9 @@ aho-corasick = "=1.1.5"
 # The document globs of a module (FR-283). Already in the graph through `quire-rs`, at
 # this version.
 globset = "=0.4.20"
+# The walk that Quire loads a snapshot with, to find what it passes over
+# (FR-268-AC-13). Already in the graph through quire-rs, at this version.
+ignore = "=0.4.33"
 rustix = { version = "=1.1.6", features = ["process"] }
 # Property testing for the covering-array invariants (quoin#382 acceptance).
 # The workspace had no property-testing dependency before this; quoin#446
