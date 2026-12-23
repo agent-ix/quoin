@@ -7,10 +7,10 @@ use std::sync::LazyLock;
 
 use quoin_evidence::monitoring::{
     Contracts, Findings, Judgement, Limits, Line as Bytes, Moment, Period, Plan, Record as Reads,
-    Session, SessionOutcome,
+    Session, SessionOutcome, watches,
 };
 
-use super::model::{Bad, Change, Event, Input, Kind, Line, Outcome, Reason, Verdict};
+use super::model::{Bad, Category, Change, Event, Input, Kind, Line, Outcome, Reason, Verdict};
 
 pub(crate) static CONTRACTS: LazyLock<Contracts> =
     LazyLock::new(|| Contracts::load().expect("the schemas compile"));
@@ -73,11 +73,19 @@ fn observation(kind: u8, who: &str, category: &str) -> String {
     )
 }
 
-/// One event as a line. `body` is the actor and item, or on a close nothing.
+/// One event as a line. `body` is the actor, the item and the category, or on a close
+/// nothing.
 fn event_line(event: &Event) -> String {
     let who = format!("u{}", event.body);
     let (observation, window) = match event.kind {
-        Kind::Access => (observation(0, &who, "health"), String::new()),
+        Kind::Access => {
+            let category = match event.category() {
+                Category::Health => "health",
+                Category::None => "",
+                Category::Other => "billing",
+            };
+            (observation(0, &who, category), String::new())
+        }
         Kind::Audit => (observation(1, &who, ""), String::new()),
         Kind::Close {
             opened,
@@ -135,8 +143,11 @@ pub(crate) struct Ran {
 }
 
 pub(crate) fn run(input: &Input) -> Ran {
+    let line = "// watches Rule: categories health";
+    let watches = watches(line, "Rule").expect("a well-formed line");
     let plan = Plan {
         record: Reads::access(),
+        watches: watches.expect("a line for the clause"),
         source: SOURCE.to_owned(),
         asked: input.asked.map(period),
         join: input.join,

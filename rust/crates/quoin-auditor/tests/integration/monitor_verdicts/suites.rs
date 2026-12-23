@@ -27,7 +27,7 @@ use serde_json::{Value, json};
 
 use super::cases;
 use super::drive::{CONTRACTS, SOURCE, stamp};
-use super::model::{self, Fault, Files, Outcome, Record};
+use super::model::{self, Fault, Files, Outcome, Record, Track};
 
 const CASES: u32 = 2_048;
 const CLAUSE: &str = "AccessIsAudited";
@@ -63,7 +63,9 @@ enum Attested {
 impl Attested {
     fn closes(self, files: Files) -> bool {
         match self {
-            Self::No | Self::OtherCriterion | Self::OtherSession | Self::SignerNotAdmitted => false,
+            Self::No | Self::OtherSession | Self::SignerNotAdmitted => false,
+            // The run names the one criterion, and the document the other.
+            Self::OtherCriterion => files == Files::OtherCriterion,
             Self::Rightly => true,
             Self::RunOnly => files == Files::NoDocument,
             Self::WithDocument => files != Files::NoDocument,
@@ -103,30 +105,52 @@ fn source_of(record: &Record) -> &'static str {
     }
 }
 
-/// A result document of the given outcome.
-pub(crate) fn document(outcome: Outcome, period: (i64, i64), source: &str, rule: u8) -> Value {
+fn windows(record: &Record) -> u64 {
+    record
+        .track
+        .map_or(1, |Track { numbers, .. }| (numbers.1 + 1 - numbers.0) / 3)
+}
+
+fn rule_digest(rule: u8) -> String {
+    format!("sha256:{}", rule.to_string().repeat(64))
+}
+
+/// The result document of a session: windows of an access and its audit, of which the
+/// first is the one that anything is wrong with.
+pub(crate) fn document(record: &Record) -> Value {
+    let Record {
+        outcome, period, ..
+    } = *record;
+    let windows = windows(record);
+    let first = record.track.map_or(1, |track| track.numbers.0);
+    let events = windows * 2;
     let none = json!({ "count": 0, "ranges": [] });
     let calm = json!({ "count": 0, "positions": [] });
     let (seen, subjects, gaps, violations, reasons, until) = match outcome {
-        Outcome::Pass => (2, 1, none, calm, json!([]), period.1),
-        Outcome::NothingObserved => (2, 0, none, calm, json!(["no_subject_event"]), period.1),
+        Outcome::Pass => (events, windows, none, calm, json!([]), period.1),
+        Outcome::NothingObserved => {
+            let reasons = json!(["no_subject_event"]);
+            (events, 0, none, calm, reasons, period.1)
+        }
         Outcome::Violation => {
-            let at = json!([{ "window_sequence": 3, "event_sequence": 1 }]);
+            let at = json!([{ "window_sequence": first + 2, "event_sequence": first }]);
             let violations = json!({ "count": 1, "positions": at });
-            (2, 1, none, violations, json!(["rule_violated"]), period.1)
+            let reasons = json!(["rule_violated"]);
+            (events, windows, none, violations, reasons, period.1)
         }
         Outcome::Incomplete => {
-            let gaps = json!({ "count": 1, "ranges": [{ "first": 2, "last": 2 }] });
-            (1, 1, gaps, calm, json!(["sequence_gap"]), period.0)
+            let gaps = json!({ "count": 1, "ranges": [{ "first": first + 1, "last": first + 1 }] });
+            let reasons = json!(["sequence_gap"]);
+            (events - 1, windows, gaps, calm, reasons, period.0)
         }
     };
-    json!({
+    let mut value = json!({
         "schema": "monitoring-session-result/v1",
-        "source": source,
+        "source": source_of(record),
         "period": { "start": stamp(period.0), "end": stamp(period.1) },
         "covered_until": stamp(until),
-        "windows": 1,
-        "events": { "expected": 2, "seen": seen },
+        "windows": windows,
+        "events": { "expected": events, "seen": seen },
         "subjects": { "expected": subjects, "seen": subjects },
         "gaps": gaps,
         "violations": violations,
@@ -134,25 +158,50 @@ pub(crate) fn document(outcome: Outcome, period: (i64, i64), source: &str, rule:
             "authority": "agent-ix",
             "identity": "access-logging",
             "clause": CLAUSE,
-            "digest": format!("sha256:{}", rule.to_string().repeat(64)),
-            "request_digest": format!("sha256:{}", "2".repeat(64)),
+            "digest": rule_digest(record.rule),
+            "request_digest": format!("sha256:{}", "a".repeat(64)),
         },
         "fsl_version": "0.3.1",
         "outcome": outcome.as_str(),
         "reasons": reasons,
-    })
+    });
+    if let Some(track) = record.track {
+        let mut watched = json!({ "count": 0, "unclassified": 0 });
+        if track.watched && subjects > 0 {
+            watched = json!({
+                "count": 1, "unclassified": 0,
+                "first": stamp(period.0), "last": stamp(period.0),
+            });
+        }
+        let added = json!({
+            "schema": "monitoring-session-result/v2",
+            "criterion": CRITERIA[usize::from(record.criterion)],
+            "record": "numbered-monitor-event/v1",
+            "span": {
+                "first_sequence": track.numbers.0,
+                "last_sequence": track.numbers.1,
+                "opened": stamp(period.0),
+                "closed": stamp(period.1),
+            },
+            "watched": watched,
+            "faults": [],
+            "lines": { "count": windows + seen, "digest": format!("sha256:{}", "b".repeat(64)) },
+            "replaces_rule": track.replaces.map(rule_digest).into_iter().collect::<Vec<_>>(),
+            "ended": true,
+        });
+        let Value::Object(added) = added else {
+            unreachable!("an object is one")
+        };
+        value.as_object_mut().expect("a document").extend(added);
+    }
+    value
 }
 
 /// The one place that makes the two files of a session, as `quoin evidence
 /// monitor` writes them, and then damages them.
 fn store_session(store: &mut MemoryEvidence, suite: &SuiteId, made: &Made) {
     let record = &made.record;
-    let value = document(
-        record.outcome,
-        record.period,
-        source_of(record),
-        record.rule,
-    );
+    let value = document(record);
     let result: SessionResult =
         read_result(&CONTRACTS, value.to_string().as_bytes()).expect("a sound document");
     let bytes = result.bytes().expect("canonical JSON");
@@ -164,11 +213,17 @@ fn store_session(store: &mut MemoryEvidence, suite: &SuiteId, made: &Made) {
     };
     let digest = quoin_store::attachment::sha256_hex(document.as_bytes());
     let mut run = session_run(&key, &result, &digest);
+    if record.files == Files::OtherCriterion {
+        let other = CRITERIA[usize::from(1 - record.criterion)];
+        run.entries[0].trace_ids = Some(vec![other.to_owned()]);
+    }
     if record.files == Files::Damaged {
         let entry = &mut run.entries[0];
         match made.damage {
             Damage::DocumentChanged => {
-                document = document.replacen("\"windows\": 1", "\"windows\": 2", 1);
+                let windows = windows(record);
+                let changed = format!("\"windows\": {}", windows + 1);
+                document = document.replacen(&format!("\"windows\": {windows}"), &changed, 1);
             }
             Damage::DocumentRepeatsAMember => {
                 document = document.replacen('{', "{\"windows\": 1,", 1);
@@ -275,15 +330,13 @@ impl World {
             .collect()
     }
 
-    /// A pass binds its criterion, and only a person takes a binding out.
+    /// A session that supports its criterion binds it, and only a person takes a binding
+    /// out.
     fn bound(&self) -> Vec<model::Binding> {
         let mut bound = BTreeSet::new();
         for (index, suite) in self.suites.iter().enumerate() {
-            let passes = suite
-                .sessions
-                .iter()
-                .filter(|m| m.record.outcome == Outcome::Pass);
-            bound.extend(passes.map(|made| (made.record.criterion, index)));
+            let support = suite.sessions.iter().filter(|m| m.record.supports());
+            bound.extend(support.map(|made| (made.record.criterion, index)));
             if suite.bound_anyway {
                 bound.insert((0, index));
             }
@@ -388,19 +441,12 @@ fn agrees(world: &World) -> TestCaseResult {
         let is_bound = bound.iter().any(|binding| binding.criterion == id);
         let expected = match model::criterion(id, &suites, &bound) {
             _ if !is_bound => vec![("undischarged", None)],
-            // No text says yet which finding a mixed suite has.
-            _ if suites
-                .iter()
-                .any(|s| model::faults(s).contains(&Fault::Mixed)) =>
-            {
-                continue;
-            }
-            None | Some(Fault::Mixed) => Vec::new(),
+            None => Vec::new(),
             Some(Fault::OpenViolation) => vec![("stale-evidence", Some(StaleCause::FailedRun))],
-            Some(Fault::NotAccepted | Fault::BindingDoesNotCount) => {
+            Some(Fault::NotAccepted | Fault::BindingDoesNotCount | Fault::OtherSubject) => {
                 vec![("stale-evidence", Some(StaleCause::MissingRun))]
             }
-            Some(Fault::NewestIsNoPass) => vec![("vacuous-evidence", None)],
+            Some(Fault::RuleNotStated | Fault::NewestIsNoPass) => vec![("vacuous-evidence", None)],
         };
         let found: Vec<_> = report
             .findings
@@ -420,23 +466,49 @@ enum Mix {
     Criterion,
     Source,
     Rule,
+    Version,
+}
+
+/// Where a session lies among those before it.
+#[derive(Clone, Copy, Debug)]
+struct Placed {
+    /// In thousands of seconds.
+    start: i64,
+    length: u8,
+    /// How long after its period it was recorded.
+    after: i64,
+    /// It goes on where the one before it in the list ended.
+    goes_on: bool,
+    /// So many numbers are in no session.
+    jump: u64,
 }
 
 prop_compose! {
-    fn made(mix: Mix, criterion: u8)(
+    fn placed()(
         start in 0..4_i64,
-        length in 0..3_i64,
+        length in 0..3_u8,
         after in prop::sample::select(vec![-2_500_i64, -301, -300, 0, 0, 0, 600, 5_000]),
+        goes_on in prop::bool::weighted(0.6),
+        jump in prop::sample::select(vec![0_u64, 0, 0, 0, 0, 0, 0, 0, 1, 30]),
+    ) -> Placed {
+        Placed { start, length, after, goes_on, jump }
+    }
+}
+
+prop_compose! {
+    /// A session that is not placed yet.
+    fn made(mix: Mix, criterion: u8)(
         outcome in prop_oneof![
-            5 => Just(Outcome::Pass),
+            6 => Just(Outcome::Pass),
             1 => Just(Outcome::NothingObserved),
             1 => Just(Outcome::Incomplete),
             2 => Just(Outcome::Violation),
         ],
         files in prop_oneof![
-            16 => Just(Files::Sound),
+            28 => Just(Files::Sound),
             2 => Just(Files::NoDocument),
             2 => Just(Files::Damaged),
+            1 => Just(Files::OtherCriterion),
             1 => Just(Files::RunUnreadable),
         ],
         damage in prop::sample::select(vec![
@@ -457,23 +529,35 @@ prop_compose! {
             1 => Just(Attested::WithDocument),
         ],
         is_odd in prop::bool::weighted(0.4),
+        is_first_version in prop::bool::weighted(if mix == Mix::Version { 0.4 } else { 0.03 }),
+        watched in prop::bool::weighted(0.9),
+        replaces in prop::sample::select(vec![None, Some(0), Some(0), Some(1), Some(3)]),
     ) -> Made {
-        let period = (start * 1_000, (start + length) * 1_000);
         let odd = |of: Mix| u8::from(is_odd && mix == of);
-        // Where a suite names two criteria, nothing shows which of them an
-        // unreadable run is about, nor whether an attestation names the right one.
-        let is_unknown = mix == Mix::Criterion && files == Files::RunUnreadable;
+        // Version 1 names no criterion, so the run cannot name another one, and nothing
+        // shows which one an unreadable run is about, nor whether an attestation names
+        // the right one.
+        let files = match files {
+            Files::OtherCriterion if is_first_version => Files::Damaged,
+            files => files,
+        };
+        let is_unknown = is_first_version && files == Files::RunUnreadable;
         let attested = if is_unknown { Attested::No } else { attested };
         Made {
             record: Record {
                 criterion: criterion ^ odd(Mix::Criterion),
-                recorded: period.1 + after,
-                period,
+                recorded: 0,
+                period: (0, 0),
                 outcome,
                 files,
                 closed: outcome == Outcome::Violation && attested.closes(files),
                 source: odd(Mix::Source),
                 rule: odd(Mix::Rule),
+                track: (!is_first_version).then_some(Track {
+                    numbers: (0, 0),
+                    watched,
+                    replaces: replaces.filter(|_| mix == Mix::Rule),
+                }),
             },
             damage,
             attested,
@@ -481,17 +565,41 @@ prop_compose! {
     }
 }
 
+/// Give each session its times and numbers. The source closes a window of three
+/// numbers each 1,000 seconds.
+fn place(sessions: Vec<(Made, Placed)>) -> Vec<Made> {
+    let mut before: Option<((i64, i64), u64)> = None;
+    let place = |(mut made, placed): (Made, Placed)| {
+        let sent = u64::try_from(placed.start).expect("a time after the first") * 3;
+        let (start, sent) = before
+            .filter(|_| placed.goes_on)
+            .map_or((placed.start * 1_000, sent), |((_, end), last)| (end, last));
+        let period = (start, start + i64::from(placed.length) * 1_000);
+        let first = sent + placed.jump + 1;
+        let last = first + 3 * u64::from(placed.length.max(1)) - 1;
+        before = Some((period, last));
+        made.record.period = period;
+        made.record.recorded = period.1 + placed.after;
+        if let Some(track) = &mut made.record.track {
+            track.numbers = (first, last);
+        }
+        made
+    };
+    sessions.into_iter().map(place).collect()
+}
+
 fn suite(mix: Mix) -> impl Strategy<Value = Suite> {
     prop::sample::select(vec![0_u8, 0, 0, 0, 1])
         .prop_flat_map(move |criterion| {
             (
-                prop::collection::vec(made(mix, criterion), 1..5),
+                prop::collection::vec((made(mix, criterion), placed()), 1..5),
                 prop::bool::weighted(0.05),
                 prop::bool::weighted(0.1),
                 prop::bool::weighted(0.02),
             )
         })
-        .prop_map(|(mut sessions, removed, bound_anyway, lost_run)| {
+        .prop_map(|(sessions, removed, bound_anyway, lost_run)| {
+            let mut sessions = place(sessions);
             // One key holds one session.
             let mut keys = BTreeSet::new();
             sessions.retain(|made| keys.insert(made.record.recorded));
@@ -507,7 +615,8 @@ fn suite(mix: Mix) -> impl Strategy<Value = Suite> {
 }
 
 fn world(mix: Mix) -> impl Strategy<Value = World> {
-    let suites = prop::collection::vec(suite(mix), 0..3);
+    let count = prop::sample::select(vec![0_usize, 1, 1, 1, 2, 2, 2]);
+    let suites = count.prop_flat_map(move |count| prop::collection::vec(suite(mix), count));
     (suites, prop::bool::weighted(0.9)).prop_map(|(suites, inspected)| World { suites, inspected })
 }
 
@@ -517,7 +626,8 @@ proptest! {
     #[test]
     #[trace(
         "FR-280-AC-16", "FR-280-AC-18", "FR-280-AC-19", "FR-280-AC-23", "FR-280-AC-26",
-        "FR-280-AC-29", "FR-280-AC-31", "FR-032-AC-51", "FR-032-AC-53"
+        "FR-280-AC-29", "FR-280-AC-31", "FR-280-AC-49", "FR-280-AC-51", "FR-280-AC-69",
+        "FR-032-AC-51", "FR-032-AC-53"
     )]
     fn a_criterion_is_healthy_exactly_when_the_text_says_so(world in world(Mix::Nothing)) {
         agrees(&world)?;
@@ -526,7 +636,17 @@ proptest! {
 
 /// The cases worked by hand, through the same store and audit.
 #[test]
-#[trace("FR-280-AC-16", "FR-280-AC-19", "FR-280-AC-26", "FR-280-AC-29")]
+#[trace(
+    "FR-280-AC-16",
+    "FR-280-AC-19",
+    "FR-280-AC-26",
+    "FR-280-AC-29",
+    "FR-280-AC-49",
+    "FR-280-AC-51",
+    "FR-280-AC-52",
+    "FR-280-AC-53",
+    "FR-280-AC-70"
+)]
 fn a_criterion_has_the_state_worked_by_hand() {
     for case in cases::states() {
         let suites = case
@@ -571,31 +691,35 @@ fn follows(mix: Mix) {
 }
 
 #[test]
-#[ignore = "PLAT-2567: FR-280 as decided there, not yet implemented"]
-fn only_sessions_that_name_a_criterion_count_for_it() {
+#[trace("FR-280-AC-29", "FR-280-AC-70")]
+fn only_sessions_that_can_be_about_a_criterion_count_for_it() {
     follows(Mix::Criterion);
 }
 
 #[test]
-#[ignore = "PLAT-2567: FR-280 as decided there, not yet implemented"]
+#[trace("FR-280-AC-52")]
 fn a_suite_with_sessions_of_two_sources_is_not_good() {
     follows(Mix::Source);
 }
 
 #[test]
-#[ignore = "PLAT-2567: FR-280 as decided there, not yet implemented"]
-fn a_suite_with_sessions_of_two_rule_files_is_not_good() {
+#[trace("FR-280-AC-53")]
+fn a_suite_with_sessions_of_two_rule_files_needs_a_statement() {
     follows(Mix::Rule);
 }
 
-/// The generator has to reach a healthy criterion and every fault often enough.
 #[test]
-fn the_stores_reach_every_state() {
-    const SAMPLES: usize = 10_000;
+#[trace("FR-280-AC-49", "FR-280-AC-70")]
+fn a_session_of_version_1_supports_nothing_and_hides_nothing() {
+    follows(Mix::Version);
+}
+
+/// How often each state is reached, in stores that are mixed in one way.
+fn reached(mix: Mix, samples: usize) -> BTreeMap<&'static str, usize> {
     let mut runner = TestRunner::deterministic();
-    let strategy = world(Mix::Nothing);
+    let strategy = world(mix);
     let mut reached: BTreeMap<&str, usize> = BTreeMap::new();
-    for _ in 0..SAMPLES {
+    for _ in 0..samples {
         let world = strategy.new_tree(&mut runner).expect("a store").current();
         let (suites, bound) = (world.stored(), world.bound());
         let state = if model::stops(&suites) {
@@ -608,28 +732,75 @@ fn the_stores_reach_every_state() {
                 Some(Fault::OpenViolation) => "open violation",
                 Some(Fault::NotAccepted) => "not accepted",
                 Some(Fault::BindingDoesNotCount) => "binding does not count",
+                Some(Fault::OtherSubject) => "other subject",
+                Some(Fault::RuleNotStated) => "rule not stated",
                 Some(Fault::NewestIsNoPass) => "newest is no pass",
-                Some(Fault::Mixed) => "mixed",
             }
         };
         *reached.entry(state).or_default() += 1;
-        let has_closed = suites.iter().flatten().any(|record| record.closed);
-        if state == "healthy" && has_closed {
-            *reached.entry("healthy after a closing").or_default() += 1;
+        if state != "healthy" {
+            continue;
+        }
+        let counted: Vec<_> = suites
+            .iter()
+            .filter_map(|suite| model::counting(0, suite))
+            .collect();
+        let has = |is_so: &dyn Fn(usize, &[Record]) -> bool| {
+            let mut suites = counted.iter();
+            suites.any(|suite| (0..suite.len()).any(|at| is_so(at, suite)))
+        };
+        for (state, is_so) in [
+            (
+                "healthy after a closing",
+                has(&|at, suite| suite[at].closed),
+            ),
+            ("healthy after a hole", has(&model::is_behind_hole)),
+            (
+                "healthy after a changed rule",
+                has(&|at, suite| suite[at].rule != suite[0].rule),
+            ),
+            (
+                "healthy after version 1",
+                has(&|at, suite| suite[at].track.is_none()),
+            ),
+        ] {
+            *reached.entry(state).or_default() += usize::from(is_so);
         }
     }
-    println!("{reached:?}");
-    for (state, least_percent) in [
-        ("healthy", 5),
-        ("healthy after a closing", 1),
-        ("undischarged", 5),
-        ("open violation", 5),
-        ("not accepted", 5),
-        ("binding does not count", 1),
-        ("newest is no pass", 5),
-        ("stops", 1),
+    reached
+}
+
+/// The generator has to reach a healthy criterion and every fault often enough.
+#[test]
+fn the_stores_reach_every_state() {
+    const SAMPLES: usize = 10_000;
+    for (mix, states) in [
+        (
+            Mix::Nothing,
+            &[
+                ("healthy", 50),
+                ("healthy after a closing", 3),
+                ("healthy after a hole", 3),
+                ("undischarged", 50),
+                ("open violation", 50),
+                ("not accepted", 50),
+                ("binding does not count", 10),
+                ("newest is no pass", 50),
+                ("stops", 10),
+            ][..],
+        ),
+        (
+            Mix::Rule,
+            &[("healthy after a changed rule", 4), ("rule not stated", 40)][..],
+        ),
+        (Mix::Source, &[("other subject", 50)][..]),
+        (Mix::Version, &[("healthy after version 1", 3)][..]),
     ] {
-        let share = reached.get(state).copied().unwrap_or(0) * 100 / SAMPLES;
-        assert!(share >= least_percent, "{state}: {reached:?}");
+        let reached = reached(mix, SAMPLES);
+        println!("{mix:?}: {reached:?}");
+        for &(state, least_in_a_thousand) in states {
+            let share = reached.get(state).copied().unwrap_or(0) * 1_000 / SAMPLES;
+            assert!(share >= least_in_a_thousand, "{state}: {reached:?}");
+        }
     }
 }

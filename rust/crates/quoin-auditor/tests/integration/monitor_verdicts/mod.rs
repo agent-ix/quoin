@@ -7,8 +7,9 @@
 //! The first commit holds the model and the hand cases as they were before the
 //! code was read. These parts came after it, also from the text, but by a person
 //! who then knew the code, so agreement on them says less: `model::stops`,
-//! `model::counting`, unreadable and missing runs, `Input::join`, `Input::limit`,
-//! and `Fault::Mixed`.
+//! `model::counting`, unreadable and missing runs, `Input::join` and `Input::limit`;
+//! and, by the author of the code, version 2 of the document, `Record::follows`,
+//! `Record::is_before`, `Record::covers`, `Record::supports` and `Fault::OtherSubject`.
 //!
 //! The model uses only what the lines or the stored files show. A test that wants
 //! two answers for the same files can never pass.
