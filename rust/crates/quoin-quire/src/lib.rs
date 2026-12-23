@@ -67,6 +67,7 @@ pub mod payload;
 pub mod properties;
 mod recognition;
 pub mod records;
+pub mod role_records;
 pub mod schema;
 pub mod systems;
 pub mod validate;

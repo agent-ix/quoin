@@ -155,9 +155,7 @@ impl Project {
             .collect();
         let roles: String = roles
             .iter()
-            .map(|[role, person, approval]| {
-                format!("| brake | {role} | {person} | {approval} |\n")
-            })
+            .map(|[role, person, approval]| format!("| brake | {role} | {person} | {approval} |\n"))
             .collect();
         fs::write(
             spec.join("RELEASE-ROLES-001.md"),
@@ -222,7 +220,10 @@ fn assert_not_met_with(project: &Project, outcome: &str, findings: &[&str]) {
     let printed = project.run(&[]);
     assert_eq!(printed.status.code(), Some(0), "{}", text(&printed.stderr));
     let printed = text(&printed.stdout);
-    assert!(printed.contains(&format!("Outcome: {outcome}\n")), "{printed}");
+    assert!(
+        printed.contains(&format!("Outcome: {outcome}\n")),
+        "{printed}"
+    );
     for finding in findings {
         assert!(codes(&report).contains(&(*finding).to_owned()), "{report}");
         assert!(printed.contains(finding), "{finding} is not in {printed}");
@@ -315,7 +316,13 @@ fn tc_2993_005_each_finding_code_of_the_crate_is_printed() {
     let mut listed = people();
     // The assessor's unit differs from the implementer's in punctuation only.
     listed.retain(|[person, ..]| *person != "ass");
-    listed.push(["ass", "ass@example.org", "Example Rail", "Soft-ware", "none"]);
+    listed.push([
+        "ass",
+        "ass@example.org",
+        "Example Rail",
+        "Soft-ware",
+        "none",
+    ]);
     // A second row of one identity, in another unit.
     listed.push(["ver2", "ver@example.org", "Example Rail", "Test", "hana"]);
     let mut held = roles();

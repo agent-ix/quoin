@@ -44,6 +44,24 @@ requires a separately versioned decision and migration.
 Dossier uses retained evidence in authored assurance arguments and discharge
 reports. See the [v0.47.0 migration note](release-notes/v0.47.0.md).
 
+## Report the role independence of a release
+
+`quoin role-independence` reports who held each role in a release and which
+rules of your independence policy are not met or cannot be shown
+([FR-297](../spec/functional/FR-297-role-independence-report-command.md)).
+Write the `release_roles` record, copy a policy into `spec/`, reference it from
+the record with a `references` relationship, and pass each approval trail of
+Engineering Assurance:
+
+```sh
+quoin role-independence spec/safety/RELEASE-ROLES-001.md \
+  --trail CAR-101.json --strict
+```
+
+Add `--json` for the report as JSON. The report shows the digest of each
+approved record. Compare it with the release you report on: the report cannot
+tell that a trail belongs to another one.
+
 ## Show policy questions beside configured access
 
 `quoin policy-analysis access` joins results that you already recorded. For each
