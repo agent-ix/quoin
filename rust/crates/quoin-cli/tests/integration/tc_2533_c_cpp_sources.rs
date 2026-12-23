@@ -173,6 +173,17 @@ impl Tree {
         assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     }
 
+    /// The origin that the store holds for each test, as `<symbol>: <origin>`.
+    fn origins(&self) -> Vec<String> {
+        let store = self.dir.path().join("spec/evidence/bindings.json");
+        let store: Value = serde_json::from_slice(&std::fs::read(store).unwrap()).unwrap();
+        let bindings = store["bindings"].as_array().unwrap().iter();
+        let origins = bindings.flat_map(|binding| binding["origins"].as_object().unwrap());
+        origins
+            .map(|(symbol, origin)| format!("{symbol}: {}", text(origin)))
+            .collect()
+    }
+
     /// The detail of each criterion in `quoin matrix`, and the stored tests that
     /// `quoin evidence audit` does not count, as `<symbol>: <reason>`.
     fn evidence(&self) -> (Vec<String>, Vec<String>) {
@@ -507,6 +518,14 @@ fn an_untagged_c_or_cpp_test_recorded_with_c_support_counts() {
     let tree = Tree::untagged();
     tree.record(1);
     tree.assert_counts(1);
+    assert_eq!(
+        tree.origins(),
+        [
+            "test_starts_off: untagged",
+            "Panel.Stops: untagged",
+            "lamp_turns_on: absent"
+        ]
+    );
 }
 
 #[trace("FR-030-AC-46")]
