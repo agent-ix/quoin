@@ -21,7 +21,7 @@ use quoin_core::access_comparison::{
 };
 use quoin_core::error::CoreErrorCode;
 use quoin_jsonschema::SchemaValidator;
-use quoin_quire::paths::{Corpus, Coverage, QueryMember, ReportStatus, SnapshotDocuments};
+use quoin_quire::paths::{Address, Corpus, Coverage, QueryMember, ReportStatus, SnapshotDocuments};
 use quoin_quire::{ModuleRoot, ModuleSelection, ScopeRoot};
 use serde_json::{Value, json};
 
@@ -346,7 +346,7 @@ fn each_reported_action_is_in_the_list_that_it_belongs_to() {
     assert_eq!(report.entries.len(), 5);
 
     let grants: Vec<_> = (entry(&report, "R-ALLOWED").grants.iter())
-        .map(|grant| grant.as_str())
+        .map(Address::as_str)
         .collect();
     assert_eq!(grants, ["ix://example/plant/G-READ"]);
     let opened: Vec<_> = (entry(&report, "R-OPENED").rows.iter())
@@ -499,7 +499,7 @@ fn a_time_that_cannot_be_compared_keeps_its_row_in_the_report() {
         assert!(report.outside_window.is_empty());
     }
     let report = plain(&[read("R-EARLY", "08:59:59"), read("R-LATE", "11:30:00")]);
-    assert!(report.entries.is_empty());
+    assert_eq!(report.entries, []);
     let outside: Vec<_> = (report.outside_window.iter())
         .map(|row| row.id.as_str())
         .collect();
@@ -783,7 +783,7 @@ fn empty_repeated_and_reordered_logs_are_named_and_change_no_entry() {
         read("R-4", "09:12:00"),
     ];
     let whole = plain(&rows);
-    assert!(problems(&whole).is_empty());
+    assert_eq!(problems(&whole), []);
     let [first, second, third, fourth] = rows;
     let mixed = plain(&[fourth, second.clone(), third, first, second]);
     assert_eq!(mixed.entries, whole.entries);
@@ -819,7 +819,7 @@ fn a_request_or_a_log_that_contradicts_itself_gives_no_report() {
             request["window"] = period("09:00:00", "09:00:00");
         }),
         ("no approved period", |request| {
-            request["approved"] = json!([])
+            request["approved"] = json!([]);
         }),
         ("overlapping periods", |request| {
             request["approved"] = json!([
@@ -901,13 +901,13 @@ fn the_exit_code_is_zero_only_for_a_clean_and_covered_window() {
     let output = run_cli(&request.to_string(), &empty, &[]);
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert_eq!(diagnostic(&output), "CORE_INCONCLUSIVE");
-    assert!(!output.stdout.is_empty());
+    assert_ne!(output.stdout, b"");
 
     let foreign = log_of(&with(header(), &json!({ "source": "historian" })), &[]);
     let output = run_cli(&request.to_string(), &foreign, &[]);
     assert_eq!(output.status.code(), Some(2), "{output:?}");
     assert_eq!(diagnostic(&output), "CORE_REFUSED");
-    assert!(output.stdout.is_empty());
+    assert_eq!(output.stdout, b"");
 
     let twice = request
         .to_string()
@@ -915,7 +915,7 @@ fn the_exit_code_is_zero_only_for_a_clean_and_covered_window() {
     let output = run_cli(&twice, &clean, &[]);
     assert_eq!(output.status.code(), Some(3), "{output:?}");
     assert_eq!(diagnostic(&output), "CORE_BAD_REQUEST");
-    assert!(output.stdout.is_empty());
+    assert_eq!(output.stdout, b"");
 }
 
 #[test]
