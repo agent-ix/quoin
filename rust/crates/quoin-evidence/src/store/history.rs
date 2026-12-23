@@ -135,10 +135,9 @@ pub fn failure_history(runs: &[RunRecord]) -> Vec<RunRecord> {
         .map(|run| (parse_timestamp(&run.timestamp), run));
     let endings = Endings::of(instants);
     let mut latest = BTreeMap::new();
-    // The criteria whose tag the test of each entry carried: of the failures that no
-    // pass has ended, and of all of them.
-    let mut open: BTreeMap<_, BTreeSet<String>> = BTreeMap::new();
-    let mut found: BTreeMap<_, BTreeSet<String>> = BTreeMap::new();
+    // The criteria whose tag the test of each pass carried, and of each failure that
+    // no pass has ended.
+    let mut carried: BTreeMap<_, BTreeSet<String>> = BTreeMap::new();
     for (index, run) in runs.iter().enumerate() {
         let at = parse_timestamp(&run.timestamp);
         for entry in &run.entries {
@@ -156,11 +155,9 @@ pub fn failure_history(runs: &[RunRecord]) -> Vec<RunRecord> {
             };
             let key = (&entry.symbol, entry.path.as_deref(), ids.clone());
             if let Some(tagged) = &entry.found_in_source {
-                let all = found.entry(key.clone()).or_default();
-                all.extend(tagged.iter().cloned());
-                if entry.outcome != Outcome::Pass && endings.ending(at, entry).is_none() {
-                    let unended = open.entry(key.clone()).or_default();
-                    unended.extend(tagged.iter().cloned());
+                if entry.outcome == Outcome::Pass || endings.ending(at, entry).is_none() {
+                    let held = carried.entry(key.clone()).or_default();
+                    held.extend(tagged.iter().cloned());
                 }
             }
             let seen = (at, entry.outcome, run.timestamp.as_str(), index);
@@ -177,7 +174,7 @@ pub fn failure_history(runs: &[RunRecord]) -> Vec<RunRecord> {
     for ((symbol, path, ids), (_, outcome, _, index)) in latest {
         if failed.contains(symbol) {
             let key = (symbol, path, ids.clone());
-            let held = open.get(&key).or_else(|| found.get(&key)).cloned();
+            let held = carried.get(&key).cloned();
             kept.entry(index).or_default().push(RunEntry {
                 found_in_source: held,
                 path: path.map(str::to_owned),

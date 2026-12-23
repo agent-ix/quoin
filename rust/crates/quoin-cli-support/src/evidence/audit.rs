@@ -671,8 +671,9 @@ fn resolved_history(
 }
 
 /// A file that a failed test has left no longer tells it from a namesake: a later
-/// pass of the name ends its failure, however many files hold the name, and the
-/// other results of that file are read as naming none.
+/// pass of the name ends its failure, however many files hold the name, and a
+/// failure of that file that no pass has ended is read as naming none. A pass
+/// keeps its file, so it does not end the failure of a namesake in another one.
 #[implements("FR-032-AC-61")]
 fn end_left_failures(
     history: &mut [RunRecord],
@@ -699,7 +700,9 @@ fn end_left_failures(
             }
             let is_failure = matches!(entry.outcome, RunOutcome::Fail | RunOutcome::Error);
             let ended = passed.get(&(key.0, key.1)).is_some_and(|pass| *pass > at);
-            entry.path = None;
+            if is_failure {
+                entry.path = None;
+            }
             !(is_failure && ended)
         });
     }
