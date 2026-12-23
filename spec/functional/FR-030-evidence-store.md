@@ -285,9 +285,10 @@ one shared rule compares the origin with the source of the day. It decides for e
 test of a binding, and gives the counted bindings plus a list of the tests that the
 source no longer backs. A test name is matched together with its file when the result
 has a path and that file still holds the test; otherwise the name alone decides, so a
-test that moved to another file with its name and tag still counts.
+test that moved to another file with its name and tag still counts. A test whose own
+file is unread is the exception, described below the table.
 
-| Case | Stored origin | Test now | Criterion tagged on another test | An unread file matters | Newest run of the suite | Result |
+| Case | Stored origin | Test now, by its own file while that is unread | Criterion tagged on another test | An unread file matters | Newest run of the suite | Result |
 |---|---|---|---|---|---|---|
 | 1 | any | any | any | any | no record | counts |
 | 2 | any | any | any | any | failed | stays |
@@ -321,10 +322,18 @@ that has a NUL byte (UTF-16, for example), can hold every tag and matters for ev
 criterion.
 
 A stored test with the origin `tagged` or `untagged` that is not found, and one of
-whose stored files is unread now, may still be there. So it is not evaluated, whether
-or not the file holds the id. When the file can be read again, or is deleted, the
-table decides as usual. The other origins have no files, and neither has a store of an
+whose files is unread now, may still be there. So it is not evaluated, whether or not
+the file holds the id. When the file can be read again, or is deleted, the table
+decides as usual. The other origins have no stored files, and neither has a store of an
 earlier version until the suite is recorded while the file can be read.
+
+The **file of a test** is the one that its result names, and without a path in the
+result its stored files. While it is unread, a test of the same name in another file
+(a namesake) does not take its place: the test reads as "gone" in every row, also when
+the namesake carries the tag. Only when another file of the same test still holds it,
+which needs a store with several files for it, does that file decide. This holds for a
+recording too: a first result that names an unread file is stored as "no such test",
+whatever a namesake says.
 
 "Tagged", "untagged" and "gone" say whether the test is in the source and carries
 the criterion's tag. A test carries a criterion through the criterion's own id, or
@@ -398,7 +407,8 @@ What this cannot tell:
   results is judged like a first recording, so it can count, whether or not another
   test carries the criterion.
 - **Results without a path name a test by its name only.** When a test is deleted and
-  another file holds a test of the same name, the deleted test reads as that one.
+  another file holds a test of the same name, the deleted test reads as that one,
+  but not while its stored file is unread.
 - **A test whose reported name never matches the source** (a generated name) stays
   counted while its criterion is tagged on any test.
 - **A test in an unread file without the id** that was never found before reads as a
@@ -498,7 +508,7 @@ undischarged with the evidence sitting right there.
 | FR-030-AC-43 | Before a normal suite runs, `quoin evidence suite-context` captures the suite identity, the installed Quoin version, environment, observation time, embedded anomaly set with its producer version, and expected tests from the supplied nextest lists. It uses the identities under which the tests will be recorded and refuses empty or duplicate inventories. | Test |
 | FR-030-AC-44 | `quoin evidence retain-suite` reads the validated store run, its matrix, and the saved suite context to produce retained validation-report input with exact test outcomes, coverage, and producer details. It preserves the identity of every expected test, including tests whose outcomes are absent, and carries the context's anomaly set with the producer version. | Test |
 | FR-030-AC-45 | A Cedar-analysis write interrupted after one member of the run/companion pair is published is completed by replaying the identical request; the replay leaves both matching files and their trace bindings, exactly one run record, and a further replay changes nothing. A replay with mismatched question `traces`/entry `traceIds` or Cedar tool/result version is refused without changing either member. | Test |
-| FR-030-AC-46 | Matrix and audit reads count a stored test by the table in "Which recorded tests still count", for every combination of its columns. When a suite is recorded with a run that is the suite's newest and was not stored before, the store removes from that suite's bindings only the tests that do not count, except one that failed in the new run and one that the new run connects to the criterion with a pass. Tests that count and the bindings of other suites stay, also when the new run holds only a part of the suite. No test leaves a criterion for which an unread file can hold a tag, and no test leaves whose own stored file is unread. | Test |
+| FR-030-AC-46 | Matrix and audit reads count a stored test by the table in "Which recorded tests still count", for every combination of its columns. When a suite is recorded with a run that is the suite's newest and was not stored before, the store removes from that suite's bindings only the tests that do not count, except one that failed in the new run and one that the new run connects to the criterion with a pass. Tests that count and the bindings of other suites stay, also when the new run holds only a part of the suite. No test leaves a criterion for which an unread file can hold a tag, and no test with the origin `tagged` or `untagged` leaves whose own file is unread. While the file of a test is unread, a test of the same name in another file does not take its place, whether or not it carries the tag. | Test |
 | FR-030-AC-47 | `bindings.json` holds an optional `origins` member per binding, with one entry per test whose origin is known: `tagged`, `untagged`, `absent-criterion-tagged`, `absent`, `lost` or `lost-tagged`. Each recording path that binds a test, a policy analysis included, stores it by the table of stored origins, so two tests of one binding can have different origins. The origin stored before is looked up for the same criterion and test in every suite, so a test that one suite's binding shows as once tagged does not count under another suite id after its tag or the test is gone, while a second test of that name in another file is judged by itself. The optional member `files` holds, for each test that was found, the source files in which the last recording found it, relative to the project root, so a store works in another checkout. The schema version stays 1, and a binding without one of these members reads as before. | Test |
 | FR-030-AC-48 | Recording a stored run again keeps every stored origin and all stored files, stores an origin for a test that has none only when the test carries the tag now, and removes nothing. | Test |
 | FR-030-AC-49 | While a source file that Quire could not read holds the id of the criterion or of a test case in its row, `quoin evidence record` stores no new origin for a test that it did not find. A test with the origin `tagged` or `untagged` that is not found while one of its stored files is unread is not evaluated, whether or not the file holds the id, and a recording in that state keeps its origin and its files. Without such a file, every test is decided as if every file had been read. A file whose bytes cannot be had or hold a NUL byte counts as holding every id. `quoin matrix`, `quoin evidence audit` and `quoin evidence record` give the unread files in a `source-unreadable` diagnostic: at most ten names, then the number left. | Test |
