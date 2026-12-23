@@ -20,7 +20,8 @@ use crate::effective_access::{AccessError, AccessReport, AccessRequest, Conditio
 
 pub use account_state::AccountRestriction;
 pub use drift::{
-    AccessChange, AccessDelta, AccessKey, BindingChange, Finding, RowChange, RowDelta, RowValue,
+    AccessChange, AccessDelta, AccessKey, BindingChange, Finding, LeftOut, RowChange, RowDelta,
+    RowValue,
 };
 pub use history::{History, Ingestion, SourceEvidence};
 pub use projection::{MembershipOrigin, RowOrigin};
@@ -53,7 +54,8 @@ pub enum SnapshotError {
     InvalidQuery(&'static str),
     /// The request omitted a directory whose evidence belongs to this tenant.
     #[error(
-        "omitted_entitlement_directory: export {export_id} of {origin} is not of one of the sources"
+        "omitted_entitlement_directory: export {export_id} of {origin} is not of one of the sources: \
+         add the source to `sources`"
     )]
     OmittedDirectory {
         /// The supplied export.
@@ -63,7 +65,8 @@ pub enum SnapshotError {
     },
     /// An application export belongs to a source that the request does not name.
     #[error(
-        "unlisted_entitlement_source: export {export_id} of {origin} is not of one of the sources"
+        "unlisted_entitlement_source: export {export_id} of {origin} is not of one of the sources: \
+         add the source to `sources`"
     )]
     UnlistedSource {
         /// The supplied export.
@@ -72,7 +75,10 @@ pub enum SnapshotError {
         origin: Source,
     },
     /// An export belongs to another tenant than the evaluated one.
-    #[error("foreign_entitlement_export: export {export_id} of {origin} is of tenant {tenant}")]
+    #[error(
+        "foreign_entitlement_export: export {export_id} of {origin} is of tenant {tenant}: \
+         use one request for each tenant"
+    )]
     ForeignTenant {
         /// The supplied export.
         export_id: String,
@@ -186,7 +192,8 @@ pub struct DriftReport<'history> {
 /// # Errors
 /// Rejects unsequenced effective times, invalid queries, bindings or corpus
 /// premises, and an export of another tenant or of a source not expected.
-/// Coverage gaps remain in a successful evidence report.
+/// Coverage gaps remain in a successful evidence report, and a finding names
+/// each export that the times of the current point leave out.
 #[implements(
     "FR-270-AC-3",
     "FR-270-AC-4",
@@ -237,14 +244,17 @@ pub fn compare<'history>(
     let mut row_changes = Vec::new();
     let mut access_changes = Vec::new();
     let mut binding_changes = Vec::new();
-    if let Some(previous) = &previous {
+    if let (Some(previous), Some(earlier)) = (&previous, &request.previous) {
         row_changes = drift::rows(previous, &current);
         binding_changes = drift::bindings(previous, &current);
         let rebound = drift::rebound_assets(&binding_changes);
-        let regrouped = drift::regrouped(previous, &current);
-        access_changes = drift::decisions(previous, &current, &rebound, &regrouped);
-        drift::withdrawals(previous, &mut current, &rebound, &regrouped);
+        let open = drift::open_accesses(&current, [earlier.approved, request.approved]);
+        access_changes = drift::decisions(previous, &current, &rebound, &open);
+        drift::withdrawals(previous, &mut current, &rebound, &open);
     }
+    let evaluation = request.evaluation;
+    let left_out = history.left_out(&evaluation.scope, &evaluation.as_of, request.known_at);
+    current.findings.extend(left_out);
     Ok(DriftReport {
         schema: "quoin.entitlement-drift/v1",
         current,

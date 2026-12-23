@@ -121,6 +121,7 @@ pub(crate) fn command() -> Command {
             "  approved_members: [{ snapshot: { repo, revision, coverage }, root? }]\n",
             "  previous?: { as_of, known_at, approved_members?, conditions? }\n",
             "  Every export must be of the requested tenant and of one of the sources.\n",
+            "  An export later than as_of or known_at is not used. The report names it.\n",
             "  Relative paths use the request directory. Inputs must stay within that directory.\n",
             "  Omit previous.approved_members to reuse the current approved declarations.",
         ))

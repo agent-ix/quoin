@@ -10,7 +10,7 @@ use quoin_quire::paths::{Coverage, UtcTime};
 use serde::Serialize;
 
 use super::{
-    SnapshotError,
+    Finding, LeftOut, SnapshotError,
     wire::{Completeness, Snapshot, Source, SourceKind},
 };
 
@@ -83,6 +83,35 @@ impl History {
             }
         }
         Ok(())
+    }
+
+    /// Name each export of this tenant that the times of a point leave out.
+    #[implements("FR-270-AC-11")]
+    pub(super) fn left_out(
+        &self,
+        tenant: &str,
+        as_of: &UtcTime,
+        known_at: &UtcTime,
+    ) -> Vec<Finding> {
+        let sources = self.tenants.get(tenant).into_iter().flatten();
+        sources
+            .flat_map(|(source, history)| {
+                history.observations.values().filter_map(move |export| {
+                    let reason = if &export.effective_at > as_of {
+                        LeftOut::EffectiveAfterAsOf
+                    } else if &export.captured_at > known_at {
+                        LeftOut::CapturedAfterKnownAt
+                    } else {
+                        return None;
+                    };
+                    Some(Finding::ExportNotUsed {
+                        source: source.clone(),
+                        export_id: export.export_id.clone(),
+                        reason,
+                    })
+                })
+            })
+            .collect()
     }
 
     /// Validate and add one export, or recognize an exact repeat.

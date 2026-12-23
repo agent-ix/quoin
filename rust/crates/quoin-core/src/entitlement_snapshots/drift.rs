@@ -8,10 +8,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use ix_trace_rs::implements;
 use quoin_quire::paths::{Address, Corpus, Coverage, ReportStatus};
 use serde::Serialize;
-use serde_json::Value;
 
 use crate::effective_access::{
-    AccessDecision, AccessReport, Action, Candidate, Decision, DecisionInput, Reason,
+    AccessDecision, AccessReport, Action, Candidate, CandidateOutcome, Decision, Reason,
+    group_in_tenant,
 };
 
 use super::{
@@ -88,6 +88,25 @@ pub enum Finding {
         /// Affected access identity.
         access: AccessKey,
     },
+    /// The times of the current point leave a supplied export out.
+    ExportNotUsed {
+        /// Source of the export.
+        source: Source,
+        /// Producer's export ID.
+        export_id: String,
+        /// The time that leaves it out.
+        reason: LeftOut,
+    },
+}
+
+/// Why a point does not use a supplied export.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LeftOut {
+    /// It is an observation after the evaluation instant.
+    EffectiveAfterAsOf,
+    /// It became available after the knowledge cutoff.
+    CapturedAfterKnownAt,
 }
 
 /// A changed pairing between an inventory item and a Security resource.
@@ -203,45 +222,41 @@ fn covers_removal(previous: &PointReport<'_>, current: &PointReport<'_>) -> bool
     complete(current) && !sources.any(|(before, after)| older(before, after))
 }
 
-/// The accesses with an active grant through a group that was of the requested
-/// tenant at the previous point and is of another one now. The approved record
-/// of the group ended them, and not the configuration.
-#[implements("FR-270-AC-10")]
-pub(super) fn regrouped(
-    previous: &PointReport<'_>,
+/// The accesses that a path of the current point may still give, so that no
+/// evidence proves their loss. A path is closed only if the exports end it, or
+/// if a group on it is of another tenant at both points. An applicable denial
+/// closes every path. An approved record that changed closes none.
+#[implements("FR-270-AC-5", "FR-270-AC-10")]
+pub(super) fn open_accesses(
     current: &PointReport<'_>,
+    approved: [&Corpus; 2],
 ) -> BTreeSet<AccessKey> {
     let scope = current.configured.request.scope.as_str();
-    let tenant = |input: &DecisionInput| {
-        let tenant = input.fields.get("tenant").and_then(Value::as_str)?;
-        Some(tenant == scope)
-    };
-    let earlier = &previous.configured.inputs;
-    let moved: BTreeSet<&Address> = current
-        .configured
-        .inputs
-        .iter()
-        .filter(|&(address, input)| {
-            input.kind == "access_group"
-                && tenant(input) == Some(false)
-                && earlier.get(address).and_then(tenant) == Some(true)
+    let foreign = |group: &Address| {
+        approved.iter().all(|approved| {
+            approved.record(group).is_some_and(|record| {
+                record.kind() == Some("access_group")
+                    && group_in_tenant(record, scope) == CandidateOutcome::Inapplicable
+            })
         })
-        .map(|(address, _)| address)
-        .collect();
-    let through_moved = |candidate: &Candidate| {
-        let mut hops = candidate.path.hops.iter();
-        !candidate.reasons.is_empty()
-            && candidate
-                .reasons
-                .iter()
-                .all(|reason| *reason == Reason::TenantMismatch)
-            && hops.any(|hop| moved.contains(&hop.reached))
     };
-    current
-        .configured
-        .decisions
-        .iter()
-        .filter(|decision| decision.candidates.iter().any(through_moved))
+    let closed = |candidate: &Candidate| {
+        let path = &candidate.path;
+        let mut nodes = std::iter::once(&path.root).chain(path.hops.iter().map(|hop| &hop.reached));
+        let mut reasons = candidate.reasons.iter();
+        reasons.any(|reason| {
+            matches!(
+                reason,
+                Reason::NotYetActive | Reason::Expired | Reason::Revoked
+            )
+        }) || nodes.any(foreign)
+    };
+    let denied = |candidate: &Candidate| candidate.outcome == CandidateOutcome::Deny;
+    let decisions = current.configured.decisions.iter();
+    decisions
+        .filter(|decision| {
+            !decision.candidates.iter().any(denied) && !decision.candidates.iter().all(closed)
+        })
         .filter_map(AccessKey::operational)
         .collect()
 }
@@ -355,7 +370,7 @@ pub(super) fn withdrawals(
     previous: &PointReport<'_>,
     current: &mut PointReport<'_>,
     rebound: &BTreeSet<&Address>,
-    regrouped: &BTreeSet<AccessKey>,
+    open: &BTreeSet<AccessKey>,
 ) {
     let before = access_map(&previous.approved);
     let approved = access_map(&current.approved);
@@ -383,10 +398,7 @@ pub(super) fn withdrawals(
             .unwrap_or(current.configured.absence)
         {
             Decision::Allow => current.findings.push(Finding::MissingRemoval { access }),
-            Decision::Deny
-                if covered
-                    && !regrouped.contains(&access)
-                    && !current.adjusted_allowances.contains(&access) => {}
+            Decision::Deny if covered && !open.contains(&access) => {}
             Decision::Deny | Decision::Unknown => current
                 .findings
                 .push(Finding::WithdrawalUnproven { access }),
@@ -439,7 +451,7 @@ pub(super) fn decisions(
     previous: &PointReport<'_>,
     current: &PointReport<'_>,
     rebound: &BTreeSet<&Address>,
-    regrouped: &BTreeSet<AccessKey>,
+    open: &BTreeSet<AccessKey>,
 ) -> Vec<AccessDelta> {
     let before = access_map(&previous.configured);
     let after = access_map(&current.configured);
@@ -464,10 +476,7 @@ pub(super) fn decisions(
             let binding_changed = rebound.contains(&key.security_asset);
             let change = match (before, after) {
                 (Decision::Allow, Decision::Deny)
-                    if covered
-                        && !binding_changed
-                        && !regrouped.contains(key)
-                        && !current.adjusted_allowances.contains(key) =>
+                    if covered && !binding_changed && !open.contains(key) =>
                 {
                     AccessChange::Removed
                 }
