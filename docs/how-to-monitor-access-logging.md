@@ -22,7 +22,10 @@ You also need:
 
 - a requirement whose criterion the rule checks, here `FR-001-AC-1`;
 - the rule and its request, here `monitors/access_logging.fsl` and
-  `monitors/request.json` from the security module. The request has one clause;
+  `monitors/request.json` from the security module. The request has one clause, and
+  a comment in the rule says which categories the clause checks:
+  `// watches AccessIsAudited: categories health`. A rule of your own needs such a
+  line too, or `any category` in its place;
 - a source that writes one `numbered-monitor-event/v1` object on each line, with
   a number that rises by one and regular window closes that state how many events
   the window had.
@@ -31,8 +34,10 @@ Follow these steps:
 
 1. Run a session.
 2. Read the result.
-3. Close a violation.
-4. Take a source out that was switched off.
+3. Keep the sessions together.
+4. Change the rule.
+5. Close a violation.
+6. Take a source out that was switched off.
 
 ## Run a session
 
@@ -60,18 +65,22 @@ quoin evidence monitor --input events.jsonl \
 Give each source, rule and criterion its own suite. A suite with sessions takes no
 other run.
 
-Each violation is a line on stderr as soon as its window is judged. The exit code
-is 0 for a recorded pass and 1 for everything else.
+Each violation is stored and then named in a line on stderr, as soon as its window
+is judged. When the store does not take it, the line says `not stored`, and the
+session tries again after the next window. The exit code is 0 for a recorded pass in
+which the rule had something to check, and 1 for everything else.
 
 To stop a live session, interrupt it once. It judges the windows it has received
 and records them. A second interrupt also stops the monitor. In a service manager,
-allow time for this before the process is killed: a killed session records nothing.
+allow time for this before the process is killed. A killed session keeps the
+violations that it stored, and records nothing else.
 
 ## Read the result
 
 | Outcome | Meaning |
 | --- | --- |
-| `held in every window` | Every event arrived and the rule held. Only this supports the criterion. |
+| `held in every window of this session` | Every event arrived and the rule held. Only this supports the criterion. |
+| `complete, but the rule had nothing to check` | Every event arrived, and none was about a category that the rule checks. |
 | `nothing observed that the rule is about` | The source confirmed that there was no access. |
 | `incomplete` | Something is missing or was not decided. The reasons say what. |
 | `violation` | The rule was broken in at least one window. |
@@ -101,7 +110,49 @@ no other content of an event. The run also holds the SHA-256 digest of the
 lines that were judged, `session_events_digest`, and their number. If you keep the
 events, you can show with it that they are the ones that were judged.
 
+## Keep the sessions together
+
+The audit answers two questions about a suite.
+
+**Is it good now?** The newest session has to pass, and nothing may be missing
+before it. Event numbers show this: when one session ends with event 9 and the next
+begins with 10, nothing was lost. When it begins with 500, the criterion is not
+healthy, and the finding names the events 10 to 499. It becomes healthy again
+
+- when you record the missing events from a file, with `--input`; or
+- after the next session that follows and passes. The loss then stays in the report.
+
+So begin the next session where the last one ended, or a little earlier. Sessions
+may overlap.
+
+**What can you claim for a period?** A criterion that is healthy now can have lost
+events last month. After the sessions, the audit lists for each suite what was lost,
+when the source paused, and when the rule changed. `quoin matrix` names the losses
+too. In a pause no event number is missing, so nothing was lost, but nobody can say
+that the system was watched in that time.
+
+Nobody can see that events before the first session are missing.
+
+## Change the rule
+
+Sessions name the rule file and the request by their digests. After a change of
+either, go on in the same suite and say once that the new one replaces the old one:
+
+```sh
+event-source | quoin evidence monitor --replaces-rule <SHA-256 of the old file> …
+```
+
+Without the option the session is recorded, the command prints the option to give,
+and the criterion is not healthy until a session has it. While a monitor under the
+old rule still runs, keep the option on the sessions after it: each of its records
+has to be covered by a later one. A rule that comes back needs its own statement.
+
+A rule with another name, and another source, need another suite.
+
 ## Close a violation
+
+Wait until the monitor has ended: a running session replaces its record at each
+violation, and a closing counts only for the files that it lists.
 
 A later session that passes does not close a violation. A person does, with a
 signed inspection that lists both files of the session and nothing else. Take the
@@ -191,4 +242,9 @@ monitors it.
 
 The audit names a session whose files are missing or changed. Take both files back
 from the history of the repository. When only the run is missing, the audit prints
-the `quoin evidence record` command that completes the pair.
+the `quoin evidence record` command that completes the pair. What the run said about
+the events is lost then, so the session no longer supports the criterion. Record it
+again from the events with `--input` if you keep them.
+
+When a session could not be stored at its end, it prints the document and a command
+that records it with everything.
