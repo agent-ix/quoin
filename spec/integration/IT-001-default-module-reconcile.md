@@ -39,7 +39,7 @@ present with its sources.
 ## Inputs
 
 The committed `default-modules.yaml` manifest: each module a `git-subdir` source
-with a release tag as its `ref`.
+with a release tag, or a commit of an unreleased change, as its `ref`.
 
 ## Test Procedure
 

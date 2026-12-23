@@ -18,7 +18,9 @@ root with the modules used by the project's specification.
 3. [Write the change-assurance record](how-to-write-a-change-record.md) for the
    revision and commit it. Keep approval and release-verification evidence from
    Engineering Assurance with the release inputs.
-4. [Export the release test result](how-to-capture-release-evidence.md) from the
+4. When the release depends on settings of an ERP, SaaS or other vendor system,
+   [record them as a baseline](how-to-record-outside-configuration.md).
+5. [Export the release test result](how-to-capture-release-evidence.md) from the
    retained run, matrix, and provenance bundle.
 
 The [synthetic example](examples/regulated-baseline/README.md) exercises Quoin

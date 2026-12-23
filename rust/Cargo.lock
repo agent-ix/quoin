@@ -18,8 +18,8 @@ dependencies = [
 
 [[package]]
 name = "agent-ix-flow-monitor"
-version = "0.1.0"
-source = "git+https://github.com/agent-ix/spec-objects-security?rev=50b44bcee41899e392887e41a1397f7f6938f988#50b44bcee41899e392887e41a1397f7f6938f988"
+version = "0.3.0"
+source = "git+https://github.com/agent-ix/spec-objects-security?rev=9356f617c1c26891960ef0762d6dbcedb38b1c88#9356f617c1c26891960ef0762d6dbcedb38b1c88"
 dependencies = [
  "ix-trace-rs",
  "serde",
@@ -29,13 +29,18 @@ dependencies = [
 
 [[package]]
 name = "agent-ix-monitoring-contracts"
-version = "0.2.0"
-source = "git+https://github.com/agent-ix/spec-objects-security?rev=50b44bcee41899e392887e41a1397f7f6938f988#50b44bcee41899e392887e41a1397f7f6938f988"
+version = "0.4.0"
+source = "git+https://github.com/agent-ix/spec-objects-security?rev=9356f617c1c26891960ef0762d6dbcedb38b1c88#9356f617c1c26891960ef0762d6dbcedb38b1c88"
 
 [[package]]
 name = "agent-ix-semantic-schema"
 version = "0.3.0"
 source = "git+https://github.com/agent-ix/filament-core-data?rev=ebd2d68a0d7016080be615cf3cfaf8d73feefe71#ebd2d68a0d7016080be615cf3cfaf8d73feefe71"
+
+[[package]]
+name = "agent-ix-semantic-schema"
+version = "0.3.1"
+source = "git+https://github.com/agent-ix/filament-core-data?rev=81fedf14861388990cfd06c917c6d026ffb42a26#81fedf14861388990cfd06c917c6d026ffb42a26"
 
 [[package]]
 name = "agent-ix-semantic-schema"
@@ -1702,7 +1707,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1c91d8cffac8849493a82233811bd02b2b183b8cf39bf704de0fa0841b737595"
 dependencies = [
  "bstr",
- "hashbrown 0.17.1",
+ "hashbrown 0.16.1",
 ]
 
 [[package]]
@@ -3765,7 +3770,7 @@ name = "quire-rs"
 version = "0.73.1"
 source = "git+https://github.com/agent-ix/quire-rs?rev=419fa77b0604783f1b11ff2ba711503eac7dd615#419fa77b0604783f1b11ff2ba711503eac7dd615"
 dependencies = [
- "agent-ix-semantic-schema 0.3.1",
+ "agent-ix-semantic-schema 0.3.1 (git+https://github.com/agent-ix/filament-core-data?rev=fb2f6ccdd8a24ad50821ddf60db39d04d31d18af)",
  "globset",
  "ignore",
  "indexmap",
@@ -3872,6 +3877,7 @@ dependencies = [
  "quire-rs",
  "quoin-assurance",
  "quoin-auditor",
+ "quoin-change-assurance",
  "quoin-cli-support",
  "quoin-completeness",
  "quoin-config",
@@ -3917,6 +3923,7 @@ dependencies = [
  "quoin-core",
  "quoin-evidence",
  "quoin-finding-types",
+ "quoin-modules",
  "quoin-quire",
  "quoin-quire-types",
  "quoin-store",
@@ -4026,11 +4033,12 @@ version = "0.54.0"
 dependencies = [
  "agent-ix-flow-monitor",
  "agent-ix-monitoring-contracts",
- "agent-ix-semantic-schema 0.3.1",
+ "agent-ix-semantic-schema 0.3.1 (git+https://github.com/agent-ix/filament-core-data?rev=81fedf14861388990cfd06c917c6d026ffb42a26)",
  "base64 0.22.1",
  "engineering-assurance",
  "filament-analyze",
  "ix-trace-rs",
+ "quick-xml",
  "quoin-finding-types",
  "quoin-jsonschema",
  "quoin-quire-types",
@@ -4041,9 +4049,11 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tempfile",
  "thiserror 2.0.20",
  "time",
+ "toml",
  "uuid",
 ]
 
@@ -4174,6 +4184,8 @@ name = "quoin-quire"
 version = "0.54.0"
 dependencies = [
  "aho-corasick",
+ "globset",
+ "ignore",
  "ix-trace-rs",
  "quire-fixtures",
  "quire-rs",
@@ -4227,7 +4239,7 @@ name = "quoin-semantic"
 version = "0.54.0"
 dependencies = [
  "agent-ix-semantic-schema 0.3.0",
- "agent-ix-semantic-schema 0.3.1",
+ "agent-ix-semantic-schema 0.3.1 (git+https://github.com/agent-ix/filament-core-data?rev=81fedf14861388990cfd06c917c6d026ffb42a26)",
  "ix-trace-rs",
  "quire-fixtures",
  "quoin-jsonschema",
@@ -5048,6 +5060,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "serde_spanned"
+version = "1.1.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9c187e0a369471c550af028cba56d4f4fa2a489ad28151ae95a4d340a2a8b782"
+dependencies = [
+ "serde_core",
+]
+
+[[package]]
 name = "serde_stacker"
 version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5530,6 +5551,45 @@ dependencies = [
  "pin-project-lite",
  "tokio",
 ]
+
+[[package]]
+name = "toml"
+version = "1.2.3+spec-1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "26b1f26e9485c1fa43ee89fe76e9f3fb9e2e52bb227f8594b4d687496b83d073"
+dependencies = [
+ "indexmap",
+ "serde_core",
+ "serde_spanned",
+ "toml_datetime",
+ "toml_parser",
+ "toml_writer",
+ "winnow",
+]
+
+[[package]]
+name = "toml_datetime"
+version = "1.1.3+spec-1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "173f25c883cd2176a2d8212155638c0a60d484a9d84546d270866f40f56b6e49"
+dependencies = [
+ "serde_core",
+]
+
+[[package]]
+name = "toml_parser"
+version = "1.1.7+spec-1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0bb28d6e049a9766c3bd91a8326e6179f5b132dec87906bb97018ef7a2f3431a"
+dependencies = [
+ "winnow",
+]
+
+[[package]]
+name = "toml_writer"
+version = "1.2.0+spec-1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
 
 [[package]]
 name = "tower"

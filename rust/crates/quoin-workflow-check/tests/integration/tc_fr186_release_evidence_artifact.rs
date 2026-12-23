@@ -209,7 +209,7 @@ fn tc_fr186_uploaded_artifact_contains_maintained_and_fresh_evidence_without_com
     fs::create_dir_all(&bin).expect("create fixture commands");
     write_script(
         &bin.join("make"),
-        "#!/bin/sh\nset -eu\ntest \"${1-}\" = evidence\nsleep 1\ncat > spec/evidence/bindings.json <<'JSON'\n{\"schemaVersion\":1,\"bindings\":[{\"obligation\":\"FR-186-AC-4\",\"suite\":\"SUITE-001\",\"symbols\":[\"tests::maintained\",\"tests::artifact\"]}]}\nJSON\nmkdir -p spec/evidence/runs/SUITE-001\ncat > spec/evidence/runs/SUITE-001/current.json <<'JSON'\n{\"schemaVersion\":1,\"suite\":\"SUITE-001\",\"evidenceKind\":\"Unit\",\"entries\":[{\"symbol\":\"tests::artifact\",\"outcome\":\"pass\",\"traceIds\":[\"FR-186-AC-4\"]}]}\nJSON\n",
+        "#!/bin/sh\nset -eu\ntest \"${1-}\" = evidence\nsleep 1\ncat > spec/evidence/bindings.json <<'JSON'\n{\"schemaVersion\":1,\"bindings\":[{\"obligation\":\"FR-186-AC-4\",\"suite\":\"SUITE-001\",\"symbols\":[\"tests::maintained\",\"tests::artifact\"]}]}\nJSON\nmkdir -p spec/evidence/runs/SUITE-001\ncat > spec/evidence/runs/SUITE-001/current.json <<'JSON'\n{\"schemaVersion\":3,\"suite\":\"SUITE-001\",\"evidenceKind\":\"Unit\",\"entries\":[{\"symbol\":\"tests::artifact\",\"outcome\":\"pass\",\"traceIds\":[\"FR-186-AC-4\"]}],\"source\":{\"state\":\"not-known\",\"reason\":\"results-time-not-known\"}}\nJSON\n",
     );
     write_script(
         &bin.join("quoin"),
@@ -481,7 +481,7 @@ set -eu
 test "${1-}" = evidence
 mkdir -p spec/evidence/runs/SUITE-001
 cat > spec/evidence/runs/SUITE-001/failed.json <<'JSON'
-{"schemaVersion":1,"suite":"SUITE-001","evidenceKind":"Unit","entries":[{"symbol":"tests::artifact","outcome":"fail","traceIds":["FR-186-AC-4"]}]}
+{"schemaVersion":3,"suite":"SUITE-001","evidenceKind":"Unit","entries":[{"symbol":"tests::artifact","outcome":"fail","traceIds":["FR-186-AC-4"]}],"source":{"state":"not-known","reason":"results-time-not-known"}}
 JSON
 exit 17
 "#,

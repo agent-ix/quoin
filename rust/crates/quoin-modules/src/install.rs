@@ -1,20 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! Installing one module, with rollback (quoin#381, FR-019).
+//! Installing one module (quoin#381, FR-019).
 //!
-//! Ports `installPlugin` from `src/plugins.ts`, whose load-bearing property is
-//! not the install but the **rejection**: the materialized copy is overwritten
-//! before the semantic block can be read, so a module that fails the contract
-//! must leave the previous version in place — or, if there was none, leave
-//! nothing behind. A rollback failure is reported *alongside* the rejection, as
-//! [`RollbackOutcome`], and never masks it.
+//! The load-bearing property is not the install but the **refusal**: a module
+//! that is refused must leave the installed version and the registry as they
+//! were. So a module is copied to a staging folder, and that copy is judged.
+//! Only an accepted copy replaces the installed module, by a rename.
 
-use std::fs;
 use std::path::{Path, PathBuf};
+
+use ix_trace_rs::implements;
 
 use crate::error::{ModulesError, RollbackOutcome};
 
+mod lock;
+mod named_files;
 mod npm;
 mod support;
 
@@ -30,10 +31,12 @@ use crate::source::Source;
 
 /// Marker published only after a module root has been copied into its target.
 pub(crate) const MATERIALIZED_MARKER: &str = ".quoin-materialize-complete";
+pub use lock::is_install_leftover;
+use lock::{LOCK_WAIT, StoreLock};
 #[cfg(test)]
 use support::civil_from_days;
 use support::{
-    ResolvedSource, join_checked, materialize, remove_dir_if_present, render_sets, rfc3339_now,
+    ResolvedSource, StagedModule, join_checked, remove_dir_if_present, render_sets, rfc3339_now,
 };
 
 /// What an install did.
@@ -112,12 +115,25 @@ impl<'a> ModuleInstaller<'a> {
         Ok(ModuleRegistry::read(&self.paths.registry_path)?.plugins)
     }
 
+    /// The staging folders that installs left behind when their process ended.
+    ///
+    /// No reader of installed modules opens them, and nothing removes them: one
+    /// can hold the previous version of a module.
+    ///
+    /// # Errors
+    /// [`ModulesError::MaterializeFailed`] when the folder is unreadable.
+    pub fn leftovers(&self) -> Result<Vec<PathBuf>, ModulesError> {
+        lock::leftovers(&self.paths)
+    }
+
     /// Remove an installed module and its materialized directory.
     ///
     /// # Errors
     /// [`ModulesError::ModuleNotInstalled`] when nothing by that name is
-    /// installed, plus registry read/write failures.
+    /// installed, [`ModulesError::StoreBusy`] when another process changes the
+    /// modules, plus registry read/write failures.
     pub fn remove(&self, name: &ModuleName) -> Result<(), ModulesError> {
+        let _lock = StoreLock::acquire(&self.paths.lock_path, LOCK_WAIT)?;
         let mut registry = ModuleRegistry::read(&self.paths.registry_path)?;
         if !registry.remove(name) {
             return Err(ModulesError::ModuleNotInstalled { name: name.clone() });
@@ -131,8 +147,10 @@ impl<'a> ModuleInstaller<'a> {
     ///
     /// # Errors
     /// [`ModulesError::SemanticContractViolation`] when the gate rejects the
-    /// module — carrying what happened to the previous version — plus any
-    /// resolution, materialization or registry failure.
+    /// module, [`ModulesError::StoreBusy`] when another process changes the
+    /// modules, plus any resolution, materialization or registry failure. The
+    /// installed version stays in place; when an I/O failure prevents that,
+    /// [`ModulesError::MaterializeFailed`] states what is on disk.
     pub fn install(&self, entry: &MarketplaceEntry) -> Result<InstallOutcome, ModulesError> {
         self.install_source(
             &entry.source,
@@ -150,6 +168,13 @@ impl<'a> ModuleInstaller<'a> {
         self.install_source(source, None, None, Origin::AdHoc)
     }
 
+    #[implements(
+        "FR-019-AC-5",
+        "FR-019-AC-9",
+        "FR-019-AC-10",
+        "FR-019-AC-11",
+        "FR-282-AC-4"
+    )]
     fn install_source(
         &self,
         source: &Source,
@@ -167,79 +192,107 @@ impl<'a> ModuleInstaller<'a> {
             Some(name) => name.clone(),
             None => read_module_name(&content_root)?,
         };
-        let unloaded = self.refuse_unplaceable_pack(source, origin, &name, &content_root)?;
+        // Before anything is written: licensed text that may not be installed
+        // from here is not copied either. Sets that do not load are reported for
+        // the copy below.
+        let manifest = locate_manifest(&content_root)?;
+        self.refuse_unplaceable_pack(source, origin, &name, &content_root, &manifest)?;
 
-        // Snapshot before touching anything: the materialized copy is
-        // overwritten before the gate can read it, so this is the only record
-        // of what to put back.
+        let _lock = StoreLock::acquire(&self.paths.lock_path, LOCK_WAIT)?;
         let mut registry = ModuleRegistry::read(&self.paths.registry_path)?;
-        let previous = registry.find(&name).cloned();
-
+        let replaced_previous = registry.find(&name).is_some();
         let target = name.dir_under(&self.paths.target_root);
-        fs::create_dir_all(&self.paths.target_root).map_err(|source| {
-            ModulesError::MaterializeFailed {
-                target: self.paths.target_root.clone(),
-                source,
+        let rollback = if target.is_dir() {
+            RollbackOutcome::NotAttempted
+        } else {
+            RollbackOutcome::NothingInstalled
+        };
+
+        let staged = StagedModule::copy(&content_root, &name, &self.paths.target_root)?;
+        let not_loaded = |detail: &str| ModulesError::PackLoadFailed {
+            path: content_root.clone(),
+            detail: staged.in_source_terms(detail),
+            rollback: rollback.clone(),
+        };
+        let unloaded = match locate_manifest(&staged.root()) {
+            Ok(copied) => {
+                let modules_dir = &self.paths.target_root;
+                let named = staged.named_files(&copied, &target, modules_dir, &registry);
+                let problem = match named {
+                    // The gate would only say that the file is absent, and its
+                    // place in the source holds a link.
+                    Ok(named) if named.through_link => {
+                        return Err(not_loaded(&named.problems.join("\n")));
+                    }
+                    Ok(named) if named.problems.is_empty() => None,
+                    Ok(named) => Some(named.problems.join("\n")),
+                    Err(error) => Some(error.to_string()),
+                };
+                let load_error =
+                    self.refuse_unplaceable_pack(source, origin, &name, &content_root, &copied)?;
+                problem.or(load_error)
             }
-        })?;
-        materialize(&content_root, &target)?;
+            Err(_) if staged.is_link(&manifest) => {
+                return Err(not_loaded(&format!(
+                    "the manifest is not a regular file: {}",
+                    manifest.display()
+                )));
+            }
+            Err(error) => Some(error.to_string()),
+        };
+
+        // The semantic contract: a module whose `semantic` block or
+        // `data_schema` references are outside the contract is rejected at
+        // install, not loaded as an empty model. The gate writes into the root
+        // it accepts, so it is handed the copy and never the source.
+        let verdict = self.gate.inspect(&name, &staged.root());
+        if verdict.has_errors() {
+            return Err(ModulesError::SemanticContractViolation {
+                name,
+                report: staged.in_source_terms(&verdict.render()),
+                rollback,
+            });
+        }
+
+        // A copy that lacks a file or did not load for the pack check is judged
+        // by the gate first, which owns the reasons a module is unusable, and is
+        // failed here when the gate let it through. It is never taken for a
+        // non-pack.
+        if let Some(load_error) = unloaded {
+            return Err(not_loaded(&load_error));
+        }
 
         let record = InstalledModule {
-            name: name.clone(),
-            source: resolved.source.clone(),
-            r#ref: resolved.requested_ref.clone(),
+            name,
+            source: resolved.source,
+            r#ref: resolved.requested_ref,
             resolved_path: content_root.to_string_lossy().into_owned(),
             target_path: target.to_string_lossy().into_owned(),
             installed_at: rfc3339_now(),
         };
         registry.upsert(record.clone());
-        registry.write(&self.paths.registry_path)?;
-
-        // The semantic contract: a module whose `semantic` block or
-        // `data_schema` references are outside the contract is rejected at
-        // install, not loaded as an empty model.
-        let verdict = self.gate.inspect(&name, &target);
-        if verdict.has_errors() {
-            let rollback = self.roll_back(&name, previous.as_ref());
-            return Err(ModulesError::SemanticContractViolation {
-                name,
-                report: verdict.render(),
-                rollback,
-            });
-        }
-
-        // A module that did not load for the pack check is judged by the gate
-        // first, which owns the reasons a module is unusable, and is failed
-        // here when the gate let it through. It is never taken for a non-pack.
-        if let Some(load_error) = unloaded {
-            let rollback = self.roll_back(&name, previous.as_ref());
-            return Err(ModulesError::PackLoadFailed {
-                path: content_root,
-                detail: load_error,
-                rollback,
-            });
-        }
+        staged.install(&target, || registry.write(&self.paths.registry_path))?;
 
         Ok(InstallOutcome {
             module: record,
-            replaced_previous: previous.is_some(),
+            replaced_previous,
         })
     }
 
     /// Refuse a pack that may not be installed from here (FR-137, FR-138).
     ///
-    /// Runs before anything is written, so a refusal leaves the registry and
-    /// the modules directory as they were. A module whose clause sets do not
-    /// load is never taken for a non-pack: the load error is returned for the
-    /// caller to fail with once the semantic gate has had its say.
+    /// `manifest` is the one of the source or of its staged copy. A module whose
+    /// clause sets do not load is never taken for a non-pack: the load error is
+    /// returned for the caller to fail with once the semantic gate has had its
+    /// say.
     fn refuse_unplaceable_pack(
         &self,
         source: &Source,
         origin: Origin,
         name: &ModuleName,
         content_root: &Path,
+        manifest: &Path,
     ) -> Result<Option<String>, ModulesError> {
-        let manifest = locate_manifest(content_root)?;
         let module_dir = manifest.parent().unwrap_or(content_root);
         let restricted = match self.packs.restricted_sets(module_dir) {
             Ok(restricted) => restricted,
@@ -304,40 +357,6 @@ impl<'a> ModuleInstaller<'a> {
             }
         }
     }
-
-    /// Put back what was there before a rejected install.
-    fn roll_back(&self, name: &ModuleName, previous: Option<&InstalledModule>) -> RollbackOutcome {
-        let attempt = || -> Result<RollbackOutcome, ModulesError> {
-            let Some(previous) = previous else {
-                let mut registry = ModuleRegistry::read(&self.paths.registry_path)?;
-                registry.remove(name);
-                remove_dir_if_present(&name.dir_under(&self.paths.target_root))?;
-                registry.write(&self.paths.registry_path)?;
-                return Ok(RollbackOutcome::RemovedFreshInstall);
-            };
-
-            // Re-resolving and re-materializing is what makes the restore real,
-            // rather than a registry edit pointing at a directory that still
-            // holds the rejected content.
-            let resolved = match previous.source {
-                Source::Npm { .. } => ResolvedSource {
-                    dir: npm::cached_source(&self.paths.cache_root, previous)?,
-                    requested_ref: None,
-                    source: previous.source.clone(),
-                },
-                _ => self.resolve(&previous.source)?,
-            };
-            let target = name.dir_under(&self.paths.target_root);
-            materialize(&resolved.dir, &target)?;
-            let mut registry = ModuleRegistry::read(&self.paths.registry_path)?;
-            registry.upsert(previous.clone());
-            registry.write(&self.paths.registry_path)?;
-            Ok(RollbackOutcome::Restored)
-        };
-        attempt().unwrap_or_else(|err| RollbackOutcome::Failed {
-            detail: err.to_string(),
-        })
-    }
 }
 
 #[cfg(test)]
@@ -350,6 +369,7 @@ mod tests {
         reason = "in a test, a panic IS the failure report; the production lints stand"
     )]
     use std::collections::VecDeque;
+    use std::fs;
     use std::io::Cursor;
     use std::sync::Mutex;
 
@@ -471,9 +491,9 @@ mod tests {
         }
     }
 
-    #[trace("FR-187-AC-1", "FR-187-AC-12", "FR-187-AC-13")]
+    #[trace("FR-187-AC-1", "FR-187-AC-12", "FR-187-AC-13", "FR-019-AC-5")]
     #[test]
-    fn tc_1755_001_npm_source_unsets_version_and_rejected_update_restores_prior_install() {
+    fn tc_1755_001_npm_source_unsets_version_and_rejected_update_keeps_prior_install() {
         let temp = tempfile::tempdir().expect("home tempdir");
         let paths = InstallPaths::for_home(&crate::paths::IxHome::new(temp.path().join("ixhome")));
         let mut responses = VecDeque::new();
@@ -511,38 +531,37 @@ mod tests {
             "name: demo\nmarker: good\n"
         );
 
+        let installed_state = || {
+            let module = paths.target_root.join("demo");
+            let mut files = fs::read_dir(&module)
+                .expect("installed module")
+                .map(|entry| entry.expect("module file").path())
+                .map(|path| (path.clone(), fs::read(path).expect("module file")))
+                .collect::<Vec<_>>();
+            files.sort();
+            (fs::read(&paths.registry_path).expect("registry"), files)
+        };
+        let before = installed_state();
+
+        // The package cache is not needed to keep the installed version.
+        fs::remove_dir_all(&paths.cache_root).expect("the package cache is removed");
         let error = installer
             .install_ad_hoc(&source("2.0.0"))
             .expect_err("bad package must fail semantic validation");
         assert!(matches!(
             error,
             ModulesError::SemanticContractViolation {
-                rollback: RollbackOutcome::Restored,
+                rollback: RollbackOutcome::NotAttempted,
                 ..
             }
         ));
-        let installed_modules = installer.list().expect("registry after rollback");
-        assert_eq!(installed_modules.len(), 1);
-        assert_eq!(installed_modules[0].source, first.module.source);
-        assert_eq!(
-            fs::read_to_string(paths.target_root.join("demo/manifest.yaml"))
-                .expect("restored package"),
-            "name: demo\nmarker: good\n"
-        );
+        assert_eq!(installed_state(), before);
 
         let error = installer
             .install_ad_hoc(&source("3.0.0"))
             .expect_err("timed out metadata request must fail");
         assert!(matches!(error, ModulesError::NpmTimeout));
-        assert_eq!(
-            installer.list().expect("registry after timeout"),
-            installed_modules
-        );
-        assert_eq!(
-            fs::read_to_string(paths.target_root.join("demo/manifest.yaml"))
-                .expect("module after timeout"),
-            "name: demo\nmarker: good\n"
-        );
+        assert_eq!(installed_state(), before);
     }
 
     #[trace("FR-187-AC-3")]

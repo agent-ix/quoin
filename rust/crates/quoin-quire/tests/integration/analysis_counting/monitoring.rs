@@ -236,6 +236,10 @@ fn tc_1555_150_a_session_in_a_bad_state_takes_a_qualified_act_away() {
             Fault::NotNamed,
             Fault::NotAPass,
             Fault::NoLaterPass,
+            Fault::OtherSubject,
+            Fault::RuleNotStated,
+            Fault::Ahead,
+            Fault::BehindHole,
         ] {
             let outcome = count(Some(monitored(id, fault)));
             assert_ne!(

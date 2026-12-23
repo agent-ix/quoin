@@ -11,6 +11,8 @@
     reason = "in a test, a panic IS the failure report"
 )]
 
+use std::fmt::Write as _;
+
 use ix_trace_rs::trace;
 use quoin_evidence::adapters::{UnrepresentedResult, parse_fsl_monitor, validate_monitor_log};
 use quoin_evidence::types::{Outcome, RunEntry};
@@ -24,11 +26,30 @@ fn clause(name: &str, category: &str) -> Value {
     })
 }
 
-fn output(clauses: &[Value]) -> String {
+/// The summary of a run over this log.
+fn output(clauses: &[Value], log: &str) -> String {
     json!({
-        "format": "filament.monitor-summary/1", "clauses": clauses, "records": 1, "refused": 0
+        "format": "filament.monitor-summary/1", "clauses": clauses,
+        "records": log.lines().count(), "refused": 0
     })
     .to_string()
+}
+
+/// A log of one FR-055 observation per kind, and its end line.
+fn log(kinds: &[&str]) -> String {
+    let string = |text: &str| json!({ "kind": "string", "text": text });
+    let mut log = String::new();
+    for (position, kind) in kinds.iter().enumerate() {
+        let line = json!({
+            "observation": { "sample": {
+                "kind": { "integer": kind }, "actor": string("u1"), "item": string("r1"),
+                "action": string("read"), "classification": string(""),
+            }},
+            "stamp": position.to_string(),
+        });
+        writeln!(log, "{line}").unwrap();
+    }
+    log + "{\"end\":true}\n"
 }
 
 /// Only `success` passes, and `pending` is no run entry at all.
@@ -62,7 +83,8 @@ fn each_clause_category_maps_to_its_own_outcome() {
     cancelled["settlement"] = json!({ "step": "0", "trigger": "cancelled", "cause": "deadline" });
     clauses.push(cancelled);
 
-    let result = parse_fsl_monitor(&output(&clauses), "{\"end\":true}\n").unwrap();
+    let log = log(&["0"]);
+    let result = parse_fsl_monitor(&output(&clauses, &log), &log).unwrap();
 
     let mut expected: Vec<RunEntry> = outcomes
         .into_iter()
@@ -78,6 +100,43 @@ fn each_clause_category_maps_to_its_own_outcome() {
             reason: "trace ended with the clause still pending".to_owned(),
         }])
     );
+}
+
+/// A log without events, and one with events of other kinds only: `fsl` answers
+/// `success` for both, and neither is a pass. Every other category is unchanged.
+/// Provenance: PLAT-2609
+#[trace("FR-277-AC-9")]
+#[test]
+fn fsl_monitor_adapter_does_not_count_a_log_without_events_as_a_pass() {
+    let categories = ["success", "violation", "incomplete", "pending"];
+    let clauses: Vec<Value> = categories
+        .iter()
+        .map(|category| clause(&format!("Is-{category}"), category))
+        .collect();
+    let pending = Some(vec![UnrepresentedResult {
+        symbol: "fsl-monitor:Is-pending".to_owned(),
+        state: "pending".to_owned(),
+        reason: "trace ended with the clause still pending".to_owned(),
+    }]);
+    for (kinds, outcome) in [
+        (&[][..], Outcome::Skip),
+        (&["2"][..], Outcome::Skip),
+        (&["1", "2", "1"][..], Outcome::Skip),
+        (&["1", "0", "2"][..], Outcome::Pass),
+    ] {
+        let log = log(kinds);
+        let result = parse_fsl_monitor(&output(&clauses, &log), &log).unwrap();
+        assert_eq!(
+            result.entries,
+            [
+                RunEntry::new("fsl-monitor:Is-success", outcome),
+                RunEntry::new("fsl-monitor:Is-violation", Outcome::Fail),
+                RunEntry::new("fsl-monitor:Is-incomplete", Outcome::Error),
+            ],
+            "{kinds:?}"
+        );
+        assert_eq!(result.unrepresented, pending, "{kinds:?}");
+    }
 }
 
 /// The FR-055 classifications: each category and none, and nothing else.

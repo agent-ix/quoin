@@ -85,7 +85,8 @@ grep -E '^ +(url|ref):' default-modules.yaml | paste - - |
 ```
 
 No output means that the defaults are current. For each line that it prints, move
-the `ref` before the release, or say in the release note why it stays. Read what
+the `ref` before the release, or say in the release note why it stays. A `ref` that is
+a commit always moves to the release that contains it. Read what
 the new module version refuses that the old one accepted, and put that in the
 release note. `every_default_module_accepts_its_own_examples` in `make rust-test`
 checks that the set works together.
@@ -117,12 +118,16 @@ the workspace passes. Leave `release_preflight` off to run the original
 resource measurements without Jev and retain their signed report.
 
 Preflight produces test logs and a commit summary. It skips signing and
-packaging. The signed tag still triggers `tag-attestation.yml` to build the
-native artifacts and retain signed release evidence. On a suite failure or
-missing run record, the tag workflow retains signed evidence and lets the shared
-Engineering Assurance workflow sign its Test Result before the tag run fails.
-The `native-release.yml` publisher on `main` requires a successful tagged
-attempt and its sealed assurance package.
+packaging.
+
+**A Quoin release has no signed evidence.** `native-release.yml` on `main` builds
+the named tag again with `include_evidence: false`. It requires no earlier run for
+the tag and no assurance package, and it writes "This release has no signed
+evidence package." into the release notes.
+
+`tag-attestation.yml` is written to build the evidence of a pushed version tag and
+to have the shared Engineering Assurance workflow sign it. None of its runs has
+succeeded, and it is switched off. No published release depends on it.
 
 ## Workflow release gate
 

@@ -72,6 +72,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ),
     ("config", "Read a stored quoin config value."),
     ("design-gate", "Start the Quoin design-gate workflow."),
+    ("access-comparison", crate::access_comparison::ABOUT),
     ("effective-access", crate::effective_access::ABOUT),
     ("entitlement-snapshots", crate::entitlement_snapshots::ABOUT),
     ("import", crate::reqif_import::ABOUT),

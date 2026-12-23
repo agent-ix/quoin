@@ -1,0 +1,4 @@
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "doctest.h"
+TEST_CASE("panel stops"){ CHECK(1==1); CHECK(2==2); CHECK(3==3); }
+TEST_CASE("panel > 3"){ CHECK(1==1); }

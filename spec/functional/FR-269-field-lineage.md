@@ -77,6 +77,29 @@ traversed FR-103 relation and the source location of each reported record.
   Quoin SHALL retain an upstream sink's delivery witness even when the
   delivering connection supplies no field mapping.
   Quoin SHALL retain source gaps and bounds that suppressed results and mark the report partial.
+- Quoin SHALL apply the rule of [FR-268](./FR-268-effective-access.md) for
+  sources that were not read in full to every relation it follows: a record file
+  that was not loaded, and a declaration that names a record in a repository
+  outside the request, are gaps in `path_gaps`. So is a record that departs from
+  its type, where that rule counts it. The rule also covers the
+  `scopes_field_lineage` relation of a connection. A record of another type that
+  has this relation to a traced field is a `type_mismatch` gap. With a gap from a
+  file that was not loaded, from a repository outside the request, from a departing
+  record or from `scopes_field_lineage`, a destination is never absent.
+  The rule covers the `protects` relation of a control too: a record of another
+  type that protects a traced record is a `type_mismatch` gap, and a control
+  with a relation or key that cannot be read is a gap by the rule above. Such a
+  gap makes the report partial. It changes no destination, as a control adds no
+  flow. A mapping that declares no source
+  or no target can belong to any branch, so it is an incomplete mapping in every
+  trace. A proposed or rejected reclassification changes no class, so its
+  references are no gap. A connection that scopes a field in such a repository
+  counts as explicitly scoped.
+- Quoin SHALL apply the rule of [FR-268](./FR-268-effective-access.md) for the age
+  of a snapshot. When a member has no observation, or one that does not cover the
+  instant of the request, the gap is in `path_gaps` and no destination is declared
+  or absent: each one is unknown. The paths found in the records stay in the
+  report, which lists the stated `observations`.
 - For each reached field location and delivery sink and each additional
   supplied destination binding, Quoin SHALL return the FR-268 resource
   access report at the request scope and instant when both binding endpoints resolve.
@@ -109,6 +132,13 @@ unavailable or incomplete snapshots SHALL produce a partial report.
 | FR-269-AC-4 | Both alternatives through a diamond survive when a later edge closes a cycle. The closed branch terminates. Each reached depth, path or work bound marks the report partial and retains paths already found. | Test |
 | FR-269-AC-5 | Each modeled destination has a scoped access report or a binding gap. An allowed bound destination outside the trace is marked absent only with complete structural evidence. Partial evidence keeps the declaration unknown. An unresolved binding in an incomplete snapshot yields unknown access. Denied or unknown access never becomes an allowance. | Test |
 | FR-269-AC-6 | The CLI loads explicit module and snapshot roots and emits the reusable report as JSON. A malformed request or a binding naming a nonexistent destination in a complete snapshot produces no report. | Test |
+| FR-269-AC-7 | A field mapping that is cut off inside its frontmatter makes the report partial with a gap that names the file, and the bound destination it led to is unknown and not absent. | Test |
+| FR-269-AC-8 | A connection, sink or classification in a repository that the request does not name is a `missing_member` gap, and an unreached bound destination is unknown. A rejected reclassification that names such a repository is no gap. | Test |
+| FR-269-AC-9 | A mapping without a source, which no search from a source field finds, is an `incomplete_mapping` gap that names it, and an unreached bound destination is unknown. | Test |
+| FR-269-AC-10 | A misspelled key or relation on a field, a field mapping, a connection, a part, a sink or a reclassification that the trace reads is an `invalid_declaration` gap that names it, and an unreached bound destination is unknown. So is a connection whose `scopes_field_lineage` relation is misspelled. A record of another type with this relation to a traced field is a `type_mismatch` gap. An undeclared key on a mapping that the trace does not reach is no gap. | Test |
+| FR-269-AC-11 | In the published wind farm example, the open window declares the historian and the supplier analytics, and the report is complete. With the supplier mapping cut off inside its frontmatter, or with a misspelled relation in it, the report is partial and the supplier analytics are unknown. | Test |
+| FR-269-AC-12 | A flow repository without an observation, or with one that ended before the instant of the request, makes the report partial, with a gap in `path_gaps` that names it. A destination that the trace reaches and one that it does not reach are both unknown, no access is allowed at either, and the paths stay listed. In the published wind farm example, the records of the open window declare no destination for 11:05. | Test |
+| FR-269-AC-13 | A control whose `protects` relation or entry key is misspelled, or a record of another type that protects a traced record, makes the report partial with a gap in `path_gaps` that names it, and the destinations keep their declarations. A readable control that protects a record outside the trace is no gap. | Test |
 
 ## Dependencies
 

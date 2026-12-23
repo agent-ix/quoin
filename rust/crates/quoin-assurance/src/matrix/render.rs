@@ -7,6 +7,7 @@ use std::fmt::Write as _;
 
 use ix_trace_rs::implements;
 use quoin_finding_types::{UnbackedTest, UnevaluatedCheck};
+use quoin_quire_types::ImplementsRecord;
 
 use super::{EvidenceDetail, MatrixCriterion, MatrixOutput, MatrixRequirement, UNASSIGNED};
 
@@ -43,6 +44,7 @@ pub fn render_markdown(matrix: &MatrixOutput, unbacked: &[UnbackedTest]) -> Stri
                 let _ = writeln!(out, "\nDesign gap: no design element ({check})");
             }
         }
+        out.push_str(&code_list(&requirement.implements));
         if requirement.criteria.is_empty() {
             continue;
         }
@@ -96,6 +98,7 @@ pub fn render_markdown(matrix: &MatrixOutput, unbacked: &[UnbackedTest]) -> Stri
             );
         }
     }
+    add_monitoring(&mut out, matrix);
     if let Some(count) = matrix.unclassified {
         let _ = write!(
             out,
@@ -103,6 +106,50 @@ pub fn render_markdown(matrix: &MatrixOutput, unbacked: &[UnbackedTest]) -> Stri
         );
     }
     out
+}
+
+/// One line for each id and file, with the marked symbols of that file.
+#[implements("FR-115-AC-36")]
+fn code_list(marks: &[ImplementsRecord]) -> String {
+    if marks.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from("\nCode:\n\n");
+    for file in marks.chunk_by(|a, b| a.trace_id == b.trace_id && a.path == b.path) {
+        let mut symbols: Vec<&str> = file.iter().map(|mark| mark.symbol.as_str()).collect();
+        symbols.dedup();
+        if let Some(first) = file.first() {
+            let _ = writeln!(
+                out,
+                "- {}: {} ({})",
+                cell(&first.trace_id),
+                cell(&first.path),
+                cell(&symbols.join(", ")),
+            );
+        }
+    }
+    out
+}
+
+/// What the monitoring sessions lost, and which rules judged them.
+#[implements("FR-115-AC-34", "FR-115-AC-35")]
+fn add_monitoring(out: &mut String, matrix: &MatrixOutput) {
+    if !matrix.monitoring_lost.is_empty() {
+        out.push_str("\nMonitoring lost events:\n\n");
+        for item in &matrix.monitoring_lost {
+            for lost in &item.lost {
+                let _ = writeln!(out, "- {} {}: {lost}", item.obligation, item.suite);
+            }
+        }
+    }
+    if !matrix.monitoring_rules.is_empty() {
+        out.push_str("\nMonitoring rules:\n\n");
+        for item in &matrix.monitoring_rules {
+            for rule in &item.rules {
+                let _ = writeln!(out, "- {} {}: {rule}", item.obligation, item.suite);
+            }
+        }
+    }
 }
 
 fn blocks_with_state<'a>(

@@ -6,6 +6,8 @@
 //! Split from [`super`] so the checker stays under this crate's module-size
 //! ceiling.
 
+use ix_trace_rs::implements;
+
 use super::{Finding, Reason, TamperFacts, plan_level};
 
 /// The plan-level and per-run findings the caller's git-derived
@@ -15,6 +17,7 @@ use super::{Finding, Reason, TamperFacts, plan_level};
 /// Deleted and edited collections come attributed to the plan by the caller,
 /// not read off the runs, since tampering can remove a run from this plan's
 /// runs entirely.
+#[implements("FR-108-AC-26")]
 pub(super) fn findings(tamper: TamperFacts<'_>) -> Vec<Finding> {
     let mut findings = Vec::new();
     for id in tamper.deleted_collections {
@@ -33,6 +36,9 @@ pub(super) fn findings(tamper: TamperFacts<'_>) -> Vec<Finding> {
     }
     if tamper.definition_changed_without_version_bump {
         findings.push(plan_level(Reason::DefinitionChangedWithoutVersionBump));
+    }
+    if !tamper.unreadable_plan_revisions.is_empty() {
+        findings.push(plan_level(Reason::DefinitionHistoryUnreadable));
     }
     findings
 }

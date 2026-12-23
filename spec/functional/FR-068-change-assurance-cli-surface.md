@@ -54,9 +54,14 @@ scheduler for the work an attestation describes.
   without a receipt.
 - `verify-receipt`: one receipt JSON file; it re-derives the receipt from the
   retained inputs the receipt names and compares the two byte for byte.
-- `schema`: an optional `--name` naming one of the three normative assets.
+- `schema`: an optional `--name` naming one of the four normative assets.
 - `record-digest`: `--record`, a stored record id, and `--revision`.
 - `recover`: no input beyond `--repo`.
+- `import-baseline`: `--mapping` and `--export`, the mapping and the export file
+  of an outside system, `--revision`, `--captured-at`, optional `--fresh-until`
+  and `--completeness`, and `--out`, the manifest file to write. The rules are
+  those of [FR-294](./FR-294-system-settings-in-an-external-baseline.md). It uses
+  no evidence store and takes no `--repo`.
 
 `--repo` names the repository root holding the evidence store and defaults to
 the working directory.
@@ -74,9 +79,11 @@ the working directory.
 - `intake` reports the retained attestation directory.
 - `receipt` emits the FR-065 verification receipt.
 - `verify-receipt` reports the outcome and whether the re-derived receipt equals the given one.
-- `schema` emits one normative schema, or the three asset names when `--name`
+- `schema` emits one normative schema, or the four asset names when `--name`
   is omitted.
 - `recover` reports the number of removed staging directories.
+- `import-baseline` writes one external baseline manifest and reports its
+  identity, digest, item count and completeness.
 
 Every command accepts `--json` and emits canonical JSON on that flag, except
 `schema --name`, which emits the packaged asset verbatim because a
@@ -165,7 +172,7 @@ receipt is retained on any of these paths.
 | FR-068-AC-5 | `unavailable`, `not_computed`, and missing evidence appear as their own receipt outcomes and reasons and are never converted to a pass or a failure. | Property |
 | FR-068-AC-6 | Exit status is 0 for `valid`, 1 for `invalid` and `incomplete`, and 2 for usage, parse, and integrity errors, with the receipt still emitted for the first two. | Test |
 | FR-068-AC-7 | `verify-receipt` accepts a receipt that equals, byte for byte, the receipt re-derived from its named retained inputs, and refuses one whose semantic field was altered. | Test |
-| FR-068-AC-8 | `schema` lists the three normative asset names and emits each by name byte-identically to the packaged asset; an unknown name is refused with exit 2. | Test |
+| FR-068-AC-8 | `schema` lists the four normative asset names and emits each by name byte-identically to the packaged asset; an unknown name is refused with exit 2. | Test |
 | FR-068-AC-9 | `recover` removes only interrupted-intake staging directories, reports the count, and leaves retained records, attestations, and outputs untouched. | Test |
 | FR-068-AC-10 | Golden fixtures for a record, an attestation, and a valid receipt reproduce byte-identical canonical JSON through the CLI (CON-4). | Integration |
 | FR-068-AC-12 | `write-record` and `record-digest` report the same digest for a stored revision, equal to `sha256:` plus the SHA-256 hex of the file's bytes, and `record-digest` of an unstored revision fails with exit 2 and writes nothing. | Test |
