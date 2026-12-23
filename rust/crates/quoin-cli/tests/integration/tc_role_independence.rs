@@ -57,6 +57,9 @@ static MODULE: LazyLock<(TempDir, PathBuf)> = LazyLock::new(|| {
     (cache, installed.dir)
 });
 
+/// The section that the module's skeleton ends with.
+const PROPERTIES: &str = "\n## Properties\n\n| Field | Type | Multiplicity | Constraints |\n| --- | --- | --- | --- |\n| record_id | UUID | 1..1 | identity |\n";
+
 /// `(person, identity, organisation, unit, reports to)`.
 type Person = [&'static str; 5];
 /// `(role, person, approval)`.
@@ -140,27 +143,30 @@ impl Project {
             spec.join("POLICY.md"),
         )
         .unwrap();
-        let relationships: String = references
+        let relationships = references
             .iter()
             .map(|target| format!("  - target: {target}\n    type: references\n"))
-            .collect();
+            .collect::<Vec<_>>()
+            .concat();
         let relationships = if references.is_empty() {
             String::new()
         } else {
             format!("relationships:\n{relationships}")
         };
-        let people: String = people
+        let people = people
             .iter()
             .map(|row| format!("| {} |\n", row.join(" | ")))
-            .collect();
-        let roles: String = roles
+            .collect::<Vec<_>>()
+            .concat();
+        let roles = roles
             .iter()
             .map(|[role, person, approval]| format!("| brake | {role} | {person} | {approval} |\n"))
-            .collect();
+            .collect::<Vec<_>>()
+            .concat();
         fs::write(
             spec.join("RELEASE-ROLES-001.md"),
             format!(
-                "---\nid: RELEASE-ROLES-001\ntitle: \"BrakeRoles\"\ntype: release_roles\nobject: release_roles\n{relationships}---\n# [RELEASE-ROLES-001] BrakeRoles\n\n## Release\n\n| Product | Release |\n| --- | --- |\n| Brake controller | 2.4.0 |\n\n## Items\n\n| Item | Level |\n| --- | --- |\n| brake | SIL 4 |\n\n## People\n\n| Person | Identity | Organisation | Unit | Reports to |\n| --- | --- | --- | --- | --- |\n{people}\n## Roles\n\n| Item | Role | Person | Approval |\n| --- | --- | --- | --- |\n{roles}"
+                "---\nid: RELEASE-ROLES-001\ntitle: \"BrakeRoles\"\ntype: release_roles\nobject: release_roles\n{relationships}---\n# [RELEASE-ROLES-001] BrakeRoles\n\n## Release\n\n| Product | Release |\n| --- | --- |\n| Brake controller | 2.4.0 |\n\n## Items\n\n| Item | Level |\n| --- | --- |\n| brake | SIL 4 |\n\n## People\n\n| Person | Identity | Organisation | Unit | Reports to |\n| --- | --- | --- | --- | --- |\n{people}\n## Roles\n\n| Item | Role | Person | Approval |\n| --- | --- | --- | --- |\n{roles}{PROPERTIES}"
             ),
         )
         .unwrap();
