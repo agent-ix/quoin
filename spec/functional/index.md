@@ -174,4 +174,6 @@ description: "Index of functional requirements (FR) for quoin."
 - [FR-283: Refuse a strict audit that cannot see the project's requirements](./FR-283-refuse-a-strict-audit-that-cannot-see-the-requirements.md)
 - [FR-292: Run and record a monitoring session of readings](./FR-292-record-a-session-of-readings.md)
 - [FR-293: Compare reported actions with approved access](./FR-293-compare-reported-actions-with-approved-access.md)
+- [FR-294: Hold, import and compare the settings of outside systems in an external baseline](./FR-294-system-settings-in-an-external-baseline.md)
+- [FR-295: Operational evidence of a controlled document: its kind, the coverage of the reading and the source's approval](./FR-295-document-evidence-state.md)
 - [FR-296: State the source of a recorded run](./FR-296-state-the-source-of-a-recorded-run.md)

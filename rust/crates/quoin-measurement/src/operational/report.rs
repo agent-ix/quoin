@@ -228,6 +228,22 @@ fn origin_lines(base: &OperationalBase) -> Vec<String> {
             source.digest.algorithm,
             source.digest.value
         ));
+        if let Some(coverage) = source.coverage {
+            lines.push(format!("reading coverage {coverage}"));
+        }
+        if let Some(approval) = &source.approval {
+            let effective = approval
+                .effective_on
+                .as_deref()
+                .map_or_else(String::new, |day| {
+                    format!(", effective on {}", single_line_text(day))
+                });
+            lines.push(format!(
+                "source approval {} (stated as {}){effective}",
+                approval.state,
+                single_line_text(&approval.stated_value)
+            ));
+        }
     }
     if let Some(supports) = &base.supports {
         let ids: Vec<&str> = supports.iter().map(RecordId::as_str).collect();

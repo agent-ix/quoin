@@ -48,6 +48,7 @@ pub const OPERATIONS: &[&str] = &[
     "auditor.vocabulary",
     "catalog.load",
     "catalog.methods",
+    "change_assurance.import_baseline",
     "change_assurance.intake",
     "change_assurance.prepare_attestation",
     "change_assurance.receipt",
@@ -163,6 +164,9 @@ fn dispatch_core(
         "matrix.build" => crate::ops::matrix::build(request),
         "config.resolve_org" => crate::ops::config::resolve_org(request),
         "config.unresolved_org_message" => crate::ops::config::unresolved_org_message(request),
+        "change_assurance.import_baseline" => {
+            crate::ops::change_assurance::import_baseline(request)
+        }
         "change_assurance.intake" => crate::ops::change_assurance::intake(request, capabilities),
         "change_assurance.prepare_attestation" => {
             crate::ops::change_assurance::prepare_attestation(request)

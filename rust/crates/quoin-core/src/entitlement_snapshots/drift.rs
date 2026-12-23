@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ix_trace_rs::implements;
-use quoin_quire::paths::{Address, Corpus, Coverage, PathWitness, ReportStatus};
+use quoin_quire::paths::{Address, Corpus, Coverage, PathWitness, ReportStatus, UtcTime};
 use serde::Serialize;
 
 use crate::effective_access::{
@@ -41,6 +41,70 @@ impl AccessKey {
             action: action.clone(),
         })
     }
+}
+
+/// Why the request's approved declarations leave one access unjudged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UnjudgedReason {
+    /// Its loss stays unproven only because nothing shows the earlier tenant of a group.
+    LossUnproven,
+    /// The previous point may have allowed it.
+    PreviousAccessUnjudged,
+    /// Whether its approved grant was withdrawn: the current approved declarations do not
+    /// cover the previous point.
+    WithdrawalUnjudged,
+}
+
+/// An access that only the approved declarations of the previous point can judge.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct UnjudgedAccess {
+    /// Affected access identity.
+    pub access: AccessKey,
+    /// What stays undecided.
+    pub reason: UnjudgedReason,
+}
+
+/// Every access that the request cannot judge without earlier approved declarations.
+#[implements("FR-270-AC-16")]
+pub(super) fn unjudged(
+    previous: &PointReport<'_>,
+    current: &PointReport<'_>,
+    approved: &Corpus,
+    previous_as_of: &UtcTime,
+    changes: &[AccessDelta],
+    open: &BTreeSet<AccessKey>,
+) -> Vec<UnjudgedAccess> {
+    let losses = without_earlier_approval(current, approved, changes, open);
+    let mut earlier = earlier_unjudged(previous, approved);
+    earlier.retain(|access| !losses.contains(access));
+    let mut withdrawals = if approved.covers(previous_as_of) {
+        BTreeSet::new()
+    } else {
+        withdrawal_unjudged(previous, current)
+    };
+    withdrawals.retain(|access| !losses.contains(access) && !earlier.contains(access));
+    let entry = |reason| move |access| UnjudgedAccess { access, reason };
+    let losses = losses.into_iter().map(entry(UnjudgedReason::LossUnproven));
+    let earlier = earlier
+        .into_iter()
+        .map(entry(UnjudgedReason::PreviousAccessUnjudged));
+    let withdrawals = withdrawals
+        .into_iter()
+        .map(entry(UnjudgedReason::WithdrawalUnjudged));
+    losses.chain(earlier).chain(withdrawals).collect()
+}
+
+/// Whether a left out export is one that became available after the knowledge cutoff.
+#[implements("FR-270-AC-17")]
+pub(super) fn captured_late(finding: &Finding) -> bool {
+    matches!(
+        finding,
+        Finding::ExportNotUsed {
+            reason: LeftOut::CapturedAfterKnownAt,
+            ..
+        }
+    )
 }
 
 /// One comparison finding visible to an access reviewer.
@@ -286,7 +350,7 @@ pub(super) fn open_accesses(
 /// The unproven losses among the `open` accesses that earlier declarations equal to the
 /// current ones would prove: those that rest on where a group was.
 #[implements("FR-270-AC-13")]
-pub(super) fn without_earlier_approval(
+fn without_earlier_approval(
     current: &PointReport<'_>,
     approved: &Corpus,
     changes: &[AccessDelta],
@@ -312,7 +376,7 @@ pub(super) fn without_earlier_approval(
 /// declarations, which serve the earlier point too, do not cover it: an approved path
 /// allows them there, and the current approval denies them.
 #[implements("FR-270-AC-15")]
-pub(super) fn withdrawal_unjudged(
+fn withdrawal_unjudged(
     previous: &PointReport<'_>,
     current: &PointReport<'_>,
 ) -> BTreeSet<AccessKey> {
@@ -340,10 +404,7 @@ pub(super) fn withdrawal_unjudged(
 /// another tenant in the `approved` declarations, which are the current ones. A path does
 /// not count if a denial applied whenever these groups were of the evaluated tenant.
 #[implements("FR-270-AC-14")]
-pub(super) fn earlier_unjudged(
-    previous: &PointReport<'_>,
-    approved: &Corpus,
-) -> BTreeSet<AccessKey> {
+fn earlier_unjudged(previous: &PointReport<'_>, approved: &Corpus) -> BTreeSet<AccessKey> {
     let report = &previous.configured;
     let scope = report.request.scope.as_str();
     let is_denial = |node: &Address| {

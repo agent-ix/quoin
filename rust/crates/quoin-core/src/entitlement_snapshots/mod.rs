@@ -22,7 +22,7 @@ use crate::protocol::Diagnostic;
 pub use account_state::AccountRestriction;
 pub use drift::{
     AccessChange, AccessDelta, AccessKey, BindingChange, Finding, LeftOut, RowChange, RowDelta,
-    RowValue,
+    RowValue, UnjudgedAccess, UnjudgedReason,
 };
 pub use history::{History, Ingestion, SourceEvidence};
 pub use projection::{MembershipOrigin, RowOrigin};
@@ -187,18 +187,8 @@ pub struct DriftReport<'history> {
     pub access_changes: Vec<AccessDelta>,
     /// Changed inventory-to-Security bindings.
     pub binding_changes: Vec<BindingChange>,
-    /// The losses that stay unproven because the request has no approved declarations
-    /// for the earlier point. The JSON does not have them.
-    #[serde(skip)]
-    pub without_earlier_approval: BTreeSet<AccessKey>,
-    /// The other accesses that the earlier point denies only because the current approved
-    /// declarations serve it. The JSON does not have them.
-    #[serde(skip)]
-    pub earlier_unjudged: BTreeSet<AccessKey>,
-    /// The withdrawals that cannot be judged because the current approved declarations
-    /// serve the earlier point and do not cover it. The JSON does not have them.
-    #[serde(skip)]
-    pub withdrawal_unjudged: BTreeSet<AccessKey>,
+    /// The accesses for which the request lacks the approved declarations of the earlier point.
+    pub unjudged_accesses: Vec<UnjudgedAccess>,
 }
 
 impl DriftReport<'_> {
@@ -206,61 +196,42 @@ impl DriftReport<'_> {
     #[implements("FR-270-AC-13", "FR-270-AC-14", "FR-270-AC-15")]
     #[must_use]
     pub fn advice(&self) -> Vec<Diagnostic> {
-        let losses = self.without_earlier_approval.iter().map(|access| {
-            let AccessKey {
-                principal,
-                security_asset,
-                action,
-            } = access;
-            let message = format!(
-                "it is not proven that {principal} lost {action} on {security_asset}. A grant can \
-                 still give it through a group that is of another tenant in the current approved \
-                 members, and nothing says of which tenant the group was at the previous point: \
-                 give previous.approved_members"
-            );
-            (access, message)
-        });
-        let unjudged = self.earlier_unjudged.iter().map(|access| {
-            let AccessKey {
-                principal,
-                security_asset,
-                action,
-            } = access;
-            let message = format!(
-                "it cannot be judged whether {principal} had {action} on {security_asset} at the \
-                 previous point. The grant goes through a group that is of another tenant in the \
-                 current approved members, and nothing says of which tenant the group was then: \
-                 give previous.approved_members"
-            );
-            (access, message)
-        });
-        let withdrawals = self.withdrawal_unjudged.iter().map(|access| {
-            let AccessKey {
-                principal,
-                security_asset,
-                action,
-            } = access;
-            let message = format!(
-                "it cannot be judged whether the approval for {principal} to {action} on \
-                 {security_asset} was withdrawn. The current approved members do not cover the \
-                 previous point: give previous.approved_members"
-            );
-            (access, message)
-        });
-        losses
-            .chain(unjudged)
-            .chain(withdrawals)
-            .map(|(access, message)| Diagnostic {
-                code: "earlier_approved_members_needed".to_owned(),
-                message,
-                context: BTreeMap::from([
-                    ("principal".to_owned(), access.principal.to_string()),
-                    (
-                        "security_asset".to_owned(),
-                        access.security_asset.to_string(),
+        self.unjudged_accesses
+            .iter()
+            .map(|UnjudgedAccess { access, reason }| {
+                let AccessKey {
+                    principal,
+                    security_asset,
+                    action,
+                } = access;
+                let message = match reason {
+                    UnjudgedReason::LossUnproven => format!(
+                        "it is not proven that {principal} lost {action} on {security_asset}. A \
+                         grant can still give it through a group that is of another tenant in the \
+                         current approved members, and nothing says of which tenant the group was \
+                         at the previous point: give previous.approved_members"
                     ),
-                    ("action".to_owned(), access.action.clone()),
-                ]),
+                    UnjudgedReason::PreviousAccessUnjudged => format!(
+                        "it cannot be judged whether {principal} had {action} on {security_asset} \
+                         at the previous point. The grant goes through a group that is of another \
+                         tenant in the current approved members, and nothing says of which tenant \
+                         the group was then: give previous.approved_members"
+                    ),
+                    UnjudgedReason::WithdrawalUnjudged => format!(
+                        "it cannot be judged whether the approval for {principal} to {action} on \
+                         {security_asset} was withdrawn. The current approved members do not cover \
+                         the previous point: give previous.approved_members"
+                    ),
+                };
+                Diagnostic {
+                    code: "earlier_approved_members_needed".to_owned(),
+                    message,
+                    context: BTreeMap::from([
+                        ("principal".to_owned(), principal.to_string()),
+                        ("security_asset".to_owned(), security_asset.to_string()),
+                        ("action".to_owned(), action.clone()),
+                    ]),
+                }
             })
             .collect()
     }
@@ -292,7 +263,7 @@ pub fn compare<'history>(
         ));
     }
     history.require_used(&request.evaluation.scope, request.sources)?;
-    let previous = request
+    let mut previous = request
         .previous
         .as_ref()
         .map(|previous| {
@@ -323,10 +294,8 @@ pub fn compare<'history>(
     let mut row_changes = Vec::new();
     let mut access_changes = Vec::new();
     let mut binding_changes = Vec::new();
-    let mut without_earlier_approval = BTreeSet::new();
-    let mut earlier_unjudged = BTreeSet::new();
-    let mut withdrawal_unjudged = BTreeSet::new();
-    if let (Some(previous), Some(earlier)) = (&previous, &request.previous) {
+    let mut unjudged_accesses = Vec::new();
+    if let (Some(previous), Some(earlier)) = (&mut previous, &request.previous) {
         row_changes = drift::rows(previous, &current);
         binding_changes = drift::bindings(previous, &current);
         let rebound = drift::rebound_assets(&binding_changes);
@@ -334,17 +303,19 @@ pub fn compare<'history>(
         access_changes = drift::decisions(previous, &current, &rebound, &open);
         drift::withdrawals(previous, &mut current, &rebound, &open);
         if earlier.approved.is_none() {
-            without_earlier_approval =
-                drift::without_earlier_approval(&current, request.approved, &access_changes, &open);
-            earlier_unjudged = drift::earlier_unjudged(previous, request.approved);
-            earlier_unjudged.retain(|access| !without_earlier_approval.contains(access));
-            if !request.approved.covers(earlier.as_of) {
-                withdrawal_unjudged = drift::withdrawal_unjudged(previous, &current);
-                withdrawal_unjudged.retain(|access| {
-                    !without_earlier_approval.contains(access) && !earlier_unjudged.contains(access)
-                });
-            }
+            unjudged_accesses = drift::unjudged(
+                previous,
+                &current,
+                request.approved,
+                earlier.as_of,
+                &access_changes,
+                &open,
+            );
         }
+        let late = history.left_out(&request.evaluation.scope, earlier.as_of, earlier.known_at);
+        previous
+            .findings
+            .extend(late.into_iter().filter(drift::captured_late));
     }
     let evaluation = request.evaluation;
     let left_out = history.left_out(&evaluation.scope, &evaluation.as_of, request.known_at);
@@ -356,9 +327,7 @@ pub fn compare<'history>(
         row_changes,
         access_changes,
         binding_changes,
-        without_earlier_approval,
-        earlier_unjudged,
-        withdrawal_unjudged,
+        unjudged_accesses,
     })
 }
 

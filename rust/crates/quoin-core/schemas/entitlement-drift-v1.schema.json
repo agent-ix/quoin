@@ -4,13 +4,25 @@
   "title": "Quoin entitlement drift v1",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema", "current", "previous", "row_changes", "access_changes", "binding_changes"],
+  "required": ["schema", "current", "previous", "row_changes", "access_changes", "binding_changes", "unjudged_accesses"],
   "properties": {
     "schema": { "const": "quoin.entitlement-drift/v1" },
     "current": { "$ref": "#/$defs/point" },
     "previous": { "anyOf": [{ "$ref": "#/$defs/point" }, { "type": "null" }] },
     "row_changes": { "type": "array", "items": { "$ref": "#/$defs/rowChange" } },
     "access_changes": { "type": "array", "items": { "$ref": "#/$defs/accessChange" } },
+    "unjudged_accesses": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["access", "reason"],
+        "properties": {
+          "access": { "$ref": "#/$defs/accessKey" },
+          "reason": { "enum": ["loss_unproven", "previous_access_unjudged", "withdrawal_unjudged"] }
+        }
+      }
+    },
     "binding_changes": {
       "type": "array",
       "items": {
