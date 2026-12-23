@@ -83,12 +83,14 @@ traversed FR-103 relation and the source location of each reported record.
   outside the request, are gaps in `path_gaps`. So is a record that departs from
   its type, where that rule counts it. The rule also covers the
   `scopes_field_lineage` relation of a connection. A record of another type that
-  has this relation to a traced field is a `type_mismatch` gap.
+  has this relation to a traced field is a `type_mismatch` gap. With a gap from a
+  file that was not loaded, from a repository outside the request, from a departing
+  record or from `scopes_field_lineage`, a destination is never absent.
   The rule covers the `protects` relation of a control too: a record of another
   type that protects a traced record is a `type_mismatch` gap, and a control
   with a relation or key that cannot be read is a gap by the rule above. Such a
   gap makes the report partial. It changes no destination, as a control adds no
-  flow. A destination is then never absent. A mapping that declares no source
+  flow. A mapping that declares no source
   or no target can belong to any branch, so it is an incomplete mapping in every
   trace. A proposed or rejected reclassification changes no class, so its
   references are no gap. A connection that scopes a field in such a repository

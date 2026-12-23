@@ -343,7 +343,9 @@ this one, [FR-269](./FR-269-field-lineage.md), the approved records of
 [FR-270](./FR-270-entitlement-snapshots.md) and those of
 [FR-279](./FR-279-policy-questions-beside-configured-access.md). The configured
 answer of FR-270 has the observation of each selected export: its `effective_at` and
-its `fresh_until`.
+its `fresh_until`. Where an approved record gives a group or an asset its tenant,
+the configured answer also takes the observation, and a stated coverage `stale`, of
+that approved member.
 
 ## Outputs
 
@@ -394,8 +396,8 @@ producer-supplied evidence carried by a witness.
 | FR-268-AC-22 | At `observed_at` and one second before `fresh_until` an answer is complete, and the report lists the observation. One second before `observed_at`, at `fresh_until` and later, an allow, an explicit deny and `absence` are unknown, the candidates stay listed, the member is `stale` and the status is partial. A `stale_source` gap names the repository, the revision, both times of the observation and the time in question. | Test |
 | FR-268-AC-23 | A member without an observation makes every decision and `absence` unknown and the status partial, with a `missing_field` gap that names the repository and says that the age was not checked. A second member with an observation has no such gap, and neither has an unavailable member. | Test |
 | FR-268-AC-24 | An observation that ends at or before its start, and one that lacks a time, are refused without a report. | Test |
-| FR-268-AC-25 | In the published wind farm example, the records of the open window, asked for 11:05, allow nothing and exclude nothing. The gap names the snapshot `ACCESS-T7-OPEN`, both times of its observation and 11:05. | Test |
-| FR-268-AC-26 | Approved records without an observation, or with one that does not cover the point, give unknown approved decisions in `quoin entitlement-snapshots` and `quoin policy-analysis access`, and the row of a policy question has `decision_unknown`. The configured answer takes the observation of each export and has no gap for a missing one. | Test |
+| FR-268-AC-25 | In the published wind farm example, the records of the open window, asked for 10:45 or 11:05, allow nothing and exclude nothing. The gap names the snapshot `ACCESS-T7-OPEN`, both times of its observation and the time asked. | Test |
+| FR-268-AC-26 | Approved records without an observation, or with one that does not cover the point, give unknown approved decisions in `quoin entitlement-snapshots` and `quoin policy-analysis access`, and the row of a policy question has `decision_unknown`. The configured answer takes the observation of each export. Where an approved record gives a group or an asset its tenant, an approved member without an observation, with one that does not cover the point, or with a stated coverage `stale`, makes the configured decisions and `absence` unknown too, with a gap that names the member. | Test |
 
 ## Dependencies
 
