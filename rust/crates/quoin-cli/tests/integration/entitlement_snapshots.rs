@@ -1880,7 +1880,7 @@ fn cli_names_an_export_that_its_times_leave_out() {
 }
 
 #[test]
-#[trace("FR-270-AC-15")]
+#[trace("FR-270-AC-15", "FR-270-AC-16")]
 fn cli_names_a_withdrawal_that_later_approved_members_cannot_judge() {
     let validator = report_validator();
     for is_ended_by_exports in [false, true] {
@@ -1906,6 +1906,12 @@ fn cli_names_a_withdrawal_that_later_approved_members_cannot_judge() {
                 finding["kind"] == "missing_removal" && finding["access"]["action"] == "read"
             });
             assert_eq!(is_missing, is_judged && !is_ended_by_exports, "{case}");
+            let expected = if is_judged {
+                json!([])
+            } else {
+                unjudged_read("withdrawal_unjudged")
+            };
+            assert_eq!(unjudged(&report), &expected, "{case}");
             if is_judged {
                 assert_eq!(output.stderr, b"", "{case}");
                 continue;
