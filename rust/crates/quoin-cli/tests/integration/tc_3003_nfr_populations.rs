@@ -39,7 +39,7 @@ fn tc_3004_the_nfr007_population_is_stated_by_failure_mode() {
 /// NFR-008-M-1 and NFR-008-M-2: every corrupt manifest aborts assembly naming
 /// its file and every candidate without one is skipped. Both populations are
 /// probed and checked before either observation is recorded.
-#[trace("FR-131-AC-11", "NFR-008-M-1", "NFR-008-M-2")]
+#[trace("FR-131-AC-11", "NFR-008-M-1", "NFR-008-M-2", "FR-291-AC-8")]
 #[test]
 fn tc_3005_corrupt_manifests_abort_and_missing_ones_are_skipped() {
     let harness = manifests::Harness::new();
