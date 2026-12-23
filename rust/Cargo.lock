@@ -406,7 +406,7 @@ dependencies = [
 [[package]]
 name = "build-npm-fetch"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/quire-rs?rev=f1f8a14ca33d977f64adc0c7c92ed76b42443a7a#f1f8a14ca33d977f64adc0c7c92ed76b42443a7a"
+source = "git+https://github.com/agent-ix/quire-rs?rev=419fa77b0604783f1b11ff2ba711503eac7dd615#419fa77b0604783f1b11ff2ba711503eac7dd615"
 
 [[package]]
 name = "bumpalo"
@@ -3730,7 +3730,7 @@ dependencies = [
 [[package]]
 name = "quire-code-extraction"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/quire-rs?rev=f1f8a14ca33d977f64adc0c7c92ed76b42443a7a#f1f8a14ca33d977f64adc0c7c92ed76b42443a7a"
+source = "git+https://github.com/agent-ix/quire-rs?rev=419fa77b0604783f1b11ff2ba711503eac7dd615#419fa77b0604783f1b11ff2ba711503eac7dd615"
 dependencies = [
  "quire-code-parse",
 ]
@@ -3754,7 +3754,7 @@ dependencies = [
 [[package]]
 name = "quire-fixtures"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/quire-rs?rev=f1f8a14ca33d977f64adc0c7c92ed76b42443a7a#f1f8a14ca33d977f64adc0c7c92ed76b42443a7a"
+source = "git+https://github.com/agent-ix/quire-rs?rev=419fa77b0604783f1b11ff2ba711503eac7dd615#419fa77b0604783f1b11ff2ba711503eac7dd615"
 dependencies = [
  "serde_json",
  "spec-objects-safety-fixture",
@@ -3763,7 +3763,7 @@ dependencies = [
 [[package]]
 name = "quire-rs"
 version = "0.73.1"
-source = "git+https://github.com/agent-ix/quire-rs?rev=f1f8a14ca33d977f64adc0c7c92ed76b42443a7a#f1f8a14ca33d977f64adc0c7c92ed76b42443a7a"
+source = "git+https://github.com/agent-ix/quire-rs?rev=419fa77b0604783f1b11ff2ba711503eac7dd615#419fa77b0604783f1b11ff2ba711503eac7dd615"
 dependencies = [
  "agent-ix-semantic-schema 0.3.1",
  "globset",
@@ -5206,7 +5206,7 @@ dependencies = [
 [[package]]
 name = "spec-objects-safety-fixture"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/quire-rs?rev=f1f8a14ca33d977f64adc0c7c92ed76b42443a7a#f1f8a14ca33d977f64adc0c7c92ed76b42443a7a"
+source = "git+https://github.com/agent-ix/quire-rs?rev=419fa77b0604783f1b11ff2ba711503eac7dd615#419fa77b0604783f1b11ff2ba711503eac7dd615"
 dependencies = [
  "build-npm-fetch",
 ]

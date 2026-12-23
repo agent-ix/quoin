@@ -83,7 +83,7 @@ base64 = "=0.22.1"
 mcp-oauth = "=0.3.1"
 rmcp = { version = "=3.16.0", default-features = false, features = ["macros", "transport-streamable-http-server"] }
 # An unreleased quire-rs commit: the C and C++ symbol fixes after 0.73.1 are in no tag yet; the next quire-rs tag replaces it.
-quire-fixtures = { git = "https://github.com/agent-ix/quire-rs", rev = "f1f8a14ca33d977f64adc0c7c92ed76b42443a7a" }
+quire-fixtures = { git = "https://github.com/agent-ix/quire-rs", rev = "419fa77b0604783f1b11ff2ba711503eac7dd615" }
 agent-ix-semantic-schema = { version = "=0.3.1", git = "https://github.com/agent-ix/filament-core-data", rev = "fb2f6ccdd8a24ad50821ddf60db39d04d31d18af" }
 # Exact bytes of npm semantic-core 0.4.3 and semantic-schema 0.5.0's common
 # and package manifest schemas. The engine pin supplies the module manifest.
