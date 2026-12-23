@@ -52,6 +52,15 @@ service, the normalized source definition and its declared references.
   unresolved target SHALL produce a coverage gap. Quoin SHALL bound source
   reads and parsing, treat source metadata as data, and make no network
   requests.
+- Quoin SHALL collect the references of a definition from its whole body. It
+  SHALL skip a member only where the format says that the member holds literal
+  data: `default`, `example`, `enum`, `const` and a list of `examples` of a
+  schema, parameter, header, media type or server variable, and the value of an
+  Example Object. The same word as a name, such as the `default` response, a
+  property `enum` or a component `example`, holds a definition, and Quoin SHALL
+  follow it. Below a member that Quoin does not know, and in a referenced
+  fragment without a format marker, the position is unknown and Quoin SHALL skip
+  nothing: a reference too many shows as a gap, and one too few would not.
 - When invoked, Quoin SHALL regenerate the inventory from the
   selected commit. When a definition changes, Quoin SHALL preserve its
   identity and update its content. When a definition is absent in a
@@ -69,3 +78,4 @@ FR-271 reads the local Git object store and supplies the inventory to FR-272.
 | FR-271-AC-1 | The importer emits stable source records for OpenAPI operations and components, protobuf declarations, and JSON Schema resources and definitions. Updating each format changes the relevant normalized records, removing a definition removes its record, and unrelated records keep their identities. | Test |
 | FR-271-AC-2 | Local references, including references to a bare YAML schema, resolve against the selected commit. A reference whose expanded targets would exceed the edge limit yields an incomplete result without those targets. Remote or unresolved references report a gap and cause no network reads. | Test |
 | FR-271-AC-3 | Malformed, unsupported or oversized recognized inputs are named as unavailable. An OpenAPI 3.0 document with missing `paths` or `info.version` is unavailable, while a valid empty `paths` object establishes an empty operation inventory. Running the command twice on the same commit produces byte-identical output even when the checkout has uncommitted edits. | Test |
+| FR-271-AC-4 | A reference in a response, a header, a media type, a property, a pattern property, a definition and a component that is named `default`, `example`, `enum` or `const` is resolved, in OpenAPI and in JSON Schema, and also in a fragment whose root maps these names. A `$ref` member inside literal data of each of the four members, in a list of `examples` and in the value of an Example Object adds no reference and no gap. | Test |
