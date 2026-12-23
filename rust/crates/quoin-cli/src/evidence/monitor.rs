@@ -637,7 +637,8 @@ fn record(
                         "nothing was recorded: {error}\nThe session is the document on stdout. Record it with:\n  {}{}",
                         prepared.repair(timestamp),
                         keeper.stored().map_or_default(|stored| format!(
-                            "\nThe store has the record {stored}, which this session made before its end."
+                            "\n{}",
+                            summary::refused_beside(stored, timestamp)
                         ))
                     ),
                 }),

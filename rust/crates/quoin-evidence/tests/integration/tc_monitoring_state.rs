@@ -17,7 +17,9 @@
 use std::collections::BTreeSet;
 
 use ix_trace_rs::trace;
-use quoin_evidence::monitoring::{Fault, Moment, Period, RuleVersion, Span, Standing, series};
+use quoin_evidence::monitoring::{
+    Fault, Moment, Period, Received, RuleVersion, Span, Standing, series,
+};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
@@ -353,7 +355,7 @@ impl Told {
                 supports: has_held,
                 violation: *kind == Next::Violated,
                 closed: *closed,
-                has_received: true,
+                received: Received::Windows,
                 version: Some(RuleVersion {
                     clause: "Access".to_owned(),
                     digest: format!("sha256:{}", digits(*rule)),

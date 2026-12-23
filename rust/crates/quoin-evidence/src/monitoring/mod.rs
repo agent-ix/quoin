@@ -38,8 +38,8 @@ pub use report::{
     ViolationStanding, coverage_words, judge_sessions, outcome_words, suite_series,
 };
 pub use series::{
-    Claim, Fault, Hole, HoleKind, Lack, NoPeriod, PeriodClaim, RuleChange, RuleVersion, Series,
-    Standing, Stretch, Subject, WatchedBetween, lost, period_claim, series,
+    Claim, Fault, Hole, HoleKind, Lack, NoPeriod, PeriodClaim, Received, RuleChange, RuleVersion,
+    Series, Standing, Stretch, Subject, WatchedBetween, lost, period_claim, series,
 };
 pub use series_report::{ClaimReport, RuleSince, SeriesReport};
 pub use session::{

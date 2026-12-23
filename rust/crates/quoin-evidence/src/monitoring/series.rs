@@ -110,6 +110,18 @@ pub struct WatchedBetween {
     pub last: Moment,
 }
 
+/// What a session received.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Received {
+    /// No line.
+    #[default]
+    Nothing,
+    /// Lines, and no window close.
+    Lines,
+    /// A window close.
+    Windows,
+}
+
 /// What one session contributes to its suite.
 #[allow(
     clippy::struct_excessive_bools,
@@ -133,8 +145,8 @@ pub struct Standing {
     pub document_missing: bool,
     /// Whether a person closed the violation it recorded.
     pub closed: bool,
-    /// Whether it received a line.
-    pub has_received: bool,
+    /// What it received.
+    pub received: Received,
     /// Whether it says that something in it was not judged.
     pub is_incomplete: bool,
     /// Whether an event was refused or in conflict, or its rule changed.
@@ -191,15 +203,20 @@ impl Standing {
         }
     }
 
-    /// Whether it comes before a session with this span.
-    fn is_before(&self, span: &Span) -> bool {
+    /// Whether it comes before `later`, whose windows have this span.
+    fn is_before(&self, later: &Self, span: &Span) -> bool {
         let Some(period) = &self.period else {
             // Nobody can tell when it was.
             return true;
         };
-        match &self.span {
-            Some(own) => own.first < span.first || own.opened < span.opened,
-            None => self.has_received && period.start < span.opened,
+        if let Some(own) = &self.span {
+            return own.first < span.first || own.opened < span.opened;
+        }
+        match self.received {
+            Received::Nothing => false,
+            // The period can be the instant at which it ended, after all that it received.
+            Received::Lines => period.start < span.opened || self.recorded < later.recorded,
+            Received::Windows => period.start < span.opened,
         }
     }
 
@@ -534,7 +551,8 @@ fn hole_before(sessions: &[Standing], index: usize) -> Option<Hole> {
             .filter(move |(other, _)| *other != index)
             .map(|(_, other)| other)
     };
-    if !others().any(|other| other.is_before(span)) || others().any(|other| session.follows(other))
+    if !others().any(|other| other.is_before(session, span))
+        || others().any(|other| session.follows(other))
     {
         return None;
     }

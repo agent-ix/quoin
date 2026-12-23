@@ -84,7 +84,8 @@ violations that it stored, and records nothing else.
 
 A running session has at most one record in the store, and replaces it when it finds
 another violation. If it cannot remove the earlier one, it names both timestamps: on
-stdout, or with `--json` on stderr. These two records are one session, and the later one
+stdout, or with `--json` on stderr. If the store refuses the last record, stderr names both
+and the command that records it. These two records are one session, and the later one
 has everything. The audit shows a violation for each. To close them, list the files of
 both in one inspection.
 

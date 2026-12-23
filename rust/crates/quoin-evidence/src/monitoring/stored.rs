@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use super::document::SessionResult;
 use super::moment::Moment;
-use super::series::{RuleVersion, Standing, Subject, WatchedBetween, digits};
+use super::series::{Received, RuleVersion, Standing, Subject, WatchedBetween, digits};
 use super::taken::Followed;
 use super::{Reason, SessionOutcome};
 use crate::ids::{SuiteId, SymbolId};
@@ -279,9 +279,15 @@ impl StoredSession {
             violation: self.violation,
             document_missing: self.document_missing,
             closed,
-            has_received: result.is_some_and(|result| result.windows > 0)
-                || followed.is_some_and(|followed| followed.lines.count > 0)
-                || has_one(&[Reason::StreamCut, Reason::EventRefused]),
+            received: if result.is_some_and(|result| result.windows > 0) {
+                Received::Windows
+            } else if followed.is_some_and(|followed| followed.lines.count > 0)
+                || has_one(&[Reason::StreamCut, Reason::EventRefused])
+            {
+                Received::Lines
+            } else {
+                Received::Nothing
+            },
             is_incomplete: reasons.iter().any(|reason| !complete.contains(reason)),
             is_doubtful: has_one(&[
                 Reason::EventRefused,

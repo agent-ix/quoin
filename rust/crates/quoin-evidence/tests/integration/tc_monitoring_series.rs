@@ -16,8 +16,8 @@ use std::collections::BTreeSet;
 
 use ix_trace_rs::trace;
 use quoin_evidence::monitoring::{
-    Claim, Fault, HoleKind, Moment, Period, PeriodClaim, RuleVersion, Series, Span, Standing,
-    Subject, WatchedBetween, lost, period_claim, series,
+    Claim, Fault, HoleKind, Moment, Period, PeriodClaim, Received, RuleVersion, Series, Span,
+    Standing, Subject, WatchedBetween, lost, period_claim, series,
 };
 
 const HOUR: u64 = 60;
@@ -73,7 +73,7 @@ fn session(kind: Kind, (first, last): (u64, u64), (opened, closed): (u64, u64)) 
         accepted: true,
         supports: kind == Held,
         violation: kind == Violation,
-        has_received: true,
+        received: Received::Windows,
         is_incomplete: kind == Incomplete,
         source: Some("ward".to_owned()),
         subject: Some(Subject {
@@ -140,13 +140,14 @@ trait Change: Sized {
 
     /// It received nothing.
     fn without_lines(self) -> Standing {
-        self.by_hand().change(|it| it.has_received = false)
+        self.by_hand().change(|it| it.received = Received::Nothing)
     }
 
     /// It received lines and no window close, and nobody asked for a period, so that its
     /// period is the instant at which it ended.
     fn without_window(self, ended: u64) -> Standing {
         self.by_hand().change(|it| {
+            it.received = Received::Lines;
             it.period = Some(period(ended, ended));
             (it.covered_until, it.recorded) = (Some(at(ended)), Some(at(ended)));
         })
@@ -335,7 +336,7 @@ fn tc_2566_030_each_sequence_gives_the_state_that_was_worked_out_by_hand() {
         ),
         (
             "a session that received lines and no window close first",
-            vec![first(Incomplete).by_hand(), second(Held)],
+            vec![first(Incomplete).without_window(9), second(Held)],
             vec![(1, BehindHole)],
         ),
         (
@@ -973,6 +974,11 @@ fn store(dice: &mut Dice) -> Vec<Standing> {
             0 => own.by_hand(),
             1 => own.not_accepted(),
             2 => own.without_document(),
+            3 => {
+                let recorded = own.recorded.clone();
+                let own = own.without_window(minute + length);
+                own.change(|it| it.recorded = recorded)
+            }
             _ => own,
         });
         number += length + 1;

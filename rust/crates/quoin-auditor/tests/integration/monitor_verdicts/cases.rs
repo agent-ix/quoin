@@ -775,7 +775,7 @@ fn losses() -> Vec<StateCase> {
         ),
         one(
             "no window close, and a session with a window from before that one ended",
-            "one that received something and no window close comes before S also when it was recorded before S",
+            "it also comes before S when it was recorded before S",
             &[
                 without_window(rec(0, 150, 150, Incomplete)),
                 rec(100, 200, 200, Pass),

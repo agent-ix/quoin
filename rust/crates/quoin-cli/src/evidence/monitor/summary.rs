@@ -150,6 +150,15 @@ pub(super) fn left_behind(left: &str, ended: &str, suite: &str) -> String {
     )
 }
 
+/// What to say of the record `stored`, which the session made before its end, when the
+/// store refused the record `ended` of the whole session.
+#[implements("FR-280-AC-61")]
+pub(super) fn refused_beside(stored: &str, ended: &str) -> String {
+    format!(
+        "The store has the record {stored}, which this session made before its end. When {ended} is recorded too, this one session has two records: {ended} holds every violation of the first, and the audit shows a violation for each. One inspection attestation that lists the files of both closes both."
+    )
+}
+
 /// What to say when the suite of a session that was recorded cannot be read.
 pub(super) fn unread(error: &str) -> String {
     format!("the other sessions of the suite cannot be read: {error}")
