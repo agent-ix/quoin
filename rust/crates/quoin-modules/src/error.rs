@@ -82,6 +82,13 @@ pub enum ModulesErrorCode {
     /// An installed default module is older than the release the CLI pins.
     /// A warning, never a failure.
     ModuleLagsPin,
+    /// Another process kept the module store locked for longer than the limit.
+    StoreBusy,
+    /// An install that did not end left its staging folder. A warning, never a
+    /// failure.
+    InstallLeftover,
+    /// The file that guards the module store could not be opened or locked.
+    StoreLockUnavailable,
 }
 
 impl ModulesErrorCode {
@@ -121,6 +128,9 @@ impl ModulesErrorCode {
             Self::NpmArchive => "QM030_NPM_ARCHIVE",
             Self::NpmRegistryUnsupported => "QM031_NPM_REGISTRY_UNSUPPORTED",
             Self::ModuleLagsPin => "QM032_MODULE_LAGS_PIN",
+            Self::StoreBusy => "QM033_MODULE_STORE_BUSY",
+            Self::InstallLeftover => "QM034_INSTALL_LEFTOVER",
+            Self::StoreLockUnavailable => "QM035_MODULE_STORE_LOCK_UNAVAILABLE",
         }
     }
 
@@ -160,6 +170,9 @@ impl ModulesErrorCode {
             Self::NpmArchive,
             Self::NpmRegistryUnsupported,
             Self::ModuleLagsPin,
+            Self::StoreBusy,
+            Self::InstallLeftover,
+            Self::StoreLockUnavailable,
         ]
     }
 
@@ -376,6 +389,24 @@ pub enum ModulesError {
         source: std::io::Error,
     },
 
+    /// Another process kept the module store locked for longer than the limit.
+    #[error("{code}: another process is changing the installed modules and did not finish within {seconds} seconds ({path} is locked); nothing was changed; run the command again when it ends", code = ModulesErrorCode::StoreBusy, seconds = waited.as_secs(), path = path.display())]
+    StoreBusy {
+        /// The locked file.
+        path: PathBuf,
+        /// How long this process waited.
+        waited: std::time::Duration,
+    },
+
+    /// The file that guards the module store could not be opened or locked.
+    #[error("{code}: cannot lock {path}, so nothing was changed: {source}", code = ModulesErrorCode::StoreLockUnavailable, path = path.display())]
+    StoreLockUnavailable {
+        /// The file to lock.
+        path: PathBuf,
+        /// The underlying I/O failure.
+        source: std::io::Error,
+    },
+
     /// A named module is not installed.
     #[error("{code}: module {name} is not installed", code = ModulesErrorCode::ModuleNotInstalled)]
     ModuleNotInstalled {
@@ -534,6 +565,8 @@ impl ModulesError {
             Self::ResourceBoundExceeded { .. } => ModulesErrorCode::ResourceBoundExceeded,
             Self::UnsafeTreePath { .. } => ModulesErrorCode::UnsafeTreePath,
             Self::MaterializeFailed { .. } => ModulesErrorCode::MaterializeFailed,
+            Self::StoreBusy { .. } => ModulesErrorCode::StoreBusy,
+            Self::StoreLockUnavailable { .. } => ModulesErrorCode::StoreLockUnavailable,
             Self::ModuleNotInstalled { .. } => ModulesErrorCode::ModuleNotInstalled,
             Self::SemanticContractViolation { .. } => ModulesErrorCode::SemanticContractViolation,
             Self::SemanticContractUnavailable { .. } => {

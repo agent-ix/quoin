@@ -92,6 +92,12 @@ pub trait ModuleHost {
     /// Whatever the registry read returns.
     fn list(&self, home: Option<&Path>) -> Result<Vec<InstalledModule>, ModulesError>;
 
+    /// The staging folders of installs whose process ended before they did.
+    ///
+    /// # Errors
+    /// The staging directory exists and is unreadable.
+    fn install_leftovers(&self, home: Option<&Path>) -> Result<Vec<PathBuf>, ModulesError>;
+
     /// Whether an installed module is a licensed pack, derived from its clause
     /// sets on this call and never stored (FR-137).
     ///

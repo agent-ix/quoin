@@ -356,3 +356,71 @@ fn tc_2546_101_an_installed_module_with_a_repeated_key_costs_only_its_own_row() 
         assert_eq!(output.matches(verdict).count(), 1, "{verdict}: {output}");
     }
 }
+
+#[cfg(unix)]
+#[trace("FR-019-AC-10")]
+#[test]
+fn tc_2546_102_a_clause_set_file_that_is_a_symbolic_link_is_refused() {
+    let scratch = scratch();
+    let home = scratch.path().join("ix-home");
+    let store = home.join("filament");
+    let module = write_module(&scratch.path().join("src"), "widget-pack", "original");
+    let install = || {
+        let arguments = ["module", "install", &source_arg(&module)];
+        quoin(&home, scratch.path(), &arguments, &[])
+    };
+    let rules = module.join("rules.yaml");
+    let linked = scratch.path().join("linked-rules.yaml");
+    std::fs::rename(&rules, &linked).unwrap();
+    std::os::unix::fs::symlink(&linked, &rules).unwrap();
+    let refuse = |installed: &str| {
+        let before = snapshot(&store);
+        let refused = install();
+        assert!(!refused.status.success(), "{}", text(&refused));
+        let output = text(&refused);
+        let link = module.canonicalize().unwrap().join("rules.yaml");
+        for part in [
+            "QM026_PACK_LOAD_FAILED",
+            &format!("{} is a symbolic link", link.display()),
+            installed,
+        ] {
+            assert!(output.contains(part), "no {part}: {output}");
+        }
+        assert!(!output.contains(".quoin-install"), "{output}");
+        assert_eq!(snapshot(&store), before);
+    };
+    refuse("nothing was installed");
+
+    std::fs::remove_file(&rules).unwrap();
+    std::fs::copy(&linked, &rules).unwrap();
+    let installed = install();
+    assert!(installed.status.success(), "{}", text(&installed));
+    std::fs::remove_file(&rules).unwrap();
+    std::os::unix::fs::symlink(&linked, &rules).unwrap();
+    refuse("the installed copy was left untouched");
+}
+
+#[trace("FR-019-AC-8")]
+#[test]
+fn tc_2546_103_the_clause_set_reader_ignores_what_an_install_left_behind() {
+    let scratch = scratch();
+    let modules = scratch.path().join("modules");
+    write_module(&modules, "widget-pack", "original");
+    let roots = || {
+        // The search that finds the installed modules by their directory.
+        let found = quire_rs::loader::load_modules(&[modules.as_path()]);
+        assert_eq!(found.failures.len() + found.manifest_errors.len(), 0);
+        found
+            .modules
+            .into_iter()
+            .map(|module| (module.root, module.clause_sets.len()))
+            .collect::<Vec<_>>()
+    };
+    let installed = roots();
+    assert_eq!(installed.len(), 1);
+    for state in ["new", "previous", "refused"] {
+        let left = modules.join(".quoin-install/install-1").join(state);
+        write_module(&left, "widget-pack", "licensed");
+        assert_eq!(roots(), installed, "{state}");
+    }
+}

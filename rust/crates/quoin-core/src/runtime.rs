@@ -437,6 +437,15 @@ impl ModuleHost for HostModules {
         self.with_installer(home, |installer| installer.list())
     }
 
+    fn install_leftovers(&self, home: Option<&Path>) -> Result<Vec<PathBuf>, ModulesError> {
+        // As in `list`.
+        #[allow(
+            clippy::redundant_closure_for_method_calls,
+            reason = "the suggested method path fails the higher-ranked bound"
+        )]
+        self.with_installer(home, |installer| installer.leftovers())
+    }
+
     fn install(
         &self,
         home: Option<&Path>,

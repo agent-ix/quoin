@@ -267,8 +267,13 @@ fn tc_381_282_a_rejected_first_install_leaves_nothing_behind() {
         }
         other => panic!("expected a contract violation, got {other}"),
     }
-    assert!(
-        !h.fixtures.with_file_name("ixhome").exists(),
+    let left = fs::read_dir(h.fixtures.with_file_name("ixhome"))
+        .expect("the home of the lock file")
+        .map(|entry| entry.expect("home entry").path())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        left,
+        [h.paths.lock_path],
         "no registry file and no directory is left behind"
     );
 }
@@ -333,6 +338,49 @@ fn tc_2546_020_a_refused_path_source_changes_nothing_when_the_previous_source_di
             .expect("still installed"),
         "good"
     );
+}
+
+/// Refuses every module, and names a file of the copy it was given.
+struct PathReportingGate;
+
+impl SemanticGate for PathReportingGate {
+    fn inspect(&self, _name: &ModuleName, root: &Path) -> SemanticVerdict {
+        SemanticVerdict {
+            diagnostics: vec![Diagnostic {
+                severity: Severity::Error,
+                rule: "SEM-001".to_owned(),
+                message: format!("{} is refused", root.join("manifest.yaml").display()),
+            }],
+        }
+    }
+}
+
+#[trace("FR-019-AC-5", "FR-019-AC-6")]
+#[test]
+fn tc_2546_022_a_refusal_names_the_source_and_claims_only_what_is_on_disk() {
+    let h = home();
+    let source_dir = write_module(&h.fixtures, "mod", "good");
+    let source = Source::Path {
+        path: source_dir.to_string_lossy().into_owned(),
+    };
+    let resolver = CountingResolver::new();
+    ModuleInstaller::new(h.paths.clone(), &resolver, &PermissiveGate, &NoPacks)
+        .install_ad_hoc(&source)
+        .expect("first install");
+    // Registered, but its folder is gone.
+    fs::remove_dir_all(h.paths.target_root.join("mod")).expect("module folder removed");
+
+    let message = ModuleInstaller::new(h.paths.clone(), &resolver, &PathReportingGate, &NoPacks)
+        .install_ad_hoc(&source)
+        .expect_err("the gate refuses this module")
+        .to_string();
+    let refused = source_dir.canonicalize().unwrap().join("manifest.yaml");
+    assert!(
+        message.contains(&format!("{} is refused", refused.display())),
+        "{message}"
+    );
+    assert!(!message.contains(".quoin-install"), "{message}");
+    assert!(message.contains("nothing was installed"), "{message}");
 }
 
 #[trace("FR-019-AC-5")]

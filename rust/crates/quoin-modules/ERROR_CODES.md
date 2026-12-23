@@ -37,3 +37,6 @@ never reused.** `tc_381_202` asserts the catalogue round-trips.
 | `QM030_NPM_ARCHIVE`                   | `NpmArchive`                              | A package archive is malformed or contains an unsupported member type. |
 | `QM031_NPM_REGISTRY_UNSUPPORTED`      | `NpmRegistryUnsupported`                  | An npm source selects a registry URL other than the public `https://registry.npmjs.org/` registry. |
 | `QM032_MODULE_LAGS_PIN`               | `ModuleLagsPin`                           | A warning-only code: an installed default module is not at the release the CLI pins. Carried on a diagnostic by `module doctor` and `catalog validate`; never raised as a `ModulesError`. |
+| `QM033_MODULE_STORE_BUSY`             | `StoreBusy`                               | Another process changes the installed modules and did not finish within the limit. Nothing was changed; run the command again. |
+| `QM034_INSTALL_LEFTOVER`              | `InstallLeftover`                         | A warning-only code: a process ended during an install, and its staging folder is still there. Carried on a diagnostic by `module list`; never raised as a `ModulesError`. |
+| `QM035_MODULE_STORE_LOCK_UNAVAILABLE` | `StoreLockUnavailable`                    | The file that guards the module store cannot be opened or locked. Nothing was changed. |

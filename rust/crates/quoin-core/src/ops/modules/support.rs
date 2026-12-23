@@ -38,6 +38,8 @@ use crate::capabilities::ModuleHost;
 #[derive(Default)]
 pub(crate) struct FakeHost {
     pub(crate) modules: Vec<InstalledModule>,
+    /// What `install_leftovers` answers.
+    pub(crate) leftovers: Vec<std::path::PathBuf>,
     pub(crate) fail_with: Option<ModulesErrorCode>,
     /// An installed module whose manifest no longer satisfies the contract.
     ///
@@ -86,6 +88,13 @@ impl ModuleHost for FakeHost {
     fn list(&self, home: Option<&Path>) -> Result<Vec<InstalledModule>, ModulesError> {
         self.record(format!("list({home:?})"));
         self.fail().map_or_else(|| Ok(self.modules.clone()), Err)
+    }
+
+    fn install_leftovers(
+        &self,
+        _home: Option<&Path>,
+    ) -> Result<Vec<std::path::PathBuf>, ModulesError> {
+        Ok(self.leftovers.clone())
     }
 
     fn is_pack(&self, module: &InstalledModule) -> Result<bool, String> {

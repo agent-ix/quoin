@@ -38,17 +38,20 @@ mod support;
 #[cfg(test)]
 mod tests;
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
+use ix_trace_rs::implements;
 use serde::{Deserialize, Serialize};
 
 use quoin_modules::{
-    InstallOutcome, MarketplaceManifest, ModuleName, ReconcileReport, Source, parse_source_arg,
+    InstallOutcome, MarketplaceManifest, ModuleName, ModulesErrorCode, ReconcileReport, Source,
+    parse_source_arg,
 };
 
 use crate::capabilities::{Capabilities, ModuleHost};
 use crate::error::{CoreError, CoreErrorCode};
-use crate::protocol::Response;
+use crate::protocol::{Diagnostic, Response};
 
 use self::taxonomy::map_error;
 pub use self::wire::{
@@ -97,7 +100,30 @@ pub fn list(
             },
         })
         .collect();
-    ok(&ListPayload { modules })
+    let mut response = ok(&ListPayload { modules })?;
+    response.diagnostics = host
+        .install_leftovers(request.home.as_deref().map(Path::new))
+        .map_err(|e| map_error(&e, "modules.list"))?
+        .iter()
+        .map(|folder| leftover_warning(folder))
+        .collect();
+    Ok(response)
+}
+
+/// The warning for the staging folder of an install that did not end.
+#[implements("FR-019-AC-8")]
+fn leftover_warning(folder: &Path) -> Diagnostic {
+    let folder = folder.display().to_string();
+    Diagnostic {
+        code: ModulesErrorCode::InstallLeftover.as_str().to_owned(),
+        message: format!(
+            "an install that did not end left {folder}; no command reads or removes it, and its \
+             folder `previous` can hold the version that was installed before; check that each \
+             module you need is listed without a loadError, or install it again, and then delete \
+             {folder}"
+        ),
+        context: BTreeMap::from([("folder".to_owned(), folder)]),
+    }
 }
 
 /// Answer a `modules.install`.
