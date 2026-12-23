@@ -207,14 +207,7 @@ fn record_run(arguments: &ArgMatches) -> Result<Response, String> {
     if !coverage.outcome.carries_payload() {
         return Ok(coverage);
     }
-    let results_path = required(arguments, "results")?;
-    let results_name = if results_path == "-" {
-        "stdin"
-    } else {
-        &results_path
-    };
-    let results = String::from_utf8(bounded_input(&results_path, MAX_RECORD_RESULTS_BYTES)?)
-        .map_err(|error| not_utf8(results_name, &error))?;
+    let (results_name, results) = read_results(arguments)?;
     let log = arguments
         .get_one::<String>("log")
         .map(|path| {
@@ -300,7 +293,21 @@ fn record_run(arguments: &ArgMatches) -> Result<Response, String> {
     })
 }
 
+/// The text of the results input, and the name it is refused by.
+fn read_results(arguments: &ArgMatches) -> Result<(String, String), String> {
+    let path = required(arguments, "results")?;
+    let bytes = bounded_input(&path, MAX_RECORD_RESULTS_BYTES)?;
+    let name = if path == "-" {
+        "stdin".to_owned()
+    } else {
+        path
+    };
+    let text = String::from_utf8(bytes).map_err(|error| not_utf8(&name, &error))?;
+    Ok((name, text))
+}
+
 /// Where a results file stops being UTF-8, so the reader can find the byte.
+#[implements("FR-033-AC-19")]
 fn not_utf8(name: &str, error: &std::string::FromUtf8Error) -> String {
     let valid = error.utf8_error().valid_up_to();
     let before = error.as_bytes().get(..valid).unwrap_or_default();
