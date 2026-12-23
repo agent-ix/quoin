@@ -195,11 +195,15 @@ pub struct DriftReport<'history> {
     /// declarations serve it. The JSON does not have them.
     #[serde(skip)]
     pub earlier_unjudged: BTreeSet<AccessKey>,
+    /// The withdrawals that cannot be judged because the current approved declarations
+    /// serve the earlier point and do not cover it. The JSON does not have them.
+    #[serde(skip)]
+    pub withdrawal_unjudged: BTreeSet<AccessKey>,
 }
 
 impl DriftReport<'_> {
     /// What a caller has to give so that the report can decide more.
-    #[implements("FR-270-AC-13", "FR-270-AC-14")]
+    #[implements("FR-270-AC-13", "FR-270-AC-14", "FR-270-AC-15")]
     #[must_use]
     pub fn advice(&self) -> Vec<Diagnostic> {
         let losses = self.without_earlier_approval.iter().map(|access| {
@@ -230,8 +234,22 @@ impl DriftReport<'_> {
             );
             (access, message)
         });
+        let withdrawals = self.withdrawal_unjudged.iter().map(|access| {
+            let AccessKey {
+                principal,
+                security_asset,
+                action,
+            } = access;
+            let message = format!(
+                "it cannot be judged whether the approval for {principal} to {action} on \
+                 {security_asset} was withdrawn. The current approved members do not cover the \
+                 previous point: give previous.approved_members"
+            );
+            (access, message)
+        });
         losses
             .chain(unjudged)
+            .chain(withdrawals)
             .map(|(access, message)| Diagnostic {
                 code: "earlier_approved_members_needed".to_owned(),
                 message,
@@ -307,6 +325,7 @@ pub fn compare<'history>(
     let mut binding_changes = Vec::new();
     let mut without_earlier_approval = BTreeSet::new();
     let mut earlier_unjudged = BTreeSet::new();
+    let mut withdrawal_unjudged = BTreeSet::new();
     if let (Some(previous), Some(earlier)) = (&previous, &request.previous) {
         row_changes = drift::rows(previous, &current);
         binding_changes = drift::bindings(previous, &current);
@@ -319,6 +338,12 @@ pub fn compare<'history>(
                 drift::without_earlier_approval(&current, request.approved, &access_changes, &open);
             earlier_unjudged = drift::earlier_unjudged(previous, request.approved);
             earlier_unjudged.retain(|access| !without_earlier_approval.contains(access));
+            if !request.approved.covers(earlier.as_of) {
+                withdrawal_unjudged = drift::withdrawal_unjudged(previous, &current);
+                withdrawal_unjudged.retain(|access| {
+                    !without_earlier_approval.contains(access) && !earlier_unjudged.contains(access)
+                });
+            }
         }
     }
     let evaluation = request.evaluation;
@@ -333,6 +358,7 @@ pub fn compare<'history>(
         binding_changes,
         without_earlier_approval,
         earlier_unjudged,
+        withdrawal_unjudged,
     })
 }
 

@@ -596,7 +596,7 @@ jobs:
             exit 1
           fi
           for record in "${records[@]}"; do
-            jq -e '.schemaVersion == 1 and .suite == "SUITE-001" and .evidenceKind == "Unit" and (.entries | type == "array" and length > 0)' "$record" >/dev/null || {
+            jq -e '(.schemaVersion == 1 or .schemaVersion == 3) and .suite == "SUITE-001" and .evidenceKind == "Unit" and (.entries | type == "array" and length > 0)' "$record" >/dev/null || {
               echo "::error::no_retained_evidence_store: a current-job SUITE-001 run record is invalid" >&2
               exit 1
             }

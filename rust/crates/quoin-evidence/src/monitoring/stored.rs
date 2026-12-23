@@ -120,6 +120,7 @@ pub fn session_run(key: &SessionKey, result: &SessionResult, digest: &str) -> Ru
             config: Some(config),
             ..RunEntry::new(symbol, outcome)
         }],
+        source: None,
     }
 }
 

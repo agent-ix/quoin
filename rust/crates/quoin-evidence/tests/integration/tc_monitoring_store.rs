@@ -117,6 +117,7 @@ fn other_run(suite: &str, day: u8) -> RunRecord {
         evidence_kind: None,
         timestamp: key(suite, day).timestamp,
         entries: vec![RunEntry::new("a::test".to_owned(), Outcome::Pass)],
+        source: None,
     }
 }
 

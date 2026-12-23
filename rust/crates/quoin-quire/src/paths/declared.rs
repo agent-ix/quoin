@@ -32,6 +32,8 @@ const REFERENCES: &str = "references";
 const ROWS: &str = "relationship_row";
 /// The type of the records that access is given to. No path starts from it.
 const PRINCIPAL: &str = "principal";
+/// The type of the records that protect others.
+const CONTROL: &str = "control";
 /// The keys that say what a record is.
 const IDENTITY: [&str; 3] = ["id", "type", "object"];
 /// A key that no module declares.
@@ -244,6 +246,13 @@ impl<'a> Declared<'a> {
                         .map(str::to_owned),
                 );
             }
+        }
+        // A lineage report lists the controls that protect what it reaches, and
+        // no path family of the published modules has `protects` (FR-269).
+        if let Some(archetype) = registry.archetype(CONTROL) {
+            contracts
+                .entry(CONTROL)
+                .or_insert_with(|| read(CONTROL, archetype));
         }
         Self {
             registry,

@@ -20,6 +20,7 @@ use quoin_evidence::assurance_records::{
     write_experiment_record, write_operational_evidence_record,
 };
 use quoin_evidence::customer_artifact::write_customer_artifact;
+use quoin_evidence::footprints::declared_paths;
 use quoin_evidence::join::ObligationJoin;
 use quoin_evidence::mock_inspection::{MockInspection, inspect_mocks as inspect_suite};
 use quoin_evidence::monitoring::{
@@ -27,16 +28,19 @@ use quoin_evidence::monitoring::{
 };
 use quoin_evidence::origin::SourceState;
 use quoin_evidence::record::{
-    RecordRequest as StoreRecordRequest, entries_with_files, record_run_with_coverage_matrix,
+    Covered, RecordRequest as StoreRecordRequest, covered_files, entries_with_files,
+    record_run_with_coverage_matrix,
 };
 use quoin_evidence::scenario::{INTAKE_CONTRACT, INTAKE_OWNER, write_scenario_evidence};
+use quoin_evidence::source::EvidenceSource;
 use quoin_evidence::store::{
     bind, read_bindings, write_bindings, write_mock_inspection, write_scan, write_session,
     write_trust_decision,
 };
 use quoin_evidence::trust::assess_trust;
 use quoin_evidence::types::{
-    Binding, FindingRecord, MockInspectionRecord, STORE_SCHEMA_VERSION, TrustDecision,
+    Binding, FindingRecord, MockInspectionRecord, NotKnownReason, RunSource, STORE_SCHEMA_VERSION,
+    TrustDecision, UnstatedReason,
 };
 use quoin_evidence::{EvidenceError, ObligationId, SuiteId};
 use quoin_finding_types::first_files;
@@ -101,7 +105,15 @@ pub fn record(
     check_cedar_selection(selection).map_err(|e| map_error(&e, op))?;
     refuse_cedar_discharges(&request, op)?;
     let host = host(capabilities, op)?;
-    if request.adapter.as_deref() == Some(SESSION_ADAPTER) {
+    let is_session = request.adapter.as_deref() == Some(SESSION_ADAPTER);
+    if request.imported && (is_session || select_finding_adapter(selection).is_some()) {
+        return Err(CoreError::new(
+            CoreErrorCode::BadRequest,
+            "--imported applies only to a suite run; a scan or a session states no source",
+        )
+        .with_context("op", op));
+    }
+    if is_session {
         return Ok(Response::ok(record_session(&request, host, op)?));
     }
     // Finding-shaped first, and that ORDER is the rule: `select_adapter` has a
@@ -455,6 +467,7 @@ fn record_session(
             warning: None,
             report_warnings: Vec::new(),
             unrepresented: None,
+            source: None,
         })
     })
 }
@@ -613,6 +626,84 @@ fn with_candidate_files(ambiguous: &[String], state: &SourceState) -> Vec<String
     described.collect()
 }
 
+/// What the run of `entries` says about its source: the footprint that the store
+/// declares for the suite, and what the results connect.
+#[implements("FR-296-AC-1", "FR-296-AC-10")]
+fn stated_source(
+    request: &RecordRequest,
+    host: &dyn EvidenceHost,
+    source: &dyn EvidenceSource,
+    (suite, entries): (&SuiteId, &[quoin_evidence::types::RunEntry]),
+    state: &SourceState,
+    projection: Option<&serde_json::Value>,
+) -> Result<RunSource, EvidenceError> {
+    let declared = declared_paths(source, suite)?;
+    let covered = covered_files(
+        entries,
+        &request.obligations,
+        &request.coverage_matrix,
+        state,
+        projection,
+    )?;
+    Ok(run_source(request, host, declared, covered))
+}
+
+/// What a run of `suite` says about its source: the declared footprint and `files`,
+/// the tests and documents that it connects, as they are on disk.
+#[implements("FR-296-AC-1", "FR-296-AC-8", "FR-296-AC-10")]
+fn run_source(
+    request: &RecordRequest,
+    host: &dyn EvidenceHost,
+    mut declared: BTreeSet<String>,
+    covered: Covered,
+) -> RunSource {
+    let not_known = |reason| RunSource::NotKnown { reason };
+    if request.imported {
+        return not_known(NotKnownReason::ImportedResult);
+    }
+    let Some(results_written) = request.results_written else {
+        return not_known(NotKnownReason::ResultsTimeNotKnown);
+    };
+    declared.extend(covered.files);
+    let mut source = host.read_source(Path::new(&request.repo), &declared, results_written);
+    if let RunSource::Read { unstated_tests, .. } = &mut source {
+        let unfiled = covered.unfiled.into_iter();
+        unstated_tests.extend(unfiled.map(|test| (test, UnstatedReason::NameNotInSource)));
+    }
+    source
+}
+
+/// The run adapters that take no `--discharges`, and those that alone take
+/// `--run-kind` and `--formal-rule-selection`.
+fn refuse_run_flags(
+    request: &RecordRequest,
+    adapter: &str,
+    discharges: bool,
+    op: &'static str,
+) -> Result<(), CoreError> {
+    if discharges && !DISCHARGING_ADAPTERS.contains(&adapter) {
+        return Err(CoreError::new(
+            CoreErrorCode::BadRequest,
+            format!(
+                "--discharges applies to finding-shaped recordings and the {} adapters; the {} adapter derives what it discharges from the trace ids its entries carry",
+                DISCHARGING_ADAPTERS.join(" and "),
+                adapter
+            ),
+        )
+        .with_context("op", op));
+    }
+    if adapter != "differential-report"
+        && (request.run_kind.is_some() || request.formal_rule_selection.is_some())
+    {
+        return Err(CoreError::new(
+            CoreErrorCode::BadRequest,
+            "--run-kind and --formal-rule-selection apply only to the differential-report adapter",
+        )
+        .with_context("op", op));
+    }
+    Ok(())
+}
+
 /// The run-shaped half of [`record`]: transcribe the entries and let
 /// `quoin_evidence::record::record_run` update the binding graph.
 #[implements("FR-030-AC-18", "FR-277-AC-6")]
@@ -636,26 +727,7 @@ fn record_entries(
     // `DISCHARGING_ADAPTERS` take `--discharges`: on a test run it would let a red suite
     // discharge a stated obligation.
     let stated = stated_obligations(&request.discharges);
-    if !stated.is_empty() && !DISCHARGING_ADAPTERS.contains(&adapter.name) {
-        return Err(CoreError::new(
-            CoreErrorCode::BadRequest,
-            format!(
-                "--discharges applies to finding-shaped recordings and the {} adapters; the {} adapter derives what it discharges from the trace ids its entries carry",
-                DISCHARGING_ADAPTERS.join(" and "),
-                adapter.name
-            ),
-        )
-        .with_context("op", op));
-    }
-    if adapter.name != "differential-report"
-        && (request.run_kind.is_some() || request.formal_rule_selection.is_some())
-    {
-        return Err(CoreError::new(
-            CoreErrorCode::BadRequest,
-            "--run-kind and --formal-rule-selection apply only to the differential-report adapter",
-        )
-        .with_context("op", op));
-    }
+    refuse_run_flags(request, adapter.name, !stated.is_empty(), op)?;
     let (known, unknown): (Vec<String>, Vec<String>) = stated
         .into_iter()
         .partition(|id| request.obligations.iter().any(|o| &o.id == id));
@@ -680,6 +752,16 @@ fn record_entries(
         let key = (&suite, request.timestamp.as_str());
         let entries = entries_with_files(source, key, entries.clone(), &modules, &state)
             .map_err(|e| map_error(&e, op))?;
+        let projection = analysis_projection.as_ref();
+        let stated = stated_source(
+            request,
+            host,
+            source,
+            (&suite, &entries),
+            &state,
+            projection,
+        )
+        .map_err(|e| map_error(&e, op))?;
         let store_request = StoreRecordRequest {
             suite: suite.clone(),
             tool: request.tool.clone(),
@@ -687,6 +769,7 @@ fn record_entries(
             lineage: request.lineage.clone(),
             timestamp: request.timestamp.clone(),
             entries: entries.clone(),
+            source: Some(stated),
         };
         let outcome = if let Some(projection) = analysis_projection.as_ref() {
             quoin_evidence::record::record_run_with_analysis_projection(
@@ -720,6 +803,7 @@ fn record_entries(
             unmatched,
             ambiguous,
             unrepresented: unrepresented.clone(),
+            source: outcome.source,
             report_warnings: report_warnings.clone(),
         })
     })

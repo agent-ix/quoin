@@ -151,9 +151,10 @@ people to click through it.
   alone does not repeat what the document says. The document names the criterion too,
   and a reader accepts no pair of which the two differ. The document is published
   before the run. FR-280 states when a reader accepts the pair.
-- The `schemaVersion` of a monitoring-session run SHALL be 2 and that of every
-  other run 1, so that a Quoin that does not know sessions refuses the record
-  instead of misreading it (FR-280-AC-28).
+- The `schemaVersion` of a monitoring-session run SHALL be 2, that of a run that
+  states its source 3 ([FR-296](./FR-296-state-the-source-of-a-recorded-run.md)), and
+  that of every other run 1, so that a Quoin that does not know a form refuses the
+  record instead of misreading it (FR-280-AC-28, FR-296-AC-11).
 - A suite SHALL hold either monitoring sessions or other runs and scans. The
   store SHALL refuse the other kind before it writes anything (FR-280-AC-27).
 - `gc` SHALL remove no file of a suite of monitoring sessions, because the sessions
@@ -614,7 +615,7 @@ undischarged with the evidence sitting right there.
 
 | ID | Criteria | Verification |
 |----|----------|--------------|
-| FR-030-AC-1 | The store root is `spec/evidence/`, and a run path is `runs/<SUITE-N>/<timestamp>.json`, the timestamp reduced to ASCII letters, digits and `-`. No run record carries a commit. An analysis companion is at `analysis-reports/<SUITE-N>/<timestamp>.json` under the same key: an allowlisted differential-report projection, the canonical authorization-policy result or the canonical monitoring-session result. No companion adds a commit, derived content digest, CI association, signer principal or result/report field to `RunRecord`. The only digest is `config.session_digest` in the entry of a monitoring session, which FR-280 defines; `config` is an existing member and the record has no new field. | Test |
+| FR-030-AC-1 | The store root is `spec/evidence/`, and a run path is `runs/<SUITE-N>/<timestamp>.json`, the timestamp reduced to ASCII letters, digits and `-`. No run record carries a commit; the object ids of the files that a run covered are in its `source` (FR-296). An analysis companion is at `analysis-reports/<SUITE-N>/<timestamp>.json` under the same key: an allowlisted differential-report projection, the canonical authorization-policy result or the canonical monitoring-session result. No companion adds a commit, derived content digest, CI association, signer principal or result/report field to `RunRecord`. The only digest is `config.session_digest` in the entry of a monitoring session, which FR-280 defines; `config` is an existing member and the record has no new field for it. | Test |
 | FR-030-AC-2 | Writes are canonical and byte-identical across repeated serialization of the same record. | Test |
 | FR-030-AC-3 | Two suites at one timestamp produce separate records. A re-run at the same timestamp is idempotent when the record is identical and refused, with the stored record unchanged, when it differs (see FR-030-AC-22). For an analysis companion/run pair, identical replay is idempotent and any changed companion or run at the occupied key is refused with both files unchanged. | Test |
 | FR-030-AC-4 | A passing symbol binds its obligation; a failing or skipped symbol binds nothing while its run is still recorded. | Test |
@@ -686,6 +687,10 @@ undischarged with the evidence sitting right there.
 
 > **CR note (PLAT-2609, 2026-12-22):** FR-030-AC-34 excepts a monitored log in which
 > nothing was observed, and FR-030-AC-33 speaks of the lines of AC-32 and AC-33 only.
+
+> **CR note (PLAT-2920, 2026-12-22):** A new run states the Git object ids of what it
+> covered in the member `source`, with `schemaVersion` 3 (FR-296). FR-030-AC-1 still
+> forbids a commit in a run record.
 
 > **CR note (PLAT-2525, 2026-12-22):** The store records the origin of each bound
 > test, and one rule decides for every reader which tests still count. FR-030-AC-46

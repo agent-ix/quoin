@@ -132,6 +132,11 @@ eligible observation is unavailable.
   only groups of another tenant keep that denial from applying, and the path of the
   access goes through all of them: if they were of the evaluated tenant then, the
   denial applied.
+- Without approved members for the earlier point, the current ones can also not cover
+  that point. The earlier approved answer is then unknown, so no `missing_removal` and
+  no `withdrawal_unproven` can be found. The command SHALL write the same diagnostic
+  for each access that an approved path allows at the earlier point and that the
+  current approval denies. It says that the withdrawal cannot be judged.
 
 ## Outputs
 
@@ -176,6 +181,7 @@ closure. Coverage and binding evidence apply to the requested tenant and scope.
 | FR-270-AC-12 | An allowance of the previous point ends, and the exports are fresh and complete. The loss is `removed` if an active denial applies beside a grant that still allows the access, also if the group of that grant moved to another tenant. It is `removed` if every grant expires at the current point, or if the only grant that is not revoked starts later. If the denial is revoked and the group of an active grant moved to another tenant, the loss is `removal_unproven` and the approved withdrawal is `withdrawal_unproven`. | Test |
 | FR-270-AC-13 | One grant of an access ends between the points, and another is active through a group that is of another tenant in the current approved members. Without `previous.approved_members`, the loss is `removal_unproven`, the approved withdrawal is `withdrawal_unproven`, the exit code is 0, and stderr names the access and `previous.approved_members`. With earlier members in which the group is of the evaluated tenant, both stay unproven without this diagnostic. With earlier members in which it is of the other tenant, the loss is `removed`. If every grant of the access is revoked, the loss is `removed` without `previous.approved_members` too. | Test |
 | FR-270-AC-14 | The only grant of an access is active at the earlier point, through a group that is of another tenant in the current approved members, and revoked at the current one. Without `previous.approved_members`, the report has no change of this access, and stderr names it and says that the earlier access cannot be judged and to give `previous.approved_members`. With earlier members in which the group is of the evaluated tenant, the change is `removed`, and there is no diagnostic. There is none either if the grant was already revoked at the earlier point, if it is a denial, if a denial applied, if a denial goes through the same group, or if the account was disabled. A denial through another such group, which is not on the path of the access, does not prevent the diagnostic. | Test |
+| FR-270-AC-15 | An approved grant ends between the points, the exports still allow the access, and the request has no `previous.approved_members`. With approved members that are observed before the earlier point, the report has `missing_removal` and there is no diagnostic. With approved members that are observed after it, stderr names the access, says that the withdrawal cannot be judged and to give `previous.approved_members`, and the exit code is 0. The same holds if the exports end the access too. | Test |
 
 ## Dependencies
 

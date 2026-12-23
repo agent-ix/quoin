@@ -14,6 +14,7 @@ use quoin_evidence::adapters::{
     osv_advisory_artifact, refuse_artifact, select_finding_adapter,
 };
 use quoin_evidence::types::InspectedTests;
+use quoin_evidence::work_tree::last_written;
 use time::OffsetDateTime;
 
 use crate::core_runtime::invoke;
@@ -113,7 +114,7 @@ pub(crate) fn command() -> Command {
         .subcommand(
             Command::new("record")
                 .about("Transcribe one suite run into the evidence store")
-                .long_about("Transcribe one suite run into the evidence store.\n\nRecords one run of one suite, then binds every obligation that run discharged. This command runs no test and judges no result. --results takes normalized entries:\n\n{\"entries\": [{\"symbol\": \"tests::tc001\", \"outcome\": \"pass\", \"traceIds\": [\"FR-001-AC-1\"]}]}")
+                .long_about("Transcribe one suite run into the evidence store.\n\nRecords one run of one suite, then binds every obligation that run discharged. This command runs no test and judges no result. The record states the Git object ids of the files that the run covered: what spec/evidence/footprints.yaml declares for the suite, the tests, and their requirements. Record the results before you change these files. --results takes normalized entries:\n\n{\"entries\": [{\"symbol\": \"tests::tc001\", \"outcome\": \"pass\", \"traceIds\": [\"FR-001-AC-1\"]}]}")
                 .arg(Arg::new("suite").long("suite").required(true).help("Suite id from spec/evidence/suites.md."))
                 .arg(Arg::new("tool").long("tool").required(true).help("Tool name followed by its exact semantic version."))
                 .arg(Arg::new("kind").long("kind").help("Evidence kind this run produced (Unit, Property, Static, Manual, ...)."))
@@ -131,6 +132,7 @@ pub(crate) fn command() -> Command {
                 .arg(Arg::new("results").long("results").required(true).help("Run results; - reads stdin. For osv-scanner, the engineering-assurance producer-execute result line."))
                 .arg(Arg::new("log").long("log").help("Observation log paired with the fsl-monitor summary; refused by every other adapter. Record each part of a split log under its own suite. A clause that holds over a log without an access is recorded as skipped and exits 1. Supply both from one run: a summary of another log with the same line count is not detected, and the exit status is not seen."))
                 .arg(Arg::new("capability-root").long("capability-root").value_name("DIR").help("capabilityRoot of the producer request, where the advisory-report artifact is read; required by the osv-scanner adapter and refused by every other."))
+                .arg(Arg::new("imported").long("imported").action(ArgAction::SetTrue).help("The results come from another checkout, so the record says that their source is not known."))
                 .arg(Arg::new("lockfile").long("lockfile").value_name("FILE").help("The Cargo.lock that the scan read; with it the cargo-audit and cargo-deny adapters record which packages the scan covered. Refused by every other adapter."))
                 .arg(repo_arg().help("Repository root."))
                 .arg(Arg::new("module").long("module").help("Module directory supplying the traceability model."))
@@ -208,6 +210,7 @@ fn record_run(arguments: &ArgMatches) -> Result<Response, String> {
     if !coverage.outcome.carries_payload() {
         return Ok(coverage);
     }
+    let results_written = results_written_at(&required(arguments, "results")?);
     let (results_name, results) = read_results(arguments)?;
     let log = arguments
         .get_one::<String>("log")
@@ -243,6 +246,7 @@ fn record_run(arguments: &ArgMatches) -> Result<Response, String> {
         &serde_json::json!({
             "repo": repo, "suite": required(arguments, "suite")?, "tool": required(arguments, "tool")?,
             "kind": arguments.get_one::<String>("kind"), "lineage": lineage, "timestamp": timestamp, "adapter": arguments.get_one::<String>("adapter"), "results_name": results_name, "policy": policy, "artifact": artifact, "lockfile": lockfile, "results": results, "log": log, "discharges": discharges, "obligations": audit::list::<serde_json::Value>(&coverage.payload, "obligations")?,
+            "results_written": results_written, "imported": arguments.get_flag("imported"),
             "run_kind": arguments.get_one::<String>("run-kind"), "formal_rule_selection": formal_rule_selection,
             "coverage_matrix": audit::list::<serde_json::Value>(&coverage.payload, "coverage_matrix")?, "source_symbols": audit::list::<serde_json::Value>(&coverage.payload, "source_symbols")?, "unreadable_sources": audit::list::<serde_json::Value>(&coverage.payload, "unreadable_sources")?,
         }),
@@ -299,11 +303,21 @@ fn recorded_answer(suite: &str, payload: &serde_json::Value) -> Result<String, S
             Ok(std::iter::once(recorded)
                 .chain(named)
                 .chain(notes)
+                .chain(source_lines(payload.get("source")))
                 .collect::<Vec<_>>()
                 .join("\n"))
         }
         _ => Err("evidence.record returned an unknown payload kind".to_owned()),
     }
+}
+
+/// When the results at `path` were written, if a file holds them. It is asked before
+/// the content is read, so a file replaced meanwhile looks older.
+fn results_written_at(path: &str) -> Option<u64> {
+    std::fs::metadata(path)
+        .ok()
+        .filter(|metadata| path != "-" && metadata.is_file())
+        .and_then(|metadata| last_written(&metadata))
 }
 
 /// The text of the results input, and the name it is refused by.
@@ -334,6 +348,25 @@ fn not_utf8(name: &str, error: &std::string::FromUtf8Error) -> String {
         "results file {name} is not UTF-8 at line {line}, column {column} (byte {valid}); \
          nothing was recorded"
     )
+}
+
+/// What a run could not say about its source, one line each.
+#[implements("FR-296-AC-15")]
+fn source_lines(source: Option<&serde_json::Value>) -> Vec<String> {
+    let member = |name: &str| source.and_then(|source| source.get(name));
+    let whole = member("reason").and_then(serde_json::Value::as_str);
+    let whole = whole.map(|reason| format!("  source not known: {reason}"));
+    let paths = member("unstated").and_then(serde_json::Value::as_object);
+    let paths = paths.into_iter().flatten().map(|(path, reason)| {
+        let reason = reason.as_str().unwrap_or("");
+        format!("  source not stated: {path} ({reason})")
+    });
+    let tests = member("unstatedTests").and_then(serde_json::Value::as_object);
+    let tests = tests.into_iter().flatten().map(|(test, reason)| {
+        let reason = reason.as_str().unwrap_or("");
+        format!("  source not stated: test {test} ({reason})")
+    });
+    whole.into_iter().chain(paths).chain(tests).collect()
 }
 
 fn read_formal_rule_selection(arguments: &ArgMatches) -> Result<Option<serde_json::Value>, String> {
