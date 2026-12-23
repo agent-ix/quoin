@@ -1,0 +1,213 @@
+[
+  {
+    "name": "Self-test",
+    "use": "State the version of the installed release and list every test it ships.",
+    "wrongResult": "Evidence is attributed to a release it did not come from, or a test is left off the list so that nobody sees it did not run.",
+    "noticed": "Compare `quoin --version` with the release that was installed. Compare `expectedTests` in the run record with the ids in `results`.",
+    "tests": [
+      {
+        "name": "tc_selftest_runner_cli_reports_exact_installed_version",
+        "checks": "`quoin --version` exits zero, writes nothing to standard error and states the version the run expects.",
+        "criteria": [
+          {
+            "id": "FR-235-AC-1",
+            "checked": "",
+            "notChecked": "That a listed case is executed against the installed binary and its result recorded."
+          }
+        ]
+      },
+      {
+        "name": "tc_selftest_runner_cli_lists_configured_test_ids",
+        "checks": "`quoin selftest --list` states every shipped test id, in order, and an unknown `--case` id is refused by name with no record written.",
+        "criteria": [
+          {
+            "id": "FR-235-AC-6",
+            "checked": "An unknown id is refused, is named in the error and no run record is written.",
+            "notChecked": "That a run without `--case` runs every test, that repeated `--case` options run only those tests once each in order, and that no test starts before the refusal."
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "Validate and catalog",
+    "use": "Report a repository gate that cannot fail, and list installed modules and verification methods.",
+    "wrongResult": "A gate that cannot fail goes unreported, a strict run passes when it should fail, or a verification method is taken from the wrong module.",
+    "noticed": "A missed finding raises no alarm by itself. Independent review of the gates is the other means of finding it.",
+    "tests": [
+      {
+        "name": "tc_521_validate_keeps_findings_advisory_until_strict",
+        "checks": "A wired gate that only counts is reported with its obligation, script, line and wiring file, exits zero by default and fails under `--strict`; the unwired script is silent.",
+        "criteria": [
+          {
+            "id": "FR-043-AC-20",
+            "checked": "The finding for one wired counting gate, its fields, silence while unwired, and failure only under `--strict` with the same findings.",
+            "notChecked": "That an unclaimed counter and a working gate are silent, and that the human output describes the same findings."
+          }
+        ]
+      },
+      {
+        "name": "tc_521_catalog_list_discovers_a_nested_module_through_the_shipped_binary",
+        "checks": "`quoin catalog list` finds a nested module and states its artifact type and skeleton path.",
+        "criteria": [
+          {
+            "id": "FR-099-AC-3",
+            "checked": "",
+            "notChecked": "That the catalog equals the retained catalog, that a type resolves regardless of letter case and that a duplicate type is reported."
+          }
+        ]
+      },
+      {
+        "name": "tc_521_catalog_methods_preserves_first_wins_data",
+        "checks": "`quoin catalog methods` keeps the first of two modules that declare one method and names both.",
+        "criteria": [
+          {
+            "id": "FR-031-AC-1",
+            "checked": "The first declaration wins with its applicability rules, and the colliding id is reported.",
+            "notChecked": "That an undeclared catalog is treated as empty."
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "Evidence store",
+    "use": "Record JUnit results, conformance rows and supplied documents as evidence.",
+    "wrongResult": "A failed or malformed result is kept as passing evidence, or evidence is tied to the wrong requirement.",
+    "noticed": "Compare a stored record with the report the test runner wrote and with the file that was supplied.",
+    "tests": [
+      {
+        "name": "tc_1915_junit_record_keeps_the_extracted_symbol_and_trace_id",
+        "checks": "A recorded JUnit file keeps each case's symbol and trace id, and a failed case is stored as failed.",
+        "criteria": [
+          {
+            "id": "FR-033-AC-11",
+            "checked": "A JUnit file is recorded with its symbols, trace ids and the outcome of a passed and a failed case.",
+            "notChecked": ""
+          }
+        ]
+      },
+      {
+        "name": "tc_1915_malformed_conformance_row_after_valid_row_writes_no_run_or_binding",
+        "checks": "A valid conformance row is recorded alone; with a following row whose `trace_ids` is empty, nothing is written.",
+        "criteria": [
+          {
+            "id": "FR-069-AC-10",
+            "checked": "An empty `trace_ids` array fails, and the valid row before it causes no partial write.",
+            "notChecked": "A non-array, a non-string, empty, blank or repeated id, and that the message names the line and `trace_ids`."
+          }
+        ]
+      },
+      {
+        "name": "tc_3503_the_command_files_a_document_from_a_path_or_stdin_and_a_replay_exists",
+        "checks": "A supplied document is filed from a path, a replay from standard input changes nothing and a changed one is refused.",
+        "criteria": [
+          {
+            "id": "FR-030-AC-36",
+            "checked": "The document is written under its lowercased file name with `artifactId` as submitted and a `schemaVersion`.",
+            "notChecked": "That the file is canonical, holds no other members and is read back unchanged."
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "Matrix and audit",
+    "use": "Show which requirements have evidence and apply a stated evidence floor per class.",
+    "wrongResult": "A requirement is shown as covered when it is not, and a release is accepted with an unverified requirement.",
+    "noticed": "A wrong row raises no alarm by itself. Check rows against the test source and the test runner's own results.",
+    "tests": [
+      {
+        "name": "tc_160_301_the_audit_applies_the_stated_class_and_reports_the_unclassified",
+        "checks": "With no evidence bound, the audit reports each classed criterion as missing its required method and counts the unclassed one.",
+        "criteria": [
+          {
+            "id": "FR-160-AC-2",
+            "checked": "A classed obligation with no bound evidence gets one `class-method-missing` finding.",
+            "notChecked": "That the finding names the kind, and that passing evidence of the kind clears it."
+          },
+          {
+            "id": "FR-160-AC-6",
+            "checked": "An unclassed obligation gets no floor, is counted and shows `unassigned`.",
+            "notChecked": "That it has no class key in JSON and does not change the exit status."
+          },
+          {
+            "id": "FR-160-AC-11",
+            "checked": "The class appears in the audit's human and JSON output.",
+            "notChecked": "The `quoin matrix` output, which the next test checks."
+          }
+        ]
+      },
+      {
+        "name": "tc_160_302_the_matrix_shows_the_class_column_in_both_formats",
+        "checks": "A criterion with no evidence is shown with no run evidence, and the matrix shows its class in both formats.",
+        "criteria": [
+          {
+            "id": "FR-160-AC-11",
+            "checked": "The class column and key in `quoin matrix` human and JSON output, with `unassigned` and no class for the unclassed criterion.",
+            "notChecked": "The audit's output, which the test before checks."
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "Dependency evidence",
+    "use": "Record license-policy and vulnerability scan results for a software bill of materials.",
+    "wrongResult": "A component with a refused license or a known vulnerability is not recorded as a finding.",
+    "noticed": "Compare the record with the output of the scanner and with the license policy.",
+    "tests": [
+      {
+        "name": "tc_1671_040_the_command_records_a_scan_from_the_syft_capture",
+        "checks": "A scan of the captured bill of materials is recorded with the four license and ban finding kinds, and no test run.",
+        "criteria": [
+          {
+            "id": "FR-150-AC-1",
+            "checked": "A record is written under `scans/` with `licence-denied`, `licence-not-allowed`, `licence-unknown` and `package-banned`, and nothing under `runs/`.",
+            "notChecked": "Which component each finding names, and that the allowed component has none."
+          },
+          {
+            "id": "FR-150-AC-12",
+            "checked": "",
+            "notChecked": "Where the test's input files came from. This is checked by inspection, not by a run."
+          }
+        ]
+      },
+      {
+        "name": "tc_1692_001_osv_scanner_record_persists_only_a_scan_record",
+        "checks": "A completed OSV-Scanner run with one vulnerability is recorded as a finding on that package, and no test run.",
+        "criteria": [
+          {
+            "id": "FR-149-AC-1",
+            "checked": "One vulnerability on one package gives a finding with its rule id and package, under `scans/` only.",
+            "notChecked": "Several vulnerabilities or packages, and the severity string."
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "Measurement",
+    "use": "Record a measured value under a measurement plan and refuse one that no plan governs.",
+    "wrongResult": "A decision rests on a value that was recorded twice or without a plan.",
+    "noticed": "Compare the stored collection with the input that was recorded and with the measurement plan.",
+    "tests": [
+      {
+        "name": "tc_1049_a_plan_governed_collection_lands_once_and_an_unplanned_one_is_refused",
+        "checks": "A planned collection is stored once with the recorded fields, a replay changes nothing and an unplanned metric is refused.",
+        "criteria": [
+          {
+            "id": "FR-044-AC-1",
+            "checked": "The stored collection keeps its identity, subject, scope, tool, time, environment, observations and raw evidence, and an unplanned metric is refused by name.",
+            "notChecked": "The other ways an observation can lack an active plan."
+          },
+          {
+            "id": "FR-044-AC-2",
+            "checked": "Writing the same bytes again changes nothing, and a refused invocation leaves no collection.",
+            "notChecked": "That the write is one atomic rename."
+          }
+        ]
+      }
+    ]
+  }
+]

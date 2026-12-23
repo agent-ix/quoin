@@ -119,6 +119,14 @@ pub(crate) fn command() -> Command {
                 .requires("run")
                 .conflicts_with("list"),
         )
+        .arg(
+            Arg::new("kit")
+                .long("kit")
+                .value_name("PATH")
+                .help("Write the tool evidence kit of the run to a new file")
+                .requires("run")
+                .conflicts_with("list"),
+        )
 }
 
 /// Execute `quoin selftest`.
@@ -138,6 +146,12 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
     let evidence_store = find_evidence_store(&working_directory);
     let requested_output = arguments.get_one::<String>("out").map(PathBuf::from);
     require_retained_destination(evidence_store.as_deref(), requested_output.as_deref())?;
+    let kit = arguments.get_one::<String>("kit").map(PathBuf::from);
+    require_new_kit(
+        &working_directory,
+        kit.as_deref(),
+        requested_output.as_deref(),
+    )?;
 
     let binary = std::env::current_exe()
         .map_err(|error| format!("resolve running quoin binary: {error}"))?;
@@ -172,6 +186,9 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
 
     let stdout_record =
         retain_run_record(&bytes, store_path.as_deref(), explicit_output.as_deref())?;
+    if let Some(kit) = kit {
+        write_kit(&absolute_path(&working_directory, &kit), &record)?;
+    }
 
     let failed = record
         .get("results")
@@ -274,6 +291,69 @@ fn require_retained_destination(
         );
     }
     Ok(())
+}
+
+/// Refuse, before any test starts, a kit destination that exists or is the run
+/// record's: a kit holds the entries an assessor made in it.
+#[implements("FR-297-AC-7")]
+fn require_new_kit(
+    working_directory: &Path,
+    kit: Option<&Path>,
+    output: Option<&Path>,
+) -> Result<(), String> {
+    let Some(kit) = kit.map(|path| absolute_path(working_directory, path)) else {
+        return Ok(());
+    };
+    if kit.symlink_metadata().is_ok() {
+        return Err(format!(
+            "kit {} already exists; name a new file",
+            kit.display()
+        ));
+    }
+    if output.is_some_and(|output| absolute_path(working_directory, output) == kit) {
+        return Err("--kit and --out name the same file".to_owned());
+    }
+    Ok(())
+}
+
+/// The shipped tests, as the kit lists them.
+pub(crate) fn shipped_tests() -> Vec<crate::selftest_kit::ShippedTest> {
+    SELF_TEST_CASES
+        .iter()
+        .map(|case| crate::selftest_kit::ShippedTest {
+            target: case.target,
+            id: case.id,
+        })
+        .collect()
+}
+
+/// The criteria each shipped test traces, by test id.
+#[cfg(test)]
+pub(crate) fn traced_criteria_by_test() -> BTreeMap<&'static str, BTreeSet<&'static str>> {
+    SELF_TEST_CASES
+        .iter()
+        .map(|case| (case.id, case.criteria.iter().copied().collect()))
+        .collect()
+}
+
+#[implements("FR-297-AC-5")]
+fn write_kit(path: &Path, record: &serde_json::Value) -> Result<(), String> {
+    let kit = crate::selftest_kit::render(
+        record,
+        &shipped_tests(),
+        crate::embedded_evidence::EMBEDDED_VALIDATION_INPUTS,
+        crate::embedded_evidence::EMBEDDED_ANOMALIES,
+    )?;
+    let failed = |error: std::io::Error| format!("write kit {}: {error}", path.display());
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(failed)?;
+    }
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .and_then(|mut file| std::io::Write::write_all(&mut file, kit.as_bytes()))
+        .map_err(failed)
 }
 
 /// Where the record says it is retained. A record can be published (attached
