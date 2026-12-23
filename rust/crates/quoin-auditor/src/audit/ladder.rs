@@ -344,7 +344,9 @@ fn scan_only(
     bindings: &[&Binding],
 ) -> UnevaluatedCheck {
     let suites: BTreeSet<&str> = bindings.iter().map(|it| it.suite.as_str()).collect();
-    let scans = suites.iter().filter_map(|it| indexed.scans_by_suite.get(it));
+    let scans = suites
+        .iter()
+        .filter_map(|it| indexed.scans_by_suite.get(it));
     let scans: Vec<String> = scans
         .map(|scan| {
             let words = scan.findings.iter().filter_map(|it| it.severity.as_deref());
