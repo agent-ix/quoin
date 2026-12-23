@@ -65,9 +65,10 @@ the policy and the crate. Quoin adds none of its own.
   - in any section: a line of an HTML table.
 - A row of a table that extraction did not deliver can give a role in other columns. The command
   SHALL compare the parts of each of its cells, divided at a comma, a semicolon, a slash, an
-  ampersand, `<br>` and the word `and`. A value of the record is divided in the same way, and a
-  cell has the value when its parts hold the parts of the value next to each other and in the same
-  order. When one cell has a person or an identity of `## People`
+  ampersand, `<br>` and the word `and`. A value of the record is divided in the same way. A cell
+  has the value when parts of the cell that are next to each other hold, together and in order, the
+  words of the value, whether or not the cell and the value are divided at the same places. When
+  one cell has a person or an identity of `## People`
   and another cell has a role of `## Roles`, `## Roles` has to have a delivered row with that
   person and that role, and with the item when the row names an item of `## Items`; else the
   command SHALL refuse its inputs with the number of the line, the person and the role. A row that
