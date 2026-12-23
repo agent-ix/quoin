@@ -416,9 +416,7 @@ fn the_matrix_names_marked_c_and_cpp_code() {
 
     let json = tree.quoin(&["matrix", "--module", ".", "--json"]);
     let json: Value = serde_json::from_slice(&json.stdout).unwrap();
-    let mark = |id: &str, path: &str, symbol: &str, form: &str| {
-        json!({ "trace_id": id, "path": path, "symbol": symbol, "form": form })
-    };
+    let mark = |id: &str, path: &str, symbol: &str, form: &str| json!({ "trace_id": id, "path": path, "symbol": symbol, "form": form });
     assert_eq!(
         json["requirements"][0]["implements"],
         json!([
