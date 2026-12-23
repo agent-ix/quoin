@@ -30,7 +30,7 @@ pub(super) enum State {
     Inspected(Vec<(String, StandIn)>),
     NotInspected(UninspectedReason, Option<String>),
     /// The test was read, with these stand-ins, and its file, named first, has
-    /// one on this line that is in no test function with a result.
+    /// one on this line that no result places.
     Unplaced(String, u64, Vec<(String, StandIn)>),
     /// The run says that a result without a test function is none of one.
     Exempt,
@@ -294,15 +294,14 @@ pub(super) fn decide<'a, S: EvidenceSource + ?Sized>(
     let mut verdicts = Vec::new();
     // Results that a file in an unread language may hold.
     let mut in_doubt: Vec<(usize, BTreeSet<String>)> = Vec::new();
-    // The test functions that a result leads to, inspected or not.
-    let mut with_result: HashSet<usize> = HashSet::new();
+    let mut led_to: Vec<Option<usize>> = Vec::new();
     let mut read: Vec<Vec<String>> = Vec::new();
     let mut wanted = Names::default();
     let mut examples = Examples::new(source);
     for entry in test_entries(run) {
         let name = own_name(run, entry.symbol.as_str());
         let mut decision = decide_one(entry, name, known, index, files, &mut examples)?;
-        with_result.extend(decision.tests);
+        led_to.push(decision.only_test);
         read.push(decision.files);
         if has_exempt && leads_to_no_test(&decision.state) {
             decision.state = State::Exempt;
@@ -324,10 +323,15 @@ pub(super) fn decide<'a, S: EvidenceSource + ?Sized>(
         if let (Some(path), Some(verdict)) = (holder, verdicts.get_mut(number)) {
             let reason = UninspectedReason::LanguageNotRead;
             verdict.state = State::NotInspected(reason, Some(path.clone()));
+            // The test that ran can be the one in that file.
+            if let Some(test) = led_to.get_mut(number) {
+                *test = None;
+            }
         }
     }
-    // Only now is it known which of the test functions have a result.
-    let unplaced = index.sources.unplaced(&with_result);
+    // Only now is it known which test functions ran, whatever the outcome.
+    let ran: HashSet<usize> = led_to.into_iter().flatten().collect();
+    let unplaced = index.sources.unplaced(&ran);
     for (verdict, files) in verdicts.iter_mut().zip(&read) {
         place(&mut verdict.state, files, &unplaced);
     }
@@ -336,7 +340,7 @@ pub(super) fn decide<'a, S: EvidenceSource + ?Sized>(
 }
 
 /// Withdraw "inspected" when one of the `files` of the result's tests has a
-/// stand-in that is in no test with a result: the test can depend on it.
+/// stand-in that is in no test known to have run: the test can depend on it.
 #[implements("FR-032-AC-50")]
 fn place(state: &mut State, files: &[String], unplaced: &BTreeMap<&str, u64>) {
     let mut lines = files
@@ -363,9 +367,10 @@ const fn leads_to_no_test(state: &State) -> bool {
 
 struct Decision {
     state: State,
-    /// The test functions that the result leads to, as indices, and the files
-    /// of those or of the documentation example.
-    tests: Vec<usize>,
+    /// The index of the test function that the result leads to, when it is the
+    /// only one: a tie does not say which one ran.
+    only_test: Option<usize>,
+    /// The files of the test functions or of the documentation example.
     files: Vec<String>,
     /// Neither the tool nor a file said that the test is in a language that is
     /// read.
@@ -384,13 +389,12 @@ fn decide_one<S: EvidenceSource + ?Sized>(
     const ALL: &[Language] = &[Language::Rust, Language::Python, Language::Script];
     let decided = |state| Decision {
         state,
-        tests: Vec::new(),
+        only_test: None,
         files: Vec::new(),
         by_name_alone: false,
     };
-    let judged = |found: Vec<Found>, tests| Decision {
+    let judged = |found: Vec<Found>| Decision {
         files: found.iter().map(|test| test.path.clone()).collect(),
-        tests,
         ..decided(judge(found))
     };
     let refused = |reason, path| State::NotInspected(reason, path);
@@ -406,7 +410,7 @@ fn decide_one<S: EvidenceSource + ?Sized>(
     let mut named = named.map(|path| files.named(path));
     if let Some((_, line)) = example {
         return Ok(match named {
-            Some(Named::Read(paths)) => judged(examples.read(&paths, line)?, Vec::new()),
+            Some(Named::Read(paths)) => judged(examples.read(&paths, line)?),
             Some(Named::NotRead(reason, path)) => decided(refused(reason, path)),
             None => decided(refused(NoTestFound, None)),
         });
@@ -455,17 +459,18 @@ fn decide_one<S: EvidenceSource + ?Sized>(
             ..decided(refused(reason, path))
         });
     }
-    let (tests, found) = fitting
-        .into_iter()
-        .map(|(number, test)| {
-            let stand_ins = test.marker.end.map(|_| test.stand_ins.clone());
-            let path = test.path.clone();
-            (number, Found { path, stand_ins })
-        })
-        .unzip();
+    let only_test = match fitting.as_slice() {
+        [(number, _)] => Some(*number),
+        _ => None,
+    };
+    let found = fitting.into_iter().map(|(_, test)| Found {
+        path: test.path.clone(),
+        stand_ins: test.marker.end.map(|_| test.stand_ins.clone()),
+    });
     Ok(Decision {
+        only_test,
         by_name_alone: known.is_none() && !is_named,
-        ..judged(found, tests)
+        ..judged(found.collect())
     })
 }
 

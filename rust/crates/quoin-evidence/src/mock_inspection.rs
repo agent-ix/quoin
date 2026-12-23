@@ -185,12 +185,12 @@ struct Sources {
 }
 
 impl Sources {
-    /// By file, the line of the first stand-in that is in no test function with
-    /// a result. The source alone does not say that a function is a test: a
-    /// pytest fixture can be named like one.
+    /// By file, the line of the first stand-in that is in none of the test
+    /// functions that `ran`. The source alone does not say that a function is a
+    /// test: a pytest fixture can be named like one.
     #[implements("FR-032-AC-50")]
-    fn unplaced(&self, with_result: &HashSet<usize>) -> BTreeMap<&str, u64> {
-        let is_placed = |one: &Use| one.around.iter().any(|test| with_result.contains(test));
+    fn unplaced(&self, ran: &HashSet<usize>) -> BTreeMap<&str, u64> {
+        let is_placed = |one: &Use| one.around.iter().any(|test| ran.contains(test));
         let files = self.uses.iter();
         let unplaced = files.filter_map(|(path, uses)| {
             let first = uses.iter().find(|one| !is_placed(one))?;

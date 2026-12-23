@@ -38,6 +38,8 @@ struct Case {
 const RUST_CLEAN: &str = "#[test]\nfn stops() {}\n";
 const PY_CLEAN: &str = "def test_stops():\n    pass\n";
 const PY_MOCK: &str = "def test_stops():\n    Guard.mock()\n";
+const FIXTURE: &str = "@pytest.fixture\ndef test_press():\n    return MockPress.stops()\n\n\
+                       def test_stops(test_press):\n    assert test_press\n";
 const TS_CLEAN: &str = "it('stops', () => {});\n";
 const TS_MOCK: &str = "it('stops', () => { Guard.mock(); });\n";
 const DOC: &str = "//! ```\n//! press::start();\n//! ```\n\n/// Sounds.\n///\n/// ```\n/// \
@@ -386,7 +388,7 @@ const CASES: &[Case] = &[
         ],
         results: &[
             ("src/x::test::ts::stops", None, "several-tests"),
-            ("src/x::test::ts::runs", None, "inspected"),
+            ("src/x::test::ts::runs", None, "unplaced-stand-in"),
         ],
     },
     Case {
@@ -958,7 +960,7 @@ const CASES: &[Case] = &[
         ],
         results: &[("press-line::real::stops", None, "unplaced-stand-in")],
     },
-    // --- Only a test with a result places a stand-in (AC-50).
+    // --- Only a result of one test function places a stand-in (AC-50).
     Case {
         what: "FND-020 a pytest fixture named like a test",
         tool: ("pytest 8.3.2", None),
@@ -1084,7 +1086,7 @@ const CASES: &[Case] = &[
         ],
         results: &[
             ("test_stops", None, "several-tests"),
-            ("test_runs", None, "inspected"),
+            ("test_runs", None, "unplaced-stand-in"),
         ],
     },
     Case {
@@ -1102,7 +1104,7 @@ const CASES: &[Case] = &[
         ],
         results: &[
             ("test_stops", None, "end-not-found"),
-            ("test_runs", None, "inspected"),
+            ("test_runs", None, "unplaced-stand-in"),
         ],
     },
     Case {
@@ -1117,7 +1119,7 @@ const CASES: &[Case] = &[
         ],
         results: &[
             ("test_stops", None, "language-not-read"),
-            ("test_runs", None, "inspected"),
+            ("test_runs", None, "unplaced-stand-in"),
         ],
     },
     Case {
@@ -1131,6 +1133,80 @@ const CASES: &[Case] = &[
         results: &[
             ("test_stops", None, "mock"),
             ("test_runs", None, "inspected"),
+        ],
+    },
+    Case {
+        what: "FND-022 a test with the name of a fixture in another file",
+        tool: ("pytest 8.3.2", None),
+        files: &[("a.py", "def test_press():\n    pass\n"), ("b.py", FIXTURE)],
+        results: &[
+            ("test_press", None, "several-tests"),
+            ("test_stops", None, "unplaced-stand-in"),
+        ],
+    },
+    Case {
+        what: "FND-022 the same with the module in the names",
+        tool: ("pytest 8.3.2", None),
+        files: &[("a.py", "def test_press():\n    pass\n"), ("b.py", FIXTURE)],
+        results: &[
+            ("a.test_press", None, "inspected"),
+            ("b.test_stops", None, "unplaced-stand-in"),
+        ],
+    },
+    Case {
+        what: "FND-022 the same name in two files, each with its result",
+        tool: ("pytest 8.3.2", None),
+        files: &[
+            ("a.py", "def test_press():\n    pass\n"),
+            (
+                "b.py",
+                "def test_press():\n    MockPress.stops()\n\ndef test_stops():\n    pass\n",
+            ),
+        ],
+        results: &[
+            ("a.test_press", None, "inspected"),
+            ("b.test_press", None, "mock"),
+            ("b.test_stops", None, "inspected"),
+        ],
+    },
+    Case {
+        what: "FND-022 a test with the name of a helper's method in its file",
+        tool: ("pytest 8.3.2", None),
+        files: &[(
+            "test_line.py",
+            "class Rig:\n    def test_press(self):\n        return MockPress.stops()\n\n\
+             def test_press():\n    pass\n\ndef test_stops():\n    assert Rig().test_press()\n",
+        )],
+        results: &[
+            ("test_press", None, "several-tests"),
+            ("test_stops", None, "unplaced-stand-in"),
+        ],
+    },
+    Case {
+        what: "FND-022 a C test with the name of a fixture",
+        tool: ("runner 1.0.0", None),
+        files: &[
+            ("native/press.c", "void test_press(void) {}\n"),
+            ("b.py", FIXTURE),
+        ],
+        results: &[
+            ("test_press", None, "language-not-read"),
+            ("test_stops", None, "unplaced-stand-in"),
+        ],
+    },
+    Case {
+        what: "clean namesakes beside a mock in a test of its own",
+        tool: ("pytest 8.3.2", None),
+        files: &[
+            ("a/test_press.py", PY_CLEAN),
+            (
+                "b/test_press.py",
+                "def test_stops():\n    pass\n\ndef test_runs():\n    MockPress.runs()\n",
+            ),
+        ],
+        results: &[
+            ("test_stops", None, "inspected"),
+            ("test_runs", None, "mock"),
         ],
     },
     Case {
@@ -1285,17 +1361,6 @@ fn clean(case: &Case, found: &MockInspection) -> BTreeSet<&'static str> {
         .collect()
 }
 
-/// Whether a stand-in recorded under `symbol` is reported for a test of the run:
-/// under the name of a result, or under a name that a result which is not clean
-/// holds. A name that only the source gives is no test of the run: a fixture or
-/// a helper can be named like a test.
-fn is_of_the_run(case: &Case, found: &MockInspection, symbol: &SymbolId) -> bool {
-    let name = symbol.as_str().split(" (").next().unwrap();
-    let clean = clean(case, found);
-    let mut unclean = case.results.iter().filter(|(own, ..)| !clean.contains(own));
-    is_result(case, symbol) || unclean.any(|(own, ..)| own.contains(name))
-}
-
 /// The stand-ins of a case that are neither reported nor keep every test of
 /// their file from being clean. A clean result is one of the file when it is no
 /// longer clean once the file has no tests.
@@ -1307,11 +1372,13 @@ fn lost(case: &Case, files: &[(&str, &str)]) -> Vec<String> {
         if !is_read.iter().any(|extension| path.ends_with(extension)) {
             continue;
         }
+        // Under the name of a result. A name that only the source gives is no
+        // proof that the test ran, also when a result fits it among others.
         let is_reported = |line: u64| {
             let mut reported = found.injections.iter();
             reported.any(|one| {
                 (one.path.as_deref(), one.line) == (Some(*path), Some(line))
-                    && is_of_the_run(case, &found, &one.symbol)
+                    && is_result(case, &one.symbol)
             })
         };
         let lines = text.lines().zip(1_u64..);
