@@ -100,16 +100,18 @@ ends a line too. Then each line is one of these:
   - `not ok` at the start (TAP);
   - `error:` or `error[<code>]:` at the start, followed by anything but a 0;
   - a failing verdict at the start, followed by text that is no number;
-  - `<text> <failing verdict>` at the end, unless the word before the verdict is a number or `no`, and a failing
-    verdict that is the whole line;
+  - `<text> <failing verdict>` at the end, and a failing verdict that is the whole line. In lower case only `failed`
+    and `not ok` count here, because a line such as `stops on error` states no result. After a number, `no`, `not`,
+    `never`, `none` or `nothing` it is no such line, and in `0 rules failed` the count decides;
   - `error <rule>: <text>` (dependency-cruiser);
   - `<name>: ` and directly after it `fail`, `fails`, `failed`, `failing`, `failure`, `error`, `broken`, `violated` or
     `violation` in any case, with any text behind it but a count of zero;
-  - a count above zero of violations, failures or errors, or of what `failed`, is `failing`, `broken` or `violated`,
-    such as `2 violations`, `5 checks, 1 FAILED` or `errors: 3`. Up to three words can stand between the number and
-    this word, as in `3 new boundary violations`. In `0 of 12 failed` the count is 0. It is no such count when a word
-    beside it says that they are accepted, as in `2 violations allowed`, or that there are none, as in `12 files
-    without errors`;
+  - a count above zero of violations, failures or errors, or of what `failed`, is `failing`, `broken`, `violated` or
+    `not ok`, such as `2 violations`, `5 checks, 1 FAILED` or `errors: 3`. Up to three words can stand between the
+    number and this word, as in `3 new boundary violations`. In `0 of 12 failed` the count is 0. It is no such count
+    when a word beside it says that they are accepted, as in `2 violations allowed`, or that there are none, as in
+    `12 files without errors`. A number behind such a word is a limit: `3 violations (max 5)` are accepted and
+    `3 violations (expected 0)` are not;
   - a cross mark at the start or the end;
   - `make: *** `, `fatal: `, `Traceback (most recent call last):` and `thread '<name>' panicked at`;
   - what a shell or the system says about a program that did not start or was stopped, such as
@@ -184,9 +186,9 @@ behind a dynamic expression.
 | FR-036-AC-7 | No workspace crate depends on `quoin-cli`: the CLI is a leaf and the engine crates load without it. | Test |
 | FR-036-AC-8 | The executables quoin's production code starts are limited to its fixed dependencies (`git`, `gh`, `ix-flow`, `node`, `engineering-assurance`, `quoin`, `quoin-selftest-runner`, and `/bin/sh`), `fsl` for `quoin evidence monitor` only, the operator's own `$EDITOR` (`config edit`), the command the operator gives `quoin observe`, and tool paths explicitly supplied through configured runtime/capability inputs; build scripts and the developer tools `quoin-suite-trace` and `quoin-workflow-check` are not part of the engine. A start of `fsl` in any other source file fails the check. | Test |
 | FR-036-AC-9 | A scan recorded under any tool the adapter claims, with or without `--adapter audit-script`, is accepted and written as a scan. | Test |
-| FR-036-AC-10 | A failing line whose name holds a space or `/`, one with a leading list mark, one with colour codes and one that says `FAILED` or `not ok` each become the same finding as the plain `FAIL` line. A line in one of the stated forms of a failure without a name, such as `layering: 2 violations`, `3 new boundary violations`, `2 rules violated`, `layering: failed because core imports cli`, `5 checks, 1 FAILED` or `bash: audits/x.sh: No such file or directory`, becomes a finding `unclassified` with the line as its message, and so does a line that starts with a passing result and states a failure after it. | Test |
+| FR-036-AC-10 | A failing line whose name holds a space or `/`, one with a leading list mark, one with colour codes and one that says `FAILED` or `not ok` each become the same finding as the plain `FAIL` line. A line in one of the stated forms of a failure without a name, such as `layering: 2 violations`, `3 new boundary violations`, `2 rules violated`, `layering: 3 violations (expected 0)`, `layering failed`, `layering: failed because core imports cli`, `5 checks, 1 FAILED` or `bash: audits/x.sh: No such file or directory`, becomes a finding `unclassified` with the line as its message, and so does a line that starts with a passing result and states a failure after it. | Test |
 | FR-036-AC-11 | Output whose last line breaks off inside a verdict, at any letter of `OK`, `FAIL`, `FAILED`, `FAILURE`, `ERROR` or `BROKEN`, or after `NOT`, is refused with the number of that line. | Test |
-| FR-036-AC-12 | Every other line with a letter or digit, such as `Error count: 0`, `0 of 12 failed`, `2 violations allowed`, `scanning: error.rs` or `make[1]: Entering directory '/work'`, is a note of the record with its number and text, and so is a passing line that says more than that, such as `deps: OK (2 violations allowed)`. A rule whose name holds a word for a failure, such as `error handling: OK`, passes. The first 20 and each line with a word for a failure are shown, the others are counted with the number of the first of them. The captured output of a correct run, with details below its results, is recorded without a finding. | Test |
+| FR-036-AC-12 | Every other line with a letter or digit, such as `Error count: 0`, `0 of 12 failed`, `2 violations allowed`, `3 violations (max 5)`, `scanning: error.rs` or `make[1]: Entering directory '/work'`, is a note of the record with its number and text, and so is a passing line that says more than that, such as `deps: OK (2 violations allowed)`. A rule whose name holds a word for a failure, such as `error handling: OK`, passes. The first 20 and each line with a word for a failure are shown, the others are counted with the number of the first of them. The captured output of a correct run, with details below its results, is recorded without a finding. | Test |
 
 ## Constraints
 
