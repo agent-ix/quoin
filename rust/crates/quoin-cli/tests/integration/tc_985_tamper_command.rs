@@ -573,7 +573,7 @@ fn tc_985_111_uncommitted_work_tree_tampering_is_caught() {
 
 /// No false positive: an honestly recorded, committed run, a new
 /// uncommitted intake, and a committed plan edit that does bump
-/// `definition_version` raise none of the four tamper reasons.
+/// `definition_version` raise none of the tamper reasons.
 ///
 /// Provenance: PLAT-985
 #[trace("FR-108-AC-9")]
@@ -605,10 +605,121 @@ fn tc_985_112_honest_history_raises_no_tamper_reason() {
         "collection_deleted",
         "collection_edited",
         "definition_changed_without_version_bump",
+        "definition_history_unreadable",
     ] {
         assert!(
             !reasons.contains(&tamper.to_owned()),
             "{tamper}: {payload} {stderr}"
         );
+    }
+}
+
+const PLAN: &str = "spec/assurance/MP-961-gate.md";
+const OPEN: &str = "definition_history_unreadable";
+
+/// Commit the fixture plan with `from` replaced by `to`, then the plan as it
+/// was, then one run. The work tree is honest; one earlier revision is not.
+fn repo_with_an_earlier_plan(from: &str, to: &str) -> tempfile::TempDir {
+    let repo = tempfile::tempdir().unwrap();
+    init_with_plan(repo.path(), "MP-961-gate.md");
+    let path = repo.path().join(PLAN);
+    let honest = std::fs::read_to_string(&path).unwrap();
+    let earlier = honest.replace(from, to);
+    assert_ne!(earlier, honest, "the fixture still holds {from:?}");
+    std::fs::write(&path, earlier).unwrap();
+    commit_all(repo.path(), "the earlier revision");
+    std::fs::write(&path, honest).unwrap();
+    commit_all(repo.path(), "the plan as it was");
+    record(repo.path(), "2.json", "2026-09-01T00:00:00Z");
+    commit_all(repo.path(), "record the pass");
+    repo
+}
+
+/// A revision that does not parse, that holds no plan although it names it, or
+/// that states an invalid plan: `verify` does not accept, and stderr names the
+/// file, the commit and the reason.
+///
+/// Provenance: PLAT-2808
+#[trace("FR-108-AC-26")]
+#[test]
+fn tc_2808_an_unreadable_plan_revision_is_named_and_leaves_the_question_open() {
+    for (from, to, reason) in [
+        ("threshold: 0.8", "threshold: [0.1", ""),
+        ("---\nid: MP-961", "id: MP-961", "holds no MeasurementPlan"),
+        ("estimator: proportion", "estimator: guess", ""),
+    ] {
+        let repo = repo_with_an_earlier_plan(from, to);
+        let (status, payload, stderr) = verdict(repo.path(), "MP-961");
+        assert_eq!(status, Some(1), "{to}: {payload}");
+        assert_ne!(payload["verdict"], "accept", "{to}");
+        assert_eq!(
+            reasons(&payload).iter().filter(|r| *r == OPEN).count(),
+            1,
+            "{to}: {payload}"
+        );
+        let named = stderr
+            .lines()
+            .find(|line| line.starts_with("plan revision not read"))
+            .unwrap_or_default();
+        assert!(
+            named.contains(&format!("{PLAN} at commit ")),
+            "{to}: {stderr}"
+        );
+        assert!(named.contains(reason), "{named}");
+    }
+}
+
+/// The definition was loosened in a revision with a repeated key. Whether the
+/// reader takes the last value or refuses the key, the plan is not accepted.
+///
+/// Provenance: PLAT-2808
+#[trace("FR-108-AC-26")]
+#[test]
+fn tc_2808_a_plan_revision_with_a_repeated_key_is_never_accepted() {
+    let repo = repo_with_an_earlier_plan("threshold: 0.8", "threshold: 0.8\n    threshold: 0.1");
+    let (_, payload, _) = verdict(repo.path(), "MP-961");
+    assert_ne!(payload["verdict"], "accept", "{payload}");
+    let reasons = reasons(&payload);
+    assert!(
+        reasons.contains(&OPEN.to_owned())
+            || reasons.contains(&"definition_changed_without_version_bump".to_owned()),
+        "{payload}"
+    );
+}
+
+/// What is no revision of the plan leaves nothing open: a commit that removed
+/// the document, and the template that the document was copied from, although
+/// that template does not parse.
+///
+/// Provenance: PLAT-2808
+#[trace("FR-108-AC-26")]
+#[test]
+fn tc_2808_a_removal_and_a_copied_template_leave_nothing_open() {
+    for with_template in [false, true] {
+        let repo = tempfile::tempdir().unwrap();
+        init_with_plan(repo.path(), "MP-961-gate.md");
+        let path = repo.path().join(PLAN);
+        let honest = std::fs::read_to_string(&path).unwrap();
+        git(repo.path(), &["rm", "--quiet", PLAN]);
+        git(repo.path(), &["commit", "--quiet", "-m", "remove the plan"]);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        if with_template {
+            let template = honest
+                .replace("MP-961", "MP-NNN")
+                .replace("threshold: 0.8", "threshold: [");
+            std::fs::write(repo.path().join("spec/plan-template.txt"), template).unwrap();
+            commit_all(repo.path(), "add a template");
+        }
+        std::fs::write(&path, &honest).unwrap();
+        commit_all(repo.path(), "add the plan again");
+        record(repo.path(), "2.json", "2026-09-01T00:00:00Z");
+        commit_all(repo.path(), "record the pass");
+
+        let (_, payload, stderr) = verdict(repo.path(), "MP-961");
+        assert!(
+            !reasons(&payload).contains(&OPEN.to_owned()),
+            "template {with_template}: {payload} {stderr}"
+        );
+        assert!(!stderr.contains("plan revision not read"), "{stderr}");
     }
 }
