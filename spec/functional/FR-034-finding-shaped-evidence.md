@@ -105,7 +105,7 @@ The cargo-audit adapter is verified against output captured with `cargo audit --
 | FR-034-AC-6 | The cargo-audit adapter parses `cargo audit --json` output, reading the advisory-database size as the rule count. | Test |
 | FR-034-AC-7 | Each cargo-audit warning kind is kept as its own severity rather than flattened. | Test |
 | FR-034-AC-8 | Malformed input and output that is not cargo-audit's are rejected; an advisory with no id is skipped. | Test |
-| FR-034-AC-9 | A clean scan discharges its binding: the obligation is neither `undischarged` nor `vacuous-evidence`. | Test |
+| FR-034-AC-9 | A clean scan discharges its binding: the obligation is neither `undischarged` nor `vacuous-evidence`. With no other evidence it is not healthy either: the check `scan-result` is not evaluated (FR-032-AC-57). | Test |
 | FR-034-AC-10 | A scan that evaluated **no rules** is reported `vacuous-evidence` at `high`. | Test |
 | FR-034-AC-11 | When the tool reports no rule count the vacuity check stays silent. | Test |
 | FR-034-AC-12 | Every run-shaped check pairs a binding with **its own** suite's run when a scan is also bound to the same obligation. | Test |

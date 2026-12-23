@@ -111,6 +111,21 @@ goes through every other check. So a result whose name leads to no test function
 the source can count, and its criterion is still not healthy: the mock inspection
 does not answer for it (FR-032-AC-39).
 
+### A scan alone gives no verdict
+
+A scan record (FR-034) says that a tool looked, and what it found. It holds no test and
+no pass or fail, and the severity words are the tool's own, so the auditor cannot say
+from it that a criterion holds. A clean scan is evidence that the scan ran. A scan with
+findings is no reason to call the criterion healthy. When scans are all the evidence that
+counts for a criterion and no earlier check reported it, the criterion is **not
+evaluated**: the check `scan-result` in `unevaluated` names each scan and how many
+findings it reported, with the tool's severity words. So `--strict` does not pass, with
+or without findings. A recorded test run for the criterion gives the auditor something
+to decide.
+
+Every obligation is therefore named by the report: it is in `healthy`, or it has at
+least one finding or not evaluated check. It is never in both and never in neither.
+
 ### A monitoring violation stands until a person closes it
 
 A test that passes after a fix shows that the fix works. A later clean monitoring
@@ -318,6 +333,12 @@ exempt by a kind: a C test run recorded as `Static` by mistake is still reported
 - IF a test bound to an obligation was not inspected by the newest inspection of
   its suite, THEN the auditor SHALL report the obligation's `mocked-confirmation`
   check as not evaluated.
+- WHEN every binding of an obligation is to a suite with a scan and without a run, and
+  no other check stopped the audit of the obligation, the auditor SHALL report the check
+  `scan-result` as not evaluated. The reason SHALL name each suite, its tool, the number
+  of findings and the severity words of the findings.
+- The auditor SHALL name every obligation either in `healthy` or in at least one finding
+  or not evaluated check, and never in both.
 - The auditor SHALL NOT execute any suite, spawn any test runner, or modify the
   store.
 
@@ -387,12 +408,18 @@ exempt by a kind: a C test run recorded as `Static` by mistake is still reported
 | FR-032-AC-54 | For two tests of one name in different files of which one carries the criterion, `quoin evidence audit` and `quoin matrix` give the same answer for both orders of the results. The tagged one skipped or absent and the other one passed is `vacuous-evidence`, and `--strict` fails; the tagged one failed is `stale-evidence`; the tagged one passed and the other one skipped, failed or replaced by a stand-in is healthy. | Test |
 | FR-032-AC-55 | When the results do not say which of several tests of a name is the bound one (results without a path, two tests of the name in one file), a pass of one of them does not make the criterion healthy. With a failure among them the finding is `stale-evidence`; when all were skipped it is `vacuous-evidence`; otherwise the check `test-origin` is not evaluated and `--strict` fails. `unbackedTests` lists the test with the reason `several-tests` and `candidates`, the files that hold the name, at most ten and then the number left. The line says to record the run again with the file of each result, or to give each test the criterion's tag or a name of its own. A result that states the criterion decides by itself. | Test |
 | FR-032-AC-56 | A class method (FR-160) is met only by a passing result of the bound test: a skipped bound test beside a passing test of the same name in another file gives `class-method-missing` in both orders of the results. | Test |
+| FR-032-AC-57 | A criterion whose only evidence is a scan has one `scan-result` entry in `unevaluated` that names the suite, the tool, the number of findings and their severity words, is not healthy, and fails `quoin evidence audit --strict`. This holds for a scan with an error-level finding, for a clean scan and for a penetration test with an open finding. The same criterion with a passing test in another suite is judged by that test. | Test |
+| FR-032-AC-58 | Whatever the bindings, runs, scans and inspections of a store, every obligation is either in `healthy` or named by at least one finding or not evaluated check, and never both. | Test |
 
 ## Dependencies
 
 - **Upstream**: [FR-030](./FR-030-evidence-store.md) (the store it reads), [FR-031](./FR-031-catalog-driven-advisor.md) (the catalog method conformance is checked against), quire-rs [FR-053](ix://agent-ix/quire-rs/FR-053) (the obligations it compares)
 - **Downstream**: [FR-115](./FR-115-evidence-backed-test-matrix.md) (consumes `cause` verbatim) and [FR-167](ix://agent-ix/dossier/FR-167) (via FR-115); the consuming workflow decides whether a finding blocks; this command reports and, under `--strict` or a class policy's `gate: true`, exits non-zero
 
+> **CR note (PLAT-2599, 2026-12-22):** The audit ended without a word for a criterion
+> that only a scan spoke for, so `--strict` passed although the scan had an error-level
+> finding. AC-57 and AC-58 are new.
+>
 > **CR note (PLAT-2544, 2026-12-22):** The checks read the first result of a name and
 > ignored its file, so a criterion was healthy although its test was skipped and only
 > a test of the same name in another file had passed. AC-54 to AC-56 are new, AC-4
