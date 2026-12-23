@@ -962,6 +962,41 @@ fn a_nested_group_gives_the_role_by_the_rules_of_effective_access() {
     }
 }
 
+#[trace("FR-279-AC-12")]
+#[test]
+fn a_loss_through_a_foreign_group_needs_the_earlier_approved_members() {
+    let wind = Wind::new();
+    wind.set(DIRECTORY, "memberships", members(&[(CHILD, VENDOR)]));
+    approve_child(&wind, "tenant: south-reach\n");
+    let grant = |id: &str, grantee: &str| {
+        json!({
+            "id": id, "grantee": grantee, "action": "read_vibration", "decision": "allow",
+            "asset": {
+                "governed_asset": "ix://example/wind-facility/T7-INVENTORY",
+                "security_asset": T7
+            },
+            "effective_at": "2026-12-01T00:00:00Z"
+        })
+    };
+    let mut ended = grant("direct", VENDOR);
+    ended["revoked_at"] = json!("2026-12-21T11:00:00Z");
+    wind.set(DATABASE, "grants", json!([ended, grant("child", CHILD)]));
+
+    let output = wind.run(&["policy-analysis", "access"], &wind.request);
+    let message = stderr(&output);
+    assert!(output.status.success(), "{message}");
+    let report: Value = serde_json::from_slice(&output.stdout).expect("report JSON");
+    let changes = list(&report["access"][T7]["access_changes"]);
+    assert_eq!(changes.len(), 1, "{changes:?}");
+    assert_eq!(
+        changes[0]["change"], "removal_unproven",
+        "the group can have been of the evaluated tenant at the earlier point"
+    );
+    for part in [VENDOR, T7, "give previous.approved_members"] {
+        assert!(message.contains(part), "{part} is not in {message}");
+    }
+}
+
 /// Supply one more export: that of the database with another value of a field.
 fn add_export(wind: &mut Wind, field: &str, value: Value) {
     fs::copy(wind.path(DATABASE), wind.path("exports/more.json")).expect("export");

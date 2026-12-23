@@ -897,20 +897,30 @@ struct CliFixture {
     request: Value,
 }
 
+/// Write approved members below `directory`, and give the request's list of them.
+fn write_members(directory: &Path, name: &str, documents: Vec<SnapshotDocuments>) -> Vec<Value> {
+    let mut members = Vec::new();
+    for (index, member) in documents.into_iter().enumerate() {
+        let root = format!("{name}-{index}");
+        for (path, document) in member.documents {
+            let path = directory.join(&root).join(path);
+            fs::create_dir_all(path.parent().expect("parent")).expect("member directory");
+            fs::write(path, document).expect("approved fixture");
+        }
+        members.push(json!({ "snapshot": member.snapshot, "root": root }));
+    }
+    members
+}
+
 impl CliFixture {
     fn new() -> Self {
+        Self::with_documents(approved_documents())
+    }
+
+    fn with_documents(documents: Vec<SnapshotDocuments>) -> Self {
         let scratch = tempfile::tempdir().expect("test request directory");
         let modules = roots(scratch.path());
-        let mut members = Vec::new();
-        for (index, member) in approved_documents().into_iter().enumerate() {
-            let root = format!("approved-{index}");
-            for (path, document) in member.documents {
-                let path = scratch.path().join(&root).join(path);
-                fs::create_dir_all(path.parent().expect("parent")).expect("member directory");
-                fs::write(path, document).expect("approved fixture");
-            }
-            members.push(json!({ "snapshot": member.snapshot, "root": root }));
-        }
+        let members = write_members(scratch.path(), "approved", documents);
         for (name, content) in FIXTURES {
             fs::write(scratch.path().join(name), content).expect("local customer export");
         }
@@ -942,6 +952,12 @@ impl CliFixture {
             cli.arg("--module").arg(module);
         }
         cli.output().expect("run Quoin")
+    }
+
+    /// Give the earlier point approved members of its own.
+    fn since(&mut self, documents: Vec<SnapshotDocuments>) {
+        let members = write_members(self.scratch.path(), "earlier", documents);
+        self.request["previous"]["approved_members"] = json!(members);
     }
 
     fn add_export(&mut self, name: &str, snapshot: &Snapshot) {
@@ -1299,6 +1315,10 @@ fn an_older_observation_than_the_previous_one_proves_no_removal() {
 
 /// The approved declarations with these directory groups and their tenants.
 fn with_groups(groups: &[(&str, &str)]) -> Setup {
+    Setup::with_documents(documents_with(groups))
+}
+
+fn documents_with(groups: &[(&str, &str)]) -> Vec<SnapshotDocuments> {
     let mut documents = approved_documents();
     let mut members = documents.iter_mut();
     let directory = members.find(|member| member.snapshot.repo == DIRECTORY);
@@ -1306,7 +1326,7 @@ fn with_groups(groups: &[(&str, &str)]) -> Setup {
     for (group, tenant) in groups {
         record(directory, group, "access_group", tenant, &[]);
     }
-    Setup::with_documents(documents)
+    documents
 }
 
 /// The changes of the read access from 10:00 to 11:00, and whether its
@@ -1378,6 +1398,80 @@ fn a_moved_group_beside_one_without_a_tenant_proves_no_removal() {
         read_loss(&earlier, &current, &history()),
         (vec![AccessChange::RemovalUnproven], true)
     );
+}
+
+/// A request without earlier approved members. The direct grant of the read access has
+/// ended. The grant to `OPERATORS`, now a group of another tenant, goes on.
+fn left_through_a_foreign_group() -> CliFixture {
+    CliFixture::with_documents(documents_with(&[("OPERATORS", "tenant: birch")]))
+}
+
+fn read_withdrawal_is_unproven(report: &Value) -> bool {
+    let findings = report["current"]["findings"].as_array();
+    findings.expect("findings").iter().any(|finding| {
+        finding["kind"] == "withdrawal_unproven" && finding["access"]["action"] == "read"
+    })
+}
+
+#[test]
+#[trace("FR-270-AC-13")]
+fn cli_proves_no_loss_through_a_foreign_group_without_earlier_approved_members() {
+    let output = left_through_a_foreign_group().run();
+    let report = read_release_report(&output, &report_validator());
+    assert_eq!(
+        json_read_change(&report)["change"],
+        "removal_unproven",
+        "the group can have been of the evaluated tenant at the earlier point"
+    );
+    assert!(read_withdrawal_is_unproven(&report));
+
+    let advice: Value = serde_json::from_slice(&output.stderr).expect("diagnostics on stderr");
+    let advice = advice.as_array().expect("a list of diagnostics");
+    assert_eq!(advice.len(), 1, "{advice:?}");
+    assert_eq!(advice[0]["code"], "earlier_approved_members_needed");
+    assert_eq!(
+        advice[0]["context"],
+        json!({
+            "principal": "ix://example/directory/VENDOR",
+            "security_asset": "ix://example/cloud/CONTROL",
+            "action": "read"
+        })
+    );
+    let message = advice[0]["message"].as_str().expect("a message");
+    assert!(message.contains("another tenant"), "{message}");
+    assert!(
+        message.contains("give previous.approved_members"),
+        "{message}"
+    );
+}
+
+#[test]
+#[trace("FR-270-AC-13")]
+fn cli_reads_the_loss_from_earlier_approved_members_or_from_ended_grants() {
+    let validator = report_validator();
+    for (tenant, change, is_unproven) in [
+        ("tenant: cedar", "removal_unproven", true),
+        ("tenant: birch", "removed", false),
+    ] {
+        let mut cli = left_through_a_foreign_group();
+        cli.since(documents_with(&[("OPERATORS", tenant)]));
+        let output = cli.run();
+        let report = read_release_report(&output, &validator);
+        assert_eq!(json_read_change(&report)["change"], change, "{tenant}");
+        assert_eq!(read_withdrawal_is_unproven(&report), is_unproven);
+        assert_eq!(output.stderr, b"", "{tenant}");
+    }
+
+    // Revoked at the current point, as the direct grant is.
+    let cli = left_through_a_foreign_group();
+    let mut export = fixture("cloud-1100.json");
+    grant(&mut export, "cloud-nested-read").revoked_at = Some(at(MID));
+    cli.write_export("cloud-1100.json", &export);
+    let output = cli.run();
+    let report = read_release_report(&output, &validator);
+    assert_eq!(json_read_change(&report)["change"], "removed");
+    assert!(!read_withdrawal_is_unproven(&report));
+    assert_eq!(output.stderr, b"");
 }
 
 /// A change of the grants in `cloud-1100.json`.
