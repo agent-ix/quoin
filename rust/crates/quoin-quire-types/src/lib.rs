@@ -380,12 +380,16 @@ pub struct UnreadableSource {
     pub criteria: Option<BTreeSet<String>>,
 }
 
+/// The one default module that reads criteria. It reads those of the documents of the
+/// types `FR`, `NFR` and `interface` (FR-283).
+pub const CRITERIA_MODULE: &str = "spec-artifacts-process";
+
 /// A criterion that a document states and no loaded module recognizes (FR-283).
 #[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct UnrecognizedCriterion {
-    /// The id of the criterion.
+    /// The id of the criterion. For a row without an id, its section and its number.
     pub id: String,
     /// Repo-relative, `/`-separated.
     pub document: String,
@@ -401,8 +405,12 @@ pub struct Recognition {
     /// Whether the engine found them by itself. Otherwise the caller or the scope
     /// named them.
     pub is_ambient: bool,
-    /// The criteria that none of them recognizes, in the order of the documents.
+    /// The criteria that none of them recognizes, in the documents of the types that
+    /// [`CRITERIA_MODULE`] reads. The order is that of the documents.
     pub unrecognized: Vec<UnrecognizedCriterion>,
+    /// The same for the documents of all other types, whose criteria no default module
+    /// reads.
+    pub own_types: Vec<UnrecognizedCriterion>,
 }
 
 #[expect(

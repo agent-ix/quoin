@@ -17,8 +17,8 @@ use quoin_evidence::origin::{SourceState, count};
 use quoin_evidence::types::{Binding, IndependencePolicy, Outcome as RunOutcome, RunRecord};
 use quoin_finding_types::{RecordedFailure, UnbackedTest, first_files};
 use quoin_quire_types::{
-    CoverageMatrixBinder, CoverageMatrixRequirement, Obligation, Recognition, UnreadableSource,
-    UnrecognizedCriterion,
+    CRITERIA_MODULE, CoverageMatrixBinder, CoverageMatrixRequirement, Obligation, Recognition,
+    UnreadableSource, UnrecognizedCriterion,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -309,7 +309,8 @@ struct Sight {
     requirements_not_seen: Vec<Diagnostic>,
     /// Why the installed modules could not be checked, which fails no audit.
     unchecked: Option<Diagnostic>,
-    /// What is not audited although no module is missing, which fails no audit.
+    /// What is not audited although no default module would read it, which fails no
+    /// audit.
     note: Option<Diagnostic>,
     /// The stated criteria that no loaded module recognizes.
     unrecognized: Vec<UnrecognizedCriterion>,
@@ -323,7 +324,8 @@ struct Sight {
     "FR-283-AC-3",
     "FR-283-AC-4",
     "FR-283-AC-5",
-    "FR-283-AC-10"
+    "FR-283-AC-10",
+    "FR-283-AC-18"
 )]
 fn sight(
     coverage: &serde_json::Value,
@@ -337,6 +339,7 @@ fn sight(
         modules,
         is_ambient,
         unrecognized,
+        own_types,
     } = serde_json::from_value(recognition.clone())
         .map_err(|error| format!("the coverage recognition is malformed: {error}"))?;
     let mut sight = Sight::default();
@@ -348,22 +351,34 @@ fn sight(
         }
     }
     let not_loaded = defaults_not_loaded(&modules)?;
-    if !unrecognized.is_empty() {
-        let named = named_criteria(&unrecognized);
-        if not_loaded.is_empty() {
-            sight.note = Some(Diagnostic {
-                code: "criteria-not-audited".to_owned(),
-                message: format!(
-                    "criteria read by no installed module, not audited {named}; load a module that defines them to audit them"
-                ),
-                context: BTreeMap::new(),
-            });
-        } else {
-            sight.requirements_not_seen.push(not_recognized(format!(
-                "the documents state criteria that no loaded module recognizes {named}; {}",
-                repair(&not_loaded, is_ambient)
-            )));
-        }
+    // Loading the module that reads the criteria of the default types is a repair for
+    // these only, and only while it is not loaded.
+    let is_repairable = not_loaded.iter().any(|name| name == CRITERIA_MODULE);
+    if is_repairable && !unrecognized.is_empty() {
+        sight.requirements_not_seen.push(not_recognized(format!(
+            "the documents state criteria that no loaded module recognizes {}; {}",
+            named_criteria(&unrecognized),
+            repair(&not_loaded, is_ambient)
+        )));
+    }
+    sight.unrecognized = [unrecognized, own_types.clone()].concat();
+    let criteria = &mut sight.unrecognized;
+    criteria.sort_by(|left, right| left.document.cmp(&right.document));
+    let not_read = if is_repairable {
+        &own_types
+    } else {
+        &sight.unrecognized
+    };
+    if !not_read.is_empty() {
+        let kind = if is_ambient { "installed" } else { "loaded" };
+        sight.note = Some(Diagnostic {
+            code: "criteria-not-audited".to_owned(),
+            message: format!(
+                "criteria read by no {kind} module, not audited {}; check the headings and the columns of their tables, or load a module that defines them",
+                named_criteria(not_read)
+            ),
+            context: BTreeMap::new(),
+        });
     }
     let obligations: Vec<Obligation> = list(coverage, "obligations")?;
     let known: BTreeSet<&str> = obligations.iter().map(|row| row.id.as_str()).collect();
@@ -372,17 +387,16 @@ fn sight(
     let unknown: BTreeSet<&str> = bound.filter(|id| !known.contains(id)).collect();
     if !unknown.is_empty() {
         let first = first_files(unknown.iter().copied());
-        let repair = if not_loaded.is_empty() {
-            "load the module that defines them".to_owned()
-        } else {
+        let repair = if is_repairable {
             repair(&not_loaded, is_ambient)
+        } else {
+            "load the module that defines them".to_owned()
         };
         sight.requirements_not_seen.push(not_recognized(format!(
             "the evidence store binds evidence to criteria that no loaded module recognizes ({}): {first}; {repair}; if a criterion was withdrawn on purpose, remove its entry from spec/evidence/bindings.json",
             unknown.len()
         )));
     }
-    sight.unrecognized = unrecognized;
     Ok(sight)
 }
 
