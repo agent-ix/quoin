@@ -48,8 +48,9 @@ most directly drives remediation.
 - **Primary risk:** stale capability state, producer-asserted clock labels, or a
   drill accepted for the wrong obligation can falsely discharge required work.
 - **Mitigation:** retain immutable observation time, verify temporal relations
-  at intake, compare raw bytes with the recorded digest at every report, match the obligation's accepted mode, and keep non-success
-  states visible.
+  at intake, compare raw bytes with the recorded digest at every report, date every claim and
+  let a later adverse or unknown observation stop it, match the obligation's accepted mode,
+  and keep non-success states visible.
 
 ## Acceptance Examples (Illustrative)
 
