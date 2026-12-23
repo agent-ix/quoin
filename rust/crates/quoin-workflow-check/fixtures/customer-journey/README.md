@@ -1,57 +1,73 @@
 # Regulated customer journey acceptance suite
 
 The [integration contract](../../../../../spec/integration/IT-004-customer-journey-acceptance.md)
-defines the initial cases. `quoin-workflow-check customer-journey` executes the
-suite against installed release executables. The release pair for fixture
-revision 1 is:
+defines the initial cases. `quoin-workflow-check customer-journey` runs the suite
+on the four products that a stack file states: Quire, Quoin, Dossier and
+Engineering Assurance. The suite pins no version of its own.
 
-| Tool | Release source | Exact version probe |
-| --- | --- | --- |
-| Quire | npmjs `@agent-ix/quire-cli@0.57.0` | `quire 0.57.0 (engine 0.69.0)` |
-| Quoin | npmjs `@agent-ix/quoin@0.43.0` | `0.43.0` |
-| Dossier | `quoin dossier` from the same Quoin distribution | `0.43.0` |
-| Engineering Assurance | `agent-ix/engineering-assurance` release `v0.17.2`, asset `engineering-assurance` | `engineering-assurance 0.17.2` |
+The run on current main of all four products is the one that counts. A run on their
+latest releases is a second run beside it. The suite supports Linux, and Quoin from
+release 0.47.0 on, because it calls Dossier as a program of its own.
 
-This reference stack supports Linux. Install the exact releases into an
-isolated tool directory using the published packages or release asset. Dossier
-is bundled with this Quoin release. Future Dossier releases may need a separate
-executable and pin in the suite. No source build of any tested product is
-needed. The checker itself is built from this repository.
+## Stack file
+
+```json
+{
+  "schema": "quoin.customer-journey-stack/v1",
+  "basis": "current-main",
+  "quire": {
+    "executable": "/absolute/tools/bin/quire",
+    "version": "quire <version> (engine <version>)",
+    "commit": "<full commit id>"
+  },
+  "quoin": { "executable": "...", "version": "...", "commit": "..." },
+  "dossier": { "executable": "...", "version": "...", "commit": "..." },
+  "engineering_assurance": { "executable": "...", "version": "...", "commit": "..." }
+}
+```
+
+- `basis` is `current-main` or `released`.
+- `version` is the exact line that the program prints for `--version`. The suite
+  probes it, and blocks the case when it differs.
+- `commit` is the commit that the program was built from. When the version names a
+  commit too, as in `0.53.0-26-g764546293`, both must agree.
+
+Quire and Engineering Assurance print no commit. The suite also cannot know what is
+current on main. Whoever writes the stack file is responsible for both, and the
+report marks a version that does not name its commit with
+`"version_names_commit": false`.
 
 ## Local replay and CI entry point
 
-Supply absolute paths for the three executables. The caller must have a Node
-runtime on `PATH` when using the npm launchers. Supply a new absolute output
-directory with an existing parent. From the Quoin checkout root on a shared
-build host:
+The caller must have a Node runtime on `PATH` when using the npm launchers. Supply a
+new absolute output directory with an existing parent. From the Quoin checkout root
+on a shared build host:
 
 ```sh
 ix-build run --units 4 --memory 12GB -- make acceptance-suite \
-  ACCEPTANCE_QUIRE=/absolute/tools/bin/quire \
-  ACCEPTANCE_QUOIN=/absolute/tools/bin/quoin \
-  ACCEPTANCE_EA=/absolute/tools/bin/engineering-assurance \
+  ACCEPTANCE_STACK=/absolute/stack.json \
   ACCEPTANCE_OUT=/absolute/evidence/replay
 ```
 
 On CI, use the same `make acceptance-suite` target with the checked-out
-checker, pinned release executables and a fresh output directory. The target
+checker, a stack file and a fresh output directory. The target
 runs the suite twice, retains the two fresh results under `first/` and
 `second/`, and compares every retained JSON report semantically. It returns
 nonzero for unexpected failures, blocked cases, incomplete cleanup or unequal
 reports. Both runs are attempted even if one is blocked. Publish the entire
 output directory as the job evidence even on failure.
 
-The reports carry the pinned release and fixture revision, input SHA-256
-identities, expected results and observed facts. For a prerequisite failure,
-point one of the three executable arguments at a missing path and use a
-fresh output directory. A version probe that does not complete within five
+The reports carry the basis, version and commit of every product, the fixture
+revision, input SHA-256 identities, expected results and observed facts. They never
+carry the path of a program. For a prerequisite failure, point one executable of the
+stack file at a missing path and use a fresh output directory. A version probe that does not complete within five
 seconds is terminated and the case is blocked. The target retains blocked
 cases and exits nonzero.
 
-The checker also includes a focused test of the published pair that performs
-both fresh runs and asserts the retained positive and negative results,
-redaction and reproducibility. Set the same three executable environment
-variables and select `customer_journey::tests::published_reference_journey_reproduces_on_two_fresh_runs`
+The checker also includes a focused test that performs both fresh runs and asserts
+the retained positive and negative results, redaction and reproducibility. Set the
+environment variable `ACCEPTANCE_STACK` to the stack file and select
+`customer_journey::tests::customer_journeys_reproduce_on_two_fresh_runs`
 with `cargo test -p quoin-workflow-check -- --ignored`. Use ix-build on a shared
 host.
 
@@ -78,7 +94,7 @@ and must not be inferred from either synthetic activity.
 
 When reporting an unexpected failure in Linear, use the case's failure
 `source_project` and `source_repository`, case ID, step, safe command arguments,
-fixture revision and pinned release identities. Attach the retained redacted
+fixture revision and the stated stack. Attach the retained redacted
 case evidence. The replay command and committed synthetic fixtures are the
 reproducer. The suite's negative control deliberately removes an otherwise
 recorded file and exercises the same retained-record assertion. Its failed
@@ -94,22 +110,55 @@ registry in `src/customer_journey.rs`, and implement its exercise in a module
 beside `sample.rs`. Declare its tool prerequisites, expected gaps and private
 fixture markers. Use the existing case context for tool invocations and
 allowlisted evidence observations. Write the integration contract before
-adding the exercise. Update the pinned stack only when an explicitly selected
-new release pair is under test.
+adding the exercise.
 
 ## Onboarding handoff rehearsal
 
 `REG11-ONBOARDING-01` adds IT-005 to both fresh runs. It checks the proposed
-handoff and the seven-day synthetic approval timeline with the pinned Quire
-trace query. Read its [client role card](onboarding-v1/REHEARSAL.md) to
+handoff and the seven-day synthetic approval timeline with the Quire trace query. Read its [client role card](onboarding-v1/REHEARSAL.md) to
 conduct and record the independent rehearsal separately from the automated
 regression. The actual client acceptance status remains unclaimed.
 
 The synthetic Rust source is stored as `.rs.txt` assets and materialized as
 `src/check.rs` in each isolated fixture. The test
-`product_trace_discovery_excludes_synthetic_source_assets` runs the pinned
+`product_trace_discovery_excludes_synthetic_source_assets` runs the stated
 Quoin matrix and Quire coverage over the product repository, using the
 installed product trace modules. It asserts that the authentic CLI test
 binder for FR-001-AC-1 is present and that neither synthetic source asset is
-a product binder. Select it with the same pinned executable environment
-variables and `--include-ignored`.
+a product binder. Select it with the same `ACCEPTANCE_STACK` and
+`--include-ignored`.
+
+## First value and closeout
+
+Two cases add [IT-007](../../../../../spec/integration/IT-007-first-value-and-closeout.md).
+Their fixture `pilot-v1` uses the account and the repositories of the onboarding
+rehearsal. Every person, date and decision in it is made up.
+
+`REG11-FIRST-VALUE-01` tries to record first value. It is refused for:
+
+| Attempt | Reason |
+| --- | --- |
+| The products are installed | `installation_only` |
+| A report on our own sample | `own_sample` |
+| A report that no client reviewed | `no_client_review` |
+| A review that lacks a name, a date or the criterion, or is about another report or criterion, or rejects the report | One reason each, see IT-007 |
+
+It is recorded only from a review with a name, a date and the criterion, of exactly
+the report that Dossier wrote in this case.
+
+`REG11-CLOSEOUT-01` makes the decisions of Day 7 and Day 30 (accepted, rejected,
+blocked, extended, closed), hands over to the support owner, and cancels before first
+value and after an accepted pilot. It refuses to close an evaluation while access,
+retention or an open item is unresolved, or while the stand-in copy still exists.
+
+## Sessions with people
+
+The automated cases show the rules. They do not show that a person can work with
+them. Each sheet holds everything that its session needs:
+
+| Session | Who | Results go to |
+| --- | --- | --- |
+| [Decide as the client, from the handoff alone](onboarding-v1/SESSION.md) | One person who did not build it | PLAT-2856 |
+| [Repeat the pilot, decide, hand over and close](pilot-v1/SESSION.md) | A second operator, a quality reviewer, a support owner and a stop authority | PLAT-2464 |
+
+An agent cannot take the place of any of these people.

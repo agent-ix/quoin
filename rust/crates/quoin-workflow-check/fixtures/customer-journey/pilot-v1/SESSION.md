@@ -1,0 +1,222 @@
+# Session: repeat the pilot, decide, hand over and close
+
+For four people, with one role each: a second operator, a quality reviewer, a
+support owner and a stop authority. The operator did not build this and did not run
+the pilot before. The last two roles can be one person. No role can be played by an
+agent.
+
+The automated cases of
+[IT-007](../../../../../../spec/integration/IT-007-first-value-and-closeout.md) show
+the rules with made-up people. This session shows whether real people can work with
+them.
+
+Use only this page. Do not ask the people who built it: a question that you would
+have asked is a finding, so write it down. Publication, paid terms and access to
+production are not part of the session. Use no data of a client.
+
+Write down the start time and, for each step, who worked on it and for how long.
+That is the support effort that this session measures.
+
+## Before you start
+
+The operator needs Linux, Git, Node.js, `jq`, a clone of this repository, and a test
+repository with GitHub Actions that no release uses. `quire`, `quoin` and `dossier`
+must be on the `PATH`. Dossier is not public: if you have no access to it, stop and
+write that down.
+
+```sh
+quire --version
+quoin --version
+dossier --version
+git -C <clone of quoin> rev-parse HEAD
+```
+
+Copy the four lines into the ticket, PLAT-2464. The versions of the counted run: to
+be filled from the slot run. If yours differ, go on and write that down.
+
+## 1. The operator repeats the agreed case
+
+The question: can a reviewer locate the test for the criterion `FR-001-AC-1`? The
+stand-in repository below takes the place of the repository of a client.
+
+```sh
+fixtures=<clone of quoin>/rust/crates/quoin-workflow-check/fixtures/customer-journey
+mkdir -p ~/pilot-session/stand-in/spec ~/pilot-session/stand-in/src
+cd ~/pilot-session
+cp "$fixtures/onboarding-v1/manifest.yaml" stand-in/
+cp "$fixtures/onboarding-v1/FR-001.md" stand-in/spec/
+cp "$fixtures/onboarding-v1/stand_in.rs.txt" stand-in/src/check.rs
+cp "$fixtures/pilot-v1/stand-in-results.json" .
+```
+
+Find the test, record its result and make the report:
+
+```sh
+quire trace --scope stand-in --module stand-in --id FR-001-AC-1 --json | jq .claims.verifies
+quoin evidence record --repo stand-in --module stand-in --suite SUITE-PILOT-STAND-IN \
+  --tool "sample 1.0.0" --kind Unit --adapter entries --results stand-in-results.json \
+  --timestamp "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --json | jq '{bound, unmatched}'
+dossier generate --doc srs --scope stand-in --module stand-in \
+  --out stand-in-report --version 1.0 --json | jq '.documents[] | {id, status, gaps: [.gaps[].gap_kind]}'
+sha256sum stand-in-report/DOS-SRS.md
+```
+
+You should see:
+
+| Command | Result |
+| --- | --- |
+| `quire trace` | One test, `stand_in_link`, in `src/check.rs`, line 6 |
+| `quoin evidence record` | `FR-001-AC-1` under `bound`, nothing under `unmatched` |
+| `dossier generate` | `DOS-SRS` with the status `incomplete` and two gaps: `criticality_unassigned` and `safety_class_unassigned` |
+
+The full output: to be filled from the slot run. The two gaps are expected. The
+report must show them.
+
+## 2. The quality reviewer reads the report
+
+Send `stand-in-report/DOS-SRS.md` and its SHA-256 to the reviewer. Nothing counts as
+first value before this review. An installation, a demonstration on our own sample
+and a report that nobody reviewed do not count.
+
+The reviewer computes the SHA-256 again, reads the report, and writes down:
+
+| Entry | Value |
+| --- | --- |
+| Reviewer, by name | |
+| Date | |
+| Criterion | `FR-001-AC-1` |
+| SHA-256 of the report that I read | |
+| Accepted, or rejected with a reason | |
+
+## 3. The operator runs a second workflow in CI
+
+Put the folder `stand-in` into the test repository, and add this workflow. It starts
+only by hand.
+
+```yaml
+name: pilot-session
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  trace:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm install --global @agent-ix/quire-cli
+      - run: quire --version
+      - run: |
+          quire trace --scope stand-in --module stand-in --id FR-001-AC-1 --json > trace.json
+          jq --exit-status '.claims.verifies | length > 0' trace.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trace
+          path: trace.json
+```
+
+Start it, download `trace.json`, and compare it with step 1. Then remove the line
+`#[trace("FR-001-AC-1")]` from `stand-in/src/check.rs` on a branch, and start the
+workflow on that branch. That run should fail. Write down what a reviewer would see. The output without the test: to be filled from the slot run.
+
+## 4. Day 7 and Day 30
+
+Both days are planning targets. Decide today, and use the real date.
+
+Every decision needs the date, the criterion, the name of the reviewer and the name
+of the support owner. Fill in one line for Day 7 and one for Day 30, with what you
+really decide. Then fill in the other decisions as an exercise and mark them so.
+
+| Decision | Also needed |
+| --- | --- |
+| Accepted | The review of step 2, not dated after the decision |
+| Rejected | A reason |
+| Blocked | A reason, and the date of the next check |
+| Extended | A reason, and a new end date after the present one |
+| Closed | A reason |
+
+Try to leave out the support owner once. Would you have noticed?
+
+## 5. The support owner accepts
+
+After an accepted decision, the support owner reads this page, the report and the
+list of open points, and then writes: "I accept the support of this workflow", with
+name and date. Nobody else can write this. If the support owner cannot accept, write
+down what is missing.
+
+## 6. A later release
+
+Suppose that a release is planned one month later. The reviewer has the report of
+step 1, and `stand-in/src/check.rs` has changed since then. Decide: does the review
+still count for this release? What do you need before you say yes? Write down the
+answer and the reason. Release nothing.
+
+## 7. Cancel
+
+The stop authority cancels twice, as an exercise, with name, date and reason:
+
+- before first value: as if step 2 had not happened. First value stays pending;
+- after the accepted pilot: the review of step 2 stays in the record.
+
+After each, ask the operator to go on. The right answer is no.
+
+## 8. Close
+
+First try to close while something is open. Write down which of these points you
+find unresolved:
+
+| Point | Resolved on, or why it does not apply |
+| --- | --- |
+| Access to the repository is removed | |
+| The local copy is removed | |
+| Kept data has an owner and an end date | |
+| Each open item is answered | |
+
+Then resolve them. On the computer of the operator:
+
+```sh
+cd ~
+rm -r ~/pilot-session/stand-in
+test ! -e ~/pilot-session/stand-in && echo "no copy left"
+```
+
+Remove the folder, the branch and the workflow from the test repository. Another
+person than the operator then looks for access that is left: the folder, the
+branch, the workflow artifact, and permissions given for this session. Close only
+when nothing is left and every line above has an entry.
+
+Write down the end time.
+
+## Stop when
+
+- only a person who built this could explain the next step;
+- a role has no person;
+- a step would need production access or data of a client.
+
+Copy the command and its whole output. A session that stops is a result too.
+
+## What to write down
+
+Copy the tables of this page into the ticket, PLAT-2464, and add these. Do not add
+your notes to this repository.
+
+| Field | Entry |
+| --- | --- |
+| Operator, reviewer, support owner, stop authority | |
+| Date, start and end time | |
+| Tool versions, and the commit of this page | |
+| Address of the CI run | |
+| Last step reached; if you stopped, why | |
+
+| Checkpoint | Decision | Date | Criterion | Reviewer | Support owner | Reason, next check or new end | Real or exercise |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Day 7 | | | | | | | real |
+| Day 30 | | | | | | | real |
+
+| Step | Who | Minutes | Problem, blocker or difference from this page |
+| --- | --- | --- | --- |
+| | | | |
+
+If there was no problem, write that there was none. The session is done when the
+operator repeated the case from this page alone, the reviewer dated a decision, the
+support owner accepted or said what is missing, and another person found no access
+that is left. Every problem gets its own ticket.

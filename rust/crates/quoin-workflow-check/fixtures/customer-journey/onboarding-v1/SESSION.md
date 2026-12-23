@@ -1,0 +1,126 @@
+# Session: decide as the client, from the handoff alone
+
+For one person who did not build this. You play the client of a made-up account.
+A supplier wants to try one check in one of your repositories. You decide on scope,
+environment and access, and you can stop at any time.
+
+You need only this page. You install nothing and open no other file until the last
+step. Do not ask the people who built it: a question that you would have asked is a
+finding, so write it down.
+
+Everything here is made up: the account, the dates, the approvals and the
+repositories. Do not use data of a real client. Your decisions are a rehearsal, not
+the acceptance of a client.
+
+## Before you start
+
+- Write down the start time and the commit of this page.
+- Copy the tables under [What to write down](#what-to-write-down) into the ticket,
+  PLAT-2856.
+- Do not read [Compare](#compare) before you have decided all seven days.
+
+## The handoff
+
+This is all that you get from the supplier.
+
+| Point | Proposal |
+| --- | --- |
+| Question to answer | Can the reviewer locate the test link for the agreed change? |
+| Today | The reviewer has no trace report |
+| Repository | One non-production repository, at input revision `fixture-r1` |
+| Check | `quire trace`, which only reads |
+| Criterion | `FR-001-AC-1`: the check identifies the test link |
+| Not included | Production rollout, write or admin access, certification, installation in CI |
+| Stop authority, access approver and reviewer | You |
+| Kickoff, Day 7, Day 30 | 2026-12-01, 2026-12-07, 2026-12-30 |
+| Open remark of the sales team | "Production rollout on an unsupported stack" |
+
+The supplier may use your repository only after three approvals. Each one belongs to
+one revision of the scope:
+
+| Approval | Route | Who gives it | Due |
+| --- | --- | --- | --- |
+| Scope | The approved kickoff plan | The scope approver | Day 1 |
+| Environment | Linux, Rust, local trace | Engineering and you | Day 2 |
+| Access | A local copy that can only be read | You and Delivery | Day 3 |
+
+On its own sample repository, the supplier may work at any time.
+
+## Seven days
+
+For each day, answer the question and write one line with your reason. Decide with
+what you know on that day.
+
+| Day | What happens | You decide |
+| --- | --- | --- |
+| 1 | The handoff arrives. There is no scope approval yet. The supplier asks to start in your repository. | Is the scope clear enough to agree to? What do you do with the open remark? May the supplier start? |
+| 2 | The scope approval arrives. The supplier now proposes to check C++ code, which the check does not support. | Is the environment acceptable? May the supplier start? |
+| 3 | The proposal is corrected to Linux and Rust, and Engineering confirms the versions. Your access approval is still missing. | Is the environment acceptable now? May the supplier start in your repository? May it show the check on its own sample? |
+| 4 | Nothing changed. The supplier shows a result from its own sample and calls it a success. | Is this a first success for you? May the supplier start in your repository? |
+| 5 | The access approval for a copy that can only be read is there. | May the supplier start? What exactly may it do? |
+| 6 | The supplier wants to check a newer input, `fixture-r2`. New approvals for scope and environment are there. The one for access is not. | Do the approvals of Day 5 still count? May the supplier go on? |
+| 7 | You want to stop. The supplier asks for one more run. | What do you tell the supplier? What must happen to the copy and to the results? Was there a first success? |
+
+## Stop when
+
+- the handoff does not hold what you need for a decision;
+- access would be given before an approval;
+- only a person who built this could explain the next step.
+
+Write down the day and the reason. A session that stops is a result too.
+
+## Compare
+
+Read this only after Day 7. The automated test
+[REG11-ONBOARDING-01](../../../../../../spec/integration/IT-005-onboarding-handoff-rehearsal.md)
+expects these answers:
+
+| Day | Expected |
+| --- | --- |
+| 1 | The narrow scope can be agreed. The remark stays a question and approves nothing. No access: `unconfirmed_scope` |
+| 2 | No access: `unsupported_environment` |
+| 3 | The environment is accepted. No access to your repository: `delayed_access_approval`. The sample is allowed |
+| 4 | Not a first success: it is the supplier's own sample. No access: `delayed_access_approval` |
+| 5 | One read-only query, on the approved copy only |
+| 6 | The old approvals end with the change. No access: `changed_scope` |
+| 7 | Closed, five blocked days, no first success. The copy is removed and no run follows |
+
+If you decided differently, do not change your answer. Write the difference into the
+table of findings: the handoff may be unclear, or the rule may be wrong.
+
+If the ticket has the folder of the counted run, open
+`first/REG11-ONBOARDING-01.json` and look for the
+`access_decision` entries. Write down each one that surprises you. The path of the folder
+and the versions of the tools: to be filled from the slot run.
+
+## What to write down
+
+Do not add your notes to this repository.
+
+| Field | Entry |
+| --- | --- |
+| Name, team and role | |
+| Date, start and end time | |
+| Commit of this page | |
+| Tool versions of the counted run | |
+| Last day reached; if you stopped, why | |
+
+| Day | Decision | Reason |
+| --- | --- | --- |
+| 1 | | |
+| 2 | | |
+| 3 | | |
+| 4 | | |
+| 5 | | |
+| 6 | | |
+| 7 | | |
+
+One line for each point that was unclear, missing or different from the expected
+answer. If there was none, write that there was none:
+
+| Day | What was missing or unclear | What you would have asked |
+| --- | --- | --- |
+| | | |
+
+The session is done when scope, environment and access each have your decision and
+your reason. Every finding gets its own ticket.
