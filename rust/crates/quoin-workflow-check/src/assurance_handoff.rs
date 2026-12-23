@@ -648,6 +648,11 @@ fn normalize_suite_records(evidence_root: &Path, members: &mut Vec<Member>) -> R
         let Some(fields) = record.as_object_mut() else {
             continue;
         };
+        if let Some(entries) = fields.get_mut("entries").and_then(Value::as_array_mut) {
+            for entry in entries.iter_mut().filter_map(Value::as_object_mut) {
+                entry.remove("foundInSource");
+            }
+        }
         fields.insert("evidenceKind".to_owned(), json!("test"));
         // The pinned renderer reads only the form of a run without a source. The
         // original record stays in the package (FR-296).

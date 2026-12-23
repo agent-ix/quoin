@@ -741,3 +741,49 @@ fn a_file_that_cannot_be_read_is_not_stated() {
     let expected = json!({ "src/core": "unreadable" });
     assert_eq!(source["unstated"], expected, "{source}");
 }
+
+/// A rule that ends in `/` names folders, so it includes files that only it shows.
+#[trace("FR-296-AC-7")]
+#[test]
+fn a_folder_included_again_with_a_slash_is_looked_at() {
+    for ignored in [
+        "src/core/gen/*\n!src/core/gen/keep/\n",
+        "src/core/gen/*\n!src/core/gen/k*/\n",
+    ] {
+        // The file is deleted after the results, and then its folder too.
+        for takes_folder in [false, true] {
+            let repo = Repo::new(CORE);
+            repo.write(".gitignore", ignored);
+            let without = repo.at("HEAD", "src/core");
+            repo.write("src/core/gen/keep/c.rs", "not tracked\n");
+            let source = run_after(&repo, |repo| {
+                fs::remove_file(repo.path("src/core/gen/keep/c.rs")).unwrap();
+                if takes_folder {
+                    fs::remove_dir(repo.path("src/core/gen/keep")).unwrap();
+                }
+            });
+            assert_ne!(
+                source["objects"]["src/core"], without,
+                "{ignored}: {source}"
+            );
+            assert_eq!(
+                source["unstated"],
+                json!({ "src/core": "changed-after-results" }),
+                "{ignored}: {source}"
+            );
+        }
+    }
+}
+
+/// The same file is in the id when nothing deletes it.
+#[trace("FR-296-AC-7")]
+#[test]
+fn a_file_in_a_folder_included_again_with_a_slash_is_in_the_id() {
+    let repo = Repo::new(CORE);
+    repo.write(".gitignore", "src/core/gen/*\n!src/core/gen/keep/\n");
+    let without = repo.at("HEAD", "src/core");
+    repo.write("src/core/gen/keep/c.rs", "not tracked\n");
+    let source = run_after(&repo, |_| {});
+    assert_eq!(source["unstated"], json!({}), "{source}");
+    assert_ne!(source["objects"]["src/core"], without, "{source}");
+}
