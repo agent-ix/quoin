@@ -115,8 +115,10 @@ pub fn read(
 #[implements("FR-299-AC-11")]
 fn release_of(record: &Value) -> [String; 2] {
     ["product", "release"].map(|member| {
-        record["release"][member]
-            .as_str()
+        record
+            .get("release")
+            .and_then(|release| release.get(member))
+            .and_then(Value::as_str)
             .unwrap_or_default()
             .split_whitespace()
             .collect::<Vec<_>>()

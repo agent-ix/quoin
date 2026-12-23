@@ -189,6 +189,8 @@ fn check_approvals(
         .map(|holder| holder.approval.as_str())
         .filter(|approval| !approval.trim().eq_ignore_ascii_case("none"))
         .collect();
+    // Every record and digest first, so that an absent history hides neither.
+    let mut stored = Vec::new();
     for record in approvals {
         let revision = newest_revision(scope, record)?.ok_or_else(|| {
             refused(&format!(
@@ -205,6 +207,9 @@ fn check_approvals(
                 trail.record_digest
             )));
         }
+        stored.push((record, revision));
+    }
+    for (record, revision) in stored {
         let history = history.ok_or_else(|| {
             refused(&format!(
                 "release_history_missing: a role names {record}; pass --release-history"
