@@ -226,23 +226,39 @@ fn trace_ids_of(message: &str) -> Option<Vec<String>> {
     (!ids.is_empty()).then_some(ids)
 }
 
+/// `no` or `none` before a verdict of the same clause: only words and numbers
+/// stand between, at most three of them words.
+static DENIAL: LazyLock<Regex> = LazyLock::new(|| {
+    literal_regex(concat!(
+        r"(?i)(?:^|[^\w.\-])(?:no|none)(?:\s+\d+(?:,\d{3})*)*",
+        r"(?:\s+[^\W\d][\w'\-]*(?:\s+\d+(?:,\d{3})*)*){0,3}\s+$",
+    ))
+});
+
+/// Whether the clause of the verdict that starts at `start` denies it.
+fn is_denied(line: &str, start: usize) -> bool {
+    line.get(..start)
+        .is_some_and(|before| DENIAL.is_match(before))
+}
+
 /// Whether a line is or ends with the verdict of a rule that failed. `3 FAILED`
-/// and `0 rules failed` are totals, and `no ERROR` states none.
+/// and `0 rules failed` are totals, and `no rules failed` states none.
 fn ends_in_failure(line: &str) -> bool {
     let Some(end) = FAILURE_END.captures(line) else {
         return false;
     };
+    let start = end.get(2).map(|verdict| verdict.start());
     let negated = end.get(1).is_some_and(|before| {
         let before = before.as_str();
         before.eq_ignore_ascii_case("no")
             || is_one_of(&NEGATED, before)
             || before.chars().all(|c| c.is_ascii_digit())
     });
-    let start = end.get(2).map(|verdict| verdict.start());
+    let denied = start.is_some_and(|start| is_denied(line, start));
     let counted = COUNT_BEFORE
         .captures_iter(line)
         .any(|count| count.get(3).map(|word| word.start()) == start);
-    !negated && !counted
+    !negated && !denied && !counted
 }
 
 fn is_one_of(words: &[&str], word: &str) -> bool {
@@ -263,7 +279,11 @@ fn is_failure_count(line: &str, count: &regex::Captures<'_>) -> bool {
     let noun = ["violation", "failure", "error"]
         .iter()
         .any(|noun| word.starts_with(noun));
-    let counted = !has(if noun { &UNCOUNTED } else { &NEGATED });
+    let denied = !noun
+        && count
+            .get(3)
+            .is_some_and(|word| is_denied(line, word.start()));
+    let counted = !has(if noun { &UNCOUNTED } else { &NEGATED }) && !denied;
     if !counted || is_zero(part(1)) {
         return false;
     }
