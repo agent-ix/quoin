@@ -98,7 +98,7 @@ prior record of that kind for the same subject. It requires a strictly later
 | `actor` | `actor_id`, `organisation_id`, `role` = `approver`, `group_admin`, `supplier_diagnostician`, `issuer`, `operator_reviewer`, or `independent_reviewer` | Scenario manifest steward |
 | `release` | `release_id`, supplier `organisation_id`, `issuer_actor_id`, local `version`, `build_digest`, `tested_config_digest`, nonempty `requirements` of local IDs, `component_version` as a local ID, `package_artifact_id` | Supplier release package |
 | `baseline` | `site_id`, `equipment_id`, `expected_release_id`, `interval`, `approval_id`, optional `supersedes_id` | Operator approved baseline |
-| `approval` | Approver `actor_id`, `site_id`, `equipment_id`, `action`, `interval`, optional `release_id`, optional `grantee_role`. `approve_installation` requires a release and omits `grantee_role`. Other actions require `grantee_role: supplier_diagnostician` and omit the release. | Operator approvals |
+| `approval` | Approver `actor_id`, `site_id`, `equipment_id`, `action`, `interval`, optional `release_id`, optional `grantee_role`. `approve_installation` requires a release and omits `grantee_role`. Other actions omit the release and require `grantee_role` = `supplier_diagnostician`, `group_admin`, `approver`, `operator_reviewer`, or `independent_reviewer`. | Operator approvals |
 | `grant` | `site_id`, `equipment_id`, `group_id`, administrator `admin_actor_id`, `action`, `interval`, `approval_ids`, `snapshot_id` | Configured access export |
 | `membership` | `site_id`, local `group_id`, `actor_id`, administrator `admin_actor_id`, `interval`, `snapshot_id` | Configured access export |
 | `installation` | `snapshot_id`, `site_id`, `equipment_id`, local `instance_id`, `installed_digest`, `config_digest`, `effective_at`, `transition` = `install`, `replace`, `rollback`, or `observe`, optional `previous_instance_id` | Operator installation export |
@@ -989,11 +989,17 @@ uses the corresponding partial snapshot and omits the rejected join.
 | FR-266-AC-3 | Withdrawn: Quoin no longer states this. The statement belongs to the program that writes the page (id not reused). | Withdrawn |
 | FR-266-AC-4 | Withdrawn: Quoin no longer states this. The statement belongs to the program that writes the page (id not reused). | Withdrawn |
 | FR-266-AC-5 | Withdrawn: Quoin no longer states this. The statement belongs to the program that writes the page (id not reused). | Withdrawn |
+| FR-266-AC-6 | The schema accepts an approval for the role `supplier_diagnostician` and for each role that an actor of the operator has: `group_admin`, `approver`, `operator_reviewer` and `independent_reviewer`. It refuses the role `issuer`, an unknown role and a value that is no text. | Test |
 
 > **CR note (2026-12-22, PLAT-2744):** FR-266-AC-3, FR-266-AC-4 and
 > FR-266-AC-5 are withdrawn, with the rules that only they stated. They said
 > what a program does with an input of the fixture. Quoin publishes the fixture
 > and checks its form, and no Quoin code did what they said.
+>
+> The schema accepted one `grantee_role`, `supplier_diagnostician`. It now also
+> accepts the four roles of the operator, so that access of the operator's own
+> crew can name its approval ([FR-267](./FR-267-wind-reference-replay.md)).
+> Each record that was valid before is still valid.
 
 ## Dependencies
 
