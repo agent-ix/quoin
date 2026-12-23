@@ -1196,6 +1196,22 @@ mod tests {
         );
     }
 
+    #[trace("FR-236-AC-11")]
+    #[test]
+    fn the_expected_tests_are_not_derived_from_the_results() {
+        let configured = SELF_TEST_CASES
+            .iter()
+            .map(|case| case.id)
+            .collect::<Vec<_>>();
+        let record = run_record("0.38.2\n", "2026-11-25T12:00:00Z", &[], "record.json");
+        assert_eq!(record["results"], serde_json::json!([]));
+        assert_eq!(
+            record["expectedTests"],
+            serde_json::Value::from(configured),
+            "{record}"
+        );
+    }
+
     #[trace("FR-236-AC-1")]
     #[test]
     fn the_retained_location_names_no_local_directory() {
