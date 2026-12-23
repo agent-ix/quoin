@@ -58,6 +58,8 @@ FR-060 intake boundary.
 - The producer SHALL submit both records as one pair so neither record is retained
   if validation or persistence of the other fails.
 - The producer SHALL compute raw-evidence metadata from the exact input bytes.
+- The records are version-1 records and carry no digest, so the FR-060 report makes no claim
+  from them. It lists the three files with the reason.
 - The producer SHALL NOT accept caller-supplied timestamps, conclusions, or
   clock status.
 - The producer SHALL NOT contact GitHub, dispatch a workflow, publish a release,

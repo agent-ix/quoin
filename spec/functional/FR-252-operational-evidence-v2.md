@@ -27,7 +27,9 @@ Quoin SHALL ship `schemas/operational-evidence-v2.schema.json`. It is the FR-059
 - An optional `source` names where the evidence was pulled from: `system` (the system of record, as the producer names
   it), `item_id` (the item's identity there), an optional `item_revision`, `pulled_at` (an RFC 3339 instant) and
   `digest` (`algorithm` `sha256` or `sha512`, and its lowercase hex `value` of the matching length). No other member is
-  allowed.
+  allowed. The digest is that of the exact bytes of the record's raw-evidence file, and not of another form of the item in
+  the source system. FR-060 compares the two before it makes a claim, so a record that supports a claim names one
+  raw-evidence file.
 - An optional `supports` lists, once each, the records the evidence supports, such as a control, a policy revision or an
   asset, as FR-059 identities.
 
@@ -47,7 +49,8 @@ Version 1 is unchanged: a version-1 record with a version-2 kind, a `source` or 
 - Quoin SHALL validate a candidate whose `schema_version` is `2` against the version-2 schema, and every other candidate
   against the version-1 schema, whose `const` refuses any other version.
 - Intake, the store, reading, clocked discharge and the typed report projection treat a version-2 record as a version-1 record of
-  the same shape ([FR-060](./FR-060-operational-evidence-intake-report.md)).
+  the same shape ([FR-060](./FR-060-operational-evidence-intake-report.md)), except
+  that only a version-2 record can carry the digest that a claim in the report needs.
 
 ## Acceptance Criteria
 
