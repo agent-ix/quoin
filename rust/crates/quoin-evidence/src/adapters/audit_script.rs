@@ -15,14 +15,18 @@
 //! discharges is stated by the tool rather than mapped after the fact.
 //!
 //! **A script reporting `OK` is a rule that ran and passed**, which is why
-//! `rulesEvaluated` counts every line of either kind. A file with no recognised
+//! `rulesEvaluated` counts every such line of either kind. A file with no recognised
 //! line means no audit ran, and that is vacuous (FR-034).
+//!
+//! **No line is left out.** A line that states a failure in another form is a
+//! finding too, and every other line is counted and named to the user.
 
 use std::sync::LazyLock;
 
+use ix_trace_rs::implements;
 use regex::Regex;
 
-use super::FindingResult;
+use super::{FindingResult, UNCLASSIFIED, UnrepresentedResult};
 use crate::error::EvidenceError;
 use crate::types::Finding;
 
@@ -35,13 +39,45 @@ fn literal_regex(pattern: &'static str) -> Regex {
     Regex::new(pattern).expect("adapter pattern literal must compile")
 }
 
-/// `/^([A-Za-z0-9._-]+):\s*(OK|FAIL)\b\s*(?:[—-]\s*)?(.*)$/`
-///
-/// The convention `quire-rs/scripts/audits/README.md` states and every script
-/// there follows: *"All scripts SHALL exit 0 on success and non-zero on
-/// violation, with descriptive stderr output."*
-static LINE: LazyLock<Regex> =
-    LazyLock::new(|| literal_regex(r"^([A-Za-z0-9._\-]+):\s*(OK|FAIL)\b\s*(?:[—\-]\s*)?(.*)$"));
+/// A terminal control sequence, such as a colour.
+static CONTROL: LazyLock<Regex> = LazyLock::new(|| literal_regex(r"\x1b\[[0-9;?]*[ -/]*[@-~]"));
+
+/// `<name>: <verdict>`, then an optional reason. The convention is that of
+/// `quire-rs/scripts/audits/README.md`: *"All scripts SHALL exit 0 on success
+/// and non-zero on violation, with descriptive stderr output."* A failure in
+/// lower case counts only where the word ends the line or punctuation follows,
+/// so that `a: failed hosts are listed` is no verdict.
+static LINE: LazyLock<Regex> = LazyLock::new(|| {
+    literal_regex(concat!(
+        r"^(.+?):\s*(?:(OK)\b|(?:FAIL|FAILED|FAILURE|ERROR|BROKEN)\b",
+        r"|(?i:fail|failed|failure|error|broken)(?:\s*[:\-\x{2013}\x{2014}(]|[.,]|$))",
+    ))
+});
+
+/// What stands between a verdict and its reason.
+static SEPARATOR: LazyLock<Regex> =
+    LazyLock::new(|| literal_regex(r"^\s*(?:[:\-\x{2013}\x{2014}]\s*)?"));
+
+/// A word that states a failure anywhere in a line, with the number before it.
+static FAILURE: LazyLock<Regex> = LazyLock::new(|| {
+    literal_regex(concat!(
+        r"(?:\b(\d+|(?i:no))\s+)?",
+        r"\b(?:FAIL|FAILED|FAILURES?|ERRORS?|BROKEN|VIOLATIONS?)\b",
+        r"(?:\s*[:=]\s*(\d+)\b)?",
+    ))
+});
+
+/// A line that states a failure by its form.
+static FAILURE_LINE: LazyLock<Regex> = LazyLock::new(|| {
+    literal_regex(concat!(
+        r"^(?i:not ok)\b|^(?i:error)[:\s]\s*[^\s0]",
+        r"|[\x{2717}\x{2718}\x{2716}\x{274C}]",
+        r"|^\S*make(?:\[\d+\])?: \*\*\* ",
+    ))
+});
+
+/// How many characters of a line that states no result are shown.
+const SHOWN_CHARACTERS: usize = 200;
 
 /// Acceptance-criterion ids named in a trailing parenthetical.
 ///
@@ -65,33 +101,83 @@ fn trace_ids_of(message: &str) -> Option<Vec<String>> {
     (!ids.is_empty()).then_some(ids)
 }
 
+/// Whether a line that is no `<name>: <verdict>` states a failure. A count of
+/// zero states none, nor does a total that is no higher than the `read`
+/// failures.
+fn states_failure(line: &str, read: usize) -> bool {
+    FAILURE_LINE.is_match(line)
+        || FAILURE.captures_iter(line).any(|word| {
+            word.get(1).or_else(|| word.get(2)).is_none_or(|count| {
+                let count = count.as_str();
+                !count.eq_ignore_ascii_case("no")
+                    && count.parse::<usize>().map_or(true, |count| count > read)
+            })
+        })
+}
+
+/// Whether the text breaks off between `<name>:` and the end of a verdict.
+fn breaks_off(line: &str) -> bool {
+    line.rsplit_once(':').is_some_and(|(name, rest)| {
+        let rest = rest.trim();
+        !name.is_empty()
+            && ["OK", "FAIL", "ERROR", "BROKEN"]
+                .iter()
+                .any(|verdict| *verdict != rest && verdict.starts_with(rest))
+    })
+}
+
+fn violation(rule_id: &str, message: &str) -> Finding {
+    let mut finding = Finding::new(rule_id);
+    finding.severity = Some("violation".to_owned());
+    finding.message = (!message.is_empty()).then(|| message.to_owned());
+    finding.trace_ids = trace_ids_of(message);
+    finding
+}
+
 /// Parse audit-script stdout.
 ///
 /// # Errors
 ///
-/// Refuses input with no `<name>: OK` and no `<name>: FAIL` line.
+/// Refuses input with no `<name>: <verdict>` line, and input whose last line
+/// breaks off inside its verdict.
+#[implements("FR-036-AC-2", "FR-036-AC-10", "FR-036-AC-11")]
 pub fn parse_audit_script(raw: &str) -> Result<FindingResult, EvidenceError> {
     let mut findings: Vec<Finding> = Vec::new();
     let mut evaluated: u64 = 0;
-    for line in raw.split('\n') {
-        let Some(captures) = LINE.captures(line.trim()) else {
-            continue;
-        };
-        let (Some(name), Some(verdict), Some(rest)) =
-            (captures.get(1), captures.get(2), captures.get(3))
-        else {
-            continue;
-        };
-        evaluated = evaluated.saturating_add(1);
-        if verdict.as_str() == "OK" {
-            continue;
+    let mut other: usize = 0;
+    let mut first_other: Option<(usize, String)> = None;
+    let mut last = (0, String::new());
+    for (index, line) in raw.split('\n').enumerate() {
+        let number = index.saturating_add(1);
+        let line = CONTROL.replace_all(line, "");
+        let line = line.trim();
+        let line = ["* ", "- ", "\u{2022} "]
+            .iter()
+            .find_map(|mark| line.strip_prefix(mark))
+            .map_or(line, str::trim_start);
+        last = (number, line.to_owned());
+        if let Some(captures) = LINE.captures(line)
+            && let Some(name) = captures.get(1)
+        {
+            evaluated = evaluated.saturating_add(1);
+            if captures.get(2).is_none() {
+                findings.push(violation(name.as_str(), reason_of(line, name.end())));
+            }
+        } else if states_failure(line, findings.len()) {
+            findings.push(violation(UNCLASSIFIED, line));
+        } else if line.chars().any(char::is_alphanumeric) {
+            other = other.saturating_add(1);
+            first_other
+                .get_or_insert_with(|| (number, line.chars().take(SHOWN_CHARACTERS).collect()));
         }
-        let message = rest.as_str().trim();
-        let mut finding = Finding::new(name.as_str());
-        finding.severity = Some("violation".to_owned());
-        finding.message = (!message.is_empty()).then(|| message.to_owned());
-        finding.trace_ids = trace_ids_of(message);
-        findings.push(finding);
+    }
+    // Text after the last line break is a line that the output did not end.
+    let (number, line) = &last;
+    if breaks_off(line) {
+        return Err(EvidenceError::adapter(
+            "audit-script",
+            format!("line {number} breaks off inside its verdict ({line:?}) — the output was cut"),
+        ));
     }
     if evaluated == 0 {
         return Err(EvidenceError::adapter(
@@ -108,8 +194,34 @@ pub fn parse_audit_script(raw: &str) -> Result<FindingResult, EvidenceError> {
         evaluated: None,
         ruleset: None,
         rules_evaluated: Some(evaluated),
+        unrepresented: first_other.map(|(number, line)| {
+            vec![UnrepresentedResult {
+                symbol: "audit-script".to_owned(),
+                state: "text".to_owned(),
+                reason: if other == 1 {
+                    format!("1 line states no result: line {number}: {line:?}")
+                } else {
+                    format!("{other} lines state no result; the first is line {number}: {line:?}")
+                },
+            }]
+        }),
         security_test: None,
     })
+}
+
+/// The text after the verdict that follows the name ending at `name_end`.
+fn reason_of(line: &str, name_end: usize) -> &str {
+    let verdict = line
+        .get(name_end..)
+        .unwrap_or_default()
+        .trim_start_matches(':')
+        .trim_start();
+    let rest = verdict.trim_start_matches(|character: char| character.is_ascii_alphabetic());
+    SEPARATOR
+        .find(rest)
+        .and_then(|separator| rest.get(separator.end()..))
+        .unwrap_or(rest)
+        .trim()
 }
 
 #[cfg(test)]

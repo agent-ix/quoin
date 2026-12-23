@@ -15,6 +15,7 @@
 //! **The scenario id IS the symbol.** `TC-EV-054` is what the matrix row names
 //! and what the report keys on, so no mapping is needed and none is invented.
 
+use ix_trace_rs::implements;
 use serde_json::Value;
 
 use super::AdapterResult;
@@ -25,8 +26,9 @@ use crate::types::{Outcome, RunEntry};
 ///
 /// # Errors
 ///
-/// Refuses input that is not JSON, a document with no `results` array, and a
-/// report in which no result carried a string `id`.
+/// Refuses input that is not JSON, a document with no `results` array or an
+/// empty one, and a result without an `id`.
+#[implements("FR-033-AC-18")]
 pub fn parse_agent_eval(raw: &str) -> Result<AdapterResult, EvidenceError> {
     let report: Value = serde_json::from_str(raw)
         .map_err(|error| EvidenceError::adapter("agent-eval", format!("not JSON: {error}")))?;
@@ -41,13 +43,17 @@ pub fn parse_agent_eval(raw: &str) -> Result<AdapterResult, EvidenceError> {
         })?;
 
     let mut entries: Vec<RunEntry> = Vec::new();
-    for result in results {
-        let Some(id) = result.get("id").and_then(Value::as_str) else {
-            continue;
-        };
-        if id.is_empty() {
-            continue;
-        }
+    for (index, result) in results.iter().enumerate() {
+        let id = result
+            .get("id")
+            .and_then(Value::as_str)
+            .filter(|id| !id.is_empty())
+            .ok_or_else(|| {
+                EvidenceError::adapter(
+                    "agent-eval",
+                    format!("result {} has no `id`", index.saturating_add(1)),
+                )
+            })?;
         let mut entry = RunEntry::new(
             id,
             // `ok` is the suite's own verdict over `repeats` runs — a scenario

@@ -69,8 +69,13 @@ pub use tool_identity::is_canonical_semver;
 
 use crate::types::RunEntry;
 
-/// A result the producer reported that quoin's run-entry vocabulary cannot
-/// carry.
+/// The rule id of a finding whose row names no rule. The row is kept, because a
+/// scan without it would read as clean (FR-034-AC-4).
+pub(crate) const UNCLASSIFIED: &str = "unclassified";
+
+/// Something the producer reported that the record cannot carry: a result with
+/// no run-entry outcome, or text of a scan report that states no result. It is
+/// named to the user and not stored.
 ///
 /// [`crate::types::Outcome`] is `pass | fail | skip | error`. A producer that
 /// reports "the external tool does not support this case" is saying none of
@@ -83,7 +88,7 @@ pub struct UnrepresentedResult {
     pub symbol: String,
     /// The producer's own state name, verbatim.
     pub state: String,
-    /// Why no run-entry outcome carries it.
+    /// Why the record does not carry it.
     pub reason: String,
 }
 
@@ -147,6 +152,9 @@ pub struct FindingResult {
     /// The symbols of the components the scan evaluated, set by an adapter whose
     /// tool evaluates a stated inventory (FR-034-AC-27). `None` claims nothing.
     pub evaluated: Option<Vec<String>>,
+    /// What the report says beside its results. `None` when it says nothing
+    /// more, never `Some(vec![])`, as in [`AdapterResult::unrepresented`].
+    pub unrepresented: Option<Vec<UnrepresentedResult>>,
     /// Typed penetration-test or fuzzing campaign context.
     pub security_test: Option<crate::types::SecurityTestEvidence>,
 }

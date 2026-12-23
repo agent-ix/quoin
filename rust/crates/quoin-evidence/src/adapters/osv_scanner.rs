@@ -10,7 +10,7 @@ use std::path::{Component, Path};
 use ix_trace_rs::implements;
 use serde_json::Value;
 
-use super::FindingResult;
+use super::{FindingResult, UNCLASSIFIED};
 use crate::error::EvidenceError;
 use crate::purl::PurlIdentity;
 use crate::types::Finding;
@@ -43,6 +43,12 @@ pub struct AdvisoryReportArtifact {
 /// without exactly one `advisory-report` artifact under the capability root.
 #[implements("FR-149-AC-15")]
 pub fn osv_advisory_artifact(result: &str) -> Result<AdvisoryReportArtifact, EvidenceError> {
+    completed_run(result).map(|(artifact, _)| artifact)
+}
+
+/// The report artifact of a completed run, and whether its exit status says
+/// that the scanner found something.
+fn completed_run(result: &str) -> Result<(AdvisoryReportArtifact, bool), EvidenceError> {
     let result: Value = serde_json::from_str(result)
         .map_err(|error| refuse(format!("producer result is not JSON: {error}")))?;
     let text = |pointer: &str| result.pointer(pointer).and_then(Value::as_str);
@@ -93,10 +99,11 @@ pub fn osv_advisory_artifact(result: &str) -> Result<AdvisoryReportArtifact, Evi
         .get("byteLength")
         .and_then(Value::as_u64)
         .ok_or_else(|| refuse("the report artifact states no byte length"))?;
-    Ok(AdvisoryReportArtifact {
+    let artifact = AdvisoryReportArtifact {
         path: path.to_owned(),
         byte_length,
-    })
+    };
+    Ok((artifact, exit == Some(1)))
 }
 
 /// Parse the OSV-Scanner JSON report of a producer run into one finding per
@@ -114,13 +121,20 @@ pub fn osv_advisory_artifact(result: &str) -> Result<AdvisoryReportArtifact, Evi
 /// Refuses what [`osv_advisory_artifact`] refuses, a missing report or one
 /// whose byte length is not the artifact's, malformed JSON, missing or empty
 /// result/package collections, a package entry without a valid identity, a
-/// non-array `vulnerabilities`, and vulnerabilities without ids.
-#[implements("FR-149", "FR-149-AC-2", "FR-149-AC-14", "FR-149-AC-15")]
+/// non-array `vulnerabilities`, vulnerabilities without ids, and a report that
+/// lists nothing although the run ended with status 1.
+#[implements(
+    "FR-034-AC-32",
+    "FR-149",
+    "FR-149-AC-2",
+    "FR-149-AC-14",
+    "FR-149-AC-15"
+)]
 pub fn parse_osv_scanner(
     result: &str,
     report: Option<&str>,
 ) -> Result<FindingResult, EvidenceError> {
-    let artifact = osv_advisory_artifact(result)?;
+    let (artifact, found) = completed_run(result)?;
     let raw = report.ok_or_else(|| {
         refuse(
             "usage: --capability-root <dir> is required (the producer request's capabilityRoot, \
@@ -210,7 +224,28 @@ pub fn parse_osv_scanner(
                     .or_else(|| Some(id.to_owned()));
                 findings.push(finding);
             }
+            for violation in item
+                .get("license_violations")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+            {
+                let mut finding = Finding::new(UNCLASSIFIED);
+                finding.path = Some(path.clone());
+                finding.severity = Some("license_violation".to_owned());
+                finding.message = Some(
+                    violation
+                        .as_str()
+                        .map_or_else(|| violation.to_string(), ToOwned::to_owned),
+                );
+                findings.push(finding);
+            }
         }
+    }
+    if found && findings.is_empty() {
+        return Err(refuse(
+            "the run ended with status 1, which says that it found something, but the report lists nothing",
+        ));
     }
 
     Ok(FindingResult {
@@ -219,6 +254,7 @@ pub fn parse_osv_scanner(
         evaluated: None,
         ruleset: None,
         rules_evaluated: None,
+        unrepresented: None,
         security_test: None,
     })
 }

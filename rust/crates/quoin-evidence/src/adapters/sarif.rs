@@ -15,97 +15,94 @@
 //! of whether anything was reported.
 
 use ix_trace_rs::implements;
-use serde_json::Value;
+use serde_json::{Map, Value};
 
-use super::FindingResult;
+use super::{FindingResult, UNCLASSIFIED, UnrepresentedResult};
 use crate::error::EvidenceError;
 use crate::types::Finding;
 
 /// Parse a SARIF 2.1.0 log.
 ///
+/// Every result becomes a finding. A run that says that it failed, or that its
+/// results are elsewhere, is refused: a stored scan discharges its criterion
+/// whatever it found.
+///
 /// # Errors
 ///
-/// Refuses input that is not JSON, a log with no `runs` array, and a log whose
-/// `runs` array is empty.
-#[implements("FR-034-AC-3")]
+/// Refuses input that is not JSON, a log with no `runs` array or an empty one,
+/// a run without a `results` array, a run that states a failure or names
+/// external results, and a result whose shape cannot be read.
+#[implements("FR-034-AC-3", "FR-034-AC-28", "FR-034-AC-30", "FR-034-AC-33")]
 pub fn parse_sarif(raw: &str) -> Result<FindingResult, EvidenceError> {
     let log = quoin_store::parse_external(raw.as_bytes())
-        .map_err(|error| EvidenceError::adapter("sarif", format!("input is not JSON: {error}")))?;
-    let runs = log.get("runs").and_then(Value::as_array).ok_or_else(|| {
-        EvidenceError::adapter("sarif", "no `runs` array — expected a SARIF 2.1.0 log")
-    })?;
+        .map_err(|error| refuse_sarif(format!("input is not JSON: {error}")))?;
+    let runs = log
+        .get("runs")
+        .and_then(Value::as_array)
+        .ok_or_else(|| refuse_sarif("no `runs` array — expected a SARIF 2.1.0 log"))?;
     if runs.is_empty() {
         // Not the same as a run with no results. A log carrying no run at all
         // is a file that proves nothing executed, and recording it would
         // manufacture exactly the evidence this record type exists to
         // distinguish.
-        return Err(EvidenceError::adapter(
-            "sarif",
+        return Err(refuse_sarif(
             "`runs` is empty — a log with no run proves no scan executed",
+        ));
+    }
+    if list(&log, "inlineExternalProperties")
+        .iter()
+        .any(|part| !list(part, "results").is_empty() || !list(part, "invocations").is_empty())
+    {
+        return Err(refuse_sarif(
+            "`inlineExternalProperties` holds results or invocations outside `runs`, which quoin does not read; write the log with them in its runs",
         ));
     }
 
     let mut findings: Vec<Finding> = Vec::new();
+    let mut unrepresented: Vec<UnrepresentedResult> = Vec::new();
     let mut tools: Vec<String> = Vec::new();
-    // `None` until some driver declares a `rules` array. The distinction
+    // `None` until some tool component declares a `rules` array. The distinction
     // between "the tool reported ZERO rules" and "the tool reported NO count"
     // is the one FR-034 turns on: the first is a vacuous scan, the second is a
     // question that cannot be asked. Defaulting to 0 and omitting it when 0
     // erased exactly that difference.
     let mut rules_evaluated: Option<u64> = None;
-    for run in runs {
-        let driver = run.get("tool").and_then(|tool| tool.get("driver"));
-        if let Some(driver) = driver {
-            if let Some(name) = driver.get("name").and_then(Value::as_str)
-                && !name.is_empty()
-            {
-                tools.push(match driver.get("version").and_then(Value::as_str) {
-                    Some(version) => format!("{name} {version}"),
-                    None => name.to_owned(),
-                });
+    for (index, run) in runs.iter().enumerate() {
+        let label = format!("run {}", index.saturating_add(1));
+        let tool = run.get("tool");
+        let driver = tool.and_then(|tool| tool.get("driver"));
+        let extensions = tool.map_or_default(|tool| list(tool, "extensions"));
+        let name = driver.and_then(|driver| text(driver, "name")).map(|name| {
+            match driver.and_then(|driver| driver.get("version")?.as_str()) {
+                Some(version) => format!("{name} {version}"),
+                None => name.to_owned(),
             }
-            if let Some(rules) = driver.get("rules").and_then(Value::as_array) {
-                let count = u64::try_from(rules.len()).unwrap_or(u64::MAX);
-                rules_evaluated = Some(rules_evaluated.unwrap_or(0).saturating_add(count));
-            }
-        }
-        for result in run
-            .get("results")
-            .and_then(Value::as_array)
-            .map_or_default(Vec::as_slice)
+        });
+        refuse_unfinished(&label, run)?;
+        unrepresented.extend(
+            notifications(run).map(|(level, message)| UnrepresentedResult {
+                symbol: name.clone().unwrap_or_else(|| label.clone()),
+                state: level.to_owned(),
+                reason: message,
+            }),
+        );
+        tools.extend(name);
+        for rules in driver
+            .into_iter()
+            .chain(extensions)
+            .filter_map(|component| component.get("rules")?.as_array())
         {
-            let rule_id = result
-                .get("ruleId")
-                .and_then(Value::as_str)
-                .or_else(|| result.get("rule").and_then(|rule| rule.get("id")?.as_str()));
-            let Some(rule_id) = rule_id.filter(|id| !id.is_empty()) else {
-                continue;
-            };
-            let location = result
-                .get("locations")
-                .and_then(Value::as_array)
-                .and_then(|locations| locations.first())
-                .and_then(|location| location.get("physicalLocation"));
-            let mut finding = Finding::new(rule_id);
-            finding.severity = result
-                .get("level")
-                .and_then(Value::as_str)
-                .map(ToOwned::to_owned);
-            finding.message = result
-                .get("message")
-                .and_then(|message| message.get("text"))
-                .and_then(Value::as_str)
-                .map(ToOwned::to_owned);
-            finding.path = location
-                .and_then(|location| location.get("artifactLocation"))
-                .and_then(|artifact| artifact.get("uri"))
-                .and_then(Value::as_str)
-                .map(ToOwned::to_owned);
-            finding.line = location
-                .and_then(|location| location.get("region"))
-                .and_then(|region| region.get("startLine"))
-                .and_then(Value::as_u64);
-            findings.push(finding);
+            let count = u64::try_from(rules.len()).unwrap_or(u64::MAX);
+            rules_evaluated = Some(rules_evaluated.unwrap_or(0).saturating_add(count));
+        }
+        let results = run.get("results").and_then(Value::as_array).ok_or_else(|| {
+            refuse_sarif(format!(
+                "{label} has no `results` array — a scan that ran and found nothing states an empty one"
+            ))
+        })?;
+        for (index, result) in results.iter().enumerate() {
+            let label = format!("{label}, result {}", index.saturating_add(1));
+            findings.push(sarif_finding(&label, result, driver, extensions)?);
         }
     }
 
@@ -115,8 +112,220 @@ pub fn parse_sarif(raw: &str) -> Result<FindingResult, EvidenceError> {
         evaluated: None,
         ruleset: None,
         rules_evaluated,
+        unrepresented: (!unrepresented.is_empty()).then_some(unrepresented),
         security_test: None,
     })
+}
+
+fn refuse_sarif(message: impl Into<String>) -> EvidenceError {
+    EvidenceError::adapter("sarif", message)
+}
+
+/// The array member `name`, empty where it is absent.
+fn list<'a>(value: &'a Value, name: &str) -> &'a [Value] {
+    value
+        .get(name)
+        .and_then(Value::as_array)
+        .map_or_default(Vec::as_slice)
+}
+
+/// The text member `name`, where it is stated and not empty.
+fn text<'a>(value: &'a Value, name: &str) -> Option<&'a str> {
+    value
+        .get(name)
+        .and_then(Value::as_str)
+        .filter(|text| !text.is_empty())
+}
+
+/// Refuse a run that states that it failed or that its results are in another
+/// file, with the words of the report.
+fn refuse_unfinished(label: &str, run: &Value) -> Result<(), EvidenceError> {
+    for invocation in list(run, "invocations") {
+        match invocation.get("executionSuccessful") {
+            None | Some(Value::Null | Value::Bool(true)) => {}
+            Some(stated) => {
+                let mut said = vec![format!("executionSuccessful {stated}")];
+                if let Some(code) = invocation.get("exitCode").filter(|code| !code.is_null()) {
+                    said.push(format!("exitCode {code}"));
+                }
+                said.extend(
+                    [
+                        "exitCodeDescription",
+                        "exitSignalName",
+                        "processStartFailureMessage",
+                    ]
+                    .into_iter()
+                    .filter_map(|name| text(invocation, name))
+                    .map(ToOwned::to_owned),
+                );
+                said.extend(
+                    stated_in(invocation).map(|(level, message)| format!("{level}: {message}")),
+                );
+                return Err(refuse_sarif(format!(
+                    "{label} says that the scan did not succeed ({}); a failed scan proves nothing about what it did not reach",
+                    said.join("; ")
+                )));
+            }
+        }
+    }
+    let external = run.get("externalPropertyFileReferences");
+    for member in ["results", "invocations"] {
+        let files = external.map_or_default(|external| list(external, member));
+        if !files.is_empty() {
+            let named: Vec<&str> = files
+                .iter()
+                .filter_map(|file| text(file.get("location")?, "uri"))
+                .collect();
+            return Err(refuse_sarif(format!(
+                "{label} keeps its {member} in another file ({}), which quoin does not read; write the log with them inline",
+                named.join(", ")
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// The error and warning notifications of a run: level and text.
+fn notifications(run: &Value) -> impl Iterator<Item = (&str, String)> {
+    list(run, "invocations").iter().flat_map(stated_in)
+}
+
+/// The error and warning notifications of one invocation. `warning` is the
+/// level of a notification that states none.
+fn stated_in(invocation: &Value) -> impl Iterator<Item = (&str, String)> {
+    [
+        "toolExecutionNotifications",
+        "toolConfigurationNotifications",
+    ]
+    .into_iter()
+    .flat_map(|member| list(invocation, member))
+    .map(|notification| {
+        let message = notification.get("message");
+        let said = ["text", "markdown", "id"]
+            .into_iter()
+            .find_map(|name| text(message?, name))
+            .or_else(|| text(notification.get("exception")?, "message"))
+            .or_else(|| text(notification.get("descriptor")?, "id"))
+            .unwrap_or("no text");
+        (
+            text(notification, "level").unwrap_or("warning"),
+            said.to_owned(),
+        )
+    })
+    .filter(|(level, _)| !matches!(*level, "note" | "none"))
+}
+
+/// One SARIF result as a finding.
+#[implements("FR-034-AC-4")]
+fn sarif_finding(
+    label: &str,
+    result: &Value,
+    driver: Option<&Value>,
+    extensions: &[Value],
+) -> Result<Finding, EvidenceError> {
+    let object = result
+        .as_object()
+        .ok_or_else(|| refuse_sarif(format!("{label} is not an object")))?;
+    let rule_id = rule_id(label, object, driver, extensions)?;
+    let location = result
+        .get("locations")
+        .and_then(Value::as_array)
+        .and_then(|locations| locations.first())
+        .and_then(|location| location.get("physicalLocation"));
+    let mut finding = Finding::new(rule_id.unwrap_or(UNCLASSIFIED));
+    finding.severity = result
+        .get("level")
+        .and_then(Value::as_str)
+        .map(ToOwned::to_owned);
+    finding.message = result
+        .get("message")
+        .and_then(|message| message.get("text"))
+        .and_then(Value::as_str)
+        .map(ToOwned::to_owned);
+    finding.path = location
+        .and_then(|location| location.get("artifactLocation"))
+        .and_then(|artifact| artifact.get("uri"))
+        .and_then(Value::as_str)
+        .map(ToOwned::to_owned);
+    finding.line = location
+        .and_then(|location| location.get("region"))
+        .and_then(|region| region.get("startLine"))
+        .and_then(Value::as_u64);
+    Ok(finding)
+}
+
+/// The id of the rule a result names, by id or by its place in the rules of a
+/// tool component. `None` when it names none that the log declares.
+fn rule_id<'a>(
+    label: &str,
+    result: &'a Map<String, Value>,
+    driver: Option<&'a Value>,
+    extensions: &'a [Value],
+) -> Result<Option<&'a str>, EvidenceError> {
+    let wrong = |member: &str| refuse_sarif(format!("{label} has a `{member}` of the wrong type"));
+    let stated = |object: &'a Map<String, Value>, member: &str| {
+        object.get(member).filter(|value| !value.is_null())
+    };
+    let id = |object: &'a Map<String, Value>, member: &str, name: &str| {
+        stated(object, member)
+            .map(|value| value.as_str().ok_or_else(|| wrong(name)))
+            .transpose()
+            .map(|id| id.filter(|id| !id.is_empty()))
+    };
+    let index = |object: &'a Map<String, Value>, member: &str, name: &str| {
+        stated(object, member)
+            .map(|value| value.as_i64().ok_or_else(|| wrong(name)))
+            .transpose()
+            // `-1` is the default of the format for "no index".
+            .map(|index| index.and_then(|index| usize::try_from(index).ok()))
+    };
+    let rule = stated(result, "rule")
+        .map(|rule| rule.as_object().ok_or_else(|| wrong("rule")))
+        .transpose()?;
+    let nested = rule.map(|rule| id(rule, "id", "rule.id")).transpose()?;
+    if let Some(id) = id(result, "ruleId", "ruleId")?.or(nested.flatten()) {
+        return Ok(Some(id));
+    }
+    let nested = rule
+        .map(|rule| index(rule, "index", "rule.index"))
+        .transpose()?;
+    let Some(place) = index(result, "ruleIndex", "ruleIndex")?.or(nested.flatten()) else {
+        return Ok(None);
+    };
+    let component = match rule.and_then(|rule| stated(rule, "toolComponent")) {
+        None => driver,
+        Some(reference) => component_named(reference, driver, extensions),
+    };
+    Ok(component
+        .and_then(|component| list(component, "rules").get(place))
+        .and_then(|rule| text(rule, "id")))
+}
+
+/// The tool component that a `toolComponent` reference names: an extension by
+/// index, or any component by guid or name.
+fn component_named<'a>(
+    reference: &Value,
+    driver: Option<&'a Value>,
+    extensions: &'a [Value],
+) -> Option<&'a Value> {
+    if let Some(index) = reference
+        .get("index")
+        .and_then(Value::as_u64)
+        .and_then(|index| usize::try_from(index).ok())
+    {
+        return extensions.get(index);
+    }
+    let Some((member, wanted)) = ["guid", "name"]
+        .into_iter()
+        .find_map(|member| Some((member, text(reference, member)?)))
+    else {
+        // A reference that names nothing means the driver.
+        return driver;
+    };
+    driver
+        .into_iter()
+        .chain(extensions)
+        .find(|component| text(component, member) == Some(wanted))
 }
 
 /// Parse `cargo audit --json` output.
@@ -129,59 +338,36 @@ pub fn parse_sarif(raw: &str) -> Result<FindingResult, EvidenceError> {
 ///
 /// # Errors
 ///
-/// Refuses input that is not JSON and input with no `vulnerabilities` object.
-#[implements("FR-034-AC-6", "FR-034-AC-20")]
+/// Refuses input that is not JSON, input with no `vulnerabilities` object or no
+/// `list` in it, a report that states more vulnerabilities than it lists, and
+/// an entry that is not an object.
+#[implements("FR-034-AC-6", "FR-034-AC-8", "FR-034-AC-20", "FR-034-AC-29")]
 pub fn parse_cargo_audit(raw: &str) -> Result<FindingResult, EvidenceError> {
-    let report = quoin_store::parse_external(raw.as_bytes()).map_err(|error| {
-        EvidenceError::adapter("cargo-audit", format!("input is not JSON: {error}"))
-    })?;
+    let report = quoin_store::parse_external(raw.as_bytes())
+        .map_err(|error| refuse_audit(format!("input is not JSON: {error}")))?;
     let vulnerabilities = report.get("vulnerabilities").ok_or_else(|| {
-        EvidenceError::adapter(
-            "cargo-audit",
-            "no `vulnerabilities` object — expected `cargo audit --json` output",
-        )
+        refuse_audit("no `vulnerabilities` object — expected `cargo audit --json` output")
     })?;
-
-    let mut findings: Vec<Finding> = Vec::new();
-    let mut push = |entry: &Value, severity: &str| {
-        let Some(id) = entry
-            .get("advisory")
-            .and_then(|advisory| advisory.get("id"))
-            .and_then(Value::as_str)
-            .filter(|id| !id.is_empty())
-        else {
-            return;
-        };
-        let mut finding = Finding::new(id);
-        finding.severity = Some(severity.to_owned());
-        finding.message = entry
-            .get("advisory")
-            .and_then(|advisory| advisory.get("title"))
-            .and_then(Value::as_str)
-            .map(ToOwned::to_owned);
-        finding.path = entry
-            .get("package")
-            .and_then(|package| package.get("name"))
-            .and_then(Value::as_str)
-            .map(|name| {
-                match entry
-                    .get("package")
-                    .and_then(|package| package.get("version"))
-                    .and_then(Value::as_str)
-                {
-                    Some(version) => format!("{name}@{version}"),
-                    None => name.to_owned(),
-                }
-            });
-        findings.push(finding);
-    };
-
-    for entry in vulnerabilities
+    let listed = vulnerabilities
         .get("list")
         .and_then(Value::as_array)
-        .map_or_default(Vec::as_slice)
-    {
-        push(entry, "vulnerability");
+        .ok_or_else(|| refuse_audit("`vulnerabilities` has no `list` array"))?;
+    let count = vulnerabilities.get("count").and_then(Value::as_u64);
+    let held = u64::try_from(listed.len()).unwrap_or(u64::MAX);
+    if let Some(count) = count.filter(|count| *count > held) {
+        return Err(refuse_audit(format!(
+            "`vulnerabilities` counts {count} but lists {held} — the report is not complete"
+        )));
+    }
+    if listed.is_empty() && vulnerabilities.get("found") == Some(&Value::Bool(true)) {
+        return Err(refuse_audit(
+            "`vulnerabilities` says found: true but lists none — the report is not complete",
+        ));
+    }
+
+    let mut findings: Vec<Finding> = Vec::new();
+    for entry in listed {
+        findings.push(audit_finding(entry, "vulnerability")?);
     }
     // Warnings keep their own kind (`unsound`, `unmaintained`, `yanked`) as the
     // severity string. Flattening them to one word would discard the
@@ -201,15 +387,21 @@ pub fn parse_cargo_audit(raw: &str) -> Result<FindingResult, EvidenceError> {
     // value. Without this the record's `findings` array would be re-ordered for
     // any report whose warning kinds are not already in byte order, which
     // NFR-025 forbids.
-    if let Some(warnings) = report.get("warnings").and_then(Value::as_object) {
-        for kind in warning_kind_order(raw, warnings) {
-            let Some(entries) = warnings.get(&kind) else {
-                continue;
-            };
-            for entry in entries.as_array().map_or_default(Vec::as_slice) {
-                push(entry, &kind);
+    match report.get("warnings") {
+        None | Some(Value::Null) => {}
+        Some(Value::Array(warnings)) if warnings.is_empty() => {}
+        Some(Value::Object(warnings)) => {
+            for kind in warning_kind_order(raw, warnings) {
+                let entries = warnings
+                    .get(&kind)
+                    .and_then(Value::as_array)
+                    .ok_or_else(|| refuse_audit(format!("the {kind} `warnings` are not a list")))?;
+                for entry in entries {
+                    findings.push(audit_finding(entry, &kind)?);
+                }
             }
         }
+        Some(_) => return Err(refuse_audit("`warnings` is not an object")),
     }
 
     Ok(FindingResult {
@@ -221,8 +413,42 @@ pub fn parse_cargo_audit(raw: &str) -> Result<FindingResult, EvidenceError> {
             .get("database")
             .and_then(|database| database.get("advisory-count"))
             .and_then(Value::as_u64),
+        unrepresented: None,
         security_test: None,
     })
+}
+
+fn refuse_audit(message: impl Into<String>) -> EvidenceError {
+    EvidenceError::adapter("cargo-audit", message)
+}
+
+/// One `vulnerabilities` or `warnings` entry as a finding. A `yanked` warning
+/// has no advisory, so it is kept as [`UNCLASSIFIED`] with its kind.
+fn audit_finding(entry: &Value, severity: &str) -> Result<Finding, EvidenceError> {
+    if !entry.is_object() {
+        return Err(refuse_audit(format!(
+            "a {severity} entry is not an object: {entry}"
+        )));
+    }
+    let advisory = entry.get("advisory");
+    let mut finding = Finding::new(
+        advisory
+            .and_then(|advisory| text(advisory, "id"))
+            .unwrap_or(UNCLASSIFIED),
+    );
+    finding.severity = Some(severity.to_owned());
+    finding.message = advisory
+        .and_then(|advisory| advisory.get("title"))
+        .and_then(Value::as_str)
+        .map(ToOwned::to_owned);
+    finding.path = entry.get("package").and_then(|package| {
+        let name = package.get("name")?.as_str()?;
+        Some(match package.get("version").and_then(Value::as_str) {
+            Some(version) => format!("{name}@{version}"),
+            None => name.to_owned(),
+        })
+    });
+    Ok(finding)
 }
 
 /// The `warnings` member names in the order the document declares them.

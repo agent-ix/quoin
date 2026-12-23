@@ -175,6 +175,7 @@ pub(super) fn parsed_results(
             .run_with_artifact(text, policy, artifact)
             .map_err(|e| map_error(&e, op))?;
         return Ok(ParseResultsPayload::Finding {
+            unrepresented: result.unrepresented.as_deref().map(unrepresented_views),
             findings: result.findings,
             tool: result.tool,
             ruleset: result.ruleset,

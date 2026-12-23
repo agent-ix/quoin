@@ -271,6 +271,7 @@ fn evaluate(components: &[SbomComponent], policy: &Policy) -> FindingResult {
         ruleset: Some(ruleset(policy)),
         rules_evaluated: Some(u64::try_from(components.len()).unwrap_or(u64::MAX)),
         evaluated: Some(components.iter().map(|c| c.symbol.clone()).collect()),
+        unrepresented: None,
         security_test: None,
     }
 }

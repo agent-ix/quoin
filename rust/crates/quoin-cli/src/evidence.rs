@@ -256,20 +256,17 @@ fn record_run(arguments: &ArgMatches) -> Result<Response, String> {
             return serde_json::to_string_pretty(payload).map_err(|error| error.to_string());
         }
         match payload.get("kind").and_then(serde_json::Value::as_str) {
-            Some("scan") => Ok(format!(
-                "recorded scan {} → {}",
-                required(arguments, "suite")?,
-                payload
-                    .get("scan_path")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or("")
-            )),
-            Some("run") => {
+            Some(kind @ ("scan" | "run")) => {
+                let (what, path) = if kind == "scan" {
+                    ("recorded scan", "scan_path")
+                } else {
+                    ("recorded", "run_path")
+                };
                 let recorded = format!(
-                    "recorded {} → {}",
+                    "{what} {} → {}",
                     required(arguments, "suite")?,
                     payload
-                        .get("run_path")
+                        .get(path)
                         .and_then(serde_json::Value::as_str)
                         .unwrap_or("")
                 );

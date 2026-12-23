@@ -362,6 +362,7 @@ fn a_failure_without_a_name_is_kept_as_unclassified_with_its_line() {
         ("deps: OK\nlayering: FAIL - x\n2 checks, 1 FAILED\n", 1),
         ("deps: OK\nlayering: FAIL - x\n3 checks, 2 FAILED\n", 2),
         ("deps: OK - 0 FAILED\n", 0),
+        ("deps: OK\nNO ERRORS\nErrors: 0\nFAILURES: 0\n", 0),
         (
             "Compiling thiserror v2.0.0\nhandling of error values\ndeps: OK\n",
             0,

@@ -145,7 +145,7 @@ The cargo-audit adapter is verified against output captured with `cargo audit --
 | FR-034-AC-29 | A cargo-audit report is refused when `vulnerabilities` states more than its `list` holds, by `found` or by `count`, when `list` is absent, and when a `warnings` kind holds no list. | Test |
 | FR-034-AC-30 | An error or warning notification of a SARIF run that succeeded is named in `unrepresented` with its level and text, in the human answer and in `--json`, and the scan is recorded. | Test |
 | FR-034-AC-31 | A cargo-deny diagnostic without `fields`, and a summary whose error or warning count cannot be read, are refused; a line of another type is named in `unrepresented`. | Test |
-| FR-034-AC-32 | An OSV-Scanner run that ended with status 1, which says that it found something, is refused when its report lists no vulnerability. | Test |
+| FR-034-AC-32 | An OSV-Scanner run that ended with status 1, which says that it found something, is refused when its report lists nothing. A licence violation in the report is a finding `unclassified` at its package. | Test |
 | FR-034-AC-33 | `rulesEvaluated` of a SARIF run counts the rules that the extensions declare as well as those of the driver. | Test |
 
 ### An optional list of what the scan evaluated

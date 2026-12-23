@@ -291,6 +291,7 @@ fn record_scan(
             vacuous,
             rules_evaluated: result.rules_evaluated,
             security_test: result.security_test.clone(),
+            unrepresented: result.unrepresented.as_deref().map(unrepresented_views),
         })
     })
 }

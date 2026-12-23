@@ -49,26 +49,43 @@ struct MutantFunction {
     function_name: Option<String>,
 }
 
+/// `"Baseline"` (a string) or `{ "Mutant": … }` (an object).
 #[derive(Deserialize)]
-struct Scenario {
-    #[serde(rename = "Mutant")]
-    mutant: Option<MutantScenario>,
+enum Scenario {
+    Baseline,
+    Mutant(MutantScenario),
 }
 
 #[derive(Deserialize)]
 struct MutantOutcome {
-    /// `"Baseline"` (a string) or `{ "Mutant": … }` (an object). A string is
-    /// neither deserialized nor refused — the retained reader skips anything
-    /// that is not an object, so this is `Option` and `None` means skip.
-    scenario: Option<Scenario>,
-    summary: Option<String>,
+    scenario: Scenario,
+    summary: String,
 }
 
 #[derive(Deserialize)]
 struct Report {
     outcomes: Option<Vec<serde_json::Value>>,
+    caught: Option<u64>,
+    missed: Option<u64>,
+    timeout: Option<u64>,
+    /// `null` until the run ends. A version that states no such member says
+    /// nothing about its end.
+    #[serde(default, deserialize_with = "stated")]
+    end_time: Option<serde_json::Value>,
 }
 
+/// A member that is present, `null` included.
+fn stated<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<serde_json::Value>, D::Error> {
+    serde_json::Value::deserialize(deserializer).map(Some)
+}
+
+fn refuse(message: impl Into<String>) -> EvidenceError {
+    EvidenceError::adapter("cargo-mutants", message)
+}
+
+/// `<file>::<function>`, or the file alone for a mutant outside any function.
 fn symbol_of(mutant: &MutantScenario) -> Option<String> {
     let file = mutant.file.as_deref().unwrap_or("").trim();
     let function = mutant
@@ -77,8 +94,11 @@ fn symbol_of(mutant: &MutantScenario) -> Option<String> {
         .and_then(|f| f.function_name.as_deref())
         .unwrap_or("")
         .trim();
-    if file.is_empty() || function.is_empty() {
+    if file.is_empty() {
         return None;
+    }
+    if function.is_empty() {
+        return Some(file.to_owned());
     }
     Some(format!("{file}::{function}"))
 }
@@ -119,13 +139,20 @@ fn survivor_of(mutant: &MutantScenario, summary: &str) -> Survivor {
 ///
 /// # Errors
 ///
-/// Refuses input that is not JSON, input with no `outcomes` array, and a report
-/// in which no viable mutant was run.
-#[implements("FR-033-AC-8", "FR-033-AC-10")]
+/// Refuses input that is not JSON, input with no `outcomes` array, a run that
+/// did not end or whose baseline did not succeed, an outcome that cannot be
+/// read, a report that counts more mutants than its outcomes list, and one in
+/// which no viable mutant was run.
+#[implements("FR-033-AC-8", "FR-033-AC-10", "FR-033-AC-18")]
 pub fn parse_cargo_mutants(raw: &str) -> Result<AdapterResult, EvidenceError> {
     let report: Report = serde_json::from_str(raw).map_err(|error| {
         EvidenceError::adapter("cargo-mutants", format!("input is not JSON: {error}"))
     })?;
+    if report.end_time == Some(serde_json::Value::Null) {
+        return Err(refuse(
+            "`end_time` is null — the run did not end, so mutants are missing",
+        ));
+    }
     let outcomes = report.outcomes.ok_or_else(|| {
         EvidenceError::adapter(
             "cargo-mutants",
@@ -140,31 +167,55 @@ pub fn parse_cargo_mutants(raw: &str) -> Result<AdapterResult, EvidenceError> {
     let mut caught: BTreeMap<String, u64> = BTreeMap::new();
     let mut missed: BTreeMap<String, u64> = BTreeMap::new();
     let mut survivors: BTreeMap<String, Vec<Survivor>> = BTreeMap::new();
-    for mut value in outcomes {
-        // An outcome of another shape is skipped, so a span line `-0` must not
-        // make a missed mutant look like one.
+    let mut timeouts: u64 = 0;
+    for (index, mut value) in outcomes.into_iter().enumerate() {
+        let number = index.saturating_add(1);
         quoin_store::drop_zero_sign(&mut value);
-        let Ok(outcome) = serde_json::from_value::<MutantOutcome>(value) else {
-            continue;
+        let outcome: MutantOutcome = serde_json::from_value(value)
+            .map_err(|error| refuse(format!("outcome {number} cannot be read: {error}")))?;
+        let summary = outcome.summary.as_str();
+        let mutant = match outcome.scenario {
+            Scenario::Baseline if summary == "Success" => continue,
+            Scenario::Baseline => {
+                return Err(refuse(format!(
+                    "the baseline ended with {summary} — the tests fail without a mutant, so no result says anything"
+                )));
+            }
+            Scenario::Mutant(mutant) => mutant,
         };
-        let Some(mutant) = outcome.scenario.and_then(|s| s.mutant) else {
-            continue;
-        };
-        let Some(symbol) = symbol_of(&mutant) else {
-            continue;
-        };
-        match outcome.summary.as_deref() {
-            Some("CaughtMutant") => *caught.entry(symbol).or_default() += 1,
+        let symbol =
+            symbol_of(&mutant).ok_or_else(|| refuse(format!("outcome {number} names no file")))?;
+        match summary {
+            "CaughtMutant" => *caught.entry(symbol).or_default() += 1,
             // A `Timeout` is a mutant the suite did not kill. Counting it as
             // caught would report a gap as coverage.
-            Some(summary @ ("MissedMutant" | "Timeout")) => {
+            "MissedMutant" | "Timeout" => {
+                timeouts += u64::from(summary == "Timeout");
                 let kept = survivors.entry(symbol.clone()).or_default();
                 if kept.len() < MAX_SURVIVORS_PER_ENTRY {
                     kept.push(survivor_of(&mutant, summary));
                 }
                 *missed.entry(symbol).or_default() += 1;
             }
-            _ => {}
+            // `Success` is a mutant that was only built (`--check`).
+            "Unviable" | "Success" => {}
+            _ => {
+                return Err(refuse(format!(
+                    "outcome {number} ended with {summary:?}, which is no result of a mutant"
+                )));
+            }
+        }
+    }
+    let survived: u64 = missed.values().sum();
+    for (name, counted, listed) in [
+        ("caught", report.caught, caught.values().sum()),
+        ("missed", report.missed, survived.saturating_sub(timeouts)),
+        ("timeout", report.timeout, timeouts),
+    ] {
+        if let Some(counted) = counted.filter(|counted| *counted > listed) {
+            return Err(refuse(format!(
+                "the report counts {counted} {name} but its outcomes list {listed} — the report is not complete"
+            )));
         }
     }
 

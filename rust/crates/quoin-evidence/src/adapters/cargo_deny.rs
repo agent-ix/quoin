@@ -17,9 +17,10 @@
 //! stays unset: the vacuity question cannot be asked, and the check stays
 //! silent rather than guess (FR-034-AC-11).
 
+use ix_trace_rs::implements;
 use serde_json::Value;
 
-use super::FindingResult;
+use super::{FindingResult, UNCLASSIFIED, UnrepresentedResult};
 use crate::error::EvidenceError;
 use crate::types::Finding;
 
@@ -34,11 +35,14 @@ use crate::types::Finding;
 ///
 /// # Errors
 ///
-/// Refuses a line that is not JSON, output without exactly one trailing
-/// `summary`, a summary naming no check, and a summary counting more errors and
-/// warnings than the diagnostics read.
+/// Refuses a line that is not JSON, a diagnostic without `fields`, output
+/// without exactly one trailing `summary`, a summary naming no check or with a
+/// count that cannot be read, and a summary counting more errors and warnings
+/// than the diagnostics read.
+#[implements("FR-034-AC-31")]
 pub fn parse_cargo_deny(raw: &str) -> Result<FindingResult, EvidenceError> {
     let mut findings: Vec<Finding> = Vec::new();
+    let mut unrepresented: Vec<UnrepresentedResult> = Vec::new();
     let mut counted_diagnostics: u64 = 0;
     let mut summary: Option<Value> = None;
     for (index, line) in raw.lines().enumerate() {
@@ -59,17 +63,29 @@ pub fn parse_cargo_deny(raw: &str) -> Result<FindingResult, EvidenceError> {
         match object.get("type").and_then(Value::as_str) {
             Some("summary") => summary = Some(object),
             Some("diagnostic") => {
-                if let Some(fields) = object.get("fields") {
-                    if matches!(
-                        fields.get("severity").and_then(Value::as_str),
-                        Some("error" | "warning")
-                    ) {
-                        counted_diagnostics = counted_diagnostics.saturating_add(1);
-                    }
-                    findings.push(diagnostic_finding(fields));
+                let fields = object.get("fields").filter(|fields| fields.is_object());
+                let fields = fields.ok_or_else(|| {
+                    refuse(format!(
+                        "line {} is a diagnostic without `fields`",
+                        index.saturating_add(1)
+                    ))
+                })?;
+                if matches!(
+                    fields.get("severity").and_then(Value::as_str),
+                    Some("error" | "warning")
+                ) {
+                    counted_diagnostics = counted_diagnostics.saturating_add(1);
                 }
+                findings.push(diagnostic_finding(fields));
             }
-            _ => {}
+            other => {
+                let field = |name: &str| object.get("fields")?.get(name)?.as_str();
+                unrepresented.push(UnrepresentedResult {
+                    symbol: "cargo-deny".to_owned(),
+                    state: field("level").or(other).unwrap_or("unknown").to_owned(),
+                    reason: field("message").unwrap_or(line.trim()).to_owned(),
+                });
+            }
         }
     }
     let Some(summary) = summary else {
@@ -86,11 +102,17 @@ pub fn parse_cargo_deny(raw: &str) -> Result<FindingResult, EvidenceError> {
             "the `summary` names no check — it proves nothing was evaluated",
         ));
     }
-    let reported: u64 = checks
-        .iter()
-        .flat_map(|(_, counts)| ["errors", "warnings"].map(|key| counts.get(key)))
-        .filter_map(|count| count?.as_u64())
-        .fold(0, u64::saturating_add);
+    let mut reported: u64 = 0;
+    for (name, counts) in &checks {
+        for key in ["errors", "warnings"] {
+            let count = counts.get(key).and_then(Value::as_u64).ok_or_else(|| {
+                refuse(format!(
+                    "the `summary` states no readable number of {key} for the check {name}"
+                ))
+            })?;
+            reported = reported.saturating_add(count);
+        }
+    }
     if reported > counted_diagnostics {
         return Err(refuse(format!(
             "the `summary` counts {reported} error and warning diagnostics but only {counted_diagnostics} were read — the run failed or its diagnostics were suppressed (`--log-level off`), so it is not a clean scan"
@@ -104,6 +126,7 @@ pub fn parse_cargo_deny(raw: &str) -> Result<FindingResult, EvidenceError> {
         evaluated: None,
         ruleset: Some(names.join(",")),
         rules_evaluated: None,
+        unrepresented: (!unrepresented.is_empty()).then_some(unrepresented),
         security_test: None,
     })
 }
@@ -123,7 +146,7 @@ fn diagnostic_finding(fields: &Value) -> Finding {
         .and_then(Value::as_str)
         .or_else(|| fields.get("code").and_then(Value::as_str))
         .filter(|id| !id.is_empty())
-        .unwrap_or("unclassified");
+        .unwrap_or(UNCLASSIFIED);
     let mut finding = Finding::new(rule_id);
     finding.severity = fields
         .get("severity")

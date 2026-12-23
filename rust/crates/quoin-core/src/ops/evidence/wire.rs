@@ -295,6 +295,9 @@ pub enum ParseResultsPayload {
         /// The symbols of the components the scan evaluated (FR-034-AC-27).
         #[serde(skip_serializing_if = "Option::is_none")]
         evaluated: Option<Vec<String>>,
+        /// What the scan report says beside its results (FR-034-AC-30).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        unrepresented: Option<Vec<UnrepresentedView>>,
     },
 }
 
@@ -435,6 +438,9 @@ pub enum RecordPayload {
         /// Penetration-test or fuzzing campaign details and record links.
         #[serde(skip_serializing_if = "Option::is_none")]
         security_test: Option<quoin_evidence::types::SecurityTestEvidence>,
+        /// What the scan report says beside its results (FR-034-AC-30).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        unrepresented: Option<Vec<UnrepresentedView>>,
     },
 }
 

@@ -117,6 +117,7 @@ pub fn parse_pen_test(raw: &str) -> Result<FindingResult, EvidenceError> {
         ruleset: Some("penetration-test".to_owned()),
         rules_evaluated: None,
         evaluated: None,
+        unrepresented: None,
         security_test: Some(SecurityTestEvidence::PenTest {
             scope: document.scope,
             tester: document.tester,
@@ -335,6 +336,7 @@ fn fuzz_result(
         ruleset: Some(document.target.clone()),
         rules_evaluated: None,
         evaluated: None,
+        unrepresented: None,
         security_test: Some(SecurityTestEvidence::Fuzzing {
             target: document.target,
             harness: document.harness,
