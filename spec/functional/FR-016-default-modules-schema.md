@@ -24,9 +24,8 @@ its repository provides no release tag for that module.
 When Quoin needs a change of a module that is on the module's default branch and in
 no release, `source.ref` SHALL be the full id of a commit on that branch. The next
 release of the module that contains the commit replaces it, at the latest in the
-Quoin release that ships it. Quoin cannot order a commit against a release, so
-[FR-212](./FR-212-module-lag-warning.md) does not compare such an entry: an
-installed module keeps its version until it is removed or the ref is a release again.
+Quoin release that ships it. [FR-212](./FR-212-module-lag-warning.md) states what
+happens to a module that is already installed.
 
 This document defines
 the structural schema of that file; its
