@@ -58,6 +58,8 @@ pub enum ErrorCode {
     ClauseSetNotLoaded,
     /// Two clause-set versions could not be compared.
     ClauseSetNotComparable,
+    /// One module declares an exact clause-set version more than once.
+    ClauseSetRepeated,
     /// A `KEY=VALUE` context entry is malformed.
     ContextEntryMalformed,
     /// A context dimension was supplied more than once.
@@ -104,6 +106,7 @@ impl ErrorCode {
             Self::ClauseSetNotComparable => "QQ-1041",
             Self::ContextEntryMalformed => "QQ-1042",
             Self::ContextKeyDuplicated => "QQ-1043",
+            Self::ClauseSetRepeated => "QQ-1044",
             Self::PayloadTooLarge => "QQ-1050",
             Self::PayloadNotJson => "QQ-1051",
             Self::PayloadShape => "QQ-1052",
@@ -138,6 +141,7 @@ impl ErrorCode {
             Self::ArchetypeUnknown,
             Self::ClauseSetNotLoaded,
             Self::ClauseSetNotComparable,
+            Self::ClauseSetRepeated,
             Self::ContextEntryMalformed,
             Self::ContextKeyDuplicated,
             Self::PayloadTooLarge,
@@ -317,6 +321,31 @@ pub enum Error {
     ClauseSetNotComparable {
         /// The engine's reason.
         reason: String,
+    },
+
+    /// One module declares an exact clause-set version more than once.
+    ///
+    /// The set then has no single content: the first or the last file would
+    /// decide the clauses, their roles and their outputs.
+    #[error(
+        "module `{module}` at '{}' declares clause set {authority}/{id}@{version} more than once: \
+         in {}; keep one declaration",
+        root.display(),
+        files.join(" and in ")
+    )]
+    ClauseSetRepeated {
+        /// The module's declared name.
+        module: String,
+        /// The module root.
+        root: PathBuf,
+        /// The set's authority.
+        authority: String,
+        /// The set id.
+        id: String,
+        /// The set's exact version.
+        version: String,
+        /// The declaring files as the manifest lists them, in its order.
+        files: Vec<String>,
     },
 
     /// A `KEY=VALUE` context entry is malformed.
@@ -503,6 +532,7 @@ impl Error {
             Self::ArchetypeUnknown { .. } => ErrorCode::ArchetypeUnknown,
             Self::ClauseSetNotLoaded { .. } => ErrorCode::ClauseSetNotLoaded,
             Self::ClauseSetNotComparable { .. } => ErrorCode::ClauseSetNotComparable,
+            Self::ClauseSetRepeated { .. } => ErrorCode::ClauseSetRepeated,
             Self::ContextEntryMalformed { .. } => ErrorCode::ContextEntryMalformed,
             Self::ContextKeyDuplicated { .. } => ErrorCode::ContextKeyDuplicated,
             Self::PayloadTooLarge { .. } => ErrorCode::PayloadTooLarge,

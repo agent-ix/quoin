@@ -282,3 +282,62 @@ fn tc_1492_109_an_unreadable_clause_set_costs_only_its_own_row() {
     assert!(output.contains("plain-module"), "{output}");
     assert!(output.contains("\"pack\": false"), "{output}");
 }
+
+/// Add a second file for the key of `rules.yaml` to the module at `module`.
+fn repeat_rules(module: &std::path::Path) {
+    std::fs::copy(module.join("rules.yaml"), module.join("rules-again.yaml")).unwrap();
+    let manifest = module.join("manifest.yaml");
+    let listed = std::fs::read_to_string(&manifest).unwrap();
+    std::fs::write(&manifest, format!("{listed}  - rules-again.yaml\n")).unwrap();
+}
+
+fn assert_names_both_files(output: &str) {
+    for part in ["example.invalid/rules@2", "rules.yaml", "rules-again.yaml"] {
+        assert!(output.contains(part), "no {part}: {output}");
+    }
+    assert!(!output.contains(SENTINEL), "{output}");
+}
+
+#[trace("FR-282-AC-4", "FR-282-AC-2")]
+#[test]
+fn tc_2546_100_a_module_that_declares_one_clause_set_twice_is_not_installed() {
+    let scratch = scratch();
+    let home = scratch.path().join("ix-home");
+    let src = scratch.path().join("src");
+    let install = |module: &std::path::Path| {
+        let arguments = ["module", "install", &source_arg(module)];
+        quoin(&home, scratch.path(), &arguments, &[])
+    };
+    let plain = install(&write_module(&src, "plain-module", "none"));
+    assert!(plain.status.success(), "{}", text(&plain));
+    let before = snapshot(&home.join("filament"));
+
+    let module = write_module(&src, "widget-pack", "licensed");
+    repeat_rules(&module);
+    let refused = install(&module);
+    assert!(!refused.status.success(), "{}", text(&refused));
+    assert_names_both_files(&text(&refused));
+    assert_eq!(snapshot(&home.join("filament")), before);
+}
+
+#[trace("FR-282-AC-5")]
+#[test]
+fn tc_2546_101_an_installed_module_with_a_repeated_key_costs_only_its_own_row() {
+    let scratch = scratch();
+    let home = scratch.path().join("ix-home");
+    let src = scratch.path().join("src");
+    for (name, rights) in [("widget-pack", "licensed"), ("plain-module", "none")] {
+        let module = write_module(&src, name, rights);
+        let arguments = ["module", "install", &source_arg(&module)];
+        let installed = quoin(&home, scratch.path(), &arguments, &[]);
+        assert!(installed.status.success(), "{}", text(&installed));
+    }
+    repeat_rules(&home.join("filament/modules/widget-pack"));
+    let listed = quoin(&home, scratch.path(), &["module", "list"], &[]);
+    assert!(listed.status.success(), "{}", text(&listed));
+    let output = text(&listed);
+    assert_names_both_files(&output);
+    for verdict in ["\"pack\": null", "\"pack\": false"] {
+        assert_eq!(output.matches(verdict).count(), 1, "{verdict}: {output}");
+    }
+}
