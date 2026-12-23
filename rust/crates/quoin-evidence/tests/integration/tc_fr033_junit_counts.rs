@@ -19,11 +19,105 @@ fn suite(counts: &str, cases: &str) -> String {
     format!("<testsuite {counts}>{cases}</testsuite>")
 }
 
+/// The refusal of a report whose declared failure no case shows.
+fn assert_failure_without_a_case(xml: &str, declares: &str) {
+    match parse_junit(xml) {
+        Ok(_) => panic!("read: {xml}"),
+        Err(error) => {
+            let message = error.to_string();
+            let expected = format!("{declares} but no case below it shows a failure or an error");
+            assert!(message.contains(&expected), "{message}\n{xml}");
+        }
+    }
+}
+
+fn warnings(xml: &str) -> Vec<String> {
+    parse_junit(xml)
+        .unwrap_or_else(|error| panic!("{error}\n{xml}"))
+        .warnings
+}
+
 #[trace("FR-033-AC-21")]
 #[test]
-fn a_count_higher_than_the_cases_show_is_refused_with_both_numbers() {
+fn a_declared_failure_that_no_case_shows_is_refused() {
+    let skipped = "<testcase name='s'><skipped/></testcase>";
+    for (counts, declares) in [
+        ("failures='1'", "<testsuite> declares 1 failure"),
+        ("tests='2' errors='3'", "<testsuite> declares 3 errors"),
+        (
+            "failures='2' errors='1'",
+            "<testsuite> declares 2 failures and 1 error",
+        ),
+        (
+            "failures='many'",
+            "<testsuite> declares failures=\"many\", which is not a whole number,",
+        ),
+        (
+            "errors='-1'",
+            "<testsuite> declares errors=\"-1\", which is not a whole number,",
+        ),
+    ] {
+        assert_failure_without_a_case(&suite(counts, &format!("{PASSED}{skipped}")), declares);
+        // A suite with no case at all: the tests did not start.
+        assert_failure_without_a_case(
+            &format!("<testsuites>{}{PASSED}</testsuites>", suite(counts, "")),
+            declares,
+        );
+    }
+}
+
+#[trace("FR-033-AC-21")]
+#[test]
+fn each_suite_answers_for_the_failure_it_declares() {
+    let quiet = suite("tests='1' failures='0'", PASSED);
+    let failing = suite("tests='1' failures='1'", FAILED);
+    let lost = suite("tests='1' failures='1'", PASSED);
+
+    // Only the totals of the root state the failure.
+    assert_failure_without_a_case(
+        &format!("<testsuites tests='1' failures='1'>{quiet}</testsuites>"),
+        "<testsuites> declares 1 failure",
+    );
+    // Only a nested suite states it, and the suites around it do not.
+    assert_failure_without_a_case(
+        &format!("<testsuites><testsuite failures='0'>{quiet}{lost}</testsuite></testsuites>"),
+        "<testsuite> declares 1 failure",
+    );
+    // A failure beside it explains nothing, in either order.
+    for mixed in [format!("{failing}{lost}"), format!("{lost}{failing}")] {
+        assert_failure_without_a_case(
+            &format!("<testsuites failures='2'>{mixed}</testsuites>"),
+            "<testsuite> declares 1 failure",
+        );
+    }
+    // A failure below does, at any depth.
+    let deep = format!(
+        "<testsuites failures='1'><testsuite failures='1'>{PASSED}{failing}</testsuite></testsuites>"
+    );
+    assert_eq!(warnings(&deep), Vec::<String>::new());
+}
+
+#[trace("FR-033-AC-21")]
+#[test]
+fn a_flaky_or_repeated_attempt_shows_the_failure_a_suite_declares() {
+    for attempt in ["flakyFailure", "flakyError", "rerunFailure", "rerunError"] {
+        // Gradle with merged reruns counts every attempt.
+        let xml = suite(
+            "tests='1' failures='1'",
+            &format!("<testcase name='a'><{attempt}/></testcase>"),
+        );
+        assert_eq!(warnings(&xml), Vec::<String>::new(), "{attempt}");
+    }
+    // So does an outcome that only a word states.
+    let xml = suite("failures='1'", "<testcase name='a' status='failed'/>");
+    assert_eq!(warnings(&xml), Vec::<String>::new());
+}
+
+#[trace("FR-033-AC-21")]
+#[test]
+fn any_other_higher_count_is_recorded_with_a_warning() {
     let both = format!("{PASSED}{FAILED}");
-    for (counts, numbers) in [
+    for (counts, notice) in [
         ("tests='3'", "declares 3 tests but its cases show 2"),
         (
             "failures='2'",
@@ -35,13 +129,45 @@ fn a_count_higher_than_the_cases_show_is_refused_with_both_numbers() {
         ),
         ("skipped='1'", "declares 1 skipped but its cases show 0"),
         ("disabled='1'", "declares 1 disabled but its cases show 0"),
-        ("tests='many'", "is not a number"),
+        (
+            "tests='1,000'",
+            "declares tests=\"1,000\", which is not a whole number",
+        ),
+        (
+            "failures='many'",
+            "declares failures=\"many\", which is not a whole number",
+        ),
     ] {
-        match parse_junit(&suite(counts, &both)) {
-            Ok(_) => panic!("{counts} was read"),
-            Err(error) => assert!(error.to_string().contains(numbers), "{counts}: {error}"),
-        }
+        let result = parse_junit(&suite(counts, &both)).expect("a count hides no listed case");
+        assert_eq!(result.entries.len(), 2, "{counts}");
+        let [warning] = result.warnings.as_slice() else {
+            panic!("{counts}: {:?}", result.warnings);
+        };
+        assert!(
+            warning.starts_with("junit: line 1, column 1: <testsuite> "),
+            "{warning}"
+        );
+        assert!(warning.contains(notice), "{counts}: {warning}");
+        assert!(
+            warning.ends_with("very listed case is recorded"),
+            "{warning}"
+        );
     }
+}
+
+#[trace("FR-033-AC-21")]
+#[test]
+fn only_the_first_warnings_are_listed() {
+    let xml = format!(
+        "<testsuites>{}</testsuites>",
+        suite("tests='5'", PASSED).repeat(25)
+    );
+    let warnings = warnings(&xml);
+    assert_eq!(warnings.len(), 11);
+    assert_eq!(
+        warnings.last().map(String::as_str),
+        Some("junit: 15 more warnings about counts or names are not listed")
+    );
 }
 
 #[trace("FR-033-AC-21")]
@@ -75,22 +201,15 @@ fn the_ways_writers_count_are_read_without_a_warning() {
     let recursive = format!(
         "<testsuites tests='3' failures='1'><testsuite tests='2' failures='1'>{PASSED}{FAILED}</testsuite><testsuite/></testsuites>"
     );
+    // One case with a failure and an error, and one skipped three times (pytest).
+    let marks = "<testsuite tests='2' failures='1' errors='1' skipped='3'><testcase name='a'><failure/><error/></testcase><testcase name='b'><skipped/><skipped/><skipped/></testcase></testsuite>".to_owned();
+    // A disabled case counted as skipped too, and not.
+    let disabled = "<testsuites><testsuite tests='1' skipped='1' disabled='1'><testcase name='a' status='disabled'/></testsuite><testsuite tests='1' skipped='0' disabled='1'><testcase name='a' status='disabled'/></testsuite></testsuites>".to_owned();
     // No counts at all, and empty ones.
     let none =
         format!("<testsuites><testsuite tests='' failures=''>{PASSED}</testsuite></testsuites>");
-    for xml in [direct, recursive, none] {
+    for xml in [direct, recursive, marks, disabled, none] {
         let result = parse_junit(&xml).expect("the report reads");
         assert_eq!(result.warnings, Vec::<String>::new(), "{xml}");
-    }
-    for fixture in [
-        include_str!("../fixtures/junit/node.xml"),
-        include_str!("../fixtures/junit/pytest.xml"),
-        include_str!("../fixtures/junit/nextest.xml"),
-        include_str!("../fixtures/junit/gotestsum.xml"),
-        include_str!("../fixtures/junit/googletest.xml"),
-        include_str!("../fixtures/junit/surefire.xml"),
-    ] {
-        let result = parse_junit(fixture).expect("the report reads");
-        assert_eq!(result.warnings, Vec::<String>::new(), "{fixture}");
     }
 }

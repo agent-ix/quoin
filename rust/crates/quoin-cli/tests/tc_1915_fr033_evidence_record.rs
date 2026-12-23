@@ -295,3 +295,57 @@ fn tc_1915_a_low_junit_count_warns_without_changing_the_exit_status() {
         Some(2)
     );
 }
+
+#[trace("FR-033-AC-21")]
+#[test]
+fn tc_1915_a_high_junit_count_warns_without_changing_the_exit_status() {
+    let fixture = Fixture::new();
+    // One pytest 9 test with four subtests.
+    let output = fixture.record(
+        Some("junit"),
+        "pytest 9.2.0",
+        r#"<testsuites><testsuite name="pytest" errors="0" failures="0" skipped="0" tests="5"><testcase classname="test_c" name="test_subs_ok"><properties><property name="trace" value="FR-001-AC-1"/></properties></testcase></testsuite></testsuites>"#,
+        "SUITE-SUBTESTS",
+    );
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert!(
+        stderr.contains("declares 5 tests but its cases show 1"),
+        "{stderr}"
+    );
+    let entries = fixture.stored_run(&output)["entries"].clone();
+    assert_eq!(entries.as_array().map(Vec::len), Some(1), "{entries}");
+    assert_eq!(entries[0]["symbol"], "test_subs_ok");
+    assert_eq!(entries[0]["outcome"], "pass");
+}
+
+#[trace("FR-033-AC-20", "FR-033-AC-21")]
+#[test]
+fn tc_1915_a_junit_failure_that_no_entry_could_carry_stores_nothing() {
+    let passed = r#"<testcase name="ok"><properties><property name="trace" value="FR-001-AC-1"/></properties></testcase>"#;
+    for (report, reason) in [
+        (
+            format!(r#"<testsuite failures="1">{passed}</testsuite>"#),
+            "declares 1 failure but no case below it shows a failure",
+        ),
+        (
+            format!(r#"<testsuite>{passed}<testcase name="t" result="exploded"/></testsuite>"#),
+            r#"the case "t" has result="exploded""#,
+        ),
+        (
+            format!(
+                r#"<testsuite>{passed}<testcase classname="tests.test_yaml" name="[case 1]"><failure/></testcase></testsuite>"#
+            ),
+            "no entry could name the failure",
+        ),
+    ] {
+        let fixture = Fixture::new();
+        let output = fixture.record(Some("junit"), "pytest 9.2.0", &report, "SUITE-LOST");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{report}");
+        assert!(stderr.contains(reason), "{reason}: {stderr}");
+        assert!(stderr.contains("nothing was recorded"), "{stderr}");
+        assert!(!fixture.repo.path().join("spec/evidence").exists());
+    }
+}

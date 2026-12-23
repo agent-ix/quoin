@@ -11,7 +11,7 @@
 
 use ix_trace_rs::trace;
 use quoin_evidence::Outcome;
-use quoin_evidence::adapters::parse_junit;
+use quoin_evidence::adapters::{parse_junit, parse_junit_for_tool};
 
 /// `(symbol, outcome)` of every entry stored for `xml`.
 fn read(xml: &str) -> Vec<(String, Outcome)> {
@@ -149,7 +149,7 @@ fn a_property_value_is_read_from_the_attribute_or_from_element_text() {
 fn a_case_the_report_marks_as_not_run_never_passes() {
     // The attributes GoogleTest and CTest put on a case they did not run.
     let xml = concat!(
-        "<testsuite tests='6' failures='0' disabled='1'>",
+        "<testsuite tests='6' failures='2' disabled='1'>",
         "<testcase name='DISABLED_a' status='notrun' result='suppressed'/>",
         "<testcase name='b' status='run' result='skipped'/>",
         "<testcase name='c' status='disabled'/>",
@@ -169,6 +169,203 @@ fn a_case_the_report_marks_as_not_run_never_passes() {
             case("f", Outcome::Fail),
         ]
     );
+}
+
+/// Every word of the table in FR-033.
+const WORDS: [(Outcome, &[&str]); 4] = [
+    (
+        Outcome::Error,
+        &[
+            "error",
+            "errored",
+            "broken",
+            "cancelled",
+            "canceled",
+            "cleanup_error",
+            "hook_error",
+            "interrupted",
+            "panicked",
+            "stopped",
+        ],
+    ),
+    (
+        Outcome::Fail,
+        &[
+            "fail", "failed", "failure", "0", "aborted", "bfail", "timedout", "timeout", "xpass",
+        ],
+    ),
+    (
+        Outcome::Skip,
+        &[
+            "skip",
+            "skipped",
+            "disabled",
+            "ignored",
+            "incomplete",
+            "inconclusive",
+            "not_run",
+            "notexecuted",
+            "notrun",
+            "notrunnable",
+            "pending",
+            "suppressed",
+            "undefined",
+            "untested",
+            "warning",
+            "xfail",
+        ],
+    ),
+    (
+        Outcome::Pass,
+        &[
+            "",
+            "run",
+            "completed",
+            "pass",
+            "passed",
+            "success",
+            "successful",
+            "ok",
+            "1",
+            "bpass",
+        ],
+    ),
+];
+
+#[trace("FR-033-AC-20")]
+#[test]
+fn a_known_word_gives_its_outcome_in_either_attribute_and_any_case() {
+    for (outcome, words) in WORDS {
+        for word in words {
+            for attribute in ["status", "result"] {
+                for written in [
+                    (*word).to_owned(),
+                    word.to_uppercase(),
+                    format!(" &#9;{word} "),
+                ] {
+                    let xml = format!(
+                        "<testsuite><testcase name='t' {attribute}='{written}'/></testsuite>"
+                    );
+                    assert_eq!(read(&xml), [case("t", outcome)], "{xml}");
+                }
+            }
+        }
+    }
+    // The more severe word wins.
+    assert_eq!(
+        read("<testsuite><testcase name='t' status='run' result='failed'/></testsuite>"),
+        [case("t", Outcome::Fail)]
+    );
+}
+
+#[trace("FR-033-AC-20")]
+#[test]
+fn an_unknown_word_is_refused_unless_an_element_decides() {
+    for word in ["not run", "faild", "unknown", "2", "passed?"] {
+        for attribute in ["status", "result"] {
+            for other in ["", "status='run' ", "result='skipped' "] {
+                if other.starts_with(attribute) {
+                    continue;
+                }
+                let attributes = format!("{other}{attribute}='{word}'");
+                let xml = format!(
+                    "<testsuite><testcase name='a'/>\n<testcase classname='k' name='t' {attributes}><flakyFailure/></testcase></testsuite>"
+                );
+                assert_refused(
+                    &xml,
+                    &format!(
+                        "the case \"k::t\" has {attribute}=\"{word}\", a word that Quoin does not know"
+                    ),
+                );
+                assert!(refusal(&xml).starts_with("junit: line 2, column 1: "));
+            }
+            for (element, outcome) in [
+                ("error", Outcome::Error),
+                ("failure", Outcome::Fail),
+                ("skipped", Outcome::Skip),
+            ] {
+                let xml = format!(
+                    "<testsuite><testcase name='t' {attribute}='{word}'><{element}/></testcase></testsuite>"
+                );
+                assert_eq!(read(&xml), [case("t", outcome)], "{xml}");
+            }
+        }
+    }
+    // A long word or name is shortened in the message.
+    let long = "x".repeat(10_000);
+    let message = refusal(&format!(
+        "<testsuite><testcase name='{long}' status='{long}'/></testsuite>"
+    ));
+    assert!(message.len() < 500, "{}", message.len());
+}
+
+#[trace("FR-033-AC-20", "FR-033-AC-7", "FR-033-AC-16")]
+#[test]
+fn a_case_without_a_test_name_is_refused_when_it_failed_and_kept_otherwise() {
+    let report = |attributes: &str, child: &str| {
+        format!(
+            "<testsuite><testcase {attributes}>{child}</testcase><testcase name='b'/></testsuite>"
+        )
+    };
+    for (tool, attributes, symbol, described) in [
+        (
+            "junit 1.0",
+            "",
+            "(unnamed test case)",
+            "with no classname and no name",
+        ),
+        (
+            "googletest 1.17.0",
+            "name='' status='run' result='completed' classname=''",
+            "(unnamed test case)",
+            "with no classname and no name",
+        ),
+        (
+            "pytest 9.2.0",
+            "name=' '",
+            "(unnamed test case)",
+            "with no classname and no name",
+        ),
+        (
+            "pytest 9.2.0",
+            "classname='tests.test_yaml' name='[case 1]'",
+            "tests::test_yaml::[case 1]",
+            "\"tests::test_yaml::[case 1]\" without a test name",
+        ),
+        (
+            "pytest 9.2.0",
+            "classname='tests.test_yaml' name=''",
+            "tests::test_yaml",
+            "\"tests::test_yaml\" without a test name",
+        ),
+    ] {
+        for child in ["<failure/>", "<error/>"] {
+            let error = parse_junit_for_tool(&report(attributes, child), tool)
+                .err()
+                .unwrap_or_else(|| panic!("{tool}: {attributes} was read"))
+                .to_string();
+            let reason = format!(
+                "line 1, column 12: a failed <testcase> {described}: no entry could name the failure"
+            );
+            assert!(error.contains(&reason), "{error}");
+        }
+        for (child, outcome) in [("", Outcome::Pass), ("<skipped/>", Outcome::Skip)] {
+            let result = parse_junit_for_tool(&report(attributes, child), tool)
+                .unwrap_or_else(|error| panic!("{tool}: {error}"));
+            let stored: Vec<(String, Outcome)> = result
+                .entries
+                .into_iter()
+                .map(|entry| (entry.symbol.to_string(), entry.outcome))
+                .collect();
+            assert_eq!(stored, [case(symbol, outcome), case("b", Outcome::Pass)]);
+            assert_eq!(
+                result.warnings,
+                [format!(
+                    "junit: line 1, column 12: a <testcase> without a test name is recorded as \"{symbol}\""
+                )]
+            );
+        }
+    }
 }
 
 #[trace("FR-033-AC-20", "FR-120-AC-6")]
@@ -229,6 +426,18 @@ fn a_report_that_is_not_well_formed_or_is_cut_off_is_refused_whole() {
         (
             "<testsuite><testcase name='a'/>",
             "ends before <testsuite> is closed",
+        ),
+        (
+            "<testsuite><testcase name='a'>\n x <failure message='m'>cut",
+            "ends before <failure> is closed",
+        ),
+        (
+            "<r:run\n xmlns:r='urn:r'><testsuite/>",
+            "ends before <r:run> is closed",
+        ),
+        (
+            "<testsuite><testcase name='a'><system-out>cut",
+            "ends before <system-out> is closed",
         ),
         ("<testsuite><testcase name='a'></testsuite>", "XML"),
         (
