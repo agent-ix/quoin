@@ -1273,6 +1273,7 @@ dependencies = [
 name = "quoin-yaml"
 version = "0.54.0"
 dependencies = [
+ "ix-trace-rs",
  "saphyr",
  "saphyr-parser",
  "serde_json",
