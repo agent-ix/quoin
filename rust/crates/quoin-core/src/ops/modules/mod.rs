@@ -38,17 +38,20 @@ mod support;
 #[cfg(test)]
 mod tests;
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
+use ix_trace_rs::implements;
 use serde::{Deserialize, Serialize};
 
 use quoin_modules::{
-    InstallOutcome, MarketplaceManifest, ModuleName, ReconcileReport, Source, parse_source_arg,
+    InstallOutcome, MarketplaceManifest, ModuleName, ModulesErrorCode, ReconcileReport, Source,
+    parse_source_arg,
 };
 
 use crate::capabilities::{Capabilities, ModuleHost};
 use crate::error::{CoreError, CoreErrorCode};
-use crate::protocol::Response;
+use crate::protocol::{Diagnostic, Response};
 
 use self::taxonomy::map_error;
 pub use self::wire::{
@@ -97,7 +100,35 @@ pub fn list(
             },
         })
         .collect();
-    ok(&ListPayload { modules })
+    let mut response = ok(&ListPayload { modules })?;
+    response.diagnostics = match host.install_leftovers(request.home.as_deref().map(Path::new)) {
+        Ok(folders) => folders
+            .iter()
+            .map(|folder| leftover_warning(folder))
+            .collect(),
+        Err(error) => vec![Diagnostic {
+            code: error.code().as_str().to_owned(),
+            message: format!("folders left by an install that did not end are not listed: {error}"),
+            context: BTreeMap::new(),
+        }],
+    };
+    Ok(response)
+}
+
+/// The warning for the staging folder of an install that did not end.
+#[implements("FR-019-AC-8")]
+fn leftover_warning(folder: &Path) -> Diagnostic {
+    let folder = folder.display().to_string();
+    Diagnostic {
+        code: ModulesErrorCode::InstallLeftover.as_str().to_owned(),
+        message: format!(
+            "an install that did not end left {folder}; no command reads or removes it, and its \
+             folder `previous` can hold the version that was installed before; check that each \
+             module you need is listed without a loadError, or install it again; check that no \
+             other install is running, and then delete {folder}"
+        ),
+        context: BTreeMap::from([("folder".to_owned(), folder)]),
+    }
 }
 
 /// Answer a `modules.install`.
@@ -108,7 +139,7 @@ pub fn list(
 ///   when `source` is not a source argument this build understands.
 /// - [`CoreErrorCode::Refused`] when a bounded field exceeds its ceiling.
 /// - Whatever [`map_error`] makes of the host's failure — including the
-///   semantic-contract rejection that rolls the previous version back.
+///   semantic-contract rejection, which leaves the installed version in place.
 pub fn install(
     request: &serde_json::Value,
     capabilities: &Capabilities<'_>,

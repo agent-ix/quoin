@@ -13,7 +13,7 @@ use ix_trace_rs::implements;
 use quoin_assurance::{ApprovalRefusal, ApprovalRequest, ApprovalVerdict, ApprovalVerifier};
 use quoin_auditor::catalog::load_method_catalog_from;
 use quoin_auditor::{
-    DiskModuleCatalogSource, ModuleRoot as AuditorModuleRoot, load_method_catalog,
+    DiskModuleCatalogSource, ModuleCatalogSource, ModuleRoot as AuditorModuleRoot,
 };
 use quoin_catalog::ModuleDocument;
 use quoin_change_assurance::{EvidenceStore, intake::disk::DiskEvidenceStore};
@@ -22,7 +22,7 @@ use quoin_graph_analysis::OsGraphInputReader;
 use quoin_modules::{
     ContractGate, GixResolver, InstallOutcome, InstallPaths, InstalledModule, IxHome,
     MarketplaceManifest, ModuleInstaller, ModuleName, ModulesError, PackProbe, ReconcileMode,
-    ReconcileReport, RestrictedSet, Source,
+    ReconcileReport, RestrictedSet, Source, is_install_leftover,
 };
 use quoin_quire::{ModuleRoot, ModuleSelection, ScopeRoot};
 use quoin_semantic::{
@@ -158,12 +158,16 @@ impl HostCatalog {
         }
     }
 
-    #[implements("FR-007-AC-4")]
+    #[implements("FR-007-AC-4", "FR-019-AC-8")]
     fn default_candidates(&self) -> std::io::Result<Vec<PathBuf>> {
         let mut candidates = self.env_roots.clone();
         let installed = self.default_home.as_path().join("filament").join("modules");
         if installed.exists() {
-            candidates.extend(sorted_entries(&installed)?);
+            candidates.extend(
+                sorted_entries(&installed)?
+                    .into_iter()
+                    .filter(|candidate| !is_install_leftover(candidate)),
+            );
         }
         Ok(candidates)
     }
@@ -257,16 +261,18 @@ impl CatalogHost for HostCatalog {
     fn load_method_catalog(&self, roots: Option<&[PathBuf]>) -> quoin_auditor::MethodCatalog {
         let source =
             DiskModuleCatalogSource::new(self.default_home.as_path(), self.module_paths.clone());
-        roots.map_or_else(
-            || load_method_catalog(&source),
-            |roots| {
-                let candidates = roots
-                    .iter()
-                    .map(|root| AuditorModuleRoot::candidate(root.to_string_lossy()))
-                    .collect::<Vec<_>>();
-                load_method_catalog_from(&source, &candidates)
-            },
-        )
+        let candidates: Vec<AuditorModuleRoot> = match roots {
+            Some(roots) => roots
+                .iter()
+                .map(|root| AuditorModuleRoot::candidate(root.to_string_lossy()))
+                .collect(),
+            None => source
+                .default_roots()
+                .into_iter()
+                .filter(|root| !is_install_leftover(root.as_path()))
+                .collect(),
+        };
+        load_method_catalog_from(&source, &candidates)
     }
 }
 
@@ -435,6 +441,15 @@ impl ModuleHost for HostModules {
             reason = "the suggested method path fails the higher-ranked bound"
         )]
         self.with_installer(home, |installer| installer.list())
+    }
+
+    fn install_leftovers(&self, home: Option<&Path>) -> Result<Vec<PathBuf>, ModulesError> {
+        // As in `list`.
+        #[allow(
+            clippy::redundant_closure_for_method_calls,
+            reason = "the suggested method path fails the higher-ranked bound"
+        )]
+        self.with_installer(home, |installer| installer.leftovers())
     }
 
     fn install(
