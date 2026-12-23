@@ -721,6 +721,16 @@ fn tc_2670_a_compound_condition_of_any_shape_without_mcdc_data_is_refused() {
             include_str!("fixtures/mcdc/src/system.c"),
             include_str!("fixtures/mcdc/system.json"),
         ),
+        (
+            "src/objtail.c",
+            include_str!("fixtures/mcdc/src/objtail.c"),
+            include_str!("fixtures/mcdc/objtail.json"),
+        ),
+        (
+            "src/objname.c",
+            include_str!("fixtures/mcdc/src/objname.c"),
+            include_str!("fixtures/mcdc/objname.json"),
+        ),
     ] {
         let tree = half_measured(name, source);
         let output = tree.record(export, "2026-12-02T00:00:00Z");
