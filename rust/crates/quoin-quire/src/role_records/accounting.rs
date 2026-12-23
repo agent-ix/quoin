@@ -25,8 +25,8 @@ const CODE: &str = "\u{fffc}";
 struct RecordTable<'a> {
     section: &'a str,
     columns: &'a [String],
-    /// The cells of each delivered row, as [`words`].
-    rows: Vec<Vec<Vec<String>>>,
+    /// The cells of each delivered row.
+    rows: Vec<Vec<String>>,
 }
 
 impl RecordTable<'_> {
@@ -59,9 +59,9 @@ impl RecordTable<'_> {
         self.columns.len() >= 2
             && cells.len() >= self.columns.len()
             && self.rows.iter().any(|row| {
-                row.iter()
-                    .zip(cells)
-                    .any(|(value, cell)| !value.is_empty() && *value == words(cell.as_ref()))
+                row.iter().zip(cells).any(|(value, cell)| {
+                    !words(value).is_empty() && words(value) == words(cell.as_ref())
+                })
             })
     }
 }
@@ -104,11 +104,7 @@ pub(super) fn refuse_unread_rows(
             };
             delivered.extend([read.line, read.line + 1]);
             delivered.extend(read.rows.iter().map(|(line, _)| *line));
-            table.rows = read
-                .rows
-                .iter()
-                .map(|(_, cells)| cells.iter().map(|cell| words(cell)).collect())
-                .collect();
+            table.rows = read.rows.iter().map(|(_, cells)| cells.clone()).collect();
         }
         spans.extend(sections(text, first, table.section).map(|span| (index, span)));
     }
@@ -272,7 +268,7 @@ fn parts_of(cell: &str) -> Vec<Vec<String>> {
 /// The person and the role that two cells of a row give together, and that no
 /// delivered row of Roles states, for the item too when the row names one.
 fn unstated_role(cells: &[String], tables: &[RecordTable<'_>]) -> Option<(String, String)> {
-    let delivered = |section: &str, columns: &[&str]| -> Vec<Vec<&Vec<String>>> {
+    let delivered = |section: &str, columns: &[&str]| -> Vec<Vec<&String>> {
         let Some(table) = tables
             .iter()
             .find(|table| name(table.section) == name(section))
@@ -297,15 +293,16 @@ fn unstated_role(cells: &[String], tables: &[RecordTable<'_>]) -> Option<(String
     let cells: Vec<Vec<Vec<String>>> = cells.iter().map(|cell| parts_of(cell)).collect();
     let people = delivered("People", &["Person", "Identity"]);
     let roles = delivered("Roles", &["Item", "Role", "Person"]);
-    let items: Vec<&Vec<String>> = delivered("Items", &["Item"])
+    let items: Vec<Vec<String>> = delivered("Items", &["Item"])
         .into_iter()
         .flatten()
+        .map(|item| words(item))
         .filter(|item| cells.iter().any(|parts| parts.contains(item)))
         .collect();
     for (at, parts) in cells.iter().enumerate() {
         for person in people
             .iter()
-            .filter(|person| person.iter().any(|value| parts.contains(value)))
+            .filter(|person| person.iter().any(|value| parts.contains(&words(value))))
             .filter_map(|person| person.first())
         {
             let others = cells.iter().enumerate().filter(|(other, _)| *other != at);
@@ -313,17 +310,20 @@ fn unstated_role(cells: &[String], tables: &[RecordTable<'_>]) -> Option<(String
                 let held: Vec<_> = roles
                     .iter()
                     .filter_map(|row| match row.as_slice() {
-                        [item, found, holder] if *found == role => Some((*item, *holder)),
+                        [item, found, holder] if words(found) == *role => {
+                            Some((words(item), *found, words(holder)))
+                        }
                         _ => None,
                     })
                     .collect();
                 // A part that no row has as its role is no role.
-                if held.is_empty() {
+                let Some((_, written, _)) = held.first() else {
                     continue;
-                }
+                };
                 let is_stated = |item: Option<&Vec<String>>| {
-                    held.iter()
-                        .any(|(of, holder)| holder == person && item.is_none_or(|item| *of == item))
+                    held.iter().any(|(of, _, holder)| {
+                        *holder == words(person) && item.is_none_or(|item| of == item)
+                    })
                 };
                 let stated = if items.is_empty() {
                     is_stated(None)
@@ -331,7 +331,7 @@ fn unstated_role(cells: &[String], tables: &[RecordTable<'_>]) -> Option<(String
                     items.iter().all(|item| is_stated(Some(item)))
                 };
                 if !stated {
-                    return Some((person.join(" "), role.join(" ")));
+                    return Some(((*person).clone(), (*written).clone()));
                 }
             }
         }
