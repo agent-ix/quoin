@@ -17,6 +17,9 @@ use quoin_quire::ids::{ModuleRoot, ScopeRoot};
 use quoin_quire::records::{self, Document, Table};
 use quoin_quire::{ModuleSelection, systems};
 
+/// The levels and texts of the headings above a table, and its section.
+type Placed<'a> = (Vec<(u8, &'a str)>, Option<&'a str>);
+
 /// A repository with the one record `FR-001` that has this body.
 fn repository(body: &str) -> (tempfile::TempDir, ModuleSelection) {
     let modules =
@@ -126,7 +129,7 @@ fn a_table_is_given_with_the_headings_above_it() {
     let document = read(&format!(
         "{before}\n# FR-001: x\n\n{title}\n## Parts\n\n{section}\n### Small\n\n#### Bolts\n\n{below}\n## Ports\n\n{last}"
     ));
-    let placed: Vec<(Vec<(u8, &str)>, Option<&str>)> = document
+    let placed: Vec<Placed<'_>> = document
         .all_tables
         .iter()
         .map(|placed| {

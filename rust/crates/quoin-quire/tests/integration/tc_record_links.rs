@@ -28,11 +28,12 @@ fn a_link_keeps_its_target_as_written_beside_its_short_id() {
         ("ix://example-org/pump/StR-001", "traces_to"),
         ("ix://example-org/web-shop/StR-001", "traces_to"),
     ];
-    let entries: String = targets
+    let entries = targets
         .iter()
         .rev()
         .map(|(target, kind)| format!("  - target: \"{target}\"\n    type: \"{kind}\"\n"))
-        .collect();
+        .collect::<Vec<_>>()
+        .concat();
     std::fs::write(
         work.path().join("spec/FR-001.md"),
         format!(

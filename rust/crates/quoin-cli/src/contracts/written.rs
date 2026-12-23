@@ -357,7 +357,7 @@ fn valid_id(id: &str) -> bool {
 /// other headings, the first column in which every cell is an id below `owner`.
 #[implements("FR-272-AC-10")]
 fn criterion_ids(owner: &str, sections: &[QuireSection], ids: &mut BTreeSet<String>) {
-    let owned = |cell: &String| {
+    let belongs = |cell: &String| {
         valid_id(cell)
             && cell
                 .strip_prefix(owner)
@@ -379,7 +379,7 @@ fn criterion_ids(owner: &str, sections: &[QuireSection], ids: &mut BTreeSet<Stri
                                 && table
                                     .rows
                                     .iter()
-                                    .all(|row| row.get(*column).is_some_and(owned))
+                                    .all(|row| row.get(*column).is_some_and(belongs))
                         })
                     });
                 if let Some(column) = column {

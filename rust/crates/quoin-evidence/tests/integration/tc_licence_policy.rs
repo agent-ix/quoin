@@ -747,7 +747,10 @@ fn a_component_without_identity_is_a_finding_at_its_place() {
         "the component has neither a purl nor a name",
         place,
     );
-    assert_eq!(run(&nameless("MIT"), POLICY), [unidentified.clone()]);
+    assert_eq!(
+        run(&nameless("MIT"), POLICY),
+        std::slice::from_ref(&unidentified)
+    );
     assert_eq!(
         run(&nameless("GPL-3.0-only"), POLICY),
         [
