@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! What a recorded run says about the source that it covered (FR-294), through
+//! What a recorded run says about the source that it covered (FR-296), through
 //! the real command and compared with what the real Git shows for a commit.
 
 #![allow(
@@ -147,7 +147,7 @@ fn keys(object: &Value) -> Vec<&str> {
     members.map(|(key, _)| key.as_str()).collect()
 }
 
-#[trace("FR-294-AC-1", "FR-030-AC-1")]
+#[trace("FR-296-AC-1", "FR-030-AC-1")]
 #[test]
 fn a_run_states_the_objects_of_what_it_covered() {
     let repo = Repo::new(
@@ -167,7 +167,7 @@ fn a_run_states_the_objects_of_what_it_covered() {
     assert!(!stored.to_string().contains(head.trim()), "{stored}");
 }
 
-#[trace("FR-294-AC-2")]
+#[trace("FR-296-AC-2")]
 #[test]
 fn a_fix_after_the_run_differs_after_a_squash_merge() {
     let repo = Repo::new(CORE);
@@ -186,7 +186,7 @@ fn a_fix_after_the_run_differs_after_a_squash_merge() {
     assert_eq!(objects["tests/a.rs"], repo.at("HEAD", "tests/a.rs"));
 }
 
-#[trace("FR-294-AC-3")]
+#[trace("FR-296-AC-3")]
 #[test]
 fn a_rebase_over_another_change_differs_only_when_it_is_covered() {
     for (changed, is_same) in [("src/core/theirs.rs", false), ("docs/theirs.md", true)] {
@@ -209,7 +209,7 @@ fn a_rebase_over_another_change_differs_only_when_it_is_covered() {
     }
 }
 
-#[trace("FR-294-AC-4")]
+#[trace("FR-296-AC-4")]
 #[test]
 fn uncommitted_edits_are_in_the_ids() {
     let edit: [(&str, fn(&Repo)); 3] = [
@@ -231,7 +231,7 @@ fn uncommitted_edits_are_in_the_ids() {
     }
 }
 
-#[trace("FR-294-AC-5")]
+#[trace("FR-296-AC-5")]
 #[test]
 fn a_run_on_a_branch_that_lacks_a_change_differs_from_the_merge() {
     let repo = Repo::new(CORE);
@@ -249,7 +249,7 @@ fn a_run_on_a_branch_that_lacks_a_change_differs_from_the_merge() {
     assert_ne!(*recorded, repo.at("HEAD", "src/core"));
 }
 
-#[trace("FR-294-AC-6")]
+#[trace("FR-296-AC-6")]
 #[test]
 fn a_path_that_cannot_be_stated_says_why() {
     let repo = Repo::new(
@@ -275,7 +275,7 @@ fn a_path_that_cannot_be_stated_says_why() {
 }
 
 #[cfg(target_os = "linux")]
-#[trace("FR-294-AC-6")]
+#[trace("FR-296-AC-6")]
 #[test]
 fn a_file_name_that_is_not_utf8_is_not_stated() {
     use std::os::unix::ffi::OsStrExt as _;
@@ -286,7 +286,7 @@ fn a_file_name_that_is_not_utf8_is_not_stated() {
     assert_eq!(source["unstated"], json!({ "src/core": "name-not-utf8" }));
 }
 
-#[trace("FR-294-AC-7")]
+#[trace("FR-296-AC-7")]
 #[test]
 fn a_change_after_the_results_is_not_taken_for_the_source_of_the_run() {
     let changes: [(&str, fn(&Repo)); 4] = [
@@ -311,7 +311,7 @@ fn a_change_after_the_results_is_not_taken_for_the_source_of_the_run() {
     }
 }
 
-#[trace("FR-294-AC-8", "FR-294-AC-15")]
+#[trace("FR-296-AC-8", "FR-296-AC-15")]
 #[test]
 fn a_source_that_nobody_knows_is_not_guessed() {
     let not_known = |reason: &str| json!({ "state": "not-known", "reason": reason });
@@ -351,7 +351,7 @@ fn a_source_that_nobody_knows_is_not_guessed() {
 }
 
 #[cfg(unix)]
-#[trace("FR-294-AC-9", "FR-294-AC-15")]
+#[trace("FR-296-AC-9", "FR-296-AC-15")]
 #[test]
 fn links_are_followed_to_what_they_lead_to() {
     use std::os::unix::fs::symlink;
@@ -408,7 +408,7 @@ fn links_are_followed_to_what_they_lead_to() {
     assert!(text.lines().any(|it| it == line), "{text}");
 }
 
-#[trace("FR-294-AC-10")]
+#[trace("FR-296-AC-10")]
 #[test]
 fn a_footprint_that_is_not_valid_is_refused_before_anything_is_written() {
     let one = |entry: &str| {
@@ -445,7 +445,7 @@ fn a_footprint_that_is_not_valid_is_refused_before_anything_is_written() {
     assert_eq!(keys(&source["objects"]), ["spec/FR-001.md", "tests/a.rs"]);
 }
 
-#[trace("FR-294-AC-12", "FR-030-AC-3")]
+#[trace("FR-296-AC-12", "FR-030-AC-3")]
 #[test]
 fn recording_a_stored_run_again_keeps_the_source_it_states() {
     let repo = Repo::new(CORE);
@@ -472,7 +472,7 @@ fn recording_a_stored_run_again_keeps_the_source_it_states() {
 }
 
 #[cfg(unix)]
-#[trace("FR-294-AC-13")]
+#[trace("FR-296-AC-13")]
 #[test]
 fn the_recording_does_not_touch_the_repository() {
     let repo = Repo::new(CORE);
@@ -499,7 +499,7 @@ fn the_recording_does_not_touch_the_repository() {
     assert_eq!(source["objects"]["src/core"], repo.at("HEAD", "src/core"));
 }
 
-#[trace("FR-294-AC-14")]
+#[trace("FR-296-AC-14")]
 #[test]
 fn a_renamed_suite_does_not_hide_the_failure_of_the_old_name() {
     let repo = Repo::new(CORE);
@@ -524,4 +524,168 @@ fn a_renamed_suite_does_not_hide_the_failure_of_the_old_name() {
         [("SUITE-1", 1), ("SUITE-2", 3)].map(|(suite, at)| repo.stored_run(suite, at));
     assert_eq!(passed["source"]["state"], "read");
     assert_eq!(passed["source"], renamed["source"]);
+}
+
+#[trace("FR-296-AC-13")]
+#[test]
+fn a_file_that_the_index_holds_with_crlf_keeps_it_as_git_does() {
+    for by_attribute in [true, false] {
+        let repo = Repo::new(CORE);
+        repo.write("src/core/crlf.txt", "one\r\n");
+        repo.commit("a file with CRLF");
+        if by_attribute {
+            repo.write(".gitattributes", "* text=auto\n");
+        } else {
+            repo.git(&["config", "core.autocrlf", "true"]);
+        }
+        repo.write("src/core/crlf.txt", "one\r\ntwo\r\n");
+        repo.write("src/core/new.txt", "new\r\n");
+        let source = repo.run(1);
+        repo.commit("the edit");
+        assert_eq!(
+            source["objects"]["src/core"],
+            repo.at("HEAD", "src/core"),
+            "{by_attribute}: {source}"
+        );
+    }
+}
+
+/// Record after `change`, which is made once the results are written.
+fn run_after(repo: &Repo, change: impl FnOnce(&Repo)) -> Value {
+    repo.results(PASS);
+    tick();
+    change(repo);
+    let output = repo.record_with("SUITE-1", 1, &[]);
+    assert!(output.status.success(), "{output:?}");
+    repo.stored_run("SUITE-1", 1)["source"].clone()
+}
+
+#[cfg(unix)]
+#[trace("FR-296-AC-7")]
+#[test]
+fn a_folder_above_that_was_replaced_is_not_taken_for_the_source_of_the_run() {
+    let repo = Repo::new(CORE);
+    repo.write("tried/core/a.rs", "tried\n");
+    // The suite runs on `tried`, and then the files of before are back.
+    fs::rename(repo.path("src"), repo.path("orig")).unwrap();
+    fs::rename(repo.path("tried"), repo.path("src")).unwrap();
+    let source = run_after(&repo, |repo| {
+        fs::rename(repo.path("src"), repo.path("tried")).unwrap();
+        fs::rename(repo.path("orig"), repo.path("src")).unwrap();
+    });
+    let expected = json!({ "src/core": "changed-after-results" });
+    assert_eq!(source["unstated"], expected, "{source}");
+    assert!(source["objects"]["src/core"].is_null(), "{source}");
+}
+
+#[trace("FR-296-AC-7")]
+#[test]
+fn an_untracked_file_deleted_from_its_own_folder_after_the_results_is_noticed() {
+    let repo = Repo::new(CORE);
+    repo.write("src/core/new/c.rs", "not tracked\n");
+    let source = run_after(&repo, |repo| {
+        fs::remove_file(repo.path("src/core/new/c.rs")).unwrap();
+    });
+    let expected = json!({ "src/core": "changed-after-results" });
+    assert_eq!(source["unstated"], expected, "{source}");
+}
+
+#[trace("FR-296-AC-7")]
+#[test]
+fn an_ignored_folder_that_changes_after_the_results_changes_nothing() {
+    let repo = Repo::new(CORE);
+    repo.write(".gitignore", "build/\n");
+    repo.write("src/core/build/out", "1\n");
+    repo.write("src/core/cache/.gitignore", "*\n");
+    let source = run_after(&repo, |repo| {
+        repo.write("src/core/build/later", "2\n");
+        repo.write("src/core/cache/later", "2\n");
+    });
+    assert_eq!(source["unstated"], json!({}), "{source}");
+}
+
+#[cfg(unix)]
+#[trace("FR-296-AC-7", "FR-296-AC-9")]
+#[test]
+fn the_end_of_a_link_that_was_switched_after_the_results_is_not_stated() {
+    use std::os::unix::fs::symlink;
+    let repo =
+        Repo::new("protocol: quoin.evidence-footprint/v1\nsuites:\n  SUITE-1: [current/x.rs]\n");
+    repo.write("v1/x.rs", "1\n");
+    repo.write("v2/x.rs", "2\n");
+    symlink("v1", repo.path("current")).unwrap();
+    let source = run_after(&repo, |repo| {
+        fs::remove_file(repo.path("current")).unwrap();
+        symlink("v2", repo.path("current")).unwrap();
+    });
+    let expected = json!({
+        "current": "changed-after-results", "v2/x.rs": "changed-after-results",
+    });
+    assert_eq!(source["unstated"], expected, "{source}");
+    assert_eq!(keys(&source["objects"]), ["spec/FR-001.md", "tests/a.rs"]);
+}
+
+#[trace("FR-296-AC-6", "FR-296-AC-15")]
+#[test]
+fn a_file_that_only_the_users_configuration_ignores_is_named() {
+    let repo = Repo::new(CORE);
+    repo.write("target/.gitignore", "*\n");
+    repo.write("target/excludes", ".DS_Store\n");
+    let excludes = repo.path("target/excludes");
+    repo.git(&["config", "core.excludesFile", excludes.to_str().unwrap()]);
+    repo.write("src/core/.DS_Store", "mine\n");
+    repo.results(PASS);
+    let output = repo.record_with("SUITE-1", 1, &[]);
+    let source = repo.stored_run("SUITE-1", 1)["source"].clone();
+    let expected = json!({
+        "src/core": "ignored-by-user-config",
+        "src/core/.DS_Store": "ignored-by-user-config",
+    });
+    assert_eq!(source["unstated"], expected, "{source}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    let line = "  source not stated: src/core/.DS_Store (ignored-by-user-config)";
+    assert!(text.lines().any(|it| it == line), "{text}");
+}
+
+#[trace("FR-296-AC-15")]
+#[test]
+fn a_test_whose_name_is_not_in_the_source_is_named() {
+    let repo = Repo::new(CORE);
+    repo.results(
+        r#"{"entries":[{"symbol":"works[1]","outcome":"pass","traceIds":["FR-001-AC-1"]}]}"#,
+    );
+    let output = repo.record_with("SUITE-1", 1, &[]);
+    assert!(output.status.success(), "{output:?}");
+    let source = repo.stored_run("SUITE-1", 1)["source"].clone();
+    let expected = json!({ "works[1]": "name-not-in-source" });
+    assert_eq!(source["unstatedTests"], expected, "{source}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    let line = "  source not stated: test works[1] (name-not-in-source)";
+    assert!(text.lines().any(|it| it == line), "{text}");
+}
+
+#[trace("FR-296-AC-8")]
+#[test]
+fn a_repository_that_git_cannot_read_gives_no_source() {
+    let repo = Repo::plain(CORE);
+    repo.write(".git", "gitdir: /nonexistent\n");
+    let expected = json!({ "state": "not-known", "reason": "git-failed" });
+    assert_eq!(repo.run(1), expected);
+}
+
+#[cfg(unix)]
+#[trace("FR-296-AC-6")]
+#[test]
+fn a_file_that_cannot_be_read_is_not_stated() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let repo = Repo::new(CORE);
+    let path = repo.path("src/core/a.rs");
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
+    // The superuser reads it all the same.
+    if fs::File::open(&path).is_ok() {
+        return;
+    }
+    let source = repo.run(1);
+    let expected = json!({ "src/core": "unreadable" });
+    assert_eq!(source["unstated"], expected, "{source}");
 }

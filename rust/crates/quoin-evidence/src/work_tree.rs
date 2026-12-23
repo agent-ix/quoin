@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! The Git objects of files as they are on disk (FR-294).
+//! The Git objects of files as they are on disk (FR-296).
 //!
 //! No id comes from the index: every file is hashed, and the trees are built in
 //! an index and an object store of their own, so the repository stays as it is.
@@ -11,7 +11,7 @@ use std::fmt::Write as _;
 use std::fs::Metadata;
 use std::io::{ErrorKind, Seek as _, Write as _};
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
+use std::process::{Output, Stdio};
 use std::time::UNIX_EPOCH;
 
 use ix_trace_rs::implements;
@@ -25,13 +25,16 @@ const MAX_LINKS: usize = 40;
 /// Where each recording writes, relative to the repository given.
 const STORE: &str = "spec/evidence";
 
+/// The untracked files that no ignore rule names.
+const OTHERS: [&str; 4] = ["ls-files", "-o", "--exclude-standard", "-z"];
+
 /// Attributes with which Git stores other content than the file has.
 const CONVERTING: [&str; 3] = ["filter", "ident", "working-tree-encoding"];
 
 /// The source of a run that covered `covered`, paths relative to `repo`, with
 /// results written `results_written` nanoseconds after 1970.
 #[must_use]
-#[implements("FR-294-AC-1", "FR-294-AC-4", "FR-294-AC-8")]
+#[implements("FR-296-AC-1", "FR-296-AC-4", "FR-296-AC-8")]
 pub fn read_source(repo: &Path, covered: &BTreeSet<String>, results_written: u64) -> RunSource {
     if !trusted_git::is_in_checkout(repo) {
         let reason = NotKnownReason::NotAGitRepository;
@@ -46,8 +49,6 @@ pub fn read_source(repo: &Path, covered: &BTreeSet<String>, results_written: u64
 /// A file or link that Git would store.
 struct Item {
     mode: SourceMode,
-    /// The last change of its content, place or permissions.
-    changed: u128,
     /// The path that a link names.
     target: Option<Vec<u8>>,
 }
@@ -78,6 +79,8 @@ struct WorkTree {
     odd: Vec<Vec<u8>>,
     /// Paths whose place on disk could not be read.
     unreadable: BTreeSet<String>,
+    /// Untracked files that only the user's own Git configuration ignores.
+    private: BTreeSet<String>,
 }
 
 fn is_at_or_below(path: &str, folder: &str) -> bool {
@@ -120,9 +123,24 @@ fn written_at(metadata: &Metadata) -> Option<u128> {
     Some(since.as_nanos())
 }
 
+/// Whether a folder got its place after `written`. A new entry changes both times of a
+/// folder alike, and a move changes only that of its status.
+#[cfg(unix)]
+fn was_moved_after(metadata: &Metadata, written: u128) -> bool {
+    use std::os::unix::fs::MetadataExt as _;
+    let is_one_time =
+        (metadata.mtime(), metadata.mtime_nsec()) == (metadata.ctime(), metadata.ctime_nsec());
+    metadata.is_dir() && !is_one_time && changed_at(metadata) > written
+}
+
+#[cfg(not(unix))]
+fn was_moved_after(_: &Metadata, _: u128) -> bool {
+    false
+}
+
 /// When a file was last written, in nanoseconds after 1970.
 #[must_use]
-#[implements("FR-294-AC-7")]
+#[implements("FR-296-AC-7")]
 pub fn last_written(metadata: &Metadata) -> Option<u64> {
     u64::try_from(written_at(metadata)?).ok()
 }
@@ -180,6 +198,7 @@ impl WorkTree {
             nested: BTreeSet::new(),
             odd: Vec::new(),
             unreadable: BTreeSet::new(),
+            private: BTreeSet::new(),
         };
         let listed = tree.git(&["ls-files", "-s", "-z"])?;
         for line in listed.split(|byte| *byte == 0).filter(|it| !it.is_empty()) {
@@ -197,7 +216,8 @@ impl WorkTree {
                 }
             }
         }
-        let others = tree.git(&["ls-files", "-o", "--exclude-standard", "-z"])?;
+        let others = tree.git(&OTHERS)?;
+        tree.private = tree.ignored_by_user(&others)?;
         let mut names: BTreeSet<String> = tree.tracked.keys().cloned().collect();
         for name in others.split(|byte| *byte == 0).filter(|it| !it.is_empty()) {
             match std::str::from_utf8(name) {
@@ -227,6 +247,27 @@ impl WorkTree {
         Some(tree)
     }
 
+    /// The files among `others` that the user's Git would not commit, by a rule that
+    /// is not the repository's.
+    #[implements("FR-296-AC-6")]
+    fn ignored_by_user(&self, others: &[u8]) -> Option<BTreeSet<String>> {
+        let Some(file) = trusted_git::user_excludes_file(&self.root) else {
+            return Some(BTreeSet::new());
+        };
+        let setting = format!("core.excludesFile={}", file.to_str()?);
+        let mut arguments = vec!["-c", setting.as_str()];
+        arguments.extend(OTHERS);
+        let kept = self.git(&arguments)?;
+        let kept: BTreeSet<&[u8]> = kept.split(|byte| *byte == 0).collect();
+        let ignored = others.split(|byte| *byte == 0);
+        let ignored = ignored.filter(|name| !kept.contains(name));
+        Some(
+            ignored
+                .filter_map(|name| Some(std::str::from_utf8(name).ok()?.to_owned()))
+                .collect(),
+        )
+    }
+
     fn git(&self, arguments: &[&str]) -> Option<Vec<u8>> {
         trusted_git::read(&self.base, arguments)
     }
@@ -251,7 +292,6 @@ impl WorkTree {
             }
         };
         let recorded = self.tracked.get(&name).map(|(mode, _)| mode.as_str());
-        let changed = changed_at(&metadata);
         let item = if metadata.file_type().is_symlink() {
             let Ok(target) = std::fs::read_link(&path) else {
                 self.unreadable.insert(name);
@@ -259,7 +299,6 @@ impl WorkTree {
             };
             Item {
                 mode: SourceMode::Link,
-                changed,
                 target: Some(target.into_os_string().into_encoded_bytes()),
             }
         } else if !metadata.is_file() {
@@ -273,7 +312,6 @@ impl WorkTree {
             };
             Item {
                 mode: SourceMode::Link,
-                changed,
                 target: Some(target),
             }
         } else {
@@ -292,7 +330,6 @@ impl WorkTree {
                 } else {
                     SourceMode::File
                 },
-                changed,
                 target: None,
             }
         };
@@ -318,7 +355,7 @@ impl WorkTree {
     }
 
     /// Follow every link on `start`, a path without `..`.
-    #[implements("FR-294-AC-9")]
+    #[implements("FR-296-AC-9")]
     fn follow(&self, start: &str) -> End {
         let mut links = Vec::new();
         let at = self.walk(start, &mut links);
@@ -405,8 +442,8 @@ impl WorkTree {
     }
 
     /// Why the content at `path` cannot be stated, before it is read.
-    #[implements("FR-294-AC-6", "FR-294-AC-7")]
-    fn obstacle(&self, path: &str, results_written: u128) -> Option<UnstatedReason> {
+    #[implements("FR-296-AC-6")]
+    fn obstacle(&self, path: &str) -> Option<UnstatedReason> {
         let folder = format!("{path}/");
         if self.nested.iter().any(|it| is_at_or_below(it, path)) {
             return Some(UnstatedReason::Submodule);
@@ -417,42 +454,134 @@ impl WorkTree {
         if self.unreadable.iter().any(|it| is_at_or_below(it, path)) {
             return Some(UnstatedReason::Unreadable);
         }
-        if below(&self.items, path).any(|(_, item)| item.changed > results_written) {
-            return Some(UnstatedReason::ChangedAfterResults);
+        self.private
+            .iter()
+            .any(|it| is_at_or_below(it, path))
+            .then_some(UnstatedReason::IgnoredByUserConfig)
+    }
+
+    /// Why what was read at `path` may not be what the run saw. It looks at the disk
+    /// again, so it is asked after the content was hashed.
+    #[implements("FR-296-AC-7")]
+    fn changed_since(&self, path: &str, results_written: u128) -> Option<UnstatedReason> {
+        let changed = Some(UnstatedReason::ChangedAfterResults);
+        let is_new = |name: &str| {
+            let metadata = self.base.join(name).symlink_metadata();
+            // A file that is gone by now was there when it was listed.
+            metadata.map_or(true, |it| changed_at(&it) > results_written)
+        };
+        if below(&self.items, path).any(|(name, _)| is_new(name)) {
+            return changed;
         }
         // A new, moved or deleted file changes the folder that held it.
+        let mut folders = match self.real_folders(path) {
+            Ok(folders) => folders,
+            Err(reason) => return Some(reason),
+        };
+        let folder = format!("{path}/");
         let gone = self.gone.range(folder.clone()..);
         let gone = gone.take_while(|name| name.starts_with(&folder));
         let names = below(&self.items, path).map(|(name, _)| name);
-        let mut folders = BTreeSet::new();
         for name in names.chain(gone.map(String::as_str)) {
             let mut name = name;
             while let Some((above, _)) = name.rsplit_once('/') {
-                if !is_at_or_below(above, path) || !folders.insert(above) {
+                if !is_at_or_below(above, path) || !folders.insert(above.to_owned()) {
                     break;
                 }
                 name = above;
             }
         }
-        let is_changed = folders.into_iter().any(|folder| {
+        let is_changed = folders.iter().any(|folder| {
             let metadata = self.base.join(folder).symlink_metadata();
             // A folder that is gone changed the one above it.
             metadata
                 .is_ok_and(|metadata| metadata.is_dir() && changed_at(&metadata) > results_written)
         });
-        is_changed.then_some(UnstatedReason::ChangedAfterResults)
+        if is_changed {
+            return changed;
+        }
+        // A folder above that was moved here holds other files with their old times.
+        let mut name = path;
+        while !name.is_empty() {
+            name = name.rsplit_once('/').map_or("", |(above, _)| above);
+            let metadata = self.base.join(name).symlink_metadata();
+            if metadata.is_ok_and(|it| was_moved_after(&it, results_written)) {
+                return changed;
+            }
+        }
+        None
+    }
+
+    /// `top` and the folders below it that no ignore rule of the repository names,
+    /// when `top` is a folder. An untracked file that is deleted leaves only its
+    /// folder behind to show it.
+    fn real_folders(&self, top: &str) -> Result<BTreeSet<String>, UnstatedReason> {
+        let mut found = BTreeSet::new();
+        let metadata = self.base.join(top).symlink_metadata();
+        if !metadata.is_ok_and(|it| it.is_dir()) {
+            return Ok(found);
+        }
+        let unreadable = |_| UnstatedReason::Unreadable;
+        let mut level = vec![top.to_owned()];
+        while !level.is_empty() {
+            let mut next = Vec::new();
+            for folder in level {
+                for entry in std::fs::read_dir(self.base.join(&folder)).map_err(unreadable)? {
+                    let entry = entry.map_err(unreadable)?;
+                    let is_folder = entry.file_type().map_err(unreadable)?.is_dir();
+                    let name = entry.file_name();
+                    if let Some(name) = name.to_str().filter(|it| is_folder && *it != ".git") {
+                        next.push(format!("{folder}/{name}"));
+                    }
+                }
+                found.insert(folder);
+            }
+            let ignored = self.ignored_folders(&next)?;
+            next.retain(|folder| !ignored.contains(folder));
+            level = next;
+        }
+        Ok(found)
+    }
+
+    /// The folders among `folders` in which the repository ignores a new file.
+    fn ignored_folders(&self, folders: &[String]) -> Result<BTreeSet<String>, UnstatedReason> {
+        const PROBE: &str = "/quoin-probe";
+        if folders.is_empty() {
+            return Ok(BTreeSet::new());
+        }
+        let mut input = Vec::new();
+        for folder in folders {
+            input.extend_from_slice(format!("{}{folder}{PROBE}\0", self.prefix).as_bytes());
+        }
+        let output = self
+            .with_input(&["check-ignore", "-z", "--stdin"], &input)
+            .filter(|output| matches!(output.status.code(), Some(0 | 1)))
+            .ok_or(UnstatedReason::Unreadable)?;
+        let names = output.stdout.split(|byte| *byte == 0);
+        Ok(names
+            .filter_map(|name| {
+                let name = std::str::from_utf8(name).ok()?;
+                let name = name.strip_prefix(&self.prefix)?.strip_suffix(PROBE)?;
+                Some(name.to_owned())
+            })
+            .collect())
     }
 
     /// The covered paths with their objects. `None` when Git fails.
+    #[implements("FR-296-AC-9")]
     fn state(&self, covered: &BTreeSet<String>, results_written: u64) -> Option<RunSource> {
         let results_written = u128::from(results_written);
         let mut unstated: BTreeMap<String, UnstatedReason> = BTreeMap::new();
         let mut wanted: BTreeSet<String> = BTreeSet::new();
         let mut folders: BTreeSet<String> = BTreeSet::new();
         let mut seen: BTreeSet<String> = covered.clone();
-        let mut queue: VecDeque<(String, bool)> =
-            covered.iter().map(|path| (path.clone(), true)).collect();
-        while let Some((start, is_covered)) = queue.pop_front() {
+        // The links over which each end was reached.
+        let mut routes: BTreeMap<String, Vec<Vec<String>>> = BTreeMap::new();
+        let mut queue: VecDeque<(String, bool, Vec<String>)> = covered
+            .iter()
+            .map(|path| (path.clone(), true, Vec::new()))
+            .collect();
+        while let Some((start, is_covered, mut route)) = queue.pop_front() {
             let is_store = |path: &str| is_at_or_below(path, STORE) || is_at_or_below(STORE, path);
             if is_covered && is_store(&start) {
                 unstated.insert(start, UnstatedReason::EvidenceStore);
@@ -478,21 +607,28 @@ impl WorkTree {
             if !is_direct && is_inside(&end) {
                 continue;
             }
+            route.extend(links);
             if !self.items.contains_key(&end) {
                 folders.insert(end.clone());
                 let links = below(&self.items, &end).filter(|(_, item)| item.target.is_some());
                 for (link, _) in links {
                     if seen.insert(link.to_owned()) {
-                        queue.push_back((link.to_owned(), false));
+                        queue.push_back((link.to_owned(), false, route.clone()));
                     }
                 }
             }
+            routes.entry(end.clone()).or_default().push(route);
             wanted.insert(end);
         }
         wanted.retain(|path| !unstated.contains_key(path));
         wanted.retain(|path| {
-            let reason = self.obstacle(path, results_written);
+            let reason = self.obstacle(path);
             unstated.extend(reason.map(|reason| (path.clone(), reason)));
+            if reason == Some(UnstatedReason::IgnoredByUserConfig) {
+                let files = self.private.iter().filter(|it| is_at_or_below(it, path));
+                unstated
+                    .extend(files.map(|file| (file.clone(), UnstatedReason::IgnoredByUserConfig)));
+            }
             reason.is_none()
         });
         let names: BTreeSet<&str> = wanted
@@ -507,8 +643,28 @@ impl WorkTree {
             }
             !is_converted
         });
-        let objects = self.objects(&wanted)?;
-        Some(RunSource::Read { objects, unstated })
+        let mut objects = self.objects(&wanted)?;
+        let is_new = |link: &String| self.changed_since(link, results_written).is_some();
+        for path in &wanted {
+            // The run went another way when every link to here was changed since.
+            let is_rerouted = routes
+                .get(path)
+                .is_some_and(|routes| routes.iter().all(|links| links.iter().any(is_new)));
+            let reason = if is_rerouted {
+                Some(UnstatedReason::ChangedAfterResults)
+            } else {
+                self.changed_since(path, results_written)
+            };
+            if let Some(reason) = reason {
+                objects.remove(path);
+                unstated.insert(path.clone(), reason);
+            }
+        }
+        Some(RunSource::Read {
+            objects,
+            unstated,
+            unstated_tests: BTreeMap::new(),
+        })
     }
 
     /// The files among `names` whose content Git converts by a program or an
@@ -547,20 +703,25 @@ impl WorkTree {
     }
 
     /// Run Git at the root with `input` as its standard input.
-    fn feed(&self, arguments: &[&str], input: &[u8]) -> Option<Vec<u8>> {
-        if input.is_empty() {
-            return Some(Vec::new());
-        }
+    fn with_input(&self, arguments: &[&str], input: &[u8]) -> Option<Output> {
         let mut file = tempfile::tempfile().ok()?;
         file.write_all(input).ok()?;
         file.rewind().ok()?;
         let mut command = trusted_git::command(&self.root, arguments);
-        let output = command.stdin(Stdio::from(file)).output().ok()?;
+        command.stdin(Stdio::from(file)).output().ok()
+    }
+
+    /// What Git prints for `input`, when it succeeds. Without input it is not run.
+    fn feed(&self, arguments: &[&str], input: &[u8]) -> Option<Vec<u8>> {
+        if input.is_empty() {
+            return Some(Vec::new());
+        }
+        let output = self.with_input(arguments, input)?;
         output.status.success().then_some(output.stdout)
     }
 
     /// The object of each path, which is a file, a link or a folder on disk.
-    #[implements("FR-294-AC-4", "FR-294-AC-13")]
+    #[implements("FR-296-AC-4", "FR-296-AC-13")]
     fn objects(&self, paths: &BTreeSet<String>) -> Option<BTreeMap<String, SourceObject>> {
         let names: BTreeSet<&str> = paths
             .iter()
@@ -648,19 +809,7 @@ impl WorkTree {
             })
             .map(|(name, _)| *name)
             .collect();
-        let mut lines = String::new();
-        for name in &differing {
-            lines.push_str(&quoted(&format!("{}{name}", self.prefix)));
-            lines.push('\n');
-        }
-        let settings = trusted_git::line_ending_settings(&self.root);
-        let mut arguments: Vec<&str> = Vec::new();
-        for setting in &settings {
-            arguments.extend(["-c", setting.as_str()]);
-        }
-        arguments.extend(["-c", "core.safecrlf=false", "hash-object", "--stdin-paths"]);
-        let converted = self.hashes(&arguments, &lines, differing.len())?;
-        ids.extend(differing.into_iter().zip(converted));
+        ids.extend(self.stored_ids(&differing)?);
         let objects = ids.into_iter().map(|(name, id)| {
             let mode = self.items.get(name)?.mode;
             Some((name, SourceObject { mode, id }))
@@ -668,9 +817,107 @@ impl WorkTree {
         objects.collect()
     }
 
+    /// The ids that `git add` would give to `names`. Git converts line endings by
+    /// what its index holds already, so the files are added to an index of our own
+    /// that has the entries of the repository's.
+    #[implements("FR-296-AC-13")]
+    fn stored_ids<'a>(&self, names: &[&'a str]) -> Option<Vec<(&'a str, String)>> {
+        if names.is_empty() {
+            return Some(Vec::new());
+        }
+        let own = tempfile::tempdir().ok()?;
+        let store = own.path().join("objects");
+        std::fs::create_dir_all(store.join("info")).ok()?;
+        let asked = self.git(&["rev-parse", "--git-path", "objects"])?;
+        let objects = self.base.join(std::str::from_utf8(&asked).ok()?.trim_end());
+        let alternates = format!("{}\n", objects.to_str()?);
+        std::fs::write(store.join("info/alternates"), alternates).ok()?;
+        let (mut entries, mut paths) = (String::new(), String::new());
+        for name in names {
+            if let Some((mode, id)) = self.tracked.get(*name) {
+                write!(entries, "{mode} {id}\t{}{name}\0", self.prefix).ok()?;
+            }
+            write!(paths, "{}{name}\0", self.prefix).ok()?;
+        }
+        let index_info = ["update-index", "-z", "--index-info"];
+        self.in_own_index(own.path(), &index_info, entries.as_bytes())?;
+        let settings = trusted_git::line_ending_settings(&self.root);
+        let mut add: Vec<&str> = Vec::new();
+        for setting in &settings {
+            add.extend(["-c", setting.as_str()]);
+        }
+        add.extend([
+            "-c",
+            "core.safecrlf=false",
+            "update-index",
+            "--add",
+            "-z",
+            "--stdin",
+        ]);
+        self.in_own_index(own.path(), &add, paths.as_bytes())?;
+        let listed = self.in_own_index(own.path(), &["ls-files", "-s", "-z"], &[])?;
+        let mut ids = BTreeMap::new();
+        for line in listed.split(|byte| *byte == 0).filter(|it| !it.is_empty()) {
+            let (meta, name) = std::str::from_utf8(line).ok()?.split_once('\t')?;
+            ids.insert(name, meta.split(' ').nth(1)?.to_owned());
+        }
+        let found = names.iter().map(|name| {
+            let path = format!("{}{name}", self.prefix);
+            Some((*name, ids.get(path.as_str())?.clone()))
+        });
+        found.collect()
+    }
+
     fn hashes(&self, arguments: &[&str], lines: &str, count: usize) -> Option<Vec<String>> {
         let output = String::from_utf8(self.feed(arguments, lines.as_bytes())?).ok()?;
         let ids: Vec<String> = output.lines().map(str::to_owned).collect();
         (ids.len() == count).then_some(ids)
+    }
+}
+
+#[cfg(test)]
+#[allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    reason = "test fixtures may panic"
+)]
+mod tests {
+    use std::collections::BTreeSet;
+    use std::fs;
+    use std::process::Command;
+    use std::time::Duration;
+
+    use ix_trace_rs::trace;
+
+    use super::{WorkTree, last_written};
+    use crate::types::{RunSource, UnstatedReason};
+
+    #[trace("FR-296-AC-7")]
+    #[test]
+    fn a_file_that_changes_between_the_listing_and_the_hash_is_not_stated() {
+        let repo = tempfile::tempdir().unwrap();
+        let init = Command::new("git")
+            .args(["init", "--quiet"])
+            .current_dir(repo.path())
+            .status()
+            .unwrap();
+        assert!(init.success());
+        fs::write(repo.path().join("a.rs"), "one\n").unwrap();
+        let results = repo.path().join(".git/results");
+        fs::write(&results, "{}").unwrap();
+        let written = last_written(&fs::metadata(&results).unwrap()).unwrap();
+        let tree = WorkTree::open(repo.path()).unwrap();
+        // Longer than the step of a file system's clock.
+        std::thread::sleep(Duration::from_millis(50));
+        fs::write(repo.path().join("a.rs"), "two\n").unwrap();
+        let covered = BTreeSet::from(["a.rs".to_owned()]);
+        let RunSource::Read {
+            objects, unstated, ..
+        } = tree.state(&covered, written).unwrap()
+        else {
+            panic!("the source is read");
+        };
+        assert!(objects.is_empty(), "{objects:?}");
+        assert_eq!(unstated["a.rs"], UnstatedReason::ChangedAfterResults);
     }
 }

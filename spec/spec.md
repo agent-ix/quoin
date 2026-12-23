@@ -213,7 +213,8 @@ index; the files are authoritative.
 - [FR-043](./functional/FR-043-quality-benchmark.md) — run the governed quality benchmark.
 - [FR-044](./functional/FR-044-plan-governed-measurements.md) — retain plan-governed measurements.
 - [FR-210](./functional/FR-210-retained-proof-integrity-statement.md) — retain signed proof integrity statements in independent storage.
-- [FR-212](./functional/FR-212-module-lag-warning.md) — warn when an installed default module is not at the CLI pin.
+- [FR-212](./functional/FR-212-module-lag-warning.md) — warn when an installed default module is not at the CLI pin, and fail when one is missing.
+- [FR-283](./functional/FR-283-refuse-a-strict-audit-that-cannot-see-the-requirements.md) — refuse a strict audit that cannot see the requirements.
 - [FR-221](./functional/FR-221-quoin-vulnerability-reporting-policy.md) — document the private vulnerability reporting route for quoin.
 
 **Authorization policy analysis**

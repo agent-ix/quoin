@@ -336,7 +336,7 @@ pub trait EvidenceHost {
 
     /// The source of a run that covered these paths of `repo`, read from the files
     /// as they are now. `results_written` is the end of the run, in nanoseconds
-    /// after 1970: what changed later is not what the run covered (FR-294).
+    /// after 1970: what changed later is not what the run covered (FR-296).
     fn read_source(
         &self,
         repo: &Path,

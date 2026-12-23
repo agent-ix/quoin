@@ -17,6 +17,7 @@ use super::document::{Counts, GapRange, Gaps, Violation, Violations};
 use super::event::{self, Event, Kind, Refusal, Stated};
 use super::moment::{Moment, Period};
 use super::subject::Record;
+use super::taken::{SessionEvents, Taken};
 use super::{LARGEST, LISTED, Reason, SessionOutcome};
 
 /// The limits of FR-280 that the session itself applies.
@@ -218,6 +219,8 @@ pub struct Findings {
     pub limits: Vec<LimitNote>,
     /// The kinds that a window close counts otherwise, in the order of the record.
     pub differing: Vec<DifferingKind>,
+    /// Which lines the session took. The result document has no member for it.
+    pub taken: SessionEvents,
 }
 
 /// The close of a window that has been received.
@@ -243,6 +246,7 @@ pub struct Session<'c> {
     contracts: &'c Contracts,
     plan: Plan,
     lines: u64,
+    taken: Taken,
     stage: Stage,
     rule_changed: bool,
     reasons: BTreeSet<Reason>,
@@ -284,6 +288,7 @@ impl<'c> Session<'c> {
             },
             plan,
             lines: 0,
+            taken: Taken::default(),
             rule_changed: false,
             reasons: BTreeSet::new(),
             limits: BTreeMap::new(),
@@ -308,7 +313,13 @@ impl<'c> Session<'c> {
     /// Take the next line. `judge` is asked for each window that FR-061 lets the
     /// rule run on, when its close arrives, and for no other. A line after the
     /// end of the session changes nothing.
-    #[implements("FR-280-AC-10", "FR-280-AC-11", "FR-280-AC-15")]
+    #[implements(
+        "FR-280-AC-10",
+        "FR-280-AC-11",
+        "FR-280-AC-15",
+        "FR-280-AC-41",
+        "FR-280-AC-42"
+    )]
     pub fn line(
         &mut self,
         line: Line<'_>,
@@ -336,6 +347,12 @@ impl<'c> Session<'c> {
                 self.stage = Stage::Running;
             }
             return step;
+        }
+        match line {
+            Line::Bytes(bytes) if bytes.len() <= self.plan.limits.line_bytes => {
+                self.taken.line(bytes);
+            }
+            Line::Bytes(_) | Line::TooLong => self.taken.too_long(self.plan.limits.line_bytes),
         }
         match read {
             Ok(event) => self.take(event, judge, &mut step),
@@ -422,6 +439,7 @@ impl<'c> Session<'c> {
             violations: self.violations,
             limits: self.limits.into_values().collect(),
             differing: self.differing.into_values().collect(),
+            taken: self.taken.finish(),
         }
     }
 

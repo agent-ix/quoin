@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! The source that a recorded run covered (FR-294).
+//! The source that a recorded run covered (FR-296).
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "kebab-case", deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[implements("FR-294-AC-1")]
+#[implements("FR-296-AC-1")]
 pub enum RunSource {
     /// The covered files were read when the result was recorded.
     Read {
@@ -21,6 +21,14 @@ pub enum RunSource {
         objects: BTreeMap<String, SourceObject>,
         /// Each covered path without an object, and why it has none.
         unstated: BTreeMap<String, UnstatedReason>,
+        /// Each test that the run connects to a criterion and whose file is not
+        /// among the paths, and why.
+        #[serde(
+            rename = "unstatedTests",
+            default,
+            skip_serializing_if = "BTreeMap::is_empty"
+        )]
+        unstated_tests: BTreeMap<String, UnstatedReason>,
     },
     /// Nobody can say which files the run covered.
     NotKnown {
@@ -128,6 +136,10 @@ pub enum UnstatedReason {
     LinkLoop,
     /// The file or the link could not be read.
     Unreadable,
+    /// The user's own Git configuration ignores it, so no commit of this user has it.
+    IgnoredByUserConfig,
+    /// No test of this name is in the source, so its file is not known.
+    NameNotInSource,
 }
 
 impl UnstatedReason {
@@ -144,6 +156,8 @@ impl UnstatedReason {
             Self::OutsideRepository => "outside-repository",
             Self::LinkLoop => "link-loop",
             Self::Unreadable => "unreadable",
+            Self::IgnoredByUserConfig => "ignored-by-user-config",
+            Self::NameNotInSource => "name-not-in-source",
         }
     }
 }
@@ -164,9 +178,12 @@ pub fn is_source_path(path: &str) -> bool {
 impl RunSource {
     /// What is wrong with it, if anything: a path in both lists or in another
     /// spelling, or a malformed object id.
-    #[implements("FR-294-AC-11")]
+    #[implements("FR-296-AC-11")]
     pub(crate) fn problem(&self) -> Option<String> {
-        let Self::Read { objects, unstated } = self else {
+        let Self::Read {
+            objects, unstated, ..
+        } = self
+        else {
             return None;
         };
         let is_id = |id: &str| {

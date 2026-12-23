@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! Which forms of a run record the store reads (FR-294-AC-11).
+//! Which forms of a run record the store reads (FR-296-AC-11).
 
 #![allow(
     clippy::expect_used,
@@ -38,7 +38,7 @@ fn is_read(run: &Value) -> bool {
         .is_ok_and(|run| validate_run_record(&run).is_ok())
 }
 
-#[trace("FR-294-AC-11", "FR-030-AC-1")]
+#[trace("FR-296-AC-11", "FR-030-AC-1")]
 #[test]
 fn the_version_says_whether_a_run_states_its_source() {
     let id = "0123456789abcdef0123456789abcdef01234567";
@@ -83,7 +83,7 @@ fn the_version_says_whether_a_run_states_its_source() {
     }
 }
 
-#[trace("FR-294-AC-11")]
+#[trace("FR-296-AC-11")]
 #[test]
 fn an_earlier_run_is_read_and_an_unknown_version_is_not_taken_for_one() {
     let newest = |run: &Value| {

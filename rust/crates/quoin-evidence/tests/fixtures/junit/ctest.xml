@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="(empty)"
+	tests="4"
+	failures="1"
+	disabled="1"
+	skipped="1"
+	hostname="host"
+	time="0"
+	timestamp="2026-12-22T21:06:12"
+	>
+	<testcase name="stops" classname="stops" time="0.000966212" status="run">
+		<properties/>
+		<system-out></system-out>
+	</testcase>
+	<testcase name="speed" classname="speed" time="0.00278775" status="fail">
+		<failure message="Failed"/>
+		<properties/>
+		<system-out></system-out>
+	</testcase>
+	<testcase name="brake" classname="brake" time="0" status="disabled">
+		<properties/>
+		<system-out>Disabled</system-out>
+	</testcase>
+	<testcase name="rig" classname="rig" time="0.000740713" status="notrun">
+		<skipped message="SKIP_RETURN_CODE=77"/>
+		<properties/>
+		<system-out></system-out>
+	</testcase>
+</testsuite>

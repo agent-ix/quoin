@@ -69,5 +69,5 @@ pub const SESSION_RUN_VERSION: u32 = 2;
 
 /// The `schemaVersion` of a run that says which source it covered. A Quoin that
 /// does not know the member refuses the record instead of dropping it
-/// (FR-294-AC-11).
+/// (FR-296-AC-11).
 pub const SOURCE_RUN_VERSION: u32 = 3;

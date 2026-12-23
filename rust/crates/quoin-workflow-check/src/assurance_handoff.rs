@@ -650,7 +650,7 @@ fn normalize_suite_records(evidence_root: &Path, members: &mut Vec<Member>) -> R
         };
         fields.insert("evidenceKind".to_owned(), json!("test"));
         // The pinned renderer reads only the form of a run without a source. The
-        // original record stays in the package (FR-294).
+        // original record stays in the package (FR-296).
         fields.insert("schemaVersion".to_owned(), json!(1));
         fields.remove("source");
         let bytes = serde_json::to_vec_pretty(&record)

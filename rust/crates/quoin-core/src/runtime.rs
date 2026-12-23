@@ -97,7 +97,9 @@ fn dispatch_impl(
     let change_assurance = HostChangeAssurance;
     let evidence = HostEvidence;
     let graph = OsGraphInputReader;
-    let quire = HostQuire;
+    let quire = HostQuire {
+        ix_home: settings.ix_home.clone(),
+    };
     let approval = HostApproval;
     let capabilities = Capabilities::with_hosts(
         &modules,
@@ -800,14 +802,16 @@ impl ApprovalVerifier for ProcessApprovalVerifier<'_> {
 /// The production [`QuireHost`]: the linked engine, walking the real
 /// repository (quoin#502).
 ///
-/// Stateless. Everything a run needs — the scope, the module roots, the
-/// documents — arrives in the request, so there is nothing to resolve from the
-/// environment and nothing to cache between operations. What this host adds is
+/// Everything a run needs — the scope, the module roots, the documents — arrives in
+/// the request, except the config root that the invocation chose, below which the
+/// engine looks for the installed modules (FR-004-AC-5). What this host adds is
 /// the three filesystem acts `ops::quire` may not perform: canonicalizing the
 /// scope, canonicalizing each module root, and — when the caller named no
 /// documents — the `spec/**/*.md` walk that `quoin advise` used to pass as a
 /// glob for `quire` to expand.
-struct HostQuire;
+struct HostQuire {
+    ix_home: Option<PathBuf>,
+}
 
 impl HostQuire {
     /// The module set a request's roots name.
@@ -816,9 +820,9 @@ impl HostQuire {
     /// resolution `quire coverage` performs with no `--module`, which is what
     /// all seven retained commands relied on. `Closed` replaces ambient
     /// discovery rather than adding to it (quire-rs#405).
-    fn selection(modules: &[PathBuf]) -> Result<ModuleSelection, quoin_quire::Error> {
+    fn selection(&self, modules: &[PathBuf]) -> Result<ModuleSelection, quoin_quire::Error> {
         if modules.is_empty() {
-            return Ok(ModuleSelection::ScopeOrAmbient);
+            return Ok(ModuleSelection::ScopeOrAmbient(self.ix_home.clone()));
         }
         modules
             .iter()
@@ -847,7 +851,7 @@ impl QuireHost for HostQuire {
     ) -> Result<quoin_quire::coverage::Outcome, quoin_quire::Error> {
         quoin_quire::coverage::compute(&quoin_quire::coverage::Request {
             scope: ScopeRoot::open(scope)?,
-            modules: Self::selection(modules)?,
+            modules: self.selection(modules)?,
         })
     }
 
@@ -859,7 +863,7 @@ impl QuireHost for HostQuire {
     ) -> Result<quoin_quire::advise::Inputs, quoin_quire::Error> {
         quoin_quire::advise::compute(&quoin_quire::coverage::Request {
             scope: ScopeRoot::open(scope)?,
-            modules: Self::selection(modules)?,
+            modules: self.selection(modules)?,
         })
     }
 
@@ -870,7 +874,7 @@ impl QuireHost for HostQuire {
     ) -> Result<quoin_quire::design_matrix::Outcome, quoin_quire::Error> {
         quoin_quire::design_matrix::compute(&quoin_quire::coverage::Request {
             scope: ScopeRoot::open(scope)?,
-            modules: Self::selection(modules)?,
+            modules: self.selection(modules)?,
         })
     }
 
@@ -881,7 +885,7 @@ impl QuireHost for HostQuire {
     ) -> Result<quoin_quire::model::RelationReport, quoin_quire::Error> {
         quoin_quire::design_join::compute(&quoin_quire::coverage::Request {
             scope: ScopeRoot::open(scope)?,
-            modules: Self::selection(modules)?,
+            modules: self.selection(modules)?,
         })
     }
 
@@ -903,7 +907,7 @@ impl QuireHost for HostQuire {
         };
         quoin_quire::properties::classify(&quoin_quire::properties::Request {
             scope,
-            modules: Self::selection(modules)?,
+            modules: self.selection(modules)?,
             documents: named,
             // Never overridden: the retained `propertyShapes` passed no
             // `--archetype`, and reading frontmatter `type` is what makes an

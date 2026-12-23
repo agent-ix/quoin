@@ -19,6 +19,7 @@ workspace = true
 
 [dependencies]
 aho-corasick = { workspace = true }
+ignore = { workspace = true }
 # The package version does not move with every engine change; the commit pin
 # selects the exact engine API.
 #
@@ -34,6 +35,7 @@ quoin-auditor = { workspace = true }
 quoin-evidence = { workspace = true }
 quoin-finding-types = { workspace = true }
 quoin-quire-types = { workspace = true }
+globset = { workspace = true }
 ix-trace-rs = { workspace = true }
 quoin-jsonschema = { workspace = true }
 quoin-yaml = { workspace = true }

@@ -28,7 +28,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use quoin_evidence::monitoring::StoredSessions;
+use quoin_evidence::monitoring::{SessionEvents, StoredSessions};
 use quoin_evidence::types::{
     Binding, EvidenceLineage, Finding, FindingRecord, IndependenceAssessment, IndependencePolicy,
     InspectedTests, MockInjection, RunEntry, RunRecord, RunSource, SuiteUninspected,
@@ -257,6 +257,10 @@ pub struct ParseResultsRequest {
     /// `osv-scanner` adapter (FR-149). Any other adapter refuses it.
     #[serde(default)]
     pub artifact: Option<String>,
+    /// The text of the `Cargo.lock` that the scan read, for the `cargo-audit`
+    /// and `cargo-deny` adapters (FR-034-AC-36). Any other adapter refuses it.
+    #[serde(default)]
+    pub lockfile: Option<String>,
 }
 
 /// The payload `evidence.parse_results` writes to stdout.
@@ -295,6 +299,12 @@ pub enum ParseResultsPayload {
         /// The symbols of the components the scan evaluated (FR-034-AC-27).
         #[serde(skip_serializing_if = "Option::is_none")]
         evaluated: Option<Vec<String>>,
+        /// What the scan report says beside its results (FR-034-AC-30).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        unrepresented: Option<Vec<UnrepresentedView>>,
+        /// What the report leaves open about what was checked (FR-034-AC-35).
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        notes: Vec<String>,
     },
 }
 
@@ -343,6 +353,9 @@ pub struct RecordRequest {
     /// An explicit adapter name.
     #[serde(default)]
     pub adapter: Option<String>,
+    /// What the caller read `results` from, named when the results are refused.
+    #[serde(default)]
+    pub results_name: Option<String>,
     /// Explicit purpose for a report-backed differential-analysis run.
     #[serde(default)]
     pub run_kind: Option<String>,
@@ -374,6 +387,10 @@ pub struct RecordRequest {
     /// `osv-scanner` adapter (FR-149). Any other adapter refuses it.
     #[serde(default)]
     pub artifact: Option<String>,
+    /// The text of the `Cargo.lock` that the scan read, for the `cargo-audit`
+    /// and `cargo-deny` adapters (FR-034-AC-36). Any other adapter refuses it.
+    #[serde(default)]
+    pub lockfile: Option<String>,
     /// The obligations as quire derives them today.
     #[serde(default)]
     pub obligations: Vec<quoin_quire_types::Obligation>,
@@ -388,12 +405,16 @@ pub struct RecordRequest {
     #[serde(default)]
     pub unreadable_sources: Vec<quoin_quire_types::UnreadableSource>,
     /// When the results were written, in nanoseconds after 1970, if the caller
-    /// knows. Without it the source of the run is not known (FR-294).
+    /// knows. Without it the source of the run is not known (FR-296).
     #[serde(default)]
     pub results_written: Option<u64>,
     /// Whether the results come from another checkout than `repo`.
     #[serde(default)]
     pub imported: bool,
+    /// Which events a monitoring session judged, from the caller that read them.
+    /// Only for a session document.
+    #[serde(default)]
+    pub session_events: Option<SessionEvents>,
 }
 
 /// The payload `evidence.record` writes to stdout.
@@ -426,6 +447,10 @@ pub enum RecordPayload {
         /// What the run says about its source. A monitoring session has none.
         #[serde(skip_serializing_if = "Option::is_none")]
         source: Option<RunSource>,
+        /// Lines about the results file that change no entry and not the exit
+        /// status.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        report_warnings: Vec<String>,
     },
     /// A finding-shaped scan record was written.
     Scan {
@@ -445,6 +470,12 @@ pub enum RecordPayload {
         /// Penetration-test or fuzzing campaign details and record links.
         #[serde(skip_serializing_if = "Option::is_none")]
         security_test: Option<quoin_evidence::types::SecurityTestEvidence>,
+        /// What the scan report says beside its results (FR-034-AC-30).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        unrepresented: Option<Vec<UnrepresentedView>>,
+        /// What the report leaves open about what was checked (FR-034-AC-35).
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        notes: Vec<String>,
     },
 }
 

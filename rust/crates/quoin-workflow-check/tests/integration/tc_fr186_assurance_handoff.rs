@@ -165,7 +165,7 @@ fn handoff_freezes_release_members_and_preserves_absent_suite_evidence() {
     );
     let failed_run = br#"{"schemaVersion":1,"suite":"SUITE-001","tool":"cargo-nextest 0.9","evidenceKind":"Unit","timestamp":"2026-12-07T12:00:00Z","entries":[{"symbol":"tests::retained_failure","outcome":"fail","traceIds":["FR-186-AC-9"]}]}"#;
     write(&evidence.join("runs/SUITE-001/failed-run.json"), failed_run);
-    // The pinned renderer reads only runs without a source (FR-294).
+    // The pinned renderer reads only runs without a source (FR-296).
     let mut stated: Value = serde_json::from_slice(failed_run).expect("parse run");
     stated["schemaVersion"] = json!(3);
     stated["source"] = json!({"state":"not-known","reason":"imported-result"});

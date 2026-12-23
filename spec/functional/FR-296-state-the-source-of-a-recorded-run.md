@@ -1,12 +1,12 @@
 ---
-id: FR-294
+id: FR-296
 title: "State the source of a recorded run"
 type: FR
 relationships:
   - target: "ix://agent-ix/quoin/FR-030"
     type: extends
 ---
-# FR-294: State the source of a recorded run
+# FR-296: State the source of a recorded run
 
 ## Description
 
@@ -38,13 +38,15 @@ and `suites`, a mapping from a suite id to a list of files or folders, relative 
 
 ## Outputs
 
-The run record has `schemaVersion` 3 and the member `source`, in one of two forms:
+The run record has `schemaVersion` 3 and the member `source`, in one of two forms. The
+first form has the member `unstatedTests` when a test of the run is in it:
 
 ```json
 { "state": "read",
   "objects": { "src/core": { "mode": "040000", "id": "<object id>" },
                "tests/core.rs": { "mode": "100644", "id": "<object id>" } },
-  "unstated": { "src/misspelled": "no-file" } }
+  "unstated": { "src/misspelled": "no-file" },
+  "unstatedTests": { "works[1]": "name-not-in-source" } }
 ```
 
 ```json
@@ -71,7 +73,11 @@ the same content. A path is relative to `--repo` and has no `/` at its end.
 | `name-not-utf8` | A file name there, or the target of the link, is not UTF-8. |
 | `outside-repository` | The link leads out of `--repo`. |
 | `link-loop` | The link leads back to itself. |
-| `unreadable` | The file or the link could not be read. |
+| `unreadable` | The file, the link or a folder could not be read. |
+| `ignored-by-user-config` | An ignore rule of the user's own Git configuration names a file there. The file is in `unstated` under its own path too. |
+
+`unstatedTests` maps the name of each test that the run connects to a criterion, and
+that the source scan does not hold, to `name-not-in-source`. Its file is not known.
 
 ## Behavior
 
@@ -94,11 +100,14 @@ the same content. A path is relative to `--repo` and has no `/` at its end.
 
 - The id of a folder SHALL be the id of the tree of its files on disk: the tracked ones
   and the untracked ones that no ignore rule of the repository names. A file that is
-  committed later without a change therefore gives the same id. An ignore rule of the
-  user's own Git configuration does not count.
+  committed later without a change therefore gives the same id.
+- If an untracked file that only the user's own Git configuration ignores is at a
+  covered path or below it, then Quoin SHALL NOT state that path, because no commit of
+  this user holds the file.
 - A tracked file that is not on disk SHALL NOT be in the tree.
 - Quoin SHALL hash the content on disk and SHALL NOT take an id from the index. It SHALL
-  convert line endings as Git does when it stores the file.
+  convert line endings as Git does when it adds the file, which keeps CRLF under
+  `text=auto` or `core.autocrlf` when the index holds the file with CRLF.
 - Quoin SHALL NOT change the repository, its index or its object store, and SHALL NOT
   start a filter, a hook or another program that the repository configures.
 - If one file below a folder cannot be stated, then the folder SHALL be in `unstated`
@@ -117,8 +126,15 @@ the same content. A path is relative to `--repo` and has no `/` at its end.
 
 ### After the run
 
-- If a covered file, or a covered folder on the way to one, was changed on disk after the
-  results were written, then the path SHALL be in `unstated` as `changed-after-results`.
+- If a covered file, or a folder below a covered folder that the repository does not
+  ignore, was changed on disk after the results were written, then the path SHALL be in
+  `unstated` as `changed-after-results`. Quoin SHALL read the times after it hashed the
+  content.
+- If a folder above a covered path was moved or replaced after the results were written,
+  then the path SHALL be in `unstated` as `changed-after-results`.
+- If a link on the way to the end of a path was changed after the results were written,
+  and no other way leads there, then the end SHALL be in `unstated` as
+  `changed-after-results`.
 - When the store already holds the same run and only the source differs, then recording
   it again SHALL keep the stored source and SHALL change no byte of the record.
 
@@ -139,7 +155,8 @@ the same content. A path is relative to `--repo` and has no `/` at its end.
   run the suite.
 - A result file that was copied from another checkout looks like one of this checkout.
   The caller has to say `--imported`.
-- A test that a tool reports under a name that is not in the source has no file here.
+- A moved folder that then also got a new entry has the times of a folder that only got
+  an entry, because a file system keeps no record of the move.
 - The end of the run is the time of the file that is recorded. When a step converts the
   results of the tool, an edit between the run and that step is not seen.
 - An ignored file can influence a test and is not in any id.
@@ -148,21 +165,21 @@ the same content. A path is relative to `--repo` and has no `/` at its end.
 
 | ID | Criteria | Verification |
 |----|----------|--------------|
-| FR-294-AC-1 | In a Git repository, a new run has `schemaVersion` 3 and a `source` whose `objects` holds each footprint entry of the suite, the file of each test that the run connects to a criterion, and the document of that criterion. Each `mode` and `id` equals what `git ls-tree` shows after exactly these files are committed. | Test |
-| FR-294-AC-2 | After a run is recorded, a fix of a covered file and a squash of the run and the fix into one commit, the recorded id differs from that of the commit. | Test |
-| FR-294-AC-3 | After a rebase that brings an older commit of another person under the run, the recorded id differs from that of the new head when the commit changed a covered file, and is equal when it did not. | Test |
-| FR-294-AC-4 | A run with an uncommitted edit has the id of the edited file. It differs from the head and equals the commit that later holds the edit. The same holds for a new file that is not tracked yet and for a deleted one. | Test |
-| FR-294-AC-5 | A run on a branch that lacks a change of the main branch differs from the merge of the two. | Test |
-| FR-294-AC-6 | A path without a file, in or around the evidence store, with a submodule below it, or with a `filter` attribute is in `unstated` with its reason and not in `objects`; the other paths of the run are still stated. | Test |
-| FR-294-AC-7 | A covered file that was edited, added or deleted after the results file was written gives `changed-after-results` for each covered path that contains it. | Test |
-| FR-294-AC-8 | Outside a Git repository, with `--imported`, and with results from standard input the source is `not-known` with the reason of each. A scan with `--imported` is refused. | Test |
-| FR-294-AC-9 | A link below a covered folder that leads over a second link to a file outside that folder adds the object of the second link and of the file. A covered path that passes through a link adds the link and the end. A link out of the repository gives `outside-repository`, links in a circle give `link-loop`, and a link to nothing gives `no-file`; each names the link, and the folder keeps its id. | Test |
-| FR-294-AC-10 | An invalid footprint file, and an entry of the suite with a pattern or a `..` part, are refused naming the entry, and no file of the store changes. A suite without an entry gets its tests and documents. | Test |
-| FR-294-AC-11 | A record with `schemaVersion` 1 reads and is written back byte for byte. A record with `source` and another version, with version 3 and no `source`, with a path in both lists, or with a malformed mode or id is refused. | Test |
-| FR-294-AC-12 | Recording a stored run again after a covered file changed leaves its bytes as they are, also when an earlier version stored it without a source. A run with other results at that key is still refused. | Test |
-| FR-294-AC-13 | The recording leaves the index and the object store of the repository as they were, starts no filter that the repository configures, and gives the id that Git gives to a file with converted line endings. | Test |
-| FR-294-AC-14 | When a suite is renamed after a failed run, the failure of the old suite still counts against its criterion beside the pass of the new one, and both records state the same ids for the same files. | Test |
-| FR-294-AC-15 | `quoin evidence record` prints one line that names the reason when the source is not known, and one line for each unstated path with its reason. | Test |
+| FR-296-AC-1 | In a Git repository, a new run has `schemaVersion` 3 and a `source` whose `objects` holds each footprint entry of the suite, the file of each test that the run connects to a criterion, and the document of that criterion. Each `mode` and `id` equals what `git ls-tree` shows after exactly these files are committed. | Test |
+| FR-296-AC-2 | After a run is recorded, a fix of a covered file and a squash of the run and the fix into one commit, the recorded id differs from that of the commit. | Test |
+| FR-296-AC-3 | After a rebase that brings an older commit of another person under the run, the recorded id differs from that of the new head when the commit changed a covered file, and is equal when it did not. | Test |
+| FR-296-AC-4 | A run with an uncommitted edit has the id of the edited file. It differs from the head and equals the commit that later holds the edit. The same holds for a new file that is not tracked yet and for a deleted one. | Test |
+| FR-296-AC-5 | A run on a branch that lacks a change of the main branch differs from the merge of the two. | Test |
+| FR-296-AC-6 | A path without a file, in or around the evidence store, with a submodule below it, or with a `filter` attribute, with a file that cannot be read, or with a file that only the user's Git configuration ignores is in `unstated` with its reason and not in `objects`; the other paths of the run are still stated. | Test |
+| FR-296-AC-7 | A covered file that was edited, added or deleted after the results file was written gives `changed-after-results` for each covered path that contains it, also an untracked file that leaves an empty folder. So does a file that changes between the listing and the hash, a folder above a covered path that was replaced, and a link that was switched, whose new end is not stated. A change in an ignored folder changes nothing. | Test |
+| FR-296-AC-8 | Outside a Git repository, with `--imported`, with results from standard input, and in a repository that Git cannot read the source is `not-known` with the reason of each. A scan with `--imported` is refused. | Test |
+| FR-296-AC-9 | A link below a covered folder that leads over a second link to a file outside that folder adds the object of the second link and of the file. A covered path that passes through a link adds the link and the end. A link out of the repository gives `outside-repository`, links in a circle give `link-loop`, and a link to nothing gives `no-file`; each names the link, and the folder keeps its id. | Test |
+| FR-296-AC-10 | An invalid footprint file, and an entry of the suite with a pattern or a `..` part, are refused naming the entry, and no file of the store changes. A suite without an entry gets its tests and documents. | Test |
+| FR-296-AC-11 | A record with `schemaVersion` 1 reads and is written back byte for byte. A record with `source` and another version, with version 3 and no `source`, with a path in both lists, or with a malformed mode or id is refused. | Test |
+| FR-296-AC-12 | Recording a stored run again after a covered file changed leaves its bytes as they are, also when an earlier version stored it without a source. A run with other results at that key is still refused. | Test |
+| FR-296-AC-13 | The recording leaves the index and the object store of the repository as they were, starts no filter that the repository configures, and gives the id that Git gives to a file with converted line endings, also to one that the index holds with CRLF. | Test |
+| FR-296-AC-14 | When a suite is renamed after a failed run, the failure of the old suite still counts against its criterion beside the pass of the new one, and both records state the same ids for the same files. | Test |
+| FR-296-AC-15 | `quoin evidence record` prints one line that names the reason when the source is not known, one line for each unstated path with its reason, and one line for each test of `unstatedTests`. | Test |
 
 ## Dependencies
 

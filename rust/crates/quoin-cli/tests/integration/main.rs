@@ -46,6 +46,9 @@ mod tc_2512_recorded_failures;
 mod tc_2525_gone_tests;
 mod tc_2526_uninspected_mocks;
 mod tc_2533_c_cpp_sources;
+mod tc_2544_same_name;
+mod tc_2565_missing_module;
+mod tc_2599_scan_only;
 mod tc_2920_run_source;
 mod tc_3003_nfr_populations;
 mod tc_3513_paired_verify_command;
@@ -72,6 +75,8 @@ mod tc_module_command;
 #[cfg(unix)]
 mod tc_monitor_command;
 #[cfg(unix)]
+mod tc_monitor_events;
+#[cfg(unix)]
 mod tc_monitor_rule;
 #[cfg(unix)]
 mod tc_monitor_sinks;
@@ -93,3 +98,4 @@ mod tc_shell_contract;
 mod tc_test_result_export;
 mod tc_ver80_differential_report_command;
 mod tc_version_command;
+mod wind_example;

@@ -335,10 +335,35 @@ fn effective_setting(root: &Path, name: &str) -> Option<String> {
     (output.status.success() && !value.is_empty()).then(|| value.to_owned())
 }
 
+/// The file of ignore rules that the user's own Git applies in `root`, when there is
+/// one: `core.excludesFile`, else Git's default place for it. [`command`] leaves it out.
+#[must_use]
+#[implements("FR-296-AC-6")]
+pub fn user_excludes_file(root: &Path) -> Option<PathBuf> {
+    let set = Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(["config", "--type=path", "--get", "core.excludesFile"])
+        .output()
+        .ok()?;
+    let set = String::from_utf8(set.stdout).ok()?;
+    let set = set.trim_end_matches('\n');
+    let file = if set.is_empty() {
+        let config = std::env::var_os("XDG_CONFIG_HOME")
+            .filter(|folder| !folder.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".config")))?;
+        config.join("git/ignore")
+    } else {
+        root.join(set)
+    };
+    file.is_file().then_some(file)
+}
+
 /// The `name=value` settings with which the user's Git converts line endings.
 /// [`command`] does not see them otherwise.
 #[must_use]
-#[implements("FR-294-AC-13")]
+#[implements("FR-296-AC-13")]
 pub fn line_ending_settings(root: &Path) -> Vec<String> {
     ["core.autocrlf", "core.eol"]
         .into_iter()

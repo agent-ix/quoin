@@ -174,7 +174,7 @@ a signed `FAILED` Test Result for the affected obligations.
   `quoin.assurance-report-request/v1` interface. Only the current release
   archives serve as software subjects.
 - That renderer knows only runs with `schemaVersion` 1. For a run that states its
-  source (FR-294), the producer SHALL give it the run with `schemaVersion` 1 and
+  source (FR-296), the producer SHALL give it the run with `schemaVersion` 1 and
   without `source`, and SHALL keep the original record unchanged in the package.
 - The tag-attestation workflow SHALL pass both
   `assurance_package_artifact` and `assurance_package_policy_path` to the

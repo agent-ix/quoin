@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! What a person declares that each suite covers (FR-294).
+//! What a person declares that each suite covers (FR-296).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -33,7 +33,7 @@ struct Footprints {
 /// [`EvidenceError::InvalidRecord`] when the file is not a footprint file or an
 /// entry of the suite is not one plain path, and [`EvidenceError::StoreIo`] or
 /// [`EvidenceError::StoreRead`] when it cannot be read.
-#[implements("FR-294-AC-10")]
+#[implements("FR-296-AC-10")]
 pub fn declared_paths<S: EvidenceSource + ?Sized>(
     source: &S,
     suite: &SuiteId,

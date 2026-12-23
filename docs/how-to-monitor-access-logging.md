@@ -8,6 +8,8 @@ description: Run fsl monitor on numbered events, record what each session covere
 
 Run a rule on the events of a running system and record what the monitoring
 covered. The example checks that every access to a health record is audited.
+One audit entry answers for all earlier accesses in its window by the same person,
+to the same item, with the same action. Three reads with one entry therefore pass.
 To check where a system writes its data, read this page and then
 [Monitor writes to data sinks against the model](how-to-monitor-writes-to-data-sinks.md).
 
@@ -97,7 +99,9 @@ quoin evidence audit --engineering-assurance "$(command -v engineering-assurance
 ```
 
 The record holds counts, times and event numbers. It holds no person, no item and
-no other content of an event.
+no other content of an event. The run also holds the SHA-256 digest of the
+lines that were judged, `session_events_digest`, and their number. If you keep the
+events, you can show with it that they are the ones that were judged.
 
 ## Close a violation
 

@@ -10,11 +10,13 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+use ix_trace_rs::implements;
+
 use crate::assess::{
     CompletenessFinding, Verdict, VocabularyRollup, assess_vocabulary, verdict_for,
 };
 use crate::bundle::{UnreadableDocument, claims_for, read_bundle_frontmatter};
-use crate::declarations::{UnresolvedDeclaration, load_vocabulary_coverage};
+use crate::declarations::{UnreadableModule, UnresolvedDeclaration, load_vocabulary_coverage};
 use crate::ids::VocabularyName;
 
 /// What to assess, and how strictly.
@@ -58,6 +60,9 @@ pub struct AssessInput {
     pub unreadable: Vec<UnreadableDocument>,
     /// Every module the caller located, with its manifest and schemas.
     pub modules: Vec<crate::declarations::ModuleSource>,
+    /// Modules the caller could not find or open, and why (FR-037-AC-14).
+    #[serde(default)]
+    pub unreadable_modules: Vec<UnreadableModule>,
 }
 
 /// The report the command prints.
@@ -74,6 +79,10 @@ pub struct BundleAssessment {
     pub unresolved: Vec<UnresolvedDeclaration>,
     /// Documents whose frontmatter could not be parsed.
     pub unreadable: Vec<UnreadableDocument>,
+    /// Modules whose declarations could not be read. While there is one, the
+    /// verdict is not `PASS`.
+    #[serde(rename = "unreadableModules")]
+    pub unreadable_modules: Vec<UnreadableModule>,
     /// One tally per declaration.
     pub rollups: Vec<VocabularyRollup>,
     /// Every gap found, sorted.
@@ -108,7 +117,10 @@ pub fn assess_bundle(options: &AssessOptions) -> BundleAssessment {
 #[must_use]
 pub fn assess_sources(input: &AssessInput) -> BundleAssessment {
     let bundle = crate::bundle::frontmatter_from_sources(&input.documents, &input.unreadable);
-    let loaded = crate::declarations::declarations_from_sources(&input.modules);
+    let mut loaded = crate::declarations::declarations_from_sources(&input.modules);
+    let mut unreadable_modules = input.unreadable_modules.clone();
+    unreadable_modules.append(&mut loaded.unreadable_modules);
+    loaded.unreadable_modules = unreadable_modules;
     assess(
         Path::new(&input.bundle_root),
         input.strict,
@@ -117,6 +129,7 @@ pub fn assess_sources(input: &AssessInput) -> BundleAssessment {
     )
 }
 
+#[implements("FR-037-AC-14", "FR-037-AC-15")]
 fn assess(
     bundle_root: &Path,
     strict: bool,
@@ -151,7 +164,15 @@ fn assess(
             .then_with(|| a.value.as_str().cmp(b.value.as_str()))
     });
 
-    let verdict = verdict_for(&findings, strict, loaded.declarations.len());
+    // Nobody knows which vocabularies an unreadable module declares, or which
+    // values a vocabulary without a readable schema has, so a bundle with
+    // nothing else against it was not fully checked.
+    let unknown = !loaded.unreadable_modules.is_empty()
+        || loaded.unresolved.iter().any(|declared| !declared.open);
+    let verdict = match verdict_for(&findings, strict, loaded.declarations.len()) {
+        Verdict::Pass if unknown => Verdict::Unchecked,
+        verdict => verdict,
+    };
 
     BundleAssessment {
         // `to_path_buf`, never `PathBuf::from(to_string_lossy())`: a bundle
@@ -163,6 +184,7 @@ fn assess(
         vocabularies: loaded.declarations.iter().map(|d| d.name.clone()).collect(),
         unresolved: loaded.unresolved.clone(),
         unreadable,
+        unreadable_modules: loaded.unreadable_modules.clone(),
         rollups,
         findings,
         verdict,
