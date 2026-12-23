@@ -137,11 +137,48 @@ pub fn record(
 /// Adapters whose entries are test cases, each of which can carry a trace id.
 const TEST_CASE_ADAPTERS: [&str; 4] = ["entries", "junit", "agent-eval", "contract-conformance"];
 
-/// The one stderr line that makes a recording exit 1, if any.
+/// The stderr lines that make a recording exit 1, if any.
+fn recording_warning(
+    adapter: &str,
+    entries: &[quoin_evidence::types::RunEntry],
+    unmatched: &[String],
+    ambiguous: &[String],
+) -> Option<String> {
+    let warnings: Vec<String> = [
+        unbound_warning(adapter, entries, unmatched, ambiguous),
+        unobserved_warning(adapter, entries),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    (!warnings.is_empty()).then(|| warnings.join("\n"))
+}
+
+/// The only skip `fsl-monitor` records is a clause that held over a log without
+/// an access.
+#[implements("FR-277-AC-10")]
+fn unobserved_warning(
+    adapter: &str,
+    entries: &[quoin_evidence::types::RunEntry],
+) -> Option<String> {
+    let skipped: Vec<&str> = entries
+        .iter()
+        .filter(|entry| entry.outcome == quoin_evidence::types::Outcome::Skip)
+        .map(|entry| entry.symbol.as_str())
+        .collect();
+    (adapter == "fsl-monitor" && !skipped.is_empty()).then(|| {
+        format!(
+            "warning: nothing observed: the log holds no access, so {} is no pass; record the log of a period with accesses",
+            skipped.join(", ")
+        )
+    })
+}
+
+/// The line for ids that bind nothing.
 ///
 /// An unmatched id and a run no entry of which carries an id are never both
 /// true: an unmatched id is carried by an entry.
-fn recording_warning(
+fn unbound_warning(
     adapter: &str,
     entries: &[quoin_evidence::types::RunEntry],
     unmatched: &[String],
