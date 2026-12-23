@@ -210,6 +210,7 @@ fn record_tables(dsl: &ExtractionDsl) -> Vec<(&str, &[String])> {
         .flat_map(|locator| match locator {
             Locator::Primitive(primitive) => std::slice::from_ref(primitive),
             Locator::Fallback(chain) => chain.as_slice(),
+            _ => &[],
         })
         .filter_map(|primitive| match primitive {
             LocatorPrimitive::TableRow {
