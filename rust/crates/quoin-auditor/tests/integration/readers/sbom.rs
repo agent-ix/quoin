@@ -6,7 +6,7 @@
 use quoin_evidence::adapters::{DeclaredLicence, read_inventory};
 use serde_json::{Value, json};
 
-use crate::choices::{Checked, Choices};
+use super::choices::{Checked, Choices};
 
 /// Symbol, and the licence texts that a policy sees. `None` is an unreadable one.
 type Component = (String, Vec<Option<String>>);

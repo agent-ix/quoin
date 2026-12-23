@@ -9,10 +9,11 @@
 
 #![no_main]
 #![allow(clippy::panic, reason = "a fuzz target fails by a panic")]
+#![allow(dead_code, reason = "a target uses a part of the shared rules")]
 
-#[path = "../../crates/quoin-auditor/tests/readers/choices.rs"]
+#[path = "../../crates/quoin-auditor/tests/integration/readers/choices.rs"]
 mod choices;
-#[path = "../../crates/quoin-auditor/tests/readers/junit_scan.rs"]
+#[path = "../../crates/quoin-auditor/tests/integration/readers/junit_scan.rs"]
 mod junit_scan;
 
 libfuzzer_sys::fuzz_target!(|text: &str| {

@@ -6,7 +6,7 @@
 use quoin_evidence::adapters::parse_sarif;
 use serde_json::{Value, json};
 
-use crate::choices::{Checked, Choices};
+use super::choices::{Checked, Choices};
 
 /// Rule, message and line of each finding, and the rules evaluated.
 type Read = (Vec<(Option<String>, String, Option<u64>)>, Option<u64>);

@@ -12,7 +12,7 @@ use quoin_evidence::store::{read_sessions, write_session};
 use quoin_evidence::{EvidenceSource as _, MemoryEvidence, SuiteId};
 use serde_json::{Value, json};
 
-use crate::choices::{Checked, Choices};
+use super::choices::{Checked, Choices};
 
 static CONTRACTS: LazyLock<Contracts> =
     LazyLock::new(|| Contracts::load().expect("the schemas compile"));

@@ -7,7 +7,7 @@
 use quoin_evidence::Outcome;
 use quoin_evidence::adapters::parse_junit_for_tool;
 
-use crate::choices::Checked;
+use super::choices::Checked;
 
 /// The words of the table in FR-033, by the outcome that they stand for.
 const WORDS: [(Outcome, &[&str]); 4] = [

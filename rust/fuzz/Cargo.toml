@@ -2,7 +2,7 @@
 # Copyright (C) 2026 Agent-IX
 
 # Fuzz targets for the readers of customer files. The rules they check are in
-# crates/quoin-auditor/tests/readers, which the ordinary tests run as well. The
+# crates/quoin-auditor/tests/integration/readers, which the ordinary tests run as well. The
 # target `raw` gives each reader the bytes themselves.
 #
 # From this folder:  cargo +nightly fuzz run junit --fuzz-dir . -- -max_total_time=60

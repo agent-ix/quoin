@@ -9,7 +9,7 @@ use std::fmt::Write as _;
 use quoin_evidence::Outcome;
 use quoin_evidence::adapters::parse_junit_for_tool;
 
-use crate::choices::{Checked, Choices};
+use super::choices::{Checked, Choices};
 
 /// What the product has to store of a case.
 #[derive(Clone, Debug, PartialEq)]

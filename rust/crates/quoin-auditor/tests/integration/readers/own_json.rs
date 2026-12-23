@@ -11,7 +11,7 @@ use quoin_evidence::store::{read_bindings, write_bindings};
 use quoin_evidence::{EvidenceSource as _, MemoryEvidence};
 use serde_json::{Value, json};
 
-use crate::choices::{Checked, Choices};
+use super::choices::{Checked, Choices};
 
 pub(crate) fn check_entries(bytes: &[u8]) -> Checked {
     let mut choices = Choices::new(bytes);

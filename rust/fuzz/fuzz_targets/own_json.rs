@@ -3,10 +3,11 @@
 
 #![no_main]
 #![allow(clippy::panic, reason = "a fuzz target fails by a panic")]
+#![allow(dead_code, reason = "a target uses a part of the shared rules")]
 
-#[path = "../../crates/quoin-auditor/tests/readers/choices.rs"]
+#[path = "../../crates/quoin-auditor/tests/integration/readers/choices.rs"]
 mod choices;
-#[path = "../../crates/quoin-auditor/tests/readers/own_json.rs"]
+#[path = "../../crates/quoin-auditor/tests/integration/readers/own_json.rs"]
 mod own_json;
 
 libfuzzer_sys::fuzz_target!(|bytes: &[u8]| {

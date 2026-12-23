@@ -8,7 +8,7 @@ use quoin_evidence::Outcome;
 use quoin_evidence::adapters::parse_fsl_monitor;
 use serde_json::{Value, json};
 
-use crate::choices::{Checked, Choices};
+use super::choices::{Checked, Choices};
 
 /// The clauses with a verdict, and those that are still pending.
 type Read = (Vec<(String, Outcome)>, Vec<String>);

@@ -6,7 +6,7 @@
 use quoin_evidence::adapters::{parse_cargo_fuzz, parse_libfuzzer};
 use serde_json::json;
 
-use crate::choices::{Checked, Choices};
+use super::choices::{Checked, Choices};
 
 pub(crate) fn check(bytes: &[u8]) -> Checked {
     let mut choices = Choices::new(bytes);
