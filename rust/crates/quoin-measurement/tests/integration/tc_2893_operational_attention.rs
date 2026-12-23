@@ -13,10 +13,11 @@
 
 use ix_trace_rs::trace;
 use quoin_measurement::operational::integrity::CheckedOperationalRecord;
+use quoin_measurement::report::build_measurement_report_from;
 use quoin_measurement::{
     DiskMeasurement, IntakeOrder, MeasurementReport, MemoryMeasurement, build_measurement_report,
-    build_measurement_report_from, build_portfolio_report, render_measurement_report,
-    render_measurement_report_with_operational, render_portfolio_report,
+    build_portfolio_report, render_measurement_report, render_measurement_report_with_operational,
+    render_portfolio_report,
 };
 use serde_json::{Value, json};
 
@@ -41,7 +42,7 @@ fn attention(report: &MeasurementReport) -> Vec<String> {
     let own = render_measurement_report(report).expect("the Markdown renders");
     let callers = render_measurement_report_with_operational(report, |_| String::new())
         .expect("the Markdown renders");
-    let [own, callers] = [own, callers].map(|human| {
+    let [own, callers]: [Vec<String>; 2] = [own, callers].map(|human| {
         let (_, rest) = human.split_once("## Attention\n\n").expect("the section");
         let section = rest.split("\n\n").next().expect("the items");
         section.trim_end().lines().map(str::to_owned).collect()
