@@ -15,7 +15,8 @@ use crate::common::identity::{ControlId, WireInstant};
 use crate::date_time::Rfc3339DateTime;
 use crate::operational::integrity::CheckedOperationalRecord;
 use crate::operational::record::{
-    CapabilityStatus, ExerciseOutcome, OperationalEvidenceRecord, OperationalRecordShape,
+    CapabilityStatus, ClockStatus, ExerciseClock, ExerciseOutcome, OperationalEvidenceRecord,
+    OperationalRecordShape,
 };
 
 /// The control kind, control id, service, environment and subject id of a
@@ -197,21 +198,42 @@ fn newest_of<'a>(peers: &[Observation<'a>], shape: OperationalRecordShape) -> Ve
         .collect()
 }
 
-/// Whether `later` tells how the clock ended that `open` left open. Both are
-/// records of exercises with the same completion, so only the time of the
-/// record shows which one knows more.
-#[implements("FR-060-AC-26")]
+/// Whether `later` says the same as `open` and also how its clock ended. Both
+/// are records of one completion. A record with another outcome or another
+/// clock contradicts the open one, and does not replace it.
+#[implements("FR-060-AC-31")]
 fn ended_clock(open: &Observation<'_>, later: &Observation<'_>) -> bool {
-    let (open, later) = (open.checked.record(), later.checked.record());
-    let observed = |record: &OperationalEvidenceRecord| instant(&record.base().observed_at);
-    has_open_clock(open) && !has_open_clock(later) && observed(later) > observed(open)
+    let (OperationalEvidenceRecord::Exercise(open), OperationalEvidenceRecord::Exercise(later)) =
+        (open.checked.record(), later.checked.record())
+    else {
+        return false;
+    };
+    let (
+        ExerciseClock::WithClock {
+            started_at: open_start,
+            deadline_at: open_deadline,
+            status: ClockStatus::Open,
+            ..
+        },
+        ExerciseClock::WithClock {
+            started_at: later_start,
+            deadline_at: later_deadline,
+            status: ClockStatus::Met | ClockStatus::Missed,
+            ..
+        },
+    ) = (&open.exercise.clock, &later.exercise.clock)
+    else {
+        return false;
+    };
+    open.exercise.outcome == later.exercise.outcome
+        && same_instant(open_start, later_start)
+        && same_instant(open_deadline, later_deadline)
+        && instant(&later.base.observed_at) > instant(&open.base.observed_at)
 }
 
-fn has_open_clock(record: &OperationalEvidenceRecord) -> bool {
-    match record {
-        OperationalEvidenceRecord::StandingCapability(_) => false,
-        OperationalEvidenceRecord::Exercise(record) => record.exercise.clock.status_str() == "open",
-    }
+/// Whether both times can be read and are the same.
+fn same_instant(left: &WireInstant, right: &WireInstant) -> bool {
+    instant(left).is_some_and(|left| instant(right) == Some(left))
 }
 
 /// Whether the record states what a claim says: the control was available, or
