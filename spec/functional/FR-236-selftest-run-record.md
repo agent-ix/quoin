@@ -75,9 +75,9 @@ self-test runner does not invoke external tools.
 - The self-test recorder SHALL write the top-level member `expectedTests`: an
   array of test ids, each written exactly as `results[].id` names that test.
 - `expectedTests` SHALL be the complete list of tests that the producing binary
-  ships, the list that `quoin selftest --list` prints, in the same order. It
-  SHALL NOT be derived from the results, so a run with `--case` states the same
-  list as a full run.
+  ships, the list that `quoin selftest --list` prints, in the same order.
+- The self-test recorder SHALL NOT derive `expectedTests` from the results, so a
+  run with `--case` states the same list as a full run.
 - The self-test recorder SHALL keep `schemaVersion` 1. A record without
   `expectedTests` stays readable and does not say which tests were expected.
 - A serialized run record shall not store a source commit digest, a source
