@@ -449,14 +449,16 @@ fn agrees(world: &World) -> TestCaseResult {
                 .iter()
                 .map(|hole| {
                     let missing = hole.missing.map(|missing| (missing.first, missing.last));
-                    (hole.from.clone(), hole.to.clone(), missing)
+                    let sessions = hole.sessions.clone();
+                    (hole.from.clone(), hole.to.clone(), missing, sessions)
                 })
                 .collect();
             let expected: BTreeSet<_> = model::holes(&counted)
                 .into_iter()
                 .map(|hole| {
                     let (from, to) = hole.between;
-                    (moment(from), moment(to), hole.missing)
+                    let sessions: Vec<_> = hole.sessions.into_iter().map(moment).collect();
+                    (moment(from), moment(to), hole.missing, sessions)
                 })
                 .collect();
             prop_assert_eq!(shown, expected, "{} in {}", name, suite.as_str());

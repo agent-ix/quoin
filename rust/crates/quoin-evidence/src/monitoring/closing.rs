@@ -145,11 +145,14 @@ impl Closing {
         if let Err(reason) = &self.signed {
             return Some(reason.clone());
         }
-        let mut named = session.criteria().peekable();
-        let is_named = if named.peek().is_some() {
-            named.any(|criterion| criterion == self.obligation)
-        } else {
+        let named: BTreeSet<&str> = session.criteria().collect();
+        if named.len() > 1 {
+            return Some("the run and the document of the session name two criteria".to_owned());
+        }
+        let is_named = if named.is_empty() {
             criteria.contains(&self.obligation.as_str())
+        } else {
+            named.contains(self.obligation.as_str())
         };
         if !is_named {
             return Some(format!("it is for {}, another criterion", self.obligation));

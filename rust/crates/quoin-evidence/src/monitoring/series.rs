@@ -19,6 +19,8 @@ use super::taken::Span;
 const AHEAD: Duration = Duration::seconds(300);
 /// How much of a digest a text shows.
 const SHOWN: usize = 12;
+/// So many sessions the text of a hole names at most.
+const NAMED_SESSIONS: usize = 3;
 
 /// What a suite of sessions is about. It does not change.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -203,9 +205,9 @@ impl Standing {
         }
     }
 
-    /// Whether it comes before `other`, whose windows have this span, or can have
+    /// Whether it comes before a session whose windows have this span, or can have
     /// received events from before it.
-    fn is_before(&self, other: &Self, span: &Span) -> bool {
+    fn is_before(&self, span: &Span) -> bool {
         let Some(period) = &self.period else {
             // Nobody can tell when it was.
             return true;
@@ -217,11 +219,7 @@ impl Standing {
             Received::Nothing => false,
             // Only a period that was asked for says when it can have received them.
             // Without one, the period is the instant at which it ended.
-            Received::Lines => {
-                self.recorded < other.recorded
-                    || period.start >= period.end
-                    || period.start < span.closed
-            }
+            Received::Lines => period.start >= period.end || period.start < span.closed,
             Received::Windows => period.start < span.opened,
         }
     }
@@ -330,6 +328,11 @@ pub struct Hole {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "schema", schemars(with = "Option<serde_json::Value>"))]
     pub missing: Option<GapRange>,
+    /// The timestamps of the sessions that can have received what came before, when
+    /// nothing else is known of it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "schema", schemars(with = "Vec<String>"))]
+    pub sessions: Vec<Moment>,
 }
 
 impl std::fmt::Display for Hole {
@@ -348,7 +351,24 @@ impl std::fmt::Display for Hole {
                 formatter,
                 "the source began to number again, and nothing says what it sent from {from} to {to}"
             ),
-            _ => write!(formatter, "nothing says what came before {to}"),
+            _ => {
+                write!(formatter, "nothing says what came before {to}")?;
+                let shown = self.sessions.iter().take(NAMED_SESSIONS);
+                let mut named: Vec<String> = shown.map(ToString::to_string).collect();
+                let more = self.sessions.len().saturating_sub(NAMED_SESSIONS);
+                if more > 0 {
+                    named.push(format!("{more} more"));
+                }
+                let named = match named.split_last() {
+                    None => return Ok(()),
+                    Some((only, [])) => format!("session {only}"),
+                    Some((last, others)) => format!("sessions {} and {last}", others.join(", ")),
+                };
+                write!(
+                    formatter,
+                    ": the {named} can have received events from before that"
+                )
+            }
         }
     }
 }
@@ -454,9 +474,9 @@ fn newest<'a, K: Ord>(sessions: &'a [Standing], key: impl Fn(&'a Standing) -> K)
 }
 
 /// The order in which holes are listed.
-fn place(hole: &Hole) -> (&Moment, &Moment, Option<(u64, u64)>, HoleKind) {
+fn place(hole: &Hole) -> impl Ord {
     let missing = hole.missing.map(|missing| (missing.first, missing.last));
-    (&hole.from, &hole.to, missing, hole.kind)
+    (&hole.from, &hole.to, missing, hole.kind, &hole.sessions)
 }
 
 /// Judge the sessions of one suite that count for one criterion: those that name it
@@ -557,28 +577,31 @@ fn hole_before(sessions: &[Standing], index: usize) -> Option<Hole> {
             .filter(move |(other, _)| *other != index)
             .map(|(_, other)| other)
     };
-    if !others().any(|other| other.is_before(session, span))
-        || others().any(|other| session.follows(other))
-    {
+    let before: Vec<&Standing> = others().filter(|other| other.is_before(span)).collect();
+    if before.is_empty() || others().any(|other| session.follows(other)) {
         return None;
     }
-    let spans = || others().filter_map(|other| other.span.as_ref());
+    let spans = || before.iter().filter_map(|other| other.span.as_ref());
     let closed = |other: &&Span| (other.closed.clone(), other.last);
     let ended = spans().filter(|other| other.closed <= span.opened);
     let running = spans().filter(|other| other.opened <= span.opened);
-    let Some(before) = ended
+    let Some(last) = ended
         .max_by_key(closed)
         .or_else(|| running.min_by_key(closed))
     else {
+        let recorded = before.iter().filter_map(|other| other.recorded.clone());
+        let mut recorded: Vec<Moment> = recorded.collect();
+        recorded.sort();
         return Some(Hole {
             kind: HoleKind::Unknown,
             from: span.opened.clone(),
             to: span.opened.clone(),
             missing: None,
+            sessions: recorded,
         });
     };
-    let missing = (before.last < span.first.saturating_sub(1)).then(|| GapRange {
-        first: before.last.saturating_add(1),
+    let missing = (last.last < span.first.saturating_sub(1)).then(|| GapRange {
+        first: last.last.saturating_add(1),
         last: span.first.saturating_sub(1),
     });
     Some(Hole {
@@ -587,9 +610,10 @@ fn hole_before(sessions: &[Standing], index: usize) -> Option<Hole> {
         } else {
             HoleKind::NumberedAgain
         },
-        from: before.closed.clone().min(span.opened.clone()),
-        to: before.closed.clone().max(span.opened.clone()),
+        from: last.closed.clone().min(span.opened.clone()),
+        to: last.closed.clone().max(span.opened.clone()),
         missing,
+        sessions: Vec::new(),
     })
 }
 

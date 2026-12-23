@@ -147,7 +147,17 @@ may overlap.
 
 Name the period with `--from` and `--to` for a file too. When a session received lines
 and no window close, only that period says which time they can be about. Without it, Quoin
-reports for the first session of the suite that nothing says what came before it.
+reports for the first session of the suite that nothing says what came before it, and
+names the timestamp of each session that can have received those events.
+
+To clear such a loss, find the record with that timestamp. In its document, `reasons` has
+`no_window`, and its period begins and ends at the same time.
+
+1. Record the same file again, with `--from` and `--to`.
+2. Remove both files of the first record, the run and the document, in a commit that
+   somebody reviews.
+
+Step 1 alone does not help, because the first record stays in the suite.
 
 **What can you claim for a period?** A criterion that is healthy now can have lost
 events last month. After the sessions, the audit lists for each suite what was lost,
