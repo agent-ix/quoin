@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use crate::date_time::Rfc3339DateTime;
 use crate::error::MeasurementError;
 use crate::intervention::intake::read_intervention_records;
-use crate::operational::read::read_operational_records;
+use crate::operational::integrity::read_checked_operational_records;
 use crate::plans::{PlanLoadOptions, load_measurement_plans};
 use crate::portfolio::location::{LocationState, display_name, probe, resolve};
 use crate::portfolio::types::{
@@ -152,10 +152,7 @@ fn loaded(
         None => read_measurement_collections(&source)?,
     };
     let interventions = read_intervention_records(&source)?;
-    let operational = read_operational_records(root)?
-        .into_iter()
-        .map(|valid| valid.record().clone())
-        .collect::<Vec<_>>();
+    let operational = read_checked_operational_records(&source, root)?;
     let measurements = build_measurement_report_from(
         root,
         &plans,

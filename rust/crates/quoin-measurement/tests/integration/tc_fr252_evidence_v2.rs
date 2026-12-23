@@ -22,11 +22,14 @@ use release_evidence::write_repository;
 use quoin_measurement::intervention::intake::InterventionRefusalCode;
 use quoin_measurement::operational::discharge::{Discharged, operational_discharge};
 use quoin_measurement::operational::intake::{write_operational_pair, write_operational_record};
+use quoin_measurement::operational::integrity::CheckedOperationalRecord;
 use quoin_measurement::operational::read::read_operational_records;
 use quoin_measurement::operational::record::{OperationalControlKind, OperationalObligation};
 use quoin_measurement::operational::report::{build_operational_report, render_operational_report};
-use quoin_measurement::operational::validate::validate_operational_record;
-use quoin_measurement::source::SystemClock;
+use quoin_measurement::operational::validate::{
+    ValidOperationalRecord, validate_operational_record,
+};
+use quoin_measurement::source::{MemoryMeasurement, SystemClock};
 use serde_json::{Value, json};
 
 /// The kinds version 2 adds, written out rather than read back from the enum.
@@ -104,6 +107,14 @@ fn with(base: &Value, member: &str, value: Value) -> Value {
         .expect("an object")
         .insert(member.to_owned(), value);
     record
+}
+
+/// The operational section for one record. Its raw evidence is not in the source,
+/// which changes the claims and gaps, not the lines that these tests read.
+fn rendered_report(valid: &ValidOperationalRecord) -> String {
+    let checked =
+        CheckedOperationalRecord::check(&MemoryMeasurement::new(), valid.record().clone());
+    render_operational_report(&build_operational_report(&[checked]))
 }
 
 fn refused_naming(candidate: &Value, needle: &str, what: &str) {
@@ -254,7 +265,7 @@ fn a_malformed_source_or_supports_is_refused() {
 #[test]
 fn the_report_lists_the_source_and_what_is_supported_only_for_version_2() {
     let v2 = validate_operational_record(&capability_v2()).unwrap();
-    let rendered = render_operational_report(&build_operational_report(&[v2.record().clone()]));
+    let rendered = rendered_report(&v2);
     assert!(
         rendered.contains(&format!(
             "- pulled from example document control system item DOC-0042 revision 7 at 2026-12-20T10:00:00Z; sha256 {SHA256}"
@@ -266,16 +277,14 @@ fn the_report_lists_the_source_and_what_is_supported_only_for_version_2() {
         "{rendered}"
     );
     let v1 = validate_operational_record(&capability_v1()).unwrap();
-    let rendered = render_operational_report(&build_operational_report(&[v1.record().clone()]));
+    let rendered = rendered_report(&v1);
     assert!(!rendered.contains("pulled from"), "{rendered}");
     assert!(!rendered.contains("supports"), "{rendered}");
 
     let mut source_only = capability_v2();
     source_only.as_object_mut().unwrap().remove("supports");
     let source_only_valid = validate_operational_record(&source_only).unwrap();
-    let rendered = render_operational_report(&build_operational_report(&[source_only_valid
-        .record()
-        .clone()]));
+    let rendered = rendered_report(&source_only_valid);
     assert!(
         rendered.contains("pulled from example document control system"),
         "{rendered}"
@@ -285,9 +294,7 @@ fn the_report_lists_the_source_and_what_is_supported_only_for_version_2() {
     let mut supports_only = capability_v2();
     supports_only.as_object_mut().unwrap().remove("source");
     let supports_only_valid = validate_operational_record(&supports_only).unwrap();
-    let rendered = render_operational_report(&build_operational_report(&[supports_only_valid
-        .record()
-        .clone()]));
+    let rendered = rendered_report(&supports_only_valid);
     assert!(
         rendered.contains("- supports CTRL-7, ASSET-3"),
         "{rendered}"
@@ -312,7 +319,7 @@ fn the_report_lists_the_source_and_what_is_supported_only_for_version_2() {
             .as_deref(),
         Some("révision\n7")
     );
-    let rendered = render_operational_report(&build_operational_report(&[valid.record().clone()]));
+    let rendered = rendered_report(&valid);
     let source_lines: Vec<&str> = rendered
         .lines()
         .filter(|line| line.starts_with("- pulled from "))

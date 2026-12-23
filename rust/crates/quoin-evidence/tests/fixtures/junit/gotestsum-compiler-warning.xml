@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites tests="4" failures="0" errors="3" time="0.002778">
+	<testsuite tests="4" failures="0" skipped="1" time="0.003000" name="example.com/panel" timestamp="2026-12-22T21:50:11-08:00">
+		<properties>
+			<property name="go.version" value="go1.23.12 linux/amd64"></property>
+		</properties>
+		<testcase classname="example.com/panel" name="TestSpeed/rig" time="0.000000">
+			<skipped message="=== RUN   TestSpeed/rig&#xA;    p_test.go:4: none&#xA;--- SKIP: TestSpeed/rig (0.00s)&#xA;"></skipped>
+		</testcase>
+		<testcase classname="example.com/panel" name="TestTwo" time="0.000000"></testcase>
+		<testcase classname="example.com/panel" name="TestSpeed/above_&gt;_3" time="0.000000"></testcase>
+		<testcase classname="example.com/panel" name="TestSpeed" time="0.000000"></testcase>
+	</testsuite>
+</testsuites>

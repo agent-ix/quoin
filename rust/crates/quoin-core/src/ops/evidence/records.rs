@@ -369,6 +369,7 @@ fn record_session(
             unmatched: Vec::new(),
             ambiguous: Vec::new(),
             warning: None,
+            report_warnings: Vec::new(),
             unrepresented: None,
         })
     })
@@ -484,7 +485,13 @@ fn transcribe(
         } else {
             (adapter.parse)(&request.results)
         }
-        .map_err(|e| map_error(&e, op))
+        .map_err(|e| {
+            let mut error = map_error(&e, op);
+            if let Some(name) = &request.results_name {
+                error.message = format!("{} (results file {name})", error.message).into();
+            }
+            error
+        })
     }
 }
 
@@ -533,6 +540,7 @@ fn record_entries(
     let (known, unknown): (Vec<String>, Vec<String>) = stated
         .into_iter()
         .partition(|id| request.obligations.iter().any(|o| &o.id == id));
+    let report_warnings = result.warnings;
     let mut entries = result.entries;
     for entry in &mut entries {
         if !known.is_empty() {
@@ -592,6 +600,7 @@ fn record_entries(
             unmatched,
             ambiguous,
             unrepresented: unrepresented.clone(),
+            report_warnings: report_warnings.clone(),
         })
     })
 }

@@ -399,6 +399,7 @@ fn parse_differential_report_contents(
                 }]),
                 evidence_kind: None,
                 analysis_projection: Some(projection),
+                warnings: Vec::new(),
             });
         }
         (disposition, status) => {
@@ -413,6 +414,7 @@ fn parse_differential_report_contents(
         unrepresented: None,
         evidence_kind: None,
         analysis_projection: Some(projection),
+        warnings: Vec::new(),
     })
 }
 

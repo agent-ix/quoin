@@ -66,7 +66,7 @@ wire_enum! {
 }
 
 wire_enum! {
-    /// The digest algorithm of a pulled item (FR-252).
+    /// The algorithm of the digest of a raw-evidence file (FR-252).
     pub enum DigestAlgorithm {
         /// SHA-256, 64 lowercase hex digits.
         Sha256 => "sha256",
@@ -158,7 +158,9 @@ pub struct OperationalScope {
     pub population: String,
 }
 
-/// The digest of a pulled item, as the producer computed it (FR-252).
+/// The digest of the exact bytes of the record's raw-evidence file, as the
+/// producer computed it (FR-252). It is not the digest of another form of the
+/// item, such as the response of the source system before an export.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EvidenceDigest {
     /// Which algorithm.
@@ -181,7 +183,8 @@ pub struct EvidenceSource {
     pub item_revision: Option<String>,
     /// When the item was pulled.
     pub pulled_at: WireInstant,
-    /// The digest of the pulled item.
+    /// The digest of the raw-evidence file that holds the pulled item. The
+    /// report compares the two before it makes a claim (FR-060).
     pub digest: EvidenceDigest,
 }
 

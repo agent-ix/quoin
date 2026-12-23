@@ -239,13 +239,17 @@ fn tc_156_no_shipped_run_adapter_names_an_evidence_kind() {
 
 #[trace("FR-033-AC-7")]
 #[test]
-fn tc_157_no_testcase_is_an_error_and_an_unnamed_case_is_skipped() {
+fn tc_157_no_testcase_is_an_error_and_an_unnamed_case_is_kept_unless_it_failed() {
     assert!(parse_junit("<testsuite/>").is_err());
-    assert!(parse_junit(r#"<testsuite><testcase time="1"/></testsuite>"#).is_err());
     let xml = r#"<testsuite><testcase time="1"/><testcase classname="t" name="kept"/></testsuite>"#;
     let entries = parse_junit(xml).unwrap().entries;
-    assert_eq!(entries.len(), 1);
-    assert_eq!(entries[0].symbol.to_string(), "t::kept");
+    let symbols: Vec<String> = entries
+        .iter()
+        .map(|entry| entry.symbol.to_string())
+        .collect();
+    assert_eq!(symbols, ["(unnamed test case)", "t::kept"]);
+    let failed = r#"<testsuite><testcase time="1"><failure/></testcase></testsuite>"#;
+    assert!(parse_junit(failed).is_err());
 }
 
 fn mutant(file: &str, function: &str, summary: &str) -> String {

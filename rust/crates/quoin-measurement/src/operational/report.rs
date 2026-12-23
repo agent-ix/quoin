@@ -2,6 +2,11 @@
 // Copyright (C) 2026 Agent-IX
 //! The operational report: a pure projection, and its markdown rendering.
 //!
+//! The projection makes a claim only from a record whose raw evidence
+//! [`crate::operational::integrity`] confirmed, and which no other record of the
+//! same control replaces or contradicts. Every claim is a dated observation: the
+//! report has no evaluation time, so it cannot say what is so now.
+//!
 //! A port of `src/measurement/operational-report.ts`. The ordering note in
 //! [`crate::intervention::report`] applies here unchanged — same comparator,
 //! same UTF-16-versus-UTF-8 divergence, recorded once in `DIVERGENCE.md`.
@@ -11,8 +16,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::common::identity::{RecordId, WireInstant};
 use crate::common::recorded_evidence::RecordedEvidenceReference;
+use crate::operational::integrity::CheckedOperationalRecord;
+use crate::operational::observation::{
+    Observations, Standing, affirms, control, doubt, happened_at, state,
+};
 use crate::operational::record::{
-    CapabilityStatus, ExerciseOutcome, OperationalControlKind, OperationalEvidenceRecord,
+    CapabilityStatus, OperationalBase, OperationalControlKind, OperationalEvidenceRecord,
     OperationalRecordShape,
 };
 
@@ -43,119 +52,144 @@ pub struct OperationalReportEntry {
     pub raw_evidence: Vec<RecordedEvidenceReference>,
 }
 
+/// The entries, and what the summary of a report has to say about them.
+pub(crate) struct OperationalProjection {
+    /// One entry for each record.
+    pub(crate) entries: Vec<OperationalReportEntry>,
+    /// One attention item for each current record whose entry has
+    /// counterevidence or a gap. Those with counterevidence come first.
+    pub(crate) attention: Vec<String>,
+}
+
 /// Projects records into report entries.
 ///
 /// `buildOperationalReport` (`operational-report.ts:17-85`).
 ///
-/// The projection is a three-way verdict per record — a claim, a gap, or
-/// counterevidence — and both shapes reach it by their own route. The routes
-/// are `match`es on the shape and on the status, so a status added to
-/// [`CapabilityStatus`] or [`ExerciseOutcome`] is a compile error here rather
-/// than a branch that quietly falls to the `else`.
+/// A record whose raw evidence is not confirmed makes no claim, and its gaps
+/// say why (FR-060-AC-13, FR-060-AC-14). The same holds for a record that a later
+/// one of the same control contradicts (FR-060-AC-20).
+///
+/// The projection is a three-way verdict per record: a claim, a gap, or
+/// counterevidence.
 #[implements("FR-252-AC-4")]
 #[must_use]
 pub fn build_operational_report(
-    records: &[OperationalEvidenceRecord],
+    records: &[CheckedOperationalRecord],
 ) -> Vec<OperationalReportEntry> {
-    let mut ordered: Vec<&OperationalEvidenceRecord> = records.iter().collect();
+    project_operational_records(records).entries
+}
+
+/// [`build_operational_report`], with the attention items for the summary.
+///
+/// The items are made here and not from the entries, because an entry does not
+/// say whether a newer record of the same control exists.
+#[implements("FR-060-AC-29")]
+pub(crate) fn project_operational_records(
+    records: &[CheckedOperationalRecord],
+) -> OperationalProjection {
+    let mut ordered: Vec<&CheckedOperationalRecord> = records.iter().collect();
     ordered.sort_by(|left, right| {
-        let (left, right) = (left.base(), right.base());
+        let (left, right) = (left.record().base(), right.record().base());
         left.observed_at
             .as_str()
             .cmp(right.observed_at.as_str())
             .then_with(|| left.record_id.as_str().cmp(right.record_id.as_str()))
     });
-    ordered.into_iter().map(entry_for).collect()
+    let observations = Observations::of(&ordered);
+    let mut entries = Vec::with_capacity(ordered.len());
+    let mut attention = Vec::new();
+    let mut gaps_only = Vec::new();
+    for checked in ordered {
+        let entry = entry_for(checked, &observations);
+        if observations.is_current(checked.record()) {
+            if !entry.counterevidence.is_empty() {
+                attention.push(attention_item(checked.record(), &entry));
+            } else if !entry.gaps.is_empty() {
+                gaps_only.push(attention_item(checked.record(), &entry));
+            }
+        }
+        entries.push(entry);
+    }
+    attention.append(&mut gaps_only);
+    OperationalProjection { entries, attention }
+}
+
+/// The line of the summary about one entry.
+fn attention_item(record: &OperationalEvidenceRecord, entry: &OperationalReportEntry) -> String {
+    let counterevidence = match entry.counterevidence.len() {
+        1 => "1 item".to_owned(),
+        count => format!("{count} items"),
+    };
+    let gaps = match entry.gaps.len() {
+        1 => "1 gap".to_owned(),
+        count => format!("{count} gaps"),
+    };
+    single_line_text(&format!(
+        "{} {}: record {} has {counterevidence} of counterevidence and {gaps}; see \
+         \"Operational evidence\".",
+        control_of(record),
+        place_of(record),
+        entry.record_id
+    ))
 }
 
 /// One record's entry.
-fn entry_for(record: &OperationalEvidenceRecord) -> OperationalReportEntry {
+#[implements(
+    "FR-060-AC-12",
+    "FR-060-AC-13",
+    "FR-060-AC-14",
+    "FR-060-AC-15",
+    "FR-060-AC-16",
+    "FR-060-AC-18",
+    "FR-060-AC-24"
+)]
+fn entry_for(
+    checked: &CheckedOperationalRecord,
+    observations: &Observations<'_>,
+) -> OperationalReportEntry {
+    let record = checked.record();
     let base = record.base();
     let mut claims: Vec<String> = Vec::new();
     let mut evidence: Vec<String> = Vec::new();
     let mut counterevidence: Vec<String> = Vec::new();
     let mut gaps = base.gaps.clone();
 
-    match record {
-        OperationalEvidenceRecord::StandingCapability(capability_record) => {
-            let capability = &capability_record.capability;
-            match capability.status {
-                CapabilityStatus::Available => {
-                    claims.push(format!(
-                        "{} control {} is available for {}",
-                        base.control_kind, capability.control_id, base.scope.service
-                    ));
-                    evidence.push(format!(
-                        "surface {}; coverage {}",
-                        capability.surface, capability.coverage
-                    ));
-                }
-                CapabilityStatus::Unknown => {
-                    gaps.push(format!(
-                        "capability state is unknown for {}",
-                        capability.control_id
-                    ));
-                }
-                // `operational-report.ts:45-48`'s `else`: `unavailable` and
-                // `not_applicable` both read as counterevidence, and both name
-                // the status they carry.
-                status @ (CapabilityStatus::Unavailable | CapabilityStatus::NotApplicable) => {
-                    counterevidence
-                        .push(format!("{} capability is {status}", capability.control_id));
-                }
+    if let Some(reason) = doubt(record) {
+        gaps.push(single_line_text(&format!(
+            "record {} makes no claim: {reason}",
+            base.record_id
+        )));
+    } else if affirms(record) {
+        let (claim, support) = claim_of(record);
+        match observations.standing(checked) {
+            Standing::Claims => {
+                claims.push(single_line_text(&claim));
+                evidence.push(support);
+                let near = observations.near_spellings(record);
+                gaps.extend(near.iter().map(|line| single_line_text(line)));
             }
+            Standing::History(newer) => {
+                evidence.push(single_line_text(&format!("history: {claim}; {newer}")));
+            }
+            Standing::Stopped(reason) => gaps.push(single_line_text(&format!(
+                "record {} makes no claim that {claim}: {reason}",
+                base.record_id
+            ))),
         }
-        OperationalEvidenceRecord::Exercise(exercise_record) => {
-            let exercise = &exercise_record.exercise;
-            let clock = &exercise.clock;
-            let clock_status = clock.status_str();
-            if exercise.outcome == ExerciseOutcome::Succeeded
-                && (clock.is_not_applicable() || clock_status == "met")
-            {
-                claims.push(format!(
-                    "{} control {} was exercised successfully",
-                    base.control_kind, exercise.control_id
-                ));
-                evidence.push(format!(
-                    "{} exercise completed {}; clock {clock_status}",
-                    exercise.mode, exercise.completed_at
-                ));
-            } else if clock_status == "open" {
-                gaps.push(format!(
-                    "{} exercise is {}; clock {clock_status}",
-                    exercise.control_id, exercise.outcome
-                ));
-            } else {
-                counterevidence.push(format!(
-                    "{} exercise is {}; clock {clock_status}",
-                    exercise.control_id, exercise.outcome
-                ));
-            }
+    }
+    if !affirms(record) {
+        let (line, unsettled) = other_state(record);
+        let line = single_line_text(&line);
+        if unsettled {
+            gaps.push(line);
+        } else {
+            counterevidence.push(line);
         }
     }
 
-    // FR-252: where a version-2 record's evidence was pulled from and what it
-    // supports are evidence lines; neither is a claim that a control works.
-    if let Some(source) = &base.source {
-        let revision = source
-            .item_revision
-            .as_deref()
-            .map_or_else(String::new, |revision| {
-                format!(" revision {}", single_line_source_text(revision))
-            });
-        evidence.push(format!(
-            "pulled from {} item {}{revision} at {}; {} {}",
-            single_line_source_text(&source.system),
-            single_line_source_text(&source.item_id),
-            source.pulled_at,
-            source.digest.algorithm,
-            source.digest.value
-        ));
-    }
-    if let Some(supports) = &base.supports {
-        let ids: Vec<&str> = supports.iter().map(RecordId::as_str).collect();
-        evidence.push(format!("supports {}", ids.join(", ")));
-    }
+    gaps.extend(checked.raw_evidence_gaps().iter().cloned());
+
+    evidence.extend(origin_lines(base));
 
     let mut raw_evidence = base.raw_evidence.clone();
     raw_evidence.sort_by(|left, right| left.path.as_str().cmp(right.path.as_str()));
@@ -175,10 +209,109 @@ fn entry_for(record: &OperationalEvidenceRecord) -> OperationalReportEntry {
     }
 }
 
-/// Render control characters in producer-authored source text as visible
-/// escapes so a value cannot split its evidence line (FR-252-AC-4).
+/// Where a version-2 record's evidence was pulled from and what it supports.
+/// These are evidence lines; neither is a claim that a control works (FR-252).
+fn origin_lines(base: &OperationalBase) -> Vec<String> {
+    let mut lines = Vec::new();
+    if let Some(source) = &base.source {
+        let revision = source
+            .item_revision
+            .as_deref()
+            .map_or_else(String::new, |revision| {
+                format!(" revision {}", single_line_text(revision))
+            });
+        lines.push(format!(
+            "pulled from {} item {}{revision} at {}; {} {}",
+            single_line_text(&source.system),
+            single_line_text(&source.item_id),
+            source.pulled_at,
+            source.digest.algorithm,
+            source.digest.value
+        ));
+    }
+    if let Some(supports) = &base.supports {
+        let ids: Vec<&str> = supports.iter().map(RecordId::as_str).collect();
+        lines.push(format!("supports {}", ids.join(", ")));
+    }
+    lines
+}
+
+/// The claim of a record that [`affirms`] its control, and the evidence line
+/// that supports it.
+fn claim_of(record: &OperationalEvidenceRecord) -> (String, String) {
+    let subject = control_of(record);
+    let when = when_and_where(record);
+    match record {
+        OperationalEvidenceRecord::StandingCapability(record) => (
+            format!("{subject} was observed available {when}"),
+            format!(
+                "surface {}; coverage {}",
+                record.capability.surface, record.capability.coverage
+            ),
+        ),
+        OperationalEvidenceRecord::Exercise(record) => (
+            format!("{subject} was exercised successfully {when}"),
+            format!(
+                "{} exercise completed {}; clock {}",
+                record.exercise.mode,
+                record.exercise.completed_at,
+                record.exercise.clock.status_str()
+            ),
+        ),
+    }
+}
+
+/// What a record says that does not affirm its control, and whether that is
+/// unsettled: a gap, and not counterevidence.
+///
+/// `unavailable` and `not_applicable` both read as counterevidence, as in
+/// `operational-report.ts:45-48`, and both name the status they carry.
+fn other_state(record: &OperationalEvidenceRecord) -> (String, bool) {
+    let subject = control_of(record);
+    let when = when_and_where(record);
+    match record {
+        OperationalEvidenceRecord::StandingCapability(capability) => {
+            match capability.capability.status {
+                CapabilityStatus::Unknown => {
+                    (format!("the state of {subject} was unknown {when}"), true)
+                }
+                status @ (CapabilityStatus::Available
+                | CapabilityStatus::Unavailable
+                | CapabilityStatus::NotApplicable) => {
+                    (format!("{subject} was observed {status} {when}"), false)
+                }
+            }
+        }
+        OperationalEvidenceRecord::Exercise(exercise) => (
+            format!("{subject} was exercised {when}: {}", state(record)),
+            exercise.exercise.clock.status_str() == "open",
+        ),
+    }
+}
+
+/// The control as every line of the report names it.
+fn control_of(record: &OperationalEvidenceRecord) -> String {
+    format!("{} control {}", record.base().control_kind, control(record))
+}
+
+/// The time, the subject, the service and the environment of a record. No line
+/// about the state of a control goes without them (FR-060).
+fn when_and_where(record: &OperationalEvidenceRecord) -> String {
+    format!("at {} {}", happened_at(record), place_of(record))
+}
+
+fn place_of(record: &OperationalEvidenceRecord) -> String {
+    let base = record.base();
+    format!(
+        "for subject {} (service {}, environment {})",
+        base.subject.id, base.scope.service, base.scope.environment
+    )
+}
+
+/// Render control characters in producer-authored text as visible escapes so a
+/// value cannot split its line of the report (FR-252-AC-4).
 #[implements("FR-252-AC-4")]
-fn single_line_source_text(value: &str) -> String {
+pub(super) fn single_line_text(value: &str) -> String {
     let mut rendered = String::with_capacity(value.len());
     for character in value.chars() {
         if character.is_control() || matches!(character, '\u{2028}' | '\u{2029}') {
