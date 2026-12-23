@@ -545,9 +545,10 @@ fn recorded(fixture: &Fixture) -> String {
         r#"{"entries":[{"symbol":"works","outcome":"pass"}]}"#,
     )
     .unwrap();
-    let mut record = "evidence record --module . --suite SUITE-1 --adapter entries --tool t"
+    let mut record = "evidence record --module . --suite SUITE-1 --adapter entries"
         .split(' ')
         .collect::<Vec<_>>();
+    record.extend(["--tool", "t 1.0.0"]);
     record.extend(["--results", results.to_str().unwrap()]);
     let output = fixture.quoin(&record);
     assert_eq!(output.status.code(), Some(1));
@@ -1053,9 +1054,9 @@ fn a_test_bound_by_a_trace_id_does_not_live_on_in_a_namesake() {
         assert!(text.contains(GONE), "{second:?}: {text}");
         if let Some(second) = second {
             record(&fixture, 3, second);
-            let (audit, strict, _, text) = read(&fixture);
+            let (audit, strict, criterion, text) = read(&fixture);
             assert_eq!((&audit["healthy"], strict), (&json!([]), Some(1)), "{text}");
-            assert_eq!(audit["findings"][0]["kind"], "undischarged", "{text}");
+            assert_eq!(criterion["evidence_status"], "undischarged", "{text}");
         }
     }
     check_later(&[Later {
@@ -1315,10 +1316,12 @@ fn a_module_in_which_quire_lists_no_test_is_not_the_module_of_a_namesake() {
     const TEST: &str = "def test_limit():\n    assert True\n";
     let from_root = |own, other| junit(&[("tests.test_api", own), ("svc.tests.test_api", other)]);
     let in_svc = junit(&[("tests.test_api", "pass"), ("tests.test_svc", "pass")]);
-    for (name, report, is_healthy) in [
+    for (name, report, passed) in [
         ("from the root, skipped", from_root("skip", "pass"), false),
         ("from the root, passed", from_root("pass", "skip"), true),
         ("in svc", in_svc, false),
+        // Both folders hold the file, and only one of them a test that Quire lists.
+        ("one module", junit(&[("tests.test_api", "pass")]), false),
     ] {
         let fixture = Fixture::new();
         let repo = fixture.repo.path();
@@ -1339,8 +1342,15 @@ fn a_module_in_which_quire_lists_no_test_is_not_the_module_of_a_namesake() {
         fixture.quoin(&["evidence", "inspect-mocks", "--suite", "PY"]);
         let (audit, strict, criterion, _) = read(&fixture);
         let label = format!("{name}: {criterion}");
-        assert_eq!(audit["healthy"] == json!([ID]), is_healthy, "{label}");
-        assert_eq!(strict == Some(0), is_healthy, "{label}");
+        // No inspection finds the test that Quire does not list, so the check for mocks
+        // stays open also beside the pass of the tagged test.
+        assert_eq!(audit["healthy"], json!([]), "{label}");
+        assert_eq!(strict, Some(1), "{label}");
+        let open: Vec<&Value> = audit["unevaluated"].as_array().unwrap().iter().collect();
+        let has_only_mocks = audit["findings"] == json!([])
+            && !open.is_empty()
+            && open.iter().all(|it| it["check"] == "mocked-confirmation");
+        assert_eq!(has_only_mocks, passed, "{label}: {audit}");
     }
 }
 
@@ -1411,5 +1421,108 @@ fn deleting_the_namesake_later_does_not_give_its_pass_to_the_bound_test() {
         let (audit, strict, criterion, _) = read(&fixture);
         assert_eq!(audit["healthy"], json!([ID]), "{label}, {criterion}");
         assert_eq!(strict, Some(0), "{label}");
+    }
+}
+
+/// The relative `file` of a JUnit report counts from the folder in which the tool ran,
+/// whatever the tool is.
+#[trace("FR-030-AC-57", "FR-033-AC-22")]
+#[test]
+fn a_relative_file_of_a_junit_report_counts_from_the_root_of_the_run() {
+    let case = |name: &str, file: &str| {
+        format!("<testsuite><testcase name=\"{name}\" file=\"{file}\"/></testsuite>")
+    };
+    let report = |cases: &[String]| format!("<testsuites>{}</testsuites>", cases.concat());
+    let works = case("works", "tests/a.rs");
+    let in_package = report(&[works.clone(), case("other", "tests/only_b.rs")]);
+    let at_root = report(&[works.clone(), case("other", "tests/only_root.rs")]);
+    let from_root = report(&[works.clone(), case("works", "packages/b/tests/a.rs")]);
+    let alone = report(std::slice::from_ref(&works));
+    let skipped = from_root.replacen("rs\"/>", "rs\"><skipped/></testcase>", 1);
+    // The report, and whether the tagged test at the root and the one in `packages/b`
+    // count.
+    for (name, report, counts) in [
+        ("a file of the package", &in_package, [false, true]),
+        ("a file of the root", &at_root, [true, false]),
+        ("both from the root", &from_root, [true, true]),
+        ("the one at the root is skipped", &skipped, [false, true]),
+        ("no other file", &alone, [false, false]),
+    ] {
+        for (tagged, counts) in ["", "packages/b/"].iter().zip(counts) {
+            let fixture = Fixture::new();
+            let repo = fixture.repo.path();
+            fs::create_dir_all(repo.join("packages/b/tests")).unwrap();
+            for folder in ["", "packages/b/"] {
+                let text = if folder == *tagged { TAGGED } else { UNTAGGED };
+                fs::write(repo.join(format!("{folder}tests/a.rs")), text).unwrap();
+            }
+            for file in ["packages/b/tests/only_b.rs", "tests/only_root.rs"] {
+                fs::write(repo.join(file), "#[test]\nfn other() {}\n").unwrap();
+            }
+            fixture.record("SUITE-1", 1, ["junit", "jest 29.7.0"], report, &[]);
+            fixture.quoin(&["evidence", "inspect-mocks", "--suite", "SUITE-1"]);
+            let (audit, strict, criterion, _) = read(&fixture);
+            let label = format!("{name}, tag in '{tagged}': {criterion}");
+            assert_eq!(audit["healthy"] == json!([ID]), counts, "{label}");
+            assert_eq!(strict == Some(0), counts, "{label}");
+        }
+    }
+}
+
+/// Recordings of `works`, each with its second.
+type Recorded<'a> = &'a [(u32, &'a [Said<'a>])];
+
+/// What the newest run left open stays open, whatever is recorded after it: the same run
+/// again, or an older one.
+#[trace("FR-030-AC-57", "FR-030-AC-67")]
+#[test]
+fn a_recording_after_the_namesake_is_deleted_does_not_settle_an_open_pass() {
+    let own: &[Said<'_>] = &[("pass", A, false)];
+    let stated: &[Said<'_>] = &[("pass", None, true)];
+    // The recordings before `tests/b.rs` is deleted and those after it.
+    let cases: [(Recorded<'_>, Recorded<'_>, bool); 6] = [
+        (&[(1, NO_FILE)], &[(1, NO_FILE)], false),
+        (&[(2, NO_FILE), (1, own)], &[], false),
+        (&[(2, NO_FILE)], &[(1, own)], false),
+        (&[(1, stated)], &[(1, stated)], true),
+        (&[(2, own), (1, NO_FILE)], &[(2, own)], true),
+        (&[(1, NO_FILE)], &[(2, NO_FILE)], true),
+    ];
+    for (before, after, is_healthy) in cases {
+        let fixture = Fixture::new();
+        let tests = fixture.repo.path().join("tests");
+        fs::write(tests.join("a.rs"), TAGGED).unwrap();
+        fs::write(tests.join("b.rs"), UNTAGGED).unwrap();
+        for (at, said) in before {
+            record(&fixture, *at, said);
+        }
+        fs::remove_file(tests.join("b.rs")).unwrap();
+        for (at, said) in after {
+            record(&fixture, *at, said);
+        }
+        let (audit, strict, criterion, _) = read(&fixture);
+        let label = format!("{before:?}, {after:?}: {criterion}");
+        assert_eq!(audit["healthy"] == json!([ID]), is_healthy, "{label}");
+        assert_eq!(strict == Some(0), is_healthy, "{label}");
+    }
+}
+
+/// A skip that states the criterion does not lend it to a pass that no recording bound:
+/// the matrix and the audit agree.
+#[trace("FR-115-AC-33")]
+#[test]
+fn matrix_and_audit_agree_on_a_pass_beside_a_skip_that_states_the_criterion() {
+    for (outcome, is_bound) in [("skip", false), ("pass", true)] {
+        let fixture = Fixture::new();
+        let tests = fixture.repo.path().join("tests");
+        fs::write(tests.join("a.rs"), TAGGED).unwrap();
+        fs::write(tests.join("b.rs"), UNTAGGED).unwrap();
+        record(&fixture, 1, &[(outcome, None, true), ("pass", None, false)]);
+        fs::remove_file(tests.join("b.rs")).unwrap();
+        let (audit, strict, criterion, _) = read(&fixture);
+        let status = if is_bound { "bound" } else { "undischarged" };
+        assert_eq!(criterion["evidence_status"], status, "{criterion}");
+        assert_eq!(audit["healthy"] == json!([ID]), is_bound, "{audit}");
+        assert_eq!(strict == Some(0), is_bound, "{audit}");
     }
 }
