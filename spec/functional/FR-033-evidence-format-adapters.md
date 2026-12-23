@@ -106,17 +106,17 @@ nothing.
 
 | The report says | Outcome |
 | --- | --- |
+| A word that is not in this table, and no `<error>`, `<failure>` or `<skipped>` element inside the case | the report is refused, and the message names the word and the case |
 | An `<error>` element inside the case, or the word `error`, `errored`, `broken`, `cancelled`, `canceled`, `cleanup_error`, `hook_error`, `interrupted`, `panicked` or `stopped` | `error` |
 | A `<failure>` element inside the case, or the word `fail`, `failed`, `failure`, `0`, `aborted`, `bfail`, `timedout`, `timeout` or `xpass` | `fail` |
 | A `<skipped>` element inside the case, or the word `skip`, `skipped`, `disabled`, `ignored`, `incomplete`, `inconclusive`, `not_run`, `notexecuted`, `notrun`, `notrunnable`, `pending`, `suppressed`, `undefined`, `untested`, `warning` or `xfail` | `skip` |
 | None of these, and no word or the word `run`, `completed`, `pass`, `passed`, `success`, `successful`, `ok`, `1` or `bpass` | `pass` |
-| Any other word | the report is refused, and the message names the word and the case |
 
 The words are those that GoogleTest, Abseil, CTest, doctest, Catch2, Bazel, Ginkgo, Criterion,
 Pester, behave, Behat, Qt Test, utPLSQL, Katalon, Maestro, trx2junit (`1` and `0`) and the NUnit
 transform to JUnit write, the outcome names of MSTest, and common spellings of the same. `warning`, `inconclusive` and `incomplete` are results without a verdict,
-so they are not a pass. A word that is not in the table is never stored as a pass; it decides
-nothing, and is accepted, on a case that holds an `<error>`, `<failure>` or `<skipped>` element.
+so they are not a pass. A word that is not in the table is never stored as a pass. On a case that
+holds an `<error>`, `<failure>` or `<skipped>` element it is ignored.
 
 `<flakyFailure>`, `<flakyError>`, `<rerunFailure>` and `<rerunError>` record earlier or repeated
 attempts and do not change the outcome. An `<error>`, `<failure>` or `<skipped>` element outside
