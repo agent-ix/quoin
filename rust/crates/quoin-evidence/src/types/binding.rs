@@ -91,6 +91,10 @@ pub struct Binding {
     /// found each symbol.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub files: BTreeMap<SymbolId, BTreeSet<String>>,
+    /// The symbols that the source marked as skipped when their pass was recorded:
+    /// the run executed them in spite of the mark (FR-030-AC-68).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub skip_marked: BTreeSet<SymbolId>,
     /// Separation facts, for profile-selected independence checks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lineage: Option<EvidenceLineage>,

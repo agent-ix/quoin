@@ -554,6 +554,7 @@ pub fn write_session<S: EvidenceSource + ?Sized>(
                 // No source test backs a session (FR-030-AC-52).
                 origins: BTreeMap::new(),
                 files: BTreeMap::new(),
+                skip_marked: BTreeSet::new(),
                 lineage,
             },
         );

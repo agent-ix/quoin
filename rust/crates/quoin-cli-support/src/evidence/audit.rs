@@ -393,6 +393,7 @@ fn trace_bindings(
                         symbols: vec![entry.symbol.clone()],
                         origins: BTreeMap::new(),
                         files: BTreeMap::new(),
+                        skip_marked: BTreeSet::new(),
                         lineage: None,
                     });
                 }

@@ -16,6 +16,7 @@ use quoin_quire_types::{CoverageMatrixBinder, CoverageMatrixRequirement, Unreada
 
 use crate::ids::{SuiteId, SymbolId};
 use crate::monitoring::{is_bound_by_session, is_session_run};
+use crate::skip::SkipMarks;
 use crate::types::{Binding, Outcome, RunEntry, RunRecord, SymbolOrigin};
 
 /// Test name to the files that hold a test of that name.
@@ -44,6 +45,7 @@ pub struct SourceState {
     partial: BTreeMap<String, BTreeSet<String>>,
     /// Every unread file.
     unread: BTreeSet<String>,
+    marks: SkipMarks,
 }
 
 /// What the store holds about one test of a criterion.
@@ -81,10 +83,13 @@ impl SourceState {
             let named = criterion.test_case_binders.iter().flatten();
             for binder in criterion.binders.iter().chain(named) {
                 state.add_carrier(&criterion.id, &binder.path, &binder.qualified_name);
+                let (path, name) = (&binder.path, &binder.qualified_name);
+                state.set_skip_mark(Some(&criterion.id), path, name, binder.ignored);
             }
         }
         for test in tests {
             state.add_test(&test.path, &test.qualified_name);
+            state.set_skip_mark(None, &test.path, &test.qualified_name, test.ignored);
         }
         state.set_scanned(unread);
         state
@@ -95,6 +100,18 @@ impl SourceState {
         let carriers = self.carriers.entry(criterion.to_owned()).or_default();
         add(carriers, path, test);
         self.add_test(path, test);
+    }
+
+    /// State whether the source marks a test as skipped, and the criterion that the
+    /// test carries. A test without this statement is not marked.
+    pub(crate) fn set_skip_mark(
+        &mut self,
+        criterion: Option<&str>,
+        path: &str,
+        test: &str,
+        is_marked: bool,
+    ) {
+        self.marks.add(criterion, path, test, is_marked);
     }
 
     /// State that more tests may carry a criterion than the ones named.
@@ -228,6 +245,27 @@ impl SourceState {
             _ => held,
         };
         StoredTest { origin, files }
+    }
+
+    /// Whether the source marks a test bound at this recording as skipped, or `None`
+    /// when the test is not found. `files` are the stored files of the test.
+    #[implements("FR-030-AC-68")]
+    pub(crate) fn skip_mark(
+        &self,
+        criterion: &str,
+        test: &SymbolId,
+        entries: &[RunEntry],
+        files: &BTreeSet<String>,
+    ) -> Option<bool> {
+        let results = entries.iter().filter(|entry| entry.symbol == *test);
+        let paths = paths_of(results);
+        let now = self.locate(criterion, test.as_str(), paths.as_ref(), files);
+        if now == Now::Hidden {
+            return None;
+        }
+        let paths = paths.iter().flatten().copied();
+        let marks = &self.marks;
+        marks.is_marked(criterion, test.as_str(), paths, files)
     }
 
     /// What `stored` holds for `test` before `run` is recorded: the strictest origin
@@ -367,6 +405,7 @@ pub(crate) fn count_keeping(
         };
         let (criterion, suite) = (binding.obligation.as_str(), binding.suite.as_str());
         let (origins, files) = (&binding.origins, &binding.files);
+        let skip_marked = &binding.skip_marked;
         let no_file = BTreeSet::new();
         binding.symbols.retain(|symbol| {
             let results = results.get(symbol).map_or(&[][..], Vec::as_slice);
@@ -374,7 +413,17 @@ pub(crate) fn count_keeping(
             let files = files.get(symbol).unwrap_or(&no_file);
             let now = source.locate(criterion, symbol.as_str(), paths.as_ref(), files);
             let origin = origins.get(symbol).copied();
-            let Some(reason) = source.unbacked(criterion, origin, now) else {
+            let reason = source.unbacked(criterion, origin, now).or_else(|| {
+                let paths = paths.iter().flatten().copied();
+                let marks = &source.marks;
+                let mark = marks.is_marked(criterion, symbol.as_str(), paths, files);
+                let is_new = mark == Some(true) && !skip_marked.contains(symbol);
+                is_new.then_some(match origin {
+                    Some(_) => UnbackedReason::TestSkipped,
+                    None => UnbackedReason::SkipNotRecorded,
+                })
+            });
+            let Some(reason) = reason else {
                 return true;
             };
             let outcomes: Vec<Outcome> = results.iter().map(|entry| entry.outcome).collect();
@@ -400,6 +449,7 @@ pub(crate) fn count_keeping(
         let left = &binding.symbols;
         binding.origins.retain(|symbol, _| left.contains(symbol));
         binding.files.retain(|symbol, _| left.contains(symbol));
+        binding.skip_marked.retain(|symbol| left.contains(symbol));
         if !binding.symbols.is_empty() {
             counted.bindings.push(binding);
         }

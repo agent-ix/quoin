@@ -213,29 +213,11 @@ fn record_run_inner<S: EvidenceSource + ?Sized>(
             .iter()
             .any(|it| it.obligation == obligation && it.suite == run.suite)
         {
-            bound.push(obligation.clone());
+            bound.push(obligation);
         }
-        let (mut origins, mut files) = (BTreeMap::new(), BTreeMap::new());
-        for symbol in &symbols {
-            let was = state.stored_test(id, symbol, &run, &before, &newest);
-            let now = state.at_recording(id, symbol, &run.entries, was, is_replay);
-            origins.extend(now.origin.map(|origin| (symbol.clone(), origin)));
-            if !now.files.is_empty() {
-                files.insert(symbol.clone(), now.files);
-            }
-        }
-        let outcome = bind(
-            &bindings,
-            &Binding {
-                obligation,
-                suite: request.suite.clone(),
-                symbols,
-                origins,
-                files,
-                lineage: request.lineage.clone(),
-            },
-        );
-        bindings = outcome.bindings;
+        let mut binding = binding_of(state, id, symbols, &run, (&before, &newest), is_replay);
+        binding.lineage.clone_from(&request.lineage);
+        bindings = bind(&bindings, &binding).bindings;
     }
 
     write_bindings(source, &bindings)?;
@@ -247,6 +229,50 @@ fn record_run_inner<S: EvidenceSource + ?Sized>(
         unmatched: unmatched.into_iter().collect(),
         ambiguous: ambiguous.into_iter().collect(),
     })
+}
+
+/// The binding of a criterion to the `symbols` that `run` passed for it, with what the
+/// source says about each. `before` are the stored bindings of the criterion, and
+/// `newest` the newest runs of their suites.
+#[implements("FR-030-AC-47", "FR-030-AC-48", "FR-030-AC-68")]
+fn binding_of(
+    state: &SourceState,
+    id: &str,
+    symbols: Vec<SymbolId>,
+    run: &RunRecord,
+    (before, newest): (&[Binding], &[RunRecord]),
+    is_replay: bool,
+) -> Binding {
+    let mut binding = Binding {
+        obligation: ObligationId::new(id),
+        suite: run.suite.clone(),
+        symbols,
+        origins: BTreeMap::new(),
+        files: BTreeMap::new(),
+        skip_marked: BTreeSet::new(),
+        lineage: None,
+    };
+    let mut own = before.iter();
+    let own = own.find(|it| it.obligation == binding.obligation && it.suite == binding.suite);
+    for symbol in &binding.symbols {
+        let was = state.stored_test(id, symbol, run, before, newest);
+        // A stored run that is recorded again changes no mark.
+        let mark = if is_replay {
+            None
+        } else {
+            state.skip_mark(id, symbol, &run.entries, &was.files)
+        };
+        if mark.unwrap_or_else(|| own.is_some_and(|it| it.skip_marked.contains(symbol))) {
+            binding.skip_marked.insert(symbol.clone());
+        }
+        let now = state.at_recording(id, symbol, &run.entries, was, is_replay);
+        let origin = now.origin.map(|origin| (symbol.clone(), origin));
+        binding.origins.extend(origin);
+        if !now.files.is_empty() {
+            binding.files.insert(symbol.clone(), now.files);
+        }
+    }
+    binding
 }
 
 /// What a run's entries say about today's obligations.

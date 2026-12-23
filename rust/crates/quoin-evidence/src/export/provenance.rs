@@ -358,6 +358,9 @@ fn criteria_of(rows: &[Value]) -> Result<Criteria, ProvenanceError> {
                 let text = |name: &str| binder.get(name).and_then(Value::as_str);
                 if let (Some(path), Some(test)) = (text("path"), text("qualified_name")) {
                     found.source.add_carrier(id, path, test);
+                    let mark = binder.get("ignored").and_then(Value::as_bool);
+                    let is_marked = mark.unwrap_or(false);
+                    found.source.set_skip_mark(Some(id), path, test, is_marked);
                 }
             }
             found.all.insert(id.to_owned());
