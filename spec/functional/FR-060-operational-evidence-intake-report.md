@@ -102,7 +102,14 @@ for use by the [Dossier operational-evidence report](ix://agent-ix/dossier/FR-06
   switch is another control than a rollback with the same id.
 - Quoin SHALL order these records by the instant that the claim names: `observed_at` of a
   capability and `completed_at` of an exercise, also between an exercise and a capability. An
-  exercise can be recorded long after it was completed, so its `observed_at` SHALL NOT decide.
+  exercise can be recorded long after it was completed, so its `observed_at` SHALL NOT decide,
+  except as the next rule says.
+- An exercise can be recorded while its clock is `open`, and again after the clock has ended.
+  Both records have the same `completed_at`. Among exercises with the same `completed_at` in one
+  comparison, a record with an `open` clock SHALL count as older than a record that was observed
+  later and whose clock is not `open`. The later record decides, also if its clock is `missed`
+  or its exercise did not succeed. Without such a later record, the open record is ordered like
+  every other exercise.
 - Among records of one shape, only the newest record SHALL make a claim.
   Standing capabilities and exercises are separate claims, so an available capability does not
   replace a successful exercise, and an exercise does not replace a capability.
@@ -116,11 +123,13 @@ for use by the [Dossier operational-evidence report](ix://agent-ix/dossier/FR-06
   - A newest record whose raw evidence is not confirmed stops them too.
   - A newest capability with another status than `available` also stops the claim of an
     exercise that was completed at the same time or earlier.
-- If two records of one shape have the same time, and one of them states that the
-  control was not available or that the exercise did not succeed, neither SHALL make a claim.
+- If two records of one shape have the same time, neither counts as older, and one of them
+  states that the control was not available or that the exercise did not succeed within its
+  clock, neither SHALL make a claim.
 - For each claim that another record stops, a gap SHALL name both records, both times and what
   the other record states.
-- A record is current if no record of its shape in the same comparison is newer.
+- A record is current if no record of its shape in the same comparison is newer or makes it
+  count as older.
 - Quoin cannot know whether two spellings mean the same place. If a current record differs from
   the record of a claim only in letter case, or in spaces at the ends, of the control id, the
   service, the environment or the subject id, the entry of the claim SHALL get a gap. The gap
@@ -130,7 +139,8 @@ for use by the [Dossier operational-evidence report](ix://agent-ix/dossier/FR-06
   does not support. For each current record whose entry has counterevidence or a gap, a declared
   gap included, the attention items SHALL have one line. It names the control, the subject, the
   service, the environment and the record, gives the number of each, and points to the
-  operational section. This does not depend on the renderer of that section.
+  operational section. The items of records with counterevidence SHALL come before those of
+  records with gaps only. This does not depend on the renderer of that section.
 - For each readable repository, the Markdown portfolio SHALL state the number of operational
   records, of claims, and of current records with counterevidence or a gap, or that there is no
   operational record. It SHALL NOT add these numbers up over repositories.
@@ -204,10 +214,10 @@ for use by the [Dossier operational-evidence report](ix://agent-ix/dossier/FR-06
 | FR-060-AC-23 | A successful exercise keeps its claim beside a later available capability. A later failed exercise, or a capability of the same or a later time that is not available, stops it. A failed exercise does not stop the claim of a capability. | Test |
 | FR-060-AC-24 | A record with an empty subject or a time that cannot be read makes no claim, and a gap names the record. | Test |
 | FR-060-AC-25 | After production was observed unavailable, a later available record of staging makes a claim for staging only. Production has no claim and keeps its counterevidence. A later unavailable record of staging does not stop the claim of production. | Test |
-| FR-060-AC-26 | Exercises are ordered by `completed_at`. An `unavailable` capability that was observed after the exercise was completed stops its claim, also if the exercise was recorded later. A newer failed exercise stops the claim of an older successful one that was recorded later, and an old failed exercise that was recorded late does not stop a newer success. Two exercises that were completed at the same time and disagree make no claim. | Test |
+| FR-060-AC-26 | Exercises are ordered by `completed_at`. An `unavailable` capability that was observed after the exercise was completed stops its claim, also if the exercise was recorded later. A newer failed exercise stops the claim of an older successful one that was recorded later, and an old failed exercise that was recorded late does not stop a newer success. Two exercises that were completed at the same time and disagree make no claim. A record with an `open` clock does not stop a record of the same `completed_at` that was observed later and has the clock `met`, `missed` or `not_applicable`, and it is not current beside that record. | Test |
 | FR-060-AC-27 | A rollback and a kill switch with the same control id, service, environment and subject have no effect on each other. | Test |
 | FR-060-AC-28 | If a current record spells the environment `Production`, or `production` with a space at the end, the claim about `production` stays, and its entry gets a gap that names that record and both spellings. | Test |
-| FR-060-AC-29 | The Markdown report has one attention item for each current record with counterevidence or a gap: changed or deleted raw evidence, an outage, an unknown state, a failed exercise. It says "No factual attention items." when each current record makes its claim without a gap, also if an older record of the same control was unavailable. A caller-supplied operational renderer gets the same items. | Test |
+| FR-060-AC-29 | The Markdown report has one attention item for each current record with counterevidence or a gap: changed or deleted raw evidence, an outage, an unknown state, a failed exercise. It says "No factual attention items." when each current record makes its claim without a gap, also if an older record of the same control was unavailable. The items with counterevidence come first. A caller-supplied operational renderer gets the same items. | Test |
 | FR-060-AC-30 | The Markdown portfolio states for each readable repository the number of operational records, claims, and current records with counterevidence or a gap. For a repository without operational records it says that there is none. | Test |
 
 ## Constraints
