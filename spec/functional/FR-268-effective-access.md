@@ -221,8 +221,9 @@ action, and candidate witnesses. Supporting scope, delegation-source and
 approval paths preserve exact Quire occurrence locations. Each participating
 record retains its qualified address, source revision, source file, and the
 fields used in evaluation. Quire gaps and truncation retain their typed
-details. The command adds `approval_findings`, an array that is empty when there is
-none. The report distinguishes a computed declaration decision from any
+details. The command adds the top-level member `approval_findings`, an array that is
+empty when there is none. Every other member is as it was, so a reader that does
+not know the new one can ignore it. The report distinguishes a computed declaration decision from any
 producer-supplied evidence carried by a witness.
 
 ## Acceptance Criteria
