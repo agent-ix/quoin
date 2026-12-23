@@ -326,14 +326,13 @@ fn tc_2466_015_a_malformed_or_single_member_is_refused_and_named() {
         let sessions = read_sessions(&store).unwrap();
         let report = judge_sessions(&sessions, &bindings, &[], &known).unwrap();
         assert_eq!(report.faults_of(CRITERION).count(), 1, "{member} {value:?}");
-        // An empty text would make the record itself invalid as well.
-        if value.as_deref() != Some("") {
-            let expected = format!(
-                "{}: /entries/0/config/{member} is missing or malformed",
-                run_file()
-            );
-            assert_eq!(error, expected);
-        }
+        // An empty text or a space at its end makes the record itself invalid as well.
+        let invalid = format!("{}: the run record is not valid; ", run_file());
+        let expected = format!(
+            "{}: /entries/0/config/{member} is missing or malformed",
+            run_file()
+        );
+        assert_eq!(error.strip_prefix(&invalid).unwrap_or(&error), expected);
     }
     // Any other value of the right form is one that only a replay can tell.
     let mut store = sound;
