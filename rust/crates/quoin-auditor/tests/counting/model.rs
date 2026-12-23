@@ -3,21 +3,19 @@
 //! A reference model of "which recorded tests still count" (FR-030) and of the
 //! verdict the audit gives from them (FR-032).
 //!
-//! It is written from the text of the two requirements, and for tests of equal
-//! names from the design of PLAT-2544 ([`Ruling`]), not from the product, so that
-//! a mistake in the product is not repeated here. It favours the shortest
+//! It is written from the text of the two requirements, not from the product, so
+//! that a mistake in the product is not repeated here. It favours the shortest
 //! statement of a rule over speed. Do not change it to agree with the product:
 //! change it only when the text says something else.
 //!
 //! Where the text has two readings, the model gives [`Open`] and no answer.
 
-use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The folder that holds the repository when results are recorded.
 pub(crate) const ROOT: &str = "/repo";
 
-/// A place where neither the text nor the design of PLAT-2544 decides the case.
+/// A place where the text does not decide the case.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Open {
     /// OQ-1: results that name several files of the test say different things
@@ -28,32 +26,6 @@ pub(crate) enum Open {
     CollectedRun,
     /// OQ-4: whether another suite's test of that name is the same test.
     WhichNamesake,
-}
-
-/// A clause of the PLAT-2544 design that an answer rests on. The text of FR-030
-/// and FR-032 did not decide the case, or the product is known to differ.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum Ruling {
-    /// "A result belongs to a bound test when it states the criterion by a
-    /// trace id, or when its file is the test's file and every test of that
-    /// name in the file carries the criterion. A result of another file neither
-    /// supports nor blames the test. The order of results never matters."
-    NameAndFile,
-    /// "A result without a file belongs to the test only when the source holds
-    /// one test of that name, tagged or not. Otherwise it is ambiguous."
-    NameNotUnique,
-    /// "What was not read is neither absent nor passed": the file that the
-    /// result names, or the stored one, is unread; while a file that may hold
-    /// the tag is unread, recording does not join by the name alone; and an
-    /// unread file whose bytes hold the test's name, or cannot be had, is a
-    /// possible namesake.
-    UnreadIsUnknown,
-    /// "An absolute path counts as the file when it lies under the repository
-    /// root, or when it ends, at a folder boundary, with the full repository
-    /// path of exactly one candidate file." Any other path that is no candidate
-    /// is ambiguous. A backslash separates folders, and `.` and `..` are resolved
-    /// (FR-030-AC-65).
-    PathOfNoCandidate,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -163,7 +135,7 @@ pub(crate) enum Reason {
     CriterionUntagged,
     AbsentWhenRecorded,
     OriginNotRecorded,
-    /// The results without a file can be of several tests.
+    /// The results do not say which test of the name ran.
     SeveralTests,
 }
 
@@ -287,37 +259,75 @@ pub(crate) enum Recorded {
     Refused,
 }
 
-/// What one run says about one stored test.
+/// The file that a result names.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Place {
+    Unnamed,
+    /// A path relative to the repository, or one that means no file of it.
+    File(String),
+    /// The path fits several files, or does not tell its folder.
+    Unclear,
+}
+
+/// What one run says about one bound test.
 #[derive(Default)]
 struct Results<'a> {
-    /// The results that belong to the test.
+    /// The results that are of the test and not ambiguous.
     own: Vec<&'a Entry>,
-    /// Those that may belong to it or to a namesake.
     ambiguous: Vec<&'a Entry>,
     /// The files of the test that the run names.
     named: BTreeSet<String>,
+    /// The bound test is gone, whatever a test of the same name says.
+    gone: bool,
+    /// "What was not read is never taken for absent."
+    unread: bool,
 }
 
 impl Results<'_> {
+    fn has_own_failure(&self) -> bool {
+        self.own.iter().any(|entry| entry.outcome.failed())
+    }
+
     fn has_failed(&self) -> bool {
-        let mut all = self.own.iter().chain(&self.ambiguous);
-        all.any(|entry| entry.outcome.failed())
+        self.has_own_failure() || self.ambiguous.iter().any(|entry| entry.outcome.failed())
     }
 
     fn has_passed(&self) -> bool {
         self.own.iter().any(|entry| entry.outcome == Outcome::Pass)
     }
 
-    /// "Not evaluated (several-tests), unless an ambiguous result failed or all
-    /// were skipped."
+    /// The last line of the table of results: "an ambiguous one passed".
     fn is_undecided(&self) -> bool {
-        self.own.is_empty()
-            && !self.has_failed()
-            && self
-                .ambiguous
-                .iter()
-                .any(|entry| entry.outcome == Outcome::Pass)
+        let mut ambiguous = self.ambiguous.iter();
+        !self.has_failed()
+            && !self.has_passed()
+            && ambiguous.any(|entry| entry.outcome == Outcome::Pass)
     }
+}
+
+/// The mark in the stored files for an ambiguous pass or skip of the newest run.
+fn mark(entry: &Entry) -> String {
+    format!("?{}", entry.path.as_deref().unwrap_or_default())
+}
+
+fn is_mark(file: &str) -> bool {
+    file.starts_with('?')
+}
+
+/// With `\` as `/`, and `.` and `..` resolved.
+fn normal(path: &str) -> String {
+    let path = path.replace('\\', "/");
+    let mut parts: Vec<&str> = Vec::new();
+    for part in path.split('/') {
+        match (part, parts.last()) {
+            (".", _) => {}
+            ("..", Some(last)) if !matches!(*last, "" | "..") => {
+                parts.pop();
+            }
+            _ => parts.push(part),
+        }
+    }
+    parts.join("/")
 }
 
 /// The tests of a binding.
@@ -334,8 +344,6 @@ pub(crate) struct Model {
     collected: BTreeSet<(String, u32)>,
     /// By criterion and suite.
     pub(crate) bindings: BTreeMap<(String, String), Tests>,
-    /// The rulings that an answer has rested on so far.
-    rulings: RefCell<BTreeSet<Ruling>>,
 }
 
 impl File {
@@ -377,16 +385,7 @@ impl Model {
             runs: Vec::new(),
             collected: BTreeSet::new(),
             bindings: BTreeMap::new(),
-            rulings: RefCell::default(),
         }
-    }
-
-    pub(crate) fn rulings(&self) -> BTreeSet<Ruling> {
-        self.rulings.borrow().clone()
-    }
-
-    fn rests_on(&self, ruling: Ruling) {
-        self.rulings.borrow_mut().insert(ruling);
     }
 
     /// Take one step. `None` for a step that is no recording.
@@ -498,15 +497,9 @@ impl Model {
             if stored.contains(path) {
                 return Ok(by_stored);
             }
-            if !stored.is_empty() {
-                self.rests_on(Ruling::UnreadIsUnknown);
-            }
             return Ok(Now::Gone);
         }
         if stored.iter().any(|path| self.is_unread(path)) {
-            if !named.is_empty() {
-                self.rests_on(Ruling::UnreadIsUnknown);
-            }
             return Ok(by_stored);
         }
         // "otherwise the name alone decides".
@@ -559,124 +552,200 @@ impl Model {
         ids.any(|id| id == criterion.id)
     }
 
-    /// The repository path that a result's path stands for, or `None` when it
-    /// matches no file that can hold the test.
-    fn resolve(&self, path: &str, test: &str, stored: &BTreeSet<String>) -> Option<String> {
-        let mut candidates = self.holders(test);
-        candidates.extend(stored.iter().cloned());
-        let unread = self.source.iter().filter(|file| !file.read());
-        candidates.extend(unread.map(|file| file.path.clone()));
-        let path = path.replace('\\', "/");
-        let mut parts: Vec<&str> = Vec::new();
-        for part in path.split('/') {
-            match (part, parts.last()) {
-                (".", _) => {}
-                ("..", Some(last)) if !matches!(*last, "" | "..") => {
-                    parts.pop();
-                }
-                _ => parts.push(part),
-            }
+    /// The file that a result of this test names.
+    fn place(&self, path: Option<&String>, test: &str) -> Place {
+        let Some(given) = path else {
+            return Place::Unnamed;
+        };
+        if self.file(given).is_some() {
+            return Place::File(given.clone());
         }
-        let path = parts.join("/");
+        if given.starts_with("**/") {
+            return Place::Unclear;
+        }
+        let path = normal(given);
         let under_root = path.strip_prefix(ROOT).and_then(|it| it.strip_prefix('/'));
         let relative = under_root.unwrap_or(&path);
         if !relative.starts_with('/') {
-            return candidates.take(relative);
+            return Place::File(relative.to_owned());
         }
-        candidates.retain(|file| path.ends_with(&format!("/{file}")));
-        let file = candidates.pop_first();
-        file.filter(|_| candidates.is_empty())
+        let fits = |file: &&File| path.ends_with(&format!("/{}", file.path));
+        let of_name = |file: &&File| !file.read() || file.holds(test);
+        let mut found = self.source.iter().filter(fits).filter(of_name);
+        match (found.next(), found.next()) {
+            (None, _) => Place::File(path),
+            (Some(file), None) => {
+                let mut others = self.source.iter().filter(fits);
+                if others.any(|other| other.path.len() > file.path.len()) {
+                    Place::Unclear
+                } else {
+                    Place::File(file.path.clone())
+                }
+            }
+            (Some(_), Some(_)) => Place::Unclear,
+        }
     }
 
-    /// What a run says about a stored test whose files are `stored`.
+    fn tagged_holders(&self, criterion: &Criterion, test: &str) -> BTreeSet<String> {
+        let mut holders = self.holders(test);
+        holders.retain(|path| {
+            self.state_in(criterion, test, &BTreeSet::from([path.clone()])) == Now::Tagged
+        });
+        holders
+    }
+
+    /// The five lines that choose the files of the bound test from those that the
+    /// results name, with the number of the line.
+    fn files_of_the_test(
+        &self,
+        criterion: &Criterion,
+        test: &str,
+        stored: &BTreeSet<String>,
+        named: &BTreeSet<String>,
+        stating: &BTreeSet<String>,
+    ) -> (u8, BTreeSet<String>) {
+        let holders = self.holders(test);
+        let tagged = self.tagged_holders(criterion, test);
+        let pick = |fits: &dyn Fn(&String) -> bool| -> BTreeSet<String> {
+            named.iter().filter(|path| fits(path)).cloned().collect()
+        };
+        let first = pick(&|path| tagged.contains(path) || stating.contains(path));
+        if !first.is_empty() {
+            return (1, first);
+        }
+        if stored.is_disjoint(&tagged) {
+            let second = pick(&|path| stored.contains(path));
+            let left = pick(&|path| stored.contains(path) && !holders.contains(path));
+            if !tagged.is_empty() && !left.is_empty() {
+                return (2, left);
+            }
+            if !second.is_empty() {
+                return (2, second);
+            }
+        }
+        let third = pick(&|path| {
+            let is_another_tests = self.file(path).is_some_and(File::read)
+                && !holders.is_empty()
+                && !stored.is_empty();
+            !holders.contains(path) && !path.starts_with("..") && !is_another_tests
+        });
+        if !third.is_empty() {
+            return (3, third);
+        }
+        if !stored.is_disjoint(&holders) || !stored.is_empty() {
+            return (4, BTreeSet::new());
+        }
+        (5, named.clone())
+    }
+
+    /// "Which result belongs to a bound test", for a test with these stored files.
     fn results_of<'a>(
         &self,
         run: &'a Run,
         criterion: &Criterion,
         test: &str,
-        stored: &BTreeSet<String>,
+        files: &BTreeSet<String>,
     ) -> Results<'a> {
+        let (marks, stored): (BTreeSet<_>, BTreeSet<_>) =
+            files.iter().cloned().partition(|file| is_mark(file));
         let holders = self.holders(test);
-        // "The test's files are the stored files plus the files that hold the
-        // tagged test today."
-        let mut files = stored.clone();
-        files.extend(
-            holders
+        let tagged = self.tagged_holders(criterion, test);
+        let entries: Vec<_> = run
+            .entries
+            .iter()
+            .filter(|entry| entry.test == test)
+            .map(|entry| {
+                let place = self.place(entry.path.as_ref(), test);
+                (entry, place, self.states(entry, criterion))
+            })
+            .collect();
+        let paths = |wanted: Option<bool>| -> BTreeSet<String> {
+            let of_kind = entries
                 .iter()
-                .filter(|path| {
-                    self.state_in(criterion, test, &BTreeSet::from([(*path).clone()]))
-                        == Now::Tagged
+                .filter(|(_, _, states)| wanted.is_none_or(|wanted| wanted == *states));
+            of_kind
+                .filter_map(|(_, place, _)| match place {
+                    Place::File(path) => Some(path.clone()),
+                    Place::Unnamed | Place::Unclear => None,
                 })
-                .cloned(),
-        );
-        let mut results = Results::default();
-        // The results of a name that the source does not hold at all.
-        let mut by_name = Vec::new();
-        for entry in run.entries.iter().filter(|entry| entry.test == test) {
-            let states = self.states(entry, criterion);
-            let failed = entry.outcome.failed();
-            let Some(path) = &entry.path else {
-                if states {
-                    results.own.push(entry);
-                } else if holders.is_empty() {
-                    by_name.push(entry);
-                } else if holders.len() > 1 {
-                    self.rests_on(Ruling::NameNotUnique);
-                    results.ambiguous.push(entry);
-                } else if self.may_be_unseen(test) {
-                    self.rests_on(Ruling::UnreadIsUnknown);
-                    results.ambiguous.push(entry);
-                } else {
-                    results.own.push(entry);
-                }
-                continue;
+                .collect()
+        };
+        let named = paths(None);
+        let stating = paths(Some(true));
+        let is_stated = entries.iter().any(|(_, _, states)| *states);
+        let (line, chosen) = self.files_of_the_test(criterion, test, &stored, &named, &stating);
+
+        let was_read = |path: &String| !self.is_unread(path) && !holders.contains(path);
+        let did_not_move =
+            (!is_stated && named.is_disjoint(&stored)) || holders.is_subset(&paths(Some(false)));
+        let gone =
+            !stored.is_empty() && stored.iter().all(was_read) && tagged.is_empty() && did_not_move;
+
+        let mut candidates = Vec::new();
+        let mut results = Results {
+            gone,
+            ..Results::default()
+        };
+        for (entry, place, states) in &entries {
+            let (entry, states) = (*entry, *states);
+            let belongs = match place {
+                Place::Unnamed | Place::Unclear => !gone || holders.is_empty(),
+                Place::File(path) if gone => stored.contains(path),
+                Place::File(path) => chosen.contains(path),
             };
-            let resolved = self.resolve(path, test, stored);
-            if resolved.as_ref() != Some(path) {
-                self.rests_on(Ruling::PathOfNoCandidate);
-            }
-            let Some(path) = resolved else {
-                if states {
-                    results.own.push(entry);
-                } else if holders.is_empty() {
-                    by_name.push(entry);
-                } else {
-                    results.ambiguous.push(entry);
-                }
-                continue;
-            };
-            // Without a known file, the name is all there is.
-            let is_its_file = files.is_empty() || files.contains(&path);
-            if !is_its_file && !states {
-                // Also when no file of the test holds it any more: "the tag did
-                // not move with it".
-                self.rests_on(Ruling::NameAndFile);
-                continue;
-            }
-            results.named.insert(path.clone());
-            // The tag limits what supports the test. What blames it stays, also
-            // when the tag is removed (FR-032-AC-34).
-            let state = self.state_in(criterion, test, &BTreeSet::from([path]));
-            if states || failed || state != Now::Untagged {
+            let is_blamed = entry.outcome.failed()
+                && matches!(place, Place::File(path)
+                    if stored.contains(path) || tagged.contains(path));
+            if states || is_blamed {
                 results.own.push(entry);
-            } else {
-                self.rests_on(Ruling::NameAndFile);
+            } else if belongs {
+                candidates.push((entry, place));
             }
         }
-        let has = |entries: &[&Entry], outcome| entries.iter().any(|it| it.outcome == outcome);
-        // "A mix of pass and skip is ambiguous" for a name that is nowhere.
-        if has(&by_name, Outcome::Pass) && has(&by_name, Outcome::Skip) {
-            self.rests_on(Ruling::NameAndFile);
-            results.ambiguous.extend(by_name);
+        let has = |outcome| {
+            let own = results.own.iter().copied();
+            let mut all = own.chain(candidates.iter().map(|(entry, _)| *entry));
+            all.any(|entry| entry.outcome == outcome)
+        };
+        let is_mixed = has(Outcome::Pass) && has(Outcome::Skip);
+        let is_nowhere_and_unclear = holders.is_empty() && (is_stated || is_mixed);
+        for (entry, place) in candidates {
+            let is_ambiguous = is_nowhere_and_unclear
+                || marks.contains(&mark(entry))
+                || match place {
+                    Place::Unclear => true,
+                    Place::Unnamed => {
+                        holders.len() > 1 || (!holders.is_empty() && self.may_be_unseen(test))
+                    }
+                    Place::File(path) => {
+                        let is_old_file_of_several =
+                            !self.may_hold(test, path) && holders.len() > 1;
+                        let is_read = self.file(path).is_some_and(File::read);
+                        (line != 1 && (chosen.len() > 1 || is_old_file_of_several))
+                            || (line == 3 && (!stored.is_empty() || is_read))
+                            || (stating.contains(path)
+                                && !holders.contains(path)
+                                && !stored.contains(path))
+                    }
+                };
+            if is_ambiguous {
+                results.ambiguous.push(entry);
+            } else {
+                results.own.push(entry);
+            }
+        }
+        results.named = if gone {
+            named.intersection(&stored).cloned().collect()
         } else {
-            results.own.extend(by_name);
-        }
-        if has(&results.own, Outcome::Pass) && has(&results.own, Outcome::Skip) {
-            self.rests_on(Ruling::NameAndFile);
-        }
-        if results.named.iter().any(|path| files.contains(path)) {
-            results.named.retain(|path| files.contains(path));
-        }
+            chosen
+        };
+        let names_unread = results.named.iter().any(|path| self.is_unread(path));
+        let is_held = results.named.iter().any(|path| holders.contains(path));
+        let names_other = named
+            .iter()
+            .any(|path| !holders.contains(path) && self.file(path).is_some_and(File::read));
+        results.unread = (names_unread && !stored.is_disjoint(&holders))
+            || (!is_held && names_other && stored.iter().any(|path| self.is_unread(path)));
         results
     }
 
@@ -714,12 +783,10 @@ impl Model {
         // "The store SHALL join a run entry to a declared symbol by the entry's
         // path and qualified name."
         let mut holders = self.holders(&entry.test);
-        if let Some(path) = &entry.path {
-            let resolved = self.resolve(path, &entry.test, &BTreeSet::new());
-            if resolved.as_ref() != Some(path) {
-                self.rests_on(Ruling::PathOfNoCandidate);
-            }
-            holders.retain(|holder| Some(holder) == resolved.as_ref());
+        match self.place(entry.path.as_ref(), &entry.test) {
+            Place::Unnamed => {}
+            Place::Unclear => holders.clear(),
+            Place::File(path) => holders.retain(|holder| *holder == path),
         }
         for criterion in &self.criteria {
             if criteria.contains(&criterion.id) {
@@ -737,12 +804,9 @@ impl Model {
             // "For an entry with no path whose qualified name matches symbols in
             // more than one file, the store SHALL join the entry to none."
             if holders.len() > 1 {
-                self.rests_on(Ruling::NameNotUnique);
                 continue;
             }
-            let is_uncertain = self.may_hide_tag(criterion) || self.may_be_unseen(&entry.test);
-            if entry.path.is_none() && is_uncertain {
-                self.rests_on(Ruling::UnreadIsUnknown);
+            if entry.path.is_none() && self.may_be_unseen(&entry.test) {
                 continue;
             }
             // Only a tag with the criterion's own id joins by the symbol. One
@@ -756,6 +820,45 @@ impl Model {
 
     // ---- recording ----------------------------------------------------------
 
+    /// The run with the paths that the recording finds.
+    fn found(&self, run: &Run) -> Run {
+        let mut run = run.clone();
+        for entry in &mut run.entries {
+            if let Place::File(path) = self.place(entry.path.as_ref(), &entry.test) {
+                entry.path = Some(path);
+            }
+        }
+        run
+    }
+
+    /// "A given path is the same file when it is the stored path, ends with it at
+    /// a folder boundary, or means it now."
+    fn is_same_run(&self, given: &Run, stored: &Run) -> bool {
+        let found = self.found(given);
+        let paths = given
+            .entries
+            .iter()
+            .zip(&found.entries)
+            .zip(&stored.entries);
+        let same_paths =
+            paths.into_iter().all(
+                |((given, found), stored)| match (&given.path, &stored.path) {
+                    (Some(path), Some(stored)) => {
+                        path == stored
+                            || normal(path).ends_with(&format!("/{stored}"))
+                            || found.path.as_ref() == Some(stored)
+                    }
+                    (given, stored) => given == stored,
+                },
+            );
+        let unnamed = |run: &Run| {
+            let mut run = run.clone();
+            run.entries.iter_mut().for_each(|entry| entry.path = None);
+            run
+        };
+        same_paths && unnamed(given) == unnamed(stored)
+    }
+
     fn record(&mut self, run: &Run) -> Result<Recorded, Open> {
         if self.collected.contains(&(run.suite.clone(), run.at)) {
             return Err(Open::CollectedRun);
@@ -766,9 +869,10 @@ impl Model {
             .find(|other| other.suite == run.suite && other.at == run.at);
         let again = match occupied {
             // Another content at the key, or another spelling of the instant.
-            Some(stored) if stored != run => return Ok(Recorded::Refused),
+            Some(stored) if !self.is_same_run(run, stored) => return Ok(Recorded::Refused),
             occupied => occupied.is_some(),
         };
+        let run = &occupied.cloned().unwrap_or_else(|| self.found(run));
         let decides = !again
             && self
                 .newest(&run.suite)
@@ -783,13 +887,20 @@ impl Model {
             if entry.outcome != Outcome::Pass {
                 continue;
             }
-            let path = entry.path.as_ref().map(|path| {
-                let resolved = self.resolve(path, &entry.test, &BTreeSet::new());
-                resolved.unwrap_or_else(|| path.clone())
-            });
             for criterion in criteria {
+                // "Such a recording also binds no new test for a result without a
+                // path that does not state the criterion."
+                let key = (criterion.clone(), run.suite.clone());
+                let is_bound = self
+                    .bindings
+                    .get(&key)
+                    .is_some_and(|tests| tests.contains_key(&entry.test));
+                let states = self.states(entry, self.criterion(&criterion));
+                if again && entry.path.is_none() && !states && !is_bound {
+                    continue;
+                }
                 let paths = named.entry((criterion, entry.test.clone())).or_default();
-                paths.extend(path.clone());
+                paths.extend(entry.path.clone());
             }
         }
 
@@ -803,6 +914,9 @@ impl Model {
             for ((id, suite), tests) in &mut bindings {
                 if suite != &run.suite {
                     continue;
+                }
+                for stored in tests.values_mut() {
+                    stored.files.retain(|file| !is_mark(file));
                 }
                 let criterion = next.criterion(id);
                 let mut leaving = BTreeSet::new();
@@ -823,7 +937,12 @@ impl Model {
         }
         for ((id, test), paths) in named {
             let criterion = next.criterion(&id);
-            let stored = next.origin(criterion, &run.suite, &test, &paths, again)?;
+            let mut stored = next.origin(criterion, run, &test, &paths, again)?;
+            let own = bindings.get(&(id.clone(), run.suite.clone()));
+            if let Some(own) = own.and_then(|tests| tests.get(&test)) {
+                let marks = own.files.iter().filter(|file| is_mark(file));
+                stored.files.extend(marks.cloned());
+            }
             bindings
                 .entry((id, run.suite.clone()))
                 .or_default()
@@ -831,26 +950,64 @@ impl Model {
         }
         // "A criterion whose last test leaves has no evidence."
         bindings.retain(|_, tests| !tests.is_empty());
+        if !again {
+            next.write_marks(&run.suite, decides, &self.bindings, &mut bindings);
+        }
         next.bindings = bindings;
         *self = next;
         Ok(Recorded::Accepted { unmatched })
+    }
+
+    /// Mark the ambiguous passes and skips of the newest run in the stored files.
+    fn write_marks(
+        &self,
+        suite: &str,
+        decides: bool,
+        before: &BTreeMap<(String, String), Tests>,
+        bindings: &mut BTreeMap<(String, String), Tests>,
+    ) {
+        let Some(newest) = self.newest(suite) else {
+            return;
+        };
+        for (key, tests) in bindings.iter_mut().filter(|(key, _)| key.1 == suite) {
+            let criterion = self.criterion(&key.0);
+            for (test, stored) in tests {
+                let was_bound = before
+                    .get(key)
+                    .is_some_and(|tests| tests.contains_key(test));
+                let ambiguous: Vec<_> = if decides || was_bound {
+                    self.results_of(newest, criterion, test, &stored.files)
+                        .ambiguous
+                } else {
+                    // "That run did not bind the test."
+                    let of_test = newest.entries.iter().filter(|entry| entry.test == *test);
+                    of_test
+                        .filter(|entry| !self.states(entry, criterion))
+                        .collect()
+                };
+                let unfailed = ambiguous.iter().filter(|entry| !entry.outcome.failed());
+                stored.files.extend(unfailed.map(|entry| mark(entry)));
+            }
+        }
     }
 
     /// The table "The origin that a recording stores", with the files.
     fn origin(
         &self,
         criterion: &Criterion,
-        suite: &str,
+        run: &Run,
         test: &str,
         named: &BTreeSet<String>,
         again: bool,
     ) -> Result<Stored, Open> {
-        let own = self
+        let suite = run.suite.as_str();
+        let mut own = self
             .bindings
             .get(&(criterion.id.clone(), suite.to_owned()))
             .and_then(|tests| tests.get(test))
             .cloned()
             .unwrap_or_default();
+        own.files.retain(|file| !is_mark(file));
         if again {
             // "Recording a stored run again keeps every stored origin and all
             // stored files, stores an origin for a test that has none only when
@@ -874,7 +1031,7 @@ impl Model {
             }
             if self.same_test(criterion, test, named, other, stored)? {
                 origins.insert(stored.origin);
-                files.extend(stored.files.iter().cloned());
+                files.extend(stored.files.iter().filter(|file| !is_mark(file)).cloned());
             }
         }
         let before = [
@@ -893,7 +1050,13 @@ impl Model {
 
         let was_tagged = matches!(before, Some(Origin::Tagged | Origin::LostTagged));
         let was_found = matches!(before, Some(Origin::Untagged | Origin::Lost));
-        let found = match self.test_now(criterion, test, named, &stored.files)? {
+        let results = self.results_of(run, criterion, test, &stored.files);
+        let now = if results.gone {
+            Now::Gone
+        } else {
+            self.test_now(criterion, test, named, &stored.files)?
+        };
+        let found = match now {
             Now::Tagged => Origin::Tagged,
             Now::Untagged if was_tagged => Origin::Tagged,
             Now::Untagged => Origin::Untagged,
@@ -917,6 +1080,8 @@ impl Model {
         // "The file that its result names, if that file holds the test, and
         // otherwise every file that holds a test of that name."
         let mut files = named.clone();
+        let failed = results.own.iter().filter(|entry| entry.outcome.failed());
+        files.extend(failed.filter_map(|entry| entry.path.clone()));
         files.retain(|path| self.is_held_by(test, path));
         if files.is_empty() {
             files = self.holders(test);
@@ -955,10 +1120,7 @@ impl Model {
         }
         // "If that run names none, it is a file whose test of that name carries
         // the criterion."
-        let mut tagged = self.holders(test);
-        tagged.retain(|path| {
-            self.state_in(criterion, test, &BTreeSet::from([path.clone()])) == Now::Tagged
-        });
+        let tagged = self.tagged_holders(criterion, test);
         if tagged.contains(recorded) && tagged.len() > 1 {
             return Err(Open::WhichNamesake);
         }
@@ -986,7 +1148,14 @@ impl Model {
         let judgement = judge(self.facts(criterion, suite, test, stored)?);
         let results = self.newest_results(criterion, suite, test, stored);
         Ok(match judgement {
+            Judgement::Counts if results.unread => Judgement::Out(Reason::SourceUnreadable),
+            Judgement::Stays(None) if results.unread => {
+                Judgement::Stays(Some(Reason::SourceUnreadable))
+            }
             Judgement::Counts if results.is_undecided() => Judgement::Out(Reason::SeveralTests),
+            Judgement::Stays(None) if !results.has_own_failure() => {
+                Judgement::Stays(Some(Reason::SeveralTests))
+            }
             judgement => judgement,
         })
     }
@@ -1020,9 +1189,15 @@ impl Model {
             Newest::NotFailed
         };
         let named = &results.named;
+        let mut files = stored.files.clone();
+        files.retain(|file| !is_mark(file));
         Ok(Facts {
             origin: stored.origin,
-            now: self.test_now(criterion, test, named, &stored.files)?,
+            now: if results.gone {
+                Now::Gone
+            } else {
+                self.test_now(criterion, test, named, &files)?
+            },
             elsewhere: self.is_tagged_somewhere(criterion),
             unread: self.unread_matters(criterion, stored, named),
             newest,
@@ -1053,6 +1228,7 @@ impl Model {
                 }
             }
         }
+        unbacked.extend(self.unbound_and_undecided());
         let mut verdicts = BTreeMap::new();
         for criterion in &self.criteria {
             let verdict = self.verdict(criterion, &counted, &unbacked);
@@ -1064,6 +1240,39 @@ impl Model {
             unbacked,
             failures: self.failures(),
         })
+    }
+
+    /// "A passing result that is ambiguous for a criterion and that no recording
+    /// bound is listed in the same way" (FR-030-AC-57).
+    fn unbound_and_undecided(&self) -> BTreeSet<Unbacked> {
+        let suites: BTreeSet<_> = self.runs.iter().map(|run| run.suite.as_str()).collect();
+        let mut found = BTreeSet::new();
+        for run in suites.into_iter().filter_map(|suite| self.newest(suite)) {
+            for criterion in &self.criteria {
+                let bound = self
+                    .bindings
+                    .get(&(criterion.id.clone(), run.suite.clone()));
+                let tests: BTreeSet<_> = run.entries.iter().map(|entry| &entry.test).collect();
+                for test in tests {
+                    if bound.is_some_and(|tests| tests.contains_key(test))
+                        || self.tagged_holders(criterion, test).is_empty()
+                    {
+                        continue;
+                    }
+                    let results = self.results_of(run, criterion, test, &BTreeSet::new());
+                    if results.is_undecided() {
+                        found.insert(Unbacked {
+                            criterion: criterion.id.clone(),
+                            suite: run.suite.clone(),
+                            test: test.clone(),
+                            reason: Reason::SeveralTests,
+                            failed: false,
+                        });
+                    }
+                }
+            }
+        }
+        found
     }
 
     fn verdict(
@@ -1124,9 +1333,11 @@ impl Model {
 
     /// The file that a result of a stored run names.
     fn file_of(&self, entry: &Entry) -> Option<String> {
-        let path = entry.path.as_ref()?;
-        let resolved = self.resolve(path, &entry.test, &BTreeSet::new());
-        Some(resolved.unwrap_or_else(|| path.clone()))
+        match self.place(entry.path.as_ref(), &entry.test) {
+            Place::Unnamed => None,
+            Place::Unclear => entry.path.clone(),
+            Place::File(path) => Some(path),
+        }
     }
 
     /// Whether a later pass of the suite ends a failure of this file (FR-032-AC-25).

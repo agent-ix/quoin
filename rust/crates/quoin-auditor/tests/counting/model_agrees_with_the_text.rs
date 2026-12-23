@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 
 use crate::cases::{Case, cases, criteria, ruled_cases};
 use crate::model::{
-    Facts, Failure, Judgement, Model, Newest, Now, Origin, Reason, Report, Ruling, Unbacked, judge,
+    Facts, Failure, Judgement, Model, Newest, Now, Origin, Reason, Report, Unbacked, judge,
 };
 
 /// Every difference between a report and what a case expects.
@@ -81,10 +81,9 @@ pub(crate) fn differences(case: &Case, report: &Report) -> Vec<String> {
     found
 }
 
-/// What the model says differently, and the clauses that its answers rest on.
-fn judge_model(cases: Vec<Case>) -> (Vec<String>, BTreeSet<Ruling>) {
+/// What the model says differently.
+fn judge_model(cases: Vec<Case>) -> Vec<String> {
     let mut found = Vec::new();
-    let mut rulings = BTreeSet::new();
     for case in cases {
         let mut model = Model::new(criteria());
         for step in &case.steps {
@@ -96,7 +95,6 @@ fn judge_model(cases: Vec<Case>) -> (Vec<String>, BTreeSet<Ruling>) {
             .report()
             .unwrap_or_else(|open| panic!("{}: open question {open:?}", case.name));
         found.extend(differences(&case, &report));
-        rulings.extend(model.rulings());
         for want in &case.want {
             for (suite, test, origin, files) in &want.stored {
                 let stored = model
@@ -113,26 +111,19 @@ fn judge_model(cases: Vec<Case>) -> (Vec<String>, BTreeSet<Ruling>) {
             }
         }
     }
-    (found, rulings)
+    found
 }
 
 #[test]
 fn the_model_gives_the_hand_worked_answers() {
-    let (found, _) = judge_model(cases());
+    let found = judge_model(cases());
     assert!(found.is_empty(), "{}", found.join("\n"));
 }
 
 #[test]
 fn the_model_follows_the_design_for_equal_names() {
-    let (found, rulings) = judge_model(ruled_cases());
+    let found = judge_model(ruled_cases());
     assert!(found.is_empty(), "{}", found.join("\n"));
-    let all = BTreeSet::from([
-        Ruling::NameAndFile,
-        Ruling::NameNotUnique,
-        Ruling::UnreadIsUnknown,
-        Ruling::PathOfNoCandidate,
-    ]);
-    assert_eq!(rulings, all, "each clause decides a case");
 }
 
 /// The printed table, row by row. `None` in a column is "any".

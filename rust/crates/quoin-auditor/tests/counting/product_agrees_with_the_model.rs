@@ -83,9 +83,8 @@ fn reached(tally: &Tally, what: impl Into<String>) {
 
 /// Play a history on both sides and compare after every step.
 ///
-/// `later` is whether a difference that rests on the design of PLAT-2544 is left
-/// for that ticket. The history ends there, as it does at an open question.
-fn compare(steps: &[Step], later: bool, tally: &Tally) -> Result<(), TestCaseError> {
+/// The history ends at an open question.
+fn compare(steps: &[Step], tally: &Tally) -> Result<(), TestCaseError> {
     reached(tally, "histories");
     let mut model = Model::new(criteria());
     let mut product = Product::new(criteria());
@@ -114,15 +113,10 @@ fn compare(steps: &[Step], later: bool, tally: &Tally) -> Result<(), TestCaseErr
             Err(error) => found.push(error),
         }
         if !found.is_empty() {
-            let rulings = model.rulings();
-            if later && !rulings.is_empty() {
-                reached(tally, "left for PLAT-2544");
-                return Ok(());
-            }
             let history = steps.iter().take(number + 1);
             let history: Vec<_> = history.map(|step| format!("  {step:?}")).collect();
             return Err(TestCaseError::fail(format!(
-                "{}\nrests on {rulings:?}\nhistory:\n{}",
+                "{}\nhistory:\n{}",
                 found.join("\n"),
                 history.join("\n")
             )));
@@ -164,11 +158,7 @@ fn count_what_was_reached(
 }
 
 /// Run `cases` histories, or as many as `PROPTEST_CASES` says.
-fn check(
-    cases: u32,
-    histories: &impl Strategy<Value = Vec<Step>>,
-    later: bool,
-) -> BTreeMap<String, usize> {
+fn check(cases: u32, histories: &impl Strategy<Value = Vec<Step>>) -> BTreeMap<String, usize> {
     let mut config = ProptestConfig {
         source_file: Some(file!()),
         failure_persistence: Some(Box::new(FileFailurePersistence::WithSource("regressions"))),
@@ -178,7 +168,7 @@ fn check(
         config.cases = cases;
     }
     let tally = Tally::default();
-    let result = TestRunner::new(config).run(histories, |steps| compare(&steps, later, &tally));
+    let result = TestRunner::new(config).run(histories, |steps| compare(&steps, &tally));
     if let Err(error) = result {
         panic!("{error}");
     }
@@ -219,7 +209,7 @@ fn assert_reached(tally: &BTreeMap<String, usize>, once_in: &[(&str, usize)]) {
 )]
 #[test]
 fn any_history_gives_the_answer_of_the_model() {
-    let tally = check(1_500, &histories(), true);
+    let tally = check(1_500, &histories());
     let mut wanted = vec![
         ("histories to the end", 2),
         ("refused", 20),
@@ -243,7 +233,7 @@ fn any_history_gives_the_answer_of_the_model() {
 #[ignore = "PLAT-2544: a test is its name and its file"]
 #[test]
 fn any_history_of_two_tests_of_one_name_gives_the_answer_of_the_model() {
-    let tally = check(1_500, &namesakes(), false);
+    let tally = check(1_500, &namesakes());
     let wanted = [
         ("histories to the end", 3),
         ("verdict Healthy", 2),
@@ -257,5 +247,5 @@ fn any_history_of_two_tests_of_one_name_gives_the_answer_of_the_model() {
 #[ignore = "PLAT-2544: a test is its name and its file"]
 #[test]
 fn any_history_gives_the_answer_of_the_design_for_equal_names() {
-    check(1_500, &histories(), false);
+    check(1_500, &histories());
 }
