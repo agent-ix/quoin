@@ -14,6 +14,8 @@
 )]
 
 mod installed_binary;
+#[cfg(unix)]
+mod seeded_fault;
 
 use ix_trace_rs::trace;
 use std::path::{Path, PathBuf};
@@ -152,7 +154,8 @@ fn tc_1671_040_the_command_records_a_scan_from_the_syft_capture() {
             "licence-not-allowed",
             "licence-unknown",
             "package-banned"
-        ]
+        ],
+        "the recorded finding kinds"
     );
     assert!(fixture.files("scans"));
     assert!(!fixture.files("runs"));
@@ -286,4 +289,23 @@ fn tc_2808_009_a_policy_with_a_repeated_key_is_named_in_the_refusal() {
         "{stderr}"
     );
     assert!(!fixture.files("scans") && !fixture.files("runs"));
+}
+
+/// Dependency evidence: a tool that records no finding for a refused license.
+#[cfg(unix)]
+#[trace("FR-297-AC-5")]
+#[test]
+fn a_tool_that_ignores_refused_licenses_fails_the_license_check() {
+    seeded_fault::require_failure(
+        "tc_1671_040_the_command_records_a_scan_from_the_syft_capture",
+        "the recorded finding kinds",
+        r#"previous=
+for argument in "$@"; do
+  if [ "$previous" = --policy ]; then
+    sed 's/^deny:.*/deny: []/' "$argument" > "$argument.kept" && mv "$argument.kept" "$argument"
+  fi
+  previous=$argument
+done
+exec "$REAL" "$@""#,
+    );
 }

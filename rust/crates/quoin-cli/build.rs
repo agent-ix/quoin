@@ -125,6 +125,7 @@ fn embed_selftest_cases() -> io::Result<()> {
     println!("cargo:rerun-if-changed={}", list.display());
     let mut generated = String::from("const SELF_TEST_CASES: &[SelfTestCase] = &[\n");
     let mut names = BTreeSet::new();
+    let mut traced = BTreeSet::new();
     for line in std::fs::read_to_string(&list)?.lines() {
         if line.is_empty() || line.starts_with('#') {
             continue;
@@ -146,13 +147,65 @@ fn embed_selftest_cases() -> io::Result<()> {
                 "self-test {name} is listed twice"
             )));
         }
+        traced.extend(criteria.iter().cloned());
         let _ = writeln!(
             generated,
             "SelfTestCase {{ target: {target:?}, id: {name:?}, criteria: &{criteria:?} }},"
         );
     }
     generated.push_str("];\n");
-    std::fs::write(output_directory()?.join("selftest_cases.rs"), generated)
+    std::fs::write(output_directory()?.join("selftest_cases.rs"), generated)?;
+    embed_criterion_statements(&traced)
+}
+
+/// Generate the statement of each traced criterion from the row of the
+/// requirement table that declares it (FR-297). A criterion with no row, or
+/// with two, fails the build.
+fn embed_criterion_statements(traced: &BTreeSet<String>) -> io::Result<()> {
+    let spec = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../spec");
+    let mut statements = std::collections::BTreeMap::new();
+    for directory in ["functional", "non-functional"] {
+        let directory = spec.join(directory);
+        println!("cargo:rerun-if-changed={}", directory.display());
+        for entry in std::fs::read_dir(&directory)? {
+            let path = entry?.path();
+            println!("cargo:rerun-if-changed={}", path.display());
+            if path.extension().is_none_or(|extension| extension != "md") {
+                continue;
+            }
+            for line in std::fs::read_to_string(&path)?.lines() {
+                // `| <id> | <statement> | <verification> |`
+                let Some((id, rest)) = line
+                    .strip_prefix("| ")
+                    .and_then(|row| row.split_once(" | "))
+                else {
+                    continue;
+                };
+                let Some((statement, _)) = rest.rsplit_once(" | ") else {
+                    continue;
+                };
+                if traced.contains(id)
+                    && statements
+                        .insert(id.to_owned(), statement.trim().to_owned())
+                        .is_some()
+                {
+                    return Err(io::Error::other(format!("criterion {id} has two rows")));
+                }
+            }
+        }
+    }
+    let mut generated = String::from("const CRITERION_STATEMENTS: &[(&str, &str)] = &[\n");
+    for id in traced {
+        let statement = statements
+            .get(id)
+            .ok_or_else(|| io::Error::other(format!("no requirement row for {id}")))?;
+        let _ = writeln!(generated, "({id:?}, {statement:?}),");
+    }
+    generated.push_str("];\n");
+    std::fs::write(
+        output_directory()?.join("criterion_statements.rs"),
+        generated,
+    )
 }
 
 /// The ids traced by the `#[test]` function `name`, read from the attributes

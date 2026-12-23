@@ -38,6 +38,7 @@ mod policy_analysis;
 mod reqif_import;
 mod role_independence;
 mod selftest;
+mod selftest_kit;
 mod semantic;
 mod update;
 mod validate;
