@@ -19,7 +19,7 @@ mod age;
 mod declared;
 mod names;
 mod outside;
-mod unread;
+pub(crate) mod unread;
 
 use self::declared::{Declared, Fault, Meeting};
 use self::names::Names;

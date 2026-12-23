@@ -278,6 +278,10 @@ fn declared(dsl: &ExtractionDsl) -> Vec<RecordTable<'_>> {
         .collect()
 }
 
+/// The sections that `dsl` reads a table from.
+pub(super) fn record_sections(dsl: &ExtractionDsl) -> Vec<&str> {
+    declared(dsl).iter().map(|table| table.section).collect()
+}
 
 /// The document lines of each section `wanted` with its subsections, as Quire's
 /// document parser splits them. `first` is the first line of the body.

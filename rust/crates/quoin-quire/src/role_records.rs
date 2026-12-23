@@ -15,11 +15,12 @@ use quire_rs::semantic::{
     BundleIndex, ConstructReferences, RelationVocabulary, RequiredSections, SemanticContext,
     SemanticSeverity,
 };
-use quire_rs::{LoadedDocument, Registry, WalkOptions, load_repo_with};
+use quire_rs::{LoadedDocument, Registry, RepoLoad, WalkOptions, load_repo_with};
 use serde_json::Value;
 
 use crate::ids::ScopeRoot;
 use crate::modules::ModuleSelection;
+use crate::paths::unread;
 
 const ROLES: &str = "release_roles";
 const POLICY: &str = "independence_policy";
@@ -89,8 +90,9 @@ pub fn read(
     let roles_record = record(&registry, repository, &bundle, &root, roles, ROLES)?;
     let policy = referenced(roles, repository, &loaded.documents)?;
     let release = release_of(&roles_record);
+    refuse_unloaded(&registry, &root, &document_root, &loaded)?;
     for other in &loaded.documents {
-        if other.concept_type() != Some(ROLES) || other.path == roles.path {
+        if other.path == roles.path || !is_roles(&registry, other) {
             continue;
         }
         let other_record = record(&registry, repository, &bundle, &root, other, ROLES)?;
@@ -110,21 +112,120 @@ pub fn read(
     })
 }
 
-/// The product and the release of a `release_roles` record, without regard to
-/// case and spacing.
+/// Refuse a file below `document_root` that is not loaded and can be a
+/// `release_roles` document.
+#[implements("FR-299-AC-13")]
+fn refuse_unloaded(
+    registry: &Registry,
+    root: &ScopeRoot,
+    document_root: &Path,
+    loaded: &RepoLoad,
+) -> Result<(), RoleRecordError> {
+    let mut unread = unread::files(loaded, document_root, unread::may_hold_record);
+    unread.extend(unread::passed_over(document_root, loaded));
+    for file in unread {
+        let path = document_root.join(file);
+        let text = std::fs::read_to_string(&path);
+        if text.map_or(true, |text| {
+            spelled(&text).contains(&spelled(ROLES)) || has_role_sections(registry, &text)
+        }) {
+            return Err(refused(format!(
+                "{} is not loaded, and it can be a {ROLES} document for the same release: it cannot be read, its frontmatter is damaged or absent, or it is a link or not an .md file",
+                path.strip_prefix(root.as_path()).unwrap_or(&path).display()
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Whether a loaded document is meant as a `release_roles` document: its type
+/// or its object is a spelling of it, or no module has its type and it has the
+/// sections of the record.
+#[implements("FR-299-AC-13")]
+fn is_roles(registry: &Registry, document: &LoadedDocument) -> bool {
+    let member = |name| {
+        document
+            .frontmatter()
+            .and_then(|fields| fields.get(name))
+            .and_then(Value::as_str)
+    };
+    ["type", "object"]
+        .into_iter()
+        .filter_map(member)
+        .any(|value| spelled(value) == spelled(ROLES))
+        || (document
+            .concept_type()
+            .is_none_or(|kind| registry.archetype(kind).is_none())
+            && has_role_sections(registry, document.raw()))
+}
+
+fn has_role_sections(registry: &Registry, text: &str) -> bool {
+    let Some(dsl) = registry
+        .archetype(ROLES)
+        .and_then(|archetype| archetype.body_extraction())
+    else {
+        return false;
+    };
+    let document = quire_rs::parse_document(text);
+    let sections = accounting::record_sections(dsl);
+    !sections.is_empty()
+        && sections
+            .iter()
+            .all(|section| quire_rs::section(&document, section).is_some())
+}
+
+/// `text` in lower case, letters and digits only.
+fn spelled(text: &str) -> String {
+    text.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+/// The product and the release of a `release_roles` record, in the spelling that
+/// is compared.
 #[implements("FR-299-AC-11")]
 fn release_of(record: &Value) -> [String; 2] {
-    ["product", "release"].map(|member| {
+    let member = |member| {
         record
             .get("release")
             .and_then(|release| release.get(member))
             .and_then(Value::as_str)
             .unwrap_or_default()
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
-            .to_lowercase()
-    })
+    };
+    [parts(member("product")), release_number(member("release"))]
+}
+
+/// `text` in lower case, with one space for each run of spaces, hyphens and
+/// underscores.
+fn parts(text: &str) -> String {
+    text.to_lowercase()
+        .split(|c: char| c.is_whitespace() || matches!(c, '-' | '_'))
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// A release without a `v` or a word for it before the number, and without the
+/// `.0` at the end of a number.
+fn release_number(release: &str) -> String {
+    let release = parts(release);
+    let mut number = release.as_str();
+    for word in ["release", "version", "rel", "ver", "v", "r"] {
+        if let Some(rest) = number.strip_prefix(word) {
+            let rest = rest.trim_start_matches(['.', ' ']);
+            if rest.starts_with(|c: char| c.is_ascii_digit()) {
+                number = rest;
+                break;
+            }
+        }
+    }
+    if number.chars().all(|c| c.is_ascii_digit() || c == '.') {
+        while let Some(shorter) = number.strip_suffix(".0") {
+            number = shorter;
+        }
+    }
+    number.to_owned()
 }
 
 fn shown(root: &ScopeRoot, path: &Path) -> PathBuf {
