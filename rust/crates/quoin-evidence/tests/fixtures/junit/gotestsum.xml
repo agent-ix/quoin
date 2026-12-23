@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites tests="4" failures="1" errors="0" time="0.010">
+	<testsuite tests="4" failures="1" time="0.000" name="example.com/panel" timestamp="2026-12-22T00:00:00Z">
+		<properties>
+			<property name="go.version" value="go1.22 linux/amd64"></property>
+		</properties>
+		<testcase classname="example.com/panel" name="TestStops" time="0.000000"></testcase>
+		<testcase classname="example.com/panel" name="TestSpeed" time="0.000000">
+			<failure message="Failed" type="">=== RUN   TestSpeed&#xA;    panel_test.go:9: speed &gt; 3&#xA;--- FAIL: TestSpeed (0.00s)&#xA;</failure>
+		</testcase>
+		<testcase classname="example.com/panel" name="TestSpeed/above_&gt;_3" time="0.000000"></testcase>
+		<testcase classname="example.com/panel" name="TestRig" time="0.000000">
+			<skipped message="=== RUN   TestRig&#xA;    panel_test.go:20: no rig&#xA;--- SKIP: TestRig (0.00s)&#xA;"></skipped>
+		</testcase>
+	</testsuite>
+</testsuites>

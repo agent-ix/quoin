@@ -250,3 +250,48 @@ fn tc_fr277_fsl_monitor_records_a_summary_only_with_its_complete_log() {
         }])
     );
 }
+
+#[trace("FR-033-AC-19")]
+#[test]
+fn tc_1915_a_cut_off_junit_report_names_the_file_and_stores_nothing() {
+    let fixture = Fixture::new();
+    let output = fixture.record(
+        Some("junit"),
+        "junit 1.0.0",
+        r#"<testsuite><testcase name="a"/><testcase name="b"><failure>x</failure>"#,
+        "SUITE-CUT",
+    );
+
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    for part in [
+        "junit: line 1, column ",
+        "nothing was recorded",
+        "results.txt",
+    ] {
+        assert!(stderr.contains(part), "{part}: {stderr}");
+    }
+    assert!(!fixture.repo.path().join("spec/evidence").exists());
+}
+
+#[trace("FR-033-AC-21")]
+#[test]
+fn tc_1915_a_low_junit_count_warns_without_changing_the_exit_status() {
+    let fixture = Fixture::new();
+    let output = fixture.record(
+        Some("junit"),
+        "junit 1.0.0",
+        r#"<testsuite tests="1"><testcase name="a"><properties><property name="trace" value="FR-001-AC-1"/></properties></testcase><testcase name="b"/></testsuite>"#,
+        "SUITE-COUNT",
+    );
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert!(stderr.contains("declares 1 tests but lists 2"), "{stderr}");
+    assert_eq!(
+        fixture.stored_run(&output)["entries"]
+            .as_array()
+            .map(Vec::len),
+        Some(2)
+    );
+}

@@ -345,3 +345,74 @@ fn the_depth_and_size_limits_refuse_without_a_crash() {
     );
     assert_refused(&oversized, "larger than 64 MiB");
 }
+
+#[trace("FR-033-AC-18", "FR-120-AC-5")]
+#[test]
+fn a_failing_case_is_never_lost_or_stored_as_a_pass() {
+    let one = "<testcase name='one'/>";
+    for two in [
+        "<testcase name='two'><failure>x</failure></testcase>",
+        "<testcase classname='' file='a>b' name='two'><failure>x</failure></testcase>",
+        "<testcase name='two'><system-out><![CDATA[expected </testcase>]]></system-out><failure>x</failure></testcase>",
+        r#"<testcase name="tw&#111;"><failure>x</failure></testcase>"#,
+    ] {
+        let xml = format!("<testsuite tests='2' failures='1'>{one}{two}</testsuite>");
+        assert_eq!(
+            read(&xml),
+            [case("one", Outcome::Pass), case("two", Outcome::Fail)],
+            "{xml}"
+        );
+    }
+    // A case that only the output or a comment mentions is no case.
+    assert_eq!(
+        read(
+            r#"<testsuite tests='1' failures='1'><testcase name='one'><failure><![CDATA[got: <testcase name="two"/>]]></failure></testcase></testsuite>"#
+        ),
+        [case("one", Outcome::Fail)]
+    );
+    assert_eq!(
+        read(
+            "<testsuite tests='1'><testcase name='one'/><!-- <testcase name='two'/> --></testsuite>"
+        ),
+        [case("one", Outcome::Pass)]
+    );
+    assert_refused(
+        "<testsuite tests='2' errors='1'><testcase name='one'/><error message='crashed'/></testsuite>",
+        "outside every <testcase>",
+    );
+}
+
+/// Every construct a cut could fall in.
+const WHOLE: &str = concat!(
+    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n",
+    "<!DOCTYPE testsuites>\n",
+    "<testsuites tests=\"4\" failures=\"1\" errors=\"0\">\n",
+    "  <!-- a comment with <testcase name='ghost'/> -->\n",
+    "  <testsuite name=\"s\" tests=\"4\" failures=\"1\">\n",
+    "    <testcase classname=\"k\" name=\"é &gt; 3\"><properties><property name=\"trace\">FR-1-AC-1</property></properties></testcase>\n",
+    "    <testcase classname=\"k\" name=\"b\"><system-out><![CDATA[</testsuite></testsuites>]]></system-out></testcase>\n",
+    "    <testcase classname=\"k\" name=\"c\"><failure message=\"x > y\">&lt;&#38;</failure></testcase>\n",
+    "    <?pi data?><testcase classname=\"k\" name=\"d\"/>\n",
+    "  </testsuite>\n",
+    "</testsuites>\n",
+);
+
+#[trace("FR-033-AC-19")]
+#[test]
+fn a_cut_at_every_byte_is_refused_or_reads_the_whole_report() {
+    let full = parse_junit(WHOLE).expect("the whole report reads").entries;
+    assert_eq!(full.len(), 4);
+    let mut refused = 0;
+    for end in 0..WHOLE.len() {
+        // A cut inside a character is not UTF-8, which the command refuses.
+        let Some(cut) = WHOLE.get(..end) else {
+            continue;
+        };
+        match parse_junit(cut) {
+            Ok(result) => assert_eq!(result.entries, full, "cut at byte {end}"),
+            Err(_) => refused += 1,
+        }
+    }
+    // Only the last line end can be missing from a whole report.
+    assert!(refused >= WHOLE.len() - 3, "{refused} of {}", WHOLE.len());
+}

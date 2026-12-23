@@ -25,6 +25,7 @@ mod differential_report;
 mod entries;
 mod fsl_monitor;
 mod junit;
+mod junit_xml;
 mod licence_policy;
 mod osv_scanner;
 mod registry;
@@ -109,6 +110,9 @@ pub struct AdapterResult {
     /// The document retained beside the run: a closed allowlisted projection of
     /// a differential report, or the complete policy-analysis result.
     pub analysis_projection: Option<serde_json::Value>,
+    /// What the reader noticed about the input that changes no entry, one line
+    /// each, for the person recording.
+    pub warnings: Vec<String>,
 }
 
 impl AdapterResult {
@@ -124,6 +128,7 @@ impl AdapterResult {
             unrepresented: None,
             evidence_kind: None,
             analysis_projection: None,
+            warnings: Vec::new(),
         }
     }
 }

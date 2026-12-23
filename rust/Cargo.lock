@@ -4031,6 +4031,7 @@ dependencies = [
  "engineering-assurance",
  "filament-analyze",
  "ix-trace-rs",
+ "quick-xml",
  "quoin-finding-types",
  "quoin-jsonschema",
  "quoin-quire-types",

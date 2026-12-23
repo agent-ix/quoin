@@ -207,11 +207,14 @@ fn record_run(arguments: &ArgMatches) -> Result<Response, String> {
     if !coverage.outcome.carries_payload() {
         return Ok(coverage);
     }
-    let results = String::from_utf8(bounded_input(
-        &required(arguments, "results")?,
-        MAX_RECORD_RESULTS_BYTES,
-    )?)
-    .map_err(|error| format!("results are not UTF-8: {error}"))?;
+    let results_path = required(arguments, "results")?;
+    let results_name = if results_path == "-" {
+        "stdin"
+    } else {
+        &results_path
+    };
+    let results = String::from_utf8(bounded_input(&results_path, MAX_RECORD_RESULTS_BYTES)?)
+        .map_err(|error| not_utf8(results_name, &error))?;
     let log = arguments
         .get_one::<String>("log")
         .map(|path| {
@@ -244,7 +247,7 @@ fn record_run(arguments: &ArgMatches) -> Result<Response, String> {
         "evidence.record",
         &serde_json::json!({
             "repo": repo, "suite": required(arguments, "suite")?, "tool": required(arguments, "tool")?,
-            "kind": arguments.get_one::<String>("kind"), "lineage": lineage, "timestamp": timestamp, "adapter": arguments.get_one::<String>("adapter"), "policy": policy, "artifact": artifact, "results": results, "log": log, "discharges": discharges, "obligations": audit::list::<serde_json::Value>(&coverage.payload, "obligations")?,
+            "kind": arguments.get_one::<String>("kind"), "lineage": lineage, "timestamp": timestamp, "adapter": arguments.get_one::<String>("adapter"), "results_name": results_name, "policy": policy, "artifact": artifact, "results": results, "log": log, "discharges": discharges, "obligations": audit::list::<serde_json::Value>(&coverage.payload, "obligations")?,
             "run_kind": arguments.get_one::<String>("run-kind"), "formal_rule_selection": formal_rule_selection,
             "coverage_matrix": audit::list::<serde_json::Value>(&coverage.payload, "coverage_matrix")?, "source_symbols": audit::list::<serde_json::Value>(&coverage.payload, "source_symbols")?, "unreadable_sources": audit::list::<serde_json::Value>(&coverage.payload, "unreadable_sources")?,
         }),
@@ -295,6 +298,22 @@ fn record_run(arguments: &ArgMatches) -> Result<Response, String> {
             _ => Err("evidence.record returned an unknown payload kind".to_owned()),
         }
     })
+}
+
+/// Where a results file stops being UTF-8, so the reader can find the byte.
+fn not_utf8(name: &str, error: &std::string::FromUtf8Error) -> String {
+    let valid = error.utf8_error().valid_up_to();
+    let before = error.as_bytes().get(..valid).unwrap_or_default();
+    let line = before.split(|byte| *byte == b'\n').count();
+    let column = before
+        .rsplit(|byte| *byte == b'\n')
+        .next()
+        .map_or(0, <[u8]>::len)
+        .saturating_add(1);
+    format!(
+        "results file {name} is not UTF-8 at line {line}, column {column} (byte {valid}); \
+         nothing was recorded"
+    )
 }
 
 fn read_formal_rule_selection(arguments: &ArgMatches) -> Result<Option<serde_json::Value>, String> {
@@ -631,10 +650,18 @@ fn render(
     }
     // The warning rides beside the rendering: `emit` writes it to stderr.
     let mut payload = serde_json::json!({ "rendered": text(&response.payload)? });
-    if let (Some(warning), Some(fields)) =
-        (response.payload.get("warning"), payload.as_object_mut())
-    {
-        fields.insert("warning".to_owned(), warning.clone());
+    // Lines about the results file come first; they change no exit status.
+    let warnings: Vec<&str> = response
+        .payload
+        .get("report_warnings")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .chain(response.payload.get("warning"))
+        .filter_map(serde_json::Value::as_str)
+        .collect();
+    if let (false, Some(fields)) = (warnings.is_empty(), payload.as_object_mut()) {
+        fields.insert("warning".to_owned(), warnings.join("\n").into());
     }
     Ok(Response {
         payload,
