@@ -185,6 +185,10 @@ pub struct Finding {
     /// Criterion ids the scanner named.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trace_ids: Option<Vec<String>>,
+    /// Why the scanner itself says that this is no open problem, when it does: the kind
+    /// of a SARIF result, or `suppressed` (FR-034-AC-44).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closed: Option<String>,
 }
 
 impl Finding {
@@ -198,6 +202,7 @@ impl Finding {
             path: None,
             line: None,
             trace_ids: None,
+            closed: None,
         }
     }
 }

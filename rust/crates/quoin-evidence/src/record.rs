@@ -15,11 +15,14 @@ use ix_trace_rs::implements;
 use quoin_finding_types::{UnbackedReason, UnbackedTest};
 use quoin_quire_types::{CoverageMatrixRequirement, Obligation};
 
+use crate::adapters::ReportModule;
 use crate::error::EvidenceError;
 use crate::ids::{ObligationId, SuiteId, SymbolId};
 use crate::join::ObligationJoin;
+use crate::marks::{clear_open, is_stored, mark_open};
 use crate::origin::{SourceState, count_keeping};
 use crate::paths::{RUNS_DIR, record_path};
+use crate::report_modules::is_same_result;
 use crate::source::EvidenceSource;
 use crate::store::{
     bind, latest_run, open_questions, read_bindings, write_analysis_pair, write_bindings, write_run,
@@ -94,7 +97,7 @@ pub fn record_run<S: EvidenceSource + ?Sized>(
 
 /// Record one suite run and use Quire's coverage binders to resolve source symbols.
 ///
-/// An unpathed qualified name that appears in multiple files is reported as
+/// An entry that does not say which of several tests of its name ran is reported as
 /// ambiguous and does not bind through the symbol join. Explicit trace ids are
 /// processed independently and continue to bind.
 /// Each bound test gets its origin from `state`, and the suite's bindings lose
@@ -134,6 +137,35 @@ pub fn record_run_with_analysis_projection<S: EvidenceSource + ?Sized>(
     record_run_inner(source, request, obligations, &[], state, Some(projection))
 }
 
+/// `entries` with the repository path of each file that they name, for a run of `suite`
+/// at `timestamp`. When the store holds that run and `entries` say the same, they keep
+/// the stored paths, so recording it again is no change, wherever the tests are now.
+///
+/// # Errors
+///
+/// [`EvidenceError::StoreIo`] when the store cannot be read.
+#[implements("FR-030-AC-59", "FR-030-AC-67", "FR-033-AC-22")]
+pub fn entries_with_files<S: EvidenceSource + ?Sized>(
+    source: &S,
+    (suite, timestamp): (&SuiteId, &str),
+    entries: Vec<RunEntry>,
+    modules: &BTreeMap<usize, ReportModule>,
+    state: &SourceState,
+) -> Result<Vec<RunEntry>, EvidenceError> {
+    let stored = source.read(&record_path(RUNS_DIR, suite, timestamp))?;
+    let stored = stored.and_then(|text| serde_json::from_str::<RunRecord>(&text).ok());
+    let is_same = |stored: &[RunEntry]| {
+        let pairs = stored.iter().zip(&entries).enumerate();
+        let mut pairs = pairs.map(|(at, (was, is))| (was, is, modules.get(&at)));
+        stored.len() == entries.len()
+            && pairs.all(|(was, is, module)| is_same_result(was, is, module))
+    };
+    match stored {
+        Some(run) if is_same(&run.entries) => Ok(run.entries),
+        _ => Ok(state.with_files(entries, modules)),
+    }
+}
+
 #[implements("FR-030-AC-46")]
 fn record_run_inner<S: EvidenceSource + ?Sized>(
     source: &mut S,
@@ -162,20 +194,28 @@ fn record_run_inner<S: EvidenceSource + ?Sized>(
         None => write_run(source, &run)?,
     };
 
+    let mut bindings = read_bindings(source)?.bindings;
+    let known = is_replay.then_some((&run.suite, bindings.as_slice()));
     let Discharge {
         mut discharged,
         unmatched,
         ambiguous,
-    } = discharge_entries(&request.entries, obligations, coverage_matrix);
+    } = discharge_entries(&request.entries, obligations, coverage_matrix, state, known);
     // A policy analysis asks several questions about one criterion, and one
     // that is not answered leaves the criterion open (FR-276-AC-20).
     if let Some(projection) = projection {
         let open = open_questions(projection)?;
-        let left_open = discharge_entries(&open, obligations, coverage_matrix).discharged;
+        let left_open =
+            discharge_entries(&open, obligations, coverage_matrix, state, None).discharged;
         discharged.retain(|id, _| !left_open.contains_key(id));
     }
 
-    let mut bindings = read_bindings(source)?.bindings;
+    let latest = latest_run(source, &run.suite, &mut Vec::new())?.filter(|_| !is_replay);
+    let is_newest = latest.as_ref() == Some(&run);
+    let known = bindings.clone();
+    if is_newest {
+        clear_open(&mut bindings, &run.suite);
+    }
     // A run that is recorded again changes nothing, so no other suite is asked.
     let before: Vec<Binding> = bindings
         .iter()
@@ -192,12 +232,15 @@ fn record_run_inner<S: EvidenceSource + ?Sized>(
     // keeps a test that failed in it, and `bind` puts back one that it connects.
     // A criterion whose tag may be in an unread file keeps every test, and a test
     // whose own file is unread stays too.
-    if !is_replay && latest_run(source, &run.suite, &mut Vec::new())?.as_ref() == Some(&run) {
+    if is_newest {
         let is_undecided = |test: &UnbackedTest| {
-            test.reason == UnbackedReason::SourceUnreadable || !state.is_complete(&test.obligation)
+            matches!(
+                test.reason,
+                UnbackedReason::SourceUnreadable | UnbackedReason::SeveralTests
+            ) || !state.is_complete(&test.obligation)
         };
-        let run = std::slice::from_ref(&run);
-        bindings = count_keeping(bindings, run, state, is_undecided).bindings;
+        let newest = std::slice::from_ref(&run);
+        bindings = count_keeping(bindings, newest, state, is_undecided);
     }
     let mut bound = Vec::new();
 
@@ -237,6 +280,10 @@ fn record_run_inner<S: EvidenceSource + ?Sized>(
         );
         bindings = outcome.bindings;
     }
+    if let Some(latest) = &latest {
+        let known = (!is_newest).then_some(known.as_slice());
+        mark_open(&mut bindings, latest, state, known);
+    }
 
     write_bindings(source, &bindings)?;
 
@@ -256,29 +303,44 @@ struct Discharge<'a> {
     discharged: BTreeMap<&'a str, Vec<SymbolId>>,
     /// Trace ids no obligation answers to.
     unmatched: BTreeSet<String>,
-    /// Unpathed symbols the coverage matrix places in more than one file.
+    /// Symbols whose result does not say which of several tests of the name ran.
     ambiguous: BTreeSet<String>,
 }
 
 /// Join a run's entries to obligations by coverage-matrix symbol and trace id.
-#[implements("FR-030-AC-18")]
+///
+/// `known` holds the suite and the stored bindings when the store has the run already.
+/// A result without a path then adds no test by its name: which tests of the name the
+/// source held at the first recording is not known any more.
+#[implements("FR-030-AC-18", "FR-030-AC-67")]
 fn discharge_entries<'a>(
     entries: &[RunEntry],
     obligations: &'a [Obligation],
     coverage_matrix: &'a [CoverageMatrixRequirement],
+    state: &SourceState,
+    known: Option<(&SuiteId, &[Binding])>,
 ) -> Discharge<'a> {
-    let join = ObligationJoin::new(obligations, coverage_matrix);
+    let join = ObligationJoin::new(obligations, coverage_matrix, state);
     let mut discharged: BTreeMap<&str, Vec<SymbolId>> = BTreeMap::new();
     let mut unmatched: BTreeSet<String> = BTreeSet::new();
     let mut ambiguous: BTreeSet<String> = BTreeSet::new();
 
     for entry in entries {
         if entry.outcome == Outcome::Pass {
-            if let Some(ids) = join.by_symbol(entry) {
-                for id in ids {
-                    discharged.entry(id).or_default().push(entry.symbol.clone());
-                }
-            } else {
+            let mut named = join.by_symbol(entry);
+            if let Some((suite, bindings)) = known.filter(|_| entry.path.is_none()) {
+                let stated = join.stated(entry);
+                let is_bound = |id: &&str| {
+                    stated.contains(*id) || is_stored(bindings, id, suite, &entry.symbol)
+                };
+                let (own, open): (Vec<&str>, Vec<&str>) = named.own.into_iter().partition(is_bound);
+                named.own = own;
+                named.open.extend(open);
+            }
+            for id in named.own {
+                discharged.entry(id).or_default().push(entry.symbol.clone());
+            }
+            if !named.open.is_empty() {
                 ambiguous.insert(entry.symbol.as_str().to_owned());
             }
         }

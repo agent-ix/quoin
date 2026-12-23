@@ -25,6 +25,7 @@ mod differential_report;
 mod entries;
 mod fsl_monitor;
 mod junit;
+mod junit_xml;
 mod licence_policy;
 mod lockfile;
 mod osv_scanner;
@@ -121,6 +122,20 @@ pub struct AdapterResult {
     /// The document retained beside the run: a closed allowlisted projection of
     /// a differential report, or the complete policy-analysis result.
     pub analysis_projection: Option<serde_json::Value>,
+    /// What the reader noticed about the input that changes no entry, one line
+    /// each, for the person recording.
+    pub warnings: Vec<String>,
+    /// The file of an entry as a `JUnit` report names it, by the index of the entry.
+    pub modules: std::collections::BTreeMap<usize, ReportModule>,
+}
+
+/// A file that a report names relative to the folder in which the tool ran.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReportModule {
+    /// Its path from that folder, which the report does not name.
+    pub file: String,
+    /// The number of the run in the report. Every module of one run has the same root.
+    pub run: usize,
 }
 
 impl AdapterResult {
@@ -145,6 +160,8 @@ impl AdapterResult {
             unrepresented: (!unrepresented.is_empty()).then_some(unrepresented),
             evidence_kind: None,
             analysis_projection: None,
+            modules: std::collections::BTreeMap::new(),
+            warnings: Vec::new(),
         }
     }
 }

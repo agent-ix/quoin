@@ -171,3 +171,4 @@ description: "Index of functional requirements (FR) for quoin."
 - [FR-280: Run and record a monitoring session](./FR-280-run-and-record-a-monitoring-session.md)
 - [FR-281: Write a monitor rule from a flow report](./FR-281-write-a-monitor-rule-from-a-flow-report.md)
 - [FR-282: Refuse a module that declares one clause set more than once](./FR-282-refuse-a-clause-set-declared-twice-in-one-module.md)
+- [FR-283: Refuse a strict audit that cannot see the project's requirements](./FR-283-refuse-a-strict-audit-that-cannot-see-the-requirements.md)

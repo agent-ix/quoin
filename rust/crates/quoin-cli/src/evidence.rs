@@ -129,7 +129,7 @@ pub(crate) fn command() -> Command {
                 .arg(Arg::new("formal-rule-selection").long("formal-rule-selection").help("Selection written by formal-rules status --select-out."))
                 .arg(Arg::new("policy").long("policy").help("licence-policy-v1 file; required by the licence-policy adapter and refused by every other."))
                 .arg(Arg::new("results").long("results").required(true).help("Run results; - reads stdin. For osv-scanner, the engineering-assurance producer-execute result line."))
-                .arg(Arg::new("log").long("log").help("Observation log paired with the fsl-monitor summary; refused by every other adapter. Record each part of a split log under its own suite. Supply both from one run: a summary of another log with the same line count is not detected, and the exit status is not seen."))
+                .arg(Arg::new("log").long("log").help("Observation log paired with the fsl-monitor summary; refused by every other adapter. Record each part of a split log under its own suite. A clause that holds over a log without an access is recorded as skipped and exits 1. Supply both from one run: a summary of another log with the same line count is not detected, and the exit status is not seen."))
                 .arg(Arg::new("capability-root").long("capability-root").value_name("DIR").help("capabilityRoot of the producer request, where the advisory-report artifact is read; required by the osv-scanner adapter and refused by every other."))
                 .arg(Arg::new("lockfile").long("lockfile").value_name("FILE").help("The Cargo.lock that the scan read; with it the cargo-audit and cargo-deny adapters record which packages the scan covered. Refused by every other adapter."))
                 .arg(repo_arg().help("Repository root."))
@@ -208,11 +208,7 @@ fn record_run(arguments: &ArgMatches) -> Result<Response, String> {
     if !coverage.outcome.carries_payload() {
         return Ok(coverage);
     }
-    let results = String::from_utf8(bounded_input(
-        &required(arguments, "results")?,
-        MAX_RECORD_RESULTS_BYTES,
-    )?)
-    .map_err(|error| format!("results are not UTF-8: {error}"))?;
+    let (results_name, results) = read_results(arguments)?;
     let log = arguments
         .get_one::<String>("log")
         .map(|path| {
@@ -246,7 +242,7 @@ fn record_run(arguments: &ArgMatches) -> Result<Response, String> {
         "evidence.record",
         &serde_json::json!({
             "repo": repo, "suite": required(arguments, "suite")?, "tool": required(arguments, "tool")?,
-            "kind": arguments.get_one::<String>("kind"), "lineage": lineage, "timestamp": timestamp, "adapter": arguments.get_one::<String>("adapter"), "policy": policy, "artifact": artifact, "lockfile": lockfile, "results": results, "log": log, "discharges": discharges, "obligations": audit::list::<serde_json::Value>(&coverage.payload, "obligations")?,
+            "kind": arguments.get_one::<String>("kind"), "lineage": lineage, "timestamp": timestamp, "adapter": arguments.get_one::<String>("adapter"), "results_name": results_name, "policy": policy, "artifact": artifact, "lockfile": lockfile, "results": results, "log": log, "discharges": discharges, "obligations": audit::list::<serde_json::Value>(&coverage.payload, "obligations")?,
             "run_kind": arguments.get_one::<String>("run-kind"), "formal_rule_selection": formal_rule_selection,
             "coverage_matrix": audit::list::<serde_json::Value>(&coverage.payload, "coverage_matrix")?, "source_symbols": audit::list::<serde_json::Value>(&coverage.payload, "source_symbols")?, "unreadable_sources": audit::list::<serde_json::Value>(&coverage.payload, "unreadable_sources")?,
         }),
@@ -308,6 +304,36 @@ fn recorded_answer(suite: &str, payload: &serde_json::Value) -> Result<String, S
         }
         _ => Err("evidence.record returned an unknown payload kind".to_owned()),
     }
+}
+
+/// The text of the results input, and the name it is refused by.
+fn read_results(arguments: &ArgMatches) -> Result<(String, String), String> {
+    let path = required(arguments, "results")?;
+    let bytes = bounded_input(&path, MAX_RECORD_RESULTS_BYTES)?;
+    let name = if path == "-" {
+        "stdin".to_owned()
+    } else {
+        path
+    };
+    let text = String::from_utf8(bytes).map_err(|error| not_utf8(&name, &error))?;
+    Ok((name, text))
+}
+
+/// Where a results file stops being UTF-8, so the reader can find the byte.
+#[implements("FR-033-AC-19")]
+fn not_utf8(name: &str, error: &std::string::FromUtf8Error) -> String {
+    let valid = error.utf8_error().valid_up_to();
+    let before = error.as_bytes().get(..valid).unwrap_or_default();
+    let line = before.split(|byte| *byte == b'\n').count();
+    let column = before
+        .rsplit(|byte| *byte == b'\n')
+        .next()
+        .map_or(0, <[u8]>::len)
+        .saturating_add(1);
+    format!(
+        "results file {name} is not UTF-8 at line {line}, column {column} (byte {valid}); \
+         nothing was recorded"
+    )
 }
 
 fn read_formal_rule_selection(arguments: &ArgMatches) -> Result<Option<serde_json::Value>, String> {
@@ -645,10 +671,18 @@ fn render(
     }
     // The warning rides beside the rendering: `emit` writes it to stderr.
     let mut payload = serde_json::json!({ "rendered": text(&response.payload)? });
-    if let (Some(warning), Some(fields)) =
-        (response.payload.get("warning"), payload.as_object_mut())
-    {
-        fields.insert("warning".to_owned(), warning.clone());
+    // Lines about the results file come first; they change no exit status.
+    let warnings: Vec<&str> = response
+        .payload
+        .get("report_warnings")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .chain(response.payload.get("warning"))
+        .filter_map(serde_json::Value::as_str)
+        .collect();
+    if let (false, Some(fields)) = (warnings.is_empty(), payload.as_object_mut()) {
+        fields.insert("warning".to_owned(), warnings.join("\n").into());
     }
     Ok(Response {
         payload,

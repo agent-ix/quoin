@@ -663,7 +663,7 @@ fn tc_1555_133_a_session_that_joins_counts_from_the_next_close() {
     assert_eq!(outcome, "incomplete", "{reasons:?}");
 }
 
-#[trace("FR-280-AC-17")]
+#[trace("FR-280-AC-17", "FR-280-AC-43")]
 #[test]
 fn tc_1555_134_a_document_that_the_store_refused_is_printed_and_recorded_later() {
     let complete = example("complete").stream;
@@ -740,21 +740,26 @@ fn tc_1555_134_a_document_that_the_store_refused_is_printed_and_recorded_later()
     let stored = site.finished(&recorded);
     assert_eq!(stored.document(), document);
 
-    // The same pair as that of a session that was stored at once.
+    // The same pair as that of a session that was stored at once, but for
+    // what the run says about the events, which are not at hand.
     site.tell(&[HOLDS, HOLDS]);
     let direct = site.session(complete, &[]);
     let (run, stored_document) = direct.files.clone().unwrap();
-    let bytes = (fs::read(&run).unwrap(), fs::read(&stored_document).unwrap());
-    let timestamp = json(&run)["timestamp"].as_str().unwrap().to_owned();
+    let bytes = fs::read(&stored_document).unwrap();
+    let mut expected = json(&run);
+    let timestamp = expected["timestamp"].as_str().unwrap().to_owned();
+    let config = expected["entries"][0]["config"].as_object_mut().unwrap();
+    assert!(config.remove("session_events_digest").is_some());
+    assert!(config.remove("session_events_lines").is_some());
     fs::remove_file(&run).unwrap();
     fs::remove_file(&stored_document).unwrap();
     assert!(
-        record(&bytes.1, "fsl monitor 0.3.1", &timestamp)
+        record(&bytes, "fsl monitor 0.3.1", &timestamp)
             .status
             .success()
     );
-    let again = (fs::read(&run).unwrap(), fs::read(&stored_document).unwrap());
-    assert_eq!(again, bytes);
+    assert_eq!(json(&run), expected);
+    assert_eq!(fs::read(&stored_document).unwrap(), bytes);
 }
 
 #[trace("FR-280-AC-4", "FR-280-AC-7")]

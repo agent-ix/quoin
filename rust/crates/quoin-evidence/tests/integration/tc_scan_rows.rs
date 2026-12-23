@@ -310,7 +310,7 @@ fn the_severity_comes_from_the_rule_that_a_sarif_result_names_and_not_from_its_p
 }
 
 /// Provenance: PLAT-2576
-#[trace("FR-034-AC-44")]
+#[trace("FR-034-AC-45")]
 #[test]
 fn a_sarif_location_gets_its_path_from_the_files_of_the_run_or_is_counted() {
     let place = |artifact: Value| {

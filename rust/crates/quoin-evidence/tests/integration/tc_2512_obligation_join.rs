@@ -6,6 +6,7 @@
 
 use ix_trace_rs::trace;
 use quoin_evidence::join::ObligationJoin;
+use quoin_evidence::origin::SourceState;
 use quoin_evidence::types::{Outcome, RunEntry};
 use quoin_quire_types::{
     CoverageMatrixBinder, CoverageMatrixCriterion, CoverageMatrixRequirement, Obligation,
@@ -59,7 +60,10 @@ fn an_entry_is_joined_by_id_test_case_or_an_unambiguous_symbol() {
             status: "tagged".to_owned(),
         }],
     }];
-    let join = ObligationJoin::new(&obligations, &matrix);
+    // Every file was read, and the matrix names all the tests.
+    let mut source = SourceState::default();
+    source.set_scanned(&[]);
+    let join = ObligationJoin::new(&obligations, &matrix, &source);
     let entry = |symbol, path: Option<&str>, id: Option<&str>| RunEntry {
         path: path.map(str::to_owned),
         trace_ids: id.map(|id| vec![id.to_owned()]),

@@ -160,7 +160,7 @@ The cargo-audit adapter is verified against output captured with `cargo audit --
 | FR-034-AC-6 | The cargo-audit adapter parses `cargo audit --json` output, reading the advisory-database size as the rule count. | Test |
 | FR-034-AC-7 | Each cargo-audit warning kind is kept as its own severity rather than flattened. | Test |
 | FR-034-AC-8 | Malformed input and output that is not cargo-audit's are rejected. An entry with no advisory id, such as a `yanked` warning, is kept as `unclassified` with its kind as severity and its package. An entry that is no object is refused. | Test |
-| FR-034-AC-9 | A clean scan discharges its binding: the obligation is neither `undischarged` nor `vacuous-evidence`. | Test |
+| FR-034-AC-9 | A clean scan discharges its binding: the obligation is neither `undischarged` nor `vacuous-evidence`. With no other evidence it is not healthy either: the check `scan-result` is not evaluated (FR-032-AC-59). | Test |
 | FR-034-AC-10 | A scan that evaluated **no rules** is reported `vacuous-evidence` at `high`. | Test |
 | FR-034-AC-11 | When the tool reports no rule count the vacuity check stays silent. | Test |
 | FR-034-AC-12 | Every run-shaped check pairs a binding with **its own** suite's run when a scan is also bound to the same obligation. | Test |
@@ -195,7 +195,8 @@ The cargo-audit adapter is verified against output captured with `cargo audit --
 | FR-034-AC-41 | A SARIF message without a text of its own, in a result or a notification, gets the text that its `id` names: in `messageStrings` of its rule or notification, else in `globalMessageStrings`. Its `arguments` replace the placeholders. An id without a text is recorded as `message id <id>`. The answer counts the results that name more than one location, of which the record holds the first. | Test |
 | FR-034-AC-42 | The severity of a SARIF result without `level` follows SARIF 2.1.0, section 3.27.10: `none` if its `kind` is not `fail`, else the level that `ruleConfigurationOverrides` of its invocation sets for the rule, else `defaultConfiguration.level` of the rule, else `warning`. The rule is the entry that the index and the component of the result name, else the one with its id, else the nearest parent of this id: with the rules `a` and `a/b`, a result `a/b` has the level of `a/b`. A result that names no invocation belongs to the only invocation of its run. A stated `level` is kept. | Test |
 | FR-034-AC-43 | A scan whose messages hold line breaks, tabs or other control characters is recorded, with a space in place of each and no space at the ends. A message without any other character is not recorded. | Test |
-| FR-034-AC-44 | A SARIF location that names its file only by `index` gets the path from `artifacts` of the run. The answer counts the results whose first location names no file that can be found. | Test |
+| FR-034-AC-44 | A SARIF result whose `kind` is `pass`, `notApplicable` or `informational` states no problem, and one whose `suppressions` are not empty and all accepted (`status` is `accepted` or absent) was accepted. Such a finding is recorded with the member `closed`, which holds the kind or `suppressed`, and is not open for FR-032-AC-59. A result with a suppression that is `underReview` or `rejected`, and one of any other kind, has no `closed`. | Test |
+| FR-034-AC-45 | A SARIF location that names its file only by `index` gets the path from `artifacts` of the run. The answer counts the results whose first location names no file that can be found. | Test |
 
 ### An optional list of what the scan evaluated
 

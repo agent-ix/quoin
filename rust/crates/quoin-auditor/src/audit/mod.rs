@@ -30,6 +30,7 @@ mod stale;
 
 use std::collections::BTreeMap;
 
+use ix_trace_rs::implements;
 use quoin_combinatorial::js;
 use quoin_evidence::types::{
     Binding, FindingRecord, IndependenceAssessment, IndependenceStatus, MockInjection, RunRecord,
@@ -154,11 +155,9 @@ struct Pass {
     /// True only when the ladder ran all the way to the bottom.
     ///
     /// The retained source pushes `healthy` as the LAST statement of the loop
-    /// body, so every `continue` skips it — including the one silent exit,
-    /// `runBindings.length === 0` at `src/auditor/audit.ts:413`. An obligation
-    /// whose every binding is scan-backed therefore has no finding and is
-    /// **not** healthy either, and a port that inferred "healthy" from "no
-    /// finding" would report a stronger result than the retained code does.
+    /// body, so every `continue` skips it. An obligation whose every binding is
+    /// scan-backed has no finding and is **not** healthy either: `scan-result` in
+    /// `unevaluated` names it.
     completed: bool,
 }
 
@@ -169,6 +168,9 @@ struct Pass {
 /// the inputs, which is what makes the whole thing testable without a
 /// repository.
 ///
+/// Every obligation is in `healthy`, or a finding or a check that is not evaluated names
+/// it, and never both.
+///
 /// # Errors
 ///
 /// [`AuditorErrorCode::DemandTooLarge`](crate::AuditorErrorCode::DemandTooLarge)
@@ -176,6 +178,7 @@ struct Pass {
 /// than [`quoin_combinatorial::MAX_DEMANDED_TUPLES`]. The retained code throws
 /// at the same point; refusing is what keeps a mistyped statement from
 /// allocating the machine.
+#[implements("FR-032-AC-58")]
 pub fn audit(input: &AuditInput) -> Result<AuditReport, AuditorError> {
     // Refused before anything is audited: a class floor that silently does not
     // apply reads as a passing gate (FR-160).
@@ -206,7 +209,7 @@ pub fn audit(input: &AuditInput) -> Result<AuditReport, AuditorError> {
         let class_assessment = indexed
             .class
             .as_ref()
-            .and_then(|class| class.independence(obligation, &bindings));
+            .and_then(|class| class.independence(&indexed, obligation, &bindings));
         let mut pass = ladder::run(
             input,
             &indexed,

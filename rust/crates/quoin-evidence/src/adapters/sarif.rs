@@ -164,7 +164,7 @@ impl Places {
     }
 
     /// Each count above zero in words, for the run `label` of `tool`.
-    #[implements("FR-034-AC-41", "FR-034-AC-44")]
+    #[implements("FR-034-AC-41", "FR-034-AC-45")]
     fn named(&self, label: &str, tool: Option<&str>) -> Vec<UnrepresentedResult> {
         let (further, without_file) = (self.further, self.without_file);
         [
@@ -430,7 +430,7 @@ impl<'a> Tool<'a> {
 
     /// The path of the file that a location names: its own `uri`, or the one of
     /// the file at its `index` in the files of the run.
-    #[implements("FR-034-AC-44")]
+    #[implements("FR-034-AC-45")]
     fn file(
         &self,
         members: Members<'_>,
@@ -772,6 +772,7 @@ fn sarif_finding<'a>(
     let rule = tool.rule(members, result)?;
     let mut finding = Finding::new(rule.id.unwrap_or(UNCLASSIFIED));
     finding.severity = Some(tool.level(members, result, &rule)?);
+    finding.closed = closed(members, result)?;
     if let Some(message) = members.object(result, "message")? {
         finding.message = tool.message(members, message, "message", "rules", &rule)?;
     }
@@ -795,6 +796,23 @@ fn sarif_finding<'a>(
             .and_then(|line| u64::try_from(line).ok());
     }
     Ok(finding)
+}
+
+/// Why the result is not open: its kind when that states no problem, or `suppressed` when
+/// every suppression is accepted. SARIF reads an absent status as accepted.
+#[implements("FR-034-AC-39", "FR-034-AC-44")]
+fn closed(members: Members<'_>, result: &Value) -> Result<Option<String>, EvidenceError> {
+    let kind = members.name(result, "kind")?;
+    if let Some(kind @ ("pass" | "notApplicable" | "informational")) = kind {
+        return Ok(Some(kind.to_owned()));
+    }
+    let suppressions = listed(members, result, "suppressions")?;
+    let mut accepted = !suppressions.is_empty();
+    for suppression in suppressions {
+        let status = members.name(suppression, "suppressions.status")?;
+        accepted &= status.is_none_or(|status| status == "accepted");
+    }
+    Ok(accepted.then(|| "suppressed".to_owned()))
 }
 
 /// Parse `cargo audit --json` output.
