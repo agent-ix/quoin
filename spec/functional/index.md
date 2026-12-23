@@ -170,3 +170,4 @@ description: "Index of functional requirements (FR) for quoin."
 - [FR-279: Report policy questions beside configured access](./FR-279-policy-questions-beside-configured-access.md)
 - [FR-280: Run and record a monitoring session](./FR-280-run-and-record-a-monitoring-session.md)
 - [FR-281: Write a monitor rule from a flow report](./FR-281-write-a-monitor-rule-from-a-flow-report.md)
+- [FR-291: Refuse a YAML document that gives a key twice](./FR-291-refuse-a-yaml-key-given-twice.md)
