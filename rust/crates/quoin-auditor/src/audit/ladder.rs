@@ -174,11 +174,7 @@ pub(super) fn run(
         }
         return Ok(pass);
     }
-    if input.history_left_out {
-        pass.unevaluated
-            .push(history_left_out(obligation, bindings));
-    }
-    pass.completed = true;
+    complete(input, obligation, bindings, &mut pass);
     Ok(pass)
 }
 
