@@ -148,8 +148,10 @@ people to click through it.
   identity. A mismatch invalidates the pair.
 - For a monitoring-session pair, the run's one entry carries the SHA-256 digest
   of the document's stored bytes in `config.session_digest`, because the entry
-  alone does not repeat the counts and times of the document. The document is
-  published before the run. FR-280 states when a reader accepts the pair.
+  alone does not repeat the counts and times of the document. When Quoin
+  read the events itself, `config.session_events_digest` and
+  `config.session_events_lines` say which events the session judged. The document
+  is published before the run. FR-280 states when a reader accepts the pair.
 - The `schemaVersion` of a monitoring-session run SHALL be 2 and that of every
   other run 1, so that a Quoin that does not know sessions refuses the record
   instead of misreading it (FR-280-AC-28).

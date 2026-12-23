@@ -268,6 +268,9 @@ that still waits. A limit never leads to a `pass` or a `nothing_observed`.
 - The entry SHALL carry the criterion id as its one trace id, and in `config` the
   members `session_outcome` and `session_digest`, the SHA-256 digest of the
   document's stored bytes.
+- When Quoin read the events itself, `config` SHALL also have
+  `session_events_digest` and `session_events_lines`. See Which events a session
+  judged.
 - The `schemaVersion` of the run SHALL be 2. Every other run keeps 1, and a
   reader SHALL refuse a session with 1 and any other run with 2. See Older
   versions of Quoin.
@@ -277,6 +280,43 @@ that still waits. A limit never leads to a `pass` or a `nothing_observed`.
   symbol, so no later clean session supersedes the failure under
   FR-032-AC-25. Two sessions with a violation are two failures, also when both
   break the rule in the same way.
+
+### Which events a session judged
+
+The result document holds counts, times and event numbers. Two streams that differ
+only in other members, such as an actor, a category or a provider, can give the same
+document. The run therefore says which lines were judged:
+
+- `session_events_digest` is the SHA-256 digest of the lines that the session took,
+  in their order, each followed by one line feed, as 64 lower-case hexadecimal
+  digits. `session_events_lines` is the number of those lines as a decimal number.
+- The session SHALL take every line that it receives until it ends, also a line that
+  it refuses, a repeated event and the window close that ends it. A line after its
+  end is not taken. With `--join`, the lines up to and including the window close
+  after which the session begins are not taken.
+- A last line without a line feed counts as if it had one. So for a file that the
+  session read to its end, the digest is that of the file, with a line feed added
+  when the last line has none.
+- A line over the limit of its length is not kept, so its content cannot be in the
+  digest. In its place the digest SHALL take one byte more than that limit, each with
+  the value 0, and the line feed. No line that was read is that long, so the digest
+  is not that of a stream without such a line. Two streams that differ only in the
+  content of such lines have the same digest. Such a session always has the reason
+  `event_refused`.
+- An input that broke off with a read error counts as an empty line there.
+- The digest and the number SHALL come from the session rules (FR-280-CON-1), so
+  that whoever replays events through them gets both from the same code.
+- `quoin evidence record` of a session document has no events. The run that it
+  writes SHALL have neither member, and nothing else in it SHALL differ. Recording
+  the document of a stored session again changes nothing, also when the stored run
+  has both members.
+- A reader SHALL give both values with the session and SHALL accept a run without
+  them. It SHALL NOT accept a run with only one of them, or with one that does not
+  have the form above. The two members change no outcome, no state of a suite and no
+  finding of a session that is accepted.
+
+The digest is no secret and does not hide the events: whoever knows all of a stream
+but one name can test a name against it.
 
 ### Storing and reading back
 
@@ -520,6 +560,10 @@ close it, and neither does time.
   another requirement states and the first criterion has no binding to the suite,
   or another session in the suite still names it. The document does not name the
   criterion. The history of the repository shows the change.
+- A `session_events_digest` or `session_events_lines` that was changed to another
+  value of the same form, or both removed. The store does not hold the events. A
+  replay of the events shows the first, and the history of the repository shows
+  both.
 - The losses that FR-061 lists, and for writes to data sinks those that FR-063
   lists.
 - A criterion that is not the one the rule checks. Quoin refuses a criterion that
@@ -572,7 +616,7 @@ so:
 | FR-280-AC-14 | Each summary category maps to the verdict in the table. A nonzero `refused`, a wrong `records` count, an exit status that does not fit the category, a second summary and a monitor that cannot start are each `monitor_failed`, and no text of the monitor is shown. | Test |
 | FR-280-AC-15 | `--join` counts nothing before the first close received. Without it, the first event received begins the session. | Test |
 | FR-280-AC-16 | Of a pass, an incomplete session and a violation, each of these makes the criterion unhealthy and is named with suite, timestamp and error, also when another suite passes and when a later session is a `pass`: a document that is missing, changed in any one member, invalid, or repeats a member, or that breaks one FR-061 reader rule; a run that cannot be read; and an entry of which the outcome, the symbol or the digest was changed. An entry of a violation that was changed to `pass` or `skip` is still an open violation. An unreadable run beside a session document stops the audit when no other session is in the suite. | Test |
-| FR-280-AC-17 | When the store refuses the write, nothing is stored, the command exits nonzero and prints the document. Recording that document with the `fsl-monitor-session` adapter writes the pair that the command would have written. A document that breaks a reader rule, or a tool version other than its `fsl_version`, is refused. A crash after the first file leaves the document alone: the audit and the matrix stop, the refusal names the repair command and the timestamp, and that command completes the pair. | Test |
+| FR-280-AC-17 | When the store refuses the write, nothing is stored, the command exits nonzero and prints the document. Recording that document with the `fsl-monitor-session` adapter writes the pair that the command would have written, except for the two members about the events (FR-280-AC-43). A document that breaks a reader rule, or a tool version other than its `fsl_version`, is refused. A crash after the first file leaves the document alone: the audit and the matrix stop, the refusal names the repair command and the timestamp, and that command completes the pair. | Test |
 | FR-280-AC-18 | After a violation, a later `pass` of the same suite binds the criterion, and the violation is still open: the criterion is not `healthy`, the matrix shows `stale`, and the finding names the session with the violation. A later pass in another suite changes none of this. The mocks of each bound suite are inspected (`quoin evidence inspect-mocks`), so nothing else keeps the criterion from being healthy. | Test |
 | FR-280-AC-19 | A signed closing attestation closes exactly the sessions whose files it lists. The audit then shows who closed it, when and why. With the mocks of each bound suite inspected (`quoin evidence inspect-mocks`), the criterion is `healthy` again only with a `pass` of that suite whose period ends after that of the violation. With no later session, with a `pass` of an earlier or the same period, and with a `pass` in another suite only, it is not: the finding says that no later period has passed, and the matrix shows `suspect`. | Test |
 | FR-280-AC-20 | A violation stays open when the attestation is unsigned, has a signer who is not admitted, lists only the run although the document exists, lists any file that is no session file, has a failing finding, has no question or an empty note, names another criterion, when a listed file changed after it, when no verifier is supplied, when the checkout is a shallow clone, and, for a reader that cannot notice the removal and stop on it, after the attestation itself was removed. The report gives the reason when the attestation is there, and for a shallow clone names `git fetch --unshallow` and `fetch-depth: 0`. When several attestations list the violation, it gives the reason of each, so an older one with a fault does not hide what keeps the correct one from closing. A waiver leaves it open. A violation without its document is closed by an attestation that lists the run alone when the document was already missing in the commit that introduced the attestation, and stays open when it was removed later. | Test |
@@ -596,6 +640,11 @@ so:
 | FR-280-AC-38 | After a sink-write session with a violation, `quoin evidence audit --json` lists it as open under the criterion of `--discharges`, with the name of the declared rule in `rule.identity`, and the matrix does not show the criterion as passed. | Test |
 | FR-280-AC-39 | `--record access` gives the same document as a command without `--record`, for a complete stream and for a violation. | Test |
 | FR-280-AC-40 | With `fsl monitor`, a request whose clause names other kinds than its rule file gives `incomplete` with `monitor_failed`, for a stream that breaks the rule and for one that does not. | Integration |
+| FR-280-AC-41 | Two streams that give a byte-identical result document, and differ in an actor, a sink category, a provider or a time inside a window, give different digests. The same lines give the same digest and number from stdin and from a file, with and without a line feed after the last one, and for a file the digest is the SHA-256 of its lines up to the window close that ended the session. A refused line, an empty line and a repeated event change digest and number. A line after the end of the session, a line over the limit of lines and, with `--join`, a line before the session begins change neither. | Test |
+| FR-280-AC-42 | A line over the length limit gives the same digest whether the reader skipped it or handed it over, and another one than the stream without it, with an empty line in its place and with a line at the limit in its place. | Test |
+| FR-280-AC-43 | The run that `quoin evidence monitor` writes has both members, and a reader gives them as a digest and a number. A run that `quoin evidence record` writes has neither and is accepted. Recording the document of a stored session again leaves its run as it is. | Test |
+| FR-280-AC-44 | A run with only one of the two members, with a digest of another length, in upper case or with another character, or with a number that is empty, signed, has a leading zero, a fraction or another character, or is over 2^53 - 1, is not accepted. The error names the member and quotes no value. For a run that is accepted, the audit, the matrix and the binding are those of the run without the two members. | Test |
+| FR-280-AC-45 | With `fsl monitor`, two streams of sink writes with the same verdicts that differ in one provider are recorded with byte-identical documents and different digests. | Integration |
 
 ## Dependencies
 
