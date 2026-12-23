@@ -1156,3 +1156,33 @@ fn an_unusable_request_gives_no_report() {
         assert_eq!(complete.report()["rows"][0]["gaps"], json!([]));
     }
 }
+
+/// A holder in a source that was not read is no missing holder.
+#[trace("FR-268-AC-10", "FR-268-AC-12")]
+#[test]
+fn role_holders_are_incomplete_when_an_approved_source_was_not_read() {
+    let member = "  - {type: assigned_principal, target: 'ix://example/wind-access/DIAGNOSTICS'}\n";
+    let outside = "  - {type: assigned_principal, target: 'ix://example/partners/CREW'}\n";
+    let changes: [(&str, Change); 2] = [
+        (
+            "the assignment is cut off",
+            Box::new(|wind| {
+                let text = fs::read_to_string(wind.path(ASSIGNMENT)).expect("assignment");
+                let (kept, _) = text.split_once("relationships:").expect("relations");
+                wind.write(ASSIGNMENT, kept);
+            }),
+        ),
+        (
+            "a further holder is in a repository that the request leaves out",
+            Box::new(move |wind| wind.edit(ASSIGNMENT, member, &format!("{member}{outside}"))),
+        ),
+    ];
+    for (name, change) in changes {
+        let mut wind = Wind::new();
+        change(&mut wind);
+        let report = wind.report();
+        let gaps = names(&report["rows"][0]["gaps"]);
+        assert!(gaps.contains("role_holders_incomplete"), "{name}: {gaps:?}");
+        assert!(!gaps.contains("no_role_holder"), "{name}: {gaps:?}");
+    }
+}

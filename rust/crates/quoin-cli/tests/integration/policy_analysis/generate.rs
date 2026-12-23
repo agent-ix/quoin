@@ -6,7 +6,7 @@ use std::fs;
 
 use engineering_assurance::policy_analysis::QuestionSet;
 use ix_trace_rs::trace;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::{Clinic, POLICY, copy_tree, fixtures, ids, stderr, tree};
 
@@ -747,6 +747,29 @@ fn a_damaged_classification_link_is_refused_on_an_unmapped_asset() {
         },
     ];
     assert_each_refused(&shapes.map(|shape| (shape, refusal.0, refusal.1, refusal.2)));
+}
+
+#[trace("FR-275-AC-24")]
+#[test]
+fn a_record_file_that_was_cut_off_is_refused() {
+    let whole = Clinic::new();
+    let length = fs::read(whole.path("spec/PERM-view-record.md"))
+        .expect("permission record")
+        .len();
+    for kept in [0, 1, 2, 3, length / 2] {
+        let clinic = Clinic::new();
+        let path = clinic.path("spec/PERM-view-record.md");
+        let text = fs::read(&path).expect("permission record");
+        fs::write(&path, text.get(..kept).expect("first bytes")).expect("cut the record");
+        let result = clinic.run(POLICY, "out/questions", &[]);
+        assert_ne!(result.status.code(), Some(0), "{kept} bytes");
+        let diagnostics: Value =
+            serde_json::from_str(&stderr(&result)).expect("one JSON diagnostic list");
+        let context = &diagnostics[0]["context"];
+        assert_eq!(context["refusal"], "unreadable_record", "{diagnostics}");
+        let value = context["value"].as_str().expect("path of the record");
+        assert!(value.ends_with("spec/PERM-view-record.md"), "{value}");
+    }
 }
 
 #[trace("FR-275-AC-19")]
