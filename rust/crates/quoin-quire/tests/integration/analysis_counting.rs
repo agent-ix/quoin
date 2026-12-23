@@ -485,6 +485,7 @@ fn count(
         bindings,
         injections: Some(Vec::new()),
         mock_inspection_suites: Some(suites.into_iter().collect()),
+        uninspected_tests: Vec::new(),
         host,
     })
     .unwrap()
@@ -731,6 +732,7 @@ fn same_rendered_id_with_a_different_selected_document_is_a_selection_mismatch()
         bindings: Vec::new(),
         injections: Some(Vec::new()),
         mock_inspection_suites: Some(Vec::new()),
+        uninspected_tests: Vec::new(),
         host: HostObservations::default(),
     })
     .unwrap();
@@ -772,6 +774,7 @@ fn same_rendered_id_with_a_different_selected_document_is_a_selection_mismatch()
         bindings: store.bindings(),
         injections: Some(Vec::new()),
         mock_inspection_suites: Some(vec!["SUITE-A".to_owned()]),
+        uninspected_tests: Vec::new(),
         host: admitted(),
     })
     .unwrap();
@@ -793,6 +796,7 @@ fn same_rendered_id_with_a_different_selected_document_is_a_selection_mismatch()
         bindings: store.bindings(),
         injections: Some(Vec::new()),
         mock_inspection_suites: Some(vec!["SUITE-A".to_owned()]),
+        uninspected_tests: Vec::new(),
         host: admitted(),
     })
     .unwrap();
@@ -822,6 +826,7 @@ fn assert_signed_selection_is_refused(
         bindings: store.bindings(),
         injections: Some(Vec::new()),
         mock_inspection_suites: Some(vec!["SUITE-A".to_owned()]),
+        uninspected_tests: Vec::new(),
         host: admitted(),
     })
     .unwrap();
@@ -943,6 +948,7 @@ fn the_shipped_default_and_a_missing_checkout_sha_leave_the_obligation_unevaluat
         bindings: store.bindings(),
         injections: Some(Vec::new()),
         mock_inspection_suites: Some(vec!["SUITE-A".to_owned()]),
+        uninspected_tests: Vec::new(),
         host: HostObservations::default(),
     })
     .unwrap();
@@ -964,6 +970,7 @@ fn a_passing_entry_with_a_healthy_audit_and_no_decision_is_not_counted() {
         runs: latest,
         injections: Some(Vec::new()),
         mock_inspection_suites: Some(vec!["SUITE-A".to_owned()]),
+        uninspected_tests: Vec::new(),
         ..quoin_auditor::AuditInput::default()
     })
     .unwrap();
@@ -1005,6 +1012,7 @@ fn without_the_hosts_mock_inspection_the_audit_cannot_call_the_obligation_health
         bindings: store.bindings(),
         injections: None,
         mock_inspection_suites: None,
+        uninspected_tests: Vec::new(),
         host: admitted(),
     })
     .unwrap();

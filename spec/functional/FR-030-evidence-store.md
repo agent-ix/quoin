@@ -330,7 +330,7 @@ undischarged with the evidence sitting right there.
 | FR-030-AC-13 | A store file that exists and is not readable JSON raises a diagnostic naming the file and cause, never a bare `SyntaxError`. An unreadable run file is reported and omitted from list output; when any listed run is unreadable or missing, the store's `latest` operation returns no run for that suite rather than an older one. The binding graph is not skipped, because reading an empty graph would report every obligation as undischarged. | Test |
 | FR-030-AC-14 | Store ordering is locale-independent: written bytes are fixed by test, so a runtime's collation data cannot change the diff of a checked-in file. | Test |
 | FR-030-AC-15 | A run's trace id binds through an obligation's declared test cases as well as its own id, so a tool keyed on the Test Matrix discharges the criteria that name it. A direct obligation id wins over the indirect route, and an id no obligation states by either route is still reported unmatched. | Test |
-| FR-030-AC-16 | A completed source-level mock inspection is recorded at `mock-inspections/<SUITE-N>/<timestamp>.json`, including an empty result. Readers select the newest record of each suite: an empty record means the suite was inspected and no stand-in was observed; no record means the check was not evaluated. Withdrawn: selection by exact full commit. | Test |
+| FR-030-AC-16 | A completed source-level mock inspection is recorded at `mock-inspections/<SUITE-N>/<timestamp>.json`, including an empty result. Readers select the newest record of each suite: a record with no stand-in answers only for the tests it names as inspected (FR-032-AC-35); no record, or a record that names none, means the check was not evaluated. Withdrawn: selection by exact full commit. | Test |
 | FR-030-AC-17 | `evidence record` refuses a bare or mutable `--tool` identity and accepts an exact semantic version. Withdrawn: acceptance of a full source revision (a git commit id); tool identity is the exact semantic version, with no sha. First-party Vitest and mock-inspection records include the version they actually ran. | Test |
 | FR-030-AC-18 | A run entry with no `path`, whose qualified name matches symbols in more than one file, is reported ambiguous and joined to none of them, while its trace ids still bind. An entry with a `path` joins only the symbol at that path. | Test |
 | FR-030-AC-19 | Recording a differential report validates the source report before retaining only its allowlisted projection beside the matching run key; query bytes, model, solver/proof output and undeclared fields are absent, and the report's `selection` member, when present, is preserved unchanged as the projection's `selection`. A one-sided write, changed replay, wrong projection (including a `selection` that differs from the validated source report, or a `selection` retained for a report that had none) or invalid source report never yields a qualified pair, and `gc` removes both members together. | Test |
@@ -368,6 +368,11 @@ undischarged with the evidence sitting right there.
 > pair (FR-280). Its entry holds the digest of the document in `config`, and its
 > `schemaVersion` is 2; the fields of `RunRecord` do not change. AC-46 excepts its
 > binding. AC-51 and AC-52 are new.
+
+> **CR note (PLAT-2526, 2026-12-22):** A mock-inspection record states which tests
+> of the suite's newest run it inspected and which it did not. FR-030-AC-16 no
+> longer reads an empty record as an inspected suite. The member is optional on
+> read, so older records stay readable.
 
 > **CR note (PLAT-2503, 2026-12-22):** A source test's old binding no longer
 > counts when the current source no longer tags that criterion; explicit runtime

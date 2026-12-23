@@ -131,6 +131,20 @@ impl Store {
         results: &str,
         extra: &[&str],
     ) {
+        let tool = (adapter, "fsl monitor 0.3.1");
+        self.store_run(criterion, (suite, day), tool, results, extra);
+        self.inspect(suite, day);
+    }
+
+    /// Record without an inspection for mocks.
+    fn store_run(
+        &self,
+        criterion: &str,
+        (suite, day): (&str, u8),
+        (adapter, tool): (&str, &str),
+        results: &str,
+        extra: &[&str],
+    ) {
         let path = self.site.home.path().join("results");
         fs::write(&path, results).unwrap();
         let timestamp = recorded(day);
@@ -144,7 +158,7 @@ impl Store {
             "--adapter",
             adapter,
             "--tool",
-            "fsl monitor 0.3.1",
+            tool,
             "--discharges",
             criterion,
             "--timestamp",
@@ -159,16 +173,22 @@ impl Store {
             "{}",
             String::from_utf8_lossy(&output.stderr)
         );
-        let inspected = self.site.quoin(&[
+    }
+
+    /// Inspect the newest run of a suite for mocks.
+    fn inspect(&self, suite: &str, day: u8) -> Value {
+        let output = self.site.quoin(&[
             "evidence",
             "inspect-mocks",
             "--suite",
             suite,
             "--timestamp",
-            &timestamp,
+            &recorded(day),
+            "--json",
         ]);
-        let error = String::from_utf8_lossy(&inspected.stderr);
-        assert!(inspected.status.success(), "{error}");
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{error}");
+        serde_json::from_slice(&output.stdout).unwrap()
     }
 
     /// Record a session with a shipped result about these days.
@@ -375,8 +395,8 @@ type Case = (&'static str, fn(&Store), (&'static str, &'static str));
     "FR-280-AC-25",
     "FR-280-AC-26",
     "FR-280-AC-29",
-    "FR-032-AC-44",
-    "FR-032-AC-46",
+    "FR-032-AC-51",
+    "FR-032-AC-53",
     "FR-030-AC-46",
     "FR-030-AC-52",
     "FR-115-AC-26"
@@ -643,7 +663,7 @@ fn tc_1555_140_the_audit_and_the_matrix_follow_the_state_of_the_sessions() {
     "FR-280-AC-19",
     "FR-280-AC-22",
     "FR-280-AC-24",
-    "FR-032-AC-45",
+    "FR-032-AC-52",
     "FR-030-AC-51"
 )]
 #[test]
@@ -859,7 +879,7 @@ fn tc_1555_144_a_session_binds_a_criterion_without_a_test_and_stays_bound() {
 }
 
 /// The specification has two criteria here, and each is looked at by itself.
-#[trace("FR-280-AC-29", "FR-032-AC-46")]
+#[trace("FR-280-AC-29", "FR-032-AC-53")]
 #[test]
 fn tc_1555_145_a_binding_to_sessions_about_another_criterion_does_not_count() {
     const OTHER: &str = "FR-001-AC-2";
@@ -930,4 +950,63 @@ fn tc_1555_145_a_binding_to_sessions_about_another_criterion_does_not_count() {
     });
     assert_eq!(judged(OTHER), ["bound"], "without the binding");
     assert_eq!(judged(CRITERION), ["bound"], "without the binding");
+}
+
+/// A session is no result of a test function: no source file answers for it,
+/// and it answers for no test.
+#[trace(
+    "FR-280-AC-31",
+    "FR-032-AC-39",
+    "FR-032-AC-40",
+    "FR-032-AC-41",
+    "FR-032-AC-42"
+)]
+#[test]
+fn tc_1555_146_an_inspection_for_mocks_has_no_test_of_a_session_to_read() {
+    let store = Store::new();
+    let write = |path: &str, text: &str| {
+        let path = store.site.repo.path().join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    };
+    // The stand-in shares its words with the criterion.
+    let stand_in = "#[test]\nfn access() {\n    FakeAccess::audited();\n}\n";
+    write("tests/ward.rs", stand_in);
+    let session = |days: (u8, u8), day: u8| {
+        let document = result("pass", days).to_string();
+        let tool = ("fsl-monitor-session", "fsl monitor 0.3.1");
+        store.store_run(CRITERION, (WARD, day), tool, &document, &[]);
+    };
+    // The suites whose mocks are not known, and the healthy criteria.
+    let judged = || {
+        let audit = store.audit();
+        assert_eq!(audit["findings"], json!([]), "{audit}");
+        let checks = audit["unevaluated"].as_array().unwrap().iter();
+        let checks = checks.map(|check| {
+            assert_eq!(check["check"], "mocked-confirmation");
+            assert_eq!(check["obligation"], CRITERION);
+            check["suites"].clone()
+        });
+        (checks.collect::<Vec<_>>(), audit["healthy"].clone())
+    };
+    let healthy = (Vec::new(), json!([CRITERION]));
+
+    session((1, 2), 2);
+    assert_eq!(judged(), (vec![json!([WARD])], json!([])), "no inspection");
+    let inspected = store.inspect(WARD, 2);
+    let tests = json!({ "run": recorded(2), "inspected": [], "notInspected": [] });
+    assert_eq!(inspected["tests"], tests);
+    assert_eq!(inspected["injections"][0]["symbol"], "access");
+    assert_eq!(judged(), healthy, "one inspection");
+    session((2, 3), 3);
+    assert_eq!(judged(), healthy, "a later session, not inspected again");
+
+    // The test of another suite is in a language that is not read.
+    write("tests/ward_test.c", "void test_audit(void) { check(); }\n");
+    let xml =
+        "<testsuite name=\"w\"><testcase classname=\"ward_test\" name=\"test_audit\"/></testsuite>";
+    let tool = ("junit", "unity 2.6.1");
+    store.store_run(CRITERION, (TESTS, 4), tool, xml, &[]);
+    store.inspect(TESTS, 4);
+    assert_eq!(judged(), (vec![json!([TESTS])], json!([])), "a C test");
 }

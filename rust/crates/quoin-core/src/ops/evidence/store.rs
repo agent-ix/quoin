@@ -136,8 +136,8 @@ pub fn audit_inputs(
             .bindings;
         let runs = audit_runs(source, &mut skipped).map_err(|e| map_error(&e, op))?;
         let scans = latest_scans(source, &mut skipped).map_err(|e| map_error(&e, op))?;
-        let (mock_inspection_suites, injections) =
-            mock_inspection_input(source).map_err(|e| map_error(&e, op))?;
+        let inspections = mock_inspection_input(source, &runs.newest, &bindings)
+            .map_err(|e| map_error(&e, op))?;
 
         // `None` — the tool reported no rule count — stays out of this list.
         // The check is silent for it rather than guessing, which is the same
@@ -176,8 +176,9 @@ pub fn audit_inputs(
             runs: runs.newest,
             run_history: runs.failure_history,
             scans,
-            injections,
-            mock_inspection_suites,
+            injections: inspections.injections,
+            mock_inspection_suites: inspections.suites,
+            uninspected_tests: inspections.uninspected,
             vacuous_scan_suites,
             independence,
             skipped,

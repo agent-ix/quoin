@@ -96,7 +96,9 @@ there is one, or `path::symbol` for an untracked symbol. Do not re-derive them.
 
 `no run evidence` on every criterion means the evidence store has never been fed. Report it
 once in `## Coverage`; it is not a per-criterion finding. `undischarged` on a `tagged`
-criterion in a populated store means the tag exists and no passing run is recorded for it;
+criterion in a populated store means the tag exists and no passing run is recorded for it,
+or `evidence_detail.unevaluated` names a check that could not be made, such as a test that
+`quoin evidence inspect-mocks` did not inspect;
 report it in `## Coverage` with its count, and raise it as a finding only when the user asked
 for execution evidence.
 

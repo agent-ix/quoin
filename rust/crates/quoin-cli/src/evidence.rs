@@ -13,6 +13,7 @@ use quoin_evidence::adapters::{
     AdapterSelection, CEDAR_ANALYSIS, FindingParser, is_canonical_semver, matches_declared_tool,
     osv_advisory_artifact, refuse_artifact, select_finding_adapter,
 };
+use quoin_evidence::types::InspectedTests;
 use time::OffsetDateTime;
 
 use crate::core_runtime::invoke;
@@ -364,15 +365,21 @@ fn inspect_mocks(arguments: &ArgMatches) -> Result<Response, String> {
             .get("injections")
             .cloned()
             .ok_or_else(|| "evidence.inspect_mocks did not return injections".to_owned())?;
+        let tests = payload
+            .get("tests")
+            .cloned()
+            .ok_or_else(|| "evidence.inspect_mocks did not return tests".to_owned())?;
         if arguments.get_flag("json") {
             return serde_json::to_string_pretty(
-                &serde_json::json!({ "path": path, "injections": injections }),
+                &serde_json::json!({ "path": path, "injections": injections, "tests": tests }),
             )
             .map_err(|error| error.to_string());
         }
+        let tests: InspectedTests = serde_json::from_value(tests)
+            .map_err(|error| format!("evidence.inspect_mocks tests are malformed: {error}"))?;
         let count = injections.as_array().map_or(0, Vec::len);
         Ok(format!(
-            "{} {suite}{}\n  injections: {count}",
+            "{} {suite}{}\n  injections: {count}\n{}",
             if dry_run {
                 "inspected"
             } else {
@@ -381,9 +388,46 @@ fn inspect_mocks(arguments: &ArgMatches) -> Result<Response, String> {
             path.as_str().map_or_else(
                 || " (dry run; wrote nothing)".to_owned(),
                 |path| format!(" -> {path}")
-            )
+            ),
+            inspected_lines(&tests)
         ))
     })
+}
+
+/// The tests an inspection answers for, as text.
+#[implements("FR-032-AC-38")]
+fn inspected_lines(tests: &InspectedTests) -> String {
+    const MAX_LISTED: usize = 20;
+    if tests.run.is_none() {
+        return "  NOT INSPECTED: the suite has no readable run, so no test was compared. Record \
+                the run first, then run this command again."
+            .to_owned();
+    }
+    let missed = tests.not_inspected.len();
+    let total = tests.inspected.len() + missed;
+    if total == 0 {
+        return "  tests inspected: none; the newest run holds no result of a test function"
+            .to_owned();
+    }
+    let mut lines = vec![format!(
+        "  tests inspected: {} of {total}",
+        tests.inspected.len()
+    )];
+    if missed > 0 {
+        lines.push(format!(
+            "  NOT INSPECTED: {missed} test(s). The audit reports their mocked-confirmation check \
+             as not evaluated."
+        ));
+        let listed = tests.not_inspected.iter().take(MAX_LISTED);
+        lines.extend(listed.map(|test| format!("  - {test}")));
+        if missed > MAX_LISTED {
+            lines.push(format!(
+                "  - and {} more; --json lists all",
+                missed - MAX_LISTED
+            ));
+        }
+    }
+    lines.join("\n")
 }
 
 fn gc(arguments: &ArgMatches) -> Result<Response, String> {

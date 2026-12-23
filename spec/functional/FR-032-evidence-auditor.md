@@ -66,7 +66,7 @@ audit tells the two apart without changing what counts as evidence:
   finding. Its summary says that the criterion ran and failed and names each
   standing failure. "no evidence is bound" is kept for a criterion with none,
   except one with a suite of monitoring sessions that is not in a good state:
-  its summary names those sessions (AC-46).
+  its summary names those sessions (AC-53).
 - Every standing failure in the runs the audit was given is also listed in the
   report's `recordedFailures`, beside whatever the criterion's findings say. A
   passing clause or suite does not hide the failure of another one. The list is information: it is no
@@ -131,6 +131,67 @@ What the store cannot tell, the audit cannot either:
 - **A `pending` monitor clause leaves no entry** (FR-277-AC-3). A criterion whose
   only result is pending still reads as having no evidence bound. The same holds
   for a policy-analysis question answered `unrecognized_output` (FR-276-AC-3).
+
+### A mock inspection says which tests it read
+
+The mock inspection reads test functions in Rust, Python, JavaScript and
+TypeScript. A suite written in another language, C and C++ among them, has
+nothing it can read, and "found no stand-in" is then no answer. The inspection
+therefore compares the tests of the suite's newest run with the test functions
+that it found, and the record names both sides: the tests it inspected and the
+tests it did not, each with a reason.
+
+A test counts as inspected only on **positive proof**: the inspector found the
+one test function that the result names, and read it to its end. Anything less
+gives "not inspected", never "clean" and never a stand-in reported for another
+test. The proof has six parts:
+
+1. **The run's tool decides the languages.** A cargo result can only be a Rust
+   test and a CTest result is never one the inspector reads, whatever names the
+   repository holds. Only for a tool that the inspector does not know do names
+   alone decide, and then a name that a file in an unread language could define
+   is no proof.
+2. **A file that the result names is binding.** The path is the repository path,
+   or a path below a folder that a test runner starts in. It is never matched by
+   its ending: two packages may hold a `src/lib.rs`.
+3. **Every module, class and `describe` title in the result must match.** A
+   result may leave them out, and then more tests fit it.
+4. **Of several tests that fit, none may hold a stand-in.** Then it does not
+   matter which one ran. Otherwise the inspector cannot tell whether the test
+   that ran is the one with the stand-in, and says so.
+5. **The test must have a known end.** A stand-in after an end that the
+   inspector guessed would be missed. A JavaScript test whose body is a function
+   defined elsewhere has no end that the inspector read.
+6. **No stand-in is lost.** A stand-in that the search finds in a file belongs to
+   every test function around it. When there is none, the inspector may have
+   passed over the test that holds it, or the tests may share it as set-up code.
+   So no test of that file is clean. This needs no knowledge of why the matching
+   failed. It costs an answer where production code beside inline tests calls a
+   name that reads like a stand-in, such as `CallToolResult::success(…)`.
+
+The proof holds for the run that the record names. A newer run can report a test
+whose source changed since, so the inspection must follow each recorded run.
+
+Runners name one test function in several ways. The inspector accepts a
+parameter id or a case name after the function's name, and a title with
+placeholders. A documentation example has no function; its result names the file
+and the line, and the inspector reads the example there.
+
+The folders a path can start in are known from files, not from a runner's
+settings: a package manifest or a Playwright config marks one. Playwright's
+`testDir` is the only setting that is read, because Playwright always reports
+paths from there, and only when it is a plain string. Jest's `rootDir`, Vitest's
+`root` and pytest's `rootdir` are not read. A result with a path from such a
+folder is not inspected, and the message says how to record the path.
+
+Some results are not results of test functions: a monitor clause, a policy
+question, an SBOM component, an agent-eval scenario, a mutation score, a compile
+or static-analysis check, a proof harness, a person's inspection. They have no
+test source, so no test source is missing for them. The run's declared kind or
+tool says so, as it is written, and can be written by mistake. So a kind exempts
+a result only when the result leads to no test function and no file in an unread
+language could define its name. A test runner that the inspector knows is never
+exempt by a kind: a C test run recorded as `Static` by mistake is still reported.
 
 ## Inputs
 
@@ -212,6 +273,17 @@ What the store cannot tell, the audit cannot either:
 - IF the run history would take the auditor's request over its size limit, THEN
   the audit's assembly SHALL leave the history out and say so in a diagnostic.
   Monitoring sessions are not part of the run history and SHALL NOT be left out.
+- WHEN a mock inspection runs, the inspector SHALL state for each test of the
+  suite's newest recorded run whether it inspected that test, and a reason when
+  it did not.
+- IF a stand-in in a read file lies in no test function that the inspector found,
+  THEN the inspector SHALL state each test of that file as not inspected, with
+  the file and the line of the stand-in, also a test that holds one itself.
+- IF the suite's newest recorded run is not the run that the newest inspection
+  names, THEN the auditor SHALL report the suite's tests as not inspected.
+- IF a test bound to an obligation was not inspected by the newest inspection of
+  its suite, THEN the auditor SHALL report the obligation's `mocked-confirmation`
+  check as not evaluated.
 - The auditor SHALL NOT execute any suite, spawn any test runner, or modify the
   store.
 
@@ -227,14 +299,14 @@ What the store cannot tell, the audit cannot either:
 
 | ID | Criteria | Verification |
 |----|----------|--------------|
-| FR-032-AC-1 | An obligation whose suite has a recorded run and whose symbols passed produces no finding and is reported healthy, except with a suite of monitoring sessions that is not in a good state (AC-46). | Test |
+| FR-032-AC-1 | An obligation whose suite has a recorded run and whose symbols passed produces no finding and is reported healthy, except with a suite of monitoring sessions that is not in a good state (AC-53). | Test |
 | FR-032-AC-2 | Withdrawn (CR note, 2026-10-29): required a high-severity suspect-link finding naming the stamped and current statement hashes. Bindings carry no hash, so the finding is removed. | Withdrawn |
 | FR-032-AC-3 | A binding naming a suite with no recorded run is high severity. Withdrawn: the medium finding for a run behind HEAD; no record carries a commit to compare. | Test |
-| FR-032-AC-4 | Vacuity fires when every bound symbol was skipped or absent from the run, and does not fire when at least one passed, except for a suite of monitoring sessions that is not in a good state (AC-46). | Test |
+| FR-032-AC-4 | Vacuity fires when every bound symbol was skipped or absent from the run, and does not fire when at least one passed, except for a suite of monitoring sessions that is not in a good state (AC-53). | Test |
 | FR-032-AC-5 | An obligation with no binding is reported undischarged at medium severity. | Test |
 | FR-032-AC-6 | A non-test-class method discharged by a test run is flagged; a test-class one is not; and with no catalog the question is not asked. | Test |
 | FR-032-AC-7 | A criticality demanding two independent methods is satisfied by two suites and not by two symbols in one, and does not apply below the threshold. | Test |
-| FR-032-AC-8 | Every check folds over **all** of an obligation's bindings: evidence is vacuous only when every symbol in every suite was skipped or absent, except for a suite of monitoring sessions that is not in a good state (AC-46), and multiplicity counts the distinct suites actually bound. | Test |
+| FR-032-AC-8 | Every check folds over **all** of an obligation's bindings: evidence is vacuous only when every symbol in every suite was skipped or absent, except for a suite of monitoring sessions that is not in a good state (AC-53), and multiplicity counts the distinct suites actually bound. | Test |
 | FR-032-AC-9 | Method conformance compares the run's declared `evidenceKind` against the kinds the catalog gives the declared method. A run declaring no kind is not judged: an undeclared kind means the question cannot be asked, which is different from the answer being yes. | Test |
 | FR-032-AC-10 | A declared method matching neither a catalog method id nor a catalog class is reported as `unknown-method`, never skipped in silence. | Test |
 | FR-032-AC-12 | The auditor reads the verification catalog from the **same ordered module set** the obligations were derived from. Repeatable `--module` arguments are forwarded individually, in supplied order, to native Quire coverage and the identical array supplies catalog loading; ambient installed modules and module-path settings cannot extend an explicit set. Omitted and single-module selection retain their existing behavior. | Inspection, Test |
@@ -246,7 +318,7 @@ What the store cannot tell, the audit cannot either:
 | FR-032-AC-19 | A binding whose suite's newest recorded run reports `fail` or `error` for a bound symbol yields a `stale-evidence` finding with `cause` `failed-run`. | Test |
 | FR-032-AC-20 | An obligation bound to one suite with no run and another whose newest run failed yields exactly one `stale-evidence` finding, whose suite, symbol and `cause` are those of the first stale suite in bytewise suite-name order. | Test |
 | FR-032-AC-21 | A finding of any kind other than `stale-evidence` serializes with no `cause` key, and `cause` changes no `summary` text, severity, finding order or healthy set. | Test |
-| FR-032-AC-22 | An obligation with no binding and no standing failure keeps the `undischarged` summary `no evidence is bound to <id>`, and a report without a standing failure has no `recordedFailures` key, except with a suite of monitoring sessions that is not in a good state (AC-46). | Test |
+| FR-032-AC-22 | An obligation with no binding and no standing failure keeps the `undischarged` summary `no evidence is bound to <id>`, and a report without a standing failure has no `recordedFailures` key, except with a suite of monitoring sessions that is not in a good state (AC-53). | Test |
 | FR-032-AC-23 | An obligation whose recorded runs all failed yields one `undischarged` finding at medium severity whose summary says it ran and failed and names each standing failure's suite, symbol and run timestamp; it is not healthy, and `--strict` still exits non-zero. | Test |
 | FR-032-AC-24 | A standing failure of a symbol the obligation is not bound to, beside a passing symbol it is bound to, in the same run, in an earlier run of the same suite or in another suite, is listed in `recordedFailures` with its obligation, suite, symbol, outcome and run timestamp, while the findings, the healthy set, the unevaluated checks and the `--strict` exit code are those of the same store without the failure. A failure of a bound symbol in its suite's newest run is listed too and stays the `stale-evidence` finding of AC-19. An open monitoring violation is the exception: it takes its criterion out of the healthy set (AC-44). | Test |
 | FR-032-AC-25 | A failure is no longer listed once a strictly later run of its suite passes its symbol, and is listed again when a run after that fails it. A pass at the same instant, in the same run, of another symbol, in another suite or, when both entries carry a path, at another path leaves it listed. When either entry carries no path, the symbol decides. | Test |
@@ -255,10 +327,26 @@ What the store cannot tell, the audit cannot either:
 | FR-032-AC-28 | `evidence.audit_inputs` serves, for each suite and each symbol that has failed in it, the latest failure per path and trace-id set and the latest pass per path, so the history does not grow with the number of runs; for suites whose runs can all be read, it gives the same `recordedFailures` as every run would. A suite holding an unreadable run serves none, as it serves no newest run (FR-030-AC-29). An audit given no run history applies the rule to the newest runs. | Test |
 | FR-032-AC-29 | A failing entry is joined to an obligation by the rule that binds a passing one: trace id, named test case, or coverage-matrix symbol. An obligation for which FR-030-AC-46 would not count the entry is not named, whether the entry carries the criterion id or a test case its row names. Supplying the run history changes only `recordedFailures` and the summary of an `undischarged` finding. | Test |
 | FR-032-AC-30 | For each registered run adapter, a failing result that carries or is given the criterion id is named by the audit; `cargo-mutants` and `sbom` name none, nor does a failing result whose producer wrote no id and whose symbol no source test carries. | Test |
-| FR-032-AC-31 | When the run history would take the auditor's request over its size limit, `quoin evidence audit` and `quoin matrix` audit without it instead of refusing: they name no recorded failure but the open monitoring violations, which are not part of the history (AC-45), give the findings of an audit without the history, and write a `run-history-left-out` diagnostic. The reason code is also in the JSON, as `recordedFailuresOmitted` of the audit and `recorded_failures_omitted` of the matrix, and the text of both commands says that recorded failures are not listed. Both members and both notes are absent when the request fits, so their absence does not say that every suite was read. | Test |
-| FR-032-AC-44 | A bound obligation with an open monitoring violation yields exactly one `stale-evidence` finding, at high severity with `cause` `failed-run`, that names each open session, and is not healthy, also when the newest session of that suite and every other bound suite passed. Without a binding it yields the `undischarged` finding that names the session. A closed violation yields no `stale-evidence`. Until a session of that suite over a later period passes, it yields `vacuous-evidence` that says so; after that, the findings are those of a store without it. | Test |
-| FR-032-AC-45 | `recordedFailures` lists an open monitoring violation, one item for each session, and no closed one, also when the run history was left out. The text report shows it under `Monitoring sessions` and not under the heading of AC-27, which says that its entries have no effect. | Test |
-| FR-032-AC-46 | With a newest session, by covered period or by timestamp, that observed nothing or is incomplete, a bound obligation yields `vacuous-evidence` whose summary names that session, its outcome and its reasons, and is not healthy. This holds when another suite passes its test, and when no session of that suite ever passed. Without a binding it yields `undischarged` with the same facts. With two suites of sessions, one good state does not make up for the other. A session that is not accepted yields `stale-evidence` with `cause` `missing-run`. A store without a monitoring session, and without a binding that one made, gives the same report as before, byte for byte. | Test |
+| FR-032-AC-31 | When the run history would take the auditor's request over its size limit, `quoin evidence audit` and `quoin matrix` audit without it instead of refusing: they name no recorded failure but the open monitoring violations, which are not part of the history (AC-52), give the findings of an audit without the history, and write a `run-history-left-out` diagnostic. The reason code is also in the JSON, as `recordedFailuresOmitted` of the audit and `recorded_failures_omitted` of the matrix, and the text of both commands says that recorded failures are not listed. Both members and both notes are absent when the request fits, so their absence does not say that every suite was read. | Test |
+| FR-032-AC-35 | An inspection record carries `tests` with `run`, the timestamp of the suite's newest recorded run, `inspected`, the tests of that run that were inspected, and `notInspected`, every other test of that run, each with its symbol, a `reason` and, when one file decides it, a `path`: that file's repository path, or the path as the result recorded it when it matches no file. The reason is `language-not-read`, `file-not-read`, `path-outside-repository`, `no-test-found`, `several-tests`, `end-not-found` or `unplaced-stand-in`, the last with the `line` of the stand-in. A result that is exempt by AC-41 is in neither list. Both lists are sorted. A suite with no recorded run gives no `run` and two empty lists. | Test |
+| FR-032-AC-36 | A Rust, Python, JavaScript or TypeScript test is inspected under each of these names: a Rust test under its module path, with any test attribute (`#[test]`, `#[tokio::test]`, `#[rstest]`, `#[test_case]`), and with a case name after the function; a pytest or unittest function or method, alone or under its module and classes, with a parameter id; a JavaScript or TypeScript title alone or after its file and `describe` titles, whatever quotes it holds, with `each` placeholders or template values, and registered through `skipIf(…).each(…)` or a function that `extend(…)` returned. A title that the source does not show at all is inspected only when the result names its file. | Test |
+| FR-032-AC-37 | The run's tool decides which languages a result can be in: cargo test and nextest Rust; pytest and unittest Python; Jest, Vitest, Mocha, Playwright and Node's own test runner (`node`) JavaScript and TypeScript; CTest, GoogleTest, Unity and CppUTest none, so that their tests are `language-not-read`. One table holds these tools; a name in it is recognized without regard to case, a folder before it, a launcher such as `npx` or `python -m`, or a version after it. For any other tool a test function in each of the four languages can match, except that a result which names no file is `language-not-read` when a file in an unread language could define a test of its name: as a function name, a macro argument or a quoted title. A comment, a text file and a shell script define none. For such a tool a title with parts that only a run knows is no proof unless the result names its file. The class `test` that Node's report gives every test is no title. A result that no test function matches is `no-test-found`. | Test |
+| FR-032-AC-38 | `quoin evidence inspect-mocks` prints how many tests of the suite's newest run it inspected and, when some were not, `NOT INSPECTED` with each test (at most 20 in the text) and its reason; `--json` carries the whole of `tests`. With no recorded run it says so and to record the run first. The exit code stays 0: the audit is the gate. | Test |
+| FR-032-AC-39 | An obligation with a bound test that was not inspected is reported under `unevaluated` as `mocked-confirmation`, with a reason that names the suite, the tests and why; it is not in `healthy`, and `--strict` does not pass. This holds when another bound test of the same obligation was inspected. An obligation of the same suite whose bound tests were all inspected keeps its healthy state. | Test |
+| FR-032-AC-40 | A record without `tests`, written before this member existed, can still be read. Its suite's tests are not evaluated. An inspection speaks only for the run that its `tests.run` names: when the suite's newest run is another one, no test of the suite is evaluated, whether the inspection names it or not. Neither is a test of that same run that the inspection should name and does not. The reason tells the user to run `quoin evidence inspect-mocks` again. | Test |
+| FR-032-AC-41 | A result that is not the result of a test function needs no such statement: one of a run whose tool is exactly a tool that a run adapter for such results claims, and one that carries the `mutation-score` metric. A run whose evidence kind is `Analysis`, `Compile`, `Eval`, `Inspection`, `Manual` or `Static`, or whose tool is a proof tool, such as Kani, exempts a result only when it leads to no test function and, for a kind, no file in an unread language could define its name by the rule of AC-37; any other result is inspected as in every run, and its stand-in is recorded. A kind does not exempt a run whose tool is a test runner in the table of AC-37; `cargo` alone is none, because `cargo clippy` is recorded under it as well. An inspection record of the suite is still required. | Test |
+| FR-032-AC-42 | `evidence.audit_inputs` serves the tests not inspected as `uninspected_tests`, and leaves a suite out of `mock_inspection_suites` when one of its bound or trace-tagged tests was not inspected, so a caller that reads only the older member reports the suite as not evaluated. | Test |
+| FR-032-AC-43 | A stand-in is recorded under the name that the newest run gave each test it is in, whatever form that name has, a nested test function and the one around it included, so a mocked class method, parameterized case or nested title is not reported as clean. One that is in no inspected test is recorded under the name of its test function in the source, followed by its file and line when a result of the run joins that name by the rule of AC-15, so that it accuses no result. And an injection recorded under the name of one result of the newest run is joined to no other result. | Test |
+| FR-032-AC-44 | A file that a result names, in its `path` or as the file in front of a JavaScript or TypeScript title, is matched exactly, case and extension included: it is the repository path, or the path below a folder that holds a package manifest (`Cargo.toml`, `package.json`, `pyproject.toml`, `setup.py`, `setup.cfg`, `pytest.ini`, `tox.ini`), or the path below the `testDir` of a `playwright.config` file, resolved against the folder of that file. That folder itself counts when the config states no `testDir`; a `testDir` that is not one plain string gives no folder. An absolute path below the repository root counts as the path below that root; any other absolute path is `path-outside-repository`. The result can only be a test of the files so found. When none of them was read, it is `language-not-read` for an unread language and `file-not-read` otherwise. The messages of `file-not-read` and `path-outside-repository` give the path as recorded and say to record the results with paths relative to the repository or to the package folder. When one of the files was read and a folder that is not read, such as `spec` or `vendor`, holds the same path below a package folder, the result is `several-tests`. Looking for that path enters neither `node_modules` nor build output. | Test |
+| FR-032-AC-45 | Every module, class and `describe` title that a result names is one that encloses the test function, in the same order and next to it; for a Rust test the package name counts as well, a target name counts as the name of an integration target only while `tests/` of the package holds no target file of that name, and a file has the modules of its own path and those that a `mod` declaration, a `#[path]` attribute or an `include!` of a repository file gives it. A result that names fewer of them still fits. | Test |
+| FR-032-AC-46 | When several test functions fit a result, it is inspected when none of them holds a stand-in, and `several-tests` when one does; no stand-in is recorded under its name. A title that the source shows in full is preferred to one with parts that only a run knows. | Test |
+| FR-032-AC-47 | A test function whose end cannot be determined is `end-not-found`, and so is a JavaScript or TypeScript test whose title is a string and whose call passes no function literal. The body of a Rust test starts after its parameter list, and a Python test starts at its first decorator. Brackets and quotes in comments, in JavaScript regular expressions, template strings and JSX text, and in every form of Python and Rust string do not end a test. | Test |
+| FR-032-AC-48 | A Rust documentation example recorded as `<path> - <item> (line <n>)`, with or without ` - compile`, ` - compile fail` or ` - should panic` after it, is inspected in the example that opens on that line, with the path matched as in AC-44. It is `no-test-found` when no example opens there. | Test |
+| FR-032-AC-49 | The work to match a run grows with the number of its results plus the number of test functions, not with their product: a result is compared only with test functions that share its name or a word of its title, and with those of the file it names whose title the source does not show. | Test |
+| FR-032-AC-50 | No stand-in is lost. Every stand-in that the search finds in a file that is read is recorded for the test functions around it, as in AC-43. It is placed only when a result of the run leads to at least one of those functions, whatever the outcome of that result and whether or not it is inspected; a result that several test functions fit leads to each of them. A function that looks like a test and has no result, such as a pytest fixture `test_press`, a test that a filter left out or the test around a `t.test(…)` that Node reports alone, places nothing. When a stand-in is not placed, each result of the run that leads to a test or documentation example of that file and would otherwise be inspected is `unplaced-stand-in`, with the file and the line of the first such stand-in. A stand-in of its own is recorded for it as well, but does not answer for the other one. The definition of a stand-in type or function alone is no use of it, and neither is its name in a comment or a string outside every test function that a result leads to. | Test |
+| FR-032-AC-51 | A bound obligation with an open monitoring violation yields exactly one `stale-evidence` finding, at high severity with `cause` `failed-run`, that names each open session, and is not healthy, also when the newest session of that suite and every other bound suite passed. Without a binding it yields the `undischarged` finding that names the session. A closed violation yields no `stale-evidence`. Until a session of that suite over a later period passes, it yields `vacuous-evidence` that says so; after that, the findings are those of a store without it. | Test |
+| FR-032-AC-52 | `recordedFailures` lists an open monitoring violation, one item for each session, and no closed one, also when the run history was left out. The text report shows it under `Monitoring sessions` and not under the heading of AC-27, which says that its entries have no effect. | Test |
+| FR-032-AC-53 | With a newest session, by covered period or by timestamp, that observed nothing or is incomplete, a bound obligation yields `vacuous-evidence` whose summary names that session, its outcome and its reasons, and is not healthy. This holds when another suite passes its test, and when no session of that suite ever passed. Without a binding it yields `undischarged` with the same facts. With two suites of sessions, one good state does not make up for the other. A session that is not accepted yields `stale-evidence` with `cause` `missing-run`. A store without a monitoring session, and without a binding that one made, gives the same report as before, byte for byte. | Test |
 
 ## Dependencies
 
@@ -269,8 +357,23 @@ What the store cannot tell, the audit cannot either:
 > recorded is not superseded by a later pass and keeps its criterion out of the
 > healthy set until a signed record closes it and a later period passes. Every
 > suite of sessions of a criterion has to be in a good state, which is the
-> exception AC-1, AC-4, AC-8, AC-22, AC-24 and AC-31 name. AC-44..46 are new. Nothing changes
+> exception AC-1, AC-4, AC-8, AC-22, AC-24 and AC-31 name. AC-51..53 are new. Nothing changes
 > for any other run.
+>
+> **CR note (PLAT-2526, 2026-12-22):** `inspect-mocks` read every Rust, Python and
+> TypeScript file of the repository and never checked that it had read the tests
+> of the named suite. A C suite gave `injections: 0`, and its rows were healthy.
+> AC-35..50 make the record say which tests were inspected. "A file in an unread
+> language holds the test" is not enough: a CTest name stands only in the build
+> file. "The inspector found a test function of this name" is not enough either:
+> a C test is then healthy when a Python binding or a web test has the same name,
+> and a test without a mock is reported for the mock of its namesake in another
+> class. So the tool decides the languages, a named file binds, every class and
+> title in the name must match, a tie is no answer, and a stand-in that is in no
+> test of the run leaves its whole file without an answer: the source alone
+> cannot say that a function named like a test is one. Existing inspection
+> records carry no statement, so their suites are not evaluated until
+> `quoin evidence inspect-mocks` runs again. C and C++ inspection is not built.
 >
 > **CR note (PLAT-2512, 2026-12-22):** The audit said "no evidence is bound" both
 > for a criterion that never ran and for one that ran and failed, and said

@@ -46,7 +46,7 @@ pub fn audit_runs<S: EvidenceSource + ?Sized>(
             continue;
         }
         // A violation of a monitoring session is not ended by a later pass, and
-        // the audit is told about it with the sessions (FR-032-AC-45).
+        // the audit is told about it with the sessions (FR-032-AC-52).
         let mut history = failure_history(&runs);
         history.retain(|run| !is_session_run(run));
         found.failure_history.extend(history);

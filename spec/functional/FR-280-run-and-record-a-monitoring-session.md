@@ -436,6 +436,12 @@ close it, and neither does time.
   its suite, timestamp, outcome and reasons. For a binding that does not count it
   SHALL name the suite, the timestamp of its newest session and the criteria that
   its sessions name, or say that the suite holds no session.
+- A session is no result of a test function, so an inspection for mocks
+  ([FR-032](./FR-032-evidence-auditor.md)) has no test of it to read. The audit SHALL
+  ask for one inspection record of a suite of sessions, and a later session SHALL
+  NOT outdate it. Without a record the check `mocked-confirmation` is not
+  evaluated, and the criterion is not `healthy`. A session SHALL NOT answer for a test that was not
+  inspected in another suite of the criterion.
 - A criterion without a binding keeps its `undischarged` finding, which SHALL
   name the same sessions. A session that is not a `pass` never binds, in the
   matrix neither.
@@ -525,6 +531,7 @@ so:
 | FR-280-AC-28 | The run of a session has `schemaVersion` 2, and that of an ordinary run stays 1. A session with 1 and an ordinary run with 2 are refused by every reader. The run reader of Quoin 0.53, whose check accepts only 1, refuses it. | Test |
 | FR-280-AC-29 | A criterion that is bound to a suite whose sessions name only another criterion is not `healthy`, although every session of the suite passed. The audit gives `stale-evidence` with `cause` `missing-run`, and the finding names the suite, its newest session and the criterion that the sessions name. The matrix shows `stale`, and the in-toto export has the criterion in `failedTests`. This holds beside another suite that passes for the criterion, and after a person removed the session files about one of two criteria of a suite and left its binding. Without that binding, and for the criterion that the sessions name, nothing changes. A binding that a session made gives the same finding after the removal of all session files of its suite, also beside a later ordinary run of that suite that passes for the criterion; recording that run leaves the binding in place. | Test |
 | FR-280-AC-30 | A session that names a criterion which no requirement states stops the audit and the matrix, also when it is a `pass`, and the message names the suite, the timestamp and the id. | Test |
+| FR-280-AC-31 | A criterion that only a suite of sessions with a `pass` is bound to has the check `mocked-confirmation` under `unevaluated`, and is not `healthy`, until `quoin evidence inspect-mocks` has a record of the suite. The record names no test, also when a source file uses a stand-in. A later `pass` of the suite leaves the criterion `healthy` without a new inspection. With a test of another suite of the criterion that was not inspected, the check is unevaluated for that suite alone, and the criterion is not `healthy`. | Test |
 
 ## Dependencies
 

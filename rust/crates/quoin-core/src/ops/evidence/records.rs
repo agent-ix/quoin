@@ -19,7 +19,7 @@ use quoin_evidence::assurance_records::{
     write_experiment_record, write_operational_evidence_record,
 };
 use quoin_evidence::customer_artifact::write_customer_artifact;
-use quoin_evidence::mock_inspection::inspect_mock_injections;
+use quoin_evidence::mock_inspection::{MockInspection, inspect_mocks as inspect_suite};
 use quoin_evidence::monitoring::{
     Contracts, SESSION_ADAPTER, SessionKey, read_result, session_tool,
 };
@@ -626,7 +626,8 @@ pub fn trust_decision(
 ///
 /// An empty completed inspection is recorded too. That is how audit tells
 /// "looked and found no relevant injections" from "nobody looked"
-/// (agent-ix/quoin#204).
+/// (agent-ix/quoin#204). The record names the tests it answers for, so a suite
+/// the inspection cannot read is not one it found clean.
 ///
 /// # Errors
 ///
@@ -653,7 +654,8 @@ pub fn inspect_mocks(
     let root = host.store_root(Path::new(&request.repo));
     let payload = host.with_store(Path::new(&request.repo), &mut |source| {
         let suite = SuiteId::new(&request.suite);
-        let injections = inspect_mock_injections(source, &suite).map_err(|e| map_error(&e, op))?;
+        let MockInspection { injections, tests } =
+            inspect_suite(source, &suite).map_err(|e| map_error(&e, op))?;
         let path = if request.dry_run {
             None
         } else {
@@ -666,13 +668,18 @@ pub fn inspect_mocks(
                         tool: request.tool.clone(),
                         timestamp: request.timestamp.clone(),
                         injections: injections.clone(),
+                        tests: Some(tests.clone()),
                     },
                 )
                 .map_err(|e| map_error(&e, op))
                 .map(|written| absolute(&root, written))?,
             )
         };
-        value(&InspectMocksPayload { path, injections })
+        value(&InspectMocksPayload {
+            path,
+            injections,
+            tests,
+        })
     })?;
     Ok(Response::ok(payload))
 }

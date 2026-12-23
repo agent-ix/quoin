@@ -63,6 +63,7 @@ impl Specs {
             bindings,
             injections: Some(Vec::new()),
             mock_inspection_suites: Some(suites.into_iter().collect()),
+            uninspected_tests: Vec::new(),
             host,
         })
         .unwrap()
