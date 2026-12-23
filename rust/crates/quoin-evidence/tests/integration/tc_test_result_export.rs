@@ -16,7 +16,9 @@ use ix_trace_rs::trace;
 use quoin_evidence::export::test_result::{
     ExportError, ExportScope, TestResult, TestResultPredicate, TestResultStatement, build_statement,
 };
-use quoin_evidence::monitoring::{Fault, MonitoringReport, SessionFault};
+use quoin_evidence::monitoring::{
+    Claim, ClaimReport, Fault, Moment, MonitoringReport, SeriesReport, SessionFault, Stretch,
+};
 use quoin_evidence::origin::SourceState;
 use quoin_evidence::types::{Binding, Outcome, RunEntry, RunRecord, SymbolOrigin};
 use quoin_evidence::{ObligationId, SuiteId, SymbolId};
@@ -656,9 +658,68 @@ fn tc_1555_061_a_session_takes_a_pass_away_and_gives_none() {
         (Fault::NotAPass, [0, 1, 0]),
         (Fault::NoLaterPass, [0, 1, 0]),
         (Fault::Ahead, [0, 1, 0]),
+        (Fault::BehindHole, [0, 1, 0]),
+        (Fault::RuleNotStated, [0, 1, 0]),
+        (Fault::OtherSubject, [0, 0, 1]),
     ] {
         let state = sessions("FR-9-AC-1", fault);
         assert_eq!(lists(&runs, &state), expected, "{fault:?}");
         assert_eq!(lists(&[], &state), [0, 0, 1], "{fault:?}");
+    }
+}
+
+/// What the sessions of a suite in a good state say of what happened before.
+fn series(obligation: &str, lost: &[&str], pauses: Vec<Stretch>) -> MonitoringReport {
+    MonitoringReport {
+        series: vec![SeriesReport {
+            obligation: obligation.to_owned(),
+            suite: "WARD".to_owned(),
+            source: None,
+            authority: None,
+            identity: None,
+            rules: Vec::new(),
+            first_event: None,
+            since: None,
+            holes: Vec::new(),
+            pauses,
+            rule_changes: Vec::new(),
+            lost: lost.iter().map(|&text| text.to_owned()).collect(),
+            claim: ClaimReport {
+                claim: Claim::NotComplete,
+                lacks: Vec::new(),
+            },
+        }],
+        ..MonitoringReport::default()
+    }
+}
+
+/// A statement names no period, so a loss before counts. A pause is none.
+#[trace("FR-185-AC-17")]
+#[test]
+fn tc_2610_030_a_loss_before_warns_and_a_pause_does_not() {
+    let (bindings, runs) = passing_pair();
+    let full = required(&["FR-9-AC-1"]);
+    let source = source_of(&bindings);
+    let at = |text: &str| Moment::parse(text).unwrap();
+    let pause = Stretch {
+        from: at("2026-03-02T09:00:00Z"),
+        to: at("2026-03-02T10:00:00Z"),
+    };
+    for (monitoring, passed, warned) in [
+        (series("FR-9-AC-1", &["events 10 to 499"], vec![]), 0, 1),
+        (series("FR-9-AC-2", &["events 10 to 499"], vec![]), 1, 0),
+        (series("FR-9-AC-1", &[], vec![pause]), 1, 0),
+    ] {
+        let scope = ExportScope {
+            source_revision: REVISION,
+            required: &full,
+            source: &source,
+            monitoring: Some(&monitoring),
+        };
+        let statement = build_statement(subject(), &bindings, &runs, scope).unwrap();
+        let predicate = statement.predicate;
+        let found = (predicate.passed_tests.len(), predicate.warned_tests.len());
+        assert_eq!(found, (passed, warned), "{monitoring:?}");
+        assert_eq!(predicate.failed_tests.len(), 0);
     }
 }

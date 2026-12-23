@@ -15,8 +15,9 @@ mod document;
 mod event;
 mod moment;
 mod report;
+mod series;
+mod series_report;
 mod session;
-mod state;
 mod stored;
 mod subject;
 mod taken;
@@ -35,11 +36,15 @@ pub use report::{
     MonitoringReport, MonitoringStop, SessionFault, SessionReport, ViolationReport,
     ViolationStanding, coverage_words, judge_sessions, outcome_words,
 };
+pub use series::{
+    Claim, Fault, Hole, HoleKind, Lack, NoPeriod, PeriodClaim, RuleChange, RuleVersion, Series,
+    Standing, Stretch, Subject, collectable, lost, period_claim, series,
+};
+pub use series_report::{ClaimReport, RuleSince, SeriesReport};
 pub use session::{
     DifferingKind, End, Findings, Judgement, Limit, LimitNote, Limits, Line, Plan, Refused,
     Session, Step, Window,
 };
-pub use state::{Fault, Standing, SuiteState, collectable, suite_state};
 pub use stored::{
     OrphanDocument, SESSION_ADAPTER, SessionKey, StoredSession, StoredSessions,
     is_bound_by_session, is_session_run, is_support, session_run, session_run_with_events,

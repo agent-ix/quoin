@@ -228,11 +228,27 @@ pub struct MatrixOutput {
     /// its findings name no recorded failure (FR-032-AC-31); absent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recorded_failures_omitted: Option<String>,
+    /// What the monitoring sessions of a criterion lost, also when a later session
+    /// brought the suite into a good state. Omitted when nothing was lost.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub monitoring_lost: Vec<MonitoringLost>,
     /// How many criteria state no software safety class (FR-160). Present
     /// exactly when the audit ran under a class policy, which is also when each
     /// criterion carries its class column; absent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unclassified: Option<usize>,
+}
+
+/// What the monitoring sessions of one criterion lost in one suite (FR-280).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MonitoringLost {
+    /// The criterion.
+    pub obligation: String,
+    /// The suite.
+    pub suite: String,
+    /// What was lost, in the words of the audit.
+    pub lost: Vec<String>,
 }
 
 /// One requirement's criteria.
@@ -561,7 +577,7 @@ pub fn bucket(kind: &str) -> u8 {
     clippy::too_many_lines,
     reason = "one pure projection joins the audit and evidence fields with the optional design axis"
 )]
-#[implements("FR-165-AC-22")]
+#[implements("FR-165-AC-22", "FR-115-AC-33")]
 pub fn build(input: &MatrixInput) -> Result<MatrixOutput, MatrixRefusal> {
     let healthy: BTreeSet<&str> = input.audit.healthy.iter().map(String::as_str).collect();
     if let Some(obligation) = input
@@ -736,11 +752,14 @@ pub fn build(input: &MatrixInput) -> Result<MatrixOutput, MatrixRefusal> {
         .collect();
     let omitted = input.audit.other.get("recordedFailuresOmitted");
     let omitted = omitted.and_then(serde_json::Value::as_str);
+    let lost = input.audit.other.get("monitoringLost");
+    let lost = lost.and_then(|lost| serde_json::from_value(lost.clone()).ok());
     Ok(MatrixOutput {
         requirements,
         parented_target_groups: input.parented_target_groups.clone(),
         reason,
         recorded_failures_omitted: omitted.map(str::to_owned),
+        monitoring_lost: lost.unwrap_or_default(),
         unclassified,
     })
 }

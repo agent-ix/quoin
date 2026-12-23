@@ -1393,3 +1393,24 @@ fn the_runs_sent_to_the_matrix_are_bounded_and_read_the_same_identity() {
         detail_runs(reduced.as_array().unwrap(), &["unit"]),
     );
 }
+
+/// What was lost is named beside the table and changes no status.
+#[trace("FR-115-AC-33")]
+#[test]
+fn tc_2610_040_what_the_monitoring_lost_is_named_below_the_table() {
+    let id = "FR-001-AC-1";
+    let bindings = [binding(id, "WARD")];
+    let mut audited = audit(&[], &[id], &[]);
+    let without = build(&input(&[id], &bindings, &audited)).unwrap();
+    audited["monitoringLost"] =
+        json!([{ "obligation": id, "suite": "WARD", "lost": ["events 10 to 499"] }]);
+    let with = build(&input(&[id], &bindings, &audited)).unwrap();
+    assert_eq!(statuses(&with), [(id.to_owned(), EvidenceStatus::Bound)]);
+    assert_eq!(statuses(&with), statuses(&without));
+    let plain = serde_json::to_value(&without).unwrap();
+    assert_eq!(plain.get("monitoring_lost"), None);
+    let text = render_markdown(&with, &[]);
+    let lines = "\nMonitoring lost events:\n\n- FR-001-AC-1 WARD: events 10 to 499\n";
+    assert!(text.ends_with(lines), "{text}");
+    assert_eq!(text.replace(lines, ""), render_markdown(&without, &[]));
+}

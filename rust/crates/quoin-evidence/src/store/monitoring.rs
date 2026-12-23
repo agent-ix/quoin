@@ -391,7 +391,7 @@ pub(super) fn refuse_session_suite<S: EvidenceSource + ?Sized>(
     }
 }
 
-/// What every session of one suite has in common.
+/// What every session of one suite has in common. The version of the rule may change.
 #[derive(Debug, Clone, Copy)]
 pub struct SuiteSubject<'a> {
     /// The source.
@@ -400,8 +400,6 @@ pub struct SuiteSubject<'a> {
     pub authority: &'a str,
     /// The identity of the rule.
     pub identity: &'a str,
-    /// The clause.
-    pub clause: &'a str,
     /// The criterion.
     pub criterion: &'a str,
 }
@@ -412,7 +410,6 @@ impl<'a> SuiteSubject<'a> {
             source: &result.source,
             authority: &result.rule.authority,
             identity: &result.rule.identity,
-            clause: &result.rule.clause,
             criterion,
         }
     }
@@ -432,27 +429,24 @@ impl<'a> SuiteSubject<'a> {
                 Some("source")
             } else if stored.authority != self.authority || stored.identity != self.identity {
                 Some("rule")
-            } else if stored.clause != self.clause {
-                Some("clause")
             } else {
                 None
             };
         }
-        // Without its document, the entry still names the source and clause.
-        let symbol = session_symbol(self.source, self.clause);
-        session
-            .symbol
-            .as_deref()
-            .map(|stored| stored.split_once('@').map_or(stored, |(name, _)| name))
-            .filter(|stored| *stored != symbol)
-            .map(|_| "source or clause")
+        // Without its document, the entry still names the source.
+        let own = session_symbol(self.source, "");
+        let symbol = session.symbol.as_deref();
+        symbol
+            .filter(|stored| !stored.starts_with(&own))
+            .map(|_| "source")
     }
 }
 
 /// Refuse a suite that a session about `subject` may not be recorded in: one
 /// with a run that cannot be read, with a run or scan that is no session, or
 /// with a session about something else. Every run is checked, not only the
-/// newest.
+/// newest. Another version of the rule is no reason to refuse: a violation that a
+/// monitor finds under it has to be stored.
 ///
 /// A session whose document is missing or damaged is no reason to refuse,
 /// because the monitoring has to go on.
@@ -461,7 +455,7 @@ impl<'a> SuiteSubject<'a> {
 ///
 /// [`EvidenceError::MonitoringSession`] naming the file, or
 /// [`EvidenceError::StoreIo`].
-#[implements("FR-280-AC-13", "FR-280-AC-27")]
+#[implements("FR-280-AC-13", "FR-280-AC-27", "FR-280-AC-55")]
 pub fn check_session_suite<S: EvidenceSource + ?Sized>(
     source: &S,
     suite: &SuiteId,
@@ -546,6 +540,8 @@ pub fn write_session<S: EvidenceSource + ?Sized>(
     "FR-280-AC-28",
     "FR-280-AC-43",
     "FR-280-AC-44",
+    "FR-280-AC-47",
+    "FR-280-AC-56",
     "FR-030-AC-52"
 )]
 pub fn write_session_with_events<S: EvidenceSource + ?Sized>(
@@ -591,7 +587,15 @@ pub fn write_session_with_events<S: EvidenceSource + ?Sized>(
             FileText::Read(_) | FileText::Unreadable => return Err(taken(path)),
         }
     }
-    let bindings = read_bindings(source)?.bindings;
+    let mut bindings = read_bindings(source)?.bindings;
+    // The suite holds nothing but sessions, so the symbol of a clause that was replaced
+    // goes.
+    let is_own = |binding: &&mut Binding| {
+        binding.obligation.as_str() == key.criterion && binding.suite == key.suite
+    };
+    for binding in bindings.iter_mut().filter(is_own) {
+        binding.symbols.clear();
+    }
     let is_new_document = source.publish(&document_path, &document)?;
     let mut is_new_run = false;
     let mut is_newly_bound = false;

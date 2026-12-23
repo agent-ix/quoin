@@ -338,7 +338,7 @@ fn tc_2613_010_a_pass_without_a_watched_event_is_a_skip_and_binds_nothing() {
         assert_eq!(bindings.len(), usize::from(is_support), "{name}");
         let [session] = read_sessions(&store).unwrap().sessions.try_into().unwrap();
         assert_eq!(session.error, None, "{name}");
-        assert_eq!(session.standing(false).pass, is_support, "{name}");
+        assert_eq!(session.standing(false).supports, is_support, "{name}");
     }
 }
 

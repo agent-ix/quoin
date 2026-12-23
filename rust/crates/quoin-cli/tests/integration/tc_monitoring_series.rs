@@ -45,7 +45,6 @@ fn tc_2566_001_a_killed_session_that_saw_a_violation_is_not_healthy_after_two_cl
 }
 
 #[trace("FR-280-AC-53")]
-#[ignore = "PLAT-2567"]
 #[test]
 fn tc_2567_001_a_change_of_the_rule_that_nobody_states_is_not_healthy() {
     let ward = Ward::new();
@@ -60,7 +59,6 @@ fn tc_2567_001_a_change_of_the_rule_that_nobody_states_is_not_healthy() {
 
 /// The numbers follow on in the control, and in nothing else does it differ.
 #[trace("FR-280-AC-51")]
-#[ignore = "PLAT-2610"]
 #[test]
 fn tc_2610_001_a_hole_between_two_sessions_is_not_healthy() {
     let ward = Ward::new();
@@ -83,7 +81,6 @@ fn tc_2610_001_a_hole_between_two_sessions_is_not_healthy() {
 /// The words are those that a reader of a healthy criterion needs: something was
 /// lost before, and where.
 #[trace("FR-280-AC-51", "FR-280-AC-64")]
-#[ignore = "PLAT-2610"]
 #[test]
 fn tc_2610_002_the_audit_names_a_healed_hole_in_text_and_json() {
     let ward = Ward::new();
@@ -103,6 +100,34 @@ fn tc_2610_002_the_audit_names_a_healed_hole_in_text_and_json() {
     assert!(!first.contains("nothing to report"), "{first}");
     assert!(first.contains("lost"), "{first}");
     assert!(text.contains("events 10 to 499"), "{text}");
+}
+
+/// The state now is one thing, and what was lost before is another.
+#[trace("FR-115-AC-33", "FR-280-AC-64")]
+#[test]
+fn tc_2610_003_the_matrix_names_a_healed_hole_and_no_pause() {
+    let ward = Ward::new();
+    ward.watch(Stream::new(1, 3, 0), &[]);
+    ward.watch(Stream::new(500, 1, 30), &[]);
+    ward.watch(Stream::new(503, 1, 35), &[]);
+    let (text, json) = ward.matrix();
+    let lost = &json["monitoring_lost"];
+    assert_eq!(lost.as_array().map(Vec::len), Some(1), "{json}");
+    let words = lost[0]["lost"][0].as_str().unwrap();
+    assert!(words.contains("events 10 to 499"), "{lost}");
+    assert!(text.contains(words), "{text}");
+    assert!(json.to_string().contains(r#""evidence_status":"bound""#));
+
+    let paused = Ward::new();
+    paused.watch(Stream::new(1, 3, 0), &[]);
+    paused.watch(Stream::new(10, 1, 30), &[]);
+    let (text, json) = paused.matrix();
+    assert_eq!(json.get("monitoring_lost"), None);
+    assert!(!text.contains("lost"), "{text}");
+    let text = paused.text();
+    let first = text.lines().next().unwrap();
+    assert!(first.contains("nothing to report"), "{first}");
+    assert!(first.contains("paused without losing an event"), "{first}");
 }
 
 #[trace("FR-280-AC-49")]

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! The state of the suites of sessions of a criterion, over every short history,
-//! held against the rule stated a second time.
+//! The state of a suite of sessions, over every short history, held against the rule
+//! stated a second time. The sessions here follow each other under one rule.
 
 #![allow(
     clippy::panic,
@@ -15,8 +15,9 @@
 use std::collections::BTreeSet;
 
 use ix_trace_rs::trace;
-use quoin_evidence::monitoring::{Fault, Standing, collectable, suite_state};
+use quoin_evidence::monitoring::{Fault, Moment, Period, Standing, collectable, series};
 use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 
 const HOUR: i64 = 3_600;
 const DAY: i64 = 24 * HOUR;
@@ -41,6 +42,11 @@ enum Kind {
     Violation,
 }
 
+fn at(seconds: i64) -> Moment {
+    let time = OffsetDateTime::from_unix_timestamp(seconds).unwrap();
+    Moment::parse(&time.format(&Rfc3339).unwrap()).unwrap()
+}
+
 impl Seen {
     fn new(outcome: Kind, recorded: i64, period: (i64, i64)) -> Self {
         Self {
@@ -54,15 +60,18 @@ impl Seen {
     }
 
     fn standing(&self) -> Standing {
-        let at = |seconds| OffsetDateTime::from_unix_timestamp(seconds).unwrap();
         Standing {
             recorded: Some(at(self.recorded)),
-            period: self.period.map(|(start, end)| (at(start), at(end))),
+            period: self.period.map(|(start, end)| Period {
+                start: at(start),
+                end: at(end),
+            }),
             accepted: self.is_accepted,
-            pass: self.is_accepted && self.outcome == Kind::Pass,
+            supports: self.is_accepted && self.outcome == Kind::Pass,
             violation: self.outcome == Kind::Violation,
             document_missing: !self.has_document,
             closed: self.is_closed,
+            ..Standing::default()
         }
     }
 
@@ -127,19 +136,13 @@ impl Suite {
     }
 }
 
-fn may_be_healthy(suites: &[Suite; 2]) -> bool {
-    suites.iter().all(Suite::is_good)
-}
-
 fn standings(suite: &Suite) -> Vec<Standing> {
     suite.sessions.iter().map(Seen::standing).collect()
 }
 
 /// What the code under test says.
-fn is_healthy(suites: &[Suite; 2]) -> bool {
-    suites
-        .iter()
-        .all(|suite| suite_state(&standings(suite)).faults.is_empty())
+fn is_healthy(suite: &Suite) -> bool {
+    series(&standings(suite)).faults.is_empty()
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -168,7 +171,6 @@ enum Step {
     RemoveDocument,
     /// One attestation lists every violation that is open.
     Close,
-    Collect,
 }
 
 fn steps() -> Vec<Step> {
@@ -177,7 +179,6 @@ fn steps() -> Vec<Step> {
         Step::DamageDocument,
         Step::RemoveDocument,
         Step::Close,
-        Step::Collect,
     ];
     for kind in [Kind::Pass, Kind::Neither, Kind::Violation] {
         for reach in [Reach::Later, Reach::Same, Reach::Earlier] {
@@ -189,18 +190,12 @@ fn steps() -> Vec<Step> {
     steps
 }
 
-/// The suites after `step` in one of them, as the store would hold them.
-/// `None` when the step has nothing to act on.
-fn after(suites: &[Suite; 2], index: usize, step: Step, day: i64) -> Option<[Suite; 2]> {
-    let mut suites = suites.clone();
-    // The two suites cover the same periods, so either can reach further.
-    let furthest = suites
-        .iter()
-        .flat_map(|suite| &suite.sessions)
-        .filter_map(|session| session.period)
-        .map(|(_, end)| end)
-        .max();
-    let suite = &mut suites[index];
+/// The suite after `step`, as the store would hold it. `None` when the step has
+/// nothing to act on.
+fn after(suite: &Suite, step: Step, day: i64) -> Option<Suite> {
+    let mut suite = suite.clone();
+    let periods = suite.sessions.iter().filter_map(|session| session.period);
+    let furthest = periods.map(|(_, end)| end).max();
     match step {
         Step::Session(kind, reach, clock) => {
             let end = match (reach, furthest) {
@@ -244,53 +239,34 @@ fn after(suites: &[Suite; 2], index: usize, step: Step, day: i64) -> Option<[Sui
             }
             closes.then_some(())?;
         }
-        Step::Collect => {
-            let removed = collectable(&standings(suite));
-            let kept: Vec<Seen> = suite
-                .sessions
-                .iter()
-                .enumerate()
-                .filter(|(index, _)| !removed.contains(index))
-                .map(|(_, session)| *session)
-                .collect();
-            if kept.len() == suite.sessions.len() {
-                return None;
-            }
-            suite.sessions = kept;
-        }
     }
-    Some(suites)
+    Some(suite)
 }
 
 /// Every history of up to four steps. A state that two histories lead to is
 /// looked at once, because the function sees nothing but the state.
-#[trace("FR-280-AC-25", "FR-280-AC-22")]
+#[trace("FR-280-AC-25")]
 #[test]
 fn tc_1555_040_every_short_history_gives_the_state_that_the_rule_gives() {
     let steps = steps();
-    let mut reached = BTreeSet::from([[Suite::default(), Suite::default()]]);
+    let mut reached = BTreeSet::from([Suite::default()]);
     let (mut healthy, mut unhealthy) = (0_u32, 0_u32);
     for day in 1..=4 {
         let mut next = BTreeSet::new();
         for before in &reached {
-            for index in 0..2 {
-                for step in &steps {
-                    let Some(suites) = after(before, index, *step, day) else {
-                        continue;
-                    };
-                    let expected = may_be_healthy(&suites);
-                    assert_eq!(is_healthy(&suites), expected, "{step:?} on {before:?}");
-                    if matches!(step, Step::Collect) {
-                        assert_eq!(expected, may_be_healthy(before), "gc on {before:?}");
-                    }
-                    if expected {
-                        healthy += 1;
-                    } else {
-                        unhealthy += 1;
-                    }
-                    if day < 4 {
-                        next.insert(suites);
-                    }
+            for step in &steps {
+                let Some(suite) = after(before, *step, day) else {
+                    continue;
+                };
+                let expected = suite.is_good();
+                assert_eq!(is_healthy(&suite), expected, "{step:?} on {before:?}");
+                if expected {
+                    healthy += 1;
+                } else {
+                    unhealthy += 1;
+                }
+                if day < 4 {
+                    next.insert(suite);
                 }
             }
         }
@@ -303,7 +279,7 @@ fn tc_1555_040_every_short_history_gives_the_state_that_the_rule_gives() {
 fn faults(suites: &[Suite]) -> Vec<Vec<(usize, Fault)>> {
     suites
         .iter()
-        .map(|suite| suite_state(&standings(suite)).faults.into_iter().collect())
+        .map(|suite| series(&standings(suite)).faults.into_iter().collect())
         .collect()
 }
 
@@ -414,9 +390,8 @@ fn tc_1555_043_a_violation_is_open_until_closed_and_then_needs_a_later_pass() {
 
 #[trace("FR-280-AC-22")]
 #[test]
-fn tc_1555_045_collection_keeps_what_decides_the_state() {
+fn tc_1555_045_no_session_may_be_deleted() {
     use Kind::{Neither, Pass, Violation};
-    let removed = |all: &[Seen]| collectable(&standings(&suite(all)));
     let all = [
         over(Pass, 1, 1),
         over(Violation, 2, 2),
@@ -424,8 +399,6 @@ fn tc_1555_045_collection_keeps_what_decides_the_state() {
         over(Neither, 3, 4),
         over(Pass, 4, 5),
     ];
-    assert_eq!(removed(&all), BTreeSet::from([0, 3]));
-    let mut damaged = all;
-    damaged[0].is_accepted = false;
-    assert_eq!(removed(&damaged), BTreeSet::new());
+    let removed = collectable(&standings(&suite(&all)));
+    assert_eq!(removed, BTreeSet::new());
 }

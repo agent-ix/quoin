@@ -161,6 +161,13 @@ impl Ward {
         String::from_utf8(self.read(&["evidence", "audit"]).stdout).unwrap()
     }
 
+    /// The matrix, as text and as JSON.
+    pub(crate) fn matrix(&self) -> (String, Value) {
+        let text = String::from_utf8(self.read(&["matrix"]).stdout).unwrap();
+        let json = self.read(&["matrix", "--json"]).stdout;
+        (text, serde_json::from_slice(&json).unwrap())
+    }
+
     /// The criterion is healthy, and nothing is found.
     #[track_caller]
     pub(crate) fn assert_healthy(&self) -> Value {

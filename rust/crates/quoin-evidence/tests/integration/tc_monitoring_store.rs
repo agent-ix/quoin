@@ -17,8 +17,8 @@ use ix_trace_rs::trace;
 use quoin_evidence::error::EvidenceError;
 use quoin_evidence::ids::SuiteId;
 use quoin_evidence::monitoring::{
-    Closing, Fault, Introduced, MonitoringReport, MonitoringStop, SessionFault, SessionKey,
-    SessionReport, SessionResult, StoredSessions, ViolationStanding, judge_sessions,
+    Closing, Fault, Introduced, MonitoringReport, MonitoringStop, SessionEvents, SessionFault,
+    SessionKey, SessionReport, SessionResult, StoredSessions, ViolationStanding, judge_sessions,
     listed_sessions,
 };
 use quoin_evidence::observation::Tool;
@@ -225,11 +225,10 @@ fn tc_1555_052_a_suite_holds_the_sessions_of_one_subject_and_nothing_else() {
         "{refusal}"
     );
 
-    let changes: [(&str, Change<SessionResult>); 4] = [
+    let changes: [(&str, Change<SessionResult>); 3] = [
         ("source", |result| result.source = "lab-records".to_owned()),
         ("rule", |result| result.rule.authority = "acme".to_owned()),
         ("rule", |result| result.rule.identity = "orders".to_owned()),
-        ("clause", |result| result.rule.clause = "Other".to_owned()),
     ];
     for (what, change) in changes {
         let mut result = document("pass", (2, 3));
@@ -352,7 +351,9 @@ fn tc_1555_053_a_damaged_session_never_looks_better_than_a_sound_one() {
             } else {
                 Fault::NotAccepted
             };
-            let found = faults(&report);
+            let mut found = faults(&report);
+            // What a session cannot say any more, the later pass may have lost.
+            found.retain(|found| *found != fault(WARD, 5, Fault::BehindHole));
             assert_eq!(found, [fault(WARD, 2, reason)], "{damage} of {name}");
             let shown = report
                 .sessions
@@ -404,7 +405,7 @@ fn tc_1555_055_the_report_shows_the_newest_sessions_in_words() {
     assert_eq!(
         lines(&[(WARD, "pass", (1, 5), 5), (WARD, "incomplete", (3, 3), 6)]),
         [
-            at(5) + "held in every window, covered until 2026-03-05T00:00:00Z",
+            at(5) + "held in every window of this session, covered until 2026-03-05T00:00:00Z",
             at(6) + "incomplete: sequence_gap, no covered period",
         ]
     );
@@ -412,7 +413,7 @@ fn tc_1555_055_the_report_shows_the_newest_sessions_in_words() {
         lines(&[(WARD, "violation", (1, 2), 2), (WARD, "pass", (2, 3), 3)]),
         [
             at(2) + "violation, open, covered until 2026-03-02T00:00:00Z",
-            at(3) + "held in every window, covered until 2026-03-03T00:00:00Z",
+            at(3) + "held in every window of this session, covered until 2026-03-03T00:00:00Z",
         ]
     );
     let store = store(&[(WARD, "pass", (1, 2), 2), (WARD, "incomplete", (2, 3), 3)]);
@@ -439,72 +440,35 @@ fn files(store: &MemoryEvidence, days: &[u8]) -> Vec<String> {
         .collect()
 }
 
+/// Nothing is removed from a suite of sessions, whatever is in it.
 #[trace("FR-280-AC-22", "FR-030-AC-51")]
 #[test]
-fn tc_1555_056_collection_keeps_violations_the_newest_and_what_is_attested() {
-    let all = [
+fn tc_1555_056_collection_removes_no_file_of_a_session() {
+    let sound = store(&[
         (WARD, "pass", (1, 2), 2),
         (WARD, "violation", (2, 3), 3),
         (WARD, "pass", (3, 9), 4),
         (WARD, "incomplete", (4, 5), 5),
         (WARD, "pass", (5, 6), 6),
-    ];
-    let before = store(&all);
-    let collect = |store: &MemoryEvidence| {
-        let mut store = store.clone();
-        let deleted = gc(&mut store, false, &mut Vec::new()).unwrap();
-        (store, deleted)
-    };
-    let (after, deleted) = collect(&before);
-    let mut expected = files(&before, &[2, 5]);
-    expected.sort();
-    assert_eq!(deleted, expected);
-    assert_eq!(files(&after, &[3, 4, 6]).len(), 6);
-    let mut untouched = before.clone();
-    let named = gc(&mut untouched, true, &mut Vec::new()).unwrap();
-    assert_eq!(named, expected, "a dry run names the same files");
-    assert_eq!(untouched, before);
-    let logs = after.list_files("retired").unwrap();
-    let [log] = logs.as_slice() else {
-        panic!("one log");
-    };
-    let log = after.read(&format!("retired/{log}")).unwrap().unwrap();
-    for (day, is_named) in [(2, true), (3, false), (4, false), (5, true), (6, false)] {
-        for file in files(&before, &[day]) {
-            assert_eq!(log.contains(&file), is_named, "{file}");
+    ]);
+    let mut damaged = sound.clone();
+    damaged.remove(&document_file(WARD, 6)).unwrap();
+    let mut two_criteria = sound.clone();
+    change(&mut two_criteria, &run_file(WARD, 2), |run| {
+        run["entries"][0]["traceIds"] = json!([OTHER]);
+    });
+    for (name, before) in [
+        ("sound", sound),
+        ("damaged", damaged),
+        ("about two criteria", two_criteria),
+    ] {
+        for is_dry in [true, false] {
+            let mut after = before.clone();
+            let deleted = gc(&mut after, is_dry, &mut Vec::new()).unwrap();
+            assert_eq!(deleted, Vec::<String>::new(), "{name}");
+            assert_eq!(after, before, "{name}");
         }
     }
-    let judged = |store| faults(&judge(store, &[]).unwrap());
-    assert_eq!(judged(&after), judged(&before));
-
-    let mut attested = before.clone();
-    let listed =
-        json!({ "targets": [{ "material": [format!("spec/evidence/{}", run_file(WARD, 2))] }] });
-    attested
-        .write("inspections/a.json", listed.to_string().as_bytes())
-        .unwrap();
-    let (_, deleted) = collect(&attested);
-    let mut expected = files(&before, &[5]);
-    expected.sort();
-    assert_eq!(deleted, expected);
-
-    // Nobody can say what an attestation lists that cannot be read.
-    attested.write("inspections/b.json", b"{").unwrap();
-    let mut skipped = Vec::new();
-    let deleted = gc(&mut attested, false, &mut skipped).unwrap();
-    assert_eq!(deleted, Vec::<String>::new());
-    assert_eq!(skipped, ["inspections/b.json"]);
-
-    let mut damaged = before.clone();
-    damaged.remove(&document_file(WARD, 6)).unwrap();
-    assert_eq!(collect(&damaged).1, Vec::<String>::new());
-
-    // The entry alone still says that it was a violation.
-    let mut hidden = before;
-    change(&mut hidden, &document_file(WARD, 3), |document| {
-        document["outcome"] = json!("pass");
-    });
-    assert_eq!(collect(&hidden).1, Vec::<String>::new());
 }
 
 /// An attestation that is in order and lists these files.
@@ -706,10 +670,14 @@ fn tc_1555_059_a_violation_whose_document_was_missing_then_is_closed_by_its_run(
     store.remove(&path).unwrap();
     let run_alone = attestation(&[run_file(WARD, 2)]);
     let was_missing = closings(&store, &run_alone, std::slice::from_ref(&path));
-    assert_eq!(faults(&judge(&store, &was_missing).unwrap()), []);
+    // Without the document, nobody knows what the pass follows.
+    let behind = fault(WARD, 3, Fault::BehindHole);
+    let found = faults(&judge(&store, &was_missing).unwrap());
+    assert_eq!(found, std::slice::from_ref(&behind));
     let open = [fault(WARD, 2, Fault::OpenViolation)];
     let removed_later = closings(&store, &run_alone, &[]);
-    assert_eq!(faults(&judge(&store, &removed_later).unwrap()), open);
+    let found = faults(&judge(&store, &removed_later).unwrap());
+    assert_eq!(found, [open[0].clone(), behind]);
     // Found again: nobody looked at it.
     store.write(&path, text.as_bytes()).unwrap();
     assert_eq!(faults(&judge(&store, &was_missing).unwrap()), open);
@@ -783,24 +751,158 @@ fn tc_1555_060_a_binding_counts_only_when_a_session_names_the_criterion() {
     assert_lost(&bound);
 }
 
-/// Two branches can each begin a suite with the same name.
-#[trace("FR-280-AC-22")]
+/// The document of a session under another version of the rule.
+fn with_rule(name: &str, days: (u8, u8), clause: &str, digit: &str) -> SessionResult {
+    let mut result = document(name, days);
+    result.rule.clause = clause.to_owned();
+    result.rule.digest = format!("sha256:{}", digit.repeat(64));
+    result
+}
+
+/// A session under another version is stored. The binding then has the symbol of
+/// the newest version that supported the criterion, and no other.
+#[trace("FR-280-AC-27", "FR-280-AC-55", "FR-280-AC-56")]
 #[test]
-fn tc_1555_067_collection_leaves_a_suite_about_two_criteria_alone() {
-    let mut store = store(&[
-        (WARD, "pass", (1, 2), 2),
-        (WARD, "pass", (2, 3), 3),
-        (WARD, "pass", (3, 4), 4),
-    ]);
-    let mut collected = store.clone();
-    let deleted = gc(&mut collected, true, &mut Vec::new()).unwrap();
-    assert_eq!(deleted.len(), 4, "with one criterion it collects two");
-    change(&mut store, &run_file(WARD, 2), |run| {
-        run["entries"][0]["traceIds"] = json!(["FR-1-AC-2"]);
-    });
-    let stored = read_sessions(&store).unwrap();
-    assert_eq!(stored.sessions[0].criterion.as_deref(), Some("FR-1-AC-2"));
-    assert_eq!(stored.sessions[0].error, None);
-    let deleted = gc(&mut store, false, &mut Vec::new()).unwrap();
-    assert_eq!(deleted, Vec::<String>::new());
+fn tc_2567_020_a_session_under_another_version_of_the_rule_is_stored() {
+    let mut store = store(&[(WARD, "pass", (1, 2), 2)]);
+    let symbols = |store: &MemoryEvidence| -> Vec<Vec<String>> {
+        let bindings = read_bindings(store).unwrap().bindings;
+        let of = |symbols: &[quoin_evidence::ids::SymbolId]| {
+            let symbols = symbols.iter().map(|symbol| symbol.as_str().to_owned());
+            symbols.collect()
+        };
+        bindings.iter().map(|it| of(&it.symbols)).collect()
+    };
+    let symbol = |clause: &str| vec![vec![format!("fsl-monitor-session:ward-records:{clause}")]];
+    assert_eq!(symbols(&store), symbol("AccessIsAudited"));
+
+    let violation = with_rule("violation", (2, 3), "Weaker", "7");
+    write(&mut store, &key(WARD, 3), &violation).unwrap();
+    assert_eq!(symbols(&store), symbol("AccessIsAudited"));
+    let report = judge(&store, &[]).unwrap();
+    let expected = [
+        fault(WARD, 3, Fault::OpenViolation),
+        fault(WARD, 2, Fault::RuleNotStated),
+    ];
+    assert_eq!(faults(&report), expected);
+
+    let pass = with_rule("pass", (3, 4), "Weaker", "7");
+    write(&mut store, &key(WARD, 4), &pass).unwrap();
+    assert_eq!(symbols(&store), symbol("Weaker"));
+}
+
+/// The finding prints the options that state the change, and with them the next
+/// session makes the criterion healthy.
+#[trace("FR-280-AC-53", "FR-280-AC-54")]
+#[test]
+fn tc_2567_021_the_finding_prints_what_the_next_session_has_to_state() {
+    let mut store = store(&[(WARD, "pass", (1, 2), 2)]);
+    let old = document("pass", (1, 2)).rule;
+    let clause = old.clause.as_str();
+    let next = with_rule("pass", (2, 3), clause, "7");
+    write(&mut store, &key(WARD, 3), &next).unwrap();
+    let report = judge(&store, &[]).unwrap();
+    assert_eq!(faults(&report), [fault(WARD, 2, Fault::RuleNotStated)]);
+    let old = old.digest.trim_start_matches("sha256:").to_owned();
+    let text = report.faults[0].to_string();
+    let option = format!("--replaces-rule {old}");
+    assert!(text.ends_with(&option), "{text}");
+
+    let last = with_rule("pass", (3, 4), clause, "7");
+    let events = events_of(&last).replacing(&BTreeSet::from([old]));
+    write_session_with_events(&mut store, &key(WARD, 4), &last, Some(&events), None).unwrap();
+    let report = judge(&store, &[]).unwrap();
+    assert_eq!(faults(&report), []);
+    let changes = &report.series[0].rule_changes;
+    let [change] = changes.as_slice() else {
+        panic!("one change: {changes:?}");
+    };
+    let states = change.stated_by.as_ref().map(ToString::to_string);
+    assert_eq!(states.as_deref(), Some("2026-03-04T12:00:00.000Z"));
+}
+
+/// Two suites are not compared. Each shows its rule, so that a person can.
+#[trace("FR-280-AC-66")]
+#[test]
+fn tc_2567_022_two_suites_with_two_rules_each_show_their_clause_and_digest() {
+    let mut store = store(&[(WARD, "pass", (1, 2), 2)]);
+    let weaker = with_rule("pass", (1, 3), "Weaker", "7");
+    write(&mut store, &key(LAB, 3), &weaker).unwrap();
+    let report = judge(&store, &[]).unwrap();
+    assert_eq!(faults(&report), []);
+    let shown: Vec<(String, String)> = report
+        .series_of(CRITERION)
+        .map(|series| {
+            let [rule] = series.rules.as_slice() else {
+                panic!("one rule: {series:?}");
+            };
+            let text = series.lines().join("\n");
+            assert!(text.contains(&rule.version.to_string()), "{text}");
+            (series.suite.clone(), rule.version.to_string())
+        })
+        .collect();
+    let [lab, ward] = shown.as_slice() else {
+        panic!("two suites: {shown:?}");
+    };
+    assert_eq!((lab.0.as_str(), ward.0.as_str()), (LAB, WARD));
+    let start = format!("clause Weaker, rule {}, request ", "7".repeat(12));
+    assert!(lab.1.starts_with(&start), "{lab:?}");
+    assert!(
+        ward.1.starts_with("clause AccessIsAudited, rule "),
+        "{ward:?}"
+    );
+}
+
+/// The report names a hole that a later pass healed, and a pass that supports
+/// nothing says why.
+#[trace("FR-280-AC-49", "FR-280-AC-51", "FR-280-AC-64")]
+#[test]
+fn tc_2610_020_the_report_names_a_healed_hole_and_why_a_pass_supports_nothing() {
+    let placed = |days: (u8, u8), first: u64, watched: u64| {
+        let result = document("pass", days);
+        let mut events = serde_json::to_value(events_of(&result)).unwrap();
+        let lines = result.windows + result.events.seen;
+        let track = &mut events["track"];
+        track["span"] = json!({
+            "first": first, "last": first + lines - 1,
+            "opened": result.period.start, "closed": result.period.end,
+        });
+        track["watched"] = json!(watched);
+        if watched == 0 {
+            track.as_object_mut().unwrap().remove("watched_between");
+        }
+        let events: SessionEvents = serde_json::from_value(events).unwrap();
+        (result, events, first + lines)
+    };
+    let mut store = MemoryEvidence::new();
+    let mut record = |day: u8, (result, events, next): (SessionResult, SessionEvents, u64)| {
+        let written =
+            write_session_with_events(&mut store, &key(WARD, day), &result, Some(&events), None);
+        written.unwrap();
+        (judge(&store, &[]).unwrap(), next)
+    };
+    let (_, next) = record(2, placed((1, 2), 1, 1));
+    let (report, after) = record(3, placed((2, 3), next + 5, 1));
+    assert_eq!(faults(&report), [fault(WARD, 3, Fault::BehindHole)]);
+    let missing = format!("events {next} to {} are in no session", next + 4);
+    assert!(
+        report.faults[0].to_string().contains(&missing),
+        "{report:?}"
+    );
+
+    let (report, after) = record(4, placed((3, 4), after, 1));
+    assert_eq!(faults(&report), []);
+    let series = &report.series[0];
+    assert!(series.is_impaired());
+    assert_eq!(series.lost.len(), 1);
+    assert!(series.lost[0].contains(&missing), "{series:?}");
+    let shown = serde_json::to_value(&report).unwrap();
+    let hole = &shown["series"][0]["holes"][0]["missing"];
+    assert_eq!(*hole, json!({ "first": next, "last": next + 4 }));
+    assert_eq!(shown["series"][0]["claim"]["claim"], "not_complete");
+
+    let (report, _) = record(5, placed((4, 5), after, 0));
+    assert_eq!(faults(&report), [fault(WARD, 5, Fault::NotAPass)]);
+    let text = report.faults[0].to_string();
+    assert!(text.contains("nothing to check: 0 of "), "{text}");
 }

@@ -242,7 +242,6 @@ impl Prepared {
             source: &self.identity.source,
             authority: &self.identity.rule.authority,
             identity: &self.identity.rule.identity,
-            clause: &self.identity.rule.clause,
             criterion: &self.criterion,
         };
         let store = DiskEvidence::new(&self.repo);
@@ -534,7 +533,7 @@ fn record(
                 path("document_path").as_str().unwrap_or_default()
             ),
         ];
-        lines.extend(summary::lines(result, notes));
+        lines.extend(summary::lines(result, events, notes));
         lines.join("\n")
     };
     Ok(Response {

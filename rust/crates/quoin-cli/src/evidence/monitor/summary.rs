@@ -6,7 +6,8 @@
 
 use ix_trace_rs::implements;
 use quoin_evidence::monitoring::{
-    Counts, DifferingKind, Limit, LimitNote, Refused, SessionResult, coverage_words, outcome_words,
+    Counts, DifferingKind, Limit, LimitNote, Refused, RuleVersion, SessionEvents, SessionResult,
+    coverage_words, outcome_words,
 };
 
 use super::run::Failure;
@@ -40,15 +41,26 @@ impl Notes {
 }
 
 /// The summary, one line for each fact.
-#[implements("FR-280-AC-6", "FR-280-AC-10", "FR-280-AC-11", "FR-280-AC-34")]
-pub(super) fn lines(result: &SessionResult, notes: &Notes) -> Vec<String> {
+#[implements(
+    "FR-280-AC-6",
+    "FR-280-AC-10",
+    "FR-280-AC-11",
+    "FR-280-AC-34",
+    "FR-280-AC-49",
+    "FR-280-AC-66"
+)]
+pub(super) fn lines(result: &SessionResult, events: &SessionEvents, notes: &Notes) -> Vec<String> {
     let reasons: Vec<&str> = result
         .reasons
         .iter()
         .map(|reason| reason.as_str())
         .collect();
     let counts = |counts: Counts| format!("{} of {} stated", counts.seen, counts.expected);
-    let mut lines = vec![format!("  outcome: {}", outcome_words(result))];
+    let version = RuleVersion::of(&result.rule);
+    let mut lines = vec![format!(
+        "  outcome: {}",
+        outcome_words(result, Some(events))
+    )];
     if !reasons.is_empty() {
         lines.push(format!("  reasons: {}", reasons.join(", ")));
     }
@@ -58,8 +70,26 @@ pub(super) fn lines(result: &SessionResult, notes: &Notes) -> Vec<String> {
         format!("  windows: {}", result.windows),
         format!("  events received: {}", counts(result.events)),
         format!("  subject events received: {}", counts(result.subjects)),
+    ]);
+    if let Some(track) = events.track() {
+        lines.push(format!(
+            "  events that the rule had to check: {}",
+            track.watched
+        ));
+        if track.unclassified > 0 {
+            lines.push(format!(
+                "  subject events without a category: {}",
+                track.unclassified
+            ));
+        }
+    }
+    lines.extend([
         format!("  gaps: {}", result.gaps.count),
         format!("  violations: {}", result.violations.count),
+        format!(
+            "  rule: {} {}, {version}",
+            result.rule.authority, result.rule.identity
+        ),
     ]);
     if notes.refused_count > 0 {
         lines.push(format!("  refused lines: {}", notes.refused_count));
@@ -132,7 +162,7 @@ mod tests {
     use agent_ix_monitoring_contracts::RESULTS_VALID;
     use ix_trace_rs::trace;
     use quoin_evidence::monitoring::{
-        Contracts, DifferingKind, Limit, LimitNote, Refusal, Refused, read_result,
+        Contracts, DifferingKind, Limit, LimitNote, Refusal, Refused, SessionEvents, read_result,
     };
 
     use super::{Failure, Notes, limit, lines};
@@ -148,9 +178,11 @@ mod tests {
             .find(|(name, _)| *name == "pass")
             .expect("a shipped result");
         let result = read_result(&contracts, text.as_bytes()).expect("a valid result");
-        let plain = lines(&result, &Notes::default());
+        let events = r#"{"digest":"DIGEST","lines":4}"#.replace("DIGEST", &"a".repeat(64));
+        let events: SessionEvents = serde_json::from_str(&events).expect("events");
+        let plain = lines(&result, &events, &Notes::default());
         let added = |notes: &Notes| -> Vec<String> {
-            let mut lines = lines(&result, notes);
+            let mut lines = lines(&result, &events, notes);
             assert_eq!(lines.drain(..plain.len()).collect::<Vec<_>>(), plain);
             lines
         };

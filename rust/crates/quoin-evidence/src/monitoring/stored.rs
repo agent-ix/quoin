@@ -4,15 +4,14 @@
 //! How a session is kept in the evidence store (FR-280, FR-030): the one entry
 //! that its run has, and what a reader found of it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ix_trace_rs::implements;
 use serde::{Deserialize, Serialize};
-use time::OffsetDateTime;
 
 use super::document::SessionResult;
 use super::moment::Moment;
-use super::state::Standing;
+use super::series::{RuleVersion, Standing, Subject};
 use super::taken::SessionEvents;
 use super::{Reason, SessionOutcome};
 use crate::ids::{SuiteId, SymbolId};
@@ -243,23 +242,40 @@ impl StoredSession {
     /// What it contributes to the state of its suite.
     #[must_use]
     pub fn standing(&self, closed: bool) -> Standing {
-        let instant = |moment: &Moment| -> OffsetDateTime { moment.instant() };
+        let result = self.result.as_ref();
+        let events = self.events.as_ref();
+        let track = events.and_then(SessionEvents::track);
         let accepted = self.error.is_none();
+        let reasons = result.map_or(&[][..], |result| result.reasons.as_slice());
+        let has_one = |named: &[Reason]| named.iter().any(|reason| reasons.contains(reason));
+        // Neither of these says that something was not judged.
+        let complete = [Reason::RuleViolated, Reason::NoSubjectEvent];
         Standing {
-            recorded: Moment::parse(&self.timestamp).map(|moment| instant(&moment)),
-            period: self
-                .result
-                .as_ref()
-                .map(|result| (instant(&result.period.start), instant(&result.period.end))),
+            recorded: Moment::parse(&self.timestamp),
+            period: result.map(|result| result.period.clone()),
+            covered_until: result.map(|result| result.covered_until.clone()),
             accepted,
-            pass: accepted
-                && self
-                    .result
-                    .as_ref()
-                    .is_some_and(|result| is_support(result, self.events.as_ref())),
+            supports: accepted && result.is_some_and(|result| is_support(result, events)),
             violation: self.violation,
             document_missing: self.document_missing,
             closed,
+            has_window: result.is_some_and(|result| result.windows > 0),
+            is_cut: has_one(&[Reason::StreamCut]),
+            is_incomplete: reasons.iter().any(|reason| !complete.contains(reason)),
+            is_doubtful: has_one(&[
+                Reason::EventRefused,
+                Reason::SequenceConflict,
+                Reason::RuleChanged,
+            ]),
+            subject: result.map(|result| Subject {
+                source: result.source.clone(),
+                authority: result.rule.authority.clone(),
+                identity: result.rule.identity.clone(),
+            }),
+            version: result.map(|result| RuleVersion::of(&result.rule)),
+            replaces: track.map_or_else(BTreeSet::new, |track| track.replaces.clone()),
+            span: track.and_then(|track| track.span.clone()),
+            watched_between: track.and_then(|track| track.watched_between.clone()),
         }
     }
 }

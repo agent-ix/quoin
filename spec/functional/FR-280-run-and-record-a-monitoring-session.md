@@ -685,6 +685,7 @@ close it, and neither does time.
 | `obligation` | The criterion. |
 | `suite`, `timestamp` | The key of the record. |
 | `session` | The result document, unchanged. Absent when it is not accepted. |
+| `events` | What the run states about the events of the session. Absent when the session is not accepted or its run states nothing. |
 | `violation` | Only for a session that recorded one: `state` (`open` or `closed`), and for a closed one `closed_by`, `closed_at`, `record` and `notes`. |
 | `error` | Why the session is not accepted, and why each attestation that lists it does not close it, one line for each. Absent otherwise. |
 

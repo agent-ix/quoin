@@ -16,7 +16,7 @@ use quoin_evidence::export::provenance::{Provenance, check_signed_subjects, read
 use quoin_evidence::export::test_result::{
     ExportError, ExportScope, build_statement, check_subject,
 };
-use quoin_evidence::monitoring::{MonitoringReport, judge_sessions};
+use quoin_evidence::monitoring::{MonitoringReport, SeriesReport, SessionFault, judge_sessions};
 use quoin_evidence::source::DiskEvidence;
 use quoin_evidence::store::{attested_files, latest_runs, read_bindings, read_sessions};
 use quoin_evidence::types::{Binding, RunRecord};
@@ -190,14 +190,26 @@ fn held_back(monitoring: &MonitoringReport, provenance: &Provenance) -> Vec<Diag
         .required
         .iter()
         .filter_map(|obligation| {
-            let mut faults = monitoring.faults_of(obligation).peekable();
-            let first = faults.peek().copied()?;
+            let faults: Vec<&SessionFault> = monitoring.faults_of(obligation).collect();
+            let lost = monitoring.series_of(obligation);
+            let lost: Vec<&SeriesReport> = lost.filter(|it| !it.lost.is_empty()).collect();
+            let timestamp = faults.first().and_then(|fault| fault.timestamp.as_ref());
+            let suite = faults.first().map(|fault| &fault.suite);
+            let suite = suite.or_else(|| lost.first().map(|series| &series.suite))?;
             let context = [
                 ("obligation", Some(obligation)),
-                ("suite", Some(&first.suite)),
-                ("timestamp", first.timestamp.as_ref()),
+                ("suite", Some(suite)),
+                ("timestamp", timestamp),
             ];
-            let named: Vec<String> = faults.map(ToString::to_string).collect();
+            let named = faults.iter().map(ToString::to_string);
+            let lost = lost.iter().map(|series| {
+                format!(
+                    "the monitoring of {} lost events: {}",
+                    series.suite,
+                    series.lost.join(", ")
+                )
+            });
+            let named: Vec<String> = named.chain(lost).collect();
             Some(Diagnostic {
                 code: "monitoring-session".to_owned(),
                 message: format!("{obligation} is not in passedTests: {}", named.join("; ")),

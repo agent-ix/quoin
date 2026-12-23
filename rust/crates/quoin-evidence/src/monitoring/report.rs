@@ -13,10 +13,13 @@ use serde::{Deserialize, Serialize};
 use super::SessionOutcome;
 use super::closing::{ClosedBy, Closing};
 use super::document::SessionResult;
-use super::state::{Fault, SuiteState, suite_state};
+use super::moment::Moment;
+use super::series::{Fault, RuleVersion, Series, Standing, series};
+use super::series_report::SeriesReport;
 use super::stored::{
     SESSION_ADAPTER, StoredSession, StoredSessions, is_bound_by_session, session_tool,
 };
+use super::taken::{SessionEvents, Track};
 use crate::types::Binding;
 
 /// Whether a person closed a violation.
@@ -64,6 +67,9 @@ pub struct SessionReport {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "schema", schemars(with = "Option<serde_json::Value>"))]
     pub session: Option<SessionResult>,
+    /// What the run says about the events, when the session is accepted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub events: Option<SessionEvents>,
     /// The violation, when it recorded one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub violation: Option<ViolationReport>,
@@ -110,6 +116,9 @@ impl std::fmt::Display for SessionFault {
 pub struct MonitoringReport {
     /// The sessions a reader is shown, by suite and time.
     pub sessions: Vec<SessionReport>,
+    /// The sessions of each suite together, by suite and criterion.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub series: Vec<SeriesReport>,
     /// What keeps criteria from being healthy, by criterion and in the order in
     /// which the audit reports it. A criterion without one is not held back.
     pub faults: Vec<SessionFault>,
@@ -122,6 +131,13 @@ impl MonitoringReport {
             .iter()
             .filter(move |fault| fault.obligation == obligation)
     }
+
+    /// The suites of sessions of one criterion.
+    pub fn series_of<'a>(&'a self, obligation: &'a str) -> impl Iterator<Item = &'a SeriesReport> {
+        self.series
+            .iter()
+            .filter(move |series| series.obligation == obligation)
+    }
 }
 
 /// Why the sessions of a store cannot be judged at all.
@@ -129,7 +145,7 @@ impl MonitoringReport {
 pub enum MonitoringStop {
     /// A document has no run, and the run may have been a violation.
     #[error(
-        "{document}: this monitoring session has no run, which may have been a violation. Complete the pair with `quoin evidence record --adapter {SESSION_ADAPTER} --suite {suite} --tool \"{tool}\" --timestamp {timestamp} --discharges <criterion> --results spec/evidence/{document}`, or take both files back from the history of the repository"
+        "{document}: this monitoring session has no run, which may have been a violation. Complete the pair with `quoin evidence record --adapter {SESSION_ADAPTER} --suite {suite} --tool \"{tool}\" --timestamp {timestamp} --discharges <criterion> --results spec/evidence/{document}`, or take both files back from the history of the repository. What the run said about the events is lost: when the events were saved, judge them again with `quoin evidence monitor --input` instead, because a pass recorded from its document alone supports no criterion"
     )]
     WithoutRun {
         /// The document.
@@ -165,6 +181,24 @@ pub enum MonitoringStop {
         /// The id.
         criterion: String,
     },
+}
+
+/// The sessions of one suite that count for one criterion.
+struct Counted {
+    /// The place of each in the suite.
+    places: Vec<usize>,
+    standings: Vec<Standing>,
+    series: Series,
+}
+
+impl Counted {
+    fn place(&self, index: Option<usize>) -> Option<usize> {
+        self.places.get(index?).copied()
+    }
+
+    fn version(&self, index: Option<usize>) -> Option<&RuleVersion> {
+        self.standings.get(index?)?.version.as_ref()
+    }
 }
 
 /// One suite with what the closings say of it.
@@ -218,20 +252,23 @@ pub fn judge_sessions(
     let mut report = MonitoringReport::default();
     for (name, sessions) in by_suite {
         let suite = judge_suite(sessions, closings, known)?;
-        let state = suite_state(&suite.standings());
+        let mut newest = BTreeSet::new();
         for criterion in &suite.criteria {
-            for (index, fault) in &state.faults {
-                report.faults.extend(suite.fault(criterion, *index, *fault));
-            }
-        }
-        // The newest session stands for the suite.
-        if let Some(newest) = state.by_timestamp {
-            for criterion in suite.unnamed(name, bindings) {
-                let fault = suite.fault(criterion, newest, Fault::NotNamed);
+            let counted = suite.counted(criterion);
+            for (index, fault) in &counted.series.faults {
+                let fault = suite.fault(criterion, &counted, *index, *fault);
                 report.faults.extend(fault);
             }
+            newest.extend(counted.place(counted.series.by_period));
+            newest.extend(counted.place(counted.series.by_timestamp));
+            let Counted {
+                standings, series, ..
+            } = &counted;
+            let series = SeriesReport::new(criterion, name, standings, series);
+            report.series.push(series);
         }
-        report.sessions.extend(suite.shown(&state));
+        report.faults.extend(suite.unnamed(name, bindings));
+        report.sessions.extend(suite.shown(&newest));
     }
     report.faults.extend(without_sessions(stored, bindings));
     report.faults.sort_by(|left, right| {
@@ -335,23 +372,51 @@ fn closed_by<'a>(
 }
 
 impl<'a> Judged<'a> {
-    fn standings(&self) -> Vec<super::state::Standing> {
-        self.sessions
+    /// The sessions that name `criterion`, and those whose criterion nobody can read.
+    #[implements("FR-280-AC-25")]
+    fn counted(&self, criterion: &str) -> Counted {
+        let (places, standings): (Vec<usize>, Vec<Standing>) = self
+            .sessions
             .iter()
             .zip(&self.closed)
-            .map(|(session, closed)| session.standing(closed.is_some()))
-            .collect()
+            .enumerate()
+            .filter(|(_, (session, _))| {
+                let named = session.criterion.as_deref();
+                named.is_none_or(|named| named == criterion)
+            })
+            .map(|(place, (session, closed))| (place, session.standing(closed.is_some())))
+            .unzip();
+        Counted {
+            series: series(&standings),
+            places,
+            standings,
+        }
     }
 
-    /// The criteria that are bound to this suite and that no session in it names.
+    /// The criteria that are bound to this suite and that no session in it names. The
+    /// newest session stands for the suite.
     #[implements("FR-280-AC-29")]
-    fn unnamed<'b>(&self, name: &str, bindings: &'b [Binding]) -> BTreeSet<&'b str> {
-        bindings
+    fn unnamed(&self, name: &str, bindings: &[Binding]) -> Vec<SessionFault> {
+        let recorded = |session: &StoredSession| Moment::parse(&session.timestamp);
+        let newest = self.sessions.iter().max_by_key(|session| recorded(session));
+        let Some(session) = newest else {
+            return Vec::new();
+        };
+        let bound = bindings
             .iter()
             .filter(|binding| binding.suite.as_str() == name)
-            .map(|binding| binding.obligation.as_str())
+            .map(|binding| binding.obligation.as_str());
+        let unnamed: BTreeSet<&str> = bound
             .filter(|criterion| !self.criteria.contains(criterion))
-            .collect()
+            .collect();
+        let of = |criterion: &str| {
+            let text = format!(
+                "is the newest of a suite whose sessions name {}, and none names {criterion}, which is bound to it",
+                self.criteria.join(" and ")
+            );
+            session_fault(session, criterion, Fault::NotNamed, text)
+        };
+        unnamed.into_iter().map(of).collect()
     }
 
     fn at(&self, index: usize) -> Option<(&'a StoredSession, Option<&'a ClosedBy>, &[String])> {
@@ -362,12 +427,22 @@ impl<'a> Judged<'a> {
         ))
     }
 
-    fn fault(&self, criterion: &str, index: usize, fault: Fault) -> Option<SessionFault> {
-        let (session, closed, refused) = self.at(index)?;
+    fn fault(
+        &self,
+        criterion: &str,
+        counted: &Counted,
+        index: usize,
+        fault: Fault,
+    ) -> Option<SessionFault> {
+        let (session, closed, refused) = self.at(counted.place(Some(index))?)?;
         let found = outcome_text(session);
+        let events = session.events.as_ref();
         let text = match fault {
             Fault::OpenViolation => {
                 let mut text = format!("recorded a violation that is open ({found})");
+                if is_unfinished(events) {
+                    let _ = write!(text, ", and {NOT_ENDED}");
+                }
                 for refused in refused {
                     // Writing to a string cannot fail.
                     let _ = write!(text, "; {refused}");
@@ -378,15 +453,36 @@ impl<'a> Judged<'a> {
                 "is not accepted: {}",
                 session.error.as_deref().unwrap_or("its files disagree")
             ),
-            Fault::NotNamed => format!(
-                "is the newest of a suite whose sessions name {}, and none names {criterion}, which is bound to it",
-                self.criteria.join(" and ")
-            ),
+            // The caller says it, for a session about another criterion.
+            Fault::NotNamed => return None,
+            Fault::OtherSubject => {
+                "is about another source or another rule than the newest of its suite".to_owned()
+            }
+            Fault::RuleNotStated => {
+                let (own, in_force) = (
+                    counted.version(Some(index))?,
+                    counted.version(counted.series.in_force)?,
+                );
+                format!(
+                    "has another version of the rule ({own}) than the newest of its suite ({in_force}), and no later session says that it was replaced: give the next session {}",
+                    own.options(in_force)
+                )
+            }
             Fault::NoLaterPass => format!(
                 "recorded a violation that is closed{}, and no later period has passed ({found})",
                 closed.map_or_else(String::new, |closed| format!(" by {}", closed.by))
             ),
-            Fault::NotAPass => format!("is the newest of its suite and is no pass ({found})"),
+            Fault::NotAPass => match &session.result {
+                Some(result) if result.outcome == SessionOutcome::Pass => format!(
+                    "is the newest of its suite and does not support the criterion: {}",
+                    outcome_words(result, events)
+                ),
+                _ => format!("is the newest of its suite and is no pass ({found})"),
+            },
+            Fault::BehindHole => format!(
+                "is the newest of its suite and does not follow another one: {}",
+                counted.series.behind.get(&index)?
+            ),
             Fault::Ahead => format!(
                 "does not count as a pass: its period ends at {}, more than 300 seconds after it was recorded",
                 session
@@ -395,29 +491,18 @@ impl<'a> Judged<'a> {
                     .map_or("a later time", |result| result.period.end.as_str())
             ),
         };
-        Some(SessionFault {
-            obligation: criterion.to_owned(),
-            suite: session.suite.as_str().to_owned(),
-            timestamp: Some(session.timestamp.clone()),
-            symbol: session
-                .symbol
-                .clone()
-                .unwrap_or_else(|| SESSION_ADAPTER.to_owned()),
-            fault,
-            text,
-        })
+        Some(session_fault(session, criterion, fault, text))
     }
 
-    /// The two newest sessions, every violation and every session that is not
-    /// accepted, each once.
-    fn shown(&self, state: &SuiteState) -> Vec<SessionReport> {
-        let newest = [state.by_period, state.by_timestamp];
+    /// The two newest sessions for each criterion, every violation and every session
+    /// that is not accepted, each once.
+    fn shown(&self, newest: &BTreeSet<usize>) -> Vec<SessionReport> {
         let first = self.criteria.first().copied().unwrap_or_default();
         self.sessions
             .iter()
             .enumerate()
             .filter(|(index, session)| {
-                newest.contains(&Some(*index)) || session.violation || session.error.is_some()
+                newest.contains(index) || session.violation || session.error.is_some()
             })
             .filter_map(|(index, _)| {
                 let (session, closed, refused) = self.at(index)?;
@@ -433,11 +518,37 @@ impl<'a> Judged<'a> {
                     suite: session.suite.as_str().to_owned(),
                     timestamp: session.timestamp.clone(),
                     session: session.result.clone().filter(|_| session.error.is_none()),
+                    events: session.events.clone(),
                     violation: session.violation.then(|| violation_report(closed)),
                     error: (!error.is_empty()).then_some(error),
                 })
             })
             .collect()
+    }
+}
+
+/// What the text says of a session that had not ended when it was recorded.
+const NOT_ENDED: &str = "the session did not end, or is still running";
+
+fn is_unfinished(events: Option<&SessionEvents>) -> bool {
+    let track = events.and_then(SessionEvents::track);
+    track.is_some_and(|track| track.is_unfinished)
+}
+
+fn session_fault(
+    session: &StoredSession,
+    criterion: &str,
+    fault: Fault,
+    text: String,
+) -> SessionFault {
+    let symbol = session.symbol.clone();
+    SessionFault {
+        obligation: criterion.to_owned(),
+        suite: session.suite.as_str().to_owned(),
+        timestamp: Some(session.timestamp.clone()),
+        symbol: symbol.unwrap_or_else(|| SESSION_ADAPTER.to_owned()),
+        fault,
+        text,
     }
 }
 
@@ -496,8 +607,11 @@ impl SessionReport {
                 } else {
                     line.push_str("violation, open");
                 }
+                if is_unfinished(self.events.as_ref()) {
+                    let _ = write!(line, ", {NOT_ENDED}");
+                }
             }
-            (None, Some(session)) => line.push_str(&outcome_words(session)),
+            (None, Some(session)) => line.push_str(&outcome_words(session, self.events.as_ref())),
             (None, None) => line.push_str("not accepted"),
         }
         if let Some(session) = &self.session {
@@ -512,15 +626,24 @@ impl SessionReport {
 }
 
 /// The wording of an outcome. A document does not name the record of its session,
-/// so the words are the same for each.
-#[implements("FR-280-AC-6")]
+/// so the words are the same for each. `events` is what the run says about them.
+#[implements("FR-280-AC-6", "FR-280-AC-49")]
 #[must_use]
-pub fn outcome_words(result: &SessionResult) -> String {
-    match result.outcome {
-        SessionOutcome::Pass => "held in every window".to_owned(),
-        SessionOutcome::NothingObserved => "nothing observed that the rule is about".to_owned(),
-        SessionOutcome::Incomplete => format!("incomplete: {}", reasons(result)),
-        SessionOutcome::Violation => "violation".to_owned(),
+pub fn outcome_words(result: &SessionResult, events: Option<&SessionEvents>) -> String {
+    match (result.outcome, events.and_then(SessionEvents::track)) {
+        (SessionOutcome::Pass, Some(Track { watched: 0, .. })) => format!(
+            "complete, but the rule had nothing to check: 0 of {} subject events have a category that it watches",
+            result.subjects.seen
+        ),
+        (SessionOutcome::Pass, Some(_)) => "held in every window of this session".to_owned(),
+        (SessionOutcome::Pass, None) => {
+            "complete, but recorded by hand, so nothing says what it followed or watched".to_owned()
+        }
+        (SessionOutcome::NothingObserved, _) => {
+            "nothing observed that the rule is about".to_owned()
+        }
+        (SessionOutcome::Incomplete, _) => format!("incomplete: {}", reasons(result)),
+        (SessionOutcome::Violation, _) => "violation".to_owned(),
     }
 }
 

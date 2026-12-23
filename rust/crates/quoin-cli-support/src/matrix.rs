@@ -13,10 +13,11 @@ use std::collections::BTreeMap;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use ix_trace_rs::implements;
+use quoin_assurance::matrix::MonitoringLost;
 use quoin_config::{ConfigService, IncidentLog, ProcessEnvironment, QuoinConfig};
 use quoin_core::ops::quire::set_test_case_binders;
 use quoin_core::protocol::{Diagnostic, Response, canonical_json};
-use quoin_evidence::monitoring::is_session_run;
+use quoin_evidence::monitoring::{SeriesReport, is_session_run};
 use quoin_evidence::paths::{RUNS_DIR, record_path};
 use quoin_evidence::qualify::{Cause, Premise, RetainedRun, RunObservation};
 use quoin_evidence::types::RunRecord;
@@ -146,7 +147,13 @@ pub fn build(
     )
 }
 
-#[implements("FR-027-AC-10", "FR-165-AC-21", "FR-165-AC-22", "FR-115-AC-27")]
+#[implements(
+    "FR-027-AC-10",
+    "FR-165-AC-21",
+    "FR-165-AC-22",
+    "FR-115-AC-27",
+    "FR-115-AC-33"
+)]
 fn build_with_limit(
     options: &AuditOptions,
     repo: &str,
@@ -168,6 +175,23 @@ fn build_with_limit(
     if let Some(report) = report.as_object_mut() {
         report.remove("recordedFailures");
         report.remove("monitoringSessions");
+        let series: Vec<SeriesReport> = match report.remove("monitoringSeries") {
+            Some(series) => serde_json::from_value(series)
+                .map_err(|error| format!("auditor.audit monitoringSeries is malformed: {error}"))?,
+            None => Vec::new(),
+        };
+        let lost: Vec<MonitoringLost> = series
+            .into_iter()
+            .filter(|series| !series.lost.is_empty())
+            .map(|series| MonitoringLost {
+                obligation: series.obligation,
+                suite: series.suite,
+                lost: series.lost,
+            })
+            .collect();
+        if !lost.is_empty() {
+            report.insert("monitoringLost".to_owned(), serde_json::json!(lost));
+        }
     }
     let obligations: Vec<quoin_quire_types::Obligation> = serde_json::from_value(
         audited

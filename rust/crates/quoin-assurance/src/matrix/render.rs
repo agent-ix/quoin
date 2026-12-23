@@ -96,6 +96,14 @@ pub fn render_markdown(matrix: &MatrixOutput, unbacked: &[UnbackedTest]) -> Stri
             );
         }
     }
+    if !matrix.monitoring_lost.is_empty() {
+        out.push_str("\nMonitoring lost events:\n\n");
+        for item in &matrix.monitoring_lost {
+            for lost in &item.lost {
+                let _ = writeln!(out, "- {} {}: {lost}", item.obligation, item.suite);
+            }
+        }
+    }
     if let Some(count) = matrix.unclassified {
         let _ = write!(
             out,
