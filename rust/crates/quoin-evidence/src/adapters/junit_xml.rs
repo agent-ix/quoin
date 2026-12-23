@@ -218,7 +218,7 @@ impl<'a> Attributes<'a> {
             let attribute = attribute.or_else(|error| {
                 refuse(offset, format!("not well-formed XML: attribute: {error}"))
             })?;
-            let key: &'a str = attribute.key.into_inner();
+            let key: &'a str = attribute.key.0;
             check_name(key, offset)?;
             if attribute.value.contains('<') {
                 return refuse(
@@ -313,7 +313,7 @@ struct State {
 
 impl State {
     fn open(&mut self, start: &BytesStart<'_>, offset: usize) -> Result<(), Refusal> {
-        check_name(start.name().into_inner(), offset)?;
+        check_name(start.name().0, offset)?;
         if self.stack.is_empty() {
             if self.root_seen {
                 return refuse(offset, "not well-formed XML: a second root element");
@@ -324,7 +324,7 @@ impl State {
             return refuse(offset, format!("elements nest more than {MAX_DEPTH} deep"));
         }
         let attributes = Attributes::read(start, offset)?;
-        let frame = match start.local_name().into_inner() {
+        let frame = match start.local_name().as_ref() {
             "testcase" => {
                 if self.case.is_some() {
                     return refuse(offset, "a <testcase> inside another <testcase>");
@@ -600,10 +600,8 @@ impl State {
                     );
                 }
             }
-            // Neither carries a case or a result.
-            Event::Comment(_) | Event::PI(_) => {}
-            // The caller ends the walk on it.
-            Event::Eof => {}
+            // None carries a case or a result; the caller ends the walk on `Eof`.
+            Event::Comment(_) | Event::PI(_) | Event::Eof => {}
         }
         Ok(())
     }
