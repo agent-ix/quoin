@@ -153,6 +153,11 @@ pub(super) fn refuse_unread_rows(
                     like.section
                 ));
             }
+            if let Some((person, role)) = unstated_role(&cells, &tables) {
+                return Err(format!(
+                    "{line}: a table gives `{person}` the role `{role}`, which `## Roles` does not state"
+                ));
+            }
         }
         covered.extend(number..first + rows.end);
     }
@@ -246,6 +251,92 @@ fn refuse_line(
             table.section
         ))
     })
+}
+
+/// The parts of a cell that each can name one value, as [`words`].
+fn parts_of(cell: &str) -> Vec<Vec<String>> {
+    let cell = ["<br>", "<br/>", "<br />"]
+        .iter()
+        .fold(cell.to_lowercase(), |cell, tag| cell.replace(tag, ","));
+    cell.split([',', ';', '/', '&'])
+        .flat_map(|part| {
+            words(part)
+                .split(|word| word == "and")
+                .filter(|words| !words.is_empty())
+                .map(<[String]>::to_vec)
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+/// The person and the role that two cells of a row give together, and that no
+/// delivered row of Roles states, for the item too when the row names one.
+fn unstated_role(cells: &[String], tables: &[RecordTable<'_>]) -> Option<(String, String)> {
+    let delivered = |section: &str, columns: &[&str]| -> Vec<Vec<&Vec<String>>> {
+        let Some(table) = tables
+            .iter()
+            .find(|table| name(table.section) == name(section))
+        else {
+            return Vec::new();
+        };
+        let at: Vec<usize> = columns
+            .iter()
+            .filter_map(|column| {
+                table
+                    .columns
+                    .iter()
+                    .position(|found| words(found) == words(column))
+            })
+            .collect();
+        table
+            .rows
+            .iter()
+            .map(|row| at.iter().filter_map(|at| row.get(*at)).collect())
+            .collect()
+    };
+    let cells: Vec<Vec<Vec<String>>> = cells.iter().map(|cell| parts_of(cell)).collect();
+    let people = delivered("People", &["Person", "Identity"]);
+    let roles = delivered("Roles", &["Item", "Role", "Person"]);
+    let items: Vec<&Vec<String>> = delivered("Items", &["Item"])
+        .into_iter()
+        .flatten()
+        .filter(|item| cells.iter().any(|parts| parts.contains(item)))
+        .collect();
+    for (at, parts) in cells.iter().enumerate() {
+        for person in people
+            .iter()
+            .filter(|person| person.iter().any(|value| parts.contains(value)))
+            .filter_map(|person| person.first())
+        {
+            let others = cells.iter().enumerate().filter(|(other, _)| *other != at);
+            for role in others.flat_map(|(_, parts)| parts) {
+                let held: Vec<_> = roles
+                    .iter()
+                    .filter_map(|row| match row.as_slice() {
+                        [item, found, holder] if *found == role => Some((*item, *holder)),
+                        _ => None,
+                    })
+                    .collect();
+                // A part that no row has as its role is no role.
+                if held.is_empty() {
+                    continue;
+                }
+                let is_stated = |item: Option<&Vec<String>>| {
+                    held.iter()
+                        .any(|(of, holder)| holder == person && item.is_none_or(|item| *of == item))
+                };
+                let stated = if items.is_empty() {
+                    is_stated(None)
+                } else {
+                    items.iter().all(|item| is_stated(Some(item)))
+                };
+                if !stated {
+                    return Some((person.join(" "), role.join(" ")));
+                }
+            }
+        }
+    }
+    None
 }
 
 fn outside(number: usize, table: &RecordTable<'_>) -> String {
