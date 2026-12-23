@@ -5,6 +5,7 @@
 //! an answer does not apply (FR-268).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
 use ix_trace_rs::implements;
 use serde::Serialize;
@@ -13,7 +14,10 @@ use serde_json::Value;
 use super::declared::Declared;
 use super::names::{Names, address};
 use super::unread::Text;
-use super::{Address, Corpus, Direction, GapCode, PathGap, Record, Search, Step, gap, outside};
+use super::{
+    Address, Corpus, Direction, GapCode, PathGap, PathQueryReport, Record, ReportStatus, Search,
+    Step, gap, outside,
+};
 
 /// Something that the sources say and the answer does not use.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -198,6 +202,46 @@ fn is_one_apart(left: &str, right: &str) -> bool {
 }
 
 impl Corpus {
+    /// Take out of a report the gaps for records that are not there that a
+    /// reverse step found. Such a step looks over every declaration, so the gap
+    /// says nothing about the asked record. [`Corpus::lookalike_gaps`] gives
+    /// those that can matter. A gap that a forward step found stays.
+    #[implements("FR-268-AC-28")]
+    pub(super) fn set_aside_swept(&self, search: &Search<'_>, report: &mut PathQueryReport) {
+        let reverse: BTreeSet<&str> = search
+            .steps
+            .iter()
+            .filter(|step| step.direction == Direction::Reverse)
+            .map(|step| step.name)
+            .collect();
+        report.gaps.retain(|gap| {
+            gap.code != GapCode::DanglingTarget
+                || !gap
+                    .step
+                    .as_deref()
+                    .is_some_and(|step| reverse.contains(step))
+                || !self.is_missing_target(gap)
+        });
+        if report.gaps.is_empty() && report.truncation.is_empty() {
+            report.status = ReportStatus::Complete;
+        }
+    }
+
+    /// Whether a gap names a declaration whose target has no record in an
+    /// available member.
+    fn is_missing_target(&self, gap: &PathGap) -> bool {
+        let (Some(at), Some(reference)) = (&gap.occurrence, &gap.reference) else {
+            return false;
+        };
+        self.unapplied.targets.iter().any(|(address, missing)| {
+            address.repo() == at.repo
+                && self
+                    .record(address)
+                    .is_some_and(|record| record.path == Path::new(&at.path))
+                && missing.iter().any(|missing| missing.target == *reference)
+        })
+    }
+
     /// The relations to a record that is not there and that can be a misspelling
     /// of one that the search looks for, by a step that no path can take.
     ///
