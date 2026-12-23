@@ -285,7 +285,7 @@ pub(crate) fn run(operation: &str, args: &ArgMatches) -> Result<Response, String
     }
 }
 
-#[implements("FR-271-AC-1", "FR-271-AC-3")]
+#[implements("FR-271-AC-1", "FR-271-AC-3", "FR-271-AC-5")]
 fn run_inventory(repo: &Path, args: &ArgMatches) -> Result<Response, String> {
     let revision = args
         .get_one::<String>("revision")
@@ -294,7 +294,20 @@ fn run_inventory(repo: &Path, args: &ArgMatches) -> Result<Response, String> {
         Ok(tree) => tree,
         Err(error) => return Ok(refused(error)),
     };
-    let inventory = inventory::import(repo, &tree);
+    let mut inventory = inventory::import(repo, &tree);
+    // The inventory is the whole answer here, so a file that could not be read
+    // leaves it open whether it holds a contract.
+    inventory
+        .gaps
+        .extend(
+            std::mem::take(&mut inventory.unread)
+                .into_iter()
+                .map(|(path, reason)| {
+                    let detail = format!("the file could not be read: {reason}");
+                    gap(GapCode::SourceNotAnalysed, path, detail)
+                }),
+        );
+    inventory.gaps.sort();
     let output = InventoryOutput {
         schema_version: INVENTORY_VERSION,
         revision: &tree.revision,

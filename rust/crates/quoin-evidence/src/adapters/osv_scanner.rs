@@ -10,6 +10,7 @@ use std::path::{Component, Path};
 use ix_trace_rs::implements;
 use serde_json::Value;
 
+use super::shape::Members;
 use super::{FindingResult, UNCLASSIFIED};
 use crate::error::EvidenceError;
 use crate::purl::PurlIdentity;
@@ -17,6 +18,9 @@ use crate::types::Finding;
 
 /// The result protocol `engineering-assurance producer-execute` writes.
 const RESULT_PROTOCOL: &str = "engineering-assurance.producer-execution-result/v1";
+
+const OSV: Members<'static> = Members::of("osv-scanner");
+
 /// The output role the advisory-scan request declares for the report.
 const REPORT_ROLE: &str = "advisory-report";
 
@@ -113,18 +117,20 @@ fn completed_run(result: &str) -> Result<(AdvisoryReportArtifact, bool), Evidenc
 /// OSV-Scanner writes one under `--all-packages`.
 ///
 /// The report does not identify its database or how many rules were evaluated;
-/// both facts stay unset. Every package it names is listed as evaluated. A finding's path is the package purl where present,
-/// otherwise its `name@version` identity.
+/// both facts stay unset. Every package it names is listed as evaluated. A
+/// finding's path is the package purl where present, otherwise its
+/// `name@version` identity.
 ///
 /// # Errors
 ///
 /// Refuses what [`osv_advisory_artifact`] refuses, a missing report or one
 /// whose byte length is not the artifact's, malformed JSON, missing or empty
-/// result/package collections, a package entry without a valid identity, a
-/// non-array `vulnerabilities`, vulnerabilities without ids, and a report that
-/// lists nothing although the run ended with status 1.
+/// result/package collections, a package entry without a valid identity,
+/// vulnerabilities without ids, a member of another type than the scanner
+/// writes, and a report that lists nothing although the run ended with status 1.
 #[implements(
     "FR-034-AC-32",
+    "FR-034-AC-39",
     "FR-149",
     "FR-149-AC-2",
     "FR-149-AC-14",
@@ -139,12 +145,8 @@ pub fn parse_osv_scanner(
     let raw = report_text(&artifact, report)?;
     let report: Value =
         serde_json::from_str(raw).map_err(|error| refuse(format!("input is not JSON: {error}")))?;
-    if !report.is_object() {
-        return Err(refuse("expected a JSON object report"));
-    }
-    let results = report
-        .get("results")
-        .and_then(Value::as_array)
+    let results = OSV
+        .objects(&report, "results")?
         .filter(|results| !results.is_empty())
         .ok_or_else(|| {
             refuse(
@@ -158,9 +160,9 @@ pub fn parse_osv_scanner(
     let mut listed = BTreeSet::new();
     for (source_index, source) in results.iter().enumerate() {
         let source_label = format!("source {}", source_index.saturating_add(1));
-        let packages = source
-            .get("packages")
-            .and_then(Value::as_array)
+        let packages = OSV
+            .at(&source_label)
+            .objects(source, "packages")?
             .filter(|packages| !packages.is_empty())
             .ok_or_else(|| refuse(format!("{source_label} has no non-empty `packages` array")))?;
         for (package_index, item) in packages.iter().enumerate() {
@@ -168,16 +170,11 @@ pub fn parse_osv_scanner(
                 "{source_label}, package {}",
                 package_index.saturating_add(1)
             );
-            let item = item
-                .as_object()
-                .ok_or_else(|| refuse(format!("{label} is not a package result object")))?;
-            let package = item
-                .get("package")
-                .and_then(Value::as_object)
-                .ok_or_else(|| {
-                    refuse(format!("{label} has no package object or package identity"))
-                })?;
-            let path = package_path(package).ok_or_else(|| {
+            let members = OSV.at(&label);
+            let package = members.object(item, "package")?.ok_or_else(|| {
+                refuse(format!("{label} has no package object or package identity"))
+            })?;
+            let path = package_path(members, package)?.ok_or_else(|| {
                 refuse(format!(
                     "{label} has no valid package identity (purl or name and version)"
                 ))
@@ -185,16 +182,15 @@ pub fn parse_osv_scanner(
             if listed.insert(path.clone()) {
                 evaluated.push(path.clone());
             }
-            let vulnerabilities: &[Value] = match item.get("vulnerabilities") {
-                None => &[],
-                Some(Value::Array(vulnerabilities)) => vulnerabilities,
-                Some(_) => {
-                    return Err(refuse(format!(
-                        "{label} has a `vulnerabilities` member that is not an array"
-                    )));
-                }
-            };
-            let group_severities = group_severities(item.get("groups"));
+            // The scanner leaves the member out where it has nothing to list,
+            // so `null` is not its way to say that a package is clean.
+            if let Some(null @ Value::Null) = item.get("vulnerabilities") {
+                return Err(members.wrong("vulnerabilities", "a list", null));
+            }
+            let vulnerabilities = members
+                .objects(item, "vulnerabilities")?
+                .unwrap_or_default();
+            let group_severities = group_severities(members, item)?;
 
             for (vulnerability_index, vulnerability) in vulnerabilities.iter().enumerate() {
                 let label = format!(
@@ -202,17 +198,17 @@ pub fn parse_osv_scanner(
                     vulnerability_index.saturating_add(1)
                 );
                 findings.push(vulnerability_finding(
-                    &label,
+                    OSV.at(&label),
                     vulnerability,
                     &path,
                     &group_severities,
                 )?);
             }
             findings.extend(
-                item.get("license_violations")
-                    .and_then(Value::as_array)
-                    .into_iter()
-                    .flatten()
+                members
+                    .list(item, "license_violations")?
+                    .unwrap_or_default()
+                    .iter()
                     .map(|violation| licence_violation(violation, &path)),
             );
         }
@@ -259,25 +255,19 @@ fn report_text<'a>(
 
 /// One entry of `vulnerabilities` as a finding at its package.
 fn vulnerability_finding(
-    label: &str,
+    members: Members<'_>,
     vulnerability: &Value,
     path: &str,
     severities: &BTreeMap<String, String>,
 ) -> Result<Finding, EvidenceError> {
-    let id = vulnerability
-        .get("id")
-        .and_then(Value::as_str)
-        .filter(|id| !id.is_empty())
-        .ok_or_else(|| refuse(format!("{label} has no non-empty `id`")))?;
+    let id = members
+        .name(vulnerability, "id")?
+        .ok_or_else(|| members.refuse("the vulnerability has no non-empty `id`"))?;
     let mut finding = Finding::new(id);
     finding.path = Some(path.to_owned());
     finding.severity = severities.get(id).cloned();
-    finding.message = vulnerability
-        .get("summary")
-        .and_then(Value::as_str)
-        .filter(|summary| !summary.is_empty())
-        .map(ToOwned::to_owned)
-        .or_else(|| Some(id.to_owned()));
+    let summary = members.name(vulnerability, "summary")?;
+    finding.message = Some(summary.unwrap_or(id).to_owned());
     Ok(finding)
 }
 
@@ -298,14 +288,16 @@ fn refuse(message: impl Into<String>) -> EvidenceError {
     EvidenceError::adapter("osv-scanner", message)
 }
 
-fn package_path(package: &serde_json::Map<String, Value>) -> Option<String> {
-    if let Some(purl) = package.get("purl") {
-        let purl = purl.as_str()?;
-        return valid_purl(purl).then(|| purl.to_owned());
+fn package_path(members: Members<'_>, package: &Value) -> Result<Option<String>, EvidenceError> {
+    if let Some(purl) = members.text(package, "package.purl")? {
+        return Ok(valid_purl(purl).then(|| purl.to_owned()));
     }
-    let name = package.get("name")?.as_str()?.trim();
-    let version = package.get("version")?.as_str()?.trim();
-    (!name.is_empty() && !version.is_empty()).then(|| format!("{name}@{version}"))
+    let name = members.text(package, "package.name")?.unwrap_or_default();
+    let version = members
+        .text(package, "package.version")?
+        .unwrap_or_default();
+    let (name, version) = (name.trim(), version.trim());
+    Ok((!name.is_empty() && !version.is_empty()).then(|| format!("{name}@{version}")))
 }
 
 fn valid_purl(purl: &str) -> bool {
@@ -355,30 +347,23 @@ fn valid_purl(purl: &str) -> bool {
         })
 }
 
-fn group_severities(groups: Option<&Value>) -> BTreeMap<String, String> {
+/// The severity that the groups of a package state for each advisory id.
+#[implements("FR-034-AC-39")]
+fn group_severities(
+    members: Members<'_>,
+    item: &Value,
+) -> Result<BTreeMap<String, String>, EvidenceError> {
     let mut severities = BTreeMap::new();
-    let Some(groups) = groups.and_then(Value::as_array) else {
-        return severities;
-    };
-    for group in groups {
-        let Some(group) = group.as_object() else {
+    for group in members.objects(item, "groups")?.unwrap_or_default() {
+        let ids = members.texts(group, "groups.ids")?;
+        let Some(severity) = members.text(group, "groups.max_severity")? else {
             continue;
         };
-        let Some(severity) = group.get("max_severity").and_then(Value::as_str) else {
-            continue;
-        };
-        let Some(ids) = group.get("ids").and_then(Value::as_array) else {
-            continue;
-        };
-        for id in ids
-            .iter()
-            .filter_map(Value::as_str)
-            .filter(|id| !id.is_empty())
-        {
+        for id in ids.into_iter().filter(|id| !id.is_empty()) {
             severities
                 .entry(id.to_owned())
                 .or_insert_with(|| severity.to_owned());
         }
     }
-    severities
+    Ok(severities)
 }

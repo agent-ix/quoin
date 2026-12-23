@@ -21,9 +21,13 @@ use std::collections::BTreeMap;
 use ix_trace_rs::implements;
 use serde_json::Value;
 
+use super::shape::Members;
 use super::{AdapterResult, UnrepresentedResult};
 use crate::error::EvidenceError;
+use crate::purl::PurlIdentity;
 use crate::types::{Outcome, RunEntry};
+
+const SBOM: Members<'static> = Members::of("sbom");
 
 /// Read a member as a string, the way `typeof x === "string"` does: a number or
 /// a `null` is not a string and does not become one.
@@ -64,6 +68,8 @@ pub struct SbomComponent {
     pub symbol: String,
     /// The purl, when the document states one.
     pub purl: Option<String>,
+    /// The further purls that an SPDX document states for the same package.
+    pub other_purls: Vec<String>,
     /// The licences it declares, in document order. Empty when it declares none.
     pub licences: Vec<DeclaredLicence>,
     /// The name of the supplier the document declares: a `CycloneDX`
@@ -92,75 +98,116 @@ pub struct Inventory {
     pub components: Vec<SbomComponent>,
     /// The components without an identity, in the same order.
     pub unidentified: Vec<UnidentifiedComponent>,
-    /// Statements of the document that its list is not complete.
+    /// Statements of the document that its list is not complete, and entries
+    /// that are no component.
     pub incomplete: Vec<UnrepresentedResult>,
 }
 
-/// How many places of unidentified components a message names.
+/// What one entry of a document says about its component.
+#[derive(Debug, Default)]
+struct Entry<'a> {
+    /// Every purl it states. The first one identifies the component.
+    purls: Vec<&'a str>,
+    name: Option<&'a str>,
+    version: Option<&'a str>,
+    licences: Vec<DeclaredLicence>,
+    supplier: Option<String>,
+}
+
+/// How many places or components a message names.
 const NAMED_PLACES: usize = 10;
+
+/// The first of `items`, and that there are more.
+fn first_of<'a>(items: impl ExactSizeIterator<Item = &'a str>) -> String {
+    let more = items.len() > NAMED_PLACES;
+    let mut named: Vec<&str> = items.take(NAMED_PLACES).collect();
+    if more {
+        named.push("and more");
+    }
+    named.join(", ")
+}
 
 impl Inventory {
     /// What the record of this inventory does not carry: the number and the
-    /// first places of the unidentified components, and what the document says
-    /// is missing. `None` when there is nothing to name.
-    #[implements("FR-041-AC-5", "FR-041-AC-16")]
+    /// first places of the unidentified components, the further purls of the
+    /// others, and what the document says is missing. `None` when there is
+    /// nothing to name.
+    #[implements("FR-041-AC-5", "FR-041-AC-16", "FR-041-AC-18")]
     pub(super) fn unrepresented(&self) -> Option<Vec<UnrepresentedResult>> {
         let mut items = Vec::new();
         if !self.unidentified.is_empty() {
-            let count = self.unidentified.len();
-            let mut places: Vec<&str> = self
-                .unidentified
-                .iter()
-                .take(NAMED_PLACES)
-                .map(|component| component.place.as_str())
-                .collect();
-            if count > NAMED_PLACES {
-                places.push("and more");
-            }
-            items.push(UnrepresentedResult {
-                symbol: "sbom".to_owned(),
-                state: "unidentified".to_owned(),
-                reason: format!(
-                    "components with neither a purl nor a name: {count}, at {}",
-                    places.join(", ")
+            items.push(beside(
+                "unidentified",
+                format!(
+                    "components with neither a purl nor a name: {}, at {}",
+                    self.unidentified.len(),
+                    first_of(self.unidentified.iter().map(|entry| entry.place.as_str()))
                 ),
-            });
+            ));
+        }
+        let others: Vec<&str> = self
+            .components
+            .iter()
+            .flat_map(|component| component.other_purls.iter().map(String::as_str))
+            .collect();
+        if !others.is_empty() {
+            items.push(beside(
+                "further purls",
+                format!(
+                    "purls that a package states beside its first one, which alone names its entry: {}, {}",
+                    others.len(),
+                    first_of(others.iter().copied())
+                ),
+            ));
         }
         items.extend(self.incomplete.iter().cloned());
         (!items.is_empty()).then_some(items)
     }
 
     /// Add what one entry of the document lists.
-    fn push(
-        &mut self,
-        place: String,
-        (purl, name, version): (Option<&str>, Option<&str>, Option<&str>),
-        licences: Vec<DeclaredLicence>,
-        supplier: Option<String>,
-    ) {
-        match symbol(purl, name, version) {
+    fn push(&mut self, place: String, entry: Entry<'_>) {
+        let mut purls: Vec<String> = Vec::new();
+        for purl in entry.purls {
+            if !purl.is_empty() && !purls.iter().any(|known| known == purl) {
+                purls.push(purl.to_owned());
+            }
+        }
+        let mut purls = purls.into_iter();
+        let purl = purls.next();
+        match symbol(purl.as_deref(), entry.name, entry.version) {
             Some(symbol) => self.components.push(SbomComponent {
                 symbol,
-                purl: purl.filter(|value| !value.is_empty()).map(str::to_owned),
-                licences,
-                supplier,
+                purl,
+                other_purls: purls.collect(),
+                licences: entry.licences,
+                supplier: entry.supplier,
             }),
-            None => self
-                .unidentified
-                .push(UnidentifiedComponent { place, licences }),
+            None => self.unidentified.push(UnidentifiedComponent {
+                place,
+                licences: entry.licences,
+            }),
+        }
+    }
+
+    /// Name `count` things under `state`, unless there is none.
+    fn leaves_open(&mut self, state: &str, what: &str, count: usize) {
+        if count > 0 {
+            self.incomplete
+                .push(beside(state, format!("{what}: {count}")));
         }
     }
 
     fn names_other_documents(&mut self, member: &str, count: usize) {
-        if count > 0 {
-            self.incomplete.push(UnrepresentedResult {
-                symbol: "sbom".to_owned(),
-                state: "external".to_owned(),
-                reason: format!(
-                    "other SPDX documents named in `{member}`, whose packages are not read: {count}"
-                ),
-            });
-        }
+        let what = format!("other SPDX documents named in `{member}`, whose packages are not read");
+        self.leaves_open("external", &what, count);
+    }
+}
+
+fn beside(state: &str, reason: String) -> UnrepresentedResult {
+    UnrepresentedResult {
+        symbol: "sbom".to_owned(),
+        state: state.to_owned(),
+        reason,
     }
 }
 
@@ -196,7 +243,9 @@ pub fn parse_sbom(raw: &str) -> Result<AdapterResult, EvidenceError> {
 /// Refuses input that is not JSON or is nested deeper than the parser allows,
 /// input that is not a JSON object, a document that is neither a `CycloneDX`
 /// nor an SPDX inventory, a list of components or packages that is not a list,
-/// and an entry in it that is not an object.
+/// an entry in it that is not an object, and a member of an entry that is of
+/// another type than its format gives it. A licence entry is never refused: one
+/// that cannot be read is [`DeclaredLicence::Unreadable`].
 pub fn read_inventory(raw: &str) -> Result<Inventory, EvidenceError> {
     let document: Value = serde_json::from_str(raw).map_err(|error| {
         EvidenceError::adapter(
@@ -218,7 +267,6 @@ pub fn read_inventory(raw: &str) -> Result<Inventory, EvidenceError> {
         cyclone_dx_inventory(&document)
     } else if document.get("@context").is_some_and(spdx3_context) {
         spdx3_inventory(&document)
-            .ok_or_else(|| EvidenceError::adapter("sbom", "invalid SPDX 3 JSON-LD document"))
     } else if string_member(&document, "spdxVersion").is_some() {
         spdx_inventory(&document)
     } else {
@@ -226,21 +274,10 @@ pub fn read_inventory(raw: &str) -> Result<Inventory, EvidenceError> {
     }
 }
 
-/// The list `name` of `object`, empty where it is absent or `null`.
+/// The list of objects that `path` ends with, empty where it is absent.
 #[implements("FR-041-AC-15")]
-fn entries<'a>(object: &'a Value, name: &str, place: &str) -> Result<&'a [Value], EvidenceError> {
-    let refuse = |place: String, wanted: &str| {
-        EvidenceError::adapter("sbom", format!("{place} is not {wanted}"))
-    };
-    let entries = match object.get(name) {
-        None | Some(Value::Null) => return Ok(&[]),
-        Some(Value::Array(entries)) => entries.as_slice(),
-        Some(_) => return Err(refuse(format!("`{place}{name}`"), "a list")),
-    };
-    match entries.iter().position(|entry| !entry.is_object()) {
-        Some(index) => Err(refuse(format!("`{place}{name}[{index}]`"), "an object")),
-        None => Ok(entries),
-    }
+fn entries<'a>(object: &'a Value, path: &str) -> Result<&'a [Value], EvidenceError> {
+    Ok(SBOM.objects(object, path)?.unwrap_or_default())
 }
 
 /// `CycloneDX`: the `components` of the document and of the product it
@@ -248,30 +285,64 @@ fn entries<'a>(object: &'a Value, name: &str, place: &str) -> Result<&'a [Value]
 #[implements("FR-041-AC-1", "FR-041-AC-5", "FR-041-AC-16")]
 fn cyclone_dx_inventory(root: &Value) -> Result<Inventory, EvidenceError> {
     let mut inventory = Inventory::default();
-    if let Some(product) = root.pointer("/metadata/component") {
-        cyclone_dx_components(product, "metadata.component.", &mut inventory)?;
+    if let Some(metadata) = SBOM.object(root, "metadata")?
+        && let Some(product) = SBOM.object(metadata, "metadata.component")?
+    {
+        cyclone_dx_product(product, &mut inventory)?;
     }
     cyclone_dx_components(root, "", &mut inventory)?;
     let mut statements: BTreeMap<&str, usize> = BTreeMap::new();
-    for statement in entries(root, "compositions", "")? {
-        let aggregate = string_member(statement, "aggregate").unwrap_or("not_specified");
+    for statement in entries(root, "compositions")? {
+        let aggregate = SBOM
+            .text(statement, "compositions.aggregate")?
+            .unwrap_or("not_specified");
         if aggregate != "complete" {
             let count = statements.entry(aggregate).or_default();
             *count = count.saturating_add(1);
         }
     }
-    inventory
-        .incomplete
-        .extend(statements.into_iter().map(|(aggregate, count)| {
-            UnrepresentedResult {
-                symbol: "sbom".to_owned(),
-                state: aggregate.to_owned(),
-                reason: format!(
-                    "entries of `compositions` that do not say that the listed parts are complete: {count}"
-                ),
-            }
-        }));
+    for (aggregate, count) in statements {
+        inventory.leaves_open(
+            aggregate,
+            "entries of `compositions` that do not say that the listed parts are complete",
+            count,
+        );
+    }
     Ok(inventory)
+}
+
+/// The components in the product that the document describes. cargo-cyclonedx
+/// lists the library and the programs that the product is built into there, with
+/// the product's own package and version. They are the product and no part of
+/// it, so they are counted and named, and only what is in them is read.
+#[implements("FR-041-AC-19")]
+fn cyclone_dx_product(product: &Value, inventory: &mut Inventory) -> Result<(), EvidenceError> {
+    let place = "metadata.component";
+    let identity = SBOM
+        .text(product, &format!("{place}.purl"))?
+        .and_then(PurlIdentity::parse);
+    let mut targets: usize = 0;
+    for (index, component) in entries(product, &format!("{place}.components"))?
+        .iter()
+        .enumerate()
+    {
+        let place = format!("{place}.components[{index}]");
+        let own = SBOM
+            .text(component, &format!("{place}.purl"))?
+            .and_then(PurlIdentity::parse);
+        if identity.is_some() && own == identity {
+            targets = targets.saturating_add(1);
+            cyclone_dx_components(component, &format!("{place}."), inventory)?;
+        } else {
+            cyclone_dx_component(component, place, inventory)?;
+        }
+    }
+    inventory.leaves_open(
+        "product",
+        "entries of `metadata.component.components` with the package and version of the product itself, which are no parts of it",
+        targets,
+    );
+    Ok(())
 }
 
 /// The `components` of one object, each followed by those nested in it. The
@@ -281,25 +352,39 @@ fn cyclone_dx_components(
     place: &str,
     inventory: &mut Inventory,
 ) -> Result<(), EvidenceError> {
-    for (index, component) in entries(parent, "components", place)?.iter().enumerate() {
-        let place = format!("{place}components[{index}]");
-        inventory.push(
-            place.clone(),
-            (
-                string_member(component, "purl"),
-                string_member(component, "name"),
-                string_member(component, "version"),
-            ),
-            cyclone_dx_licences(component),
-            component
-                .get("supplier")
-                .and_then(|supplier| string_member(supplier, "name"))
-                .filter(|name| !name.trim().is_empty())
-                .map(str::to_owned),
-        );
-        cyclone_dx_components(component, &format!("{place}."), inventory)?;
+    let path = format!("{place}components");
+    for (index, component) in entries(parent, &path)?.iter().enumerate() {
+        cyclone_dx_component(component, format!("{path}[{index}]"), inventory)?;
     }
     Ok(())
+}
+
+/// One component at `place`, followed by those nested in it.
+fn cyclone_dx_component(
+    component: &Value,
+    place: String,
+    inventory: &mut Inventory,
+) -> Result<(), EvidenceError> {
+    let supplier = match SBOM.object(component, &format!("{place}.supplier"))? {
+        Some(supplier) => SBOM.text(supplier, &format!("{place}.supplier.name"))?,
+        None => None,
+    };
+    let licences = SBOM.list(component, &format!("{place}.licenses"))?;
+    let entry = Entry {
+        purls: SBOM
+            .text(component, &format!("{place}.purl"))?
+            .into_iter()
+            .collect(),
+        name: SBOM.text(component, &format!("{place}.name"))?,
+        version: SBOM.text(component, &format!("{place}.version"))?,
+        licences: cyclone_dx_licences(licences.unwrap_or_default()),
+        supplier: supplier
+            .filter(|name| !name.trim().is_empty())
+            .map(str::to_owned),
+    };
+    let nested = format!("{place}.");
+    inventory.push(place, entry);
+    cyclone_dx_components(component, &nested, inventory)
 }
 
 /// `licenses`: `{"license": {"id"|"name": …}}` or `{"expression": …}` entries.
@@ -309,11 +394,8 @@ fn cyclone_dx_components(
 /// the reader could not read. It is exposed as unreadable with no text, so a
 /// policy classes it unknown and never reads the component as all-allowed
 /// because the entry vanished (FR-150: unknown is never allowed).
-fn cyclone_dx_licences(component: &Value) -> Vec<DeclaredLicence> {
-    component
-        .get("licenses")
-        .and_then(Value::as_array)
-        .map_or_default(Vec::as_slice)
+fn cyclone_dx_licences(entries: &[Value]) -> Vec<DeclaredLicence> {
+    entries
         .iter()
         .map(|entry| {
             let declared = if let Some(license) = entry.get("license") {
@@ -334,33 +416,40 @@ fn cyclone_dx_licences(component: &Value) -> Vec<DeclaredLicence> {
 }
 
 /// SPDX 2.3 JSON: the `packages` array.
-#[implements("FR-041-AC-2", "FR-041-AC-5", "FR-041-AC-16")]
+#[implements("FR-041-AC-2", "FR-041-AC-5", "FR-041-AC-16", "FR-041-AC-18")]
 fn spdx_inventory(root: &Value) -> Result<Inventory, EvidenceError> {
     let mut inventory = Inventory::default();
-    for (index, package) in entries(root, "packages", "")?.iter().enumerate() {
-        let locator = package
-            .get("externalRefs")
-            .and_then(Value::as_array)
-            .map_or_default(Vec::as_slice)
-            .iter()
-            .find(|reference| string_member(reference, "referenceType") == Some("purl"))
-            .and_then(|reference| string_member(reference, "referenceLocator"));
-        inventory.push(
-            format!("packages[{index}]"),
-            (
-                locator,
-                string_member(package, "name"),
-                string_member(package, "versionInfo"),
-            ),
-            spdx_licence(package).into_iter().collect(),
-            string_member(package, "supplier")
+    for (index, package) in entries(root, "packages")?.iter().enumerate() {
+        let place = format!("packages[{index}]");
+        let mut purls = Vec::new();
+        let path = format!("{place}.externalRefs");
+        for reference in entries(package, &path)? {
+            let kind = SBOM.text(reference, &format!("{path}.referenceType"))?;
+            let locator = SBOM.text(reference, &format!("{path}.referenceLocator"))?;
+            // The short name, or the address of the type in the SPDX namespace.
+            if kind.is_some_and(|kind| kind == "purl" || kind.ends_with("/references/purl")) {
+                purls.extend(locator);
+            }
+        }
+        let entry = Entry {
+            purls,
+            name: SBOM.text(package, &format!("{place}.name"))?,
+            version: SBOM.text(package, &format!("{place}.versionInfo"))?,
+            licences: SBOM
+                .text(package, &format!("{place}.licenseDeclared"))?
+                .and_then(spdx_licence_value)
+                .into_iter()
+                .collect(),
+            supplier: SBOM
+                .text(package, &format!("{place}.supplier"))?
                 .and_then(spdx_supplier)
                 .map(str::to_owned),
-        );
+        };
+        inventory.push(place, entry);
     }
     inventory.names_other_documents(
         "externalDocumentRefs",
-        entries(root, "externalDocumentRefs", "")?.len(),
+        entries(root, "externalDocumentRefs")?.len(),
     );
     Ok(inventory)
 }
@@ -376,20 +465,27 @@ const SPDX3_PACKAGES: [&str; 3] = ["software_Package", "ai_AIPackage", "dataset_
     "FR-041-AC-11",
     "FR-041-AC-13",
     "FR-041-AC-16",
-    "FR-041-AC-17"
+    "FR-041-AC-17",
+    "FR-041-AC-18"
 )]
-fn spdx3_inventory(root: &Value) -> Option<Inventory> {
-    let graph = root.get("@graph")?.as_array()?;
+fn spdx3_inventory(root: &Value) -> Result<Inventory, EvidenceError> {
+    let invalid = |why: String| SBOM.refuse(&format!("invalid SPDX 3 JSON-LD document: {why}"));
+    let graph = SBOM
+        .objects(root, "@graph")?
+        .ok_or_else(|| invalid("it has no `@graph`".to_owned()))?;
     let mut elements = BTreeMap::new();
     let mut licences_by_package: BTreeMap<&str, Vec<&Value>> = BTreeMap::new();
-    for element in graph {
-        let id = spdx3_id(element)?;
+    for (index, element) in graph.iter().enumerate() {
+        let id = spdx3_id(element)
+            .ok_or_else(|| invalid(format!("`@graph[{index}]` has no `spdxId`")))?;
         if elements.insert(id, element).is_some() {
-            return None;
+            return Err(invalid(format!("two elements have the id {id:?}")));
         }
-        if string_member(element, "type") == Some("Relationship")
-            && string_member(element, "relationshipType") == Some("hasDeclaredLicense")
-            && let Some(package_id) = string_member(element, "from")
+        let path = format!("@graph[{index}]");
+        if SBOM.text(element, &format!("{path}.type"))? == Some("Relationship")
+            && SBOM.text(element, &format!("{path}.relationshipType"))?
+                == Some("hasDeclaredLicense")
+            && let Some(package_id) = SBOM.text(element, &format!("{path}.from"))?
         {
             licences_by_package
                 .entry(package_id)
@@ -399,6 +495,7 @@ fn spdx3_inventory(root: &Value) -> Option<Inventory> {
     }
     let mut inventory = Inventory::default();
     let mut other_documents: usize = 0;
+    let mut absent: usize = 0;
     for (index, element) in graph.iter().enumerate() {
         let kind = string_member(element, "type");
         if kind == Some("SpdxDocument") {
@@ -412,22 +509,26 @@ fn spdx3_inventory(root: &Value) -> Option<Inventory> {
         if !kind.is_some_and(|kind| SPDX3_PACKAGES.contains(&kind)) {
             continue;
         }
-        inventory.push(
-            format!("@graph[{index}]"),
-            (
-                spdx3_package_url(element),
-                string_member(element, "name"),
-                string_member(element, "software_packageVersion")
-                    .or_else(|| string_member(element, "packageVersion")),
-            ),
-            spdx3_id(element).map_or_else(Vec::new, |id| {
+        let place = format!("@graph[{index}]");
+        let version = SBOM.text(element, &format!("{place}.software_packageVersion"))?;
+        let entry = Entry {
+            purls: spdx3_purls(element, &place, &elements, &mut absent)?,
+            name: SBOM.text(element, &format!("{place}.name"))?,
+            version: version.or(SBOM.text(element, &format!("{place}.packageVersion"))?),
+            licences: spdx3_id(element).map_or_else(Vec::new, |id| {
                 spdx3_licences(licences_by_package.get(id), &elements)
             }),
-            spdx3_supplier(&elements, element),
-        );
+            supplier: spdx3_supplier(&elements, element),
+        };
+        inventory.push(place, entry);
     }
     inventory.names_other_documents("import", other_documents);
-    Some(inventory)
+    inventory.leaves_open(
+        "external",
+        "identifiers of packages that the document names and does not hold",
+        absent,
+    );
+    Ok(inventory)
 }
 
 /// The SPDX 3 global context URL is versioned independently of the package
@@ -451,22 +552,46 @@ fn spdx3_id(element: &Value) -> Option<&str> {
     string_member(element, "spdxId").or_else(|| string_member(element, "@id"))
 }
 
-/// A package URL is a direct package property in SPDX 3. An SPDX 3
+/// Every purl of a package. It is a direct package property in SPDX 3, and an
 /// `ExternalIdentifier` of type `packageUrl` is also a valid representation.
-fn spdx3_package_url(package: &Value) -> Option<&str> {
-    string_member(package, "software_packageUrl")
-        .or_else(|| string_member(package, "packageUrl"))
-        .or_else(|| {
-            package
-                .get("externalIdentifier")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .find(|identifier| {
-                    string_member(identifier, "externalIdentifierType") == Some("packageUrl")
-                })
-                .and_then(|identifier| string_member(identifier, "identifier"))
-        })
+/// The format allows one identifier without a list, and the id of an element in
+/// place of the identifier; `absent` counts the ids that the document does not
+/// hold.
+#[implements("FR-041-AC-18")]
+fn spdx3_purls<'a>(
+    package: &'a Value,
+    place: &str,
+    elements: &BTreeMap<&str, &'a Value>,
+    absent: &mut usize,
+) -> Result<Vec<&'a str>, EvidenceError> {
+    let mut purls = Vec::new();
+    for member in ["software_packageUrl", "packageUrl"] {
+        purls.extend(SBOM.text(package, &format!("{place}.{member}"))?);
+    }
+    let path = format!("{place}.externalIdentifier");
+    let identifiers: &[Value] = match SBOM.stated(package, &path)? {
+        None => &[],
+        Some(Value::Array(identifiers)) => identifiers.as_slice(),
+        Some(identifier) => std::slice::from_ref(identifier),
+    };
+    for identifier in identifiers {
+        let identifier = match identifier {
+            Value::String(id) => {
+                let Some(element) = elements.get(id.as_str()) else {
+                    *absent = absent.saturating_add(1);
+                    continue;
+                };
+                *element
+            }
+            other => other,
+        };
+        let kind = SBOM.text(identifier, &format!("{path}.externalIdentifierType"))?;
+        let stated = SBOM.text(identifier, &format!("{path}.identifier"))?;
+        if kind == Some("packageUrl") {
+            purls.extend(stated);
+        }
+    }
+    Ok(purls)
 }
 
 /// Resolve a package's `suppliedBy` Agent reference to its authored name.
@@ -583,15 +708,9 @@ fn spdx_supplier(value: &str) -> Option<&str> {
     (!name.trim().is_empty()).then_some(name)
 }
 
-/// The `licenseDeclared` value of a package. `NOASSERTION` and `NONE` declare
-/// nothing; a value with no whitespace, parenthesis or operator is one
-/// identifier, any other is an expression.
-fn spdx_licence(package: &Value) -> Option<DeclaredLicence> {
-    let text = string_member(package, "licenseDeclared")?;
-    spdx_licence_value(text)
-}
-
-/// Classify the expression string shared by SPDX 2.3 and SPDX 3 JSON-LD.
+/// The declared licence of a package, in SPDX 2.3 and in SPDX 3 JSON-LD.
+/// `NOASSERTION` and `NONE` declare nothing; a value with no whitespace,
+/// parenthesis or operator is one identifier, any other is an expression.
 fn spdx_licence_value(text: &str) -> Option<DeclaredLicence> {
     if text.is_empty() || text == "NOASSERTION" || text == "NONE" {
         return None;
@@ -836,6 +955,103 @@ mod tests {
             assert_eq!(symbols(&document), ["a"]);
             let found = named(&document);
             assert_eq!(found[0].0, "external", "{found:?}");
+        }
+    }
+
+    #[trace("FR-041-AC-18")]
+    #[test]
+    fn every_purl_of_a_package_is_kept_and_the_further_ones_are_named() {
+        let (first, second) = ("pkg:npm/a@1", "pkg:github/acme/a@1");
+        let reference = |kind: &str, purl: &str| json!({"category": "PACKAGE-MANAGER", "referenceType": kind, "referenceLocator": purl});
+        let identifier = |purl: &str| json!({"type": "ExternalIdentifier", "externalIdentifierType": "packageUrl", "identifier": purl});
+        let spdx3 = |package: Value| {
+            let mut package = package;
+            package["type"] = json!("software_Package");
+            package["spdxId"] = json!("urn:a");
+            package["name"] = json!("a");
+            let mut element = identifier(second);
+            element["spdxId"] = json!("urn:i");
+            json!({
+                "@context": "https://spdx.org/rdf/3.0.1/spdx-context.jsonld",
+                "@graph": [package, element]
+            })
+        };
+        for document in [
+            json!({"spdxVersion": "SPDX-2.3", "packages": [{"name": "a", "externalRefs": [
+                reference("cpe23Type", "cpe:2.3:a:a:a:1:*:*:*:*:*:*:*"),
+                reference("purl", first),
+                reference("http://spdx.org/rdf/references/purl", second),
+                reference("purl", first)
+            ]}]}),
+            spdx3(
+                json!({"software_packageUrl": first, "externalIdentifier": [identifier(second)]}),
+            ),
+            spdx3(json!({"software_packageUrl": first, "externalIdentifier": identifier(second)})),
+            spdx3(json!({"software_packageUrl": first, "externalIdentifier": ["urn:i"]})),
+        ] {
+            let component = components(&document.to_string()).remove(0);
+            assert_eq!(component.purl.as_deref(), Some(first), "{document}");
+            assert_eq!(component.other_purls, [second], "{document}");
+            assert_eq!(symbols(&document), [first], "{document}");
+            let found = named(&document);
+            assert_eq!(found.len(), 1, "{found:?}");
+            assert_eq!(found[0].0, "further purls");
+            assert!(found[0].1.contains(second), "{found:?}");
+        }
+        let absent = spdx3(json!({"software_packageUrl": first, "externalIdentifier": ["urn:x"]}));
+        let found = named(&absent);
+        assert_eq!(found[0].0, "external", "{found:?}");
+        assert!(found[0].1.ends_with(": 1"), "{found:?}");
+    }
+
+    /// Written after the output of cargo-cyclonedx.
+    #[trace("FR-041-AC-19")]
+    #[test]
+    fn the_programs_that_a_product_is_built_into_are_no_parts_of_it() {
+        let document = json!({
+            "bomFormat": "CycloneDX",
+            "metadata": {"component": {
+                "name": "app", "version": "1.0.0",
+                "purl": "pkg:cargo/app@1.0.0?download_url=file://.",
+                "components": [
+                    {"name": "app", "version": "1.0.0",
+                     "purl": "pkg:cargo/app@1.0.0?download_url=file://.#src/main.rs",
+                     "components": [{"name": "inside"}]},
+                    {"name": "app", "version": "2.0.0", "purl": "pkg:cargo/app@2.0.0"}
+                ]
+            }},
+            "components": [{"name": "dep"}]
+        });
+        assert_eq!(symbols(&document), ["inside", "pkg:cargo/app@2.0.0", "dep"]);
+        let found = named(&document);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].0, "product");
+        assert!(found[0].1.ends_with(": 1"), "{found:?}");
+    }
+
+    #[trace("FR-034-AC-39")]
+    #[test]
+    fn a_member_of_another_type_is_refused_with_its_place() {
+        for (document, said) in [
+            (
+                json!({"bomFormat": "CycloneDX", "components": [{"purl": ["pkg:npm/a@1"]}]}),
+                "`components[0].purl` is not a text",
+            ),
+            (
+                json!({"bomFormat": "CycloneDX", "components": [{"name": "a", "licenses": "MIT"}]}),
+                "`components[0].licenses` is not a list",
+            ),
+            (
+                json!({"bomFormat": "CycloneDX", "compositions": {"aggregate": "incomplete"}}),
+                "`compositions` is not a list",
+            ),
+            (
+                json!({"spdxVersion": "SPDX-2.3", "packages": [{"name": "a", "externalRefs": {}}]}),
+                "`packages[0].externalRefs` is not a list",
+            ),
+        ] {
+            let error = refusal(&document);
+            assert!(error.contains(said), "{error}");
         }
     }
 

@@ -11,6 +11,8 @@
 //! (FR-150-CON-2). Matching is verbatim and ASCII case-insensitive; no
 //! expression is parsed.
 
+use std::collections::BTreeSet;
+
 use ix_trace_rs::implements;
 use serde_json::{Map, Value};
 
@@ -231,18 +233,24 @@ fn licence_finding(path: &str, licences: &[DeclaredLicence], policy: &Policy) ->
     }
 }
 
-/// A component's purl matches an entry by identity; an entry without a version
-/// matches every version.
+/// The entries that ban a component. Any purl of the component matches an entry
+/// by identity; an entry without a version matches every version.
+#[implements("FR-150-AC-20")]
 fn banned_by<'a>(component: &SbomComponent, policy: &'a Policy) -> Vec<&'a Ban> {
-    let Some(identity) = component.purl.as_deref().and_then(PurlIdentity::parse) else {
-        return Vec::new();
-    };
+    let identities: Vec<PurlIdentity> = component
+        .purl
+        .iter()
+        .chain(&component.other_purls)
+        .filter_map(|purl| PurlIdentity::parse(purl))
+        .collect();
     policy
         .ban
         .iter()
         .filter(|ban| {
-            ban.identity.same_package(&identity)
-                && (ban.identity.version.is_none() || ban.identity.version == identity.version)
+            identities.iter().any(|identity| {
+                ban.identity.same_package(identity)
+                    && (ban.identity.version.is_none() || ban.identity.version == identity.version)
+            })
         })
         .collect()
 }
@@ -283,15 +291,22 @@ fn evaluate(inventory: &Inventory, policy: &Policy) -> FindingResult {
             policy,
         ));
     }
-    let evaluated = components
+    let judged = components
         .len()
         .saturating_add(inventory.unidentified.len());
+    // A library in two parts of the product is judged twice and listed once.
+    let mut listed = BTreeSet::new();
+    let evaluated: Vec<String> = components
+        .iter()
+        .filter(|component| listed.insert(component.symbol.as_str()))
+        .map(|component| component.symbol.clone())
+        .collect();
     FindingResult {
         findings,
         tool: Some(NAME.to_owned()),
         ruleset: Some(ruleset(policy)),
-        rules_evaluated: Some(u64::try_from(evaluated).unwrap_or(u64::MAX)),
-        evaluated: Some(components.iter().map(|c| c.symbol.clone()).collect()),
+        rules_evaluated: Some(u64::try_from(judged).unwrap_or(u64::MAX)),
+        evaluated: Some(evaluated),
         unrepresented: (!inventory.incomplete.is_empty()).then(|| inventory.incomplete.clone()),
         notes: Vec::new(),
         security_test: None,

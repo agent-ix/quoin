@@ -23,6 +23,10 @@ use crate::ids::{ArtifactTypeName, FrontmatterField, VocabularyName};
 /// The reason for a module folder in which no manifest was found.
 const NO_MANIFEST: &str = "it has no manifest.yaml, and no folder directly in it has one";
 
+/// The reason for a further module beside the one that was read.
+const FURTHER_MODULE: &str = "the folder above it holds more than one module, and only the first \
+                              by name is read; name this one on its own";
+
 /// One `traceability.vocabulary_coverage` entry, with its values resolved.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VocabularyDeclaration {
@@ -88,6 +92,11 @@ pub struct UnresolvedDeclaration {
     pub name: VocabularyName,
     /// Why it could not be resolved.
     pub reason: String,
+    /// Whether the schema was read and leaves the values open. There is then
+    /// nothing to count, and the verdict does not change. In every other case
+    /// nobody knows the values, so the bundle is not `PASS` (FR-037-AC-15).
+    #[serde(default)]
+    pub open: bool,
 }
 
 /// A module whose declarations could not be read, and why (FR-037-AC-14).
@@ -127,35 +136,39 @@ pub struct VocabularyDeclarations {
 /// its result.
 #[must_use]
 pub fn locate_module_root(candidate: &Path) -> Option<PathBuf> {
+    module_roots_at(candidate).into_iter().next()
+}
+
+/// The module root for a candidate path, and after it every further child with
+/// a manifest, which is not read.
+fn module_roots_at(candidate: &Path) -> Vec<PathBuf> {
     let root = if candidate.is_absolute() {
         candidate.to_path_buf()
     } else {
-        std::env::current_dir().ok()?.join(candidate)
+        let Ok(current) = std::env::current_dir() else {
+            return Vec::new();
+        };
+        current.join(candidate)
     };
-    if !root.exists() {
-        return None;
-    }
     if root.join("manifest.yaml").exists() {
-        return Some(root);
+        return vec![root];
     }
-    if !root.is_dir() {
-        return None;
-    }
-    let mut names: Vec<std::ffi::OsString> = std::fs::read_dir(&root)
-        .ok()?
+    let Ok(entries) = std::fs::read_dir(&root) else {
+        return Vec::new();
+    };
+    let mut names: Vec<std::ffi::OsString> = entries
         .filter_map(Result::ok)
         .map(|entry| entry.file_name())
         .collect();
     // `readdirSync` order is filesystem order in Node and unspecified here, so
     // sort: two children with a manifest would otherwise resolve differently on
-    // two machines. The TypeScript takes the first in readdir order, which is
-    // the same answer whenever at most one child is a module — the only case
-    // this is called with.
+    // two machines.
     names.sort();
     names
         .into_iter()
         .map(|name| root.join(name))
-        .find(|child| child.join("manifest.yaml").exists())
+        .filter(|child| child.join("manifest.yaml").exists())
+        .collect()
 }
 
 /// Load every module's declared vocabulary coverage.
@@ -175,7 +188,8 @@ pub fn load_vocabulary_coverage(module_roots: &[PathBuf]) -> VocabularyDeclarati
     let mut seen_roots: BTreeSet<PathBuf> = BTreeSet::new();
 
     for candidate in module_roots {
-        let Some(module_root) = locate_module_root(candidate) else {
+        let mut found = module_roots_at(candidate).into_iter();
+        let Some(module_root) = found.next() else {
             unreadable_modules.push(UnreadableModule {
                 module: candidate.to_string_lossy().into_owned(),
                 reason: NO_MANIFEST.to_owned(),
@@ -185,6 +199,10 @@ pub fn load_vocabulary_coverage(module_roots: &[PathBuf]) -> VocabularyDeclarati
         if !seen_roots.insert(module_root.clone()) {
             continue;
         }
+        unreadable_modules.extend(found.map(|further| UnreadableModule {
+            module: further.to_string_lossy().into_owned(),
+            reason: FURTHER_MODULE.to_owned(),
+        }));
         let manifest = match std::fs::read_to_string(module_root.join("manifest.yaml")) {
             Ok(manifest) => manifest,
             Err(error) => {
@@ -333,7 +351,7 @@ pub fn declarations_from_sources(modules: &[ModuleSource]) -> VocabularyDeclarat
             let from = string_at(raw, "from");
             let field = string_at(raw, "field");
             match enum_for(&manifest, &module.schemas, &from, &field) {
-                Ok(values) => out.declarations.push(VocabularyDeclaration {
+                Ok(Some(values)) => out.declarations.push(VocabularyDeclaration {
                     name,
                     from: ArtifactTypeName::new(from),
                     field: FrontmatterField::new(field),
@@ -345,7 +363,18 @@ pub fn declarations_from_sources(modules: &[ModuleSource]) -> VocabularyDeclarat
                     values,
                     module_name: module_name.clone(),
                 }),
-                Err(reason) => out.unresolved.push(UnresolvedDeclaration { name, reason }),
+                Ok(None) => out.unresolved.push(UnresolvedDeclaration {
+                    name,
+                    reason: format!(
+                        "property '{field}' declares no enum, so its vocabulary is open"
+                    ),
+                    open: true,
+                }),
+                Err(reason) => out.unresolved.push(UnresolvedDeclaration {
+                    name,
+                    reason,
+                    open: false,
+                }),
             }
         }
     }
@@ -381,8 +410,8 @@ fn string_at(value: &Value, key: &str) -> String {
     }
 }
 
-/// The declared enum for `<artifact_type>.<field>`, or a reason it is
-/// unavailable.
+/// The declared enum for `<artifact_type>.<field>`, `None` when the field
+/// declares none, or a reason it is unavailable.
 ///
 /// The vocabulary lives in the artifact type's frontmatter schema — the same
 /// place the engine reads it — so the two cannot disagree about how many values
@@ -393,7 +422,7 @@ fn enum_for(
     schemas: &std::collections::BTreeMap<String, SchemaSource>,
     artifact_type: &str,
     field: &str,
-) -> Result<Vec<String>, String> {
+) -> Result<Option<Vec<String>>, String> {
     let reference = schema_ref_for(manifest, artifact_type)?;
     let reference = reference.as_str();
 
@@ -432,19 +461,24 @@ fn enum_for(
             "schema '{reference}' declares no property '{field}'"
         ));
     };
-    let Some(values) = property.get("enum").and_then(Value::as_array) else {
+    let Some(declared) = property.get("enum") else {
+        return Ok(None);
+    };
+    let Some(values) = declared.as_array() else {
         return Err(format!(
-            "property '{field}' declares no enum, so its vocabulary is open"
+            "`enum` of property '{field}' in schema '{reference}' is not a list"
         ));
     };
-    Ok(values
-        .iter()
-        .map(|value| match value {
-            Value::String(s) => s.clone(),
-            Value::Null => "null".to_owned(),
-            other => other.to_string(),
-        })
-        .collect())
+    Ok(Some(
+        values
+            .iter()
+            .map(|value| match value {
+                Value::String(s) => s.clone(),
+                Value::Null => "null".to_owned(),
+                other => other.to_string(),
+            })
+            .collect(),
+    ))
 }
 
 #[cfg(test)]

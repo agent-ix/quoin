@@ -79,18 +79,39 @@ impl Record {
 
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Reference {
-    Json { raw: String, resource_base: bool },
-    Proto { name: String, scope: String },
+    Json {
+        raw: String,
+        resource_base: bool,
+    },
+    /// A value of `discriminator.mapping`: a schema name or a reference.
+    Mapping {
+        raw: String,
+        resource_base: bool,
+    },
+    /// The `operationId` that a Link names.
+    Operation(String),
+    Proto {
+        name: String,
+        scope: String,
+    },
     Import(String),
 }
 
 impl Reference {
     fn text(&self) -> &str {
         match self {
-            Self::Json { raw, .. } => raw,
-            Self::Proto { name, .. } | Self::Import(name) => name,
+            Self::Json { raw, .. } | Self::Mapping { raw, .. } => raw,
+            Self::Proto { name, .. } | Self::Import(name) | Self::Operation(name) => name,
         }
     }
+}
+
+/// Why a JSON or YAML source gives no records.
+pub(super) enum Refusal {
+    /// The text is no JSON or YAML that Quoin can read.
+    Unreadable(String),
+    /// The text is a contract that Quoin does not analyse.
+    Unsupported(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -285,7 +306,9 @@ fn fragment_paths<'a>(path: &'a str, source: &'a Parsed) -> impl Iterator<Item =
         .iter()
         .flat_map(|record| &record.declared)
         .filter_map(move |reference| {
-            if let Reference::Json { raw, resource_base } = reference {
+            if let Reference::Json { raw, resource_base }
+            | Reference::Mapping { raw, resource_base } = reference
+            {
                 let (target, _) = json::reference_location(path, raw, *resource_base)?;
                 let extension = Path::new(&target).extension()?.to_str()?;
                 if target != path && matches!(extension, "json" | "yaml" | "yml") {
@@ -381,13 +404,15 @@ fn read(repo: &Path, path: &str, entry: &git::Entry, budget: &mut usize) -> Sour
         Err(error) if hint.is_some() => return Source::Unavailable(error.to_string()),
         Err(error) => return Source::Unread(error.to_string()),
     };
-    if hint.is_none() && !json::has_marker(&text) {
+    let sure = hint.is_some() || json::has_marker(&text);
+    if !sure && !json::may_hold_contract(&text) {
         return Source::Unrecognized;
     }
     match json::parse(path, &text, hint) {
         Ok(Some(source)) => Source::Parsed(source),
         Ok(None) => Source::Unrecognized,
-        Err(error) => Source::Unavailable(error),
+        Err(Refusal::Unreadable(error)) if !sure => Source::Unread(error),
+        Err(Refusal::Unreadable(error) | Refusal::Unsupported(error)) => Source::Unavailable(error),
     }
 }
 
@@ -403,6 +428,7 @@ fn resolve_references(
     gaps: &mut Vec<Gap>,
 ) -> BTreeMap<Id, Vec<ResolvedReference>> {
     let symbols = proto::symbol_index(inputs);
+    let names = json::Names::of(inputs);
     let mut remaining = MAX_EXPANDED_EDGES;
     let mut capped = false;
     inputs
@@ -420,6 +446,12 @@ fn resolve_references(
                 let targets = match reference {
                     Reference::Json { raw, resource_base } => {
                         json::resolve(inputs, path, raw, *resource_base, remaining)
+                    }
+                    Reference::Mapping { raw, resource_base } => {
+                        json::resolve_mapping((inputs, &names), path, raw, *resource_base, remaining)
+                    }
+                    Reference::Operation(name) => {
+                        json::resolve_operation(&names, path, name, remaining)
                     }
                     Reference::Proto { name, scope } => {
                         let targets = proto::resolve(inputs, &symbols, path, name, scope);

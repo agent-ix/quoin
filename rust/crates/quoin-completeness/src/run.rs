@@ -129,7 +129,7 @@ pub fn assess_sources(input: &AssessInput) -> BundleAssessment {
     )
 }
 
-#[implements("FR-037-AC-14")]
+#[implements("FR-037-AC-14", "FR-037-AC-15")]
 fn assess(
     bundle_root: &Path,
     strict: bool,
@@ -164,10 +164,13 @@ fn assess(
             .then_with(|| a.value.as_str().cmp(b.value.as_str()))
     });
 
-    // Nobody knows which vocabularies an unreadable module declares, so a bundle
-    // with nothing else against it was not fully checked.
+    // Nobody knows which vocabularies an unreadable module declares, or which
+    // values a vocabulary without a readable schema has, so a bundle with
+    // nothing else against it was not fully checked.
+    let unknown = !loaded.unreadable_modules.is_empty()
+        || loaded.unresolved.iter().any(|declared| !declared.open);
     let verdict = match verdict_for(&findings, strict, loaded.declarations.len()) {
-        Verdict::Pass if !loaded.unreadable_modules.is_empty() => Verdict::Unchecked,
+        Verdict::Pass if unknown => Verdict::Unchecked,
         verdict => verdict,
     };
 

@@ -204,6 +204,10 @@ fn walk(path: &Path, files: &mut Vec<PathBuf>) {
 /// The reason for a module folder in which no manifest was found.
 const NO_MANIFEST: &str = "it has no manifest.yaml, and no folder directly in it has one";
 
+/// The reason for a further module beside the one that was read.
+const FURTHER_MODULE: &str = "the folder above it holds more than one module, and only the first by name is read; \
+     name this one on its own";
+
 fn unreadable_module(module: &str, reason: &str) -> serde_json::Value {
     serde_json::json!({"module":module,"reason":reason})
 }
@@ -216,13 +220,17 @@ fn module_snapshot(roots: &[String]) -> (Vec<serde_json::Value>, Vec<serde_json:
     let mut unreadable = Vec::new();
     let mut seen = BTreeSet::new();
     for given in roots {
-        let Some(root) = locate(Path::new(given)) else {
+        let mut found = located(Path::new(given)).into_iter();
+        let Some(root) = found.next() else {
             unreadable.push(unreadable_module(given, NO_MANIFEST));
             continue;
         };
         if !seen.insert(root.clone()) {
             continue;
         }
+        unreadable.extend(
+            found.map(|further| unreadable_module(&further.display().to_string(), FURTHER_MODULE)),
+        );
         let manifest = match std::fs::read_to_string(root.join("manifest.yaml")) {
             Ok(manifest) => manifest,
             Err(error) => {
@@ -278,20 +286,23 @@ fn module_snapshot(roots: &[String]) -> (Vec<serde_json::Value>, Vec<serde_json:
     (modules, unreadable)
 }
 
-#[implements("FR-006-AC-5")]
-fn locate(candidate: &Path) -> Option<PathBuf> {
+/// The module at `candidate`: the folder itself, or the first folder in it with
+/// a manifest. Every further folder with one follows; it is not read.
+#[implements("FR-006-AC-5", "FR-037-AC-14")]
+fn located(candidate: &Path) -> Vec<PathBuf> {
     if candidate.join("manifest.yaml").is_file() {
-        return Some(candidate.to_path_buf());
+        return vec![candidate.to_path_buf()];
     }
-    let mut entries = std::fs::read_dir(candidate)
-        .ok()?
+    let Ok(entries) = std::fs::read_dir(candidate) else {
+        return Vec::new();
+    };
+    let mut modules = entries
         .flatten()
         .map(|entry| entry.path())
+        .filter(|path| path.join("manifest.yaml").is_file())
         .collect::<Vec<_>>();
-    entries.sort_unstable();
-    entries
-        .into_iter()
-        .find(|path| path.join("manifest.yaml").is_file())
+    modules.sort_unstable();
+    modules
 }
 fn default_roots() -> Vec<String> {
     let mut roots = std::env::var("QUOIN_MODULE_PATHS")
@@ -313,7 +324,7 @@ fn default_roots() -> Vec<String> {
 }
 
 /// The module directories installed under `home`, in name order. A file there
-/// is not a module.
+/// is not a module; a link that leads nowhere is a module that is missing.
 #[implements("FR-007-AC-4")]
 fn installed_roots(home: &Path) -> Vec<String> {
     let Ok(entries) = std::fs::read_dir(home.join("filament/modules")) else {
@@ -322,7 +333,7 @@ fn installed_roots(home: &Path) -> Vec<String> {
     let mut paths = entries
         .flatten()
         .map(|entry| entry.path())
-        .filter(|path| path.is_dir())
+        .filter(|path| !path.is_file())
         .collect::<Vec<_>>();
     paths.sort_unstable();
     paths
@@ -440,7 +451,7 @@ mod tests {
     use std::path::PathBuf;
 
     use super::{
-        bundle_sources, command, index_snapshot, installed_roots, locate, module_snapshot, render,
+        bundle_sources, command, index_snapshot, installed_roots, located, module_snapshot, render,
     };
     use ix_trace_rs::trace;
     use quoin_core::ops::quire::DocumentSnapshotEntry;
@@ -467,8 +478,50 @@ mod tests {
             let candidate = scratch.path().join(format!("candidate-{candidate}"));
             let modules = modules_under(&candidate);
 
-            assert_eq!(locate(&candidate).as_ref(), modules.first());
+            assert_eq!(located(&candidate), modules);
         }
+    }
+
+    #[trace("FR-037-AC-14")]
+    #[test]
+    fn a_further_module_in_a_folder_is_named() {
+        let scratch = tempdir().expect("scratch directory");
+        let modules = modules_under(scratch.path());
+        let folder = scratch.path().display().to_string();
+
+        let (read, unreadable) = module_snapshot(&[folder.clone(), folder]);
+
+        assert_eq!(read.len(), 1);
+        assert_eq!(unreadable.len(), modules.len() - 1);
+        for (entry, module) in unreadable.iter().zip(modules.iter().skip(1)) {
+            assert_eq!(
+                entry.get("module").and_then(serde_json::Value::as_str),
+                module.to_str()
+            );
+            assert!(
+                entry.to_string().contains("more than one module"),
+                "{entry}"
+            );
+        }
+    }
+
+    /// A module that was installed as a link and then moved is missing, not
+    /// absent.
+    #[cfg(unix)]
+    #[trace("FR-037-AC-14")]
+    #[test]
+    fn an_installed_link_that_leads_nowhere_is_named() {
+        let home = tempdir().expect("scratch home");
+        let installed = home.path().join("filament/modules");
+        std::fs::create_dir_all(&installed).expect("modules folder");
+        let link = installed.join("moved");
+        std::os::unix::fs::symlink(home.path().join("gone"), &link).expect("a link");
+
+        let roots = installed_roots(home.path());
+
+        assert_eq!(roots, [link.display().to_string()]);
+        let (read, unreadable) = module_snapshot(&roots);
+        assert_eq!((read.len(), unreadable.len()), (0, 1));
     }
 
     #[trace("FR-007-AC-4")]

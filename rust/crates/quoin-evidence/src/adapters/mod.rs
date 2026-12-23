@@ -32,6 +32,7 @@ mod registry;
 mod sarif;
 mod sbom;
 mod security_testing;
+mod shape;
 mod tool_identity;
 
 pub use agent_eval::parse_agent_eval;

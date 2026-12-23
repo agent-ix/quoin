@@ -339,7 +339,12 @@ fn revision_at(repo: &str, commit: &str, path: &str, plan_id: &str) -> Revision 
             Revision::Unreadable("git cannot read it".to_owned())
         };
     };
-    let text = String::from_utf8_lossy(&bytes);
+    // Text in another encoding does not show the name of the plan either.
+    let text = match String::from_utf8(bytes) {
+        Ok(text) if !text.contains('\0') => text,
+        Ok(_) => return Revision::Unreadable("it is not text: it holds a zero byte".to_owned()),
+        Err(error) => return Revision::Unreadable(format!("it is not UTF-8 text: {error}")),
+    };
     match quoin_measurement::plans::plan_from_text(path, &text, PlanLoadOptions::default()) {
         Ok(Some(plan)) => Revision::Plan(Box::new(plan)),
         _ if !names(&text, plan_id) => Revision::NotThisPlan,

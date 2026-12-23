@@ -18,54 +18,44 @@
 use ix_trace_rs::implements;
 use serde_json::Value;
 
+use super::shape::Members;
 use super::{AdapterResult, UnrepresentedResult};
 use crate::error::EvidenceError;
 use crate::types::{Outcome, RunEntry};
+
+const EVAL: Members<'static> = Members::of("agent-eval");
 
 /// Parse a `cli-agent-evals` report.
 ///
 /// # Errors
 ///
 /// Refuses input that is not JSON, a document with no `results` array or an
-/// empty one, a result without an `id` or without a run, and a report whose own
-/// totals do not match its results.
-#[implements("FR-033-AC-23", "FR-033-AC-25")]
+/// empty one, a result without an `id` or without a run, a pass rate that is no
+/// share of the runs or contradicts `ok`, a member of another type than the
+/// harness writes, and a report whose own totals do not match its results.
+#[implements("FR-033-AC-23", "FR-033-AC-25", "FR-033-AC-26")]
 pub fn parse_agent_eval(raw: &str) -> Result<AdapterResult, EvidenceError> {
     let report: Value = serde_json::from_str(raw)
         .map_err(|error| EvidenceError::adapter("agent-eval", format!("not JSON: {error}")))?;
-    let results = report
-        .get("results")
-        .and_then(Value::as_array)
-        .ok_or_else(|| {
-            EvidenceError::adapter(
-                "agent-eval",
-                r#"expected a cli-agent-evals report with a "results" array"#,
-            )
-        })?;
+    let results = EVAL
+        .list(&report, "results")?
+        .ok_or_else(|| refuse(r#"expected a cli-agent-evals report with a "results" array"#))?;
 
     let mut entries: Vec<RunEntry> = Vec::new();
     let mut unrepresented: Vec<UnrepresentedResult> = Vec::new();
     for (index, result) in results.iter().enumerate() {
-        let id = result
-            .get("id")
-            .and_then(Value::as_str)
-            .filter(|id| !id.is_empty())
-            .ok_or_else(|| {
-                EvidenceError::adapter(
-                    "agent-eval",
-                    format!("result {} has no `id`", index.saturating_add(1)),
-                )
-            })?;
+        let label = format!("result {}", index.saturating_add(1));
+        let members = EVAL.at(&label);
+        let id = members
+            .name(result, "id")?
+            .ok_or_else(|| refuse(format!("{label} has no `id`")))?;
+        let ok = members.flag(result, "ok")? == Some(true);
         let mut entry = RunEntry::new(
             id,
             // `ok` is the suite's own verdict over `repeats` runs — a scenario
             // that passed 1 of 3 is NOT a pass, and recomputing that here would
             // be a second opinion on a question the harness already answered.
-            if result.get("ok") == Some(&Value::Bool(true)) {
-                Outcome::Pass
-            } else {
-                Outcome::Fail
-            },
+            if ok { Outcome::Pass } else { Outcome::Fail },
         );
         // The scenario id is also the trace id. Stated rather than mapped.
         entry.trace_ids = Some(vec![id.to_owned()]);
@@ -77,7 +67,14 @@ pub fn parse_agent_eval(raw: &str) -> Result<AdapterResult, EvidenceError> {
                         "scenario {id} ran 0 times, so it proves nothing"
                     )));
                 }
-                Some((passed, total)) => entry.score = Some(passed / total),
+                Some((passed, total)) => {
+                    if passed < 0.0 || passed > total || (ok && passed < total) {
+                        return Err(refuse(format!(
+                            "the pass rate {rate} of scenario {id} is no share of its runs, or contradicts `ok: {ok}`"
+                        )));
+                    }
+                    entry.score = Some(passed / total);
+                }
                 None => unrepresented.push(UnrepresentedResult {
                     symbol: id.to_owned(),
                     state: "passRate".to_owned(),
@@ -118,16 +115,15 @@ fn check_totals(report: &Value, entries: &[RunEntry]) -> Result<(), EvidenceErro
         .filter(|entry| entry.outcome == Outcome::Pass)
         .count();
     let read = format!("{passed}/{}", entries.len());
-    if let Some(stated) = report
-        .pointer("/aggregates/successRate")
-        .filter(|stated| !stated.is_null())
-        && stated.as_str().is_none_or(|stated| stated.trim() != read)
+    if let Some(aggregates) = EVAL.object(report, "aggregates")?
+        && let Some(stated) = EVAL.text(aggregates, "aggregates.successRate")?
+        && stated.trim() != read
     {
         return Err(refuse(format!(
-            "`successRate` is {stated} but the results give {read} — the report is not complete"
+            "`successRate` is {stated:?} but the results give {read} — the report is not complete"
         )));
     }
-    if report.get("ok") == Some(&Value::Bool(false)) && passed == entries.len() {
+    if EVAL.flag(report, "ok")? == Some(false) && passed == entries.len() {
         return Err(refuse(
             "the report says `ok: false` but lists no failed scenario — the report is not complete",
         ));
@@ -195,11 +191,13 @@ mod tests {
         assert!(result.entries[0].metric.is_none());
     }
 
+    #[trace("FR-034-AC-39")]
     #[test]
-    fn an_ok_that_is_not_the_boolean_true_is_a_failure() {
-        // `raw.ok === true` in the retained source: the string "true" is not it.
-        let result = parse_agent_eval(r#"{"results":[{"id":"a","ok":"true"}]}"#).unwrap();
+    fn an_absent_ok_is_a_failure_and_another_type_is_refused() {
+        let result = parse_agent_eval(r#"{"results":[{"id":"a"}]}"#).unwrap();
         assert_eq!(result.entries[0].outcome, Outcome::Fail);
+        let error = parse_agent_eval(r#"{"results":[{"id":"a","ok":"true"}]}"#).unwrap_err();
+        assert!(error.to_string().contains("`ok` is not true or false"));
     }
 
     /// A suite that ran nothing. Recording it would manufacture evidence from

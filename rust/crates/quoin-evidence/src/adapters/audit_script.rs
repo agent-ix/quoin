@@ -18,15 +18,17 @@
 //! `rulesEvaluated` counts every such line of either kind. A file with no recognised
 //! line means no audit ran, and that is vacuous (FR-034).
 //!
-//! **No line is left out.** A line that states a failure in another form is a
-//! finding too, and every other line is counted and named to the user.
+//! **No line is left out, and no word is searched for.** A search for words such
+//! as `FAILED` finds a failure in `Error count: 0` and none in `2 violations`.
+//! So only lines of a stated form are results. Every other line is named in a
+//! note of the record, because nobody can say that it states no failure.
 
 use std::sync::LazyLock;
 
 use ix_trace_rs::implements;
 use regex::Regex;
 
-use super::{FindingResult, UNCLASSIFIED, UnrepresentedResult};
+use super::{FindingResult, UNCLASSIFIED};
 use crate::error::EvidenceError;
 use crate::types::Finding;
 
@@ -58,26 +60,48 @@ static LINE: LazyLock<Regex> = LazyLock::new(|| {
 static SEPARATOR: LazyLock<Regex> =
     LazyLock::new(|| literal_regex(r"^\s*(?:[:\-\x{2013}\x{2014}]\s*)?"));
 
-/// A word that states a failure anywhere in a line, with the number before it.
-static FAILURE: LazyLock<Regex> = LazyLock::new(|| {
-    literal_regex(concat!(
-        r"(?:\b(\d+|(?i:no))\s+)?",
-        r"\b(?:FAIL|FAILED|FAILURES?|ERRORS?|BROKEN|VIOLATIONS?)\b",
-        r"(?:\s*[:=]\s*(\d+)\b)?",
-    ))
-});
+/// The verdicts of a rule that failed.
+const FAILED: [&str; 5] = ["FAIL", "FAILED", "FAILURE", "ERROR", "BROKEN"];
 
-/// A line that states a failure by its form.
+/// The forms in which common tools state a failure without a named rule: TAP,
+/// compilers and test runners, dependency-cruiser, `make`, and the reports that
+/// Python and Rust programs print when they stop.
 static FAILURE_LINE: LazyLock<Regex> = LazyLock::new(|| {
     literal_regex(concat!(
-        r"^(?i:not ok)\b|^(?i:error)[:\s]\s*[^\s0]",
-        r"|[\x{2717}\x{2718}\x{2716}\x{274C}]",
+        r"^(?i:not ok)\b",
+        r"|^(?i:error)(?:\[\w+\])?:\s*[^\s0]",
+        r"|^(?:FAIL|FAILED|FAILURE|ERROR|BROKEN)[:\s]\s*[^\s\d]",
+        r"|^error\s+[\w@/.-]+:\s+[^\s\d]",
+        r"|^[\x{2717}\x{2718}\x{2716}\x{274C}]|[\x{2717}\x{2718}\x{2716}\x{274C}]$",
         r"|^\S*make(?:\[\d+\])?: \*\*\* ",
+        r"|^Traceback \(most recent call last\):",
+        r"|^thread '.*'.* panicked at",
     ))
 });
 
-/// How many characters of a line that states no result are shown.
+/// `<text> <verdict>` at the end of a line, as import-linter writes it, with the
+/// word before the verdict, which can make a count of it.
+static FAILURE_END: LazyLock<Regex> =
+    LazyLock::new(|| literal_regex(r"(?:^|\s)(\S+)\s+(?:FAIL|FAILED|FAILURE|ERROR|BROKEN)[.!]?$"));
+
+/// A second result after the first one of a line.
+static LATER_FAILURE: LazyLock<Regex> =
+    LazyLock::new(|| literal_regex(r":\s*(?:FAIL|FAILED|FAILURE|ERROR|BROKEN)\b"));
+
+/// A word for a failure, in any case.
+static FAILURE_WORD: LazyLock<Regex> = LazyLock::new(|| {
+    literal_regex(r"(?i)\b(?:fail|failed|failures?|errors?|broken|violations?)\b")
+});
+
+/// What can follow `OK`: nothing, or a mark and a reason.
+static REASON: LazyLock<Regex> =
+    LazyLock::new(|| literal_regex(r"^\s*(?:$|[.,;:(\[\x{2013}\x{2014}]|-\s)"));
+
+/// How many characters of a line a note shows.
 const SHOWN_CHARACTERS: usize = 200;
+
+/// How many lines the notes show one by one.
+const SHOWN_LINES: usize = 20;
 
 /// Acceptance-criterion ids named in a trailing parenthetical.
 ///
@@ -101,17 +125,15 @@ fn trace_ids_of(message: &str) -> Option<Vec<String>> {
     (!ids.is_empty()).then_some(ids)
 }
 
-/// Whether a line that is no `<name>: <verdict>` states a failure. A count of
-/// zero states none, nor does a total that is no higher than the `read`
-/// failures.
-fn states_failure(line: &str, read: usize) -> bool {
-    FAILURE_LINE.is_match(line)
-        || FAILURE.captures_iter(line).any(|word| {
-            word.get(1).or_else(|| word.get(2)).is_none_or(|count| {
-                let count = count.as_str();
-                !count.eq_ignore_ascii_case("no")
-                    && count.parse::<usize>().map_or(true, |count| count > read)
-            })
+/// Whether a line ends with the verdict of a rule that failed. `3 FAILED` is a
+/// total, and `no ERROR` states none.
+fn ends_in_failure(line: &str) -> bool {
+    FAILURE_END
+        .captures(line)
+        .and_then(|end| end.get(1))
+        .is_some_and(|before| {
+            let before = before.as_str();
+            !before.eq_ignore_ascii_case("no") && !before.chars().all(|c| c.is_ascii_digit())
         })
 }
 
@@ -120,10 +142,46 @@ fn breaks_off(line: &str) -> bool {
     line.rsplit_once(':').is_some_and(|(name, rest)| {
         let rest = rest.trim();
         !name.is_empty()
-            && ["OK", "FAIL", "ERROR", "BROKEN"]
-                .iter()
-                .any(|verdict| *verdict != rest && verdict.starts_with(rest))
+            && std::iter::once("OK")
+                .chain(FAILED)
+                .any(|verdict| verdict != rest && verdict.starts_with(rest))
     })
+}
+
+/// The lines that are not read as a result or not read whole, as notes: the
+/// first ones each with its text, the others with their number.
+#[derive(Default)]
+struct Named {
+    notes: Vec<String>,
+    more: usize,
+    more_from: usize,
+}
+
+impl Named {
+    fn push(&mut self, number: usize, says: &str, line: &str) {
+        if self.notes.len() < SHOWN_LINES {
+            let mut shown: String = line.chars().take(SHOWN_CHARACTERS).collect();
+            if shown.len() < line.len() {
+                shown.push('\u{2026}');
+            }
+            self.notes.push(format!("line {number} {says}: {shown:?}"));
+            return;
+        }
+        if self.more == 0 {
+            self.more_from = number;
+        }
+        self.more = self.more.saturating_add(1);
+    }
+
+    fn into_notes(mut self) -> Vec<String> {
+        if self.more > 0 {
+            self.notes.push(format!(
+                "further lines that are not read as a result, from line {}: {}",
+                self.more_from, self.more
+            ));
+        }
+        self.notes
+    }
 }
 
 fn violation(rule_id: &str, message: &str) -> Finding {
@@ -140,14 +198,19 @@ fn violation(rule_id: &str, message: &str) -> Finding {
 ///
 /// Refuses input with no `<name>: <verdict>` line, and input whose last line
 /// breaks off inside its verdict.
-#[implements("FR-036-AC-2", "FR-036-AC-10", "FR-036-AC-11")]
+#[implements("FR-036-AC-2", "FR-036-AC-10", "FR-036-AC-11", "FR-036-AC-12")]
 pub fn parse_audit_script(raw: &str) -> Result<FindingResult, EvidenceError> {
     let mut findings: Vec<Finding> = Vec::new();
     let mut evaluated: u64 = 0;
-    let mut other: usize = 0;
-    let mut first_other: Option<(usize, String)> = None;
-    let mut last = (0, String::new());
-    for (index, line) in raw.split('\n').enumerate() {
+    let mut named = Named::default();
+    // The last line, where it is no result.
+    let mut open = None;
+    // A lone carriage return ends a line too: it writes the next text over it.
+    let lines = raw
+        .split('\n')
+        .enumerate()
+        .flat_map(|(index, line)| line.split('\r').map(move |part| (index, part)));
+    for (index, line) in lines {
         let number = index.saturating_add(1);
         let line = CONTROL.replace_all(line, "");
         let line = line.trim();
@@ -155,25 +218,32 @@ pub fn parse_audit_script(raw: &str) -> Result<FindingResult, EvidenceError> {
             .iter()
             .find_map(|mark| line.strip_prefix(mark))
             .map_or(line, str::trim_start);
-        last = (number, line.to_owned());
+        open = None;
         if let Some(captures) = LINE.captures(line)
             && let Some(name) = captures.get(1)
         {
             evaluated = evaluated.saturating_add(1);
-            if captures.get(2).is_none() {
+            let Some(passed) = captures.get(2) else {
                 findings.push(violation(name.as_str(), reason_of(line, name.end())));
+                continue;
+            };
+            let rest = line.get(passed.end()..).unwrap_or_default();
+            if LATER_FAILURE.is_match(line) || ends_in_failure(line) {
+                findings.push(violation(UNCLASSIFIED, line));
+            } else if !REASON.is_match(rest) || FAILURE_WORD.is_match(line) {
+                named.push(number, "says more than that a rule passed", line);
             }
-        } else if states_failure(line, findings.len()) {
+        } else if FAILURE_LINE.is_match(line) || ends_in_failure(line) {
             findings.push(violation(UNCLASSIFIED, line));
-        } else if line.chars().any(char::is_alphanumeric) {
-            other = other.saturating_add(1);
-            first_other
-                .get_or_insert_with(|| (number, line.chars().take(SHOWN_CHARACTERS).collect()));
+        } else {
+            if line.chars().any(char::is_alphanumeric) {
+                named.push(number, "states no result", line);
+            }
+            open = Some((number, line.to_owned()));
         }
     }
     // Text after the last line break is a line that the output did not end.
-    let (number, line) = &last;
-    if breaks_off(line) {
+    if let Some((number, line)) = open.filter(|(_, line)| breaks_off(line)) {
         return Err(EvidenceError::adapter(
             "audit-script",
             format!("line {number} breaks off inside its verdict ({line:?}) — the output was cut"),
@@ -194,18 +264,8 @@ pub fn parse_audit_script(raw: &str) -> Result<FindingResult, EvidenceError> {
         evaluated: None,
         ruleset: None,
         rules_evaluated: Some(evaluated),
-        unrepresented: first_other.map(|(number, line)| {
-            vec![UnrepresentedResult {
-                symbol: "audit-script".to_owned(),
-                state: "text".to_owned(),
-                reason: if other == 1 {
-                    format!("1 line states no result: line {number}: {line:?}")
-                } else {
-                    format!("{other} lines state no result; the first is line {number}: {line:?}")
-                },
-            }]
-        }),
-        notes: Vec::new(),
+        unrepresented: None,
+        notes: named.into_notes(),
         security_test: None,
     })
 }

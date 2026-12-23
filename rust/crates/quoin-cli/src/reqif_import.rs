@@ -1237,7 +1237,8 @@ fn parse_source_items(
                         })?;
                         let definition = attribute
                             .definition_id
-                            .filter(|value| !value.trim().is_empty())
+                            .map(|value| value.trim().to_owned())
+                            .filter(|value| !value.is_empty())
                             .ok_or_else(|| {
                                 ImportFailure::refused(
                                     "reqif.attribute-definition-missing",
@@ -2420,9 +2421,10 @@ fn round_trippable_text(text: &str) -> bool {
             character.is_control()
                 || matches!(
                     character,
-                    '\u{2028}' | '\u{2029}' | '<' | '>' | '`' | '*' | '_' | '[' | ']' | '\\' | '~'
+                    '\u{2028}' | '\u{2029}' | '`' | '*' | '_' | '[' | ']' | '\\' | '~'
                 )
         })
+        && !opens_markup(text)
         && !contains_html_entity(text)
         && !text.starts_with('#')
         && !text.starts_with('>')
@@ -2430,6 +2432,16 @@ fn round_trippable_text(text: &str) -> bool {
         && !text.starts_with("+ ")
         && !text.starts_with("---")
         && !starts_ordered_list(text)
+}
+/// Whether a `<` in the text can open an HTML tag, a comment or a link. Before
+/// anything else, such as the space or the digit after "less than", Markdown
+/// shows the character itself.
+#[implements("FR-254-AC-7")]
+fn opens_markup(text: &str) -> bool {
+    text.match_indices('<').any(|(index, _)| {
+        text[index + 1..]
+            .starts_with(|next: char| next.is_ascii_alphabetic() || matches!(next, '/' | '!' | '?'))
+    })
 }
 fn contains_html_entity(text: &str) -> bool {
     text.match_indices('&').any(|(index, _)| {
@@ -2675,11 +2687,15 @@ mod tests {
     #[trace("FR-254-AC-11")]
     fn both_encodings_of_a_text_give_the_same_result() {
         let unsafe_text = || Err("reqif.markdown-unroundtrippable".to_owned());
+        let below = || Ok("stays < 10 bar".to_owned());
         for (written, expected) in [
-            ("stays &lt; 10 bar", unsafe_text()),
-            ("stays &gt; 5 bar", unsafe_text()),
-            ("stays &#60; 10 bar", unsafe_text()),
-            ("stays &#x3C; 10 bar", unsafe_text()),
+            ("stays &lt; 10 bar", below()),
+            ("stays &gt; 5 bar", Ok("stays > 5 bar".to_owned())),
+            ("stays &#60; 10 bar", below()),
+            ("stays &#x3C; 10 bar", below()),
+            ("p&lt;=10 and p&gt;=5", Ok("p<=10 and p>=5".to_owned())),
+            ("a &lt;b&gt; c", unsafe_text()),
+            ("&gt; quoted", unsafe_text()),
             ("heat &amp; pressure", Ok("heat & pressure".to_owned())),
             (
                 "&#65;&#x42; &quot;C&quot; &apos;D&apos;",
@@ -2696,8 +2712,9 @@ mod tests {
                 "<THE-VALUE><![CDATA[heat & pressure]]></THE-VALUE>",
                 Ok("heat & pressure".to_owned()),
             ),
+            ("<THE-VALUE><![CDATA[stays < 10 bar]]></THE-VALUE>", below()),
             (
-                "<THE-VALUE><![CDATA[stays < 10 bar]]></THE-VALUE>",
+                "<THE-VALUE><![CDATA[stays <b>low</b>]]></THE-VALUE>",
                 unsafe_text(),
             ),
             (
@@ -2706,6 +2723,22 @@ mod tests {
             ),
         ] {
             assert_eq!(title(&title_forms("", element)[1]), expected, "{element}");
+        }
+    }
+
+    /// An indented document has white space around the id, which is no part of
+    /// it.
+    #[test]
+    #[trace("FR-254-AC-11")]
+    fn white_space_around_a_definition_reference_is_no_part_of_the_id() {
+        let id = &mapping().attribute_definitions["IX_REQUIREMENT_TITLE"];
+        let written = format!("<ATTRIBUTE-DEFINITION-STRING-REF>{id}<");
+        let indented = format!("<ATTRIBUTE-DEFINITION-STRING-REF>\n      {id}\n    <");
+        let [attribute, element] = title_forms("heat", "<THE-VALUE>heat</THE-VALUE>");
+        for source in [attribute, element] {
+            assert!(source.contains(&written));
+            let source = source.replace(&written, &indented);
+            assert_eq!(title(&source), Ok("heat".to_owned()), "{source}");
         }
     }
 
@@ -3067,7 +3100,19 @@ mod tests {
         assert!(!round_trippable_text(" trailing"));
         assert!(!round_trippable_text("trailing "));
         assert!(!round_trippable_text("first\u{2028}second"));
-        assert!(!round_trippable_text("<source>"));
+        for text in ["a < b", "a<5", "a <= b", "a -> b", "a <- b", "ends <"] {
+            assert!(round_trippable_text(text), "{text}");
+        }
+        for text in [
+            "<source>",
+            "a </b>",
+            "a <!-- b -->",
+            "a <?b",
+            "> quoted",
+            "<https://example.invalid>",
+        ] {
+            assert!(!round_trippable_text(text), "{text}");
+        }
         assert!(!round_trippable_text("*emphasis*"));
         assert!(!round_trippable_text("`code`"));
         assert!(!round_trippable_text("1. ordered list"));

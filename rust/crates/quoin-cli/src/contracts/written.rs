@@ -208,7 +208,7 @@ fn artifact(path: &str, text: &str) -> Result<Document, &'static str> {
         .to_owned();
     let mut criteria = BTreeSet::new();
     if kind == Kind::Requirement {
-        criterion_ids(&parsed.sections, &mut criteria);
+        criterion_ids(&id, &parsed.sections, &mut criteria);
     }
     let mut links = BTreeSet::new();
     if let Some(relations) = frontmatter.get("relationships") {
@@ -353,18 +353,36 @@ fn valid_id(id: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
 }
 
-fn criterion_ids(sections: &[QuireSection], ids: &mut BTreeSet<String>) {
+/// The criteria of the artifact `owner`: the column `ID`, or, in a table with
+/// other headings, the first column in which every cell is an id below `owner`.
+#[implements("FR-272-AC-10")]
+fn criterion_ids(owner: &str, sections: &[QuireSection], ids: &mut BTreeSet<String>) {
+    let owned = |cell: &String| {
+        valid_id(cell)
+            && cell
+                .strip_prefix(owner)
+                .is_some_and(|rest| rest.starts_with('-'))
+    };
     for section in sections {
         if matches!(
             section.heading.as_str(),
             "Acceptance Criteria" | "Verification Criteria" | "Examples"
         ) {
             for table in parse_tables(&section.content) {
-                if let Some(column) = table
+                let column = table
                     .headers
                     .iter()
                     .position(|header| header.eq_ignore_ascii_case("ID"))
-                {
+                    .or_else(|| {
+                        (0..table.headers.len()).find(|column| {
+                            !table.rows.is_empty()
+                                && table
+                                    .rows
+                                    .iter()
+                                    .all(|row| row.get(*column).is_some_and(owned))
+                        })
+                    });
+                if let Some(column) = column {
                     ids.extend(
                         table
                             .rows
@@ -376,7 +394,7 @@ fn criterion_ids(sections: &[QuireSection], ids: &mut BTreeSet<String>) {
                 }
             }
         }
-        criterion_ids(&section.children, ids);
+        criterion_ids(owner, &section.children, ids);
     }
 }
 

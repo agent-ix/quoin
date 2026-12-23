@@ -9,7 +9,7 @@ use std::path::Path;
 use ix_trace_rs::implements;
 use serde_json::{Map, Value};
 
-use super::inventory::{Format, Id, Kind, Parsed, Record, Reference};
+use super::inventory::{Format, Id, Kind, Parsed, Record, Reference, Refusal};
 
 const METHODS: &[&str] = &[
     "get", "put", "post", "delete", "options", "head", "patch", "trace", "query",
@@ -34,31 +34,87 @@ pub(super) fn has_marker(text: &str) -> bool {
     text.contains("openapi") || text.contains("$schema")
 }
 
-#[implements("FR-271-AC-1", "FR-271-AC-3")]
+/// Whether the text holds a word that a contract without a sure marker holds
+/// too. Many other files hold one, so a file that cannot be read after this
+/// matters only to a comparison that changes it.
+pub(super) fn may_hold_contract(text: &str) -> bool {
+    ["asyncapi", "swagger", "$defs", "definitions", "properties"]
+        .iter()
+        .any(|word| text.contains(word))
+}
+
+#[implements("FR-271-AC-1", "FR-271-AC-3", "FR-271-AC-5")]
 pub(super) fn parse(
     path: &str,
     text: &str,
     hint: Option<Format>,
-) -> Result<Option<Parsed>, String> {
-    let value = document(path, text)?;
+) -> Result<Option<Parsed>, Refusal> {
+    let value = document(path, text).map_err(Refusal::Unreadable)?;
+    if value.get("openapi").is_none() {
+        for (member, name) in [("asyncapi", "AsyncAPI"), ("swagger", "OpenAPI 2 (Swagger)")] {
+            if let Some(version) = value
+                .get(member)
+                .filter(|version| version.is_string() || version.is_number())
+            {
+                return Err(Refusal::Unsupported(format!(
+                    "{name} {version} is not supported"
+                )));
+            }
+        }
+    }
     let format = hint.or_else(|| {
         if value.get("openapi").is_some() {
             Some(Format::OpenApi)
-        } else if json_path(path) && value.get("$schema").is_some() {
+        } else if value.get("$schema").is_some() || schema_shaped(&value) {
             Some(Format::JsonSchema)
         } else {
             None
         }
     });
     let records = match format {
-        Some(Format::OpenApi) => openapi(path, &value)?,
-        Some(Format::JsonSchema) => json_schema(path, (Position::Definition, &value))?,
+        Some(Format::OpenApi) => openapi(path, &value),
+        Some(Format::JsonSchema) => json_schema(path, (Position::Definition, &value)),
         Some(Format::Protobuf) | None => return Ok(None),
-    };
+    }
+    .map_err(Refusal::Unsupported)?;
     Ok(Some(Parsed {
         json: Some(value),
         ..Parsed::from(records)
     }))
+}
+
+/// Whether a document without `$schema` has the form of a JSON Schema: a root
+/// that describes an object, or that holds named schemas.
+#[implements("FR-271-AC-5")]
+fn schema_shaped(value: &Value) -> bool {
+    let schema = |value: &Value| {
+        [
+            "$ref",
+            "type",
+            "properties",
+            "enum",
+            "allOf",
+            "anyOf",
+            "oneOf",
+        ]
+        .iter()
+        .any(|key| value.get(key).is_some())
+    };
+    let named = |key: &str| {
+        value
+            .get(key)
+            .and_then(Value::as_object)
+            .is_some_and(|entries| {
+                !entries.is_empty()
+                    && entries.values().all(Value::is_object)
+                    && entries.values().any(schema)
+            })
+    };
+    let describes_object = value.get("type").and_then(Value::as_str) == Some("object")
+        || value.get("required").is_some_and(Value::is_array);
+    named("$defs")
+        || named("definitions")
+        || (describes_object && value.get("properties").is_some_and(Value::is_object))
 }
 
 fn json_path(path: &str) -> bool {
@@ -128,6 +184,14 @@ enum Position {
     Example,
     /// A map from chosen names to Example Objects.
     Examples,
+    /// A Link Object, which names an operation.
+    Link,
+    /// A map from chosen names to Link Objects.
+    Links,
+    /// A Discriminator Object, which names schemas.
+    Discriminator,
+    /// The `mapping` of a discriminator, from chosen values to schemas.
+    Mapping,
     /// A place that Quoin does not know. Nothing below it is skipped.
     Open,
 }
@@ -137,7 +201,24 @@ impl Position {
     #[implements("FR-271-AC-4")]
     fn member(self, key: &str, value: &Value) -> Option<Self> {
         match self {
-            Self::Open => Some(Self::Open),
+            // An unknown place can hold a discriminator, which its own required
+            // member shows.
+            Self::Open if key == "discriminator" && value.get("propertyName").is_some() => {
+                Some(Self::Discriminator)
+            }
+            Self::Open | Self::Mapping => Some(Self::Open),
+            Self::Discriminator => Some(if key == "mapping" {
+                Self::Mapping
+            } else {
+                Self::Open
+            }),
+            Self::Links => Some(Self::Link),
+            // Values that a client sends to the operation, which are data.
+            Self::Link => match key {
+                "parameters" | "requestBody" => None,
+                "server" => Some(Self::Definition),
+                _ => Some(Self::Open),
+            },
             Self::Names => Some(Self::Definition),
             Self::NamedMaps => Some(Self::Names),
             Self::Examples => Some(Self::Example),
@@ -148,6 +229,8 @@ impl Position {
                 "default" | "example" | "enum" | "const" => None,
                 "examples" => value.is_object().then_some(Self::Examples),
                 "callbacks" => Some(Self::NamedMaps),
+                "discriminator" => Some(Self::Discriminator),
+                "links" => Some(Self::Links),
                 "$defs"
                 | "additionalOperations"
                 | "content"
@@ -156,7 +239,6 @@ impl Position {
                 | "dependentSchemas"
                 | "encoding"
                 | "headers"
-                | "links"
                 | "patternProperties"
                 | "properties"
                 | "responses"
@@ -190,6 +272,47 @@ impl Position {
             },
         }
     }
+
+    /// The reference that the text `raw` of the member `key` of `map` is, if it
+    /// is one.
+    #[implements("FR-271-AC-6")]
+    fn reference(
+        self,
+        map: &Map<String, Value>,
+        (key, raw): (&str, &str),
+        resource_base: bool,
+    ) -> Option<Reference> {
+        let json = |resource_base| Reference::Json {
+            raw: raw.to_owned(),
+            resource_base,
+        };
+        match (self, key) {
+            (Self::Mapping, _) | (Self::Discriminator, "defaultMapping") => {
+                Some(Reference::Mapping {
+                    raw: raw.to_owned(),
+                    resource_base,
+                })
+            }
+            (Self::Link, "operationId") => Some(Reference::Operation(raw.to_owned())),
+            (Self::Open, "operationId") if link_shaped(map) => {
+                Some(Reference::Operation(raw.to_owned()))
+            }
+            (_, "$ref") | (Self::Link | Self::Open, "operationRef") => Some(json(resource_base)),
+            (_, "$dynamicRef" | "$recursiveRef") => Some(json(true)),
+            _ => None,
+        }
+    }
+}
+
+/// Whether an object at an unknown place has only members of a Link Object. An
+/// operation has an `operationId` too, and other members beside it.
+fn link_shaped(map: &Map<String, Value>) -> bool {
+    map.keys().all(|key| {
+        matches!(
+            key.as_str(),
+            "operationId" | "parameters" | "requestBody" | "description" | "server"
+        ) || key.starts_with("x-")
+    })
 }
 
 fn definition(
@@ -224,23 +347,14 @@ fn collect_refs(
 ) {
     if let Some(map) = value.as_object() {
         // A chosen name `$id` sets no base for the names beside it.
-        let names = matches!(position, Position::Names | Position::NamedMaps);
+        let names = matches!(
+            position,
+            Position::Names | Position::NamedMaps | Position::Links | Position::Mapping
+        );
         let resource_base = resource_base || (!resource_root && !names && map.contains_key("$id"));
         for (key, value) in map {
-            if key == "$ref"
-                && let Some(raw) = value.as_str()
-            {
-                refs.insert(Reference::Json {
-                    raw: raw.to_owned(),
-                    resource_base,
-                });
-            } else if matches!(key.as_str(), "$dynamicRef" | "$recursiveRef")
-                && let Some(raw) = value.as_str()
-            {
-                refs.insert(Reference::Json {
-                    raw: raw.to_owned(),
-                    resource_base: true,
-                });
+            if let Some(raw) = value.as_str() {
+                refs.extend(position.reference(map, (key, raw), resource_base));
             } else if let Some(position) = position.member(key, value) {
                 collect_refs(value, position, resource_base, false, refs);
             }
@@ -314,6 +428,7 @@ fn openapi(path: &str, value: &Value) -> Result<Vec<Record>, String> {
             let position = match category.as_str() {
                 "callbacks" => Position::Names,
                 "examples" => Position::Example,
+                "links" => Position::Link,
                 _ => Position::Definition,
             };
             for (name, content) in object(entries)? {
@@ -568,6 +683,86 @@ pub(super) fn resolve(
                 .collect()
         }))
     }
+}
+
+/// The names by which one part of an `OpenAPI` document refers to another
+/// without a reference.
+pub(super) struct Names<'a> {
+    operations: BTreeMap<&'a str, Vec<&'a Id>>,
+    schemas: BTreeMap<&'a str, Vec<&'a Id>>,
+}
+
+impl<'a> Names<'a> {
+    pub(super) fn of(inputs: &'a BTreeMap<String, Parsed>) -> Self {
+        let mut names = Self {
+            operations: BTreeMap::new(),
+            schemas: BTreeMap::new(),
+        };
+        for record in inputs
+            .values()
+            .flat_map(|source| &source.records)
+            .filter(|record| record.id.format == Format::OpenApi)
+        {
+            if record.kind == Kind::Operation {
+                if let Some(name) = record.definition.get("operationId").and_then(Value::as_str) {
+                    names.operations.entry(name).or_default().push(&record.id);
+                }
+            } else if let Some(name) = record.id.locator.strip_prefix("#/components/schemas/") {
+                names.schemas.entry(name).or_default().push(&record.id);
+            }
+        }
+        names
+    }
+}
+
+/// The records with a name: those of the same document, else those of every
+/// document. A document that others refer to can name a part of the document
+/// that refers to it.
+fn nearest(named: Option<&Vec<&Id>>, path: &str, remaining: usize) -> Result<Option<Vec<Id>>, ()> {
+    let Some(named) = named else {
+        return Ok(None);
+    };
+    let own: Vec<Id> = named
+        .iter()
+        .filter(|id| id.path == path)
+        .map(|id| (*id).clone())
+        .collect();
+    let targets = if own.is_empty() {
+        named.iter().map(|id| (*id).clone()).collect()
+    } else {
+        own
+    };
+    if targets.len() > remaining {
+        return Err(());
+    }
+    Ok(Some(targets))
+}
+
+/// Resolve a value of `discriminator.mapping`: a reference, or the name of a
+/// schema among the components. A name comes first, as the format says.
+#[implements("FR-271-AC-6")]
+pub(super) fn resolve_mapping(
+    (inputs, names): (&BTreeMap<String, Parsed>, &Names<'_>),
+    path: &str,
+    raw: &str,
+    resource_base: bool,
+    remaining: usize,
+) -> Result<Option<Vec<Id>>, ()> {
+    if let Some(targets) = nearest(names.schemas.get(raw), path, remaining)? {
+        return Ok(Some(targets));
+    }
+    resolve(inputs, path, raw, resource_base, remaining)
+}
+
+/// Resolve the `operationId` that a Link names.
+#[implements("FR-271-AC-6")]
+pub(super) fn resolve_operation(
+    names: &Names<'_>,
+    path: &str,
+    name: &str,
+    remaining: usize,
+) -> Result<Option<Vec<Id>>, ()> {
+    nearest(names.operations.get(name), path, remaining)
 }
 
 pub(super) fn reference_location(
