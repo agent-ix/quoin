@@ -7,8 +7,8 @@ use ix_trace_rs::implements;
 use quoin_quire::paths::{
     Address, Corpus,
     Direction::{Forward, Reverse},
-    NotApplied, PathGap, PathQueryError, PathQueryReport, PathWitness, PolicyIdentity, QueryMember,
-    Repeat, ReportStatus, Search, Step, Truncation,
+    PathGap, PathQueryError, PathQueryReport, PathWitness, PolicyIdentity, QueryMember, Repeat,
+    ReportStatus, Search, Step, Truncation,
 };
 
 use time::OffsetDateTime;
@@ -176,7 +176,6 @@ pub(super) struct Walk<'a> {
     pub gaps: BTreeSet<PathGap>,
     pub truncation: BTreeSet<Truncation>,
     pub members: Vec<QueryMember>,
-    pub not_applied: BTreeSet<NotApplied>,
     pub supports: BTreeMap<Address, Vec<PathWitness>>,
 }
 
@@ -199,7 +198,6 @@ impl<'a> Walk<'a> {
             gaps: BTreeSet::new(),
             truncation: BTreeSet::new(),
             members: Vec::new(),
-            not_applied: BTreeSet::new(),
             supports: BTreeMap::new(),
         }
     }
@@ -213,7 +211,7 @@ impl<'a> Walk<'a> {
         settled: &BTreeSet<Address>,
     ) -> Result<PathQueryReport, PathQueryError> {
         let walk: &Self = self;
-        let search = Search {
+        let report = walk.corpus.search(&Search {
             policy: &walk.policy,
             scope: &walk.request.scope,
             as_of: &walk.request.as_of,
@@ -223,10 +221,7 @@ impl<'a> Walk<'a> {
             admits: &|address, record| {
                 !settled.contains(address) && !ruled_out(walk, address, record)
             },
-        };
-        let report = walk.corpus.search(&search)?;
-        let not_applied = walk.corpus.not_applied(&search);
-        self.not_applied.extend(not_applied);
+        })?;
         self.members.clone_from(&report.members);
         self.gaps.extend(report.gaps.iter().cloned());
         self.truncation.extend(report.truncation.iter().copied());

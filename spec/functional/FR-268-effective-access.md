@@ -237,8 +237,7 @@ undeclared key that is not harmless by the rule above, an entry of `relationship
 that cannot be read or has a relation that principals do not have, and a key that
 stands twice are faults. Quoin does not read any other key of a principal, and no
 key of an asset. `suspended: true` on a principal or `asset_type` on an asset does
-not change the answer and gives no gap. Access is never derived from such a key. A
-key that the type does not declare is listed in `not_applied`.
+not change the answer and gives no gap. Access is never derived from such a key.
 
 *A record without a known type.* No type says what such a record needs. When a
 query looks for records by a relation, the answer is incomplete if the record has
@@ -251,9 +250,11 @@ module which defines it must be loaded. When that is done, the gap is gone. When
 relation of one of them counts in the same way.
 
 *What is taken as written.* A relation that can be read is not questioned. A grant
-to another principal than the author meant is taken as written. A relation whose
-target has no record is named, and can make the answer incomplete, by the rules of
-"A relation to a record that is not there".
+to another principal than the author meant, and a target with a misspelled id, are
+gaps only where the query comes to them. A grant to a group id that exists nowhere
+is therefore no gap in a query from a member of the group that was meant.
+`quire validate --okf` over the same sources names the target as a
+`dangling-reference`.
 
 *Relations in a body table.* A grant, an assignment and a delegation can state
 their relations in a `## Relationships` table in the body instead. That form is
@@ -266,49 +267,7 @@ adds nothing. What the frontmatter lacks because of a table is no fault. To have
 the record evaluated, state the relations in the frontmatter.
 
 No other content of a body is read. A list below `## Relationships` or a section
-`## Permissions` of a role gives no gap. The ids that a body names are listed by
-the rules of "What is named and not applied".
-
-**A relation to a record that is not there.** A relation of a path can name a record
-that no available member holds, such as `granted_to: VENDRO` for `VENDOR`. A
-removed principal leaves the same text. When the query reaches the declaring record,
-a `dangling_target` gap at the declaration says so. A query from a principal does
-not reach a grant to a misspelled principal, so Quoin SHALL also give a
-`dangling_target` gap, with the file, the relation and the target in `reference`,
-when all of this holds:
-
-- the search takes the declaring record into account: no tenant, date, revocation,
-  false condition or scope rules it out, and it has the type that declares the
-  relation
-- the search looks by that relation for a record that the target could be: the asked
-  record, or one that the search has reached there, such as a group of the asked
-  principal
-- the target could be that record: it is equal to its id without regard to case, is
-  one inserted, deleted, replaced or swapped adjacent character away from its id,
-  or is equal to its title
-
-Two numbered ids, each of letters, a hyphen and digits, such as `P-17` and `P-18`,
-are different records by design. One is never taken for a misspelling of the other,
-so only equality without regard to case, or the title, makes such a pair count.
-Otherwise a grant to a removed `P-18` would make every answer about `P-17`
-incomplete.
-
-A target that does not meet these conditions leaves the answer as it is and is only
-named.
-
-**What is named and not applied.** The report SHALL list in `not_applied` what the
-sources say and the answer does not use. Each entry has a `kind`, the repository
-and, in `reference`, the file and the text in question. It never changes a decision
-or the status.
-
-- `unknown_target`: every relation of a path whose target lies in an available
-  member and has no record
-- `unread_key`: a key of a principal or an asset that its type does not declare,
-  such as `suspended: true` on a principal, when the query reaches the record and
-  the key gives no gap
-- `unread_body`: the id of a loaded record in the body of a principal or of a
-  record that declares access, outside code blocks and the table under
-  `## Relationships`, when the query reaches that record or the named one
+`## Permissions` of a role gives no gap.
 
 **A repository that the request does not name.** When a declaration that can
 take part in the answer names a target in a repository that is not among the
@@ -402,8 +361,7 @@ approval paths preserve exact Quire occurrence locations. Each participating
 record retains its qualified address, source revision, source file, and the
 fields used in evaluation. Quire gaps and truncation retain their typed
 details. The top-level member `observations` holds the stated observation of each
-repository, and `not_applied` lists what the sources say and the answer does not
-use. The command adds the top-level member `approval_findings`, an array that is
+repository. The command adds the top-level member `approval_findings`, an array that is
 empty when there is none. Every other member is as it was, so a reader that does
 not know the new ones can ignore them. The report distinguishes a computed declaration decision from any
 producer-supplied evidence carried by a witness.
@@ -438,9 +396,6 @@ producer-supplied evidence carried by a witness.
 | FR-268-AC-24 | An observation that ends at or before its start, and one that lacks a time, are refused without a report. | Test |
 | FR-268-AC-25 | In the published wind farm example, the records of the open window, asked for 11:05, allow nothing and exclude nothing. The gap names the snapshot `ACCESS-T7-OPEN`, both times of its observation and 11:05. | Test |
 | FR-268-AC-26 | Approved records without an observation, or with one that does not cover the point, give unknown approved decisions in `quoin entitlement-snapshots` and `quoin policy-analysis access`, and the row of a policy question has `decision_unknown`. The configured answer takes the observation of each export and has no gap for a missing one. | Test |
-| FR-268-AC-27 | A grant to `VENDRO` gives the query from `VENDOR` status partial, `absence` unknown and a `dangling_target` gap that names the file, the relation and the target. So does a grant to a misspelled id of a group of which the queried principal is a member. | Test |
-| FR-268-AC-28 | A grant to a removed principal, a grant to `VENDRO` whose validity has ended, and a grant to `P-18` in a query from `P-17` leave the answer complete, and `not_applied` names each target. | Test |
-| FR-268-AC-29 | `suspended: true` on the queried principal, an undeclared key of the queried asset and the id of a record in a list in a body are listed in `not_applied`, and the answer stays complete. | Test |
 
 ## Dependencies
 

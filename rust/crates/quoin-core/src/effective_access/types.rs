@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use quoin_quire::paths::{
-    Address, NotApplied, Observation, PathGap, PathQueryError, PathWitness, PolicyIdentity,
-    QueryLimits, QueryMember, ReportStatus, Truncation, UtcTime, read_time,
+    Address, Observation, PathGap, PathQueryError, PathWitness, PolicyIdentity, QueryLimits,
+    QueryMember, ReportStatus, Truncation, UtcTime, read_time,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -275,8 +275,6 @@ pub struct AccessReport {
     pub inputs: BTreeMap<Address, DecisionInput>,
     /// Quire source and traversal gaps.
     pub gaps: Vec<PathGap>,
-    /// What the sources say and the answer does not use. It changes no decision.
-    pub not_applied: Vec<NotApplied>,
     /// Quire traversal limits that suppressed work.
     pub truncation: Vec<Truncation>,
     /// Whether the path search was exhaustive and free of source gaps.

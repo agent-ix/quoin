@@ -375,7 +375,6 @@ fn report(walk: Walk<'_>, candidates: Decisions) -> AccessReport {
         policy: walk.policy,
         members: walk.members,
         observations: walk.corpus.observations(),
-        not_applied: walk.not_applied.into_iter().collect(),
         decisions,
         absence: decision(&[], incomplete),
         supporting_paths: walk.supports,
