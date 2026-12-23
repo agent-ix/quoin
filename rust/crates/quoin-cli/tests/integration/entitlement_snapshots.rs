@@ -21,8 +21,8 @@ use quoin_core::effective_access::{
 };
 use quoin_core::entitlement_snapshots::{
     AccessChange, AccountRestriction, AccountStatus, Comparison, Completeness, DRIFT_REPORT_SCHEMA,
-    DriftReport, EXPORT_SCHEMA, Finding, History, Ingestion, PointReport, PreviousPoint, RowChange,
-    Snapshot, SnapshotError, Source, SourceKind, compare,
+    DriftReport, EXPORT_SCHEMA, Finding, Grant, GrantEffect, History, Ingestion, PointReport,
+    PreviousPoint, RowChange, Snapshot, SnapshotError, Source, SourceKind, compare,
 };
 use quoin_jsonschema::SchemaValidator;
 use quoin_quire::paths::{
@@ -1378,6 +1378,70 @@ fn a_moved_group_beside_one_without_a_tenant_proves_no_removal() {
         read_loss(&earlier, &current, &history()),
         (vec![AccessChange::RemovalUnproven], true)
     );
+}
+
+/// A change of the grants in `cloud-1100.json`.
+type EditGrants = fn(&mut Snapshot);
+
+fn grant<'export>(export: &'export mut Snapshot, id: &str) -> &'export mut Grant {
+    let mut grants = export.grants.iter_mut();
+    grants.find(|grant| grant.id == id).expect("cloud grant")
+}
+
+/// Deny the read access to the vendor from 10:30 on.
+fn deny_read(export: &mut Snapshot) {
+    let mut denial = grant(export, "cloud-direct-read").clone();
+    "cloud-deny-read".clone_into(&mut denial.id);
+    denial.decision = GrantEffect::Deny;
+    denial.effective_at = at("2026-12-21T10:30:00Z");
+    denial.revoked_at = None;
+    export.grants.push(denial);
+}
+
+#[test]
+#[trace("FR-270-AC-12")]
+fn a_denial_an_expiry_or_a_later_start_proves_a_removal() {
+    let cedar = with_groups(&[("OPERATORS", "tenant: cedar")]);
+    let birch = with_groups(&[("OPERATORS", "tenant: birch")]);
+    let removed = (vec![AccessChange::Removed], false);
+    let unproven = (vec![AccessChange::RemovalUnproven], true);
+    let deny: EditGrants = deny_read;
+    let expire: EditGrants = |export| {
+        for id in ["cloud-direct-read", "cloud-nested-read"] {
+            let grant = grant(export, id);
+            grant.revoked_at = None;
+            grant.expires_at = Some(at(MID));
+        }
+    };
+    let start_later: EditGrants = |export| {
+        grant(export, "cloud-nested-read").effective_at = at("2026-12-21T11:00:01Z");
+    };
+    let revoke_denial: EditGrants = |export| {
+        deny_read(export);
+        grant(export, "cloud-deny-read").revoked_at = Some(at(MID));
+    };
+    for (what, edit, current, expected) in [
+        ("an active denial", deny, &cedar, &removed),
+        ("an active denial, moved group", deny, &birch, &removed),
+        ("an expiry", expire, &cedar, &removed),
+        ("a later start", start_later, &cedar, &removed),
+        (
+            "a revoked denial, moved group",
+            revoke_denial,
+            &birch,
+            &unproven,
+        ),
+    ] {
+        let mut history = History::default();
+        for (name, _) in FIXTURES {
+            let mut export = fixture(name);
+            if name == "cloud-1100.json" {
+                edit(&mut export);
+            }
+            history.ingest(export).expect("valid export");
+        }
+        assert_eq!(&read_loss(&cedar, current, &history), expected, "{what}");
+    }
 }
 
 #[test]

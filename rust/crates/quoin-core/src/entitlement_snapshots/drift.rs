@@ -226,7 +226,7 @@ fn covers_removal(previous: &PointReport<'_>, current: &PointReport<'_>) -> bool
 /// evidence proves their loss. A path is closed only if the exports end it, or
 /// if a group on it is of another tenant at both points. An applicable denial
 /// closes every path. An approved record that changed closes none.
-#[implements("FR-270-AC-5", "FR-270-AC-10")]
+#[implements("FR-270-AC-5", "FR-270-AC-10", "FR-270-AC-12")]
 pub(super) fn open_accesses(
     current: &PointReport<'_>,
     approved: [&Corpus; 2],

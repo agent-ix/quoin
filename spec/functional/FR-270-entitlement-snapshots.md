@@ -120,6 +120,9 @@ eligible observation is unavailable.
 
 `quoin entitlement-snapshots --request <file> --module <root>` and the Rust
 API return a [`quoin.entitlement-drift/v1` report](../../rust/crates/quoin-core/schemas/entitlement-drift-v1.schema.json).
+The report version stays v1 although PLAT-2551 added the finding kind
+`export_not_used` with its `reason`: the format is prerelease, and a reader takes
+the current schema.
 The caller supplies local exports and module roots. Dossier consumes the
 report as evidence for PLAT-2371 release comparison and owns the
 carry-forward decision. Access review can use the same output.
@@ -153,6 +156,7 @@ closure. Coverage and binding evidence apply to the requested tenant and scope.
 | FR-270-AC-9 | An export that is effective or captured after a point is not selected there and is no error. If the previous point selects a later observation of a source than the current point, an ended allowance and an omitted row are `removal_unproven`, and an approved withdrawal is `withdrawal_unproven`. | Test |
 | FR-270-AC-10 | An approved group moves to another tenant between the points, and its grant is still active in the exports. The lost allowance is `removal_unproven`, and the approved withdrawal is `withdrawal_unproven`. The same holds if the grant to the group is new at the current point, if the group had no approved record before, and if another group on the path has no usable tenant. If the group is of the other tenant at both points, a revoked direct grant is `removed`. | Test |
 | FR-270-AC-11 | A correction of the current export still allows an access and is captured after the knowledge cutoff. The finding `export_not_used` names the correction, its source and `captured_after_known_at`, and the access change stays `removed`. An export that is effective after the current point is named with `effective_after_as_of`. With a cutoff at the capture time of the correction, the report uses it, gives `missing_removal` and does not name it. | Test |
+| FR-270-AC-12 | An allowance of the previous point ends, and the exports are fresh and complete. The loss is `removed` if an active denial applies beside a grant that still allows the access, also if the group of that grant moved to another tenant. It is `removed` if every grant expires at the current point, or if the only grant that is not revoked starts later. If the denial is revoked and the group of an active grant moved to another tenant, the loss is `removal_unproven` and the approved withdrawal is `withdrawal_unproven`. | Test |
 
 ## Dependencies
 
