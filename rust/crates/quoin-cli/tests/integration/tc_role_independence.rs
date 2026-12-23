@@ -576,3 +576,49 @@ fn tc_2993_009_an_approval_outside_the_release_history_is_never_met() {
     fs::write(&released, "{\"protocol\": \"other\", \"records\": []}").unwrap();
     assert_refused(&without, "engineering-assurance.release-history/v1");
 }
+
+/// Replace `from`, which the file has once, with `to`.
+#[track_caller]
+fn rewrite(project: &Project, file: &str, from: &str, to: &str) {
+    let path = project.dir.path().join(file);
+    let content = fs::read_to_string(&path).unwrap();
+    assert_eq!(content.matches(from).count(), 1, "{from} in {file}");
+    fs::write(&path, content.replace(from, to)).unwrap();
+}
+
+#[trace("FR-299-AC-10")]
+#[test]
+fn tc_2993_010_a_table_row_that_would_not_be_read_gives_no_report() {
+    let roles_file = "spec/RELEASE-ROLES-001.md";
+    for (file, from, to, word) in [
+        (
+            roles_file,
+            "\n## Properties",
+            "\n| brake | implementer | ver | none |\n\n## Properties",
+            "Roles",
+        ),
+        (
+            roles_file,
+            "| brake | SIL 4 |\n",
+            "| brake | SIL 4 |\n\n| door | SIL 4 |\n",
+            "Items",
+        ),
+        (
+            "spec/POLICY.md",
+            "| SIL 0 | verifier | implementer |",
+            "\n| SIL 0 | verifier | implementer |",
+            "Separations",
+        ),
+        (
+            roles_file,
+            "\n## Properties",
+            "\n## More roles\n\n| Item | Role | Person | Approval |\n| --- | --- | --- | --- |\n| brake | implementer | ver | none |\n\n## Properties",
+            "More roles",
+        ),
+    ] {
+        let mut project = Project::new(&people(), &roles(), &trails());
+        project.history = None;
+        rewrite(&project, file, from, to);
+        assert_refused(&project, word);
+    }
+}

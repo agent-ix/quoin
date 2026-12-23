@@ -51,6 +51,9 @@ the policy and the crate. Quoin adds none of its own.
   not name exactly one policy. A row that cannot be read is never left out of a report.
 - When the crate refuses the inputs because they contradict each other, the command SHALL print
   the error code of the crate, in the form `repeated_trail`, and its message.
+- The command SHALL refuse a document of the two that has a table row in a section of the record
+  outside the one table of that section, or a table with the columns of a record key in a section
+  that its type does not declare.
 - The command SHALL print each finding under the code the crate gives it.
 - For each approval that a role names, the command SHALL give no report unless all of this holds:
   the record is stored below `spec/evidence/change-assurance/records/<id>/` of the scope
@@ -73,6 +76,7 @@ the policy and the crate. Quoin adds none of its own.
 | FR-299-AC-7 | A default installation declares `release_roles` and `independence_policy`: the pin of `spec-objects-safety` in `default-modules.yaml` is a release or commit that holds them. | Test |
 | FR-299-AC-8 | A trail over an older revision of a record or over a made-up digest, and an approval of a record that is not stored, give exit status 2 and no report; the message for a digest names both digests. | Test |
 | FR-299-AC-9 | An approval without a release history, or whose record and newest revision the history does not list, gives exit status 2 and no report, as does a history of another protocol. | Test |
+| FR-299-AC-10 | A table row after a blank line in a record section of either document, and a table with the columns of a record key in an undeclared section, give exit status 2 and no report. | Test |
 
 ## Dependencies
 
