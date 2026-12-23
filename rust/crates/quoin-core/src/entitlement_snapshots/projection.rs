@@ -7,7 +7,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use ix_trace_rs::implements;
-use quoin_quire::paths::{Address, Corpus, Coverage, QueryMember, SnapshotDocuments, UtcTime};
+use quoin_quire::paths::{
+    Address, Corpus, Coverage, Dating, Observation, QueryMember, SnapshotDocuments, UtcTime,
+};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -143,7 +145,7 @@ impl<'source> Population<'source> {
 
 type Documents = BTreeMap<String, SnapshotDocuments>;
 
-#[implements("FR-270-AC-3", "FR-270-AC-5", "FR-270-AC-6")]
+#[implements("FR-268-AC-26", "FR-270-AC-3", "FR-270-AC-5", "FR-270-AC-6")]
 pub(super) fn project(
     approved: &Corpus,
     evidence: &[SourceEvidence<'_>],
@@ -204,7 +206,11 @@ pub(super) fn project(
         let repo = format!("{PROJECTED_NAMESPACE}source-{index}");
         let snapshot = item.snapshot;
         let revision = snapshot.map_or("unavailable", |snapshot| &snapshot.export_id);
-        let mut member = member(&repo, revision, item.coverage);
+        let observation = snapshot.map(|snapshot| Observation {
+            observed_at: snapshot.effective_at.clone(),
+            fresh_until: snapshot.fresh_until.clone(),
+        });
+        let mut member = member(&repo, revision, item.coverage, observation.into());
         if let Some(snapshot) = snapshot {
             for (index, row) in snapshot.grants.iter().enumerate() {
                 bindings.add(approved, &request.scope, &row.asset)?;
@@ -367,13 +373,14 @@ fn generated_address(member: &SnapshotDocuments, id: &str) -> Result<Address, Sn
     Address::new(&member.snapshot.repo, id).ok_or(SnapshotError::InvalidProjection)
 }
 
-fn member(repo: &str, revision: &str, coverage: Coverage) -> SnapshotDocuments {
+fn member(repo: &str, revision: &str, coverage: Coverage, dating: Dating) -> SnapshotDocuments {
     SnapshotDocuments {
         snapshot: QueryMember {
             repo: repo.to_owned(),
             revision: revision.to_owned(),
             coverage,
         },
+        dating,
         documents: Vec::new(),
     }
 }
@@ -386,9 +393,11 @@ fn add_customer_document(
     links: Vec<Relation<'_>>,
 ) -> Result<(), SnapshotError> {
     let repo = address.repo();
-    let target = documents
-        .entry(repo.to_owned())
-        .or_insert_with(|| member(repo, "entitlement-projection", Coverage::Complete));
+    let target = documents.entry(repo.to_owned()).or_insert_with(|| {
+        // The age of the exports behind these records is that of their sources.
+        let dating = Dating::MadeForTheQuery;
+        member(repo, "entitlement-projection", Coverage::Complete, dating)
+    });
     let id = local_id(address).ok_or(SnapshotError::InvalidProjection)?;
     add_document(target, &id, kind, fields, links)
 }

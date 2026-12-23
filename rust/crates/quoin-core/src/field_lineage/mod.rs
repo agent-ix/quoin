@@ -63,6 +63,7 @@ pub fn trace(corpus: &Corpus, request: &LineageRequest) -> Result<LineageReport,
         request: request.clone(),
         policy: walk.policy,
         members: walk.members,
+        observations: corpus.observations(),
         seed_paths,
         paths,
         context: walk.context,
@@ -166,7 +167,7 @@ fn validate_binding_sources(
     Ok(unresolved)
 }
 
-#[implements("FR-269-AC-5")]
+#[implements("FR-269-AC-5", "FR-269-AC-12")]
 fn access(
     walk: &mut Walk<'_>,
     declared: &BTreeSet<Address>,
@@ -184,12 +185,15 @@ fn access(
                     | LineageGapCode::MissingConnectionMapping
             )
         });
+    let is_covered = walk.corpus.covers(&walk.request.as_of);
     let mut destinations = BTreeMap::new();
     for destination in declared
         .iter()
         .chain(bindings.keys().filter(|key| !declared.contains(*key)))
     {
-        let declaration = if declared.contains(destination) {
+        let declaration = if !is_covered {
+            DeclarationStatus::Unknown
+        } else if declared.contains(destination) {
             DeclarationStatus::Declared
         } else if structurally_partial {
             DeclarationStatus::Unknown
