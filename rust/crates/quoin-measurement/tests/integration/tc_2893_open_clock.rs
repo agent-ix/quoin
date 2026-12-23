@@ -34,6 +34,7 @@ const DEADLINE: &str = "2026-12-20T13:00:00Z";
 fn recorded(id: &str, outcome: &str, observed: &str, clock: &Value) -> Value {
     let mut record = settled(drilled(id, outcome, DRILL));
     record["observed_at"] = json!(observed);
+    record["source"]["pulled_at"] = json!(observed);
     record["exercise"]["clock"] = clock.clone();
     record
 }

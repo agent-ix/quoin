@@ -27,8 +27,8 @@ use quoin_core::protocol::Response;
 use quoin_evidence::ids::SuiteId;
 use quoin_evidence::monitoring::{
     Contracts, DifferingKind, End, Limits, Line, Moment, Period, Plan, Record, SESSION_ADAPTER,
-    Session, SessionIdentity, SessionKey, SessionOutcome, SessionResult, read_result, session_run,
-    session_tool,
+    Session, SessionEvents, SessionIdentity, SessionKey, SessionOutcome, SessionResult,
+    read_result, session_run, session_tool,
 };
 use quoin_evidence::source::DiskEvidence;
 use quoin_evidence::store::{SuiteSubject, check_session_suite, validate_run_record};
@@ -250,8 +250,13 @@ impl Prepared {
     }
 
     /// Record the session through the operation that `evidence record` uses.
-    #[implements("FR-280-AC-17")]
-    fn record(&self, timestamp: &str, document: &str) -> Result<Value, String> {
+    #[implements("FR-280-AC-17", "FR-280-AC-43")]
+    fn record(
+        &self,
+        timestamp: &str,
+        document: &str,
+        events: &SessionEvents,
+    ) -> Result<Value, String> {
         let list = |name: &str| {
             self.coverage
                 .get(name)
@@ -266,7 +271,7 @@ impl Prepared {
                 "policy": null, "artifact": null, "results": document, "log": null,
                 "discharges": [self.criterion], "obligations": list("obligations"),
                 "run_kind": null, "formal_rule_selection": null,
-                "coverage_matrix": list("coverage_matrix"),
+                "coverage_matrix": list("coverage_matrix"), "session_events": events,
             }),
         )?;
         if response.outcome.carries_payload() {
@@ -398,11 +403,13 @@ pub(super) fn run(arguments: &ArgMatches) -> Result<Response, String> {
     notes.limits.clone_from(&findings.limits);
     notes.differing.clone_from(&findings.differing);
     notes.failed = monitor.failed;
+    let events = findings.taken.clone();
     let result = SessionResult::new(prepared.identity.clone(), findings);
     record(
         &prepared,
         &timestamp,
         &result,
+        &events,
         &notes,
         arguments.get_flag("json"),
     )
@@ -485,12 +492,13 @@ fn record(
     prepared: &Prepared,
     timestamp: &str,
     result: &SessionResult,
+    events: &SessionEvents,
     notes: &Notes,
     as_json: bool,
 ) -> Result<Response, String> {
     let bytes = result.bytes().map_err(|error| error.to_string())?;
     let document = String::from_utf8(bytes).map_err(|error| error.to_string())?;
-    let stored = match prepared.record(timestamp, &document) {
+    let stored = match prepared.record(timestamp, &document, events) {
         Ok(stored) => stored,
         Err(error) => {
             return Ok(Response {

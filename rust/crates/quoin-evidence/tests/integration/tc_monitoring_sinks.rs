@@ -17,8 +17,8 @@ use agent_ix_flow_monitor::KINDS;
 use agent_ix_monitoring_contracts::{EXAMPLES, SINK_EXAMPLES};
 use ix_trace_rs::trace;
 use quoin_evidence::monitoring::{
-    Counts, DifferingKind, EventSchema, Judgement, Plan, Reason, Record, Refusal, SessionOutcome,
-    Window,
+    Counts, DifferingKind, EventSchema, Findings, Judgement, Plan, Reason, Record, Refusal,
+    SessionOutcome, Window,
 };
 use serde_json::{Value, json};
 
@@ -100,7 +100,14 @@ fn tc_1564_011_one_write_more_or_less_is_seen_for_each_kind_of_the_rule_alone() 
                 let ran = session(&events);
                 let case = format!("{kind} {change} at {window}");
                 if !OF_RULE.contains(&kind) {
-                    assert_eq!(ran.findings, correct.findings, "{case}");
+                    // Only the digest shows it.
+                    let taken = correct.findings.taken.clone();
+                    assert_ne!(ran.findings.taken, taken, "{case}");
+                    let findings = Findings {
+                        taken,
+                        ..ran.findings
+                    };
+                    assert_eq!(findings, correct.findings, "{case}");
                     assert_eq!(ran.judged, correct.judged, "{case}");
                     continue;
                 }

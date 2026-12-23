@@ -86,8 +86,9 @@ pub(crate) struct Ran {
 pub(crate) fn run(plan: Plan, text: &str, judge: &mut dyn FnMut(&Window<'_>) -> Judgement) -> Ran {
     let mut judged = Vec::new();
     let mut session = Session::new(&CONTRACTS, plan);
+    // Not `lines`, which also drops a carriage return.
     let steps = text
-        .lines()
+        .split_terminator('\n')
         .map(|line| {
             session.line(Line::Bytes(line.as_bytes()), &mut |window| {
                 judged.push(window.sequence());

@@ -73,6 +73,8 @@ mod tc_module_command;
 #[cfg(unix)]
 mod tc_monitor_command;
 #[cfg(unix)]
+mod tc_monitor_events;
+#[cfg(unix)]
 mod tc_monitor_rule;
 #[cfg(unix)]
 mod tc_monitor_sinks;

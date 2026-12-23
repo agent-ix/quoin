@@ -50,7 +50,8 @@ Version 1 is unchanged: a version-1 record with a version-2 kind, a `source` or 
   against the version-1 schema, whose `const` refuses any other version.
 - Intake, the store, reading, clocked discharge and the typed report projection treat a version-2 record as a version-1 record of
   the same shape ([FR-060](./FR-060-operational-evidence-intake-report.md)), except
-  that only a version-2 record can carry the digest that a claim in the report needs.
+  that only a version-2 record can carry the digest that a claim in the report needs, and the
+  pull time that shows a wrong later time in the report and in clocked discharge.
 
 ## Acceptance Criteria
 
