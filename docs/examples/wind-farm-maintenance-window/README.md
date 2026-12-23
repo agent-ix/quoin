@@ -1,5 +1,13 @@
 # T7 wind farm maintenance window
 
+**North Reach Wind** runs a made-up wind farm, and **Mere Turbine Works** supplies its
+turbines. On 2026-02-10 Mere may read the vibration data of turbine T7 from 09:00 to
+11:00 UTC, and nothing else. The approval ends at 11:00. Mere can still read the data at
+11:00, through a second group that no approval names. By 11:15 that access is gone.
+
+T7 is one turbine of the farm. The same wind reference also holds the turbines T-01 to
+T-04, and their firmware update on 2026-12-21 is a separate story with separate access.
+
 This offline walkthrough joins two evidence sets:
 
 - The immutable wind reference revision 1 at `tests/fixtures/wind-reference/v1`, which owns case identities, UTC times, declared approval, source observations, and the authored expected decision objects.
