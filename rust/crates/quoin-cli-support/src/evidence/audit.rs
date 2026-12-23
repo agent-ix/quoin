@@ -219,12 +219,7 @@ fn assemble_with_operation(
     if !store.outcome.carries_payload() {
         return Ok(Assembly::Declined(store));
     }
-    let catalog_request = if modules.is_empty() {
-        serde_json::json!({})
-    } else {
-        serde_json::json!({ "roots": modules })
-    };
-    let catalog = operation("catalog.methods", &catalog_request)?;
+    let catalog = operation("catalog.methods", &catalog_request(&modules))?;
     if !catalog.outcome.carries_payload() {
         return Ok(Assembly::Declined(catalog));
     }
@@ -306,6 +301,16 @@ fn assemble_with_operation(
         response: audited,
         store_inputs: store.payload,
     })))
+}
+
+/// The request for the method catalog of the modules that the obligations are
+/// from.
+fn catalog_request(modules: &[String]) -> serde_json::Value {
+    if modules.is_empty() {
+        serde_json::json!({})
+    } else {
+        serde_json::json!({ "roots": modules })
+    }
 }
 
 /// The state of the monitoring sessions, as the auditor reads it.
