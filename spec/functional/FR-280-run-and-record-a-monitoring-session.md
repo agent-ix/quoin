@@ -392,7 +392,11 @@ suite, and what the rule had to check. FR-061 defines each member; `record` is
   end is not taken. With `--join`, the lines up to and including the window close
   after which the session begins are not taken.
 - `span` SHALL have the first number of the session and the number of the last window
-  close received, when the first window opened and when the last one closed. So a reader
+  close received, when the first window opened and when the last one closed. The first
+  number is that of the range of the first window whose close was received, or that of
+  the first event received when the close gives no range. An event received before that
+  range is of a window whose close was lost. The session then does not follow one that
+  ends before that event, so what lies between is a loss and no pause. So a reader
   that has the whole stream finds the lines of a session that joined a running stream:
   they begin after the window close whose number is one below the first one.
 - Only a line feed ends a line. A carriage return before it belongs to the line and is
@@ -553,6 +557,10 @@ a number that no session received shows a loss. For two sessions with a window c
   what came before. That hole SHALL name the timestamps of the sessions that come before S,
   because each of them can have received the events. The text names three at most, and the
   number of the others.
+
+A beginning whose document states a missing number below its first number is behind a
+hole too. The close of the window that had it was lost. The hole is at the opening of S and
+holds the numbers from the first missing one to the one before its first number.
 
 A source that nobody can tell counts as another source.
 
@@ -938,6 +946,8 @@ so:
 | FR-280-AC-69 | A session whose run names another criterion than its document is not accepted. The error names both ids, and neither criterion is healthy. After a pass and a violation, a changed id of the violation in the run alone leaves the first criterion not healthy, also with two later passes. | Test |
 | FR-280-AC-70 | A violation, an incomplete session and a session that observed nothing count for every criterion of the suite when their document is of version 1, and any session does when its document is missing or not valid, or when its run cannot be read. A `pass` of version 1 counts for the criterion of its run alone and does not support it. In a suite with sessions of version 2 about two criteria, an open violation of the one does not hold back the other. | Test |
 | FR-280-AC-71 | A document whose `record` is `numbered-reading-event/v1` is not accepted and not recorded. `quoin evidence record` refuses a `--discharges` that differs from the criterion of the document, names both ids and leaves the store unchanged. | Test |
+| FR-280-AC-72 | A session with the access rule of spec-objects-security at the ref that `default-modules.yaml` pins is accepted, and a complete stream that holds it gives `pass`. | Test |
+| FR-280-AC-73 | After a session over the events 1 to 9, one that receives the events 10 and 11, loses the window close 12 and judges the window 13 to 15, and a later pass that follows it, the audit, the matrix and the in-toto export name the events 10 to 12 as lost between the close of 9 and the opening of the window 13 to 15, and no pause. When the second session is the first of its suite, the audit names the event 12 as lost. | Test |
 
 ## Dependencies
 
