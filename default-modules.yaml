@@ -73,8 +73,8 @@ entries:
       type: git-subdir
       url: agent-ix/spec-objects-security
       path: spec_objects_security
-      # A commit: no release has the rule with the `watches` line yet.
-      ref: 9356f617c1c26891960ef0762d6dbcedb38b1c88
+      # A commit: no release has the `watches` rule or the `not_applicable` exclusion yet.
+      ref: 7eb7f51938979d5f29a22aec9d87ea437981e9ea
 
   - name: spec-objects-safety
     defaultEnabled: true

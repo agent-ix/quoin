@@ -164,10 +164,10 @@ fn tc_2613_021_a_generated_rule_without_a_good_line_is_refused_with_the_way_to_o
         .assert_found(sink.example.expected.outcome, sink.example.expected.reasons);
 }
 
-/// The access rule as `quoin module ensure-defaults` installs it: the folder of the
-/// security module at the ref of the default manifest. The checkout stands for the
-/// remote, because a test has no network.
-fn default_access_rule() -> String {
+/// The folder of the security module as `quoin module ensure-defaults` installs
+/// it, at the ref of the default manifest. The checkout stands for the remote,
+/// because a test has no network.
+pub(crate) fn pinned_security_module(cache: &Path) -> PathBuf {
     let manifest = MarketplaceManifest::from_yaml(DEFAULT_MODULES).unwrap();
     let entry = manifest
         .entries
@@ -186,15 +186,20 @@ fn default_access_rule() -> String {
         || Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../spec-objects-security"),
         PathBuf::from,
     );
-    let cache = tempfile::tempdir().unwrap();
-    let installed = GixResolver::new(cache.path())
+    GixResolver::new(cache)
         .resolve(
             checkout.to_str().unwrap(),
             Revision::Ref(pin),
             Some(path.as_str()),
         )
-        .expect("the security checkout has the pinned ref");
-    fs::read_to_string(installed.dir.join("monitors/access_logging.fsl")).unwrap()
+        .expect("the security checkout has the pinned ref")
+        .dir
+}
+
+fn default_access_rule() -> String {
+    let cache = tempfile::tempdir().unwrap();
+    let module = pinned_security_module(cache.path());
+    fs::read_to_string(module.join("monitors/access_logging.fsl")).unwrap()
 }
 
 #[trace("FR-280-AC-72")]
