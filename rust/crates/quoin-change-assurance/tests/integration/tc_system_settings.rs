@@ -116,7 +116,7 @@ fn a_manifest_refuses_settings_that_contradict_their_source_or_state() {
     assert!(BaselineManifest::from_json(&native(&repeated)).is_err());
 }
 
-#[trace("FR-294-AC-3", "FR-294-AC-4")]
+#[trace("FR-294-AC-4")]
 #[test]
 fn a_later_change_time_alone_is_no_delta() {
     let restated = |member: &str, stated: &str| {

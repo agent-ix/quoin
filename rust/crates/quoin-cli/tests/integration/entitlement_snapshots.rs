@@ -1932,3 +1932,78 @@ fn cli_names_a_withdrawal_that_later_approved_members_cannot_judge() {
         }
     }
 }
+
+/// The accesses that the report itself calls unjudged.
+fn unjudged(report: &Value) -> &Value {
+    &report["unjudged_accesses"]
+}
+
+fn unjudged_read(reason: &str) -> Value {
+    json!([{
+        "access": {
+            "principal": "ix://example/directory/VENDOR",
+            "security_asset": "ix://example/cloud/CONTROL",
+            "action": "read"
+        },
+        "reason": reason
+    }])
+}
+
+#[test]
+#[trace("FR-270-AC-16")]
+fn cli_report_lists_the_accesses_that_it_cannot_judge() {
+    let validator = report_validator();
+    for (cli, reason) in [
+        (left_through_a_foreign_group(), "loss_unproven"),
+        (only_through_a_foreign_group(), "previous_access_unjudged"),
+    ] {
+        let report = read_release_report(&cli.run(), &validator);
+        assert_eq!(unjudged(&report), &unjudged_read(reason));
+        let mut without = report.clone();
+        without
+            .as_object_mut()
+            .expect("report")
+            .remove("unjudged_accesses");
+        assert!(!validator.is_valid(&without), "the schema requires it");
+    }
+
+    let mut cli = only_through_a_foreign_group();
+    cli.since(documents_with(&[("OPERATORS", "tenant: cedar")]));
+    let report = read_release_report(&cli.run(), &validator);
+    assert_eq!(unjudged(&report), &json!([]));
+
+    let mut cli = left_through_a_foreign_group();
+    cli.request
+        .as_object_mut()
+        .expect("request")
+        .remove("previous");
+    let report = read_release_report(&cli.run(), &validator);
+    assert_eq!(unjudged(&report), &json!([]));
+}
+
+#[test]
+#[trace("FR-270-AC-17")]
+fn cli_names_a_late_correction_of_the_previous_point() {
+    let mut cli = CliFixture::new();
+    let mut correction = fixture("cloud-0900.json");
+    correction.export_id = "cloud-0900-corrected".to_owned();
+    correction.captured_at = at("2026-12-21T11:10:00Z");
+    cli.add_export("cloud-0900-corrected.json", &correction);
+    cli.request["known_at"] = json!("2026-12-21T11:10:00Z");
+
+    let report = read_release_report(&cli.run(), &report_validator());
+    let findings = report["previous"]["findings"].as_array().expect("findings");
+    let named: Vec<&Value> = findings
+        .iter()
+        .filter(|finding| finding["kind"] == "export_not_used")
+        .collect();
+    assert_eq!(
+        named,
+        [&json!({
+            "kind": "export_not_used",
+            "source": { "source_authority": "cedar-cloud", "source_kind": "cloud_iam" },
+            "export_id": "cloud-0900-corrected",
+            "reason": "captured_after_known_at"
+        })]
+    );
+}

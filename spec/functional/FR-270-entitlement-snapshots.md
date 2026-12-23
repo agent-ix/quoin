@@ -120,13 +120,15 @@ eligible observation is unavailable.
   close no path because of the tenant of a group. For each loss of access and each
   approved withdrawal that is unproven for this reason, the command SHALL write a
   diagnostic to stderr. It names the access and says to give
-  `previous.approved_members`. The report on stdout does not change its format. The
+  `previous.approved_members`. The report lists the access in `unjudged_accesses` with the
+  reason `loss_unproven`, so that a reader of the report alone sees it. The
   path in it has the reason `tenant_mismatch` at the current point.
 - Without approved members for the earlier point, the earlier answer can also be
   `deny` only because a group on a path is of another tenant in the current ones. The
   report then shows no loss, although the access can have existed. The command SHALL
   write the same diagnostic for each such access. It says that the earlier access
-  cannot be judged. The values of the report stay as they are. The command SHALL give
+  cannot be judged. The report lists the access in `unjudged_accesses` with the reason
+  `previous_access_unjudged`. No other value of the report changes. The command SHALL give
   no diagnostic if the earlier access was closed in any case: by a revocation, an
   expiry, a later start, a denial or a disabled account. A denial also closes it if
   only groups of another tenant keep that denial from applying, and the path of the
@@ -136,7 +138,13 @@ eligible observation is unavailable.
   that point. The earlier approved answer is then unknown, so no `missing_removal` and
   no `withdrawal_unproven` can be found. The command SHALL write the same diagnostic
   for each access that an approved path allows at the earlier point and that the
-  current approval denies. It says that the withdrawal cannot be judged.
+  current approval denies. It says that the withdrawal cannot be judged. The report lists the
+  access in `unjudged_accesses` with the reason `withdrawal_unjudged`.
+
+- When the capture time of a supplied export alone leaves it out of the previous point, Quoin
+  SHALL name the export, its source and the reason `captured_after_known_at` in the findings of
+  that point. It can correct the evidence that the previous point used. An export that is
+  effective after the previous point is its normal later history and is not named there.
 
 ## Outputs
 
@@ -159,6 +167,15 @@ carry-forward decision. Access review can use the same output.
 | `row_changes` | Selected export record changes. An omitted row is `removed` with a fresh complete later export and `removal_unproven` otherwise. A changed row carries its complete previous and current values. Row removal alone does not establish loss of effective access. |
 | `access_changes` | Decision transitions by qualified principal, Security asset and verb. Each carries `before`, `after`, and a `change`. `removed` is a proven loss of a previous allowance. `removal_unproven` means a previous allowance cannot be shown to have ended. `added` is a covered deny-to-allow transition with a stable binding. `decision_changed` carries other unequal decisions. Unchanged decisions are absent from this list. |
 | `binding_changes` | Previous and current qualified GovernedAsset/Security asset pairs for each changed link. Affected access changes carry a null `governed_asset` because there is no stable pair across both points. |
+| `unjudged_accesses` | The accesses for which the request lacks `previous.approved_members`: each with its `access` and a `reason`. `loss_unproven` is a loss that stays unproven only for this reason. `previous_access_unjudged` is an access that the previous point may have allowed. `withdrawal_unjudged` is an access whose approved withdrawal cannot be judged. The array is empty for a single-point query. |
+
+A reader can state that access did not change between two points only if `previous` is not
+null, `access_changes`, `binding_changes` and `unjudged_accesses` are empty, and at both points
+every source has `coverage` `complete`, the approved and the configured report have `status`
+`complete` with no `gaps` and no `truncation`, their `absence` is `deny`, no decision is
+`unknown`, and no finding is `export_not_used` or `withdrawal_unproven`. A `removal_unproven`
+row in `row_changes` also forbids it. The statement covers the tenant, query direction and seed
+of `configured.request` and nothing outside them.
 
 An unknown decision or an unproven withdrawal is insufficient evidence for
 closure. Coverage and binding evidence apply to the requested tenant and scope.
@@ -182,6 +199,8 @@ closure. Coverage and binding evidence apply to the requested tenant and scope.
 | FR-270-AC-13 | One grant of an access ends between the points, and another is active through a group that is of another tenant in the current approved members. Without `previous.approved_members`, the loss is `removal_unproven`, the approved withdrawal is `withdrawal_unproven`, the exit code is 0, and stderr names the access and `previous.approved_members`. With earlier members in which the group is of the evaluated tenant, both stay unproven without this diagnostic. With earlier members in which it is of the other tenant, the loss is `removed`. If every grant of the access is revoked, the loss is `removed` without `previous.approved_members` too. | Test |
 | FR-270-AC-14 | The only grant of an access is active at the earlier point, through a group that is of another tenant in the current approved members, and revoked at the current one. Without `previous.approved_members`, the report has no change of this access, and stderr names it and says that the earlier access cannot be judged and to give `previous.approved_members`. With earlier members in which the group is of the evaluated tenant, the change is `removed`, and there is no diagnostic. There is none either if the grant was already revoked at the earlier point, if it is a denial, if a denial applied, if a denial goes through the same group, or if the account was disabled. A denial through another such group, which is not on the path of the access, does not prevent the diagnostic. | Test |
 | FR-270-AC-15 | An approved grant ends between the points, the exports still allow the access, and the request has no `previous.approved_members`. With approved members that are observed before the earlier point, the report has `missing_removal` and there is no diagnostic. With approved members that are observed after it, stderr names the access, says that the withdrawal cannot be judged and to give `previous.approved_members`, and the exit code is 0. The same holds if the exports end the access too. | Test |
+| FR-270-AC-16 | The cases of AC-13, AC-14 and AC-15 without `previous.approved_members` list the access in `unjudged_accesses` of the report on stdout, with `loss_unproven`, `previous_access_unjudged` and `withdrawal_unjudged`. With earlier approved members, and for a single-point query, the array is empty. The published schema requires the member. | Test |
+| FR-270-AC-17 | A correction of an observation of the previous point is captured after its knowledge cutoff. The findings of the previous point name it with `captured_after_known_at`. An export that is effective after the previous point is not named there. | Test |
 
 ## Dependencies
 
