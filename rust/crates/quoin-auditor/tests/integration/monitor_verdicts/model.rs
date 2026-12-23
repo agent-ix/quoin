@@ -483,8 +483,9 @@ pub(crate) enum Files {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Track {
     /// The first number and the last window close. The first window opened when the
-    /// period began, and the last one closed when it ended.
-    pub(crate) numbers: (u64, u64),
+    /// period began, and the last one closed when it ended. None when it received lines
+    /// and no window close. Its period is then the instant at which it ended.
+    pub(crate) numbers: Option<(u64, u64)>,
     /// Whether the rule had something to check.
     pub(crate) watched: bool,
     /// The rule file that this one replaces, as a person said.
@@ -537,29 +538,37 @@ impl Record {
         self.files == Files::Sound && (self.track.is_some() || self.outcome == Outcome::Pass)
     }
 
+    /// The first number and the last window close, when it says them.
+    fn numbers(&self) -> Option<(u64, u64)> {
+        self.track.and_then(|track| track.numbers)
+    }
+
     /// "S follows P"
     fn follows(&self, before: &Self) -> bool {
-        let (Some(own), Some(other)) = (self.track, before.track) else {
+        let (Some(own), Some(other)) = (self.numbers(), before.numbers()) else {
             return false;
         };
-        let number = own.numbers.0 - 1;
+        let number = own.0 - 1;
         let (opened, closed) = before.period;
-        if number == other.numbers.1 {
+        if number == other.1 {
             self.period.0 >= closed
         } else {
-            let has_it = other.numbers.0 <= number && number < other.numbers.1;
+            let has_it = other.0 <= number && number < other.1;
             has_it && opened <= self.period.0 && self.period.0 < closed
         }
     }
 
     /// Whether it comes before `later`, which says its numbers.
     fn is_before(&self, later: &Self) -> bool {
-        let is_earlier = self.period.0 < later.period.0;
-        match (self.track, later.track) {
-            _ if !self.has_document() => true,
-            (Some(own), Some(other)) => own.numbers.0 < other.numbers.0 || is_earlier,
-            _ => is_earlier,
-        }
+        let has_lower_number = || {
+            let both = self.numbers().zip(later.numbers());
+            both.is_some_and(|(own, other)| own.0 < other.0)
+        };
+        let has_no_window = self.track.is_some_and(|track| track.numbers.is_none());
+        !self.has_document()
+            || self.period.0 < later.period.0
+            || has_lower_number()
+            || has_no_window && self.recorded < later.recorded
     }
 
     /// "A statement covers an earlier session"
@@ -610,7 +619,7 @@ pub(crate) fn is_behind_hole(at: usize, suite: &[Record]) -> bool {
             .filter(|(index, _)| *index != at)
             .map(|(_, other)| other)
     };
-    session.track.is_some()
+    session.numbers().is_some()
         && others().any(|other| other.is_before(session))
         && !others().any(|other| session.follows(other))
 }

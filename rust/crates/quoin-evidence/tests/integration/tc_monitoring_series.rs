@@ -143,6 +143,15 @@ trait Change: Sized {
         self.by_hand().change(|it| it.has_received = false)
     }
 
+    /// It received lines and no window close, and nobody asked for a period, so that its
+    /// period is the instant at which it ended.
+    fn without_window(self, ended: u64) -> Standing {
+        self.by_hand().change(|it| {
+            it.period = Some(period(ended, ended));
+            (it.covered_until, it.recorded) = (Some(at(ended)), Some(at(ended)));
+        })
+    }
+
     /// About this source, or one that nobody can tell.
     fn from_source(self, source: Option<&str>) -> Standing {
         self.change(|it| {
@@ -328,6 +337,29 @@ fn tc_2566_030_each_sequence_gives_the_state_that_was_worked_out_by_hand() {
             "a session that received lines and no window close first",
             vec![first(Incomplete).by_hand(), second(Held)],
             vec![(1, BehindHole)],
+        ),
+        (
+            "one with lines and no window close that ended in the first window of the next",
+            vec![first(Incomplete).without_window(12), second(Held)],
+            vec![(1, BehindHole)],
+        ),
+        (
+            "the same and one that follows",
+            vec![
+                first(Incomplete).without_window(12),
+                second(Held),
+                third(Held),
+            ],
+            vec![],
+        ),
+        (
+            "the same after a session that the next one follows",
+            vec![
+                first(Held),
+                second(Incomplete).without_window(12),
+                second(Held),
+            ],
+            vec![],
         ),
         (
             "a hole after an incomplete one",

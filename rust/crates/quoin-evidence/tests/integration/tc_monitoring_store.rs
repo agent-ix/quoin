@@ -34,7 +34,9 @@ use quoin_evidence::types::{Outcome, RunEntry, RunRecord};
 use quoin_quire_types::TargetLocus;
 use serde_json::{Value, json};
 
-use crate::monitoring_support::{CRITERION, about, change, document, first_version, rewrite};
+use crate::monitoring_support::{
+    CRITERION, about, change, document, first_version, moment, rewrite,
+};
 
 const OTHER: &str = "FR-1-AC-2";
 const WARD: &str = "WARD";
@@ -916,11 +918,19 @@ fn tc_2566_064_a_raised_last_close_does_not_hide_a_hole() {
 
 /// Without a window close, a session says no numbers. What it received is lost all the
 /// same, also when every line of it was refused.
-#[trace("FR-280-AC-51")]
+/// The first session ended at noon of the second day. Without a period that was asked
+/// for, that instant is its period, and the next session has a window from before it.
+#[trace("FR-280-AC-51", "FR-280-AC-52")]
 #[test]
 fn tc_2566_065_lines_without_a_window_close_leave_a_hole() {
-    let after = |lines: u64, reasons: &[Reason], is_first_version: bool| {
+    let after = |is_asked: bool, lines: u64, reasons: &[Reason], is_first_version: bool| {
         let mut result = document("incomplete-no-window", (1, 2));
+        if !is_asked {
+            let ended = moment("2026-03-02T12:00:00Z");
+            result.period.start.clone_from(&ended);
+            result.period.end.clone_from(&ended);
+            result.covered_until = ended;
+        }
         result.reasons = reasons.to_vec();
         result.track.as_mut().unwrap().followed.lines.count = lines;
         if is_first_version {
@@ -941,11 +951,14 @@ fn tc_2566_065_lines_without_a_window_close_leave_a_hole() {
     };
     let hole = [fault(WARD, 3, Fault::BehindHole)];
     let refused = [Reason::EventRefused, Reason::NoWindow];
-    assert_eq!(after(0, &[Reason::NoWindow], false), []);
-    assert_eq!(after(3, &[Reason::NoWindow], false), hole);
-    assert_eq!(after(3, &refused, false), hole);
-    assert_eq!(after(3, &refused, true), hole);
-    assert_eq!(after(0, &[Reason::NoWindow], true), []);
+    for is_asked in [true, false] {
+        let after = |lines, reasons, version| after(is_asked, lines, reasons, version);
+        assert_eq!(after(0, &[Reason::NoWindow], false), [], "{is_asked}");
+        assert_eq!(after(3, &[Reason::NoWindow], false), hole, "{is_asked}");
+        assert_eq!(after(3, &refused, false), hole, "{is_asked}");
+        assert_eq!(after(3, &refused, true), hole, "{is_asked}");
+        assert_eq!(after(0, &[Reason::NoWindow], true), [], "{is_asked}");
+    }
 }
 
 /// The document of a session under another version of the rule.

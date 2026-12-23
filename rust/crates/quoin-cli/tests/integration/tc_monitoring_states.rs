@@ -1002,6 +1002,45 @@ fn tc_1555_144_a_session_binds_a_criterion_without_a_test_and_stays_bound() {
     assert_eq!(files(&store.site.evidence()), before);
 }
 
+/// The two stores differ in the digest of the lines, or in their number.
+#[trace("FR-280-AC-44")]
+#[test]
+fn tc_2466_031_other_lines_of_a_session_with_a_window_give_the_same_state_matrix_and_binding() {
+    let other_digest: fn(&mut Value) = |result| {
+        result["lines"]["digest"] = json!(format!("sha256:{}", "9".repeat(64)));
+    };
+    let more: fn(&mut Value) = |result| {
+        let lines = result["lines"]["count"].as_u64().unwrap();
+        result["lines"]["count"] = json!(lines + 90);
+    };
+    for (case, first, expected) in [("no hole", 7, HEALTHY), ("a hole", 20, NO_PASS)] {
+        let store = Store::new();
+        let evidence = store.site.evidence();
+        // The lines of each session, and everything else that is shown.
+        let shown = |change: fn(&mut Value)| {
+            store.numbered(2, 1, change).numbered(3, first, change);
+            store.assert_judged(case, expected);
+            let mut audit = store.audit();
+            let sessions = audit["monitoringSessions"].as_array_mut().unwrap();
+            let lines: Vec<Value> = sessions
+                .iter_mut()
+                .map(|session| session["session"]["lines"].take())
+                .collect();
+            let matrix = store.json(&["matrix"]);
+            let bindings = fs::read_to_string(evidence.join("bindings.json")).unwrap();
+            fs::remove_dir_all(&evidence).unwrap();
+            (lines, (audit, matrix, bindings))
+        };
+        let (lines, rest) = shown(unchanged);
+        assert_eq!(lines.len(), 2, "{case}");
+        for change in [other_digest, more] {
+            let (other_lines, other_rest) = shown(change);
+            assert_ne!(other_lines, lines, "{case}");
+            assert_eq!(other_rest, rest, "{case}");
+        }
+    }
+}
+
 /// The specification has two criteria here, and each is looked at by itself.
 #[trace("FR-280-AC-29", "FR-032-AC-53")]
 #[test]

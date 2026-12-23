@@ -152,7 +152,7 @@ fn text(stated: &Stated) -> String {
         source: 0,
         rule: 1,
         track: stated.followed.as_ref().map(|_| Track {
-            numbers: (1, 3),
+            numbers: Some((1, 3)),
             watched: false,
             replaces: None,
         }),

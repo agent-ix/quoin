@@ -610,7 +610,7 @@ fn rec(start: i64, end: i64, recorded: i64, outcome: Outcome) -> Record {
         source: 0,
         rule: 0,
         track: Some(Track {
-            numbers: (first, sent(end).max(first + 2)),
+            numbers: Some((first, sent(end).max(first + 2))),
             watched: true,
             replaces: None,
         }),
@@ -627,8 +627,18 @@ fn track(record: Record, change: impl FnOnce(&mut Track)) -> Record {
 /// The source had begun to number again, or had skipped numbers.
 fn numbered(record: Record, first: u64) -> Record {
     track(record, |track| {
-        track.numbers = (first, first + track.numbers.1 - track.numbers.0);
+        track.numbers = track
+            .numbers
+            .map(|(before, last)| (first, first + last - before));
     })
+}
+/// It received lines and no window close, and nobody asked for a period.
+fn without_window(record: Record) -> Record {
+    let ended = record.period.1;
+    Record {
+        period: (ended, ended),
+        ..track(record, |track| track.numbers = None)
+    }
 }
 fn unwatched(record: Record) -> Record {
     track(record, |track| track.watched = false)
@@ -761,6 +771,35 @@ fn losses() -> Vec<StateCase> {
             "an incomplete session behind a hole, and one that follows",
             "the next session that supports the criterion and follows",
             &[pass, rec(200, 300, 300, Incomplete), follows],
+            None,
+        ),
+        one(
+            "no window close, and a session with a window from before that one ended",
+            "one that received something and no window close comes before S also when it was recorded before S",
+            &[
+                without_window(rec(0, 150, 150, Incomplete)),
+                rec(100, 200, 200, Pass),
+            ],
+            Some(NewestIsNoPass),
+        ),
+        one(
+            "the same, and one that follows",
+            "the next session that supports the criterion and follows",
+            &[
+                without_window(rec(0, 150, 150, Incomplete)),
+                rec(100, 200, 200, Pass),
+                after,
+            ],
+            None,
+        ),
+        one(
+            "no window close, and one that follows the session before it",
+            "it is no beginning and follows no session",
+            &[
+                pass,
+                without_window(rec(100, 150, 150, Incomplete)),
+                rec(100, 200, 200, Pass),
+            ],
             None,
         ),
         one(

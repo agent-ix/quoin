@@ -106,9 +106,11 @@ fn source_of(record: &Record) -> &'static str {
 }
 
 fn windows(record: &Record) -> u64 {
-    record
-        .track
-        .map_or(1, |Track { numbers, .. }| (numbers.1 + 1 - numbers.0) / 3)
+    record.track.map_or(1, |track| {
+        track
+            .numbers
+            .map_or(0, |(first, last)| (last + 1 - first) / 3)
+    })
 }
 
 fn rule_digest(rule: u8) -> String {
@@ -122,7 +124,8 @@ pub(crate) fn document(record: &Record) -> Value {
         outcome, period, ..
     } = *record;
     let windows = windows(record);
-    let first = record.track.map_or(1, |track| track.numbers.0);
+    let numbers = record.track.and_then(|track| track.numbers);
+    let first = numbers.map_or(1, |(first, _)| first);
     let events = windows * 2;
     let none = json!({ "count": 0, "ranges": [] });
     let calm = json!({ "count": 0, "positions": [] });
@@ -138,6 +141,7 @@ pub(crate) fn document(record: &Record) -> Value {
             let reasons = json!(["rule_violated"]);
             (events, windows, none, violations, reasons, period.1)
         }
+        Outcome::Incomplete if windows == 0 => (0, 0, none, calm, json!(["no_window"]), period.0),
         Outcome::Incomplete => {
             let gaps = json!({ "count": 1, "ranges": [{ "first": first + 1, "last": first + 1 }] });
             let reasons = json!(["sequence_gap"]);
@@ -173,19 +177,23 @@ pub(crate) fn document(record: &Record) -> Value {
                 "first": stamp(period.0), "last": stamp(period.0),
             });
         }
+        // Two events of a window whose close it did not receive.
+        let lines = if windows == 0 { 2 } else { windows + seen };
+        if let Some((first, last)) = track.numbers {
+            value["span"] = json!({
+                "first_sequence": first,
+                "last_sequence": last,
+                "opened": stamp(period.0),
+                "closed": stamp(period.1),
+            });
+        }
         let added = json!({
             "schema": "monitoring-session-result/v2",
             "criterion": CRITERIA[usize::from(record.criterion)],
             "record": "numbered-monitor-event/v1",
-            "span": {
-                "first_sequence": track.numbers.0,
-                "last_sequence": track.numbers.1,
-                "opened": stamp(period.0),
-                "closed": stamp(period.1),
-            },
             "watched": watched,
             "faults": [],
-            "lines": { "count": windows + seen, "digest": format!("sha256:{}", "b".repeat(64)) },
+            "lines": { "count": lines, "digest": format!("sha256:{}", "b".repeat(64)) },
             "replaces_rule": track.replaces.map(rule_digest).into_iter().collect::<Vec<_>>(),
             "ended": true,
         });
@@ -531,6 +539,7 @@ prop_compose! {
         is_odd in prop::bool::weighted(0.4),
         is_first_version in prop::bool::weighted(if mix == Mix::Version { 0.4 } else { 0.03 }),
         watched in prop::bool::weighted(0.9),
+        has_window in prop::bool::weighted(0.7),
         replaces in prop::sample::select(vec![None, Some(0), Some(0), Some(1), Some(3)]),
     ) -> Made {
         let odd = |of: Mix| u8::from(is_odd && mix == of);
@@ -554,7 +563,7 @@ prop_compose! {
                 source: odd(Mix::Source),
                 rule: odd(Mix::Rule),
                 track: (!is_first_version).then_some(Track {
-                    numbers: (0, 0),
+                    numbers: (has_window || outcome != Outcome::Incomplete).then_some((0, 0)),
                     watched,
                     replaces: replaces.filter(|_| mix == Mix::Rule),
                 }),
@@ -581,7 +590,11 @@ fn place(sessions: Vec<(Made, Placed)>) -> Vec<Made> {
         made.record.period = period;
         made.record.recorded = period.1 + placed.after;
         if let Some(track) = &mut made.record.track {
-            track.numbers = (first, last);
+            if let Some(numbers) = &mut track.numbers {
+                *numbers = (first, last);
+            } else {
+                made.record.period = (period.1, period.1);
+            }
         }
         made
     };

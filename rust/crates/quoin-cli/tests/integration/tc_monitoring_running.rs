@@ -112,6 +112,43 @@ fn tc_2566_016_a_record_that_stays_beside_the_session_is_named() {
     }
 }
 
+/// A record that cannot be read stands in the way when the session ends.
+#[trace("FR-280-AC-17", "FR-280-AC-61")]
+#[test]
+fn tc_2566_017_a_refused_final_record_names_the_one_that_the_session_made_before() {
+    for as_json in [false, true] {
+        let ward = Ward::new();
+        let other = ward.site.evidence().join("runs").join(WARD);
+        let other = other.join("other.json");
+        let blocks = format!("echo '{{' > '{}'; {HOLDS}", other.display());
+        let extra: &[(&str, &str)] = if as_json { &[("--json", "")] } else { &[] };
+        let session = ward.told(Stream::new(1, 2, 0), &[VIOLATED, &blocks], extra);
+        assert_eq!(session.status, Some(1), "{}", session.stderr);
+        let document: Value = serde_json::from_str(&session.stdout).unwrap();
+        assert_eq!(document["ended"], true);
+        let mut runs = runs(&ward.site);
+        runs.retain(|run| *run != other);
+        let [left] = runs.as_slice() else {
+            panic!("{runs:?}");
+        };
+        let left = json(left)["timestamp"].as_str().unwrap().to_owned();
+        let (_, command) = session.stderr.split_once("--timestamp ").unwrap();
+        let ended = command.split_whitespace().next().unwrap();
+        for words in [
+            "nothing was recorded",
+            &format!("The store has the record {left}, which this session made before its end."),
+            &format!("When {ended} is recorded too, this one session has two records"),
+            "One inspection attestation that lists the files of both closes both",
+        ] {
+            assert!(
+                session.stderr.contains(words),
+                "{words} is not in {}",
+                session.stderr
+            );
+        }
+    }
+}
+
 /// A record that cannot be read stands in the way during the first window.
 #[trace("FR-280-AC-62")]
 #[test]
