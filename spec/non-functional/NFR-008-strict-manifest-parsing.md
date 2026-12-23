@@ -54,11 +54,11 @@ the producer builds, through `quoin catalog list`, by plans
 
 A manifest counts as corrupt when it is not a single YAML mapping: unparseable text, invalid
 UTF-8, two documents, and a document that is empty, `~`, a scalar or a sequence all abort
-assembly with an error naming the candidate's `manifest.yaml`. Duplicate keys and a
-tab-indented document are different. The YAML reader keeps the last value of a repeated key, so
-the module is listed under what the manifest then says; no module is dropped and the catalog is
-not partial, which is the harm this requirement names. Duplicate keys are therefore accepted
-and are not in the measured population; the tab-indented sequence is a sequence and aborts.
+assembly with an error naming the candidate's `manifest.yaml`. A tab-indented sequence is a
+sequence and aborts. A manifest that gives a key twice counts as corrupt too
+([FR-291](../functional/FR-291-refuse-a-yaml-key-given-twice.md)): with the last value kept,
+an artifact type that the first one declares would be missing from the catalog without a
+message.
 
 ## Dependencies
 

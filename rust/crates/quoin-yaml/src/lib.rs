@@ -32,11 +32,15 @@
 //!
 //! Do not add a second YAML reader to this workspace. Depend on this crate.
 
-use std::borrow::Cow;
-use std::collections::BTreeSet;
+mod keys;
 
+use std::borrow::Cow;
+
+use ix_trace_rs::implements;
 use saphyr::{LoadableYamlNode, Scalar, Yaml};
 use serde_json::{Map, Value};
+
+pub use keys::repeated_keys;
 
 /// A YAML document could not be read.
 #[derive(Debug, thiserror::Error)]
@@ -53,6 +57,20 @@ pub enum YamlError {
         /// How many documents the stream actually held.
         found: usize,
     },
+    /// One mapping gives a key more than once.
+    ///
+    /// YAML 1.2 requires unique keys, and the oracle refuses the document too.
+    #[error(
+        "the key {key:?} is given twice in one mapping, on line {first} and again on line {again}"
+    )]
+    RepeatedKey {
+        /// The key, as it would be in the result.
+        key: String,
+        /// The line that gives it first, from 1.
+        first: usize,
+        /// The line that gives it again.
+        again: usize,
+    },
     /// A YAML feature with no JSON counterpart appeared.
     #[error("{0}")]
     Unrepresentable(String),
@@ -66,9 +84,17 @@ pub enum YamlError {
 /// # Errors
 ///
 /// Returns [`YamlError::Scan`] when the input is not well-formed YAML,
-/// [`YamlError::MultipleDocuments`] when it holds more than one document, and
+/// [`YamlError::MultipleDocuments`] when it holds more than one document,
+/// [`YamlError::RepeatedKey`] when a mapping gives a key twice, and
 /// [`YamlError::Unrepresentable`] for a YAML construct JSON cannot hold (an
 /// unresolved alias, or a sequence or mapping used as a mapping key).
+#[implements(
+    "FR-291-AC-1",
+    "FR-291-AC-2",
+    "FR-291-AC-3",
+    "FR-291-AC-4",
+    "FR-291-AC-6"
+)]
 pub fn from_str(yaml: &str) -> Result<Value, YamlError> {
     let mut documents = Yaml::load_from_str(yaml)?;
     if documents.len() > 1 {
@@ -76,10 +102,23 @@ pub fn from_str(yaml: &str) -> Result<Value, YamlError> {
             found: documents.len(),
         });
     }
+    keys::refuse_repeated(yaml)?;
     match documents.pop() {
         None => Ok(Value::Null),
         Some(document) => convert(&document),
     }
+}
+
+/// As [`from_str`], for the text between the `---` lines at the head of a document.
+///
+/// An error then has the line of the document, where the opening `---` is line 1.
+///
+/// # Errors
+///
+/// As [`from_str`].
+#[implements("FR-291-AC-7")]
+pub fn from_frontmatter(block: &str) -> Result<Value, YamlError> {
+    from_str(&format!("\n{block}"))
 }
 
 /// As [`from_str`], for a small file a repository or user controls.
@@ -127,94 +166,6 @@ pub fn from_str_bounded(yaml: &str, max_depth: usize) -> Result<Value, YamlError
         }
     }
     from_str(yaml)
-}
-
-/// The keys that stand more than once in their mapping, each as the keys and the
-/// sequence indexes that lead to it. The other functions keep one of the values
-/// and say nothing.
-///
-/// Nothing is expanded: a key behind an alias is not looked at.
-///
-/// # Errors
-///
-/// Returns [`YamlError::Scan`] when the input is not well-formed YAML.
-pub fn repeated_keys(yaml: &str) -> Result<BTreeSet<Vec<String>>, YamlError> {
-    use saphyr_parser::Event;
-
-    let mut repeated = BTreeSet::new();
-    let mut open: Vec<Collection> = Vec::new();
-    for event in saphyr_parser::Parser::new_from_str(yaml) {
-        let (event, _) = event?;
-        let text = match &event {
-            Event::Scalar(text, ..) => Some(&**text),
-            Event::Alias(_) | Event::MappingStart(..) | Event::SequenceStart(..) => None,
-            Event::MappingEnd | Event::SequenceEnd => {
-                open.pop();
-                continue;
-            }
-            _ => continue,
-        };
-        if open.last_mut().is_some_and(|parent| parent.add(text)) {
-            repeated.insert(open.iter().map(Collection::place).collect());
-        }
-        match event {
-            Event::MappingStart(..) => open.push(Collection::Mapping {
-                seen: BTreeSet::new(),
-                key: String::new(),
-                is_value_next: false,
-            }),
-            Event::SequenceStart(..) => open.push(Collection::Sequence { items: 0 }),
-            _ => (),
-        }
-    }
-    Ok(repeated)
-}
-
-/// A mapping or sequence that the events have opened and not closed.
-enum Collection {
-    Mapping {
-        seen: BTreeSet<String>,
-        /// The last key, or an empty one for a key that is no scalar.
-        key: String,
-        is_value_next: bool,
-    },
-    Sequence {
-        items: usize,
-    },
-}
-
-impl Collection {
-    /// Take the next node, with its text if it is a scalar. Whether it is a key
-    /// that the mapping already has.
-    fn add(&mut self, text: Option<&str>) -> bool {
-        match self {
-            Self::Sequence { items } => {
-                *items += 1;
-                false
-            }
-            Self::Mapping {
-                seen,
-                key,
-                is_value_next,
-            } => {
-                let is_key = !*is_value_next;
-                *is_value_next = is_key;
-                if !is_key {
-                    return false;
-                }
-                text.unwrap_or_default().clone_into(key);
-                text.is_some_and(|text| !seen.insert(text.to_owned()))
-            }
-        }
-    }
-
-    /// The key or index of the last node.
-    fn place(&self) -> String {
-        match self {
-            Self::Mapping { key, .. } => key.clone(),
-            Self::Sequence { items } => items.saturating_sub(1).to_string(),
-        }
-    }
 }
 
 fn convert(node: &Yaml<'_>) -> Result<Value, YamlError> {
@@ -294,7 +245,10 @@ fn scalar_to_value(scalar: &Scalar<'_>) -> Value {
     reason = "in a test, a panic IS the failure report; the production lints stand"
 )]
 mod tests {
-    use super::{YamlError, from_str, from_str_without_aliases, repeated_keys};
+    use super::{
+        YamlError, from_frontmatter, from_str, from_str_bounded, from_str_without_aliases,
+        repeated_keys,
+    };
     use ix_trace_rs::trace;
     use serde_json::json;
 
@@ -344,6 +298,179 @@ mod tests {
         );
     }
 
+    fn refusal(yaml: &str) -> String {
+        match from_str(yaml) {
+            Ok(value) => panic!("{yaml:?} was read as {value}"),
+            Err(error) => error.to_string(),
+        }
+    }
+
+    fn repeated(key: &str, first: usize, again: usize) -> String {
+        format!(
+            "the key {key:?} is given twice in one mapping, on line {first} and again on line {again}"
+        )
+    }
+
+    /// Provenance: PLAT-2808
+    #[trace("FR-291-AC-1")]
+    #[test]
+    fn tc_2808_001_a_repeated_key_is_refused_at_every_depth() {
+        for (yaml, key, first, again) in [
+            ("a: 1\nb: 2\na: 3\n", "a", 1, 3),
+            // The same value twice is a repeated key too.
+            ("a: 1\na: 1\n", "a", 1, 2),
+            ("top:\n  a: 1\n  b: {c: 1}\n  a: 3\n", "a", 2, 4),
+            (
+                "list:\n  - a: 1\n  - b: 1\n    c: [x, y]\n    b: 2\n",
+                "b",
+                3,
+                5,
+            ),
+            ("- - a: 1\n    a: 2\n", "a", 1, 2),
+            ("top: {a: 1, b: 2,\n  a: 3}\n", "a", 1, 2),
+            ("top: {a: 1, a: 2}\n", "a", 1, 1),
+            ("base: &b\n  a: 1\n  a: 2\nuse: *b\n", "a", 2, 3),
+            // After a nested mapping the outer keys are still known.
+            ("a:\n  x: 1\nb:\n  x: 2\na: 3\n", "a", 1, 5),
+            ("a: []\nb: [{x: 1}]\na: 3\n", "a", 1, 3),
+            // In a mapping that is itself a key.
+            ("? {a: 1, a: 2}\n: v\n", "a", 1, 1),
+        ] {
+            assert_eq!(refusal(yaml), repeated(key, first, again), "{yaml:?}");
+        }
+    }
+
+    /// Provenance: PLAT-2808
+    #[trace("FR-291-AC-2")]
+    #[test]
+    fn tc_2808_002_keys_that_give_one_json_key_are_the_same_key() {
+        for (yaml, key) in [
+            ("1: a\n\"1\": b\n", "1"),
+            ("0x1: a\n1: b\n", "1"),
+            ("true: a\n\"true\": b\n", "true"),
+            ("~: a\nnull: b\n", "null"),
+            ("a: 1\n'a': 2\n", "a"),
+            ("&k a: 1\n*k : 2\n", "a"),
+            ("!mine a: 1\na: 2\n", "a"),
+        ] {
+            assert_eq!(refusal(yaml), repeated(key, 1, 2), "{yaml:?}");
+        }
+        // The anchor is on a value, and its alias is the key.
+        assert_eq!(refusal("x: &k a\na: 1\n*k : 2\n"), repeated("a", 2, 3));
+    }
+
+    /// Provenance: PLAT-2808
+    #[trace("FR-291-AC-3")]
+    #[test]
+    fn tc_2808_003_the_merge_key_is_an_ordinary_key() {
+        assert_eq!(
+            from_str("base: &b {a: 1}\nuse:\n  <<: *b\n  a: 2\n").expect("one merge key"),
+            json!({"base": {"a": 1}, "use": {"<<": {"a": 1}, "a": 2}})
+        );
+        assert_eq!(
+            refusal("b: &b {a: 1}\nc: &c {d: 1}\nuse:\n  <<: *b\n  <<: *c\n"),
+            repeated("<<", 4, 5)
+        );
+    }
+
+    /// Provenance: PLAT-2808
+    #[trace("FR-291-AC-4")]
+    #[test]
+    fn tc_2808_004_one_key_in_different_mappings_is_not_repeated() {
+        assert_eq!(
+            from_str(
+                "a:\n  a: a\n  b: [a, a]\nb:\n  - a: 1\n  - a: 2\nc: &m {a: 3}\nd: *m\ne: *m\n"
+            )
+            .expect("every key once"),
+            json!({
+                "a": {"a": "a", "b": ["a", "a"]},
+                "b": [{"a": 1}, {"a": 2}],
+                "c": {"a": 3},
+                "d": {"a": 3},
+                "e": {"a": 3},
+            })
+        );
+    }
+
+    /// Provenance: PLAT-2808
+    #[trace("FR-291-AC-5")]
+    #[test]
+    fn tc_2808_005_the_bounded_readers_refuse_a_repeated_key_too() {
+        let read = |result: Result<serde_json::Value, YamlError>| match result {
+            Ok(value) => format!("read as {value}"),
+            Err(error) => error.to_string(),
+        };
+        assert_eq!(
+            read(from_str_without_aliases("a: 1\na: 2\n")),
+            repeated("a", 1, 2)
+        );
+        assert_eq!(
+            read(from_str_bounded("a: {b: 1, b: 2}\n", 2)),
+            repeated("b", 1, 1)
+        );
+        assert_eq!(
+            read(from_str_without_aliases("a: &x 1\na: 2\nb: *x\n")),
+            "YAML aliases are not accepted in this file"
+        );
+        assert_eq!(
+            read(from_str_bounded("a: 1\na: [[1]]\n", 2)),
+            "YAML nesting exceeds 2"
+        );
+    }
+
+    /// Provenance: PLAT-2808
+    #[trace("FR-291-AC-6")]
+    #[test]
+    fn tc_2808_006_a_key_that_does_not_fit_its_tag_is_refused() {
+        for yaml in ["!!int x: 1\nb: 2\n", "a: {!!int x: 1}\n"] {
+            assert_eq!(
+                refusal(yaml),
+                "an unresolvable scalar used as a mapping key",
+                "{yaml:?}"
+            );
+        }
+    }
+
+    /// Provenance: PLAT-2808
+    #[trace("FR-291-AC-6")]
+    #[test]
+    fn tc_2808_007_an_alias_of_no_scalar_is_refused_as_a_key() {
+        for yaml in ["a: &x [1]\n*x : 2\n", "a: &x {b: 1}\n*x : 2\n"] {
+            assert_eq!(
+                refusal(yaml),
+                "an alias of something other than a scalar used as a mapping key",
+                "{yaml:?}"
+            );
+        }
+        for yaml in ["? [1]\n: 2\n", "{a: 1}: 2\n"] {
+            assert_eq!(
+                refusal(yaml),
+                "a sequence or mapping used as a mapping key",
+                "{yaml:?}"
+            );
+        }
+    }
+
+    /// Provenance: PLAT-2808
+    #[trace("FR-291-AC-7")]
+    #[test]
+    fn tc_2808_008_frontmatter_errors_have_the_line_of_the_document() {
+        assert_eq!(
+            from_frontmatter("a: 1\nb: 2").expect("every key once"),
+            json!({"a": 1, "b": 2})
+        );
+        assert_eq!(
+            from_frontmatter("").expect("empty"),
+            serde_json::Value::Null
+        );
+        let error = from_frontmatter("a: 1\na: 2").expect_err("a repeated key");
+        assert_eq!(error.to_string(), repeated("a", 2, 3));
+        let Err(YamlError::Scan(error)) = from_frontmatter("a: 1\nb: 'x") else {
+            panic!("an open quote must be refused");
+        };
+        assert!(error.marker().line() > 1, "{error}");
+    }
+
     #[trace("FR-268-AC-20")]
     #[test]
     fn a_repeated_key_is_found_at_its_place_and_nowhere_else() {
@@ -369,6 +496,12 @@ mod tests {
             assert!(places(single).is_empty(), "{single}");
         }
         assert!(repeated_keys("id: [unclosed").is_err());
+        // The same rule for equal keys as in the reader.
+        assert_eq!(
+            places("? [1]\n: 1\n1: a\nb:\n  - {\"1\": b, 1: c}\n\"1\": d\n"),
+            ["1", "b/0/1"]
+        );
+        assert!(repeated_keys("a: &x [1]\n*x : 2\n").is_err());
     }
 
     /// Provenance: PLAT-1536

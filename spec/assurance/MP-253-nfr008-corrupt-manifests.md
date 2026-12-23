@@ -14,7 +14,7 @@ statistical_design:
   repetitions: 1
   estimator: proportion
   population_set:
-    ids: [unterminated-flow-sequence, bad-indentation, invalid-utf8, unknown-alias, two-documents, unterminated-quoted-scalar, unterminated-flow-mapping, empty-file, null-document, bare-string, top-level-sequence, tab-indented-sequence]
+    ids: [unterminated-flow-sequence, bad-indentation, invalid-utf8, unknown-alias, two-documents, unterminated-quoted-scalar, unterminated-flow-mapping, empty-file, null-document, bare-string, top-level-sequence, tab-indented-sequence, repeated-key]
   error_model: none; each id is probed once against the real binary and the outcome is read directly from its exit status and streams
   uncertainty: none; a complete census of the declared set, not a sample
   decision_rule:
@@ -45,10 +45,9 @@ partial catalog.
 Each kind of `manifest.yaml` that is not a single YAML mapping: an unterminated
 flow sequence, a bad indent, invalid UTF-8, an unknown alias, two documents, an
 unterminated quoted scalar, an unterminated flow mapping, an empty file, `~`, a
-bare string, a top-level sequence and a tab-indented sequence. The producer owns
-the table that builds them and the `tc_3003` test compares its ids with this
-plan's set. Duplicate keys are not in the population: the reader keeps the last
-value and the module is listed, so the catalog is not partial (see NFR-008).
+bare string, a top-level sequence, a tab-indented sequence and a mapping that gives
+a key twice (FR-291). The producer owns the table that builds them and the `tc_3003`
+test compares its ids with this plan's set.
 
 ## Measure Definition
 

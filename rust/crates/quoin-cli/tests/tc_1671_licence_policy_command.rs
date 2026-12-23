@@ -266,3 +266,24 @@ fn evidence_refuses_an_invalid_spdx3_graph_without_recording_a_run() {
         assert!(!fixture.files("runs"));
     }
 }
+
+/// Provenance: PLAT-2808
+#[trace("FR-291-AC-9")]
+#[test]
+fn tc_2808_009_a_policy_with_a_repeated_key_is_named_in_the_refusal() {
+    let fixture = Fixture::new();
+    let policy = fixture.policy();
+    std::fs::write(&policy, format!("{POLICY}allow: [GPL-3.0-only]\n")).unwrap();
+    let path = policy.to_str().unwrap();
+    let output = fixture.record(&["--adapter", "licence-policy", "--policy", path]);
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains(path), "{stderr}");
+    assert!(
+        stderr.contains(
+            "the key \"allow\" is given twice in one mapping, on line 2 and again on line 6"
+        ),
+        "{stderr}"
+    );
+    assert!(!fixture.files("scans") && !fixture.files("runs"));
+}
