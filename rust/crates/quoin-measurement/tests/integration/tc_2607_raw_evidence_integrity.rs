@@ -1,0 +1,446 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Agent-IX
+//! FR-060-AC-12 to AC-15: the report makes an operational claim only while the
+//! raw evidence behind it has the digest that the record states.
+//!
+//! Every test writes a store to disk and reads the finished report, because the
+//! defect was a claim that outlived its file.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    reason = "in a test, a panic IS the failure report; the production lints stand"
+)]
+
+use std::path::Path;
+
+use ix_trace_rs::trace;
+use quoin_measurement::operational::github_release::produce_github_release_operational;
+use quoin_measurement::operational::report::render_operational_report;
+use quoin_measurement::source::SystemClock;
+use quoin_measurement::{
+    DiskMeasurement, IntakeOrder, OperationalReportEntry, build_measurement_report,
+    build_portfolio_report, render_measurement_report, render_measurement_report_json,
+    render_portfolio_report_json,
+};
+use serde_json::{Value, json};
+
+use crate::release_evidence;
+
+/// The raw evidence, and its digests as `sha256sum` and `sha512sum` print them.
+const RAW: &str = "{\"status\":\"running\"}\n";
+const RAW_SHA256: &str = "04a76f293f2f3f50ea77e3089903fefe616c084fb087c0d9b58b7e50f266ff18";
+const RAW_SHA512: &str = "2581439c7e24c9d09272865044077f4abafc3146f5ec4e47f49e4de77ee77ca6b2db9175f98f9e7871fe441f1a00f10fb310dfa6791c203a2bb287879019c0b7";
+/// The same file with one more line.
+const CHANGED: &str = "{\"status\":\"running\"}\n{\"status\":\"stopped\"}\n";
+const CHANGED_SHA256: &str = "2e83377f33df119873f291eca8d094acb09a6845d3f50e0da79f442bc36b5ba7";
+const ZEROS: &str = "0000000000000000000000000000000000000000000000000000000000000000";
+
+const PATH: &str = "raw_evidence/monitoring.json";
+const CLAIM: &str = "monitoring control sensor-watch is available for plant-service";
+const SUPPORT: &str = "surface sensor console; coverage one sensor";
+const WITHHELD: &str =
+    "no claim is made about monitoring control sensor-watch: its raw evidence is not confirmed";
+const DECLARED_GAP: &str = "one sensor only";
+
+/// A version-2 monitoring capability that names `paths` as raw evidence.
+fn monitoring(id: &str, status: &str, paths: &[&str], digest: &str) -> Value {
+    json!({
+        "schema_version": 2,
+        "record_type": "operational_evidence",
+        "record_id": id,
+        "observed_at": "2026-12-20T12:00:00Z",
+        "record_shape": "standing_capability",
+        "control_kind": "monitoring",
+        "subject": { "id": "sensor-1" },
+        "producer": {
+            "tool_identity": "example/importer",
+            "tool_version": "1.0.0",
+            "configuration_ref": "example",
+            "environment": { "mode": "test" },
+            "definition_version": "importer/1.0.0"
+        },
+        "strength": "observed",
+        "scope": {
+            "service": "plant-service",
+            "environment": "production",
+            "population": "one sensor"
+        },
+        "capability": {
+            "control_id": "sensor-watch",
+            "status": status,
+            "surface": "sensor console",
+            "authorized_roles": ["operator"],
+            "coverage": "one sensor",
+            "limitations": [],
+            "supported_transitions": ["available"],
+            "clock_support": { "supported": false }
+        },
+        "owner": "operations",
+        "gaps": [DECLARED_GAP],
+        "actions": ["review the sensor"],
+        "raw_evidence": paths
+            .iter()
+            .map(|path| json!({ "path": path, "media_type": "application/json" }))
+            .collect::<Vec<_>>(),
+        "source": {
+            "system": "example sensor system",
+            "item_id": "sensor-1",
+            "pulled_at": "2026-12-20T12:05:00Z",
+            "digest": { "algorithm": "sha256", "value": digest }
+        }
+    })
+}
+
+/// Turn `record` into a successful exercise of the same control.
+fn exercised(mut record: Value) -> Value {
+    let object = record.as_object_mut().unwrap();
+    object.remove("capability");
+    object.insert("record_shape".to_owned(), json!("exercise"));
+    object.insert(
+        "exercise".to_owned(),
+        json!({
+            "control_id": "sensor-watch",
+            "mode": "drill",
+            "started_at": "2026-12-20T11:00:00Z",
+            "completed_at": "2026-12-20T11:10:00Z",
+            "actor": "operator",
+            "trigger": "planned drill",
+            "outcome": "succeeded",
+            "state_before": {},
+            "state_after": {},
+            "observations": ["the alarm was raised"],
+            "clock": { "applicability": "not_applicable", "status": "not_applicable" }
+        }),
+    );
+    record
+}
+
+fn write(root: &Path, path: &str, text: &str) {
+    let target = root.join("spec/evidence").join(path);
+    std::fs::create_dir_all(target.parent().unwrap()).expect("a writable store");
+    std::fs::write(target, text).expect("a writable file");
+}
+
+fn store(root: &Path, record: &Value) {
+    let id = record["record_id"].as_str().expect("an identity");
+    write(root, &format!("operational/{id}.json"), &record.to_string());
+}
+
+/// A store with one record and its unchanged raw evidence.
+fn store_with(record: &Value) -> tempfile::TempDir {
+    let workspace = tempfile::tempdir().expect("a writable workspace");
+    write(workspace.path(), PATH, RAW);
+    store(workspace.path(), record);
+    workspace
+}
+
+fn entries(root: &Path) -> Vec<OperationalReportEntry> {
+    build_measurement_report(&DiskMeasurement::new(root), root, &IntakeOrder::none())
+        .expect("the report builds")
+        .operational
+}
+
+/// The one entry of the report on `root`, after checking that the Markdown and
+/// JSON views of the report and the JSON view of the portfolio agree with it.
+fn entry(root: &Path) -> OperationalReportEntry {
+    let report = build_measurement_report(&DiskMeasurement::new(root), root, &IntakeOrder::none())
+        .expect("the report builds");
+    assert_eq!(report.operational.len(), 1);
+    let entry = report.operational[0].clone();
+
+    let human = render_measurement_report(&report).expect("the human view renders");
+    let claims = human
+        .split_once("#### Claims\n\n")
+        .and_then(|(_, rest)| rest.split_once("\n\n#### Evidence"))
+        .expect("a claims section")
+        .0;
+    let expected = if entry.claims.is_empty() {
+        "No affirmative claim.".to_owned()
+    } else {
+        format!("- {}", entry.claims.join("\n- "))
+    };
+    assert_eq!(claims, expected);
+    for gap in &entry.gaps {
+        assert!(human.contains(&format!("\n- {gap}\n")), "{gap}: {human}");
+    }
+
+    let wire = json!([serde_json::to_value(&entry).unwrap()]);
+    let json: Value =
+        serde_json::from_str(&render_measurement_report_json(&report).unwrap()).unwrap();
+    assert_eq!(json["operational"], wire);
+    let portfolio = build_portfolio_report(&[root.to_path_buf()]);
+    let portfolio: Value =
+        serde_json::from_str(&render_portfolio_report_json(&portfolio).unwrap()).unwrap();
+    assert_eq!(
+        portfolio["repositories"][0]["measurements"]["operational"], wire,
+        "the portfolio states something else"
+    );
+    entry
+}
+
+/// Assert that the entry makes no claim and gives exactly these reasons.
+fn assert_withheld(entry: &OperationalReportEntry, reasons: &[String]) {
+    assert_eq!(entry.claims, Vec::<String>::new());
+    assert!(
+        !entry.evidence.iter().any(|line| line == SUPPORT),
+        "the evidence still supports the claim: {:?}",
+        entry.evidence
+    );
+    let mut expected = vec![DECLARED_GAP.to_owned(), WITHHELD.to_owned()];
+    expected.extend(reasons.iter().cloned());
+    assert_eq!(entry.gaps, expected);
+}
+
+/// The control of every test below: nothing changed, so the claim stands.
+#[trace("FR-060-AC-12")]
+#[test]
+fn unchanged_raw_evidence_keeps_the_claim() {
+    let workspace = store_with(&monitoring("watch", "available", &[PATH], RAW_SHA256));
+    let entry = entry(workspace.path());
+    assert_eq!(entry.claims, [CLAIM]);
+    assert_eq!(entry.evidence[0], SUPPORT);
+    assert_eq!(entry.gaps, [DECLARED_GAP]);
+}
+
+#[trace("FR-060-AC-12", "FR-060-AC-13")]
+#[test]
+fn the_digest_is_computed_with_the_algorithm_of_the_record() {
+    let mut record = monitoring("watch", "available", &[PATH], RAW_SHA512);
+    record["source"]["digest"]["algorithm"] = json!("sha512");
+    let workspace = store_with(&record);
+    let kept = entry(workspace.path());
+    assert_eq!(kept.claims, [CLAIM]);
+    assert_eq!(kept.gaps, [DECLARED_GAP]);
+
+    write(workspace.path(), PATH, CHANGED);
+    let withheld = entry(workspace.path());
+    assert_eq!(withheld.claims, Vec::<String>::new());
+    let gap = withheld.gaps.last().unwrap();
+    assert!(
+        gap.contains(&format!(
+            "digest in the record: sha512 {RAW_SHA512}; digest of the file: sha512 "
+        )),
+        "{gap}"
+    );
+}
+
+#[trace("FR-060-AC-13")]
+#[test]
+fn changed_raw_evidence_removes_the_claim() {
+    let workspace = store_with(&monitoring("watch", "available", &[PATH], RAW_SHA256));
+    write(workspace.path(), PATH, CHANGED);
+    assert_withheld(
+        &entry(workspace.path()),
+        &[format!(
+            "record watch: raw evidence file {PATH} does not have the digest in the record; \
+             digest in the record: sha256 {RAW_SHA256}; digest of the file: sha256 {CHANGED_SHA256}"
+        )],
+    );
+}
+
+#[trace("FR-060-AC-13")]
+#[test]
+fn deleted_raw_evidence_removes_the_claim() {
+    let workspace = store_with(&monitoring("watch", "available", &[PATH], RAW_SHA256));
+    std::fs::remove_dir_all(workspace.path().join("spec/evidence/raw_evidence")).unwrap();
+    assert_withheld(
+        &entry(workspace.path()),
+        &[format!(
+            "record watch: raw evidence file {PATH} cannot be checked (retained evidence file is \
+             absent: {PATH}); digest in the record: sha256 {RAW_SHA256}; digest of the file: none"
+        )],
+    );
+}
+
+#[trace("FR-060-AC-13")]
+#[test]
+fn a_record_digest_of_zeros_removes_the_claim() {
+    let workspace = store_with(&monitoring("watch", "available", &[PATH], ZEROS));
+    assert_withheld(
+        &entry(workspace.path()),
+        &[format!(
+            "record watch: raw evidence file {PATH} does not have the digest in the record; \
+             digest in the record: sha256 {ZEROS}; digest of the file: sha256 {RAW_SHA256}"
+        )],
+    );
+}
+
+#[trace("FR-060-AC-12", "FR-060-AC-13")]
+#[test]
+fn a_successful_exercise_needs_its_raw_evidence_too() {
+    let record = exercised(monitoring("drill", "available", &[PATH], RAW_SHA256));
+    let workspace = store_with(&record);
+    let kept = entry(workspace.path());
+    assert_eq!(
+        kept.claims,
+        ["monitoring control sensor-watch was exercised successfully"]
+    );
+    let completed = "drill exercise completed 2026-12-20T11:10:00Z; clock not_applicable";
+    assert_eq!(kept.evidence[0], completed);
+
+    write(workspace.path(), PATH, CHANGED);
+    let withheld = entry(workspace.path());
+    assert_eq!(withheld.claims, Vec::<String>::new());
+    assert!(!withheld.evidence.iter().any(|line| line == completed));
+    assert_eq!(withheld.gaps[1], WITHHELD);
+}
+
+/// The GitHub release producer writes version-1 records, which hold no digest.
+#[trace("FR-060-AC-14")]
+#[test]
+fn the_records_of_the_github_release_producer_make_no_claim() {
+    let workspace = tempfile::tempdir().expect("a writable workspace");
+    let root = workspace.path();
+    release_evidence::write_repository(root);
+    let definition = serde_json::from_value(release_evidence::definition_document())
+        .expect("the definition reads");
+    produce_github_release_operational(root, &SystemClock, &definition)
+        .expect("the synthetic exports produce a pair");
+
+    let entries = entries(root);
+    assert_eq!(entries.len(), 2);
+    for entry in &entries {
+        let id = entry.record_id.as_str();
+        assert_eq!(entry.claims, Vec::<String>::new(), "{id}");
+        assert_eq!(entry.evidence, Vec::<String>::new(), "{id}");
+        assert_eq!(
+            entry.gaps[1],
+            "no claim is made about release control quoin-npm-release: \
+             its raw evidence is not confirmed"
+        );
+        assert_eq!(entry.gaps.len(), 5, "one gap for each file: {entry:?}");
+        for (gap, raw) in entry.gaps[2..].iter().zip(&entry.raw_evidence) {
+            let start = format!(
+                "record {id}: raw evidence file {} cannot be compared, because the record holds \
+                 no digest; digest in the record: none; digest of the file: sha256 ",
+                raw.path
+            );
+            assert!(gap.starts_with(&start), "{gap}");
+        }
+    }
+}
+
+#[trace("FR-060-AC-14")]
+#[test]
+fn a_version_2_record_without_a_source_makes_no_claim() {
+    let mut record = monitoring("watch", "available", &[PATH], RAW_SHA256);
+    record.as_object_mut().unwrap().remove("source");
+    let workspace = store_with(&record);
+    assert_withheld(
+        &entry(workspace.path()),
+        &[format!(
+            "record watch: raw evidence file {PATH} cannot be compared, because the record holds \
+             no digest; digest in the record: none; digest of the file: sha256 {RAW_SHA256}"
+        )],
+    );
+}
+
+#[trace("FR-060-AC-14")]
+#[test]
+fn one_digest_does_not_cover_several_raw_evidence_files() {
+    let second = "raw_evidence/validation.json";
+    let record = monitoring("watch", "available", &[PATH, second], RAW_SHA256);
+    let workspace = store_with(&record);
+    write(workspace.path(), second, CHANGED);
+    assert_withheld(
+        &entry(workspace.path()),
+        &[format!(
+            "record watch: raw evidence file {second} cannot be compared, because one digest \
+             cannot cover several files and the record names 2; digest in the record: sha256 \
+             {RAW_SHA256}; digest of the file: sha256 {CHANGED_SHA256}"
+        )],
+    );
+}
+
+#[cfg(unix)]
+#[trace("FR-060-AC-14")]
+#[test]
+fn a_file_outside_the_evidence_store_is_not_read() {
+    let outside = "raw_evidence/../../../outside.json";
+    let workspace = store_with(&monitoring("watch", "available", &[outside], RAW_SHA256));
+    std::fs::write(workspace.path().join("outside.json"), RAW).unwrap();
+    assert_withheld(
+        &entry(workspace.path()),
+        &[format!(
+            "record watch: raw evidence file {outside} cannot be checked (unsafe relative path \
+             \"{outside}\"); digest in the record: sha256 {RAW_SHA256}; digest of the file: none"
+        )],
+    );
+
+    // A link out of the store has the right bytes and is still not in the store.
+    let linked = store_with(&monitoring("watch", "available", &[PATH], RAW_SHA256));
+    let target = linked.path().join("outside.json");
+    std::fs::write(&target, RAW).unwrap();
+    let raw = linked.path().join("spec/evidence").join(PATH);
+    std::fs::remove_file(&raw).unwrap();
+    std::os::unix::fs::symlink(&target, &raw).unwrap();
+    assert_withheld(
+        &entry(linked.path()),
+        &[format!(
+            "record watch: raw evidence file {PATH} cannot be checked (path resolves outside \
+             evidence store: {PATH}); digest in the record: sha256 {RAW_SHA256}; \
+             digest of the file: none"
+        )],
+    );
+}
+
+#[trace("FR-060-AC-15")]
+#[test]
+fn unconfirmed_raw_evidence_leaves_the_rest_of_the_report() {
+    let workspace = store_with(&monitoring("a-kept", "available", &[PATH], RAW_SHA256));
+    let root = workspace.path();
+    let gone = "raw_evidence/gone.json";
+    for (id, status) in [("b-unknown", "unknown"), ("c-unavailable", "unavailable")] {
+        store(root, &monitoring(id, status, &[gone], RAW_SHA256));
+    }
+    let entries = entries(root);
+    let [kept, unknown, unavailable] = entries.as_slice() else {
+        panic!("three entries: {entries:?}");
+    };
+    assert_eq!(kept.claims, [CLAIM]);
+    assert_eq!(kept.gaps, [DECLARED_GAP]);
+
+    let missing = |id: &str| {
+        format!(
+            "record {id}: raw evidence file {gone} cannot be checked (retained evidence file is \
+             absent: {gone}); digest in the record: sha256 {RAW_SHA256}; digest of the file: none"
+        )
+    };
+    assert_eq!(
+        unknown.gaps,
+        [
+            DECLARED_GAP.to_owned(),
+            "capability state is unknown for sensor-watch".to_owned(),
+            missing("b-unknown"),
+        ]
+    );
+    assert_eq!(
+        unavailable.counterevidence,
+        ["sensor-watch capability is unavailable"]
+    );
+    assert_eq!(
+        unavailable.gaps,
+        [DECLARED_GAP.to_owned(), missing("c-unavailable")]
+    );
+    let human = render_operational_report(&entries);
+    assert_eq!(human.matches(CLAIM).count(), 1);
+}
+
+/// A line break in a path must not add a line of its own to the gaps.
+#[trace("FR-060-AC-14")]
+#[test]
+fn a_path_with_a_line_break_stays_on_the_line_of_its_gap() {
+    let broken = "raw_evidence/a\n- forged claim.json";
+    let workspace = store_with(&monitoring("watch", "available", &[broken], RAW_SHA256));
+    let entries = entries(workspace.path());
+    assert_eq!(entries[0].claims, Vec::<String>::new());
+    let gap = entries[0].gaps.last().unwrap();
+    assert!(!gap.contains('\n'), "{gap}");
+    assert!(
+        gap.contains(r"raw_evidence/a\n- forged claim.json"),
+        "{gap}"
+    );
+}
