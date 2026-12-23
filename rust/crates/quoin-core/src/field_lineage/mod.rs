@@ -46,9 +46,11 @@ pub fn trace(corpus: &Corpus, request: &LineageRequest) -> Result<LineageReport,
         .into_iter()
         .map(|branch| classify::classify(&mut walk, branch))
         .collect();
-    let controls = context::controls(&walk, &reached);
+    let (controls, control_gaps) = context::controls(&walk, &reached);
     let records = context::records(&walk, &seed_paths, &reached, &controls);
     let destinations = access(&mut walk, &reached, &bindings, &unresolved_bindings)?;
+    // Added after the destinations: a hidden control changes no flow.
+    walk.path_gaps.extend(control_gaps);
     let partial = !walk.path_gaps.is_empty()
         || !walk.gaps.is_empty()
         || !walk.truncation.is_empty()
