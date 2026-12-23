@@ -537,6 +537,9 @@ above also apply.
 > FR-267-AC-7 are withdrawn. They said what a page shows about a case. Quoin
 > publishes the expected decisions and calculates none of them. The rules above
 > stay as the explanation of these decisions.
+> [Dossier FR-306](ix://agent-ix/dossier/FR-306) now states the withdrawn
+> criteria for its pages, except what FR-267-AC-7 said about missing samples and
+> a pending verdict.
 
 ## Dependencies
 

@@ -1003,6 +1003,7 @@ uses the corresponding partial snapshot and omits the rejected join.
 > FR-266-AC-5 are withdrawn, with the rules that only they stated. They said
 > what a program does with an input of the fixture. Quoin publishes the fixture
 > and checks its form, and no Quoin code did what they said.
+> [Dossier FR-306](ix://agent-ix/dossier/FR-306) now states them for its pages.
 >
 > The schema accepted one `grantee_role`, `supplier_diagnostician`. It now also
 > accepts the four roles of the operator, so that access of the operator's own
