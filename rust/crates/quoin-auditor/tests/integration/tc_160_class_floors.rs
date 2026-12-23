@@ -13,7 +13,7 @@
     reason = "in a test, a panic IS the failure report; the production lints stand"
 )]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ix_trace_rs::trace;
 use quoin_auditor::audit::{AuditInput, audit};
@@ -892,6 +892,44 @@ fn a_missing_run_is_reported_as_unbound_not_as_failed() {
         "{}",
         found[0].summary
     );
+}
+
+/// A passing test of the same name in another file meets no method for the bound one,
+/// and a failing one takes none away, in both orders of the results.
+#[trace("FR-032-AC-56", "FR-160-AC-14")]
+#[test]
+fn only_the_result_of_the_bound_test_satisfies_a_required_method() {
+    let classes =
+        json!({ "class-2": { "required_methods": ["unit-testing"], "rationale": RATIONALE } });
+    let result = |outcome, path: &str| RunEntry {
+        path: Some(path.to_owned()),
+        ..RunEntry::new("unit::t", outcome)
+    };
+    for (own, other, missing) in [
+        (Outcome::Skip, Outcome::Pass, 1),
+        (Outcome::Fail, Outcome::Pass, 1),
+        (Outcome::Pass, Outcome::Skip, 0),
+        (Outcome::Pass, Outcome::Fail, 0),
+    ] {
+        let entries = vec![result(own, "tests/a.rs"), result(other, "tests/b.rs")];
+        let reversed = entries.iter().rev().cloned().collect();
+        for entries in [entries, reversed] {
+            let mut binding = bind(OBLIGATION, "unit", None);
+            let files = BTreeSet::from(["tests/a.rs".to_owned()]);
+            binding.files.insert(SymbolId::new("unit::t"), files);
+            let mut record = run("unit", "test-run", None);
+            record.entries = entries;
+            let input = scene(
+                Some("class-2"),
+                policy(&classes),
+                vec![binding],
+                vec![record],
+            );
+            let out = report(&input);
+            let found = of_kind(&out, "class-method-missing");
+            assert_eq!(found.len(), missing, "{own:?} {other:?}: {found:?}");
+        }
+    }
 }
 
 /// A test that is not evaluated meets no method, and the finding says why.

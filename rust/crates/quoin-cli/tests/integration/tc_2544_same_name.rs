@@ -647,6 +647,199 @@ fn an_absolute_path_names_the_file_that_it_ends_with() {
     }
 }
 
+/// What the first run knew and what the second one meets: the text of `tests/a.rs`,
+/// `tests/b.rs` and `tests/c.rs` and the results of each run.
+struct Later<'a> {
+    name: &'a str,
+    before: [&'a str; 3],
+    first: &'a [Said<'a>],
+    after: [&'a str; 3],
+    second: &'a [Said<'a>],
+    status: &'a str,
+    detail: &'a str,
+}
+
+fn check_later(cases: &[Later<'_>]) {
+    let mut wrong = Vec::new();
+    for case in cases {
+        let mut reversed = case.second.to_vec();
+        reversed.reverse();
+        for second in [case.second, &reversed] {
+            let fixture = Fixture::new();
+            let tests = fixture.repo.path().join("tests");
+            let write = |texts: [&str; 3]| {
+                for (file, text) in ["a.rs", "b.rs", "c.rs"].iter().zip(texts) {
+                    fs::write(tests.join(file), text).unwrap();
+                }
+            };
+            write(case.before);
+            record(&fixture, 1, case.first);
+            write(case.after);
+            record(&fixture, 2, second);
+            let (audit, strict, criterion, text) = read(&fixture);
+            let is_healthy = case.status == "bound";
+            let is_listed = audit["healthy"] == json!([ID]);
+            if criterion["evidence_status"] != case.status
+                || !text.contains(case.detail)
+                || (is_listed, strict == Some(0)) != (is_healthy, is_healthy)
+            {
+                let line = text.lines().last().unwrap_or_default();
+                wrong.push(format!("{}, {second:?}: {line}", case.name));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// What was not read is never taken for absent, whichever file a result names.
+#[trace("FR-030-AC-56")]
+#[test]
+fn an_unread_file_of_the_test_leaves_it_undecided() {
+    const UNREAD_A: &str =
+        "may hold it or the criterion's tag (tests/a.rs); make each file readable";
+    const UNREAD_B: &str =
+        "may hold it or the criterion's tag (tests/b.rs); make each file readable";
+    check_later(&[
+        Later {
+            name: "the result names the unread file, and another stored file holds the test",
+            before: [TAGGED, TAGGED, ""],
+            first: BOTH,
+            after: [TAGGED, BROKEN, ""],
+            second: &[("pass", B, false)],
+            status: "undischarged",
+            detail: UNREAD_B,
+        },
+        Later {
+            name: "the result names a file without the test, and the stored file is unread",
+            before: [TAGGED, "", ""],
+            first: ONE,
+            after: [BROKEN, "", TAGGED],
+            second: &[("pass", B, false)],
+            status: "undischarged",
+            detail: UNREAD_A,
+        },
+        Later {
+            name: "the same with an untagged test of the name",
+            before: [TAGGED, "", ""],
+            first: ONE,
+            after: [BROKEN, "", UNTAGGED],
+            second: &[("pass", B, false)],
+            status: "undischarged",
+            detail: UNREAD_A,
+        },
+    ]);
+}
+
+/// A tag that did not move with the test: the bound test is gone, and the namesake
+/// neither supports it nor is blamed on it.
+#[trace("FR-030-AC-62")]
+#[test]
+fn a_bound_test_that_is_gone_does_not_live_on_in_a_namesake() {
+    const GONE: &str = "SUITE-1:works is withdrawn: the test is no longer in the source";
+    let gone = |name, second| Later {
+        name,
+        before: [TAGGED, UNTAGGED, ""],
+        first: BOTH,
+        after: ["", UNTAGGED, ""],
+        second,
+        status: "undischarged",
+        detail: GONE,
+    };
+    check_later(&[
+        gone("the namesake passed", &[("pass", B, false)]),
+        gone("the namesake failed", &[("fail", B, false)]),
+        gone("the namesake was skipped", &[("skip", B, false)]),
+        Later {
+            name: "the test and its tag moved",
+            after: ["", UNTAGGED, TAGGED],
+            second: &[("pass", Some("tests/c.rs"), false), ("fail", B, false)],
+            status: "bound",
+            detail: BOUND,
+            ..gone("", &[])
+        },
+    ]);
+}
+
+/// Every way to write a path means the same file, and none turns the result of the
+/// namesake into one of the bound test.
+#[trace("FR-030-AC-63")]
+#[test]
+fn a_spelling_of_a_path_does_not_change_whose_result_it_is() {
+    let sources = [TAGGED, UNTAGGED, ""];
+    for [bound, namesake] in [
+        ["./tests/a.rs", "./tests/b.rs"],
+        ["tests\\a.rs", "tests\\b.rs"],
+        ["tests/x/../a.rs", "tests/x/../b.rs"],
+        ["tests//a.rs", "tests/./b.rs"],
+    ] {
+        let (bound, namesake) = (Some(bound), Some(namesake));
+        let later = |name, second, status, detail| Later {
+            name,
+            before: sources,
+            first: BOTH,
+            after: sources,
+            second,
+            status,
+            detail,
+        };
+        check_later(&[
+            later(
+                "bound test passed",
+                &[("pass", bound, false), ("skip", namesake, false)],
+                "bound",
+                BOUND,
+            ),
+            later(
+                "bound test skipped",
+                &[("skip", bound, false), ("pass", namesake, false)],
+                "suspect",
+                VACUOUS,
+            ),
+            later(
+                "only the namesake ran",
+                &[("pass", namesake, false)],
+                "suspect",
+                VACUOUS,
+            ),
+        ]);
+    }
+    check_later(&[Later {
+        name: "a path above the repository",
+        before: sources,
+        first: BOTH,
+        after: sources,
+        second: &[("pass", Some("../tests/b.rs"), false)],
+        status: "undischarged",
+        detail: NOT_SAID,
+    }]);
+}
+
+/// The run of another suite that names no file carries the criterion for none of
+/// several tagged tests of the name.
+#[trace("FR-030-AC-55")]
+#[test]
+fn a_run_of_another_suite_without_files_carries_no_test_of_several() {
+    for (path, is_healthy) in [(None, false), (A, true)] {
+        let fixture = Fixture::new();
+        let tests = fixture.repo.path().join("tests");
+        fs::write(tests.join("a.rs"), TAGGED).unwrap();
+        fs::write(tests.join("b.rs"), TAGGED).unwrap();
+        record(&fixture, 1, BOTH);
+        record(&fixture, 2, &[("skip", A, false), ("skip", B, false)]);
+        let mut entry = json!({"symbol": "works", "outcome": "pass"});
+        if let Some(path) = path {
+            entry["path"] = json!(path);
+        }
+        let results = json!({ "entries": [entry] }).to_string();
+        fixture.record("SUITE-2", 3, ["entries", "t 1.0.0"], &results, &[]);
+        fixture.quoin(&["evidence", "inspect-mocks", "--suite", "SUITE-2"]);
+        let (audit, strict, criterion, _) = read(&fixture);
+        let expected = if is_healthy { json!([ID]) } else { json!([]) };
+        assert_eq!(audit["healthy"], expected, "{path:?}: {criterion}");
+        assert_eq!(strict == Some(0), is_healthy, "{path:?}: {criterion}");
+    }
+}
+
 const PYTEST: &str = "      - name: python-trace\n        language: python\n        pattern: '@pytest\\.mark\\.trace\\(([^)]*)\\)'\n        template: \"@pytest.mark.trace({ids})\"\n";
 
 /// A pytest report as it is written by default: no `file`, and the module of the test

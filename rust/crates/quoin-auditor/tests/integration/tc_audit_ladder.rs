@@ -13,7 +13,7 @@
     reason = "in a test, a panic IS the failure report; the production lints stand"
 )]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ix_trace_rs::trace;
 use quoin_auditor::audit::{AuditInput, audit};
@@ -326,6 +326,68 @@ fn vacuity_needs_every_bound_symbol_skipped_or_absent() {
     assert_eq!(vacuous.len(), 1);
     assert_eq!(vacuous[0].severity, Some(Severity::high()));
     assert_eq!(of_kind(&out, "vacuous-evidence", "FR-9-AC-2").len(), 0);
+}
+
+/// The bound test `t::a` of `tests/a.rs`, and results of it and of its namesake in
+/// `tests/b.rs`, in both orders.
+fn beside_a_namesake(own: Outcome, other: Outcome) -> [AuditInput; 2] {
+    let result = |outcome, path: &str| RunEntry {
+        path: Some(path.to_owned()),
+        ..RunEntry::new("t::a", outcome)
+    };
+    let entries = vec![result(own, "tests/a.rs"), result(other, "tests/b.rs")];
+    let reversed = entries.iter().rev().cloned().collect();
+    [entries, reversed].map(|entries| {
+        let mut binding = bind("FR-9-AC-1", "unit", &["t::a"]);
+        let files = BTreeSet::from(["tests/a.rs".to_owned()]);
+        binding.files.insert(SymbolId::new("t::a"), files);
+        input(
+            vec![ob("FR-9-AC-1", "the parser SHALL reject malformed input")],
+            vec![binding],
+            vec![run_of("unit", None, entries)],
+        )
+    })
+}
+
+/// Each check reads the result of the bound test, wherever its namesake's stands.
+#[trace("FR-032-AC-4", "FR-032-AC-54")]
+#[test]
+fn a_namesake_in_another_file_decides_no_check() {
+    use Outcome::{Error, Fail, Pass, Skip};
+    for (own, other, kind) in [
+        (Skip, Pass, "vacuous-evidence"),
+        (Skip, Fail, "vacuous-evidence"),
+        (Fail, Pass, "stale-evidence"),
+        (Error, Pass, "stale-evidence"),
+        (Pass, Skip, ""),
+        (Pass, Fail, ""),
+        (Pass, Error, ""),
+    ] {
+        for audited in beside_a_namesake(own, other) {
+            let out = report(&audited);
+            let kinds: Vec<&str> = out.findings.iter().map(|it| it.kind.as_str()).collect();
+            assert_eq!(kinds.join(""), kind, "{own:?} {other:?}");
+            assert_eq!(out.healthy.is_empty(), !kind.is_empty());
+        }
+    }
+}
+
+/// A stand-in in the file of the namesake is that test's, and one in the file of the
+/// bound test is its own.
+#[trace("FR-032-AC-15", "FR-032-AC-54")]
+#[test]
+fn a_stand_in_belongs_to_the_test_of_its_file() {
+    for (path, expected) in [("tests/a.rs", 1), ("tests/b.rs", 0)] {
+        for mut audited in beside_a_namesake(Outcome::Pass, Outcome::Pass) {
+            audited.injections = Some(vec![MockInjection {
+                path: Some(path.to_owned()),
+                ..injection("unit", "t::a", &["fake_parser_reject"])
+            }]);
+            let out = report(&audited);
+            let found = of_kind(&out, "mocked-confirmation", "FR-9-AC-1");
+            assert_eq!(found.len(), expected, "{path}");
+        }
+    }
 }
 
 /// Vacuity folds symbols across every suite bound to the obligation.

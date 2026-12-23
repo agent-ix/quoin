@@ -431,6 +431,44 @@ mod tests {
         assert_eq!(unreadable_sources(&scope, &notices, &rows, &[]), expected);
     }
 
+    /// An unread file may hold a second test of each name that its bytes hold as a
+    /// whole word, whatever the module or class before it.
+    #[trace("FR-030-AC-60")]
+    #[test]
+    fn an_unread_file_holds_the_test_names_that_its_bytes_hold() {
+        let root = tempdir();
+        let test = |name: &str| CoverageMatrixBinder {
+            path: "tests/a.rs".to_owned(),
+            line: 1,
+            column: 1,
+            qualified_name: name.to_owned(),
+            kind: "function".to_owned(),
+            ignored: false,
+        };
+        let tests = ["works", "tests::runs", "Pump.stops", "opens the valve"].map(test);
+        let scope = ScopeRoot::open(&root).expect("directory exists");
+        for (bytes, expected) in [
+            ("fn works() {", &["works"][..]),
+            ("fn works_well() { it_works(); }", &[]),
+            (
+                "fn runs() {} def stops(self):",
+                &["Pump.stops", "tests::runs"],
+            ),
+            ("it('opens the valve', () => {", &["opens the valve"]),
+            ("it('opens it')", &[]),
+        ] {
+            std::fs::write(root.join("b.rs"), bytes).expect("fixture file");
+            let notices = [Notice {
+                kind: NoticeKind::SourceUnreadable,
+                message: "unreadable".to_owned(),
+                path: Some("b.rs".to_owned()),
+            }];
+            let found = unreadable_sources(&scope, &notices, &[], &tests);
+            let names: Vec<&String> = found.iter().flat_map(|it| &it.names).collect();
+            assert_eq!(names, expected, "{bytes}");
+        }
+    }
+
     #[trace("FR-096")]
     #[test]
     fn tc_379_041_a_closed_set_naming_nothing_loadable_is_refused_by_name() {
