@@ -278,8 +278,11 @@ fn tc_381_282_a_rejected_first_install_leaves_nothing_behind() {
     );
 }
 
+/// Each path of a directory tree with its content, empty for a directory.
+type Tree = Vec<(PathBuf, Vec<u8>)>;
+
 /// The registry file and every file and directory of the modules directory.
-fn installed_state(paths: &InstallPaths) -> (Option<Vec<u8>>, Vec<(PathBuf, Vec<u8>)>) {
+fn installed_state(paths: &InstallPaths) -> (Option<Vec<u8>>, Tree) {
     let modules = module_store_snapshot(&paths.target_root)
         .into_iter()
         .map(|(path, content, _)| (path, content))
