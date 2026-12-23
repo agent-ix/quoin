@@ -665,6 +665,76 @@ fn a_period_without_log_data_is_named() {
 }
 
 #[test]
+#[trace("FR-293-AC-9", "FR-293-AC-12")]
+fn a_period_that_is_also_stated_as_incomplete_is_not_covered() {
+    use CoverageState::{ClockUncertain, Covered, Damaged, Partial};
+
+    let whole = period("08:00:00", "12:00:00");
+    let gap = period("10:00:00", "10:30:00");
+    let mut request = request();
+    request["sources"][0]["logs"] = json!(["first.jsonl", "second.jsonl"]);
+    let run = |request: &Value, first: &str, second: &str| {
+        attempt(request, vec![Approved::new()], &[&[first, second]]).expect("report over two logs")
+    };
+    let stating = |coverage: &Value, id: &str| {
+        let header = with(header(), &json!({ "coverage": coverage }));
+        log_of(&header, &[read(id, "09:10:00")])
+    };
+    let complete = stating(&json!({ "complete": [whole] }), "R-1");
+    let clean = run(&request, &complete, &complete.replace("R-1", "R-2"));
+    assert_eq!(code(&clean), None);
+
+    let except = stating(&json!({ "complete": [whole], "partial": [gap] }), "R-2");
+    let correction = stating(&json!({ "partial": [gap] }), "R-2");
+    for (first, second) in [
+        (&complete, &except),
+        (&complete, &correction),
+        (&correction, &complete),
+    ] {
+        let report = run(&request, first, second);
+        assert_eq!(
+            covered(&report, 0),
+            [
+                ("09:00:00", "10:00:00", Covered),
+                ("10:00:00", "10:30:00", Partial),
+                ("10:30:00", "11:30:00", Covered),
+            ]
+        );
+        assert_eq!(problems(&report), []);
+        assert_eq!(report.status, ReportStatus::Partial);
+        assert_eq!(code(&report), Some(CoreErrorCode::Inconclusive));
+    }
+
+    // A damaged log still says that rows are missing.
+    let (cut, _) = correction.split_once("{\"end\"").expect("end line");
+    let report = run(&request, &complete, cut);
+    assert_eq!(
+        covered(&report, 0),
+        [
+            ("09:00:00", "10:00:00", Covered),
+            ("10:00:00", "10:30:00", Damaged),
+            ("10:30:00", "11:30:00", Covered),
+        ]
+    );
+
+    let mut alone = self::request();
+    alone["sources"][0]["clock_tolerance_seconds"] = json!(60);
+    let report = self::run(&alone, vec![Approved::new()], &except);
+    assert_eq!(
+        covered(&report, 0),
+        [
+            ("09:00:00", "09:59:00", Covered),
+            ("09:59:00", "10:00:00", ClockUncertain),
+            ("10:00:00", "10:30:00", Partial),
+            ("10:30:00", "10:31:00", ClockUncertain),
+            ("10:31:00", "11:30:00", Covered),
+        ]
+    );
+    assert_eq!(problems(&report), []);
+    assert_eq!(code(&report), Some(CoreErrorCode::Inconclusive));
+}
+
+#[test]
 #[trace("FR-293-AC-9")]
 fn coverage_does_not_reach_beyond_the_export() {
     let early = with(header(), &json!({ "exported_at": at("10:00:00") }));

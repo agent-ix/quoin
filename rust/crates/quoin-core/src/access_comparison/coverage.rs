@@ -18,13 +18,13 @@ use super::request::ComparisonRequest;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CoverageState {
-    /// An undamaged log states complete coverage.
+    /// An undamaged log states complete coverage, and no log an incomplete export.
     Covered,
     /// Covered, but nearer to the edge than the clock tolerance.
     ClockUncertain,
-    /// The export is incomplete here.
+    /// An export is incomplete here, whatever another statement says.
     Partial,
-    /// Only a damaged log states coverage here.
+    /// Only a damaged log states coverage or an incomplete export here.
     Damaged,
     /// No log states coverage here.
     NotCovered,
@@ -74,6 +74,7 @@ type Span = (OffsetDateTime, OffsetDateTime);
 #[derive(Default)]
 struct Stated {
     covered: Vec<Span>,
+    /// Complete, and nowhere stated as incomplete.
     complete: Vec<Span>,
     partial: Vec<Span>,
     damaged: Vec<Span>,
@@ -101,6 +102,7 @@ pub(super) fn coverage(request: &ComparisonRequest, logs: &[ReadLog]) -> Vec<Cov
 impl Stated {
     fn read<'a>(logs: impl Iterator<Item = &'a ReadLog>, item: &str, tolerance: Duration) -> Self {
         let mut stated = Self::default();
+        let mut incomplete = Vec::new();
         for log in logs {
             let Some(header) = (log.header.as_ref()).filter(|header| header.items.contains(item))
             else {
@@ -114,9 +116,11 @@ impl Stated {
                 periods
                     .iter()
                     .map(|period| (period.start.instant(), period.end.instant().min(exported)))
+                    .filter(|(start, end)| start < end)
                     .collect()
             };
             let (complete, partial) = (spans(&coverage.complete), spans(&coverage.partial));
+            incomplete.extend_from_slice(&partial);
             if log.is_damaged {
                 stated.damaged.extend(complete.into_iter().chain(partial));
             } else {
@@ -124,7 +128,8 @@ impl Stated {
                 stated.partial.extend(partial);
             }
         }
-        stated.complete = merged(stated.complete);
+        // Rows that one statement leaves open are open, whatever another one says.
+        stated.complete = without(merged(stated.complete), &merged(incomplete));
         // Where an edge cannot be moved, the period is left as uncertain.
         stated.covered = (stated.complete.iter())
             .filter_map(|(start, end)| {
@@ -177,6 +182,16 @@ impl Stated {
         }
         periods
     }
+}
+
+/// The parts of `spans` that none of `holes` holds.
+fn without(spans: Vec<Span>, holes: &[Span]) -> Vec<Span> {
+    holes.iter().fold(spans, |spans, (from, until)| {
+        (spans.into_iter())
+            .flat_map(|(start, end)| [(start, end.min(*from)), (start.max(*until), end)])
+            .filter(|(start, end)| start < end)
+            .collect()
+    })
 }
 
 /// Join periods that touch, so that no edge remains between two exports.
