@@ -1414,3 +1414,32 @@ fn tc_2610_040_what_the_monitoring_lost_is_named_below_the_table() {
     assert!(text.ends_with(lines), "{text}");
     assert_eq!(text.replace(lines, ""), render_markdown(&without, &[]));
 }
+
+/// The matrix does not compare the rules of two suites. It shows them, in full in JSON.
+#[trace("FR-115-AC-34")]
+#[test]
+fn tc_2566_050_the_rules_of_every_suite_are_named_below_the_table() {
+    let id = "FR-001-AC-1";
+    let bindings = [binding(id, "WARD")];
+    let mut audited = audit(&[], &[id], &[]);
+    let without = build(&input(&[id], &bindings, &audited)).unwrap();
+    let rule = |clause: &str, digit: &str| {
+        let digest = format!("sha256:{}", digit.repeat(64));
+        json!({ "clause": clause, "digest": digest, "request_digest": digest })
+    };
+    let rules = json!([
+        { "obligation": id, "suite": "LAB", "rules": [rule("Strong", "1")] },
+        { "obligation": id, "suite": "WARD", "rules": [rule("Weak", "2"), rule("Weak", "3")] },
+    ]);
+    audited["monitoringRules"] = rules.clone();
+    let with = build(&input(&[id], &bindings, &audited)).unwrap();
+    assert_eq!(statuses(&with), statuses(&without));
+    let shown = serde_json::to_value(&with).unwrap();
+    assert_eq!(shown["monitoring_rules"], rules);
+    let plain = serde_json::to_value(&without).unwrap();
+    assert_eq!(plain.get("monitoring_rules"), None);
+    let text = render_markdown(&with, &[]);
+    let lines = "\nMonitoring rules:\n\n- FR-001-AC-1 LAB: clause Strong, rule 111111111111, request 111111111111\n- FR-001-AC-1 WARD: clause Weak, rule 222222222222, request 222222222222\n- FR-001-AC-1 WARD: clause Weak, rule 333333333333, request 333333333333\n";
+    assert!(text.ends_with(lines), "{text}");
+    assert_eq!(text.replace(lines, ""), render_markdown(&without, &[]));
+}

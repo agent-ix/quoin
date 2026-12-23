@@ -48,9 +48,8 @@ fn tc_2566_010_a_killed_session_leaves_one_record_with_every_violation() {
     assert_eq!(document["violations"]["count"], 2);
     // The period that nobody received is not in it.
     assert_eq!(document["windows"], 2);
-    let run = session.run();
-    assert_eq!(run["entries"][0]["config"]["session_unfinished"], "true");
-    assert_eq!(run["entries"][0]["outcome"], "fail");
+    assert_eq!(document["ended"], false);
+    assert_eq!(session.run()["entries"][0]["outcome"], "fail");
     ward.assert_held_back("undischarged", &["violation that is open"]);
 }
 
@@ -63,8 +62,7 @@ fn tc_2566_011_a_session_that_ends_has_one_record() {
     let session = ward.told(Stream::new(4, 3, 5), &[VIOLATED, VIOLATED, HOLDS], &[]);
     session.assert_found("violation", &["rule_violated"]);
     assert_eq!(session.document()["violations"]["count"], 2);
-    let config = &session.run()["entries"][0]["config"];
-    assert_eq!(config.get("session_unfinished"), None);
+    assert_eq!(session.document()["ended"], true);
     let said: Vec<&str> = session.stderr.lines().collect();
     let expected = [
         "violation: window close 6, event 4",

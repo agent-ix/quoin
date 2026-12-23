@@ -129,6 +129,15 @@ impl Ward {
         quoin_store::attachment::sha256_hex(&before)
     }
 
+    /// Change the bytes of the request without changing what it asks. Returns the digest
+    /// of the request that it replaces.
+    pub(crate) fn change_request(&self) -> String {
+        let path = self.site.tool("request.json");
+        let before = std::fs::read(&path).unwrap();
+        std::fs::write(path, [&before[..], b"\n"].concat()).unwrap();
+        quoin_store::attachment::sha256_hex(&before)
+    }
+
     /// The digest of the rule file as it is now.
     pub(crate) fn rule_digest(&self) -> String {
         let rule = std::fs::read(self.site.tool("access_logging.fsl")).unwrap();

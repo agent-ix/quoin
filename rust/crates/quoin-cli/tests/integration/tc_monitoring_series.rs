@@ -15,9 +15,9 @@
 
 use ix_trace_rs::trace;
 use rustix::process::Signal;
-use serde_json::Value;
+use serde_json::{Value, json};
 
-use crate::monitoring_support::HOLDS;
+use crate::monitoring_support::{CRITERION, HOLDS, Session, WARD};
 use crate::monitoring_ward::{Stream, Ward, at};
 
 const VIOLATED: &str = "say violation 10 0";
@@ -57,32 +57,71 @@ fn tc_2567_001_a_change_of_the_rule_that_nobody_states_is_not_healthy() {
     ward.assert_held_back(VACUOUS, &[&replaced[..12], &ward.rule_digest()[..12]]);
 }
 
-/// The text of the command has what the next one needs.
-#[trace("FR-280-AC-53", "FR-280-AC-54")]
+/// The text of the command has what the next one needs. Rule and request changed, so
+/// it needs both options.
+#[trace("FR-280-AC-53", "FR-280-AC-54", "FR-280-AC-66")]
 #[test]
 fn tc_2567_002_the_monitor_prints_the_options_that_state_a_change() {
     let ward = Ward::new();
-    ward.watch(Stream::new(1, 1, 0), &[]);
-    let old = ward.change_rule("one more comment");
-    let new = ward.rule_digest();
-    let session = ward.watch(Stream::new(4, 1, 5), &[]);
-    session.assert_found("pass", &[]);
-    let option = format!("--replaces-rule {old}");
-    for part in [&old[..12], &new[..12], &option] {
-        assert!(session.stderr.contains(part), "{}", session.stderr);
+    let version = |session: &Session| {
+        let rule = session.document()["rule"].clone();
+        let part = |member: &str| rule[member].as_str().unwrap().to_owned();
+        let short = |member: &str| part(member)["sha256:".len()..][..12].to_owned();
+        let (clause, digest, request) = (part("clause"), short("digest"), short("request_digest"));
+        format!("clause {clause}, rule {digest}, request {request}")
+    };
+    let first = ward.watch(Stream::new(1, 1, 0), &[]);
+    let replaced = [ward.change_rule("one more comment"), ward.change_request()];
+    let second = ward.watch(Stream::new(4, 1, 5), &[]);
+    second.assert_found("pass", &[]);
+    let versions = [version(&first), version(&second)];
+    assert_ne!(versions[0], versions[1]);
+    for (session, version) in [&first, &second].into_iter().zip(&versions) {
+        let named = |line: &str| line.starts_with("  rule: ") && line.ends_with(version.as_str());
+        assert!(session.stdout.lines().any(named), "{}", session.stdout);
     }
+    for part in &versions {
+        assert!(second.stderr.contains(part), "{}", second.stderr);
+    }
+    let options = replaced
+        .each_ref()
+        .map(|old| format!("--replaces-rule {old}"));
+    let both = options.join(" ");
+    assert!(second.stderr.contains(&both), "{}", second.stderr);
 
-    let stated = format!("sha256:{old}");
-    let session = ward.watch(Stream::new(7, 1, 10), &[("--replaces-rule", &stated)]);
+    // One of the two is not enough.
+    let rule = format!("sha256:{}", replaced[0]);
+    ward.watch(Stream::new(7, 1, 10), &[("--replaces-rule", &rule)])
+        .assert_found("pass", &[]);
+    ward.assert_held_back(VACUOUS, &[&options[1]]);
+
+    ward.site.tell(&[HOLDS]);
+    let input = ward.site.home.path().join("more.jsonl");
+    std::fs::write(&input, Stream::new(10, 1, 15).text()).unwrap();
+    let given = [
+        ("--input", input.to_str().unwrap()),
+        ("--replaces-rule", rule.as_str()),
+    ];
+    let mut command = ward.site.monitor(&given);
+    let output = command.args(["--replaces-rule", &replaced[1]]).output();
+    let session = ward.site.finished(&output.unwrap());
     session.assert_found("pass", &[]);
     assert_eq!(session.stderr, "");
+    let mut stated = replaced.map(|old| format!("sha256:{old}"));
+    stated.sort();
+    assert_eq!(session.document()["replaces_rule"], json!(stated));
     let audit = ward.assert_healthy();
     let changes = &audit["monitoringSeries"][0]["rule_changes"];
     assert_eq!(changes.as_array().map(Vec::len), Some(1), "{audit}");
     assert_ne!(changes[0].get("stated_by"), None, "{audit}");
+    let text = ward.text();
+    for version in &versions {
+        let line = format!("  - {version}, since the session ");
+        assert!(text.contains(&line), "{line} is not in {text}");
+    }
 
     let unknown = "0".repeat(64);
-    let session = ward.watch(Stream::new(10, 1, 15), &[("--replaces-rule", &unknown)]);
+    let session = ward.watch(Stream::new(13, 1, 20), &[("--replaces-rule", &unknown)]);
     session.assert_found("pass", &[]);
     let note = format!("--replaces-rule {unknown}: no session of the suite WARD had it\n");
     assert_eq!(session.stderr, note);
@@ -168,6 +207,33 @@ fn tc_2610_004_the_monitor_names_what_its_suite_lost_and_where_it_paused() {
     let last = ward.watch(Stream::new(506, 1, 50), &[]);
     let paused = "the source paused from ";
     assert!(last.stdout.contains(paused), "{}", last.stdout);
+}
+
+/// Two suites are not compared. Each reader is shown the rule of each.
+#[trace("FR-115-AC-34", "FR-280-AC-66")]
+#[test]
+fn tc_2567_004_the_matrix_and_the_audit_name_the_rule_of_every_suite() {
+    let ward = Ward::new();
+    ward.watch(Stream::new(1, 1, 0), &[]);
+    let old = ward.change_rule("one more comment");
+    ward.site.tell(&[HOLDS]);
+    let events = Stream::new(1, 1, 0).text();
+    ward.site.session(&events, &[("--suite", "LAB")]);
+    let digests = [("LAB", ward.rule_digest()), (WARD, old)];
+    let (text, json) = ward.matrix();
+    let audit = ward.text();
+    let rules = json["monitoring_rules"].as_array().unwrap();
+    assert_eq!(rules.len(), 2, "{json}");
+    for ((suite, digest), named) in digests.iter().zip(rules) {
+        assert_eq!(named["suite"], *suite);
+        assert_eq!(named["rules"][0]["digest"], format!("sha256:{digest}"));
+        let version = format!(", rule {}, request ", &digest[..12]);
+        for text in [&text, &audit] {
+            assert!(text.contains(&version), "{version} is not in {text}");
+        }
+        let line = format!("- {CRITERION} {suite}: clause ");
+        assert!(text.contains(&line), "{line} is not in {text}");
+    }
 }
 
 /// The state now is one thing, and what was lost before is another.

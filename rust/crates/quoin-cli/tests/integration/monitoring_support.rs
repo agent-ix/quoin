@@ -358,15 +358,6 @@ impl Session {
     }
 }
 
-/// Take out of a run what it says about the events.
-pub(crate) fn forget_events(run: &mut Value) {
-    let config = run["entries"][0]["config"].as_object_mut().unwrap();
-    let before = config.len();
-    config.retain(|name, _| ["session_digest", "session_outcome"].contains(&name.as_str()));
-    assert_eq!(config.len(), 2);
-    assert!(before > 2, "it says nothing about the events");
-}
-
 /// A session whose stream is open.
 pub(crate) struct Live {
     child: Child,

@@ -20,7 +20,7 @@ use ix_trace_rs::trace;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
-use crate::monitoring_events::events_of;
+use crate::monitoring_events::{first_version, placed};
 
 const REVISION: &str = "0123456789abcdef0123456789abcdef01234567";
 
@@ -1001,13 +1001,9 @@ fn a_signed_matrix_with_and_without_the_test_case_binders() {
 #[trace("FR-185-AC-17")]
 #[test]
 fn tc_1555_151_a_monitoring_session_keeps_an_obligation_out_of_the_passed_tests() {
-    use agent_ix_monitoring_contracts::RESULTS_VALID;
-    use quoin_evidence::monitoring::{Contracts, SessionKey, read_result};
+    use quoin_evidence::SuiteId;
     use quoin_evidence::paths::{ANALYSIS_REPORTS_DIR, record_path};
-    use quoin_evidence::store::write_session_with_events;
-    use quoin_evidence::{DiskEvidence, SuiteId};
 
-    let contracts = Contracts::load().expect("the schemas compile");
     for (name, passed, warned, failed) in [
         ("pass", json!(["FR-1-AC-1"]), json!([]), json!([])),
         ("incomplete", json!([]), json!(["FR-1-AC-1"]), json!([])),
@@ -1019,33 +1015,22 @@ fn tc_1555_151_a_monitoring_session_keeps_an_obligation_out_of_the_passed_tests(
         ),
         ("violation", json!([]), json!([]), json!(["FR-1-AC-1"])),
         ("damaged", json!([]), json!([]), json!(["FR-1-AC-1"])),
-        ("by hand", json!([]), json!(["FR-1-AC-1"]), json!([])),
+        ("version 1", json!([]), json!(["FR-1-AC-1"]), json!([])),
     ] {
         let (root, subject, evidence) = all_passing();
         let output = root.path().join("statement.json");
-        let bindings = fs::read(evidence.join("bindings.json")).expect("bindings");
-        let recorded = match name {
-            "damaged" | "by hand" => "pass",
+        let shipped = match name {
+            "damaged" | "version 1" => "pass",
             name => name,
         };
-        let (_, text) = RESULTS_VALID
-            .iter()
-            .find(|(valid, _)| *valid == recorded)
-            .expect("a shipped result");
-        let key = SessionKey {
-            suite: SuiteId::new("WARD"),
-            timestamp: "2026-03-02T12:00:00.000Z".to_owned(),
-            criterion: "FR-1-AC-1".to_owned(),
-        };
-        let result = read_result(&contracts, text.as_bytes()).expect("a valid result");
-        let events = events_of(&serde_json::from_str(text).expect("JSON"));
-        let events = serde_json::from_value(events).expect("events of a session");
-        let events = Some(&events).filter(|_| name != "by hand");
-        let mut store = DiskEvidence::at_path(&evidence);
-        write_session_with_events(&mut store, &key, &result, events, None).expect("a session");
-        fs::write(evidence.join("bindings.json"), bindings).expect("no session binds");
+        let mut result = session_result(shipped, (1, 2), "FR-1-AC-1");
+        if name == "version 1" {
+            result = first_version(result);
+        }
+        store_session(&evidence, "WARD", &result, 2, "FR-1-AC-1");
         if name == "damaged" {
-            let file = record_path(ANALYSIS_REPORTS_DIR, &key.suite, &key.timestamp);
+            let suite = SuiteId::new("WARD");
+            let file = record_path(ANALYSIS_REPORTS_DIR, &suite, &session_time(2));
             fs::remove_file(evidence.join(file)).expect("removed");
         }
         let provenance = write_provenance(&evidence, &["FR-1-AC-1"], &["suite-pass"], REVISION);
@@ -1067,13 +1052,9 @@ fn session_time(day: u8) -> String {
     format!("2026-03-{day:02}T12:00:00.000Z")
 }
 
-/// Record a shipped session result over these days of March, and leave the
-/// bindings as they were.
-fn record_session(evidence: &Path, suite: &str, name: &str, days: (u8, u8), criterion: &str) {
+/// A shipped session result over these days of March.
+fn session_result(name: &str, days: (u8, u8), criterion: &str) -> Value {
     use agent_ix_monitoring_contracts::RESULTS_VALID;
-    use quoin_evidence::monitoring::{Contracts, SessionKey, read_result};
-    use quoin_evidence::store::write_session_with_events;
-    use quoin_evidence::{DiskEvidence, SuiteId};
 
     let (_, text) = RESULTS_VALID
         .iter()
@@ -1085,18 +1066,148 @@ fn record_session(evidence: &Path, suite: &str, name: &str, days: (u8, u8), crit
     let period = json!({ "start": at(days.0), "end": at(days.1) });
     members.insert("period".to_owned(), period);
     members.insert("covered_until".to_owned(), json!(at(days.1)));
-    let events = serde_json::from_value(events_of(&result)).expect("events of a session");
+    placed(result, criterion)
+}
+
+/// Record a session at noon of a day of March, and leave the bindings as they were.
+fn store_session(evidence: &Path, suite: &str, result: &Value, day: u8, criterion: &str) {
+    use quoin_evidence::monitoring::{Contracts, SessionKey, read_result};
+    use quoin_evidence::store::write_session;
+    use quoin_evidence::{DiskEvidence, SuiteId};
+
     let contracts = Contracts::load().expect("the schemas compile");
     let result = read_result(&contracts, result.to_string().as_bytes()).expect("a valid result");
     let key = SessionKey {
         suite: SuiteId::new(suite),
-        timestamp: session_time(days.1),
+        timestamp: session_time(day),
         criterion: criterion.to_owned(),
     };
     let bindings = fs::read(evidence.join("bindings.json")).expect("bindings");
     let mut store = DiskEvidence::at_path(evidence);
-    write_session_with_events(&mut store, &key, &result, Some(&events), None).expect("a session");
+    write_session(&mut store, &key, &result, None).expect("a session");
     fs::write(evidence.join("bindings.json"), bindings).expect("no session binds");
+}
+
+fn record_session(evidence: &Path, suite: &str, name: &str, days: (u8, u8), criterion: &str) {
+    let result = session_result(name, days, criterion);
+    store_session(evidence, suite, &result, days.1, criterion);
+}
+
+/// A pass whose windows have the numbers from `first` to `last`, with this number of
+/// events that its rule had to check.
+fn numbered_pass(days: (u8, u8), (first, last): (u64, u64), watched: u64) -> Value {
+    let mut result = session_result("pass", days, "FR-1-AC-1");
+    let events = last - first;
+    let count = |number: u64| json!({ "expected": number, "seen": number });
+    let subjects = watched.max(1);
+    let members = [
+        ("windows", json!(1)),
+        ("events", count(events)),
+        ("subjects", count(subjects)),
+        (
+            "lines",
+            json!({ "count": events + 1, "digest": format!("sha256:{}", "3".repeat(64)) }),
+        ),
+        (
+            "span",
+            json!({
+                "first_sequence": first, "last_sequence": last,
+                "opened": result["period"]["start"], "closed": result["period"]["end"],
+            }),
+        ),
+        ("watched", json!({ "count": watched, "unclassified": 0 })),
+    ];
+    let object = result.as_object_mut().expect("an object");
+    for (name, value) in members {
+        object.insert(name.to_owned(), value);
+    }
+    if watched > 0 {
+        let start = result["period"]["start"].clone();
+        let object = result["watched"].as_object_mut().expect("an object");
+        object.insert("first".to_owned(), start.clone());
+        object.insert("last".to_owned(), start);
+    }
+    result
+}
+
+/// The export of a store with a passing test and these sessions, recorded on one day
+/// after the other from 2 March: the lists of passed, warned and failed tests, and what
+/// was said beside them.
+fn exported_with(sessions: &[(&str, Value)]) -> ([Value; 3], String) {
+    let (root, subject, evidence) = all_passing();
+    for (day, (suite, result)) in (2..).zip(sessions) {
+        store_session(&evidence, suite, result, day, "FR-1-AC-1");
+    }
+    let provenance = write_provenance(&evidence, &["FR-1-AC-1"], &["suite-pass"], REVISION);
+    let output = root.path().join("statement.json");
+    let exported = invoke_with(&subject, &output, &evidence, &provenance);
+    let stderr = String::from_utf8_lossy(&exported.stderr).into_owned();
+    assert_eq!(exported.status.code(), Some(0), "{stderr}");
+    let (_, passed, warned, failed) = lists(&output);
+    ([passed, warned, failed], stderr)
+}
+
+/// Events 10 to 499 are in no session. A session that follows the one behind the hole
+/// makes the state good again, and brings nothing back.
+#[trace("FR-185-AC-17")]
+#[test]
+fn tc_2610_050_a_loss_that_a_later_session_healed_stays_in_the_warned_tests() {
+    let warned = [json!([]), json!(["FR-1-AC-1"]), json!([])];
+    let mut sessions = vec![
+        ("WARD", numbered_pass((1, 2), (1, 9), 1)),
+        ("WARD", numbered_pass((2, 3), (500, 502), 1)),
+    ];
+    let hole = "events 10 to 499";
+    let (lists, stderr) = exported_with(&sessions);
+    assert_eq!(lists, warned, "{stderr}");
+    assert!(stderr.contains(hole), "{stderr}");
+    assert!(stderr.contains("does not follow another one"), "{stderr}");
+
+    sessions.push(("WARD", numbered_pass((3, 4), (503, 505), 1)));
+    let (lists, stderr) = exported_with(&sessions);
+    assert_eq!(lists, warned, "{stderr}");
+    assert!(stderr.contains(hole), "{stderr}");
+    assert!(!stderr.contains("does not follow another one"), "{stderr}");
+}
+
+/// A pass whose rule had nothing to check is no support, whoever recorded it.
+#[trace("FR-185-AC-17", "FR-280-AC-49")]
+#[test]
+fn tc_2613_050_a_pass_with_nothing_to_check_is_in_the_warned_tests() {
+    let (lists, stderr) = exported_with(&[("WARD", numbered_pass((1, 2), (1, 9), 0))]);
+    assert_eq!(lists, [json!([]), json!(["FR-1-AC-1"]), json!([])]);
+    assert!(stderr.contains("nothing to check"), "{stderr}");
+}
+
+/// The statement has no member for the rule, and only a person can say whether two
+/// rules ask the same.
+#[trace("FR-185-AC-19")]
+#[test]
+fn tc_2567_050_the_export_names_the_rule_of_every_suite_that_a_pass_rests_on() {
+    let ward = numbered_pass((1, 2), (1, 9), 1);
+    let mut lab = ward.clone();
+    let rule = lab["rule"].as_object_mut().expect("an object");
+    rule.insert("clause".to_owned(), json!("Weaker"));
+    rule.insert(
+        "digest".to_owned(),
+        json!(format!("sha256:{}", "7".repeat(64))),
+    );
+    let sessions = [("WARD", ward), ("LAB", lab)];
+    let (lists, stderr) = exported_with(&sessions);
+    assert_eq!(lists, [json!(["FR-1-AC-1"]), json!([]), json!([])]);
+    let named: Vec<&str> = stderr
+        .lines()
+        .filter(|line| line.contains("rests on the monitoring sessions of"))
+        .collect();
+    assert_eq!(named.len(), 2, "{stderr}");
+    for (suite, session) in sessions {
+        let line = named.iter().find(|line| line.contains(suite));
+        let line = line.expect("a line for each suite");
+        for member in ["clause", "digest", "request_digest"] {
+            let stated = session["rule"][member].as_str().expect("a text");
+            assert!(line.contains(stated), "{stated} is not in {line}");
+        }
+    }
 }
 
 /// The sessions of the suite are about another criterion, so a binding to it

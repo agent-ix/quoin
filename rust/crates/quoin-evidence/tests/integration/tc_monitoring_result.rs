@@ -11,7 +11,7 @@
     reason = "integration-test bodies: a panic here is a failing test, which is the intended signal"
 )]
 
-use agent_ix_monitoring_contracts::{EXAMPLES, RESULTS_REFUSED, RESULTS_VALID};
+use agent_ix_monitoring_contracts::{EXAMPLES, RESULTS_REFUSED, RESULTS_V1, RESULTS_VALID};
 use ix_trace_rs::trace;
 use quoin_evidence::monitoring::{ResultRefusal, read_result};
 use serde_json::{Value, json};
@@ -72,6 +72,37 @@ fn tc_1555_031_the_shipped_results_are_read_or_refused_as_the_schema_says() {
             ),
             "{name}"
         );
+    }
+}
+
+/// A stored document of version 1 is held against its own schema, and the rules for
+/// readers hold for it as well.
+#[trace("FR-280-AC-17", "FR-280-AC-70")]
+#[test]
+fn tc_2566_029_a_stored_document_of_version_1_is_read_as_that() {
+    for (name, text) in RESULTS_V1 {
+        let read = read_result(&CONTRACTS, text.as_bytes());
+        let read = read.unwrap_or_else(|refusal| panic!("{name}: {refusal}"));
+        assert_eq!(read.track, None, "{name}");
+        let written: Value = serde_json::from_slice(&read.bytes().unwrap()).unwrap();
+        let old: Value = serde_json::from_str(text).unwrap();
+        assert_eq!(written, old, "{name}");
+
+        // A member of version 2 does not make it one.
+        let mut mixed = old.clone();
+        mixed["criterion"] = json!("FR-1-AC-1");
+        let mut renamed = old.clone();
+        renamed["schema"] = json!("monitoring-session-result/v2");
+        for wrong in [mixed, renamed] {
+            let read = read_result(&CONTRACTS, wrong.to_string().as_bytes());
+            let is_form = matches!(read, Err(ResultRefusal::AgainstSchema { .. }));
+            assert!(is_form, "{name}: {read:?}");
+        }
+        let mut early = old;
+        early["covered_until"] = json!("2026-03-01T00:00:00Z");
+        let refusal = read_result(&CONTRACTS, early.to_string().as_bytes()).unwrap_err();
+        let expected = "/covered_until: it is not before `period.start`";
+        assert_eq!(refusal.to_string(), expected, "{name}");
     }
 }
 

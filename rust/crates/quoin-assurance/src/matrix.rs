@@ -17,6 +17,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ix_trace_rs::implements;
+use quoin_evidence::monitoring::RuleVersion;
 use quoin_evidence::parse_timestamp;
 use quoin_evidence::qualify::RetainedRun;
 use quoin_evidence::types::{Binding, BindingsFile, Outcome};
@@ -232,6 +233,10 @@ pub struct MatrixOutput {
     /// brought the suite into a good state. Omitted when nothing was lost.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub monitoring_lost: Vec<MonitoringLost>,
+    /// The rules that judged the monitoring sessions of a criterion, by suite. Omitted
+    /// without a session.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub monitoring_rules: Vec<MonitoringRules>,
     /// How many criteria state no software safety class (FR-160). Present
     /// exactly when the audit ran under a class policy, which is also when each
     /// criterion carries its class column; absent otherwise.
@@ -249,6 +254,19 @@ pub struct MonitoringLost {
     pub suite: String,
     /// What was lost, in the words of the audit.
     pub lost: Vec<String>,
+}
+
+/// The rules of the monitoring sessions of one criterion in one suite (FR-280). Two
+/// suites can have two rules, and only a person can compare them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MonitoringRules {
+    /// The criterion.
+    pub obligation: String,
+    /// The suite.
+    pub suite: String,
+    /// Each version of its rule once, by its first session.
+    pub rules: Vec<RuleVersion>,
 }
 
 /// One requirement's criteria.
@@ -754,12 +772,15 @@ pub fn build(input: &MatrixInput) -> Result<MatrixOutput, MatrixRefusal> {
     let omitted = omitted.and_then(serde_json::Value::as_str);
     let lost = input.audit.other.get("monitoringLost");
     let lost = lost.and_then(|lost| serde_json::from_value(lost.clone()).ok());
+    let rules = input.audit.other.get("monitoringRules");
+    let rules = rules.and_then(|rules| serde_json::from_value(rules.clone()).ok());
     Ok(MatrixOutput {
         requirements,
         parented_target_groups: input.parented_target_groups.clone(),
         reason,
         recorded_failures_omitted: omitted.map(str::to_owned),
         monitoring_lost: lost.unwrap_or_default(),
+        monitoring_rules: rules.unwrap_or_default(),
         unclassified,
     })
 }

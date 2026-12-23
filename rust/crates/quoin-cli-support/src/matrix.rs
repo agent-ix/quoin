@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use ix_trace_rs::implements;
-use quoin_assurance::matrix::MonitoringLost;
+use quoin_assurance::matrix::{MonitoringLost, MonitoringRules};
 use quoin_config::{ConfigService, IncidentLog, ProcessEnvironment, QuoinConfig};
 use quoin_core::ops::quire::set_test_case_binders;
 use quoin_core::protocol::{Diagnostic, Response, canonical_json};
@@ -147,9 +147,9 @@ pub fn build(
     )
 }
 
-/// Takes the lists of sessions out of the report of the audit and leaves what was lost.
-/// The matrix reads findings only, and the lists would count toward its request.
-#[implements("FR-115-AC-33")]
+/// Takes the lists of sessions out of the report of the audit and leaves what was lost
+/// and which rules judged. The lists would count toward the request of the matrix.
+#[implements("FR-115-AC-33", "FR-115-AC-34")]
 fn shorten_for_matrix(report: &mut serde_json::Value) -> Result<(), String> {
     let Some(report) = report.as_object_mut() else {
         return Ok(());
@@ -161,6 +161,15 @@ fn shorten_for_matrix(report: &mut serde_json::Value) -> Result<(), String> {
             .map_err(|error| format!("auditor.audit monitoringSeries is malformed: {error}"))?,
         None => Vec::new(),
     };
+    let rules: Vec<MonitoringRules> = series
+        .iter()
+        .filter(|series| !series.rules.is_empty())
+        .map(|series| MonitoringRules {
+            obligation: series.obligation.clone(),
+            suite: series.suite.clone(),
+            rules: series.rules.iter().map(|it| it.version.clone()).collect(),
+        })
+        .collect();
     let lost: Vec<MonitoringLost> = series
         .into_iter()
         .filter(|series| !series.lost.is_empty())
@@ -172,6 +181,9 @@ fn shorten_for_matrix(report: &mut serde_json::Value) -> Result<(), String> {
         .collect();
     if !lost.is_empty() {
         report.insert("monitoringLost".to_owned(), serde_json::json!(lost));
+    }
+    if !rules.is_empty() {
+        report.insert("monitoringRules".to_owned(), serde_json::json!(rules));
     }
     Ok(())
 }

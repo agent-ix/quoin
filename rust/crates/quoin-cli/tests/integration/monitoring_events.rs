@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! What the run of a session says about its events, for a result that no command
-//! of the test made.
+//! Session results that no command of the test made.
 
 #![allow(
     clippy::unwrap_used,
@@ -12,23 +11,47 @@
 
 use serde_json::{Value, json};
 
-/// Events that a session with this result can have had. All its subject events were
-/// watched, and all sessions begin with the same event, so that no two of them have a
-/// hole between them.
-pub(crate) fn events_of(result: &Value) -> Value {
-    let (opened, closed) = ("2026-01-01T00:00:00Z", &result["period"]["end"]);
+/// The result as that of a session for `criterion`. All its subject events were watched,
+/// and all sessions begin with the same event, so that no two of them have a hole between
+/// them.
+pub(crate) fn placed(mut result: Value, criterion: &str) -> Value {
+    let (opened, closed) = ("2026-01-01T00:00:00Z", result["period"]["end"].clone());
     let number = |pointer: &str| result.pointer(pointer).unwrap().as_u64().unwrap();
     let (windows, watched) = (number("/windows"), number("/subjects/seen"));
     let lines = windows + number("/events/seen");
     let positions = result["violations"]["positions"].as_array().unwrap().iter();
     let listed = positions.flat_map(|at| [&at["window_sequence"], &at["event_sequence"]]);
     let last = listed.map(|at| at.as_u64().unwrap()).fold(lines, u64::max);
-    let mut track = json!({ "watched": watched, "unclassified": 0 });
+    result["criterion"] = json!(criterion);
+    result["lines"]["count"] = json!(lines);
     if windows > 0 {
-        track["span"] = json!({ "first": 1, "last": last, "opened": opened, "closed": closed });
+        result["span"] = json!({
+            "first_sequence": 1, "last_sequence": last, "opened": opened, "closed": closed,
+        });
     }
+    result["watched"] = json!({ "count": watched, "unclassified": 0 });
     if watched > 0 {
-        track["watched_between"] = json!({ "first": opened, "last": closed });
+        result["watched"]["first"] = json!(opened);
+        result["watched"]["last"] = closed;
     }
-    json!({ "digest": "a".repeat(64), "lines": lines, "track": track })
+    result
+}
+
+/// The result as version 1 of the document says it.
+pub(crate) fn first_version(mut result: Value) -> Value {
+    let members = result.as_object_mut().unwrap();
+    for added in [
+        "criterion",
+        "record",
+        "span",
+        "watched",
+        "faults",
+        "lines",
+        "replaces_rule",
+        "ended",
+    ] {
+        members.remove(added);
+    }
+    result["schema"] = json!("monitoring-session-result/v1");
+    result
 }

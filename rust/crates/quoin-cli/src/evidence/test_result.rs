@@ -139,8 +139,10 @@ pub(super) fn run(arguments: &ArgMatches) -> Result<Response, String> {
     if let Err(error) = publish_output(&output_path, &bytes) {
         return Ok(output_failed(error));
     }
+    let mut diagnostics = held_back(&monitoring, &provenance);
+    diagnostics.extend(rests_on(&monitoring, &statement.predicate.passed_tests));
     Ok(Response {
-        diagnostics: held_back(&monitoring, &provenance),
+        diagnostics,
         ..Response::ok(serde_json::json!({
             "rendered": format!("Exported in-toto Test Result statement to {}", output_path.display())
         }))
@@ -220,6 +222,37 @@ fn held_back(monitoring: &MonitoringReport, provenance: &Provenance) -> Vec<Diag
             })
         })
         .collect()
+}
+
+/// One diagnostic for each suite of sessions that a passed obligation rests on: the
+/// statement does not say which rule judged it, and two suites can have two.
+#[implements("FR-185-AC-19")]
+fn rests_on(monitoring: &MonitoringReport, passed: &[String]) -> Vec<Diagnostic> {
+    let mut diagnostics = Vec::new();
+    for series in passed.iter().flat_map(|id| monitoring.series_of(id)) {
+        let rules = series.rules.iter().map(|rule| {
+            let version = &rule.version;
+            format!(
+                "clause {}, rule {}, request {}",
+                version.clause, version.digest, version.request_digest
+            )
+        });
+        let rules: Vec<String> = rules.collect();
+        diagnostics.push(Diagnostic {
+            code: "monitoring-rule".to_owned(),
+            message: format!(
+                "{} is in passedTests and rests on the monitoring sessions of {}: {}",
+                series.obligation,
+                series.suite,
+                rules.join("; ")
+            ),
+            context: BTreeMap::from([
+                ("obligation".to_owned(), series.obligation.clone()),
+                ("suite".to_owned(), series.suite.clone()),
+            ]),
+        });
+    }
+    diagnostics
 }
 
 fn read_provenance_files(provenance_path: &str, suites_path: &Path) -> Result<Provenance, String> {
