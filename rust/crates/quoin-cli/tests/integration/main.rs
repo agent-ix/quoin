@@ -8,6 +8,8 @@ mod access_modules;
 mod effective_access;
 mod entitlement_snapshots;
 mod field_lineage;
+#[cfg(unix)]
+mod flow_model;
 mod lean_proof_observation;
 #[cfg(unix)]
 mod monitoring_support;
@@ -66,6 +68,12 @@ mod tc_live_help_contracts;
 mod tc_module_command;
 #[cfg(unix)]
 mod tc_monitor_command;
+#[cfg(unix)]
+mod tc_monitor_rule;
+#[cfg(unix)]
+mod tc_monitor_sinks;
+#[cfg(all(unix, feature = "fsl-monitor-integration"))]
+mod tc_monitor_sinks_fsl;
 #[cfg(unix)]
 mod tc_monitoring_states;
 mod tc_nfr044_selftest_offline;

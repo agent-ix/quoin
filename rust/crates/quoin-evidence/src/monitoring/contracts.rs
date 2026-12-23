@@ -1,27 +1,30 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! The two FR-061 schemas, compiled from the crate of the module that owns them.
+//! The schemas of FR-061 and FR-063, compiled from the crate of the module that
+//! owns them.
 
 use std::path::Path;
 
 use agent_ix_monitoring_contracts::{
-    EVENT_SCHEMA_ID, EXTERNAL_SCHEMA_IDS, RESULT_SCHEMA_ID, SCHEMAS,
+    EVENT_SCHEMA_ID, EXTERNAL_SCHEMA_IDS, RESULT_SCHEMA_ID, SCHEMAS, SINK_EVENT_SCHEMA_ID,
 };
 use quoin_jsonschema::SchemaValidator;
 use serde_json::{Value, json};
 
+use super::subject::EventSchema;
 use crate::error::EvidenceError;
 
-/// The compiled schemas of the numbered event and of the session result.
+/// The compiled schemas of the two numbered events and of the session result.
 #[derive(Debug)]
 pub struct Contracts {
-    pub(super) event: SchemaValidator,
+    access_event: SchemaValidator,
+    sink_event: SchemaValidator,
     pub(super) result: SchemaValidator,
 }
 
 impl Contracts {
-    /// Compile both schemas.
+    /// Compile the three schemas.
     ///
     /// # Errors
     ///
@@ -47,9 +50,17 @@ impl Contracts {
                 .map_err(|error| unusable(id, &error.to_string()))
         };
         Ok(Self {
-            event: compile(EVENT_SCHEMA_ID)?,
+            access_event: compile(EVENT_SCHEMA_ID)?,
+            sink_event: compile(SINK_EVENT_SCHEMA_ID)?,
             result: compile(RESULT_SCHEMA_ID)?,
         })
+    }
+
+    pub(super) const fn event(&self, schema: EventSchema) -> &SchemaValidator {
+        match schema {
+            EventSchema::Access => &self.access_event,
+            EventSchema::SinkWrite => &self.sink_event,
+        }
     }
 }
 

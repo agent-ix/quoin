@@ -16,13 +16,13 @@ use std::collections::BTreeSet;
 use agent_ix_monitoring_contracts::{EXAMPLES, Example};
 use ix_trace_rs::trace;
 use quoin_evidence::monitoring::{
-    Counts, End, GapRange, Judgement, LARGEST, LISTED, Limit, LimitNote, Limits, Line, Plan,
-    Reason, Refusal, Session, SessionOutcome, Violation, Window,
+    Counts, End, EventSchema, GapRange, Judgement, LARGEST, LISTED, Limit, LimitNote, Limits, Line,
+    Plan, Reason, Refusal, Session, SessionOutcome, Violation, Window,
 };
 use serde_json::{Value, json};
 
 use crate::monitoring_support::{
-    CONTRACTS, Ran, Stream, example, moment, period, plan, replay, result, run,
+    CONTRACTS, Ran, Stream, assert_expected, example, moment, period, plan, replay, result, run,
 };
 
 fn holds(_: &Window<'_>) -> Judgement {
@@ -45,47 +45,7 @@ fn reasons(ran: &Ran) -> Vec<&'static str> {
 #[test]
 fn tc_1555_010_every_example_stream_gives_what_it_has_to_report() {
     for example in EXAMPLES {
-        let name = example.name;
-        let expected = &example.expected;
-        let found = replay(example).findings;
-        assert_eq!(found.outcome.as_str(), expected.outcome, "{name}");
-        let reasons: BTreeSet<&str> = found.reasons.iter().map(|reason| reason.as_str()).collect();
-        let wanted: BTreeSet<&str> = expected.reasons.iter().copied().collect();
-        assert_eq!(reasons, wanted, "{name}");
-        assert_eq!(found.period, period(expected.period), "{name}");
-        assert_eq!(
-            found.covered_until,
-            moment(expected.covered_until),
-            "{name}"
-        );
-        assert_eq!(found.windows, expected.windows, "{name}");
-        let counts = |counts: Counts| (counts.expected, counts.seen);
-        assert_eq!(
-            counts(found.events),
-            (expected.events.expected, expected.events.seen),
-            "{name}"
-        );
-        assert_eq!(
-            counts(found.subjects),
-            (expected.subjects.expected, expected.subjects.seen),
-            "{name}"
-        );
-        let gaps: Vec<_> = found
-            .gaps
-            .ranges
-            .iter()
-            .map(|gap| (gap.first, gap.last))
-            .collect();
-        assert_eq!(gaps, expected.gaps, "{name}");
-        assert_eq!(found.gaps.count, expected.gaps.len() as u64, "{name}");
-        let violations: Vec<_> = found
-            .violations
-            .positions
-            .iter()
-            .map(|at| (at.window_sequence, at.event_sequence))
-            .collect();
-        assert_eq!(violations, expected.violations, "{name}");
-        assert_eq!(found.limits, [], "{name}");
+        assert_expected(example, &replay(plan(example), example).findings);
     }
 }
 
@@ -451,7 +411,7 @@ fn tc_1555_022_a_session_ends_at_the_limit_of_lines() {
 #[test]
 fn tc_1555_023_a_session_ends_at_the_close_that_reaches_the_period() {
     let example = example("violation-after-period-asked");
-    let ran = replay(example);
+    let ran = replay(plan(example), example);
     assert_eq!(ran.steps[2].end, Some(End::PeriodReached));
     assert_eq!(ran.findings.outcome, SessionOutcome::Pass);
 
@@ -650,9 +610,15 @@ fn tc_1555_026_a_refused_line_is_named_by_its_number_and_a_closed_reason() {
             [&b"\"\xff"[..], access.as_bytes()].concat(),
             Refusal::NotText,
         ),
-        (b"{}".to_vec(), Refusal::AgainstSchema),
-        (with(access, "\"0\"", "\"3\""), Refusal::AgainstSchema),
-        (with(access, "+01:00", ""), Refusal::AgainstSchema),
+        (b"{}".to_vec(), Refusal::AgainstSchema(EventSchema::Access)),
+        (
+            with(access, "\"0\"", "\"3\""),
+            Refusal::AgainstSchema(EventSchema::Access),
+        ),
+        (
+            with(access, "+01:00", ""),
+            Refusal::AgainstSchema(EventSchema::Access),
+        ),
         (with(access, ":41,", ":41.0,"), Refusal::NotWhole),
         (with(access, ":41,", ":4.1e1,"), Refusal::NotWhole),
         (

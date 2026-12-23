@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! One line of a stream, read as an FR-061 numbered event or refused.
+//! One line of a stream, read as a numbered event of the session's record or
+//! refused.
 
 use ix_trace_rs::implements;
 use serde_json::Value;
 
 use super::contracts::Contracts;
 use super::moment::Moment;
+use super::subject::{EventSchema, Record};
 
 /// Why a line is no event of the session. The list is closed and holds nothing
 /// of the line, because a line can hold a person or a record.
@@ -20,8 +22,8 @@ pub enum Refusal {
     /// The line is not exactly one JSON value, repeats a member or holds an
     /// unpaired surrogate.
     Damaged,
-    /// The event schema refuses the value.
-    AgainstSchema,
+    /// The event schema of the session refuses the value.
+    AgainstSchema(EventSchema),
     /// An integer is written with a fraction or an exponent, or as `-0`.
     NotWhole,
     /// A time names no real instant.
@@ -33,12 +35,12 @@ pub enum Refusal {
 impl std::fmt::Display for Refusal {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(match self {
+            Self::AgainstSchema(schema) => return write!(formatter, "the line is no {schema}"),
             Self::TooLong => "the line is over the length limit",
             Self::NotText => "the line is not UTF-8",
             Self::Damaged => {
                 "the line is not one JSON object without a repeated member or an unpaired surrogate"
             }
-            Self::AgainstSchema => "the line is no numbered-monitor-event/v1",
             Self::NotWhole => "an integer is written with a fraction or an exponent, or as -0",
             Self::NoSuchTime => "a time names no real instant",
             Self::OtherSource => "the event names another source",
@@ -46,11 +48,11 @@ impl std::fmt::Display for Refusal {
     }
 }
 
-/// The kind of an observation, which the FR-055 record states as a number.
+/// The kind of an observation, which its record states as a number.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Kind {
-    /// The kind a rule is about.
-    Subject,
+    /// One that the rule is about, by its place in [`Record::counts`].
+    Subject(usize),
     /// Any other observation.
     Other,
     /// The end of a window.
@@ -62,7 +64,8 @@ pub(super) enum Kind {
 pub(super) struct Stated {
     pub(super) opened: Moment,
     pub(super) events: u64,
-    pub(super) subjects: u64,
+    /// The number at each place of [`Record::counts`].
+    pub(super) counts: Vec<u64>,
 }
 
 /// An event that the schema accepts, from the source of the session.
@@ -82,32 +85,37 @@ pub(super) struct Event {
 
 /// Read one line.
 #[implements("FR-280-AC-8")]
-pub(super) fn read(contracts: &Contracts, source: &str, line: &[u8]) -> Result<Event, Refusal> {
+pub(super) fn read(
+    contracts: &Contracts,
+    record: &Record,
+    source: &str,
+    line: &[u8],
+) -> Result<Event, Refusal> {
+    let against_schema = Refusal::AgainstSchema(record.schema());
     let text = std::str::from_utf8(line).map_err(|_| Refusal::NotText)?;
     let strict = quoin_store::parse_strict_json_str(text).map_err(|_| Refusal::Damaged)?;
     // Not `parse_external`, which drops the sign of `-0`: here it is refused.
     let event: Value = serde_json::from_slice(line).map_err(|_| Refusal::Damaged)?;
-    if !contracts.event.is_valid(&event) {
-        return Err(Refusal::AgainstSchema);
+    if !contracts.event(record.schema()).is_valid(&event) {
+        return Err(against_schema);
     }
     let number = whole(&event, "/sequence")?;
     let time = moment(&event, "/time")?;
-    let kind = match event
+    let kind = event
         .pointer("/observation/sample/kind/integer")
         .and_then(Value::as_str)
-    {
-        Some("0") => Kind::Subject,
-        Some("1") => Kind::Other,
-        Some("2") => Kind::Close,
-        _ => return Err(Refusal::AgainstSchema),
-    };
+        .map(|code| record.kind(code))
+        .ok_or(against_schema)?;
     let stated = match kind {
         Kind::Close => Some(Stated {
             opened: moment(&event, "/window/opened")?,
             events: whole(&event, "/window/events")?,
-            subjects: whole(&event, "/window/accesses")?,
+            counts: record
+                .counts()
+                .map(|count| whole(&event, count))
+                .collect::<Result<_, _>>()?,
         }),
-        Kind::Subject | Kind::Other => None,
+        Kind::Subject(_) | Kind::Other => None,
     };
     if event.get("source").and_then(Value::as_str) != Some(source) {
         return Err(Refusal::OtherSource);
@@ -119,10 +127,7 @@ pub(super) fn read(contracts: &Contracts, source: &str, line: &[u8]) -> Result<E
         .and_then(|observation| quoin_store::canonicalize_jcs(observation).ok())
         .ok_or(Refusal::Damaged)?;
     let identity = identity(number, &time, stated.as_ref(), &observation);
-    let observation = event
-        .get("observation")
-        .cloned()
-        .ok_or(Refusal::AgainstSchema)?;
+    let observation = event.get("observation").cloned().ok_or(against_schema)?;
     Ok(Event {
         number,
         time,
@@ -136,7 +141,7 @@ pub(super) fn read(contracts: &Contracts, source: &str, line: &[u8]) -> Result<E
 /// `schema` and `source` are the same in every event read, so they are left out.
 fn identity(number: u64, time: &Moment, stated: Option<&Stated>, observation: &str) -> String {
     let instant = |moment: &Moment| moment.instant().unix_timestamp_nanos();
-    let window = stated.map(|stated| (instant(&stated.opened), stated.events, stated.subjects));
+    let window = stated.map(|stated| (instant(&stated.opened), stated.events, &stated.counts));
     let members = format!("{number} {} {window:?} {observation}", instant(time));
     quoin_store::attachment::sha256_hex(members.as_bytes())
 }
