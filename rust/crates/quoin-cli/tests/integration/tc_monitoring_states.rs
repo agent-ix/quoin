@@ -574,7 +574,7 @@ fn tc_1555_140_the_audit_and_the_matrix_follow_the_state_of_the_sessions() {
             NO_PASS,
         ),
         (
-            "no access observed, beside a test that passes",
+            "nothing observed, beside a test that passes",
             |store| {
                 store
                     .passing_test(2)

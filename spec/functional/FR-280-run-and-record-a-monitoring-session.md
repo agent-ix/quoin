@@ -17,6 +17,10 @@ relationships:
     type: depends_on
   - target: "ix://agent-ix/spec-objects-security/FR-055"
     type: depends_on
+  - target: "ix://agent-ix/spec-objects-security/FR-063"
+    type: depends_on
+  - target: "ix://agent-ix/spec-objects-security/FR-064"
+    type: depends_on
   - target: "ix://agent-ix/filament-spec-language/FR-644"
     type: depends_on
   - target: "ix://agent-ix/filament-spec-language/FR-285"
@@ -42,6 +46,13 @@ which windows are run, what is covered and which outcome applies. Quoin follows
 those rules as written. This requirement states only what FR-061 leaves to the
 tool.
 
+A session reads one of two records. An access session reads the events of FR-061
+about access to records. A sink-write session reads the events of
+[FR-063](ix://agent-ix/spec-objects-security/FR-063) about writes to data sinks,
+under a rule that [FR-281](./FR-281-write-a-monitor-rule-from-a-flow-report.md)
+writes. Everything here holds for both, except where The record of a session says
+otherwise.
+
 ## Inputs
 
 `quoin evidence monitor` takes:
@@ -52,6 +63,7 @@ tool.
 | `--source <name>` | The source, from the configuration of the deployment. An event of another source is refused. |
 | `--request <file>` | The `fsl monitor` request. It names the rule file. |
 | `--discharges <id>` | The criterion the rule checks. Exactly one. |
+| `--record <record>` | What the events state: `access` (default) or `sink-write`. |
 | `--input <file>` | A file of numbered events. Without it, or with `-`, events come from stdin. |
 | `--join` | The stream was already running: the session begins after the next window close received. Not allowed with a file. |
 | `--from <time>`, `--to <time>` | The period asked for. Both or neither; stdin requires both. |
@@ -74,6 +86,11 @@ it. Otherwise the first window opens after `--from`, which is a `stream_cut`.
 - A summary on stdout: the outcome, its reasons, the period, `covered until`,
   and the counts of windows, events, subject events, gaps and violations. With
   `--json`, the two record paths and the document.
+- Beside the result, each kind of subject event of which a window close states
+  another number than was received, although every event of the window was
+  received: the kind, the first such window close with both numbers, and how many
+  windows there are. The document has no member for it. With `--json` it is the
+  member `differing_kinds` beside the document, absent when there is none.
 - One line on stderr for each window with a violation, as soon as the monitor
   reports it: the number of the window close and of the event, and nothing else.
   A violation is then known also when the session is never recorded.
@@ -83,6 +100,34 @@ it. Otherwise the first window opens after `--from`, which is a `stream_cut`.
 
 ## Behavior
 
+### The record of a session
+
+The record says which event schema a session reads, which events the rule is about,
+and where a window close states their number. It is fixed before the first event.
+
+| `--record` | Event | Subject event | Stated number | Window close |
+| --- | --- | --- | --- | --- |
+| `access` | `numbered-monitor-event/v1` | An access, kind 0 | `window.accesses` | Kind 2 |
+| `sink-write` | `numbered-sink-event/v1` | A write of a kind that the clause name of the rule states | The count in `window.writes` for each of these kinds | Kind 0 |
+
+- The two records SHALL differ in this table and in nothing else. The rules for
+  what is received, for windows, gaps, coverage, limits, storing, closing and the
+  state of a suite are one implementation.
+- For `sink-write` the kinds SHALL come from the clause name in the request,
+  through the function of
+  [FR-064](ix://agent-ix/spec-objects-security/FR-064) that reads them. Quoin
+  reads no FSL.
+- For `sink-write` the number of received writes SHALL be compared with the stated
+  number for each kind of the rule by itself. One prompt less and one tool call
+  more than stated is a `window_mismatch`, and the window is not run, although the
+  totals in the document are equal. The counts for the other kinds are not
+  compared.
+- An event of the other record breaks the event schema of the session and is
+  `event_refused`. So a session with the wrong `--record` is `incomplete` and
+  never a `pass` or `nothing_observed`.
+- When the clause of a request names other kinds than the rule file, `fsl` finds
+  no clause of that name. Each window that is run is then a `monitor_failed`.
+
 ### Before the first event
 
 - The command SHALL refuse, before it reads an event or starts the monitor:
@@ -91,6 +136,8 @@ it. Otherwise the first window opens after `--from`, which is a `stream_cut`.
     model file, does not have exactly one clause, or has an `authority` or
     `identity` that the result schema does not accept;
   - a rule file or request that cannot be read;
+  - with `--record sink-write`, a clause whose name does not state the kinds of
+    the rule. The writes that the rule is about would be unknown;
   - an `fsl` that cannot be started, or whose version is not three numbers with
     points between them, as FR-061 requires. `0.4.0-rc.1` is refused;
   - a source name that the event schema does not accept;
@@ -413,12 +460,12 @@ close it, and neither does time.
 | Outcome | Wording |
 | --- | --- |
 | `pass` | `held in every window` |
-| `nothing_observed` | `no access observed` |
+| `nothing_observed` | `nothing observed that the rule is about` |
 | `incomplete` | `incomplete: <reasons>` |
 | `violation` | `violation, open` or `violation, closed by <signer> on <date>` |
 
-- An access is the only subject event that `numbered-monitor-event/v1` can
-  carry, so the wording says "access" for every rule.
+- The wording is the same for both records. The document does not name its record,
+  so the audit cannot choose words by it.
 - When a suite of sessions keeps the criterion from being healthy and the
   criterion is bound by any suite, the first of these that applies over all its
   suites of sessions and all its bindings to one SHALL decide its finding, before
@@ -473,7 +520,15 @@ close it, and neither does time.
   another requirement states and the first criterion has no binding to the suite,
   or another session in the suite still names it. The document does not name the
   criterion. The history of the repository shows the change.
-- The losses that FR-061 lists.
+- The losses that FR-061 lists, and for writes to data sinks those that FR-063
+  lists.
+- A criterion that is not the one the rule checks. Quoin refuses a criterion that
+  no requirement states. It cannot tell whether the named one fits the rule: that
+  is the statement of the person who starts the session.
+- A rule file that is older than the model it was written from. The person finds
+  it with `quoin evidence monitor-rule --check` (FR-281).
+- A rule about several kinds of sink of which only one was seen. The session can
+  pass.
 
 ### Older versions of Quoin
 
@@ -495,7 +550,7 @@ so:
 | ID | Constraint | Type | Validation |
 |----|------------|------|------------|
 | FR-280-CON-1 | The session rules are pure: they take lines, verdicts and the time of the end as inputs, and start no process, read no clock and touch no file. | Architecture | Inspection |
-| FR-280-CON-2 | Quoin holds no copy of the FR-061 schemas or example streams in its own repository. | Architecture | Inspection |
+| FR-280-CON-2 | Quoin holds no copy of the FR-061 and FR-063 schemas, example streams or sink kinds in its own repository. | Architecture | Inspection |
 
 ## Acceptance Criteria
 
@@ -506,7 +561,7 @@ so:
 | FR-280-AC-3 | For every window in those streams that is run, `fsl monitor` gives the recorded verdict at the recorded event. | Integration |
 | FR-280-AC-4 | A session without events, one with a sequence gap, one whose stream is cut, one with an undecided window and one whose monitor is killed are each recorded as `incomplete` with the FR-061 reason, exit 1, and bind nothing. For a session without an event that reason is `no_window` alone, also when a period was asked for. An event with second 60 or with the integer `-0` gives `event_refused`. | Test |
 | FR-280-AC-5 | A violation in the first of three windows gives the outcome `violation`, a `fail` entry with the criterion's trace id and exit 1, although the later windows hold. The stderr line with its window and event number is there before the second window closes. A gap beside it adds `sequence_gap` and does not change the outcome. | Test |
-| FR-280-AC-6 | A session whose closes confirm zero accesses is `nothing_observed`, exits 1 and binds nothing. The text says `no access observed` and nowhere `held in every window`. | Test |
+| FR-280-AC-6 | A session whose closes confirm zero accesses is `nothing_observed`, exits 1 and binds nothing. The text says `nothing observed that the rule is about` and nowhere `held in every window`. | Test |
 | FR-280-AC-7 | Changing the rule file, or the request, during a session gives `incomplete` with `rule_changed`. The verdict of the run after which the change is seen is not used, also when it was a violation, and no later run starts. A change after the last run is found too. | Test |
 | FR-280-AC-8 | After sessions that include a refused line, a line over the limit, a failed monitor, a violation and a refused write, neither the actor and item ids of the events nor any other observation text is in a file of the store, in the printed document, in the rest of stdout or in stderr, and no other file was written. The error of the audit for a stored document with a changed text member does not hold that text. | Test |
 | FR-280-AC-9 | A window close whose `time` is before its `opened` gives `window_mismatch` and a window that is not covered. The rule is still run on the window when the FR-061 run conditions hold, and a violation there is a `violation`. `period.end` is not before `period.start`. | Test |
@@ -532,13 +587,24 @@ so:
 | FR-280-AC-29 | A criterion that is bound to a suite whose sessions name only another criterion is not `healthy`, although every session of the suite passed. The audit gives `stale-evidence` with `cause` `missing-run`, and the finding names the suite, its newest session and the criterion that the sessions name. The matrix shows `stale`, and the in-toto export has the criterion in `failedTests`. This holds beside another suite that passes for the criterion, and after a person removed the session files about one of two criteria of a suite and left its binding. Without that binding, and for the criterion that the sessions name, nothing changes. A binding that a session made gives the same finding after the removal of all session files of its suite, also beside a later ordinary run of that suite that passes for the criterion; recording that run leaves the binding in place. | Test |
 | FR-280-AC-30 | A session that names a criterion which no requirement states stops the audit and the matrix, also when it is a `pass`, and the message names the suite, the timestamp and the id. | Test |
 | FR-280-AC-31 | A criterion that only a suite of sessions with a `pass` is bound to has the check `mocked-confirmation` under `unevaluated`, and is not `healthy`, until `quoin evidence inspect-mocks` has a record of the suite. The record names no test, also when a source file uses a stand-in. A later `pass` of the suite leaves the criterion `healthy` without a new inspection. With a test of another suite of the criterion that was not inspected, the check is unevaluated for that suite alone, and the criterion is not `healthy`. | Test |
+| FR-280-AC-32 | With `--record sink-write`, for every example stream of sink events, with the recorded verdict of each window as input, the outcome, reasons, gaps, violations, counts, `covered_until`, the windows run, the exit code, the entry and the binding are the expected ones. A stream with writes only of kinds that the rule is not about gives `nothing_observed`, exit 1 and no binding. | Test |
+| FR-280-AC-33 | For every window in those streams that is run, `fsl monitor` gives the recorded verdict at the recorded event, and the command with that `fsl` comes to the expected outcome. | Integration |
+| FR-280-AC-34 | A window close that states a prompt as a tool call, with equal totals, gives `incomplete` with `window_mismatch`; the window is not run, `subjects` has `expected` equal to `seen`, and the output names both kinds with the window close and their numbers, as text and with `--json`. One write too many or too few of one kind of the rule names that kind. A wrong count of a kind that the rule is not about gives the result of the correct stream and names nothing. | Test |
+| FR-280-AC-35 | A stream of accesses with `--record sink-write`, and a stream of sink writes with `--record access` or without the argument, give `incomplete` with every event refused, run no window and bind nothing. | Test |
+| FR-280-AC-36 | With `--record sink-write`, a clause name without `_kinds_`, with nothing after it, or with `0`, `9`, `65`, `55` or `56x` after it is refused before the first event, and the store is unchanged. | Test |
+| FR-280-AC-37 | For the same sink events and period, the document from stdin and from a file is the same, for a `pass` and for a `violation`. A `--discharges` id that no requirement states is refused before a sink event is read. | Test |
+| FR-280-AC-38 | After a sink-write session with a violation, `quoin evidence audit --json` lists it as open under the criterion of `--discharges`, with the name of the declared rule in `rule.identity`, and the matrix does not show the criterion as passed. | Test |
+| FR-280-AC-39 | `--record access` gives the same document as a command without `--record`, for a complete stream and for a violation. | Test |
+| FR-280-AC-40 | With `fsl monitor`, a request whose clause names other kinds than its rule file gives `incomplete` with `monitor_failed`, for a stream that breaks the rule and for one that does not. | Integration |
 
 ## Dependencies
 
 - **Upstream**: spec-objects-security
   [FR-061](ix://agent-ix/spec-objects-security/FR-061) owns the event, the result
   and their rules, and [FR-055](ix://agent-ix/spec-objects-security/FR-055) the
-  log of a window; FSL [FR-644](ix://agent-ix/filament-spec-language/FR-644) and
+  log of a window, [FR-063](ix://agent-ix/spec-objects-security/FR-063) the sink
+  event and [FR-064](ix://agent-ix/spec-objects-security/FR-064) the kinds in a
+  clause name; FSL [FR-644](ix://agent-ix/filament-spec-language/FR-644) and
   [FR-285](ix://agent-ix/filament-spec-language/FR-285) own the monitor request,
   summary and exit status; [FR-277](./FR-277-fsl-monitor-run-evidence.md) the
   summary checks; [FR-030](./FR-030-evidence-store.md) the store;
@@ -546,3 +612,5 @@ so:
   [FR-036](./FR-036-architecture-conformance.md) the executables that Quoin
   starts;
   [FR-116](./FR-116-owner-qualified-quire-evidence.md) the signed attestation.
+- **Related**: [FR-281](./FR-281-write-a-monitor-rule-from-a-flow-report.md) writes
+  the rule of a sink-write session.

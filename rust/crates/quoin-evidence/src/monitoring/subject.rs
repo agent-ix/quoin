@@ -1,0 +1,117 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Agent-IX
+
+//! What the events of a session state (FR-280, The record of a session): the
+//! event schema, the events the rule is about, and where a close counts them.
+
+use agent_ix_flow_monitor::{KINDS, kinds};
+use ix_trace_rs::implements;
+
+use super::event::Kind;
+
+/// The schema of the events that a session reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EventSchema {
+    /// `numbered-monitor-event/v1`: accesses and their audits.
+    Access,
+    /// `numbered-sink-event/v1`: writes to data sinks.
+    SinkWrite,
+}
+
+impl std::fmt::Display for EventSchema {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::Access => "numbered-monitor-event/v1",
+            Self::SinkWrite => "numbered-sink-event/v1",
+        })
+    }
+}
+
+/// A kind of event of which a window close states the number.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Counted {
+    /// The kind as an event states it.
+    code: String,
+    name: &'static str,
+    /// The JSON pointer of its number in a window close.
+    count: String,
+    /// Whether the rule is about it.
+    is_subject: bool,
+}
+
+/// The one record that a session reads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Record {
+    schema: EventSchema,
+    /// The code of a window close.
+    close: &'static str,
+    counted: Vec<Counted>,
+}
+
+impl Record {
+    /// Accesses. A rule about them is about every access.
+    #[must_use]
+    pub fn access() -> Self {
+        Self {
+            schema: EventSchema::Access,
+            close: "2",
+            counted: vec![Counted {
+                code: "0".to_owned(),
+                name: "access",
+                count: "/window/accesses".to_owned(),
+                is_subject: true,
+            }],
+        }
+    }
+
+    /// Writes to data sinks, for a rule about the kinds of sink that the name of
+    /// its clause states. `None` when the name states none.
+    #[implements("FR-280-AC-36")]
+    #[must_use]
+    pub fn sink_write(clause: &str) -> Option<Self> {
+        let of_rule = kinds(clause)?;
+        Some(Self {
+            schema: EventSchema::SinkWrite,
+            close: "0",
+            counted: (1_u8..)
+                .zip(KINDS)
+                .map(|(code, name)| Counted {
+                    code: code.to_string(),
+                    name,
+                    count: format!("/window/writes/{name}"),
+                    is_subject: of_rule.contains(&code),
+                })
+                .collect(),
+        })
+    }
+
+    pub(super) const fn schema(&self) -> EventSchema {
+        self.schema
+    }
+
+    /// The kind with this code. The event schema refuses a code that no kind has.
+    pub(super) fn kind(&self, code: &str) -> Kind {
+        if code == self.close {
+            return Kind::Close;
+        }
+        self.counted
+            .iter()
+            .position(|counted| counted.is_subject && counted.code == code)
+            .map_or(Kind::Other, Kind::Subject)
+    }
+
+    /// Where a window close states each of its numbers.
+    pub(super) fn counts(&self) -> impl Iterator<Item = &str> {
+        self.counted.iter().map(|counted| counted.count.as_str())
+    }
+
+    /// The kinds that the rule is about: the place of each in [`Self::counts`],
+    /// and its name.
+    pub(super) fn subjects(&self) -> impl Iterator<Item = (usize, &'static str)> {
+        self.counted
+            .iter()
+            .enumerate()
+            .filter(|(_, counted)| counted.is_subject)
+            .map(|(index, counted)| (index, counted.name))
+    }
+}

@@ -14,13 +14,15 @@
     reason = "integration-test bodies: a panic here is a failing test, which is the intended signal"
 )]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
 
-use agent_ix_monitoring_contracts::{ENDED, EXAMPLES, Example, RESULTS_VALID, Verdict};
+use agent_ix_monitoring_contracts::{
+    ENDED, EXAMPLES, Example, RESULTS_VALID, SINK_EXAMPLES, SinkExample, Verdict,
+};
 use quoin_evidence::monitoring::{
-    Contracts, Findings, Judgement, Limits, Line, Moment, Period, Plan, Rule, Session,
-    SessionIdentity, SessionResult, Step, Window, read_result,
+    Contracts, Counts, Findings, Judgement, Limits, Line, Moment, Period, Plan, Record, Rule,
+    Session, SessionIdentity, SessionResult, Step, Window, read_result,
 };
 use serde_json::{Value, json};
 
@@ -45,12 +47,30 @@ pub(crate) fn example(name: &str) -> &'static Example {
         .unwrap_or_else(|| panic!("no example {name}"))
 }
 
+pub(crate) fn sink_example(name: &str) -> &'static SinkExample {
+    SINK_EXAMPLES
+        .iter()
+        .find(|sink| sink.example.name == name)
+        .unwrap_or_else(|| panic!("no example {name}"))
+}
+
 pub(crate) fn plan(example: &Example) -> Plan {
     Plan {
+        record: Record::access(),
         source: example.source.to_owned(),
         asked: example.asked.map(period),
         join: false,
         limits: Limits::default(),
+    }
+}
+
+/// The plan of a session over sink writes, under the clause of the example's rule.
+pub(crate) fn sink_plan(sink: &SinkExample) -> Plan {
+    let request: Value = serde_json::from_str(sink.request).expect("a request");
+    let clause = request["request"]["clauses"][0]["name"].as_str();
+    Plan {
+        record: Record::sink_write(clause.expect("a clause")).expect("kinds"),
+        ..plan(&sink.example)
     }
 }
 
@@ -84,13 +104,13 @@ pub(crate) fn run(plan: Plan, text: &str, judge: &mut dyn FnMut(&Window<'_>) -> 
 
 /// A session over an example with its recorded verdicts. A window without one
 /// fails the test, and so does a verdict that no window asked for.
-pub(crate) fn replay(example: &Example) -> Ran {
+pub(crate) fn replay(plan: Plan, example: &Example) -> Ran {
     let mut recorded: BTreeMap<u64, Verdict> = example
         .verdicts
         .iter()
         .map(|entry| (entry.window_sequence, entry.verdict))
         .collect();
-    let ran = run(plan(example), example.stream, &mut |window| {
+    let ran = run(plan, example.stream, &mut |window| {
         let verdict = recorded
             .remove(&window.sequence())
             .unwrap_or_else(|| panic!("{}: no verdict on {}", example.name, window.sequence()));
@@ -102,6 +122,50 @@ pub(crate) fn replay(example: &Example) -> Ran {
         example.name
     );
     ran
+}
+
+/// Hold findings against what an example has to report.
+pub(crate) fn assert_expected(example: &Example, found: &Findings) {
+    let name = example.name;
+    let expected = &example.expected;
+    assert_eq!(found.outcome.as_str(), expected.outcome, "{name}");
+    let reasons: BTreeSet<&str> = found.reasons.iter().map(|reason| reason.as_str()).collect();
+    let wanted: BTreeSet<&str> = expected.reasons.iter().copied().collect();
+    assert_eq!(reasons, wanted, "{name}");
+    assert_eq!(found.period, period(expected.period), "{name}");
+    assert_eq!(
+        found.covered_until,
+        moment(expected.covered_until),
+        "{name}"
+    );
+    assert_eq!(found.windows, expected.windows, "{name}");
+    let counts = |counts: Counts| (counts.expected, counts.seen);
+    assert_eq!(
+        counts(found.events),
+        (expected.events.expected, expected.events.seen),
+        "{name}"
+    );
+    assert_eq!(
+        counts(found.subjects),
+        (expected.subjects.expected, expected.subjects.seen),
+        "{name}"
+    );
+    let gaps: Vec<_> = found
+        .gaps
+        .ranges
+        .iter()
+        .map(|gap| (gap.first, gap.last))
+        .collect();
+    assert_eq!(gaps, expected.gaps, "{name}");
+    assert_eq!(found.gaps.count, expected.gaps.len() as u64, "{name}");
+    let violations: Vec<_> = found
+        .violations
+        .positions
+        .iter()
+        .map(|at| (at.window_sequence, at.event_sequence))
+        .collect();
+    assert_eq!(violations, expected.violations, "{name}");
+    assert_eq!(found.limits, [], "{name}");
 }
 
 /// A recorded verdict as the monitor states it: with a stamp in the window's log.

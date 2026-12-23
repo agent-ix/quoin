@@ -18,6 +18,7 @@ mod report;
 mod session;
 mod state;
 mod stored;
+mod subject;
 
 pub(crate) use closing::STORE;
 pub use closing::{ClosedBy, Closing, Introduced, Listed, listed_sessions};
@@ -33,7 +34,8 @@ pub use report::{
     ViolationStanding, coverage_words, judge_sessions, outcome_words,
 };
 pub use session::{
-    End, Findings, Judgement, Limit, LimitNote, Limits, Line, Plan, Refused, Session, Step, Window,
+    DifferingKind, End, Findings, Judgement, Limit, LimitNote, Limits, Line, Plan, Refused,
+    Session, Step, Window,
 };
 pub use state::{Fault, Standing, SuiteState, collectable, suite_state};
 pub use stored::{
@@ -41,6 +43,7 @@ pub use stored::{
     is_bound_by_session, is_session_run, session_run, session_symbol, session_tool,
 };
 pub(crate) use stored::{differing_member, document_says_violation, entry_says_violation};
+pub use subject::{EventSchema, Record};
 
 use serde::{Deserialize, Serialize};
 

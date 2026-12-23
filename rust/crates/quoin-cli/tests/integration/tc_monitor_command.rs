@@ -16,7 +16,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::time::{Duration, Instant};
 
-use agent_ix_monitoring_contracts::{EXAMPLES, REQUEST, RULE};
+use agent_ix_monitoring_contracts::{EXAMPLES, Example, REQUEST, RULE};
 use ix_trace_rs::trace;
 use quoin_evidence::monitoring::Moment;
 use rustix::process::Signal;
@@ -45,11 +45,77 @@ fn moment(value: &Value) -> Moment {
     Moment::parse(value.as_str().expect("a time")).expect("a real time")
 }
 
+/// Hold a session and the store against what an example has to report.
+pub(crate) fn assert_recorded(site: &Site, example: &Example, session: &Session) {
+    let name = example.name;
+    let expected = example.expected;
+    let (outcome, reasons) = session.found();
+    assert_eq!(outcome, expected.outcome, "{name}");
+    let reasons: BTreeSet<&str> = reasons.iter().map(String::as_str).collect();
+    let stated: BTreeSet<&str> = expected.reasons.iter().copied().collect();
+    assert_eq!(reasons, stated, "{name}");
+
+    let document = session.document();
+    assert_eq!(document["windows"], expected.windows, "{name}");
+    for (member, counts) in [("events", expected.events), ("subjects", expected.subjects)] {
+        let counts = json!({ "expected": counts.expected, "seen": counts.seen });
+        assert_eq!(document[member], counts, "{name} {member}");
+    }
+    let gaps: Vec<Value> = expected
+        .gaps
+        .iter()
+        .map(|(first, last)| json!({ "first": first, "last": last }))
+        .collect();
+    assert_eq!(document["gaps"]["ranges"], json!(gaps), "{name}");
+    let positions: Vec<Value> = expected
+        .violations
+        .iter()
+        .map(|(window, event)| json!({ "window_sequence": window, "event_sequence": event }))
+        .collect();
+    assert_eq!(
+        document["violations"]["positions"],
+        json!(positions),
+        "{name}"
+    );
+    // Without a window close and a period asked for, the clock says when.
+    if example.asked.is_some() || !stated.contains("no_window") {
+        for (found, stated) in [
+            (&document["period"]["start"], expected.period.0),
+            (&document["period"]["end"], expected.period.1),
+            (&document["covered_until"], expected.covered_until),
+        ] {
+            assert_eq!(moment(found), Moment::parse(stated).unwrap(), "{name}");
+        }
+    }
+
+    let said: Vec<String> = expected
+        .violations
+        .iter()
+        .map(|(window, event)| format!("violation: window close {window}, event {event}"))
+        .collect();
+    assert_eq!(violations(session), said, "{name}");
+    let is_pass = expected.outcome == "pass";
+    assert_eq!(session.status, Some(i32::from(!is_pass)), "{name}");
+    assert_eq!(
+        site.evidence().join("bindings.json").exists(),
+        is_pass,
+        "{name}"
+    );
+    let entry = &session.run()["entries"][0];
+    let recorded = match expected.outcome {
+        "pass" => "pass",
+        "violation" => "fail",
+        _ => "skip",
+    };
+    assert_eq!(entry["outcome"], recorded, "{name}");
+    assert_eq!(entry["traceIds"], json!([CRITERION]), "{name}");
+    assert_eq!(session.run()["tool"], "fsl monitor 0.3.1", "{name}");
+}
+
 #[trace("FR-280-AC-2", "FR-280-AC-4", "FR-280-AC-5", "FR-280-AC-9")]
 #[test]
 fn tc_1555_120_every_example_stream_is_recorded_as_it_has_to_be() {
     for example in EXAMPLES {
-        let name = example.name;
         let site = Site::new();
         site.tell(&steps(example));
         let mut extra = vec![("--source", example.source)];
@@ -57,69 +123,8 @@ fn tc_1555_120_every_example_stream_is_recorded_as_it_has_to_be() {
             extra.extend([("--from", from), ("--to", to)]);
         }
         let session = site.session(example.stream, &extra);
-        let expected = example.expected;
-        let (outcome, reasons) = session.found();
-        assert_eq!(outcome, expected.outcome, "{name}");
-        let reasons: BTreeSet<&str> = reasons.iter().map(String::as_str).collect();
-        let stated: BTreeSet<&str> = expected.reasons.iter().copied().collect();
-        assert_eq!(reasons, stated, "{name}");
-        assert_eq!(site.calls(), example.verdicts.len(), "{name}");
-
-        let document = session.document();
-        assert_eq!(document["windows"], expected.windows, "{name}");
-        for (member, counts) in [("events", expected.events), ("subjects", expected.subjects)] {
-            let counts = json!({ "expected": counts.expected, "seen": counts.seen });
-            assert_eq!(document[member], counts, "{name} {member}");
-        }
-        let gaps: Vec<Value> = expected
-            .gaps
-            .iter()
-            .map(|(first, last)| json!({ "first": first, "last": last }))
-            .collect();
-        assert_eq!(document["gaps"]["ranges"], json!(gaps), "{name}");
-        let positions: Vec<Value> = expected
-            .violations
-            .iter()
-            .map(|(window, event)| json!({ "window_sequence": window, "event_sequence": event }))
-            .collect();
-        assert_eq!(
-            document["violations"]["positions"],
-            json!(positions),
-            "{name}"
-        );
-        // Without a window close and a period asked for, the clock says when.
-        if example.asked.is_some() || !stated.contains("no_window") {
-            for (found, stated) in [
-                (&document["period"]["start"], expected.period.0),
-                (&document["period"]["end"], expected.period.1),
-                (&document["covered_until"], expected.covered_until),
-            ] {
-                assert_eq!(moment(found), Moment::parse(stated).unwrap(), "{name}");
-            }
-        }
-
-        let said: Vec<String> = expected
-            .violations
-            .iter()
-            .map(|(window, event)| format!("violation: window close {window}, event {event}"))
-            .collect();
-        assert_eq!(violations(&session), said, "{name}");
-        let is_pass = expected.outcome == "pass";
-        assert_eq!(session.status, Some(i32::from(!is_pass)), "{name}");
-        assert_eq!(
-            site.evidence().join("bindings.json").exists(),
-            is_pass,
-            "{name}"
-        );
-        let entry = &session.run()["entries"][0];
-        let recorded = match expected.outcome {
-            "pass" => "pass",
-            "violation" => "fail",
-            _ => "skip",
-        };
-        assert_eq!(entry["outcome"], recorded, "{name}");
-        assert_eq!(entry["traceIds"], json!([CRITERION]), "{name}");
-        assert_eq!(session.run()["tool"], "fsl monitor 0.3.1", "{name}");
+        assert_recorded(&site, example, &session);
+        assert_eq!(site.calls(), example.verdicts.len(), "{}", example.name);
     }
 }
 
@@ -221,13 +226,13 @@ fn tc_1555_123_a_violation_is_said_at_once_and_decides_the_session() {
 
 #[trace("FR-280-AC-6")]
 #[test]
-fn tc_1555_124_a_confirmed_silence_is_shown_as_no_access_observed() {
+fn tc_1555_124_a_confirmed_silence_is_shown_as_nothing_observed() {
     let example = example("confirmed-empty");
     let site = Site::new();
     site.tell(&steps(example));
     let session = site.session(example.stream, &[]);
     session.assert_found("nothing_observed", &["no_subject_event"]);
-    let outcome = "outcome: no access observed\n";
+    let outcome = "outcome: nothing observed that the rule is about\n";
     assert!(session.stdout.contains(outcome), "{}", session.stdout);
     assert!(!session.stdout.contains("held in every window"));
     assert!(session.stdout.contains("covered until "));
@@ -462,7 +467,7 @@ fn tc_1555_131_the_first_signal_waits_for_the_windows_received_and_the_second_do
 
 /// A refusal says why, runs the monitor on nothing and leaves the store alone.
 #[track_caller]
-fn assert_refused(site: &Site, extra: &[(&str, &str)], reason: &str) {
+pub(crate) fn assert_refused(site: &Site, extra: &[(&str, &str)], reason: &str) {
     let store = || -> Vec<_> {
         files(&site.evidence())
             .into_iter()

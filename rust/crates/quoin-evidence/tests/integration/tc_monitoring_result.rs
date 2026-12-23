@@ -16,7 +16,7 @@ use ix_trace_rs::trace;
 use quoin_evidence::monitoring::{ResultRefusal, read_result};
 use serde_json::{Value, json};
 
-use crate::monitoring_support::{CONTRACTS, replay, result};
+use crate::monitoring_support::{CONTRACTS, plan, replay, result};
 
 fn valid(name: &str) -> &'static str {
     RESULTS_VALID
@@ -30,7 +30,7 @@ fn valid(name: &str) -> &'static str {
 #[test]
 fn tc_1555_030_the_document_of_every_example_reads_back_as_it_was_written() {
     for example in EXAMPLES {
-        let document = result(replay(example).findings);
+        let document = result(replay(plan(example), example).findings);
         let bytes = document.bytes().unwrap();
         assert_eq!(
             read_result(&CONTRACTS, &bytes),

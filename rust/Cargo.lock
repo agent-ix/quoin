@@ -17,9 +17,20 @@ dependencies = [
 ]
 
 [[package]]
-name = "agent-ix-monitoring-contracts"
+name = "agent-ix-flow-monitor"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/spec-objects-security?tag=v0.30.0#b0c74eb53c4628d15cfa17185f3ba95544f576c3"
+source = "git+https://github.com/agent-ix/spec-objects-security?rev=50b44bcee41899e392887e41a1397f7f6938f988#50b44bcee41899e392887e41a1397f7f6938f988"
+dependencies = [
+ "ix-trace-rs",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.20",
+]
+
+[[package]]
+name = "agent-ix-monitoring-contracts"
+version = "0.2.0"
+source = "git+https://github.com/agent-ix/spec-objects-security?rev=50b44bcee41899e392887e41a1397f7f6938f988#50b44bcee41899e392887e41a1397f7f6938f988"
 
 [[package]]
 name = "agent-ix-semantic-schema"
@@ -3842,6 +3853,7 @@ dependencies = [
 name = "quoin-cli"
 version = "0.53.0"
 dependencies = [
+ "agent-ix-flow-monitor",
  "agent-ix-monitoring-contracts",
  "base64 0.22.1",
  "clap",
@@ -4012,6 +4024,7 @@ dependencies = [
 name = "quoin-evidence"
 version = "0.53.0"
 dependencies = [
+ "agent-ix-flow-monitor",
  "agent-ix-monitoring-contracts",
  "agent-ix-semantic-schema 0.3.1",
  "base64 0.22.1",

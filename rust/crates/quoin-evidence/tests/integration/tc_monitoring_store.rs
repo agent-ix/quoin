@@ -393,7 +393,7 @@ fn tc_1555_055_the_report_shows_the_newest_sessions_in_words() {
             (WARD, "pass", (1, 2), 2),
             (WARD, "nothing-observed", (2, 3), 3)
         ]),
-        [at(3) + "no access observed, covered until 2026-03-03T00:00:00Z"]
+        [at(3) + "nothing observed that the rule is about, covered until 2026-03-03T00:00:00Z"]
     );
     assert_eq!(
         lines(&[(WARD, "pass", (1, 5), 5), (WARD, "incomplete", (3, 3), 6)]),

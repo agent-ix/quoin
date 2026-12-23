@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! The FR-061 rules over a stream, one line at a time.
+//! The FR-061 rules over a stream, one line at a time, for every [`Record`].
 //!
 //! Memory is bounded by [`Limits`]: of the events themselves only the newest
 //! `window_events` are kept, and of every event a number and a digest.
@@ -9,12 +9,14 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use ix_trace_rs::implements;
+use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::contracts::Contracts;
 use super::document::{Counts, GapRange, Gaps, Violation, Violations};
 use super::event::{self, Event, Kind, Refusal, Stated};
 use super::moment::{Moment, Period};
+use super::subject::Record;
 use super::{LARGEST, LISTED, Reason, SessionOutcome};
 
 /// The limits of FR-280 that the session itself applies.
@@ -67,9 +69,28 @@ pub struct LimitNote {
     pub first: u64,
 }
 
+/// A kind of subject event of which a window close states another number than was
+/// received, although every event of the window was received. The result document
+/// has no member for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct DifferingKind {
+    /// The name of the kind, from a closed list.
+    pub kind: &'static str,
+    /// The number of the first such window close.
+    pub window_sequence: u64,
+    /// The number it states.
+    pub stated: u64,
+    /// The number received.
+    pub received: u64,
+    /// How many windows there are.
+    pub windows: u64,
+}
+
 /// What a session is to read and to cover.
 #[derive(Debug, Clone)]
 pub struct Plan {
+    /// What the events state, and which of them the rule is about.
+    pub record: Record,
     /// The one source whose events are read.
     pub source: String,
     /// The period asked for.
@@ -195,6 +216,8 @@ pub struct Findings {
     pub violations: Violations,
     /// The limits that were reached.
     pub limits: Vec<LimitNote>,
+    /// The kinds that a window close counts otherwise, in the order of the record.
+    pub differing: Vec<DifferingKind>,
 }
 
 /// The close of a window that has been received.
@@ -224,6 +247,8 @@ pub struct Session<'c> {
     rule_changed: bool,
     reasons: BTreeSet<Reason>,
     limits: BTreeMap<Limit, LimitNote>,
+    /// By the place of the kind in the record.
+    differing: BTreeMap<usize, DifferingKind>,
     /// Every event received, by number, with its identity.
     received: Vec<(u64, String)>,
     /// The time of the last event received, and whether it is a window close.
@@ -262,6 +287,7 @@ impl<'c> Session<'c> {
             rule_changed: false,
             reasons: BTreeSet::new(),
             limits: BTreeMap::new(),
+            differing: BTreeMap::new(),
             received: Vec::new(),
             last: None,
             open: Vec::new(),
@@ -301,7 +327,7 @@ impl<'c> Session<'c> {
         self.lines += 1;
         let read = match line {
             Line::Bytes(bytes) if bytes.len() <= self.plan.limits.line_bytes => {
-                event::read(self.contracts, &self.plan.source, bytes)
+                event::read(self.contracts, &self.plan.record, &self.plan.source, bytes)
             }
             Line::Bytes(_) | Line::TooLong => Err(Refusal::TooLong),
         };
@@ -343,7 +369,13 @@ impl<'c> Session<'c> {
     /// End the session at `ended`, which is reported only when the events and
     /// the period asked for give no time.
     #[must_use]
-    #[implements("FR-280-AC-2", "FR-280-AC-4", "FR-280-AC-6", "FR-280-AC-9")]
+    #[implements(
+        "FR-280-AC-2",
+        "FR-280-AC-4",
+        "FR-280-AC-6",
+        "FR-280-AC-9",
+        "FR-280-AC-32"
+    )]
     pub fn finish(mut self, ended: &Moment) -> Findings {
         if self.previous.is_none() {
             self.reasons.insert(Reason::NoWindow);
@@ -389,6 +421,7 @@ impl<'c> Session<'c> {
             gaps: self.gaps,
             violations: self.violations,
             limits: self.limits.into_values().collect(),
+            differing: self.differing.into_values().collect(),
         }
     }
 
@@ -479,7 +512,7 @@ impl<'c> Session<'c> {
     }
 
     /// Judge the window that a close ends.
-    #[implements("FR-280-AC-5", "FR-280-AC-9")]
+    #[implements("FR-280-AC-5", "FR-280-AC-9", "FR-280-AC-34")]
     fn close(
         &mut self,
         number: u64,
@@ -512,13 +545,36 @@ impl<'c> Session<'c> {
         if let Some(start) = start {
             let outside = self.open.partition_point(|(number, _)| *number < start);
             let (earlier, range) = self.open.split_at_checked(outside).unwrap_or_default();
-            let subjects = range.iter().filter(|(_, kind)| *kind == Kind::Subject);
             let seen = Counts::length(range.len());
-            let subjects = Counts::length(subjects.count());
             self.events.add(stated.events, seen);
-            self.subjects.add(stated.subjects, subjects);
             let whole = seen == stated.events;
-            let agrees = subjects == stated.subjects;
+            // Each kind by itself: the totals can be equal when two kinds differ.
+            let mut agrees = true;
+            for (index, name) in self.plan.record.subjects() {
+                let of_kind = range
+                    .iter()
+                    .filter(|(_, kind)| *kind == Kind::Subject(index));
+                let received = Counts::length(of_kind.count());
+                let stated = stated.counts.get(index).copied().unwrap_or_default();
+                self.subjects.add(stated, received);
+                if stated == received {
+                    continue;
+                }
+                agrees = false;
+                // With an event missing, the numbers differ for that reason.
+                if whole {
+                    self.differing
+                        .entry(index)
+                        .and_modify(|differing| differing.windows += 1)
+                        .or_insert(DifferingKind {
+                            kind: name,
+                            window_sequence: number,
+                            stated,
+                            received,
+                            windows: 1,
+                        });
+                }
+            }
             let began_earlier = earlier
                 .last()
                 .is_some_and(|(number, _)| number + 1 == start);

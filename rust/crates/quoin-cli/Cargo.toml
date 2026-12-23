@@ -43,6 +43,8 @@ quoin-modules = { workspace = true }
 quoin-assurance = { workspace = true }
 quoin-auditor = { workspace = true }
 quoin-evidence = { workspace = true }
+# The rules that `quoin evidence monitor-rule` writes (FR-281).
+agent-ix-flow-monitor = { workspace = true }
 quoin-config = { workspace = true }
 quoin-delivery = { workspace = true }
 quoin-graph-analysis = { workspace = true }

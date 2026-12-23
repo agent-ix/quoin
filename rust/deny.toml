@@ -394,7 +394,7 @@ allow-git = [
     # Compile-checked trace binders: a dev-dependency for `#[trace]` tests, and a
     # normal dependency of the crates that carry `#[implements]` on production items.
     "https://github.com/agent-ix/ix-trace-rs",
-    # The schemas of a monitoring session (FR-280).
+    # The schemas of a monitoring session (FR-280) and the rules over sink writes (FR-281).
     "https://github.com/agent-ix/spec-objects-security",
     # PLAT-989: shared RFC 8785 encoding, also used by the core boundary.
     "https://github.com/agent-ix/filament-canonical",
