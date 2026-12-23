@@ -1088,7 +1088,7 @@ fn cli_returns_offline_evidence_and_rejects_invalid_requests() {
 /// `cloud-1200.json` with one allowed read, as another export.
 fn still_allowed(export_id: &str) -> Snapshot {
     let mut export = fixture("cloud-1200.json");
-    export.export_id = export_id.to_owned();
+    export_id.clone_into(&mut export.export_id);
     export
         .grants
         .retain(|grant| grant.id == "cloud-direct-read");
@@ -1099,13 +1099,13 @@ fn still_allowed(export_id: &str) -> Snapshot {
 /// The ways in which a request can leave an export out, with the refusal.
 fn exports_without_a_part() -> [(Snapshot, &'static str); 4] {
     let mut unlisted = still_allowed("cloud-b-1200");
-    unlisted.source_authority = "cedar-cloud-b".to_owned();
+    "cedar-cloud-b".clone_into(&mut unlisted.source_authority);
     let mut other_kind = still_allowed("cloud-as-database");
     other_kind.source_kind = SourceKind::Database;
     let mut directory = fixture("directory.json");
-    directory.source_authority = "cedar-directory-b".to_owned();
+    "cedar-directory-b".clone_into(&mut directory.source_authority);
     let mut tenant = still_allowed("cloud-birch");
-    tenant.tenant = "birch".to_owned();
+    "birch".clone_into(&mut tenant.tenant);
     [
         (
             unlisted,
@@ -1175,20 +1175,21 @@ fn cli_refuses_an_unlisted_export_that_still_allows_the_access() {
     named.push(json!({ "source_authority": "cedar-cloud-b", "source_kind": "cloud_iam" }));
     let output = cli.run();
     let report: Value = serde_json::from_slice(&output.stdout).expect("report JSON");
-    let of_read = |member: &Value| {
-        let rows = member.as_array().expect("list").iter();
+    let of_read = |list: &Value, members: &[&str]| {
+        let rows = list.as_array().expect("list").iter();
         rows.filter(|row| row["access"]["action"] == "read")
-            .map(|row| row.get("kind").or(row.get("change")).cloned())
-            .collect::<Vec<_>>()
+            .map(|row| members.iter().map(|name| row[*name].clone()).collect())
+            .collect::<Vec<Value>>()
     };
     assert_eq!(
-        of_read(&report["current"]["findings"]),
-        [
-            Some(json!("widened_permission")),
-            Some(json!("missing_removal"))
-        ]
+        of_read(&report["current"]["findings"], &["kind"]),
+        [json!(["widened_permission"]), json!(["missing_removal"])]
     );
-    assert!(of_read(&report["access_changes"]).is_empty());
+    // The added source has no export at the earlier point, which is unknown.
+    assert_eq!(
+        of_read(&report["access_changes"], &["before", "after", "change"]),
+        [json!(["unknown", "allow", "decision_changed"])]
+    );
 }
 
 #[test]

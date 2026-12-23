@@ -978,7 +978,7 @@ fn an_export_without_a_part_is_refused_with_and_without_questions() {
     let mut unasked = complete.copy();
     grant_dispatch(&mut unasked);
     unasked.generate();
-    assert!(list(&unasked.report()["rows"]).is_empty());
+    assert_eq!(list(&unasked.report()["rows"]), [] as [Value; 0]);
     for wind in [complete, unasked] {
         for (field, value, refusal) in [
             (
