@@ -33,7 +33,7 @@ pub(super) struct Members<'p> {
     place: &'p str,
 }
 
-impl<'p> Members<'p> {
+impl Members<'_> {
     /// The reader of `adapter` at the top of a report.
     pub(super) const fn of(adapter: &'static str) -> Self {
         Self { adapter, place: "" }
@@ -41,7 +41,7 @@ impl<'p> Members<'p> {
 
     /// The same reader at `place`, such as `run 1, result 2`, which a refusal
     /// names.
-    pub(super) const fn at<'q>(self, place: &'q str) -> Members<'q> {
+    pub(super) const fn at(self, place: &str) -> Members<'_> {
         Members {
             adapter: self.adapter,
             place,

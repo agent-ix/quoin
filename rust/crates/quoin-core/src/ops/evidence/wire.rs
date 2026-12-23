@@ -257,6 +257,10 @@ pub struct ParseResultsRequest {
     /// `osv-scanner` adapter (FR-149). Any other adapter refuses it.
     #[serde(default)]
     pub artifact: Option<String>,
+    /// The text of the `Cargo.lock` that the scan read, for the `cargo-audit`
+    /// and `cargo-deny` adapters (FR-034-AC-36). Any other adapter refuses it.
+    #[serde(default)]
+    pub lockfile: Option<String>,
 }
 
 /// The payload `evidence.parse_results` writes to stdout.
@@ -380,6 +384,10 @@ pub struct RecordRequest {
     /// `osv-scanner` adapter (FR-149). Any other adapter refuses it.
     #[serde(default)]
     pub artifact: Option<String>,
+    /// The text of the `Cargo.lock` that the scan read, for the `cargo-audit`
+    /// and `cargo-deny` adapters (FR-034-AC-36). Any other adapter refuses it.
+    #[serde(default)]
+    pub lockfile: Option<String>,
     /// The obligations as quire derives them today.
     #[serde(default)]
     pub obligations: Vec<quoin_quire_types::Obligation>,

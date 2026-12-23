@@ -269,9 +269,11 @@ fn only_a_completed_producer_result_with_exit_0_or_1_makes_its_report_readable()
         result_line(producer, state, "out/osv-scanner.json", report.len())
     };
     let exit_1 = r#"{"kind":"completed","observation":{"exitCode":1}}"#;
-    for state in [EXIT_0, exit_1] {
-        assert!(parse_osv_scanner(&line("osv-scanner", state), Some(report)).is_ok());
-    }
+    assert!(parse_osv_scanner(&line("osv-scanner", EXIT_0), Some(report)).is_ok());
+    // Status 1 says that the scanner found something.
+    let found = CAPTURED[0].0;
+    let result = result_line("osv-scanner", exit_1, "out/osv-scanner.json", found.len());
+    assert!(parse_osv_scanner(&result, Some(found)).is_ok());
 
     for refused in [
         // A bare report, as a hand run writes it.
