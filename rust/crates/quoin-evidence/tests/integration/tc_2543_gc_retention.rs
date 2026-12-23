@@ -31,6 +31,7 @@ fn record(store: &mut MemoryEvidence, at: usize, entries: Vec<RunEntry>) -> Stri
         evidence_kind: None,
         timestamp: format!("2026-12-22T00:{:02}:{:02}Z", at / 60, at % 60),
         entries,
+        source: None,
     };
     write_run(store, &run).unwrap()
 }
@@ -211,6 +212,7 @@ fn runs_of_one_instant_are_kept() {
             evidence_kind: None,
             timestamp: timestamp.to_owned(),
             entries: vec![RunEntry::new("t::a", outcome)],
+            source: None,
         };
         let path = record_path(RUNS_DIR, &run.suite, timestamp);
         let bytes = serde_json::to_vec(&run).unwrap();
@@ -368,6 +370,7 @@ fn a_scan_that_another_record_names_is_kept() {
             timestamp: format!("2026-12-22T00:00:0{at}Z"),
             rules_evaluated: Some(1),
             findings: Vec::new(),
+            notes: Vec::new(),
             evaluated: None,
             security_test: None,
         };

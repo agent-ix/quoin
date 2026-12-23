@@ -90,12 +90,9 @@ pub(super) fn run(
         let open = open_scan_findings(indexed, obligation, bindings);
         pass.unevaluated.extend(open);
     }
-    if let Some(finding) = stale_evidence(indexed, obligation, bindings) {
-        pass.findings.push(finding);
-        return Ok(pass);
-    }
     // A test that failed last counts, also when another test of the criterion passes.
-    if let Some(finding) = failed_last(input, indexed, obligation) {
+    let stale = stale_evidence(indexed, obligation, bindings);
+    if let Some(finding) = stale.or_else(|| failed_last(input, indexed, obligation)) {
         pass.findings.push(finding);
         return Ok(pass);
     }
@@ -213,11 +210,16 @@ fn failed_last(
     Some(finding.with_cause(StaleCause::FailedRun))
 }
 
-/// The run history did not fit, so an older failure of the criterion may stand.
+/// The ladder ran to its end. When the run history did not fit, an older failure of
+/// the criterion may stand, so that is said.
 #[implements("FR-032-AC-31")]
-fn history_left_out(obligation: &Obligation, bindings: &[&Binding]) -> UnevaluatedCheck {
+fn complete(input: &AuditInput, obligation: &Obligation, bindings: &[&Binding], pass: &mut Pass) {
+    pass.completed = true;
+    if !input.history_left_out {
+        return;
+    }
     let suites: BTreeSet<&str> = bindings.iter().map(|it| it.suite.as_str()).collect();
-    UnevaluatedCheck {
+    pass.unevaluated.push(UnevaluatedCheck {
         check: UnevaluatedCheck::RECORDED_FAILURES.to_owned(),
         obligation: obligation.id.clone(),
         suites: suites.into_iter().map(str::to_owned).collect(),
@@ -225,7 +227,7 @@ fn history_left_out(obligation: &Obligation, bindings: &[&Binding]) -> Unevaluat
                  last cannot be seen"
             .to_owned(),
         other: OtherMembers::new(),
-    }
+    });
 }
 
 /// Whether the suite exercised the behaviour itself: none of its bound tests has a
