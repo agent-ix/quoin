@@ -259,6 +259,72 @@ fn a_pass_without_a_file_does_not_end_the_failure_beside_a_removed_test() {
     assert_eq!(assert_not_healthy(&fixture), before);
 }
 
+/// `b.rs` and `c.rs` shared a run, so failures of one of them alone since then do not
+/// make the other one a test that moved, also when no retained failure shares a run.
+#[trace("FR-032-AC-25", "FR-032-AC-61", "FR-030-AC-53")]
+#[test]
+fn a_later_failure_alone_does_not_hide_that_two_files_shared_a_run() {
+    let (b, c) = (Some("tests/b.rs"), Some("tests/c.rs"));
+    for alone in [&[b][..], &[c], &[b, c]] {
+        let fixture = Fixture::new();
+        source(&fixture, WORKS);
+        write(&fixture, "tests/b.rs", OTHER);
+        write(&fixture, "tests/c.rs", OTHER);
+        run_with_id(
+            &fixture,
+            1,
+            &[WORKS_PASSED, ("other", "fail", b), ("other", "fail", c)],
+        );
+        let mut second = 1;
+        for file in alone {
+            second += 1;
+            run_with_id(&fixture, second, &[WORKS_PASSED, ("other", "fail", *file)]);
+        }
+        run_with_id(
+            &fixture,
+            second + 1,
+            &[WORKS_PASSED, ("other", "pass", None)],
+        );
+        assert_not_healthy(&fixture);
+
+        write(&fixture, "tests/b.rs", "");
+
+        let before = assert_not_healthy(&fixture);
+        assert!(before.contains("Recorded failures"), "{alone:?} {before}");
+
+        gc(&fixture);
+
+        assert_eq!(assert_not_healthy(&fixture), before, "{alone:?}");
+    }
+}
+
+/// Two files that never had a result in one run leave the records of a moved test, so
+/// the pass without a file ends the failure once the file is kept without its test.
+#[trace("FR-032-AC-25", "FR-032-AC-61")]
+#[test]
+fn a_pass_without_a_file_ends_the_failure_of_files_that_never_shared_a_run() {
+    let (b, c) = (Some("tests/b.rs"), Some("tests/c.rs"));
+    for [first, second] in [[b, c], [c, b]] {
+        let fixture = Fixture::new();
+        source(&fixture, WORKS);
+        write(&fixture, "tests/b.rs", OTHER);
+        write(&fixture, "tests/c.rs", OTHER);
+        run_with_id(&fixture, 1, &[WORKS_PASSED, ("other", "fail", first)]);
+        run_with_id(&fixture, 2, &[WORKS_PASSED, ("other", "fail", second)]);
+        run_with_id(&fixture, 3, &[WORKS_PASSED, ("other", "pass", None)]);
+        assert_not_healthy(&fixture);
+
+        write(&fixture, "tests/b.rs", "");
+
+        let before = assert_healthy(&fixture);
+        assert!(!before.contains("Recorded failures"), "{before}");
+
+        gc(&fixture);
+
+        assert_eq!(assert_healthy(&fixture), before);
+    }
+}
+
 /// A failure that says nothing about its source takes no criterion from an earlier
 /// failure that a pass has ended, so `gc` cannot change the answer.
 #[trace("FR-030-AC-56", "FR-032-AC-29")]
