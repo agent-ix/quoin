@@ -1,27 +1,78 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<testsuites name="nextest-run" tests="4" failures="1" errors="0" uuid="00000000-0000-0000-0000-000000000000" timestamp="2026-12-22T00:00:00.000+00:00" time="0.020">
-    <testsuite name="panel" tests="3" disabled="0" errors="0" failures="0">
-        <testcase name="tests::stops" classname="panel" timestamp="2026-12-22T00:00:00.000+00:00" time="0.004">
-            <properties>
-                <property name="trace" value="FR-001-AC-1"/>
-            </properties>
-        </testcase>
-        <testcase name="tests::flaky" classname="panel" timestamp="2026-12-22T00:00:00.004+00:00" time="0.004">
-            <flakyFailure timestamp="2026-12-22T00:00:00.000+00:00" time="0.003" message="timed out" type="test failure">timed out
-                <system-out></system-out>
-                <system-err>thread &apos;tests::flaky&apos; panicked at src/lib.rs:9:5:
-x &gt; 3</system-err>
+<testsuites name="nextest-run" tests="3" skipped="0" failures="1" errors="0" uuid="dd623b6e-d6fc-41b7-8493-e5fafbad8a7c" timestamp="2026-12-22T22:13:19.405-08:00" time="0.032">
+    <testsuite name="panel" tests="3" skipped="0" errors="0" failures="1">
+        <testcase name="tests::flaky" classname="panel" timestamp="2026-12-22T22:13:19.416-08:00" time="0.005">
+            <flakyFailure timestamp="2026-12-22T22:13:19.406-08:00" time="0.008" message="thread &apos;tests::flaky&apos; (498845) panicked at src/lib.rs:19:9" type="test failure with exit code 101">thread &apos;tests::flaky&apos; (498845) panicked at src/lib.rs:19:9:
+assertion `left != right` failed: fails the first time
+  left: &quot;1&quot;
+ right: &quot;1&quot;
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+                <system-out>
+running 1 test
+test tests::flaky ... FAILED
+
+failures:
+
+failures:
+    tests::flaky
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+</system-out>
+                <system-err>
+thread &apos;tests::flaky&apos; (498845) panicked at src/lib.rs:19:9:
+assertion `left != right` failed: fails the first time
+  left: &quot;1&quot;
+ right: &quot;1&quot;
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+</system-err>
             </flakyFailure>
         </testcase>
-        <testcase name="tests::generic&lt;u8&gt;" classname="panel" timestamp="2026-12-22T00:00:00.008+00:00" time="0.004">
-            <system-out>&lt;/testcase&gt;</system-out>
+        <testcase name="tests::speed" classname="panel" timestamp="2026-12-22T22:13:19.422-08:00" time="0.004">
+            <failure message="thread &apos;tests::speed&apos; (498856) panicked at src/lib.rs:13:9" type="test failure with exit code 101">thread &apos;tests::speed&apos; (498856) panicked at src/lib.rs:13:9:
+speed &gt; 3
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace</failure>
+            <rerunFailure timestamp="2026-12-22T22:13:19.427-08:00" time="0.005" message="thread &apos;tests::speed&apos; (498860) panicked at src/lib.rs:13:9" type="test failure with exit code 101">thread &apos;tests::speed&apos; (498860) panicked at src/lib.rs:13:9:
+speed &gt; 3
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+                <system-out>
+running 1 test
+&lt;/testcase&gt;&lt;failure/&gt;
+test tests::speed ... FAILED
+
+failures:
+
+failures:
+    tests::speed
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+</system-out>
+                <system-err>
+thread &apos;tests::speed&apos; (498860) panicked at src/lib.rs:13:9:
+speed &gt; 3
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+</system-err>
+            </rerunFailure>
+            <system-out>
+running 1 test
+&lt;/testcase&gt;&lt;failure/&gt;
+test tests::speed ... FAILED
+
+failures:
+
+failures:
+    tests::speed
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+</system-out>
+            <system-err>
+thread &apos;tests::speed&apos; (498856) panicked at src/lib.rs:13:9:
+speed &gt; 3
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+</system-err>
         </testcase>
-    </testsuite>
-    <testsuite name="panel::brake" tests="1" disabled="0" errors="0" failures="1">
-        <testcase name="releases" classname="panel::brake" timestamp="2026-12-22T00:00:00.012+00:00" time="0.008">
-            <failure type="test failure">thread &apos;releases&apos; panicked at tests/brake.rs:4:5:
-assertion failed: elapsed &lt; 2</failure>
-            <system-err>assertion failed: elapsed &lt; 2</system-err>
-        </testcase>
+        <testcase name="tests::stops" classname="panel" timestamp="2026-12-22T22:13:19.432-08:00" time="0.005"/>
     </testsuite>
 </testsuites>

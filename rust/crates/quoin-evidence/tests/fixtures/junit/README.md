@@ -20,17 +20,15 @@ report, one for one, and which count warnings it gives.
 | `jest.xml` | Jest 30.5.2 with jest-junit 17.0.0 | `jest.a.test.js.txt` |
 | `doctest.xml` | doctest 2.5.0, `-r=junit` | `doctest.d.cpp.txt` |
 | `doctest-marks.xml` | doctest 2.5.0, `-r=junit` | `doctest-marks.d2.cpp.txt` |
+| `nextest.xml` | cargo-nextest 0.9.154, a `junit` profile with `retries = 1` | `nextest.lib.rs.txt` |
+| `gotestsum.xml` | gotestsum 1.13.0 with Go 1.27.5, `--junitfile` | `gotestsum.panel_test.go.txt` |
+| `googletest.xml` | GoogleTest 1.17.0, `--gtest_output=xml` | `googletest.panel.cc.txt` |
+| `googletest-outside-a-test.xml` | GoogleTest 1.17.0, `--gtest_output=xml` | `googletest-outside-a-test.panel.cc.txt` |
+| `surefire.xml` | Maven Surefire 3.5.6 with JUnit 5.14.5 and Java 21, `mvn test` with `rerunFailingTestsCount` 1 | `surefire.pom.xml.txt`, `surefire.PanelTest.java.txt` |
 
 The working directory is replaced by `/work`, the folder of an installed tool by
-`/tools`, and the host name by `host`. Nothing else is changed.
-
-## Written by hand
-
-| Report | Written after |
-| --- | --- |
-| `nextest.xml` | The JUnit format that the cargo-nextest documentation gives. Not the output of a run. |
-| `gotestsum.xml` | The format that `gotestsum --junitfile` writes. Not the output of a run. |
-| `googletest.xml` | The format that the GoogleTest documentation gives for `--gtest_output=xml`. Not the output of a run. |
-| `surefire.xml` | The report format that the Maven Surefire documentation gives, with its rerun elements. Not the output of a run. |
+`/tools`, and the host name by `host`. From `surefire.xml` the
+`<properties>` element is taken out, which lists the settings of the machine. Nothing
+else is changed.
 
 All files are part of this repository, under its licence.

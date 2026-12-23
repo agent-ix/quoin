@@ -194,17 +194,17 @@ fn ctest() {
     );
 }
 
-#[trace("FR-033-AC-18")]
+#[trace("FR-033-AC-18", "FR-120-AC-6")]
 #[test]
 fn nextest() {
     check(
         include_str!("../fixtures/junit/nextest.xml"),
-        "cargo-nextest 0.9.100",
+        "cargo-nextest 0.9",
         &[
             ("panel::tests::stops", Pass),
             ("panel::tests::flaky", Pass),
-            ("panel::tests::generic<u8>", Pass),
-            ("panel::brake::releases", Fail),
+            // nextest does not write the ignored test.
+            ("panel::tests::speed", Fail),
         ],
     );
 }
@@ -214,11 +214,12 @@ fn nextest() {
 fn gotestsum() {
     check(
         include_str!("../fixtures/junit/gotestsum.xml"),
-        "gotestsum 1.12.0",
+        "gotestsum 1.13.0",
         &[
             ("example::com/panel::TestStops", Pass),
             ("example::com/panel::TestSpeed", Fail),
             ("example::com/panel::TestSpeed/above_>_3", Pass),
+            ("example::com/panel::TestSpeed/below_<_1", Fail),
             ("example::com/panel::TestRig", Skip),
         ],
     );
@@ -288,27 +289,56 @@ fn doctest() {
 #[trace("FR-033-AC-18", "FR-033-AC-20")]
 #[test]
 fn googletest() {
+    let report = include_str!("../fixtures/junit/googletest.xml");
     check(
-        include_str!("../fixtures/junit/googletest.xml"),
-        "googletest 1.15.2",
+        report,
+        "googletest 1.17.0",
         &[
             ("Panel::Stops", Pass),
             ("Panel::Speed", Fail),
             ("Panel::Rig", Skip),
             ("Panel::DISABLED_Brake", Skip),
+            ("All/Lamp::IsOn/0", Pass),
+            ("All/Lamp::IsOn/1", Pass),
         ],
+    );
+    let traced: Vec<_> = parse_junit_for_tool(report, "googletest 1.17.0")
+        .expect("the report reads")
+        .entries
+        .into_iter()
+        .filter_map(|entry| Some((entry.symbol.to_string(), entry.trace_ids?)))
+        .collect();
+    assert_eq!(
+        traced,
+        [("Panel::Stops".to_owned(), vec!["FR-001-AC-1".to_owned()])]
     );
 }
 
-#[trace("FR-033-AC-18", "FR-033-AC-20")]
+/// `GoogleTest` writes a failure in a global environment as a case with no name.
+#[trace("FR-033-AC-20")]
+#[test]
+fn googletest_failure_outside_a_test() {
+    let refusal = parse_junit_for_tool(
+        include_str!("../fixtures/junit/googletest-outside-a-test.xml"),
+        "googletest 1.17.0",
+    )
+    .expect_err("no entry could name the failure")
+    .to_string();
+    assert!(
+        refusal.contains("a failed <testcase> with no classname and no name"),
+        "{refusal}"
+    );
+}
+
+#[trace("FR-033-AC-18", "FR-033-AC-20", "FR-120-AC-6")]
 #[test]
 fn surefire() {
     check(
         include_str!("../fixtures/junit/surefire.xml"),
-        "surefire 3.5",
+        "surefire 3.5.6",
         &[
             ("com::example::PanelTest::stops", Pass),
-            ("com::example::PanelTest::speed(int)[1] > 3", Fail),
+            ("com::example::PanelTest::speed", Fail),
             ("com::example::PanelTest::brake", Pass),
             ("com::example::PanelTest::rig", Skip),
             ("com::example::PanelTest::horn", Error),
