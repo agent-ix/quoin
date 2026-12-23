@@ -19,8 +19,8 @@ use quoin_core::effective_access::{
     ConditionInput, Decision, Reason, evaluate,
 };
 use quoin_quire::paths::{
-    Address, Corpus, Coverage, GapCode, Occurrence, QueryLimits, QueryMember, SnapshotDocuments,
-    Truncation, UtcTime,
+    Address, Corpus, Coverage, GapCode, Occurrence, QueryLimits, QueryMember, ReportStatus,
+    SnapshotDocuments, SnapshotRoot, Truncation, UtcTime,
 };
 use quoin_quire::{ModuleRoot, ModuleSelection, ScopeRoot};
 use serde_json::{Value, json};
@@ -266,8 +266,18 @@ fn corpus(coverage: Coverage, facts: &Facts) -> Corpus {
 }
 
 fn load(sources: Vec<SnapshotDocuments>) -> Corpus {
+    load_with(sources, false)
+}
+
+/// Load the sources, on request with grant and group types that refuse unknown
+/// and missing keys.
+fn load_with(sources: Vec<SnapshotDocuments>, strict: bool) -> Corpus {
     let scratch = tempfile::tempdir().expect("scope");
-    let modules = access_modules::roots(scratch.path(), &[])
+    let roots = access_modules::roots(scratch.path(), &[]);
+    if strict {
+        access_modules::strict(&roots);
+    }
+    let modules = roots
         .iter()
         .map(ModuleRoot::open)
         .collect::<Result<Vec<_>, _>>()
@@ -1056,6 +1066,517 @@ fn rejects_malformed_typed_permission_declarations() {
                     .any(|entry| entry.action == Action::Unspecified
                         && entry.decision == Decision::Unknown)
             );
+        }
+    }
+}
+
+const OUTSIDE: &str = "example/partners";
+
+fn turbine(at: &str) -> AccessRequest {
+    request(
+        AccessQuery::ToResource {
+            resource: addr(PLANT, "TURBINE"),
+        },
+        at,
+    )
+}
+
+fn relation(verb: &str, target: &str) -> String {
+    format!("type: {verb}\n    target: '{target}'")
+}
+
+fn is_complete(report: &AccessReport) -> bool {
+    report.status == ReportStatus::Complete
+        && report.gaps.is_empty()
+        && report.absence == Decision::Deny
+}
+
+fn assert_unknown(report: &AccessReport, context: &str) {
+    assert_eq!(report.absence, Decision::Unknown, "{context}");
+    assert_eq!(report.status, ReportStatus::Partial, "{context}");
+    assert!(
+        report
+            .decisions
+            .iter()
+            .all(|entry| entry.decision != Decision::Allow),
+        "{context}"
+    );
+}
+
+/// The references of the gaps of one kind at one repository.
+fn references<'a>(report: &'a AccessReport, code: GapCode, repo: &str) -> Vec<&'a str> {
+    report
+        .gaps
+        .iter()
+        .filter(|gap| gap.code == code && gap.repo.as_deref() == Some(repo))
+        .filter_map(|gap| gap.reference.as_deref())
+        .collect()
+}
+
+fn assert_outside(report: &AccessReport, repo: &str, author: &str, context: &str) {
+    assert_unknown(report, context);
+    assert!(
+        report
+            .gaps
+            .iter()
+            .any(|gap| gap.code == GapCode::MissingMember && gap.repo.as_deref() == Some(repo)),
+        "{context}: {:#?}",
+        report.gaps
+    );
+    let prefix = format!("ix://{repo}/");
+    assert!(
+        report.gaps.iter().any(|gap| {
+            gap.code == GapCode::DanglingTarget
+                && gap
+                    .reference
+                    .as_deref()
+                    .is_some_and(|target| target.starts_with(&prefix))
+                && gap
+                    .occurrence
+                    .as_ref()
+                    .is_some_and(|at| at.path == format!("spec/{author}.md"))
+        }),
+        "{context}: {:#?}",
+        report.gaps
+    );
+}
+
+#[test]
+#[trace("FR-268-AC-10")]
+fn effective_access_omitted_member_is_not_complete() {
+    let mut sources = fixture(Coverage::Complete, &Facts::default());
+    assert!(is_complete(
+        &evaluate(&load(sources.clone()), &vendor(AT)).expect("every member")
+    ));
+    sources.retain(|source| source.snapshot.repo == ID);
+    let report = evaluate(&load(sources), &vendor(AT)).expect("facility left out");
+    assert_eq!(report.decisions, []);
+    assert_outside(&report, PLANT, "DIRECT", "facility left out");
+}
+
+#[test]
+#[trace("FR-268-AC-10", "FR-268-AC-11")]
+fn a_reference_to_an_unnamed_repository_is_a_gap_where_the_query_needs_it() {
+    let cases = [
+        (ID, "DIRECT", "granted_to", "VENDOR", true),
+        (ID, "DUTY", "has_member", "VENDORS", true),
+        (
+            ID,
+            "DIRECT",
+            "confers_permission",
+            "ix://example/facility/PERM-read",
+            true,
+        ),
+        (
+            ID,
+            "ASSIGNMENT",
+            "assigned_role",
+            "ix://example/facility/SERVICE",
+            true,
+        ),
+        // Seen from the turbine, the target of a permission is the turbine or
+        // another asset.
+        (PLANT, "PERM-read", "acts_on", "TURBINE", false),
+    ];
+    for (repo, id, verb, target, from_resource) in cases {
+        let mut sources = fixture(Coverage::Complete, &Facts::default());
+        edit(
+            &mut sources,
+            repo,
+            id,
+            &relation(verb, target),
+            &relation(verb, &format!("ix://{OUTSIDE}/ELSEWHERE")),
+        );
+        let loaded = load(sources);
+        let forward = evaluate(&loaded, &vendor(AT)).expect("from the vendor");
+        assert_outside(&forward, OUTSIDE, id, verb);
+        let reverse = evaluate(&loaded, &turbine(AT)).expect("to the turbine");
+        if from_resource {
+            assert_outside(&reverse, OUTSIDE, id, verb);
+        } else {
+            assert!(is_complete(&reverse), "{verb}: {:#?}", reverse.gaps);
+        }
+    }
+}
+
+/// A change of the fixture that names an unnamed repository without need.
+type Harmless = (&'static str, fn(&mut Vec<SnapshotDocuments>));
+
+#[test]
+#[trace("FR-268-AC-11")]
+fn a_reference_that_the_query_does_not_need_leaves_the_answer_complete() {
+    fn unread_permission(sources: &mut [SnapshotDocuments]) {
+        edit(
+            sources,
+            ID,
+            "DIRECT",
+            &relation("confers_permission", "ix://example/facility/PERM-read"),
+            &relation("confers_permission", "ix://example/partners/PERM-read"),
+        );
+    }
+    let cases: [Harmless; 7] = [
+        ("group owner", |sources| {
+            edit(
+                sources,
+                ID,
+                "DUTY",
+                &relation("owned_by_principal", "OWNER"),
+                &relation("owned_by_principal", "ix://example/partners/OWNER"),
+            );
+        }),
+        ("other tenant", |sources| {
+            unread_permission(sources);
+            edit(sources, ID, "DIRECT", "tenant: cedar", "tenant: birch");
+        }),
+        ("expired", |sources| {
+            unread_permission(sources);
+            edit(
+                sources,
+                ID,
+                "DIRECT",
+                "2026-12-21T11:00:00.000000Z",
+                "2026-12-21T09:30:00Z",
+            );
+        }),
+        ("revoked", |sources| {
+            unread_permission(sources);
+            edit(
+                sources,
+                ID,
+                "DIRECT",
+                "relationships:",
+                "revoked_at: '2026-12-21T10:00:00Z'\nrelationships:",
+            );
+        }),
+        ("false condition", |sources| {
+            unread_permission(sources);
+            edit(
+                sources,
+                ID,
+                "DIRECT",
+                "relationships:",
+                "condition: approved_ticket\nrelationships:",
+            );
+        }),
+        ("further scope", |sources| {
+            edit(
+                sources,
+                ID,
+                "DIRECT",
+                "relationships:",
+                "relationships:\n  - type: applies_to_scope\n    target: 'ix://example/partners/SITE'",
+            );
+        }),
+        ("group without a grant", |sources| {
+            let identity = sources.first_mut().expect("identity export");
+            record(
+                identity,
+                "access_group",
+                "IDLE",
+                "tenant: cedar",
+                &[
+                    ("owned_by_principal", "OWNER"),
+                    ("has_member", "ix://example/partners/CREW"),
+                ],
+            );
+        }),
+    ];
+    for (name, change) in cases {
+        let mut sources = fixture(Coverage::Complete, &Facts::default());
+        change(&mut sources);
+        let loaded = load(sources);
+        for mut query in [vendor(AT), turbine(AT)] {
+            query.conditions.push(ConditionInput {
+                grant: addr(ID, "DIRECT"),
+                condition: "approved_ticket".to_owned(),
+                satisfied: false,
+            });
+            let report = evaluate(&loaded, &query).expect("complete sources");
+            assert!(is_complete(&report), "{name}: {:#?}", report.gaps);
+        }
+    }
+}
+
+#[test]
+#[trace("FR-268-AC-10", "FR-268-AC-11")]
+fn a_scope_of_another_asset_rules_a_grant_out_for_the_queried_asset_only() {
+    let mut sources = fixture(Coverage::Complete, &Facts::default());
+    let plant = sources.last_mut().expect("facility export");
+    record(plant, "asset", "PUMP", "tenant: cedar", &[]);
+    for (verb, before, after) in [
+        ("applies_to_scope", "TURBINE", "ix://example/facility/PUMP"),
+        (
+            "confers_permission",
+            "PERM-read",
+            "ix://example/partners/PERM-read",
+        ),
+    ] {
+        edit(
+            &mut sources,
+            ID,
+            "DIRECT",
+            &relation(verb, &format!("ix://example/facility/{before}")),
+            &relation(verb, after),
+        );
+    }
+    let loaded = load(sources);
+    let reverse = evaluate(&loaded, &turbine(AT)).expect("to the turbine");
+    assert!(is_complete(&reverse), "{:#?}", reverse.gaps);
+    let forward = evaluate(&loaded, &vendor(AT)).expect("from the vendor");
+    assert_outside(&forward, OUTSIDE, "DIRECT", "the pump is in question too");
+}
+
+fn cut(sources: &mut [SnapshotDocuments], id: &str, end: impl Fn(usize) -> usize) {
+    let path = PathBuf::from(format!("spec/{id}.md"));
+    let (_, raw) = sources
+        .iter_mut()
+        .flat_map(|source| &mut source.documents)
+        .find(|(file, _)| *file == path)
+        .expect("fixture declaration");
+    raw.truncate(end(raw.len()));
+}
+
+fn assert_unread(report: &AccessReport, file: &str) {
+    assert_unknown(report, file);
+    assert_eq!(references(report, GapCode::PartialSource, ID), [file]);
+    let member = report
+        .members
+        .iter()
+        .find(|member| member.repo == ID)
+        .expect("identity member");
+    assert_eq!(member.coverage, Coverage::Partial);
+}
+
+#[test]
+#[trace("FR-268-AC-12")]
+fn effective_access_cut_record_is_not_complete() {
+    let ends: [fn(usize) -> usize; 6] = [
+        |_| 0,
+        |_| 1,
+        |_| 3,
+        |_| 12,
+        |length| length / 2,
+        |length| length - 2,
+    ];
+    for end in ends {
+        let only_direct = Facts {
+            remove_nested: true,
+            ..Facts::default()
+        };
+        let mut sources = fixture(Coverage::Complete, &only_direct);
+        cut(&mut sources, "DIRECT", end);
+        let report = evaluate(&load(sources), &vendor(AT)).expect("cut allow grant");
+        assert_unread(&report, "spec/DIRECT.md");
+        assert_eq!(decisions(&report).get("read"), None);
+
+        let denied = Facts {
+            deny: true,
+            ..Facts::default()
+        };
+        let mut sources = fixture(Coverage::Complete, &denied);
+        cut(&mut sources, "DENIAL", end);
+        let report = evaluate(&load(sources), &vendor(AT)).expect("cut deny grant");
+        assert_unread(&report, "spec/DENIAL.md");
+        assert_eq!(decisions(&report).get("read"), Some(&Decision::Unknown));
+    }
+}
+
+#[test]
+#[trace("FR-268-AC-12")]
+fn a_record_without_an_id_is_a_gap_and_prose_is_none() {
+    let mut sources = fixture(Coverage::Complete, &Facts::default());
+    edit(&mut sources, ID, "DIRECT", "id: DIRECT\n", "");
+    let report = evaluate(&load(sources), &vendor(AT)).expect("grant without an id");
+    assert_unread(&report, "spec/DIRECT.md");
+
+    let mut sources = fixture(Coverage::Complete, &Facts::default());
+    let identity = sources.first_mut().expect("identity export");
+    identity.documents.push((
+        PathBuf::from("README.md"),
+        "# Directory export\n\nExported every night.\n".to_owned(),
+    ));
+    let report = evaluate(&load(sources), &vendor(AT)).expect("export with a README");
+    assert!(is_complete(&report), "{:#?}", report.gaps);
+    assert_eq!(decisions(&report).get("read"), Some(&Decision::Allow));
+}
+
+#[test]
+#[trace("FR-268-AC-5")]
+fn two_records_with_one_id_leave_the_answer_unknown() {
+    let mut sources = fixture(Coverage::Complete, &Facts::default());
+    let identity = sources.first_mut().expect("identity export");
+    let (_, copy) = identity
+        .documents
+        .iter()
+        .find(|(path, _)| path.ends_with("DIRECT.md"))
+        .cloned()
+        .expect("direct grant");
+    identity
+        .documents
+        .push((PathBuf::from("spec/COPY.md"), copy));
+    let report = evaluate(&load(sources), &vendor(AT)).expect("duplicate grant");
+    assert_unknown(&report, "duplicate grant");
+    assert!(
+        report
+            .gaps
+            .iter()
+            .any(|gap| gap.code == GapCode::AmbiguousNode),
+        "{:#?}",
+        report.gaps
+    );
+}
+
+#[cfg(unix)]
+#[test]
+#[trace("FR-268-AC-12", "FR-268-AC-13")]
+fn a_local_snapshot_names_each_path_that_its_load_passes_over() {
+    use std::os::unix::fs::{PermissionsExt as _, symlink};
+
+    let scratch = tempfile::tempdir().expect("snapshot directory");
+    let mut members = Vec::new();
+    for (index, source) in fixture(Coverage::Complete, &Facts::default())
+        .into_iter()
+        .enumerate()
+    {
+        let root = scratch.path().join(format!("member-{index}"));
+        for (path, contents) in source.documents {
+            let path = root.join(path);
+            fs::create_dir_all(path.parent().expect("parent")).expect("source directory");
+            fs::write(path, contents).expect("source fixture");
+        }
+        members.push(SnapshotRoot {
+            snapshot: source.snapshot,
+            root: Some(root),
+        });
+    }
+    let modules = access_modules::roots(scratch.path(), &[])
+        .iter()
+        .map(ModuleRoot::open)
+        .collect::<Result<Vec<_>, _>>()
+        .expect("module roots");
+    let selection = ModuleSelection::Closed(modules);
+    let scope = ScopeRoot::open(scratch.path()).expect("scope");
+    let report = || {
+        let corpus = Corpus::open(&selection, &scope, members.clone()).expect("local corpus");
+        evaluate(&corpus, &vendor(AT)).expect("local snapshot")
+    };
+    let identity = scratch.path().join("member-0");
+
+    symlink("DIRECT.md", identity.join("spec/ALIAS.md")).expect("link inside the root");
+    let inside = report();
+    assert!(is_complete(&inside), "{:#?}", inside.gaps);
+
+    let elsewhere = scratch.path().join("elsewhere");
+    fs::create_dir(&elsewhere).expect("directory outside the root");
+    fs::write(elsewhere.join("LINKED.md"), "---\nid: LINKED\n---\n").expect("linked record");
+    symlink(&elsewhere, identity.join("more")).expect("directory link");
+    symlink(elsewhere.join("LINKED.md"), identity.join("spec/LINKED.md")).expect("file link");
+    fs::write(identity.join("spec/BYTES.md"), [0xff, 0xfe, 0x00]).expect("unreadable record");
+    fs::write(
+        identity.join("spec/OTHER.markdown"),
+        "---\nid: OTHER\n---\n",
+    )
+    .expect("record with another extension");
+    let locked = identity.join("locked");
+    fs::create_dir(&locked).expect("folder");
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).expect("lock the folder");
+    // Root can list every folder.
+    let is_locked = fs::read_dir(&locked).is_err();
+    let outside = report();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).expect("unlock the folder");
+    assert_unknown(&outside, "paths that were passed over");
+    let mut expected = vec![
+        "more",
+        "spec/BYTES.md",
+        "spec/LINKED.md",
+        "spec/OTHER.markdown",
+    ];
+    if is_locked {
+        expected.insert(0, "locked");
+    }
+    assert_eq!(references(&outside, GapCode::PartialSource, ID), expected);
+}
+
+#[test]
+#[trace("FR-268-AC-14")]
+fn a_record_with_an_unknown_or_missing_key_is_not_judged_as_if_it_were_whole() {
+    let recipient = format!("  - {}\n", relation("granted_to", "VENDOR"));
+    let member = relation("has_member", "VENDORS");
+    let misspelled = relation("has_members", "VENDORS");
+    for (id, before, after, place) in [
+        (
+            "DIRECT",
+            "decision: allow",
+            "decision: allow\nconditions: approved_ticket",
+            "conditions",
+        ),
+        (
+            "DIRECT",
+            recipient.as_str(),
+            "",
+            "relationships: granted_to",
+        ),
+        ("DIRECT", "tenant: cedar\n", "", "tenant"),
+        (
+            "DUTY",
+            member.as_str(),
+            misspelled.as_str(),
+            "relationships: has_members",
+        ),
+    ] {
+        let mut sources = fixture(Coverage::Complete, &Facts::default());
+        edit(&mut sources, ID, id, before, after);
+        let loaded = load_with(sources, true);
+        for query in [vendor(AT), turbine(AT)] {
+            let report = evaluate(&loaded, &query).expect("faulty record");
+            assert_unknown(&report, place);
+            assert_eq!(
+                references(&report, GapCode::InvalidDeclaration, ID),
+                [format!("spec/{id}.md: {place}")]
+            );
+        }
+    }
+
+    // A fault of one allow leaves an explicit deny in force.
+    let denied = Facts {
+        deny: true,
+        ..Facts::default()
+    };
+    let mut sources = fixture(Coverage::Complete, &denied);
+    edit(
+        &mut sources,
+        ID,
+        "DIRECT",
+        "tenant: cedar",
+        "tenant: cedar\nconditions: none",
+    );
+    let report = evaluate(&load_with(sources, true), &vendor(AT)).expect("deny beside a fault");
+    assert_eq!(decisions(&report).get("read"), Some(&Decision::Deny));
+}
+
+#[test]
+#[trace("FR-268-AC-14")]
+fn a_declared_key_and_a_fault_that_the_query_does_not_meet_are_no_gap() {
+    let owner = format!("  - {}\n", relation("owned_by_principal", "OWNER"));
+    for (id, before, after) in [
+        (
+            "DIRECT",
+            "relationships:",
+            "description: Read access\ntags: [vendor]\nrelationships:",
+        ),
+        ("DUTY", owner.as_str(), ""),
+        (
+            "DIRECT",
+            "2026-12-21T11:00:00.000000Z'}",
+            "2026-12-21T09:30:00Z'}\nconditions: approved_ticket",
+        ),
+    ] {
+        let mut sources = fixture(Coverage::Complete, &Facts::default());
+        edit(&mut sources, ID, id, before, after);
+        let loaded = load_with(sources, true);
+        for query in [vendor(AT), turbine(AT)] {
+            let report = evaluate(&loaded, &query).expect("complete sources");
+            assert!(is_complete(&report), "{after}: {:#?}", report.gaps);
         }
     }
 }

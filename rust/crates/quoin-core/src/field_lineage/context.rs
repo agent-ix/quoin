@@ -28,7 +28,7 @@ fn branch_members(branches: &[Branch]) -> (BTreeSet<Address>, BTreeSet<Address>)
     (fields, mappings)
 }
 
-#[implements("FR-269-AC-1", "FR-269-AC-3", "FR-269-AC-5")]
+#[implements("FR-269-AC-1", "FR-269-AC-3", "FR-269-AC-5", "FR-269-AC-8")]
 pub(super) fn enrich(
     walk: &mut Walk<'_>,
     branches: &[Branch],
@@ -70,12 +70,15 @@ pub(super) fn enrich(
         seed_connections
             .iter()
             .filter(|connection| {
-                walk.corpus
-                    .related_targets(connection, SCOPE)
-                    .any(|address| kind(walk, address) == Some("data_field"))
+                walk.corpus.names_outside(connection, SCOPE)
+                    || walk
+                        .corpus
+                        .related_targets(connection, SCOPE)
+                        .any(|address| kind(walk, address) == Some("data_field"))
             })
             .cloned(),
     );
+    walk.unattached_mappings();
     let connections = mapping_context(walk, mappings)?;
     for connection in scoped_connections {
         let (candidates, truncated) = walk.links_with_truncation(&connection, &VIA.reversed())?;

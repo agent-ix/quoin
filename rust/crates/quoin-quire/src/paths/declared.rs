@@ -11,14 +11,32 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ix_trace_rs::implements;
-use quire_rs::validate::schema_validation_detail;
+use quire_rs::validate::{SchemaValidationDetail, schema_validation_detail};
 use quire_rs::{CompiledArchetype, Locator, LocatorPrimitive, Registry, base_concept_schema};
 use serde_json::{Map, Value, json};
 
 const ROOT: &str = "<root>";
 const RELATIONSHIPS: &str = "relationships";
 const UNKNOWN: [&str; 2] = ["unevaluatedProperties", "additionalProperties"];
-const MISSING: [&str; 4] = ["required", "contains", "oneOf", "anyOf"];
+
+/// A place at which a record departs from its type.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct Fault {
+    /// The key as the author writes it, or the key and a relation type.
+    pub(super) place: String,
+    /// The relation types of which the record needs one and has none. Empty for
+    /// every other fault.
+    pub(super) relations: Vec<String>,
+}
+
+impl Fault {
+    fn at(place: String) -> Self {
+        Self {
+            place,
+            relations: Vec::new(),
+        }
+    }
+}
 
 /// The contract of the types that declare a relation of a path family.
 pub(super) struct Declared<'a>(BTreeMap<&'a str, Contract<'a>>);
@@ -73,8 +91,8 @@ impl<'a> Declared<'a> {
         Self(contracts)
     }
 
-    /// The keys at which a record departs from its type.
-    pub(super) fn faults(&self, kind: &str, fields: &Map<String, Value>) -> BTreeSet<String> {
+    /// The places at which a record departs from its type.
+    pub(super) fn faults(&self, kind: &str, fields: &Map<String, Value>) -> BTreeSet<Fault> {
         self.0
             .get(kind)
             .map(|contract| contract.faults(fields))
@@ -93,7 +111,13 @@ impl<'a> Contract<'a> {
             .collect();
         let mut known: BTreeSet<String> = ["object".to_owned(), RELATIONSHIPS.to_owned()].into();
         known.extend(properties(&base_concept_schema()));
-        known.extend(archetype.frontmatter_schema.as_deref().map(properties).into_iter().flatten());
+        known.extend(
+            archetype
+                .frontmatter_schema
+                .as_deref()
+                .map(properties)
+                .unwrap_or_default(),
+        );
         known.extend(members.values().filter_map(|path| path.first().cloned()));
         let mut relations = relations.clone();
         relations.extend(archetype.allowed_links().keys().map(String::as_str));
@@ -106,11 +130,11 @@ impl<'a> Contract<'a> {
     }
 
     #[implements("FR-268-AC-14")]
-    fn faults(&self, fields: &Map<String, Value>) -> BTreeSet<String> {
-        let mut faults: BTreeSet<String> = fields
+    fn faults(&self, fields: &Map<String, Value>) -> BTreeSet<Fault> {
+        let mut faults: BTreeSet<Fault> = fields
             .iter()
             .filter(|(_, value)| !readable(value))
-            .map(|(key, _)| key.clone())
+            .map(|(key, _)| Fault::at(key.clone()))
             .collect();
         if !faults.is_empty() {
             return faults;
@@ -119,28 +143,27 @@ impl<'a> Contract<'a> {
             fields
                 .iter()
                 .filter(|(key, value)| !self.known.contains(*key) && self.refuses(key, value))
-                .map(|(key, _)| key.clone()),
+                .map(|(key, _)| Fault::at(key.clone())),
         );
         if self.refuses_unknown_keys() {
             faults.extend(
-                relation_types(fields)
+                relation_types(fields.get(RELATIONSHIPS))
                     .filter(|relation| !self.relations.contains(relation))
-                    .map(|relation| format!("{RELATIONSHIPS}: {relation}")),
+                    .map(|relation| Fault::at(format!("{RELATIONSHIPS}: {relation}"))),
             );
         }
         let whole = Value::Object(fields.clone());
         if let Some(validator) = self.archetype.frontmatter_validator() {
+            let schema = self.archetype.frontmatter_schema.as_deref();
             let names = |member: &str| Some(member.to_owned());
-            for error in validator.iter_errors(&whole) {
+            faults.extend(validator.iter_errors(&whole).filter_map(|error| {
                 let detail = schema_validation_detail(&error);
-                let rule = rule(
-                    self.archetype.frontmatter_schema.as_deref(),
-                    error.schema_path().as_str(),
-                );
-                faults.extend(missing(&detail.path, &detail.schema_keyword, rule, &whole, names));
-            }
+                let refusal = Refusal::new(&detail, schema, error.schema_path().as_str());
+                refusal.missing(&whole, names)
+            }));
         }
         if let Some(validator) = self.archetype.data_validator() {
+            let schema = self.archetype.data_schema.as_deref();
             let extracted: Map<String, Value> = self
                 .members
                 .iter()
@@ -153,20 +176,11 @@ impl<'a> Contract<'a> {
                 .collect();
             let extracted = Value::Object(extracted);
             let names = |member: &str| self.members.get(member).map(|path| path.join("."));
-            for error in validator.iter_errors(&extracted) {
+            faults.extend(validator.iter_errors(&extracted).filter_map(|error| {
                 let detail = schema_validation_detail(&error);
-                let rule = rule(
-                    self.archetype.data_schema.as_deref(),
-                    error.schema_path().as_str(),
-                );
-                faults.extend(missing(
-                    &detail.path,
-                    &detail.schema_keyword,
-                    rule,
-                    &extracted,
-                    names,
-                ));
-            }
+                let refusal = Refusal::new(&detail, schema, error.schema_path().as_str());
+                refusal.missing(&extracted, names)
+            }));
         }
         faults
     }
@@ -216,55 +230,76 @@ fn properties(schema: &Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// The part of the schema that an error names, unless it is behind a reference.
-fn rule<'a>(schema: Option<&'a Value>, path: &str) -> Option<&'a Value> {
-    schema?.pointer(path)
-}
-
-fn relation_types(fields: &Map<String, Value>) -> impl Iterator<Item = &str> {
-    fields
-        .get(RELATIONSHIPS)
+fn relation_types(relations: Option<&Value>) -> impl Iterator<Item = &str> {
+    relations
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
         .filter_map(|relation| relation.get("type")?.as_str())
 }
 
-/// The missing keys that one schema error tells of. `names` gives the authored
-/// key of a member, and nothing for a member that the body gives.
-fn missing(
-    path: &str,
-    keyword: &str,
-    rule: Option<&Value>,
-    instance: &Value,
-    names: impl Fn(&str) -> Option<String>,
-) -> Vec<String> {
-    if UNKNOWN.contains(&keyword) && path != ROOT {
-        return authored(path, &names).into_iter().collect();
+/// One refusal of a schema: where in the record, by which keyword, and where in
+/// the schema.
+struct Refusal<'a> {
+    path: &'a str,
+    keyword: &'a str,
+    schema: Option<&'a Value>,
+    rule: &'a str,
+}
+
+impl<'a> Refusal<'a> {
+    fn new(detail: &'a SchemaValidationDetail, schema: Option<&'a Value>, rule: &'a str) -> Self {
+        Self {
+            path: &detail.path,
+            keyword: &detail.schema_keyword,
+            schema,
+            rule,
+        }
     }
-    if !MISSING.contains(&keyword) {
-        return Vec::new();
+
+    /// The fault, if the refusal is about a key or relation that is missing or
+    /// unknown. `names` gives the authored key of a member, and nothing for a
+    /// member that the body gives.
+    fn missing(&self, instance: &Value, names: impl Fn(&str) -> Option<String>) -> Option<Fault> {
+        match (self.keyword, self.path == ROOT) {
+            ("required" | "unevaluatedProperties" | "additionalProperties", false) => {
+                Some(Fault::at(authored(self.path, names)?))
+            }
+            ("contains", false) => {
+                let key = authored(self.path, names)?;
+                let relations = self.contained();
+                if relations.is_empty() {
+                    return Some(Fault::at(key));
+                }
+                // The same keyword refuses one relation too many.
+                (!has_relation(instance.get(self.path), &relations)).then(|| Fault {
+                    place: format!("{key}: {}", relations.join(" or ")),
+                    relations,
+                })
+            }
+            ("oneOf" | "anyOf", true) => {
+                let alternatives: Vec<_> = self
+                    .schema?
+                    .pointer(self.rule)?
+                    .as_array()?
+                    .iter()
+                    .filter_map(|branch| lacks(branch, instance, &names))
+                    .collect();
+                (!alternatives.is_empty()).then(|| Fault::at(alternatives.join(" or ")))
+            }
+            _ => None,
+        }
     }
-    let alternatives = rule
-        .and_then(Value::as_array)
-        .filter(|_| path == ROOT)
-        .into_iter()
-        .flatten()
-        .filter_map(|branch| lacks(branch, instance, &names))
-        .collect::<Vec<_>>();
-    if !alternatives.is_empty() {
-        return vec![alternatives.join(" or ")];
+
+    /// The relations that a `contains` rule asks for. An error of the rule can
+    /// name its lower or upper bound beside it.
+    fn contained(&self) -> Vec<String> {
+        self.rule
+            .rsplit_once('/')
+            .and_then(|(parent, _)| self.schema?.pointer(parent)?.get("contains"))
+            .map(relations)
+            .unwrap_or_default()
     }
-    if path == ROOT {
-        return Vec::new();
-    }
-    authored(path, &names)
-        .map(|key| match (keyword, rule.and_then(relation)) {
-            ("contains", Some(relation)) => format!("{key}: {relation}"),
-            _ => key,
-        })
-        .into_iter()
-        .collect()
 }
 
 /// `path` with its first member as the author writes it.
@@ -285,34 +320,42 @@ fn lacks(
     let required = branch.get("required").and_then(Value::as_array)?;
     for member in required.iter().filter_map(Value::as_str) {
         let name = names(member)?;
-        if instance.get(member).is_none() {
+        let value = instance.get(member);
+        if value.is_none() {
             lacking.push(name);
             continue;
         }
-        let contained = branch
+        let asked = branch
             .get("properties")
             .and_then(|properties| properties.get(member)?.get("contains"))
-            .and_then(relation);
-        if let Some(relation) = contained {
-            lacking.push(format!("{name}: {relation}"));
+            .map(relations)
+            .unwrap_or_default();
+        if !asked.is_empty() && !has_relation(value, &asked) {
+            lacking.push(format!("{name}: {}", asked.join(" or ")));
         }
     }
     (!lacking.is_empty()).then(|| lacking.join(" and "))
 }
 
-/// The relation type that a `contains` rule asks for.
-fn relation(rule: &Value) -> Option<String> {
-    let kind = rule.get("properties")?.get("type")?;
-    if let Some(name) = kind.get("const").and_then(Value::as_str) {
-        return Some(name.to_owned());
-    }
-    let names: Vec<_> = kind
-        .get("enum")?
-        .as_array()?
-        .iter()
+/// The relation types that the subschema of a `contains` rule accepts.
+fn relations(rule: &Value) -> Vec<String> {
+    let Some(kind) = rule
+        .get("properties")
+        .and_then(|properties| properties.get("type"))
+    else {
+        return Vec::new();
+    };
+    let listed = kind.get("enum").and_then(Value::as_array);
+    kind.get("const")
+        .into_iter()
+        .chain(listed.into_iter().flatten())
         .filter_map(Value::as_str)
-        .collect();
-    Some(names.join(" or "))
+        .map(str::to_owned)
+        .collect()
+}
+
+fn has_relation(authored: Option<&Value>, types: &[String]) -> bool {
+    relation_types(authored).any(|relation| types.iter().any(|kind| kind == relation))
 }
 
 /// Whether the validator can read every number of a value. It panics on one

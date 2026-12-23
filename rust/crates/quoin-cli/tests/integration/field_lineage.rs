@@ -23,8 +23,8 @@ use quoin_core::field_lineage::{
     LineageLimits, LineageRequest, trace as lineage,
 };
 use quoin_quire::paths::{
-    Address, Corpus, Coverage, Direction, QueryMember, ReportStatus, SnapshotDocuments, Truncation,
-    UtcTime,
+    Address, Corpus, Coverage, Direction, GapCode, QueryMember, ReportStatus, SnapshotDocuments,
+    Truncation, UtcTime,
 };
 use quoin_quire::{ModuleRoot, ModuleSelection, ScopeRoot};
 use serde_json::{Value, json};
@@ -1152,4 +1152,134 @@ fn cli_rejects_invalid_request_without_a_report() {
     assert!(!output.status.success());
     assert_eq!(output.stdout, b"");
     assert!(String::from_utf8_lossy(&output.stderr).contains("invalid Quire UTC time"));
+}
+
+fn document<'a>(source: &'a mut SnapshotDocuments, id: &str) -> &'a mut String {
+    let path = PathBuf::from(format!("spec/{id}.md"));
+    let (_, text) = source
+        .documents
+        .iter_mut()
+        .find(|(file, _)| *file == path)
+        .expect("fixture declaration");
+    text
+}
+
+fn replace(source: &mut SnapshotDocuments, id: &str, before: &str, after: &str) {
+    let text = document(source, id);
+    assert!(text.contains(before), "cannot alter {id}: {before}");
+    *text = text.replacen(before, after, 1);
+}
+
+/// `EXTRA` is a bound destination that no mapping leads to.
+fn assert_extra(source: SnapshotDocuments, expected: DeclarationStatus, context: &str) {
+    let report = lineage(&corpus(source), &bound_request()).expect("bound trace");
+    let extra = &report.destinations[&addr("EXTRA")];
+    assert_eq!(extra.declaration, expected, "{context}");
+    assert_eq!(
+        extra.allowed_without_declared_path.is_empty(),
+        expected == DeclarationStatus::Unknown,
+        "{context}"
+    );
+}
+
+#[test]
+#[trace("FR-269-AC-7")]
+fn field_lineage_cut_mapping_is_not_complete() {
+    let mut source = access_fixture(Coverage::Complete);
+    assert_extra(source.clone(), DeclarationStatus::Absent, "whole records");
+    let text = document(&mut source, "MAP-P");
+    text.truncate(text.len() / 2);
+    let report = lineage(&corpus(source.clone()), &bound_request()).expect("cut mapping");
+    assert_eq!(report.status, ReportStatus::Partial);
+    assert_eq!(
+        report.destinations[&addr("PROMPT")].declaration,
+        DeclarationStatus::Unknown
+    );
+    assert!(
+        report.path_gaps.iter().any(|gap| {
+            gap.code == GapCode::PartialSource && gap.reference.as_deref() == Some("spec/MAP-P.md")
+        }),
+        "{:#?}",
+        report.path_gaps
+    );
+    assert_extra(source, DeclarationStatus::Unknown, "cut mapping");
+}
+
+#[test]
+#[trace("FR-269-AC-8")]
+fn lineage_reports_each_repository_that_it_needs_and_the_request_omits() {
+    for (id, verb, target) in [
+        ("MAP-P", "via_connection", "MODEL-LINK"),
+        ("MODEL-LINK", "delivers_to", "PROMPT"),
+        ("MODEL-LINK", "crosses", "MODEL-BOUNDARY"),
+        ("DIAGNOSIS", "carries", "HEALTH"),
+        ("RENAME", "maps_to", "REPORT"),
+    ] {
+        let mut source = access_fixture(Coverage::Complete);
+        replace(
+            &mut source,
+            id,
+            &format!("{{type: {verb}, target: '{target}'}}"),
+            &format!("{{type: {verb}, target: 'ix://example/partners/ELSEWHERE'}}"),
+        );
+        let report = lineage(&corpus(source.clone()), &bound_request()).expect("omitted member");
+        assert_eq!(report.status, ReportStatus::Partial, "{verb}");
+        assert!(
+            report.path_gaps.iter().any(|gap| {
+                gap.code == GapCode::MissingMember
+                    && gap.repo.as_deref() == Some("example/partners")
+            }),
+            "{verb}: {:#?}",
+            report.path_gaps
+        );
+        assert_extra(source, DeclarationStatus::Unknown, verb);
+    }
+}
+
+#[test]
+#[trace("FR-269-AC-8")]
+fn a_rejected_reclassification_needs_no_further_repository() {
+    for (status, expected) in [
+        ("rejected", DeclarationStatus::Absent),
+        ("approved", DeclarationStatus::Unknown),
+    ] {
+        let mut source = access_fixture(Coverage::Complete);
+        replace(
+            &mut source,
+            "RENAME",
+            "relationships:\n",
+            "relationships:\n  - {type: has_reclassification, target: 'DECISION'}\n",
+        );
+        record(
+            &mut source,
+            "class_reclassification",
+            "DECISION",
+            &format!(
+                "status: {status}\nowner: Data steward\nrationale: Aggregated\nevidence: [{{reference: review, revision: r1}}]"
+            ),
+            &[
+                ("reclassifies_from", "HEALTH"),
+                ("reclassifies_to", "ix://example/partners/PUBLIC"),
+            ],
+        );
+        assert_extra(source, expected, status);
+    }
+}
+
+#[test]
+#[trace("FR-269-AC-9")]
+fn a_mapping_without_a_source_leaves_no_destination_absent() {
+    let mut source = access_fixture(Coverage::Complete);
+    replace(
+        &mut source,
+        "MAP-B",
+        "  - {type: maps_from, target: 'REPORT'}\n",
+        "",
+    );
+    let report = lineage(&corpus(source.clone()), &bound_request()).expect("unattached mapping");
+    assert!(report.gaps.contains(&LineageGap {
+        code: LineageGapCode::IncompleteMapping,
+        address: addr("MAP-B"),
+    }));
+    assert_extra(source, DeclarationStatus::Unknown, "unattached mapping");
 }

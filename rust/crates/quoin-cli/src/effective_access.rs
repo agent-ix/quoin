@@ -48,7 +48,9 @@ pub(crate) fn command() -> Command {
             "  limits: { max_depth, max_paths, max_work } for each Quire traversal\n",
             "  members: [{ snapshot: { repo, revision, coverage }, root? }]\n",
             "  Use qualified ix:// addresses and YYYY-MM-DDTHH:MM:SSZ for as_of.\n",
-            "  Omit root for unavailable snapshots. Relative roots are resolved from the request file.",
+            "  Omit root for unavailable snapshots. Relative roots are resolved from the request file.\n",
+            "  A repository that a declaration names and the members leave out is a gap, and so is a\n",
+            "  record file that cannot be read in full. The answer is then unknown, not denied.",
         ))
 }
 

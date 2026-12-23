@@ -130,13 +130,32 @@ repository and, in `reference`, the file. This applies to:
   no list
 - a folder that cannot be listed, and a link to a folder or a Markdown file
   outside the snapshot root, because links are not followed
-- a file whose extension is `md` in another case, because only `.md` is read
+- a Markdown file with another extension than `.md`, such as `.markdown` or
+  `.MD`, because only `.md` is read
 
 Any other Markdown file without frontmatter, such as a README, is no record. It
 is not a gap. Neither is a file that an ignore file excludes, nor a hidden one.
 
 A snapshot folder that does not exist is refused. An empty one is a source
 without records: its coverage stays as the request states it.
+
+**A record that departs from its type.** The schemas of the loaded modules say
+which keys and relations a record type has and which it needs. The answer is
+incomplete, and an `invalid_declaration` gap names the repository and, in
+`reference`, the file and the key, when a record that declares a relation of the
+query:
+
+- has a key, or a relation type, that its type does not declare, such as
+  `conditions` for `condition`
+- lacks a key that its type requires, such as the tenant of a grant
+- lacks a relation that its type requires and that the query follows, such as
+  the recipient of a grant
+
+This holds for each such record that the query could have reached, because a
+record with such a fault is not found where its author expects it. A key that a
+module declares, or that its schema admits as an extension, is no fault. A wrong
+value of a known key is no fault here: the rules above judge it. The record in
+question is still evaluated, and an explicit deny in it still applies.
 
 **A repository that the request does not name.** When a declaration that can
 take part in the answer names a target in a repository that is not among the
@@ -161,6 +180,12 @@ These references are no gap:
 - a target that can only be the queried record itself, such as a permission on
   another asset in a query for one asset
 - a declaration that leads to no asset, such as a group without a grant
+
+A tenant, a date or another rule of the second item also rules out a fault of its
+declaration.
+
+A source that no loaded record names cannot be noticed when it is left out. The
+caller lists every source that belongs to the question.
 
 The same loading and the same rule apply to every query over named snapshots:
 this one, [FR-269](./FR-269-field-lineage.md), the approved records of
@@ -201,7 +226,8 @@ producer-supplied evidence carried by a witness.
 | FR-268-AC-10 | A request that leaves out the repository of a granted permission, of a role, of a recipient, of a group's member or of a permission's asset gives `absence` unknown, status partial, and a `missing_member` gap for the repository beside the located `dangling_target`. This holds in both query directions, and when the declaring record would only be reached through the target. | Test |
 | FR-268-AC-11 | A reference to an unnamed repository leaves the answer complete when the query does not follow it, when its declaration is out of tenant, out of date, revoked, on a false condition or scoped to other assets, when the asset is in scope without it, or when it leads to no asset. | Test |
 | FR-268-AC-12 | A record file cut off at any point before the end of its frontmatter, an empty one, and one that is unreadable or has no `id` give `absence` unknown and a `partial_source` gap that names the file. A grant that another record allows is then unknown and not allowed. A README without frontmatter changes nothing. | Test |
-| FR-268-AC-13 | A folder that cannot be listed, and a link that leads out of the snapshot root, are `partial_source` gaps that name the path. A link inside the root is none. | Test |
+| FR-268-AC-13 | A folder that cannot be listed, a link that leads out of the snapshot root, and a Markdown file with another extension than `.md` are `partial_source` gaps that name the path. A link inside the root is none. | Test |
+| FR-268-AC-14 | A grant with an undeclared key, without a recipient or without a tenant, and a group with an undeclared relation type, give `absence` unknown and an `invalid_declaration` gap that names the file and the key or relation. An `allow` of another record is then unknown. A declared optional key, a group without the owner that its type requires, and a fault of an expired grant give no gap. | Test |
 
 ## Dependencies
 
@@ -216,4 +242,5 @@ producer-supplied evidence carried by a witness.
 > report said `absence: deny`, `status: complete` and no gaps, and a cut deny
 > grant left `allow`. Quire leaves both to its caller. Its path query passes over
 > a reference to a member outside the request (FR-103), and its loader reports a
-> file without frontmatter without lowering the coverage.
+> file without frontmatter without lowering the coverage. A record with a
+> misspelled key or without a required one was evaluated as if it were whole.

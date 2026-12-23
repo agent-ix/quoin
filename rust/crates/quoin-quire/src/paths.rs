@@ -18,7 +18,7 @@ mod declared;
 mod outside;
 mod unread;
 
-use self::declared::Declared;
+use self::declared::{Declared, Fault};
 use self::outside::Outside;
 use crate::{ModuleSelection, Notice, NoticeKind, ScopeRoot};
 
@@ -109,8 +109,8 @@ pub struct Corpus {
     /// Files that were not read as records, by member.
     unread: BTreeMap<String, BTreeSet<PathBuf>>,
     outside: Outside,
-    /// The keys at which a record departs from its type.
-    faults: BTreeMap<Address, BTreeSet<String>>,
+    /// Where a record departs from its type.
+    faults: BTreeMap<Address, BTreeSet<Fault>>,
     /// The relation verb of each path family.
     verbs: BTreeMap<String, String>,
 }
@@ -384,9 +384,13 @@ impl Corpus {
             .iter()
             .filter_map(|member| Some((member, self.unread.get(&member.repo)?)))
             .flat_map(|(member, files)| {
-                files
-                    .iter()
-                    .map(|file| gap(GapCode::PartialSource, &member.repo, file.display().to_string()))
+                files.iter().map(move |file| {
+                    gap(
+                        GapCode::PartialSource,
+                        &member.repo,
+                        file.display().to_string(),
+                    )
+                })
             })
             .collect();
         add_gaps(&mut report, gaps);
@@ -415,24 +419,48 @@ impl Corpus {
         Ok(report)
     }
 
+    /// A record whose declarations the search looks for can be missing from it
+    /// because of a fault, so each such record counts. Behind a first forward step
+    /// the search asks the seeds only. A relation that a record lacks counts where
+    /// the search follows it.
     fn fault_gaps(&self, search: &Search<'_>) -> Vec<PathGap> {
-        self.faults
-            .iter()
-            .filter(|(address, _)| {
-                search
-                    .steps
-                    .iter()
-                    .any(|step| self.is_one_of(address, step.declaring_types()))
-                    && self.admitted(search, address)
-            })
-            .filter_map(|(address, keys)| Some((address, self.record(address)?, keys)))
-            .flat_map(|(address, record, keys)| {
-                keys.iter().map(|key| {
-                    let reference = format!("{}: {key}", record.path.display());
-                    gap(GapCode::InvalidDeclaration, address.repo(), reference)
+        let mut gaps = Vec::new();
+        for (address, faults) in &self.faults {
+            let steps: Vec<_> = search
+                .steps
+                .iter()
+                .enumerate()
+                .filter(|(position, step)| {
+                    self.is_one_of(address, step.declaring_types())
+                        && (*position > 0
+                            || step.direction == Direction::Reverse
+                            || search.seeds.contains(address))
                 })
-            })
-            .collect()
+                .map(|(_, step)| self.verb(step))
+                .collect();
+            let Some(record) = self.record(address) else {
+                continue;
+            };
+            if steps.is_empty() || !(search.admits)(address, record) {
+                continue;
+            }
+            gaps.extend(
+                faults
+                    .iter()
+                    .filter(|fault| {
+                        fault.relations.is_empty()
+                            || fault
+                                .relations
+                                .iter()
+                                .any(|relation| steps.contains(&relation.as_str()))
+                    })
+                    .map(|fault| {
+                        let reference = format!("{}: {}", record.path.display(), fault.place);
+                        gap(GapCode::InvalidDeclaration, address.repo(), reference)
+                    }),
+            );
+        }
+        gaps
     }
 
     /// Add the gaps that Quire reports for `sources` when the repositories that
@@ -547,7 +575,7 @@ fn path_families(registry: &Registry) -> Map<String, Value> {
 fn find_faults(
     declared: &Declared<'_>,
     records: &BTreeMap<Address, Option<Record>>,
-) -> BTreeMap<Address, BTreeSet<String>> {
+) -> BTreeMap<Address, BTreeSet<Fault>> {
     records
         .iter()
         .filter_map(|(address, record)| {

@@ -80,8 +80,10 @@ traversed FR-103 relation and the source location of each reported record.
 - Quoin SHALL apply the rule of [FR-268](./FR-268-effective-access.md) for
   sources that were not read in full to every relation it follows: a record file
   that was not loaded, and a declaration that names a record in a repository
-  outside the request, are gaps in `path_gaps`. A destination is then never
-  absent. A proposed or rejected reclassification changes no class, so its
+  outside the request, are gaps in `path_gaps`. So is a record that departs from
+  its type. A destination is then never absent. A mapping that declares no source
+  or no target can belong to any branch, so it is an incomplete mapping in every
+  trace. A proposed or rejected reclassification changes no class, so its
   references are no gap. A connection that scopes a field in such a repository
   counts as explicitly scoped.
 - For each reached field location and delivery sink and each additional
@@ -118,6 +120,7 @@ unavailable or incomplete snapshots SHALL produce a partial report.
 | FR-269-AC-6 | The CLI loads explicit module and snapshot roots and emits the reusable report as JSON. A malformed request or a binding naming a nonexistent destination in a complete snapshot produces no report. | Test |
 | FR-269-AC-7 | A field mapping that is cut off inside its frontmatter makes the report partial with a gap that names the file, and the bound destination it led to is unknown and not absent. | Test |
 | FR-269-AC-8 | A connection, sink or classification in a repository that the request does not name is a `missing_member` gap, and an unreached bound destination is unknown. A rejected reclassification that names such a repository is no gap. | Test |
+| FR-269-AC-9 | A mapping without a source, which no search from a source field finds, is an `incomplete_mapping` gap that names it, and an unreached bound destination is unknown. | Test |
 
 ## Dependencies
 

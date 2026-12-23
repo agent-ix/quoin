@@ -208,6 +208,79 @@ pub(super) fn staged(scratch: &Path, extra: &[Family]) -> Vec<PathBuf> {
         .collect()
 }
 
+/// Give the grant and the group the closed contracts that the published modules
+/// have. The published modules themselves are left alone.
+pub(super) fn strict(roots: &[PathBuf]) {
+    if std::env::var_os("QUOIN_ACCESS_TEST_MODULE_ROOT").is_some() {
+        return;
+    }
+    for root in roots {
+        let path = root.join("manifest.yaml");
+        let text = fs::read_to_string(&path).expect("fixture manifest");
+        let mut manifest: Value = serde_json::from_str(&text).expect("fixture manifest JSON");
+        for object in manifest["object_types"]
+            .as_array_mut()
+            .expect("object types")
+        {
+            let (members, rule) = match object["name"].as_str() {
+                Some("grant") => (
+                    &[
+                        "tenant",
+                        "decision",
+                        "condition",
+                        "validity_interval",
+                        "revoked_at",
+                    ][..],
+                    json!([
+                        { "oneOf": [
+                            { "required": ["relations"] },
+                            { "required": ["links", "tenant", "decision", "validity_interval"] },
+                        ]},
+                        { "properties": { "links": { "allOf": [
+                            { "contains": related("granted_to"), "maxContains": 1 },
+                            { "contains": related("confers_permission"), "maxContains": 1 },
+                            { "contains": related("applies_to_scope") },
+                        ]}}},
+                    ]),
+                ),
+                Some("access_group") => (
+                    &["tenant"][..],
+                    json!([
+                        { "required": ["links", "tenant"] },
+                        { "properties": { "links": {
+                            "contains": related("owned_by_principal"),
+                        }}},
+                    ]),
+                ),
+                _ => continue,
+            };
+            let mut properties = json!({ "links": { "type": "array" }, "relations": {} });
+            let mut locators = json!({ "links": field("relationships") });
+            for member in members {
+                properties[*member] = json!({});
+                locators[*member] = field(member);
+            }
+            object["data_schema"] = json!({
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": properties,
+                "allOf": rule,
+                "unevaluatedProperties": false,
+            });
+            object["body_extraction"] = json!({ "yield_pattern": { "match": locators } });
+        }
+        fs::write(path, manifest.to_string()).expect("closed fixture manifest");
+    }
+}
+
+fn related(verb: &str) -> Value {
+    json!({ "properties": { "type": { "const": verb } } })
+}
+
+fn field(key: &str) -> Value {
+    json!({ "from": "frontmatter_field", "path": [key], "required": false })
+}
+
 fn qualified(family: &Family) -> String {
     format!("{}:{}", family.package, family.name)
 }
