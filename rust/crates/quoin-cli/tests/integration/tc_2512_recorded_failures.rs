@@ -17,6 +17,12 @@ use agent_ix_monitoring_contracts::RESULTS_VALID;
 use ix_trace_rs::trace;
 use serde_json::{Value, json};
 
+/// A monitored log of one access and its end line.
+pub(super) const ACCESS_LOG: &str = concat!(
+    r#"{"observation":{"sample":{"kind":{"integer":"0"},"actor":{"kind":"string","text":"u1"},"item":{"kind":"string","text":"r1"},"action":{"kind":"string","text":"read"},"classification":{"kind":"string","text":""}}},"stamp":"0"}"#,
+    "\n{\"end\":true}\n"
+);
+
 const MODULE: &str = r##"name: quoin-cli-recorded-failures-fixture
 version: 0.1.0
 description: Synthetic module for recorded-failure tests
@@ -93,7 +99,7 @@ impl Fixture {
     ) {
         let path = self.home.path().join("results");
         fs::write(&path, results).unwrap();
-        fs::write(self.home.path().join("log"), "{\"end\":true}\n").unwrap();
+        fs::write(self.home.path().join("log"), ACCESS_LOG).unwrap();
         let timestamp = format!("2026-12-22T00:00:0{at}Z");
         let mut arguments = vec!["evidence", "record", "--module", ".", "--suite", suite];
         arguments.extend(["--adapter", adapter[0], "--tool", adapter[1]]);
@@ -160,7 +166,7 @@ fn summary(clauses: &[(&str, &str)]) -> String {
             })
         })
         .collect();
-    json!({ "format": "filament.monitor-summary/1", "clauses": clauses, "records": 1, "refused": 0 })
+    json!({ "format": "filament.monitor-summary/1", "clauses": clauses, "records": 2, "refused": 0 })
         .to_string()
 }
 
