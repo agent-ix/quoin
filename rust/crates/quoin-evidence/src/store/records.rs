@@ -19,7 +19,8 @@ use crate::error::EvidenceError;
 use crate::ids::SuiteId;
 use crate::monitoring::is_session_run;
 use crate::paths::{
-    ANALYSIS_REPORTS_DIR, MOCK_INSPECTIONS_DIR, RUNS_DIR, SCANS_DIR, record_path, suite_dir,
+    ANALYSIS_REPORTS_DIR, MOCK_INSPECTIONS_DIR, RUNS_DIR, SCANS_DIR, is_repository_path,
+    record_path, suite_dir,
 };
 use crate::source::EvidenceSource;
 use crate::store::codec::{canonical_bytes_of, decode};
@@ -506,10 +507,7 @@ fn inspected_tests(tests: &InspectedTests) -> Result<(), EvidenceError> {
 
 fn repository_path(label: &'static str, field: &str, path: &str) -> Result<(), EvidenceError> {
     text(label, field, path)?;
-    if path.starts_with('/')
-        || path.contains('\\')
-        || path.split('/').any(|segment| segment == "..")
-    {
+    if !is_repository_path(path) {
         return Err(invalid(
             label,
             format!("{field}: must be a repository-relative path"),

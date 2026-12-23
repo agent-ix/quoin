@@ -15,6 +15,7 @@
 
 mod assurance;
 mod binding;
+mod coverage;
 mod independence;
 mod mock;
 mod run;
@@ -28,6 +29,7 @@ pub use assurance::{
     StoredAssuranceRecord,
 };
 pub use binding::{Binding, BindingsFile, EvidenceLineage, SymbolOrigin};
+pub use coverage::{Branches, Count, CoverageRecord, FileCoverage, StatedTotals};
 pub use independence::{
     IndependenceAssessment, IndependenceDimension, IndependenceDimensionAssessment,
     IndependencePolicy, IndependenceRequirement, IndependenceStatus,

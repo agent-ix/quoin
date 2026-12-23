@@ -16,6 +16,15 @@
 
 use crate::ids::{SuiteId, TrustDecisionId};
 
+/// Whether `path` names something in a repository from its root: not empty, not
+/// absolute, with `/` between its parts and without `..`.
+pub(crate) fn is_repository_path(path: &str) -> bool {
+    !path.is_empty()
+        && !path.starts_with('/')
+        && !path.contains('\\')
+        && path.split('/').all(|part| part != "..")
+}
+
 /// Where a suite's run records live, relative to the store root.
 pub const RUNS_DIR: &str = "runs";
 
