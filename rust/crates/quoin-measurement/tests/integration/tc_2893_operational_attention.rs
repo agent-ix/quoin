@@ -25,12 +25,12 @@ use crate::tc_2607_raw_evidence_integrity::{CHANGED, PATH, RAW, RAW_SHA256, moni
 use crate::tc_2893_dated_claims::{MORNING, NOON, drilled, observed, raw_path, store_of, with};
 
 /// A record that declares no gap of its own.
-fn settled(mut record: Value) -> Value {
+pub(crate) fn settled(mut record: Value) -> Value {
     record["gaps"] = json!([]);
     record
 }
 
-fn report(workspace: &tempfile::TempDir) -> MeasurementReport {
+pub(crate) fn report(workspace: &tempfile::TempDir) -> MeasurementReport {
     let root = workspace.path();
     build_measurement_report(&DiskMeasurement::new(root), root, &IntakeOrder::none())
         .expect("the report builds")
@@ -38,7 +38,7 @@ fn report(workspace: &tempfile::TempDir) -> MeasurementReport {
 
 /// The attention items of the Markdown report, after checking that a caller
 /// that renders the operational section itself gets the same ones.
-fn attention(report: &MeasurementReport) -> Vec<String> {
+pub(crate) fn attention(report: &MeasurementReport) -> Vec<String> {
     let own = render_measurement_report(report).expect("the Markdown renders");
     let callers = render_measurement_report_with_operational(report, |_| String::new())
         .expect("the Markdown renders");
@@ -52,7 +52,7 @@ fn attention(report: &MeasurementReport) -> Vec<String> {
 }
 
 /// The item about `record` of sensor-1 in production.
-fn item(record: &str, counts: &str) -> String {
+pub(crate) fn item(record: &str, counts: &str) -> String {
     format!(
         "- monitoring control sensor-watch for subject sensor-1 (service plant-service, \
          environment production): record {record} has {counts}; see \"Operational evidence\"."
@@ -111,6 +111,34 @@ fn an_outage_an_unknown_state_and_a_failed_exercise_are_attention_items() {
         let workspace = store_of(&[settled(older), settled(record)]);
         assert_eq!(attention(&report(&workspace)), [item("later", counts)]);
     }
+}
+
+/// A reader sees an outage before a gap that a producer declared.
+#[trace("FR-060-AC-29")]
+#[test]
+fn items_with_counterevidence_come_before_items_with_gaps_only() {
+    let of = |id: &str, status: &str, subject: &str| {
+        settled(with(observed(id, status, NOON), "/subject/id", subject))
+    };
+    let workspace = store_of(&[
+        of("a-unknown", "unknown", "sensor-1"),
+        of("b-outage", "unavailable", "sensor-2"),
+        of("c-unknown", "unknown", "sensor-3"),
+        of("d-outage", "unavailable", "sensor-4"),
+    ]);
+    let line =
+        |id: &str, counts: &str, subject: &str| item(id, counts).replace("sensor-1", subject);
+    let counter = "1 item of counterevidence and 0 gaps";
+    let gap = "0 items of counterevidence and 1 gap";
+    assert_eq!(
+        attention(&report(&workspace)),
+        [
+            line("b-outage", counter, "sensor-2"),
+            line("d-outage", counter, "sensor-4"),
+            line("a-unknown", gap, "sensor-1"),
+            line("c-unknown", gap, "sensor-3"),
+        ]
+    );
 }
 
 /// The store refuses a record without a readable time, but a caller of the

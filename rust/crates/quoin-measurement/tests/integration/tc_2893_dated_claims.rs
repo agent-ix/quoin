@@ -102,14 +102,17 @@ fn entries(workspace: &tempfile::TempDir) -> Vec<OperationalReportEntry> {
     report.operational
 }
 
-fn entry<'a>(entries: &'a [OperationalReportEntry], id: &str) -> &'a OperationalReportEntry {
+pub(crate) fn entry<'a>(
+    entries: &'a [OperationalReportEntry],
+    id: &str,
+) -> &'a OperationalReportEntry {
     entries
         .iter()
         .find(|entry| entry.record_id.as_str() == id)
         .unwrap_or_else(|| panic!("{id} is in the report: {entries:?}"))
 }
 
-fn place(subject: &str, environment: &str) -> String {
+pub(crate) fn place(subject: &str, environment: &str) -> String {
     format!("for subject {subject} (service plant-service, environment {environment})")
 }
 
@@ -124,7 +127,7 @@ fn unavailable(at: &str, subject: &str, environment: &str) -> String {
     format!("monitoring control sensor-watch was observed unavailable at {at} {place}")
 }
 
-fn drill_claim(at: &str) -> String {
+pub(crate) fn drill_claim(at: &str) -> String {
     let place = place("sensor-1", "production");
     format!("monitoring control sensor-watch was exercised successfully at {at} {place}")
 }
