@@ -26,14 +26,16 @@ fn junit_file_attribute_is_the_entry_path() {
 
 #[trace("FR-120-AC-6")]
 #[test]
-fn retry_failure_children_do_not_replace_the_final_attempt_outcome() {
+fn retry_children_state_the_outcome_of_the_final_attempt() {
+    // A flaky failure is an earlier attempt of a test that passed in the end; a
+    // rerun failure is a retry that failed again.
     let cases = [
-        ("flakyFailure", "<flakyFailure/>"),
-        ("rerunFailure", "<rerunFailure/>"),
+        ("flakyFailure", Outcome::Pass),
+        ("rerunFailure", Outcome::Fail),
     ];
-    for (name, earlier_attempt) in cases {
+    for (name, outcome) in cases {
         let xml = format!(
-            "<testsuite><testcase classname=\"t\" name=\"{name}\">{earlier_attempt}</testcase></testsuite>"
+            "<testsuite><testcase classname=\"t\" name=\"{name}\"><{name}/></testcase></testsuite>"
         );
         let entry = parse_junit(&xml)
             .expect("retry result parses")
@@ -41,7 +43,7 @@ fn retry_failure_children_do_not_replace_the_final_attempt_outcome() {
             .into_iter()
             .next()
             .expect("one case");
-        assert_eq!(entry.outcome, Outcome::Pass, "{name}");
+        assert_eq!(entry.outcome, outcome, "{name}");
     }
 
     let final_failure = parse_junit(

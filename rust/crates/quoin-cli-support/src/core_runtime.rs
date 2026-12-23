@@ -7,12 +7,15 @@
 //! preserves the core response/diagnostic taxonomy while eliminating the
 //! Rust-to-Rust subprocess and its JSON reparse.
 
+use std::path::{Path, PathBuf};
+
 use ix_trace_rs::implements;
 use quoin_core::error::{CoreError, CoreErrorCode};
 use quoin_core::protocol::Response;
 use quoin_core::runtime::{RuntimeSettings, dispatch};
+use quoin_quire::ErrorCode;
 
-use crate::invocation;
+use crate::{installed_modules, invocation};
 
 /// Derive host runtime settings from the current invocation and environment.
 #[implements("FR-004-AC-2", "FR-004-AC-4")]
@@ -33,10 +36,58 @@ pub fn settings() -> RuntimeSettings {
     }
 }
 
+/// The config root that this invocation or `IX_HOME` chose, or `None` for the default
+/// one below the home directory.
+#[implements("FR-004-AC-5")]
+#[must_use]
+pub fn config_root() -> Option<PathBuf> {
+    settings().ix_home.or_else(|| {
+        let home = std::env::var_os("IX_HOME").filter(|home| !home.is_empty());
+        home.map(PathBuf::from)
+    })
+}
+
 /// Format a dispatch failure for the command shell.
 #[must_use]
 pub fn format_dispatch_error(operation: &str, error: &CoreError) -> String {
     format!("native runtime {operation} failed: {error}")
+}
+
+/// Whether the engine finds the modules of this request by itself.
+fn is_ambient(request: &serde_json::Value) -> bool {
+    let modules = request.get("modules").and_then(serde_json::Value::as_array);
+    let scope = request.get("scope").and_then(serde_json::Value::as_str);
+    modules.is_none_or(Vec::is_empty)
+        && scope.is_some_and(|scope| !Path::new(scope).join("manifest.yaml").is_file())
+}
+
+/// What to add to an error about the modules that the engine found by itself: the
+/// installed ones that are not there and can be its cause.
+#[implements("FR-283-AC-12", "FR-283-AC-14")]
+fn missing_modules_note(error: &CoreError, is_ambient: bool) -> String {
+    let code = error.context.get("quire_code").map(String::as_str);
+    let is_about_modules = [
+        ErrorCode::ModuleLoad,
+        ErrorCode::TraceabilityModelUndeclared,
+        ErrorCode::TraceabilityDeclarationsDropped,
+    ]
+    .iter()
+    .any(|about| code == Some(about.as_str()));
+    let missing = (is_ambient && is_about_modules)
+        .then(installed_modules::describe_missing)
+        .flatten();
+    missing.map_or_else(String::new, |missing| format!("\n{missing}"))
+}
+
+fn with_note(mut error: CoreError, note: &str) -> CoreError {
+    error.message = format!("{}{note}", error.message).into_boxed_str();
+    error
+}
+
+/// The error of a request, with that note.
+fn noting_missing_modules(error: CoreError, request: &serde_json::Value) -> CoreError {
+    let note = missing_modules_note(&error, is_ambient(request));
+    with_note(error, &note)
 }
 
 fn dropped_declarations_response(error: &CoreError) -> Option<Response> {
@@ -46,7 +97,8 @@ fn dropped_declarations_response(error: &CoreError) -> Option<Response> {
 /// Settle an operation after its runtime dispatches the request.
 ///
 /// A dropped-declaration error (`QQ-1022`, FR-029) becomes a payload-free
-/// refusal with the code and every dropped declaration in its diagnostic.
+/// refusal with the code and every dropped declaration in its diagnostic. An error
+/// about installed modules also names the ones that are missing (FR-283).
 ///
 /// # Errors
 ///
@@ -54,9 +106,11 @@ fn dropped_declarations_response(error: &CoreError) -> Option<Response> {
 #[implements("FR-029-AC-18")]
 pub fn settle_dispatch(
     operation: &str,
+    request: &serde_json::Value,
     result: Result<Response, CoreError>,
 ) -> Result<Response, String> {
     result.or_else(|error| {
+        let error = noting_missing_modules(error, request);
         dropped_declarations_response(&error)
             .ok_or_else(|| format_dispatch_error(operation, &error))
     })
@@ -64,7 +118,11 @@ pub fn settle_dispatch(
 
 /// Invoke a core operation through the retained runtime.
 pub(crate) fn invoke(operation: &str, request: &serde_json::Value) -> Result<Response, String> {
-    settle_dispatch(operation, dispatch(operation, request, &settings()))
+    settle_dispatch(
+        operation,
+        request,
+        dispatch(operation, request, &settings()),
+    )
 }
 
 /// Why a command path that holds the engine's typed error stopped.
@@ -86,12 +144,18 @@ impl From<String> for Failure {
 }
 
 impl Failure {
-    /// Classify an engine error raised by `operation`.
+    /// Classify an engine error raised by `operation`. `is_ambient` says whether the
+    /// engine found the modules by itself.
     #[must_use]
-    pub fn from_quire(error: &quoin_quire::Error, operation: &'static str) -> Self {
+    pub fn from_quire(
+        error: &quoin_quire::Error,
+        operation: &'static str,
+        is_ambient: bool,
+    ) -> Self {
         let envelope = quoin_core::ops::quire::map_error(error, operation);
-        dropped_declarations_response(&envelope)
-            .map_or_else(|| Self::Message(error.to_string()), Self::Refused)
+        let note = missing_modules_note(&envelope, is_ambient);
+        dropped_declarations_response(&with_note(envelope, &note))
+            .map_or_else(|| Self::Message(format!("{error}{note}")), Self::Refused)
     }
 
     /// The command's result for a failure that ends it here.
@@ -112,7 +176,9 @@ pub(crate) fn invoke_declining(
     operation: &str,
     request: &serde_json::Value,
 ) -> Result<Response, String> {
-    match dispatch(operation, request, &settings()) {
+    let result = dispatch(operation, request, &settings())
+        .map_err(|error| noting_missing_modules(error, request));
+    match result {
         Err(error) if error.code == CoreErrorCode::Refused => Ok(Response::refusal(&error)),
         Err(error) => Err(format_dispatch_error(operation, &error)),
         Ok(response) => Ok(response),

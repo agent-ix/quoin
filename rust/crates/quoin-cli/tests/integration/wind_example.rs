@@ -99,6 +99,8 @@ impl Wind {
             .iter()
             .map(|member| SnapshotRoot {
                 snapshot: serde_json::from_value(member["snapshot"].clone()).expect("snapshot"),
+                observation: serde_json::from_value(member["observation"].clone())
+                    .expect("observation"),
                 root: Some(self.scratch.path().join(inputs(member))),
             })
             .collect();
@@ -282,4 +284,46 @@ fn the_wind_example_declares_both_destinations_unless_the_mapping_is_damaged() {
             report.path_gaps
         );
     }
+}
+
+/// The open window ends at 10:30, when the residual grant starts, and its records
+/// say nothing about a later time.
+#[test]
+#[trace("FR-268-AC-25", "FR-269-AC-12")]
+fn the_records_of_the_open_window_give_no_answer_for_a_later_time() {
+    let gap = "ACCESS-T7-OPEN: observed at 2026-02-10T09:00:00Z, fresh until \
+               2026-02-10T10:30:00Z, asked for 2026-02-10T11:05:00Z";
+    let late = Wind::new("access-open-late.json");
+    assert_eq!(late.request["evaluation"]["as_of"], "2026-02-10T11:05:00Z");
+    let report = late.access();
+    assert_eq!(report.status, ReportStatus::Partial);
+    assert_eq!(report.absence, Decision::Unknown);
+    let read = report.decisions.first().expect("the grant of the window");
+    assert_eq!(read.decision, Decision::Unknown);
+    assert!(
+        names(&report.gaps, GapCode::StaleSource, Some(gap)),
+        "{:#?}",
+        report.gaps
+    );
+
+    let mut between = Wind::new("access-open.json");
+    between.request["evaluation"]["as_of"] = Value::from("2026-02-10T10:45:00Z");
+    let report = between.access();
+    assert_eq!(report.status, ReportStatus::Partial);
+    assert_eq!(report.absence, Decision::Unknown);
+    let read = report.decisions.first().expect("the grant of the window");
+    assert_eq!(read.decision, Decision::Unknown);
+
+    let mut wind = Wind::new("lineage-open.json");
+    wind.request["evaluation"]["as_of"] = Value::from("2026-02-10T11:05:00Z");
+    let report = wind.lineage();
+    assert_eq!(report.status, ReportStatus::Partial);
+    for sink in ["HISTORIAN", "SUPPLIER-ANALYTICS"] {
+        assert_eq!(declaration(&report, sink), DeclarationStatus::Unknown);
+    }
+    assert!(
+        names(&report.path_gaps, GapCode::StaleSource, Some(gap)),
+        "{:#?}",
+        report.path_gaps
+    );
 }

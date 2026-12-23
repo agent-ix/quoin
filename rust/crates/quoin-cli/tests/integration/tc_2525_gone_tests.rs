@@ -1030,7 +1030,7 @@ fn matrix(fixture: &Fixture) -> (Value, String) {
     "FR-030-AC-47",
     "FR-030-AC-49",
     "FR-030-AC-50",
-    "FR-030-AC-68",
+    "FR-030-AC-71",
     "FR-032-AC-32",
     "FR-032-AC-33",
     "FR-032-AC-34",

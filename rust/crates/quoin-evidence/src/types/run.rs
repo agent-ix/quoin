@@ -3,12 +3,13 @@
 
 //! Run entries, findings and the two record envelopes built from them.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ix_trace_rs::implements;
 use serde::{Deserialize, Serialize};
 
 use crate::ids::{SuiteId, SymbolId};
+use crate::types::RunSource;
 
 /// The metric name `cargo-mutants` scores are recorded under.
 ///
@@ -135,22 +136,30 @@ pub struct RunEntry {
     /// [`RunEntry::bound_survivors`], which every adapter result passes through.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub survivors: Option<Vec<Survivor>>,
+    /// Present when the run states its source and that source held a test of this
+    /// result, in the file that it names: the criteria whose tag the test carried
+    /// (FR-030-AC-68). Only such a test can later be seen to be gone (FR-032-AC-61).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub found_in_source: Option<BTreeSet<String>>,
 }
 
 impl RunEntry {
     /// Enforce the survivor bounds on whatever a producer wrote: at most
     /// [`MAX_SURVIVORS_PER_ENTRY`] survivors, each through [`Survivor::new`]. An
-    /// empty list becomes absent.
-    pub fn bound_survivors(&mut self) {
+    /// empty list becomes absent. Returns how many survivors were left out.
+    #[must_use]
+    pub fn bound_survivors(&mut self) -> usize {
         let Some(kept) = self.survivors.take() else {
-            return;
+            return 0;
         };
         let bounded: Vec<Survivor> = kept
             .iter()
             .take(MAX_SURVIVORS_PER_ENTRY)
             .map(|survivor| Survivor::new(survivor.line, &survivor.mutation))
             .collect();
+        let left_out = kept.len().saturating_sub(bounded.len());
         self.survivors = (!bounded.is_empty()).then_some(bounded);
+        left_out
     }
 
     /// A minimal entry: the two fields every adapter fills.
@@ -165,8 +174,21 @@ impl RunEntry {
             trace_ids: None,
             config: None,
             survivors: None,
+            found_in_source: None,
         }
     }
+}
+
+/// A test that recorded a failure when the source held it, and that no file of the
+/// source holds now.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct GoneTest {
+    /// The suite that recorded the failure.
+    pub suite: SuiteId,
+    /// The test.
+    pub symbol: SymbolId,
 }
 
 /// One run of ONE suite.
@@ -179,7 +201,9 @@ impl RunEntry {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[implements("FR-100-CON-1")]
 pub struct RunRecord {
-    /// Always [`STORE_SCHEMA_VERSION`](super::STORE_SCHEMA_VERSION).
+    /// [`SOURCE_RUN_VERSION`](super::SOURCE_RUN_VERSION) with a `source`,
+    /// [`SESSION_RUN_VERSION`](super::SESSION_RUN_VERSION) for a monitoring session,
+    /// else [`STORE_SCHEMA_VERSION`](super::STORE_SCHEMA_VERSION).
     pub schema_version: u32,
     /// The suite this run covered.
     pub suite: SuiteId,
@@ -196,6 +220,9 @@ pub struct RunRecord {
     pub timestamp: String,
     /// One entry per symbol the producer reported.
     pub entries: Vec<RunEntry>,
+    /// The source that the run covered. Without it nobody knows (FR-296).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<RunSource>,
 }
 
 #[cfg(test)]

@@ -15,9 +15,17 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+use ix_trace_rs::implements;
 use serde_json::Value;
 
 use crate::ids::{ArtifactTypeName, FrontmatterField, VocabularyName};
+
+/// The reason for a module folder in which no manifest was found.
+const NO_MANIFEST: &str = "it has no manifest.yaml, and no folder directly in it has one";
+
+/// The reason for a further module beside the one that was read.
+const FURTHER_MODULE: &str = "the folder above it holds more than one module, and only the first \
+                              by name is read; name this one on its own";
 
 /// One `traceability.vocabulary_coverage` entry, with its values resolved.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -84,6 +92,25 @@ pub struct UnresolvedDeclaration {
     pub name: VocabularyName,
     /// Why it could not be resolved.
     pub reason: String,
+    /// Whether the schema was read and leaves the values open. There is then
+    /// nothing to count, and the verdict does not change. In every other case
+    /// nobody knows the values, so the bundle is not `PASS` (FR-037-AC-15).
+    #[serde(default)]
+    pub open: bool,
+}
+
+/// A module whose declarations could not be read, and why (FR-037-AC-14).
+///
+/// Its vocabularies are unknown, not absent. A report that left it out would
+/// read as complete over the modules that remain.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct UnreadableModule {
+    /// The module: its folder, or the label the caller gave it.
+    pub module: String,
+    /// Why its declarations could not be read.
+    pub reason: String,
 }
 
 /// Every module's declared vocabulary coverage.
@@ -93,6 +120,8 @@ pub struct VocabularyDeclarations {
     pub declarations: Vec<VocabularyDeclaration>,
     /// Declarations whose vocabulary could not be resolved, and why.
     pub unresolved: Vec<UnresolvedDeclaration>,
+    /// Modules whose declarations could not be read, and why.
+    pub unreadable_modules: Vec<UnreadableModule>,
 }
 
 /// The module root for a candidate path: the path itself if it holds a
@@ -107,35 +136,39 @@ pub struct VocabularyDeclarations {
 /// its result.
 #[must_use]
 pub fn locate_module_root(candidate: &Path) -> Option<PathBuf> {
+    module_roots_at(candidate).into_iter().next()
+}
+
+/// The module root for a candidate path, and after it every further child with
+/// a manifest, which is not read.
+fn module_roots_at(candidate: &Path) -> Vec<PathBuf> {
     let root = if candidate.is_absolute() {
         candidate.to_path_buf()
     } else {
-        std::env::current_dir().ok()?.join(candidate)
+        let Ok(current) = std::env::current_dir() else {
+            return Vec::new();
+        };
+        current.join(candidate)
     };
-    if !root.exists() {
-        return None;
-    }
     if root.join("manifest.yaml").exists() {
-        return Some(root);
+        return vec![root];
     }
-    if !root.is_dir() {
-        return None;
-    }
-    let mut names: Vec<std::ffi::OsString> = std::fs::read_dir(&root)
-        .ok()?
+    let Ok(entries) = std::fs::read_dir(&root) else {
+        return Vec::new();
+    };
+    let mut names: Vec<std::ffi::OsString> = entries
         .filter_map(Result::ok)
         .map(|entry| entry.file_name())
         .collect();
     // `readdirSync` order is filesystem order in Node and unspecified here, so
     // sort: two children with a manifest would otherwise resolve differently on
-    // two machines. The TypeScript takes the first in readdir order, which is
-    // the same answer whenever at most one child is a module — the only case
-    // this is called with.
+    // two machines.
     names.sort();
     names
         .into_iter()
         .map(|name| root.join(name))
-        .find(|child| child.join("manifest.yaml").exists())
+        .filter(|child| child.join("manifest.yaml").exists())
+        .collect()
 }
 
 /// Load every module's declared vocabulary coverage.
@@ -145,23 +178,40 @@ pub fn locate_module_root(candidate: &Path) -> Option<PathBuf> {
 /// emits findings quoin cannot explain, and silence there is worse than an
 /// empty list.
 ///
-/// An unreadable or unparseable module is skipped: that is the advisor's
-/// diagnostic to report, and a module that cannot be parsed declares no
-/// coverage, which is the honest reading here.
+/// A module that cannot be found, opened or parsed is named in
+/// `unreadable_modules`: nobody knows which vocabularies it declares.
+#[implements("FR-037-AC-14")]
 #[must_use]
 pub fn load_vocabulary_coverage(module_roots: &[PathBuf]) -> VocabularyDeclarations {
     let mut sources: Vec<ModuleSource> = Vec::new();
+    let mut unreadable_modules: Vec<UnreadableModule> = Vec::new();
     let mut seen_roots: BTreeSet<PathBuf> = BTreeSet::new();
 
     for candidate in module_roots {
-        let Some(module_root) = locate_module_root(candidate) else {
+        let mut found = module_roots_at(candidate).into_iter();
+        let Some(module_root) = found.next() else {
+            unreadable_modules.push(UnreadableModule {
+                module: candidate.to_string_lossy().into_owned(),
+                reason: NO_MANIFEST.to_owned(),
+            });
             continue;
         };
         if !seen_roots.insert(module_root.clone()) {
             continue;
         }
-        let Ok(manifest) = std::fs::read_to_string(module_root.join("manifest.yaml")) else {
-            continue;
+        unreadable_modules.extend(found.map(|further| UnreadableModule {
+            module: further.to_string_lossy().into_owned(),
+            reason: FURTHER_MODULE.to_owned(),
+        }));
+        let manifest = match std::fs::read_to_string(module_root.join("manifest.yaml")) {
+            Ok(manifest) => manifest,
+            Err(error) => {
+                unreadable_modules.push(UnreadableModule {
+                    module: module_root.to_string_lossy().into_owned(),
+                    reason: format!("manifest.yaml cannot be read: {error}"),
+                });
+                continue;
+            }
         };
         // Only the refs this manifest actually names. Reading every JSON file
         // under the module root would be a cheaper line here and a wider blast
@@ -184,7 +234,10 @@ pub fn load_vocabulary_coverage(module_roots: &[PathBuf]) -> VocabularyDeclarati
         });
     }
 
-    declarations_from_sources(&sources)
+    let mut out = declarations_from_sources(&sources);
+    unreadable_modules.append(&mut out.unreadable_modules);
+    out.unreadable_modules = unreadable_modules;
+    out
 }
 
 /// Every `frontmatter_schema_ref` a manifest's `vocabulary_coverage` entries
@@ -259,41 +312,46 @@ fn schema_ref_for(manifest: &Value, artifact_type: &str) -> Result<String, Strin
 /// (quoin#445). The filesystem shell above is the only other caller, so there is
 /// one resolver and not two.
 ///
-/// A module whose manifest does not parse, or is not a mapping, contributes
-/// nothing — that is the advisor's diagnostic to report, and a module that
-/// cannot be parsed declares no coverage.
+/// A module whose manifest does not parse, or does not have the shape that the
+/// coverage is read from, is named in `unreadable_modules`.
+#[implements("FR-037-AC-14")]
 #[must_use]
 pub fn declarations_from_sources(modules: &[ModuleSource]) -> VocabularyDeclarations {
     let mut out = VocabularyDeclarations::default();
 
     for module in modules {
-        let Ok(manifest) = quoin_yaml::from_str(&module.manifest) else {
-            continue;
+        let mut unreadable = |reason: String| {
+            out.unreadable_modules.push(UnreadableModule {
+                module: module.label.clone(),
+                reason,
+            });
         };
-        let Some(manifest_map) = manifest.as_object() else {
-            continue;
+        let manifest = match quoin_yaml::from_str(&module.manifest) {
+            Ok(manifest) => manifest,
+            Err(error) => {
+                unreadable(format!("manifest.yaml does not parse: {error}"));
+                continue;
+            }
+        };
+        let entries = match coverage_entries(&manifest) {
+            Ok(entries) => entries,
+            Err(reason) => {
+                unreadable(reason.to_owned());
+                continue;
+            }
         };
 
-        let module_name = manifest_map
+        let module_name = manifest
             .get("name")
             .and_then(Value::as_str)
             .map_or_else(|| module.label.clone(), str::to_owned);
-
-        let Some(entries) = manifest_map
-            .get("traceability")
-            .and_then(Value::as_object)
-            .and_then(|t| t.get("vocabulary_coverage"))
-            .and_then(Value::as_array)
-        else {
-            continue;
-        };
 
         for raw in entries {
             let name = VocabularyName::new(string_at(raw, "name"));
             let from = string_at(raw, "from");
             let field = string_at(raw, "field");
             match enum_for(&manifest, &module.schemas, &from, &field) {
-                Ok(values) => out.declarations.push(VocabularyDeclaration {
+                Ok(Some(values)) => out.declarations.push(VocabularyDeclaration {
                     name,
                     from: ArtifactTypeName::new(from),
                     field: FrontmatterField::new(field),
@@ -305,11 +363,42 @@ pub fn declarations_from_sources(modules: &[ModuleSource]) -> VocabularyDeclarat
                     values,
                     module_name: module_name.clone(),
                 }),
-                Err(reason) => out.unresolved.push(UnresolvedDeclaration { name, reason }),
+                Ok(None) => out.unresolved.push(UnresolvedDeclaration {
+                    name,
+                    reason: format!(
+                        "property '{field}' declares no enum, so its vocabulary is open"
+                    ),
+                    open: true,
+                }),
+                Err(reason) => out.unresolved.push(UnresolvedDeclaration {
+                    name,
+                    reason,
+                    open: false,
+                }),
             }
         }
     }
     out
+}
+
+/// The `vocabulary_coverage` entries of a parsed manifest: none when it
+/// declares none, and a reason when the manifest does not have the shape they
+/// are read from.
+fn coverage_entries(manifest: &Value) -> Result<&[Value], &'static str> {
+    let members = manifest
+        .as_object()
+        .ok_or("manifest.yaml is not a mapping")?;
+    let traceability = match members.get("traceability") {
+        None | Some(Value::Null) => return Ok(&[]),
+        Some(declared) => declared
+            .as_object()
+            .ok_or("`traceability` in manifest.yaml is not a mapping")?,
+    };
+    match traceability.get("vocabulary_coverage") {
+        None | Some(Value::Null) => Ok(&[]),
+        Some(Value::Array(entries)) => Ok(entries),
+        Some(_) => Err("`traceability.vocabulary_coverage` in manifest.yaml is not a list"),
+    }
 }
 
 /// `String(raw[key] ?? "")` for the scalar shapes a manifest carries.
@@ -321,8 +410,8 @@ fn string_at(value: &Value, key: &str) -> String {
     }
 }
 
-/// The declared enum for `<artifact_type>.<field>`, or a reason it is
-/// unavailable.
+/// The declared enum for `<artifact_type>.<field>`, `None` when the field
+/// declares none, or a reason it is unavailable.
 ///
 /// The vocabulary lives in the artifact type's frontmatter schema — the same
 /// place the engine reads it — so the two cannot disagree about how many values
@@ -333,7 +422,7 @@ fn enum_for(
     schemas: &std::collections::BTreeMap<String, SchemaSource>,
     artifact_type: &str,
     field: &str,
-) -> Result<Vec<String>, String> {
+) -> Result<Option<Vec<String>>, String> {
     let reference = schema_ref_for(manifest, artifact_type)?;
     let reference = reference.as_str();
 
@@ -372,19 +461,57 @@ fn enum_for(
             "schema '{reference}' declares no property '{field}'"
         ));
     };
-    let Some(values) = property.get("enum").and_then(Value::as_array) else {
+    let Some(declared) = property.get("enum") else {
+        return match values_elsewhere(property) {
+            Some(keyword) => Err(format!(
+                "property '{field}' in schema '{reference}' has no direct `enum`, and its `{keyword}` can hold the values, which is not read"
+            )),
+            None => Ok(None),
+        };
+    };
+    let Some(values) = declared.as_array() else {
         return Err(format!(
-            "property '{field}' declares no enum, so its vocabulary is open"
+            "`enum` of property '{field}' in schema '{reference}' is not a list"
         ));
     };
-    Ok(values
-        .iter()
-        .map(|value| match value {
-            Value::String(s) => s.clone(),
-            Value::Null => "null".to_owned(),
-            other => other.to_string(),
-        })
-        .collect())
+    Ok(Some(
+        values
+            .iter()
+            .map(|value| match value {
+                Value::String(s) => s.clone(),
+                Value::Null => "null".to_owned(),
+                other => other.to_string(),
+            })
+            .collect(),
+    ))
+}
+
+/// The keyword of a property without a direct `enum` that can limit its values
+/// all the same. A property is open only where no such keyword stands.
+fn values_elsewhere(property: &Value) -> Option<&'static str> {
+    let limits =
+        |schema: &Value| schema.get("enum").is_some() || values_elsewhere(schema).is_some();
+    for keyword in ["const", "$ref", "$dynamicRef", "$recursiveRef"] {
+        if property.get(keyword).is_some() {
+            return Some(keyword);
+        }
+    }
+    [
+        "allOf",
+        "anyOf",
+        "oneOf",
+        "items",
+        "prefixItems",
+        "contains",
+        "then",
+        "else",
+    ]
+    .into_iter()
+    .find(|keyword| match property.get(keyword) {
+        Some(Value::Array(schemas)) => schemas.iter().any(limits),
+        Some(schema) => limits(schema),
+        None => false,
+    })
 }
 
 #[cfg(test)]

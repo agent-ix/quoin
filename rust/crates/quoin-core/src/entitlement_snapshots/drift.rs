@@ -6,14 +6,17 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ix_trace_rs::implements;
-use quoin_quire::paths::{Address, Corpus, Coverage, ReportStatus};
+use quoin_quire::paths::{Address, Corpus, Coverage, PathWitness, ReportStatus, UtcTime};
 use serde::Serialize;
 
-use crate::effective_access::{AccessDecision, AccessReport, Action, Decision};
+use crate::effective_access::{
+    AccessDecision, AccessReport, Action, Candidate, CandidateOutcome, Decision, Reason,
+    group_in_tenant,
+};
 
 use super::{
-    Account, AccountStatus, AssetBinding, Grant, Membership, PointReport, RowOrigin, Source,
-    SourceKind, wire::Snapshot,
+    Account, AccountRestriction, AccountStatus, AssetBinding, Grant, Membership, PointReport,
+    RowOrigin, Source, SourceEvidence, SourceKind, wire::Snapshot,
 };
 
 /// Scoped operational access identity.
@@ -38,6 +41,70 @@ impl AccessKey {
             action: action.clone(),
         })
     }
+}
+
+/// Why the request's approved declarations leave one access unjudged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UnjudgedReason {
+    /// Its loss stays unproven only because nothing shows the earlier tenant of a group.
+    LossUnproven,
+    /// The previous point may have allowed it.
+    PreviousAccessUnjudged,
+    /// Whether its approved grant was withdrawn: the current approved declarations do not
+    /// cover the previous point.
+    WithdrawalUnjudged,
+}
+
+/// An access that only the approved declarations of the previous point can judge.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct UnjudgedAccess {
+    /// Affected access identity.
+    pub access: AccessKey,
+    /// What stays undecided.
+    pub reason: UnjudgedReason,
+}
+
+/// Every access that the request cannot judge without earlier approved declarations.
+#[implements("FR-270-AC-16")]
+pub(super) fn unjudged(
+    previous: &PointReport<'_>,
+    current: &PointReport<'_>,
+    approved: &Corpus,
+    previous_as_of: &UtcTime,
+    changes: &[AccessDelta],
+    open: &BTreeSet<AccessKey>,
+) -> Vec<UnjudgedAccess> {
+    let losses = without_earlier_approval(current, approved, changes, open);
+    let mut earlier = earlier_unjudged(previous, approved);
+    earlier.retain(|access| !losses.contains(access));
+    let mut withdrawals = if approved.covers(previous_as_of) {
+        BTreeSet::new()
+    } else {
+        withdrawal_unjudged(previous, current)
+    };
+    withdrawals.retain(|access| !losses.contains(access) && !earlier.contains(access));
+    let entry = |reason| move |access| UnjudgedAccess { access, reason };
+    let losses = losses.into_iter().map(entry(UnjudgedReason::LossUnproven));
+    let earlier = earlier
+        .into_iter()
+        .map(entry(UnjudgedReason::PreviousAccessUnjudged));
+    let withdrawals = withdrawals
+        .into_iter()
+        .map(entry(UnjudgedReason::WithdrawalUnjudged));
+    losses.chain(earlier).chain(withdrawals).collect()
+}
+
+/// Whether a left out export is one that became available after the knowledge cutoff.
+#[implements("FR-270-AC-17")]
+pub(super) fn captured_late(finding: &Finding) -> bool {
+    matches!(
+        finding,
+        Finding::ExportNotUsed {
+            reason: LeftOut::CapturedAfterKnownAt,
+            ..
+        }
+    )
 }
 
 /// One comparison finding visible to an access reviewer.
@@ -85,6 +152,25 @@ pub enum Finding {
         /// Affected access identity.
         access: AccessKey,
     },
+    /// The times of the current point leave a supplied export out.
+    ExportNotUsed {
+        /// Source of the export.
+        source: Source,
+        /// Producer's export ID.
+        export_id: String,
+        /// The time that leaves it out.
+        reason: LeftOut,
+    },
+}
+
+/// Why a point does not use a supplied export.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LeftOut {
+    /// It is an observation after the evaluation instant.
+    EffectiveAfterAsOf,
+    /// It became available after the knowledge cutoff.
+    CapturedAfterKnownAt,
 }
 
 /// A changed pairing between an inventory item and a Security resource.
@@ -180,6 +266,195 @@ fn complete(point: &PointReport<'_>) -> bool {
             .sources
             .iter()
             .all(|source| source.coverage == Coverage::Complete)
+}
+
+/// Whether the current point selected an older export than the previous one,
+/// because its knowledge cutoff leaves out the later export.
+fn older(before: &SourceEvidence<'_>, after: &SourceEvidence<'_>) -> bool {
+    let observed = |evidence: &SourceEvidence<'_>| {
+        let export = evidence.snapshot?;
+        Some((export.effective_at.clone(), export.captured_at.clone()))
+    };
+    observed(after) < observed(before)
+}
+
+/// Whether the current point has the evidence to prove that an earlier
+/// allowance ended.
+#[implements("FR-270-AC-5", "FR-270-AC-9")]
+fn covers_removal(previous: &PointReport<'_>, current: &PointReport<'_>) -> bool {
+    let mut sources = previous.sources.iter().zip(&current.sources);
+    complete(current) && !sources.any(|(before, after)| older(before, after))
+}
+
+fn nodes(path: &PathWitness) -> impl Iterator<Item = &Address> {
+    std::iter::once(&path.root).chain(path.hops.iter().map(|hop| &hop.reached))
+}
+
+/// Whether the `approved` declarations say that this is a group of another tenant.
+fn foreign_group(approved: &Corpus, scope: &str, node: &Address) -> bool {
+    approved.record(node).is_some_and(|record| {
+        record.kind() == Some("access_group")
+            && group_in_tenant(record, scope) == CandidateOutcome::Inapplicable
+    })
+}
+
+/// The groups on the path that are of another tenant in the `approved` declarations.
+fn foreign_groups<'path>(
+    approved: &Corpus,
+    scope: &str,
+    path: &'path PathWitness,
+) -> Vec<&'path Address> {
+    nodes(path)
+        .filter(|node| foreign_group(approved, scope, node))
+        .collect()
+}
+
+fn denied(candidate: &Candidate) -> bool {
+    candidate.outcome == CandidateOutcome::Deny
+}
+
+/// The accesses that a path of the current point may still give, so that no
+/// evidence proves their loss. A path is closed only if the exports end it, or
+/// if a group on it is of another tenant at both points. Without the `earlier`
+/// declarations, nothing shows the earlier tenant of a group. An applicable denial
+/// closes every path. An approved record that changed closes none.
+#[implements("FR-270-AC-5", "FR-270-AC-10", "FR-270-AC-12", "FR-270-AC-13")]
+pub(super) fn open_accesses(
+    current: &PointReport<'_>,
+    earlier: Option<&Corpus>,
+    approved: &Corpus,
+) -> BTreeSet<AccessKey> {
+    let scope = current.configured.request.scope.as_str();
+    let foreign = |group: &Address| {
+        foreign_group(approved, scope, group)
+            && earlier.is_some_and(|earlier| foreign_group(earlier, scope, group))
+    };
+    let closed = |candidate: &Candidate| {
+        let mut reasons = candidate.reasons.iter();
+        reasons.any(|reason| {
+            matches!(
+                reason,
+                Reason::NotYetActive | Reason::Expired | Reason::Revoked
+            )
+        }) || nodes(&candidate.path).any(foreign)
+    };
+    let decisions = current.configured.decisions.iter();
+    decisions
+        .filter(|decision| {
+            !decision.candidates.iter().any(denied) && !decision.candidates.iter().all(closed)
+        })
+        .filter_map(AccessKey::operational)
+        .collect()
+}
+
+/// The unproven losses among the `open` accesses that earlier declarations equal to the
+/// current ones would prove: those that rest on where a group was.
+#[implements("FR-270-AC-13")]
+fn without_earlier_approval(
+    current: &PointReport<'_>,
+    approved: &Corpus,
+    changes: &[AccessDelta],
+    open: &BTreeSet<AccessKey>,
+) -> BTreeSet<AccessKey> {
+    let open_anyway = open_accesses(current, Some(approved), approved);
+    let losses = changes
+        .iter()
+        .filter(|delta| delta.change == AccessChange::RemovalUnproven)
+        .map(|delta| &delta.access);
+    let withdrawals = current.findings.iter().filter_map(|finding| match finding {
+        Finding::WithdrawalUnproven { access } => Some(access),
+        _ => None,
+    });
+    losses
+        .chain(withdrawals)
+        .filter(|access| open.contains(*access) && !open_anyway.contains(*access))
+        .cloned()
+        .collect()
+}
+
+/// The accesses whose withdrawal cannot be judged because the current approved
+/// declarations, which serve the earlier point too, do not cover it: an approved path
+/// allows them there, and the current approval denies them.
+#[implements("FR-270-AC-15")]
+fn withdrawal_unjudged(
+    previous: &PointReport<'_>,
+    current: &PointReport<'_>,
+) -> BTreeSet<AccessKey> {
+    let approved = access_map(&current.approved);
+    let has = |decision: &AccessDecision, outcome| {
+        decision
+            .candidates
+            .iter()
+            .any(|candidate| candidate.outcome == outcome)
+    };
+    let decisions = previous.approved.decisions.iter();
+    decisions
+        .filter(|decision| {
+            has(decision, CandidateOutcome::Allow) && !has(decision, CandidateOutcome::Deny)
+        })
+        .filter_map(AccessKey::operational)
+        .filter(|access| {
+            let now = approved.get(access).copied();
+            now.unwrap_or(current.approved.absence) == Decision::Deny
+        })
+        .collect()
+}
+
+/// The accesses that the earlier point denies only because a group on a path is of
+/// another tenant in the `approved` declarations, which are the current ones. A path does
+/// not count if a denial applied whenever these groups were of the evaluated tenant.
+#[implements("FR-270-AC-14")]
+fn earlier_unjudged(previous: &PointReport<'_>, approved: &Corpus) -> BTreeSet<AccessKey> {
+    let report = &previous.configured;
+    let scope = report.request.scope.as_str();
+    let is_denial = |node: &Address| {
+        let input = report.inputs.get(node);
+        input.is_some_and(|input| input.fields.get("decision").is_some_and(|it| it == "deny"))
+    };
+    let closed_by_groups = |candidate: &Candidate| {
+        let path = &candidate.path;
+        let groups = foreign_groups(approved, scope, path).len();
+        // Each foreign record on the path gives one `TenantMismatch`, so more closing
+        // reasons than foreign groups means that something else closes it too.
+        let closing = candidate.reasons.iter().filter(|reason| {
+            matches!(
+                reason,
+                Reason::TenantMismatch
+                    | Reason::NotYetActive
+                    | Reason::Expired
+                    | Reason::Revoked
+                    | Reason::ScopeMismatch
+                    | Reason::ConditionFalse
+            )
+        });
+        groups > 0 && closing.count() == groups && !nodes(path).any(is_denial)
+    };
+    // Whether a denial applies if every foreign group on the path of `allowance` is of
+    // the evaluated tenant: these groups are all that keeps the denial from applying.
+    let denied_with = |allowance: &Candidate, candidates: &[Candidate]| {
+        let assumed = foreign_groups(approved, scope, &allowance.path);
+        candidates.iter().any(|candidate| {
+            let groups = foreign_groups(approved, scope, &candidate.path);
+            nodes(&candidate.path).any(is_denial)
+                && candidate.reasons.len() == groups.len()
+                && groups.iter().all(|group| assumed.contains(group))
+        })
+    };
+    let disabled = |principal: &Address| {
+        previous.account_restrictions.get(principal) == Some(&AccountRestriction::Disabled)
+    };
+    let decisions = report.decisions.iter();
+    decisions
+        .filter(|decision| {
+            decision.decision == Decision::Deny
+                && !decision.candidates.iter().any(denied)
+                && decision.candidates.iter().any(|candidate| {
+                    closed_by_groups(candidate) && !denied_with(candidate, &decision.candidates)
+                })
+                && !disabled(&decision.principal)
+        })
+        .filter_map(AccessKey::operational)
+        .collect()
 }
 
 #[implements("FR-270-AC-4", "FR-270-AC-5")]
@@ -286,16 +561,17 @@ fn population_findings(point: &PointReport<'_>, configured: &Corpus) -> Vec<Find
     findings
 }
 
-#[implements("FR-270-AC-4", "FR-270-AC-5")]
+#[implements("FR-270-AC-4", "FR-270-AC-5", "FR-270-AC-9", "FR-270-AC-10")]
 pub(super) fn withdrawals(
     previous: &PointReport<'_>,
     current: &mut PointReport<'_>,
     rebound: &BTreeSet<&Address>,
+    open: &BTreeSet<AccessKey>,
 ) {
     let before = access_map(&previous.approved);
     let approved = access_map(&current.approved);
     let configured = access_map(&current.configured);
-    let covered = complete(current);
+    let covered = covers_removal(previous, current);
     for (access, old) in before {
         if old != Decision::Allow
             || approved
@@ -318,7 +594,7 @@ pub(super) fn withdrawals(
             .unwrap_or(current.configured.absence)
         {
             Decision::Allow => current.findings.push(Finding::MissingRemoval { access }),
-            Decision::Deny if covered && !current.adjusted_allowances.contains(&access) => (),
+            Decision::Deny if covered && !open.contains(&access) => {}
             Decision::Deny | Decision::Unknown => current
                 .findings
                 .push(Finding::WithdrawalUnproven { access }),
@@ -366,11 +642,12 @@ pub(super) fn bindings(
     changes.into_iter().collect()
 }
 
-#[implements("FR-270-AC-4", "FR-270-AC-5")]
+#[implements("FR-270-AC-4", "FR-270-AC-5", "FR-270-AC-9", "FR-270-AC-10")]
 pub(super) fn decisions(
     previous: &PointReport<'_>,
     current: &PointReport<'_>,
     rebound: &BTreeSet<&Address>,
+    open: &BTreeSet<AccessKey>,
 ) -> Vec<AccessDelta> {
     let before = access_map(&previous.configured);
     let after = access_map(&current.configured);
@@ -381,7 +658,7 @@ pub(super) fn decisions(
         .chain(&current.bindings)
         .map(|pair| (&pair.security_asset, &pair.governed_asset))
         .collect();
-    let covered = complete(current);
+    let covered = covers_removal(previous, current);
     keys.into_iter()
         .filter_map(|key| {
             let before = before
@@ -395,9 +672,7 @@ pub(super) fn decisions(
             let binding_changed = rebound.contains(&key.security_asset);
             let change = match (before, after) {
                 (Decision::Allow, Decision::Deny)
-                    if covered
-                        && !binding_changed
-                        && !current.adjusted_allowances.contains(key) =>
+                    if covered && !binding_changed && !open.contains(key) =>
                 {
                     AccessChange::Removed
                 }
@@ -448,7 +723,7 @@ fn snapshot_rows(snapshot: Option<&Snapshot>) -> BTreeMap<(u8, &str), RowValue<'
     rows
 }
 
-#[implements("FR-270-AC-4", "FR-270-AC-5")]
+#[implements("FR-270-AC-4", "FR-270-AC-5", "FR-270-AC-9")]
 pub(super) fn rows<'history>(
     previous: &PointReport<'history>,
     current: &PointReport<'history>,
@@ -463,7 +738,11 @@ pub(super) fn rows<'history>(
             let new = new_rows.get(key).copied();
             let change = match (old, new) {
                 (None, Some(_)) => RowChange::Added,
-                (Some(_), None) if after.coverage == Coverage::Complete => RowChange::Removed,
+                (Some(_), None)
+                    if after.coverage == Coverage::Complete && !older(before, after) =>
+                {
+                    RowChange::Removed
+                }
                 (Some(_), None) => RowChange::RemovalUnproven,
                 (Some(old), Some(new)) if old != new => RowChange::Changed,
                 _ => continue,

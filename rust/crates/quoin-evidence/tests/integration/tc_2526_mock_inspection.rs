@@ -39,6 +39,7 @@ fn run(tool: &str, kind: Option<&str>, entries: Vec<RunEntry>) -> RunRecord {
         evidence_kind: kind.map(str::to_owned),
         timestamp: AT.to_owned(),
         entries,
+        source: None,
     }
 }
 

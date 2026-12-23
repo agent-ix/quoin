@@ -79,18 +79,39 @@ impl Record {
 
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Reference {
-    Json { raw: String, resource_base: bool },
-    Proto { name: String, scope: String },
+    Json {
+        raw: String,
+        resource_base: bool,
+    },
+    /// A value of `discriminator.mapping`: a schema name or a reference.
+    Mapping {
+        raw: String,
+        resource_base: bool,
+    },
+    /// The `operationId` that a Link names.
+    Operation(String),
+    Proto {
+        name: String,
+        scope: String,
+    },
     Import(String),
 }
 
 impl Reference {
     fn text(&self) -> &str {
         match self {
-            Self::Json { raw, .. } => raw,
-            Self::Proto { name, .. } | Self::Import(name) => name,
+            Self::Json { raw, .. } | Self::Mapping { raw, .. } => raw,
+            Self::Proto { name, .. } | Self::Import(name) | Self::Operation(name) => name,
         }
     }
+}
+
+/// Why a JSON or YAML source gives no records.
+pub(super) enum Refusal {
+    /// The text is no JSON or YAML that Quoin can read.
+    Unreadable(String),
+    /// The text is a contract that Quoin does not analyse.
+    Unsupported(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -108,6 +129,7 @@ pub(super) enum GapCode {
     ReferenceUnresolved,
     WrittenUnavailable,
     RecordNotAnalysed,
+    SourceNotAnalysed,
     TraceIncomplete,
     UnlinkedRequirement,
     WrittenLinkUnresolved,
@@ -151,6 +173,11 @@ impl From<Vec<Record>> for Parsed {
 pub(super) struct Inventory {
     pub(super) tree_available: bool,
     pub(super) unavailable: BTreeSet<String>,
+    /// Sources that were read and hold no contract.
+    pub(super) without_contract: BTreeSet<String>,
+    /// Sources that could not be read and whose name promises no contract, with
+    /// the reason. They matter to a comparison that changes them.
+    pub(super) unread: BTreeMap<String, String>,
     pub(super) parsed_paths: BTreeSet<String>,
     pub(super) records: BTreeMap<Id, Record>,
     pub(super) gaps: Vec<Gap>,
@@ -159,6 +186,7 @@ pub(super) struct Inventory {
 enum Source {
     Parsed(Parsed),
     Unrecognized,
+    Unread(String),
     Unavailable(String),
 }
 
@@ -242,6 +270,11 @@ pub(super) fn import(repo: &Path, tree: &git::Tree) -> Inventory {
             }
             Source::Unrecognized => {
                 inventory.unavailable.insert(path.clone());
+                inventory.without_contract.insert(path.clone());
+            }
+            Source::Unread(reason) => {
+                inventory.unavailable.insert(path.clone());
+                inventory.unread.insert(path.clone(), reason);
             }
         }
     }
@@ -273,7 +306,9 @@ fn fragment_paths<'a>(path: &'a str, source: &'a Parsed) -> impl Iterator<Item =
         .iter()
         .flat_map(|record| &record.declared)
         .filter_map(move |reference| {
-            if let Reference::Json { raw, resource_base } = reference {
+            if let Reference::Json { raw, resource_base }
+            | Reference::Mapping { raw, resource_base } = reference
+            {
                 let (target, _) = json::reference_location(path, raw, *resource_base)?;
                 let extension = Path::new(&target).extension()?.to_str()?;
                 if target != path && matches!(extension, "json" | "yaml" | "yml") {
@@ -335,6 +370,7 @@ fn load_fragments(
             }
             Err(error) => {
                 inventory.unavailable.insert(path.clone());
+                inventory.without_contract.remove(&path);
                 inventory
                     .gaps
                     .push(gap(GapCode::SourceUnavailable, path, error));
@@ -343,7 +379,7 @@ fn load_fragments(
     }
 }
 
-fn candidate(path: &str) -> bool {
+pub(super) fn candidate(path: &str) -> bool {
     Path::new(path)
         .extension()
         .and_then(|extension| extension.to_str())
@@ -366,15 +402,17 @@ fn read(repo: &Path, path: &str, entry: &git::Entry, budget: &mut usize) -> Sour
     let text = match result {
         Ok(text) => text,
         Err(error) if hint.is_some() => return Source::Unavailable(error.to_string()),
-        Err(_) => return Source::Unrecognized,
+        Err(error) => return Source::Unread(error.to_string()),
     };
-    if hint.is_none() && !json::has_marker(&text) {
+    let sure = hint.is_some() || json::names_format(&text);
+    if !sure && !json::may_hold_contract(&text) {
         return Source::Unrecognized;
     }
     match json::parse(path, &text, hint) {
         Ok(Some(source)) => Source::Parsed(source),
         Ok(None) => Source::Unrecognized,
-        Err(error) => Source::Unavailable(error),
+        Err(Refusal::Unreadable(error)) if !sure => Source::Unread(error),
+        Err(Refusal::Unreadable(error) | Refusal::Unsupported(error)) => Source::Unavailable(error),
     }
 }
 
@@ -390,6 +428,7 @@ fn resolve_references(
     gaps: &mut Vec<Gap>,
 ) -> BTreeMap<Id, Vec<ResolvedReference>> {
     let symbols = proto::symbol_index(inputs);
+    let names = json::Names::of(inputs);
     let mut remaining = MAX_EXPANDED_EDGES;
     let mut capped = false;
     inputs
@@ -407,6 +446,12 @@ fn resolve_references(
                 let targets = match reference {
                     Reference::Json { raw, resource_base } => {
                         json::resolve(inputs, path, raw, *resource_base, remaining)
+                    }
+                    Reference::Mapping { raw, resource_base } => {
+                        json::resolve_mapping((inputs, &names), path, raw, *resource_base, remaining)
+                    }
+                    Reference::Operation(name) => {
+                        json::resolve_operation(&names, path, name, remaining)
                     }
                     Reference::Proto { name, scope } => {
                         let targets = proto::resolve(inputs, &symbols, path, name, scope);

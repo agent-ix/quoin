@@ -53,6 +53,23 @@ fn agrees(input: &Input) -> TestCaseResult {
     prop_assert_eq!(found.violations.count, violations.len() as u64);
     prop_assert_eq!(violations, expected.violations);
     prop_assert_eq!(ran.runs, expected.runs);
+
+    let followed = found.followed;
+    let span = followed
+        .span
+        .map(|span| ((span.first, span.last), span.opened, span.closed));
+    let wanted = expected
+        .span
+        .map(|(numbers, (opened, closed))| (numbers, moment(opened), moment(closed)));
+    prop_assert_eq!(span, wanted);
+    let watched = followed.watched;
+    prop_assert_eq!((watched.count, watched.unclassified), expected.watched);
+    let wanted = expected
+        .watched_between
+        .map(|(first, last)| (moment(first), moment(last)));
+    prop_assert_eq!(watched.first.zip(watched.last), wanted);
+    prop_assert_eq!(followed.lines.count, expected.lines);
+    prop_assert!(followed.ended);
     Ok(())
 }
 
@@ -78,6 +95,8 @@ enum Fault {
     Opened(usize, i64),
     Events(usize, i64),
     Accesses(usize, i64),
+    /// An access is about something else.
+    Category(usize, u8),
     /// A close states two events fewer, and the later of those two is lost: the
     /// earlier one is in no range, and the window is still run.
     Stray(usize),
@@ -117,6 +136,7 @@ fn fault() -> impl Strategy<Value = Fault> {
         (at.clone(), shift).prop_map(|(at, by)| Fault::Opened(at, by)),
         (at.clone(), count.clone()).prop_map(|(at, by)| Fault::Events(at, by)),
         (at.clone(), count).prop_map(|(at, by)| Fault::Accesses(at, by)),
+        (at.clone(), 1..3_u8).prop_map(|(at, by)| Fault::Category(at, by)),
         at.prop_map(Fault::Stray),
     ]
 }
@@ -276,6 +296,13 @@ fn spoil(lines: &mut Vec<Line>, fault: Fault) {
                 }
             }
         }
+        Fault::Category(at, by) => {
+            if let Some(event) = event_at(lines, at)
+                && event.kind == Kind::Access
+            {
+                event.body += by;
+            }
+        }
         Fault::Stray(at) => stray(lines, at),
         Fault::Accesses(at, by) => {
             if let Some((_, events, accesses)) = close_at(lines, at)
@@ -385,19 +412,14 @@ prop_compose! {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig {
-        // For the inputs that depend on a decision.
-        max_global_rejects: 100_000,
-        ..ProptestConfig::with_cases(CASES)
-    })]
+    #![proptest_config(ProptestConfig::with_cases(CASES))]
 
-    /// Without the inputs on which FR-280 was decided after this version. The
-    /// assumption goes when PLAT-2567 is done: until then no test runs an input
-    /// that depends on two of the decisions.
     #[test]
-    #[trace("FR-280-AC-4", "FR-280-AC-5", "FR-280-AC-6", "FR-280-AC-9")]
+    #[trace(
+        "FR-280-AC-4", "FR-280-AC-5", "FR-280-AC-6", "FR-280-AC-9", "FR-280-AC-46",
+        "FR-280-AC-48", "FR-280-AC-68"
+    )]
     fn a_session_reports_what_the_text_says(input in input()) {
-        prop_assume!(model::session(&input).decided.is_empty());
         agrees(&input)?;
     }
 
@@ -465,19 +487,19 @@ fn follows(decision: Decided) {
 }
 
 #[test]
-#[ignore = "PLAT-2567: FR-280 as decided there, not yet implemented"]
+#[trace("FR-280-AC-68")]
 fn an_event_in_no_range_uncovers_the_window_after_it() {
     follows(Decided::StrayEventUncovers);
 }
 
 #[test]
-#[ignore = "PLAT-2567: FR-280 as decided there, not yet implemented"]
+#[trace("FR-280-AC-68")]
 fn the_same_event_with_another_offset_is_a_conflict() {
     follows(Decided::OtherOffsetConflicts);
 }
 
 #[test]
-#[ignore = "PLAT-2567: FR-280 as decided there, not yet implemented"]
+#[trace("FR-280-AC-68")]
 fn a_window_over_the_limit_says_so_beside_its_other_reasons() {
     follows(Decided::LimitReasonAddsUp);
 }
@@ -492,10 +514,12 @@ fn the_streams_reach_every_outcome_and_reason() {
     let mut outcomes: BTreeMap<Outcome, u32> = BTreeMap::new();
     let mut reasons: BTreeMap<Reason, u32> = BTreeMap::new();
     let mut decided: BTreeMap<Decided, u32> = BTreeMap::new();
+    let mut unwatched = 0;
     for _ in 0..SAMPLES {
         let input = strategy.new_tree(&mut runner).expect("an input").current();
         let session = model::session(&input);
         *outcomes.entry(session.outcome).or_default() += 1;
+        unwatched += u32::from(session.outcome == Outcome::Pass && session.watched.0 == 0);
         for reason in session.reasons {
             *reasons.entry(reason).or_default() += 1;
         }
@@ -532,4 +556,5 @@ fn the_streams_reach_every_outcome_and_reason() {
         assert!(share(reasons.get(&reason)) >= 1, "{reason:?}: {reasons:?}");
     }
     assert_eq!(decided.len(), 3, "{decided:?}");
+    assert!(unwatched > 0, "every pass has a watched access");
 }

@@ -25,6 +25,7 @@ fn run(timestamp: &str) -> RunRecord {
         evidence_kind: None,
         timestamp: timestamp.to_owned(),
         entries: Vec::new(),
+        source: None,
     }
 }
 

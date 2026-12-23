@@ -1,0 +1,76 @@
+INFO: Running with entropic power schedule (0xFF, 100).
+INFO: Seed: 7
+INFO: Loaded 1 modules   (380 inline 8-bit counters): 380 [0x5e70cf1de790, 0x5e70cf1de90c), 
+INFO: Loaded 1 PC tables (380 PCs): 380 [0x5e70cf1de910,0x5e70cf1e00d0), 
+INFO: A corpus is not provided, starting from an empty corpus
+#2	INITED cov: 16 ft: 16 corp: 1/1b exec/s: 0 rss: 33Mb
+#7	NEW    cov: 18 ft: 18 corp: 2/4b lim: 4 exec/s: 0 rss: 33Mb L: 3/3 MS: 5 CrossOver-ChangeBit-ChangeByte-ShuffleBytes-InsertByte-
+#441	NEW    cov: 19 ft: 19 corp: 3/12b lim: 8 exec/s: 0 rss: 38Mb L: 8/8 MS: 4 ChangeByte-InsertByte-InsertByte-CrossOver-
+#4294	NEW    cov: 21 ft: 21 corp: 4/20b lim: 16 exec/s: 0 rss: 41Mb L: 8/8 MS: 3 ChangeBit-CrossOver-InsertRepeatedBytes-
+#4305	NEW    cov: 22 ft: 22 corp: 5/25b lim: 16 exec/s: 0 rss: 41Mb L: 5/8 MS: 1 EraseBytes-
+#4356	REDUCE cov: 22 ft: 22 corp: 5/23b lim: 16 exec/s: 0 rss: 41Mb L: 3/8 MS: 1 EraseBytes-
+=================================================================
+==1704905==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x75533b2f04d8 at pc 0x5e70cf04c2f4 bp 0x7fff47e1bb50 sp 0x7fff47e1bb48
+READ of size 1 at 0x75533b2f04d8 thread T0
+    #0 0x5e70cf04c2f3  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x14e2f3) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #1 0x5e70cf04c5e5  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x14e5e5) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #2 0x5e70cf04de71  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x14fe71) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #3 0x5e70cf04eaa7  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x150aa7) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #4 0x5e70cf04f43b  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x15143b) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #5 0x5e70cf04e2cc  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x1502cc) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #6 0x5e70cf0c8012  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x1ca012) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #7 0x5e70cf0d7989  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x1d9989) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #8 0x5e70cf0dfc44  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x1e1c44) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #9 0x5e70cf0e69e7  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x1e89e7) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #10 0x5e70cf08ab0f  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x18cb0f) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #11 0x5e70cf04f4e2  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x1514e2) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #12 0x79333be2a600  (/usr/lib/x86_64-linux-gnu/libc.so.6+0x2a600) (BuildId: bafde70e5a4c09180547ce14c4440421e46a7a5c)
+    #13 0x79333be2a717  (/usr/lib/x86_64-linux-gnu/libc.so.6+0x2a717) (BuildId: bafde70e5a4c09180547ce14c4440421e46a7a5c)
+    #14 0x5e70cef85624  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x87624) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+
+0x75533b2f04d8 is located 0 bytes after 8-byte region [0x75533b2f04d0,0x75533b2f04d8)
+allocated by thread T0 here:
+    #0 0x5e70cf01ca42  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x11ea42) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #1 0x5e70cf04c1b7  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x14e1b7) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #2 0x5e70cf04c5e5  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x14e5e5) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #3 0x5e70cf04de71  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x14fe71) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #4 0x5e70cf04eaa7  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x150aa7) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+
+SUMMARY: AddressSanitizer: heap-buffer-overflow (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x14e2f3) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52) 
+Shadow bytes around the buggy address:
+  0x75533b2f0200: fa fa fd fa fa fa fd fa fa fa fd fa fa fa fd fd
+  0x75533b2f0280: fa fa fd fd fa fa fd fd fa fa fd fd fa fa fd fa
+  0x75533b2f0300: fa fa fd fa fa fa fd fa fa fa fd fa fa fa fd fa
+  0x75533b2f0380: fa fa fd fa fa fa fd fa fa fa fd fa fa fa fd fa
+  0x75533b2f0400: fa fa fd fa fa fa fd fd fa fa fd fd fa fa fd fd
+=>0x75533b2f0480: fa fa fd fa fa fa 06 fa fa fa 00[fa]fa fa fa fa
+  0x75533b2f0500: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x75533b2f0580: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x75533b2f0600: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x75533b2f0680: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x75533b2f0700: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+Shadow byte legend (one shadow byte represents 8 application bytes):
+  Addressable:           00
+  Partially addressable: 01 02 03 04 05 06 07 
+  Heap left redzone:       fa
+  Freed heap region:       fd
+  Stack left redzone:      f1
+  Stack mid redzone:       f2
+  Stack right redzone:     f3
+  Stack after return:      f5
+  Stack use after scope:   f8
+  Global redzone:          f9
+  Global init order:       f6
+  Poisoned by user:        f7
+  Container overflow:      fc
+  Array cookie:            ac
+  Intra object redzone:    bb
+  ASan internal:           fe
+  Left alloca redzone:     ca
+  Right alloca redzone:    cb
+==1704905==ABORTING
+MS: 5 CopyPart-CopyPart-ChangeByte-EraseBytes-ShuffleBytes-; base unit: 3cb9098bb98bc47de5f8c860c84148e728e55c41
+0x46,0x55,0x46,0xa,0x46,0x50,
+FUF\012FP
+artifact_prefix='./'; Test unit written to ./crash-00f9ff789761a7b5b736ae7a34e9d29c938d1b77
+Base64: RlVGCkZQ

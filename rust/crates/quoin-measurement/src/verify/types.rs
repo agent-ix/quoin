@@ -159,6 +159,10 @@ pub struct TamperFacts<'a> {
     /// `definition_change_without_version_bump`, applied by the caller over
     /// the plan document's git history, which this crate cannot read.
     pub definition_changed_without_version_bump: bool,
+    /// The earlier revisions of the plan's document that the caller could not
+    /// read as a plan, each with its place and reason (FR-108-AC-26). While
+    /// there is one, `false` above does not mean "not changed".
+    pub unreadable_plan_revisions: &'a [String],
 }
 
 /// One reason, and where it was found.

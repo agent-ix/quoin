@@ -22,3 +22,4 @@ mod tc_964_apparatus;
 mod tc_change_requests;
 mod tc_external_configuration;
 mod tc_proof_integrity;
+mod tc_system_settings;

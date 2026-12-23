@@ -10,6 +10,7 @@
 )]
 
 use std::{
+    collections::BTreeSet,
     fmt::Write as _,
     fs,
     path::{Path, PathBuf},
@@ -23,8 +24,8 @@ use quoin_core::field_lineage::{
     LineageLimits, LineageRequest, trace as lineage,
 };
 use quoin_quire::paths::{
-    Address, Corpus, Coverage, Direction, GapCode, QueryMember, ReportStatus, SnapshotDocuments,
-    Truncation, UtcTime,
+    Address, Corpus, Coverage, Dating, Direction, GapCode, Observation, QueryMember, ReportStatus,
+    SnapshotDocuments, Truncation, UtcTime,
 };
 use quoin_quire::{ModuleRoot, ModuleSelection, ScopeRoot};
 use serde_json::{Value, json};
@@ -81,6 +82,14 @@ fn addr(id: &str) -> Address {
     Address::new(REPO, id).expect("qualified fixture address")
 }
 
+fn observed(from: &str, until: &str) -> Dating {
+    let time = |text| UtcTime::parse(text).expect("fixture time");
+    Dating::Observed(Observation {
+        observed_at: time(from),
+        fresh_until: time(until),
+    })
+}
+
 fn snapshot(coverage: Coverage) -> SnapshotDocuments {
     SnapshotDocuments {
         snapshot: QueryMember {
@@ -88,6 +97,7 @@ fn snapshot(coverage: Coverage) -> SnapshotDocuments {
             revision: "export-79".into(),
             coverage,
         },
+        dating: observed("2026-12-21T00:00:00Z", "2026-12-22T00:00:00Z"),
         documents: Vec::new(),
     }
 }
@@ -254,7 +264,7 @@ fn clinical(coverage: Coverage) -> SnapshotDocuments {
         &mut source,
         "control",
         "MODEL-CONTROL",
-        "safeguards: [encrypt-in-transit]",
+        "option_type: preventive\nsafeguards: [encrypt-in-transit]",
         &[("protects", "MODEL-LINK")],
     );
     source
@@ -1079,7 +1089,11 @@ fn run_cli(scratch: &Path, source: SnapshotDocuments, evaluation: &LineageReques
         &path,
         json!({
             "evaluation": evaluation,
-            "members": [{ "snapshot": source.snapshot, "root": "member" }],
+            "members": [{
+                "snapshot": source.snapshot,
+                "observation": source.dating.observation(),
+                "root": "member",
+            }],
         })
         .to_string(),
     )
@@ -1212,6 +1226,31 @@ fn field_lineage_cut_mapping_is_not_complete() {
         report.path_gaps
     );
     assert_extra(source, DeclarationStatus::Unknown, "cut mapping");
+}
+
+#[test]
+#[trace("FR-269-AC-5", "FR-293-AC-6")]
+fn absent_means_that_the_trace_found_every_destination() {
+    let whole = access_fixture(Coverage::Complete);
+    let mut cut = whole.clone();
+    let text = document(&mut cut, "MAP-P");
+    text.truncate(text.len() / 2);
+    let mut unattached = whole.clone();
+    let source = "  - {type: maps_from, target: 'REPORT'}\n";
+    replace(&mut unattached, "MAP-B", source, "");
+    let mut shallow = bound_request();
+    shallow.limits.max_depth = 1;
+    for (name, source, request, expected) in [
+        ("whole records", whole.clone(), bound_request(), true),
+        ("a source gap", cut, bound_request(), false),
+        ("a lineage gap", unattached, bound_request(), false),
+        ("a bound", whole, shallow, false),
+    ] {
+        let report = lineage(&corpus(source), &request).expect("bound trace");
+        assert_eq!(report.reaches_every_destination(), expected, "{name}");
+        let verdict = report.destinations[&addr("EXTRA")].declaration;
+        assert_eq!(verdict == DeclarationStatus::Absent, expected, "{name}");
+    }
 }
 
 #[test]
@@ -1471,5 +1510,124 @@ fn a_key_of_a_mapping_that_the_trace_does_not_reach_is_no_gap() {
         &[],
     );
     let report = lineage(&corpus_with(source, true), &bound_request()).expect("trace");
+    assert!(report.path_gaps.is_empty(), "{:#?}", report.path_gaps);
+}
+
+#[test]
+#[trace("FR-269-AC-12")]
+fn a_trace_declares_nothing_for_a_time_that_its_records_do_not_cover() {
+    let request = bound_request();
+    let covered = lineage(&corpus(access_fixture(Coverage::Complete)), &request).expect("trace");
+    assert_eq!(covered.path_gaps, BTreeSet::new());
+    assert!(covered.observations.contains_key(REPO));
+    for (dating, code, reference) in [
+        (
+            observed("2026-12-21T09:00:00Z", "2026-12-21T10:00:00Z"),
+            GapCode::StaleSource,
+            "export-79: observed at 2026-12-21T09:00:00Z, fresh until 2026-12-21T10:00:00Z, \
+             asked for 2026-12-21T10:00:00Z",
+        ),
+        (
+            Dating::NotStated,
+            GapCode::MissingField,
+            "export-79: no observation is stated, so its age was not checked",
+        ),
+    ] {
+        let mut source = access_fixture(Coverage::Complete);
+        source.dating = dating;
+        let report = lineage(&corpus(source), &request).expect("trace of old records");
+        assert_eq!(report.status, ReportStatus::Partial, "{reference}");
+        assert!(
+            report.path_gaps.iter().any(|gap| {
+                gap.code == code
+                    && gap.repo.as_deref() == Some(REPO)
+                    && gap.reference.as_deref() == Some(reference)
+            }),
+            "{reference}: {:#?}",
+            report.path_gaps
+        );
+        assert_eq!(report.paths.len(), covered.paths.len(), "{reference}");
+        for (address, destination) in &report.destinations {
+            assert_eq!(
+                destination.declaration,
+                DeclarationStatus::Unknown,
+                "{address}"
+            );
+            assert_eq!(destination.allowed_without_declared_path, []);
+            let access = destination
+                .access
+                .iter()
+                .flat_map(|report| &report.decisions);
+            for decision in access {
+                assert_eq!(decision.decision, Decision::Unknown, "{address}");
+            }
+        }
+    }
+}
+
+#[test]
+#[trace("FR-269-AC-13")]
+fn field_lineage_names_a_control_whose_protects_cannot_be_read() {
+    let trace_of = |source| lineage(&corpus_with(source, true), &bound_request()).expect("trace");
+    let whole = trace_of(access_fixture(Coverage::Complete));
+    assert!(whole.path_gaps.is_empty(), "{:#?}", whole.path_gaps);
+    assert_eq!(whole.controls[&addr("MODEL-LINK")], [addr("MODEL-CONTROL")]);
+
+    for (before, after, place) in [
+        (
+            "{type: protects",
+            "{type: protect",
+            "relationships: protect",
+        ),
+        ("{type: protects", "{typ: protects", "relationships[0].typ"),
+    ] {
+        let mut source = access_fixture(Coverage::Complete);
+        replace(&mut source, "MODEL-CONTROL", before, after);
+        let report = trace_of(source);
+        let expected = format!("spec/MODEL-CONTROL.md: {place}");
+        assert!(
+            report.path_gaps.iter().any(|gap| {
+                gap.code == GapCode::InvalidDeclaration
+                    && gap.reference.as_deref() == Some(expected.as_str())
+            }),
+            "{expected}: {:#?}",
+            report.path_gaps
+        );
+        assert_eq!(report.status, ReportStatus::Partial, "{expected}");
+        assert_eq!(
+            report.destinations[&addr("EXTRA")].declaration,
+            DeclarationStatus::Absent,
+            "{expected}"
+        );
+    }
+
+    let mut source = access_fixture(Coverage::Complete);
+    record(
+        &mut source,
+        "contol",
+        "SPARE-CONTROL",
+        "",
+        &[("protects", "MODEL-LINK")],
+    );
+    let report = trace_of(source);
+    assert!(
+        report.path_gaps.iter().any(|gap| {
+            gap.code == GapCode::TypeMismatch
+                && gap.reference.as_deref() == Some("spec/SPARE-CONTROL.md: protects")
+        }),
+        "{:#?}",
+        report.path_gaps
+    );
+
+    let mut source = access_fixture(Coverage::Complete);
+    record(&mut source, "connection", "SPARE-LINK", "", &[]);
+    record(
+        &mut source,
+        "control",
+        "SPARE-CONTROL",
+        "option_type: preventive\nsafeguards: [encrypt-in-transit]",
+        &[("protects", "SPARE-LINK")],
+    );
+    let report = trace_of(source);
     assert!(report.path_gaps.is_empty(), "{:#?}", report.path_gaps);
 }

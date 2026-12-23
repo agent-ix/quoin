@@ -44,6 +44,7 @@ fn recording_a_result_uses_only_the_result_artifact() {
             lineage: None,
             timestamp: "2026-11-27T00:00:00Z".to_owned(),
             entries: parsed.entries,
+            source: None,
         },
         &[],
     )

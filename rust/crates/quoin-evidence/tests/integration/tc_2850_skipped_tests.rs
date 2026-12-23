@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Agent-IX
 
 //! A test that the source marks as skipped after its pass was recorded no longer
-//! counts (FR-030-AC-68).
+//! counts (FR-030-AC-71).
 
 #![allow(
     clippy::expect_used,
@@ -75,6 +75,7 @@ fn record(
         lineage: None,
         timestamp: format!("2026-01-01T00:00:0{second}Z"),
         entries: entries.collect(),
+        source: None,
     };
     let obligation = Obligation {
         id: ID.to_owned(),
@@ -114,7 +115,7 @@ fn passed(path: Option<&'static str>) -> [(&'static str, Outcome, Option<&'stati
 }
 
 /// The table of marks in FR-030, for a tagged and for an untagged test.
-#[trace("FR-030-AC-68")]
+#[trace("FR-030-AC-71")]
 #[test]
 fn a_mark_counts_only_when_it_was_there_at_the_recording() {
     for (free, marked) in [(TAGGED, TAGGED_MARKED), (UNTAGGED, UNTAGGED_MARKED)] {
@@ -135,7 +136,7 @@ fn a_mark_counts_only_when_it_was_there_at_the_recording() {
 }
 
 /// The reason is a withdrawal: nothing about it is unknown.
-#[trace("FR-030-AC-68")]
+#[trace("FR-030-AC-71")]
 #[test]
 fn a_test_marked_after_its_pass_is_named_as_withdrawn() {
     let mut store = MemoryEvidence::new();
@@ -154,7 +155,7 @@ fn a_test_marked_after_its_pass_is_named_as_withdrawn() {
 }
 
 /// A store of an earlier version says nothing about the mark.
-#[trace("FR-030-AC-68")]
+#[trace("FR-030-AC-71")]
 #[test]
 fn a_marked_test_without_a_stored_origin_is_not_evaluated() {
     let mut store = MemoryEvidence::new();
@@ -183,7 +184,7 @@ fn a_marked_test_without_a_stored_origin_is_not_evaluated() {
 }
 
 /// The member is there only for a marked test, and the file stays version 1.
-#[trace("FR-030-AC-68")]
+#[trace("FR-030-AC-71")]
 #[test]
 fn a_recording_stores_the_mark_of_each_test() {
     let mut store = MemoryEvidence::new();
@@ -206,7 +207,7 @@ fn a_recording_stores_the_mark_of_each_test() {
 }
 
 /// Recording a stored run again changes no mark, in either direction.
-#[trace("FR-030-AC-68", "FR-030-AC-48")]
+#[trace("FR-030-AC-71", "FR-030-AC-48")]
 #[test]
 fn a_stored_run_recorded_again_changes_no_mark() {
     for (then, now) in [(TAGGED, TAGGED_MARKED), (TAGGED_MARKED, TAGGED)] {
@@ -219,7 +220,7 @@ fn a_stored_run_recorded_again_changes_no_mark() {
 }
 
 /// Without the mark the earlier result counts again, until a new run decides.
-#[trace("FR-030-AC-68")]
+#[trace("FR-030-AC-71")]
 #[test]
 fn a_new_recording_removes_a_marked_test_unless_it_ran() {
     let other = ("other", Outcome::Pass, None);
@@ -254,7 +255,7 @@ fn a_new_recording_removes_a_marked_test_unless_it_ran() {
 
 /// Two tests of one name: the file of the result decides, then the stored files,
 /// then the test with the tag, and a test counts as marked only when every one is.
-#[trace("FR-030-AC-68")]
+#[trace("FR-030-AC-71")]
 #[test]
 fn the_mark_is_that_of_the_test_which_ran() {
     let free = [(A, "works", true, false), (B, "works", true, false)];
@@ -281,7 +282,7 @@ fn the_mark_is_that_of_the_test_which_ran() {
 }
 
 /// Two declarations of one name in one file, for example under opposite conditions.
-#[trace("FR-030-AC-68")]
+#[trace("FR-030-AC-71")]
 #[test]
 fn one_unmarked_declaration_in_the_file_keeps_the_test_counting() {
     let mut store = MemoryEvidence::new();
@@ -291,7 +292,7 @@ fn one_unmarked_declaration_in_the_file_keeps_the_test_counting() {
 }
 
 /// A reason that the first table gives stays the reason.
-#[trace("FR-030-AC-68", "FR-030-AC-46")]
+#[trace("FR-030-AC-71", "FR-030-AC-46")]
 #[test]
 fn a_test_that_is_gone_or_untagged_keeps_that_reason() {
     for (now, expected) in [

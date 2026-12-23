@@ -28,7 +28,7 @@ build-inputs:
 	  echo "build-inputs: 'pnpm install --frozen-lockfile' failed (exit $$rc); the pnpm error is above. It uses npmjs with a target-local store and an empty user config. Retry waits are bounded by pnpm-workspace.yaml." >&2; \
 	  exit $$rc; }
 
-# Validate that both assets were emitted before comparing or replacing either.
+# Validate that every asset was emitted before comparing or replacing either.
 define with-change-assurance-schemas
 	@set -eu; \
 	mkdir -p "$(CARGO_TARGET)"; \
@@ -36,19 +36,22 @@ define with-change-assurance-schemas
 	trap 'rm -r -- "$$schema_output"' EXIT; \
 	node_modules/.bin/tsp compile "$(CHANGE_ASSURANCE)/typespec" --output-dir "$$schema_output"; \
 	ls "$$schema_output/change-assurance-record-v2.schema.json" \
-	   "$$schema_output/verification-receipt-v2.schema.json" >/dev/null; \
+	   "$$schema_output/verification-receipt-v2.schema.json" \
+	   "$$schema_output/external-baseline-mapping-v1.schema.json" >/dev/null; \
 	$(1)
 endef
 
 change-assurance-schemas:
 	$(call with-change-assurance-schemas,cp \
 		"$$schema_output/change-assurance-record-v2.schema.json" \
-		"$$schema_output/verification-receipt-v2.schema.json" "$(CHANGE_ASSURANCE)/schemas/")
+		"$$schema_output/verification-receipt-v2.schema.json" \
+		"$$schema_output/external-baseline-mapping-v1.schema.json" "$(CHANGE_ASSURANCE)/schemas/")
 
 change-assurance-schemas-check:
 	$(call with-change-assurance-schemas,\
 		diff -u "$(CHANGE_ASSURANCE)/schemas/change-assurance-record-v2.schema.json" "$$schema_output/change-assurance-record-v2.schema.json"; \
-		diff -u "$(CHANGE_ASSURANCE)/schemas/verification-receipt-v2.schema.json" "$$schema_output/verification-receipt-v2.schema.json")
+		diff -u "$(CHANGE_ASSURANCE)/schemas/verification-receipt-v2.schema.json" "$$schema_output/verification-receipt-v2.schema.json"; \
+		diff -u "$(CHANGE_ASSURANCE)/schemas/external-baseline-mapping-v1.schema.json" "$$schema_output/external-baseline-mapping-v1.schema.json")
 
 test: rust-gate
 

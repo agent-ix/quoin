@@ -22,8 +22,9 @@ pub struct UnevaluatedCheck {
     /// A `String` for the same reason as [`Finding::kind`]: the retained
     /// declaration is a one-member union, erased before it reaches the wire,
     /// and a second member added upstream must read here rather than fail.
-    /// It holds [`UnevaluatedCheck::MOCKED_CONFIRMATION`] or
-    /// [`UnevaluatedCheck::TEST_ORIGIN`].
+    /// It holds [`UnevaluatedCheck::MOCKED_CONFIRMATION`],
+    /// [`UnevaluatedCheck::TEST_ORIGIN`], [`UnevaluatedCheck::SCAN_RESULT`] or
+    /// [`UnevaluatedCheck::RECORDED_FAILURES`].
     pub check: String,
     /// The obligation the check was about.
     pub obligation: String,
@@ -45,6 +46,12 @@ impl UnevaluatedCheck {
     /// The store cannot say whether a passing test still speaks for the
     /// criterion (FR-032-AC-33).
     pub const TEST_ORIGIN: &'static str = "test-origin";
+    /// Only scans are bound, and a scan holds no pass or fail, or a scan beside a test
+    /// has an open finding (FR-032-AC-59).
+    pub const SCAN_RESULT: &'static str = "scan-result";
+    /// The run history was left out, so nobody can say that no test of the criterion
+    /// failed last (FR-032-AC-31).
+    pub const RECORDED_FAILURES: &'static str = "recorded-failures";
 }
 
 /// Why the source does not back a stored test (FR-030, "Which recorded tests
@@ -73,6 +80,9 @@ pub enum UnbackedReason {
     /// The source marks the test as skipped, and nothing was recorded about its
     /// source.
     SkipNotRecorded,
+    /// Several tests have, or may have, the name, and the results do not say which one
+    /// ran.
+    SeveralTests,
 }
 
 impl UnbackedReason {
@@ -102,6 +112,7 @@ impl UnbackedReason {
                 "the source marks the test as skipped, and the store does not say whether it did \
                  when the result was recorded"
             }
+            Self::SeveralTests => "the results do not say which test of this name ran",
         }
     }
 }
@@ -128,6 +139,10 @@ pub struct UnbackedTest {
     /// [`UnbackedReason::SourceUnreadable`]: at most ten, then the number left.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub unread: String,
+    /// The files that hold, or may hold, a test of the name, for
+    /// [`UnbackedReason::SeveralTests`]: at most ten, then the number left.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub candidates: String,
 }
 
 impl UnbackedTest {
@@ -151,6 +166,11 @@ impl std::fmt::Display for UnbackedTest {
             " ({}); make each file readable, or exclude one that holds neither",
             self.unread
         );
+        let candidates = format!(
+            " ({}); record the run again with the file of each result, relative to the \
+             repository, or give each test the criterion's tag or a name of its own",
+            self.candidates
+        );
         // A new pass settles what the store does not know. It says nothing about a
         // test that is withdrawn.
         let remedy = match self.reason {
@@ -168,6 +188,7 @@ impl std::fmt::Display for UnbackedTest {
                 "; record a run without it, or give it the tag and a name that is in the source"
             }
             UnbackedReason::SourceUnreadable => &unread,
+            UnbackedReason::SeveralTests => &candidates,
             _ => "",
         };
         let (suite, symbol, reason) = (&self.suite, &self.symbol, self.reason.text());
@@ -187,8 +208,8 @@ pub fn first_files<'a>(mut files: impl Iterator<Item = &'a str>) -> String {
 
 /// A recorded failure no later run of its suite has passed (FR-032-AC-24).
 ///
-/// Information beside the findings, never one of them: it opens no obligation
-/// and moves no exit code.
+/// While its test is in the source it takes the obligation out of the healthy set
+/// (FR-032-AC-24); once the test is gone it is information beside the findings.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct RecordedFailure {
@@ -202,6 +223,14 @@ pub struct RecordedFailure {
     pub outcome: String,
     /// The timestamp of the latest run in which it failed.
     pub timestamp: String,
+    /// Whether the source that was read holds no such test any more, so the failure
+    /// has no effect.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_longer_in_source: bool,
+    /// Whether the failure has no effect and is only listed (FR-032-AC-25). The
+    /// auditor reads it; no report states it.
+    #[serde(skip)]
+    pub is_listed_only: bool,
 }
 
 impl std::fmt::Display for RecordedFailure {
@@ -215,7 +244,11 @@ impl std::fmt::Display for RecordedFailure {
             formatter,
             "{}:{} {verb} in the run of {}",
             self.suite, self.symbol, self.timestamp
-        )
+        )?;
+        if self.no_longer_in_source {
+            formatter.write_str(" (no longer in the source)")?;
+        }
+        Ok(())
     }
 }
 

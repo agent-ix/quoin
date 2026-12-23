@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! Which tests the source marks as skipped (FR-030-AC-68).
+//! Which tests the source marks as skipped (FR-030-AC-71).
 //!
 //! A mark such as `#[ignore]` takes a test out of later runs. A pass recorded
 //! before the mark says nothing about the source with it.
@@ -36,7 +36,7 @@ impl SkipMarks {
     ///
     /// The files that the results name decide, then the stored ones, then those of
     /// the tests that carry the criterion, and then every file with the name.
-    #[implements("FR-030-AC-68")]
+    #[implements("FR-030-AC-71")]
     pub(crate) fn is_marked<'a>(
         &self,
         criterion: &str,

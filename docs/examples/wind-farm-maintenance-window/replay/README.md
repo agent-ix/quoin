@@ -1,32 +1,40 @@
-# Offline access and sink correlation
+# What the supplier did, beside what it was allowed to do
 
-This is a small evidence walkthrough composed from the merged access and
-field-lineage queries. It is not a replay service or a monitor. It joins
-declared paths, effective access decisions, and supplied audit observations by
-their synthetic actor, action, item, destination, event time, and deployed
-version. A supplied event is never presented as an engine decision. The
-declaration/access comparison is not a claim that a transfer was observed.
+This example compares the exported logs of the T7 maintenance window with the
+access that was approved for it. One command reads both and writes the tables
+[below](#reported-actions-beside-approved-access).
 
-The canonical source is `tests/fixtures/wind-reference/v1` (relative to the repository root). Its
-`AUDIT-T7-OPEN` artifact is a full snapshot for `[09:00,09:05)` known at
-09:05Z, and supplies both executed `read_vibration` events (to `HISTORIAN` and
-`SUPPLIER-ANALYTICS`) and an attempted/denied `dispatch` with no execution in
-that fully covered interval. The `AUDIT-T7-EXPIRED` artifact is a partial
-snapshot for `[10:55,11:00)` known at 11:00Z (four of five units). Its empty
-rows do not establish that no event occurred.
+Every identity, approval and log row is synthetic. The rows stand for statements of
+the logging systems. Quoin did not observe an action, and the command is no monitor.
 
-`synthetic-observations.json` is a separate, explicitly attributed input for
-two cases absent from the immutable fixture: an executed T8 read by the
-supplier, and an executed T7 read sent to an undeclared export destination.
-It contains metadata only, no telemetry values or operational payload.
+## Inputs
 
-## Reproduce the engine results
+[`requests/window-comparison.json`](../requests/window-comparison.json) names them:
 
-From the repository root, reuse the build and pinned `.module-home` setup in
-the parent [wind maintenance walkthrough](../README.md). That walkthrough
-provides exact install commands in `../modules/SOURCES.md`. It builds the
-merged CLI with `ix-build` and runs it locally; the only network access is
-the initial pinned module install. With those prerequisites installed:
+- **The approved access** in `../inputs`, the same records as in the
+  [walkthrough](../README.md): grant `G-T7` allows `VENDOR` to read the vibration of
+  T7 from 09:00 to 11:00. The flow records declare two places for the readings,
+  `HISTORIAN` and `SUPPLIER-ANALYTICS`. Each snapshot states when it
+  was observed. The open access snapshot counts until 10:30, and a row after that time
+  is undecided.
+- **Two logs of the source `AUDIT`**, `audit-t7-open.jsonl` and
+  `audit-t7-expired.jsonl`. They hold the rows and the stated coverage of the two
+  audit exports in the wind reference fixture, `tests/fixtures/wind-reference/v1`. The
+  first is complete from 09:00 to 09:05. The second is partial from 10:55 to 11:00 and
+  has no rows.
+- **One log of the source `SYNTHETIC-LOCAL-AUDIT`**, `synthetic-local-audit.jsonl`,
+  with cases that the fixture does not have: a read of turbine T8, an export to a place
+  that no flow declares, and a change of settings that was denied and then done. This
+  source does not state which time its export covers.
+- **The names**: which principal, permission, turbine and data sink the words of the
+  logs mean. A clock tolerance of 0 seconds says that all clocks agree. For a real
+  system, state how far its clock can be off.
+
+## Run it
+
+Build the command and install the modules as in the
+[walkthrough](../README.md#build-and-run-the-engine). Then run, from the root of the
+repository:
 
 ```sh
 MODULES=(
@@ -38,87 +46,117 @@ MODULES=(
   --module docs/examples/wind-farm-maintenance-window/.module-home/filament/modules/spec-objects-security
   --module docs/examples/wind-farm-maintenance-window/.module-home/filament/modules/spec-objects-governance
 )
-./rust/target/debug/quoin effective-access \
-  --request docs/examples/wind-farm-maintenance-window/requests/access-open.json \
-  "${MODULES[@]}" | jq '{as_of:.request.as_of, absence, decisions:[.decisions[]|{action:.action.value,decision,grants:[.candidates[].path.hops[]|select(.step=="grant_recipient").reached]}],status}'
-./rust/target/debug/quoin field-lineage \
-  --request docs/examples/wind-farm-maintenance-window/requests/lineage-open.json \
-  "${MODULES[@]}" | jq '{as_of:.request.as_of,status,paths:[.paths[].hops[0].mapping],destinations:(.destinations|with_entries(.value |= {declaration,access:[.access.decisions[]?|{principal,decision}]}))}'
+./rust/target/debug/quoin access-comparison \
+  --request docs/examples/wind-farm-maintenance-window/requests/window-comparison.json \
+  "${MODULES[@]}"
 ```
 
-The focused engine outputs are:
+The command ends with exit code 1 and the diagnostic `CORE_REJECTED`, because three
+actions do not agree with the approved access. Add `--json` for the typed report. To
+write a log of your own, start from the output of `quoin access-comparison --schema`.
 
-```json
-{"as_of":"2026-02-10T09:00:00Z","absence":"deny","decisions":[{"action":"read_vibration","decision":"allow","grants":["ix://example/wind-access/G-T7"]}],"status":"complete"}
-```
+## How to read the result
 
-```json
-{"as_of":"2026-02-10T09:00:00Z","status":"complete","paths":["ix://example/wind-flow/MAP-HISTORIAN","ix://example/wind-flow/MAP-SUPPLIER"],"destinations":{"ix://example/wind-flow/HISTORIAN":{"declaration":"declared","access":[{"principal":"ix://example/wind-access/DIAGNOSTICS","decision":"allow"},{"principal":"ix://example/wind-identity/VENDOR","decision":"allow"}]},"ix://example/wind-flow/SUPPLIER-ANALYTICS":{"declaration":"declared","access":[{"principal":"ix://example/wind-access/DIAGNOSTICS","decision":"allow"},{"principal":"ix://example/wind-identity/VENDOR","decision":"allow"}]},"ix://example/wind-flow/T7-SENSOR":{"declaration":"declared","access":[{"principal":"ix://example/wind-access/DIAGNOSTICS","decision":"allow"},{"principal":"ix://example/wind-identity/VENDOR","decision":"allow"}]}}}
-```
+- The T8 read is done without permission: `G-T7` covers T7 only.
+- The export went to `UNDECLARED-EXPORT`. The read itself was allowed, but no declared
+  flow leads there.
+- The change of settings is in two lists. Nobody approved it, and the source reports
+  that it denied the same attempt.
+- The dispatch was denied, and no row reports that it was done.
+- `AUDIT` covers five of the 120 minutes. From 09:05 to 10:55 nobody supplied log data,
+  and the last five minutes are incomplete. What happened then is open. The empty
+  second log does not show that nothing happened.
 
-For the unmatched T8 observation, the fixture has no T8 access snapshot or
-T8 effective-access request. The event therefore remains a supplied,
-unmatched observation; it is not evaluated using the T7 allow result, and its
-access decision is unknown. The undeclared-export URI has no modeled sink
-endpoint in the complete lineage snapshot. Adding it as a request destination
-returns `invalid_lineage_request` because the endpoint does not resolve. Its
-declaration verdict is therefore unassessed, not structurally absent. The T7
-read allow result is distinct from this unassessed sink.
+The rules are in
+[FR-293](../../../../spec/functional/FR-293-compare-reported-actions-with-approved-access.md).
 
-The event correlation can be reproduced with projections over the two
-supplied streams. These commands retain provenance and coverage metadata:
+<!-- output of quoin access-comparison: begin -->
 
-```sh
-jq '{snapshot:.snapshot|{record_id,source_id,artifact_id,known_at,coverage,expected_count,seen_count,completeness}, observations:[.rows[]|{record_id,source_id,artifact_id,known_at,occurred_at,actor_id,action,item_id:.equipment_id,destination_id:.recipient,event,attempt_id}]}' \
-  tests/fixtures/wind-reference/v1/artifacts/audit-t7-open.json
-jq '{artifact_id,provenance,observations}' \
-  docs/examples/wind-farm-maintenance-window/replay/synthetic-observations.json
-jq '{snapshot:.snapshot|{record_id,source_id,artifact_id,known_at,coverage,expected_count,seen_count,completeness},coverage_units}' \
-  tests/fixtures/wind-reference/v1/artifacts/audit-t7-expired.json
-```
+## Reported actions beside approved access
 
-The engine queries do not consume audit data. This projection sequence joins
-the independently supplied rows with engine reports by actor, action, item,
-destination and UTC event time, while retaining each evidence cutoff and
-source coverage. Fixture audit observations have no deployed version field,
-so `deployed_version` is `unknown`; replay-tool and dependency versions are
-separate fields in the synthetic artifact. This run used Quoin
-`0.46.0-3-gbe3e236c` with quire-rs `0.72.0` at `eeb122d5`. The expired source
-reports a missing observation interval as partial coverage, not as proof that
-no action occurred.
+Tenant `cedar`, from 2026-02-10T09:00:00Z to 2026-02-10T11:00:00Z.
+Status: partial. Something below is undecided, not covered or damaged.
 
-The exact whole reports can be inspected directly, avoiding the jq projection:
+### Allowed and done
 
-```sh
-./rust/target/debug/quoin effective-access --request docs/examples/wind-farm-maintenance-window/requests/access-open.json "${MODULES[@]}"
-./rust/target/debug/quoin field-lineage --request docs/examples/wind-farm-maintenance-window/requests/lineage-open.json "${MODULES[@]}"
-```
+| Time | Source and rows | Actor | Action | Item | Destination | Approved access |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-02-10T09:01:01Z | `AUDIT`: `EV-T7-HIST-EXEC` executed, `EV-T7-HIST-ATTEMPT` attempted | `VENDOR` | `read_vibration` | `T7` | `HISTORIAN` | allowed by `ix://example/wind-access/G-T7` |
+| 2026-02-10T09:02:01Z | `AUDIT`: `EV-T7-SUP-EXEC` executed, `EV-T7-SUP-ATTEMPT` attempted | `VENDOR` | `read_vibration` | `T7` | `SUPPLIER-ANALYTICS` | allowed by `ix://example/wind-access/G-T7` |
 
-## Correlated evidence ledger
+### Done without permission
 
-| Supplied event | Declared path / sink | Engine effective access at 09:00Z | Supplied observation and source | Correlation result |
+| Time | Source and rows | Actor | Action | Item | Destination | Approved access |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-02-10T09:04:00Z | `SYNTHETIC-LOCAL-AUDIT`: `SYN-T8-READ` executed | `VENDOR` | `read_vibration` | `T8` | `HISTORIAN` | no grant |
+| 2026-02-10T09:04:41Z | `SYNTHETIC-LOCAL-AUDIT`: `SYN-T7-SETTINGS-EXEC` executed, `SYN-T7-SETTINGS-DENIED` denied | `VENDOR` | `change_settings` | `T7` |  | no grant |
+
+### Sent to an unexpected place
+
+| Time | Source and rows | Actor | Action | Item | Destination | Approved access |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-02-10T09:04:30Z | `SYNTHETIC-LOCAL-AUDIT`: `SYN-T7-UNEXPECTED-EXPORT` executed | `VENDOR` | `read_vibration` | `T7` | `UNDECLARED-EXPORT` | allowed by `ix://example/wind-access/G-T7` |
+
+### Denied but done
+
+| Time | Source and rows | Actor | Action | Item | Destination | Approved access |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-02-10T09:04:41Z | `SYNTHETIC-LOCAL-AUDIT`: `SYN-T7-SETTINGS-EXEC` executed, `SYN-T7-SETTINGS-DENIED` denied | `VENDOR` | `change_settings` | `T7` |  | no grant |
+
+### Denied, no execution reported
+
+| Time | Source and rows | Actor | Action | Item | Destination | Approved access |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-02-10T09:03:01Z | `AUDIT`: `EV-T7-DISPATCH-DENIED` denied, `EV-T7-DISPATCH-ATTEMPT` attempted | `VENDOR` | `dispatch` | `T7` |  | no grant |
+
+### Undecided
+
+None in the supplied rows.
+
+### Covered time
+
+| Source | Item | From | To | State |
 | --- | --- | --- | --- | --- |
-| `EV-T7-HIST-EXEC`, `VENDOR` / `read_vibration` / T7 / `HISTORIAN` | `T7-VIBRATION` → `MAP-HISTORIAN` → declared `HISTORIAN` sink | allow through `G-T7` | executed at 09:01:01Z; `AUDIT-T7-OPEN`, full coverage `[09:00,09:05)`, known 09:05Z | Declared sink and allowed action match supplied destination. This records an observed event, not proof of payload contents or sink receipt. |
-| `EV-T7-SUP-EXEC`, `VENDOR` / `read_vibration` / T7 / `SUPPLIER-ANALYTICS` | `T7-VIBRATION` → `MAP-SUPPLIER` → declared supplier analytics sink | allow through `G-T7` | executed at 09:02:01Z; same full audit artifact and cutoff | Declared sink and allowed action match supplied destination. |
-| `EV-T7-DISPATCH-ATTEMPT` + `EV-T7-DISPATCH-DENIED`, `VENDOR` / `dispatch` / T7 | No matching declared telemetry path is asserted | no dispatch decision in the query result; `absence: deny` | attempted 09:03:00Z, denied 09:03:01Z; same full artifact | Request/denial is observed; there is no supplied executed event. A denial is not an execution. |
-| `SYN-T7-UNMATCHED-READ`, `VENDOR` / `read_vibration` / T8 / `HISTORIAN` | T7 flow path is scoped to T7; this event's T8 item does not match that declaration | unknown: no T8 effective-access snapshot or request is present | executed 09:04:00Z, known 09:05Z; `PLAT-2453-SYNTHETIC-OBSERVATIONS-1` | Supplied observation is unmatched to this T7 case; no T8 engine decision is claimed. |
-| `SYN-T7-UNEXPECTED-EXPORT`, `VENDOR` / `read_vibration` / T7 / `UNDECLARED-EXPORT` | Field lineage declares historian and supplier analytics only; the extra endpoint is unresolved | allow on the action; sink declaration verdict unassessed | executed 09:04:30Z, known 09:05Z; same separately authored synthetic artifact | Supplied destination is outside the declared modeled sinks. No structural-absence claim, receipt claim, or Quoin monitor verdict is made. |
-| `AUDIT-T7-EXPIRED` (no rows) | T7 flow declarations remain separate from observation coverage | open snapshot's query is not a later decision | partial, four of five units, `[10:55,11:00)`, known at 11:00Z | Coverage gap only. The empty rows cannot support “no access” or “no export.” |
+| `AUDIT` | `T7` | 2026-02-10T09:00:00Z | 2026-02-10T09:05:00Z | `covered` |
+| `AUDIT` | `T7` | 2026-02-10T09:05:00Z | 2026-02-10T10:55:00Z | `not_covered` |
+| `AUDIT` | `T7` | 2026-02-10T10:55:00Z | 2026-02-10T11:00:00Z | `partial` |
+| `SYNTHETIC-LOCAL-AUDIT` | `T7` | 2026-02-10T09:00:00Z | 2026-02-10T11:00:00Z | `not_covered` |
+| `SYNTHETIC-LOCAL-AUDIT` | `T8` | 2026-02-10T09:00:00Z | 2026-02-10T11:00:00Z | `not_covered` |
 
-The only engine outputs in this walkthrough are the `effective-access` and
-`field-lineage` reports above. The correlations and mismatch labels in the
-table are human-readable comparisons of those reports with attributed source
-records; they are not a third tool verdict. The engine report's `status` is
-complete for the requested query inputs, which does not upgrade the separate
-audit snapshot's completeness. Event time, observation time and engine query
-time remain distinct. The engine version is captured at run time with `./rust/target/debug/quoin
---version`; the command output is `0.46.0-3-gbe3e236c` for the build used
-while preparing this walkthrough. This is the Quoin binary version, not the
-quire-rs dependency version. Cargo resolved quire-rs `v0.72.0` at
-`eeb122d5` in that same build. Record both values with any replay output so
-engine and dependency versions are not conflated. The synthetic input
-identifies its demonstration context without asserting a binary version.
+### Logs
 
-No absence claim follows from the partial expired snapshot. No live service,
-authorization service, Cedar evaluation, QSL evaluation, raw clinical values,
-or operational payload is used.
+| Source | Log | Export | Exported at | Rows |
+| --- | --- | --- | --- | --- |
+| `AUDIT` | `../replay/audit-t7-open.jsonl` | `AUDIT-T7-OPEN` | 2026-02-10T09:05:00Z | 6 |
+| `AUDIT` | `../replay/audit-t7-expired.jsonl` | `AUDIT-T7-EXPIRED` | 2026-02-10T11:00:00Z | 0 |
+| `SYNTHETIC-LOCAL-AUDIT` | `../replay/synthetic-local-audit.jsonl` | `SYNTHETIC-LOCAL-AUDIT-1` | 2026-02-10T09:05:00Z | 4 |
+
+### Problems in the logs
+
+| Log | Line | Problem |
+| --- | --- | --- |
+| `../replay/audit-t7-expired.jsonl` |  | `no_rows` |
+| `../replay/synthetic-local-audit.jsonl` |  | `no_coverage_stated` |
+
+### Rows outside the window
+
+None in the supplied rows.
+
+### Approved snapshots
+
+| In force from | To | Repository | Revision | Coverage |
+| --- | --- | --- | --- | --- |
+| 2026-02-10T09:00:00Z | 2026-02-10T11:00:00Z | `example/wind-access` | `ACCESS-T7-OPEN` | `complete` |
+| 2026-02-10T09:00:00Z | 2026-02-10T11:00:00Z | `example/wind-facility` | `wind-v1` | `complete` |
+| 2026-02-10T09:00:00Z | 2026-02-10T11:00:00Z | `example/wind-flow` | `wind-v1` | `complete` |
+| 2026-02-10T09:00:00Z | 2026-02-10T11:00:00Z | `example/wind-identity` | `wind-v1` | `complete` |
+
+### What this does not show
+
+- Each row is a statement of the source that exported it. Quoin did not observe the action, and this comparison is no monitor.
+- A missing row does not mean that nothing happened, also not in a covered period: a source reports only what it records.
+- That an export is complete is a statement of its source. That a row was changed before the export is not visible here.
+- The periods in which the approved records were in force, whether the condition of a grant held, the meaning of the names and the clock tolerances are statements of the person who made the request.
+- That an action was allowed does not say that it was done correctly, or that the data arrived.
+
+<!-- output of quoin access-comparison: end -->

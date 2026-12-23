@@ -62,6 +62,7 @@ fn run(binding: &Binding) -> RunRecord {
         evidence_kind: Some("test-run".to_owned()),
         timestamp: "2026-11-27T00:00:00Z".to_owned(),
         entries: vec![RunEntry::new(symbol, Outcome::Pass)],
+        source: None,
     }
 }
 

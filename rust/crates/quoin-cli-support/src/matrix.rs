@@ -13,10 +13,11 @@ use std::collections::BTreeMap;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use ix_trace_rs::implements;
+use quoin_assurance::matrix::{MonitoringLost, MonitoringRules};
 use quoin_config::{ConfigService, IncidentLog, ProcessEnvironment, QuoinConfig};
 use quoin_core::ops::quire::set_test_case_binders;
 use quoin_core::protocol::{Diagnostic, Response, canonical_json};
-use quoin_evidence::monitoring::is_session_run;
+use quoin_evidence::monitoring::{SeriesReport, is_session_run};
 use quoin_evidence::paths::{RUNS_DIR, record_path};
 use quoin_evidence::qualify::{Cause, Premise, RetainedRun, RunObservation};
 use quoin_evidence::types::RunRecord;
@@ -146,7 +147,54 @@ pub fn build(
     )
 }
 
-#[implements("FR-027-AC-10", "FR-165-AC-21", "FR-165-AC-22", "FR-115-AC-27")]
+/// Takes the lists of sessions out of the report of the audit and leaves what was lost
+/// and which rules judged. The lists would count toward the request of the matrix.
+#[implements("FR-115-AC-34", "FR-115-AC-35")]
+fn shorten_for_matrix(report: &mut serde_json::Value) -> Result<(), String> {
+    let Some(report) = report.as_object_mut() else {
+        return Ok(());
+    };
+    report.remove("recordedFailures");
+    report.remove("monitoringSessions");
+    let series: Vec<SeriesReport> = match report.remove("monitoringSeries") {
+        Some(series) => serde_json::from_value(series)
+            .map_err(|error| format!("auditor.audit monitoringSeries is malformed: {error}"))?,
+        None => Vec::new(),
+    };
+    let rules: Vec<MonitoringRules> = series
+        .iter()
+        .filter(|series| !series.rules.is_empty())
+        .map(|series| MonitoringRules {
+            obligation: series.obligation.clone(),
+            suite: series.suite.clone(),
+            rules: series.rules.iter().map(|it| it.version.clone()).collect(),
+        })
+        .collect();
+    let lost: Vec<MonitoringLost> = series
+        .into_iter()
+        .filter(|series| !series.lost.is_empty())
+        .map(|series| MonitoringLost {
+            obligation: series.obligation,
+            suite: series.suite,
+            lost: series.lost,
+        })
+        .collect();
+    if !lost.is_empty() {
+        report.insert("monitoringLost".to_owned(), serde_json::json!(lost));
+    }
+    if !rules.is_empty() {
+        report.insert("monitoringRules".to_owned(), serde_json::json!(rules));
+    }
+    Ok(())
+}
+
+#[implements(
+    "FR-027-AC-10",
+    "FR-165-AC-21",
+    "FR-165-AC-22",
+    "FR-115-AC-27",
+    "FR-115-AC-37"
+)]
 fn build_with_limit(
     options: &AuditOptions,
     repo: &str,
@@ -164,11 +212,7 @@ fn build_with_limit(
         .get("report")
         .cloned()
         .ok_or_else(|| "auditor.audit did not return report".to_owned())?;
-    // The matrix reads findings only; the lists would count toward its request.
-    if let Some(report) = report.as_object_mut() {
-        report.remove("recordedFailures");
-        report.remove("monitoringSessions");
-    }
+    shorten_for_matrix(&mut report)?;
     let obligations: Vec<quoin_quire_types::Obligation> = serde_json::from_value(
         audited
             .coverage
@@ -212,14 +256,11 @@ fn build_with_limit(
         set_test_case_binders(rows, &named.collect());
     }
     request.insert("design_coverage".to_owned(), design);
-    request.insert(
-        "parented_target_groups".to_owned(),
-        audited
-            .coverage
-            .get("parented_target_groups")
-            .cloned()
-            .unwrap_or_else(|| serde_json::json!([])),
-    );
+    for name in ["parented_target_groups", "implements"] {
+        let rows = audited.coverage.get(name).cloned();
+        let rows = rows.unwrap_or_else(|| serde_json::json!([]));
+        request.insert(name.to_owned(), rows);
+    }
     request.insert(
         "analysis_evidence".to_owned(),
         serde_json::json!({

@@ -494,7 +494,10 @@ fn closeouts(
         let mut all = settled.clone();
         all.access = Settlement::Open;
         all.retention = Settlement::Open;
-        let mut names = vec![Unresolved::AccessUnresolved, Unresolved::RetentionUnresolved];
+        let mut names = vec![
+            Unresolved::AccessUnresolved,
+            Unresolved::RetentionUnresolved,
+        ];
         for item in &mut all.items {
             item.is_resolved = false;
             names.push(Unresolved::ItemUnresolved(item.name.clone()));

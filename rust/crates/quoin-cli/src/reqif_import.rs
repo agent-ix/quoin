@@ -7,15 +7,18 @@
 //! bounded interchange batch before writing records and retains criterion
 //! identities in a small versioned repository state file.
 
+mod absence;
+
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use ix_cli_kit::exit::Outcome;
 use ix_trace_rs::implements;
 use quick_xml::Reader;
-use quick_xml::events::{BytesStart, Event};
+use quick_xml::events::{BytesRef, BytesStart, BytesText, Event};
 use quoin_core::protocol::{Diagnostic, Response};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::fs::{self, File, OpenOptions};
@@ -227,6 +230,13 @@ struct StateEntry {
     relative_path: String,
     current: Option<StoredProjection>,
     pending: Option<StoredProjection>,
+    /// Absent in state written before sightings were recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    seen_in: Option<absence::SeenIn>,
+    /// A person deleted the record of this gone requirement. The entry keeps
+    /// its ids for the source identity.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    retired: bool,
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
@@ -253,12 +263,48 @@ enum CapturedAttributeText {
 struct RawAttributeValue {
     definition_id: Option<String>,
     value: String,
-    value_attribute_present: bool,
+    /// The value was given, by the attribute or by the element.
+    value_present: bool,
     capture: Option<CapturedAttributeText>,
+}
+
+impl RawAttributeValue {
+    /// A value is given once: a second one would replace or extend the first.
+    fn give_value(&mut self) -> Result<(), ImportFailure> {
+        if std::mem::replace(&mut self.value_present, true) {
+            return Err(ImportFailure::refused(
+                "reqif.duplicate-attribute-value",
+                "string value supplies THE-VALUE more than once",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Add text to the part that is open. White space between the elements is
+    /// layout; other text there belongs to no part.
+    fn push(&mut self, text: &str) -> Result<(), ImportFailure> {
+        match self.capture {
+            Some(CapturedAttributeText::Definition) => self
+                .definition_id
+                .get_or_insert_with(String::new)
+                .push_str(text),
+            Some(CapturedAttributeText::Value) => self.value.push_str(text),
+            None if text.trim().is_empty() => {}
+            None => {
+                return Err(ImportFailure::refused(
+                    "reqif.attribute-text",
+                    "string value has text outside THE-VALUE and its definition reference",
+                ));
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Debug)]
 struct SourceItem {
+    /// The `SPEC-OBJECT` identifier, which specifications list.
+    transport_id: String,
     content: Projection,
     revision: Option<String>,
     revision_kind: Option<RevisionKind>,
@@ -285,31 +331,48 @@ struct ImportResult {
     imported: usize,
     updated: usize,
     unchanged: usize,
+    comparison: absence::Comparison,
     diagnostics: Vec<Diagnostic>,
 }
 
+/// The `--json` report.
+#[derive(Serialize)]
+struct JsonReport<'a> {
+    created: usize,
+    updated: usize,
+    unchanged: usize,
+    #[serde(flatten)]
+    comparison: &'a absence::Comparison,
+}
+
 impl ImportResult {
+    /// The shell prints `rendered`, so it carries the JSON report when asked.
+    #[implements("FR-254-AC-13")]
     fn response(self, json: bool) -> Response {
-        let rendered = format!(
-            "ReqIF import: {} created, {} updated, {} unchanged",
-            self.imported, self.updated, self.unchanged
-        );
+        let rendered = if json {
+            let report = serde_json::json!(JsonReport {
+                created: self.imported,
+                updated: self.updated,
+                unchanged: self.unchanged,
+                comparison: &self.comparison,
+            });
+            format!("{report:#}")
+        } else {
+            format!(
+                "ReqIF import: {} created, {} updated, {} unchanged{}",
+                self.imported,
+                self.updated,
+                self.unchanged,
+                self.comparison.text()
+            )
+        };
         let outcome = if self.diagnostics.is_empty() {
             Outcome::Ok
         } else {
             Outcome::Partial
         };
         Response {
-            payload: if json {
-                serde_json::json!({
-                    "created": self.imported,
-                    "updated": self.updated,
-                    "unchanged": self.unchanged,
-                    "rendered": rendered,
-                })
-            } else {
-                serde_json::json!({ "rendered": rendered })
-            },
+            payload: serde_json::json!({ "rendered": rendered }),
             diagnostics: self.diagnostics,
             outcome,
         }
@@ -367,8 +430,9 @@ fn effective_projection(entry: &StateEntry) -> Result<&StoredProjection, ImportF
         })
 }
 
-/// Refuse a dependency on an item neither the batch nor the state holds, and an
-/// unreadable source timestamp.
+/// Refuse a dependency on an item neither the batch nor the state holds, a
+/// retired one not counting, and an unreadable source timestamp.
+#[implements("FR-254-AC-2", "FR-254-AC-17")]
 fn check_references(items: &[SourceItem], state: &ImportState) -> Result<(), ImportFailure> {
     let present: BTreeSet<(String, String)> = items
         .iter()
@@ -382,18 +446,35 @@ fn check_references(items: &[SourceItem], state: &ImportState) -> Result<(), Imp
             state
                 .items
                 .iter()
+                .filter(|entry| !entry.retired)
                 .map(|entry| (entry.source_namespace.clone(), entry.item_id.clone())),
         )
         .collect();
     for item in items {
         for dependency in &item.content.dependencies {
             if !present.contains(&(item.content.source_namespace.clone(), dependency.clone())) {
+                let retired = state.items.iter().find(|entry| {
+                    entry.retired
+                        && entry.source_namespace == item.content.source_namespace
+                        && entry.item_id == *dependency
+                });
+                let detail = retired.map_or_else(
+                    || {
+                        format!(
+                            "{} depends on missing source item {dependency}",
+                            item.content.item_id
+                        )
+                    },
+                    |entry| {
+                        format!(
+                            "{} depends on source item {dependency}, which is retired because its record {} was deleted; restore the record, for example from version control, or remove the dependency at its source",
+                            item.content.item_id, entry.relative_path
+                        )
+                    },
+                );
                 return Err(ImportFailure::refused(
                     "reqif.dependency-unresolved",
-                    format!(
-                        "{} depends on missing source item {dependency}",
-                        item.content.item_id
-                    ),
+                    detail,
                 ));
             }
         }
@@ -557,6 +638,7 @@ fn stage_item(
         state
             .items
             .get(index)
+            .filter(|entry| !entry.retired)
             .and_then(|entry| entry.pending.as_ref().or(entry.current.as_ref()))
             .is_some_and(|current| {
                 current.digest == digest
@@ -583,8 +665,7 @@ fn stage_item(
         let entry = state.items.get_mut(index).ok_or_else(|| {
             ImportFailure::refused("reqif.state-invalid", "source state index is inconsistent")
         })?;
-        entry.pending = Some(stored);
-        result.updated += 1;
+        stage_existing(entry, stored, result);
     } else {
         state.items.push(StateEntry {
             source_namespace: item.content.source_namespace.clone(),
@@ -593,10 +674,25 @@ fn stage_item(
             relative_path,
             current: None,
             pending: Some(stored),
+            seen_in: None,
+            retired: false,
         });
         result.imported += 1;
     }
     Ok(())
+}
+
+/// Stage the new projection of a record the state already holds.
+#[implements("FR-254-AC-17")]
+fn stage_existing(entry: &mut StateEntry, stored: StoredProjection, result: &mut ImportResult) {
+    if std::mem::take(&mut entry.retired) {
+        // Its record was deleted, so it is written as a first one.
+        entry.current = None;
+        result.imported += 1;
+    } else {
+        result.updated += 1;
+    }
+    entry.pending = Some(stored);
 }
 
 #[implements(
@@ -605,7 +701,8 @@ fn stage_item(
     "FR-254-AC-4",
     "FR-254-AC-5",
     "FR-254-AC-8",
-    "FR-254-AC-10"
+    "FR-254-AC-10",
+    "FR-254-AC-16"
 )]
 fn import_reqif(
     input_path: &Path,
@@ -625,12 +722,19 @@ fn import_reqif(
             "ReqIF input contains no importable SPEC-OBJECT records",
         ));
     }
+    let outline = absence::read_outline(&input)?;
+    let file_name = input_path
+        .file_name()
+        .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
 
     let (scope, records_dir) = open_scope(scope_path)?;
     let state_path = scope.join(STATE_RELATIVE_PATH);
     let _scope_lock = lock_scope(&scope)
         .map_err(|error| ImportFailure::refused("reqif.scope-lock", error.to_string()))?;
     let mut state = read_state(&state_path)?;
+    let settled =
+        absence::settle_missing_records(&scope, &mut state, &items, &file_name, &outline)?;
+    let records_changed = settled.changed;
     preflight_state_projections(&scope, &state)?;
     ensure_existing_imports_have_state(&records_dir, &state)?;
     check_references(&items, &state)?;
@@ -646,7 +750,12 @@ fn import_reqif(
             .cmp(&(&right.content.source_namespace, &right.content.item_id))
     });
 
-    for item in new_items {
+    result.comparison = absence::compare(&state, &new_items, &file_name, &outline, settled);
+    if let Some(diagnostic) = incomplete_file(&outline.missing_objects(&new_items)) {
+        result.diagnostics.push(diagnostic);
+    }
+
+    for item in &new_items {
         let identity = identity_key(&item.content.source_namespace, &item.content.item_id);
         if !seen.insert(identity) {
             return Err(ImportFailure::refused(
@@ -657,15 +766,32 @@ fn import_reqif(
                 ),
             ));
         }
-        stage_item(&mut state, &item, &mut next_local_number, &mut result)?;
+        stage_item(&mut state, item, &mut next_local_number, &mut result)?;
     }
 
-    if state.items.iter().any(|entry| entry.pending.is_some()) {
+    let sighted = absence::record_sightings(&mut state, &new_items, &file_name, &outline);
+    let journalled = state.items.iter().any(|entry| entry.pending.is_some());
+    if records_changed || sighted || journalled {
         before_journal_write(&scope);
         write_state(&scope, &state_path, &state)?;
         reconcile_pending(&scope, &state_path, &mut state)?;
     }
     Ok(result)
+}
+
+/// The diagnostic for a file whose specifications list objects it does not
+/// hold.
+#[implements("FR-254-AC-16")]
+fn incomplete_file(missing: &[&str]) -> Option<Diagnostic> {
+    let first = missing.first()?;
+    Some(Diagnostic {
+        code: "reqif.file-incomplete".to_owned(),
+        message: format!(
+            "the specifications list {} object(s) that the file does not hold, the first is \"{first}\"; no requirement is claimed as gone",
+            missing.len()
+        ),
+        context: BTreeMap::new(),
+    })
 }
 
 #[cfg(not(windows))]
@@ -840,7 +966,8 @@ fn read_mapping(path: &Path) -> Result<MappingFile, ImportFailure> {
     "FR-254-AC-2",
     "FR-254-AC-5",
     "FR-254-AC-6",
-    "FR-254-AC-7"
+    "FR-254-AC-7",
+    "FR-254-AC-11"
 )]
 fn parse_source_items(
     bytes: &[u8],
@@ -874,6 +1001,7 @@ fn parse_source_items(
                     ));
                 }
                 let name = start.local_name().as_ref().to_owned();
+                refuse_element_in_text(current_attribute.as_ref(), &name)?;
                 match name.as_str() {
                     "REQ-IF" => {
                         if !stack.is_empty() || root_seen {
@@ -981,7 +1109,7 @@ fn parse_source_items(
                             current_attribute = Some(RawAttributeValue {
                                 definition_id: None,
                                 value: attributes.get("THE-VALUE").cloned().unwrap_or_default(),
-                                value_attribute_present: attributes.contains_key("THE-VALUE"),
+                                value_present: attributes.contains_key("THE-VALUE"),
                                 capture: None,
                             });
                         } else if !is_standard_string_default_path(&stack)
@@ -1060,12 +1188,7 @@ fn parse_source_items(
                             ));
                         }
                         if let Some(attribute) = current_attribute.as_mut() {
-                            if attribute.value_attribute_present {
-                                return Err(ImportFailure::refused(
-                                    "reqif.duplicate-attribute-value",
-                                    "string value supplies both THE-VALUE attribute and element",
-                                ));
-                            }
+                            attribute.give_value()?;
                             attribute.capture = Some(CapturedAttributeText::Value);
                         }
                     }
@@ -1082,18 +1205,18 @@ fn parse_source_items(
                     ));
                 }
                 let name = start.local_name().as_ref().to_owned();
-                if name == "ATTRIBUTE-VALUE-STRING"
-                    && !path_matches(
-                        &stack,
-                        &[
-                            "REQ-IF",
-                            "CORE-CONTENT",
-                            "REQ-IF-CONTENT",
-                            "SPEC-OBJECTS",
-                            "SPEC-OBJECT",
-                            "VALUES",
-                        ],
-                    )
+                refuse_element_in_text(current_attribute.as_ref(), &name)?;
+                if name == "THE-VALUE"
+                    && let Some(attribute) = current_attribute.as_mut()
+                {
+                    attribute.give_value()?;
+                }
+                if name == "ATTRIBUTE-VALUE-STRING" && path_matches(&stack, OBJECT_VALUES_PATH) {
+                    return Err(ImportFailure::refused(
+                        "reqif.attribute-definition-missing",
+                        "string attribute value lacks a DEFINITION reference",
+                    ));
+                } else if name == "ATTRIBUTE-VALUE-STRING"
                     && !is_standard_string_default_path(&stack)
                     && !is_standard_non_object_record_path(&stack)
                 {
@@ -1169,36 +1292,18 @@ fn parse_source_items(
             }
             Event::Text(text) => {
                 if let Some(attribute) = current_attribute.as_mut() {
-                    let decoded = text.xml_content(quick_xml::XmlVersion::Implicit1_0);
-                    let unescaped = quick_xml::escape::unescape(&decoded).map_err(|error| {
-                        ImportFailure::refused("reqif.xml-text", error.to_string())
-                    })?;
-                    match attribute.capture {
-                        Some(CapturedAttributeText::Definition) => {
-                            attribute
-                                .definition_id
-                                .get_or_insert_with(String::new)
-                                .push_str(&unescaped);
-                        }
-                        Some(CapturedAttributeText::Value) => {
-                            attribute.value.push_str(&unescaped);
-                        }
-                        None => {}
-                    }
+                    attribute.push(&plain_text(&text)?)?;
                 }
             }
             Event::CData(text) => {
                 if let Some(attribute) = current_attribute.as_mut() {
-                    let decoded = text.xml_content(quick_xml::XmlVersion::Implicit1_0);
-                    if attribute.capture == Some(CapturedAttributeText::Definition) {
-                        attribute
-                            .definition_id
-                            .get_or_insert_with(String::new)
-                            .push_str(&decoded);
-                    }
-                    if attribute.capture == Some(CapturedAttributeText::Value) {
-                        attribute.value.push_str(&decoded);
-                    }
+                    attribute.push(&text.xml_content(quick_xml::XmlVersion::Implicit1_0))?;
+                }
+            }
+            Event::GeneralRef(reference) => {
+                let text = referenced_text(&reference)?;
+                if let Some(attribute) = current_attribute.as_mut() {
+                    attribute.push(&text)?;
                 }
             }
             Event::End(end) => {
@@ -1223,7 +1328,8 @@ fn parse_source_items(
                         })?;
                         let definition = attribute
                             .definition_id
-                            .filter(|value| !value.trim().is_empty())
+                            .map(|value| value.trim().to_owned())
+                            .filter(|value| !value.is_empty())
                             .ok_or_else(|| {
                                 ImportFailure::refused(
                                     "reqif.attribute-definition-missing",
@@ -1271,7 +1377,8 @@ fn parse_source_items(
                 ));
             }
             Event::Eof => break,
-            _ => {}
+            // None of these is part of a text in XML.
+            Event::Comment(_) | Event::Decl(_) | Event::PI(_) => {}
         }
     }
     if !root_seen || !stack.is_empty() || current.is_some() || current_attribute.is_some() {
@@ -1467,6 +1574,7 @@ fn parse_source_items(
             }
         }
         result.push(SourceItem {
+            transport_id: object.reqif_id,
             content,
             revision,
             revision_kind,
@@ -1520,6 +1628,16 @@ struct RawBooleanAttribute {
     capture: Option<BooleanCapture>,
 }
 
+impl RawBooleanAttribute {
+    fn push(&mut self, text: &str) {
+        match self.capture {
+            Some(BooleanCapture::Definition) => self.definition_id.push_str(text),
+            Some(BooleanCapture::Value) => self.value.push_str(text),
+            None => {}
+        }
+    }
+}
+
 /// The elements around one `SPEC-OBJECT`'s attribute values.
 const OBJECT_VALUES_PATH: &[&str] = &[
     "REQ-IF",
@@ -1569,7 +1687,14 @@ fn foreign_deleted_definitions(xml: &str) -> Result<BTreeSet<String>, ImportFail
                 stack.pop();
             }
             Event::Eof => return Ok(definitions),
-            _ => {}
+            // Only the attributes of the definitions are read here.
+            Event::Text(_)
+            | Event::CData(_)
+            | Event::GeneralRef(_)
+            | Event::Comment(_)
+            | Event::Decl(_)
+            | Event::PI(_)
+            | Event::DocType(_) => {}
         }
     }
 }
@@ -1627,15 +1752,18 @@ fn reject_foreign_deleted_markers(xml: &str) -> Result<(), ImportFailure> {
             }
             Event::Text(text) => {
                 if let Some(value) = current.as_mut() {
-                    let decoded = text.xml_content(quick_xml::XmlVersion::Implicit1_0);
-                    let decoded = quick_xml::escape::unescape(&decoded).map_err(|error| {
-                        ImportFailure::refused("reqif.xml-text", error.to_string())
-                    })?;
-                    match value.capture {
-                        Some(BooleanCapture::Definition) => value.definition_id.push_str(&decoded),
-                        Some(BooleanCapture::Value) => value.value.push_str(&decoded),
-                        None => {}
-                    }
+                    value.push(&plain_text(&text)?);
+                }
+            }
+            Event::CData(text) => {
+                if let Some(value) = current.as_mut() {
+                    value.push(&text.xml_content(quick_xml::XmlVersion::Implicit1_0));
+                }
+            }
+            Event::GeneralRef(reference) => {
+                let text = referenced_text(&reference)?;
+                if let Some(value) = current.as_mut() {
+                    value.push(&text);
                 }
             }
             Event::End(end) => {
@@ -1661,8 +1789,47 @@ fn reject_foreign_deleted_markers(xml: &str) -> Result<(), ImportFailure> {
                 stack.pop();
             }
             Event::Eof => break,
-            _ => {}
+            // An empty element has no text, and the main pass refuses a DTD.
+            Event::Empty(_)
+            | Event::Comment(_)
+            | Event::Decl(_)
+            | Event::PI(_)
+            | Event::DocType(_) => {}
         }
+    }
+    Ok(())
+}
+
+/// The text of a text event. The reader gives every reference as an event of
+/// its own, see [`referenced_text`].
+fn plain_text(text: &BytesText<'_>) -> Result<String, ImportFailure> {
+    let content = text.xml_content(quick_xml::XmlVersion::Implicit1_0);
+    quick_xml::escape::unescape(&content)
+        .map(Cow::into_owned)
+        .map_err(|error| ImportFailure::refused("reqif.xml-text", error.to_string()))
+}
+
+/// The text that a character reference or one of the five entities that XML
+/// predefines stands for.
+#[implements("FR-254-AC-11")]
+fn referenced_text(reference: &BytesRef<'_>) -> Result<String, ImportFailure> {
+    let content = reference.xml_content(quick_xml::XmlVersion::Implicit1_0);
+    quick_xml::escape::unescape(&format!("&{content};"))
+        .map(Cow::into_owned)
+        .map_err(|error| ImportFailure::refused("reqif.xml-entity", error.to_string()))
+}
+
+/// Refuse an element where the format has only text: its markup would be lost.
+#[implements("FR-254-AC-11")]
+fn refuse_element_in_text(
+    attribute: Option<&RawAttributeValue>,
+    name: &str,
+) -> Result<(), ImportFailure> {
+    if attribute.is_some_and(|attribute| attribute.capture.is_some()) {
+        return Err(ImportFailure::refused(
+            "reqif.attribute-element",
+            format!("string value or its definition reference holds the element {name}"),
+        ));
     }
     Ok(())
 }
@@ -1783,7 +1950,7 @@ fn valid_source_namespace(value: &str) -> bool {
     has_instance && has_project && !value.chars().any(char::is_whitespace)
 }
 
-#[implements("FR-254-AC-8")]
+#[implements("FR-254-AC-8", "FR-254-AC-12")]
 fn validate_module(module: &Path) -> Result<(), ImportFailure> {
     let schema_path = module.join("schemas/FR.json");
     let schema_bytes = read_bounded_regular(&schema_path, 1024 * 1024, "FR schema")?;
@@ -1802,10 +1969,16 @@ fn validate_module(module: &Path) -> Result<(), ImportFailure> {
     }
     let mappings_path = module.join("mappings.yaml");
     let mapping_text = fs::read_to_string(&mappings_path).map_err(|error| {
-        ImportFailure::refused("reqif.module-mapping-unreadable", error.to_string())
+        ImportFailure::refused(
+            "reqif.module-mapping-unreadable",
+            format!("{}: {error}", mappings_path.display()),
+        )
     })?;
     let mapping: Value = quoin_yaml::from_str_without_aliases(&mapping_text).map_err(|error| {
-        ImportFailure::refused("reqif.module-mapping-invalid", error.to_string())
+        ImportFailure::refused(
+            "reqif.module-mapping-invalid",
+            format!("{}: {error}", mappings_path.display()),
+        )
     })?;
     if mapping
         .pointer("/models/FR/properties/externalSource/kind")
@@ -1938,7 +2111,7 @@ fn reconcile_pending(
                 return Err(ImportFailure::refused(
                     "reqif.recovery-deleted",
                     format!(
-                        "{} disappeared after its import was journaled",
+                        "{} disappeared after its import was journaled; restore the record, for example from version control, and import again",
                         entry.local_id
                     ),
                 ));
@@ -1959,7 +2132,7 @@ fn reconcile_pending(
 
 #[implements("FR-254-AC-5")]
 fn preflight_state_projections(scope: &Path, state: &ImportState) -> Result<(), ImportFailure> {
-    for entry in &state.items {
+    for entry in state.items.iter().filter(|entry| !entry.retired) {
         let path = scope.join(&entry.relative_path);
         match fs::read_to_string(&path) {
             Ok(text)
@@ -1971,8 +2144,8 @@ fn preflight_state_projections(scope: &Path, state: &ImportState) -> Result<(), 
                         .pending
                         .as_ref()
                         .is_some_and(|projection| record_matches(&text, entry, projection)) => {}
-            Err(error)
-                if error.kind() == std::io::ErrorKind::NotFound && entry.current.is_none() => {}
+            // A missing record was settled or refused before this check.
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Ok(_) => {
                 return Err(ImportFailure::refused(
                     "reqif.local-edit",
@@ -2046,20 +2219,6 @@ fn ensure_existing_imports_have_state(
                     ),
                 ));
             }
-        }
-    }
-    for entry in &state.items {
-        let awaits_first_write = entry.current.is_none() && entry.pending.is_some();
-        let record = records_dir.join(
-            Path::new(&entry.relative_path)
-                .file_name()
-                .unwrap_or_default(),
-        );
-        if !awaits_first_write && !record.is_file() {
-            return Err(ImportFailure::refused(
-                "reqif.record-missing",
-                format!("{} is missing", entry.relative_path),
-            ));
         }
     }
     Ok(())
@@ -2340,9 +2499,10 @@ fn round_trippable_text(text: &str) -> bool {
             character.is_control()
                 || matches!(
                     character,
-                    '\u{2028}' | '\u{2029}' | '<' | '>' | '`' | '*' | '_' | '[' | ']' | '\\' | '~'
+                    '\u{2028}' | '\u{2029}' | '`' | '*' | '_' | '[' | ']' | '\\' | '~'
                 )
         })
+        && !opens_markup(text)
         && !contains_html_entity(text)
         && !text.starts_with('#')
         && !text.starts_with('>')
@@ -2350,6 +2510,16 @@ fn round_trippable_text(text: &str) -> bool {
         && !text.starts_with("+ ")
         && !text.starts_with("---")
         && !starts_ordered_list(text)
+}
+/// Whether a `<` in the text can open an HTML tag, a comment or a link. Before
+/// anything else, such as the space or the digit after "less than", Markdown
+/// shows the character itself.
+#[implements("FR-254-AC-7")]
+fn opens_markup(text: &str) -> bool {
+    text.match_indices('<').any(|(index, _)| {
+        text[index + 1..]
+            .starts_with(|next: char| next.is_ascii_alphabetic() || matches!(next, '/' | '!' | '?'))
+    })
 }
 fn contains_html_entity(text: &str) -> bool {
     text.match_indices('&').any(|(index, _)| {
@@ -2566,6 +2736,152 @@ mod tests {
                 .title,
             "A requirement"
         );
+    }
+
+    /// The fixture with the title encoded as `attribute` and as `element`.
+    fn title_forms(attribute: &str, element: &str) -> [String; 2] {
+        let id = &mapping().attribute_definitions["IX_REQUIREMENT_TITLE"];
+        let definition = format!(
+            "<DEFINITION><ATTRIBUTE-DEFINITION-STRING-REF>{id}</ATTRIBUTE-DEFINITION-STRING-REF></DEFINITION>"
+        );
+        let original = format!(
+            "<ATTRIBUTE-VALUE-STRING THE-VALUE=\"A requirement\">{definition}</ATTRIBUTE-VALUE-STRING>"
+        );
+        assert!(xml().contains(&original));
+        [
+            format!("<ATTRIBUTE-VALUE-STRING THE-VALUE=\"{attribute}\">{definition}</ATTRIBUTE-VALUE-STRING>"),
+            format!("<ATTRIBUTE-VALUE-STRING>{definition}{element}</ATTRIBUTE-VALUE-STRING>"),
+        ]
+        .map(|value| xml().replace(&original, &value))
+    }
+
+    fn title(source: &str) -> Result<String, String> {
+        parse_source_items(source.as_bytes(), &mapping())
+            .map(|items| items[0].content.title.clone())
+            .map_err(|error| error.code.to_owned())
+    }
+
+    #[test]
+    #[trace("FR-254-AC-11")]
+    fn both_encodings_of_a_text_give_the_same_result() {
+        let unsafe_text = || Err("reqif.markdown-unroundtrippable".to_owned());
+        let below = || Ok("stays < 10 bar".to_owned());
+        for (written, expected) in [
+            ("stays &lt; 10 bar", below()),
+            ("stays &gt; 5 bar", Ok("stays > 5 bar".to_owned())),
+            ("stays &#60; 10 bar", below()),
+            ("stays &#x3C; 10 bar", below()),
+            ("p&lt;=10 and p&gt;=5", Ok("p<=10 and p>=5".to_owned())),
+            ("a &lt;b&gt; c", unsafe_text()),
+            ("&gt; quoted", unsafe_text()),
+            ("heat &amp; pressure", Ok("heat & pressure".to_owned())),
+            (
+                "&#65;&#x42; &quot;C&quot; &apos;D&apos;",
+                Ok("AB \"C\" 'D'".to_owned()),
+            ),
+        ] {
+            let [attribute, element] =
+                title_forms(written, &format!("<THE-VALUE>{written}</THE-VALUE>"));
+            assert_eq!(title(&attribute), expected, "attribute: {written}");
+            assert_eq!(title(&element), expected, "element: {written}");
+        }
+        for (element, expected) in [
+            (
+                "<THE-VALUE><![CDATA[heat & pressure]]></THE-VALUE>",
+                Ok("heat & pressure".to_owned()),
+            ),
+            ("<THE-VALUE><![CDATA[stays < 10 bar]]></THE-VALUE>", below()),
+            (
+                "<THE-VALUE><![CDATA[stays <b>low</b>]]></THE-VALUE>",
+                unsafe_text(),
+            ),
+            (
+                "<THE-VALUE>heat<!-- a comment --> up</THE-VALUE>",
+                Ok("heat up".to_owned()),
+            ),
+        ] {
+            assert_eq!(title(&title_forms("", element)[1]), expected, "{element}");
+        }
+    }
+
+    /// An indented document has white space around the id, which is no part of
+    /// it.
+    #[test]
+    #[trace("FR-254-AC-11")]
+    fn white_space_around_a_definition_reference_is_no_part_of_the_id() {
+        let id = &mapping().attribute_definitions["IX_REQUIREMENT_TITLE"];
+        let written = format!("<ATTRIBUTE-DEFINITION-STRING-REF>{id}<");
+        let indented = format!("<ATTRIBUTE-DEFINITION-STRING-REF>\n      {id}\n    <");
+        let [attribute, element] = title_forms("heat", "<THE-VALUE>heat</THE-VALUE>");
+        for source in [attribute, element] {
+            assert!(source.contains(&written));
+            let source = source.replace(&written, &indented);
+            assert_eq!(title(&source), Ok("heat".to_owned()), "{source}");
+        }
+    }
+
+    #[test]
+    #[trace("FR-254-AC-11")]
+    fn a_value_that_cannot_be_read_exactly_is_refused() {
+        for (element, code) in [
+            ("<THE-VALUE>5 &euro;</THE-VALUE>", "reqif.xml-entity"),
+            (
+                "<THE-VALUE>a<b>c</b></THE-VALUE>",
+                "reqif.attribute-element",
+            ),
+            ("<THE-VALUE>a<br/>c</THE-VALUE>", "reqif.attribute-element"),
+            (
+                "<THE-VALUE>a</THE-VALUE><THE-VALUE>b</THE-VALUE>",
+                "reqif.duplicate-attribute-value",
+            ),
+            (
+                "<THE-VALUE>a</THE-VALUE><THE-VALUE/>",
+                "reqif.duplicate-attribute-value",
+            ),
+            ("<THE-VALUE>a</THE-VALUE>b", "reqif.attribute-text"),
+            ("<THE-VALUE>a</THE-VALUE>&lt;", "reqif.attribute-text"),
+        ] {
+            assert_eq!(
+                title(&title_forms("", element)[1]),
+                Err(code.to_owned()),
+                "{element}"
+            );
+        }
+        let without_definition = xml().replace(
+            "<VALUES>",
+            "<VALUES><ATTRIBUTE-VALUE-STRING THE-VALUE=\"a\"/>",
+        );
+        assert_eq!(
+            title(&without_definition),
+            Err("reqif.attribute-definition-missing".to_owned())
+        );
+    }
+
+    #[test]
+    #[trace("FR-254-AC-5", "FR-254-AC-11")]
+    fn a_deletion_marker_is_read_in_every_spelling() {
+        for (value, refused) in [
+            ("true", true),
+            ("&#116;rue", true),
+            ("<![CDATA[true]]>", true),
+            ("false", false),
+        ] {
+            let source = xml()
+                .replace(
+                    "</SPEC-ATTRIBUTES>",
+                    "<ATTRIBUTE-DEFINITION-BOOLEAN IDENTIFIER=\"def-deleted\" LONG-NAME=\"ReqIF.ForeignDeleted\"/></SPEC-ATTRIBUTES>",
+                )
+                .replace(
+                    "<VALUES>",
+                    &format!("<VALUES><ATTRIBUTE-VALUE-BOOLEAN><DEFINITION><ATTRIBUTE-DEFINITION-BOOLEAN-REF>def-deleted</ATTRIBUTE-DEFINITION-BOOLEAN-REF></DEFINITION><THE-VALUE>{value}</THE-VALUE></ATTRIBUTE-VALUE-BOOLEAN>"),
+                );
+            let expected = if refused {
+                Err("reqif.tombstone-refused".to_owned())
+            } else {
+                Ok("A requirement".to_owned())
+            };
+            assert_eq!(title(&source), expected, "{value}");
+        }
     }
 
     #[test]
@@ -2862,7 +3178,19 @@ mod tests {
         assert!(!round_trippable_text(" trailing"));
         assert!(!round_trippable_text("trailing "));
         assert!(!round_trippable_text("first\u{2028}second"));
-        assert!(!round_trippable_text("<source>"));
+        for text in ["a < b", "a<5", "a <= b", "a -> b", "a <- b", "ends <"] {
+            assert!(round_trippable_text(text), "{text}");
+        }
+        for text in [
+            "<source>",
+            "a </b>",
+            "a <!-- b -->",
+            "a <?b",
+            "> quoted",
+            "<https://example.invalid>",
+        ] {
+            assert!(!round_trippable_text(text), "{text}");
+        }
         assert!(!round_trippable_text("*emphasis*"));
         assert!(!round_trippable_text("`code`"));
         assert!(!round_trippable_text("1. ordered list"));
@@ -3041,6 +3369,8 @@ mod tests {
             relative_path: "spec/functional/FR-001-a-requirement.md".to_owned(),
             current: None,
             pending: None,
+            seen_in: None,
+            retired: false,
         };
         let content = Projection {
             source_namespace: entry.source_namespace.clone(),
@@ -3101,6 +3431,46 @@ mod tests {
                 .expect_err("empty objects still count against limit")
                 .code,
             "reqif.object-limit"
+        );
+    }
+
+    /// Provenance: PLAT-2808
+    #[test]
+    #[trace("FR-254-AC-12")]
+    fn an_unreadable_module_mapping_is_named_with_its_file() {
+        let temp = tempfile::tempdir().expect("temporary directory");
+        let module = temp.path().join("module");
+        fs::create_dir_all(module.join("schemas")).expect("schema directory");
+        fs::write(
+            module.join("schemas/FR.json"),
+            r#"{"properties":{"externalSource":{"$ref":"externalSource.json"}}}"#,
+        )
+        .expect("schema");
+        let path = module.join("mappings.yaml");
+        let refused = |code: &str| {
+            let failure = validate_module(&module).expect_err("the mapping is refused");
+            assert_eq!(failure.code, code);
+            assert!(
+                failure.detail.contains(&path.display().to_string()),
+                "{}",
+                failure.detail
+            );
+        };
+
+        refused("reqif.module-mapping-unreadable");
+        fs::write(&path, "models: [\n").expect("broken mapping");
+        refused("reqif.module-mapping-invalid");
+
+        // A reader that takes the last value of a repeated key finds an
+        // incompatible mapping here; one that refuses the key names the file.
+        fs::write(&path, "models: {}\nmodels: {}\n").expect("mapping with a repeated key");
+        let failure = validate_module(&module).expect_err("the mapping is refused");
+        assert!(
+            failure.code == "reqif.module-incompatible"
+                || failure.detail.contains(&path.display().to_string()),
+            "{}: {}",
+            failure.code,
+            failure.detail
         );
     }
 
@@ -3267,6 +3637,8 @@ mod tests {
             relative_path,
             current: None,
             pending: None,
+            seen_in: None,
+            retired: false,
         };
         let pending = StoredProjection {
             revision: "2".to_owned(),
@@ -3323,6 +3695,8 @@ mod tests {
             relative_path,
             current: None,
             pending: None,
+            seen_in: None,
+            retired: false,
         };
         let make_projection = |revision: &str, description: &str| StoredProjection {
             revision: revision.to_owned(),

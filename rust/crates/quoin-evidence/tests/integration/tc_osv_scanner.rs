@@ -147,6 +147,7 @@ fn synthetic_vulnerability_is_transcribed_and_tool_selection_is_registered() {
             path: Some("pkg:npm/left-pad@1.3.0".to_owned()),
             line: None,
             trace_ids: None,
+            closed: None,
         }]
     );
 }
@@ -269,9 +270,11 @@ fn only_a_completed_producer_result_with_exit_0_or_1_makes_its_report_readable()
         result_line(producer, state, "out/osv-scanner.json", report.len())
     };
     let exit_1 = r#"{"kind":"completed","observation":{"exitCode":1}}"#;
-    for state in [EXIT_0, exit_1] {
-        assert!(parse_osv_scanner(&line("osv-scanner", state), Some(report)).is_ok());
-    }
+    assert!(parse_osv_scanner(&line("osv-scanner", EXIT_0), Some(report)).is_ok());
+    // Status 1 says that the scanner found something.
+    let found = CAPTURED[0].0;
+    let result = result_line("osv-scanner", exit_1, "out/osv-scanner.json", found.len());
+    assert!(parse_osv_scanner(&result, Some(found)).is_ok());
 
     for refused in [
         // A bare report, as a hand run writes it.
@@ -308,4 +311,19 @@ fn only_a_completed_producer_result_with_exit_0_or_1_makes_its_report_readable()
     assert!(parse_osv_scanner(&completed, None).is_err());
     let other = format!("{report}\n");
     assert!(parse_osv_scanner(&completed, Some(&other)).is_err());
+}
+
+/// Status 1 is how the scanner says that it found something.
+#[trace("FR-034-AC-32")]
+#[test]
+fn a_run_that_found_something_is_refused_when_its_report_lists_nothing() {
+    let run = |exit: &str, report: &str| {
+        let state = format!(r#"{{"kind":"completed","observation":{{"exitCode":{exit}}}}}"#);
+        let result = result_line("osv-scanner", &state, "out/report.json", report.len());
+        parse_osv_scanner(&result, Some(report))
+    };
+    assert!(run("0", CLEAN).is_ok());
+    assert_eq!(run("1", VULNERABLE).unwrap().findings.len(), 1);
+    let error = run("1", CLEAN).unwrap_err().to_string();
+    assert!(error.contains("status 1"), "{error}");
 }

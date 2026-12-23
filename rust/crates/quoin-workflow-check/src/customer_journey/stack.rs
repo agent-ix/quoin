@@ -207,9 +207,7 @@ pub(super) mod tests {
     /// A valid stack file over these four executables.
     pub(in crate::customer_journey) fn stack_file(executables: [&str; 4]) -> Value {
         let [quire, quoin, dossier, ea] = executables;
-        let entry = |executable: &str, version: &str| {
-            json!({"executable": executable, "version": version, "commit": COMMIT})
-        };
+        let entry = |executable: &str, version: &str| json!({"executable": executable, "version": version, "commit": COMMIT});
         json!({
             "schema": SCHEMA,
             "basis": "current-main",
