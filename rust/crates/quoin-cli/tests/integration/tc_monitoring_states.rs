@@ -1689,4 +1689,49 @@ mod readings_sessions {
             session.assert_found(outcome, reasons);
         }
     }
+
+    /// `fsl` does not count a refused line in the position it names, so the
+    /// stored event is the one of the line that broke the rule. Each output is
+    /// what `fsl` 0.3.1 printed for its window.
+    #[trace("FR-292-AC-14")]
+    #[test]
+    fn tc_2815_016_a_violation_beside_a_refused_reading_names_the_reading() {
+        let cases = [
+            (
+                include_str!("testdata/refused-then-violation.jsonl"),
+                [WARM, WARM, Reading(9, false), Close],
+                0,
+                3,
+            ),
+            (
+                include_str!("testdata/violation-then-refused.jsonl"),
+                [WARM, Reading(9, false), WARM, Close],
+                2,
+                2,
+            ),
+        ];
+        for (printed, sent, refused, broke) in cases {
+            let store = over_readings();
+            store
+                .site
+                .tell(&[&format!("cat <<'END'\n{printed}END\nexit 10")]);
+            let stream: String = readings(1, &sent)
+                .split_inclusive('\n')
+                .enumerate()
+                .map(|(line, text)| {
+                    if line == refused {
+                        text.replacen(r#""alarm":{"boolean":true},"#, "", 1)
+                    } else {
+                        text.to_owned()
+                    }
+                })
+                .collect();
+            let session = store.site.session(&stream, &READINGS);
+            session.assert_found("violation", &["rule_violated", "monitor_failed"]);
+            assert_eq!(
+                session.document()["violations"]["positions"],
+                json!([{ "window_sequence": 4, "event_sequence": broke }])
+            );
+        }
+    }
 }

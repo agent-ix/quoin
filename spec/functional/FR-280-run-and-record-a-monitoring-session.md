@@ -311,7 +311,7 @@ clean sessions later the criterion would look healthy.
 | Summary category | Verdict |
 | --- | --- |
 | `success` | The rule holds. |
-| `violation` | The rule does not hold. The event is the one at the position the summary names, or the window close when it names none. |
+| `violation` | The rule does not hold. The event is the one at the position the summary names, or the window close when it names none. `fsl` does not count a line that it refused in this position. |
 | `pending`, `incomplete`, `inconclusive`, `indeterminate`, `undefined` | Undecided (`verdict_undecided`). |
 | Any other category | The monitor failed (`monitor_failed`). |
 
@@ -319,6 +319,10 @@ clean sessions later the criterion would look healthy.
   that no limit caused, prints no single valid summary, has a
   `refused` count other than 0 or a wrong `records` count, or has an exit status
   that differs from the one FR-285 gives its category.
+- A `violation` that the monitor finds beside a refused line SHALL be kept, for
+  every record. The window is `monitor_failed` as well and is not covered. The
+  violation SHALL name the event of the line at which the monitor decided it, and
+  the window close when the output of the monitor does not say which line that is.
 - After each run, and once more when the session ends, the command SHALL compare
   the rule file and the request with the digests read at the start. After a
   difference it SHALL give the reason `rule_changed`, SHALL NOT use the verdict
@@ -891,7 +895,7 @@ so:
 | FR-280-AC-11 | With a period asked for, a session on stdin and one on a file each end at the first window close not before `--to`. A violation in a later window of the file is not in the result, and the summary says that the file goes on. When no such close arrives, a stdin session ends after the grace with `stream_cut`, also when the stream stays open and silent and when `--to` had already passed at the beginning. | Test |
 | FR-280-AC-12 | An interrupt between windows records the closed windows. An interrupt inside a window is recorded as `stream_cut`. Windows received before the first signal, before the end of the grace and before the limit of lines, and still waiting for a slow monitor, are judged before the session is recorded. The first signal does not stop a monitor that is running; the second does, which is recorded as `monitor_failed`. | Test |
 | FR-280-AC-13 | Each case under Before the first event is refused, starts no monitor run on a window, reads no event and leaves the store unchanged. The cases include an unreadable run that is not the newest of the suite, two criteria, `--to` alone, stdin without a period and an `fsl` of version `0.4.0-rc.1`. | Test |
-| FR-280-AC-14 | Each summary category maps to the verdict in the table. A nonzero `refused`, a wrong `records` count, an exit status that does not fit the category, a second summary and a monitor that cannot start are each `monitor_failed`, and no text of the monitor is shown. | Test |
+| FR-280-AC-14 | Each summary category maps to the verdict in the table. A nonzero `refused`, a wrong `records` count, an exit status that does not fit the category, a second summary and a monitor that cannot start are each `monitor_failed`, and no text of the monitor is shown. A violation beside a nonzero `refused` stays a violation. | Test |
 | FR-280-AC-15 | `--join` counts nothing before the first close received. Without it, the first event received begins the session. | Test |
 | FR-280-AC-16 | Of a pass, an incomplete session and a violation, each of these makes the criterion unhealthy and is named with suite, timestamp and error, also when another suite passes and when a later session is a `pass`: a document that is missing, changed in any one member, invalid, or repeats a member, or that breaks one FR-061 reader rule; a run that cannot be read; and an entry of which the outcome, the symbol or the digest was changed. An entry of a violation that was changed to `pass` or `skip` is still an open violation. An unreadable run beside a session document stops the audit when no other session is in the suite. | Test |
 | FR-280-AC-17 | When the store refuses the write, nothing is stored, the command exits nonzero and prints the document. The command that it prints writes the pair that it would have written, byte for byte. A document that breaks a reader rule, or a tool version other than its `fsl_version`, is refused. A crash after the first file leaves the document alone: the audit and the matrix stop, the refusal names the repair command and the timestamp, and that command completes the pair. | Test |

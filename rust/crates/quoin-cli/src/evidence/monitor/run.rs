@@ -323,7 +323,7 @@ mod tests {
         let read = verdict(exited(10, output), "AlarmWhenWarm", 3);
         assert_eq!(
             read,
-            Ok(Judgement::ViolatedBesideRefusal { position: Some(0) })
+            Ok(Judgement::ViolatedBesideRefusal { position: Some(1) })
         );
     }
 }

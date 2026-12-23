@@ -45,7 +45,7 @@ When a person runs `quoin evidence monitor --record reading`, Quoin SHALL read `
 
 **A reading that the monitor refuses**
 
-- A window in which the `refused` count of the monitor is not 0 SHALL give `monitor_failed`, and it is not covered. A violation that the monitor finds in that window stays one.
+- A window in which the `refused` count of the monitor is not 0 SHALL give `monitor_failed`, and it is not covered. A violation that the monitor finds in that window stays one, and names the event as [FR-280](./FR-280-run-and-record-a-monitoring-session.md) states, also when an earlier reading of the window was refused.
 
 **The words**
 
@@ -98,7 +98,7 @@ In the summary, in the section `Monitoring sessions` of the audit, and in its fi
 | FR-292-AC-11 | The run, the document and the outputs for every access and sink-write example are byte for byte those from before this requirement, apart from times. | Test |
 | FR-292-AC-12 | After sessions over readings with a marked name and a marked value, neither is in a file of the store or in an output. | Test |
 | FR-292-AC-13 | With a period that ends at a window close, a fault that directly follows the close is part of the session, from a file as from stdin, and `covered_until` does not reach that close. When that fault is lost and the next event is known, the session gives `sequence_gap`. Without a fault and with the next number, `covered_until` reaches the close and the next event is not counted. | Test |
-| FR-292-AC-14 | A window with a reading that the monitor refuses gives `monitor_failed` and is not covered, and a violation that the monitor finds in it is still a `violation`. | Test |
+| FR-292-AC-14 | A window with a reading that the monitor refuses gives `monitor_failed` and is not covered, and a violation that the monitor finds in it is still a `violation` that names the reading that broke the rule, with the refused reading before or after it. | Test |
 
 ## Dependencies
 
