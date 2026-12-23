@@ -16,9 +16,9 @@ use super::{bind, read_bindings, write_bindings};
 use crate::error::EvidenceError;
 use crate::ids::{ObligationId, SuiteId};
 use crate::monitoring::{
-    Contracts, OrphanDocument, STORE, SessionKey, SessionOutcome, SessionResult, StoredSession,
-    StoredSessions, differing_member, document_says_violation, entry_says_violation,
-    is_session_run, read_result, session_run, session_symbol,
+    Contracts, OrphanDocument, STORE, SessionEvents, SessionKey, SessionOutcome, SessionResult,
+    StoredSession, StoredSessions, differing_member, document_says_violation, entry_says_violation,
+    is_session_run, read_result, session_run_with_events, session_symbol,
 };
 use crate::paths::{
     ANALYSIS_REPORTS_DIR, RUNS_DIR, SCANS_DIR, record_path, stem_timestamp, suite_dir,
@@ -162,7 +162,7 @@ impl Files {
 
     /// The session of these files. Every error names a file, a member and a
     /// rule, and quotes no value.
-    #[implements("FR-280-AC-8", "FR-280-AC-16")]
+    #[implements("FR-280-AC-8", "FR-280-AC-16", "FR-280-AC-43", "FR-280-AC-44")]
     fn session(self, suite: &SuiteId, reader: &Reader) -> Result<StoredSession, EvidenceError> {
         let mut errors = Vec::new();
         let run = match self.run {
@@ -186,6 +186,17 @@ impl Files {
                 _ => None,
             }
         });
+        let events = match run.as_ref().map(events_of) {
+            Some(Ok(events)) => events,
+            Some(Err(member)) => {
+                errors.push(format!(
+                    "{}: {member} is missing or malformed",
+                    self.run_path
+                ));
+                None
+            }
+            None => None,
+        };
         let mut violation = run.as_ref().is_some_and(entry_says_violation);
         let mut result = None;
         match &self.document {
@@ -206,12 +217,18 @@ impl Files {
                                 criterion: criterion.clone(),
                             };
                             let digest = quoin_store::attachment::sha256_hex(text.as_bytes());
-                            let expected = session_run(&key, &read, &digest);
+                            let expected =
+                                session_run_with_events(&key, &read, &digest, events.as_ref());
                             if let Some(member) = differing_member(&expected, run) {
                                 errors.push(format!(
                                     "{}: {member} does not match {}",
                                     self.run_path, self.document_path
                                 ));
+                            } else if let Some(fault) = events
+                                .as_ref()
+                                .and_then(|events| events.ruled_out_by(&read))
+                            {
+                                errors.push(format!("{}: {fault}", self.run_path));
                             }
                         }
                         result = Some(read);
@@ -238,9 +255,16 @@ impl Files {
             document: self.document_path,
             violation,
             result,
+            events: events.filter(|_| errors.is_empty()),
             error: (!errors.is_empty()).then(|| errors.join("; ")),
         })
     }
+}
+
+/// What a run says about the events of its session, or the member that is wrong.
+fn events_of(run: &RunRecord) -> Result<Option<SessionEvents>, &'static str> {
+    let entry = run.entries.first();
+    SessionEvents::stated(entry.and_then(|entry| entry.config.as_ref()))
 }
 
 /// The names of the files that a suite has as runs or companions.
@@ -486,9 +510,26 @@ pub struct SessionWritten {
     pub is_newly_bound: bool,
 }
 
+/// Record a session whose events are not at hand, from its document. See
+/// [`write_session_with_events`].
+///
+/// # Errors
+///
+/// Those of [`write_session_with_events`].
+pub fn write_session<S: EvidenceSource + ?Sized>(
+    source: &mut S,
+    key: &SessionKey,
+    result: &SessionResult,
+    lineage: Option<EvidenceLineage>,
+) -> Result<SessionWritten, EvidenceError> {
+    write_session_with_events(source, key, result, None, lineage)
+}
+
 /// Record a session: its document first and then its run, so that a crash
 /// between the two leaves the case that stops the audit. The same session again
 /// changes nothing, and completes a pair of which one file is missing.
+/// Without `events`, a run that is already there keeps what it says about them.
+/// Values that `result` rules out are refused.
 ///
 /// Only a `pass` binds the criterion.
 ///
@@ -502,20 +543,37 @@ pub struct SessionWritten {
     "FR-280-AC-17",
     "FR-280-AC-27",
     "FR-280-AC-28",
+    "FR-280-AC-43",
+    "FR-280-AC-44",
     "FR-030-AC-52"
 )]
-pub fn write_session<S: EvidenceSource + ?Sized>(
+pub fn write_session_with_events<S: EvidenceSource + ?Sized>(
     source: &mut S,
     key: &SessionKey,
     result: &SessionResult,
+    events: Option<&SessionEvents>,
     lineage: Option<EvidenceLineage>,
 ) -> Result<SessionWritten, EvidenceError> {
     let _lock = source.lock_store()?;
     check_session_suite(source, &key.suite, SuiteSubject::of(result, &key.criterion))?;
     let document = result.bytes()?;
-    let run = session_run(key, result, &quoin_store::attachment::sha256_hex(&document));
-    run.validate()?;
     let run_path = record_path(RUNS_DIR, &key.suite, &key.timestamp);
+    let stored = match text_of(source, &run_path)? {
+        FileText::Read(text) if events.is_none() => decode::<RunRecord>(&run_path, &text)
+            .ok()
+            .and_then(|run| events_of(&run).ok().flatten()),
+        _ => None,
+    };
+    let events = events.or(stored.as_ref());
+    if let Some(fault) = events.and_then(|events| events.ruled_out_by(result)) {
+        return Err(EvidenceError::MonitoringSession {
+            at: run_path,
+            detail: fault.to_owned(),
+        });
+    }
+    let digest = quoin_store::attachment::sha256_hex(&document);
+    let run = session_run_with_events(key, result, &digest, events);
+    run.validate()?;
     let document_path = record_path(ANALYSIS_REPORTS_DIR, &key.suite, &key.timestamp);
     refuse_timestamp_alias::<S, RunRecord>(source, &run, &run_path)?;
     let run_bytes = canonical_bytes_of("run record", &run)?;

@@ -19,8 +19,8 @@ use quoin_core::effective_access::{
     ApprovalFindingKind, CandidateOutcome, ConditionInput, Decision, Reason, evaluate, review,
 };
 use quoin_quire::paths::{
-    Address, Corpus, Coverage, GapCode, Occurrence, QueryLimits, QueryMember, ReportStatus,
-    SnapshotDocuments, SnapshotRoot, Truncation, UtcTime,
+    Address, Corpus, Coverage, Dating, GapCode, Observation, Occurrence, QueryLimits, QueryMember,
+    ReportStatus, SnapshotDocuments, SnapshotRoot, Truncation, UtcTime,
 };
 use quoin_quire::{ModuleRoot, ModuleSelection, ScopeRoot};
 use serde_json::{Value, json};
@@ -58,6 +58,18 @@ fn record(
         .push((PathBuf::from(format!("spec/{id}.md")), yaml));
 }
 
+fn at(text: &str) -> UtcTime {
+    UtcTime::parse(text).expect("fixture time")
+}
+
+/// The whole day of the fixture.
+fn observation() -> Observation {
+    Observation {
+        observed_at: at("2026-12-21T00:00:00Z"),
+        fresh_until: at("2026-12-22T00:00:00Z"),
+    }
+}
+
 fn member(repo: &str, coverage: Coverage) -> SnapshotDocuments {
     SnapshotDocuments {
         snapshot: QueryMember {
@@ -70,6 +82,7 @@ fn member(repo: &str, coverage: Coverage) -> SnapshotDocuments {
             .to_owned(),
             coverage,
         },
+        dating: Dating::Observed(observation()),
         documents: Vec::new(),
     }
 }
@@ -296,7 +309,7 @@ fn load_from(scope: &Path, roots: &[PathBuf], sources: Vec<SnapshotDocuments>) -
 fn request(query: AccessQuery, at: &str) -> AccessRequest {
     AccessRequest {
         scope: "cedar".to_owned(),
-        as_of: UtcTime::parse(at).expect("fixture time"),
+        as_of: self::at(at),
         query,
         limits: QueryLimits {
             max_depth: 16,
@@ -805,7 +818,11 @@ fn cli_uses_the_same_evaluator_on_named_local_roots() {
                 fs::create_dir_all(path.parent().expect("parent")).expect("source directory");
                 fs::write(path, contents).expect("source fixture");
             }
-            json!({ "snapshot": source.snapshot, "root": root })
+            json!({
+                "snapshot": source.snapshot,
+                "observation": source.dating.observation(),
+                "root": root,
+            })
         })
         .collect();
     let path = scratch.path().join("request.json");
@@ -1459,6 +1476,7 @@ fn local(scratch: &Path, facts: &Facts) -> impl Fn() -> AccessReport + use<> {
             fs::write(path, contents).expect("source fixture");
         }
         members.push(SnapshotRoot {
+            observation: source.dating.observation().cloned(),
             snapshot: source.snapshot,
             root: Some(root),
         });
@@ -2312,4 +2330,169 @@ fn a_grant_that_nobody_or_its_beneficiary_approved_is_named_beside_the_access() 
                 approver: Some(addr(ID, "ADMIN")),
             })
     );
+}
+
+/// The fixture with a grant and a deny, and the identity records as `dating`
+/// states their age.
+fn dated(dating: Dating) -> Corpus {
+    let mut sources = fixture(
+        Coverage::Complete,
+        &Facts {
+            deny: true,
+            ..Facts::default()
+        },
+    );
+    sources
+        .iter_mut()
+        .find(|source| source.snapshot.repo == ID)
+        .expect("identity records")
+        .dating = dating;
+    load(sources)
+}
+
+fn assert_undecided(report: &AccessReport, context: &str) {
+    assert_unknown(report, context);
+    assert!(
+        report
+            .decisions
+            .iter()
+            .all(|entry| entry.decision == Decision::Unknown),
+        "{context}"
+    );
+    let outcomes: Vec<_> = report
+        .decisions
+        .iter()
+        .flat_map(|entry| &entry.candidates)
+        .map(|candidate| candidate.outcome)
+        .collect();
+    for outcome in [CandidateOutcome::Allow, CandidateOutcome::Deny] {
+        assert!(outcomes.contains(&outcome), "{context}: {outcomes:?}");
+    }
+}
+
+#[test]
+#[trace("FR-268-AC-22")]
+fn an_answer_holds_only_for_the_time_that_the_observation_covers() {
+    let window = Observation {
+        observed_at: at("2026-12-21T09:30:00Z"),
+        fresh_until: at("2026-12-21T10:30:00Z"),
+    };
+    let loaded = dated(Dating::Observed(window.clone()));
+    for time in ["2026-12-21T09:30:00Z", "2026-12-21T10:29:59Z"] {
+        let report = evaluate(&loaded, &vendor(time)).expect("covered time");
+        assert!(is_complete(&report), "{time}: {:#?}", report.gaps);
+        assert_eq!(decisions(&report).get("read"), Some(&Decision::Deny));
+        assert_eq!(decisions(&report).get("configure"), Some(&Decision::Allow));
+        assert_eq!(
+            report.observations,
+            BTreeMap::from([
+                (ID.to_owned(), window.clone()),
+                (PLANT.to_owned(), observation()),
+            ])
+        );
+    }
+    for time in [
+        "2026-12-21T09:29:59Z",
+        "2026-12-21T10:30:00Z",
+        "2026-12-21T10:59:59Z",
+    ] {
+        let report = evaluate(&loaded, &vendor(time)).expect("uncovered time");
+        assert_undecided(&report, time);
+        assert_eq!(
+            references(&report, GapCode::StaleSource, ID),
+            [format!(
+                "directory-21: observed at 2026-12-21T09:30:00Z, fresh until \
+                 2026-12-21T10:30:00Z, asked for {time}"
+            )]
+        );
+        assert_eq!(
+            references(&report, GapCode::StaleSource, PLANT),
+            Vec::<&str>::new()
+        );
+        let coverage: Vec<_> = report
+            .members
+            .iter()
+            .map(|member| member.coverage)
+            .collect();
+        assert_eq!(coverage, [Coverage::Complete, Coverage::Stale]);
+    }
+}
+
+#[test]
+#[trace("FR-268-AC-23")]
+fn an_answer_without_an_observation_says_that_the_age_was_not_checked() {
+    let report = evaluate(&dated(Dating::NotStated), &vendor(AT)).expect("no observation");
+    assert_undecided(&report, "no observation");
+    assert_eq!(
+        references(&report, GapCode::MissingField, ID),
+        ["directory-21: no observation is stated, so its age was not checked"]
+    );
+    assert_eq!(
+        references(&report, GapCode::MissingField, PLANT),
+        Vec::<&str>::new()
+    );
+    assert!(!report.observations.contains_key(ID));
+
+    let mut sources = fixture(Coverage::Complete, &Facts::default());
+    let mut archive = member("example/archive", Coverage::Unavailable);
+    archive.dating = Dating::NotStated;
+    sources.push(archive);
+    let report = evaluate(&load(sources), &vendor(AT)).expect("unavailable member");
+    assert_unknown(&report, "unavailable member");
+    let codes: Vec<_> = report.gaps.iter().map(|gap| gap.code).collect();
+    assert_eq!(codes, [GapCode::MissingMember]);
+}
+
+#[test]
+#[trace("FR-268-AC-24")]
+fn an_observation_without_a_duration_or_with_one_time_is_refused() {
+    let scratch = tempfile::tempdir().expect("snapshot directory");
+    fs::create_dir(scratch.path().join("member")).expect("member directory");
+    let path = scratch.path().join("request.json");
+    let modules = access_modules::roots(scratch.path(), &[]);
+    let run = |observation: Value| {
+        let request = json!({
+            "evaluation": vendor(AT),
+            "members": [{
+                "snapshot": { "repo": ID, "revision": "directory-21", "coverage": "complete" },
+                "observation": observation,
+                "root": "member",
+            }],
+        });
+        fs::write(&path, request.to_string()).expect("request file");
+        let mut cli = Command::new(env!("CARGO_BIN_EXE_quoin"));
+        cli.arg("effective-access").arg("--request").arg(&path);
+        for root in &modules {
+            cli.arg("--module").arg(root);
+        }
+        cli.output().expect("run Quoin")
+    };
+    let covering = run(json!({ "observed_at": START, "fresh_until": "2026-12-21T11:00:00Z" }));
+    assert!(
+        covering.status.success(),
+        "{}",
+        String::from_utf8_lossy(&covering.stderr)
+    );
+    for (observation, reason) in [
+        (
+            json!({ "observed_at": AT, "fresh_until": AT }),
+            "invalid_snapshot",
+        ),
+        (
+            json!({ "observed_at": AT, "fresh_until": START }),
+            "invalid_snapshot",
+        ),
+        (json!({ "observed_at": START }), "fresh_until"),
+        (json!({ "fresh_until": AT }), "observed_at"),
+        (
+            json!({ "observed_at": START, "fresh_until": AT, "max_age": 1 }),
+            "max_age",
+        ),
+    ] {
+        let output = run(observation.clone());
+        assert!(!output.status.success(), "{observation}");
+        assert_eq!(output.stdout, b"", "{observation}");
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(error.contains(reason), "{observation}: {error}");
+    }
 }

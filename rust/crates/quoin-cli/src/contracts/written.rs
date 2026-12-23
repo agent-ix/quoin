@@ -17,7 +17,7 @@ use serde_json::Value;
 
 use super::git;
 use super::inventory::{self, Gap, GapCode, Id, Inventory};
-use super::{LocatedGap, Side, Site};
+use super::{LocatedGap, Side, Site, changed};
 
 const MAX_DOCUMENTS: usize = 4096;
 const MAX_CODE_FILES: usize = 512;
@@ -63,9 +63,11 @@ enum Document {
 pub(super) struct Catalog {
     artifacts: BTreeMap<String, Artifact>,
     owners: BTreeMap<String, String>,
-    path_ids: BTreeMap<String, String>,
-    not_analysed: BTreeMap<String, String>,
-    gaps: Vec<Gap>,
+    pub(super) path_ids: BTreeMap<String, String>,
+    pub(super) not_analysed: BTreeMap<String, String>,
+    /// Markdown under `spec/` without a type, which is no record.
+    pub(super) untyped: BTreeSet<String>,
+    pub(super) gaps: Vec<Gap>,
 }
 
 #[derive(Default)]
@@ -115,7 +117,10 @@ pub(super) fn catalog(repo: &Path, tree: &git::Tree) -> Catalog {
                 catalog.not_analysed.insert(path.clone(), kind);
                 continue;
             }
-            Ok(Document::Other) => continue,
+            Ok(Document::Other) => {
+                catalog.untyped.insert(path.clone());
+                continue;
+            }
             Err(error) => {
                 catalog
                     .gaps
@@ -157,7 +162,7 @@ pub(super) fn catalog(repo: &Path, tree: &git::Tree) -> Catalog {
     catalog
 }
 
-fn spec_path(path: &str) -> bool {
+pub(super) fn spec_path(path: &str) -> bool {
     path.starts_with("spec/") && Path::new(path).extension().is_some_and(|ext| ext == "md")
 }
 
@@ -203,7 +208,7 @@ fn artifact(path: &str, text: &str) -> Result<Document, &'static str> {
         .to_owned();
     let mut criteria = BTreeSet::new();
     if kind == Kind::Requirement {
-        criterion_ids(&parsed.sections, &mut criteria);
+        criterion_ids(&id, &parsed.sections, &mut criteria);
     }
     let mut links = BTreeSet::new();
     if let Some(relations) = frontmatter.get("relationships") {
@@ -348,18 +353,36 @@ fn valid_id(id: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
 }
 
-fn criterion_ids(sections: &[QuireSection], ids: &mut BTreeSet<String>) {
+/// The criteria of the artifact `owner`: the column `ID`, or, in a table with
+/// other headings, the first column in which every cell is an id below `owner`.
+#[implements("FR-272-AC-10")]
+fn criterion_ids(owner: &str, sections: &[QuireSection], ids: &mut BTreeSet<String>) {
+    let belongs = |cell: &String| {
+        valid_id(cell)
+            && cell
+                .strip_prefix(owner)
+                .is_some_and(|rest| rest.starts_with('-'))
+    };
     for section in sections {
         if matches!(
             section.heading.as_str(),
             "Acceptance Criteria" | "Verification Criteria" | "Examples"
         ) {
             for table in parse_tables(&section.content) {
-                if let Some(column) = table
+                let column = table
                     .headers
                     .iter()
                     .position(|header| header.eq_ignore_ascii_case("ID"))
-                {
+                    .or_else(|| {
+                        (0..table.headers.len()).find(|column| {
+                            !table.rows.is_empty()
+                                && table
+                                    .rows
+                                    .iter()
+                                    .all(|row| row.get(*column).is_some_and(belongs))
+                        })
+                    });
+                if let Some(column) = column {
                     ids.extend(
                         table
                             .rows
@@ -371,11 +394,11 @@ fn criterion_ids(sections: &[QuireSection], ids: &mut BTreeSet<String>) {
                 }
             }
         }
-        criterion_ids(&section.children, ids);
+        criterion_ids(owner, &section.children, ids);
     }
 }
 
-fn code_path(path: &str) -> bool {
+pub(super) fn code_path(path: &str) -> bool {
     !path.starts_with("spec/")
         && [
             ".rs", ".ts", ".tsx", ".js", ".py", ".go", ".java", ".cs", ".c", ".cpp", ".sh",
@@ -398,11 +421,7 @@ pub(super) fn seeds(input: &Input<'_>) -> Seeds {
     let (Ok(base), Ok(head)) = (&input.base.entries, &input.head.entries) else {
         return seeds;
     };
-    let changed: BTreeSet<_> = base
-        .keys()
-        .chain(head.keys())
-        .filter(|path| base.get(*path) != head.get(*path))
-        .collect();
+    let changed = changed::paths(base, head);
     for path in changed.iter().copied() {
         if !(path == "spec" || path.starts_with("spec/")) {
             continue;
@@ -479,7 +498,7 @@ fn traced_code<'a>(
                 path,
                 "traced code source limit",
             )));
-            break;
+            continue;
         }
         load_code(
             input,

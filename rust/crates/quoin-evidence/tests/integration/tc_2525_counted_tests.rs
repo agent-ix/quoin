@@ -73,6 +73,7 @@ fn origin(name: &str) -> Option<SymbolOrigin> {
 fn unread(path: &str, criteria: Option<&[&str]>) -> UnreadableSource {
     UnreadableSource {
         path: path.to_owned(),
+        names: BTreeSet::new(),
         criteria: criteria.map(|ids| ids.iter().map(|id| (*id).to_owned()).collect()),
     }
 }
@@ -102,6 +103,7 @@ fn run(entries: Vec<RunEntry>) -> RunRecord {
         evidence_kind: None,
         timestamp: "2026-01-01T00:00:00Z".to_owned(),
         entries,
+        source: None,
     }
 }
 
@@ -413,6 +415,7 @@ fn request(second: u32, entries: &[(&str, Outcome)]) -> RecordRequest {
                 entry
             })
             .collect(),
+        source: None,
     }
 }
 

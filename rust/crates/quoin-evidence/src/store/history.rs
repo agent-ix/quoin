@@ -13,7 +13,7 @@ use crate::error::EvidenceError;
 use crate::monitoring::is_session_run;
 use crate::source::EvidenceSource;
 use crate::timestamp::parse_timestamp;
-use crate::types::{Outcome, RunEntry, RunRecord};
+use crate::types::{Outcome, RunEntry, RunRecord, STORE_SCHEMA_VERSION};
 
 /// What one pass over the recorded runs answers.
 #[derive(Debug, Default)]
@@ -108,13 +108,20 @@ pub fn failure_history(runs: &[RunRecord]) -> Vec<RunRecord> {
     }
     let runs = runs.iter().enumerate();
     runs.filter_map(|(index, run)| {
+        let has_source = run.source.is_some();
         Some(RunRecord {
-            schema_version: run.schema_version,
+            // Without its source it has the form of a run that states none.
+            schema_version: if has_source {
+                STORE_SCHEMA_VERSION
+            } else {
+                run.schema_version
+            },
             suite: run.suite.clone(),
             tool: run.tool.clone(),
             evidence_kind: None,
             timestamp: run.timestamp.clone(),
             entries: kept.remove(&index)?,
+            source: None,
         })
     })
     .collect()

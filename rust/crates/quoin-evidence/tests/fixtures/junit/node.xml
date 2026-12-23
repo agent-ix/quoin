@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="utf-8"?>
+<testsuites>
+	<testcase name="panel stops" time="0.000934" classname="test"/>
+	<testcase name="panel stops when speed > 3" time="0.006368" classname="test" failure="The expression evaluated to a falsy value:  assert.ok(false)">
+		<failure type="testCodeFailure" message="The expression evaluated to a falsy value:  assert.ok(false)">
+[Error [ERR_TEST_FAILURE]: The expression evaluated to a falsy value:
+
+  assert.ok(false)
+] {
+  code: 'ERR_TEST_FAILURE',
+  failureType: 'testCodeFailure',
+  cause: AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:
+  
+    assert.ok(false)
+  
+      at TestContext.&lt;anonymous> (file:///work/panel.test.mjs:5:51)
+      at Test.runInAsyncScope (node:async_hooks:214:14)
+      at Test.run (node:internal/test_runner/test:1047:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+      at Test.postRun (node:internal/test_runner/test:1173:19)
+      at Test.run (node:internal/test_runner/test:1101:12)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+}
+		</failure>
+	</testcase>
+	<testcase name="panel names &amp;quot;a&amp;quot; &amp; &lt;b>" time="0.000154" classname="test"/>
+	<testcase name="panel waits for the rig" time="0.000072" classname="test">
+		<skipped type="skipped" message="no rig"/>
+	</testcase>
+	<testcase name="panel logs" time="0.000561" classname="test" failure="The expression evaluated to a falsy value:  assert.ok(false)">
+		<skipped type="todo" message="true"/>
+		<failure type="testCodeFailure" message="The expression evaluated to a falsy value:  assert.ok(false)">
+[Error [ERR_TEST_FAILURE]: The expression evaluated to a falsy value:
+
+  assert.ok(false)
+] {
+  code: 'ERR_TEST_FAILURE',
+  failureType: 'testCodeFailure',
+  cause: AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:
+  
+    assert.ok(false)
+  
+      at TestContext.&lt;anonymous> (file:///work/panel.test.mjs:8:51)
+      at Test.runInAsyncScope (node:async_hooks:214:14)
+      at Test.run (node:internal/test_runner/test:1047:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+      at Test.postRun (node:internal/test_runner/test:1173:19)
+      at Test.run (node:internal/test_runner/test:1101:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:744:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+}
+		</failure>
+	</testcase>
+	<testsuite name="brake" time="0.001013" disabled="0" errors="0" tests="4" failures="1" skipped="1" hostname="host">
+		<testcase name="holds" time="0.000207" classname="test"/>
+		<testcase name="releases &lt; 2 s" time="0.000062" classname="test" failure="late > 2 s">
+			<failure type="testCodeFailure" message="late > 2 s">
+Error [ERR_TEST_FAILURE]: late > 2 s
+    at async Promise.all (index 0) {
+  code: 'ERR_TEST_FAILURE',
+  failureType: 'testCodeFailure',
+  cause: Error: late > 2 s
+      at TestContext.&lt;anonymous> (file:///work/panel.test.mjs:12:38)
+      at Test.runInAsyncScope (node:async_hooks:214:14)
+      at Test.run (node:internal/test_runner/test:1047:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+      at Test.postRun (node:internal/test_runner/test:1173:19)
+      at Test.run (node:internal/test_runner/test:1101:12)
+      at async Promise.all (index 0)
+      at async Suite.run (node:internal/test_runner/test:1442:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+}
+			</failure>
+		</testcase>
+		<testsuite name="cold" time="0.000287" disabled="0" errors="0" tests="1" failures="0" skipped="1" hostname="host">
+			<testcase name="holds cold" time="0.000092" classname="test">
+				<skipped type="skipped" message="true"/>
+			</testcase>
+		</testsuite>
+		<testcase name="empty" time="0.000092" classname="test"/>
+	</testsuite>
+	<testsuite name="horn" time="0.000247" disabled="0" errors="0" tests="1" failures="0" skipped="0" hostname="host">
+		<testcase name="sounds" time="0.000126" classname="test"/>
+	</testsuite>
+	<!-- tests 9 -->
+	<!-- suites 4 -->
+	<!-- pass 4 -->
+	<!-- fail 2 -->
+	<!-- cancelled 0 -->
+	<!-- skipped 2 -->
+	<!-- todo 1 -->
+	<!-- duration_ms 151.907931 -->
+</testsuites>

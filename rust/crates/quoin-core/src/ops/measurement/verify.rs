@@ -95,6 +95,7 @@ pub fn verify(request: &serde_json::Value) -> Result<Response, CoreError> {
         deleted_collections: &deleted_collections,
         edited_collections: &edited_collections,
         definition_changed_without_version_bump: request.definition_changed_without_version_bump,
+        unreadable_plan_revisions: &request.unreadable_plan_revisions,
     };
     let verdict = check(plan, &ranked, tamper, order, claimed);
     let payload = verdict_json(&verdict).map_err(|error| map_measurement(&error, OP))?;

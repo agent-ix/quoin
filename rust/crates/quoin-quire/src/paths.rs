@@ -15,6 +15,7 @@ use quire_rs::path_query::{PathQueryCorpus, PathQueryModules, query_paths};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
+mod age;
 mod declared;
 mod names;
 mod outside;
@@ -26,6 +27,8 @@ use self::outside::Outside;
 use self::unread::Text;
 pub(crate) use self::unread::may_hold_record;
 use crate::{ModuleSelection, Notice, NoticeKind, ScopeRoot};
+
+pub use self::age::{Dating, Observation, read_time};
 
 pub use quire_rs::path_query::{
     Address, Coverage, Direction, GapCode, JoinedEvidence, Occurrence, PathGap, PathHop,
@@ -39,6 +42,8 @@ pub use quire_rs::path_query::{
 pub struct SnapshotRoot {
     /// Identity, revision and source-declared coverage.
     pub snapshot: QueryMember,
+    /// The time for which the records count. Without it, no answer is complete.
+    pub observation: Option<Observation>,
     /// Local repository root. Omit only for unavailable sources.
     pub root: Option<PathBuf>,
 }
@@ -48,6 +53,8 @@ pub struct SnapshotRoot {
 pub struct SnapshotDocuments {
     /// Identity, revision and source-declared coverage.
     pub snapshot: QueryMember,
+    /// The time for which the documents count.
+    pub dating: Dating,
     /// Selected files. Unavailable sources have no files.
     pub documents: Vec<(PathBuf, String)>,
 }
@@ -94,6 +101,13 @@ impl Record {
     }
 }
 
+/// A named member, with its records if it is available.
+struct Source {
+    snapshot: QueryMember,
+    dating: Dating,
+    loaded: Option<Loaded>,
+}
+
 /// A loaded member, its root, and the files in it that were not read.
 struct Loaded {
     load: RepoLoad,
@@ -113,6 +127,8 @@ struct Contents {
     texts: BTreeMap<Address, Text>,
     /// Files that were not read as records, by member.
     unread: BTreeMap<String, BTreeSet<PathBuf>>,
+    /// The age of the records, by member.
+    dating: BTreeMap<String, Dating>,
     corpus: Vec<CorpusMember>,
 }
 
@@ -126,6 +142,8 @@ pub struct Corpus {
     outgoing: Relations,
     /// Files that were not read as records, by member.
     unread: BTreeMap<String, BTreeSet<PathBuf>>,
+    /// The age of the records, by available member.
+    dating: BTreeMap<String, Dating>,
     outside: Outside,
     /// Where a record departs from its type.
     faults: BTreeMap<Address, BTreeSet<Fault>>,
@@ -150,22 +168,31 @@ impl Corpus {
     ) -> Result<Self, LoadError> {
         let loaded = sources
             .into_iter()
-            .map(|source| match (source.snapshot.coverage, source.root) {
-                (Coverage::Unavailable, None) => Ok((source.snapshot, None)),
-                (Coverage::Unavailable, Some(_)) | (_, None) => {
-                    Err(LoadError::InvalidSnapshot(source.snapshot.repo))
-                }
-                (_, Some(root)) if root.is_dir() => {
-                    let load = load_repo(&root);
-                    let mut unread = unread::files(&load, &root, may_hold_record);
-                    unread.extend(unread::passed_over(&root, &load));
-                    Ok((source.snapshot, Some(Loaded { load, root, unread })))
-                }
-                (_, Some(root)) => Err(LoadError::InvalidSnapshot(format!(
-                    "{}: {}",
-                    source.snapshot.repo,
-                    root.display()
-                ))),
+            .map(|source| {
+                let loaded = match (source.snapshot.coverage, source.root) {
+                    (Coverage::Unavailable, None) => None,
+                    (Coverage::Unavailable, Some(_)) | (_, None) => {
+                        return Err(LoadError::InvalidSnapshot(source.snapshot.repo));
+                    }
+                    (_, Some(root)) if root.is_dir() => {
+                        let load = load_repo(&root);
+                        let mut unread = unread::files(&load, &root, may_hold_record);
+                        unread.extend(unread::passed_over(&root, &load));
+                        Some(Loaded { load, root, unread })
+                    }
+                    (_, Some(root)) => {
+                        return Err(LoadError::InvalidSnapshot(format!(
+                            "{}: {}",
+                            source.snapshot.repo,
+                            root.display()
+                        )));
+                    }
+                };
+                Ok(Source {
+                    snapshot: source.snapshot,
+                    dating: source.observation.into(),
+                    loaded,
+                })
             })
             .collect::<Result<Vec<_>, _>>()?;
         Self::load(modules, scope, loaded)
@@ -208,16 +235,21 @@ impl Corpus {
                     let unread = unread::files(&load, &root, |path| suspects.contains(path));
                     Loaded { load, root, unread }
                 });
-                Ok((source.snapshot, loaded))
+                Ok(Source {
+                    snapshot: source.snapshot,
+                    dating: source.dating,
+                    loaded,
+                })
             })
             .collect::<Result<Vec<_>, _>>()?;
         Self::load(modules, scope, loaded)
     }
 
+    #[implements("FR-268-AC-24")]
     fn load(
         selection: &ModuleSelection,
         scope: &ScopeRoot,
-        loaded: Vec<(QueryMember, Option<Loaded>)>,
+        sources: Vec<Source>,
     ) -> Result<Self, LoadError> {
         let mut notices: Vec<Notice> = Vec::new();
         let registry = selection.resolve(scope, &mut notices)?;
@@ -229,7 +261,12 @@ impl Corpus {
         }
         let mut members = BTreeMap::new();
         let mut contents = Contents::default();
-        for (mut snapshot, loaded) in loaded {
+        for source in sources {
+            let Source {
+                mut snapshot,
+                dating,
+                loaded,
+            } = source;
             let Some(sample) = Address::new(&snapshot.repo, "identity") else {
                 return Err(LoadError::InvalidSnapshot(snapshot.repo));
             };
@@ -237,8 +274,17 @@ impl Corpus {
             if snapshot.revision.trim().is_empty() || members.contains_key(&snapshot.repo) {
                 return Err(LoadError::InvalidSnapshot(snapshot.repo));
             }
+            if let Some(observation) = dating.observation()
+                && !observation.is_valid()
+            {
+                return Err(LoadError::InvalidSnapshot(format!(
+                    "{}: the observation must end after it starts",
+                    snapshot.repo
+                )));
+            }
             if let Some(loaded) = loaded {
                 contents.add(&snapshot, loaded);
+                contents.dating.insert(snapshot.repo.clone(), dating);
             }
             members.insert(snapshot.repo.clone(), snapshot);
         }
@@ -262,6 +308,7 @@ impl Corpus {
             doubled,
             texts,
             unread,
+            dating,
             corpus,
         } = contents;
         let mut incoming = Relations::new();
@@ -319,6 +366,7 @@ impl Corpus {
             incoming,
             outgoing,
             unread,
+            dating,
             outside,
             faults,
             doubled,
@@ -333,6 +381,32 @@ impl Corpus {
     #[must_use]
     pub fn members(&self) -> &[QueryMember] {
         &self.members
+    }
+
+    /// The stated observation of each available member, by repository.
+    #[must_use]
+    pub fn observations(&self) -> BTreeMap<String, Observation> {
+        self.dating
+            .iter()
+            .filter_map(|(repo, dating)| Some((repo.clone(), dating.observation()?.clone())))
+            .collect()
+    }
+
+    /// Whether the records of every available member count at this time. If not,
+    /// a declaration that was found can have been withdrawn since.
+    #[must_use]
+    #[implements("FR-268-AC-22", "FR-268-AC-23")]
+    pub fn covers(&self, time: &UtcTime) -> bool {
+        self.members
+            .iter()
+            .filter(|member| member.coverage != Coverage::Unavailable)
+            .all(|member| {
+                member.coverage != Coverage::Stale
+                    && self
+                        .dating
+                        .get(&member.repo)
+                        .is_some_and(|dating| dating.covers(time))
+            })
     }
 
     /// The record at an available, unique qualified address.
@@ -441,27 +515,27 @@ impl Corpus {
     }
 
     /// Execute a native Quire path request over this prepared corpus. Each file
-    /// that was not read as a record is a gap of its member.
+    /// that was not read as a record is a gap of its member, and so are records
+    /// that do not count at the time of the request.
     ///
     /// # Errors
     /// Returns the native Quire request, policy or source mismatch error.
     #[implements("FR-268-AC-12", "FR-268-AC-13")]
     pub fn query(&self, request: &PathQueryRequest) -> Result<PathQueryReport, PathQueryError> {
         let mut report = query_paths(self.index.as_ref(), &self.modules, request)?;
-        let gaps: Vec<_> = report
-            .members
-            .iter()
-            .filter_map(|member| Some((member, self.unread.get(&member.repo)?)))
-            .flat_map(|(member, files)| {
-                files.iter().map(move |file| {
-                    gap(
-                        GapCode::PartialSource,
-                        &member.repo,
-                        file.display().to_string(),
-                    )
-                })
-            })
-            .collect();
+        let mut gaps = Vec::new();
+        for member in &mut report.members {
+            let files = self.unread.get(&member.repo).into_iter().flatten();
+            gaps.extend(files.map(|file| {
+                gap(
+                    GapCode::PartialSource,
+                    &member.repo,
+                    file.display().to_string(),
+                )
+            }));
+            let dating = self.dating.get(&member.repo);
+            gaps.extend(dating.and_then(|dating| dating.judge(member, &report.as_of)));
+        }
         add_gaps(&mut report, gaps);
         Ok(report)
     }

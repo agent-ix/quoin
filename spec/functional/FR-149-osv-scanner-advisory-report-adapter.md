@@ -113,6 +113,7 @@ terms are as recorded in `ix://agent-ix/engineering-assurance/FR-044` and are no
 - Where the report exposes a database identity, the adapter SHALL record it as the scan's ruleset.
 - Where the report exposes no database identity, the adapter SHALL leave the ruleset unset.
 - The adapter SHALL leave `rulesEvaluated` unset.
+- The adapter SHALL list in `evaluated` (FR-034) every package that the report names, once, in document order, in the form of a finding path. A report taken without `--all-packages` names only packages with a finding, so its list claims no more than that.
 - If a vulnerability names no `id`, then the adapter SHALL refuse the document, because a dropped vulnerability could leave a component read as clean.
 - For every package entry, the adapter SHALL require a package object.
 - If `package.purl` is present for a package, then the adapter SHALL require that purl to be syntactically valid and use it as the finding path.
@@ -144,6 +145,7 @@ terms are as recorded in `ix://agent-ix/engineering-assurance/FR-044` and are no
 | FR-149-AC-13 | The Research status table states VERIFIED or UNVERIFIED for every documented claim, and does not mark a fixture-only path-recognition check as proof of advisory matching or report completeness. | Inspection |
 | FR-149-AC-14 | A package entry with no `package` object, one whose `package` has no valid identity, and one whose `vulnerabilities` is not an array, are each refused. | Test |
 | FR-149-AC-15 | A bare report, another producer's result, a `failed` or `timed_out` result, a completed result with another exit status, no `advisory-report` artifact or a non-relative artifact path, a report of another byte length, a missing `--capability-root`, and `--capability-root` with another adapter are each refused with no `FindingRecord`; completed results with exit 0 and 1 are recorded. | Test |
+| FR-149-AC-16 | A report with one vulnerable and one clean package is recorded with both in `evaluated`; without the clean package entry, only the vulnerable one is listed. A package named in two sources is listed once. | Test |
 ## Dependencies
 
 - **Upstream**: [FR-033](./FR-033-evidence-format-adapters.md), [FR-034](./FR-034-finding-shaped-evidence.md); [engineering-assurance FR-044](ix://agent-ix/engineering-assurance/FR-044) produces the report and [FR-029](ix://agent-ix/engineering-assurance/FR-029) its result.

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites>
+  <testsuite name="./d2" errors="2" failures="1" tests="3" time="0.019191" timestamp="2026-12-23T05:48:34Z" doctest_version="2.5.0">
+    <testcase classname="d2.cpp" name="should fail but did not" time="0" status="run">
+      <error message="should_fail">
+        Should have failed, but didn't
+      </error>
+    </testcase>
+    <testcase classname="d2.cpp" name="may fail" time="0" status="run">
+      <failure message="1 == 2" type="CHECK">
+d2.cpp:4:
+CHECK( 1==2 ) is NOT correct!
+  values: CHECK( 1 == 2 )
+
+      </failure>
+    </testcase>
+    <testcase classname="d2.cpp" name="slow" time="0.019191" status="run">
+      <error message="timeout">
+        Test case exceeded time limit of 0.000100
+      </error>
+    </testcase>
+    <testcase classname="d2.cpp" name="ok" time="0" status="run"/>
+  </testsuite>
+</testsuites>

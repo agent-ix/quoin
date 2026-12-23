@@ -11,13 +11,14 @@
     reason = "a failed fixture or behavioral assertion is a test failure"
 )]
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
 use ix_trace_rs::trace;
-use serde_json::Value;
+use serde_json::{Value, json};
 use tempfile::{TempDir, tempdir};
 
 fn git(repo: &Path, args: &[&str]) -> String {
@@ -1294,4 +1295,734 @@ fn unanalysed_records_are_named_on_the_side_that_holds_them() {
     }
     expected.sort();
     assert_eq!(not_analysed(&data), expected, "{data}");
+}
+
+const RESERVED_NAMES: [&str; 4] = ["default", "example", "enum", "const"];
+
+/// Every reference that the record at `locator` resolves, and every gap.
+fn resolved(data: &Value, locator: &str) -> BTreeSet<String> {
+    by_locator(data, locator)["references"]
+        .as_array()
+        .expect("references")
+        .iter()
+        .map(|reference| reference["declared"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[trace("FR-271-AC-4", "FR-272-AC-9")]
+#[test]
+fn a_change_reaches_an_operation_through_its_default_response() {
+    let repo = repository();
+    let path = repo.path();
+    let source = |kind: &str| {
+        format!(
+            "openapi: 3.1.0\ninfo: {{title: Order API, version: '1'}}\npaths:\n  /orders:\n    get:\n      responses:\n        default:\n          description: Failed\n          content:\n            application/json:\n              schema: {{$ref: '#/components/schemas/Error'}}\ncomponents:\n  schemas:\n    Error: {{type: {kind}}}\n"
+        )
+    };
+    write(path, "openapi.yaml", &source("string"));
+    let base = commit(path);
+    write(path, "openapi.yaml", &source("integer"));
+    let head = commit(path);
+    let data = report(&run(path, "impact", &["--base", &base, "--head", &head]), 0);
+    assert!(
+        data["contracts"].as_array().unwrap().iter().any(|hit| {
+            hit["id"]["locator"] == "#/paths/~1orders/get" && hit["change"] == "affected"
+        }),
+        "{data}"
+    );
+}
+
+#[trace("FR-271-AC-4")]
+#[test]
+fn a_definition_named_as_a_literal_member_is_followed() {
+    let repo = repository();
+    let path = repo.path();
+    let mut schemas = serde_json::Map::new();
+    let mut named = [(); 5].map(|()| serde_json::Map::new());
+    for name in RESERVED_NAMES {
+        for (index, map) in named.iter_mut().enumerate() {
+            let target = format!("T{index}-{name}");
+            let schema = json!({"$ref": format!("#/components/schemas/{target}")});
+            schemas.insert(target, json!({"type": "string"}));
+            let entry = match index {
+                0 | 1 => json!({"description": "d", "content": {"a/b": {"schema": schema}}}),
+                2 => json!({"schema": schema}),
+                _ => schema,
+            };
+            map.insert(name.to_owned(), entry);
+        }
+    }
+    let [responses, components, headers, properties, patterns] = named;
+    let document = json!({
+        "openapi": "3.1.0",
+        "info": {"title": "API", "version": "1"},
+        "paths": {"/a": {"get": {"responses": responses}}},
+        "components": {
+            "responses": components,
+            "schemas": schemas,
+            "headers": headers,
+            "pathItems": {},
+        }
+    });
+    write(path, "openapi.json", &document.to_string());
+    let schema = json!({
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {"default": {"$ref": "#/$defs/default"}, "enum": {"$ref": "#/$defs/enum"}},
+        "patternProperties": {"const": {"$ref": "#/$defs/const"}, "example": {"$ref": "#/$defs/example"}},
+        "$defs": {
+            "default": {"$ref": "#/$defs/const"}, "enum": {}, "const": {}, "example": {}
+        }
+    });
+    write(path, "names.schema.json", &schema.to_string());
+    // The two maps of the first loop that belong to a schema.
+    let object = json!({
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": properties,
+        "patternProperties": patterns,
+        "components": {"schemas": document["components"]["schemas"]},
+    });
+    write(path, "object.schema.json", &object.to_string());
+    let revision = commit(path);
+    let data = report(&run(path, "contracts", &["--revision", &revision]), 0);
+    let targets = |index: usize| -> BTreeSet<String> {
+        RESERVED_NAMES
+            .iter()
+            .map(|name| format!("#/components/schemas/T{index}-{name}"))
+            .collect()
+    };
+    assert_eq!(resolved(&data, "#/paths/~1a/get"), targets(0));
+    for name in RESERVED_NAMES {
+        for (index, category) in [(1, "responses"), (2, "headers")] {
+            assert_eq!(
+                resolved(&data, &format!("#/components/{category}/{name}")),
+                BTreeSet::from([format!("#/components/schemas/T{index}-{name}")])
+            );
+        }
+    }
+    let root = |file: &str| -> BTreeSet<String> {
+        let record = inventory(&data)
+            .iter()
+            .find(|record| record["id"]["path"] == file && record["id"]["locator"] == "#")
+            .expect("schema root");
+        record["references"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|reference| reference["declared"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(root("object.schema.json"), &targets(3) | &targets(4));
+    assert_eq!(
+        root("names.schema.json"),
+        RESERVED_NAMES
+            .iter()
+            .map(|name| format!("#/$defs/{name}"))
+            .collect()
+    );
+    assert_eq!(
+        resolved(&data, "#/$defs/default"),
+        BTreeSet::from(["#/$defs/const".to_owned()])
+    );
+}
+
+#[trace("FR-271-AC-4")]
+#[test]
+fn literal_data_adds_no_reference_and_a_fragment_of_names_is_followed() {
+    let repo = repository();
+    let path = repo.path();
+    let literal = json!({"$ref": "nowhere.json"});
+    let document = json!({
+        "openapi": "3.1.0",
+        "info": {"title": "API", "version": "1"},
+        "paths": {"/a": {"get": {"responses": {"200": {
+            "description": "d",
+            "content": {"a/b": {
+                "example": literal,
+                "examples": {"one": {"value": literal}},
+                "schema": {"$ref": "names.yaml#/default"}
+            }}
+        }}}}},
+        "components": {
+            "examples": {"two": {"value": literal}},
+            "schemas": {"S": {
+                "default": literal, "example": literal, "enum": [literal], "const": literal,
+                "examples": [literal]
+            }}
+        }
+    });
+    write(path, "openapi.json", &document.to_string());
+    write(
+        path,
+        "names.yaml",
+        "default: {$ref: '#/enum'}\nenum: {$ref: 'other.yaml'}\n",
+    );
+    write(path, "other.yaml", "type: string\n");
+    let revision = commit(path);
+    let data = report(&run(path, "contracts", &["--revision", &revision]), 0);
+    let operation = by_locator(&data, "#/paths/~1a/get");
+    assert_eq!(
+        operation["references"].as_array().unwrap().len(),
+        1,
+        "{operation}"
+    );
+    assert_eq!(resolved(&data, "#/components/schemas/S"), BTreeSet::new());
+    let names = inventory(&data)
+        .iter()
+        .find(|record| record["id"]["path"] == "names.yaml")
+        .expect("the fragment is read");
+    let declared: Vec<_> = names["references"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|reference| reference["declared"].as_str().unwrap())
+        .collect();
+    assert_eq!(declared, ["#/enum", "other.yaml"]);
+}
+
+/// An `OpenAPI` document in which operations and schemas name each other
+/// without `$ref`.
+fn named_references(target: &str, kind: &str) -> Value {
+    let link = |members: Value| json!({"responses": {"200": {"description": "d", "links": {"default": members}}}});
+    json!({
+        "openapi": "3.1.0",
+        "info": {"title": "API", "version": "1"},
+        "paths": {
+            "/target": {"get": {"operationId": "read", "summary": target, "responses": {}}},
+            "/by-id": {"get": link(json!({"operationId": "read", "parameters": {"operationRef": "nowhere.yaml"}}))},
+            "/by-ref": {"get": link(json!({"operationRef": "#/paths/~1target/get"}))},
+            "/pet": {"get": {"responses": {"200": {"description": "d", "content": {"a/b": {"schema": {
+                "oneOf": [{"type": "object"}],
+                "discriminator": {"propertyName": "kind", "mapping": {
+                    "default": "Dog", "cat": "#/components/schemas/Cat"}}
+            }}}}}}}
+        },
+        "components": {
+            "schemas": {"Dog": {"type": kind}, "Cat": {"type": "string"}},
+            "links": {"shared": {"operationId": "read"}}
+        }
+    })
+}
+
+/// Provenance: PLAT-2919
+#[trace("FR-271-AC-6")]
+#[test]
+fn links_and_discriminators_are_references() {
+    let repo = repository();
+    let path = repo.path();
+    write(
+        path,
+        "openapi.json",
+        &named_references("one", "string").to_string(),
+    );
+    let base = commit(path);
+    let data = report(&run(path, "contracts", &["--revision", &base]), 0);
+    for (locator, declared) in [
+        ("#/paths/~1by-id/get", ["read"].as_slice()),
+        ("#/paths/~1by-ref/get", ["#/paths/~1target/get"].as_slice()),
+        ("#/components/links/shared", ["read"].as_slice()),
+        (
+            "#/paths/~1pet/get",
+            ["#/components/schemas/Cat", "Dog"].as_slice(),
+        ),
+        ("#/paths/~1target/get", [].as_slice()),
+    ] {
+        let declared: BTreeSet<String> = declared.iter().map(ToString::to_string).collect();
+        assert_eq!(resolved(&data, locator), declared, "{locator}");
+    }
+    let impact = |head: &str| {
+        let data = report(&run(path, "impact", &["--base", &base, "--head", head]), 0);
+        data["contracts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|hit| hit["change"] == "affected")
+            .map(|hit| hit["id"]["locator"].as_str().unwrap().to_owned())
+            .collect::<BTreeSet<_>>()
+    };
+    write(
+        path,
+        "openapi.json",
+        &named_references("two", "string").to_string(),
+    );
+    let target = impact(&commit(path));
+    for locator in [
+        "#/paths/~1by-id/get",
+        "#/paths/~1by-ref/get",
+        "#/components/links/shared",
+    ] {
+        assert!(target.contains(locator), "{locator}: {target:?}");
+    }
+    assert!(!target.contains("#/paths/~1pet/get"), "{target:?}");
+    write(
+        path,
+        "openapi.json",
+        &named_references("one", "integer").to_string(),
+    );
+    let schema = impact(&commit(path));
+    assert!(schema.contains("#/paths/~1pet/get"), "{schema:?}");
+}
+
+/// An API that keeps its paths in files of their own, and a second API with the
+/// same `operationId`.
+///
+/// Provenance: PLAT-2919
+#[trace("FR-271-AC-6")]
+#[test]
+fn a_link_finds_an_operation_in_a_referenced_file_and_in_a_callback() {
+    let repo = repository();
+    let path = repo.path();
+    let link = |name: &str| json!({"responses":{"200":{"description":"x","links":{"next":{"operationId":name}}}}});
+    let callback = json!({"responses":{},"callbacks":{"done":{"{$url}":{
+        "post":{"operationId":"notify","responses":{}}}}}});
+    let api = json!({"openapi":"3.1.0","info":{"title":"Orders","version":"1"},"paths":{
+        "/orders":{"$ref":"./paths/orders.json"},
+        "/jobs":{"post":callback},
+        "/first":{"get":link("read")},
+        "/second":{"get":link("notify")}}});
+    write(path, "openapi.json", &api.to_string());
+    let orders = |text: &str| {
+        json!({"get":{"operationId":"read","summary":text,"responses":{}}}).to_string()
+    };
+    write(path, "paths/orders.json", &orders("one"));
+    let alone = commit(path);
+    let data = report(&run(path, "contracts", &["--revision", &alone]), 0);
+    for (locator, name) in [
+        ("#/paths/~1first/get", "read"),
+        ("#/paths/~1second/get", "notify"),
+    ] {
+        assert_eq!(
+            resolved(&data, locator),
+            BTreeSet::from([name.to_owned()]),
+            "{locator}"
+        );
+    }
+    let other = json!({"openapi":"3.1.0","info":{"title":"Other","version":"1"},"paths":{
+        "/other":{"get":{"operationId":"read","responses":{}}}}});
+    write(path, "other/openapi.json", &other.to_string());
+    let base = commit(path);
+    write(path, "paths/orders.json", &orders("two"));
+    let head = commit(path);
+    let data = report(&run(path, "impact", &["--base", &base, "--head", &head]), 0);
+    assert!(
+        data["contracts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|hit| hit["change"] == "affected" && hit["id"]["locator"] == "#/paths/~1first/get"),
+        "{data}"
+    );
+}
+
+/// Provenance: PLAT-2919
+#[trace("FR-271-AC-6")]
+#[test]
+fn a_link_or_a_mapping_without_a_target_is_a_gap() {
+    let repo = repository();
+    let path = repo.path();
+    let mut document = named_references("one", "string");
+    document["paths"]["/by-id"]["get"]["responses"]["200"]["links"]["default"]["operationId"] =
+        json!("absent");
+    document["components"]["schemas"]
+        .as_object_mut()
+        .unwrap()
+        .remove("Dog");
+    write(path, "openapi.json", &document.to_string());
+    let revision = commit(path);
+    let data = report(&run(path, "contracts", &["--revision", &revision]), 1);
+    let details: Vec<&str> = data["gaps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|gap| gap["code"] == "reference_unresolved")
+        .map(|gap| gap["detail"].as_str().unwrap())
+        .collect();
+    assert_eq!(details.len(), 2, "{data}");
+    for name in ["absent", "Dog"] {
+        assert!(
+            details.iter().any(|detail| detail.contains(name)),
+            "{details:?}"
+        );
+    }
+}
+
+/// A contract in a format that is not analysed never reads as covered.
+///
+/// Provenance: PLAT-2576
+#[trace("FR-271-AC-5", "FR-272-AC-10")]
+#[test]
+fn a_contract_in_a_format_that_is_not_supported_is_a_gap() {
+    for (file, source, said) in [
+        (
+            "events.yaml",
+            "asyncapi: 3.0.0\ninfo: {title: Events, version: '1'}\n",
+            "AsyncAPI",
+        ),
+        (
+            "orders.json",
+            r#"{"swagger":"2.0","info":{"title":"Orders","version":"1"},"paths":{}}"#,
+            "Swagger",
+        ),
+        ("swagger.yaml", "swagger: '2.0'\npaths: {}\n", "Swagger"),
+        (
+            "old.yaml",
+            "$schema: http://json-schema.org/draft-03/schema#\ntype: object\n",
+            "draft-03",
+        ),
+        (
+            "own.yaml",
+            "$schema: https://example.com/dialect\ntype: object\nproperties: {}\n",
+            "example.com",
+        ),
+        // One member of a schema is enough beside another `$schema`.
+        (
+            "members.json",
+            r#"{"$schema":"https://example.com/dialect","properties":{"id":{}}}"#,
+            "example.com",
+        ),
+        (
+            "kinds.json",
+            r#"{"$schema":"https://example.com/dialect","type":["string","null"]}"#,
+            "example.com",
+        ),
+        (
+            "values.json",
+            r#"{"$schema":"https://example.com/dialect","enum":["a","b"]}"#,
+            "example.com",
+        ),
+    ] {
+        let repo = repository();
+        let path = repo.path();
+        write(path, "openapi.yaml", &openapi("Same"));
+        let base = commit(path);
+        write(path, file, source);
+        let head = commit(path);
+        let named = |data: &Value| {
+            data["gaps"].as_array().unwrap().iter().any(|gap| {
+                gap["code"] == "source_unavailable"
+                    && gap["path"] == file
+                    && gap["detail"].as_str().unwrap().contains(said)
+            })
+        };
+        let impact = report(&run(path, "impact", &["--base", &base, "--head", &head]), 1);
+        assert_eq!(impact["complete"], false, "{file}");
+        assert_eq!(impact["set_aside"], json!([]), "{file}");
+        assert!(named(&impact), "{impact}");
+        let contracts = report(&run(path, "contracts", &["--revision", &head]), 1);
+        assert!(named(&contracts), "{contracts}");
+    }
+}
+
+/// Provenance: PLAT-2576
+#[trace("FR-271-AC-5")]
+#[test]
+fn a_schema_is_read_in_yaml_and_without_its_format_member() {
+    let repo = repository();
+    let path = repo.path();
+    let schemas = [
+        (
+            "order.yaml",
+            "$schema: https://json-schema.org/draft/2020-12/schema\ntype: object\n",
+        ),
+        (
+            "plain.yaml",
+            "type: object\nproperties:\n  id: {type: KIND}\n",
+        ),
+        (
+            "listed.json",
+            r#"{"required":["id"],"properties":{"id":{"type":"KIND"}}}"#,
+        ),
+        ("named.json", r#"{"definitions":{"Id":{"type":"KIND"}}}"#),
+        ("defs.yaml", "$defs:\n  Id: {type: KIND}\n"),
+    ];
+    // The words of a schema in a file that is none.
+    let others = [
+        ("settings.json", r#"{"properties":{"color":"KIND"}}"#),
+        ("build.yaml", "definitions:\n  steps: [KIND]\n"),
+        // The schema of the file for an editor.
+        (
+            "tsconfig.json",
+            r#"{"$schema":"https://json.schemastore.org/tsconfig","compilerOptions":{"target":"KIND"}}"#,
+        ),
+        (
+            "workspace.yaml",
+            "$schema: https://moonrepo.dev/schemas/workspace.json\nprojects: [KIND]\n",
+        ),
+    ];
+    let mut revisions = Vec::new();
+    for kind in ["string", "integer"] {
+        for (file, text) in schemas.iter().chain(&others) {
+            write(path, file, &text.replace("KIND", kind));
+        }
+        write(
+            path,
+            "order.yaml",
+            &format!("{}title: {kind}\n", schemas[0].1),
+        );
+        revisions.push(commit(path));
+    }
+    let args = ["--base", &revisions[0], "--head", &revisions[1]];
+    let data = report(&run(path, "impact", &args), 0);
+    let changed: BTreeSet<&str> = data["contracts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|hit| hit["id"]["path"].as_str().unwrap())
+        .collect();
+    let expected: BTreeSet<&str> = schemas.iter().map(|(file, _)| *file).collect();
+    assert_eq!(changed, expected);
+    assert_eq!(
+        data["set_aside"],
+        json!([
+            "build.yaml",
+            "settings.json",
+            "tsconfig.json",
+            "workspace.yaml"
+        ])
+    );
+}
+
+/// Provenance: PLAT-2576
+#[trace("FR-271-AC-5")]
+#[test]
+fn a_file_that_cannot_be_read_leaves_the_inventory_open() {
+    let repo = repository();
+    let path = repo.path();
+    write(path, "openapi.yaml", &openapi("Same"));
+    write(path, "broken.yaml", "properties: [\n");
+    let revision = commit(path);
+    let data = report(&run(path, "contracts", &["--revision", &revision]), 1);
+    let gaps = data["gaps"].as_array().unwrap();
+    assert!(
+        gaps.iter()
+            .any(|gap| gap["path"] == "broken.yaml" && gap["code"] == "source_not_analysed"),
+        "{data}"
+    );
+}
+
+/// A schema that cannot be read can depend on the changed one.
+///
+/// Provenance: PLAT-2576
+#[trace("FR-271-AC-5")]
+#[test]
+fn a_published_schema_that_cannot_be_read_opens_every_comparison() {
+    let repo = repository();
+    let path = repo.path();
+    write(
+        path,
+        "order.json",
+        "{\n  // The order.\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"$ref\": \"address.json\"\n}\n",
+    );
+    let address = |kind: &str| {
+        json!({"$schema":"https://json-schema.org/draft/2020-12/schema","type":kind}).to_string()
+    };
+    write(path, "address.json", &address("string"));
+    let base = commit(path);
+    write(path, "address.json", &address("object"));
+    let head = commit(path);
+    let data = report(&run(path, "impact", &["--base", &base, "--head", &head]), 1);
+    assert_eq!(data["complete"], false, "{data}");
+    assert!(
+        gaps_of(&data, "source_unavailable")
+            .iter()
+            .any(|(_, file)| file == "order.json"),
+        "{data}"
+    );
+}
+
+/// A configuration file with comments is no JSON. It says nothing about a
+/// comparison that does not change it.
+///
+/// Provenance: PLAT-2576
+#[trace("FR-271-AC-5", "FR-272-AC-10")]
+#[test]
+fn a_configuration_file_with_a_comment_matters_only_to_a_change_of_it() {
+    let repo = repository();
+    let path = repo.path();
+    let config = |target: &str| {
+        format!(
+            "{{\n  // For the editor.\n  \"$schema\": \"https://json.schemastore.org/tsconfig\",\n  \"compilerOptions\": {{\"target\": \"{target}\"}}\n}}\n"
+        )
+    };
+    write(path, "openapi.yaml", &openapi("One"));
+    write(path, "tsconfig.json", &config("es2022"));
+    let base = commit(path);
+    write(path, "openapi.yaml", &openapi("Two"));
+    let api = commit(path);
+    let data = report(&run(path, "impact", &["--base", &base, "--head", &api]), 0);
+    assert_eq!(data["complete"], true, "{data}");
+    assert_eq!(data["gaps"], json!([]), "{data}");
+    write(path, "tsconfig.json", &config("es2024"));
+    let changed = commit(path);
+    let args = ["--base", &api, "--head", &changed];
+    let data = report(&run(path, "impact", &args), 1);
+    assert_eq!(data["complete"], false, "{data}");
+    assert!(
+        gaps_of(&data, "source_not_analysed")
+            .iter()
+            .any(|(_, file)| file == "tsconfig.json"),
+        "{data}"
+    );
+}
+
+/// Provenance: PLAT-2576
+#[trace("FR-272-AC-10")]
+#[test]
+fn criteria_in_a_table_with_other_headings_join_the_code() {
+    let repo = repository();
+    let path = repo.path();
+    let table = "| Nr | Text |\n|---|---|\n| FR-001-AC-1 | Returns an order. |\n";
+    write(
+        path,
+        "spec/FR-001.md",
+        &format!("---\nid: FR-001\ntype: FR\n---\n# Order\n\n## Acceptance Criteria\n\n{table}"),
+    );
+    let source = |value: u8| {
+        format!("#[implements(\"FR-001-AC-1\")]\nfn read_order() -> u8 {{ {value} }}\n")
+    };
+    write(path, "src/lib.rs", &source(1));
+    let base = commit(path);
+    write(path, "src/lib.rs", &source(2));
+    let head = commit(path);
+    let args = [
+        "--namespace",
+        "example/shop",
+        "--base",
+        &base,
+        "--head",
+        &head,
+    ];
+    // The requirement links no contract, which is a gap of its own.
+    let data = report(&run(path, "impact", &args), 1);
+    assert!(!gaps_of(&data, "unlinked_requirement").is_empty(), "{data}");
+    assert!(
+        data["written"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["id"] == "ix://example/shop/FR-001"),
+        "{data}"
+    );
+}
+
+/// The sorted `(side, path)` pairs of the gaps with `code`.
+fn gaps_of(data: &Value, code: &str) -> Vec<(String, String)> {
+    let mut gaps: Vec<_> = data["gaps"]
+        .as_array()
+        .expect("coverage gaps")
+        .iter()
+        .filter(|gap| gap["code"] == code)
+        .map(|gap| {
+            (
+                gap["side"].as_str().unwrap_or_default().to_owned(),
+                gap["path"].as_str().unwrap_or_default().to_owned(),
+            )
+        })
+        .collect();
+    gaps.sort();
+    gaps
+}
+
+#[trace("FR-272-AC-7")]
+#[test]
+fn every_changed_file_that_is_not_analysed_is_named() {
+    for name in [
+        "src/press.cc",
+        "src/press.h",
+        "src/press.hpp",
+        "src/view.jsx",
+        "src/view.mjs",
+        "src/Press.kt",
+        "src/press.rb",
+        "src/Press.swift",
+        "src/press.unknown",
+        "Makefile",
+        "spec/model.py",
+    ] {
+        let repo = repository();
+        let path = repo.path();
+        write(path, name, "one\n");
+        let base = commit(path);
+        write(path, name, "two\n");
+        let head = commit(path);
+        let data = report(&run(path, "impact", &["--base", &base, "--head", &head]), 1);
+        assert_eq!(data["complete"], false, "{name}");
+        assert_eq!(
+            gaps_of(&data, "source_not_analysed"),
+            [
+                ("base".to_owned(), name.to_owned()),
+                ("head".to_owned(), name.to_owned())
+            ],
+            "{data}"
+        );
+    }
+    // The Quire engine names these two itself.
+    for name in ["src/press.cpp", "src/press.ts"] {
+        let repo = repository();
+        let path = repo.path();
+        write(path, name, "one\n");
+        let base = commit(path);
+        write(path, name, "two\n");
+        let head = commit(path);
+        let data = report(&run(path, "impact", &["--base", &base, "--head", &head]), 1);
+        assert!(
+            gaps_of(&data, "trace_incomplete")
+                .iter()
+                .any(|(_, path)| path == name),
+            "{data}"
+        );
+    }
+}
+
+#[trace("FR-272-AC-7")]
+#[test]
+fn changed_links_and_unreadable_sources_are_named() {
+    let repo = repository();
+    let path = repo.path();
+    write(path, "openapi.yaml", &openapi("Same"));
+    let base = commit(path);
+    std::os::unix::fs::symlink("openapi.yaml", path.join("linked.yaml")).expect("symlink");
+    std::os::unix::fs::symlink("docs", path.join("link.png")).expect("symlink");
+    fs::write(path.join("latin.json"), [b'"', 0xff, b'"']).expect("write bytes");
+    write(
+        path,
+        "large.yaml",
+        &format!("a: {}\n", "x".repeat(1024 * 1024)),
+    );
+    let head = commit(path);
+    let data = report(&run(path, "impact", &["--base", &base, "--head", &head]), 1);
+    assert_eq!(
+        gaps_of(&data, "source_not_analysed"),
+        ["large.yaml", "latin.json", "link.png", "linked.yaml"]
+            .map(|name| ("head".to_owned(), name.to_owned())),
+        "{data}"
+    );
+    assert_eq!(data["set_aside"], json!([]));
+}
+
+#[trace("FR-272-AC-8")]
+#[test]
+fn files_that_carry_no_contract_and_no_trace_are_set_aside_and_counted() {
+    let repo = repository();
+    let path = repo.path();
+    write(path, "openapi.yaml", &openapi("Same"));
+    let base = commit(path);
+    let files = ["Cargo.lock", "README.md", "docs/press.png", "settings.json"];
+    for name in files {
+        write(path, name, "{}\n");
+    }
+    let head = commit(path);
+    let args = ["--base", base.as_str(), "--head", head.as_str()];
+    let data = report(&run(path, "impact", &args), 0);
+    assert_eq!(data["complete"], true);
+    assert_eq!(data["set_aside"], json!(files));
+    let summary = |args: &[&str]| {
+        let output = run(path, "impact", &[args, &["--markdown"]].concat());
+        assert_eq!(output.status.code(), Some(0));
+        String::from_utf8(output.stdout).expect("UTF-8 summary")
+    };
+    let with = summary(&args);
+    assert!(with.contains("Coverage: complete"), "{with}");
+    assert!(with.contains("a trace marker: 4"), "{with}");
+    let without = summary(&["--base", &head, "--head", &head]);
+    assert!(!without.contains("set aside"), "{without}");
 }

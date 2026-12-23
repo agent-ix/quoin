@@ -217,6 +217,7 @@ fn nonpassing_tagged_junit_cases_keep_ids_without_discharging_them() {
             lineage: None,
             timestamp: "2026-11-27T00:00:00Z".to_owned(),
             entries: parsed.entries,
+            source: None,
         },
         &obligations,
     )
@@ -239,13 +240,17 @@ fn tc_156_no_shipped_run_adapter_names_an_evidence_kind() {
 
 #[trace("FR-033-AC-7")]
 #[test]
-fn tc_157_no_testcase_is_an_error_and_an_unnamed_case_is_skipped() {
+fn tc_157_no_testcase_is_an_error_and_an_unnamed_case_is_kept_unless_it_failed() {
     assert!(parse_junit("<testsuite/>").is_err());
-    assert!(parse_junit(r#"<testsuite><testcase time="1"/></testsuite>"#).is_err());
     let xml = r#"<testsuite><testcase time="1"/><testcase classname="t" name="kept"/></testsuite>"#;
     let entries = parse_junit(xml).unwrap().entries;
-    assert_eq!(entries.len(), 1);
-    assert_eq!(entries[0].symbol.to_string(), "t::kept");
+    let symbols: Vec<String> = entries
+        .iter()
+        .map(|entry| entry.symbol.to_string())
+        .collect();
+    assert_eq!(symbols, ["(unnamed test case)", "t::kept"]);
+    let failed = r#"<testsuite><testcase time="1"><failure/></testcase></testsuite>"#;
+    assert!(parse_junit(failed).is_err());
 }
 
 fn mutant(file: &str, function: &str, summary: &str) -> String {
@@ -298,9 +303,9 @@ fn tc_160_bad_mutation_reports_are_rejected_and_a_timeout_survives() {
     assert!(parse_cargo_mutants("not json").is_err());
     assert!(parse_cargo_mutants("{}").is_err());
     assert!(parse_cargo_mutants(r#"{"outcomes":[]}"#).is_err());
-    // A mutant with no function to attribute it to measures nothing.
+    // A mutant with no file to attribute it to measures nothing.
     let unattributable =
-        r#"{"outcomes":[{"scenario":{"Mutant":{"file":"a.rs"}},"summary":"CaughtMutant"}]}"#;
+        r#"{"outcomes":[{"scenario":{"Mutant":{"name":"m"}},"summary":"CaughtMutant"}]}"#;
     assert!(parse_cargo_mutants(unattributable).is_err());
     let timed_out = parse_cargo_mutants(&report(&[mutant("a.rs", "f", "Timeout")]))
         .unwrap()

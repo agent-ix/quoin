@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites>
+  <testsuite name="./d" errors="0" failures="0" tests="4" time="0" timestamp="2026-12-23T04:46:25Z" doctest_version="2.5.0">
+    <testcase classname="d.cpp" name="panel stops" time="0" status="run"/>
+    <testcase classname="d.cpp" name="panel > 3" time="0" status="run"/>
+  </testsuite>
+</testsuites>
