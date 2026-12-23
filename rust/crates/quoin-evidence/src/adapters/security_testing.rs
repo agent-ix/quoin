@@ -120,6 +120,7 @@ pub fn parse_pen_test(raw: &str) -> Result<FindingResult, EvidenceError> {
         rules_evaluated: None,
         evaluated: None,
         unrepresented: None,
+        notes: Vec::new(),
         security_test: Some(SecurityTestEvidence::PenTest {
             scope: document.scope,
             tester: document.tester,
@@ -273,6 +274,10 @@ static RUN_FAILED: LazyLock<Regex> = LazyLock::new(|| {
     ))
 });
 
+/// The number of executions that a progress row or the closing line states.
+static RUN_EXECUTIONS: LazyLock<Regex> =
+    LazyLock::new(|| literal_regex(r"^(?:#(\d+)\s|Done (\d+) runs? in )"));
+
 const RUN_INTERRUPTED: &str = "libFuzzer: run interrupted; exiting";
 
 /// Compile a pattern that is a source literal.
@@ -294,12 +299,19 @@ struct FuzzRun<'a> {
     error: Option<&'a str>,
     /// An input that is not a slow unit was saved.
     saved_input: bool,
+    /// The highest number of executions that a line states.
+    executions: u64,
 }
 
 impl<'a> FuzzRun<'a> {
     fn read(&mut self, line: &'a str) {
         self.seeded |= line.starts_with("INFO: Seed:");
         self.done |= RUN_ENDED.is_match(line);
+        if let Some(stated) = RUN_EXECUTIONS.captures(line) {
+            let count = stated.get(1).or_else(|| stated.get(2));
+            let count = count.and_then(|count| count.as_str().parse().ok());
+            self.executions = self.executions.max(count.unwrap_or(0));
+        }
         if line.contains(RUN_INTERRUPTED) {
             self.interrupted = Some(line);
         } else if self.error.is_none()
@@ -325,8 +337,9 @@ impl<'a> FuzzRun<'a> {
         }
     }
 
-    /// Refuse a run that neither saved a crash nor ended; name an interruption.
-    #[implements("FR-278-AC-9")]
+    /// Refuse a run without a saved crash that did not end or executed nothing;
+    /// name an interruption.
+    #[implements("FR-278-AC-9", "FR-278-AC-11")]
     fn ended(
         &self,
         number: usize,
@@ -335,22 +348,25 @@ impl<'a> FuzzRun<'a> {
         if self.saved_input {
             return Ok(None);
         }
-        if let Some(line) = self.interrupted {
-            return Ok(Some(UnrepresentedResult {
-                symbol: tool.to_owned(),
-                state: "interrupted".to_owned(),
-                reason: format!("run {number} did not end by itself: {line}"),
-            }));
+        if self.interrupted.is_none() && !self.done {
+            return Err(refused(
+                "libfuzzer",
+                format!(
+                    "run {number} has no end (`DONE` or `Done <n> runs in`), so the log was cut or the process was killed"
+                ),
+            ));
         }
-        if self.done {
-            return Ok(None);
+        if self.executions == 0 {
+            return Err(refused(
+                "libfuzzer",
+                format!("run {number} states 0 executions, so the target was never tested"),
+            ));
         }
-        Err(refused(
-            "libfuzzer",
-            format!(
-                "run {number} has no end (`DONE` or `Done <n> runs in`), so the log was cut or the process was killed"
-            ),
-        ))
+        Ok(self.interrupted.map(|line| UnrepresentedResult {
+            symbol: tool.to_owned(),
+            state: "interrupted".to_owned(),
+            reason: format!("run {number} did not end by itself: {line}"),
+        }))
     }
 }
 
@@ -388,7 +404,10 @@ pub fn parse_afl_plus_plus(raw: &str) -> Result<FindingResult, EvidenceError> {
         let (key, value) = line.split_once(':').ok_or_else(|| {
             refused(
                 "afl++",
-                format!("line {} of fuzzer_stats is no `key : value`", index.saturating_add(1)),
+                format!(
+                    "line {} of fuzzer_stats is no `key : value`",
+                    index.saturating_add(1)
+                ),
             )
         })?;
         if values.insert(key.trim(), value.trim()).is_some() {
@@ -486,6 +505,7 @@ fn fuzz_result(
         rules_evaluated: None,
         evaluated: None,
         unrepresented: (!metrics.unrepresented.is_empty()).then_some(metrics.unrepresented),
+        notes: Vec::new(),
         security_test: Some(SecurityTestEvidence::Fuzzing {
             target: document.target,
             harness: document.harness,
