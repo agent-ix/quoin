@@ -30,12 +30,22 @@ When a person runs `quoin evidence monitor --record reading`, Quoin SHALL read `
 
 - The result document is `monitoring-session-result/v2` of FR-061. Its `record` is `numbered-reading-event/v1`, its `faults` holds the causes of the faults received, and `watched.unclassified` is 0.
 - A reader SHALL refuse a document with an unknown cause, with a cause in an access or sink-write session, or with a cause beside the outcome `pass` or `nothing_observed`.
+- A reader SHALL refuse a document of a reading session in which `events.seen` differs from `subjects.seen`, or `lines.count` is below `windows`, `events.seen` and the number of causes together.
 - A version of Quoin without this requirement does not accept such a session, so its criterion is not `healthy` there.
 
 **A cause never decides**
 
 - The outcome SHALL follow from the events alone. A cause SHALL NOT make it better or worse. A stream that states `limit` and one that states `cancelled` at the same place have the same outcome and reasons.
 - When the stated cause does not fit the readings, Quoin SHALL show the cause and its own reasons. Such a session is `incomplete`, or a `violation` when the rule did not hold in a window.
+
+**A period and the faults after it**
+
+- With a period asked for, a reading session SHALL also take the faults that directly follow the window close that ends it, as FR-067 states. It takes lines until the next event that is no fault, the end of the input, or the end of the grace on stdin that [FR-280](./FR-280-run-and-record-a-monitoring-session.md) states. That next event is no part of the session. When its number is not the one after the last number received, the session SHALL give `sequence_gap` for the numbers between.
+- `covered_until` SHALL NOT be the `time` of a window close when the event with the next number is a fault, or is missing although a later event is known.
+
+**A reading that the monitor refuses**
+
+- A window in which the `refused` count of the monitor is not 0 SHALL give `monitor_failed`, and it is not covered. A violation that the monitor finds in that window stays one.
 
 **The words**
 
@@ -87,6 +97,8 @@ In the summary, in the section `Monitoring sessions` of the audit, and in its fi
 | FR-292-AC-10 | A reading session follows another one, stands behind a hole and is closed by an attestation as FR-280 states for the other records. | Test |
 | FR-292-AC-11 | The run, the document and the outputs for every access and sink-write example are byte for byte those from before this requirement, apart from times. | Test |
 | FR-292-AC-12 | After sessions over readings with a marked name and a marked value, neither is in a file of the store or in an output. | Test |
+| FR-292-AC-13 | With a period that ends at a window close, a fault that directly follows the close is part of the session, from a file as from stdin, and `covered_until` does not reach that close. When that fault is lost and the next event is known, the session gives `sequence_gap`. Without a fault and with the next number, `covered_until` reaches the close and the next event is not counted. | Test |
+| FR-292-AC-14 | A window with a reading that the monitor refuses gives `monitor_failed` and is not covered, and a violation that the monitor finds in it is still a `violation`. | Test |
 
 ## Dependencies
 
