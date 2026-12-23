@@ -97,10 +97,10 @@ fn an_earlier_run_is_read_and_an_unknown_version_is_not_taken_for_one() {
     };
     let earlier = run(1, None);
     let (read, skipped) = newest(&earlier);
-    assert!(skipped.is_empty());
+    assert_eq!(skipped, Vec::<String>::new());
     let read: Vec<_> = read.iter().map(serde_json::to_value).collect();
     assert!(matches!(&read[..], [Ok(read)] if *read == earlier));
     let (read, skipped) = newest(&run(4, None));
-    assert!(read.is_empty());
+    assert_eq!(read, Vec::new());
     assert_eq!(skipped, [RUN]);
 }
