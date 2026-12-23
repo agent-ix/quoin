@@ -40,6 +40,8 @@ use ix_trace_rs::implements;
 use saphyr::{LoadableYamlNode, Scalar, Yaml};
 use serde_json::{Map, Value};
 
+pub use keys::repeated_keys;
+
 /// A YAML document could not be read.
 #[derive(Debug, thiserror::Error)]
 pub enum YamlError {
@@ -245,6 +247,7 @@ fn scalar_to_value(scalar: &Scalar<'_>) -> Value {
 mod tests {
     use super::{
         YamlError, from_frontmatter, from_str, from_str_bounded, from_str_without_aliases,
+        repeated_keys,
     };
     use ix_trace_rs::trace;
     use serde_json::json;
@@ -466,6 +469,39 @@ mod tests {
             panic!("an open quote must be refused");
         };
         assert!(error.marker().line() > 1, "{error}");
+    }
+
+    #[trace("FR-268-AC-20")]
+    #[test]
+    fn a_repeated_key_is_found_at_its_place_and_nowhere_else() {
+        let places = |yaml: &str| -> Vec<String> {
+            repeated_keys(yaml)
+                .expect("well-formed")
+                .iter()
+                .map(|path| path.join("/"))
+                .collect()
+        };
+        assert_eq!(places("a: 1\nb: {c: 1, c: 2}\n\"a\": 2\n"), ["a", "b/c"]);
+        assert_eq!(
+            places("r:\n  - {type: x, target: y}\n  - type: x\n    target: y\n    type: z\n"),
+            ["r/1/type"]
+        );
+        for single in [
+            "a: 1\n# a: 2\nb: a\nc: {a: 1}\nd: [a, a]\n",
+            "a: |\n  b: 1\n  b: 2\nb: >-\n  a: 1\n",
+            "a: &x {b: 1}\nc: *x\n? [b, b]\n: 1\nb: 2\n",
+            "{\"a\":\"a\",\"b\":[{\"a\":\"b\"},{\"a\":\"b\"}]}",
+            "",
+        ] {
+            assert!(places(single).is_empty(), "{single}");
+        }
+        assert!(repeated_keys("id: [unclosed").is_err());
+        // The same rule for equal keys as in the reader.
+        assert_eq!(
+            places("? [1]\n: 1\n1: a\nb:\n  - {\"1\": b, 1: c}\n\"1\": d\n"),
+            ["1", "b/0/1"]
+        );
+        assert!(repeated_keys("a: &x [1]\n*x : 2\n").is_err());
     }
 
     /// Provenance: PLAT-1536

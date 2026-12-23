@@ -47,7 +47,7 @@ different byte strings can never share a name.
 
 ## Constraints
 
-- The attachment address is the only digest Quoin computes for measurement evidence; campaign evidence stays digest-free (FR-114).
+- The attachment address is the only digest that Quoin computes and stores for measurement evidence; campaign evidence stays digest-free (FR-114). The FR-060 report also computes the digest of a raw-evidence file, to compare it with the record, and does not store it.
 - Attachments are bounded: 64 MiB each, 256 per collection.
 
 ## Dependencies
