@@ -157,6 +157,7 @@ pub(super) fn with_open_violations(
                     outcome: Outcome::Fail.as_str().to_owned(),
                     timestamp: fault.timestamp.clone()?,
                     no_longer_in_source: false,
+                    is_listed_only: false,
                 })
             }),
     );

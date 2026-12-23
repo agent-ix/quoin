@@ -44,6 +44,10 @@ pub struct AuditInput {
     /// obligations. Absent, `runs` is the history.
     #[serde(default)]
     pub run_history: Option<Vec<RunRecord>>,
+    /// Failures that have no effect and are listed all the same: a pass that names
+    /// no file ended them after their test left a file (FR-032-AC-25).
+    #[serde(default)]
+    pub listed_history: Vec<RunRecord>,
     /// The tests of recorded failures that the source that was read does not hold
     /// any more (FR-032-AC-61).
     #[serde(default)]

@@ -251,7 +251,7 @@ fn assemble_with_operation(
     }
     // It judges the sessions on the bindings that count, so it comes after them.
     let monitoring = monitoring_report(repo, &store.payload, host, &obligations)?;
-    let (history, gone) = resolved_history(&mut store.payload, &coverage.payload, repo)?;
+    let (history, listed, gone) = resolved_history(&mut store.payload, &coverage.payload, repo)?;
     let scans = field(&store.payload, "scans")?;
     let skipped: Vec<String> = list(&store.payload, "skipped")?;
     let unreadable: Vec<String> = skipped
@@ -264,6 +264,7 @@ fn assemble_with_operation(
         "unbackedTests": field(&store.payload, "unbacked_tests")?,
         "runs": runs,
         "runHistory": history,
+        "listedHistory": listed,
         "goneTests": gone,
         "unreadableRuns": unreadable,
         "scans": scans,
@@ -617,12 +618,12 @@ fn resolved_history(
     store: &mut serde_json::Value,
     coverage: &serde_json::Value,
     repo: &str,
-) -> Result<(serde_json::Value, BTreeSet<GoneTest>), String> {
+) -> Result<(serde_json::Value, Vec<RunRecord>, BTreeSet<GoneTest>), String> {
     let Some(history) = store
         .as_object_mut()
         .and_then(|store| store.remove("run_history"))
     else {
-        return Ok((serde_json::Value::Null, BTreeSet::new()));
+        return Ok((serde_json::Value::Null, Vec::new(), BTreeSet::new()));
     };
     let malformed = |error| format!("the audit's run history inputs are malformed: {error}");
     let mut history: Vec<RunRecord> = serde_json::from_value(history).map_err(malformed)?;
@@ -656,8 +657,10 @@ fn resolved_history(
             }
         }
     }
+    let mut listed = ended_without_a_file(&history);
     let file_names = end_left_failures(&mut history, &left, Path::new(repo));
-    for entry in history.iter_mut().flat_map(|run| &mut run.entries) {
+    let runs = history.iter_mut().chain(&mut listed);
+    for entry in runs.flat_map(|run| &mut run.entries) {
         if entry.outcome != RunOutcome::Pass {
             let named = join.obligations_of(entry).into_iter().map(str::to_owned);
             let mut named: BTreeSet<String> = named.collect();
@@ -674,7 +677,48 @@ fn resolved_history(
         }
     }
     let history = serde_json::to_value(history).map_err(malformed)?;
-    Ok((history, gone))
+    Ok((history, listed, gone))
+}
+
+/// The failures that a later pass naming no file does not end while the history names
+/// several files for the test, as their runs. Where such a failure ends because the
+/// test has left a file, the records cannot tell a removed test from a moved one, so
+/// the failure has no effect and stays listed.
+#[implements("FR-032-AC-25")]
+fn ended_without_a_file(history: &[RunRecord]) -> Vec<RunRecord> {
+    let mut files = BTreeMap::<_, BTreeSet<&String>>::new();
+    let mut passed = BTreeMap::new();
+    for run in history {
+        let at = parse_timestamp(&run.timestamp);
+        for entry in &run.entries {
+            let test = (&run.suite, &entry.symbol);
+            if entry.outcome != RunOutcome::Skip {
+                files.entry(test).or_default().extend(&entry.path);
+            }
+            if entry.outcome == RunOutcome::Pass {
+                let last = passed.entry((test, entry.path.as_ref())).or_insert(at);
+                *last = (*last).max(at);
+            }
+        }
+    }
+    let runs = history.iter().filter_map(|run| {
+        let at = parse_timestamp(&run.timestamp);
+        let is_listed = |entry: &&RunEntry| {
+            let test = (&run.suite, &entry.symbol);
+            let is_later = |path| passed.get(&(test, path)).is_some_and(|pass| *pass > at);
+            let own = entry.path.as_ref();
+            matches!(entry.outcome, RunOutcome::Fail | RunOutcome::Error)
+                && files.get(&test).is_some_and(|files| files.len() > 1)
+                && is_later(None)
+                && !(own.is_some() && is_later(own))
+        };
+        let entries: Vec<RunEntry> = run.entries.iter().filter(is_listed).cloned().collect();
+        (!entries.is_empty()).then(|| RunRecord {
+            entries,
+            ..run.clone()
+        })
+    });
+    runs.collect()
 }
 
 /// A file that a failed test has left no longer tells it from a namesake: a later
@@ -777,6 +821,9 @@ fn drop_oversized_history(
         return Ok(None);
     };
     *history = serde_json::json!([]);
+    if let Some(listed) = request.pointer_mut("/input/listedHistory") {
+        *listed = serde_json::json!([]);
+    }
     if let Some(input) = request
         .get_mut("input")
         .and_then(serde_json::Value::as_object_mut)

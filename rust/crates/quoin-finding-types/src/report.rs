@@ -209,6 +209,10 @@ pub struct RecordedFailure {
     /// has no effect.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub no_longer_in_source: bool,
+    /// Whether the failure has no effect and is only listed (FR-032-AC-25). The
+    /// auditor reads it; no report states it.
+    #[serde(skip)]
+    pub is_listed_only: bool,
 }
 
 impl std::fmt::Display for RecordedFailure {

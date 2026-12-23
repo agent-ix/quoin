@@ -191,6 +191,7 @@ fn failed_last(
     let failure = indexed.failures.iter().find(|failure| {
         failure.obligation == obligation.id
             && !failure.no_longer_in_source
+            && !failure.is_listed_only
             && !sessions::is_monitoring(monitoring, failure)
     })?;
     let summary = format!(
