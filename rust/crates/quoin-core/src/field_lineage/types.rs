@@ -262,15 +262,24 @@ impl LineageGapCode {
     }
 }
 
+/// Whether a trace that met these gaps found every declared destination, so that
+/// one it does not name is not declared. No other place states this rule.
+#[implements("FR-269-AC-5", "FR-293-AC-6")]
+pub(super) fn found_every_destination(
+    path_gaps: &BTreeSet<PathGap>,
+    truncation: &BTreeSet<Truncation>,
+    gaps: &BTreeSet<LineageGap>,
+) -> bool {
+    path_gaps.is_empty()
+        && truncation.is_empty()
+        && !gaps.iter().any(|gap| gap.code.hides_a_destination())
+}
+
 impl LineageReport {
-    /// Whether the trace found every declared destination, so that one it does
-    /// not name is not declared.
+    /// Whether the trace found every declared destination.
     #[must_use]
-    #[implements("FR-293-AC-6")]
     pub fn reaches_every_destination(&self) -> bool {
-        self.path_gaps.is_empty()
-            && self.truncation.is_empty()
-            && !self.gaps.iter().any(|gap| gap.code.hides_a_destination())
+        found_every_destination(&self.path_gaps, &self.truncation, &self.gaps)
     }
 }
 
