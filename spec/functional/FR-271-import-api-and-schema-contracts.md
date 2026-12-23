@@ -47,11 +47,16 @@ service, the normalized source definition and its declared references.
   unavailable. So SHALL it do with a schema whose `$schema` names an
   unsupported dialect. Configuration files have a `$schema` too, for an
   editor. A dialect outside json-schema.org marks a schema only where the
-  root also has a member that a schema has: a JSON type as `type`, `$ref`,
-  `allOf`, `anyOf`, `oneOf`, or the form above.
+  root also has a member that a schema has: a JSON type or a list of them as
+  `type`, `$ref`, a list `allOf`, `anyOf`, `oneOf` or `enum`, an object
+  `properties` that holds only schemas, or the form above.
 - A JSON or YAML file that holds a word of a contract and that Quoin cannot
   read leaves it open whether the file is one. Quoin SHALL name it as not
-  analysed.
+  analysed in the inventory, and in a comparison that changes it. Only a
+  recognized name or the word `openapi` in the text makes such a file a
+  contract that every comparison names. `$schema` does not, because a
+  configuration file for an editor, such as `tsconfig.json`, can hold comments
+  and so be no JSON.
 - Quoin SHALL require string `info.title` and `info.version` in OpenAPI 3.
   For OpenAPI 3.0, Quoin SHALL require an object-valued `paths` member.
   For OpenAPI 3.1 and 3.2, Quoin SHALL require at least one object-valued
@@ -104,5 +109,5 @@ FR-271 reads the local Git object store and supplies the inventory to FR-272.
 | FR-271-AC-2 | Local references, including references to a bare YAML schema, resolve against the selected commit. A reference whose expanded targets would exceed the edge limit yields an incomplete result without those targets. Remote or unresolved references report a gap and cause no network reads. | Test |
 | FR-271-AC-3 | Malformed, unsupported or oversized recognized inputs are named as unavailable. An OpenAPI 3.0 document with missing `paths` or `info.version` is unavailable, while a valid empty `paths` object establishes an empty operation inventory. Running the command twice on the same commit produces byte-identical output even when the checkout has uncommitted edits. | Test |
 | FR-271-AC-4 | A reference in a response, a header, a media type, a property, a pattern property, a definition and a component that is named `default`, `example`, `enum` or `const` is resolved, in OpenAPI and in JSON Schema, and also in a fragment whose root maps these names. A `$ref` member inside literal data of each of the four members, in a list of `examples` and in the value of an Example Object adds no reference and no gap. | Test |
-| FR-271-AC-5 | A JSON Schema in YAML gives records as in JSON. So does a JSON or YAML file without a format marker whose root describes an object with `properties`, or holds named schemas in `$defs` or `definitions`. An AsyncAPI document, a Swagger 2 document and a schema of an unsupported dialect are named as unavailable, whatever their file name is. A configuration file whose `$schema` names its own schema outside json-schema.org, in JSON or YAML, is no contract and no gap. A JSON or YAML file that can hold a contract and cannot be read is a gap of the inventory. | Test |
+| FR-271-AC-5 | A JSON Schema in YAML gives records as in JSON. So does a JSON or YAML file without a format marker whose root describes an object with `properties`, or holds named schemas in `$defs` or `definitions`. An AsyncAPI document, a Swagger 2 document and a schema of an unsupported dialect are named as unavailable, whatever their file name is. Beside another `$schema`, each of `properties`, a list of types and `enum` at the root alone marks a schema. A configuration file whose `$schema` names its own schema outside json-schema.org, in JSON or YAML, is no contract and no gap. A JSON or YAML file that can hold a contract and cannot be read is a gap of the inventory. A configuration file with `$schema` and comments is a gap of a comparison only where the comparison changes it. | Test |
 | FR-271-AC-6 | The `operationId` and the `operationRef` of a Link Object, in a response and in a component, and each value of `discriminator.mapping`, as a schema name and as a reference, resolve to the operation or schema that they name. An `operationId` is also found in a file that the document refers to and in a callback, and a change of that file reports the operation with the Link as affected although another document has the same `operationId`. A changed schema that an operation reaches only through a `mapping` reports this operation as affected. A name without a target is a gap. | Test |
