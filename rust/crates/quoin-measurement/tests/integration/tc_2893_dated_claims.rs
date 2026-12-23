@@ -31,11 +31,13 @@ pub(crate) const MORNING: &str = "2026-12-20T08:00:00Z";
 pub(crate) const NOON: &str = "2026-12-20T12:00:00Z";
 const EVENING: &str = "2026-12-20T18:00:00Z";
 
-/// A monitoring capability of sensor-1 in production, with raw evidence of its
-/// own, so that a test can change the evidence of one record.
+/// A monitoring capability of sensor-1 in production, pulled when it was
+/// observed, with raw evidence of its own, so that a test can change the
+/// evidence of one record.
 pub(crate) fn observed(id: &str, status: &str, at: &str) -> Value {
     let mut record = monitoring(id, status, &[raw_path(id).as_str()], RAW_SHA256);
     record["observed_at"] = json!(at);
+    record["source"]["pulled_at"] = json!(at);
     record
 }
 
@@ -405,7 +407,7 @@ fn a_successful_exercise_stands_until_the_control_is_not_available() {
 
 /// The reader of the store refuses such records, so only a caller of the
 /// library can reach the gap.
-#[trace("FR-060-AC-24")]
+#[trace("FR-060-AC-24", "FR-060-AC-32")]
 #[test]
 fn a_record_without_a_readable_subject_or_time_makes_no_claim() {
     let source = MemoryMeasurement::new().with_retained_evidence(PATH, RAW);
@@ -419,6 +421,7 @@ fn a_record_without_a_readable_subject_or_time_makes_no_claim() {
             "/exercise/completed_at",
             "later",
         ),
+        with(watch("no-pull", "available"), "/source/pulled_at", "soon"),
     ]
     .into_iter()
     .map(|record| {
@@ -432,6 +435,7 @@ fn a_record_without_a_readable_subject_or_time_makes_no_claim() {
         ("no-subject", "its subject is empty"),
         ("no-time", "its time \"yesterday\" cannot be read"),
         ("no-end", "its time \"later\" cannot be read"),
+        ("no-pull", "its pull time \"soon\" cannot be read"),
     ] {
         let entry = entry(&entries, id);
         assert_eq!(entry.claims, Vec::<String>::new(), "{id}");
