@@ -210,7 +210,13 @@ fn run_record(
     )
 }
 
-#[implements("FR-236-AC-1", "FR-236-AC-8")]
+#[implements(
+    "FR-236-AC-1",
+    "FR-236-AC-8",
+    "FR-236-AC-9",
+    "FR-236-AC-10",
+    "FR-236-AC-11"
+)]
 fn run_record_with_anomaly_documents(
     tool_version: &str,
     timestamp: &str,
@@ -219,6 +225,12 @@ fn run_record_with_anomaly_documents(
     anomaly_documents: Option<&[crate::embedded_evidence::EmbeddedFile]>,
 ) -> serde_json::Value {
     let tool_version = tool_version.trim_end();
+    // The shipped list, never the selected or finished tests: a reader compares
+    // it with `results` to see what did not run.
+    let expected_tests = SELF_TEST_CASES
+        .iter()
+        .map(|case| case.id)
+        .collect::<Vec<_>>();
     serde_json::json!({
         "schemaVersion": 1,
         "tool": "quoin",
@@ -228,6 +240,7 @@ fn run_record_with_anomaly_documents(
         "suite": "SELFTEST",
         "timestamp": timestamp,
         "results": results,
+        "expectedTests": expected_tests,
         "retainedLocation": retained_location,
         "validationInputs": crate::embedded_evidence::validation_inputs(),
         "anomalySet": crate::embedded_evidence::anomaly_set(tool_version, anomaly_documents),
@@ -1193,6 +1206,22 @@ mod tests {
         assert_eq!(
             record["anomalySet"]["producerVersion"],
             record["toolVersion"]
+        );
+    }
+
+    #[trace("FR-236-AC-11")]
+    #[test]
+    fn the_expected_tests_are_not_derived_from_the_results() {
+        let configured = SELF_TEST_CASES
+            .iter()
+            .map(|case| case.id)
+            .collect::<Vec<_>>();
+        let record = run_record("0.38.2\n", "2026-11-25T12:00:00Z", &[], "record.json");
+        assert_eq!(record["results"], serde_json::json!([]));
+        assert_eq!(
+            record["expectedTests"],
+            serde_json::Value::from(configured),
+            "{record}"
         );
     }
 
