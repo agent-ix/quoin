@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use quoin_quire::paths::{
-    Address, NotApplied, Observation, PathGap, PathQueryError, PathWitness, PolicyIdentity, QueryLimits,
-    QueryMember, ReportStatus, Truncation, UtcTime, read_time,
+    Address, NotApplied, Observation, PathGap, PathQueryError, PathWitness, PolicyIdentity,
+    QueryLimits, QueryMember, ReportStatus, Truncation, UtcTime, read_time,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
