@@ -47,15 +47,90 @@ static MODULE: LazyLock<(TempDir, PathBuf)> = LazyLock::new(|| {
         PathBuf::from,
     );
     let cache = tempfile::tempdir().unwrap();
-    let installed = GixResolver::new(cache.path())
-        .resolve(
-            checkout.to_str().unwrap(),
-            Revision::Ref(pin),
-            Some(path.as_str()),
-        )
-        .expect("the safety checkout has the pinned ref");
-    (cache, installed.dir)
+    let module = install(&checkout, pin, path, cache.path());
+    (cache, module)
 });
+
+/// The folder `path` of `checkout` at `pin`, installed below `cache`. A commit
+/// that only a remote branch of the checkout holds is served through a bare
+/// repository that borrows the checkout's objects and gives it a branch.
+fn install(checkout: &Path, pin: &str, path: &str, cache: &Path) -> PathBuf {
+    let resolve = |from: &Path, into: &str| {
+        GixResolver::new(cache.join(into))
+            .resolve(from.to_str().unwrap(), Revision::Ref(pin), Some(path))
+            .map(|installed| installed.dir)
+    };
+    if let Ok(module) = resolve(checkout, "direct") {
+        return module;
+    }
+    let commit = git(
+        checkout,
+        &["rev-parse", "--verify", &format!("{pin}^{{commit}}")],
+    );
+    let objects = git(
+        checkout,
+        &[
+            "rev-parse",
+            "--path-format=absolute",
+            "--git-path",
+            "objects",
+        ],
+    );
+    let borrowed = cache.join("borrowed.git");
+    git(cache, &["init", "--quiet", "--bare", "borrowed.git"]);
+    fs::write(
+        borrowed.join("objects/info/alternates"),
+        format!("{objects}\n"),
+    )
+    .unwrap();
+    git(&borrowed, &["update-ref", "refs/heads/pinned", &commit]);
+    git(&borrowed, &["symbolic-ref", "HEAD", "refs/heads/pinned"]);
+    resolve(&borrowed, "from-borrowed").expect("the safety checkout has the pinned ref")
+}
+
+/// The trimmed output of a `git` command in `dir`, which must succeed.
+fn git(dir: &Path, args: &[&str]) -> String {
+    let output = Command::new("git")
+        .current_dir(dir)
+        .args([
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.org",
+            "-c",
+            "commit.gpgsign=false",
+        ])
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "git {args:?} in {}: {}",
+        dir.display(),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8_lossy(&output.stdout).trim().to_owned()
+}
+
+#[trace("FR-299-AC-7")]
+#[test]
+fn tc_2993_012_a_pin_that_only_a_remote_branch_holds_is_installed() {
+    let checkout = tempfile::tempdir().unwrap();
+    let dir = checkout.path();
+    git(dir, &["init", "--quiet", "--initial-branch=main"]);
+    git(dir, &["commit", "--quiet", "--allow-empty", "-m", "base"]);
+    let base = git(dir, &["rev-parse", "HEAD"]);
+    fs::create_dir(dir.join("module")).unwrap();
+    fs::write(dir.join("module/manifest.yaml"), "name: pinned\n").unwrap();
+    git(dir, &["add", "module"]);
+    git(dir, &["commit", "--quiet", "-m", "pinned"]);
+    let pin = git(dir, &["rev-parse", "HEAD"]);
+    git(dir, &["update-ref", "refs/remotes/origin/main", &pin]);
+    git(dir, &["reset", "--quiet", "--hard", &base]);
+    let cache = tempfile::tempdir().unwrap();
+    let module = install(dir, &pin, "module", cache.path());
+    assert!(module.join("manifest.yaml").is_file());
+}
 
 /// The section that the module's skeleton ends with.
 const PROPERTIES: &str = "\n## Properties\n\n| Field | Type | Multiplicity | Constraints |\n| --- | --- | --- | --- |\n| record_id | UUID | 1..1 | identity |\n";
