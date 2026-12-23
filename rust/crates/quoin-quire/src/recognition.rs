@@ -291,7 +291,7 @@ fn stated_in(section: &CriteriaSection, tables: &[TableResult]) -> Vec<String> {
         }
         let id_cell = cell(table, row, ID);
         let named = id_cell.or_else(|| row.first().map(String::as_str));
-        let ids = named.map(ids_in).unwrap_or_default();
+        let ids = named.map_or_else(Vec::new, ids_in);
         if ids.is_empty() {
             stated.push(id_cell.map_or(unnamed, str::to_owned));
         } else {

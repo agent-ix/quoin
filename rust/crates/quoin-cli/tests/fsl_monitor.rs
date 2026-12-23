@@ -358,13 +358,23 @@ fn pending_and_incomplete_runs_are_recorded_and_are_no_pass() {
     assert_eq!(response["bound"], json!([]));
 }
 
-/// A log without events, and one with a window close only: `fsl` exits 0 with
-/// `success`, and `quoin` keeps a skip, binds nothing and exits 1.
+/// A log with a window close, with or without an audit: `fsl` exits 0 with
+/// `success`, and `quoin` keeps a skip, binds nothing and exits 1. A log without
+/// events: the shipped rule stays `pending`, which binds nothing too.
 /// Provenance: PLAT-2609
 #[trace("FR-277-AC-9", "FR-277-AC-10")]
 #[test]
 fn a_log_without_an_access_is_no_pass() {
-    for kinds in ["", "C", "UC"] {
+    let workflow = Workflow::new();
+    let empty = workflow.monitor(&shipped_request(), &log("")).unwrap();
+    assert_eq!(empty.status, 0);
+    assert_eq!(empty.categories(), ["pending"]);
+    assert!(!empty.whole_log_passed());
+    let (response, stored) = workflow.record(&empty, "2026-12-22T00:00:00Z").unwrap();
+    assert_eq!(stored["entries"], json!([]));
+    assert_eq!(response["bound"], json!([]));
+
+    for kinds in ["C", "UC"] {
         let workflow = Workflow::new();
         let run = workflow.monitor(&shipped_request(), &log(kinds)).unwrap();
         assert_eq!(run.status, 0, "{kinds:?}");
