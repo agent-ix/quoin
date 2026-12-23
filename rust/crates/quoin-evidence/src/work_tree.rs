@@ -501,10 +501,12 @@ impl WorkTree {
             return changed;
         }
         // A folder above that was moved here holds other files with their old times.
-        let mut name = path;
+        // This goes on above `base`, up to the root of the work tree.
+        let from_root = format!("{}{path}", self.prefix);
+        let mut name = from_root.as_str();
         while !name.is_empty() {
             name = name.rsplit_once('/').map_or("", |(above, _)| above);
-            let metadata = self.base.join(name).symlink_metadata();
+            let metadata = self.root.join(name).symlink_metadata();
             if metadata.is_ok_and(|it| was_moved_after(&it, results_written)) {
                 return changed;
             }
@@ -543,7 +545,9 @@ impl WorkTree {
         Ok(found)
     }
 
-    /// The folders among `folders` in which the repository ignores a new file.
+    /// The folders among `folders` in which the repository ignores a new file. A
+    /// folder that a `!` rule includes again is not one of them: an allow list
+    /// ignores most names in it, and not all.
     fn ignored_folders(&self, folders: &[String]) -> Result<BTreeSet<String>, UnstatedReason> {
         const PROBE: &str = "/quoin-probe";
         if folders.is_empty() {
@@ -551,19 +555,33 @@ impl WorkTree {
         }
         let mut input = Vec::new();
         for folder in folders {
-            input.extend_from_slice(format!("{}{folder}{PROBE}\0", self.prefix).as_bytes());
+            for asked in ["", PROBE] {
+                input.extend_from_slice(format!("{}{folder}{asked}\0", self.prefix).as_bytes());
+            }
         }
         let output = self
-            .with_input(&["check-ignore", "-z", "--stdin"], &input)
+            .with_input(&["check-ignore", "-v", "-n", "-z", "--stdin"], &input)
             .filter(|output| matches!(output.status.code(), Some(0 | 1)))
             .ok_or(UnstatedReason::Unreadable)?;
-        let names = output.stdout.split(|byte| *byte == 0);
-        Ok(names
-            .filter_map(|name| {
-                let name = std::str::from_utf8(name).ok()?;
-                let name = name.strip_prefix(&self.prefix)?.strip_suffix(PROBE)?;
-                Some(name.to_owned())
+        // Source, line, pattern and name of each, in the order of the input.
+        let fields: Vec<&[u8]> = output.stdout.split(|byte| *byte == 0).collect();
+        let patterns: Vec<&[u8]> = fields
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|[_, _, pattern, _]| *pattern)
+            .collect();
+        if patterns.len() != folders.len() * 2 {
+            return Err(UnstatedReason::Unreadable);
+        }
+        let is_included = |pattern: &[u8]| pattern.starts_with(b"!");
+        Ok(folders
+            .iter()
+            .zip(patterns.as_chunks::<2>().0)
+            .filter(|(_, [own, probe])| {
+                !is_included(own) && !probe.is_empty() && !is_included(probe)
             })
+            .map(|(folder, _)| folder.clone())
             .collect())
     }
 
