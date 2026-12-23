@@ -129,7 +129,9 @@ fn missing(modules: Vec<MissingModule>, loaded: &[String]) -> Vec<Diagnostic> {
                     context.insert("folder".to_owned(), folder);
                     message
                 }
-                None => format!("{kind}module {name} is not installed; run {install} to install it"),
+                None => format!(
+                    "{kind}module {name} is not installed; run {install} to install it. If you removed it on purpose, exit code 1 is expected here; `quoin evidence audit --strict` does not fail because of it, unless no other module recognizes the criteria of your project"
+                ),
             };
             Diagnostic {
                 code: ModulesErrorCode::ModuleMissing.as_str().to_owned(),
