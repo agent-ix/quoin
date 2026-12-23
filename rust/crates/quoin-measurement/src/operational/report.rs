@@ -3,7 +3,9 @@
 //! The operational report: a pure projection, and its markdown rendering.
 //!
 //! The projection makes a claim only from a record whose raw evidence
-//! [`crate::operational::integrity`] confirmed.
+//! [`crate::operational::integrity`] confirmed, and which no other record of the
+//! same control replaces or contradicts. Every claim is a dated observation: the
+//! report has no evaluation time, so it cannot say what is so now.
 //!
 //! A port of `src/measurement/operational-report.ts`. The ordering note in
 //! [`crate::intervention::report`] applies here unchanged — same comparator,
@@ -12,12 +14,14 @@
 use ix_trace_rs::implements;
 use serde::{Deserialize, Serialize};
 
-use crate::common::identity::{ControlId, RecordId, WireInstant};
+use crate::common::identity::{RecordId, WireInstant};
 use crate::common::recorded_evidence::RecordedEvidenceReference;
 use crate::operational::integrity::CheckedOperationalRecord;
+use crate::operational::observation::{
+    Observations, Standing, affirms, control, happened_at, state, unreadable,
+};
 use crate::operational::record::{
-    CapabilityStatus, ExerciseOutcome, OperationalControlKind, OperationalEvidenceRecord,
-    OperationalRecordShape,
+    CapabilityStatus, OperationalControlKind, OperationalEvidenceRecord, OperationalRecordShape,
 };
 
 /// One record, projected for reporting. `operational-report.ts:3-15`.
@@ -52,13 +56,11 @@ pub struct OperationalReportEntry {
 /// `buildOperationalReport` (`operational-report.ts:17-85`).
 ///
 /// A record whose raw evidence is not confirmed makes no claim, and its gaps
-/// say why (FR-060-AC-13, FR-060-AC-14).
+/// say why (FR-060-AC-13, FR-060-AC-14). The same holds for a record that a later
+/// one of the same control contradicts (FR-060-AC-20).
 ///
-/// The projection is a three-way verdict per record — a claim, a gap, or
-/// counterevidence — and both shapes reach it by their own route. The routes
-/// are `match`es on the shape and on the status, so a status added to
-/// [`CapabilityStatus`] or [`ExerciseOutcome`] is a compile error here rather
-/// than a branch that quietly falls to the `else`.
+/// The projection is a three-way verdict per record: a claim, a gap, or
+/// counterevidence.
 #[implements("FR-252-AC-4")]
 #[must_use]
 pub fn build_operational_report(
@@ -72,7 +74,11 @@ pub fn build_operational_report(
             .cmp(right.observed_at.as_str())
             .then_with(|| left.record_id.as_str().cmp(right.record_id.as_str()))
     });
-    ordered.into_iter().map(entry_for).collect()
+    let observations = Observations::of(&ordered);
+    ordered
+        .into_iter()
+        .map(|checked| entry_for(checked, &observations))
+        .collect()
 }
 
 /// One record's entry.
@@ -81,9 +87,14 @@ pub fn build_operational_report(
     "FR-060-AC-13",
     "FR-060-AC-14",
     "FR-060-AC-15",
-    "FR-060-AC-16"
+    "FR-060-AC-16",
+    "FR-060-AC-18",
+    "FR-060-AC-24"
 )]
-fn entry_for(checked: &CheckedOperationalRecord) -> OperationalReportEntry {
+fn entry_for(
+    checked: &CheckedOperationalRecord,
+    observations: &Observations<'_>,
+) -> OperationalReportEntry {
     let record = checked.record();
     let base = record.base();
     let mut claims: Vec<String> = Vec::new();
@@ -91,66 +102,34 @@ fn entry_for(checked: &CheckedOperationalRecord) -> OperationalReportEntry {
     let mut counterevidence: Vec<String> = Vec::new();
     let mut gaps = base.gaps.clone();
 
-    match record {
-        OperationalEvidenceRecord::StandingCapability(capability_record) => {
-            let capability = &capability_record.capability;
-            match capability.status {
-                CapabilityStatus::Available if !checked.raw_evidence_confirmed() => {
-                    gaps.push(withheld_claim(base.control_kind, &capability.control_id));
-                }
-                CapabilityStatus::Available => {
-                    claims.push(format!(
-                        "{} control {} is available for {}",
-                        base.control_kind, capability.control_id, base.scope.service
-                    ));
-                    evidence.push(format!(
-                        "surface {}; coverage {}",
-                        capability.surface, capability.coverage
-                    ));
-                }
-                CapabilityStatus::Unknown => {
-                    gaps.push(format!(
-                        "capability state is unknown for {}",
-                        capability.control_id
-                    ));
-                }
-                // `operational-report.ts:45-48`'s `else`: `unavailable` and
-                // `not_applicable` both read as counterevidence, and both name
-                // the status they carry.
-                status @ (CapabilityStatus::Unavailable | CapabilityStatus::NotApplicable) => {
-                    counterevidence
-                        .push(format!("{} capability is {status}", capability.control_id));
-                }
+    if let Some(reason) = unreadable(record) {
+        gaps.push(single_line_text(&format!(
+            "record {} makes no claim: {reason}",
+            base.record_id
+        )));
+    } else if affirms(record) {
+        let (claim, support) = claim_of(record);
+        match observations.standing(checked) {
+            Standing::Claims => {
+                claims.push(single_line_text(&claim));
+                evidence.push(support);
             }
+            Standing::History(newer) => {
+                evidence.push(single_line_text(&format!("history: {claim}; {newer}")));
+            }
+            Standing::Stopped(reason) => gaps.push(single_line_text(&format!(
+                "record {} makes no claim that {claim}: {reason}",
+                base.record_id
+            ))),
         }
-        OperationalEvidenceRecord::Exercise(exercise_record) => {
-            let exercise = &exercise_record.exercise;
-            let clock = &exercise.clock;
-            let clock_status = clock.status_str();
-            let succeeded = exercise.outcome == ExerciseOutcome::Succeeded
-                && (clock.is_not_applicable() || clock_status == "met");
-            if succeeded && !checked.raw_evidence_confirmed() {
-                gaps.push(withheld_claim(base.control_kind, &exercise.control_id));
-            } else if succeeded {
-                claims.push(format!(
-                    "{} control {} was exercised successfully",
-                    base.control_kind, exercise.control_id
-                ));
-                evidence.push(format!(
-                    "{} exercise completed {}; clock {clock_status}",
-                    exercise.mode, exercise.completed_at
-                ));
-            } else if clock_status == "open" {
-                gaps.push(format!(
-                    "{} exercise is {}; clock {clock_status}",
-                    exercise.control_id, exercise.outcome
-                ));
-            } else {
-                counterevidence.push(format!(
-                    "{} exercise is {}; clock {clock_status}",
-                    exercise.control_id, exercise.outcome
-                ));
-            }
+    }
+    if !affirms(record) {
+        let (line, unsettled) = other_state(record);
+        let line = single_line_text(&line);
+        if unsettled {
+            gaps.push(line);
+        } else {
+            counterevidence.push(line);
         }
     }
 
@@ -197,9 +176,75 @@ fn entry_for(checked: &CheckedOperationalRecord) -> OperationalReportEntry {
     }
 }
 
-/// The gap that stands in for a claim without confirmed raw evidence.
-fn withheld_claim(kind: OperationalControlKind, control: &ControlId) -> String {
-    format!("no claim is made about {kind} control {control}: its raw evidence is not confirmed")
+/// The claim of a record that [`affirms`] its control, and the evidence line
+/// that supports it.
+fn claim_of(record: &OperationalEvidenceRecord) -> (String, String) {
+    let subject = control_of(record);
+    let when = when_and_where(record);
+    match record {
+        OperationalEvidenceRecord::StandingCapability(record) => (
+            format!("{subject} was observed available {when}"),
+            format!(
+                "surface {}; coverage {}",
+                record.capability.surface, record.capability.coverage
+            ),
+        ),
+        OperationalEvidenceRecord::Exercise(record) => (
+            format!("{subject} was exercised successfully {when}"),
+            format!(
+                "{} exercise completed {}; clock {}",
+                record.exercise.mode,
+                record.exercise.completed_at,
+                record.exercise.clock.status_str()
+            ),
+        ),
+    }
+}
+
+/// What a record says that does not affirm its control, and whether that is
+/// unsettled: a gap, and not counterevidence.
+///
+/// `unavailable` and `not_applicable` both read as counterevidence, as in
+/// `operational-report.ts:45-48`, and both name the status they carry.
+fn other_state(record: &OperationalEvidenceRecord) -> (String, bool) {
+    let subject = control_of(record);
+    let when = when_and_where(record);
+    match record {
+        OperationalEvidenceRecord::StandingCapability(capability) => {
+            match capability.capability.status {
+                CapabilityStatus::Unknown => {
+                    (format!("the state of {subject} was unknown {when}"), true)
+                }
+                status @ (CapabilityStatus::Available
+                | CapabilityStatus::Unavailable
+                | CapabilityStatus::NotApplicable) => {
+                    (format!("{subject} was observed {status} {when}"), false)
+                }
+            }
+        }
+        OperationalEvidenceRecord::Exercise(exercise) => (
+            format!("{subject} was exercised {when}: {}", state(record)),
+            exercise.exercise.clock.status_str() == "open",
+        ),
+    }
+}
+
+/// The control as every line of the report names it.
+fn control_of(record: &OperationalEvidenceRecord) -> String {
+    format!("{} control {}", record.base().control_kind, control(record))
+}
+
+/// The time, the subject, the service and the environment of a record. No line
+/// about the state of a control goes without them (FR-060).
+fn when_and_where(record: &OperationalEvidenceRecord) -> String {
+    let base = record.base();
+    format!(
+        "at {} for subject {} (service {}, environment {})",
+        happened_at(record),
+        base.subject.id,
+        base.scope.service,
+        base.scope.environment
+    )
 }
 
 /// Render control characters in producer-authored text as visible escapes so a

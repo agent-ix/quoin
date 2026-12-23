@@ -374,6 +374,14 @@ takes `integrity::CheckedOperationalRecord` instead: without the digest in the r
 on every raw-evidence file, the entry has no claim, and gaps give the reason
 (FR-060-AC-12 to AC-17).
 
+### §11.10 — a claim is a dated observation, and a later record can stop it
+
+`operational-report.ts:36-85` projects each record alone, as "X is available for Y". The
+text had no time and no subject, and an old record kept its claim after a later record of
+the same control said `unavailable`. `observation.rs` compares the records of one control,
+service, environment and subject, and every line about the state of a control names all
+four and the time (FR-060-AC-18 to AC-25).
+
 # Wave 4 — intake, the record-id encoding, and the agent-eval producer (quoin#471)
 
 `src/measurement/intervention.ts` and `src/measurement/agent-eval-intervention.ts`,
