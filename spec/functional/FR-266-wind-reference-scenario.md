@@ -121,8 +121,7 @@ instance. Per equipment key, take admitted transitions in ascending
 Each replacement or rollback must point to the immediately preceding instance.
 Rollback restores a release previously installed at that equipment. Different
 transitions at the same effective instant, a second `install` or an incorrect
-predecessor yield `installation_conflict`. Retain the competing records and
-withhold the current join. An observation names the effective instance at its
+predecessor are a conflict and give no current installation. An observation names the effective instance at its
 observation time and keeps the build identity of that instance. For each installation,
 `effective_at <= snapshot.observed_at <= known_at`. Snapshot children share
 the snapshot's dataset, source and site, fall within its equipment scope, and
@@ -973,15 +972,10 @@ instant. Display names can repeat. An absent mapping yields
 `identity_unresolved`. Conflicting mappings, an explicit ID that disagrees
 with its mapping, and any proposed mapping between `LEGACY/T7` and a fleet
 unit yield `identity_conflict`. Import retains the source and rejection reason
-and withholds the typed join. Exact duplicate records are idempotent across
-imports. Different records with one `record_id` produce
-`record_id_collision`, preserving the previous record and its provenance.
+and withholds the typed join.
 
-The fixture loader SHALL reject an invalid shape, reference, provenance role,
-path or size with `invalid_fixture` and a safe field identifier. This includes
-a missing referenced file. Unsupported manifest versions or fixture revisions
-return `unsupported_replay`. Each rejection
-precedes use of any case input. A valid bundle can contain partial source
+What a program does with a repeated, invalid or unsupported input belongs to
+that program. A valid bundle can contain partial source
 exports and records of rejected source rows. The PLAT-2473 normalization
 adapter retains the raw export and its row rejections. The typed case
 uses the corresponding partial snapshot and omits the rejected join.
@@ -992,9 +986,14 @@ uses the corresponding partial snapshot and omits the rejected join.
 | --- | --- | --- |
 | FR-266-AC-1 | The revision 1 bundle resolves the two organisations, all six actor roles, three release IDs, legacy site and four fleet units with the exact identities above and opens the cited local artifacts. | Test |
 | FR-266-AC-2 | A repeated display label resolves through source, site and alias together. Missing, conflicting and cross-domain aliases report the specified failure and produce no joined equipment row. | Test |
-| FR-266-AC-3 | An exact repeated source record produces one record. A duplicate ID with different content retains the original and reports `record_id_collision`. | Test |
-| FR-266-AC-4 | An unknown schema or fixture revision, malformed timestamp, forbidden field, dangling typed reference, unregistered authority, escaping path, missing file or oversized input yields the specified admission failure before case evaluation. | Test |
-| FR-266-AC-5 | Imported histories retain replaced and rolled-back instances. An incorrect predecessor or competing same-instant transitions yield `installation_conflict` with no current join. | Test |
+| FR-266-AC-3 | Withdrawn: Quoin no longer states this. The statement belongs to the program that writes the page (id not reused). | Withdrawn |
+| FR-266-AC-4 | Withdrawn: Quoin no longer states this. The statement belongs to the program that writes the page (id not reused). | Withdrawn |
+| FR-266-AC-5 | Withdrawn: Quoin no longer states this. The statement belongs to the program that writes the page (id not reused). | Withdrawn |
+
+> **CR note (2026-12-22, PLAT-2744):** FR-266-AC-3, FR-266-AC-4 and
+> FR-266-AC-5 are withdrawn, with the rules that only they stated. They said
+> what a program does with an input of the fixture. Quoin publishes the fixture
+> and checks its form, and no Quoin code did what they said.
 
 ## Dependencies
 

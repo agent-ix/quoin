@@ -18,6 +18,10 @@ versioned synthetic fixture. Check that unknown or conflicting evidence
 survives the same Quire, Quoin and Dossier interfaces that produce the
 positive outcomes.
 
+Quoin states only FR-266-AC-1, FR-266-AC-2 and FR-267-AC-6. The other expected
+evidence below describes what the program that writes a page shows. It verifies
+no Quoin criterion.
+
 ## Target Integration
 
 A local fixture feeds the real repository-normalization, traversal,
