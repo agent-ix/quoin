@@ -229,7 +229,7 @@ impl Product {
                             let names = names.filter(|name| found.contains(name.as_str()));
                             names.cloned().collect()
                         }
-                        Bytes::Read | Bytes::Opaque => Default::default(),
+                        Bytes::Read | Bytes::Opaque => BTreeSet::new(),
                     },
                 }
             })
