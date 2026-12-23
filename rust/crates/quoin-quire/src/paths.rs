@@ -23,6 +23,8 @@ mod unread;
 use self::declared::{Declared, Fault, Meeting};
 use self::names::Names;
 use self::outside::Outside;
+use self::unread::Text;
+pub(crate) use self::unread::may_hold_record;
 use crate::{ModuleSelection, Notice, NoticeKind, ScopeRoot};
 
 pub use quire_rs::path_query::{
@@ -107,8 +109,8 @@ struct Contents {
     records: BTreeMap<Address, Option<Record>>,
     /// The records of which another one has the address.
     doubled: Vec<(Address, Record)>,
-    /// The verbs of the relation tables in the bodies of the records.
-    rows: BTreeMap<Address, BTreeSet<String>>,
+    /// What the texts of the records show beside their fields.
+    texts: BTreeMap<Address, Text>,
     /// Files that were not read as records, by member.
     unread: BTreeMap<String, BTreeSet<PathBuf>>,
     corpus: Vec<CorpusMember>,
@@ -155,8 +157,8 @@ impl Corpus {
                 }
                 (_, Some(root)) if root.is_dir() => {
                     let load = load_repo(&root);
-                    let mut unread = unread::files(&load, &root, unread::may_hold_record);
-                    unread.extend(unread::passed_over(&root));
+                    let mut unread = unread::files(&load, &root, may_hold_record);
+                    unread.extend(unread::passed_over(&root, &load));
                     Ok((source.snapshot, Some(Loaded { load, root, unread })))
                 }
                 (_, Some(root)) => Err(LoadError::InvalidSnapshot(format!(
@@ -258,7 +260,7 @@ impl Corpus {
         let Contents {
             records,
             doubled,
-            rows,
+            texts,
             unread,
             corpus,
         } = contents;
@@ -302,10 +304,10 @@ impl Corpus {
         let (faults, doubled) = {
             let declared = Declared::read(registry, &families);
             let names = Names::read(&records);
-            let none = BTreeSet::new();
+            let none = Text::default();
             let judge = |address: &Address, record: &Record| {
-                let rows = rows.get(address).unwrap_or(&none);
-                declared.faults(address.repo(), record, rows, &names)
+                let text = texts.get(address).unwrap_or(&none);
+                declared.faults(address.repo(), record, text, &names)
             };
             (find_faults(&records, judge), doubled_gaps(&doubled, judge))
         };
@@ -417,6 +419,7 @@ impl Corpus {
                     Vec::new()
                 },
                 is_search: true,
+                is_asked: false,
             };
             gaps.extend(
                 faults
@@ -517,6 +520,7 @@ impl Corpus {
                     .next()
                     .is_some(),
                 is_search,
+                is_asked: search.seeds.contains(address),
                 ..Meeting::default()
             };
             for (position, step) in search.steps.iter().enumerate() {
@@ -718,9 +722,9 @@ impl Contents {
                     fields: fields.clone(),
                 })
             });
-            let rows = unread::relation_rows(document.raw());
-            if !rows.is_empty() {
-                self.rows.entry(address.clone()).or_default().extend(rows);
+            let text = Text::read(document.raw());
+            if !text.is_empty() {
+                self.texts.entry(address.clone()).or_default().extend(text);
             }
             match self.records.entry(address) {
                 Entry::Vacant(entry) => {

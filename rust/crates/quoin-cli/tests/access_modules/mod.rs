@@ -251,8 +251,10 @@ pub(super) fn strict(roots: &[PathBuf]) {
             }
         }
         if !manifest["edge_types"]["grants"].is_null() {
-            manifest["edge_types"]["references"] =
-                json!({ "description": "references", "category": "traceability" });
+            for relation in ["references", "satisfies"] {
+                manifest["edge_types"][relation] =
+                    json!({ "description": relation, "category": "traceability" });
+            }
         }
         fs::write(path, manifest.to_string()).expect("closed fixture manifest");
     }
@@ -315,6 +317,7 @@ fn contract(kind: &str) -> Option<(&'static [&'static str], Value)> {
             ]),
         ),
         "permission" => (&["tenant", "verb", "resource"], json!([{}])),
+        "principal" => (&["principal_kind", "affiliation"], json!([{}])),
         "data_field" => (&["field_path"], json!([{ "required": ["field_path"] }])),
         "field_mapping" => (&["kind", "operation"], json!([{ "required": ["kind"] }])),
         "data_sink" => (
@@ -388,6 +391,16 @@ pub(super) fn own_key(scratch: &Path, key: &str) -> PathBuf {
             "carried_fields": [{ "name": key, "key": key, "from": ["grant"] }],
         },
     });
+    fs::create_dir_all(&root).expect("project module root");
+    fs::write(root.join("manifest.yaml"), manifest.to_string()).expect("project manifest");
+    root
+}
+
+/// Stage the module of a project that defines a record type and a relation.
+pub(super) fn own_type(scratch: &Path, kind: &str, relation: &str) -> PathBuf {
+    let mut manifest = manifest("example/own-types", &[], &[kind], &Map::new());
+    manifest["edge_types"][relation] = json!({ "description": relation, "category": "structural" });
+    let root = scratch.join("own-types");
     fs::create_dir_all(&root).expect("project module root");
     fs::write(root.join("manifest.yaml"), manifest.to_string()).expect("project manifest");
     root

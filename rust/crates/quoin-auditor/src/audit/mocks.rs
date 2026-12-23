@@ -197,7 +197,8 @@ const STAND_IN: [&str; 4] = ["mock", "fake", "stub", "spy"];
 /// The identifier counts with its names as they are written, and with the words
 /// inside them. Of a type that announces itself, as `MockBrake::default` does,
 /// the name alone is enough: the method says how the mock is made, not what it
-/// stands for.
+/// stands for. The announcing word says nothing of the subject either, so each
+/// form also counts without it.
 #[implements("FR-032-AC-57")]
 fn injects_the_subject(identifier: &str, subject: &BTreeSet<String>) -> bool {
     let type_name = identifier
@@ -206,9 +207,16 @@ fn injects_the_subject(identifier: &str, subject: &BTreeSet<String>) -> bool {
         .map(name_words)
         .filter(|words| STAND_IN.iter().any(|marker| words.contains(*marker)));
     [words(identifier), name_words(identifier)]
-        .iter()
-        .chain(&type_name)
-        .any(|tokens| shares_half(tokens, subject))
+        .into_iter()
+        .chain(type_name)
+        .any(|tokens| {
+            let unmarked = tokens
+                .iter()
+                .filter(|token| !STAND_IN.contains(&token.as_str()))
+                .cloned()
+                .collect();
+            shares_half(&tokens, subject) || shares_half(&unmarked, subject)
+        })
 }
 
 fn shares_half(tokens: &BTreeSet<String>, subject: &BTreeSet<String>) -> bool {

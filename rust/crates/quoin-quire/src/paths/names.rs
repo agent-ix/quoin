@@ -12,8 +12,10 @@ use super::{Address, Record, outside};
 /// The loaded records, by the names that a reference can use.
 pub(super) struct Names<'a> {
     records: &'a BTreeMap<Address, Option<Record>>,
-    /// The ids of all members in the encoding of an address.
-    ids: BTreeSet<&'a str>,
+    /// The ids of all members in the encoding of an address, in lower case.
+    ids: BTreeSet<String>,
+    /// The titles in lower case.
+    titles: BTreeSet<String>,
 }
 
 impl<'a> Names<'a> {
@@ -21,21 +23,24 @@ impl<'a> Names<'a> {
         Self {
             records,
             ids: records.keys().filter_map(id).collect(),
+            titles: records
+                .values()
+                .flatten()
+                .filter_map(|record| record.fields.get("title")?.as_str())
+                .map(folded)
+                .filter(|title| !title.is_empty())
+                .collect(),
         }
     }
 
     /// The type of the record that `target` names, authored in `repo`.
     pub(super) fn kind(&self, repo: &str, target: &str) -> Option<&'a str> {
-        let address = match outside::repo(target) {
-            Some(named) => Address::new(&named, target.rsplit('/').next()?),
-            None => Address::new(repo, target),
-        }?;
-        self.records.get(&address)?.as_ref()?.kind()
+        self.records.get(&address(repo, target)?)?.as_ref()?.kind()
     }
 
     /// Whether a value can hold a reference to a record: at any depth an `ix://`
-    /// reference, the id of a loaded record, or a key or text for which
-    /// `is_relation` holds.
+    /// reference, the id or title of a loaded record in any case, or a key or text
+    /// for which `is_relation` holds.
     pub(super) fn can_refer(&self, value: &Value, is_relation: &dyn Fn(&str) -> bool) -> bool {
         match value {
             Value::String(text) => is_relation(text.trim()) || self.mentions(text),
@@ -48,22 +53,38 @@ impl<'a> Names<'a> {
         }
     }
 
-    /// Whether the text is an id, or has an id or an `ix://` reference in it.
+    /// Whether the text is an id or a title, or has an id or an `ix://` reference
+    /// in it.
     fn mentions(&self, text: &str) -> bool {
         let is_id = |word: &str| {
             Address::new("any/member", word)
-                .is_some_and(|address| id(&address).is_some_and(|id| self.ids.contains(id)))
+                .and_then(|address| id(&address))
+                .is_some_and(|id| self.ids.contains(&id))
         };
         text.contains("ix://")
             || is_id(text.trim())
+            || self.titles.contains(&folded(text))
             || text
                 .split(|c: char| !c.is_alphanumeric() && !matches!(c, '-' | '_' | '.'))
                 .any(|word| is_id(word) || is_id(word.trim_matches('.')))
     }
 }
 
-fn id(address: &Address) -> Option<&str> {
-    address.as_str().rsplit_once('/').map(|(_, id)| id)
+/// The address that `target` names, authored in `repo`.
+pub(super) fn address(repo: &str, target: &str) -> Option<Address> {
+    match outside::repo(target) {
+        Some(named) => Address::new(&named, target.rsplit('/').next()?),
+        None => Address::new(repo, target),
+    }
+}
+
+fn id(address: &Address) -> Option<String> {
+    let (_, id) = address.as_str().rsplit_once('/')?;
+    Some(folded(id))
+}
+
+fn folded(text: &str) -> String {
+    text.trim().to_lowercase()
 }
 
 #[cfg(test)]
@@ -76,17 +97,27 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::Names;
-    use crate::paths::Address;
+    use crate::paths::{Address, Record};
 
     #[trace("FR-268-AC-17")]
     #[test]
     fn a_value_can_refer_to_a_record_at_any_depth() {
         let vendor = Address::new("example/identity", "VENDOR").expect("address");
-        let records = BTreeMap::from([(vendor, None)]);
+        let owner = Address::new("example/identity", "P-1").expect("address");
+        let fields = json!({ "title": "Mere Turbine Works diagnostician" });
+        let owner_record = Record {
+            path: "spec/P-1.md".into(),
+            revision: "1".to_owned(),
+            fields: fields.as_object().expect("fields").clone(),
+        };
+        let records = BTreeMap::from([(vendor, None), (owner, Some(owner_record))]);
         let names = Names::read(&records);
-        let refers = |value: &Value| names.can_refer(&value, &|key| key == "target");
+        let refers = |value: &Value| names.can_refer(value, &|key| key == "target");
         for value in [
             json!("VENDOR"),
+            json!(["vendor"]),
+            json!("p-1"),
+            json!(["Mere turbine works diagnostician"]),
             json!(["OTHER", "VENDOR"]),
             json!("members: VENDOR, OTHER"),
             json!("ix://example/elsewhere/OTHER"),
@@ -100,6 +131,7 @@ mod tests {
         for value in [
             json!("none"),
             json!("approved_ticket"),
+            json!("Mere Turbine Works"),
             json!("VENDORS"),
             json!({ "ticket": ["CHG-1", 7, null, true] }),
         ] {

@@ -1395,6 +1395,20 @@ fn a_record_without_an_id_is_a_gap_and_prose_is_none() {
     let report = evaluate(&load(sources), &vendor(AT)).expect("grant without an id");
     assert_unread(&report, "spec/DIRECT.md");
 
+    for unread in [
+        "\0".repeat(512),
+        "---\ntype: grant\n---\n\n## Relationships\n\n| Verb | Target |\n| --- | --- |\n| granted_to | VENDOR |\n"
+            .to_owned(),
+    ] {
+        let mut sources = fixture(Coverage::Complete, &Facts::default());
+        let identity = sources.first_mut().expect("identity export");
+        let path = PathBuf::from("spec/DENIAL.md");
+        identity.documents.push((path, unread.clone()));
+        let report = evaluate(&load(sources), &vendor(AT)).expect("unread record");
+        assert_unknown(&report, &unread);
+        assert_eq!(references(&report, GapCode::PartialSource, ID), ["spec/DENIAL.md"]);
+    }
+
     let mut sources = fixture(Coverage::Complete, &Facts::default());
     let identity = sources.first_mut().expect("identity export");
     identity.documents.push((
@@ -1432,19 +1446,13 @@ fn two_records_with_one_id_leave_the_answer_unknown() {
     );
 }
 
+/// Write the fixture as local repositories `member-0` and `member-1`, and give the
+/// query over them.
 #[cfg(unix)]
-#[test]
-#[trace("FR-268-AC-12", "FR-268-AC-13")]
-fn a_local_snapshot_names_each_path_that_its_load_passes_over() {
-    use std::os::unix::fs::{PermissionsExt as _, symlink};
-
-    let scratch = tempfile::tempdir().expect("snapshot directory");
+fn local(scratch: &Path, facts: &Facts) -> impl Fn() -> AccessReport + use<> {
     let mut members = Vec::new();
-    for (index, source) in fixture(Coverage::Complete, &Facts::default())
-        .into_iter()
-        .enumerate()
-    {
-        let root = scratch.path().join(format!("member-{index}"));
+    for (index, source) in fixture(Coverage::Complete, facts).into_iter().enumerate() {
+        let root = scratch.join(format!("member-{index}"));
         for (path, contents) in source.documents {
             let path = root.join(path);
             fs::create_dir_all(path.parent().expect("parent")).expect("source directory");
@@ -1455,22 +1463,67 @@ fn a_local_snapshot_names_each_path_that_its_load_passes_over() {
             root: Some(root),
         });
     }
-    let modules = access_modules::roots(scratch.path(), &[])
+    let modules = access_modules::roots(scratch, &[])
         .iter()
         .map(ModuleRoot::open)
         .collect::<Result<Vec<_>, _>>()
         .expect("module roots");
     let selection = ModuleSelection::Closed(modules);
-    let scope = ScopeRoot::open(scratch.path()).expect("scope");
-    let report = || {
+    let scope = ScopeRoot::open(scratch).expect("scope");
+    move || {
         let corpus = Corpus::open(&selection, &scope, members.clone()).expect("local corpus");
         evaluate(&corpus, &vendor(AT)).expect("local snapshot")
+    }
+}
+
+/// A mounted Kubernetes `ConfigMap`: each file is a link into a hidden folder.
+#[cfg(unix)]
+#[test]
+#[trace("FR-268-AC-13")]
+fn a_link_to_a_record_that_was_not_loaded_is_a_gap() {
+    use std::os::unix::fs::symlink;
+
+    let denied = Facts {
+        deny: true,
+        ..Facts::default()
     };
+    for (id, facts) in [("DIRECT", Facts::default()), ("DENIAL", denied)] {
+        let scratch = tempfile::tempdir().expect("snapshot directory");
+        let report = local(scratch.path(), &facts);
+        let root = scratch.path().join("member-0");
+        let (file, hidden) = (format!("spec/{id}.md"), root.join("..data"));
+        fs::create_dir(&hidden).expect("hidden folder");
+        fs::rename(root.join(&file), hidden.join(format!("{id}.md"))).expect("move the record");
+        symlink(format!("../..data/{id}.md"), root.join(&file)).expect("link to the record");
+        let linked = report();
+        assert_unknown(&linked, id);
+        assert_eq!(
+            references(&linked, GapCode::PartialSource, ID),
+            [file.as_str()]
+        );
+
+        fs::remove_file(root.join(&file)).expect("remove the link");
+        symlink("..data", root.join("data")).expect("link to the folder");
+        let linked = report();
+        assert_unknown(&linked, id);
+        assert_eq!(references(&linked, GapCode::PartialSource, ID), ["data"]);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+#[trace("FR-268-AC-12", "FR-268-AC-13")]
+fn a_local_snapshot_names_each_path_that_its_load_passes_over() {
+    use std::os::unix::fs::{PermissionsExt as _, symlink};
+
+    let scratch = tempfile::tempdir().expect("snapshot directory");
+    let report = local(scratch.path(), &Facts::default());
     let identity = scratch.path().join("member-0");
 
     let elsewhere = scratch.path().join("elsewhere");
     fs::create_dir(&elsewhere).expect("directory outside the root");
     symlink("DIRECT.md", identity.join("spec/ALIAS.md")).expect("link inside the root");
+    symlink("spec", identity.join("records")).expect("link to a loaded folder");
     for prose in [
         identity.join("README.markdown"),
         identity.join("CHANGELOG.MD"),
@@ -1501,6 +1554,7 @@ fn a_local_snapshot_names_each_path_that_its_load_passes_over() {
     assert_unknown(&outside, "paths that were passed over");
     let mut expected = vec![
         "more",
+        "records",
         "spec/BYTES.md",
         "spec/LINKED.md",
         "spec/OTHER.markdown",
@@ -1770,6 +1824,29 @@ fn relations_in_a_body_table_are_named_as_not_read() {
 }
 
 #[test]
+#[trace("FR-268-AC-16")]
+fn a_body_table_that_repeats_the_frontmatter_is_no_gap() {
+    let table = "\n## Relationships\n\n| Name | Verb | Target |\n| --- | --- | --- |\n\
+                 | to | granted_to | VENDOR |\n\
+                 | what | confers_permission | ix://example/facility/PERM-read |\n\
+                 | where | `applies_to_scope` | `ix://example/facility/TURBINE` |\n";
+    let approver = "| who | approval_participant | OWNER |\n";
+    for (text, expected) in [(table.to_owned(), 0), (format!("{table}{approver}"), 1)] {
+        let mut sources = fixture(Coverage::Complete, &Facts::default());
+        let (_, raw) = sources
+            .iter_mut()
+            .flat_map(|source| &mut source.documents)
+            .find(|(file, _)| file.ends_with("DIRECT.md"))
+            .expect("direct grant");
+        raw.push_str(&text);
+        let report = evaluate(&load_with(sources, true), &vendor(AT)).expect("grant with a table");
+        let gaps = references(&report, GapCode::PartialSource, ID);
+        assert_eq!(gaps.len(), expected, "{gaps:?}");
+        assert_eq!(is_complete(&report), expected == 0, "{:#?}", report.gaps);
+    }
+}
+
+#[test]
 #[trace("FR-268-AC-17")]
 fn a_fault_counts_only_where_the_query_can_come_to_the_record() {
     let keyed = |kind: &'static str, fields: &str, relations: &[(&'static str, &'static str)]| {
@@ -1886,8 +1963,17 @@ fn a_relation_written_as_a_key_counts_although_nothing_leads_to_the_record() {
         ("has_members: [VENDORS]", "has_members"),
         ("links: {has_member: [VENDORS]}", "links"),
         ("people: 'VENDORS, ADMIN'", "people"),
+        ("members: [vendors]", "members"),
+        ("members: [Turbine crew]", "members"),
     ] {
         let mut sources = fixture(Coverage::Complete, &Facts::default());
+        edit(
+            &mut sources,
+            ID,
+            "VENDORS",
+            "title: VENDORS",
+            "title: Turbine crew",
+        );
         edit(&mut sources, ID, "DUTY", &member, "");
         let keyed = format!("tenant: cedar\n{key}");
         edit(&mut sources, ID, "DUTY", "tenant: cedar", &keyed);
@@ -1961,6 +2047,130 @@ fn an_entry_without_a_type_is_a_reference_only_where_the_type_has_one() {
 }
 
 #[test]
+#[trace("FR-268-AC-14")]
+fn a_known_relation_counts_only_if_a_path_can_lead_to_its_target() {
+    let mut sources = fixture(Coverage::Complete, &Facts::default());
+    let plant = sources.last_mut().expect("facility export");
+    record(plant, "FR", "FR-12", "", &[]);
+    let satisfies = format!("relationships:\n  - {}", relation("satisfies", "FR-12"));
+    edit(&mut sources, PLANT, "SERVICE", "relationships:", &satisfies);
+    let loaded = load_with(sources, true);
+    for query in [vendor(AT), turbine(AT)] {
+        let report = evaluate(&loaded, &query).expect("role that satisfies a requirement");
+        assert!(is_complete(&report), "{:#?}", report.gaps);
+    }
+    for (repo, id, before, verb, target) in [
+        (PLANT, "SERVICE", "grants", "satisfies", "PERM-configure"),
+        (ID, "VENDORS", "has_member", "contains", "VENDOR"),
+    ] {
+        assert_fault(
+            repo,
+            id,
+            &relation(before, target),
+            &relation(verb, target),
+            &format!("relationships: {verb}"),
+        );
+    }
+}
+
+#[test]
+#[trace("FR-268-AC-20")]
+fn a_key_that_stands_twice_is_a_gap() {
+    let member = format!("  - {}\n", relation("has_member", "VENDORS"));
+    let mut sources = fixture(Coverage::Complete, &Facts::default());
+    edit(&mut sources, ID, "DUTY", &member, "");
+    let twice = format!("relationships:\n{member}relationships:");
+    edit(&mut sources, ID, "DUTY", "relationships:", &twice);
+    let report = evaluate(&load_with(sources, true), &vendor(AT)).expect("two blocks");
+    assert_unknown(&report, "two blocks");
+    let place = "relationships stands more than once";
+    assert!(
+        names_fault(&report, ID, "DUTY", place),
+        "{:#?}",
+        report.gaps
+    );
+
+    for (before, after, place) in [
+        (
+            "decision: allow",
+            "decision: deny\ndecision: allow",
+            "decision",
+        ),
+        ("type: grant\n", "type: grant\ntype: grant\n", "type"),
+        (
+            "- type: granted_to",
+            "- type: confers_permission\n    type: granted_to",
+            "relationships[0].type",
+        ),
+    ] {
+        let place = format!("{place} stands more than once");
+        assert_fault(ID, "DIRECT", before, after, &place);
+    }
+}
+
+#[test]
+#[trace("FR-268-AC-21")]
+fn a_principal_that_names_its_access_itself_is_a_gap() {
+    let last = "affiliation: external";
+    let entry = format!(
+        "{last}\nrelationships:\n  - {}",
+        relation("member_of", "DUTY")
+    );
+    for (after, place) in [
+        (format!("{last}\nmember_of: [DUTY]"), "member_of"),
+        (entry, "relationships: member_of"),
+    ] {
+        assert_fault(ID, "VENDOR", last, &after, place);
+        let mut sources = fixture(Coverage::Complete, &Facts::default());
+        let identity = sources.first_mut().expect("identity export");
+        let fields = format!("principal_kind: person\n{after}");
+        record(identity, "principal", "GUEST", &fields, &[]);
+        let report = evaluate(&load_with(sources, true), &vendor(AT)).expect("another principal");
+        assert!(is_complete(&report), "{:#?}", report.gaps);
+    }
+
+    let mut sources = fixture(Coverage::Complete, &Facts::default());
+    let suspended = format!("{last}\nsuspended: true");
+    edit(&mut sources, ID, "VENDOR", last, &suspended);
+    let report = evaluate(&load_with(sources, true), &vendor(AT)).expect("key of no relation");
+    assert!(is_complete(&report), "{:#?}", report.gaps);
+}
+
+#[test]
+#[trace("FR-268-AC-19")]
+fn a_record_of_a_module_that_is_not_loaded_names_the_relation() {
+    let mut sources = fixture(Coverage::Complete, &Facts::default());
+    let plant = sources.last_mut().expect("facility export");
+    record(
+        plant,
+        "turbine_note",
+        "N-1",
+        "",
+        &[("categorizes", "TURBINE")],
+    );
+    let report = evaluate(&load_with(sources.clone(), true), &vendor(AT)).expect("no module");
+    assert_unknown(&report, "record of an unknown type");
+    let place = "relationships: categorizes (no loaded module defines this relation: correct it, or load its module)";
+    assert!(
+        names_fault(&report, PLANT, "N-1", place),
+        "{:#?}",
+        report.gaps
+    );
+
+    let scratch = tempfile::tempdir().expect("scope");
+    let mut roots = access_modules::roots(scratch.path(), &[]);
+    access_modules::strict(&roots);
+    roots.push(access_modules::own_type(
+        scratch.path(),
+        "turbine_note",
+        "categorizes",
+    ));
+    let loaded = load_from(scratch.path(), &roots, sources);
+    let report = evaluate(&loaded, &vendor(AT)).expect("with the module");
+    assert!(is_complete(&report), "{:#?}", report.gaps);
+}
+
+#[test]
 #[trace("FR-268-AC-17")]
 fn a_permission_that_names_no_asset_counts_in_a_query_from_an_asset() {
     let mut sources = fixture(Coverage::Complete, &Facts::default());
@@ -1994,7 +2204,12 @@ fn a_record_of_an_unknown_type_or_with_a_shared_id_hides_no_relation() {
         let report = evaluate(&load_with(sources, true), &vendor(AT)).expect("unknown type");
         assert_unknown(&report, untyped);
         assert_eq!(
-            names_fault(&report, ID, "DUTY", "relationships[1]"),
+            names_fault(
+                &report,
+                ID,
+                "DUTY",
+                "relationships[1] (no loaded module defines the type of this record: correct it, or load its module)"
+            ),
             misspelled,
             "{:#?}",
             report.gaps

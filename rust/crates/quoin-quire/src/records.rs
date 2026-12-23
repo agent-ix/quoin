@@ -28,6 +28,7 @@ use serde_json::{Map, Value};
 use crate::error::{Error, Result};
 use crate::ids::ScopeRoot;
 use crate::modules::ModuleSelection;
+use crate::paths::may_hold_record;
 
 const PARALLEL_READ_THRESHOLD: usize = 64;
 const MAX_READ_WORKERS: usize = 4;
@@ -208,7 +209,7 @@ fn read_below(
         .iter()
         .filter_map(|diagnostic| match diagnostic {
             Diagnostic::DocumentWithoutFrontmatter { path, malformed } => {
-                (*malformed || opens_a_fence(path)).then(|| path.clone())
+                (*malformed || may_hold_record(path)).then(|| path.clone())
             }
             _ => None,
         })
@@ -359,16 +360,6 @@ pub fn frontmatter_unparseable(path: &Path) -> bool {
     std::fs::read_to_string(path).is_ok_and(|text| {
         quire_rs::parser::extract_frontmatter(&text).status
             == quire_rs::parser::FrontmatterStatus::Malformed
-    })
-}
-
-/// Whether the file's text opens with a frontmatter fence line.
-fn opens_a_fence(path: &Path) -> bool {
-    std::fs::read_to_string(path).is_ok_and(|text| {
-        text.trim_start_matches('\u{feff}')
-            .lines()
-            .next()
-            .is_some_and(|line| line.trim_end() == "---")
     })
 }
 

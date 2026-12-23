@@ -638,6 +638,9 @@ fn audit_reports_a_camel_case_mock_of_the_criterion_subject() {
         "mock_brake",
         "Mock::brake",
         "Brake::allow",
+        "MockBrakeController",
+        "MockBrakeController::new",
+        "FakePressDriver",
     ] {
         assert_eq!(mocked_findings(brake, stand_in), 1, "{stand_in}");
     }
@@ -659,6 +662,7 @@ fn a_camel_case_mock_of_something_else_is_not_reported() {
         "MockBrakes::new",
         "Mock::new",
         "Mockbrake::new",
+        "MockClockController",
     ] {
         assert_eq!(mocked_findings(brake, stand_in), 0, "{stand_in}");
     }

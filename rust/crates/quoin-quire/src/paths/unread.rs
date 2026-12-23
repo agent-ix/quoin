@@ -3,6 +3,7 @@
 
 //! What a snapshot holds and its load does not (FR-268).
 
+use std::cell::LazyCell;
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -13,16 +14,18 @@ use quire_rs::corpus::walk::RepoLoad;
 use quire_rs::diagnostic::Diagnostic;
 
 const FENCE: &str = "---";
+/// Stands for the repeated keys of a frontmatter that cannot be checked for them.
+pub(super) const UNCHECKED: &str = "";
 /// The frontmatter members that make a file a record.
 const MEMBERS: [&str; 4] = ["id:", "type:", "object:", "relationships:"];
 
 /// Whether a file without a readable frontmatter block can be a damaged
-/// record. Prose, such as a README, is none.
+/// record. Prose, such as a README, is none. Text with a NUL byte is no prose.
 #[implements("FR-268-AC-12")]
 pub(super) fn may_be_record(text: &str) -> bool {
     let text = text.trim_start_matches('\u{feff}').trim_start();
     let first = text.lines().next().unwrap_or_default().trim_end();
-    if first.starts_with(FENCE) || FENCE.starts_with(first) {
+    if first.starts_with(FENCE) || FENCE.starts_with(first) || text.contains('\0') {
         return true;
     }
     prose(text).any(|line| MEMBERS.iter().any(|member| line.starts_with(member)))
@@ -30,8 +33,8 @@ pub(super) fn may_be_record(text: &str) -> bool {
 
 /// Whether a file that is not loaded can hold a record, damaged or whole. One
 /// that cannot be read can.
-#[implements("FR-268-AC-12", "FR-268-AC-13")]
-pub(super) fn may_hold_record(path: &Path) -> bool {
+#[implements("FR-268-AC-12", "FR-268-AC-13", "FR-275-AC-24")]
+pub(crate) fn may_hold_record(path: &Path) -> bool {
     !path.is_file() || fs::read_to_string(path).map_or(true, |text| may_be_record(&text))
 }
 
@@ -47,38 +50,97 @@ fn prose(text: &str) -> impl Iterator<Item = &str> {
     })
 }
 
-/// The verbs in the relation table of a record: the table below the heading
-/// `## Relationships`. A table there without a `Verb` column has an empty
-/// verb.
+/// What the text of a record shows and its loaded fields do not.
+#[derive(Debug, Default)]
+pub(super) struct Text {
+    /// The verb and the target of each row of the relation table in the body.
+    pub(super) rows: BTreeSet<(String, String)>,
+    /// The keys of the frontmatter, and of an entry in `relationships`, that
+    /// stand more than once, as places.
+    pub(super) repeated: BTreeSet<String>,
+}
+
+impl Text {
+    pub(super) fn read(raw: &str) -> Self {
+        Self {
+            rows: relation_rows(raw),
+            repeated: repeated_keys(raw),
+        }
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.rows.is_empty() && self.repeated.is_empty()
+    }
+
+    pub(super) fn extend(&mut self, other: Self) {
+        self.rows.extend(other.rows);
+        self.repeated.extend(other.repeated);
+    }
+}
+
+/// The keys that stand more than once. Quire keeps the last value. It accepted
+/// the frontmatter, so one that cannot be checked here is [`UNCHECKED`].
+#[implements("FR-268-AC-20")]
+fn repeated_keys(raw: &str) -> BTreeSet<String> {
+    let Some(yaml) = frontmatter(raw) else {
+        return BTreeSet::new();
+    };
+    let Ok(repeated) = quoin_yaml::repeated_keys(yaml) else {
+        return [UNCHECKED.to_owned()].into();
+    };
+    repeated
+        .iter()
+        .filter_map(|path| match path.as_slice() {
+            [key] => Some(key.clone()),
+            [list, index, key] if list == "relationships" => Some(format!("{list}[{index}].{key}")),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The frontmatter by the rule of Quire's parser: it ends at the first line that
+/// starts with a fence.
+fn frontmatter(raw: &str) -> Option<&str> {
+    let raw = raw.strip_prefix('\u{feff}').unwrap_or(raw);
+    let raw = raw.strip_prefix(FENCE)?;
+    let raw = raw
+        .strip_prefix('\n')
+        .or_else(|| raw.strip_prefix("\r\n"))?;
+    raw.split_once("\n---").map(|(yaml, _)| yaml)
+}
+
+/// The rows in the relation table of a record: the table below the heading
+/// `## Relationships`. Each is a verb and a target. A table there without a
+/// `Verb` column has one row with an empty verb.
 #[implements("FR-268-AC-16")]
-pub(super) fn relation_rows(text: &str) -> BTreeSet<String> {
-    let mut verbs = BTreeSet::new();
+pub(super) fn relation_rows(text: &str) -> BTreeSet<(String, String)> {
+    let mut rows = BTreeSet::new();
     let mut is_section = false;
-    let mut column = None;
+    let mut columns: Option<(usize, Option<usize>)> = None;
     for line in prose(text) {
         if let Some(heading) = line.strip_prefix("## ") {
             is_section = heading
                 .trim_end_matches(['#', ' '])
                 .trim()
                 .eq_ignore_ascii_case("relationships");
-            column = None;
+            columns = None;
         } else if !is_section || !line.contains('|') {
-            column = None;
-        } else if let Some(column) = column {
-            verbs.extend(
-                cells(line)
-                    .nth(column)
-                    .filter(|verb| verb.is_empty() || !verb.chars().all(|c| matches!(c, '-' | ':')))
-                    .map(str::to_owned),
-            );
+            columns = None;
+        } else if let Some((verb, target)) = columns {
+            let cell = |column: usize| cells(line).nth(column).unwrap_or_default().to_owned();
+            let verb = cell(verb);
+            if verb.is_empty() || !verb.chars().all(|c| matches!(c, '-' | ':')) {
+                rows.insert((verb, target.map(cell).unwrap_or_default()));
+            }
         } else {
-            column = cells(line).position(|cell| cell.eq_ignore_ascii_case("verb"));
-            if column.is_none() {
-                verbs.insert(String::new());
+            let column = |name| cells(line).position(|cell| cell.eq_ignore_ascii_case(name));
+            columns = column("verb").map(|verb| (verb, column("target")));
+            if columns.is_none() {
+                rows.insert((String::new(), String::new()));
             }
         }
     }
-    verbs
+    rows
 }
 
 /// The cells of one table line.
@@ -114,10 +176,14 @@ pub(super) fn files(
         });
     // Quire lowers the coverage for these and does not say which file it was.
     let unplaced = load.documents.iter().filter(|document| {
-        document
+        let relations = document
             .frontmatter()
-            .and_then(|fields| fields.get("relationships"))
-            .is_some_and(|relations| document.id.is_empty() || !relations.is_array())
+            .and_then(|fields| fields.get("relationships"));
+        if document.id.is_empty() {
+            relations.is_some() || !relation_rows(document.raw()).is_empty()
+        } else {
+            relations.is_some_and(|relations| !relations.is_array())
+        }
     });
     refused
         .chain(unplaced.map(|document| &document.path))
@@ -127,31 +193,45 @@ pub(super) fn files(
 
 /// What Quire's walk of `root` passes over without a word: a folder that
 /// cannot be listed, a link to a folder outside `root`, and a possible record
-/// behind such a link or in a Markdown file with another extension than `.md`.
-/// The walk is the one of Quire's `load_repo`, so an ignored or hidden file is
-/// none of them.
+/// behind a link or in a Markdown file with another extension than `.md`. A link
+/// to a file that `load` has is harmless. An ignored or hidden file is none of them,
+/// as Quire leaves it out on purpose.
 #[implements("FR-268-AC-13")]
-pub(super) fn passed_over(root: &Path) -> BTreeSet<PathBuf> {
+pub(super) fn passed_over(root: &Path, load: &RepoLoad) -> BTreeSet<PathBuf> {
     let real_root = root.canonicalize().ok();
-    let leaves = |link: &Path| {
+    let loaded = LazyCell::new(|| -> BTreeSet<PathBuf> {
+        load.documents
+            .iter()
+            .filter_map(|document| document.path.canonicalize().ok())
+            .collect()
+    });
+    let is_unread = |file: &Path| {
+        is_markdown(file)
+            && may_hold_record(file)
+            && !file
+                .canonicalize()
+                .is_ok_and(|target| loaded.contains(&target))
+    };
+    let hides_records = |link: &Path| {
         let Ok(target) = link.canonicalize() else {
             return is_markdown(link);
         };
         let is_outside = !real_root
             .as_ref()
             .is_some_and(|root| target.starts_with(root));
-        is_outside && (target.is_dir() || (is_markdown(link) && may_hold_record(link)))
+        if !target.is_dir() {
+            return is_unread(link);
+        }
+        // Quire would load the folder itself by the same walk.
+        is_outside
+            || walk(&target).any(|entry| {
+                entry.map_or(true, |entry| {
+                    entry.file_type().is_some_and(|kind| !kind.is_dir()) && is_unread(entry.path())
+                })
+            })
     };
     let mut found = BTreeSet::new();
-    let walk = WalkBuilder::new(root)
-        .require_git(false)
-        .follow_links(false)
-        .filter_entry(|entry| {
-            let name = entry.file_name().to_string_lossy();
-            entry.depth() == 0 || !(name.starts_with("{{") && name.ends_with("}}"))
-        })
-        .build();
-    for entry in walk {
+    for entry in walk(root) {
         let entry = match entry {
             Ok(entry) => entry,
             Err(error) => {
@@ -163,7 +243,7 @@ pub(super) fn passed_over(root: &Path) -> BTreeSet<PathBuf> {
         let Some(kind) = entry.file_type() else {
             continue;
         };
-        if (kind.is_symlink() && entry.depth() > 0 && leaves(path))
+        if (kind.is_symlink() && entry.depth() > 0 && hides_records(path))
             || (kind.is_file()
                 && is_markdown(path)
                 && path.extension() != Some("md".as_ref())
@@ -173,6 +253,18 @@ pub(super) fn passed_over(root: &Path) -> BTreeSet<PathBuf> {
         }
     }
     found
+}
+
+/// The walk of Quire's `load_repo`.
+fn walk(root: &Path) -> ignore::Walk {
+    WalkBuilder::new(root)
+        .require_git(false)
+        .follow_links(false)
+        .filter_entry(|entry| {
+            let name = entry.file_name().to_string_lossy();
+            entry.depth() == 0 || !(name.starts_with("{{") && name.ends_with("}}"))
+        })
+        .build()
 }
 
 fn is_markdown(path: &Path) -> bool {
@@ -204,7 +296,7 @@ fn below(root: &Path, path: &Path) -> PathBuf {
 mod tests {
     use ix_trace_rs::trace;
 
-    use super::{may_be_record, relation_rows};
+    use super::{may_be_record, relation_rows, repeated_keys};
 
     #[trace("FR-268-AC-12")]
     #[test]
@@ -214,6 +306,7 @@ mod tests {
             assert!(may_be_record(&record[..end]), "cut at {end}");
         }
         for damaged in [
+            "\0\0\0\0",
             "\u{feff}---\nid: G-T7\n",
             "\n\n---\nid: G-T7\n",
             "<<<<<<< ours\n---\nid: G-T7\n",
@@ -231,20 +324,47 @@ mod tests {
         }
     }
 
+    #[trace("FR-268-AC-20")]
+    #[test]
+    fn a_repeated_key_is_named_at_the_top_and_in_an_entry() {
+        let repeated = |raw: &str| repeated_keys(raw).into_iter().collect::<Vec<_>>();
+        assert_eq!(
+            repeated("---\r\nid: G\r\ndecision: deny\r\ndecision: allow\r\n---\r\nid: G\r\n"),
+            ["decision"]
+        );
+        assert_eq!(
+            repeated(
+                "\u{feff}---\nrelationships:\n  - {type: a, target: B}\nrelationships:\n  - {type: a, type: b}\n---\n"
+            ),
+            ["relationships", "relationships[0].type"]
+        );
+        for single in [
+            "---\nid: G\nnote: |\n  id: 1\n  id: 2\n---\nid: G\nid: G\n",
+            "id: G\nid: G\n",
+        ] {
+            assert!(repeated(single).is_empty(), "{single}");
+        }
+    }
+
     #[trace("FR-268-AC-16")]
     #[test]
     fn the_relation_table_is_found_by_its_heading_and_column() {
         let table = "| Name | Verb | Target |\n|---|:--|---|\n| a | granted_to | B |\n| c | `in_scope` | D |\n";
-        let verbs = |text: &str| relation_rows(text).into_iter().collect::<Vec<_>>();
+        let verbs = |text: &str| -> Vec<String> {
+            relation_rows(text)
+                .into_iter()
+                .map(|(verb, target)| format!("{verb} {target}"))
+                .collect()
+        };
         assert_eq!(
             verbs(&format!(
                 "---\nid: G\n---\n# G\n\n## Relationships\n\n{table}"
             )),
-            ["granted_to", "in_scope"]
+            ["granted_to B", "in_scope D"]
         );
         assert_eq!(
             verbs("## Relationships\n\n| Relation | Target |\n|---|---|\n| granted_to | B |\n"),
-            [""]
+            [" "]
         );
         for other in [
             format!("## Notes\n\n{table}"),
