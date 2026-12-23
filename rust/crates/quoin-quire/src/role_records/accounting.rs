@@ -265,6 +265,13 @@ fn parts_of(cell: &str) -> Vec<Vec<String>> {
         .collect()
 }
 
+/// Whether the parts of a cell hold `value`, which can itself have a comma or
+/// another divider, such as `Smith, Ada`.
+fn names(parts: &[Vec<String>], value: &str) -> bool {
+    let value = parts_of(value);
+    !value.is_empty() && parts.windows(value.len()).any(|run| run == value)
+}
+
 /// The person and the role that two cells of a row give together, and that no
 /// delivered row of Roles states, for the item too when the row names one.
 fn unstated_role(cells: &[String], tables: &[RecordTable<'_>]) -> Option<(String, String)> {
@@ -296,27 +303,28 @@ fn unstated_role(cells: &[String], tables: &[RecordTable<'_>]) -> Option<(String
     let items: Vec<Vec<String>> = delivered("Items", &["Item"])
         .into_iter()
         .flatten()
+        .filter(|item| cells.iter().any(|parts| names(parts, item)))
         .map(|item| words(item))
-        .filter(|item| cells.iter().any(|parts| parts.contains(item)))
         .collect();
     for (at, parts) in cells.iter().enumerate() {
         for person in people
             .iter()
-            .filter(|person| person.iter().any(|value| parts.contains(&words(value))))
+            .filter(|person| person.iter().any(|value| names(parts, value)))
             .filter_map(|person| person.first())
         {
             let others = cells.iter().enumerate().filter(|(other, _)| *other != at);
-            for role in others.flat_map(|(_, parts)| parts) {
+            let given = |role: &&&String| others.clone().any(|(_, parts)| names(parts, role));
+            for role in roles.iter().filter_map(|row| row.get(1)).filter(given) {
                 let held: Vec<_> = roles
                     .iter()
                     .filter_map(|row| match row.as_slice() {
-                        [item, found, holder] if words(found) == *role => {
+                        [item, found, holder] if words(found) == words(role) => {
                             Some((words(item), *found, words(holder)))
                         }
                         _ => None,
                     })
                     .collect();
-                // A part that no row has as its role is no role.
+                // A row of Roles without an item or a person states no role.
                 let Some((_, written, _)) = held.first() else {
                     continue;
                 };
