@@ -97,6 +97,7 @@ fn a_sarif_result_without_a_rule_keeps_its_other_facts() {
             path: Some("a.c".to_owned()),
             line: Some(3),
             trace_ids: None,
+            closed: None,
         }]
     );
 }
