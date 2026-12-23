@@ -60,8 +60,12 @@ quoin role-independence spec/safety/RELEASE-ROLES-001.md \
 
 Add `--json` for the report as JSON. An approval counts only for the newest
 revision of its change record stored below `spec/evidence/change-assurance/`,
-and only when the release history lists that revision. Otherwise the command
-gives no report.
+and only when the release history lists that revision and no higher one. Otherwise
+the command gives no report.
+
+The command also gives no report when a document holds record data that it would
+not read, such as a row after a blank line or a table with the columns of
+`## Roles` elsewhere; the message names the line. Write a pipe in a text as code.
 
 ## Show policy questions beside configured access
 

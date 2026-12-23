@@ -176,7 +176,7 @@ fn release_history(path: &Path) -> Result<ReleaseHistory, ShellError> {
 
 /// Refuse an approval that is not of the newest stored revision of a change
 /// record that was merged for this release.
-#[implements("FR-299-AC-8", "FR-299-AC-9")]
+#[implements("FR-299-AC-8", "FR-299-AC-9", "FR-299-AC-14")]
 fn check_approvals(
     scope: &Path,
     roles: &ReleaseRoles,
@@ -215,6 +215,18 @@ fn check_approvals(
                 "release_history_missing: a role names {record}; pass --release-history"
             ))
         })?;
+        // The release holds what its history lists, so this checkout is older.
+        if let Some(newer) = history
+            .records
+            .iter()
+            .filter(|released| released.record_id == record && released.revision > revision)
+            .map(|released| released.revision)
+            .max()
+        {
+            return Err(refused(&format!(
+                "stored_record_outdated: the release history lists revision {newer} of {record}, and the newest stored is revision {revision}"
+            )));
+        }
         if !history
             .records
             .iter()
