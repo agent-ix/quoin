@@ -11,7 +11,7 @@ use ix_trace_rs::implements;
 use quoin_evidence::adapters::FindingResult;
 use quoin_evidence::mcdc::exceptions::{EXCEPTIONS_FILE, Exception, parse_exceptions};
 use quoin_evidence::mcdc::export::{
-    Branch, Export, ExportDecision, is_decision, parse_export, unmeasured_compound,
+    Branch, Expansion, Export, ExportDecision, is_decision, parse_export, unmeasured_compound,
 };
 use quoin_evidence::mcdc::{
     Condition, MCDC_ADAPTER, McdcDecision, McdcEvidence, McdcFunction, TestRun, UNCOVERED_RULE,
@@ -126,6 +126,7 @@ fn relative_paths(
         .files
         .iter()
         .chain(export.branches.iter().map(|branch| &branch.file))
+        .chain(export.expansions.iter().map(|used| &used.file))
         .chain(export.functions.iter().map(|function| &function.file))
         .chain(export.decisions.iter().map(|decision| &decision.file));
     let mut paths = BTreeMap::new();
@@ -278,31 +279,39 @@ fn add_single_conditions(
     paths: &BTreeMap<String, String>,
     op: &'static str,
 ) -> Result<(), CoreError> {
-    let mut groups: BTreeMap<(usize, u64), Vec<&Branch>> = BTreeMap::new();
+    let mut functions: BTreeMap<usize, (Vec<&Branch>, Vec<&Expansion>)> = BTreeMap::new();
     for branch in &export.branches {
-        groups
-            .entry((branch.function, branch.file_id))
-            .or_default()
-            .push(branch);
+        functions.entry(branch.function).or_default().0.push(branch);
     }
-    let mut sources: BTreeMap<&str, Vec<u8>> = BTreeMap::new();
-    let mut singles = Vec::new();
-    for branches in groups.values() {
-        let Some(first) = branches
-            .first()
-            .filter(|_| branches.iter().any(|it| it.is_plain))
-        else {
-            continue;
-        };
-        let path = paths.get(&first.file).unwrap_or(&first.file).as_str();
-        if !sources.contains_key(path) {
+    for used in &export.expansions {
+        functions.entry(used.function).or_default().1.push(used);
+    }
+    functions.retain(|_, (branches, _)| branches.iter().any(|it| it.is_plain));
+    let mut read: BTreeMap<&str, Vec<u8>> = BTreeMap::new();
+    for (branches, expansions) in functions.values() {
+        let names = branches
+            .iter()
+            .map(|it| &it.file)
+            .chain(expansions.iter().map(|it| &it.file));
+        for name in names {
+            if read.contains_key(name.as_str()) {
+                continue;
+            }
+            let path = paths.get(name).unwrap_or(name);
             let source = host
                 .read_file(Path::new(&request.repo), path)
                 .ok_or_else(|| refused(op, format!("{path} cannot be read")))?;
-            sources.insert(path, source);
+            read.insert(name, source);
         }
-        let source = sources.get(path).map_or(&[][..], Vec::as_slice);
-        if let Some(line) = unmeasured_compound(branches, source) {
+    }
+    let sources: BTreeMap<&str, &[u8]> = read
+        .iter()
+        .map(|(name, source)| (*name, source.as_slice()))
+        .collect();
+    let mut singles = Vec::new();
+    for (branches, expansions) in functions.values() {
+        if let Some((name, line)) = unmeasured_compound(branches, expansions, &sources) {
+            let path = paths.get(&name).unwrap_or(&name);
             return Err(refused(
                 op,
                 format!(
@@ -313,7 +322,12 @@ fn add_single_conditions(
         singles.extend(
             branches
                 .iter()
-                .filter(|it| it.is_plain && is_decision(it, source))
+                .filter(|it| {
+                    it.is_plain
+                        && sources
+                            .get(it.file.as_str())
+                            .is_some_and(|source| is_decision(it, source))
+                })
                 .map(|it| ExportDecision {
                     function: it.function,
                     file: it.file.clone(),

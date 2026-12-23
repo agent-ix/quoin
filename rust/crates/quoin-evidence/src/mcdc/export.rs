@@ -3,7 +3,7 @@
 
 //! The JSON that `llvm-cov export` writes (formats 2 and 3), read for MC/DC.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ix_trace_rs::implements;
 use serde::Deserialize;
@@ -16,6 +16,8 @@ use crate::error::EvidenceError;
 const DECISION_KIND: u64 = 5;
 /// The region kind of a branch that an MC/DC record holds.
 const MCDC_BRANCH_KIND: u64 = 6;
+/// The region kind of a macro use.
+const EXPANSION_KIND: u64 = 1;
 /// The region kind of a branch that no MC/DC record holds.
 const PLAIN_BRANCH_KIND: u64 = 4;
 
@@ -112,6 +114,23 @@ pub struct Branch {
     pub is_plain: bool,
 }
 
+/// A macro use of a function, inside which there are branches.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Expansion {
+    /// The index of its function in [`Export::functions`].
+    pub function: usize,
+    /// Which of the files of its function holds the use.
+    pub file_id: u64,
+    /// That file.
+    pub file: String,
+    /// First line and column of the macro name.
+    pub start: (u64, u64),
+    /// Line and column after it.
+    pub end: (u64, u64),
+    /// The file id of what the macro writes.
+    pub expanded: u64,
+}
+
 /// What Quoin reads from an export.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Export {
@@ -121,6 +140,8 @@ pub struct Export {
     pub decisions: Vec<ExportDecision>,
     /// Each branch of each function.
     pub branches: Vec<Branch>,
+    /// Each macro use that holds a branch.
+    pub expansions: Vec<Expansion>,
     /// Each file of the export.
     pub files: BTreeSet<String>,
 }
@@ -202,15 +223,78 @@ fn branch(
     }))
 }
 
-/// The file of a record that states none: that of the conditions written within
-/// it.
-fn file_within<'a>(branches: &'a [Branch], row: &[Value]) -> Result<&'a str, EvidenceError> {
+/// The macro uses of a function that hold a branch, however deep.
+fn expansions_above(
+    function: &Function,
+    index: usize,
+    branches: &[Branch],
+) -> Result<Vec<Expansion>, EvidenceError> {
+    let mut uses = Vec::new();
+    for row in &function.regions {
+        if row.len() > 7 && number(row, 7)? == EXPANSION_KIND {
+            uses.push(row);
+        }
+    }
+    let mut held: BTreeSet<u64> = branches.iter().map(|it| it.file_id).collect();
+    let mut kept = Vec::new();
+    loop {
+        let mut above = Vec::new();
+        for row in &uses {
+            let expanded = number(row, 6)?;
+            if held.contains(&expanded)
+                && !kept.iter().any(|it: &Expansion| it.expanded == expanded)
+            {
+                above.push(Expansion {
+                    function: index,
+                    file_id: number(row, 5)?,
+                    file: name_at(&function.filenames, row, 5)?.to_owned(),
+                    start: (number(row, 0)?, number(row, 1)?),
+                    end: (number(row, 2)?, number(row, 3)?),
+                    expanded,
+                });
+            }
+        }
+        if above.is_empty() {
+            return Ok(kept);
+        }
+        held.extend(above.iter().map(|it| it.file_id));
+        kept.append(&mut above);
+    }
+}
+
+/// The file of a record that states none: that in which its conditions stand,
+/// either as written or where the macro that writes them is used.
+fn file_within<'a>(
+    branches: &'a [Branch],
+    expansions: &'a [Expansion],
+    row: &[Value],
+    conditions: usize,
+) -> Result<&'a str, EvidenceError> {
     let start = (number(row, 0)?, number(row, 1)?);
     let end = (number(row, 2)?, number(row, 3)?);
-    let mut files: BTreeSet<&str> = branches
-        .iter()
-        .filter(|it| !it.is_plain && it.start >= start && it.end <= end)
-        .map(|it| it.file.as_str())
+    let mut within: BTreeMap<u64, (usize, &str)> = BTreeMap::new();
+    for branch in branches.iter().filter(|it| !it.is_plain) {
+        let mut at = (
+            branch.file_id,
+            branch.file.as_str(),
+            branch.start,
+            branch.end,
+        );
+        for _ in 0..=expansions.len() {
+            let (file_id, file, from, to) = at;
+            if from >= start && to <= end {
+                within.entry(file_id).or_insert((0, file)).0 += 1;
+            }
+            let Some(used) = expansions.iter().find(|it| it.expanded == file_id) else {
+                break;
+            };
+            at = (used.file_id, used.file.as_str(), used.start, used.end);
+        }
+    }
+    let mut files: BTreeSet<&str> = within
+        .into_values()
+        .filter(|(count, _)| *count >= conditions)
+        .map(|(_, file)| file)
         .collect();
     files
         .pop_first()
@@ -249,6 +333,7 @@ pub fn parse_export(text: &str) -> Result<Export, EvidenceError> {
         functions: Vec::new(),
         decisions: Vec::new(),
         branches: Vec::new(),
+        expansions: Vec::new(),
         files: BTreeSet::new(),
     };
     for data in &document.data {
@@ -256,7 +341,7 @@ pub fn parse_export(text: &str) -> Result<Export, EvidenceError> {
     }
     if export.decisions.is_empty() {
         return Err(refused(
-            "the export holds no MC/DC record: build with clang -fcoverage-mapping -fcoverage-mcdc and export without --summary-only",
+            "the export holds no MC/DC record. llvm-cov writes none for a decision of one condition, so a program with only such decisions cannot be told from one built without -fcoverage-mcdc, and a --summary-only export holds none either; a program with && or || needs clang -fcoverage-mcdc and an export without --summary-only",
         ));
     }
     Ok(export)
@@ -280,6 +365,7 @@ fn read_data(data: &Data, export: &mut Export) -> Result<(), EvidenceError> {
         for row in &function.branches {
             branches.extend(branch(row, index, &function.filenames)?);
         }
+        let mut expansions = expansions_above(function, index, &branches)?;
         for row in &function.mcdc_records {
             let Record {
                 file_at,
@@ -288,7 +374,7 @@ fn read_data(data: &Data, export: &mut Export) -> Result<(), EvidenceError> {
             held = held.saturating_add(conditions.len() as u64);
             let file = match file_at {
                 Some(at) => name_at(&function.filenames, row, at)?,
-                None => file_within(&branches, row)?,
+                None => file_within(&branches, &expansions, row, conditions.len())?,
             };
             export.decisions.push(ExportDecision {
                 function: index,
@@ -299,6 +385,7 @@ fn read_data(data: &Data, export: &mut Export) -> Result<(), EvidenceError> {
             });
         }
         export.branches.append(&mut branches);
+        export.expansions.append(&mut expansions);
     }
     let total = counted(&data.totals);
     if held < total {
@@ -332,14 +419,9 @@ fn tokens(source: &[u8]) -> Vec<&[u8]> {
     let mut out = Vec::new();
     let mut rest = source;
     while let Some(first) = rest.first() {
-        let length = if rest.starts_with(b"//") {
-            let end = rest.iter().position(|byte| *byte == b'\n');
-            end.unwrap_or(rest.len())
-        } else if rest.starts_with(b"/*") {
-            let end = rest.windows(2).skip(2).position(|pair| pair == b"*/");
-            end.map_or(rest.len(), |at| at + 4)
-        } else if first.is_ascii_whitespace() || *first == b'\\' {
-            1
+        let length = if let Some(length) = skipped(rest).filter(|_| !matches!(first, b'"' | b'\''))
+        {
+            length
         } else {
             let length = if is_word(first) {
                 rest.iter().take_while(|byte| is_word(byte)).count()
@@ -378,6 +460,49 @@ fn joins(between: &[u8]) -> bool {
     )
 }
 
+/// How many bytes of blank, line splice, comment or quoted text `rest` starts
+/// with.
+fn skipped(rest: &[u8]) -> Option<usize> {
+    let first = *rest.first()?;
+    if rest.starts_with(b"//") {
+        let end = rest.iter().position(|byte| *byte == b'\n');
+        Some(end.unwrap_or(rest.len()))
+    } else if rest.starts_with(b"/*") {
+        let end = rest.windows(2).skip(2).position(|pair| pair == b"*/");
+        Some(end.map_or(rest.len(), |at| at + 4))
+    } else if first == b'"' || first == b'\'' {
+        let mut at = 1;
+        while let Some(byte) = rest.get(at).filter(|byte| **byte != first) {
+            at += if *byte == b'\\' { 2 } else { 1 };
+        }
+        Some(rest.len().min(at + 1))
+    } else {
+        (first.is_ascii_whitespace() || first == b'\\').then_some(1)
+    }
+}
+
+/// Where a macro use ends whose name ends at `name_end`: after its arguments,
+/// when it has some.
+fn use_end(source: &[u8], name_end: usize) -> usize {
+    let mut at = name_end;
+    let mut depth = 0_usize;
+    while let Some(rest) = source.get(at..).filter(|rest| !rest.is_empty()) {
+        if let Some(length) = skipped(rest) {
+            at += length;
+            continue;
+        }
+        match rest.first() {
+            Some(b'(') => depth += 1,
+            Some(b')') if depth == 1 => return at + 1,
+            Some(b')') => depth = depth.saturating_sub(1),
+            _ if depth == 0 => break,
+            _ => {}
+        }
+        at += 1;
+    }
+    name_end
+}
+
 /// The byte offset of a line and column, both counted from 1.
 struct Lines(Vec<usize>);
 
@@ -398,23 +523,128 @@ impl Lines {
     }
 }
 
-/// The line of the first compound condition that llvm-cov did not measure: two
-/// branches of one function and file, of which one has no MC/DC record, that an
-/// operator joins. `source` is the file that all of `branches` are in.
+/// A condition as it stands in one file: written there, or a macro use that
+/// writes conditions.
+#[derive(Clone, Copy)]
+struct Item {
+    start: usize,
+    end: usize,
+    line: u64,
+    is_plain: bool,
+}
+
+impl Item {
+    fn holds(&self, other: &Self) -> bool {
+        self.start <= other.start
+            && other.end <= self.end
+            && (self.start, self.end) != (other.start, other.end)
+    }
+}
+
+/// The branches and macro uses of one function.
+struct Written<'a> {
+    branches: &'a [&'a Branch],
+    expansions: &'a [&'a Expansion],
+    sources: &'a BTreeMap<&'a str, &'a [u8]>,
+}
+
+impl Written<'_> {
+    /// The outermost conditions of the file `file_id`. `found` takes the file
+    /// and line of each compound condition without MC/DC data, here or in a
+    /// macro used here.
+    fn conditions(
+        &self,
+        file_id: u64,
+        depth: usize,
+        found: &mut Option<(String, u64)>,
+    ) -> Vec<Item> {
+        let mut items = Vec::new();
+        let mut file = None;
+        for branch in self.branches.iter().filter(|it| it.file_id == file_id) {
+            file = Some(branch.file.as_str());
+            let Some(source) = self.sources.get(branch.file.as_str()) else {
+                continue;
+            };
+            let lines = Lines::of(source);
+            if let Some((start, end)) = lines.offset(branch.start).zip(lines.offset(branch.end)) {
+                items.push(Item {
+                    start,
+                    end,
+                    line: branch.start.0,
+                    is_plain: branch.is_plain,
+                });
+            }
+        }
+        for used in self.expansions.iter().filter(|it| it.file_id == file_id) {
+            file = Some(used.file.as_str());
+            // Each macro use stands above the one before; more are no tree.
+            if depth > self.expansions.len() {
+                break;
+            }
+            let written = self.conditions(used.expanded, depth + 1, found);
+            let Some(source) = self.sources.get(used.file.as_str()) else {
+                continue;
+            };
+            let lines = Lines::of(source);
+            let span = lines.offset(used.start).zip(lines.offset(used.end));
+            if let Some((start, end)) = span.filter(|_| !written.is_empty()) {
+                items.push(Item {
+                    start,
+                    end: use_end(source, end),
+                    line: used.start.0,
+                    is_plain: written.iter().any(|it| it.is_plain),
+                });
+            }
+        }
+        // What a measured condition holds is no condition beside its neighbours.
+        let all = items.clone();
+        items.retain(|item| !all.iter().any(|it| !it.is_plain && it.holds(item)));
+        items.sort_unstable_by_key(|it| (it.start, it.end));
+        if let Some((file, source)) = file.and_then(|file| self.sources.get_key_value(file)) {
+            let line = items.windows(2).find_map(|pair| {
+                let [left, right] = pair else { return None };
+                if !left.is_plain && !right.is_plain {
+                    return None;
+                }
+                joins(source.get(left.end..right.start)?).then_some(right.line)
+            });
+            if let Some(line) = line.filter(|_| found.is_none()) {
+                *found = Some(((*file).to_owned(), line));
+            }
+        }
+        items.retain(|item| !all.iter().any(|it| it.holds(item)));
+        items
+    }
+}
+
+/// The file and line of the first compound condition that llvm-cov did not
+/// measure: two conditions of one function, of which one has no MC/DC record,
+/// that an operator joins. A condition that a macro writes stands where the
+/// macro is used. `sources` holds each file that `branches` and `expansions`
+/// name.
 #[must_use]
 #[implements("FR-298-AC-2")]
-pub fn unmeasured_compound(branches: &[&Branch], source: &[u8]) -> Option<u64> {
-    let lines = Lines::of(source);
-    let mut sorted = branches.to_vec();
-    sorted.sort_unstable_by_key(|it| (it.start, it.end));
-    sorted.windows(2).find_map(|pair| {
-        let [left, right] = pair else { return None };
-        if !left.is_plain && !right.is_plain {
-            return None;
-        }
-        let between = source.get(lines.offset(left.end)?..lines.offset(right.start)?)?;
-        joins(between).then_some(right.start.0)
-    })
+pub fn unmeasured_compound(
+    branches: &[&Branch],
+    expansions: &[&Expansion],
+    sources: &BTreeMap<&str, &[u8]>,
+) -> Option<(String, u64)> {
+    let written = Written {
+        branches,
+        expansions,
+        sources,
+    };
+    let roots: BTreeSet<u64> = branches
+        .iter()
+        .map(|it| it.file_id)
+        .chain(expansions.iter().map(|it| it.file_id))
+        .filter(|id| !expansions.iter().any(|it| it.expanded == *id))
+        .collect();
+    let mut found = None;
+    for root in roots {
+        written.conditions(root, 0, &mut found);
+    }
+    found
 }
 
 /// Whether a branch without an MC/DC record is a decision of one condition: a

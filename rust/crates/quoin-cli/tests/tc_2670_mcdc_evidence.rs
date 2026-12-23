@@ -677,7 +677,7 @@ fn tc_2670_a_decision_of_macro_operands_is_read_in_both_formats() {
         let decisions = report["decisions"].as_array().unwrap();
         assert_eq!(decisions.len(), 1, "{report}");
         assert_eq!(decisions[0]["path"], "src/operands.c");
-        assert_eq!(decisions[0]["line"], 9);
+        assert_eq!(decisions[0]["line"], 8);
         assert_eq!(states(&decisions[0]), ["covered", "covered"]);
     }
 }
