@@ -1,0 +1,63 @@
+[
+  {
+    "name": "Self-test",
+    "use": "Identify the installed release and the tests it ships, so that a run record can be tied to one version.",
+    "wrongResult": "Evidence is attributed to a release it did not come from, or a test is left out of a run without anyone seeing it.",
+    "noticed": "Compare `quoin --version` with the release that was installed. Compare `expectedTests` in the run record with the ids in `results`.",
+    "tests": [
+      "tc_selftest_runner_cli_reports_exact_installed_version",
+      "tc_selftest_runner_cli_lists_configured_test_ids"
+    ]
+  },
+  {
+    "name": "Validate and catalog",
+    "use": "Report findings in a repository's specifications and tests, and list the installed modules and verification methods.",
+    "wrongResult": "A defect in a specification or a check goes unreported, a gate passes that should fail, or a verification method is chosen from the wrong module.",
+    "noticed": "A missed finding raises no alarm by itself. Independent review of the specifications and checks is the other means of finding it.",
+    "tests": [
+      "tc_521_validate_keeps_findings_advisory_until_strict",
+      "tc_521_catalog_list_discovers_a_nested_module_through_the_shipped_binary",
+      "tc_521_catalog_methods_preserves_first_wins_data"
+    ]
+  },
+  {
+    "name": "Evidence store",
+    "use": "Record test results and supplied documents as evidence for requirements.",
+    "wrongResult": "A failed, missing or malformed result is kept as evidence, or evidence is tied to the wrong requirement.",
+    "noticed": "Compare a stored record with the report the test runner wrote and with the file that was supplied.",
+    "tests": [
+      "tc_1915_junit_record_keeps_the_extracted_symbol_and_trace_id",
+      "tc_1915_malformed_conformance_row_after_valid_row_writes_no_run_or_binding",
+      "tc_3503_the_command_files_a_document_from_a_path_or_stdin_and_a_replay_exists"
+    ]
+  },
+  {
+    "name": "Matrix and audit",
+    "use": "Show which requirements have evidence and apply a stated evidence floor per class.",
+    "wrongResult": "A requirement is shown as covered when it is not, and a release is accepted with an unverified requirement.",
+    "noticed": "A wrong row raises no alarm by itself. Check rows against the test source and the test runner's own results.",
+    "tests": [
+      "tc_160_301_the_audit_applies_the_stated_class_and_reports_the_unclassified",
+      "tc_160_302_the_matrix_shows_the_class_column_in_both_formats"
+    ]
+  },
+  {
+    "name": "Dependency evidence",
+    "use": "Record license-policy and vulnerability scan results for a software bill of materials.",
+    "wrongResult": "A component with a refused license or a known vulnerability is not recorded as a finding.",
+    "noticed": "Compare the record with the output of the scanner and with the license policy.",
+    "tests": [
+      "tc_1671_040_the_command_records_a_scan_from_the_syft_capture",
+      "tc_1692_001_osv_scanner_record_persists_only_a_scan_record"
+    ]
+  },
+  {
+    "name": "Measurement",
+    "use": "Record a measured value under a measurement plan and refuse one that no plan governs.",
+    "wrongResult": "A decision rests on a value that was recorded twice, under the wrong plan or without a plan.",
+    "noticed": "Compare the stored collection with the input that was recorded and with the measurement plan.",
+    "tests": [
+      "tc_1049_a_plan_governed_collection_lands_once_and_an_unplanned_one_is_refused"
+    ]
+  }
+]

@@ -215,3 +215,80 @@ fn a_one_byte_stdout_mismatch_fails_the_case_and_names_it_and_its_criteria() {
         );
     }
 }
+
+/// A faulted tool, seen by the real shipped check, fails the kit. The runner
+/// installed here is this test executable, which holds that check. The fault
+/// is in what the check reads: a tool that states another version.
+#[cfg(target_os = "linux")]
+#[trace("FR-297-AC-5")]
+#[test]
+fn tc_selftest_kit_reports_fail_for_a_tool_with_a_seeded_fault() {
+    const CHECK: &str = "tc_selftest_runner_cli_reports_exact_installed_version";
+    let quoin = quoin_binary();
+    let version = Command::new(&quoin)
+        .arg("--version")
+        .output()
+        .expect("quoin starts");
+    let version = String::from_utf8(version.stdout).expect("version is UTF-8");
+    for (faulted, expected) in [(false, "pass"), (true, "fail")] {
+        let root = tempfile::tempdir().expect("a temporary root");
+        let directory = root.path().join(format!(
+            "cache/quoin/selftest/v{}/{}-unknown-linux-gnu",
+            version.trim(),
+            std::env::consts::ARCH
+        ));
+        std::fs::create_dir_all(&directory).expect("runner cache");
+        let runner = std::env::current_exe().expect("this test executable");
+        let tool = root.path().join("tool");
+        let fault = if faulted {
+            "if [ \"$1\" = --version ]; then echo 0.0.0-seeded; exit 0; fi\n"
+        } else {
+            ""
+        };
+        write_runner(
+            &tool,
+            &format!("#!/bin/sh\n{fault}exec '{}' \"$@\"\n", quoin.display()),
+        );
+        write_runner(
+            &directory.join("tc_selftest_runner"),
+            &format!(
+                "#!/bin/sh\nQUOIN_SELFTEST_BINARY='{}' exec '{}' \"$@\"\n",
+                tool.display(),
+                runner.display()
+            ),
+        );
+        let kit = root.path().join("kit.md");
+        let output = Command::new(&quoin)
+            .current_dir(root.path())
+            .args([
+                "selftest",
+                "--run",
+                "--case",
+                CHECK,
+                "--out",
+                "selftest.json",
+                "--kit",
+            ])
+            .arg(&kit)
+            .env("QUOIN_SELFTEST_CACHE_DIR", root.path().join("cache"))
+            .output()
+            .expect("quoin starts");
+        assert_eq!(
+            output.status.success(),
+            !faulted,
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let kit = std::fs::read_to_string(&kit).expect("the kit");
+        assert!(
+            kit.contains(&format!("| `{CHECK}` | {expected} |")),
+            "{kit}"
+        );
+        // The function's other test was not selected, so it did not run.
+        let function = if faulted { "fail" } else { "not run" };
+        assert!(
+            kit.contains(&format!("| Self-test | {function} |")),
+            "{kit}"
+        );
+    }
+}

@@ -97,6 +97,31 @@ failure or error makes the command exit non-zero, and the record keeps the
 result, detail and standard error of every test that ran. With `--out`, the
 command writes the record to that path and prints no record on standard output.
 
+## Write the tool evidence kit
+
+Add `--kit` to write one Markdown document for your assessor:
+
+```sh
+quoin selftest --run --out "$run_dir/selftest.json" --kit "$run_dir/kit.md"
+```
+
+The kit is built from that run and states:
+
+- `pass`, `fail` or `not run` for each function in the table above;
+- each function's intended use, what a wrong result could cause and how it
+  would be noticed;
+- each test with its result and the requirement criteria it traces;
+- the known-defect records the release embeds;
+- how to repeat the run and check that the tests fail against a faulted tool;
+- blank entries for the IEC 61508, ISO 26262 and DO-330 tool classification,
+  which your assessor decides;
+- what the kit does not cover.
+
+The command never overwrites an existing file, so entries already made in a kit
+are kept. Name a new file for each run. A failed test still writes the kit, and
+the command exits non-zero. The kit is not a certification or a qualification of
+Quoin.
+
 ## Which tests the record expects
 
 The record states in `expectedTests` every test that the installed binary ships,

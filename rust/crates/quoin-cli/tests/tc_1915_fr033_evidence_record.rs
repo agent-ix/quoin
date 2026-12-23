@@ -179,8 +179,21 @@ fn tc_1915_tool_name_selects_the_run_adapter_when_adapter_flag_is_absent() {
 #[test]
 fn tc_1915_malformed_conformance_row_after_valid_row_writes_no_run_or_binding() {
     let fixture = Fixture::new();
-    let valid = r#"{"protocol":"filament.contract.conformance-jsonl/v1","corpus_id":"c","operation":"o","fixture_id":"good","status":"match"}"#;
+    let valid = r#"{"protocol":"filament.contract.conformance-jsonl/v1","corpus_id":"c","operation":"o","fixture_id":"good","status":"match","trace_ids":["FR-001-AC-1"]}"#;
     let malformed = r#"{"protocol":"filament.contract.conformance-jsonl/v1","corpus_id":"c","operation":"o","fixture_id":"bad","status":"match","trace_ids":[]}"#;
+    // The control: the valid row alone is recorded, so the refusal below is of
+    // the malformed row and not of every recording.
+    let control = Fixture::new().record(
+        Some("contract-conformance"),
+        "filament-contract-conformance 0.1.0",
+        valid,
+        "SUITE-CONFORMANCE",
+    );
+    assert!(
+        control.status.success(),
+        "the valid row alone must be recorded: {}",
+        String::from_utf8_lossy(&control.stderr)
+    );
     let output = fixture.record(
         Some("contract-conformance"),
         "filament-contract-conformance 0.1.0",
