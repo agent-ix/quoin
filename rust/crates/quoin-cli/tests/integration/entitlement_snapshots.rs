@@ -1554,7 +1554,7 @@ fn cli_gives_no_advice_on_an_earlier_access_that_is_closed_anyway() {
         denial.decision = GrantEffect::Deny;
         export.grants.push(denial);
     };
-    let denies: EditGrants = |export| {
+    let as_denial: EditGrants = |export| {
         grant(export, "cloud-nested-read").decision = GrantEffect::Deny;
     };
     let disabled: EditGrants = |export| {
@@ -1571,7 +1571,7 @@ fn cli_gives_no_advice_on_an_earlier_access_that_is_closed_anyway() {
             "cloud-0900.json",
             denied_to_group,
         ),
-        ("the grant is a denial", "cloud-0900.json", denies),
+        ("the grant is a denial", "cloud-0900.json", as_denial),
         ("the account was disabled", "directory.json", disabled),
     ] {
         let cli = only_through_a_foreign_group();
