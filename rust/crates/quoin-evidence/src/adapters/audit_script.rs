@@ -235,10 +235,25 @@ static DENIAL: LazyLock<Regex> = LazyLock::new(|| {
     ))
 });
 
+/// A word that ends a clause, as a comma does.
+static CLAUSE_END: LazyLock<Regex> =
+    LazyLock::new(|| literal_regex(r"(?i)(?:^|\s)(?:and|but|so|because|then|while|yet)(?:\s|$)"));
+
+/// `none of` directly before a number, the only denial of a count above zero.
+static NONE_OF: LazyLock<Regex> = LazyLock::new(|| {
+    literal_regex(r"(?i)(?:^|[^\w.\-])none\s+(?:out\s+)?of\s+(?:the\s+)?$")
+});
+
 /// Whether the clause of the verdict that starts at `start` denies it.
 fn is_denied(line: &str, start: usize) -> bool {
-    line.get(..start)
-        .is_some_and(|before| DENIAL.is_match(before))
+    line.get(..start).is_some_and(|before| {
+        let clause = CLAUSE_END
+            .find_iter(before)
+            .last()
+            .and_then(|end| before.get(end.end()..))
+            .unwrap_or(before);
+        DENIAL.is_match(clause)
+    })
 }
 
 /// Whether a line is or ends with the verdict of a rule that failed. `3 FAILED`
@@ -280,9 +295,11 @@ fn is_failure_count(line: &str, count: &regex::Captures<'_>) -> bool {
         .iter()
         .any(|noun| word.starts_with(noun));
     let denied = !noun
+        && !CLAUSE_END.is_match(part(2))
         && count
-            .get(3)
-            .is_some_and(|word| is_denied(line, word.start()));
+            .get(1)
+            .and_then(|number| line.get(..number.start()))
+            .is_some_and(|before| NONE_OF.is_match(before));
     let counted = !has(if noun { &UNCOUNTED } else { &NEGATED }) && !denied;
     if !counted || is_zero(part(1)) {
         return false;
