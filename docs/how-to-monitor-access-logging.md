@@ -77,6 +77,16 @@ allow time for this before the process is killed: a killed session records nothi
 `covered until` says how far the monitoring reaches. No age limit applies to it:
 when the monitoring stops, the last result stays, and this time shows it.
 
+After the first session of a suite, inspect the suite for mocks once:
+
+```sh
+quoin evidence inspect-mocks --suite SUITE-010
+```
+
+A session has no test to read, but the audit still asks for this record. Without
+it the criterion is not healthy, also when every session passed. A later session
+does not outdate the record.
+
 Commit the files under `spec/evidence/`, then read the state of the criterion:
 
 ```sh
