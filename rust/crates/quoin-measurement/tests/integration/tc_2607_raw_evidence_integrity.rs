@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
-//! FR-060-AC-12 to AC-16: the report makes an operational claim only while the
+//! FR-060-AC-12 to AC-17: the report makes an operational claim only while the
 //! raw evidence behind it has the digest that the record states.
 //!
 //! Every test writes a store to disk and reads the finished report, because the
@@ -49,7 +49,8 @@ const DECLARED_GAP: &str = "one sensor only";
 const TO_DO_CHANGED: &str = "restore the recorded file, or import the evidence again";
 const TO_DO_FILE: &str =
     "make the recorded file readable under spec/evidence, or import the evidence again";
-const TO_DO_DIGEST: &str = "write a new version 2 record with the digest of the file";
+const TO_DO_IMPORT: &str = "import the evidence again from its source system, as a version 2 \
+     record with one raw evidence file";
 
 /// A version-2 monitoring capability that names `paths` as raw evidence.
 fn monitoring(id: &str, status: &str, paths: &[&str], digest: &str) -> Value {
@@ -322,16 +323,12 @@ fn the_records_of_the_github_release_producer_make_no_claim() {
         );
         assert_eq!(entry.gaps.len(), 5, "one gap for each file: {entry:?}");
         for (gap, raw) in entry.gaps[2..].iter().zip(&entry.raw_evidence) {
-            let start = format!(
+            let expected = format!(
                 "record {id}: raw evidence file {} cannot be compared, because the record holds \
-                 no digest; digest in the record: none; digest of the file: sha256 ",
+                 no digest; digest in the record: none; what to do: {TO_DO_IMPORT}",
                 raw.path
             );
-            assert!(gap.starts_with(&start), "{gap}");
-            assert!(
-                gap.ends_with(&format!("; what to do: {TO_DO_DIGEST}")),
-                "{gap}"
-            );
+            assert_eq!(*gap, expected);
         }
     }
 }
@@ -346,8 +343,7 @@ fn a_version_2_record_without_a_source_makes_no_claim() {
         &entry(workspace.path()),
         &[format!(
             "record watch: raw evidence file {PATH} cannot be compared, because the record holds \
-             no digest; digest in the record: none; digest of the file: sha256 {RAW_SHA256}; \
-             what to do: {TO_DO_DIGEST}"
+             no digest; digest in the record: none; what to do: {TO_DO_IMPORT}"
         )],
     );
 }
@@ -362,10 +358,9 @@ fn one_digest_does_not_cover_several_raw_evidence_files() {
     assert_withheld(
         &entry(workspace.path()),
         &[format!(
-            "record watch: raw evidence file {second} cannot be compared, because one digest \
-             cannot cover several files and the record names 2; digest in the record: sha256 \
-             {RAW_SHA256}; digest of the file: sha256 {CHANGED_SHA256}; what to do: write one \
-             record for each file"
+            "record watch: raw evidence file {second} does not have the digest in the record, \
+             and one digest cannot cover several files: the record names 2; digest in the record: \
+             sha256 {RAW_SHA256}; what to do: {TO_DO_IMPORT}"
         )],
     );
 }
@@ -485,6 +480,42 @@ fn several_files_with_the_digest_keep_the_claim() {
              {CHANGED_SHA256}; what to do: {TO_DO_CHANGED}"
         )],
     );
+}
+
+/// A user who records the digest of a kept file turns a changed file into
+/// confirmed evidence. Where nothing shows which bytes were recorded, the gap
+/// neither prints that digest nor advises to record it.
+#[trace("FR-060-AC-17")]
+#[test]
+fn no_gap_helps_to_confirm_a_kept_file() {
+    // Version 2 without a source: the file was changed and nothing can show it.
+    let mut unstated = monitoring("watch", "available", &[PATH], RAW_SHA256);
+    unstated.as_object_mut().unwrap().remove("source");
+    let without_digest = store_with(&unstated);
+    write(without_digest.path(), PATH, CHANGED);
+
+    // An exact copy kept the claim. Then the copy was changed.
+    let copy = "raw_evidence/copy.json";
+    let several = store_with(&monitoring("watch", "available", &[PATH, copy], RAW_SHA256));
+    write(several.path(), copy, CHANGED);
+
+    for (workspace, changed) in [(&without_digest, PATH), (&several, copy)] {
+        let entry = entry(workspace.path());
+        assert_eq!(entry.claims, Vec::<String>::new());
+        let [_, _, gap] = entry.gaps.as_slice() else {
+            panic!("one gap for the changed file: {:?}", entry.gaps);
+        };
+        assert!(
+            gap.contains(&format!("raw evidence file {changed} ")),
+            "{gap}"
+        );
+        assert!(
+            gap.ends_with(&format!("; what to do: {TO_DO_IMPORT}")),
+            "{gap}"
+        );
+        let shown = render_operational_report(&[entry]);
+        assert!(!shown.contains(CHANGED_SHA256), "{shown}");
+    }
 }
 
 #[trace("FR-060-AC-15")]
