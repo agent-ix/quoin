@@ -44,7 +44,9 @@ In JUnit XML the mark is a `<property>` child of `<testcase>`:
 | Property name | `trace`. The JUnit adapter also reads `traceIds` and `trace_ids`; an emitter writes `trace`. |
 | Value | One or more ids separated by commas or whitespace. |
 | Repetition | Several `<property>` elements on one case accumulate. |
-| Outcome | The runner's own result for the case, read from its final child element: `<error>` is `error`, `<failure>` is `fail`, `<skipped>` is `skip`, none is `pass`; the most severe wins. A `<flakyFailure>` or `<rerunFailure>` child records an earlier retry attempt and does not change the outcome, so a test that passed on retry is `pass` and one that failed its last attempt is `fail`. |
+| Outcome | The runner's own result for the case, read from the XML structure: `<error>` is `error`, `<failure>` is `fail`, `<skipped>` or a mark that the case did not run is `skip`, none is `pass`; the most severe wins. A `<flakyFailure>` or `<rerunFailure>` child records an earlier retry attempt and does not change the outcome, so a test that passed on retry is `pass` and one that failed its last attempt is `fail`. [FR-033](./FR-033-evidence-format-adapters.md) holds the full mapping. |
+| Where | A `<property>` child of `<testcase>`, or of its `<properties>`. Its value is the `value` attribute or, without one, its text, CDATA and references included. |
+| Whole report | A report that cannot be read completely is refused and nothing of it is stored (FR-033-AC-19). |
 | Normalized JSON | A runtime no adapter reads writes `{"entries":[{"symbol","path","outcome","traceIds"}]}`. `path` is the same repo-relative path the JUnit `file` attribute carries, and the `RunEntry` type gains an optional `path` field to hold it. |
 
 ### The symbol must equal the extractor's

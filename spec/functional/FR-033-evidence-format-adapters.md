@@ -80,6 +80,50 @@ entries name **production** functions (`src/path.rs::function`), so they record 
 bind to no obligation until a requirement→production-code relation exists
 (`agent-ix/quire-rs#171`). That is the honest state, not a convenient one.
 
+### A JUnit report is read as XML, all or nothing
+
+The JUnit adapter parses the report with an XML parser. Element names and the structure of the
+document decide what a case is and what its outcome is, never text: `<failure>` inside a CDATA
+block, a comment, `system-out` or a title is text. An element is known by its local name, whatever
+its namespace prefix. Every `<testcase>` element is a case, at any depth of suites.
+
+A report that cannot be read completely is refused and none of it is stored. The refusal names the
+results file, the line, the column and the reason. A report is refused when:
+
+- it is not well-formed XML: an element that is not closed or does not match its end tag, text or a
+  second element outside the root, a repeated attribute, a `<` in an attribute value, a reference to
+  an entity that XML does not predefine, or a character XML does not allow. A raw control character,
+  such as a terminal colour code, is named with its position, and the message says how to stop
+  Node's reporter from writing colour codes;
+- it is not UTF-8, or it declares another encoding and holds more than ASCII;
+- it has a DOCTYPE with an internal subset, which is where entities are defined. No DTD and no
+  external entity is read;
+- it is larger than 64 MiB or nests elements more than 64 deep.
+
+Outcome of a case, the first line that applies:
+
+| The report says | Outcome |
+| --- | --- |
+| An `<error>` element inside the case, or a `status` of `error` | `error` |
+| A `<failure>` element inside the case, or a `status` of `fail`, `failed` or `failure` | `fail` |
+| A `<skipped>` element inside the case, a `status` of `notrun`, `skipped`, `disabled`, `ignored` or `suppressed`, or a `result` of `skipped` or `suppressed` | `skip` |
+| None of these | `pass` |
+
+`<flakyFailure>`, `<flakyError>`, `<rerunFailure>` and `<rerunError>` record earlier or repeated
+attempts and do not change the outcome. An `<error>`, `<failure>` or `<skipped>` element outside
+every case, and a failed or errored case with neither `classname` nor `name`, are refused: the
+report states a result that no entry would carry.
+
+A `<testsuite>` or `<testsuites>` element may declare `tests`, `failures`, `errors` and `skipped`.
+Writers count differently: some count only the direct children of a suite, a nested suite counting
+as one, and some count every case below it. The report is therefore refused only when a declared
+count is higher than what the cases below the element show, which is when a case or a failure may
+be missing: `tests` above the cases and empty suites, `failures` and `errors` together above the
+failure and error marks, `skipped` above the cases marked skipped, or a count that is not a number.
+A declared count that is lower than the cases listed directly in a suite (for `<testsuites>`, below
+it) cannot hide a case. The run is recorded and a warning names the element on stderr; the exit
+status does not change.
+
 ### A pytest case maps to the Python extractor's symbol
 
 The Python extractor names a test `Class.method` under a class and the bare function
@@ -144,6 +188,10 @@ record every run as bound to nothing.
 | FR-033-AC-15 | Interim, removed when the PLAT-333 Rust emitter lands (ADR-100): a cargo-nextest JUnit report annotated by `quoin-suite-trace` carries, on each tagged test case, a `trace` property naming that test's acceptance criteria, so `quoin evidence record --adapter junit` binds the run to them. | Test |
 | FR-033-AC-16 | A case recorded with a `--tool` containing `pytest` (case-insensitive, for example `pytest 8.3.2`) is stored under the symbol the Python extractor emits. `classname="tests.test_bolus" name="test_basic"` is `test_basic`; `classname="tests.test_bolus.TestDose" name="test_a[1]"` is `TestDose.test_a`; `classname="tests.TestA.Inner" name="test_b"` is `TestA.Inner.test_b`; `classname="test_basic" name="test_basic"` is `test_basic`, not `test_basic.test_basic`; an empty `classname` gives the name alone. The same case recorded under another tool is stored by the `::` rule. | Test |
 | FR-033-AC-17 | A pytest case that carries no `trace` property is recorded with its outcome and no `traceIds`. The run it belongs to is an error under FR-030-AC-33 when no case carries one, and a case whose id no obligation states is listed as unmatched under FR-030-AC-32. | Test |
+| FR-033-AC-18 | A JUnit report is parsed as XML. A `>` in an attribute value, single quotes, character and entity references, CDATA, comments, `system-out` text, nested suites, self-closing cases, namespace prefixes, a byte order mark and CRLF line ends are read by the rules of XML: the stored entries are the cases of the report, each with its own name and outcome. | Test |
+| FR-033-AC-19 | A report that cannot be read completely (not well-formed, cut off, unreadable encoding, DOCTYPE with an internal subset, over the size or depth limit) is refused with the results file, line, column and reason, and nothing of it is stored. | Test |
+| FR-033-AC-20 | A case's outcome follows the table of this requirement, including a case that the report marks as not run by `status` or `result`; a failure that no entry would carry is refused. | Test |
+| FR-033-AC-21 | A declared suite count higher than the cases show is refused; a lower one is recorded with a warning on stderr and an unchanged exit status. | Test |
 
 ## Constraints
 

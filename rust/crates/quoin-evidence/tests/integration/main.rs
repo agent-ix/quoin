@@ -17,6 +17,7 @@ mod tc_contract_conformance_fixtures;
 mod tc_differential_report_v2;
 mod tc_fr030_store_gap_criteria;
 mod tc_fr030_symbol_path_join;
+mod tc_fr033_junit_xml;
 mod tc_fr034_scan_store;
 mod tc_fr116_acts;
 mod tc_fr120_junit_path_retry;
