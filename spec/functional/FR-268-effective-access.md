@@ -163,14 +163,21 @@ the key, when a record of a type that the query reads:
 
 - has a key that its type does not declare, such as `conditions` for `condition`
 - has an entry in `relationships` with another key than `type` and `target`, such
-  as `typ`, or without a usable `type` or `target`. An entry with a target alone
-  is a plain reference
+  as `typ`, or without a usable `target`
+- has an entry with a target and no `type`. This form is a plain reference only
+  where the `allowed_links` of the type have `references` and allow the target
+  there. A role may refer to a role. A group with a plain entry for a principal is
+  faulty, and so is a role with one for a permission
 - has a relation that its own type does not declare, such as a role with
-  `confers_permission`, the relation of a grant. A relation that no path
-  query follows is a fault only if no loaded module declares it
+  `confers_permission`, the relation of a grant. For a type without
+  `allowed_links`, a relation that no path query follows is a fault only if no
+  loaded module declares it
+- has a relation that no path query follows, such as `references`, to a record that
+  the `allowed_links` of the type do not allow there
 - lacks a key that its type requires, such as the tenant of a grant
 - lacks a relation that its type requires and that the query follows, such as
-  the recipient of a grant
+  the recipient of a grant. This includes a relation that the type asks for in one
+  of two alternatives, such as the asset of a permission that has only a `resource`
 
 A wrong value of a known key is no fault here: the rules above judge it. The
 record in question is still evaluated, and an explicit deny in it still applies.
@@ -189,8 +196,19 @@ then known, and no query uses it.
   declarations that are readable
 - the query looks for records that declare a relation, and the fault can be the
   reason why this one was not found: an entry or a relation that cannot be read,
-  a required relation that is missing, or an undeclared key that holds a list of
-  relations
+  a required relation that is missing, or an undeclared key that is not shown to be
+  harmless
+
+An undeclared key is harmless only if all of this holds:
+
+- its name is no relation of a loaded module
+- its value has at no depth an `ix://` reference, the id of a loaded record, or a
+  key or text that is `target` or a relation of a loaded module
+
+So `conditions: none` on a record that the query does not reach is no gap. The key
+`has_member: ['ix://example/identity/VENDOR']` on a group is one, and so are
+`has_members: [VENDOR]` and `links: {has_member: [VENDOR]}`: the query cannot see
+that the group has this member.
 
 A record whose relations are all readable, and that no grant, assignment or
 delegation leads to, does not count. In a query from a principal, a faulty role
@@ -198,13 +216,26 @@ or permission counts only when the principal reaches it, because the query finds
 it by its id. In a query from an asset, a role whose `grants` entry is misspelled
 always counts, because it can lead to a permission on that asset.
 
+*A record without a known type.* No type says what such a record needs. When a
+query looks for records by a relation, the answer is incomplete if the record has
+that relation in readable form, as a `type_mismatch` gap. It is also incomplete if
+the record names a relation of a path as a key of its own or in a body table, or
+has an entry that cannot be read and that names no target or a record to which a
+path relation can lead. When two records share an id, each fault that can hide a
+relation of one of them counts in the same way.
+
+*What is taken as written.* A relation that can be read is not questioned. A grant
+to another principal than the author meant, and a target with a misspelled id, are
+gaps only where the query comes to them.
+
 *Relations in a body table.* A grant, an assignment and a delegation can state
 their relations in a `## Relationships` table in the body instead. That form is
 valid, but the path declarations of these types cover the frontmatter only, so
 this query does not read the table. The record is then a source that was read in
 part: a `partial_source` gap names the file and says that its relations stand in
-a body table. What the frontmatter lacks because of it is no fault. To have the
-record evaluated, state the relations in the frontmatter.
+a body table. A table under that heading without a `Verb` column counts as well.
+What the frontmatter lacks because of it is no fault. To have the record
+evaluated, state the relations in the frontmatter.
 
 **A repository that the request does not name.** When a declaration that can
 take part in the answer names a target in a repository that is not among the
@@ -278,11 +309,12 @@ producer-supplied evidence carried by a witness.
 | FR-268-AC-11 | A reference to an unnamed repository leaves the answer complete when the query does not follow it, when its declaration is out of tenant, out of date, revoked, on a false condition or scoped to other assets, when the asset is in scope without it, or when it leads to no asset. | Test |
 | FR-268-AC-12 | A record file cut off at any point before the end of its frontmatter, an empty one, and one that is unreadable or has no `id` give `absence` unknown and a `partial_source` gap that names the file. A grant that another record allows is then unknown and not allowed. A README without frontmatter changes nothing. | Test |
 | FR-268-AC-13 | A folder that cannot be listed, a link to a folder outside the snapshot root, and a Markdown record behind such a link or with another extension than `.md` are `partial_source` gaps that name the path. A link inside the root is none, and neither is prose in a file with another extension or behind a link. | Test |
-| FR-268-AC-14 | A key that the type does not declare, a misspelled key in an entry of `relationships`, a relation of another type, and a missing required key or relation give `absence` unknown and an `invalid_declaration` gap that names the file and the key or relation. This holds for a grant, a group, a role assignment, a role, a permission and a delegation. An `allow` of another record is then unknown. A key that a loaded module declares, a plain reference, a group without the owner that its type requires, and a fault of an expired grant give no gap. | Test |
+| FR-268-AC-14 | A key that the type does not declare, a misspelled key in an entry of `relationships`, a relation of another type, and a missing required key or relation give `absence` unknown and an `invalid_declaration` gap that names the file and the key or relation. This holds for a grant, a group, a role assignment, a role, a permission and a delegation. An `allow` of another record is then unknown. An entry without `type` is such a gap on a grant, on a group, on a role for a permission and on a permission for an asset. A key that a loaded module declares, a plain reference of a role to a role, a group without the owner that its type requires, and a fault of an expired grant give no gap. | Test |
 | FR-268-AC-15 | An allowed grant without approval participants yields `no_approver`, and one whose approver is a direct or nested member of the recipient group yields `approved_by_beneficiary` with the approver. The decision stays `allow`. An expired grant and one approved by somebody else yield none. | Test |
 | FR-268-AC-16 | A grant whose relations stand in a body table gives `absence` unknown and a `partial_source` gap that names the file and the table, and no `invalid_declaration` gap for the relations that its frontmatter lacks. | Test |
-| FR-268-AC-17 | An undeclared key of a role, a permission or a grant that the query does not reach gives no gap, and the same key gives one when the query reaches the record. A misspelled relation entry of such a role gives no gap in a query from a principal, and one in a query from an asset. | Test |
+| FR-268-AC-17 | An undeclared key of a role, a permission or a grant that the query does not reach gives no gap, and the same key gives one when the query reaches the record. A misspelled relation entry of such a role gives no gap in a query from a principal, and one in a query from an asset. So does a permission that names no asset. A group that has its member only in a key of its own, such as `has_member`, `has_members` or `links`, gives a gap in a query from that member. A role that has its permission in the key `grants` gives one in a query from the asset. | Test |
 | FR-268-AC-18 | In the published wind farm example, the open window gives the vendor one allowed action and a complete answer. Leaving out the facility repository, cutting the grant, misspelling a key or a relation of it or of the group, removing its recipient or its permission, and renaming its file to `.markdown` each give an incomplete answer without an allowed action. | Test |
+| FR-268-AC-19 | A group whose type no loaded module declares gives `absence` unknown in a query from its member, also when its member entry is misspelled. Two groups that share an id and have a misspelled member entry each give an `invalid_declaration` gap that names the file. A record of an unknown type whose relation leads to no loaded record gives none. | Test |
 
 ## Dependencies
 

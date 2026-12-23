@@ -82,8 +82,9 @@ traversed FR-103 relation and the source location of each reported record.
   that was not loaded, and a declaration that names a record in a repository
   outside the request, are gaps in `path_gaps`. So is a record that departs from
   its type, where that rule counts it. The rule also covers the
-  `scopes_field_lineage` relation of a connection. It does not cover `protects`:
-  a control that a trace cannot find is missing from the listed controls and
+  `scopes_field_lineage` relation of a connection. A record of another type that
+  has this relation to a traced field is a `type_mismatch` gap.
+  The rule does not cover `protects`: a control that a trace cannot find is missing from the listed controls and
   changes no verdict. A destination is then never absent. A mapping that declares no source
   or no target can belong to any branch, so it is an incomplete mapping in every
   trace. A proposed or rejected reclassification changes no class, so its
@@ -124,7 +125,7 @@ unavailable or incomplete snapshots SHALL produce a partial report.
 | FR-269-AC-7 | A field mapping that is cut off inside its frontmatter makes the report partial with a gap that names the file, and the bound destination it led to is unknown and not absent. | Test |
 | FR-269-AC-8 | A connection, sink or classification in a repository that the request does not name is a `missing_member` gap, and an unreached bound destination is unknown. A rejected reclassification that names such a repository is no gap. | Test |
 | FR-269-AC-9 | A mapping without a source, which no search from a source field finds, is an `incomplete_mapping` gap that names it, and an unreached bound destination is unknown. | Test |
-| FR-269-AC-10 | A misspelled key or relation on a field, a field mapping, a connection, a part, a sink or a reclassification that the trace reads is an `invalid_declaration` gap that names it, and an unreached bound destination is unknown. So is a connection whose `scopes_field_lineage` relation is misspelled. An undeclared key on a mapping that the trace does not reach is no gap. | Test |
+| FR-269-AC-10 | A misspelled key or relation on a field, a field mapping, a connection, a part, a sink or a reclassification that the trace reads is an `invalid_declaration` gap that names it, and an unreached bound destination is unknown. So is a connection whose `scopes_field_lineage` relation is misspelled. A record of another type with this relation to a traced field is a `type_mismatch` gap. An undeclared key on a mapping that the trace does not reach is no gap. | Test |
 | FR-269-AC-11 | In the published wind farm example, the open window declares the historian and the supplier analytics, and the report is complete. With the supplier mapping cut off inside its frontmatter, or with a misspelled relation in it, the report is partial and the supplier analytics are unknown. | Test |
 
 ## Dependencies
