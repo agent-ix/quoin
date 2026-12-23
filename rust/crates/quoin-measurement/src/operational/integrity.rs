@@ -137,7 +137,7 @@ fn file_problem<S: MeasurementSource + ?Sized>(
         format!(
             "cannot be checked ({reason}); digest in the record: {in_record}; digest of the \
              file: none; what to do: make the recorded file readable under spec/evidence, or \
-             import the evidence again"
+             import the evidence again from its source system"
         )
     };
     let reader = match open(source, path) {
@@ -170,7 +170,7 @@ fn file_problem<S: MeasurementSource + ?Sized>(
         format!(
             "does not have the digest in the record; digest in the record: {in_record}; digest \
              of the file: {} {actual}; what to do: restore the recorded file, or import the \
-             evidence again",
+             evidence again from its source system",
             digest.algorithm
         )
     })
