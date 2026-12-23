@@ -127,6 +127,8 @@ it adds a gap to each row it affects.
   include its report unchanged.
 - An export that FR-270 refuses, because of its tenant or its source, is refused
   here with the same error, also when the set has no `never_permits` question.
+- When a loss of access in one of these reports is unproven because the request has no
+  `previous.approved_members`, the command SHALL write the FR-270 diagnostic to stderr.
 - The holders of a role are the subjects of its approved role assignments that
   FR-268 does not exclude by date. A group is replaced by its members in the
   selected directory exports, nested groups included. An assignment counts for
@@ -194,6 +196,7 @@ The schema is closed. An invalid request returns an error and no report.
 | FR-279-AC-9 | A partial or stale directory and an assignment without a valid interval each give `role_holders_incomplete`, also when no holder is found. A holder without a listed decision has the `absence` value, which is `unknown` for an incomplete search. An expired assignment gives no holder. A person in a nested group holds the role. A nested group of another tenant gives no holder, one without a tenant gives `role_holders_incomplete`, and so does a member without rows that is neither an approved principal nor an account. | Test |
 | FR-279-AC-10 | Every report validates against the published schema and has all limits. An unknown request field, an input outside the request directory, an export that is not of one of the `sources` and an unknown policy record are refused without a report. | Test |
 | FR-279-AC-11 | An export of another tenant, and an export that is not of one of the `sources`, are refused with the FR-270 error, also when the question set has no question. | Test |
+| FR-279-AC-12 | The direct grant of a person ends, and another grant is active through a group that is of another tenant in the current approved members. Without `previous.approved_members`, the change in the FR-270 report is `removal_unproven`, and stderr names the access and says to give these members. | Test |
 
 ## Dependencies
 

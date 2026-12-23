@@ -115,6 +115,13 @@ eligible observation is unavailable.
   another tenant at both points. If an approved group moves to another tenant
   between the points, the approved record changed and not the configured access,
   so an active grant through that group leaves the loss unproven.
+- When a comparison has no approved members for the earlier point, the current ones
+  serve that point too. They do not show where a group was then, so Quoin SHALL
+  close no path because of the tenant of a group. For each loss of access and each
+  approved withdrawal that is unproven for this reason, the command SHALL write a
+  diagnostic to stderr. It names the access and says to give
+  `previous.approved_members`. The report on stdout does not change its format. The
+  path in it has the reason `tenant_mismatch` at the current point.
 
 ## Outputs
 
@@ -157,6 +164,7 @@ closure. Coverage and binding evidence apply to the requested tenant and scope.
 | FR-270-AC-10 | An approved group moves to another tenant between the points, and its grant is still active in the exports. The lost allowance is `removal_unproven`, and the approved withdrawal is `withdrawal_unproven`. The same holds if the grant to the group is new at the current point, if the group had no approved record before, and if another group on the path has no usable tenant. If the group is of the other tenant at both points, a revoked direct grant is `removed`. | Test |
 | FR-270-AC-11 | A correction of the current export still allows an access and is captured after the knowledge cutoff. The finding `export_not_used` names the correction, its source and `captured_after_known_at`, and the access change stays `removed`. An export that is effective after the current point is named with `effective_after_as_of`. With a cutoff at the capture time of the correction, the report uses it, gives `missing_removal` and does not name it. | Test |
 | FR-270-AC-12 | An allowance of the previous point ends, and the exports are fresh and complete. The loss is `removed` if an active denial applies beside a grant that still allows the access, also if the group of that grant moved to another tenant. It is `removed` if every grant expires at the current point, or if the only grant that is not revoked starts later. If the denial is revoked and the group of an active grant moved to another tenant, the loss is `removal_unproven` and the approved withdrawal is `withdrawal_unproven`. | Test |
+| FR-270-AC-13 | One grant of an access ends between the points, and another is active through a group that is of another tenant in the current approved members. Without `previous.approved_members`, the loss is `removal_unproven`, the approved withdrawal is `withdrawal_unproven`, the exit code is 0, and stderr names the access and `previous.approved_members`. With earlier members in which the group is of the evaluated tenant, both stay unproven without this diagnostic. With earlier members in which it is of the other tenant, the loss is `removed`. If every grant of the access is revoked, the loss is `removed` without `previous.approved_members` too. | Test |
 
 ## Dependencies
 
