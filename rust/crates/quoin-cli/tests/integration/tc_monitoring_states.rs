@@ -94,7 +94,11 @@ struct Store {
 
 impl Store {
     fn new() -> Self {
-        let store = Self { site: Site::new() };
+        Self::over(Site::new())
+    }
+
+    fn over(site: Site) -> Self {
+        let store = Self { site };
         let site = &store.site;
         let repo = site.repo.path().to_str().unwrap();
         write_script(
@@ -1272,4 +1276,357 @@ fn tc_1555_146_an_inspection_for_mocks_has_no_test_of_a_session_to_read() {
     assert!(output.status.success(), "{error}");
     store.inspect(TESTS, 4);
     assert_eq!(judged(), (vec![json!([TESTS])], json!([])), "a C test");
+}
+
+/// What a session over readings says, in the summary, the audit and the matrix.
+mod readings_sessions {
+    use std::fs;
+
+    use agent_ix_monitoring_contracts::{READING_EXAMPLES, READING_RULE};
+    use ix_trace_rs::trace;
+    use serde_json::{Value, json};
+
+    use super::{HEALTHY, OPEN, SIGNED, Store};
+    use crate::monitoring_support::{
+        HOLDS, READINGS, Sent, Session, Site, WARD, files, readings, steps,
+    };
+    use crate::tc_monitor_command::assert_refused;
+
+    use Sent::{Close, Fault, Lost, Reading};
+
+    const WARM: Sent = Reading(9, true);
+    const VIOLATION: &str = "say violation 10 0";
+    const NO_PASS: (&str, &str) = ("vacuous-evidence", "suspect");
+
+    fn over_readings() -> Store {
+        Store::over(Site::for_readings())
+    }
+
+    /// Record a session with the command and inspect it for mocks.
+    fn record(store: &Store, stream: &str, verdicts: &[&str]) -> Session {
+        store.site.tell(verdicts);
+        let session = store.site.session(stream, &READINGS);
+        let (run, _) = session
+            .files
+            .as_ref()
+            .unwrap_or_else(|| panic!("{}{}", session.stdout, session.stderr));
+        let timestamp = super::json(run)["timestamp"].as_str().unwrap().to_owned();
+        let inspected = store.site.quoin(&[
+            "evidence",
+            "inspect-mocks",
+            "--suite",
+            WARD,
+            "--timestamp",
+            &timestamp,
+        ]);
+        assert!(inspected.status.success());
+        session
+    }
+
+    /// Stream, verdicts, outcome, reasons, exit code, then the audit and the matrix
+    /// without and with an earlier session that held.
+    type Row = (
+        &'static [Sent],
+        &'static [&'static str],
+        &'static str,
+        &'static [&'static str],
+        [(&'static str, &'static str); 2],
+    );
+
+    const STALE: (&str, &str) = OPEN;
+    const NONE: (&str, &str) = ("undischarged", "no run evidence");
+    const SUSPECT: (&str, &str) = NO_PASS;
+
+    #[trace("FR-292-AC-3")]
+    #[test]
+    fn tc_2815_003_what_a_person_sees() {
+        let cut: &[&str] = &["stream_cut"];
+        let mismatch: &[&str] = &["window_mismatch"];
+        let rows: &[Row] = &[
+            (&[WARM, Close], &[HOLDS], "pass", &[], [HEALTHY, HEALTHY]),
+            (
+                &[Reading(9, false), Close],
+                &[VIOLATION],
+                "violation",
+                &["rule_violated"],
+                [NONE, STALE],
+            ),
+            (
+                &[WARM, Lost(&WARM), Close, WARM, Close],
+                &[HOLDS],
+                "incomplete",
+                &["sequence_gap"],
+                [NONE, SUSPECT],
+            ),
+            (
+                &[WARM, Close, Lost(&WARM), Lost(&Close), WARM, Close],
+                &[HOLDS, HOLDS],
+                "incomplete",
+                &["sequence_gap", "window_mismatch"],
+                [NONE, SUSPECT],
+            ),
+            (
+                &[WARM, Close, Fault("late"), WARM, Close],
+                &[HOLDS, HOLDS],
+                "incomplete",
+                mismatch,
+                [NONE, SUSPECT],
+            ),
+            (
+                &[WARM, Close, Fault("cancelled")],
+                &[HOLDS],
+                "incomplete",
+                cut,
+                [NONE, SUSPECT],
+            ),
+            (
+                &[Close, Fault("killed")],
+                &[HOLDS],
+                "incomplete",
+                cut,
+                [NONE, SUSPECT],
+            ),
+            (
+                &[Fault("killed")],
+                &[],
+                "incomplete",
+                &["no_window", "stream_cut"],
+                [NONE, SUSPECT],
+            ),
+            (
+                &[Close, Close],
+                &[HOLDS, HOLDS],
+                "nothing_observed",
+                &["no_subject_event"],
+                [NONE, SUSPECT],
+            ),
+            (
+                &[Reading(4, false), Close],
+                &[HOLDS],
+                "pass",
+                &[],
+                [NONE, SUSPECT],
+            ),
+        ];
+        for (index, (sent, verdicts, outcome, reasons, judged)) in rows.iter().enumerate() {
+            for (earlier, judged) in [false, true].into_iter().zip(judged) {
+                let case = format!("row {index}, earlier {earlier}");
+                let store = over_readings();
+                let first = if earlier {
+                    record(&store, &readings(1, &[WARM, Close]), &[HOLDS])
+                        .assert_found("pass", &[]);
+                    store.assert_judged(&case, HEALTHY);
+                    3
+                } else {
+                    1
+                };
+                let session = record(&store, &readings(first, sent), verdicts);
+                assert_eq!(session.found().0, *outcome, "{case}");
+                assert_eq!(session.found().1, *reasons, "{case}");
+                // Nothing to check is exit 1 as well.
+                let is_support = *judged == HEALTHY;
+                assert_eq!(session.status, Some(i32::from(!is_support)), "{case}");
+                store.assert_judged(&case, *judged);
+            }
+        }
+    }
+
+    #[trace("FR-292-AC-8")]
+    #[test]
+    fn tc_2815_008_the_words_of_a_session_over_readings() {
+        let cases: &[(&[Sent], &[&str], &str)] = &[
+            (
+                &[WARM, Close],
+                &[HOLDS],
+                "held in every window of this session",
+            ),
+            (
+                &[Reading(4, false), Close],
+                &[HOLDS],
+                "complete, but the rule had nothing to check: 0 of 1 readings meet the condition that it watches",
+            ),
+            (
+                &[Close],
+                &[HOLDS],
+                "nothing observed that the rule is about",
+            ),
+            (
+                &[WARM, Close, Fault("cancelled")],
+                &[HOLDS],
+                "incomplete: stream_cut; the source states: cancelled",
+            ),
+            (
+                &[Reading(9, false), Close, Fault("limit"), Fault("no_end")],
+                &[VIOLATION],
+                "violation, open; reasons: rule_violated, stream_cut; the source states: limit, no_end",
+            ),
+        ];
+        for (sent, verdicts, words) in cases {
+            let store = over_readings();
+            let session = record(&store, &readings(1, sent), verdicts);
+            let line = format!("  outcome: {words}\n");
+            assert!(session.stdout.contains(&line), "{}", session.stdout);
+            let stated = session.document()["subjects"]["expected"].clone();
+            for line in [
+                format!("  readings received: {stated} of {stated} stated\n"),
+                "  readings that the rule had to check: ".to_owned(),
+            ] {
+                assert!(session.stdout.contains(&line), "{}", session.stdout);
+            }
+            let text = store.text();
+            assert!(text.contains(&format!("{words}, ")), "{words}: {text}");
+            let audit = store.audit();
+            let item = &audit["monitoringSessions"][0];
+            assert_eq!(item["events"]["record"], "reading", "{item}");
+            let faults = &session.document()["faults"];
+            if faults == &json!([]) {
+                assert_eq!(item["events"].get("faults"), None, "{item}");
+            } else {
+                assert_eq!(item["events"]["faults"], *faults, "{item}");
+            }
+            if words.starts_with("incomplete") || words.starts_with("violation") {
+                let finding = store.finding();
+                assert!(finding.contains(words), "{words}: {finding}");
+            }
+        }
+    }
+
+    #[trace("FR-292-AC-10")]
+    #[test]
+    fn tc_2815_010_a_session_follows_stands_behind_a_hole_and_is_closed() {
+        let store = over_readings();
+        record(&store, &readings(1, &[WARM, Close]), &[HOLDS]);
+        record(&store, &readings(3, &[WARM, Close]), &[HOLDS]);
+        store.assert_judged("follows", HEALTHY);
+        record(&store, &readings(9, &[WARM, Close]), &[HOLDS]);
+        store.assert_judged("behind a hole", NO_PASS);
+
+        let store = over_readings();
+        let violated = record(
+            &store,
+            &readings(1, &[Reading(9, false), Close]),
+            &[VIOLATION],
+        );
+        let (run, document) = violated.files.clone().unwrap();
+        record(&store, &readings(3, &[WARM, Close]), &[HOLDS]);
+        store.assert_judged("open", OPEN);
+        store.attest(&[run, document], SIGNED);
+        store.assert_judged("closed", HEALTHY);
+        assert!(
+            store
+                .text()
+                .contains("violation, closed by owner@example.invalid on ")
+        );
+        assert!(store.text().contains("; reasons: rule_violated, "));
+    }
+
+    #[trace("FR-292-AC-9")]
+    #[test]
+    fn tc_2815_009_a_rule_without_a_line_about_readings_is_refused_first() {
+        let line = "// watches AlarmWhenWarm: readings with temperature_c at least 8";
+        assert!(READING_RULE.contains(line));
+        for (other, words) in [
+            ("", "no `watches` line says"),
+            (
+                "// watches AlarmWhenWarm: any category",
+                "is about categories",
+            ),
+            (
+                "// watches AlarmWhenWarm: readings with temperature_c atleast 8",
+                "is no watches line",
+            ),
+        ] {
+            let site = Site::for_readings();
+            fs::write(site.tool("rule.fsl"), READING_RULE.replace(line, other)).unwrap();
+            let input = site.home.path().join("events.jsonl");
+            fs::write(&input, readings(1, &[WARM, Close])).unwrap();
+            let mut extra = READINGS.to_vec();
+            extra.push(("--input", input.to_str().unwrap()));
+            let error = assert_refused(&site, &extra, words);
+            for form in [
+                "// watches AlarmWhenWarm: any reading",
+                "// watches AlarmWhenWarm: readings with ",
+            ] {
+                let form = form.replace("AlarmWhenWarm", "");
+                assert!(
+                    error.contains(form.split_once(": ").unwrap().1),
+                    "{form}: {error}"
+                );
+            }
+        }
+        // A rule about readings is none for accesses.
+        let site = Site::for_readings();
+        let input = site.home.path().join("events.jsonl");
+        fs::write(&input, readings(1, &[WARM, Close])).unwrap();
+        let extra = [("--input", input.to_str().unwrap())];
+        assert_refused(&site, &extra, "is about readings");
+    }
+
+    #[trace("FR-292-AC-1")]
+    #[test]
+    fn tc_2815_011_every_example_is_the_same_from_a_file_and_from_stdin() {
+        let asked = [
+            ("--from", "2026-03-02T08:00:00+01:00"),
+            ("--to", "2026-03-02T10:00:00+01:00"),
+        ];
+        for example in READING_EXAMPLES {
+            let mut extra = READINGS.to_vec();
+            let file = Site::for_readings();
+            file.tell(&steps(example));
+            let plain = file.session(example.stream, &extra);
+            assert_eq!(
+                plain.found().0,
+                example.expected.outcome,
+                "{}",
+                example.name
+            );
+            assert_eq!(
+                plain.document()["faults"],
+                json!(example.expected.faults),
+                "{}",
+                example.name
+            );
+
+            extra.extend(asked);
+            let file = Site::for_readings();
+            file.tell(&steps(example));
+            let from_file = file.session(example.stream, &extra);
+            let site = Site::for_readings();
+            site.tell(&steps(example));
+            let mut live = site.live(&extra);
+            live.send(example.stream);
+            let from_stdin = live.close(&site);
+            let comparable = |session: &Session| -> Value { session.document() };
+            assert_eq!(
+                comparable(&from_file),
+                comparable(&from_stdin),
+                "{}",
+                example.name
+            );
+        }
+    }
+
+    #[trace("FR-292-AC-12")]
+    #[test]
+    fn tc_2815_012_no_name_or_value_of_a_reading_leaves_the_session() {
+        let store = over_readings();
+        let stream = readings(1, &[WARM, Close]).replacen(
+            r#""alarm":"#,
+            r#""zz_marked_name":{"integer":"987654321"},"alarm":"#,
+            1,
+        );
+        let session = record(&store, &stream, &[HOLDS]);
+        session.assert_found("pass", &[]);
+        let mut shown = vec![session.stdout, session.stderr, store.text()];
+        shown.push(store.audit().to_string());
+        shown.extend(
+            files(&store.site.evidence())
+                .iter()
+                .map(|file| String::from_utf8_lossy(&fs::read(file).unwrap()).into_owned()),
+        );
+        for text in shown {
+            assert!(!text.contains("zz_marked_name"), "{text}");
+            assert!(!text.contains("987654321"), "{text}");
+        }
+    }
 }

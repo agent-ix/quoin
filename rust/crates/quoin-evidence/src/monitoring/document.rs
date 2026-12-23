@@ -16,7 +16,7 @@ use super::contracts::Contracts;
 use super::moment::{Moment, Period};
 use super::session::Findings;
 use super::subject::EventSchema;
-use super::taken::{Followed, Lines, Span, Track, Watched};
+use super::taken::{Cause, Followed, Lines, Span, Track, Watched};
 use super::{LISTED, Reason, SessionOutcome};
 use crate::error::EvidenceError;
 use crate::store::codec::canonical_bytes_of;
@@ -29,9 +29,6 @@ enum Version {
     #[serde(rename = "monitoring-session-result/v2")]
     V2,
 }
-
-/// The `record` of a session over readings.
-const READINGS: &str = "numbered-reading-event/v1";
 
 /// What a source says it sent, and what arrived.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -169,7 +166,7 @@ struct Written {
     violations: Violations,
     /// The causes that only a source of readings states.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    faults: Option<Vec<String>>,
+    faults: Option<BTreeSet<Cause>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     lines: Option<Lines>,
     rule: Rule,
@@ -211,7 +208,7 @@ impl From<SessionResult> for Written {
             written.schema = Version::V2;
             written.criterion = Some(track.criterion);
             written.replaces_rule = Some(track.replaces_rule);
-            written.faults = Some(Vec::new());
+            written.faults = Some(track.followed.faults);
             written.record = Some(track.followed.record);
             written.span = track.followed.span;
             written.watched = Some(track.followed.watched);
@@ -249,7 +246,7 @@ impl TryFrom<Written> for SessionResult {
                     Some(ended),
                 ),
                 span,
-            ) if faults.is_empty() => Some(Track {
+            ) => Some(Track {
                 criterion,
                 replaces_rule,
                 followed: Followed {
@@ -257,6 +254,7 @@ impl TryFrom<Written> for SessionResult {
                     span,
                     watched,
                     lines,
+                    faults,
                     ended,
                 },
             }),
@@ -356,7 +354,7 @@ pub enum ResultRefusal {
     "FR-280-AC-17",
     "FR-280-AC-47",
     "FR-280-AC-67",
-    "FR-280-AC-71"
+    "FR-292-AC-7"
 )]
 pub fn read_result(contracts: &Contracts, bytes: &[u8]) -> Result<SessionResult, ResultRefusal> {
     quoin_store::parse_strict_json(bytes).map_err(|_| ResultRefusal::Damaged)?;
@@ -376,13 +374,6 @@ pub fn read_result(contracts: &Contracts, bytes: &[u8]) -> Result<SessionResult,
             keyword: error.keyword.as_str(),
         });
     }
-    // Its schema is known, and its events are not: they would count as events that the
-    // rule is about.
-    require(
-        value.get("record").and_then(Value::as_str) != Some(READINGS),
-        "/record",
-        "this version of Quoin does not read a session over readings",
-    )?;
     check_times(&value)?;
     check_order(&value)?;
     let result: SessionResult =
@@ -425,13 +416,12 @@ fn check_times(value: &Value) -> Result<(), ResultRefusal> {
 
 /// A list that is kept as a set has one order.
 fn check_order(value: &Value) -> Result<(), ResultRefusal> {
-    let digests = value.get("replaces_rule").and_then(Value::as_array);
-    let digests = digests.into_iter().flatten().map(Value::as_str);
-    require(
-        digests.is_sorted(),
-        "/replaces_rule",
-        "it is in alphabetical order",
-    )
+    for member in ["/replaces_rule", "/faults"] {
+        let list = value.pointer(member).and_then(Value::as_array);
+        let list = list.into_iter().flatten().map(Value::as_str);
+        require(list.is_sorted(), member, "it is in alphabetical order")?;
+    }
+    Ok(())
 }
 
 fn check(result: &SessionResult) -> Result<(), ResultRefusal> {
@@ -514,7 +504,32 @@ fn check(result: &SessionResult) -> Result<(), ResultRefusal> {
 
 /// The rules for the members that version 2 adds.
 fn check_followed(result: &SessionResult, followed: &Followed) -> Result<(), ResultRefusal> {
-    let Followed { watched, lines, .. } = followed;
+    let Followed {
+        record,
+        watched,
+        lines,
+        faults,
+        ..
+    } = followed;
+    require(
+        faults.is_empty() || *record == EventSchema::Reading,
+        "/faults",
+        "only a session over readings has a cause",
+    )?;
+    require(
+        faults.is_empty()
+            || !matches!(
+                result.outcome,
+                SessionOutcome::Pass | SessionOutcome::NothingObserved
+            ),
+        "/faults",
+        "no cause stands beside this outcome",
+    )?;
+    require(
+        watched.unclassified == 0 || *record != EventSchema::Reading,
+        "/watched/unclassified",
+        "no reading is without a category",
+    )?;
     for (number, member) in [
         (watched.count, "/watched/count"),
         (watched.unclassified, "/watched/unclassified"),

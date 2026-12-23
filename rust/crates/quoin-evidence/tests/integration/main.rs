@@ -31,6 +31,7 @@ mod tc_fsl_monitor;
 mod tc_licence_policy;
 mod tc_monitoring_events;
 mod tc_monitoring_members;
+mod tc_monitoring_readings;
 mod tc_monitoring_result;
 mod tc_monitoring_running;
 mod tc_monitoring_series;

@@ -18,7 +18,7 @@ use super::document::{Counts, GapRange, Gaps, Violation, Violations};
 use super::event::{self, Event, Kind, Refusal, Stated};
 use super::moment::{Moment, Period};
 use super::subject::Record;
-use super::taken::{Followed, Span, Taken, Watched};
+use super::taken::{Cause, Followed, Span, Taken, Watched};
 use super::{LARGEST, LISTED, Reason, SessionOutcome};
 
 /// The limits of FR-280 that the session itself applies.
@@ -289,6 +289,8 @@ pub struct Session<'c> {
     events: Counts,
     subjects: Counts,
     watched: Watched,
+    /// The causes of the faults received.
+    faults: BTreeSet<Cause>,
     gaps: Gaps,
     violations: Violations,
     /// Whether every window so far is covered, and until when.
@@ -327,6 +329,7 @@ impl<'c> Session<'c> {
             events: Counts::default(),
             subjects: Counts::default(),
             watched: Watched::default(),
+            faults: BTreeSet::new(),
             gaps: Gaps::default(),
             violations: Violations::default(),
             unbroken: true,
@@ -507,6 +510,7 @@ impl<'c> Session<'c> {
             span,
             watched: self.watched.clone(),
             lines: self.taken.lines(),
+            faults: self.faults.clone(),
             ended: !is_unfinished,
         }
     }
@@ -555,6 +559,12 @@ impl<'c> Session<'c> {
         let open = self.opened(&event);
         self.received.push((event.number, event.identity));
         self.last = Some((event.time.clone(), event.stated.is_some()));
+        // The monitor gets no fault.
+        if let Some(cause) = event.cause {
+            self.faults.insert(cause);
+            self.open.push(open);
+            return;
+        }
         self.observations.push_back(event.observation);
         // One more than a window may have, for its close.
         if self.observations.len() > self.plan.limits.window_events.saturating_add(1) {
@@ -584,9 +594,12 @@ impl<'c> Session<'c> {
     /// What is kept of an event until its window is closed.
     fn opened(&self, event: &Event) -> Open {
         let is_subject = matches!(event.kind, Kind::Subject(_));
-        let stated = self.plan.record.categories(&event.observation);
-        let is_unclassified = is_subject && stated.is_none();
-        let is_watched = is_subject && self.plan.watches.is_watched(&stated.unwrap_or_default());
+        let (is_watched, is_unclassified) = if is_subject {
+            let record = &self.plan.record;
+            record.watched(&self.plan.watches, &event.observation)
+        } else {
+            (false, false)
+        };
         Open {
             number: event.number,
             kind: event.kind,
@@ -615,7 +628,14 @@ impl<'c> Session<'c> {
     }
 
     /// Judge the window that a close ends.
-    #[implements("FR-280-AC-5", "FR-280-AC-9", "FR-280-AC-34", "FR-280-AC-68")]
+    #[implements(
+        "FR-280-AC-5",
+        "FR-280-AC-9",
+        "FR-280-AC-34",
+        "FR-280-AC-68",
+        "FR-292-AC-3",
+        "FR-292-AC-5"
+    )]
     fn close(
         &mut self,
         number: u64,
@@ -634,8 +654,17 @@ impl<'c> Session<'c> {
             let first = self.received.first().map_or(number, |(number, _)| *number);
             // An event before this window is of one whose close was lost. No window of
             // this session has its number, so a session that ends before it is not
-            // followed: the loss is a hole, and no pause.
-            self.first_number = Some(start.unwrap_or(first));
+            // followed: the loss is a hole, and no pause. A fault is in no window
+            // and shows no lost close.
+            let is_lost = |start| {
+                let mut before = self.open.iter().filter(|open| open.number < start);
+                before.any(|open| open.kind != Kind::Fault)
+            };
+            self.first_number = Some(match start {
+                Some(start) if is_lost(start) => start,
+                Some(start) => start.min(first),
+                None => first,
+            });
             if let Some(start) = start.filter(|start| *start < first) {
                 self.gaps.put_first(GapRange {
                     first: start,
@@ -646,14 +675,16 @@ impl<'c> Session<'c> {
         let follows = self.previous.as_ref().is_none_or(|previous| {
             start == Some(previous.number + 1) && stated.opened == previous.time
         });
-        let mut sound = start.is_some() && follows && stated.opened <= *time;
+        let has_fault = self.open.iter().any(|open| open.kind == Kind::Fault);
+        let mut sound = start.is_some() && follows && stated.opened <= *time && !has_fault;
         let mut decided = false;
         let mut violation = None;
         let (mut has_earlier, mut may_hold_earlier) = (false, false);
         if let Some(start) = start {
             let outside = self.open.partition_point(|open| open.number < start);
             let (earlier, range) = self.open.split_at_checked(outside).unwrap_or_default();
-            let seen = Counts::length(range.len());
+            let in_window = range.iter().filter(|open| open.kind != Kind::Fault);
+            let seen = Counts::length(in_window.count());
             self.events.add(stated.events, seen);
             let whole = seen == stated.events;
             let unclassified = range.iter().filter(|open| open.is_unclassified);
@@ -688,7 +719,9 @@ impl<'c> Session<'c> {
                         });
                 }
             }
-            let began_earlier = earlier.last().is_some_and(|open| open.number + 1 == start);
+            let began_earlier = earlier
+                .last()
+                .is_some_and(|open| open.kind != Kind::Fault && open.number + 1 == start);
             has_earlier = !earlier.is_empty();
             // One from before the window opened is of an earlier window.
             may_hold_earlier = earlier.iter().any(|open| open.time >= stated.opened);

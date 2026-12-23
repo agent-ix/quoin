@@ -18,7 +18,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
 
 use agent_ix_monitoring_contracts::{
-    ENDED, EXAMPLES, Example, RESULTS_VALID, RULE, SINK_EXAMPLES, SinkExample, Verdict,
+    ENDED, EXAMPLES, Example, READING_RULE, RESULTS_VALID, RULE, SINK_EXAMPLES, SinkExample,
+    Verdict,
 };
 use quoin_evidence::monitoring::{
     Contracts, Counts, EventSchema, Findings, Followed, Judgement, Limits, Line, Lines, Moment,
@@ -86,6 +87,15 @@ pub(crate) fn sink_plan(sink: &SinkExample) -> Plan {
         record: Record::sink_write(clause).expect("kinds"),
         watches: watched(sink.rule, clause),
         ..plan(&sink.example)
+    }
+}
+
+/// The plan of a session over readings, under the shipped rule about a cold store.
+pub(crate) fn reading_plan(example: &Example) -> Plan {
+    Plan {
+        record: Record::reading(),
+        watches: watched(READING_RULE, "AlarmWhenWarm"),
+        ..plan(example)
     }
 }
 
@@ -191,6 +201,7 @@ fn judgement(verdict: Verdict, window: &Window<'_>) -> Judgement {
     match verdict {
         Verdict::Holds => Judgement::Holds,
         Verdict::Undecided => Judgement::Undecided(None),
+        Verdict::Refused => Judgement::Failed,
         Verdict::Violated { event_sequence } => Judgement::Violated {
             position: event_sequence.map(|event| {
                 // The log holds every event of the window, the close, and an end line.
@@ -368,6 +379,7 @@ pub(crate) fn placed(mut result: SessionResult) -> SessionResult {
                 count: lines,
                 digest: format!("sha256:{}", "a".repeat(64)),
             },
+            faults: BTreeSet::new(),
             ended: true,
         },
     });
