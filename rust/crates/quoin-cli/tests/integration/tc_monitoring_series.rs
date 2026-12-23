@@ -210,7 +210,7 @@ fn tc_2610_004_the_monitor_names_what_its_suite_lost_and_where_it_paused() {
 }
 
 /// Two suites are not compared. Each reader is shown the rule of each.
-#[trace("FR-115-AC-34", "FR-280-AC-66")]
+#[trace("FR-115-AC-35", "FR-280-AC-66")]
 #[test]
 fn tc_2567_004_the_matrix_and_the_audit_name_the_rule_of_every_suite() {
     let ward = Ward::new();
@@ -237,7 +237,7 @@ fn tc_2567_004_the_matrix_and_the_audit_name_the_rule_of_every_suite() {
 }
 
 /// The state now is one thing, and what was lost before is another.
-#[trace("FR-115-AC-33", "FR-280-AC-64")]
+#[trace("FR-115-AC-34", "FR-280-AC-64")]
 #[test]
 fn tc_2610_003_the_matrix_names_a_healed_hole_and_no_pause() {
     let ward = Ward::new();

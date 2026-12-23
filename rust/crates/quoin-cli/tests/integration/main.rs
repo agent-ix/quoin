@@ -49,6 +49,8 @@ mod tc_2512_recorded_failures;
 mod tc_2525_gone_tests;
 mod tc_2526_uninspected_mocks;
 mod tc_2533_c_cpp_sources;
+mod tc_2544_same_name;
+mod tc_2599_scan_only;
 mod tc_3003_nfr_populations;
 mod tc_3513_paired_verify_command;
 mod tc_961_verify_command;

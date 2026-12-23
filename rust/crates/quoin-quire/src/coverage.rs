@@ -101,7 +101,8 @@ pub(crate) fn compute_with_spec_loader(
     } = walk_with_dropped_relation_policy_and_spec_loader(request, false, load_spec)?;
     let report = quire_rs::compute_coverage(&spec, &registry, &graph, request.scope.as_path())
         .map_err(coverage_error)?;
-    let unread = unreadable_sources(&request.scope, &notices, &report.obligations);
+    let rows = &report.obligations;
+    let unread = unreadable_sources(&request.scope, &notices, rows, &source_symbols);
     let documents = if include_documents {
         snapshot_from_spec(&spec)
     } else {

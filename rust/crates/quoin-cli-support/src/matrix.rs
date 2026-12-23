@@ -149,7 +149,7 @@ pub fn build(
 
 /// Takes the lists of sessions out of the report of the audit and leaves what was lost
 /// and which rules judged. The lists would count toward the request of the matrix.
-#[implements("FR-115-AC-33", "FR-115-AC-34")]
+#[implements("FR-115-AC-34", "FR-115-AC-35")]
 fn shorten_for_matrix(report: &mut serde_json::Value) -> Result<(), String> {
     let Some(report) = report.as_object_mut() else {
         return Ok(());

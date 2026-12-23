@@ -50,7 +50,11 @@ pub(super) type SymbolOf = fn(&str, &str) -> String;
 pub(super) struct Case {
     /// The name its entry is stored under; never empty.
     pub(super) symbol: String,
+    pub(super) classname: String,
+    pub(super) name: String,
     pub(super) file: Option<String>,
+    /// The number of `<testsuite>` elements that start before the case.
+    pub(super) suites: usize,
     pub(super) outcome: Outcome,
     /// `(name, value)` of the case's own `<property>` elements, in order.
     pub(super) properties: Vec<(String, String)>,
@@ -228,6 +232,7 @@ struct OpenCase {
     classname: String,
     name: String,
     file: Option<String>,
+    suites: usize,
     properties: Vec<(String, String)>,
     offset: usize,
     elements: Elements,
@@ -238,7 +243,7 @@ struct OpenCase {
 
 impl OpenCase {
     /// The case the start tag of a `<testcase>` opens.
-    fn new(attributes: &Attributes<'_>, offset: usize) -> Self {
+    fn new(attributes: &Attributes<'_>, offset: usize, suites: usize) -> Self {
         let mut words = Words::default();
         for attribute in ["status", "result"] {
             let word = attributes.get(attribute).unwrap_or_default();
@@ -265,6 +270,7 @@ impl OpenCase {
             classname: owned("classname"),
             name: owned("name"),
             file: attributes.get("file").map(str::to_owned),
+            suites,
             properties: Vec::new(),
             offset,
             elements: Elements::default(),
@@ -512,6 +518,7 @@ struct State {
     stack: Vec<Frame>,
     case: Option<OpenCase>,
     root_seen: bool,
+    suites: usize,
     cases: Vec<Case>,
     doubtful_passes: Warnings,
     names: Warnings,
@@ -525,6 +532,7 @@ impl State {
             stack: Vec::new(),
             case: None,
             root_seen: false,
+            suites: 0,
             cases: Vec::new(),
             doubtful_passes: Warnings::default(),
             names: Warnings::default(),
@@ -566,7 +574,7 @@ impl State {
                 if self.case.is_some() {
                     return refuse(offset, "a <testcase> inside another <testcase>");
                 }
-                self.case = Some(OpenCase::new(&attributes, offset));
+                self.case = Some(OpenCase::new(&attributes, offset, self.suites));
                 Frame::Case
             }
             element @ ("error" | "failure" | "skipped") if self.case.is_none() => {
@@ -594,6 +602,7 @@ impl State {
             }
             element @ ("testsuite" | "testsuites") => Frame::Suite(Box::new(Suite {
                 element: if element == "testsuite" {
+                    self.suites = self.suites.saturating_add(1);
                     "testsuite"
                 } else {
                     "testsuites"
@@ -662,6 +671,7 @@ impl State {
             classname,
             name,
             file,
+            suites,
             properties,
             offset,
             elements,
@@ -737,7 +747,10 @@ impl State {
         }
         self.cases.push(Case {
             symbol,
+            classname,
+            name,
             file,
+            suites,
             outcome,
             properties,
         });

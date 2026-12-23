@@ -651,12 +651,7 @@ impl EvidenceSource for DiskEvidence {
     }
 
     fn path_in_repository(&self, absolute: &str) -> Option<String> {
-        let roots = [std::path::absolute(&self.repo), self.repo.canonicalize()];
-        let inside = roots.iter().flatten().find_map(|root| {
-            let inside = Path::new(absolute).strip_prefix(root).ok()?;
-            Some(inside.to_string_lossy().replace('\\', "/"))
-        });
-        inside.filter(|inside| !inside.is_empty())
+        path_below(roots(&self.repo).iter(), absolute)
     }
 
     fn source_text_lossy(&self, path: &str) -> Result<String, EvidenceError> {
@@ -823,6 +818,46 @@ impl EvidenceSource for MemoryEvidence {
                 detail: "the caller's snapshot does not hold this path".to_owned(),
             })
     }
+}
+
+/// The repository root as given and with its links resolved.
+pub(crate) fn roots(repo: &Path) -> Vec<PathBuf> {
+    let roots = [std::path::absolute(repo), repo.canonicalize()];
+    roots.into_iter().flatten().collect()
+}
+
+/// The part of `absolute` below one of `roots`, or `None` when it is below none.
+pub(crate) fn path_below<'a>(
+    mut roots: impl Iterator<Item = &'a PathBuf>,
+    absolute: &str,
+) -> Option<String> {
+    let inside = roots.find_map(|root| {
+        let inside = Path::new(absolute).strip_prefix(root).ok()?;
+        Some(inside.to_string_lossy().replace('\\', "/"))
+    });
+    inside.filter(|inside| !inside.is_empty())
+}
+
+/// Whether a path that a tool wrote starts at a file system root or a drive.
+pub(crate) fn is_absolute(path: &str) -> bool {
+    let mut characters = path.chars();
+    let drive = characters.next().is_some_and(|c| c.is_ascii_alphabetic());
+    path.starts_with('/') || (drive && characters.next() == Some(':'))
+}
+
+/// `path` without `.` and `..`, or `None` when it leaves the repository.
+pub(crate) fn normal(path: &str) -> Option<String> {
+    let mut segments: Vec<&str> = Vec::new();
+    for segment in path.split('/') {
+        match segment {
+            "" | "." => {}
+            ".." => {
+                segments.pop()?;
+            }
+            _ => segments.push(segment),
+        }
+    }
+    Some(segments.join("/"))
 }
 
 #[cfg(test)]

@@ -22,8 +22,8 @@ pub struct UnevaluatedCheck {
     /// A `String` for the same reason as [`Finding::kind`]: the retained
     /// declaration is a one-member union, erased before it reaches the wire,
     /// and a second member added upstream must read here rather than fail.
-    /// It holds [`UnevaluatedCheck::MOCKED_CONFIRMATION`] or
-    /// [`UnevaluatedCheck::TEST_ORIGIN`].
+    /// It holds [`UnevaluatedCheck::MOCKED_CONFIRMATION`],
+    /// [`UnevaluatedCheck::TEST_ORIGIN`] or [`UnevaluatedCheck::SCAN_RESULT`].
     pub check: String,
     /// The obligation the check was about.
     pub obligation: String,
@@ -45,6 +45,9 @@ impl UnevaluatedCheck {
     /// The store cannot say whether a passing test still speaks for the
     /// criterion (FR-032-AC-33).
     pub const TEST_ORIGIN: &'static str = "test-origin";
+    /// Only scans are bound, and a scan holds no pass or fail, or a scan beside a test
+    /// has an open finding (FR-032-AC-59).
+    pub const SCAN_RESULT: &'static str = "scan-result";
 }
 
 /// Why the source does not back a stored test (FR-030, "Which recorded tests
@@ -67,6 +70,9 @@ pub enum UnbackedReason {
     AbsentWhenRecorded,
     /// The test may be in a source file that could not be read.
     SourceUnreadable,
+    /// Several tests have, or may have, the name, and the results do not say which one
+    /// ran.
+    SeveralTests,
 }
 
 impl UnbackedReason {
@@ -86,6 +92,7 @@ impl UnbackedReason {
             Self::SourceUnreadable => {
                 "the test was not found and an unread file may hold it or the criterion's tag"
             }
+            Self::SeveralTests => "the results do not say which test of this name ran",
         }
     }
 }
@@ -112,6 +119,10 @@ pub struct UnbackedTest {
     /// [`UnbackedReason::SourceUnreadable`]: at most ten, then the number left.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub unread: String,
+    /// The files that hold, or may hold, a test of the name, for
+    /// [`UnbackedReason::SeveralTests`]: at most ten, then the number left.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub candidates: String,
 }
 
 impl UnbackedTest {
@@ -135,6 +146,11 @@ impl std::fmt::Display for UnbackedTest {
             " ({}); make each file readable, or exclude one that holds neither",
             self.unread
         );
+        let candidates = format!(
+            " ({}); record the run again with the file of each result, relative to the \
+             repository, or give each test the criterion's tag or a name of its own",
+            self.candidates
+        );
         // A new pass settles what the store does not know. It says nothing about a
         // test that is withdrawn.
         let remedy = match self.reason {
@@ -150,6 +166,7 @@ impl std::fmt::Display for UnbackedTest {
                 "; record a run without it, or give it the tag and a name that is in the source"
             }
             UnbackedReason::SourceUnreadable => &unread,
+            UnbackedReason::SeveralTests => &candidates,
             _ => "",
         };
         let (suite, symbol, reason) = (&self.suite, &self.symbol, self.reason.text());

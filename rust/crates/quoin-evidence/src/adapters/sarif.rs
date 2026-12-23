@@ -105,6 +105,7 @@ pub fn parse_sarif(raw: &str) -> Result<FindingResult, EvidenceError> {
                 .and_then(|location| location.get("region"))
                 .and_then(|region| region.get("startLine"))
                 .and_then(Value::as_u64);
+            finding.closed = closed(result);
             findings.push(finding);
         }
     }
@@ -117,6 +118,23 @@ pub fn parse_sarif(raw: &str) -> Result<FindingResult, EvidenceError> {
         rules_evaluated,
         security_test: None,
     })
+}
+
+/// Why the result is not open: its kind when that states no problem, or `suppressed` when
+/// every suppression is accepted. SARIF reads an absent status as accepted.
+#[implements("FR-034-AC-44")]
+fn closed(result: &Value) -> Option<String> {
+    let kind = result.get("kind").and_then(Value::as_str);
+    if let Some(kind @ ("pass" | "notApplicable" | "informational")) = kind {
+        return Some(kind.to_owned());
+    }
+    let suppressions = result.get("suppressions").and_then(Value::as_array)?;
+    let is_accepted = |it: &Value| {
+        let status = it.get("status");
+        status.is_none_or(|status| status.as_str() == Some("accepted"))
+    };
+    (!suppressions.is_empty() && suppressions.iter().all(is_accepted))
+        .then(|| "suppressed".to_owned())
 }
 
 /// Parse `cargo audit --json` output.

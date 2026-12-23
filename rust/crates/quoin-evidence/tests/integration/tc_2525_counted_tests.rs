@@ -73,6 +73,7 @@ fn origin(name: &str) -> Option<SymbolOrigin> {
 fn unread(path: &str, criteria: Option<&[&str]>) -> UnreadableSource {
     UnreadableSource {
         path: path.to_owned(),
+        names: BTreeSet::new(),
         criteria: criteria.map(|ids| ids.iter().map(|id| (*id).to_owned()).collect()),
     }
 }

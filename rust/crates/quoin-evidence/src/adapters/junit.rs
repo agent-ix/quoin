@@ -6,11 +6,15 @@
 //! [`junit_xml`](super::junit_xml) reads the report as XML and refuses one it
 //! cannot read completely; this module maps its cases to store entries.
 
+use std::collections::BTreeMap;
+
 use ix_trace_rs::implements;
 
-use super::AdapterResult;
 use super::junit_xml::{self, SymbolOf};
+use super::{AdapterResult, ReportModule};
 use crate::error::EvidenceError;
+use crate::results::climbs;
+use crate::source::{is_absolute, normal};
 use crate::types::RunEntry;
 
 /// `classname` + `name` → the qualified name the symbol extractor produces.
@@ -74,6 +78,28 @@ fn pytest_symbol(classname: &str, name: &str) -> String {
     classes.join(".")
 }
 
+/// The file of a pytest case's module, below the folder in which pytest ran:
+/// `tests/test_a.py` of `tests.test_a.TestPump`.
+fn pytest_module(classname: &str, name: &str) -> Option<String> {
+    let classname = classname.trim();
+    let segments = classname
+        .split('.')
+        .take_while(|it| !it.starts_with("Test"));
+    let path = segments.collect::<Vec<_>>().join("/");
+    (classname != name.trim() && !path.is_empty()).then(|| format!("{path}.py"))
+}
+
+/// The path that a report writes in `file`, when it counts from the folder in which the
+/// tool ran.
+fn relative_file(path: &str) -> Option<String> {
+    let path = path.strip_prefix("file://").unwrap_or(path);
+    let path = path.replace('\\', "/");
+    if is_absolute(&path) || climbs(&path) {
+        return None;
+    }
+    normal(&path).filter(|path| !path.is_empty())
+}
+
 /// Trace ids named in a `<testcase>`'s own properties, if any.
 fn trace_ids(properties: &[(String, String)]) -> Option<Vec<String>> {
     let ids: Vec<String> = properties
@@ -105,9 +131,16 @@ pub fn parse_junit(raw: &str) -> Result<AdapterResult, EvidenceError> {
 ///
 /// Refuses a report that cannot be read completely, one that states a failure
 /// no entry could name, and one holding no `<testcase>` element.
-#[implements("FR-030-AC-18", "FR-120-AC-3", "FR-120-AC-6", "NFR-029-M-1")]
+#[implements(
+    "FR-030-AC-18",
+    "FR-033-AC-22",
+    "FR-120-AC-3",
+    "FR-120-AC-6",
+    "NFR-029-M-1"
+)]
 pub fn parse_junit_for_tool(raw: &str, tool: &str) -> Result<AdapterResult, EvidenceError> {
-    let symbol_of: SymbolOf = if is_pytest(tool) {
+    let pytest = is_pytest(tool);
+    let symbol_of: SymbolOf = if pytest {
         pytest_symbol
     } else {
         qualified_name
@@ -115,7 +148,18 @@ pub fn parse_junit_for_tool(raw: &str, tool: &str) -> Result<AdapterResult, Evid
     let report = junit_xml::read(raw, symbol_of)
         .map_err(|reason| EvidenceError::adapter("junit", reason))?;
     let mut entries: Vec<RunEntry> = Vec::new();
+    let mut modules = BTreeMap::new();
     for case in report.cases {
+        let file = match case.file.as_deref() {
+            Some(path) => relative_file(path),
+            None if pytest => pytest_module(&case.classname, &case.name),
+            None => None,
+        };
+        // One `<testsuite>` is one run of pytest. Another tool writes one for each file,
+        // so there the report is the run.
+        let run = if pytest { case.suites } else { 0 };
+        let module = file.map(|file| ReportModule { file, run });
+        modules.extend(module.map(|module| (entries.len(), module)));
         let mut entry = RunEntry::new(case.symbol, case.outcome);
         entry.path = case.file;
         entry.trace_ids = trace_ids(&case.properties);
@@ -129,9 +173,11 @@ pub fn parse_junit_for_tool(raw: &str, tool: &str) -> Result<AdapterResult, Evid
     }
     // No evidenceKind: unit, integration and e2e suites all emit JUnit, so the
     // format does not say which this was. The suite registry does.
-    let mut result = AdapterResult::from_entries(entries);
-    result.warnings = report.warnings;
-    Ok(result)
+    Ok(AdapterResult {
+        modules,
+        warnings: report.warnings,
+        ..AdapterResult::from_entries(entries)
+    })
 }
 
 #[cfg(test)]

@@ -107,7 +107,7 @@ pub fn render_markdown(matrix: &MatrixOutput, unbacked: &[UnbackedTest]) -> Stri
 }
 
 /// What the monitoring sessions lost, and which rules judged them.
-#[implements("FR-115-AC-33", "FR-115-AC-34")]
+#[implements("FR-115-AC-34", "FR-115-AC-35")]
 fn add_monitoring(out: &mut String, matrix: &MatrixOutput) {
     if !matrix.monitoring_lost.is_empty() {
         out.push_str("\nMonitoring lost events:\n\n");
