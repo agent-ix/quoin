@@ -350,6 +350,7 @@ impl Session {
 
     /// It is complete, and the rule had nothing to check.
     #[track_caller]
+    #[cfg(feature = "fsl-monitor-integration")]
     pub(crate) fn assert_unwatched(&self) {
         assert_eq!(self.found(), ("pass".to_owned(), Vec::new()));
         assert_eq!(self.status, Some(1), "{}", self.stderr);
