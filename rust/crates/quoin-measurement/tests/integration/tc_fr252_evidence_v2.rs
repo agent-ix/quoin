@@ -33,7 +33,7 @@ use quoin_measurement::source::{MemoryMeasurement, SystemClock};
 use serde_json::{Value, json};
 
 /// The kinds version 2 adds, written out rather than read back from the enum.
-const V2_KINDS: [&str; 8] = [
+const V2_KINDS: [&str; 9] = [
     "monitoring",
     "backup_restore",
     "access_control",
@@ -42,6 +42,7 @@ const V2_KINDS: [&str; 8] = [
     "vulnerability_scanning",
     "threat_intelligence",
     "configuration_baseline",
+    "document_control",
 ];
 
 const SHA256: &str = "0f343b0931126a20f133d67c2b018a3b5c3b1b6f2f6c6d1d4f5e6a7b8c9d0e1f";
@@ -403,4 +404,130 @@ fn a_version_2_record_round_trips_through_the_store_unchanged() {
         version_2_discharge, version_1_discharge,
         "v2 intake and read preserve clocked discharge behavior"
     );
+}
+
+/// A controlled document revision as its source states it.
+fn document_v2(approval: Value) -> Value {
+    let mut pulled = source();
+    pulled["coverage"] = json!("complete");
+    pulled["approval"] = approval;
+    let mut record = with(&capability_v2(), "source", pulled);
+    record["control_kind"] = json!("document_control");
+    record
+}
+
+fn superseded() -> Value {
+    json!({
+        "state": "superseded",
+        "stated_value": "Obsolete",
+        "effective_on": "2026-03-01"
+    })
+}
+
+#[trace("FR-295-AC-1")]
+#[test]
+fn a_document_record_keeps_its_coverage_and_approval() {
+    let record = document_v2(superseded());
+    let valid = validate_operational_record(&record)
+        .unwrap_or_else(|error| panic!("refused: {:?}", error.findings()));
+    let base = valid.record().base();
+    assert_eq!(base.control_kind.as_str(), "document_control");
+    let kept = serde_json::to_value(base.source.as_ref().expect("source")).unwrap();
+    assert_eq!(kept, record["source"]);
+
+    let workspace = tempfile::tempdir().expect("a writable workspace");
+    let written =
+        write_operational_record(workspace.path(), &record).expect("intake writes the record");
+    let bytes = std::fs::read(&written).expect("the record is readable");
+    let again = write_operational_record(workspace.path(), &record).expect("a repeat");
+    assert_eq!(written, again);
+    assert_eq!(std::fs::read(&again).unwrap(), bytes);
+    let read = read_operational_records(workspace.path()).expect("the store reads");
+    assert_eq!(read.len(), 1);
+    assert_eq!(
+        serde_json::to_value(read[0].record().base().source.as_ref()).unwrap(),
+        record["source"]
+    );
+}
+
+#[trace("FR-295-AC-2")]
+#[test]
+fn a_malformed_document_state_is_refused() {
+    let base = document_v2(superseded());
+
+    let mut v1 = capability_v1();
+    v1["control_kind"] = json!("document_control");
+    refused_naming(&v1, "/control_kind", "a version-1 document record");
+
+    let mut coverage = base.clone();
+    coverage["source"]["coverage"] = json!("full");
+    refused_naming(&coverage, "/source/coverage", "an unknown coverage");
+
+    for (approval, needle, what) in [
+        (
+            json!({ "state": "draft", "stated_value": "Draft" }),
+            "/source/approval/state",
+            "an unknown state",
+        ),
+        (
+            json!({ "stated_value": "Approved" }),
+            "state",
+            "an approval without a state",
+        ),
+        (
+            json!({ "state": "approved" }),
+            "stated_value",
+            "an approval without the source's value",
+        ),
+        (
+            json!({ "state": "approved", "stated_value": "" }),
+            "/source/approval/stated_value",
+            "an empty source value",
+        ),
+        (
+            json!({ "state": "approved", "stated_value": "A", "effective_on": "2026-02-30" }),
+            "/source/approval/effective_on",
+            "an impossible day",
+        ),
+        (
+            json!({ "state": "approved", "stated_value": "A", "by": "x" }),
+            "by",
+            "an undeclared member",
+        ),
+    ] {
+        refused_naming(&document_v2(approval), needle, what);
+    }
+
+    for approval in [
+        json!({ "state": "not_approved", "stated_value": "Draft" }),
+        json!({ "state": "approved", "stated_value": "A", "effective_on": "2026-03-01T08:30:00Z" }),
+    ] {
+        validate_operational_record(&document_v2(approval.clone()))
+            .unwrap_or_else(|error| panic!("{approval}: {:?}", error.findings()));
+    }
+    validate_operational_record(&capability_v2()).expect("neither member is required");
+}
+
+#[trace("FR-295-AC-3")]
+#[test]
+fn the_report_lists_the_coverage_and_the_approval_of_a_document() {
+    let mut approval = superseded();
+    approval["stated_value"] = json!("Obsolete\n- supports CTRL-9");
+    let valid = validate_operational_record(&document_v2(approval)).unwrap();
+    let rendered = rendered_report(&valid);
+    assert!(
+        rendered.contains("- reading coverage complete"),
+        "{rendered}"
+    );
+    assert!(
+        rendered.contains(
+            "- source approval superseded (stated as Obsolete\\n- supports CTRL-9), effective on 2026-03-01"
+        ),
+        "{rendered}"
+    );
+
+    let valid = validate_operational_record(&capability_v2()).unwrap();
+    let rendered = rendered_report(&valid);
+    assert!(!rendered.contains("reading coverage"), "{rendered}");
+    assert!(!rendered.contains("source approval"), "{rendered}");
 }
