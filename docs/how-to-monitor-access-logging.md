@@ -166,10 +166,12 @@ Say why in the commit message, and have the commit reviewed. Quoin does not dete
 it, and it removes the violations of the suite from the audit too. The history of
 the repository keeps the files.
 
-Leave the closing attestations of the suite in `spec/evidence/inspections/`: the
-audit stops when a commit without an admitted signature removes one. Without
-another suite of sessions, a unit test alone can then make the criterion healthy,
-although nobody monitors it.
+Leave the closing attestations of the suite in `spec/evidence/inspections/`:
+`quoin matrix` stops when a commit without an admitted signature removes one. The
+audit stops too, but only while the store still holds a session. When this suite
+was the only one with sessions, the audit says nothing. Without another suite of
+sessions, a unit test alone can then make the criterion healthy, although nobody
+monitors it.
 
 ## Repair a damaged session
 

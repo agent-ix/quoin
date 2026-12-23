@@ -376,7 +376,9 @@ close it, and neither does time.
   the whole history, as a shallow clone, the report SHALL name the remedy,
   `git fetch --unshallow` or `fetch-depth: 0` in a workflow. With a verifier and
   the whole history, removing a signed attestation in a commit that no admitted
-  signer made stops the audit (FR-116-AC-21).
+  signer made stops the matrix (FR-116-AC-21). It stops the audit only while the
+  store still holds a session: without one the audit reads no attestation, and
+  says nothing.
 - One attestation closes the sessions it lists and no other. A violation in
   another suite or a later session needs its own. The files of one target are
   compared together: a change to one listed session opens every session of that
