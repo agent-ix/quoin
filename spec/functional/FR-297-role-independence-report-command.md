@@ -49,7 +49,7 @@ the policy and the crate. Quoin adds none of its own.
   not name exactly one policy. A row that cannot be read is never left out of a report.
 - When the crate refuses the inputs because they contradict each other, the command SHALL print
   the error code of the crate, in the form `repeated_trail`, and its message.
-- A finding SHALL be printed under the code the crate gives it.
+- The command SHALL print each finding under the code the crate gives it.
 - The command reads files only. It runs no program, verifies no signature and writes nothing.
 
 ## Acceptance Criteria
