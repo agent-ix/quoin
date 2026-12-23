@@ -689,6 +689,59 @@ fn tc_1080_009_markdown_renders_one_table_per_requirement() {
     );
 }
 
+fn mark(trace_id: &str, path: &str, symbol: &str) -> Value {
+    json!({ "path": path, "symbol": symbol, "trace_id": trace_id, "form": "c-implements-comment" })
+}
+
+/// Marks in no order, one of them for a criterion that does not exist and one for
+/// another requirement.
+#[trace("FR-115-AC-33")]
+#[test]
+fn marks_name_the_code_of_a_requirement_and_of_its_criteria() {
+    let ids = ["FR-001-AC-2", "FR-001-AC-1", "FR-002-AC-1"];
+    let plain = input(&ids, &[], &audit(&[], &[], &[]));
+    let mut marked = plain.clone();
+    let marks = json!([
+        mark("FR-001-AC-1", "src/pump.cpp", "Pump.stop"),
+        mark("FR-001-AC-9", "src/pump.cpp", "Pump.none"),
+        mark("FR-001-AC-2", "src/pump.cpp", "Pump.start"),
+        mark("FR-009", "src/other.c", "other"),
+        mark("FR-001-AC-2", "src/lamp.c", "lamp_start"),
+        mark("FR-001-AC-2", "src/lamp.c", "lamp_boot"),
+        mark("FR-001", "src/pump.cpp", "Pump"),
+    ]);
+    marked.implements = serde_json::from_value(marks).unwrap();
+    let (without, with) = (build(&plain).unwrap(), build(&marked).unwrap());
+
+    let requirements = serde_json::to_value(&with).unwrap()["requirements"].clone();
+    assert_eq!(
+        requirements[0]["implements"],
+        json!([
+            mark("FR-001", "src/pump.cpp", "Pump"),
+            mark("FR-001-AC-2", "src/lamp.c", "lamp_boot"),
+            mark("FR-001-AC-2", "src/lamp.c", "lamp_start"),
+            mark("FR-001-AC-2", "src/pump.cpp", "Pump.start"),
+            mark("FR-001-AC-1", "src/pump.cpp", "Pump.stop"),
+        ])
+    );
+    assert!(requirements[1].get("implements").is_none());
+    for (left, right) in without.requirements.iter().zip(&with.requirements) {
+        assert_eq!(left.criteria, right.criteria);
+    }
+
+    let list = "\nCode:\n\n\
+        - FR-001: src/pump.cpp (Pump)\n\
+        - FR-001-AC-2: src/lamp.c (lamp_boot, lamp_start)\n\
+        - FR-001-AC-2: src/pump.cpp (Pump.start)\n\
+        - FR-001-AC-1: src/pump.cpp (Pump.stop)\n";
+    let text = render_markdown(&with, &[]);
+    assert!(
+        text.contains(&format!("## FR-001\n{list}\n| Requirement |")),
+        "{text}"
+    );
+    assert_eq!(text.replace(list, ""), render_markdown(&without, &[]));
+}
+
 /// The text names the date of the newest run and each stored test that the source
 /// no longer backs, once; the JSON has no member for them.
 #[trace("FR-115-AC-3", "FR-115-AC-30", "FR-115-AC-31")]

@@ -3,7 +3,8 @@
 
 //! C and C++ sources through the real binary: tagged tests count (FR-029), the
 //! evidence of untagged ones counts whichever version of Quoin recorded it
-//! (FR-030), and the engine's source warnings reach stderr.
+//! (FR-030), marked code is named (FR-115), and the engine's source warnings
+//! reach stderr.
 
 #![allow(
     clippy::unwrap_used,
@@ -347,6 +348,102 @@ fn tagged_c_and_cpp_tests_count_in_the_matrix() {
             row("FR-001-AC-3", "untagged", &[]),
         ]
     );
+}
+
+/// The module with the C and C++ forms for tests and for code.
+fn with_code_forms() -> String {
+    let pattern = C_FAMILY_PATTERN.replacen("trace:", "implements:", 1);
+    let forms = ["c", "cpp"].map(|language| {
+        format!(
+            "      - name: {language}-implements-comment
+        language: {language}
+        syntax: comment
+        pattern: '{pattern}'
+        template: '// implements: {{ids}}'\n"
+        )
+    });
+    format!("{}    implements:\n{}", with_forms(), forms.concat())
+}
+
+const C_CODE: &str = "// implements: FR-001-AC-1
+int lamp_start(void) { return 0; }
+";
+
+const CPP_CODE: &str = "class Panel {
+ public:
+  // implements: FR-001-AC-2
+  void stop() { on_ = false; }
+  void start();
+
+ private:
+  bool on_ = false;
+};
+
+/* implements: FR-001-AC-3 */
+void Panel::start() { on_ = true; }
+";
+
+/// An ordinary comment that names each id, above a C function and a C++ method.
+const NAMED_ONLY: [(&str, &str); 2] = [
+    (
+        "src/note.c",
+        "// Starts the lamp, see FR-001-AC-1.\nint note(void) { return 0; }\n",
+    ),
+    (
+        "src/note.cpp",
+        "struct Note {\n  // FR-001-AC-2, FR-001-AC-3\n  void stop() {}\n};\n",
+    ),
+];
+
+#[trace("FR-115-AC-34")]
+#[test]
+fn the_matrix_names_marked_c_and_cpp_code() {
+    let tree = Tree::new(&with_code_forms(), &untagged(C_TEST), &untagged(CPP_TEST));
+    tree.write("src/lamp.c", C_CODE);
+    tree.write("src/panel.cpp", CPP_CODE);
+    for (path, source) in NAMED_ONLY {
+        tree.write(path, source);
+    }
+    let text = tree.quoin(&["matrix", "--module", "."]);
+    assert_eq!(text.status.code(), Some(0), "{}", stderr(&text));
+    let text = String::from_utf8(text.stdout).unwrap();
+    let code = "\nCode:\n\n\
+        - FR-001-AC-1: src/lamp.c (lamp_start)\n\
+        - FR-001-AC-2: src/panel.cpp (Panel.stop)\n\
+        - FR-001-AC-3: src/panel.cpp (Panel.start)\n\n";
+    assert!(text.contains(code), "{text}");
+    assert!(!text.contains("src/note"), "{text}");
+
+    let json = tree.quoin(&["matrix", "--module", ".", "--json"]);
+    let json: Value = serde_json::from_slice(&json.stdout).unwrap();
+    let mark = |id: &str, path: &str, symbol: &str, form: &str| {
+        json!({ "trace_id": id, "path": path, "symbol": symbol, "form": form })
+    };
+    assert_eq!(
+        json["requirements"][0]["implements"],
+        json!([
+            mark(
+                "FR-001-AC-1",
+                "src/lamp.c",
+                "lamp_start",
+                "c-implements-comment"
+            ),
+            mark(
+                "FR-001-AC-2",
+                "src/panel.cpp",
+                "Panel.stop",
+                "cpp-implements-comment"
+            ),
+            mark(
+                "FR-001-AC-3",
+                "src/panel.cpp",
+                "Panel.start",
+                "cpp-implements-comment"
+            ),
+        ])
+    );
+    let untagged = ["FR-001-AC-1", "FR-001-AC-2", "FR-001-AC-3"].map(|id| row(id, "untagged", &[]));
+    assert_eq!(tree.matrix(), untagged);
 }
 
 #[trace("FR-029-AC-24")]
