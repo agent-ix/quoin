@@ -100,6 +100,8 @@ struct Declared {
     errors: Count,
     skipped: Count,
     disabled: Count,
+    /// Where PHPUnit counts a case with a `<warning>`.
+    warnings: Count,
 }
 
 /// What a set of cases shows.
@@ -603,6 +605,7 @@ impl State {
                     errors: attributes.count("errors"),
                     skipped: attributes.count("skipped"),
                     disabled: attributes.count("disabled"),
+                    warnings: attributes.count("warnings"),
                 },
                 all: Tally::default(),
                 direct: Tally::default(),
@@ -825,14 +828,24 @@ impl State {
         // Some writers count a disabled case as skipped too, so only a sum that
         // is too low says anything.
         let skipped = declared.skipped.number();
-        let not_run = skipped.map(|skipped| skipped.saturating_add(disabled.unwrap_or(0)));
+        let warned = declared.warnings.number().unwrap_or(0);
+        let not_run = skipped.map(|skipped| {
+            skipped
+                .saturating_add(disabled.unwrap_or(0))
+                .saturating_add(warned)
+        });
+        let not_run_name = if warned > 0 {
+            "skipped, disabled and warnings"
+        } else {
+            "skipped and disabled"
+        };
         let tests = all.cases.saturating_add(empty_suites);
         for (name, stated, least, most) in [
             ("tests", declared.tests.number(), listed.cases, tests),
             ("failures and errors", failures, listed.failed, all.failures),
             ("skipped", skipped, 0, all.skips),
             ("disabled", disabled, 0, all.skipped),
-            ("skipped and disabled", not_run, listed.skipped, u64::MAX),
+            (not_run_name, not_run, listed.skipped, u64::MAX),
         ] {
             let Some(stated) = stated else { continue };
             if stated > most {

@@ -32,7 +32,7 @@ pub fn qualified_name(classname: &str, name: &str) -> String {
         return member.to_owned();
     }
     if member.is_empty() {
-        return container.to_owned();
+        return container.replace('.', "::");
     }
     if container == member {
         return member.to_owned();
