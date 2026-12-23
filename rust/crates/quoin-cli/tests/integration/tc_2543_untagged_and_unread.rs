@@ -179,3 +179,49 @@ fn a_later_pass_ends_the_failure_of_a_test_that_left_its_file() {
         assert!(!text.contains("Recorded failures"), "{text}");
     }
 }
+
+/// Two files hold a test of the name, both failed, only one passed and its file is
+/// deleted: the other has never passed.
+#[trace("FR-032-AC-25", "FR-032-AC-61")]
+#[test]
+fn deleting_a_file_that_passed_does_not_end_the_failure_in_another() {
+    let fixture = Fixture::new();
+    let (b, c) = (Some("tests/b.rs"), Some("tests/c.rs"));
+    source(&fixture, WORKS);
+    write(&fixture, "tests/b.rs", OTHER);
+    write(&fixture, "tests/c.rs", OTHER);
+    run_with_id(
+        &fixture,
+        1,
+        &[WORKS_PASSED, ("other", "fail", b), ("other", "fail", c)],
+    );
+    run_with_id(&fixture, 2, &[WORKS_PASSED, ("other", "pass", b)]);
+    assert_not_healthy(&fixture);
+
+    fs::remove_file(fixture.repo.path().join("tests/b.rs")).unwrap();
+
+    let text = assert_not_healthy(&fixture);
+    assert!(text.contains("Recorded failures"), "{text}");
+}
+
+/// A failure that says nothing about its source takes no criterion from an earlier
+/// failure that a pass has ended, so `gc` cannot change the answer.
+#[trace("FR-030-AC-56", "FR-032-AC-29")]
+#[test]
+fn a_failure_takes_no_criterion_from_an_ended_one() {
+    let fixture = Fixture::new();
+    let b = Some("tests/b.rs");
+    source(&fixture, WORKS);
+    write(&fixture, "tests/b.rs", OTHER);
+    run(&fixture, 1, &[WORKS_PASSED, ("other", "fail", b)]);
+    run(&fixture, 2, &[WORKS_PASSED, ("other", "pass", b)]);
+    fs::remove_file(fixture.repo.path().join("tests/b.rs")).unwrap();
+    source(&fixture, &format!("{WORKS}{UNTAGGED}"));
+    run(&fixture, 3, &[WORKS_PASSED, ("other", "fail", b)]);
+    run(&fixture, 4, &[WORKS_PASSED]);
+    let before = assert_healthy(&fixture);
+
+    gc(&fixture);
+
+    assert_eq!(assert_healthy(&fixture), before);
+}
