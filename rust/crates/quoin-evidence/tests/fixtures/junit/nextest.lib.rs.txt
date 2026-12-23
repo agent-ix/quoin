@@ -1,0 +1,21 @@
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn stops() {}
+
+    #[test]
+    #[ignore = "no rig"]
+    fn rig() {}
+
+    #[test]
+    fn speed() {
+        println!("</testcase><failure/>");
+        assert!(1 > 2, "speed > 3");
+    }
+
+    #[test]
+    fn flaky() {
+        let attempt = std::env::var("NEXTEST_ATTEMPT").unwrap_or_default();
+        assert_ne!(attempt, "1", "fails the first time");
+    }
+}

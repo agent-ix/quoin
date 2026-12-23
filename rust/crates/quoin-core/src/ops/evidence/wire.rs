@@ -343,6 +343,9 @@ pub struct RecordRequest {
     /// An explicit adapter name.
     #[serde(default)]
     pub adapter: Option<String>,
+    /// What the caller read `results` from, named when the results are refused.
+    #[serde(default)]
+    pub results_name: Option<String>,
     /// Explicit purpose for a report-backed differential-analysis run.
     #[serde(default)]
     pub run_kind: Option<String>,
@@ -416,6 +419,10 @@ pub enum RecordPayload {
         /// Results no run outcome represents.
         #[serde(skip_serializing_if = "Option::is_none")]
         unrepresented: Option<Vec<UnrepresentedView>>,
+        /// Lines about the results file that change no entry and not the exit
+        /// status.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        report_warnings: Vec<String>,
     },
     /// A finding-shaped scan record was written.
     Scan {

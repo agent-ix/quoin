@@ -80,6 +80,125 @@ entries name **production** functions (`src/path.rs::function`), so they record 
 bind to no obligation until a requirement→production-code relation exists
 (`agent-ix/quire-rs#171`). That is the honest state, not a convenient one.
 
+### A JUnit report is read as XML, all or nothing
+
+The JUnit adapter parses the report with an XML parser. Element names and the structure of the
+document decide what a case is and what its outcome is, never text: `<failure>` inside a CDATA
+block, a comment, `system-out` or a title is text. An element is known by its local name, whatever
+its namespace prefix. Every `<testcase>` element is a case, at any depth of suites.
+
+A report that cannot be read completely is refused and none of it is stored. The refusal names the
+results file, the line, the column and the reason. A report is refused when:
+
+- it is not well-formed XML: an element that is not closed or does not match its end tag, text or a
+  second element outside the root, a repeated attribute, a `<` in an attribute value, a reference to
+  an entity that XML does not predefine, or a character XML does not allow. A raw control character,
+  such as a terminal colour code, is named with its position, and the message says how to stop
+  Node's reporter from writing colour codes;
+- it is not UTF-8, or it declares another encoding and holds more than ASCII;
+- it has a DOCTYPE with an internal subset, which is where entities are defined. No DTD and no
+  external entity is read;
+- it is larger than 64 MiB or nests elements more than 64 deep.
+
+Outcome of a case, the first line that applies. "The word" is the `status` or the `result`
+attribute of the case, compared without case and without surrounding blanks; an empty one says
+nothing. Another attribute whose name is one of the words and whose value is `true` says the same
+as that word: Eclipse writes `ignored="true"` and `incomplete="true"` on a case that did not run.
+
+| The report says | Outcome |
+| --- | --- |
+| A word that is not in this table, and none of the elements named below inside the case | the report is refused, and the message names the word and the case |
+| An `<error>` or `<rerunError>` element inside the case, or the word `error`, `errored`, `broken`, `cancelled`, `canceled`, `cleanup_error`, `hook_error`, `interrupted`, `panicked` or `stopped` | `error` |
+| A `<failure>` or `<rerunFailure>` element inside the case, or the word `fail`, `failed`, `failure`, `0`, `aborted`, `bfail`, `timedout`, `timeout` or `xpass` | `fail` |
+| A `<skipped>`, `<aborted>` or `<warning>` element inside the case, or the word `skip`, `skipped`, `disabled`, `ignored`, `incomplete`, `inconclusive`, `not_run`, `notexecuted`, `notrun`, `notrunnable`, `pending`, `suppressed`, `undefined`, `untested`, `warning` or `xfail` | `skip` |
+| None of these, and no word or the word `run`, `completed`, `pass`, `passed`, `success`, `successful`, `ok`, `1` or `bpass` | `pass` |
+
+The words are those that GoogleTest, Abseil, CTest, doctest, Catch2, Bazel, Ginkgo, Criterion,
+Pester, behave, Behat, Qt Test, utPLSQL, Katalon, Maestro, trx2junit (`1` and `0`) and the NUnit
+transform to JUnit write, the outcome names of MSTest, and common spellings of the same. `warning`,
+`inconclusive` and `incomplete` are results without a verdict, so they are not a pass. A word that
+is not in the table is never stored as a pass. On a case that holds one of the elements in the
+table it is ignored.
+
+PHPUnit 8 and 9 write `<warning>` for a test that gave no clean result, for example one whose data
+provider is broken, so that it never ran. PHPUnit counts it under `warnings`, not under `failures`
+or `errors`, and does not call the run successful, so the case is not a pass and is stored as
+`skip`. Eclipse reads `<aborted>` as `<skipped>`.
+
+`<flakyFailure>` and `<flakyError>` record failed attempts of a test that passed in the end and do
+not change the outcome. Surefire writes `<rerunFailure>` and `<rerunError>` for each later attempt
+that failed again, beside the `<failure>` or `<error>` of the first one, and only for a test that
+never passed. A case that holds one is therefore failed or errored even without that element.
+
+A mark that Quoin does not know does not pass in silence. A case that would be stored as `pass` is
+recorded with a warning that names what was not understood when it holds:
+
+- a child element other than those above, `<system-out>`, `<system-err>`, `<properties>` and
+  `<property>`;
+- an attribute whose name is a word for `error`, `fail` or `skip` and whose value is neither `true`,
+  nor `false` or `no`, nor empty, nor a number;
+- an attribute whose name is a word for `pass`, or `executed`, and whose value is `false` or `no`;
+- any other attribute whose value is a word for `error`, `fail` or `skip`, except a number and the
+  attributes that hold names: `name`, `classname`, `class`, `file`, `group`, `type_param`,
+  `value_param`, `displayname`, `parameters` and `uniqueid`.
+
+Other attributes are not reported: writers use them freely, and GoogleTest once wrote recorded
+properties as attributes.
+
+The reader cannot see what a report does not state:
+
+- Jest, through jest-junit, writes `test.todo` as a case with no mark, so it is stored as `pass`.
+  The only sign is a `tests` count that is lower than the number of cases. A test file that Jest
+  could not load is missing from the cases and from the counts, unless the setting
+  `reportTestSuiteErrors` of jest-junit is `"true"`.
+- Node writes a test that has subtests as a suite. When the test itself fails and its subtests
+  pass, no element states the failure.
+
+An `<error>`, `<failure>` or `<skipped>` element outside every case is refused: the report states a
+result that no entry would carry.
+
+No case is left out without a message. A case whose symbol is empty, because the report names
+neither `classname` nor `name` or because nothing is left of the name after the pytest mapping
+below, is handled by its outcome. If it failed or errored, the report is refused, because no entry
+could name the failure. Otherwise it is stored and a warning names its position on stderr. Its
+symbol is then its `classname` and `name` joined by the `::` rule, or `(unnamed test case)` when it
+has neither. The rule writes the dots of a `classname` as `::` also when there is no `name`:
+`classname="tests.test_yaml"` alone is `tests::test_yaml`, in the entry and in every message.
+
+A `<testsuite>` or `<testsuites>` element may declare `tests`, `failures`, `errors`, `skipped` and
+`disabled`. Writers count differently. Some count the direct children of a suite, a nested suite
+counting as one, and some every case below it. Some count subtests (pytest 9), a teardown error as
+a further test (pytest), assertions (doctest, Catch2), every attempt of a repeated test (Gradle),
+or an ignored test that they do not list (Rust's libtest). PHPUnit 8 and 9 count a case with a
+`<warning>` in the attribute `warnings` and not in `skipped`. A declared count that differs from the
+cases therefore does not prove that one is missing, and a file that was cut off is already refused
+as not well-formed.
+
+- A suite that declares one or more failures or errors while nothing below it shows one is refused,
+  because the failed test cannot be named. A failure or an error is shown by a case whose outcome is
+  `fail` or `error`, or that holds a `<failure>`, `<error>`, `<flakyFailure>`, `<flakyError>`,
+  `<rerunFailure>` or `<rerunError>` element. The rule holds for each suite element by itself: a
+  failure in one suite does not explain what another suite declares, and a root that declares a
+  failure which no suite below it shows is refused as well.
+- There is one exception. A root `<testsuites>` that declares errors and `failures="0"`, whose
+  cases all stand in suites below it, is recorded with a warning when no suite below declares a
+  failure or an error and no case shows one. gotestsum counts in the `errors` of its root the lines
+  that `go` writes to stderr, such as a compiler warning, and they are no test result.
+- Any other declared count that is higher or lower than the cases show is recorded. A warning names
+  the element and both numbers on stderr, and the exit status does not change. Counts that one of
+  the ways of counting above explains, direct children or everything below, give no warning. Cases
+  that did not run are compared with the sum of `skipped`, `disabled` and `warnings`, so a complete
+  PHPUnit report gives none. The
+  warning for a `tests` count that is lower than the number of cases says that a case stored as
+  `pass` may not have run.
+- A `failures` or `errors` value that is not a whole number may declare a failure, so it is refused
+  under the same condition and is a warning otherwise. For the other counts it is a warning.
+
+At most ten warnings of a kind are listed, and a closing line says how many of that kind are left
+out. The kinds, in the order they are written, are: a case stored as `pass` that may state another
+result, a case without a usable name, and a count. Many warnings of one kind therefore never hide
+another kind.
+
 ### A pytest case maps to the Python extractor's symbol
 
 The Python extractor names a test `Class.method` under a class and the bare function
@@ -133,7 +252,7 @@ record every run as bound to nothing.
 | FR-033-AC-4 | JUnit `classname` + `name` map to the qualified name the symbol extractor emits, without doubling a classname that already ends with the member. | Test |
 | FR-033-AC-5 | Every JUnit outcome class is read — `error` outranks `failure` outranks `skipped` — along with declared trace ids. | Test |
 | FR-033-AC-6 | The JUnit adapter names **no** evidence kind, because the format does not carry one. | Test |
-| FR-033-AC-7 | Input carrying no `<testcase>` is an error, not an empty run; a case with neither `classname` nor `name` is skipped. | Test |
+| FR-033-AC-7 | Input carrying no `<testcase>` is an error, not an empty run; a case with neither `classname` nor `name` is stored as `(unnamed test case)`, or refused when it failed (FR-033-AC-20). | Test |
 | FR-033-AC-8 | The cargo-mutants adapter produces a per-function `score`, with unviable mutants in neither side of the ratio. | Test |
 | FR-033-AC-9 | Outcome reflects the **tool's own** classification, never a threshold. | Test |
 | FR-033-AC-10 | Malformed, empty and unattributable mutation reports are rejected; a timed-out mutant counts as survived. | Test |
@@ -144,6 +263,10 @@ record every run as bound to nothing.
 | FR-033-AC-15 | Interim, removed when the PLAT-333 Rust emitter lands (ADR-100): a cargo-nextest JUnit report annotated by `quoin-suite-trace` carries, on each tagged test case, a `trace` property naming that test's acceptance criteria, so `quoin evidence record --adapter junit` binds the run to them. | Test |
 | FR-033-AC-16 | A case recorded with a `--tool` containing `pytest` (case-insensitive, for example `pytest 8.3.2`) is stored under the symbol the Python extractor emits. `classname="tests.test_bolus" name="test_basic"` is `test_basic`; `classname="tests.test_bolus.TestDose" name="test_a[1]"` is `TestDose.test_a`; `classname="tests.TestA.Inner" name="test_b"` is `TestA.Inner.test_b`; `classname="test_basic" name="test_basic"` is `test_basic`, not `test_basic.test_basic`; an empty `classname` gives the name alone. The same case recorded under another tool is stored by the `::` rule. | Test |
 | FR-033-AC-17 | A pytest case that carries no `trace` property is recorded with its outcome and no `traceIds`. The run it belongs to is an error under FR-030-AC-33 when no case carries one, and a case whose id no obligation states is listed as unmatched under FR-030-AC-32. | Test |
+| FR-033-AC-18 | A JUnit report is parsed as XML. A `>` in an attribute value, single quotes, character and entity references, CDATA, comments, `system-out` text, nested suites, self-closing cases, namespace prefixes, a byte order mark and CRLF line ends are read by the rules of XML: the stored entries are the cases of the report, each with its own name and outcome. | Test |
+| FR-033-AC-19 | A report that cannot be read completely (not well-formed, cut off, unreadable encoding, DOCTYPE with an internal subset, over the size or depth limit) is refused with the results file, line, column and reason, and nothing of it is stored. | Test |
+| FR-033-AC-20 | A case's outcome follows the table of this requirement, including a case that the report marks as not run by an attribute, a PHPUnit `<warning>`, and a `<rerunFailure>` or `<rerunError>` without a `<failure>`. A `status` or `result` word that is not in the table, on a case that no child element decides, is refused with the word and the case named. A case stored as `pass` that holds an unknown child element, or an attribute that may state another result, gives a warning that names it. These warnings come first, and warnings about names or counts never displace them. A failure that no entry would carry or name is refused; every other case is stored, one without a usable name under a substitute name and with a warning. | Test |
+| FR-033-AC-21 | A suite that declares failures or errors is refused when nothing below it shows a failure, an error, a flaky or a rerun element, unless only the root declares errors, with `failures="0"` and every case in a suite below it. Those errors, and every other declared count that is higher or lower than the cases show, are recorded with a warning on stderr and an unchanged exit status. | Test |
 
 ## Constraints
 
