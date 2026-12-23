@@ -362,7 +362,7 @@ impl<'a> Attributes<'a> {
         match self.get(key).map(str::trim) {
             None | Some("") => Count::Absent,
             Some(value) => value
-                .parse()
+                .parse::<u64>()
                 .map_or_else(|_| Count::Unreadable(value.to_owned()), Count::Number),
         }
     }
@@ -693,6 +693,20 @@ impl State {
                 );
             }
         }
+        self.warn_of_unreadable(element, &declared, raw, offset);
+
+        if let Some(parent) = self.suite() {
+            parent.all.add(all);
+            parent.empty_suites = parent
+                .empty_suites
+                .saturating_add(empty_suites)
+                .saturating_add(u64::from(all.cases == 0));
+        }
+        Ok(())
+    }
+
+    /// Note each count of a suite that is not a whole number.
+    fn warn_of_unreadable(&mut self, element: &str, declared: &Declared, raw: &str, offset: usize) {
         for (name, count) in [
             ("tests", &declared.tests),
             ("failures", &declared.failures),
@@ -712,15 +726,6 @@ impl State {
                 );
             }
         }
-
-        if let Some(parent) = self.suite() {
-            parent.all.add(all);
-            parent.empty_suites = parent
-                .empty_suites
-                .saturating_add(empty_suites)
-                .saturating_add(u64::from(all.cases == 0));
-        }
-        Ok(())
     }
 
     /// Character data: kept for a property, refused outside the root.
