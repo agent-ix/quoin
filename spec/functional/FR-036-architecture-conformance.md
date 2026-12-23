@@ -103,10 +103,12 @@ ends a line too. Then each line is one of these:
   - `<text> <failing verdict>` at the end, and a failing verdict that is the whole line. In lower case only `failed`
     and `not ok` count here, because a line such as `stops on error` states no result. After a number, `no`, `not`,
     `never`, `none` or `nothing` it is no such line, and in `0 rules failed` the count decides. `no` or `none` also
-    takes back a verdict further on in the same clause, with no comma, colon or semicolon between and at most three
-    words before the verdict, a number not counted: `No rules failed` and `none of the 12 rules failed` state no
-    failure, `no cycles, layering failed` states one. This holds for a count of what `failed`, is `failing`, `broken`,
-    `violated` or `not ok` too;
+    takes back a verdict further on in the same clause, with at most three words before the verdict, a number not
+    counted. A comma, colon or semicolon ends a clause, and so do `and`, `but`, `so`, `because`, `then`, `while` and
+    `yet`: `No rules failed` and `none of the 12 rules failed` state no failure, `no cycles, layering failed` and
+    `found no baseline and layering failed` state one. A count above zero of what `failed`, is `failing`, `broken`,
+    `violated` or `not ok` is taken back only by `none of`, `none of the`, `none out of` or `none out of the` directly
+    before the number, never by `no`: `check no 3 failed` and `no fewer than 3 tests failed` state a failure;
   - `error <rule>: <text>` (dependency-cruiser);
   - `<name>: ` and directly after it `fail`, `fails`, `failed`, `failing`, `failure`, `error`, `broken`, `violated` or
     `violation` in any case, with any text behind it but a count of zero;
