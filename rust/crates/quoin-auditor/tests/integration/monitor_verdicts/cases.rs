@@ -9,8 +9,8 @@
 use std::collections::BTreeMap;
 
 use super::model::{
-    Bad, Binding, Change, EVENT_LIMIT, Event, Fault, Files, Input, Kind, Line, Outcome, Reason,
-    Record, Track, Verdict,
+    Bad, Binding, Change, EVENT_LIMIT, Event, Fault, Files, Hole, Input, Kind, Line, Outcome,
+    Reason, Record, Track, Verdict,
 };
 
 /// The time at which every session here ended.
@@ -714,41 +714,141 @@ pub(crate) fn states() -> Vec<StateCase> {
     cases
 }
 
-/// Suites of one criterion, and which of their sessions are behind a hole. The last
-/// session of each follows one before it, so that the state is good and only the hole
-/// says that something was lost.
-pub(crate) fn healed() -> Vec<(&'static str, Vec<Record>, Vec<usize>)> {
-    use Outcome::{Incomplete, Pass};
+/// A suite of one criterion that has lost something. Its last session follows one before
+/// it, so that the state is good and only the hole says it.
+pub(crate) struct Healed {
+    pub(crate) name: &'static str,
+    pub(crate) suite: Vec<Record>,
+    /// The sessions behind a hole, by index.
+    pub(crate) behind: Vec<usize>,
+    pub(crate) holes: Vec<Hole>,
+}
+
+pub(crate) fn healed() -> Vec<Healed> {
+    use Outcome::{Incomplete, Pass, Violation};
+    let case = |name, suite, behind: &[usize], holes| Healed {
+        name,
+        suite,
+        behind: behind.to_vec(),
+        holes,
+    };
+    // Lines that nothing places before the first session, which opened at 100.
+    let unplaced = |recorded: i64| Hole {
+        between: (100, 100),
+        missing: None,
+        sessions: vec![recorded],
+    };
+    let numbers = |between, first, last| Hole {
+        between,
+        missing: Some((first, last)),
+        sessions: vec![],
+    };
     let first = rec(100, 200, 200, Pass);
     let last = rec(200, 300, 300, Pass);
+    // From another first number, with as many numbers as its time has.
+    let again = numbered(first, 1);
+    let after_again = numbered(last, sent(200) - sent(100) + 1);
+    let jumped = numbered(rec(100, 300, 300, Pass), sent(200) + 10);
+    let after_jumped = numbered(
+        rec(300, 400, 400, Pass),
+        sent(200) + 10 + sent(300) - sent(100),
+    );
     vec![
-        ("two that follow", vec![first, last], vec![]),
-        (
+        case("two that follow", vec![first, last], &[], vec![]),
+        case(
+            "events that no session has",
+            vec![rec(-100, 0, 0, Pass), first, last],
+            &[1],
+            vec![numbers((0, 100), sent(0) + 1, sent(100))],
+        ),
+        case(
+            "two holes",
+            vec![
+                rec(-100, 0, 0, Pass),
+                first,
+                rec(300, 400, 400, Pass),
+                rec(400, 500, 500, Pass),
+            ],
+            &[1, 2],
+            vec![
+                numbers((0, 100), sent(0) + 1, sent(100)),
+                numbers((200, 300), sent(200) + 1, sent(300)),
+            ],
+        ),
+        case(
+            "numbers that a source began again",
+            // The later two have lower numbers than the first, so they come before it.
+            vec![rec(0, 100, 100, Pass), again, after_again],
+            &[0, 1],
+            vec![
+                Hole {
+                    between: (0, 0),
+                    missing: None,
+                    sessions: vec![200, 300],
+                },
+                Hole {
+                    between: (100, 100),
+                    missing: None,
+                    sessions: vec![],
+                },
+            ],
+        ),
+        case(
+            "numbers that jumped while the other one was running",
+            vec![rec(0, 200, 200, Pass), jumped, after_jumped],
+            &[1],
+            vec![numbers((100, 200), sent(200) + 1, sent(200) + 9)],
+        ),
+        case(
+            "a closed violation without its document",
+            vec![
+                closed(files(rec(0, 100, 100, Violation), Files::NoDocument)),
+                first,
+                last,
+            ],
+            &[1],
+            vec![unplaced(100)],
+        ),
+        case(
             "lines without a window close, recorded before the first",
             vec![without_window(rec(0, 150, 150, Incomplete)), first, last],
-            vec![1],
+            &[1],
+            vec![unplaced(150)],
         ),
-        (
+        case(
             "lines without a window close, recorded after the first",
             vec![first, without_window(rec(0, 250, 250, Incomplete)), last],
-            vec![0],
+            &[0],
+            vec![unplaced(250)],
         ),
-        (
+        case(
             "lines of a period that begins before the last close of the first",
             vec![
                 first,
                 asked_without_window(rec(199, 250, 250, Incomplete)),
                 last,
             ],
-            vec![0],
+            &[0],
+            vec![unplaced(250)],
         ),
-        (
+        case(
             "lines of a period that begins at the last close of the first",
             vec![
                 first,
                 asked_without_window(rec(200, 250, 250, Incomplete)),
                 last,
             ],
+            &[],
+            vec![],
+        ),
+        case(
+            "lines of such a period, recorded before the first",
+            vec![
+                asked_without_window(rec(200, 300, 310, Incomplete)),
+                rec(100, 200, 320, Pass),
+                rec(200, 300, 330, Pass),
+            ],
+            &[],
             vec![],
         ),
     ]
@@ -819,7 +919,7 @@ fn losses() -> Vec<StateCase> {
         ),
         one(
             "no window close, and a session with a window from before that one ended",
-            "such a session comes before S when it was recorded before S",
+            "it comes before S unless its document shows that it cannot",
             &[
                 without_window(rec(0, 150, 150, Incomplete)),
                 rec(100, 200, 200, Pass),

@@ -633,8 +633,46 @@ fn tc_2610_010_a_hole_is_named_with_its_numbers_and_times() {
         session(Incomplete, (1, 9), (480, 540)).without_window(620),
         session(Held, (20, 29), (600, 660)),
     ]);
-    let before = "nothing says what came before 2026-12-01T09:00:00Z";
-    assert_eq!(unplaced, [(HoleKind::Unknown, before.to_owned())]);
+    let before = format!("nothing says what came before 2026-12-01T09:00:00Z: {BY_LINES}");
+    assert_eq!(unplaced, [(HoleKind::Unknown, before)]);
+}
+
+/// Why nothing says what came before a session, when [`with_lines_between`] has it.
+const BY_LINES: &str = "the session 2026-12-01T10:20:00Z can have received events from before that";
+
+/// When sessions with lines and no window close ended.
+const ENDS: [u64; 5] = [620, 630, 640, 650, 655];
+
+/// Two monitors began at the same event, so neither of them is what came before the
+/// other one. The text names three sessions at most.
+#[trace("FR-280-AC-51", "FR-280-AC-64")]
+#[test]
+fn tc_2610_014_a_hole_names_the_sessions_that_can_have_received_what_came_before() {
+    let unknown = |count: usize| {
+        let mut sessions = vec![
+            session(Held, (10, 19), (540, 600)),
+            session(Held, (10, 20), (540, 610)),
+        ];
+        let lines = session(Incomplete, (1, 9), (480, 540));
+        let late = ENDS[..count].iter().rev();
+        sessions.extend(late.map(|ended| lines.clone().without_window(*ended)));
+        let holes = series(&sessions).holes;
+        assert_eq!(holes.len(), 1, "{holes:?}");
+        assert_eq!(holes[0].kind, HoleKind::Unknown);
+        holes[0].to_string()
+    };
+    let [one, two, three] = ["20", "30", "40"].map(|minute| format!("2026-12-01T10:{minute}:00Z"));
+    for (count, named) in [
+        (1, format!("the session {one}")),
+        (2, format!("the sessions {one} and {two}")),
+        (3, format!("the sessions {one}, {two} and {three}")),
+        (5, format!("the sessions {one}, {two}, {three} and 2 more")),
+    ] {
+        let words = format!(
+            "nothing says what came before 2026-12-01T09:00:00Z: {named} can have received events from before that"
+        );
+        assert_eq!(unknown(count), words);
+    }
 }
 
 /// A session that follows the first one, with one between them that received lines and
@@ -774,7 +812,12 @@ fn tc_2610_011_each_period_gives_the_claim_that_was_worked_out_by_hand() {
         sessions
     };
     let (placed, overlapping) = (asked_from(600), asked_from(599));
-    let before = "nothing says what came before 2026-12-01T09:00:00Z";
+    // The later hour was recorded first, without a window close, and again at the end.
+    let mut archive = asked_from(600);
+    archive.swap(0, 1);
+    for (session, recorded) in archive.iter_mut().zip([700, 710, 720]) {
+        session.recorded = Some(at(recorded));
+    }
     let mut damaged = healed.clone();
     damaged.push(over(Held, (511, 520), 12, 13).not_accepted());
 
@@ -909,7 +952,7 @@ fn tc_2610_011_each_period_gives_the_claim_that_was_worked_out_by_hand() {
             &unplaced,
             None,
             NotComplete,
-            before,
+            BY_LINES,
         ),
         (
             "after the session that they can come before",
@@ -926,11 +969,18 @@ fn tc_2610_011_each_period_gives_the_claim_that_was_worked_out_by_hand() {
             "",
         ),
         (
+            "lines of a period that begins at the close of a session recorded later",
+            &archive,
+            None,
+            Claim::Held,
+            "",
+        ),
+        (
             "lines of a period that begins before the last close",
             &overlapping,
             None,
             NotComplete,
-            before,
+            BY_LINES,
         ),
         ("no session", &vec![], None, NotComplete, "no session"),
     ] {
@@ -976,7 +1026,7 @@ fn tc_2610_012_only_events_that_no_session_judged_are_lost() {
     );
     let again = over(Held, (10, 19), 9, 10).change(|it| it.recorded = Some(at(700)));
     assert_eq!(words(&[first, gap, again]), none);
-    let before = "nothing says what came before 2026-12-01T09:00:00Z";
+    let before = format!("nothing says what came before 2026-12-01T09:00:00Z: {BY_LINES}");
     assert_eq!(words(&with_lines_between()), [before]);
 }
 

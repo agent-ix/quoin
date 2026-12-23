@@ -26,7 +26,7 @@ use quoin_quire_types::Obligation;
 use serde_json::{Value, json};
 
 use super::cases;
-use super::drive::{CONTRACTS, SOURCE, stamp};
+use super::drive::{CONTRACTS, SOURCE, moment, stamp};
 use super::model::{self, Fault, Files, Outcome, Record, Track};
 
 const CASES: u32 = 2_048;
@@ -62,10 +62,12 @@ enum Attested {
 
 impl Attested {
     fn closes(self, files: Files) -> bool {
+        // "No attestation closes a violation whose run and document name two criteria"
+        if files == Files::OtherCriterion {
+            return false;
+        }
         match self {
-            Self::No | Self::OtherSession | Self::SignerNotAdmitted => false,
-            // The run names the one criterion, and the document the other.
-            Self::OtherCriterion => files == Files::OtherCriterion,
+            Self::No | Self::OtherCriterion | Self::OtherSession | Self::SignerNotAdmitted => false,
             Self::Rightly => true,
             Self::RunOnly => files == Files::NoDocument,
             Self::WithDocument => files != Files::NoDocument,
@@ -435,16 +437,29 @@ fn agrees(world: &World) -> TestCaseResult {
             let Some(counted) = model::counting(id, suite) else {
                 continue;
             };
-            // What a damaged file says of its numbers is no question here.
-            if counted.iter().any(|record| record.files != Files::Sound) {
+            // It depends on the damage whether the document still says a period.
+            if counted.iter().any(|record| record.files == Files::Damaged) {
                 continue;
             }
             let suite = suite_id(index);
             let mut shown = monitoring.series_of(name);
             let shown = shown.find(|series| series.suite == suite.as_str());
-            let has_hole = shown.is_some_and(|series| !series.holes.is_empty());
-            let expected = (0..counted.len()).any(|at| model::is_behind_hole(at, &counted));
-            prop_assert_eq!(has_hole, expected, "{} in {}", name, suite.as_str());
+            let shown = shown.map_or(&[][..], |series| series.holes.as_slice());
+            let shown: BTreeSet<_> = shown
+                .iter()
+                .map(|hole| {
+                    let missing = hole.missing.map(|missing| (missing.first, missing.last));
+                    (hole.from.clone(), hole.to.clone(), missing)
+                })
+                .collect();
+            let expected: BTreeSet<_> = model::holes(&counted)
+                .into_iter()
+                .map(|hole| {
+                    let (from, to) = hole.between;
+                    (moment(from), moment(to), hole.missing)
+                })
+                .collect();
+            prop_assert_eq!(shown, expected, "{} in {}", name, suite.as_str());
         }
     }
 
@@ -623,6 +638,35 @@ fn place(sessions: Vec<(Made, Placed)>) -> Vec<Made> {
     sessions.into_iter().map(place).collect()
 }
 
+/// Two passes that follow the sessions and are recorded after each of them. Few stores
+/// become healthy again without them.
+fn end_well(sessions: &mut Vec<(Made, Placed)>) {
+    let (made, placed) = sessions[0];
+    let pass = Made {
+        record: Record {
+            outcome: Outcome::Pass,
+            files: Files::Sound,
+            closed: false,
+            track: Some(Track {
+                numbers: Some((0, 0)),
+                watched: true,
+                replaces: made.record.track.and_then(|track| track.replaces),
+            }),
+            ..made.record
+        },
+        attested: Attested::No,
+        ..made
+    };
+    let next = Placed {
+        length: 1,
+        after: 6_000,
+        goes_on: true,
+        jump: 0,
+        ..placed
+    };
+    sessions.extend([(pass, next); 2]);
+}
+
 fn suite(mix: Mix) -> impl Strategy<Value = Suite> {
     prop::sample::select(vec![0_u8, 0, 0, 0, 1])
         .prop_flat_map(move |criterion| {
@@ -631,22 +675,28 @@ fn suite(mix: Mix) -> impl Strategy<Value = Suite> {
                 prop::bool::weighted(0.05),
                 prop::bool::weighted(0.1),
                 prop::bool::weighted(0.02),
+                prop::bool::weighted(0.25),
             )
         })
-        .prop_map(|(sessions, removed, bound_anyway, lost_run)| {
-            let mut sessions = place(sessions);
-            // One key holds one session.
-            let mut keys = BTreeSet::new();
-            sessions.retain(|made| keys.insert(made.record.recorded));
-            if lost_run {
-                sessions[0].record.files = Files::NoRun;
-            }
-            Suite {
-                sessions,
-                removed,
-                bound_anyway,
-            }
-        })
+        .prop_map(
+            |(mut sessions, removed, bound_anyway, lost_run, ends_well)| {
+                if ends_well {
+                    end_well(&mut sessions);
+                }
+                let mut sessions = place(sessions);
+                // One key holds one session.
+                let mut keys = BTreeSet::new();
+                sessions.retain(|made| keys.insert(made.record.recorded));
+                if lost_run {
+                    sessions[0].record.files = Files::NoRun;
+                }
+                Suite {
+                    sessions,
+                    removed,
+                    bound_anyway,
+                }
+            },
+        )
 }
 
 fn world(mix: Mix) -> impl Strategy<Value = World> {
@@ -718,18 +768,25 @@ fn a_criterion_has_the_state_worked_by_hand() {
 #[test]
 #[trace("FR-280-AC-51", "FR-280-AC-52", "FR-280-AC-64")]
 fn a_healed_hole_is_the_one_worked_by_hand() {
-    for (name, records, expected) in cases::healed() {
-        let behind = (0..records.len()).filter(|at| model::is_behind_hole(*at, &records));
-        assert_eq!(behind.collect::<Vec<_>>(), expected, "{name}");
-        assert_eq!(model::faults(&records), BTreeSet::new(), "{name}");
+    for case in cases::healed() {
+        let cases::Healed { name, suite, .. } = &case;
+        let behind = (0..suite.len()).filter(|at| model::is_behind_hole(*at, suite));
+        assert_eq!(behind.collect::<Vec<_>>(), case.behind, "{name}");
+        let holes: Vec<_> = model::holes(suite).into_iter().collect();
+        assert_eq!(holes, case.holes, "{name}");
+        assert_eq!(model::faults(suite), BTreeSet::new(), "{name}");
         let made = |record: &Record| Made {
             record: *record,
             damage: Damage::DocumentChanged,
-            attested: Attested::No,
+            attested: if record.closed {
+                Attested::Rightly
+            } else {
+                Attested::No
+            },
         };
         let world = World {
             suites: vec![Suite {
-                sessions: records.iter().map(made).collect(),
+                sessions: suite.iter().map(made).collect(),
                 removed: false,
                 bound_anyway: true,
             }],
@@ -839,8 +896,8 @@ fn the_stores_reach_every_state() {
             Mix::Nothing,
             &[
                 ("healthy", 50),
-                ("healthy after a closing", 3),
-                ("healthy after a hole", 3),
+                ("healthy after a closing", 12),
+                ("healthy after a hole", 18),
                 ("undischarged", 50),
                 ("open violation", 50),
                 ("not accepted", 50),
@@ -851,10 +908,24 @@ fn the_stores_reach_every_state() {
         ),
         (
             Mix::Rule,
-            &[("healthy after a changed rule", 4), ("rule not stated", 40)][..],
+            &[
+                ("healthy after a changed rule", 10),
+                ("healthy after a closing", 7),
+                ("rule not stated", 40),
+            ][..],
         ),
-        (Mix::Source, &[("other subject", 50)][..]),
-        (Mix::Version, &[("healthy after version 1", 3)][..]),
+        (
+            Mix::Source,
+            &[("healthy after a closing", 5), ("other subject", 50)][..],
+        ),
+        (Mix::Criterion, &[("healthy after a closing", 7)][..]),
+        (
+            Mix::Version,
+            &[
+                ("healthy after a closing", 9),
+                ("healthy after version 1", 25),
+            ][..],
+        ),
     ] {
         let reached = reached(mix, SAMPLES);
         println!("{mix:?}: {reached:?}");

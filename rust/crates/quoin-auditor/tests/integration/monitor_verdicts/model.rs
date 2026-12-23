@@ -539,9 +539,11 @@ impl Record {
         self.files == Files::Sound && (self.track.is_some() || self.outcome == Outcome::Pass)
     }
 
-    /// The first number and the last window close, when it says them.
+    /// The first number and the last window close, when it says them. "A session that is
+    /// not accepted does not say its numbers either"
     fn numbers(&self) -> Option<(u64, u64)> {
-        self.track.and_then(|track| track.numbers)
+        let track = self.track.filter(|_| self.files == Files::Sound);
+        track.and_then(|track| track.numbers)
     }
 
     /// "S follows P"
@@ -568,7 +570,7 @@ impl Record {
         };
         let (start, end) = self.period;
         let has_no_window = self.track.is_some_and(|track| track.numbers.is_none());
-        let is_after = self.recorded > later.recorded && start < end && start >= later.period.1;
+        let is_after = start < end && start >= later.period.1;
         !self.has_document()
             || start < later.period.0
             || has_lower_number()
@@ -613,19 +615,65 @@ pub(crate) fn stops(suites: &[Vec<Record>]) -> bool {
     })
 }
 
+/// The other sessions of a suite.
+fn others(at: usize, suite: &[Record]) -> impl Iterator<Item = &Record> {
+    let all = suite.iter().enumerate();
+    all.filter(move |(index, _)| *index != at)
+        .map(|(_, other)| other)
+}
+
 /// "S is behind a hole when it is no beginning and follows no session"
 pub(crate) fn is_behind_hole(at: usize, suite: &[Record]) -> bool {
     let session = &suite[at];
-    let others = || {
-        suite
-            .iter()
-            .enumerate()
-            .filter(|(index, _)| *index != at)
-            .map(|(_, other)| other)
-    };
     session.numbers().is_some()
-        && others().any(|other| other.is_before(session))
-        && !others().any(|other| session.follows(other))
+        && others(at, suite).any(|other| other.is_before(session))
+        && !others(at, suite).any(|other| session.follows(other))
+}
+
+/// What was lost before a session.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct Hole {
+    /// From when to when.
+    pub(crate) between: (i64, i64),
+    /// The first and the last number that no session has.
+    pub(crate) missing: Option<(u64, u64)>,
+    /// When the sessions were recorded that can have received what came before, if
+    /// nothing else is known of it.
+    pub(crate) sessions: Vec<i64>,
+}
+
+/// The hole that the session is behind. "The hole reaches from the last close before S
+/// opened to that opening, and holds the numbers between them"
+fn hole(at: usize, suite: &[Record]) -> Hole {
+    let session = &suite[at];
+    let opened = session.period.0;
+    let before = || others(at, suite).filter(|other| other.is_before(session));
+    let numbered = before().filter_map(|other| Some((other.period, other.numbers()?.1)));
+    let known: Vec<_> = numbered.filter(|((from, _), _)| *from <= opened).collect();
+    let closes = known.iter().map(|((_, closed), last)| (*closed, *last));
+    let last_before = closes.clone().filter(|(closed, _)| *closed <= opened).max();
+    // "When each of them was still running"
+    let Some((closed, last)) = last_before.or_else(|| closes.min()) else {
+        let mut sessions: Vec<i64> = before().map(|other| other.recorded).collect();
+        sessions.sort_unstable();
+        return Hole {
+            between: (opened, opened),
+            missing: None,
+            sessions,
+        };
+    };
+    let next = session.numbers().expect("a session that says them").0;
+    Hole {
+        between: (closed.min(opened), closed.max(opened)),
+        missing: (last + 1 < next).then(|| (last + 1, next - 1)),
+        sessions: Vec::new(),
+    }
+}
+
+/// Every hole of a suite, also those that a later session healed.
+pub(crate) fn holes(suite: &[Record]) -> BTreeSet<Hole> {
+    let behind = (0..suite.len()).filter(|at| is_behind_hole(*at, suite));
+    behind.map(|at| hole(at, suite)).collect()
 }
 
 /// "The state of a suite", over the sessions that count for one criterion: every

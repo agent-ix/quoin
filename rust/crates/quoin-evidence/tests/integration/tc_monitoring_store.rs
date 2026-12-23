@@ -767,7 +767,7 @@ fn tc_1555_060_a_binding_counts_only_when_a_session_names_the_criterion() {
 
 /// The id in a run is no longer the only thing that says what a session is about, so
 /// changing it takes no session away from its criterion.
-#[trace("FR-280-AC-69", "FR-280-AC-8", "FR-280-AC-16")]
+#[trace("FR-280-AC-69", "FR-280-AC-8", "FR-280-AC-16", "FR-280-AC-20")]
 #[test]
 fn tc_2566_060_a_violation_whose_id_was_changed_still_holds_its_criterion_back() {
     for days in [
@@ -812,6 +812,22 @@ fn tc_2566_060_a_violation_whose_id_was_changed_still_holds_its_criterion_back()
             let error = error.expect("the session is not accepted");
             for part in [CRITERION, OTHER, "/entries/0/traceIds"] {
                 assert!(error.contains(part), "{part} is not in {error}");
+            }
+
+            // Nothing says for which of the two a person examined it.
+            for criterion in [CRITERION, OTHER] {
+                let files = [run_file(WARD, 3), document_file(WARD, 3)];
+                let mut admitted = attestation(&files);
+                let target = &mut admitted.signed.record.targets[0].target;
+                criterion.clone_into(&mut target.id);
+                let report = judge(&changed, &closings(&changed, &admitted, &[])).unwrap();
+                for held_back in [CRITERION, OTHER] {
+                    let expected = [fault(WARD, 3, Fault::OpenViolation)];
+                    assert_eq!(faults_of(&report, held_back), expected, "{criterion}");
+                }
+                let error = report.sessions.iter().find_map(|it| it.error.as_deref());
+                let error = error.expect("the attestation is refused");
+                assert!(error.contains("name two criteria"), "{error}");
             }
         }
     }
@@ -982,9 +998,31 @@ fn tc_2566_066_lines_without_a_window_close_are_named_when_later_sessions_follow
     let report = judge(&store, &[]).unwrap();
     assert_eq!(faults(&report), []);
     let series = report.series_of(CRITERION).next().unwrap();
-    let before = "nothing says what came before 2026-03-02T00:00:00Z";
+    let before = "nothing says what came before 2026-03-02T00:00:00Z: the session 2026-03-04T12:00:00.000Z can have received events from before that";
     assert_eq!(series.lost, [before]);
     assert_eq!(series.claim.claim, Claim::NotComplete);
+}
+
+/// An archive that is recorded out of order, each file with its period: the second day
+/// from a damaged file, the first day, and the second day again from a repaired one.
+#[trace("FR-280-AC-51", "FR-280-AC-57", "FR-280-AC-64")]
+#[test]
+fn tc_2566_067_lines_of_a_later_period_are_no_loss_before_an_older_file() {
+    let mut store = MemoryEvidence::new();
+    let mut damaged = document("incomplete-no-window", (3, 4));
+    damaged.covered_until.clone_from(&damaged.period.start);
+    damaged.track.as_mut().unwrap().followed.lines.count = 9;
+    write_session(&mut store, &key(WARD, 5), &damaged, None).unwrap();
+    let (first, next) = numbered((2, 3), 1, 1);
+    write_session(&mut store, &key(WARD, 6), &first, None).unwrap();
+    let (repaired, _) = numbered((3, 4), next, 1);
+    write_session(&mut store, &key(WARD, 7), &repaired, None).unwrap();
+    let report = judge(&store, &[]).unwrap();
+    assert_eq!(faults(&report), []);
+    let series = report.series_of(CRITERION).next().unwrap();
+    assert_eq!(series.holes, []);
+    assert_eq!(series.lost, Vec::<String>::new());
+    assert_eq!(series.claim.claim, Claim::Held);
 }
 
 /// The document of a session under another version of the rule.

@@ -1016,26 +1016,26 @@ fn tc_2466_031_other_lines_of_a_session_with_a_window_give_the_same_state_matrix
     for (case, first, expected) in [("no hole", 7, HEALTHY), ("a hole", 20, NO_PASS)] {
         let store = Store::new();
         let evidence = store.site.evidence();
-        // The lines of each session, and everything else that is shown.
+        // The lines in both documents, and everything that is shown apart from them.
         let shown = |change: fn(&mut Value)| {
             store.numbered(2, 1, change).numbered(3, first, change);
             store.assert_judged(case, expected);
+            let lines = [2, 3].map(|day| json(&store.document(WARD, day))["lines"].take());
             let mut audit = store.audit();
-            let sessions = audit["monitoringSessions"].as_array_mut().unwrap();
-            let lines: Vec<Value> = sessions
-                .iter_mut()
-                .map(|session| session["session"]["lines"].take())
-                .collect();
+            for session in audit["monitoringSessions"].as_array_mut().unwrap() {
+                assert_ne!(session["session"]["lines"].take(), Value::Null, "{case}");
+            }
             let matrix = store.json(&["matrix"]);
             let bindings = fs::read_to_string(evidence.join("bindings.json")).unwrap();
             fs::remove_dir_all(&evidence).unwrap();
             (lines, (audit, matrix, bindings))
         };
         let (lines, rest) = shown(unchanged);
-        assert_eq!(lines.len(), 2, "{case}");
         for change in [other_digest, more] {
             let (other_lines, other_rest) = shown(change);
-            assert_ne!(other_lines, lines, "{case}");
+            for (other, one) in other_lines.iter().zip(&lines) {
+                assert_ne!(other, one, "{case}");
+            }
             assert_eq!(other_rest, rest, "{case}");
         }
     }
