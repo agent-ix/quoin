@@ -15,6 +15,11 @@ report, one for one, and which count warnings it gives.
 | `unittest.xml` | unittest-xml-reporting 4.0.0 on Python 3.13, `python -m xmlrunner` | `unittest.test_lamps.py.txt` |
 | `behave.xml` | behave 1.3.3, `behave --junit --tags='not @skip'` | `behave.panel.feature.txt`, `behave.steps.panel.py.txt` |
 | `ctest.xml` | CTest 4.5.1, `ctest --output-junit` | `ctest.CTestTestfile.cmake.txt` |
+| `gotestsum-no-packages.xml` | gotestsum 1.13.0 with Go 1.27.5, `--junitfile`, with a package pattern that matches nothing | `gotestsum-no-packages.p_test.go.txt` |
+| `gotestsum-compiler-warning.xml` | gotestsum 1.13.0 with Go 1.23.12, `--junitfile`, with a C compiler warning | `gotestsum-compiler-warning.p.go.txt`, `gotestsum-compiler-warning.p_test.go.txt` |
+| `jest.xml` | Jest 30.5.2 with jest-junit 17.0.0 | `jest.a.test.js.txt` |
+| `doctest.xml` | doctest 2.5.0, `-r=junit` | `doctest.d.cpp.txt` |
+| `doctest-marks.xml` | doctest 2.5.0, `-r=junit` | `doctest-marks.d2.cpp.txt` |
 
 The working directory is replaced by `/work`, the folder of an installed tool by
 `/tools`, and the host name by `host`. Nothing else is changed.
