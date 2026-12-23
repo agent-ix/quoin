@@ -237,7 +237,6 @@ fn record_run(arguments: &ArgMatches) -> Result<Response, String> {
                 .map(str::to_owned)
                 .collect()
         });
-    let unreadable = audit::unreadable_sources(&coverage.payload);
     let mut response = invoke(
         "evidence.record",
         &serde_json::json!({
@@ -247,8 +246,8 @@ fn record_run(arguments: &ArgMatches) -> Result<Response, String> {
             "coverage_matrix": audit::list::<serde_json::Value>(&coverage.payload, "coverage_matrix")?, "source_symbols": audit::list::<serde_json::Value>(&coverage.payload, "source_symbols")?, "unreadable_sources": audit::list::<serde_json::Value>(&coverage.payload, "unreadable_sources")?,
         }),
     )?;
-    response.diagnostics.extend(unreadable);
-    response.diagnostics.splice(0..0, coverage.diagnostics);
+    let source = audit::source_diagnostics(&coverage);
+    response.diagnostics.extend(source);
     render(response, |payload| {
         if arguments.get_flag("json") {
             return serde_json::to_string_pretty(payload).map_err(|error| error.to_string());
