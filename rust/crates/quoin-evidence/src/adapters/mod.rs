@@ -70,6 +70,8 @@ pub use security_testing::{
 };
 pub use tool_identity::is_canonical_semver;
 
+use ix_trace_rs::implements;
+
 use crate::types::RunEntry;
 
 /// The rule id of a finding whose row names no rule. The row is kept, because a
