@@ -125,8 +125,8 @@ it adds a gap to each row it affects.
 
 - For each asset that a question names, Quoin SHALL evaluate FR-270 once and
   include its report unchanged.
-- An export whose authority and kind are not one of the `sources` is refused,
-  because FR-270 would leave it out.
+- An export that FR-270 refuses, because of its tenant or its source, is refused
+  here with the same error, also when the set has no `never_permits` question.
 - The holders of a role are the subjects of its approved role assignments that
   FR-268 does not exclude by date. A group is replaced by its members in the
   selected directory exports, nested groups included. An assignment counts for
@@ -193,6 +193,7 @@ The schema is closed. An invalid request returns an error and no report.
 | FR-279-AC-8 | A comparison with another policy path or schema path is in `unmatched`, not on a row, and the row has `no_comparison`. A comparison of this policy is listed once for its environment, also when two roles have a question about it, and both rows refer to it. | Test |
 | FR-279-AC-9 | A partial or stale directory and an assignment without a valid interval each give `role_holders_incomplete`, also when no holder is found. A holder without a listed decision has the `absence` value, which is `unknown` for an incomplete search. An expired assignment gives no holder. A person in a nested group holds the role. A nested group of another tenant gives no holder, one without a tenant gives `role_holders_incomplete`, and so does a member without rows that is neither an approved principal nor an account. | Test |
 | FR-279-AC-10 | Every report validates against the published schema and has all limits. An unknown request field, an input outside the request directory, an export that is not of one of the `sources` and an unknown policy record are refused without a report. | Test |
+| FR-279-AC-11 | An export of another tenant, and an export that is not of one of the `sources`, are refused with the FR-270 error, also when the question set has no question. | Test |
 
 ## Dependencies
 
