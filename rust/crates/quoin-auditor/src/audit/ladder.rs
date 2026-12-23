@@ -180,7 +180,7 @@ pub(super) fn run(
 fn is_real((binding, run): Paired<'_>, mocked: &[&MockInjection]) -> bool {
     let mut symbols = binding.symbols.iter();
     let has_passed = symbols.any(|it| binding.outcome(it, run) == Some(Outcome::Pass));
-    !mocked.iter().any(|it| it.suite == binding.suite) && (binding.symbols.is_empty() || has_passed)
+    has_passed && !mocked.iter().any(|it| it.suite == binding.suite)
 }
 
 /// Profile-selected independence, then the class's own (FR-094, FR-160).
