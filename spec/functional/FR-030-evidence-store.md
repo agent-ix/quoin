@@ -178,7 +178,8 @@ people to click through it.
 - `gc` SHALL also retain, for each standing failure, the latest run that holds
   it, and the latest pass that ended a failure of a retained run
   (FR-030-AC-53, FR-030-AC-54). For a test that has a standing
-  failure and results in several files, `gc` retains the latest run of each file. [Which failures stand](#a-run-that-holds-a-standing-failure-stays)
+  failure and results in several files, `gc` retains the latest run of each file, and for
+  each file that stood beside another one in a run the latest such run. [Which failures stand](#a-run-that-holds-a-standing-failure-stays)
   is the rule of FR-032.
 - `gc` SHALL also retain each run and scan whose path, or the path of its companion
   document, [another record of the store names](#a-record-that-another-record-names-stays)
