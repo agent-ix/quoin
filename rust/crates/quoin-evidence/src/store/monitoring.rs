@@ -224,6 +224,11 @@ impl Files {
                                     "{}: {member} does not match {}",
                                     self.run_path, self.document_path
                                 ));
+                            } else if let Some(fault) = events
+                                .as_ref()
+                                .and_then(|events| events.ruled_out_by(&read))
+                            {
+                                errors.push(format!("{}: {fault}", self.run_path));
                             }
                         }
                         result = Some(read);
@@ -524,6 +529,7 @@ pub fn write_session<S: EvidenceSource + ?Sized>(
 /// between the two leaves the case that stops the audit. The same session again
 /// changes nothing, and completes a pair of which one file is missing.
 /// Without `events`, a run that is already there keeps what it says about them.
+/// Values that `result` rules out are refused.
 ///
 /// Only a `pass` binds the criterion.
 ///
@@ -538,6 +544,7 @@ pub fn write_session<S: EvidenceSource + ?Sized>(
     "FR-280-AC-27",
     "FR-280-AC-28",
     "FR-280-AC-43",
+    "FR-280-AC-44",
     "FR-030-AC-52"
 )]
 pub fn write_session_with_events<S: EvidenceSource + ?Sized>(
@@ -557,8 +564,15 @@ pub fn write_session_with_events<S: EvidenceSource + ?Sized>(
             .and_then(|run| events_of(&run).ok().flatten()),
         _ => None,
     };
+    let events = events.or(stored.as_ref());
+    if let Some(fault) = events.and_then(|events| events.ruled_out_by(result)) {
+        return Err(EvidenceError::MonitoringSession {
+            at: run_path,
+            detail: fault.to_owned(),
+        });
+    }
     let digest = quoin_store::attachment::sha256_hex(&document);
-    let run = session_run_with_events(key, result, &digest, events.or(stored.as_ref()));
+    let run = session_run_with_events(key, result, &digest, events);
     run.validate()?;
     let document_path = record_path(ANALYSIS_REPORTS_DIR, &key.suite, &key.timestamp);
     refuse_timestamp_alias::<S, RunRecord>(source, &run, &run_path)?;

@@ -16,9 +16,10 @@ use std::fs;
 
 use ix_trace_rs::trace;
 use quoin_store::attachment::sha256_hex;
+use rustix::process::Signal;
 use serde_json::{Value, json};
 
-use crate::monitoring_support::{Session, Site, example, steps};
+use crate::monitoring_support::{HOLDS, Session, Site, example, split, steps, until};
 
 /// The two members of the run.
 pub(crate) fn events(session: &Session) -> (String, String) {
@@ -64,6 +65,39 @@ fn tc_2466_030_the_same_lines_give_the_same_digest_live_and_from_a_file() {
             assert_eq!(found, of(&lines), "{name}");
         }
     }
+}
+
+#[trace("FR-280-AC-41")]
+#[test]
+fn tc_2466_032_a_carriage_return_is_in_the_digest() {
+    let stream = example("complete").stream;
+    let file = stream.replace('\n', "\r\n");
+    let site = Site::new();
+    site.tell(&[HOLDS, HOLDS]);
+    let session = site.session(&file, &[]);
+    session.assert_found("pass", &[]);
+    let found = events(&session);
+    assert_eq!(found, (sha256_hex(file.as_bytes()), "6".to_owned()));
+    assert_ne!(found.0, of(stream).0);
+}
+
+#[trace("FR-280-AC-41", "FR-280-AC-12")]
+#[test]
+fn tc_2466_033_a_line_that_a_signal_cuts_off_is_not_taken() {
+    let (whole, _) = split(example("complete").stream, 3);
+    let site = Site::new();
+    site.tell(&[HOLDS]);
+    let mut live = site.live(&[
+        ("--from", "2026-03-02T07:00:00Z"),
+        ("--to", "2026-03-02T09:00:00Z"),
+    ]);
+    // Written at once, so the beginning was read when the window is judged.
+    live.send(&format!("{whole}{{\"schema"));
+    until("the run on the window", || site.calls() == 1);
+    live.signal(Signal::INT);
+    let session = live.wait(&site);
+    session.assert_found("incomplete", &["stream_cut"]);
+    assert_eq!(events(&session), of(&whole));
 }
 
 /// The audit and the matrix are those of the same store without the members.

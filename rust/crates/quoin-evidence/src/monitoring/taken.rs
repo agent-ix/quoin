@@ -6,11 +6,13 @@
 
 use std::collections::BTreeMap;
 
+use ix_trace_rs::implements;
 use quoin_store::attachment::{hex, is_sha256_hex};
 use serde::{Deserialize, Deserializer, Serialize};
 use sha2::{Digest as _, Sha256};
 
 use super::LARGEST;
+use super::document::SessionResult;
 
 /// The member of `config` with the digest.
 const DIGEST: &str = "session_events_digest";
@@ -56,6 +58,16 @@ impl SessionEvents {
     #[must_use]
     pub const fn lines(&self) -> u64 {
         self.lines
+    }
+
+    /// Why a session with this result cannot have taken these lines. Each window
+    /// close and each event that was seen in a window is a line of its own.
+    #[implements("FR-280-AC-44")]
+    pub(crate) fn ruled_out_by(&self, result: &SessionResult) -> Option<&'static str> {
+        let least = result.windows.saturating_add(result.events.seen);
+        (self.lines < least).then_some(
+            "/entries/0/config/session_events_lines is less than the windows and events of the document",
+        )
     }
 
     /// The members of the `config` of a run.

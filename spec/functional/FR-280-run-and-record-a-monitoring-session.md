@@ -293,10 +293,15 @@ document. The run therefore says which lines were judged:
 - The session SHALL take every line that it receives until it ends, also a line that
   it refuses, a repeated event and the window close that ends it. A line after its
   end is not taken. With `--join`, the lines up to and including the window close
-  after which the session begins are not taken.
-- A last line without a line feed counts as if it had one. So for a file that the
-  session read to its end, the digest is that of the file, with a line feed added
-  when the last line has none.
+  after which the session begins are not taken. Such a run does not yet say where it
+  begins, so a reader that has an earlier part of the stream may be unable to match it.
+- Only a line feed ends a line. A carriage return before it belongs to the line and is
+  in the digest.
+- A last line without a line feed counts as if it had one when the input ends there.
+  So for a file that the session read to its end, the digest is that of the file, with
+  a line feed added when the last line has none. When the command stops reading before
+  the end of the input, as after a signal or at the end of the grace, the beginning of
+  a line that has not ended is not taken.
 - A line over the limit of its length is not kept, so its content cannot be in the
   digest. In its place the digest SHALL take one byte more than that limit, each with
   the value 0, and the line feed. No line that was read is that long, so the digest
@@ -313,7 +318,10 @@ document. The run therefore says which lines were judged:
 - A record of another adapter that states the two values SHALL be refused.
 - A reader SHALL give both values with the session and SHALL accept a run without
   them. It SHALL NOT accept a run with only one of them, or with one that does not
-  have the form above. The two members change no outcome, no state of a suite and no
+  have the form above. Each window close and each event of a window that was seen is a
+  line of its own. A reader SHALL therefore NOT accept a number of lines below the sum
+  of `windows` and `events.seen` in the document, and the store SHALL refuse to write
+  one. The two members change no outcome, no state of a suite and no
   finding of a session that is accepted.
 
 The digest is no secret and does not hide the events: whoever knows all of a stream
@@ -326,14 +334,16 @@ but one name can test a name against it.
 - When the store refuses the write, the command SHALL say that nothing was
   recorded and print the document, so that it is not lost.
 - `quoin evidence record --adapter fsl-monitor-session` with a session document,
-  its suite, criterion and timestamp SHALL write the same pair, and SHALL
+  its suite, criterion and timestamp SHALL write the same pair, except for the two
+  members about the events, which the document does not hold, and SHALL
   complete a pair of which only the document exists, when that has the same
   bytes. The refusal of a document without its run SHALL name this command and
   the timestamp to give.
 - A reader SHALL accept a session only when run and document can be read, the
   document has no repeated member, is valid under its schema, keeps the rules
   that FR-061 says a schema does not enforce, has the digest in the entry, and
-  gives exactly the stored entry when the entry is made from it again.
+  gives exactly the stored entry when the entry is made again from it and from
+  the two members about the events, where the entry has them.
 - A session recorded a **violation** when its document or its entry says so.
   Changing one of the two files hides nothing.
 - A damaged session SHALL never look better than a sound one. When a run or a
@@ -561,10 +571,11 @@ close it, and neither does time.
   another requirement states and the first criterion has no binding to the suite,
   or another session in the suite still names it. The document does not name the
   criterion. The history of the repository shows the change.
-- A `session_events_digest` or `session_events_lines` that was changed to another
-  value of the same form, or both removed. The store does not hold the events. A
-  replay of the events shows the first, and the history of the repository shows
-  both.
+- A `session_events_digest` that was changed to another value of the same form, a
+  `session_events_lines` that was changed to another number that the document does not
+  rule out, or both members removed. The store does not hold the events. A
+  replay of the events shows the first two, and the history of the repository shows
+  all three.
 - The losses that FR-061 lists, and for writes to data sinks those that FR-063
   lists.
 - A criterion that is not the one the rule checks. Quoin refuses a criterion that
@@ -641,10 +652,10 @@ so:
 | FR-280-AC-38 | After a sink-write session with a violation, `quoin evidence audit --json` lists it as open under the criterion of `--discharges`, with the name of the declared rule in `rule.identity`, and the matrix does not show the criterion as passed. | Test |
 | FR-280-AC-39 | `--record access` gives the same document as a command without `--record`, for a complete stream and for a violation. | Test |
 | FR-280-AC-40 | With `fsl monitor`, a request whose clause names other kinds than its rule file gives `incomplete` with `monitor_failed`, for a stream that breaks the rule and for one that does not. | Integration |
-| FR-280-AC-41 | Two streams that give a byte-identical result document, and differ in an actor, a sink category, a provider or a time inside a window, give different digests. The same lines give the same digest and number from stdin and from a file, with and without a line feed after the last one, and for a file the digest is the SHA-256 of its lines up to the window close that ended the session. A refused line, an empty line and a repeated event change digest and number. A line after the end of the session, a line over the limit of lines and, with `--join`, a line before the session begins change neither. | Test |
+| FR-280-AC-41 | Two streams that give a byte-identical result document, and differ in an actor, a sink category, a provider or a time inside a window, give different digests. The same lines give the same digest and number from stdin and from a file, with and without a line feed after the last one, and for a file the digest is the SHA-256 of its lines up to the window close that ended the session, also when its lines end with CR LF. A line that has not ended when a signal stops the session is not taken. A refused line, an empty line and a repeated event change digest and number. A line after the end of the session, a line over the limit of lines and, with `--join`, a line before the session begins change neither. | Test |
 | FR-280-AC-42 | A line over the length limit gives the same digest whether the reader skipped it or handed it over, and another one than the stream without it, with an empty line in its place and with a line at the limit in its place. | Test |
 | FR-280-AC-43 | The run that `quoin evidence monitor` writes has both members, and a reader gives them as a digest and a number. A run that `quoin evidence record` writes has neither and is accepted. Recording the document of a stored session again leaves its run as it is. A record of another adapter that states the two values is refused, and nothing is stored. | Test |
-| FR-280-AC-44 | A run with only one of the two members, with a digest of another length, in upper case or with another character, or with a number that is empty, signed, has a leading zero, a fraction or another character, or is over 2^53 - 1, is not accepted. The error names the member and quotes no value. For a run that is accepted, the audit, the matrix and the binding are those of the run without the two members. | Test |
+| FR-280-AC-44 | A run with only one of the two members, with a digest of another length, in upper case or with another character, or with a number that is empty, signed, has a leading zero, a fraction or another character, or is over 2^53 - 1, is not accepted. Neither is one with fewer lines than the window closes and seen events of the document, and the store does not write it. The error names the member and quotes no value. For a run that is accepted, the audit, the matrix and the binding are those of the run without the two members. | Test |
 | FR-280-AC-45 | With `fsl monitor`, two streams of sink writes with the same verdicts that differ in one provider are recorded with byte-identical documents and different digests. | Integration |
 
 ## Dependencies

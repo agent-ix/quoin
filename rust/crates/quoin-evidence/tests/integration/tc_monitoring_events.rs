@@ -18,7 +18,7 @@ use agent_ix_monitoring_contracts::{EXAMPLES, SINK_EXAMPLES};
 use ix_trace_rs::trace;
 use quoin_evidence::ids::SuiteId;
 use quoin_evidence::monitoring::{
-    End, Judgement, Limits, Line, Session, SessionEvents, SessionKey, SessionOutcome,
+    End, Judgement, Limits, Line, Plan, Session, SessionEvents, SessionKey, SessionOutcome,
     StoredSession, Window, judge_sessions, session_run,
 };
 use quoin_evidence::paths::{RUNS_DIR, record_path};
@@ -215,6 +215,46 @@ fn tc_2466_013_a_line_that_was_too_long_is_that_of_no_other_stream() {
     assert_ne!(session(&[before, after]).0, skipped.0);
 }
 
+/// The least number of lines that the counts of a session leave possible.
+fn least(ran: &Ran) -> u64 {
+    ran.findings.windows + ran.findings.events.seen
+}
+
+/// The rule by which a reader refuses a number of lines refuses no session.
+#[trace("FR-280-AC-44")]
+#[test]
+fn tc_2466_018_every_session_took_a_line_for_each_window_and_event_it_counts() {
+    let access = EXAMPLES.iter().map(|example| (plan(example), example));
+    let sinks = SINK_EXAMPLES
+        .iter()
+        .map(|sink| (sink_plan(sink), &sink.example));
+    let mut at_the_least = 0;
+    let mut joined_windows = 0;
+    for (plan, example) in access.chain(sinks) {
+        let twice: String = example
+            .stream
+            .split_inclusive('\n')
+            .flat_map(|line| [line, line])
+            .collect();
+        let joining = Plan {
+            join: true,
+            ..plan.clone()
+        };
+        let once = run(plan.clone(), example.stream, &mut holds);
+        let repeated = run(plan, &twice, &mut holds);
+        let joined = run(joining.clone(), example.stream, &mut holds);
+        let joined_repeated = run(joining, &twice, &mut holds);
+        at_the_least += u64::from(once.findings.taken.lines() == least(&once));
+        joined_windows += joined.findings.windows;
+        for ran in [once, repeated, joined, joined_repeated] {
+            let lines = ran.findings.taken.lines();
+            assert!(lines >= least(&ran), "{}: {lines}", example.name);
+        }
+    }
+    assert!(at_the_least > 0, "a stream without another line");
+    assert!(joined_windows > 0, "a session that joined and saw a window");
+}
+
 fn key() -> SessionKey {
     SessionKey {
         suite: SuiteId::new("WARD"),
@@ -335,14 +375,50 @@ fn tc_2466_015_a_malformed_or_single_member_is_refused_and_named() {
         assert_eq!(error.strip_prefix(&invalid).unwrap_or(&error), expected);
     }
     // Any other value of the right form is one that only a replay can tell.
-    let mut store = sound;
+    let store = changed(&sound, digest, &hex);
+    assert_eq!(only(&store).events.unwrap().digest(), hex);
+}
+
+/// The store with another value in a member of the run.
+fn changed(sound: &MemoryEvidence, member: &str, value: &str) -> MemoryEvidence {
+    let mut store = sound.clone();
     let text = store.read(&run_file()).unwrap().unwrap();
     let mut run: Value = serde_json::from_str(&text).unwrap();
-    run["entries"][0]["config"][digest] = json!(hex);
+    run["entries"][0]["config"][member] = json!(value);
     store
         .write(&run_file(), run.to_string().as_bytes())
         .unwrap();
-    assert_eq!(only(&store).events.unwrap().digest(), hex);
+    store
+}
+
+/// The document of `complete` has two windows and four events, and its session took
+/// one line for each.
+#[trace("FR-280-AC-44")]
+#[test]
+fn tc_2466_019_fewer_lines_than_the_document_counts_are_refused() {
+    let sound = store("complete", true);
+    let session = only(&sound);
+    let result = session.result.unwrap();
+    assert_eq!((result.windows, result.events.seen), (2, 4));
+    let fault = "/entries/0/config/session_events_lines is less than the windows and events of the document";
+    let expected = format!("{}: {fault}", run_file());
+    for lines in [0_u64, 5, 6, 7] {
+        let read = only(&changed(&sound, "session_events_lines", &lines.to_string()));
+        let stated = json!({ "digest": "a".repeat(64), "lines": lines });
+        let stated: SessionEvents = serde_json::from_value(stated).unwrap();
+        let mut empty = MemoryEvidence::new();
+        let written = write_session_with_events(&mut empty, &key(), &result, Some(&stated), None);
+        if lines < 6 {
+            assert_eq!(read.error.as_deref(), Some(expected.as_str()), "{lines}");
+            assert_eq!(read.events, None, "{lines}");
+            assert_eq!(written.unwrap_err().to_string(), expected, "{lines}");
+            assert_eq!(empty, MemoryEvidence::new(), "{lines}");
+        } else {
+            assert_eq!(read.error, None, "{lines}");
+            assert_eq!(read.events.unwrap().lines(), lines);
+            assert!(written.is_ok(), "{lines}");
+        }
+    }
 }
 
 #[trace("FR-280-AC-44")]
