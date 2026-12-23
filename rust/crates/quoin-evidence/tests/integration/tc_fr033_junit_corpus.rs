@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Agent-IX
 
 //! For a report of each runner, the stored entries are its cases, one for one
-//! (FR-033-AC-18, AC-20). `tests/fixtures/junit/README.md` states the origin of
+//! (FR-033-AC-18, AC-20, AC-21). `tests/fixtures/junit/README.md` states the origin of
 //! each report and which are written by hand.
 
 #![allow(
@@ -15,18 +15,35 @@ use quoin_evidence::Outcome;
 use quoin_evidence::Outcome::{Error, Fail, Pass, Skip};
 use quoin_evidence::adapters::parse_junit_for_tool;
 
+/// The entries are the cases, in any order, and no count is worth a warning.
 fn check(report: &str, tool: &str, expected: &[(&str, Outcome)]) {
-    let stored: Vec<(String, Outcome)> = parse_junit_for_tool(report, tool)
-        .expect("the report reads")
+    check_with_warnings(report, tool, expected, &[]);
+}
+
+/// As [`check`], with a part of each warning that is expected.
+fn check_with_warnings(report: &str, tool: &str, expected: &[(&str, Outcome)], warnings: &[&str]) {
+    let result = parse_junit_for_tool(report, tool).expect("the report reads");
+    let mut stored: Vec<String> = result
         .entries
         .into_iter()
-        .map(|entry| (entry.symbol.to_string(), entry.outcome))
+        .map(|entry| format!("{} {:?}", entry.symbol, entry.outcome))
         .collect();
-    let expected: Vec<(String, Outcome)> = expected
+    let mut expected: Vec<String> = expected
         .iter()
-        .map(|(symbol, outcome)| ((*symbol).to_owned(), *outcome))
+        .map(|(symbol, outcome)| format!("{symbol} {outcome:?}"))
         .collect();
+    stored.sort();
+    expected.sort();
     assert_eq!(stored, expected);
+    assert_eq!(
+        result.warnings.len(),
+        warnings.len(),
+        "{:?}",
+        result.warnings
+    );
+    for (warning, part) in result.warnings.iter().zip(warnings) {
+        assert!(warning.contains(part), "{part}: {warning}");
+    }
 }
 
 #[trace("FR-033-AC-18")]
@@ -73,6 +90,106 @@ fn pytest() {
             // A failure and a teardown error are two cases.
             ("test_fails_then_stuck", Fail),
             ("test_fails_then_stuck", Error),
+        ],
+    );
+}
+
+/// pytest counts a teardown error as a further test.
+#[trace("FR-033-AC-18", "FR-033-AC-16", "FR-033-AC-21")]
+#[test]
+fn pytest_7_and_8_count_a_teardown_error_twice() {
+    for (tool, report) in [
+        (
+            "pytest 7.4.4",
+            include_str!("../fixtures/junit/pytest-7.xml"),
+        ),
+        (
+            "pytest 8.3.2",
+            include_str!("../fixtures/junit/pytest-8.xml"),
+        ),
+    ] {
+        check_with_warnings(
+            report,
+            tool,
+            &[
+                ("test_stops", Pass),
+                ("test_speed", Fail),
+                ("test_speed", Pass),
+                ("test_rig", Skip),
+                ("test_then_stuck", Error),
+                ("TestLamps.test_all_on", Pass),
+                ("TestLamps.test_two_off", Fail),
+            ],
+            &["declares 8 tests but its cases show 7"],
+        );
+    }
+}
+
+/// pytest 9 also counts every subtest, but writes one case.
+#[trace("FR-033-AC-18", "FR-033-AC-16", "FR-033-AC-21")]
+#[test]
+fn pytest_9_counts_subtests() {
+    check_with_warnings(
+        include_str!("../fixtures/junit/pytest-9.xml"),
+        "pytest 9.2.0",
+        &[
+            ("test_stops", Pass),
+            ("test_speed", Fail),
+            ("test_speed", Pass),
+            ("test_rig", Skip),
+            ("test_then_stuck", Error),
+            ("TestLamps.test_all_on", Pass),
+            ("TestLamps.test_two_off", Fail),
+            ("test_every_speed", Pass),
+            ("test_one_speed", Fail),
+        ],
+        &["declares 23 tests but its cases show 9"],
+    );
+}
+
+#[trace("FR-033-AC-18")]
+#[test]
+fn unittest_writes_a_case_for_each_failed_subtest() {
+    check(
+        include_str!("../fixtures/junit/unittest.xml"),
+        "unittest-xml-reporting 4.0.0",
+        &[
+            ("test_lamps::TestLamps::test_all_on", Pass),
+            ("test_lamps::TestLamps::test_two_off (lamp=1)", Fail),
+            ("test_lamps::TestLamps::test_two_off (lamp=2)", Fail),
+            ("test_lamps::TestLamps::test_errors", Error),
+            ("test_lamps::TestLamps::test_rig", Skip),
+        ],
+    );
+}
+
+#[trace("FR-033-AC-18", "FR-033-AC-20")]
+#[test]
+fn behave() {
+    check(
+        include_str!("../fixtures/junit/behave.xml"),
+        "behave 1.3.3",
+        &[
+            ("panel::Panel::stops", Pass),
+            ("panel::Panel::speed > 3", Fail),
+            ("panel::Panel::rig", Skip),
+            ("panel::Panel::horn", Error),
+        ],
+    );
+}
+
+#[trace("FR-033-AC-18", "FR-033-AC-20")]
+#[test]
+fn ctest() {
+    check(
+        include_str!("../fixtures/junit/ctest.xml"),
+        "ctest 4.5.1",
+        &[
+            ("stops", Pass),
+            ("speed", Fail),
+            // Only its `status` says that a disabled test did not run.
+            ("brake", Skip),
+            ("rig", Skip),
         ],
     );
 }
