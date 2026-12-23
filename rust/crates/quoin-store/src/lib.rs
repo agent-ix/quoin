@@ -9,6 +9,7 @@
 //! * [`json`] - the strict I-JSON reader and the two canonical writers.
 //! * [`attachment`] - the SHA-256 content address of a retained binary attachment.
 //! * [`bounded_read`] - the bounded, no-follow read of one regular file.
+//! * [`reader_digest`] - the digest of a file, computed as it is read.
 //! * [`store`] - store paths, [`store::STORE_SCHEMA_VERSION`], and durable
 //!   atomic writes.
 //! * [`error`] - one error enum, one stable code per refusal.
@@ -22,10 +23,12 @@
 //! `change-assurance/attestations/<attestation_id>/`. Both identities are
 //! assigned by the caller; nothing in a path is derived from the bytes it
 //! holds, so records carry no digest and git history is the tamper evidence. The
-//! one digest here is [`attachment`]'s address for opaque binary attachments,
+//! one stored digest here is [`attachment`]'s address for opaque binary attachments,
 //! which binds a file to its bytes; its hash is also what the change-assurance
 //! reader applies to a stored record's bytes to bind an approval to them (FR-063).
 //! That value is computed on read and never stored.
+//! [`reader_digest`] is the same: the operational report compares a raw-evidence
+//! file with the digest that its record states (FR-060).
 //!
 //! # The frozen compatibility surface
 //!
@@ -51,6 +54,7 @@ pub mod bounded_read;
 pub mod error;
 pub mod instant;
 pub mod json;
+pub mod reader_digest;
 pub mod store;
 pub mod trusted_git;
 
