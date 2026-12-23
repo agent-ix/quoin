@@ -128,7 +128,7 @@ impl AdministrativeAction {
 }
 
 /// An external condition decision scoped to an exact grant and condition text.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ConditionInput {
     /// The exact grant whose condition was evaluated.

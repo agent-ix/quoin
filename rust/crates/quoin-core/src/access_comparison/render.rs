@@ -163,7 +163,38 @@ impl ComparisonReport {
             .collect();
         let columns = ["In force from", "To", "Repository", "Revision", "Coverage"];
         table(text, columns, &rows, "");
+        self.conditions(text);
         self.gaps(text);
+    }
+
+    /// What the caller said about the conditions of grants, if anything.
+    #[implements("FR-293-AC-15")]
+    fn conditions(&self, text: &mut String) {
+        let rows: Vec<_> = (self.approved.iter())
+            .flat_map(|approved| {
+                approved.conditions.iter().map(move |input| {
+                    let answer = if input.satisfied { "yes" } else { "no" };
+                    [
+                        approved.in_force.start.to_string(),
+                        approved.in_force.end.to_string(),
+                        code(input.grant.as_str()),
+                        code(&input.condition),
+                        answer.to_owned(),
+                    ]
+                })
+            })
+            .collect();
+        if !rows.is_empty() {
+            text.push_str("\n### Conditions that Quoin did not check\n\n");
+            let columns = [
+                "In force from",
+                "To",
+                "Grant",
+                "Condition",
+                "Held, as stated",
+            ];
+            table(text, columns, &rows, "");
+        }
     }
 
     /// What the queries missed in the approved records, if anything.
@@ -201,7 +232,16 @@ fn cells(entry: &Entry, list: List) -> [String; 7] {
     let source = judged.map_or_else(String::new, |row| code(&row.source));
     let time = judged.and_then(|row| row.time.as_deref().map(plain));
     let rows: Vec<_> = (entry.rows.iter())
-        .map(|row| format!("{} {}", code(&row.id), row.event.as_str()))
+        .map(|row| {
+            let said = format!("{} {}", code(&row.id), row.event.as_str());
+            match &row.destination {
+                // The column shows the destination of the entry.
+                Some(place) if entry.destination.as_ref() != Some(place) => {
+                    format!("{said} to {}", code(place))
+                }
+                Some(_) | None => said,
+            }
+        })
         .collect();
     let remark = if list == List::Undecided {
         let reasons: Vec<_> = entry
@@ -234,7 +274,14 @@ fn access(entry: &Entry) -> String {
     let grants: Vec<_> = entry
         .grants
         .iter()
-        .map(|grant| code(grant.as_str()))
+        .map(|grant| {
+            let name = code(grant.as_str());
+            if entry.conditional_grants.contains(grant) {
+                format!("{name} on a stated condition")
+            } else {
+                name
+            }
+        })
         .collect();
     format!("{decision} by {}", grants.join(", "))
 }

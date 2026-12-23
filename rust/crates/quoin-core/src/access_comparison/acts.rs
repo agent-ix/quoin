@@ -10,7 +10,7 @@ use quoin_quire::paths::Address;
 
 use super::ComparisonError;
 use super::clock::Interval;
-use super::judge::{Access, Judge, Place, Subject};
+use super::judge::{Judge, Place, Subject};
 use super::log::ReadRow;
 use super::report::{Entry, List, Reason, RowRef};
 use super::request::ComparisonRequest;
@@ -106,17 +106,17 @@ fn entry(
     let words = Words::read(act);
     let subject = words.subject(request);
     let interval = interval(request, act.judged);
-    let access = match (interval, act.judged.time) {
-        (Some(interval), _) => judge.access(subject, interval)?,
-        (None, Err(reason)) => Access::undecided(reason),
-        (None, Ok(_)) => Access::undecided(Reason::TimeUnreadable),
-    };
+    let access = judge.access(subject, interval)?;
     let is_denied = act.rows.iter().any(|row| row.row.event == Event::Denied);
     let mut reasons = access.reasons;
     let mut lists = BTreeSet::new();
+    let own = act.judged.row.destination.as_deref();
+    // Where data went, only the execution can say. An action that sends none must
+    // have no destination in any row.
+    let sends_none = subject.action.is_some_and(|action| !action.sends_data);
+    let destination = own.or_else(|| words.asked_destination.filter(|_| sends_none));
     if act.has_execution {
-        let destination = act.judged.row.destination.as_deref();
-        let place = judge.place(subject, destination, interval)?;
+        let place = judge.place(subject, destination, interval.ok())?;
         if access.decision == Decision::Deny {
             lists.insert(List::DoneWithoutPermission);
         }
@@ -165,9 +165,10 @@ fn entry(
         actor: words.actor.map(str::to_owned),
         action: words.action.map(str::to_owned),
         item: words.item.map(str::to_owned),
-        destination: (act.judged.row.destination.clone()).filter(|_| act.has_execution),
+        destination: (destination.map(str::to_owned)).filter(|_| act.has_execution),
         access: access.decision,
         grants: access.grants,
+        conditional_grants: access.conditional_grants,
     })
 }
 
@@ -176,6 +177,8 @@ struct Words<'a> {
     actor: Option<&'a str>,
     action: Option<&'a str>,
     item: Option<&'a str>,
+    /// The first destination that a row without an execution states.
+    asked_destination: Option<&'a str>,
     disagree: bool,
 }
 
@@ -189,10 +192,22 @@ impl<'a> Words<'a> {
             disagree |= stated.len() > 1;
             of(&act.judged.row).or_else(|| stated.first().copied().filter(|_| stated.len() == 1))
         };
+        let actor = word(|row| row.actor.as_deref());
+        let action = word(|row| row.action.as_deref());
+        let item = word(|row| row.item.as_deref());
+        // Another execution of the attempt has an entry and a destination of its own.
+        let mut stated: BTreeSet<_> = (act.rows.iter())
+            .filter(|row| row.row.event != Event::Executed)
+            .filter_map(|row| row.row.destination.as_deref())
+            .collect();
+        let asked_destination = stated.first().copied();
+        stated.extend(act.judged.row.destination.as_deref());
+        disagree |= stated.len() > 1;
         Self {
-            actor: word(|row| row.actor.as_deref()),
-            action: word(|row| row.action.as_deref()),
-            item: word(|row| row.item.as_deref()),
+            actor,
+            action,
+            item,
+            asked_destination,
             disagree,
         }
     }
@@ -223,8 +238,10 @@ fn unlinked(request: &ComparisonRequest, acts: &[Act<'_>]) -> BTreeSet<usize> {
         if act.has_execution {
             let same = executions.entry(key).or_default();
             same.push((index, act.judged));
-        } else if act.judged.row.event == Event::Denied {
-            denials.push((index, key, act.judged));
+        } else {
+            // An execution between two denials can be the one that the first refused.
+            let denied = act.rows.iter().filter(|row| row.row.event == Event::Denied);
+            denials.extend(denied.map(|row| (index, key, *row)));
         }
     }
     let mut found = BTreeSet::new();
@@ -234,7 +251,7 @@ fn unlinked(request: &ComparisonRequest, acts: &[Act<'_>]) -> BTreeSet<usize> {
                 && denial.row.attempt.is_some()
                 && execution.row.attempt.is_some();
             let is_earlier = match (interval(request, denial), interval(request, execution)) {
-                (Some(denial), Some(execution)) => execution.end < denial.start,
+                (Ok(denial), Ok(execution)) => execution.end < denial.start,
                 _ => false,
             };
             if !is_told_apart && !is_earlier {
@@ -259,14 +276,14 @@ fn key<'a>(request: &'a ComparisonRequest, act: &Act<'a>) -> Option<Key<'a>> {
 }
 
 /// When the row can have happened by the clock of the approvals.
-fn interval(request: &ComparisonRequest, row: &ReadRow) -> Option<Interval> {
-    let source = request.sources.get(row.source)?;
-    Some(Interval::around(row.time.ok()?, source.tolerance()))
+fn interval(request: &ComparisonRequest, row: &ReadRow) -> Result<Interval, Reason> {
+    let source = (request.sources.get(row.source)).ok_or(Reason::TimeUnreadable)?;
+    Ok(Interval::around(row.time?, source.tolerance()))
 }
 
 fn is_outside(request: &ComparisonRequest, row: &ReadRow) -> bool {
     let window = &request.window;
-    interval(request, row).is_some_and(|interval| {
+    interval(request, row).is_ok_and(|interval| {
         interval.end < window.start.instant() || window.end.instant() <= interval.start
     })
 }
@@ -277,5 +294,6 @@ fn reference(request: &ComparisonRequest, row: &ReadRow) -> RowRef {
         id: row.row.id.clone(),
         event: row.row.event,
         time: row.row.time.clone(),
+        destination: row.row.destination.clone(),
     }
 }

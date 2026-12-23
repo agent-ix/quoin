@@ -34,14 +34,21 @@ pub(super) struct Access {
     pub decision: Decision,
     pub reasons: BTreeSet<Reason>,
     pub grants: BTreeSet<Address>,
+    /// Those of the grants whose condition the caller evaluated.
+    pub conditional_grants: BTreeSet<Address>,
 }
 
 impl Access {
-    pub(super) fn undecided(reason: Reason) -> Self {
+    fn undecided(reason: Reason) -> Self {
+        Self::unknown(BTreeSet::from([reason]))
+    }
+
+    fn unknown(reasons: BTreeSet<Reason>) -> Self {
         Self {
             decision: Decision::Unknown,
-            reasons: BTreeSet::from([reason]),
+            reasons,
             grants: BTreeSet::new(),
+            conditional_grants: BTreeSet::new(),
         }
     }
 }
@@ -90,6 +97,7 @@ impl<'a> Judge<'a> {
             .map(|(entry, corpus)| ApprovedAccess {
                 in_force: entry.in_force.clone(),
                 members: corpus.members().to_vec(),
+                conditions: entry.conditions.clone(),
                 gaps: BTreeSet::new(),
                 flow_gaps: BTreeSet::new(),
                 truncation: BTreeSet::new(),
@@ -110,24 +118,53 @@ impl<'a> Judge<'a> {
         self.approved
     }
 
-    /// The access of a subject. Every phase that the interval touches is asked.
-    #[implements("FR-293-AC-2", "FR-293-AC-3")]
+    /// The access of a subject, or why its time cannot be compared. The names
+    /// that nobody knows are among the reasons in each case.
+    #[implements("FR-293-AC-4")]
     pub(super) fn access(
         &mut self,
         subject: Subject<'_>,
-        interval: Interval,
+        interval: Result<Interval, Reason>,
+    ) -> Result<Access, ComparisonError> {
+        let points = interval.map(|interval| self.changes.points(interval));
+        let periods: BTreeSet<Option<usize>> = match &points {
+            Ok(points) => points.iter().map(Point::period).collect(),
+            Err(_) => BTreeSet::from([None]),
+        };
+        let mut unknown = BTreeSet::new();
+        for period in periods {
+            unknown.extend(match period {
+                Some(period) => unknown_names(subject, std::slice::from_ref(self.corpus(period)?)),
+                None => unknown_names(subject, self.corpora),
+            });
+        }
+        let mut access = match points {
+            Ok(points) => self.access_over(subject, points)?,
+            Err(reason) => Access::undecided(reason),
+        };
+        access.reasons.extend(unknown);
+        Ok(access)
+    }
+
+    /// Every phase is asked. Different answers decide nothing.
+    #[implements("FR-293-AC-2", "FR-293-AC-3")]
+    fn access_over(
+        &mut self,
+        subject: Subject<'_>,
+        points: Vec<Point>,
     ) -> Result<Access, ComparisonError> {
         let mut found: Option<Access> = None;
-        for point in self.changes.points(interval) {
+        for point in points {
             let next = match point {
                 Point::NothingInForce => Access::undecided(Reason::NoAccessInForce),
-                Point::TooShort => Access::undecided(Reason::NearAChange),
+                Point::TooShort(_) => Access::undecided(Reason::NearAChange),
                 Point::Known(phase, as_of) => self.access_at(subject, phase, &as_of)?,
             };
             match &mut found {
                 None => found = Some(next),
                 Some(first) if first.decision == next.decision && first.reasons == next.reasons => {
                     first.grants.extend(next.grants);
+                    first.conditional_grants.extend(next.conditional_grants);
                 }
                 Some(_) => return Ok(Access::undecided(Reason::NearAChange)),
             }
@@ -135,36 +172,22 @@ impl<'a> Judge<'a> {
         Ok(found.unwrap_or_else(|| Access::undecided(Reason::NoAccessInForce)))
     }
 
-    #[implements("FR-293-AC-4", "FR-293-AC-7")]
+    #[implements("FR-293-AC-7", "FR-293-AC-15")]
     fn access_at(
         &mut self,
         subject: Subject<'_>,
         phase: Phase,
         as_of: &UtcTime,
     ) -> Result<Access, ComparisonError> {
-        let corpus = self.corpus(phase)?;
-        let actor = subject
-            .actor
-            .filter(|actor| is_one_of(corpus, actor, &["principal", "access_group"]));
-        let item = (subject.item).filter(|item| is_one_of(corpus, item, &["asset"]));
-        let action = subject.action.filter(|action| {
-            corpus.of_kind("permission").any(|(_, record)| {
-                record.fields.get("verb").and_then(Value::as_str) == Some(action.verb.as_str())
-            })
-        });
-        let (Some(actor), Some(action), Some(item)) = (actor, action, item) else {
-            let reasons = [
-                (actor.is_none(), Reason::UnknownActor),
-                (action.is_none(), Reason::UnknownAction),
-                (item.is_none(), Reason::UnknownItem),
-            ];
-            return Ok(Access {
-                decision: Decision::Unknown,
-                reasons: (reasons.into_iter())
-                    .filter_map(|(is_unknown, reason)| is_unknown.then_some(reason))
-                    .collect(),
-                grants: BTreeSet::new(),
-            });
+        let corpus = self.corpus(phase.period)?;
+        let unknown = unknown_names(subject, std::slice::from_ref(corpus));
+        let (Some(actor), Some(action), Some(item), true) = (
+            subject.actor,
+            subject.action,
+            subject.item,
+            unknown.is_empty(),
+        ) else {
+            return Ok(Access::unknown(unknown));
         };
         let answers = match self.access.entry((phase, actor.clone())) {
             Entry::Occupied(entry) => entry.into_mut(),
@@ -238,7 +261,7 @@ impl<'a> Judge<'a> {
         for point in self.changes.points(interval) {
             let next = match point {
                 Point::NothingInForce => Place::Undecided(Reason::NoAccessInForce),
-                Point::TooShort => Place::Undecided(Reason::NearAChange),
+                Point::TooShort(_) => Place::Undecided(Reason::NearAChange),
                 Point::Known(phase, as_of) => self.place_at(&flow.field, named, phase, &as_of)?,
             };
             if found.is_some_and(|first| first != next) {
@@ -256,7 +279,7 @@ impl<'a> Judge<'a> {
         phase: Phase,
         as_of: &UtcTime,
     ) -> Result<Place, ComparisonError> {
-        let corpus = self.corpus(phase)?;
+        let corpus = self.corpus(phase.period)?;
         let reached = match self.flows.entry((phase, field.clone())) {
             Entry::Occupied(entry) => entry.into_mut(),
             Entry::Vacant(entry) => {
@@ -298,8 +321,8 @@ impl<'a> Judge<'a> {
         )
     }
 
-    fn corpus(&self, phase: Phase) -> Result<&'a Corpus, ComparisonError> {
-        self.corpora.get(phase.period).ok_or_else(|| {
+    fn corpus(&self, period: usize) -> Result<&'a Corpus, ComparisonError> {
+        self.corpora.get(period).ok_or_else(|| {
             ComparisonError::Refused("an approved period has no snapshots".to_owned())
         })
     }
@@ -317,23 +340,24 @@ impl Answers {
                     Decision::Deny => Some(CandidateOutcome::Deny),
                     Decision::Unknown => None,
                 };
-                let grants: BTreeSet<_> = (entry.candidates.iter())
-                    .filter(|candidate| Some(candidate.outcome) == decisive)
-                    .filter_map(|candidate| {
-                        let mut reached = candidate.path.hops.iter().map(|hop| &hop.reached);
-                        reached.find(|address| {
-                            is_one_of(corpus, address, &["grant", "role_assignment"])
-                        })
-                    })
-                    .cloned()
-                    .collect();
-                let is_unapproved = entry.decision == Decision::Allow
-                    && grants.iter().all(|grant| unapproved.contains(grant));
                 let mut access = Access::plain(entry.decision);
+                for candidate in &entry.candidates {
+                    let mut reached = candidate.path.hops.iter().map(|hop| &hop.reached);
+                    let grant = reached
+                        .find(|address| is_one_of(corpus, address, &["grant", "role_assignment"]))
+                        .filter(|_| Some(candidate.outcome) == decisive);
+                    if let Some(grant) = grant {
+                        access.grants.insert(grant.clone());
+                        if candidate.condition.is_some() {
+                            access.conditional_grants.insert(grant.clone());
+                        }
+                    }
+                }
+                let is_unapproved = entry.decision == Decision::Allow
+                    && access.grants.iter().all(|grant| unapproved.contains(grant));
                 if is_unapproved {
                     access.reasons.insert(Reason::AccessNotApproved);
                 }
-                access.grants = grants;
                 ((entry.target.clone(), entry.action.clone()), access)
             })
             .collect();
@@ -353,6 +377,35 @@ impl Access {
         }
         access
     }
+}
+
+/// The parts of a subject that no record of a fitting type in any of the corpora
+/// stands for.
+#[implements("FR-293-AC-4")]
+fn unknown_names(subject: Subject<'_>, corpora: &[Corpus]) -> BTreeSet<Reason> {
+    let is_known = |address: Option<&Address>, kinds: &[&str]| {
+        address
+            .is_some_and(|address| (corpora.iter()).any(|corpus| is_one_of(corpus, address, kinds)))
+    };
+    let is_known_action = subject.action.is_some_and(|action| {
+        let mut permissions = corpora
+            .iter()
+            .flat_map(|corpus| corpus.of_kind("permission"));
+        permissions.any(|(_, record)| {
+            record.fields.get("verb").and_then(Value::as_str) == Some(action.verb.as_str())
+        })
+    });
+    let known = [
+        (
+            is_known(subject.actor, &["principal", "access_group"]),
+            Reason::UnknownActor,
+        ),
+        (is_known_action, Reason::UnknownAction),
+        (is_known(subject.item, &["asset"]), Reason::UnknownItem),
+    ];
+    (known.into_iter())
+        .filter_map(|(is_known, reason)| (!is_known).then_some(reason))
+        .collect()
 }
 
 fn is_one_of(corpus: &Corpus, address: &Address, kinds: &[&str]) -> bool {

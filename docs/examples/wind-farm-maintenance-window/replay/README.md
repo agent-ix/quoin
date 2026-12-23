@@ -154,7 +154,7 @@ None in the supplied rows.
 - Each row is a statement of the source that exported it. Quoin did not observe the action, and this comparison is no monitor.
 - A missing row does not mean that nothing happened, also not in a covered period: a source reports only what it records.
 - That an export is complete is a statement of its source. That a row was changed before the export is not visible here.
-- The periods in which the approved records were in force, the meaning of the names and the clock tolerances are statements of the person who made the request.
+- The periods in which the approved records were in force, whether the condition of a grant held, the meaning of the names and the clock tolerances are statements of the person who made the request.
 - That an action was allowed does not say that it was done correctly, or that the data arrived.
 
 <!-- output of quoin access-comparison: end -->

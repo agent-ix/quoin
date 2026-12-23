@@ -53,8 +53,19 @@ pub(super) enum Point {
     NothingInForce,
     /// A second of its phase.
     Known(Phase, UtcTime),
-    /// Its phase holds no whole second, and the queries know only those.
-    TooShort,
+    /// The phase of this approved period holds no whole second, and the queries
+    /// know only those.
+    TooShort(usize),
+}
+
+impl Point {
+    /// The approved period that holds it.
+    pub(super) const fn period(&self) -> Option<usize> {
+        match self {
+            Self::NothingInForce => None,
+            Self::Known(Phase { period, .. }, _) | Self::TooShort(period) => Some(*period),
+        }
+    }
 }
 
 /// Every instant at which the approved access can change.
@@ -113,7 +124,7 @@ impl Changes {
             });
         whole
             .and_then(|whole| UtcTime::parse(&utc(whole)))
-            .map_or(Point::TooShort, |as_of| {
+            .map_or(Point::TooShort(period), |as_of| {
                 Point::Known(Phase { period, since }, as_of)
             })
     }

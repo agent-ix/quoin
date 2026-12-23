@@ -483,6 +483,79 @@ fn an_actor_action_or_item_that_nobody_knows_is_named() {
 }
 
 #[test]
+#[trace("FR-293-AC-4")]
+fn a_name_that_nobody_knows_is_named_where_no_approval_decides() {
+    let mut request = request();
+    request["approved"] = json!([approved(&period("08:00:00", "11:00:00"))]);
+    let judge = |members: &Value| {
+        let row = open("R-1", "11:10:00", members);
+        run(&request, vec![Approved::new()], &log(&[row]))
+    };
+    let known = judge(&json!({ "event": "denied" }));
+    assert_eq!(lists(&known, "R-1"), [List::DeniedNotReportedDone]);
+    assert_eq!(code(&known), None);
+    for (member, word, reason) in [
+        ("actor", json!("stranger"), Reason::UnknownActor),
+        ("actor", json!("ghost"), Reason::UnknownActor),
+        ("actor", json!(null), Reason::UnknownActor),
+        ("action", json!("Calibrate"), Reason::UnknownAction),
+        ("action", json!(null), Reason::UnknownAction),
+        ("item", json!("X-9"), Reason::UnknownItem),
+        ("item", json!(null), Reason::UnknownItem),
+    ] {
+        let denied = judge(&json!({ member: word, "event": "denied" }));
+        assert_eq!(lists(&denied, "R-1"), [List::Undecided], "{member}: {word}");
+        assert_eq!(reasons(&denied, "R-1"), [reason], "{member}: {word}");
+        assert_eq!(code(&denied), Some(CoreErrorCode::Inconclusive));
+
+        let done = judge(&json!({ member: word }));
+        let expected = [reason, Reason::NoAccessInForce];
+        assert_eq!(reasons(&done, "R-1"), expected, "{member}: {word}");
+
+        let untimed = judge(&json!({ member: word, "time": "yesterday" }));
+        let expected = [reason, Reason::TimeUnreadable];
+        assert_eq!(reasons(&untimed, "R-1"), expected, "{member}: {word}");
+    }
+}
+
+#[test]
+#[trace("FR-293-AC-4")]
+fn a_name_that_only_one_side_of_a_change_knows_is_named() {
+    let mut request = request();
+    request["approved"] = json!([
+        approved(&period("08:00:00", "10:00:00")),
+        approved(&period("10:00:00", "12:00:00")),
+    ]);
+    request["names"]["actors"]["guest"] = json!("ix://example/plant/GUEST");
+    request["sources"][0]["clock_tolerance_seconds"] = json!(5);
+    let mut invited = Approved::new();
+    invited.0.push((
+        PathBuf::from("spec/GUEST.md"),
+        "---\nid: GUEST\ntitle: GUEST\nobject: principal\ntype: principal\nprincipal_kind: person\n---\n# GUEST\n".to_owned(),
+    ));
+    let denied = |attempt: &str| json!({ "actor": "guest", "event": "denied", "attempt": attempt });
+    let report = run(
+        &request,
+        vec![invited, Approved::new()],
+        &log(&[
+            open("R-KNOWN", "09:50:00", &denied("A-1")),
+            open("R-NEAR", "09:59:56", &denied("A-2")),
+            open(
+                "R-DONE",
+                "09:59:57",
+                &json!({ "actor": "guest", "attempt": "A-3" }),
+            ),
+        ]),
+    );
+    assert_eq!(lists(&report, "R-KNOWN"), [List::DeniedNotReportedDone]);
+    assert_eq!(reasons(&report, "R-NEAR"), [Reason::UnknownActor]);
+    assert_eq!(
+        reasons(&report, "R-DONE"),
+        [Reason::UnknownActor, Reason::NearAChange]
+    );
+}
+
+#[test]
 #[trace("FR-293-AC-5")]
 fn a_time_that_cannot_be_compared_keeps_its_row_in_the_report() {
     for (time, reason) in [
@@ -538,6 +611,119 @@ fn a_place_is_unexpected_only_beside_a_complete_flow() {
     request["flows"] = json!([]);
     let unnamed = run(&request, vec![Approved::new()], &log(&rows));
     assert_eq!(reasons(&unnamed, "R-USB"), [Reason::FlowNotNamed]);
+}
+
+#[test]
+#[trace("FR-293-AC-6", "FR-293-AC-8")]
+fn a_destination_that_only_another_row_states_is_not_lost() {
+    let judge = |sends_data: bool, asked: Value, done: Value| {
+        let mut request = request();
+        request["names"]["actions"]["Read"]["sends_data"] = json!(sends_data);
+        let asked = json!({ "event": "attempted", "attempt": "A-1", "destination": asked });
+        let done = json!({ "attempt": "A-1", "destination": done });
+        let rows = [
+            with(read("R-ASKED", "09:10:00"), &asked),
+            with(read("R-DONE", "09:10:01"), &done),
+        ];
+        run(&request, vec![Approved::new()], &log(&rows))
+    };
+    let same = judge(true, json!("store"), json!("store"));
+    assert_eq!(lists(&same, "R-DONE"), [List::AllowedAndDone]);
+    assert_eq!(code(&same), None);
+    assert!(same.to_markdown().contains("`R-ASKED` attempted |"));
+
+    let hidden = judge(false, json!("usb"), json!(null));
+    assert_eq!(lists(&hidden, "R-DONE"), [List::SentToUnexpectedPlace]);
+    assert_eq!(entry(&hidden, "R-DONE").destination.as_deref(), Some("usb"));
+    assert_eq!(code(&hidden), Some(CoreErrorCode::Rejected));
+
+    for (asked, done, reason) in [
+        ("usb", json!("store"), Reason::RowsDisagree),
+        ("store", json!(null), Reason::DestinationNotStated),
+        ("usb", json!(null), Reason::DestinationNotStated),
+    ] {
+        let report = judge(true, json!(asked), done);
+        assert_eq!(reasons(&report, "R-DONE"), [reason], "{asked}");
+        assert_eq!(lists(&report, "R-DONE"), [List::Undecided], "{asked}");
+        assert_eq!(code(&report), Some(CoreErrorCode::Inconclusive), "{asked}");
+        let rows = &entry(&report, "R-DONE").rows;
+        assert_eq!(rows[1].destination.as_deref(), Some(asked));
+        let shown = format!("`R-ASKED` attempted to `{asked}` |");
+        assert!(report.to_markdown().contains(&shown), "{shown}");
+    }
+
+    // Two executions of one attempt have a place each and do not disagree.
+    let once = json!({ "attempt": "A-1" });
+    let usb = json!({ "attempt": "A-1", "destination": "usb" });
+    let report = plain(&[
+        with(read("R-STORE", "09:10:00"), &once),
+        with(read("R-USB", "09:10:01"), &usb),
+    ]);
+    assert_eq!(lists(&report, "R-STORE"), [List::AllowedAndDone]);
+    assert_eq!(lists(&report, "R-USB"), [List::SentToUnexpectedPlace]);
+}
+
+#[test]
+#[trace("FR-293-AC-15")]
+fn a_condition_counts_in_its_approved_period_and_is_shown() {
+    let stated = |start: &str, end: &str, satisfied: bool| {
+        let mut entry = approved(&period(start, end));
+        entry["conditions"] = json!([{
+            "grant": "ix://example/plant/G-READ",
+            "condition": "escort present",
+            "satisfied": satisfied,
+        }]);
+        entry
+    };
+    let mut request = request();
+    request["approved"] = json!([
+        approved(&period("10:00:00", "12:00:00")),
+        stated("08:00:00", "09:30:00", true),
+        stated("09:30:00", "10:00:00", false),
+    ]);
+    let escorted = Approved::new().replace(
+        "G-READ",
+        "decision: allow",
+        "decision: allow\ncondition: escort present",
+    );
+    let rows = [
+        read("R-HELD", "09:10:00"),
+        read("R-FAILED", "09:40:00"),
+        read("R-SILENT", "10:10:00"),
+    ];
+    let report = run(&request, vec![escorted; 3], &log(&rows));
+    assert_eq!(lists(&report, "R-HELD"), [List::AllowedAndDone]);
+    assert_eq!(lists(&report, "R-FAILED"), [List::DoneWithoutPermission]);
+    assert_eq!(reasons(&report, "R-SILENT"), [Reason::AccessUnknown]);
+
+    let held = entry(&report, "R-HELD");
+    assert_eq!(held.grants.len(), 1);
+    assert_eq!(held.conditional_grants, held.grants);
+    let answers: Vec<Vec<bool>> = (report.approved.iter())
+        .map(|entry| {
+            entry
+                .conditions
+                .iter()
+                .map(|input| input.satisfied)
+                .collect()
+        })
+        .collect();
+    assert_eq!(answers, [vec![], vec![true], vec![false]]);
+    let text = report.to_markdown();
+    for line in [
+        "allowed by `ix://example/plant/G-READ` on a stated condition |",
+        "### Conditions that Quoin did not check",
+        "| 2026-12-21T08:00:00Z | 2026-12-21T09:30:00Z | `ix://example/plant/G-READ` | `escort present` | yes |",
+        "| 2026-12-21T09:30:00Z | 2026-12-21T10:00:00Z | `ix://example/plant/G-READ` | `escort present` | no |",
+        "whether the condition of a grant held",
+    ] {
+        assert!(text.contains(line), "{line}\n{text}");
+    }
+
+    let plain = plain(&[read("R-1", "09:10:00")]);
+    assert_eq!(entry(&plain, "R-1").conditional_grants, BTreeSet::new());
+    let text = plain.to_markdown();
+    assert!(!text.contains("on a stated condition") && !text.contains("### Conditions"));
 }
 
 #[test]
@@ -608,6 +794,61 @@ fn an_open_or_contradictory_attempt_is_undecided() {
         (twice.iter()).all(|entry| entry.reasons == BTreeSet::from([Reason::RowsDisagree])),
         "{twice:#?}"
     );
+}
+
+#[test]
+#[trace("FR-293-AC-8")]
+fn each_denial_of_an_attempt_can_belong_to_a_later_execution() {
+    let denied = json!({ "event": "denied", "attempt": "A-1", "destination": null });
+    let report = plain(&[
+        read("R-BEFORE", "09:59:00"),
+        with(read("R-FIRST", "10:00:00"), &denied),
+        read("R-BETWEEN", "10:05:00"),
+        with(read("R-LAST", "10:10:00"), &denied),
+    ]);
+    assert_eq!(lists(&report, "R-BEFORE"), [List::AllowedAndDone]);
+    assert_eq!(reasons(&report, "R-BETWEEN"), [Reason::DenialNotLinked]);
+    assert_eq!(reasons(&report, "R-LAST"), [Reason::DenialNotLinked]);
+    assert_eq!(report.entries.len(), 3);
+    assert_eq!(code(&report), Some(CoreErrorCode::Inconclusive));
+}
+
+#[test]
+#[trace("FR-293-AC-8")]
+fn a_denial_and_an_execution_from_two_sources_stay_open() {
+    let mut request = request();
+    let mut second = request["sources"][0].clone();
+    second["name"] = json!("historian");
+    second["logs"] = json!(["historian.jsonl"]);
+    request["sources"]
+        .as_array_mut()
+        .expect("sources")
+        .push(second);
+    let denied = json!({ "event": "denied", "attempt": "A-1", "destination": null });
+    let gateway = log(&[with(read("R-DENIED", "10:00:00"), &denied)]);
+    let historian = with(header(), &json!({ "source": "historian" }));
+    let judge = |attempt_id: &str, clock: &str| {
+        let row = with(read("R-DONE", clock), &json!({ "attempt": attempt_id }));
+        let done = log_of(&historian, &[row]);
+        let logs: [&[&str]; 2] = [&[gateway.as_str()], &[done.as_str()]];
+        attempt(&request, vec![Approved::new()], &logs).expect("report over two sources")
+    };
+    // Each source numbers its attempts itself, so the same id says nothing.
+    for attempt_id in ["A-1", "A-2"] {
+        let later = judge(attempt_id, "10:05:00");
+        assert_eq!(later.entries.len(), 2, "{attempt_id}");
+        for id in ["R-DENIED", "R-DONE"] {
+            assert_eq!(reasons(&later, id), [Reason::DenialNotLinked], "{id}");
+            assert_eq!(lists(&later, id), [List::Undecided], "{id}");
+            assert_eq!(entry(&later, id).rows.len(), 1, "{id}");
+        }
+        assert_eq!(code(&later), Some(CoreErrorCode::Inconclusive));
+
+        let earlier = judge(attempt_id, "09:55:00");
+        assert_eq!(lists(&earlier, "R-DONE"), [List::AllowedAndDone]);
+        assert_eq!(lists(&earlier, "R-DENIED"), [List::DeniedNotReportedDone]);
+        assert_eq!(code(&earlier), None, "{attempt_id}");
+    }
 }
 
 fn covered(report: &ComparisonReport, item: usize) -> Vec<(&str, &str, CoverageState)> {

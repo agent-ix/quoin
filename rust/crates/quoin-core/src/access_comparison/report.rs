@@ -14,7 +14,7 @@ use super::coverage::{CoverageState, CoveredItem};
 use super::log::Problem;
 use super::request::{Flow, Names};
 use super::wire::Event;
-use crate::effective_access::Decision;
+use crate::effective_access::{ConditionInput, Decision};
 use crate::error::{CoreError, CoreErrorCode};
 use crate::field_lineage::LineageGap;
 
@@ -23,7 +23,7 @@ pub const NOT_ESTABLISHED: [&str; 5] = [
     "Each row is a statement of the source that exported it. Quoin did not observe the action, and this comparison is no monitor.",
     "A missing row does not mean that nothing happened, also not in a covered period: a source reports only what it records.",
     "That an export is complete is a statement of its source. That a row was changed before the export is not visible here.",
-    "The periods in which the approved records were in force, the meaning of the names and the clock tolerances are statements of the person who made the request.",
+    "The periods in which the approved records were in force, whether the condition of a grant held, the meaning of the names and the clock tolerances are statements of the person who made the request.",
     "That an action was allowed does not say that it was done correctly, or that the data arrived.",
 ];
 
@@ -156,6 +156,9 @@ pub struct RowRef {
     /// Its time as the source wrote it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub time: Option<String>,
+    /// The destination that it states.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub destination: Option<String>,
 }
 
 /// One reported action, or one attempt that was not reported as done.
@@ -173,12 +176,15 @@ pub struct Entry {
     pub action: Option<String>,
     /// The item, in the words of the source.
     pub item: Option<String>,
-    /// The destination of an execution, in the words of the source.
+    /// The destination of an execution, in the words of the source. For an action
+    /// that sends no data, one that only another row of the attempt states counts.
     pub destination: Option<String>,
     /// The FR-268 decision at the time of the action.
     pub access: Decision,
     /// The grants and role assignments behind the decision.
     pub grants: BTreeSet<Address>,
+    /// Those of them whose condition the caller evaluated. Quoin did not check it.
+    pub conditional_grants: BTreeSet<Address>,
 }
 
 /// One log that was read.
@@ -203,6 +209,8 @@ pub struct ApprovedAccess {
     pub in_force: Period,
     /// The approved snapshots.
     pub members: Vec<QueryMember>,
+    /// The conditions of grants, as the caller evaluated them for this period.
+    pub conditions: Vec<ConditionInput>,
     /// Gaps in the sources or in their declarations.
     pub gaps: BTreeSet<PathGap>,
     /// Gaps in the declared data flows.
