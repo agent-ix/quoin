@@ -142,34 +142,69 @@ repository and, in `reference`, the file. This applies to:
   `relationships:`
 - a record with `relationships` that has no `id`, or whose `relationships` are
   no list
-- a folder that cannot be listed, and a link to a folder or a Markdown file
-  outside the snapshot root, because links are not followed
-- a Markdown file with another extension than `.md`, such as `.markdown` or
-  `.MD`, because only `.md` is read
+- a folder that cannot be listed, and a link to a folder outside the snapshot
+  root, because links are not followed
+- a Markdown file outside the snapshot root behind a link, and one with another
+  extension than `.md`, such as `.markdown` or `.MD`, because only `.md` is read.
+  Both count only when the file has frontmatter, can be a damaged record by the
+  rule above, or cannot be read
 
-Any other Markdown file without frontmatter, such as a README, is no record. It
-is not a gap. Neither is a file that an ignore file excludes, nor a hidden one.
+Any other Markdown file without frontmatter, such as a `README.md` or a
+`CHANGELOG.MD`, is no record. It is not a gap. Neither is a file that an ignore
+file excludes, nor a hidden one.
 
 A snapshot folder that does not exist is refused. An empty one is a source
 without records: its coverage stays as the request states it.
 
-**A record that departs from its type.** The schemas of the loaded modules say
-which keys and relations a record type has and which it needs. The answer is
-incomplete, and an `invalid_declaration` gap names the repository and, in
-`reference`, the file and the key, when a record that declares a relation of the
-query:
+**A record that departs from its type.** The loaded modules say which keys and
+relations a record type has and which it needs. The answer is incomplete, and an
+`invalid_declaration` gap names the repository and, in `reference`, the file and
+the key, when a record of a type that the query reads:
 
-- has a key, or a relation type, that its type does not declare, such as
-  `conditions` for `condition`
+- has a key that its type does not declare, such as `conditions` for `condition`
+- has an entry in `relationships` with another key than `type` and `target`, such
+  as `typ`, or without a usable `type` or `target`. An entry with a target alone
+  is a plain reference
+- has a relation that its own type does not declare, such as a role with
+  `confers_permission`, the relation of a grant. A relation that no path
+  query follows is a fault only if no loaded module declares it
 - lacks a key that its type requires, such as the tenant of a grant
 - lacks a relation that its type requires and that the query follows, such as
   the recipient of a grant
 
-This holds for each such record that the query could have reached, because a
-record with such a fault is not found where its author expects it. A key that a
-module declares, or that its schema admits as an extension, is no fault. A wrong
-value of a known key is no fault here: the rules above judge it. The record in
-question is still evaluated, and an explicit deny in it still applies.
+A wrong value of a known key is no fault here: the rules above judge it. The
+record in question is still evaluated, and an explicit deny in it still applies.
+
+*Which keys are declared.* The published types accept further keys in the
+frontmatter, but no reader receives them. An author who writes `conditions` or
+`ticket` can expect an effect that the key does not have, so such a key is a
+fault, also when the record is valid for the module. A project that needs a key
+of its own declares it: a module that the project loads lists the key in
+`traceability.carried_fields`, with the record types that have it. The key is
+then known, and no query uses it.
+
+*Which records count.* A fault counts where it can change the answer:
+
+- the query reached the record, from the principal or from the asset, over the
+  declarations that are readable
+- the query looks for records that declare a relation, and the fault can be the
+  reason why this one was not found: an entry or a relation that cannot be read,
+  a required relation that is missing, or an undeclared key that holds a list of
+  relations
+
+A record whose relations are all readable, and that no grant, assignment or
+delegation leads to, does not count. In a query from a principal, a faulty role
+or permission counts only when the principal reaches it, because the query finds
+it by its id. In a query from an asset, a role whose `grants` entry is misspelled
+always counts, because it can lead to a permission on that asset.
+
+*Relations in a body table.* A grant, an assignment and a delegation can state
+their relations in a `## Relationships` table in the body instead. That form is
+valid, but the path declarations of these types cover the frontmatter only, so
+this query does not read the table. The record is then a source that was read in
+part: a `partial_source` gap names the file and says that its relations stand in
+a body table. What the frontmatter lacks because of it is no fault. To have the
+record evaluated, state the relations in the frontmatter.
 
 **A repository that the request does not name.** When a declaration that can
 take part in the answer names a target in a repository that is not among the
@@ -242,9 +277,12 @@ producer-supplied evidence carried by a witness.
 | FR-268-AC-10 | A request that leaves out the repository of a granted permission, of a role, of a recipient, of a group's member or of a permission's asset gives `absence` unknown, status partial, and a `missing_member` gap for the repository beside the located `dangling_target`. This holds in both query directions, and when the declaring record would only be reached through the target. | Test |
 | FR-268-AC-11 | A reference to an unnamed repository leaves the answer complete when the query does not follow it, when its declaration is out of tenant, out of date, revoked, on a false condition or scoped to other assets, when the asset is in scope without it, or when it leads to no asset. | Test |
 | FR-268-AC-12 | A record file cut off at any point before the end of its frontmatter, an empty one, and one that is unreadable or has no `id` give `absence` unknown and a `partial_source` gap that names the file. A grant that another record allows is then unknown and not allowed. A README without frontmatter changes nothing. | Test |
-| FR-268-AC-13 | A folder that cannot be listed, a link that leads out of the snapshot root, and a Markdown file with another extension than `.md` are `partial_source` gaps that name the path. A link inside the root is none. | Test |
-| FR-268-AC-14 | A grant with an undeclared key, without a recipient or without a tenant, and a group with an undeclared relation type, give `absence` unknown and an `invalid_declaration` gap that names the file and the key or relation. An `allow` of another record is then unknown. A declared optional key, a group without the owner that its type requires, and a fault of an expired grant give no gap. | Test |
+| FR-268-AC-13 | A folder that cannot be listed, a link to a folder outside the snapshot root, and a Markdown record behind such a link or with another extension than `.md` are `partial_source` gaps that name the path. A link inside the root is none, and neither is prose in a file with another extension or behind a link. | Test |
+| FR-268-AC-14 | A key that the type does not declare, a misspelled key in an entry of `relationships`, a relation of another type, and a missing required key or relation give `absence` unknown and an `invalid_declaration` gap that names the file and the key or relation. This holds for a grant, a group, a role assignment, a role, a permission and a delegation. An `allow` of another record is then unknown. A key that a loaded module declares, a plain reference, a group without the owner that its type requires, and a fault of an expired grant give no gap. | Test |
 | FR-268-AC-15 | An allowed grant without approval participants yields `no_approver`, and one whose approver is a direct or nested member of the recipient group yields `approved_by_beneficiary` with the approver. The decision stays `allow`. An expired grant and one approved by somebody else yield none. | Test |
+| FR-268-AC-16 | A grant whose relations stand in a body table gives `absence` unknown and a `partial_source` gap that names the file and the table, and no `invalid_declaration` gap for the relations that its frontmatter lacks. | Test |
+| FR-268-AC-17 | An undeclared key of a role, a permission or a grant that the query does not reach gives no gap, and the same key gives one when the query reaches the record. A misspelled relation entry of such a role gives no gap in a query from a principal, and one in a query from an asset. | Test |
+| FR-268-AC-18 | In the published wind farm example, the open window gives the vendor one allowed action and a complete answer. Leaving out the facility repository, cutting the grant, misspelling a key or a relation of it or of the group, removing its recipient or its permission, and renaming its file to `.markdown` each give an incomplete answer without an allowed action. | Test |
 
 ## Dependencies
 
@@ -258,7 +296,7 @@ producer-supplied evidence carried by a witness.
 > record file cut off inside its frontmatter both counted as fully read: the
 > report said `absence: deny`, `status: complete` and no gaps, and a cut deny
 > grant left `allow`. Quire leaves both to its caller. Its path query passes over
-> a reference to a member outside the request (FR-103), and its loader reports a
-> file without frontmatter without lowering the coverage. A record with a
+> a reference to a member outside the request, and its loader reports a file
+> without frontmatter without lowering the coverage. A record with a
 > misspelled key or without a required one was evaluated as if it were whole. A
 > grant that nobody approved, or that its approver receives, was not marked.
