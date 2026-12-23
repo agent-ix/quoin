@@ -29,7 +29,7 @@ use quoin_evidence::qualify::{
     self, AuditFinding, AuditOutcome, Cause, Decision, ExecutionAssociation, HostObservations,
     Qualification, Refusal, RetainedRun, RunLocator, RunObservation,
 };
-use quoin_evidence::types::{Binding, MockInjection};
+use quoin_evidence::types::{Binding, MockInjection, SuiteUninspected};
 
 use crate::coverage::{self, Request as ScopeRequest, Walked};
 use crate::error::{Error, Result};
@@ -57,6 +57,8 @@ pub struct Request {
     pub injections: Option<Vec<MockInjection>>,
     /// The suites with a current completed mock inspection.
     pub mock_inspection_suites: Option<Vec<String>>,
+    /// The tests that a suite's newest inspection does not answer for.
+    pub uninspected_tests: Vec<SuiteUninspected>,
     /// The host's observations that belong to no one record.
     pub host: HostObservations,
 }
@@ -215,6 +217,7 @@ fn audit_report(
             .collect(),
         injections: request.injections.clone(),
         mock_inspection_suites: request.mock_inspection_suites.clone(),
+        uninspected_tests: request.uninspected_tests.clone(),
         ..quoin_auditor::AuditInput::default()
     })
     .map_err(|error| Error::AuditFailed {

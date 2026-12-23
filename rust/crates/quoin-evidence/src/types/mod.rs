@@ -32,7 +32,10 @@ pub use independence::{
     IndependenceAssessment, IndependenceDimension, IndependenceDimensionAssessment,
     IndependencePolicy, IndependenceRequirement, IndependenceStatus,
 };
-pub use mock::{MockInjection, MockInspectionRecord};
+pub use mock::{
+    InspectedTests, MockInjection, MockInspectionRecord, SuiteUninspected, UninspectedReason,
+    UninspectedTest,
+};
 pub use run::{
     MAX_SURVIVOR_CHARS, MAX_SURVIVORS_PER_ENTRY, MUTATION_SCORE_METRIC, Outcome, RunEntry,
     RunRecord, Survivor,

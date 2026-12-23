@@ -64,6 +64,7 @@ fn nonexistent_targets_keep_invalid_target_cause_and_stable_order() {
             unbacked_tests: Vec::new(),
             injections: None,
             mock_inspection_suites: None,
+            uninspected_tests: Vec::new(),
             host: HostObservations::default(),
         })
         .expect("coverage and refusal reconciliation complete")
@@ -108,6 +109,7 @@ fn duplicate_selected_rows_keep_ambiguous_cause_locator_absence_and_stable_order
             unbacked_tests: Vec::new(),
             injections: Some(vec![]),
             mock_inspection_suites: Some(vec![]),
+            uninspected_tests: Vec::new(),
             host: HostObservations::default(),
         })
         .expect("duplicate target refusal reports successfully")

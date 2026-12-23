@@ -8,6 +8,8 @@
 //! repositories: the formats were chosen to exercise different corners of the
 //! contract, not because of who produces them.
 
+use ix_trace_rs::implements;
+
 use super::{
     AdapterResult, FindingResult, agent_eval, audit_script, cargo_deny, cargo_mutants,
     cedar_analysis, contract_conformance, differential_report, entries, fsl_monitor, junit,
@@ -31,6 +33,9 @@ pub struct RunAdapter {
     /// the suite's declared `tool` as a substring. Empty means "never selected
     /// automatically" — an adapter that only runs when named explicitly.
     pub tools: &'static [&'static str],
+    /// Whether each entry is the result of a test function. A monitor clause, a
+    /// component or a mutated function is not, and has no test source to read.
+    pub reports_tests: bool,
     /// The parser.
     pub parse: fn(&str) -> Result<AdapterResult, EvidenceError>,
 }
@@ -136,30 +141,35 @@ pub static ADAPTERS: &[RunAdapter] = &[
         name: "entries",
         summary: r#"Normalized {"entries": [{symbol, outcome, traceIds?}]} — the default."#,
         tools: &[],
+        reports_tests: true,
         parse: entries::parse_entries,
     },
     RunAdapter {
         name: "junit",
         summary: "JUnit XML (<testsuite>/<testcase>), as emitted by most runners.",
         tools: &["junit", "pytest", "jest", "vitest", "gotestsum", "surefire"],
+        reports_tests: true,
         parse: junit::parse_junit,
     },
     RunAdapter {
         name: "cargo-mutants",
         summary: "cargo-mutants outcomes.json — mutation score per mutated function.",
         tools: &["cargo-mutants", "cargo mutants"],
+        reports_tests: false,
         parse: cargo_mutants::parse_cargo_mutants,
     },
     RunAdapter {
         name: "sbom",
         summary: "CycloneDX or SPDX JSON — one entry per component, so an empty inventory reads as vacuous.",
         tools: &["cyclonedx", "spdx", "syft", "cdxgen", "cargo-cyclonedx"],
+        reports_tests: false,
         parse: sbom::parse_sbom,
     },
     RunAdapter {
         name: "agent-eval",
         summary: "cli-agent-evals report JSON — one entry per scenario, keyed on the scenario id.",
         tools: &["cli-agent-evals", "agent-evals", "agent-pty"],
+        reports_tests: false,
         parse: agent_eval::parse_agent_eval,
     },
     RunAdapter {
@@ -174,24 +184,28 @@ pub static ADAPTERS: &[RunAdapter] = &[
             "contract-conformance",
             "filament-contract-ir",
         ],
+        reports_tests: false,
         parse: contract_conformance::parse_contract_conformance,
     },
     RunAdapter {
         name: "differential-report",
         summary: "filament-analyze differential report (filament.differential-report/v2) — one analysis request judged by two SMT engines.",
         tools: &["differential-report", "filament-analyze"],
+        reports_tests: false,
         parse: differential_report::parse_differential_report,
     },
     RunAdapter {
         name: cedar_analysis::CEDAR_ANALYSIS,
         summary: "Cedar policy analysis (authorization-policy-analysis-result/v1) — one entry per question. Selected only by this name, with --tool 'cedar <semver>'.",
         tools: &[],
+        reports_tests: false,
         parse: cedar_analysis::parse_cedar_analysis,
     },
     RunAdapter {
         name: "fsl-monitor",
         summary: "FSL monitor summary plus its observation log (filament.monitor-summary/1).",
         tools: &["fsl monitor"],
+        reports_tests: false,
         parse: fsl_monitor::parse_summary_without_log,
     },
 ];
@@ -317,6 +331,23 @@ pub fn select_finding_adapter(selection: AdapterSelection<'_>) -> Option<Finding
             })
         })
         .copied()
+}
+
+/// Whether a run recorded under `tool` holds results of test functions.
+///
+/// Only an exact claim of an adapter for other results says no. Adapter
+/// selection matches a claim anywhere in the tool's name; here that would let a
+/// test runner called `spdx-tests` pass as an SBOM tool.
+#[implements("FR-032-AC-41")]
+#[must_use]
+pub fn reports_tests(tool: &str) -> bool {
+    let mut others = ADAPTERS.iter().filter(|adapter| !adapter.reports_tests);
+    // Cedar claims no tool: its adapter is selected by name and requires this one.
+    !(matches_declared_tool(tool, "cedar")
+        || others.any(|adapter| {
+            let mut claims = adapter.tools.iter();
+            claims.any(|claim| matches_declared_tool(tool, claim))
+        }))
 }
 
 /// Whether a declared tool alias exactly matches an identity with a version.

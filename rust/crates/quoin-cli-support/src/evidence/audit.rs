@@ -235,6 +235,7 @@ fn assemble_with_operation(
         "scans": scans,
         "injections": field(&store.payload, "injections")?,
         "mockInspectionSuites": field(&store.payload, "mock_inspection_suites")?,
+        "uninspectedTests": field(&store.payload, "uninspected_tests")?,
         "vacuousScanSuites": field(&store.payload, "vacuous_scan_suites")?,
         "independence": independence,
         "catalog": catalog.payload,
@@ -917,7 +918,7 @@ mod tests {
                     }),
                     "evidence.audit_inputs" => serde_json::json!({
                         "bindings": [], "runs": [], "scans": [], "injections": [],
-                        "mock_inspection_suites": [], "vacuous_scan_suites": [],
+                        "mock_inspection_suites": [], "uninspected_tests": [], "vacuous_scan_suites": [],
                         "independence": []
                     }),
                     "catalog.methods" => serde_json::json!({"methods": []}),

@@ -52,6 +52,7 @@ records.
 ## Retain verification evidence
 
 - [Record a release test result](docs/how-to-capture-release-evidence.md).
+- [Inspect tests for mocks](docs/how-to-inspect-tests-for-mocks.md).
 - [Retain advisory, license, and SBOM evidence](docs/how-to-record-dependency-scans.md).
 - [Retain experiment and operational evidence](docs/assurance-workflows.md).
 - [Record signed Lean proof checks](docs/how-to-record-lean-proofs.md).

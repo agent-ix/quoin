@@ -32,6 +32,7 @@ use std::collections::BTreeMap;
 use quoin_combinatorial::js;
 use quoin_evidence::types::{
     Binding, FindingRecord, IndependenceAssessment, IndependenceStatus, MockInjection, RunRecord,
+    UninspectedTest,
 };
 use quoin_finding_types::{AuditReport, Finding, RecordedFailure, UnbackedTest, UnevaluatedCheck};
 
@@ -54,6 +55,8 @@ struct Indexed<'a> {
     scans_by_suite: BTreeMap<&'a str, &'a FindingRecord>,
     injections: &'a [MockInjection],
     inspected_suites: Vec<String>,
+    /// The tests no inspection answers for, for each suite inspected in part.
+    uninspected: BTreeMap<&'a str, BTreeMap<&'a str, &'a UninspectedTest>>,
     assessed_requirements: BTreeMap<&'a str, &'a IndependenceAssessment>,
     vacuous_suites: Vec<String>,
     independence_by_obligation: BTreeMap<&'a str, &'a str>,
@@ -98,6 +101,7 @@ impl<'a> Indexed<'a> {
                 .map(|injection| injection.suite.as_str().to_owned())
                 .collect()
         });
+        let uninspected = mocks::by_symbol(&input.uninspected_tests);
         let mut assessed_requirements = BTreeMap::new();
         for assessment in input.independence.iter().flatten() {
             assessed_requirements.insert(assessment.requirement.as_str(), assessment);
@@ -117,6 +121,7 @@ impl<'a> Indexed<'a> {
             scans_by_suite,
             injections,
             inspected_suites,
+            uninspected,
             assessed_requirements,
             // A closed list, so an unanswered suite is not a vacuous one. An
             // absent list means nobody asked; membership means the scan

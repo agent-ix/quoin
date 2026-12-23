@@ -24,6 +24,8 @@ const UNTAGGED: &str = "#[test]\nfn works() {}\n";
 /// `UNTAGGED` and `TAGGED` with a syntax error, so Quire reads no test in them.
 const BROKEN: &str = "#[test]\nfn works() {}\nfn broken( {{{\n";
 const BROKEN_TAGGED: &str = "#[trace(\"FR-001-AC-1\")]\n#[test]\nfn works() {}\nfn broken( {{{\n";
+const IN_MODULE: &str =
+    "mod alarm {\n    #[trace(\"FR-001-AC-1\")]\n    #[test]\n    fn works() {}\n}\n";
 const RENAMED: &str = "#[trace(\"FR-001-AC-1\")]\n#[test]\nfn renamed() {}\n";
 const TWO: &str = "#[trace(\"FR-001-AC-1\")]\n#[test]\nfn works() {}\n#[trace(\"FR-001-AC-1\")]\n#[test]\nfn other() {}\n";
 const TWO_WITHOUT_WORKS: &str = "#[trace(\"FR-001-AC-1\")]\n#[test]\nfn other() {}\n";
@@ -46,8 +48,15 @@ const UNREADABLE_STRAY: &str = "SUITE-1:works is not evaluated: the test was not
 const SKIPPED: &str = "SUITE-1:works[case-1] is not evaluated: the store does not say whether the test was in the source; the newest run skipped it, so it needs a run in which it passes";
 const FAILED_WITHOUT_TAG: &str = "SUITE-1:works failed and stays until its suite is recorded";
 const BOUND: &str = "bound by SUITE-1 (run 2026-12-22T00:00:01Z)";
-const BOUND_BY_2: &str = "bound by SUITE-1 (run 2026-12-22T00:00:02Z)";
 const BOUND_BY_3: &str = "bound by SUITE-1 (run 2026-12-22T00:00:03Z)";
+/// The test counts, but the newest mock inspection does not answer for its result
+/// (FR-032-AC-39), as for a name that no test function in the source has.
+const OPEN_AFTER_1: &str =
+    "bound by SUITE-1 (run 2026-12-22T00:00:01Z); not evaluated: mocked-confirmation";
+const OPEN_AFTER_2: &str =
+    "bound by SUITE-1 (run 2026-12-22T00:00:02Z); not evaluated: mocked-confirmation";
+const OPEN_AFTER_3: &str =
+    "bound by SUITE-1 (run 2026-12-22T00:00:03Z); not evaluated: mocked-confirmation";
 const NO_EVIDENCE: &str = "undischarged: no evidence is bound to FR-001-AC-1 |";
 
 /// One thing that happens to the repository.
@@ -178,8 +187,8 @@ const STORIES: &[Story] = &[
     Story {
         name: "named by the run only",
         steps: &[Source(OTHER_ONLY), Record(1, PASS), Delete],
-        status: "bound",
-        detail: BOUND,
+        status: "undischarged",
+        detail: OPEN_AFTER_1,
     },
     Story {
         name: "named by the run only, then the tag leaves the source",
@@ -374,8 +383,8 @@ const STORIES: &[Story] = &[
             Record(2, &[("renamed", "pass")]),
             Record(3, PASS),
         ],
-        status: "bound",
-        detail: BOUND_BY_3,
+        status: "undischarged",
+        detail: OPEN_AFTER_3,
     },
     Story {
         name: "a partial recording does not hold the only test",
@@ -451,8 +460,8 @@ const STORIES: &[Story] = &[
             ForgetOrigins,
             Record(2, &[("alarm-crate::alarm::works", "pass")]),
         ],
-        status: "bound",
-        detail: BOUND_BY_2,
+        status: "undischarged",
+        detail: OPEN_AFTER_2,
     },
     Story {
         name: "tag removed, old results recorded under another suite",
@@ -509,8 +518,8 @@ const STORIES: &[Story] = &[
             Stray(NO_ID),
             Record(2, GENERATED),
         ],
-        status: "bound",
-        detail: BOUND_BY_2,
+        status: "undischarged",
+        detail: OPEN_AFTER_2,
     },
     Story {
         name: "an unrelated file cannot be read, generated name, no tag",
@@ -520,8 +529,8 @@ const STORIES: &[Story] = &[
             Stray(NO_ID),
             Record(2, GENERATED),
         ],
-        status: "bound",
-        detail: BOUND_BY_2,
+        status: "undischarged",
+        detail: OPEN_AFTER_2,
     },
     Story {
         name: "an unrelated file cannot be read, old store recorded once more",
@@ -532,8 +541,8 @@ const STORIES: &[Story] = &[
             Stray(NO_ID),
             Record(2, GENERATED),
         ],
-        status: "bound",
-        detail: BOUND_BY_2,
+        status: "undischarged",
+        detail: OPEN_AFTER_2,
     },
     Story {
         name: "deleted, while an unrelated file cannot be read",
@@ -597,8 +606,8 @@ const STORIES: &[Story] = &[
             Record(2, PASS),
             Source(UNTAGGED),
         ],
-        status: "bound",
-        detail: BOUND_BY_2,
+        status: "undischarged",
+        detail: OPEN_AFTER_2,
     },
     Story {
         name: "never tagged, its file could not be read and is deleted",
@@ -786,8 +795,8 @@ const STORIES: &[Story] = &[
             Record(2, GENERATED_SKIP),
             Record(3, GENERATED),
         ],
-        status: "bound",
-        detail: BOUND_BY_3,
+        status: "undischarged",
+        detail: OPEN_AFTER_3,
     },
 ];
 
@@ -1142,7 +1151,10 @@ fn the_matrix_names_the_tests_that_carry_a_test_case_id() {
 #[test]
 fn a_nextest_report_in_an_old_store_needs_one_new_recording() {
     let report = r#"<testsuites name="nextest-run" tests="1" failures="0" errors="0"><testsuite name="alarm-crate" tests="1" disabled="0" errors="0" failures="0"><testcase name="alarm::works" classname="alarm-crate" time="0.004" file="tests/a.rs"><properties><property name="trace" value="FR-001-AC-1"/></properties></testcase></testsuite></testsuites>"#;
-    let fixture = play(&[Source(TAGGED)]);
+    let fixture = play(&[Source(IN_MODULE)]);
+    // The package's name in front of a result's name is known from here.
+    let manifest = fixture.repo.path().join("Cargo.toml");
+    fs::write(manifest, "[package]\nname = \"alarm-crate\"\n").unwrap();
     let record = |second| {
         fixture.record(
             "SUITE-1",

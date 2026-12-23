@@ -22,7 +22,7 @@ use quoin_evidence::assurance_records::{
 use quoin_evidence::independence::{
     assess_independence, require_known_policy_obligations, validate_independence_policy,
 };
-use quoin_evidence::mock_inspection::{inspect_mock_injections, mock_inspection_input};
+use quoin_evidence::mock_inspection::{inspect_mocks, mock_inspection_input};
 use quoin_evidence::paths::{bindings_path, record_path, trust_decision_path};
 use quoin_evidence::record::{RecordRequest, record_run, record_run_with_analysis_projection};
 use quoin_evidence::store::{
@@ -33,9 +33,10 @@ use quoin_evidence::store::{
 use quoin_evidence::trust::{assess_trust, validate_trust_decision};
 use quoin_evidence::types::{
     Binding, EvidenceLineage, Finding, FindingRecord, IndependenceDimension, IndependencePolicy,
-    IndependenceRequirement, IndependenceStatus, MockInjection, MockInspectionRecord, Outcome,
-    ProducerContext, RunEntry, RunRecord, STORE_SCHEMA_VERSION, TrustAdapter, TrustDecision,
-    TrustDecisionKind, TrustEvidenceReference, TrustStatus, TrustTrigger, TrustUse,
+    IndependenceRequirement, IndependenceStatus, InspectedTests, MockInjection,
+    MockInspectionRecord, Outcome, ProducerContext, RunEntry, RunRecord, STORE_SCHEMA_VERSION,
+    TrustAdapter, TrustDecision, TrustDecisionKind, TrustEvidenceReference, TrustStatus,
+    TrustTrigger, TrustUse,
 };
 use quoin_evidence::{
     DiskEvidence, EvidenceSource, MemoryEvidence, ObligationId, ProfileId, StoreLock, SuiteId,
@@ -643,18 +644,19 @@ fn tc_456_212_a_completed_empty_inspection_is_recorded_and_read() {
             tool: "quoin".to_owned(),
             timestamp: "2026-08-17T00:00:00Z".to_owned(),
             injections: Vec::new(),
+            tests: Some(InspectedTests::default()),
         },
     )
     .unwrap();
-    let (suites, injections) = mock_inspection_input(&store).unwrap();
-    assert_eq!(suites, vec![suite("SUITE-001")]);
+    let input = mock_inspection_input(&store, &[], &[]).unwrap();
+    assert_eq!(input.suites, vec![suite("SUITE-001")]);
     assert!(
-        injections.is_empty(),
+        input.injections.is_empty(),
         "an empty inspection is a completed inspection"
     );
 
-    let (none, _) = mock_inspection_input(&MemoryEvidence::new()).unwrap();
-    assert_eq!(none.len(), 0, "no record means nobody looked");
+    let none = mock_inspection_input(&MemoryEvidence::new(), &[], &[]).unwrap();
+    assert_eq!(none.suites.len(), 0, "no record means nobody looked");
 }
 
 // ---------------------------------------------------------------- FR-031 -----
@@ -808,6 +810,7 @@ fn tc_plat_1794_record_intake_refuses_dirty_ids_and_writes_healthy_run_scan_and_
             path: None,
             line: Some(1),
         }],
+        tests: None,
     };
     assert!(write_mock_inspection(&mut store, &invalid_mock).is_err());
     assert_eq!(store.paths(), [] as [&str; 0]);
@@ -1600,8 +1603,8 @@ fn tc_456_300_the_same_explicit_stand_in_shape_is_found_in_rust_python_and_types
     )
     .unwrap();
 
-    let found =
-        inspect_mock_injections(&DiskEvidence::new(repo.path()), &suite("SUITE-001")).unwrap();
+    let found = inspect_mocks(&DiskEvidence::new(repo.path()), &suite("SUITE-001")).unwrap();
+    let found = found.injections;
     let symbols: Vec<&str> = found.iter().map(|item| item.symbol.as_str()).collect();
     assert_eq!(
         symbols,
@@ -1626,8 +1629,8 @@ fn tc_456_301_ordinary_constructors_and_production_calls_are_not_reported() {
          #[test]\nfn tc_002_b() {\n    let c = SystemClock::new();\n    Vec::with_capacity(4);\n}\n",
     )
     .unwrap();
-    let found =
-        inspect_mock_injections(&DiskEvidence::new(repo.path()), &suite("SUITE-001")).unwrap();
+    let found = inspect_mocks(&DiskEvidence::new(repo.path()), &suite("SUITE-001")).unwrap();
+    let found = found.injections;
     assert!(
         found.is_empty(),
         "an ordinary constructor or a production call was reported: {found:?}"

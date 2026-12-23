@@ -81,6 +81,21 @@ fn typed<T: serde::de::DeserializeOwned>(value: Value) -> T {
     serde_json::from_value(value).unwrap()
 }
 
+fn inspection() -> MockInspectionRecord {
+    typed(json!({
+        "schemaVersion": 1, "suite": "unit", "tool": "inspector 1.0.0",
+        "timestamp": "2026-01-01T00:00:00Z",
+        "injections": [{"suite": "unit", "symbol": "a", "injects": ["Clock"], "line": 2}],
+        "tests": {
+            "run": "2026-01-01T00:00:00Z", "inspected": ["a"],
+            "notInspected": [
+                {"symbol": "b", "reason": "language-not-read", "path": "b.c"},
+                {"symbol": "c", "reason": "no-test-found"},
+            ],
+        },
+    }))
+}
+
 /// One record of every family, through the production writers.
 fn populate(store: &mut DiskEvidence) {
     let run: RunRecord = typed(json!({
@@ -100,12 +115,7 @@ fn populate(store: &mut DiskEvidence) {
         "findings": [{"ruleId": "no-eval", "severity": "high", "line": 7}], "evaluated": ["pkg:npm/a@1"],
     }));
     write_scan(store, &scan).unwrap();
-    let inspection: MockInspectionRecord = typed(json!({
-        "schemaVersion": 1, "suite": "unit", "tool": "inspector 1.0.0",
-        "timestamp": "2026-01-01T00:00:00Z",
-        "injections": [{"suite": "unit", "symbol": "a", "injects": ["Clock"], "line": 2}],
-    }));
-    write_mock_inspection(store, &inspection).unwrap();
+    write_mock_inspection(store, &inspection()).unwrap();
     write_bindings(
         store,
         &[typed(json!({

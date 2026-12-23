@@ -514,13 +514,19 @@ fn assert_fr015_matrix_bindings(matrix: &Value) {
 /// binding for AC-2 whose run record is gone. AC-3 is bound nowhere.
 fn populated() -> Fixture {
     let fixture = repository(MODULE);
+    // The inspection answers only for tests it can read (FR-032-AC-36). The run
+    // names the case, so the untagged source test withdraws no binding.
+    fixture.write(
+        "tests/unit.rs",
+        "#[rstest]\n#[case(1)]\nfn unit_case(#[case] input: u8) {}\n",
+    );
     // Outside the repository, so the results file is not part of the tree.
     let junit = |suite: &str, id: &str| {
         let path = fixture.home.path().join(format!("{suite}.xml"));
         std::fs::write(
             &path,
             format!(
-                r#"<testsuite name="{suite}"><testcase name="{suite}_case"><properties><property name="trace" value="{id}"/></properties></testcase></testsuite>"#
+                r#"<testsuite name="{suite}"><testcase name="{suite}_case::case_1"><properties><property name="trace" value="{id}"/></properties></testcase></testsuite>"#
             ),
         )
         .unwrap();
@@ -640,6 +646,11 @@ fn unit_case() {}
 "#,
     );
 
+    fixture.write(
+        "tests/test_import.py",
+        "@pytest.mark.parametrize('kind', ['runtime'])\ndef test_attachment(kind):\n    pass\n",
+    );
+
     let unit = record_case(&fixture, "unit", "unit_case", Some("FR-001-AC-1"), "00");
     assert_eq!(
         unit.status.code(),
@@ -650,7 +661,7 @@ fn unit_case() {}
     let import = record_case(
         &fixture,
         "import",
-        "runtime_attachment",
+        "test_attachment[runtime]",
         Some("FR-001-AC-2"),
         "01",
     );

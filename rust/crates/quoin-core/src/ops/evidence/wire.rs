@@ -30,7 +30,8 @@ use serde::{Deserialize, Serialize};
 
 use quoin_evidence::types::{
     Binding, EvidenceLineage, Finding, FindingRecord, IndependenceAssessment, IndependencePolicy,
-    MockInjection, RunEntry, RunRecord, TrustAssessment, TrustTrigger,
+    InspectedTests, MockInjection, RunEntry, RunRecord, SuiteUninspected, TrustAssessment,
+    TrustTrigger,
 };
 use quoin_evidence::{ObligationId, SuiteId};
 
@@ -493,6 +494,8 @@ pub struct InspectMocksPayload {
     pub path: Option<String>,
     /// One entry per substituting symbol, sorted.
     pub injections: Vec<MockInjection>,
+    /// Which tests of the suite's newest run were inspected, and which were not.
+    pub tests: InspectedTests,
 }
 
 /// The request accepted by `evidence.record_experiment` and
@@ -607,11 +610,14 @@ pub struct AuditInputsPayload {
     pub scans: Vec<FindingRecord>,
     /// Mock injections recorded for each suite's newest inspection.
     pub injections: Vec<MockInjection>,
-    /// The suites that have an inspection record.
+    /// The suites whose newest inspection answers for every bound or
+    /// trace-tagged test of their newest run (FR-032-AC-42).
     ///
     /// Distinct from `injections`: an empty completed inspection means "looked
     /// and found none", no record at all means "nobody looked".
     pub mock_inspection_suites: Vec<SuiteId>,
+    /// The tests an inspected suite's newest inspection does not answer for.
+    pub uninspected_tests: Vec<SuiteUninspected>,
     /// Suites whose newest scan evaluated no rules.
     ///
     /// Answered here rather than asked per obligation. `None` — the tool

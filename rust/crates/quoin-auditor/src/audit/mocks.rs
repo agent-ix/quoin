@@ -8,10 +8,17 @@
 //! and its test passed by injecting `Confirmation::allow()`. Green test, green
 //! AC, absent behaviour.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
-use quoin_evidence::types::{Binding, MockInjection};
+use ix_trace_rs::implements;
+use quoin_combinatorial::js;
+use quoin_evidence::SymbolId;
+pub use quoin_evidence::mock_inspection::same_test_symbol;
+use quoin_evidence::types::{Binding, MockInjection, RunRecord, SuiteUninspected, UninspectedTest};
+use quoin_finding_types::UnevaluatedCheck;
 use quoin_quire_types::Obligation;
+
+use super::Indexed;
 
 /// How much of an injected identifier must overlap the statement's own words
 /// before the injection is read as standing in for the verified behaviour.
@@ -43,18 +50,106 @@ pub fn words(text: &str) -> BTreeSet<String> {
         .collect()
 }
 
-/// Join source inspection to the test result that established the binding.
+/// The uninspected tests of each suite, by symbol.
+pub(super) fn by_symbol(
+    suites: &[SuiteUninspected],
+) -> BTreeMap<&str, BTreeMap<&str, &UninspectedTest>> {
+    let mut out: BTreeMap<&str, BTreeMap<&str, &UninspectedTest>> = BTreeMap::new();
+    for suite in suites {
+        let tests = suite.tests.iter();
+        out.entry(suite.suite.as_str())
+            .or_default()
+            .extend(tests.map(|test| (test.symbol.as_str(), test)));
+    }
+    out
+}
+
+/// The most tests one reason names; the rest are counted.
+const MAX_NAMED_TESTS: usize = 5;
+
+/// The mocked-confirmation check of an obligation that no inspection answers.
 ///
-/// Cargo-style result adapters commonly qualify a test as
-/// `module::test_name`, while source inspection can only see `test_name`.
-/// Accept that exact terminal qualification, but never substring or suite-only
-/// matches: a stand-in in one test must not accuse every obligation discharged
-/// by a large workspace suite.
-#[must_use]
-pub fn same_test_symbol(recorded: &str, inspected: &str) -> bool {
-    recorded == inspected
-        || recorded.ends_with(&format!("::{inspected}"))
-        || inspected.ends_with(&format!("::{recorded}"))
+/// A suite without an inspection means "nobody looked", and a bound test that
+/// its suite's inspection did not read means "could not look". Neither is
+/// "nothing was mocked", so the result is recorded under `unevaluated` rather
+/// than granting a clean bill (#204).
+#[implements("FR-032-AC-39", "FR-032-AC-40")]
+pub(super) fn uninspected(
+    indexed: &Indexed<'_>,
+    obligation: &Obligation,
+    bindings: &[&Binding],
+) -> Option<UnevaluatedCheck> {
+    let mut suites: BTreeSet<&str> = BTreeSet::new();
+    let mut without_record: BTreeSet<&str> = BTreeSet::new();
+    let mut tests: BTreeMap<&str, BTreeMap<&str, &UninspectedTest>> = BTreeMap::new();
+    // Finding-shaped scans do not execute test source and therefore cannot
+    // inject the behavior under verification.
+    let run_backed = bindings
+        .iter()
+        .filter(|binding| indexed.runs_by_suite.contains_key(binding.suite.as_str()));
+    for binding in run_backed {
+        let suite = binding.suite.as_str();
+        let is_inspected = indexed.inspected_suites.iter().any(|seen| seen == suite);
+        let known = indexed.uninspected.get(suite);
+        if known.is_none() && !is_inspected {
+            suites.insert(suite);
+            without_record.insert(suite);
+        }
+        for symbol in &binding.symbols {
+            if let Some(test) = known.and_then(|known| known.get(symbol.as_str())) {
+                suites.insert(suite);
+                tests
+                    .entry(suite)
+                    .or_default()
+                    .insert(symbol.as_str(), *test);
+            }
+        }
+    }
+    if suites.is_empty() {
+        return None;
+    }
+    let sorted = |names: BTreeSet<&str>| {
+        let mut names: Vec<String> = names.into_iter().map(str::to_owned).collect();
+        names.sort_by(|left, right| js::compare(left, right));
+        names
+    };
+    let mut reasons: Vec<String> = Vec::new();
+    if !without_record.is_empty() {
+        reasons.push(format!(
+            "no current mock inspection exists for {suites}. Run quoin evidence \
+             inspect-mocks for each suite.",
+            suites = sorted(without_record).join(", ")
+        ));
+    }
+    for (suite, tests) in &tests {
+        let named: Vec<String> = tests
+            .values()
+            .take(MAX_NAMED_TESTS)
+            .map(ToString::to_string)
+            .collect();
+        let more = match tests.len().saturating_sub(named.len()) {
+            0 => String::new(),
+            more => format!("; and {more} more"),
+        };
+        let advice = if tests.values().any(|test| test.reason.is_outdated()) {
+            format!(" Run quoin evidence inspect-mocks --suite {suite} again.")
+        } else {
+            String::new()
+        };
+        reasons.push(format!(
+            "tests of {suite} were not inspected for mocks: {}{more}.{advice}",
+            named.join("; ")
+        ));
+    }
+    Some(UnevaluatedCheck {
+        check: UnevaluatedCheck::MOCKED_CONFIRMATION.to_owned(),
+        obligation: obligation.id.clone(),
+        suites: sorted(suites),
+        reason: reasons.join(" "),
+        // The auditor writes exactly the four members it declares; the map is
+        // `quoin-finding-types`' passthrough for a member added upstream.
+        other: quoin_finding_types::OtherMembers::new(),
+    })
 }
 
 /// Does this injected identifier name the statement's own subject?
@@ -81,12 +176,15 @@ fn injects_the_subject(identifier: &str, subject: &BTreeSet<String>) -> bool {
 ///
 /// One entry per binding that has one, in binding order — the retained
 /// `for…of` over the sorted bindings, keeping the FIRST injection that
-/// qualifies for each.
+/// qualifies for each. An injection under the name of one result of the suite's
+/// run in `runs` is that result's alone.
+#[implements("FR-032-AC-43")]
 #[must_use]
 pub fn mocked_bindings<'a>(
     obligation: &Obligation,
     bindings: &[&Binding],
     injections: &'a [MockInjection],
+    runs: &BTreeMap<&str, &RunRecord>,
 ) -> Vec<&'a MockInjection> {
     if injections.is_empty() {
         return Vec::new();
@@ -96,6 +194,15 @@ pub fn mocked_bindings<'a>(
         return Vec::new();
     }
 
+    let is_of = |symbol: &SymbolId, injection: &MockInjection| {
+        let is_result = || {
+            let run = runs.get(injection.suite.as_str());
+            let mut results = run.iter().flat_map(|run| &run.entries);
+            results.any(|entry| entry.symbol == injection.symbol)
+        };
+        *symbol == injection.symbol
+            || (same_test_symbol(symbol.as_str(), injection.symbol.as_str()) && !is_result())
+    };
     let mut found = Vec::new();
     for binding in bindings {
         let hit = injections
@@ -105,7 +212,7 @@ pub fn mocked_bindings<'a>(
                     && binding
                         .symbols
                         .iter()
-                        .any(|symbol| same_test_symbol(symbol.as_str(), injection.symbol.as_str()))
+                        .any(|symbol| is_of(symbol, injection))
             })
             .find(|injection| {
                 injection
@@ -134,7 +241,6 @@ pub fn mocked_finding(
     obligation: &Obligation,
     mocked: &[&MockInjection],
 ) -> Option<quoin_finding_types::Finding> {
-    use quoin_combinatorial::js;
     use quoin_finding_types::{Finding, FindingKind, Severity};
 
     let mut ordered: Vec<&&MockInjection> = mocked.iter().collect();
