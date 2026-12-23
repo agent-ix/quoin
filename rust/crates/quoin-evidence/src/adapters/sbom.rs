@@ -514,8 +514,185 @@ fn unrecognised(root: &Value) -> EvidenceError {
     reason = "in a test, a panic IS the failure report; the production lints stand"
 )]
 mod tests {
-    use super::{DeclaredLicence, parse_sbom, read_components};
+    use super::{DeclaredLicence, SbomComponent, parse_sbom, read_inventory};
     use ix_trace_rs::trace;
+    use serde_json::{Value, json};
+
+    fn components(raw: &str) -> Vec<SbomComponent> {
+        read_inventory(raw).unwrap().components
+    }
+
+    fn symbols(document: &Value) -> Vec<String> {
+        parse_sbom(&document.to_string())
+            .unwrap()
+            .entries
+            .into_iter()
+            .map(|entry| entry.symbol.to_string())
+            .collect()
+    }
+
+    /// What the answer names beside the entries: state and reason.
+    fn named(document: &Value) -> Vec<(String, String)> {
+        parse_sbom(&document.to_string())
+            .unwrap()
+            .unrepresented
+            .unwrap_or_default()
+            .into_iter()
+            .map(|item| (item.state, item.reason))
+            .collect()
+    }
+
+    fn refusal(document: &Value) -> String {
+        read_inventory(&document.to_string())
+            .unwrap_err()
+            .to_string()
+    }
+
+    #[trace("FR-041-AC-1", "FR-041-AC-5")]
+    #[test]
+    fn components_of_every_depth_are_read_in_document_order() {
+        let document = json!({
+            "bomFormat": "CycloneDX",
+            "metadata": {
+                "component": {"name": "product", "components": [{"name": "part"}]},
+                "tools": {"components": [{"name": "scanner"}]}
+            },
+            "components": [
+                {"name": "app", "components": [
+                    {"purl": "pkg:npm/lib@1", "name": "lib", "components": [{"name": "deep"}]},
+                    {"version": "1", "components": [{"name": "below-the-nameless"}]}
+                ]},
+                {"name": "last", "pedigree": {"ancestors": [{"name": "ancestor"}]}}
+            ]
+        });
+        assert_eq!(
+            symbols(&document),
+            [
+                "part",
+                "app",
+                "pkg:npm/lib@1",
+                "deep",
+                "below-the-nameless",
+                "last"
+            ]
+        );
+        assert_eq!(
+            named(&document),
+            [(
+                "unidentified".to_owned(),
+                "components with neither a purl nor a name: 1, at components[0].components[1]"
+                    .to_owned()
+            )]
+        );
+        let many = json!({"bomFormat": "CycloneDX", "components": vec![json!({}); 12]});
+        let (_, reason) = named(&many).remove(0);
+        assert!(reason.contains(": 12, at components[0],"), "{reason}");
+        assert!(reason.ends_with("components[9], and more"), "{reason}");
+    }
+
+    #[trace("FR-041-AC-15")]
+    #[test]
+    fn an_unreadable_list_or_entry_is_refused_with_its_place() {
+        for (document, said) in [
+            (
+                json!({"bomFormat": "CycloneDX", "components": {"name": "a"}}),
+                "`components` is not a list",
+            ),
+            (
+                json!({"bomFormat": "CycloneDX", "components": [{"name": "a", "components": "b"}]}),
+                "`components[0].components` is not a list",
+            ),
+            (
+                json!({"bomFormat": "CycloneDX", "components": [{"name": "a"}, "b"]}),
+                "`components[1]` is not an object",
+            ),
+            (
+                json!({"spdxVersion": "SPDX-2.3", "packages": ["b"]}),
+                "`packages[0]` is not an object",
+            ),
+        ] {
+            let error = refusal(&document);
+            assert!(error.contains(said), "{error}");
+        }
+        assert_eq!(
+            symbols(&json!({"bomFormat": "CycloneDX", "components": null})),
+            [] as [&str; 0]
+        );
+    }
+
+    #[trace("FR-041-AC-15")]
+    #[test]
+    fn deep_nesting_is_read_whole_or_refused() {
+        let nested = |depth: usize| {
+            format!(
+                r#"{{"bomFormat":"CycloneDX","components":[{}{}]}}"#,
+                r#"{"name":"n","components":["#.repeat(depth),
+                "]}".repeat(depth)
+            )
+        };
+        assert_eq!(components(&nested(60)).len(), 60);
+        for depth in [70, 100_000] {
+            let error = read_inventory(&nested(depth)).unwrap_err().to_string();
+            assert!(error.contains("recursion limit"), "{error}");
+        }
+    }
+
+    #[trace("FR-041-AC-16")]
+    #[test]
+    fn a_statement_that_the_list_is_not_complete_is_named() {
+        let composed = |aggregates: &[&str]| {
+            let compositions: Vec<Value> = aggregates
+                .iter()
+                .map(|aggregate| json!({"aggregate": aggregate}))
+                .collect();
+            json!({
+                "bomFormat": "CycloneDX",
+                "components": [{"name": "a"}],
+                "compositions": compositions
+            })
+        };
+        assert_eq!(named(&composed(&["complete"])), []);
+        let document = composed(&["incomplete", "complete", "unknown", "incomplete"]);
+        assert_eq!(symbols(&document), ["a"]);
+        let found = named(&document);
+        assert_eq!(found.len(), 2, "{found:?}");
+        assert_eq!(found[0].0, "incomplete");
+        assert!(found[0].1.ends_with(": 2"), "{found:?}");
+        assert_eq!(found[1].0, "unknown");
+
+        for document in [
+            json!({
+                "spdxVersion": "SPDX-2.3",
+                "packages": [{"name": "a"}],
+                "externalDocumentRefs": [{"externalDocumentId": "DocumentRef-b"}]
+            }),
+            json!({
+                "@context": "https://spdx.org/rdf/3.0.1/spdx-context.jsonld",
+                "@graph": [
+                    {"type": "SpdxDocument", "spdxId": "urn:d", "import": [{"externalSpdxId": "urn:b"}]},
+                    {"type": "software_Package", "spdxId": "urn:a", "name": "a"}
+                ]
+            }),
+        ] {
+            assert_eq!(symbols(&document), ["a"]);
+            let found = named(&document);
+            assert_eq!(found[0].0, "external", "{found:?}");
+        }
+    }
+
+    #[trace("FR-041-AC-17")]
+    #[test]
+    fn spdx3_package_subtypes_are_packages() {
+        let document = json!({
+            "@context": "https://spdx.org/rdf/3.0.1/spdx-context.jsonld",
+            "@graph": [
+                {"type": "ai_AIPackage", "spdxId": "urn:m", "name": "model", "software_packageVersion": "2"},
+                {"type": "dataset_DatasetPackage", "spdxId": "urn:s", "name": "set"},
+                {"type": "software_File", "spdxId": "urn:f", "name": "file.txt"}
+            ]
+        });
+        assert_eq!(symbols(&document), ["model@2", "set"]);
+    }
 
     /// Three named packages and an anonymous one, as SPDX 2.3 JSON.
     fn tag_value_document() -> serde_json::Value {
@@ -633,8 +810,8 @@ mod tests {
         let tag_value = tag_value_document();
         let graph = graph_document();
 
-        let mut graph_components = read_components(&graph.to_string()).unwrap();
-        let mut tag_value_components = read_components(&tag_value.to_string()).unwrap();
+        let mut graph_components = components(&graph.to_string());
+        let mut tag_value_components = components(&tag_value.to_string());
         graph_components.sort_by(|left, right| left.symbol.cmp(&right.symbol));
         tag_value_components.sort_by(|left, right| left.symbol.cmp(&right.symbol));
         assert_eq!(graph_components, tag_value_components);
@@ -681,8 +858,8 @@ mod tests {
                 {"type":"Relationship","spdxId":"urn:noassertion-license","from":"urn:noassertion","relationshipType":"hasDeclaredLicense","to":["https://spdx.org/rdf/3.0.1/terms/Licensing/NoAssertion"]}
             ]
         });
-        let mut expected = read_components(&spdx23.to_string()).unwrap();
-        let mut actual = read_components(&spdx3_absent.to_string()).unwrap();
+        let mut expected = components(&spdx23.to_string());
+        let mut actual = components(&spdx3_absent.to_string());
         expected.sort_by(|left, right| left.symbol.cmp(&right.symbol));
         actual.sort_by(|left, right| left.symbol.cmp(&right.symbol));
         assert_eq!(expected, actual);
@@ -697,7 +874,7 @@ mod tests {
                 {"type":"simplelicensing_LicenseExpression","spdxId":"urn:mit","simplelicensing_licenseExpression":"MIT"}
             ]
         });
-        let mixed = read_components(&spdx3_mixed.to_string()).unwrap();
+        let mixed = components(&spdx3_mixed.to_string());
         assert_eq!(mixed.len(), 2);
         assert!(
             mixed
@@ -714,7 +891,7 @@ mod tests {
             ]
         });
         assert_eq!(
-            read_components(&lookalike_iri.to_string()).unwrap()[0].licences,
+            components(&lookalike_iri.to_string())[0].licences,
             [DeclaredLicence::Id("MIT".to_owned())]
         );
 
@@ -727,11 +904,11 @@ mod tests {
             ]
         });
         assert_eq!(
-            read_components(&spdx3_license_text.to_string()).unwrap()[0].licences,
+            components(&spdx3_license_text.to_string())[0].licences,
             [DeclaredLicence::Unreadable]
         );
         assert_eq!(
-            read_components(&spdx3_license_text.to_string()).unwrap()[0].supplier,
+            components(&spdx3_license_text.to_string())[0].supplier,
             None
         );
         let organization_target = serde_json::json!({
@@ -743,7 +920,7 @@ mod tests {
             ]
         });
         assert_eq!(
-            read_components(&organization_target.to_string()).unwrap()[0].licences,
+            components(&organization_target.to_string())[0].licences,
             [DeclaredLicence::Unreadable]
         );
 
@@ -756,12 +933,12 @@ mod tests {
                 {"type":"Organization","spdxId":"urn:duplicate","name":"Ambiguous"}
             ]
         });
-        assert!(read_components(&duplicate_id.to_string()).is_err());
+        assert!(read_inventory(&duplicate_id.to_string()).is_err());
         let missing_id = serde_json::json!({
             "@context": "https://spdx.org/rdf/3.0.1/spdx-context.jsonld",
             "@graph": [{"type":"software_Package","name":"missing-id"}]
         });
-        assert!(read_components(&missing_id.to_string()).is_err());
+        assert!(read_inventory(&missing_id.to_string()).is_err());
     }
 
     #[trace("FR-041-AC-11")]
@@ -778,7 +955,7 @@ mod tests {
                 {"type":"software_Package","spdxId":"urn:p3","name":"three","suppliedBy":"urn:tool"}
             ]
         });
-        let components = read_components(&spdx3.to_string()).unwrap();
+        let components = components(&spdx3.to_string());
         assert_eq!(
             components
                 .iter()
@@ -821,8 +998,7 @@ mod tests {
                 {"name":"noassertion","supplier":"NOASSERTION"}
             ]
         });
-        let suppliers = read_components(&document.to_string())
-            .unwrap()
+        let suppliers = components(&document.to_string())
             .into_iter()
             .map(|component| component.supplier)
             .collect::<Vec<_>>();
@@ -842,15 +1018,14 @@ mod tests {
     #[trace("FR-041-AC-11")]
     #[test]
     fn tc_1812_001_the_declared_supplier_is_exposed_as_its_name() {
-        let cdx = read_components(
+        let cdx = components(
             r#"{"bomFormat":"CycloneDX","components":[
                 {"name":"a","supplier":{"name":"Acme, Inc."}},
                 {"name":"b","supplier":{"name":""}},
                 {"name":"c","supplier":{"name":"  "}},
                 {"name":"d"},
                 {"name":"e","supplier":{"name":"NONE"}}]}"#,
-        )
-        .unwrap();
+        );
         let suppliers: Vec<_> = cdx.iter().map(|c| c.supplier.as_deref()).collect();
         assert_eq!(
             suppliers,
@@ -877,7 +1052,7 @@ mod tests {
                 "spdxVersion": "SPDX-2.3",
                 "packages": [{"name": "a", "supplier": written}],
             });
-            let spdx = read_components(&document.to_string()).unwrap();
+            let spdx = components(&document.to_string());
             assert_eq!(spdx[0].supplier.as_deref(), name, "{written}");
         }
     }
@@ -885,13 +1060,12 @@ mod tests {
     #[trace("FR-041-AC-12")]
     #[test]
     fn tc_1812_002_an_unreadable_licence_entry_carries_no_text() {
-        let components = read_components(
+        let components = components(
             r#"{"bomFormat":"CycloneDX","components":[
                 {"name":"a","licenses":[{"license":{"url":"https://example.org/l"}}]},
                 {"name":"b","licenses":[{"license":{"name":""}}]},
                 {"name":"c","licenses":[{"license":{"id":"MIT"}},{"expression":42}]}]}"#,
-        )
-        .unwrap();
+        );
         for component in &components[..2] {
             assert_eq!(component.licences.len(), 1);
             assert_eq!(component.licences[0], DeclaredLicence::Unreadable);

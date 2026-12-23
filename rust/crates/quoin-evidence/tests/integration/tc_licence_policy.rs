@@ -18,7 +18,7 @@
 use ix_trace_rs::trace;
 use quoin_evidence::adapters::{
     AdapterSelection, DeclaredLicence, FINDING_ADAPTERS, parse_licence_policy, parse_sbom,
-    read_components, select_finding_adapter,
+    read_inventory, select_finding_adapter,
 };
 use quoin_evidence::store::{gc, latest_scans, write_scan};
 use quoin_evidence::types::{Finding, FindingRecord};
@@ -126,7 +126,7 @@ fn tc_1671_001_the_syft_licence_fixture_yields_each_finding_kind_on_its_purl() {
 #[trace("FR-041-AC-10")]
 #[test]
 fn tc_1671_002_the_reader_exposes_declared_licences_by_kind() {
-    let components = read_components(SYFT).unwrap();
+    let components = read_inventory(SYFT).unwrap().components;
     let by_purl = |purl: &str| components.iter().find(|c| c.symbol == purl).unwrap();
     let ember = by_purl("pkg:npm/fx-ember@0.4.1");
     assert_eq!(ember.licences.len(), 1);
@@ -141,10 +141,11 @@ fn tc_1671_002_the_reader_exposes_declared_licences_by_kind() {
         [] as [quoin_evidence::adapters::DeclaredLicence; 0]
     );
 
-    let name = read_components(&cdx(
+    let name = read_inventory(&cdx(
         r#"{"name":"n","version":"1","licenses":[{"license":{"name":"Custom Terms"}}]}"#,
     ))
-    .unwrap();
+    .unwrap()
+    .components;
     assert_eq!(
         name[0].licences[0],
         DeclaredLicence::Name("Custom Terms".to_owned())
@@ -162,7 +163,7 @@ fn tc_1671_003_spdx_values_are_read_by_the_same_reader() {
         {"name":"b","versionInfo":"2","licenseDeclared":"MIT OR Apache-2.0"},
         {"name":"c","versionInfo":"3","licenseDeclared":"NOASSERTION"},
         {"name":"d","versionInfo":"4","licenseDeclared":"NONE"}]}"#;
-    let components = read_components(spdx).unwrap();
+    let components = read_inventory(spdx).unwrap().components;
     assert!(matches!(components[0].licences[0], DeclaredLicence::Id(_)));
     assert!(matches!(
         components[1].licences[0],
@@ -600,7 +601,7 @@ fn tc_1671_015_operators_make_an_expression_and_messages_join_their_texts() {
     let spdx = r#"{"spdxVersion":"SPDX-2.3","packages":[
         {"name":"a","versionInfo":"1","licenseDeclared":"GPL-2.0+"}]}"#;
     assert!(matches!(
-        read_components(spdx).unwrap()[0].licences[0],
+        read_inventory(spdx).unwrap().components[0].licences[0],
         DeclaredLicence::Expression(_)
     ));
     let sbom = cdx(
@@ -659,4 +660,81 @@ fn tc_1812_005_run_entries_are_byte_identical_after_the_supplier_is_exposed() {
         };
         assert_eq!(render(&with), render(&without));
     }
+}
+
+/// `library` inside an allowed application, below `depth` further components.
+fn bundled(library: &str, depth: usize) -> String {
+    let allowed = r#""licenses":[{"license":{"id":"MIT"}}]"#;
+    let mut inner = library.to_owned();
+    for level in 0..=depth {
+        inner =
+            format!(r#"{{"name":"app-{level}","version":"1",{allowed},"components":[{inner}]}}"#);
+    }
+    cdx(&inner)
+}
+
+#[trace("FR-150-AC-18", "FR-150-AC-15")]
+#[test]
+fn a_nested_library_yields_the_findings_of_a_top_level_one() {
+    let library = r#"{"purl":"pkg:npm/fx-vale@1","name":"fx-vale","version":"1","licenses":[{"license":{"id":"GPL-3.0-only"}}]}"#;
+    let flat = run(&cdx(library), POLICY);
+    assert_eq!(
+        flat.iter()
+            .map(|found| found.0.as_str())
+            .collect::<Vec<_>>(),
+        ["licence-denied", "package-banned"]
+    );
+    for depth in [0, 40] {
+        let sbom = bundled(library, depth);
+        assert_eq!(run(&sbom, POLICY), flat, "depth {depth}");
+        let result = parse_licence_policy(&sbom, POLICY).unwrap();
+        let evaluated = result.evaluated.unwrap();
+        assert_eq!(evaluated.len(), depth + 2);
+        assert_eq!(evaluated.last().unwrap(), "pkg:npm/fx-vale@1");
+        assert_eq!(
+            result.rules_evaluated,
+            u64::try_from(evaluated.len()).ok(),
+            "every depth is counted"
+        );
+    }
+}
+
+#[trace("FR-150-AC-19")]
+#[test]
+fn a_component_without_identity_is_a_finding_at_its_place() {
+    let nameless = |licence: &str| {
+        bundled(
+            &format!(r#"{{"licenses":[{{"license":{{"id":"{licence}"}}}}]}}"#),
+            0,
+        )
+    };
+    let place = "components[0].components[0]";
+    let unidentified = finding(
+        "component-unidentified",
+        "unknown",
+        "the component has neither a purl nor a name",
+        place,
+    );
+    assert_eq!(run(&nameless("MIT"), POLICY), [unidentified.clone()]);
+    assert_eq!(
+        run(&nameless("GPL-3.0-only"), POLICY),
+        [
+            unidentified,
+            finding("licence-denied", "denied", "GPL-3.0-only", place)
+        ]
+    );
+    let result = parse_licence_policy(&nameless("MIT"), POLICY).unwrap();
+    assert_eq!(result.evaluated.unwrap(), ["app-0@1"]);
+    assert_eq!(result.rules_evaluated, Some(2));
+}
+
+#[trace("FR-041-AC-16")]
+#[test]
+fn the_licence_check_names_an_incomplete_inventory() {
+    let result = parse_licence_policy(
+        r#"{"bomFormat":"CycloneDX","components":[],"compositions":[{"aggregate":"incomplete"}]}"#,
+        POLICY,
+    )
+    .unwrap();
+    assert_eq!(result.unrepresented.unwrap()[0].state, "incomplete");
 }
