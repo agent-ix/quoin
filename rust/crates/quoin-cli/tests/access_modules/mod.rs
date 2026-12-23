@@ -241,11 +241,18 @@ pub(super) fn strict(roots: &[PathBuf]) {
                 "unevaluatedProperties": false,
             });
             object["body_extraction"] = json!({ "yield_pattern": { "match": locators } });
+            if matches!(kind.as_str(), "permission" | "role") {
+                object["allowed_links"] = json!({ "references": ["role"] });
+            }
             if kind == "permission" {
                 object["frontmatter_schema_ref"] = json!("permission.json");
                 fs::write(root.join("permission.json"), open_permission().to_string())
                     .expect("open frontmatter schema");
             }
+        }
+        if !manifest["edge_types"]["grants"].is_null() {
+            manifest["edge_types"]["references"] =
+                json!({ "description": "references", "category": "traceability" });
         }
         fs::write(path, manifest.to_string()).expect("closed fixture manifest");
     }
@@ -264,7 +271,7 @@ fn contract(kind: &str) -> Option<(&'static [&'static str], Value)> {
             ],
             json!([
                 in_body_or(&["links", "tenant", "decision", "validity_interval"]),
-                links(json!([
+                links(&json!([
                     one("granted_to"),
                     one("confers_permission"),
                     some("applies_to_scope")
@@ -275,7 +282,7 @@ fn contract(kind: &str) -> Option<(&'static [&'static str], Value)> {
             &["tenant"],
             json!([
                 { "required": ["links", "tenant"] },
-                links(json!([one("owned_by_principal")])),
+                links(&json!([one("owned_by_principal")])),
             ]),
         ),
         "role_assignment" => (
@@ -283,7 +290,7 @@ fn contract(kind: &str) -> Option<(&'static [&'static str], Value)> {
             json!([
                 { "required": ["validity_interval"] },
                 in_body_or(&["links"]),
-                links(json!([one("assigned_principal"), one("assigned_role"), some("applies_to_scope")])),
+                links(&json!([one("assigned_principal"), one("assigned_role"), some("applies_to_scope")])),
             ]),
         ),
         "delegation" => (
@@ -300,7 +307,7 @@ fn contract(kind: &str) -> Option<(&'static [&'static str], Value)> {
                     "tenant",
                     "validity_interval"
                 ]),
-                links(json!([
+                links(&json!([
                     one("delegated_from"),
                     one("delegated_to"),
                     some("applies_to_scope")
@@ -335,7 +342,7 @@ fn in_body_or(members: &[&str]) -> Value {
     json!({ "oneOf": [{ "required": ["relations"] }, { "required": members }] })
 }
 
-fn links(rules: Value) -> Value {
+fn links(rules: &Value) -> Value {
     json!({ "properties": { "links": { "allOf": rules } } })
 }
 

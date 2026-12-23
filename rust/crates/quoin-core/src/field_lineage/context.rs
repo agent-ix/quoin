@@ -28,22 +28,12 @@ fn branch_members(branches: &[Branch]) -> (BTreeSet<Address>, BTreeSet<Address>)
     (fields, mappings)
 }
 
-/// The connections that scope one of the fields. The relation is read from the
-/// graph, so the faults that a search would report are added here.
+/// The connections that scope one of the fields. The relation belongs to no path
+/// family, so the gaps that a search would report come with the answer.
 #[implements("FR-269-AC-3", "FR-269-AC-10")]
 fn scoping_connections(walk: &mut Walk<'_>, fields: &BTreeSet<Address>) -> BTreeSet<Address> {
-    let connections: BTreeSet<_> = fields
-        .iter()
-        .flat_map(|field| walk.corpus.related_sources(field, SCOPE))
-        .filter(|address| kind(walk, address) == Some("connection"))
-        .cloned()
-        .collect();
-    if !fields.is_empty() {
-        let gaps = walk
-            .corpus
-            .declaration_gaps("connection", SCOPE, &connections);
-        walk.path_gaps.extend(gaps);
-    }
+    let (connections, gaps) = walk.corpus.declared_sources("connection", SCOPE, fields);
+    walk.path_gaps.extend(gaps);
     connections
 }
 

@@ -3,6 +3,7 @@
 
 //! Bounded Quire paths over named local or in-memory snapshots.
 
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, PathBuf};
 
@@ -15,10 +16,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 mod declared;
+mod names;
 mod outside;
 mod unread;
 
-use self::declared::{Declared, Fault};
+use self::declared::{Declared, Fault, Meeting};
+use self::names::Names;
 use self::outside::Outside;
 use crate::{ModuleSelection, Notice, NoticeKind, ScopeRoot};
 
@@ -102,6 +105,8 @@ type Relations = BTreeMap<Address, BTreeMap<String, BTreeSet<Address>>>;
 #[derive(Default)]
 struct Contents {
     records: BTreeMap<Address, Option<Record>>,
+    /// The records of which another one has the address.
+    doubled: Vec<(Address, Record)>,
     /// The verbs of the relation tables in the bodies of the records.
     rows: BTreeMap<Address, BTreeSet<String>>,
     /// Files that were not read as records, by member.
@@ -122,6 +127,8 @@ pub struct Corpus {
     outside: Outside,
     /// Where a record departs from its type.
     faults: BTreeMap<Address, BTreeSet<Fault>>,
+    /// What can hide a relation of a record that shares its address.
+    doubled: Vec<PathGap>,
     /// The relation verb of each path family.
     verbs: BTreeMap<String, String>,
 }
@@ -250,6 +257,7 @@ impl Corpus {
     ) -> Result<Self, LoadError> {
         let Contents {
             records,
+            doubled,
             rows,
             unread,
             corpus,
@@ -291,7 +299,16 @@ impl Corpus {
             members.iter().any(|member| member.repo == repo)
         });
         let families = path_families(registry);
-        let faults = find_faults(&Declared::read(registry, &families), &records, &rows);
+        let (faults, doubled) = {
+            let declared = Declared::read(registry, &families);
+            let names = Names::read(&records);
+            let none = BTreeSet::new();
+            let judge = |address: &Address, record: &Record| {
+                let rows = rows.get(address).unwrap_or(&none);
+                declared.faults(address.repo(), record, rows, &names)
+            };
+            (find_faults(&records, judge), doubled_gaps(&doubled, judge))
+        };
         Ok(Self {
             modules: PathQueryModules::from_registry(registry),
             index,
@@ -302,6 +319,7 @@ impl Corpus {
             unread,
             outside,
             faults,
+            doubled,
             verbs: families
                 .into_iter()
                 .filter_map(|(name, family)| Some((name, family.get("verb")?.as_str()?.to_owned())))
@@ -357,36 +375,58 @@ impl Corpus {
         self.faults.contains_key(address)
     }
 
-    /// The faults that matter to a caller that follows `verb` over
-    /// [`Self::related_sources`] from records of the type `kind`: each fault of a
-    /// record in `reached`, and each that can hide the relation of another one.
+    /// The records of the type `kind` that declare the relation `verb` to one of
+    /// `targets`, over [`Self::related_sources`], and what a caller can miss there:
+    /// a source of another type, each fault of a record that was found, and each
+    /// that can hide the relation of another one.
     #[must_use]
     #[implements("FR-269-AC-10")]
-    pub fn declaration_gaps(
+    pub fn declared_sources(
         &self,
         kind: &str,
         verb: &str,
-        reached: &BTreeSet<Address>,
-    ) -> Vec<PathGap> {
-        let verbs = [verb];
-        let mut gaps = Vec::new();
+        targets: &BTreeSet<Address>,
+    ) -> (BTreeSet<Address>, Vec<PathGap>) {
+        if targets.is_empty() {
+            return (BTreeSet::new(), Vec::new());
+        }
+        let is_kind = |address: &Address| self.is_one_of(address, &[kind]);
+        let (sources, strangers): (BTreeSet<Address>, BTreeSet<Address>) = targets
+            .iter()
+            .flat_map(|target| self.related_sources(target, verb))
+            .cloned()
+            .partition(is_kind);
+        let mut gaps: Vec<_> = strangers
+            .iter()
+            .filter_map(|address| Some((address, self.record(address)?)))
+            .map(|(address, record)| {
+                let reference = format!("{}: {verb}", record.path.display());
+                gap(GapCode::TypeMismatch, address.repo(), reference)
+            })
+            .collect();
         for (address, faults) in &self.faults {
-            let Some(record) = self.record(address).filter(|it| it.kind() == Some(kind)) else {
+            let Some(record) = self.record(address) else {
                 continue;
             };
-            let followed = if reached.contains(address) {
-                verbs.as_slice()
-            } else {
-                &[]
+            let meeting = Meeting {
+                is_reached: sources.contains(address),
+                followed: Vec::new(),
+                searched: if is_kind(address) {
+                    vec![verb]
+                } else {
+                    Vec::new()
+                },
+                is_search: true,
             };
             gaps.extend(
                 faults
                     .iter()
-                    .filter(|fault| fault.counts(followed, &verbs))
+                    .filter(|fault| fault.counts(&meeting))
                     .map(|fault| fault.gap(address, record)),
             );
         }
-        gaps
+        gaps.extend(self.doubled.iter().cloned());
+        (sources, gaps)
     }
 
     /// The records of one object or artifact type.
@@ -452,11 +492,18 @@ impl Corpus {
     /// A forward step finds a record by its id, so there a fault hides nothing.
     #[implements("FR-268-AC-17")]
     fn fault_gaps(&self, search: &Search<'_>) -> Vec<PathGap> {
-        if self.faults.is_empty() {
+        if self.faults.is_empty() && self.doubled.is_empty() {
             return Vec::new();
         }
         let reached = self.reached(search);
+        let is_search = search
+            .steps
+            .iter()
+            .any(|step| step.direction == Direction::Reverse);
         let mut gaps = Vec::new();
+        if is_search {
+            gaps.extend(self.doubled.iter().cloned());
+        }
         for (address, faults) in &self.faults {
             let Some(record) = self.record(address) else {
                 continue;
@@ -464,8 +511,14 @@ impl Corpus {
             if !(search.admits)(address, record) {
                 continue;
             }
-            let mut followed = Vec::new();
-            let mut searched = Vec::new();
+            let mut meeting = Meeting {
+                is_reached: reached
+                    .range((address, 1)..=(address, usize::MAX))
+                    .next()
+                    .is_some(),
+                is_search,
+                ..Meeting::default()
+            };
             for (position, step) in search.steps.iter().enumerate() {
                 if !self.is_one_of(address, step.declaring_types()) {
                     continue;
@@ -473,18 +526,18 @@ impl Corpus {
                 let at = match step.direction {
                     Direction::Forward => position,
                     Direction::Reverse => {
-                        searched.push(self.verb(step));
+                        meeting.searched.push(self.verb(step));
                         outside::after(position, step)
                     }
                 };
                 if reached.contains(&(address, at)) {
-                    followed.push(self.verb(step));
+                    meeting.followed.push(self.verb(step));
                 }
             }
             gaps.extend(
                 faults
                     .iter()
-                    .filter(|fault| fault.counts(&followed, &searched))
+                    .filter(|fault| fault.counts(&meeting))
                     .map(|fault| fault.gap(address, record)),
             );
         }
@@ -601,16 +654,33 @@ fn path_families(registry: &Registry) -> Map<String, Value> {
 }
 
 fn find_faults(
-    declared: &Declared<'_>,
     records: &BTreeMap<Address, Option<Record>>,
-    rows: &BTreeMap<Address, BTreeSet<String>>,
+    judge: impl Fn(&Address, &Record) -> BTreeSet<Fault>,
 ) -> BTreeMap<Address, BTreeSet<Fault>> {
-    let none = BTreeSet::new();
     records
         .iter()
         .filter_map(|(address, record)| {
-            let faults = declared.faults(record.as_ref()?, rows.get(address).unwrap_or(&none));
+            let faults = judge(address, record.as_ref()?);
             (!faults.is_empty()).then(|| (address.clone(), faults))
+        })
+        .collect()
+}
+
+/// The faults that can hide a relation of a record with a shared address. Quire
+/// reports the address itself only where a readable relation leads to it.
+#[implements("FR-268-AC-19")]
+fn doubled_gaps(
+    records: &[(Address, Record)],
+    judge: impl Fn(&Address, &Record) -> BTreeSet<Fault>,
+) -> Vec<PathGap> {
+    records
+        .iter()
+        .flat_map(|(address, record)| {
+            judge(address, record)
+                .into_iter()
+                .filter(Fault::can_hide)
+                .map(|fault| fault.gap(address, record))
+                .collect::<Vec<_>>()
         })
         .collect()
 }
@@ -650,12 +720,23 @@ impl Contents {
             });
             let rows = unread::relation_rows(document.raw());
             if !rows.is_empty() {
-                self.rows.insert(address.clone(), rows);
+                self.rows.entry(address.clone()).or_default().extend(rows);
             }
-            self.records
-                .entry(address)
-                .and_modify(|value| *value = None)
-                .or_insert(record);
+            match self.records.entry(address) {
+                Entry::Vacant(entry) => {
+                    entry.insert(record);
+                }
+                Entry::Occupied(mut entry) => {
+                    let records = [entry.insert(None), record];
+                    let address = entry.key();
+                    self.doubled.extend(
+                        records
+                            .into_iter()
+                            .flatten()
+                            .map(|record| (address.clone(), record)),
+                    );
+                }
+            }
         }
         if !unread.is_empty() {
             self.unread.insert(snapshot.repo.clone(), unread);

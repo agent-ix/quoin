@@ -1843,11 +1843,6 @@ fn a_declared_key_and_a_fault_that_the_query_does_not_meet_are_no_gap() {
         ("DUTY", owner.as_str(), ""),
         (
             "DIRECT",
-            "relationships:",
-            "relationships:\n  - target: 'OWNER'",
-        ),
-        (
-            "DIRECT",
             "2026-12-21T11:00:00.000000Z'}",
             "2026-12-21T09:30:00Z'}\nconditions: approved_ticket",
         ),
@@ -1860,6 +1855,186 @@ fn a_declared_key_and_a_fault_that_the_query_does_not_meet_are_no_gap() {
             assert!(is_complete(&report), "{after}: {:#?}", report.gaps);
         }
     }
+}
+
+/// The answers about the vendor and about the turbine after one edit.
+fn assert_fault(repo: &str, id: &str, before: &str, after: &str, place: &str) {
+    let mut sources = fixture(Coverage::Complete, &Facts::default());
+    edit(&mut sources, repo, id, before, after);
+    let loaded = load_with(sources, true);
+    for query in [vendor(AT), turbine(AT)] {
+        let report = evaluate(&loaded, &query).expect("faulty record");
+        assert_unknown(&report, after);
+        assert!(
+            names_fault(&report, repo, id, place),
+            "{after}: {:#?}",
+            report.gaps
+        );
+    }
+}
+
+#[test]
+#[trace("FR-268-AC-17")]
+fn a_relation_written_as_a_key_counts_although_nothing_leads_to_the_record() {
+    let member = format!("  - {}\n", relation("has_member", "VENDORS"));
+    for (key, place) in [
+        (
+            "has_member: ['ix://example/identity/VENDORS']",
+            "has_member",
+        ),
+        ("has_member: [VENDORS]", "has_member"),
+        ("has_members: [VENDORS]", "has_members"),
+        ("links: {has_member: [VENDORS]}", "links"),
+        ("people: 'VENDORS, ADMIN'", "people"),
+    ] {
+        let mut sources = fixture(Coverage::Complete, &Facts::default());
+        edit(&mut sources, ID, "DUTY", &member, "");
+        let keyed = format!("tenant: cedar\n{key}");
+        edit(&mut sources, ID, "DUTY", "tenant: cedar", &keyed);
+        let report = evaluate(&load_with(sources, true), &vendor(AT)).expect("group");
+        assert_unknown(&report, key);
+        assert!(
+            names_fault(&report, ID, "DUTY", place),
+            "{key}: {:#?}",
+            report.gaps
+        );
+    }
+    assert_fault(
+        PLANT,
+        "SERVICE",
+        &format!(
+            "relationships:\n  - {}",
+            relation("grants", "PERM-configure")
+        ),
+        "grants: ['ix://example/facility/PERM-configure']",
+        "grants",
+    );
+}
+
+#[test]
+#[trace("FR-268-AC-14")]
+fn an_entry_without_a_type_is_a_reference_only_where_the_type_has_one() {
+    for (repo, id, verb, target) in [
+        (ID, "DUTY", "has_member", "VENDORS"),
+        (PLANT, "SERVICE", "grants", "PERM-configure"),
+        (PLANT, "PERM-configure", "acts_on", "TURBINE"),
+    ] {
+        let index = usize::from(id == "DUTY");
+        assert_fault(
+            repo,
+            id,
+            &relation(verb, target),
+            &format!("target: '{target}'"),
+            &format!("relationships[{index}].type"),
+        );
+    }
+    assert_fault(
+        ID,
+        "DIRECT",
+        "relationships:",
+        "relationships:\n  - target: 'OWNER'",
+        "relationships[0].type",
+    );
+    assert_fault(
+        PLANT,
+        "SERVICE",
+        "type: grants",
+        "type: references",
+        "relationships[0].target",
+    );
+
+    for entry in [
+        "target: 'SPARE'".to_owned(),
+        relation("references", "SPARE"),
+    ] {
+        let mut sources = fixture(Coverage::Complete, &Facts::default());
+        let plant = sources.last_mut().expect("facility export");
+        record(plant, "role", "SPARE", "", &[("grants", "PERM-read")]);
+        let referring = format!("relationships:\n  - {entry}");
+        edit(&mut sources, PLANT, "SERVICE", "relationships:", &referring);
+        let loaded = load_with(sources, true);
+        for query in [vendor(AT), turbine(AT)] {
+            let report = evaluate(&loaded, &query).expect("role with a reference");
+            assert!(is_complete(&report), "{entry}: {:#?}", report.gaps);
+        }
+    }
+}
+
+#[test]
+#[trace("FR-268-AC-17")]
+fn a_permission_that_names_no_asset_counts_in_a_query_from_an_asset() {
+    let mut sources = fixture(Coverage::Complete, &Facts::default());
+    let plant = sources.last_mut().expect("facility export");
+    let fields = "tenant: cedar\nverb: inspect\nresource: turbine";
+    record(plant, "permission", "PERM-inspect", fields, &[]);
+    let loaded = load_with(sources, true);
+    let elsewhere = evaluate(&loaded, &vendor(AT)).expect("access of the vendor");
+    assert!(is_complete(&elsewhere), "{:#?}", elsewhere.gaps);
+    let report = evaluate(&loaded, &turbine(AT)).expect("access to the turbine");
+    assert_unknown(&report, "permission without an asset");
+    assert!(
+        names_fault(&report, PLANT, "PERM-inspect", "relationships: acts_on"),
+        "{:#?}",
+        report.gaps
+    );
+}
+
+#[test]
+#[trace("FR-268-AC-19")]
+fn a_record_of_an_unknown_type_or_with_a_shared_id_hides_no_relation() {
+    let typed = "type: access_group\nobject: access_group";
+    let untyped = "type: acces_group\nobject: acces_group";
+    for misspelled in [false, true] {
+        let mut sources = fixture(Coverage::Complete, &Facts::default());
+        edit(&mut sources, ID, "DUTY", typed, untyped);
+        if misspelled {
+            let (before, after) = ("type: has_member", "typ: has_member");
+            edit(&mut sources, ID, "DUTY", before, after);
+        }
+        let report = evaluate(&load_with(sources, true), &vendor(AT)).expect("unknown type");
+        assert_unknown(&report, untyped);
+        assert_eq!(
+            names_fault(&report, ID, "DUTY", "relationships[1]"),
+            misspelled,
+            "{:#?}",
+            report.gaps
+        );
+    }
+
+    let mut sources = fixture(Coverage::Complete, &Facts::default());
+    let identity = sources.first_mut().expect("identity export");
+    record(identity, "note", "N-1", "", &[("follows", "N-2")]);
+    let report = evaluate(&load_with(sources, true), &vendor(AT)).expect("record of no type");
+    assert!(is_complete(&report), "{:#?}", report.gaps);
+
+    let mut sources = fixture(Coverage::Complete, &Facts::default());
+    let relations = [("owned_by_principal", "OWNER"), ("has_member", "VENDORS")];
+    let identity = sources.first_mut().expect("identity export");
+    record(
+        identity,
+        "access_group",
+        "SPARE",
+        "tenant: cedar",
+        &relations,
+    );
+    let (path, copy) = identity.documents.last().cloned().expect("spare group");
+    let copy = (path.with_file_name("COPY.md"), copy);
+    edit(
+        &mut sources,
+        ID,
+        "SPARE",
+        "type: has_member",
+        "typ: has_member",
+    );
+    let identity = sources.first_mut().expect("identity export");
+    identity.documents.push((
+        copy.0,
+        copy.1.replace("type: has_member", "typ: has_member"),
+    ));
+    let report = evaluate(&load_with(sources, true), &vendor(AT)).expect("shared id");
+    assert_unknown(&report, "shared id");
+    assert!(names_fault(&report, ID, "SPARE", "relationships[1].typ"));
+    assert!(names_fault(&report, ID, "COPY", "relationships[1].typ"));
 }
 
 #[test]

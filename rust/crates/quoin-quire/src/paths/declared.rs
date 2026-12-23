@@ -7,6 +7,10 @@
 //! query then reads less than its author wrote. The module's own declarations
 //! decide what is a fault. Only the frontmatter is checked, as path queries read
 //! nothing else, and a wrong value is left to the query that reads it.
+//!
+//! A query follows readable relations. So a fault of a record that it did not
+//! come to matters only if the fault can hide a relation, and it counts unless it
+//! is shown that it cannot.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -16,6 +20,7 @@ use quire_rs::validate::{SchemaValidationDetail, schema_validation_detail};
 use quire_rs::{CompiledArchetype, Locator, LocatorPrimitive, Registry, base_concept_schema};
 use serde_json::{Map, Value, json};
 
+use super::names::Names;
 use super::{Record, gap};
 
 const ROOT: &str = "<root>";
@@ -37,12 +42,27 @@ enum Hides {
     OneOf(Vec<String>),
     /// Any relation that the record can declare.
     Any,
+    /// Any relation of any type, as the type of the record is not known.
+    AnyOfAnyType,
 }
 
 impl Hides {
     fn any_if(can_hide: bool) -> Self {
         if can_hide { Self::Any } else { Self::Nothing }
     }
+}
+
+/// How a query met a record.
+#[derive(Debug, Default)]
+pub(super) struct Meeting<'a> {
+    /// The query came to the record over a relation.
+    pub(super) is_reached: bool,
+    /// The relations that the query follows from the record.
+    pub(super) followed: Vec<&'a str>,
+    /// The relations by which the query looks for records of this type.
+    pub(super) searched: Vec<&'a str>,
+    /// Whether the query looks for records of any type by their relations.
+    pub(super) is_search: bool,
 }
 
 /// A place at which a record departs from its type.
@@ -66,26 +86,36 @@ impl Fault {
 
     /// Relations in a form that is valid for the type and that no path query
     /// reads.
-    fn body_table() -> Self {
+    fn body_table(hides: Hides) -> Self {
         Self {
             code: GapCode::PartialSource,
             place: "relations stand in a body table, which this query does not read".to_owned(),
-            hides: Hides::Any,
+            hides,
         }
     }
 
-    /// Whether the fault can change what a query finds. The query reached the
-    /// record and follows the relations `followed` from it, and it looks for
-    /// records that declare one of `searched`.
-    pub(super) fn counts(&self, followed: &[&str], searched: &[&str]) -> bool {
+    /// Whether the fault can change what a query finds.
+    pub(super) fn counts(&self, meeting: &Meeting<'_>) -> bool {
+        let Meeting {
+            is_reached,
+            followed,
+            searched,
+            is_search,
+        } = meeting;
         match &self.hides {
-            Hides::Nothing => !followed.is_empty(),
+            Hides::Nothing => *is_reached || !followed.is_empty(),
             Hides::OneOf(relations) => followed
                 .iter()
                 .chain(searched)
                 .any(|verb| relations.iter().any(|relation| relation == verb)),
-            Hides::Any => !followed.is_empty() || !searched.is_empty(),
+            Hides::Any => *is_reached || !followed.is_empty() || !searched.is_empty(),
+            Hides::AnyOfAnyType => *is_reached || *is_search,
         }
+    }
+
+    /// Whether the fault can keep a query from finding the record.
+    pub(super) fn can_hide(&self) -> bool {
+        self.hides != Hides::Nothing
     }
 
     pub(super) fn gap(&self, address: &Address, record: &Record) -> PathGap {
@@ -96,6 +126,7 @@ impl Fault {
 
 /// The contract of the types that declare a relation of a path family.
 pub(super) struct Declared<'a> {
+    registry: &'a Registry,
     contracts: BTreeMap<&'a str, Contract<'a>>,
     vocabulary: Vocabulary<'a>,
 }
@@ -106,6 +137,8 @@ struct Vocabulary<'a> {
     /// in a record whose type does not declare it.
     paths: BTreeSet<&'a str>,
     others: BTreeSet<&'a str>,
+    /// The types that a relation of a path family leads to.
+    targets: BTreeSet<&'a str>,
 }
 
 struct Contract<'a> {
@@ -114,8 +147,8 @@ struct Contract<'a> {
     known: BTreeSet<String>,
     /// The members of the data record that the frontmatter gives, by name.
     members: BTreeMap<&'a str, &'a [String]>,
-    /// The relations of this type.
-    relations: BTreeSet<&'a str>,
+    /// The relations of this type that belong to a path family.
+    paths: BTreeSet<&'a str>,
     /// Those that path queries also read in a body table.
     rows: BTreeSet<&'a str>,
 }
@@ -137,7 +170,19 @@ impl<'a> Vocabulary<'a> {
             .map(String::as_str)
             .chain([REFERENCES])
             .collect();
-        Self { paths, others }
+        let targets = families
+            .values()
+            .flat_map(|family| strings(family.get("to_types")))
+            .collect();
+        Self {
+            paths,
+            others,
+            targets,
+        }
+    }
+
+    fn names(&self, relation: &str) -> bool {
+        self.paths.contains(relation) || self.others.contains(relation)
     }
 }
 
@@ -157,7 +202,7 @@ impl<'a> Declared<'a> {
                 let contract = contracts
                     .entry(kind)
                     .or_insert_with(|| Contract::read(archetype));
-                contract.relations.extend(verb(family));
+                contract.paths.extend(verb(family));
                 contract.rows.extend(verb(family).filter(|_| reads_rows));
                 contract.known.extend(
                     carried
@@ -174,18 +219,122 @@ impl<'a> Declared<'a> {
             }
         }
         Self {
+            registry,
             contracts,
             vocabulary: Vocabulary::read(registry, families),
         }
     }
 
-    /// The places at which a record departs from its type. `rows` are the verbs
-    /// of the relation table in its body.
-    pub(super) fn faults(&self, record: &Record, rows: &BTreeSet<String>) -> BTreeSet<Fault> {
-        record
-            .kind()
-            .and_then(|kind| self.contracts.get(kind))
-            .map_or_default(|contract| contract.faults(&record.fields, rows, &self.vocabulary))
+    /// The places at which a record of the member `repo` departs from its type.
+    /// `rows` are the verbs of the relation table in its body.
+    pub(super) fn faults(
+        &self,
+        repo: &str,
+        record: &Record,
+        rows: &BTreeSet<String>,
+        names: &Names<'_>,
+    ) -> BTreeSet<Fault> {
+        let context = Context {
+            declared: self,
+            names,
+            repo,
+        };
+        let kind = record.kind();
+        if let Some(contract) = kind.and_then(|kind| self.contracts.get(kind)) {
+            return contract.faults(&record.fields, rows, &context);
+        }
+        // The registry also finds a type by another case, and a query does not.
+        let is_known = kind.is_some_and(|kind| {
+            self.registry
+                .archetype(kind)
+                .is_some_and(|archetype| archetype.name == kind)
+        });
+        if is_known {
+            return BTreeSet::new();
+        }
+        context.faults_without_type(&record.fields, rows)
+    }
+}
+
+/// What the check of one record looks things up in.
+struct Context<'a> {
+    declared: &'a Declared<'a>,
+    names: &'a Names<'a>,
+    /// The member that holds the record.
+    repo: &'a str,
+}
+
+impl Context<'_> {
+    /// Whether an undeclared key can hold relations that its author expects a
+    /// query to follow. It cannot if neither its name nor a key in its value is a
+    /// relation, and if the value names no record.
+    #[implements("FR-268-AC-17")]
+    fn can_relate(&self, key: &str, value: &Value) -> bool {
+        let is_relation = |key: &str| key == "target" || self.declared.vocabulary.names(key);
+        is_relation(key) || self.names.can_refer(value, &is_relation)
+    }
+
+    fn target_kind(&self, target: &str) -> Option<&str> {
+        self.names.kind(self.repo, target)
+    }
+
+    /// Whether `allowed` target tokens admit a type: by its name, by one of its
+    /// roles or by `*`.
+    fn admits(&self, allowed: &[String], kind: &str) -> bool {
+        allowed.iter().any(|token| {
+            token == "*"
+                || token == kind
+                || self
+                    .declared
+                    .registry
+                    .archetype(kind)
+                    .is_some_and(|archetype| archetype.roles().contains(token))
+        })
+    }
+
+    /// The relations that cannot be read in a record without a type that a loaded
+    /// module declares. Quire reports a readable one as a type mismatch.
+    #[implements("FR-268-AC-19")]
+    fn faults_without_type(
+        &self,
+        fields: &Map<String, Value>,
+        rows: &BTreeSet<String>,
+    ) -> BTreeSet<Fault> {
+        let vocabulary = &self.declared.vocabulary;
+        let hidden = |place| Fault::new(place, Hides::AnyOfAnyType);
+        let mut faults: BTreeSet<Fault> = fields
+            .keys()
+            .filter(|key| vocabulary.paths.contains(key.as_str()))
+            .map(|key| hidden(key.clone()))
+            .collect();
+        let entries = fields.get(RELATIONSHIPS).and_then(Value::as_array);
+        for (index, entry) in entries.into_iter().flatten().enumerate() {
+            let relation = text(entry, "type");
+            let target = text(entry, "target");
+            let is_readable =
+                target.is_some() && relation.is_some_and(|relation| vocabulary.names(relation));
+            if is_readable || target.is_some_and(|target| !self.is_led_to(target)) {
+                continue;
+            }
+            faults.insert(hidden(match relation {
+                Some(relation) => format!("{RELATIONSHIPS}: {relation}"),
+                None => format!("{RELATIONSHIPS}[{index}]"),
+            }));
+        }
+        if rows
+            .iter()
+            .any(|relation| vocabulary.paths.contains(relation.as_str()))
+        {
+            faults.insert(Fault::body_table(Hides::AnyOfAnyType));
+        }
+        faults
+    }
+
+    /// Whether `target` is a loaded record of a type that a path relation leads
+    /// to. A query comes to no other record, so it looks for no relation to one.
+    fn is_led_to(&self, target: &str) -> bool {
+        self.target_kind(target)
+            .is_some_and(|kind| self.declared.vocabulary.targets.contains(kind))
     }
 }
 
@@ -211,11 +360,7 @@ impl<'a> Contract<'a> {
             archetype,
             known,
             members,
-            relations: archetype
-                .allowed_links()
-                .keys()
-                .map(String::as_str)
-                .collect(),
+            paths: BTreeSet::new(),
             rows: BTreeSet::new(),
         }
     }
@@ -225,8 +370,9 @@ impl<'a> Contract<'a> {
         &self,
         fields: &Map<String, Value>,
         rows: &BTreeSet<String>,
-        vocabulary: &Vocabulary<'_>,
+        context: &Context<'_>,
     ) -> BTreeSet<Fault> {
+        let vocabulary = &context.declared.vocabulary;
         // Nothing else in such a record can be checked.
         let mut faults: BTreeSet<Fault> = fields
             .iter()
@@ -239,23 +385,18 @@ impl<'a> Contract<'a> {
         faults.extend(
             fields
                 .iter()
-                .filter(|(key, value)| !self.known.contains(*key) && self.refuses(key, value))
+                .filter(|(key, value)| {
+                    !self.known.contains(*key)
+                        && (vocabulary.paths.contains(key.as_str()) || self.refuses(key, value))
+                })
                 .map(|(key, value)| {
-                    Fault::new(key.clone(), Hides::any_if(can_be_relations(value)))
+                    Fault::new(key.clone(), Hides::any_if(context.can_relate(key, value)))
                 }),
         );
-        let relations = fields.get(RELATIONSHIPS);
-        let entries = relations.and_then(Value::as_array).into_iter().flatten();
-        faults.extend(
-            entries
-                .enumerate()
-                .flat_map(|(index, entry)| entry_faults(index, entry)),
-        );
-        faults.extend(
-            relation_types(relations)
-                .filter(|relation| !self.declares(relation, vocabulary))
-                .map(|relation| Fault::new(format!("{RELATIONSHIPS}: {relation}"), Hides::Any)),
-        );
+        let entries = fields.get(RELATIONSHIPS).and_then(Value::as_array);
+        for (index, entry) in entries.into_iter().flatten().enumerate() {
+            faults.extend(self.entry_faults(index, entry, context));
+        }
         let mut lacking = self.lacking(fields);
         if rows.iter().any(|relation| {
             !self.rows.contains(relation.as_str())
@@ -263,17 +404,89 @@ impl<'a> Contract<'a> {
                     || !self.declares(relation, vocabulary))
         }) {
             // What the frontmatter lacks can stand in the table.
-            lacking.retain(|fault| fault.hides == Hides::Nothing);
-            faults.insert(Fault::body_table());
+            lacking.retain(|fault| !fault.can_hide());
+            faults.insert(Fault::body_table(Hides::Any));
         }
         faults.extend(lacking);
         faults
     }
 
+    /// The faults of one entry of `relationships`. Quire reads `type` and
+    /// `target`, passes over every other key, and takes a target alone as a
+    /// reference.
+    #[implements("FR-268-AC-14")]
+    fn entry_faults(&self, index: usize, entry: &Value, context: &Context<'_>) -> Vec<Fault> {
+        let place = format!("{RELATIONSHIPS}[{index}]");
+        let Some(members) = entry.as_object() else {
+            return vec![Fault::new(place, Hides::Any)];
+        };
+        let relation = text(entry, "type");
+        let target = text(entry, "target");
+        let is_readable = relation.is_some() && target.is_some();
+        let mut faults: Vec<Fault> = members
+            .iter()
+            .filter(|(key, _)| !is_entry_key(key))
+            .map(|(key, value)| {
+                let can_hide = !is_readable || context.can_relate(key, value);
+                Fault::new(format!("{place}.{key}"), Hides::any_if(can_hide))
+            })
+            .collect();
+        if faults.is_empty() {
+            if target.is_none() {
+                faults.push(Fault::new(format!("{place}.target"), Hides::Any));
+            }
+            let is_reference =
+                is_plain(entry) && target.is_none_or(|target| self.can_refer_to(target, context));
+            if relation.is_none() && !is_reference {
+                faults.push(Fault::new(format!("{place}.type"), Hides::Any));
+            }
+        }
+        if let Some(relation) = relation {
+            if !self.declares(relation, &context.declared.vocabulary) {
+                faults.push(Fault::new(
+                    format!("{RELATIONSHIPS}: {relation}"),
+                    Hides::Any,
+                ));
+            } else if target.is_some_and(|target| self.misleads(relation, target, context)) {
+                faults.push(Fault::new(format!("{place}.target"), Hides::Any));
+            }
+        }
+        faults
+    }
+
+    /// Whether the type has plain references, and to a record like `target`.
+    fn can_refer_to(&self, target: &str, context: &Context<'_>) -> bool {
+        self.archetype
+            .allowed_links()
+            .get(REFERENCES)
+            .is_some_and(|allowed| {
+                allowed.iter().any(|token| token == "*")
+                    || context
+                        .target_kind(target)
+                        .is_some_and(|kind| context.admits(allowed, kind))
+            })
+    }
+
+    /// Whether a relation that no path follows names a record that the type does
+    /// not allow there. Its author can have meant another relation. Quire reports
+    /// the wrong target of a relation that a path follows.
+    fn misleads(&self, relation: &str, target: &str, context: &Context<'_>) -> bool {
+        !self.paths.contains(relation)
+            && self
+                .archetype
+                .allowed_links()
+                .get(relation)
+                .is_some_and(|allowed| {
+                    context
+                        .target_kind(target)
+                        .is_some_and(|kind| !context.admits(allowed, kind))
+                })
+    }
+
     /// The keys and relations that the type requires and the record lacks.
     fn lacking(&self, fields: &Map<String, Value>) -> BTreeSet<Fault> {
-        let mut faults = BTreeSet::new();
         let whole = Value::Object(fields.clone());
+        let mut faults: BTreeSet<Fault> = BTreeSet::new();
         if let Some(validator) = self.archetype.frontmatter_validator() {
             let schema = self.archetype.frontmatter_schema.as_deref();
             let names = |member: &str| Some(member.to_owned());
@@ -303,14 +516,31 @@ impl<'a> Contract<'a> {
                 refusal.missing(&extracted, names)
             }));
         }
+        for relation in self
+            .archetype
+            .frontmatter_schema
+            .as_deref()
+            .map_or_default(alternatives)
+        {
+            let place = format!("{RELATIONSHIPS}: {relation}");
+            let relations = vec![relation];
+            if !has_relation(fields.get(RELATIONSHIPS), &relations)
+                && !faults.iter().any(|fault| fault.place.contains(&place))
+            {
+                faults.insert(Fault::new(place, Hides::OneOf(relations)));
+            }
+        }
         faults
     }
 
-    /// Whether a record of this type can have the relation. One of no path family
-    /// leads no query astray, so any loaded module can declare it.
+    /// Whether a record of this type can have the relation. A type that lists no
+    /// relations can have one of no path family that a loaded module declares.
     fn declares(&self, relation: &str, vocabulary: &Vocabulary<'_>) -> bool {
-        self.relations.contains(relation)
-            || (!vocabulary.paths.contains(relation)
+        let allowed = self.archetype.allowed_links();
+        self.paths.contains(relation)
+            || allowed.contains_key(relation)
+            || (allowed.is_empty()
+                && !vocabulary.paths.contains(relation)
                 && (vocabulary.others.contains(relation) || self.is_open()))
     }
 
@@ -357,47 +587,20 @@ fn strings(list: Option<&Value>) -> impl Iterator<Item = &str> {
         .filter_map(Value::as_str)
 }
 
-/// The faults of one entry of `relationships`. Quire reads `type` and `target`,
-/// passes over every other key, and takes a target alone as a reference.
-#[implements("FR-268-AC-14")]
-fn entry_faults(index: usize, entry: &Value) -> Vec<Fault> {
-    let place = format!("{RELATIONSHIPS}[{index}]");
-    let Some(entry) = entry.as_object() else {
-        return vec![Fault::new(place, Hides::Any)];
-    };
-    let has_text = |key: &str| {
-        entry
-            .get(key)
-            .and_then(Value::as_str)
-            .is_some_and(|text| !text.is_empty())
-    };
-    let mut keys: Vec<&str> = entry
-        .keys()
-        .map(String::as_str)
-        .filter(|key| !matches!(*key, "type" | "target"))
-        .collect();
-    if keys.is_empty() {
-        if entry.contains_key("type") && !has_text("type") {
-            keys.push("type");
-        }
-        if !has_text("target") {
-            keys.push("target");
-        }
-    }
-    let hides = Hides::any_if(!has_text("type") || !has_text("target"));
-    keys.into_iter()
-        .map(|key| Fault::new(format!("{place}.{key}"), hides.clone()))
-        .collect()
+/// The usable text of an entry's member, by Quire's rule.
+fn text<'v>(entry: &'v Value, key: &str) -> Option<&'v str> {
+    entry.get(key)?.as_str().filter(|text| !text.is_empty())
 }
 
-/// Whether the value of an undeclared key can be a list of relations under a
-/// misspelled name.
-fn can_be_relations(value: &Value) -> bool {
-    match value {
-        Value::Array(items) => items.iter().any(Value::is_object),
-        Value::Object(members) => members.contains_key("target"),
-        _ => false,
-    }
+fn is_entry_key(key: &str) -> bool {
+    matches!(key, "type" | "target")
+}
+
+/// Whether the entry has no key but `target`.
+fn is_plain(entry: &Value) -> bool {
+    entry
+        .as_object()
+        .is_some_and(|members| members.keys().all(|key| key == "target"))
 }
 
 fn frontmatter_path(locator: &Locator) -> Option<&[String]> {
@@ -470,6 +673,10 @@ impl<'a> Refusal<'a> {
                     Fault::new(place, Hides::OneOf(relations))
                 })
             }
+            ("minItems", false) => {
+                let place = authored(self.path, names)?;
+                (place == RELATIONSHIPS).then(|| Fault::new(place, Hides::Any))
+            }
             ("oneOf" | "anyOf", true) => {
                 let alternatives: Vec<_> = self
                     .schema?
@@ -528,6 +735,23 @@ fn lacks(
         }
     }
     (!lacking.is_empty()).then(|| lacking.join(" and "))
+}
+
+/// The relations that a frontmatter schema asks for in one of its alternatives.
+/// A record that takes another one is valid and has no such relation to follow.
+fn alternatives(schema: &Value) -> Vec<String> {
+    ["anyOf", "oneOf"]
+        .iter()
+        .filter_map(|rule| schema.get(rule)?.as_array())
+        .flatten()
+        .filter_map(|branch| {
+            branch
+                .get("properties")?
+                .get(RELATIONSHIPS)?
+                .get("contains")
+        })
+        .flat_map(relations)
+        .collect()
 }
 
 /// The relation types that the subschema of a `contains` rule accepts.

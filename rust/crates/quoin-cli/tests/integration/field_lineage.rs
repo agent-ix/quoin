@@ -1435,6 +1435,29 @@ fn a_misspelled_scope_of_a_connection_that_no_mapping_uses_is_a_gap() {
 
 #[test]
 #[trace("FR-269-AC-10")]
+fn a_record_of_another_type_that_scopes_a_field_is_a_gap() {
+    let mut source = access_fixture(Coverage::Complete);
+    record(
+        &mut source,
+        "conection",
+        "SPARE-LINK",
+        "",
+        &[("scopes_field_lineage", "REPORT")],
+    );
+    let report = lineage(&corpus_with(source, true), &bound_request()).expect("trace");
+    assert!(
+        report.path_gaps.iter().any(|gap| {
+            gap.code == GapCode::TypeMismatch
+                && gap.reference.as_deref() == Some("spec/SPARE-LINK.md: scopes_field_lineage")
+        }),
+        "{:#?}",
+        report.path_gaps
+    );
+    assert_eq!(report.status, ReportStatus::Partial);
+}
+
+#[test]
+#[trace("FR-269-AC-10")]
 fn a_key_of_a_mapping_that_the_trace_does_not_reach_is_no_gap() {
     let mut source = access_fixture(Coverage::Complete);
     field(&mut source, "OTHER", "STORE", &[]);

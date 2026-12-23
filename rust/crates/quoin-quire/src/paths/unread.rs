@@ -47,8 +47,9 @@ fn prose(text: &str) -> impl Iterator<Item = &str> {
     })
 }
 
-/// The verbs in the relation table of a record: the table with a `Verb` column
-/// below the heading `## Relationships`.
+/// The verbs in the relation table of a record: the table below the heading
+/// `## Relationships`. A table there without a `Verb` column has an empty
+/// verb.
 #[implements("FR-268-AC-16")]
 pub(super) fn relation_rows(text: &str) -> BTreeSet<String> {
     let mut verbs = BTreeSet::new();
@@ -56,7 +57,10 @@ pub(super) fn relation_rows(text: &str) -> BTreeSet<String> {
     let mut column = None;
     for line in prose(text) {
         if let Some(heading) = line.strip_prefix("## ") {
-            is_section = heading.trim_end_matches(['#', ' ']).trim() == "Relationships";
+            is_section = heading
+                .trim_end_matches(['#', ' '])
+                .trim()
+                .eq_ignore_ascii_case("relationships");
             column = None;
         } else if !is_section || !line.contains('|') {
             column = None;
@@ -69,6 +73,9 @@ pub(super) fn relation_rows(text: &str) -> BTreeSet<String> {
             );
         } else {
             column = cells(line).position(|cell| cell.eq_ignore_ascii_case("verb"));
+            if column.is_none() {
+                verbs.insert(String::new());
+            }
         }
     }
     verbs
@@ -234,6 +241,10 @@ mod tests {
                 "---\nid: G\n---\n# G\n\n## Relationships\n\n{table}"
             )),
             ["granted_to", "in_scope"]
+        );
+        assert_eq!(
+            verbs("## Relationships\n\n| Relation | Target |\n|---|---|\n| granted_to | B |\n"),
+            [""]
         );
         for other in [
             format!("## Notes\n\n{table}"),
