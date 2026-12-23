@@ -53,7 +53,7 @@ fn entry(symbol: &str, outcome: Outcome, traces: &[&str]) -> RunEntry {
         trace_ids: Some(traces.iter().map(|id| (*id).to_owned()).collect()),
         config: None,
         survivors: None,
-        found_in_source: false,
+        found_in_source: None,
     }
 }
 

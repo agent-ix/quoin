@@ -332,7 +332,6 @@ fn undischarged(input: &AuditInput, indexed: &Indexed<'_>, obligation: &Obligati
         .failures
         .iter()
         .filter(|failure| failure.obligation == obligation.id)
-        .filter(|failure| !failure.no_longer_in_source)
         // Named with the sessions, which say more of it.
         .filter(|failure| !sessions::is_monitoring(monitoring, failure))
         .map(ToString::to_string)

@@ -325,10 +325,10 @@ fn record_run_inner<S: EvidenceSource + ?Sized>(
     })
 }
 
-/// A test that a run with a stated source passed, and whose binding says nothing about
-/// its origin, lost that to an older version, which rewrites `bindings.json` without
-/// the members it does not know. It is taken for one that carried the tag: that tag
-/// may have been removed since.
+/// A test whose binding says nothing about its origin, while an earlier run says that
+/// the source held it when it passed, lost the origin to an older version, which
+/// rewrites `bindings.json` without the members it does not know. The origin is taken
+/// from the run again, so a test that lost its tag since stays withdrawn.
 #[implements("FR-030-AC-69")]
 fn restore_origins<S: EvidenceSource + ?Sized>(
     source: &S,
@@ -346,15 +346,24 @@ fn restore_origins<S: EvidenceSource + ?Sized>(
             continue;
         }
         let runs = read_runs(source, &binding.suite, &mut Vec::new())?;
-        let stated = runs
-            .iter()
-            .filter(|run| run.schema_version == SOURCE_RUN_VERSION && run.timestamp != timestamp);
-        for entry in stated.flat_map(|run| &run.entries) {
-            if entry.outcome == Outcome::Pass && unknown.contains(&entry.symbol) {
-                binding
-                    .origins
-                    .insert(entry.symbol.clone(), SymbolOrigin::Tagged);
+        let earlier = runs.iter().filter(|run| run.timestamp != timestamp);
+        for entry in earlier.flat_map(|run| &run.entries) {
+            let Some(tagged) = &entry.found_in_source else {
+                continue;
+            };
+            if entry.outcome != Outcome::Pass || !unknown.contains(&entry.symbol) {
+                continue;
             }
+            let origin = if tagged.contains(binding.obligation.as_str()) {
+                SymbolOrigin::Tagged
+            } else {
+                SymbolOrigin::Untagged
+            };
+            let held = binding
+                .origins
+                .entry(entry.symbol.clone())
+                .or_insert(origin);
+            *held = (*held).max(origin);
         }
     }
     Ok(())
@@ -373,7 +382,7 @@ fn keep_stored_source(run: &mut RunRecord, stored: Option<&str>) {
     };
     // Nor do they say anything new about which tests the run found there.
     for (entry, was) in as_stored.entries.iter_mut().zip(&stored.entries) {
-        entry.found_in_source = was.found_in_source;
+        entry.found_in_source.clone_from(&was.found_in_source);
     }
     if as_stored == stored {
         *run = stored;

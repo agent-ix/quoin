@@ -511,8 +511,7 @@ fn collection_keeps_a_session_that_a_release_provenance_names() {
     let provenance = json!({ "runs": [{ "recordPath": run_file(WARD, 2) }] });
     store
         .write("release-provenance.json", provenance.to_string().as_bytes())
-        .unwrap();
-    let mut expected = files(&store, &[3]);
+        .unwrap();, 4]);
     expected.sort();
     assert_eq!(gc(&mut store, false, &mut Vec::new()).unwrap(), expected);
     store.remove("release-provenance.json").unwrap();

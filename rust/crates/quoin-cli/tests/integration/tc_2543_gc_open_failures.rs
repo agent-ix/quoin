@@ -156,7 +156,7 @@ fn a_failure_of_an_unbound_test_is_named_after_gc_as_before_it() {
         assert_eq!(listed(&report), Some(1), "{case}: {report}");
 
         let deleted = collected(&fixture);
-        assert!(deleted.is_empty(), "{case}");
+        assert_eq!(deleted, [] as [String; 0], "{case}");
         assert_eq!(answers(&fixture), before, "{case}");
     }
 }
@@ -495,7 +495,7 @@ fn audit_and_matrix_say_the_same_of_every_small_store_after_gc() {
                     let deleted = gc(&mut store, false, &mut Vec::new()).unwrap();
                     assert_eq!((listed(&store), qualified(&store)), before, "{}", case());
                     let again = gc(&mut store, false, &mut Vec::new()).unwrap();
-                    assert!(again.is_empty(), "{}", case());
+                    assert_eq!(again, [] as [String; 0], "{}", case());
                     stores += 1;
                     collecting += usize::from(!deleted.is_empty());
                 }

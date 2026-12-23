@@ -3,7 +3,7 @@
 
 //! Run entries, findings and the two record envelopes built from them.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ix_trace_rs::implements;
 use serde::{Deserialize, Serialize};
@@ -136,11 +136,11 @@ pub struct RunEntry {
     /// [`RunEntry::bound_survivors`], which every adapter result passes through.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub survivors: Option<Vec<Survivor>>,
-    /// In the run of a source that was read: whether that source held a test of this
-    /// failing result, in the file that it names. Only such a test can later be seen to
-    /// be gone (FR-032-AC-61).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub found_in_source: bool,
+    /// Present when the run states its source and that source held a test of this
+    /// result, in the file that it names: the criteria whose tag the test carried
+    /// (FR-030-AC-68). Only such a test can later be seen to be gone (FR-032-AC-61).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub found_in_source: Option<BTreeSet<String>>,
 }
 
 impl RunEntry {
@@ -174,7 +174,7 @@ impl RunEntry {
             trace_ids: None,
             config: None,
             survivors: None,
-            found_in_source: false,
+            found_in_source: None,
         }
     }
 }

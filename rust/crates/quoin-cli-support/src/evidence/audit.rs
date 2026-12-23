@@ -627,7 +627,8 @@ fn resolved_history(
     for run in &mut history {
         for entry in &mut run.entries {
             entry.path = source.path_of(entry);
-            if !entry.found_in_source {
+            let is_failure = matches!(entry.outcome, RunOutcome::Fail | RunOutcome::Error);
+            if !is_failure || entry.found_in_source.is_none() {
                 continue;
             }
             match source.failed_test(entry.symbol.as_str(), entry.path.as_deref()) {

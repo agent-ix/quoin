@@ -84,7 +84,7 @@ fn a_failure_without_a_trace_id_is_kept() {
     let mut store = MemoryEvidence::new();
     record(&mut store, 1, vec![RunEntry::new("t::a", Outcome::Error)]);
     record(&mut store, 2, vec![RunEntry::new("t::b", Outcome::Pass)]);
-    assert!(collected(&mut store).is_empty());
+    assert_eq!(collected(&mut store), [] as [String; 0]);
 }
 
 /// A skip is no failure and ends none.
@@ -172,7 +172,7 @@ fn the_last_run_that_names_a_criterion_is_kept() {
     record(&mut store, 2, vec![pass("t::a", "FR-1-AC-1")]);
     record(&mut store, 3, vec![pass("t::b", "FR-1-AC-2")]);
     assert_eq!(collected(&mut store), [older]);
-    assert!(collected(&mut store).is_empty());
+    assert_eq!(collected(&mut store), [] as [String; 0]);
 }
 
 /// The matrix names the newest run that holds a bound test as the run behind its
@@ -224,7 +224,7 @@ fn runs_of_one_instant_are_kept() {
     run("2026-12-22T00:00:02.000Z", Outcome::Pass);
     assert_eq!(collected(&mut store), [older]);
     record(&mut store, 3, vec![RunEntry::new("t::a", Outcome::Pass)]);
-    assert!(collected(&mut store).is_empty());
+    assert_eq!(collected(&mut store), [] as [String; 0]);
 }
 
 /// `gc` does not delete an analysis that it cannot read, and it names it.
@@ -236,7 +236,7 @@ fn a_run_with_a_damaged_companion_is_kept() {
     store.write(&companion, b"{ not json").unwrap();
     let mut skipped = Vec::new();
     let deleted = gc(&mut store, false, &mut skipped).unwrap();
-    assert!(deleted.is_empty());
+    assert_eq!(deleted, [] as [String; 0]);
     assert_eq!(skipped, [companion.as_str()]);
     store.write(&companion, b"{}").unwrap();
     assert_eq!(collected(&mut store), [companion, old]);
@@ -300,7 +300,7 @@ fn a_run_that_another_record_names_is_kept() {
     for (file, text) in naming {
         let (mut store, old) = superseded();
         store.write(file, text.as_bytes()).unwrap();
-        assert!(collected(&mut store).is_empty(), "{file}");
+        assert_eq!(collected(&mut store), [] as [String; 0], "{file}");
         // Nothing names it any more.
         store.remove(file).unwrap();
         assert_eq!(collected(&mut store), [old], "{file}");
@@ -330,7 +330,7 @@ fn a_record_that_cannot_be_read_stops_the_collection() {
         store.write(damaged, text.as_bytes()).unwrap();
         let mut skipped = Vec::new();
         let deleted = gc(&mut store, false, &mut skipped).unwrap();
-        assert!(deleted.is_empty(), "{damaged}: {text}");
+        assert_eq!(deleted, [] as [String; 0], "{damaged}: {text}");
         assert_eq!(skipped, [damaged], "{text}");
         store.remove(damaged).unwrap();
         assert_eq!(collected(&mut store), [old]);

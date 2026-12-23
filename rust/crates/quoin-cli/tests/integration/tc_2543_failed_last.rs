@@ -94,7 +94,11 @@ fn a_failed_test_that_is_gone_from_the_source_is_listed_and_has_no_effect() {
             .path()
             .join("spec/evidence/runs/SUITE-1/2026-12-22T00~3A00~3A01Z.json");
         let stored: Value = serde_json::from_slice(&fs::read(run).unwrap()).unwrap();
-        assert_eq!(stored["entries"][1]["foundInSource"], true, "{stored}");
+        assert_eq!(
+            stored["entries"][1]["foundInSource"],
+            json!(["FR-001-AC-1"]),
+            "{stored}"
+        );
 
         source(&fixture, &now);
         let text = assert_healthy(&fixture);

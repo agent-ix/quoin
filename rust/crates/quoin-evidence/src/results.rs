@@ -189,27 +189,34 @@ impl SourceState {
         Some(self.file_of(entry.symbol.as_str(), path).into_owned())
     }
 
-    /// State on each failing result whether this source holds its test, in the file that
-    /// it names.
-    #[implements("FR-032-AC-61")]
+    /// State on each result whose test this source holds, in the file that it names,
+    /// the criteria whose tag the test carries.
+    #[implements("FR-030-AC-68")]
     pub(crate) fn mark_found(&self, entries: &mut [RunEntry]) {
-        let failing = entries
-            .iter_mut()
-            .filter(|entry| matches!(entry.outcome, Outcome::Fail | Outcome::Error));
-        for entry in failing {
-            let place = self.failed_test(entry.symbol.as_str(), self.path_of(entry).as_deref());
-            entry.found_in_source = self.is_walked && place == FailedTest::Held;
+        for entry in entries {
+            let test = entry.symbol.as_str();
+            let path = self.path_of(entry);
+            let holds = |files: &Files| {
+                path.as_ref()
+                    .is_none_or(|path| files.contains_key(path.as_str()))
+            };
+            if !self.is_walked || !self.tests.get(test).is_some_and(holds) {
+                continue;
+            }
+            let tagged = self
+                .carriers
+                .iter()
+                .filter(|(_, carriers)| carriers.get(test).is_some_and(holds));
+            entry.found_in_source = Some(tagged.map(|(id, _)| id.clone()).collect());
         }
     }
 
     /// Where the test of a failure is now, `path` being its file in the repository.
-    /// A test that may be in an unread file counts as held.
+    /// While a file cannot be read, the test counts as held.
     #[implements("FR-032-AC-61")]
     #[must_use]
     pub fn failed_test(&self, test: &str, path: Option<&str>) -> FailedTest {
-        if self.unread_with(test).next().is_some()
-            || path.is_some_and(|path| self.unread.contains(path))
-        {
+        if !self.unread.is_empty() {
             return FailedTest::Held;
         }
         let files = self.tests.get(test);

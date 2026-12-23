@@ -69,7 +69,7 @@ pub fn audit_runs<S: EvidenceSource + ?Sized>(
 #[must_use]
 pub fn failure_history(runs: &[RunRecord]) -> Vec<RunRecord> {
     let mut latest = BTreeMap::new();
-    let mut found = BTreeSet::new();
+    let mut found: BTreeMap<_, BTreeSet<String>> = BTreeMap::new();
     for (index, run) in runs.iter().enumerate() {
         let at = parse_timestamp(&run.timestamp);
         for entry in &run.entries {
@@ -86,8 +86,9 @@ pub fn failure_history(runs: &[RunRecord]) -> Vec<RunRecord> {
                 ),
             };
             let key = (&entry.symbol, entry.path.as_deref(), ids.clone());
-            if entry.found_in_source {
-                found.insert(key.clone());
+            if let Some(tagged) = &entry.found_in_source {
+                let all = found.entry(key.clone()).or_default();
+                all.extend(tagged.iter().cloned());
             }
             let seen = (at, entry.outcome, run.timestamp.as_str(), index);
             let last = latest.entry(key).or_insert(seen);
@@ -102,7 +103,7 @@ pub fn failure_history(runs: &[RunRecord]) -> Vec<RunRecord> {
     let mut kept: BTreeMap<usize, Vec<RunEntry>> = BTreeMap::new();
     for ((symbol, path, ids), (_, outcome, _, index)) in latest {
         if failed.contains(symbol) {
-            let held = found.contains(&(symbol, path, ids.clone()));
+            let held = found.get(&(symbol, path, ids.clone())).cloned();
             kept.entry(index).or_default().push(RunEntry {
                 found_in_source: held,
                 path: path.map(str::to_owned),
