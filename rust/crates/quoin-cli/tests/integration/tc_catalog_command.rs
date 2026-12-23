@@ -258,6 +258,56 @@ fn tc_1822_clean_home_default_modules_pass_catalog_validation() {
     assert_eq!(report.get("duplicates"), Some(&serde_json::json!([])));
 }
 
+/// What the guide shows works on a default install: a marked C function and C++
+/// method are the code of the requirement, a comment that mentions the id is not.
+#[trace("FR-115-AC-34")]
+#[test]
+fn the_default_modules_name_marked_c_and_cpp_code() {
+    let scratch = tempfile::tempdir().expect("clean-home fixture is created");
+    let ix_home = install_defaults(&scratch.path().join("home"));
+    let repo = scratch.path().join("repo");
+    for (path, source) in [
+        (
+            "spec/functional/FR-001-pump.md",
+            "---\nid: FR-001\ntitle: Pump\ntype: FR\n---\n\n# FR-001: Pump\n\n\
+             ## Acceptance Criteria\n\n\
+             | ID | Criteria | Verification |\n| --- | --- | --- |\n\
+             | FR-001-AC-1 | The pump stops. | Test |\n",
+        ),
+        (
+            "src/pump.c",
+            "// implements: FR-001-AC-1\nint pump_stop(void) { return 0; }\n",
+        ),
+        (
+            "src/pump.cpp",
+            "class Pump {\n public:\n  // implements: FR-001-AC-1\n  void stop() {}\n};\n",
+        ),
+        (
+            "src/note.c",
+            "// Stops the pump, see FR-001-AC-1.\nint note(void) { return 0; }\n",
+        ),
+    ] {
+        let path = repo.join(path);
+        fs::create_dir_all(path.parent().expect("fixture folder")).expect("folder is created");
+        fs::write(path, source).expect("fixture is written");
+    }
+
+    let matrix = Command::new(env!("CARGO_BIN_EXE_quoin"))
+        .arg("matrix")
+        .env("IX_HOME", &ix_home)
+        .env("GIT_CEILING_DIRECTORIES", scratch.path())
+        .env_remove("QUOIN_MODULE_PATHS")
+        .current_dir(&repo)
+        .output()
+        .expect("the native binary builds the matrix");
+    assert_eq!(matrix.status.code(), Some(0), "{}", text(&matrix.stderr));
+    let matrix = text(&matrix.stdout);
+    let code = "\nCode:\n\n\
+        - FR-001-AC-1: src/pump.c (pump_stop)\n\
+        - FR-001-AC-1: src/pump.cpp (Pump.stop)\n\n";
+    assert!(matrix.contains(code), "{matrix}");
+}
+
 /// Bare `quoin catalog` (and `quoin catalog --json`) defaults to `list` and
 /// must not panic on the group-level `--json` flag (PLAT-1167).
 #[trace("FR-099", "FR-102")]

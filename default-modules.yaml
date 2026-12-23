@@ -2,7 +2,8 @@
 #
 # Lazily installed into ~/.ix/filament/modules on first catalog access. Each
 # entry checks out one module's data subdirectory from its repository at a
-# release tag, so a released quoin installs the module set it was tested with.
+# release tag, so a released quoin installs the module set it was tested with. A
+# change that is in no release yet is checked out at its commit, quoted.
 schemaVersion: 1
 name: quoin-default-modules
 entries:
@@ -39,7 +40,8 @@ entries:
       type: git-subdir
       url: agent-ix/spec-artifacts-process
       path: spec_artifacts_process
-      ref: v0.45.0
+      # The C and C++ `implements` forms are in no release yet; the next one replaces this.
+      ref: "0000000000000000000000000000000000000000"
 
   - name: spec-objects-business
     defaultEnabled: true
