@@ -552,6 +552,17 @@ fn check_followed(result: &SessionResult, followed: &Followed) -> Result<(), Res
         "/lines/count",
         "it is not below `windows` and `events.seen` together",
     )?;
+    let causes = u64::try_from(faults.len()).unwrap_or(u64::MAX);
+    require(
+        lines.count >= received.saturating_add(causes),
+        "/lines/count",
+        "it is not below `windows`, `events.seen` and the number of causes together",
+    )?;
+    require(
+        *record != EventSchema::Reading || result.events.seen == result.subjects.seen,
+        "/subjects/seen",
+        "it is `events.seen` over readings",
+    )?;
     let Some(span) = &followed.span else {
         return Ok(());
     };

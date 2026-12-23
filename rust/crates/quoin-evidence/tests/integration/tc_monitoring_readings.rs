@@ -19,8 +19,8 @@ use quoin_evidence::monitoring::{
 use serde_json::{Value, json};
 
 use crate::monitoring_support::{
-    CONTRACTS, assert_expected, example, plan, reading_plan, replay, result, run, sink_example,
-    sink_plan,
+    CONTRACTS, assert_expected, example, moment, period, plan, reading_plan, replay, result, run,
+    sink_example, sink_plan,
 };
 
 const CAUSES: [&str; 10] = [
@@ -273,6 +273,47 @@ fn tc_2815_007_a_document_that_a_reader_refuses_for_its_causes() {
     assert!(changed(&written, "record", json!("numbered-sink-event/v1")).is_err());
     assert!(changed(&pass, "faults", json!(["late"])).is_err());
     assert!(changed(&pass, "watched", json!({ "count": 0, "unclassified": 1 })).is_err());
+    // One window, one reading and one cause are three lines.
+    let lines = |count: u64| json!({ "count": count, "digest": written["lines"]["digest"] });
+    assert!(changed(&written, "lines", lines(2)).is_err());
+    assert!(changed(&written, "lines", lines(3)).is_ok());
     // The control.
-    assert!(changed(&written, "faults", json!(["late", "limit"])).is_ok());
+    // The second cause took a line of its own.
+    let mut both = written.clone();
+    both["lines"] = lines(4);
+    assert!(changed(&both, "faults", json!(["late", "limit"])).is_ok());
+}
+
+/// A session over these events that is asked to end at the minute `end`.
+fn session_until(sent: &[Sent], end: &str) -> Findings {
+    let mut plan = reading_plan(&READING_EXAMPLES[0]);
+    plan.asked = Some(period(("2026-03-02T08:00:00Z", end)));
+    run(plan, &stream(sent), &mut |_| Judgement::Holds).findings
+}
+
+#[trace("FR-292-AC-13")]
+#[test]
+fn tc_2815_013_the_faults_after_the_close_that_ends_a_period_are_of_the_session() {
+    let (start, end) = (moment("2026-03-02T08:00:00Z"), "2026-03-02T08:02:00Z");
+    let ended = [Sent::Reading(true), Sent::Close];
+    let followed_by = |rest: &[Sent]| session_until(&[&ended[..], rest].concat(), end);
+
+    let clean = followed_by(&[Sent::Reading(true), Sent::Close]);
+    assert_eq!(clean.outcome, SessionOutcome::Pass);
+    assert_eq!(clean.covered_until, moment(end));
+    assert_eq!((clean.windows, clean.followed.lines.count), (1, 2));
+
+    let faulty = followed_by(&[Sent::Fault("late"), Sent::Reading(true), Sent::Close]);
+    assert_eq!(faulty.outcome, SessionOutcome::Incomplete);
+    assert_eq!(faulty.reasons, [Reason::StreamCut].into());
+    assert_eq!(causes(&faulty), ["late"]);
+    assert_eq!(faulty.covered_until, start);
+    assert_eq!((faulty.windows, faulty.followed.lines.count), (1, 3));
+
+    let lost = followed_by(&[Sent::Lost, Sent::Reading(true), Sent::Close]);
+    assert_eq!(lost.outcome, SessionOutcome::Incomplete);
+    assert_eq!(lost.reasons, [Reason::SequenceGap].into());
+    let gaps: Vec<_> = lost.gaps.ranges.iter().map(|g| (g.first, g.last)).collect();
+    assert_eq!(gaps, [(3, 3)]);
+    assert_eq!(lost.covered_until, start);
 }

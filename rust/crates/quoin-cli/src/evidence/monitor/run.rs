@@ -8,7 +8,7 @@ use std::process::Command;
 use std::time::Duration;
 
 use ix_trace_rs::implements;
-use quoin_evidence::adapters::{MonitorCategory, is_canonical_semver, read_monitor_summary};
+use quoin_evidence::adapters::{MonitorCategory, is_canonical_semver, read_window_summary};
 use quoin_evidence::monitoring::{Judgement, Limit, Window};
 
 use super::process::{self, Bounds, Ended};
@@ -34,6 +34,7 @@ pub(super) enum Failure {
     Summary,
     Status,
     Category,
+    Refused,
 }
 
 impl std::fmt::Display for Failure {
@@ -45,12 +46,13 @@ impl std::fmt::Display for Failure {
             Self::Summary => "the monitor gave no single valid summary of the whole window",
             Self::Status => "the exit status of the monitor does not fit its summary",
             Self::Category => "the monitor refused or does not support the request",
+            Self::Refused => "the monitor refused a line of the window",
         })
     }
 }
 
 /// What one run says about its window of `lines` log lines.
-#[implements("FR-280-AC-14")]
+#[implements("FR-280-AC-14", "FR-292-AC-14")]
 fn verdict(ended: Ended, clause: &str, lines: usize) -> Result<Judgement, Failure> {
     let (status, output) = match ended {
         Ended::Exited { status, output } => (status.ok_or(Failure::Signal)?, output),
@@ -59,11 +61,11 @@ fn verdict(ended: Ended, clause: &str, lines: usize) -> Result<Judgement, Failur
         Ended::Cancelled => return Err(Failure::Stopped),
         Ended::NotStarted => return Err(Failure::NotStarted),
     };
-    let clauses = std::str::from_utf8(&output)
+    let summary = std::str::from_utf8(&output)
         .ok()
-        .and_then(|output| read_monitor_summary(output, lines).ok())
+        .and_then(|output| read_window_summary(output, lines).ok())
         .ok_or(Failure::Summary)?;
-    let [judged] = clauses.as_slice() else {
+    let [judged] = summary.clauses.as_slice() else {
         return Err(Failure::Summary);
     };
     if judged.name != clause {
@@ -71,6 +73,15 @@ fn verdict(ended: Ended, clause: &str, lines: usize) -> Result<Judgement, Failur
     }
     if judged.category.exit_status() != status {
         return Err(Failure::Status);
+    }
+    // The exit status does not show a refused line. A violation beside one stays.
+    if summary.has_refused {
+        return match judged.category {
+            MonitorCategory::Violation => Ok(Judgement::ViolatedBesideRefusal {
+                position: judged.position,
+            }),
+            _ => Err(Failure::Refused),
+        };
     }
     match judged.category {
         MonitorCategory::Success => Ok(Judgement::Holds),
@@ -127,10 +138,16 @@ impl<'a> Monitor<'a> {
         if !self.files.are_unchanged() {
             return Judgement::RuleChanged;
         }
-        verdict(ended, &self.files.rule.clause, window.log_lines()).unwrap_or_else(|failure| {
-            self.failed.get_or_insert((window.sequence(), failure));
-            Judgement::Failed
-        })
+        let judgement =
+            verdict(ended, &self.files.rule.clause, window.log_lines()).unwrap_or_else(|failure| {
+                self.failed.get_or_insert((window.sequence(), failure));
+                Judgement::Failed
+            });
+        if matches!(judgement, Judgement::ViolatedBesideRefusal { .. }) {
+            self.failed
+                .get_or_insert((window.sequence(), Failure::Refused));
+        }
+        judgement
     }
 }
 
@@ -257,7 +274,6 @@ mod tests {
         };
         let holds = |name| clause(name, "success");
         for broken in [
-            changed("refused", json!(1)),
             changed("records", json!(2)),
             changed("clauses", json!([])),
             changed("clauses", json!([holds("Other")])),
@@ -265,6 +281,12 @@ mod tests {
         ] {
             assert_eq!(judged(0, &broken), Err(Failure::Summary), "{broken}");
         }
+        let refused = changed("refused", json!(1));
+        assert_eq!(judged(0, &refused), Err(Failure::Refused));
+        let mut violation = summary("violation");
+        violation["refused"] = json!(1);
+        let beside = Ok(Judgement::ViolatedBesideRefusal { position: None });
+        assert_eq!(judged(10, &violation), beside);
         let twice = format!("{good}\n{good}\n");
         for output in [twice.as_str(), "", "a person\n"] {
             let read = verdict(exited(0, output), "Audited", 3);

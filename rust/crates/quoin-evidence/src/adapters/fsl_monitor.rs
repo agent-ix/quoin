@@ -199,6 +199,30 @@ pub fn read_monitor_summary(
     output: &str,
     lines: usize,
 ) -> Result<Vec<MonitorClause>, EvidenceError> {
+    let summary = read_window_summary(output, lines)?;
+    if summary.has_refused {
+        return Err(refuse("monitor summary refused is not 0"));
+    }
+    Ok(summary.clauses)
+}
+
+/// The final summary of one run over a window.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WindowSummary {
+    /// Its clauses.
+    pub clauses: Vec<MonitorClause>,
+    /// Whether the monitor refused a line of the log.
+    pub has_refused: bool,
+}
+
+/// As [`read_monitor_summary`], but a summary that states refused records is read,
+/// so that a violation found beside them is kept.
+///
+/// # Errors
+///
+/// Refuses what [`read_monitor_summary`] refuses, apart from a `refused` count.
+#[implements("FR-292-AC-14")]
+pub fn read_window_summary(output: &str, lines: usize) -> Result<WindowSummary, EvidenceError> {
     let summary = read_summary(output)?;
     let [clauses, records, refused] = members(
         "monitor summary",
@@ -206,8 +230,8 @@ pub fn read_monitor_summary(
         ["clauses", "records", "refused"],
         &["format", "ledger", "cancelled"],
     )?;
-    if !is_count(refused, 0) {
-        return Err(refuse("monitor summary refused is not 0"));
+    if !matches!(refused, JsonValue::Number(_)) {
+        return Err(refuse("monitor summary refused is not a number"));
     }
     if !is_count(records, lines) {
         return Err(refuse(format!(
@@ -229,7 +253,10 @@ pub fn read_monitor_summary(
         }
         read.push(clause);
     }
-    Ok(read)
+    Ok(WindowSummary {
+        clauses: read,
+        has_refused: !is_count(refused, 0),
+    })
 }
 
 /// Validate the FR-055 observation log before a caller invokes FSL.

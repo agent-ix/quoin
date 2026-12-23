@@ -18,8 +18,8 @@ dependencies = [
 
 [[package]]
 name = "agent-ix-flow-monitor"
-version = "0.2.0"
-source = "git+https://github.com/agent-ix/spec-objects-security?rev=7c63f0e7756890448d33210356bdb426e7ee10b7#7c63f0e7756890448d33210356bdb426e7ee10b7"
+version = "0.3.0"
+source = "git+https://github.com/agent-ix/spec-objects-security?rev=83f4b2d70d1e755d0aa24a02184b2aa674ab07b2#83f4b2d70d1e755d0aa24a02184b2aa674ab07b2"
 dependencies = [
  "ix-trace-rs",
  "serde",
@@ -29,8 +29,8 @@ dependencies = [
 
 [[package]]
 name = "agent-ix-monitoring-contracts"
-version = "0.3.0"
-source = "git+https://github.com/agent-ix/spec-objects-security?rev=7c63f0e7756890448d33210356bdb426e7ee10b7#7c63f0e7756890448d33210356bdb426e7ee10b7"
+version = "0.4.0"
+source = "git+https://github.com/agent-ix/spec-objects-security?rev=83f4b2d70d1e755d0aa24a02184b2aa674ab07b2#83f4b2d70d1e755d0aa24a02184b2aa674ab07b2"
 
 [[package]]
 name = "agent-ix-semantic-schema"

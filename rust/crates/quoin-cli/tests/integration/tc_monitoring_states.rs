@@ -1390,7 +1390,7 @@ mod readings_sessions {
                 &[Fault("killed")],
                 &[],
                 "incomplete",
-                &["no_window", "stream_cut"],
+                &["stream_cut", "no_window"],
                 [NONE, SUSPECT],
             ),
             (
@@ -1627,6 +1627,66 @@ mod readings_sessions {
         for text in shown {
             assert!(!text.contains("zz_marked_name"), "{text}");
             assert!(!text.contains("987654321"), "{text}");
+        }
+    }
+
+    const PERIOD: [(&str, &str); 4] = [
+        READINGS[0],
+        READINGS[1],
+        ("--from", "2026-03-02T08:00:00Z"),
+        ("--to", "2026-03-02T08:02:00Z"),
+    ];
+
+    #[trace("FR-292-AC-13")]
+    #[test]
+    fn tc_2815_013_a_session_with_a_period_takes_the_faults_after_its_end() {
+        let goes_on = "the file goes on";
+        for (rest, reasons) in [
+            (&[WARM, Close][..], &[][..]),
+            (&[Fault("late"), WARM, Close], &["stream_cut"]),
+            (&[Lost(&Fault("late")), WARM, Close], &["sequence_gap"]),
+        ] {
+            let stream = readings(1, &[&[WARM, Close], rest].concat());
+            let store = over_readings();
+            store.site.tell(&[HOLDS]);
+            let session = store.site.session(&stream, &PERIOD);
+            let outcome = if reasons.is_empty() {
+                "pass"
+            } else {
+                "incomplete"
+            };
+            session.assert_found(outcome, reasons);
+            assert!(session.stdout.contains(goes_on), "{}", session.stdout);
+        }
+        // Only faults follow: all of the file is of the session.
+        let store = over_readings();
+        store.site.tell(&[HOLDS]);
+        let stream = readings(1, &[WARM, Close, Fault("late")]);
+        let session = store.site.session(&stream, &PERIOD);
+        session.assert_found("incomplete", &["stream_cut"]);
+        assert!(!session.stdout.contains(goes_on), "{}", session.stdout);
+    }
+
+    #[trace("FR-292-AC-14")]
+    #[test]
+    fn tc_2815_014_a_refused_reading_fails_the_monitor_and_a_violation_stays() {
+        let refused = r#"sed 's/"refused":0/"refused":1/'"#;
+        for (verdict, outcome, reasons) in [
+            (
+                format!("say success 0 | {refused}"),
+                "incomplete",
+                &["monitor_failed"][..],
+            ),
+            (
+                format!("say violation 10 0 | {refused}; exit 10"),
+                "violation",
+                &["rule_violated", "monitor_failed"],
+            ),
+        ] {
+            let store = over_readings();
+            let stream = readings(1, &[WARM, Close]);
+            let session = record(&store, &stream, &[&verdict]);
+            session.assert_found(outcome, reasons);
         }
     }
 }

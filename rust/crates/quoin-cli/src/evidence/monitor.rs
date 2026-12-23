@@ -583,7 +583,12 @@ fn read_events(
             notes.refuse(refused);
         }
         if let Some(end) = step.end {
-            notes.goes_on = end == End::PeriodReached && !asked.is_live() && reader.goes_on();
+            notes.goes_on = !asked.is_live()
+                && match end {
+                    End::PeriodPassed => true,
+                    End::PeriodReached => reader.goes_on(),
+                    End::LineLimit => false,
+                };
             reader.stop();
             return;
         }
