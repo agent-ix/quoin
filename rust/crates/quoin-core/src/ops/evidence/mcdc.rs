@@ -321,7 +321,7 @@ fn add_single_conditions(
             return Err(refused(
                 op,
                 format!(
-                    "partial export: {path}:{line} holds a compound condition without MC/DC data; build it with -fcoverage-mcdc"
+                    "partial export: {path}:{line} holds a compound condition without MC/DC data, or a macro whose definition cannot be found; build it with -fcoverage-mcdc"
                 ),
             ));
         }

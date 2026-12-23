@@ -584,6 +584,20 @@ impl Lines {
     }
 }
 
+/// Whether the last `#define` of `name` above `before` has parameters; `None`
+/// when `source` holds no such line.
+fn is_function_like(source: &[u8], name: &[u8], before: usize) -> Option<bool> {
+    let above = source.get(..before)?;
+    above.split(|byte| *byte == b'\n').rev().find_map(|line| {
+        let directive = line.trim_ascii_start().strip_prefix(b"#")?;
+        let defined = directive.trim_ascii_start().strip_prefix(b"define")?;
+        let after = defined.trim_ascii_start().strip_prefix(name)?;
+        let next = after.first();
+        (!next.is_some_and(|byte| byte.is_ascii_alphanumeric() || *byte == b'_'))
+            .then_some(next == Some(&b'('))
+    })
+}
+
 /// A condition as it stands in one file: written there, or a macro use that
 /// writes conditions.
 #[derive(Clone, Copy)]
@@ -648,16 +662,29 @@ impl Written<'_> {
             if depth > self.expansions.len() {
                 break;
             }
-            let written = self.conditions(used.expanded, depth + 1, found);
+            let (written, body) = self.conditions(used.expanded, depth + 1, found);
             let Some(source) = self.sources.get(used.file.as_str()) else {
                 continue;
             };
             let lines = Lines::of(source);
             let span = lines.offset(used.start).zip(lines.offset(used.end));
-            if let Some((start, end)) = span.filter(|_| !written.is_empty()) {
+            if let Some(((start, name_end), first)) = span.zip(written.first()) {
+                // Parentheses after the name are arguments of a function-like
+                // macro only.
+                let defined = body
+                    .and_then(|body| self.sources.get(body))
+                    .zip(source.get(start..name_end))
+                    .and_then(|(body, name)| is_function_like(body, name, first.start));
+                if defined.is_none() && found.is_none() {
+                    *found = Some((used.file.clone(), used.start.0));
+                }
                 items.push(Item {
                     start,
-                    end: use_end(source, end),
+                    end: if defined == Some(true) {
+                        use_end(source, name_end)
+                    } else {
+                        name_end
+                    },
                     line: used.start.0,
                     is_plain: written.iter().any(|it| it.is_plain),
                 });
@@ -668,13 +695,14 @@ impl Written<'_> {
 
     /// The outermost conditions of the file `file_id`. `found` takes the file
     /// and line of each compound condition without MC/DC data, here or in a
-    /// macro used here.
+    /// macro used here, and
+    /// of a use without a definition. The name of the file comes with them.
     fn conditions(
         &self,
         file_id: u64,
         depth: usize,
         found: &mut Option<(String, u64)>,
-    ) -> Vec<Item> {
+    ) -> (Vec<Item>, Option<&str>) {
         let (mut items, file) = self.items(file_id, depth, found);
         // An outer condition before what it holds; one span once.
         items.sort_by_key(|it| (it.start, std::cmp::Reverse(it.end)));
@@ -684,7 +712,7 @@ impl Written<'_> {
             same
         });
         let Some((file, source)) = file.and_then(|file| self.sources.get_key_value(file)) else {
-            return items;
+            return (items, file);
         };
         // The conditions that hold the one at hand, and the last one inside each.
         let mut holders: Vec<Item> = Vec::new();
@@ -709,7 +737,7 @@ impl Written<'_> {
             holders.push(item);
             last.push(None);
         }
-        outermost
+        (outermost, Some(file))
     }
 
     /// Whether two neighbouring conditions are two decisions.
@@ -806,8 +834,20 @@ pub fn is_decision(branch: &Branch, source: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::separates;
+    use super::{is_function_like, separates};
     use ix_trace_rs::trace;
+
+    #[trace("FR-298-AC-2")]
+    #[test]
+    fn a_macro_takes_arguments_only_when_its_definition_has_parameters() {
+        let source = b"#define F(x) (x)\n#define O (a) &&\n #  define FF 1\nbody";
+        let before = source.len() - 4;
+        assert_eq!(is_function_like(source, b"F", before), Some(true));
+        assert_eq!(is_function_like(source, b"O", before), Some(false));
+        assert_eq!(is_function_like(source, b"FF", before), Some(false));
+        assert_eq!(is_function_like(source, b"MISSING", before), None);
+        assert_eq!(is_function_like(source, b"O", 4), None);
+    }
 
     #[trace("FR-298-AC-2", "FR-298-AC-9")]
     #[test]
