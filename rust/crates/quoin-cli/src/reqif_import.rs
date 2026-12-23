@@ -7,6 +7,8 @@
 //! bounded interchange batch before writing records and retains criterion
 //! identities in a small versioned repository state file.
 
+mod absence;
+
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use ix_cli_kit::exit::Outcome;
 use ix_trace_rs::implements;
@@ -228,6 +230,13 @@ struct StateEntry {
     relative_path: String,
     current: Option<StoredProjection>,
     pending: Option<StoredProjection>,
+    /// Absent in state written before sightings were recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    seen_in: Option<absence::SeenIn>,
+    /// A person deleted the record of this gone requirement. The entry keeps
+    /// its ids for the source identity.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    retired: bool,
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
@@ -294,6 +303,8 @@ impl RawAttributeValue {
 
 #[derive(Clone, Debug)]
 struct SourceItem {
+    /// The `SPEC-OBJECT` identifier, which specifications list.
+    transport_id: String,
     content: Projection,
     revision: Option<String>,
     revision_kind: Option<RevisionKind>,
@@ -320,31 +331,48 @@ struct ImportResult {
     imported: usize,
     updated: usize,
     unchanged: usize,
+    comparison: absence::Comparison,
     diagnostics: Vec<Diagnostic>,
 }
 
+/// The `--json` report.
+#[derive(Serialize)]
+struct JsonReport<'a> {
+    created: usize,
+    updated: usize,
+    unchanged: usize,
+    #[serde(flatten)]
+    comparison: &'a absence::Comparison,
+}
+
 impl ImportResult {
+    /// The shell prints `rendered`, so it carries the JSON report when asked.
+    #[implements("FR-254-AC-13")]
     fn response(self, json: bool) -> Response {
-        let rendered = format!(
-            "ReqIF import: {} created, {} updated, {} unchanged",
-            self.imported, self.updated, self.unchanged
-        );
+        let rendered = if json {
+            let report = serde_json::json!(JsonReport {
+                created: self.imported,
+                updated: self.updated,
+                unchanged: self.unchanged,
+                comparison: &self.comparison,
+            });
+            format!("{report:#}")
+        } else {
+            format!(
+                "ReqIF import: {} created, {} updated, {} unchanged{}",
+                self.imported,
+                self.updated,
+                self.unchanged,
+                self.comparison.text()
+            )
+        };
         let outcome = if self.diagnostics.is_empty() {
             Outcome::Ok
         } else {
             Outcome::Partial
         };
         Response {
-            payload: if json {
-                serde_json::json!({
-                    "created": self.imported,
-                    "updated": self.updated,
-                    "unchanged": self.unchanged,
-                    "rendered": rendered,
-                })
-            } else {
-                serde_json::json!({ "rendered": rendered })
-            },
+            payload: serde_json::json!({ "rendered": rendered }),
             diagnostics: self.diagnostics,
             outcome,
         }
@@ -402,8 +430,9 @@ fn effective_projection(entry: &StateEntry) -> Result<&StoredProjection, ImportF
         })
 }
 
-/// Refuse a dependency on an item neither the batch nor the state holds, and an
-/// unreadable source timestamp.
+/// Refuse a dependency on an item neither the batch nor the state holds, a
+/// retired one not counting, and an unreadable source timestamp.
+#[implements("FR-254-AC-2", "FR-254-AC-17")]
 fn check_references(items: &[SourceItem], state: &ImportState) -> Result<(), ImportFailure> {
     let present: BTreeSet<(String, String)> = items
         .iter()
@@ -417,18 +446,35 @@ fn check_references(items: &[SourceItem], state: &ImportState) -> Result<(), Imp
             state
                 .items
                 .iter()
+                .filter(|entry| !entry.retired)
                 .map(|entry| (entry.source_namespace.clone(), entry.item_id.clone())),
         )
         .collect();
     for item in items {
         for dependency in &item.content.dependencies {
             if !present.contains(&(item.content.source_namespace.clone(), dependency.clone())) {
+                let retired = state.items.iter().find(|entry| {
+                    entry.retired
+                        && entry.source_namespace == item.content.source_namespace
+                        && entry.item_id == *dependency
+                });
+                let detail = retired.map_or_else(
+                    || {
+                        format!(
+                            "{} depends on missing source item {dependency}",
+                            item.content.item_id
+                        )
+                    },
+                    |entry| {
+                        format!(
+                            "{} depends on source item {dependency}, which is retired because its record {} was deleted; restore the record, for example from version control, or remove the dependency at its source",
+                            item.content.item_id, entry.relative_path
+                        )
+                    },
+                );
                 return Err(ImportFailure::refused(
                     "reqif.dependency-unresolved",
-                    format!(
-                        "{} depends on missing source item {dependency}",
-                        item.content.item_id
-                    ),
+                    detail,
                 ));
             }
         }
@@ -592,6 +638,7 @@ fn stage_item(
         state
             .items
             .get(index)
+            .filter(|entry| !entry.retired)
             .and_then(|entry| entry.pending.as_ref().or(entry.current.as_ref()))
             .is_some_and(|current| {
                 current.digest == digest
@@ -618,8 +665,7 @@ fn stage_item(
         let entry = state.items.get_mut(index).ok_or_else(|| {
             ImportFailure::refused("reqif.state-invalid", "source state index is inconsistent")
         })?;
-        entry.pending = Some(stored);
-        result.updated += 1;
+        stage_existing(entry, stored, result);
     } else {
         state.items.push(StateEntry {
             source_namespace: item.content.source_namespace.clone(),
@@ -628,10 +674,25 @@ fn stage_item(
             relative_path,
             current: None,
             pending: Some(stored),
+            seen_in: None,
+            retired: false,
         });
         result.imported += 1;
     }
     Ok(())
+}
+
+/// Stage the new projection of a record the state already holds.
+#[implements("FR-254-AC-17")]
+fn stage_existing(entry: &mut StateEntry, stored: StoredProjection, result: &mut ImportResult) {
+    if std::mem::take(&mut entry.retired) {
+        // Its record was deleted, so it is written as a first one.
+        entry.current = None;
+        result.imported += 1;
+    } else {
+        result.updated += 1;
+    }
+    entry.pending = Some(stored);
 }
 
 #[implements(
@@ -640,7 +701,8 @@ fn stage_item(
     "FR-254-AC-4",
     "FR-254-AC-5",
     "FR-254-AC-8",
-    "FR-254-AC-10"
+    "FR-254-AC-10",
+    "FR-254-AC-16"
 )]
 fn import_reqif(
     input_path: &Path,
@@ -660,12 +722,19 @@ fn import_reqif(
             "ReqIF input contains no importable SPEC-OBJECT records",
         ));
     }
+    let outline = absence::read_outline(&input)?;
+    let file_name = input_path
+        .file_name()
+        .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
 
     let (scope, records_dir) = open_scope(scope_path)?;
     let state_path = scope.join(STATE_RELATIVE_PATH);
     let _scope_lock = lock_scope(&scope)
         .map_err(|error| ImportFailure::refused("reqif.scope-lock", error.to_string()))?;
     let mut state = read_state(&state_path)?;
+    let settled =
+        absence::settle_missing_records(&scope, &mut state, &items, &file_name, &outline)?;
+    let records_changed = settled.changed;
     preflight_state_projections(&scope, &state)?;
     ensure_existing_imports_have_state(&records_dir, &state)?;
     check_references(&items, &state)?;
@@ -681,7 +750,12 @@ fn import_reqif(
             .cmp(&(&right.content.source_namespace, &right.content.item_id))
     });
 
-    for item in new_items {
+    result.comparison = absence::compare(&state, &new_items, &file_name, &outline, settled);
+    if let Some(diagnostic) = incomplete_file(&outline.missing_objects(&new_items)) {
+        result.diagnostics.push(diagnostic);
+    }
+
+    for item in &new_items {
         let identity = identity_key(&item.content.source_namespace, &item.content.item_id);
         if !seen.insert(identity) {
             return Err(ImportFailure::refused(
@@ -692,15 +766,32 @@ fn import_reqif(
                 ),
             ));
         }
-        stage_item(&mut state, &item, &mut next_local_number, &mut result)?;
+        stage_item(&mut state, item, &mut next_local_number, &mut result)?;
     }
 
-    if state.items.iter().any(|entry| entry.pending.is_some()) {
+    let sighted = absence::record_sightings(&mut state, &new_items, &file_name, &outline);
+    let journalled = state.items.iter().any(|entry| entry.pending.is_some());
+    if records_changed || sighted || journalled {
         before_journal_write(&scope);
         write_state(&scope, &state_path, &state)?;
         reconcile_pending(&scope, &state_path, &mut state)?;
     }
     Ok(result)
+}
+
+/// The diagnostic for a file whose specifications list objects it does not
+/// hold.
+#[implements("FR-254-AC-16")]
+fn incomplete_file(missing: &[&str]) -> Option<Diagnostic> {
+    let first = missing.first()?;
+    Some(Diagnostic {
+        code: "reqif.file-incomplete".to_owned(),
+        message: format!(
+            "the specifications list {} object(s) that the file does not hold, the first is \"{first}\"; no requirement is claimed as gone",
+            missing.len()
+        ),
+        context: BTreeMap::new(),
+    })
 }
 
 #[cfg(not(windows))]
@@ -1483,6 +1574,7 @@ fn parse_source_items(
             }
         }
         result.push(SourceItem {
+            transport_id: object.reqif_id,
             content,
             revision,
             revision_kind,
@@ -2019,7 +2111,7 @@ fn reconcile_pending(
                 return Err(ImportFailure::refused(
                     "reqif.recovery-deleted",
                     format!(
-                        "{} disappeared after its import was journaled",
+                        "{} disappeared after its import was journaled; restore the record, for example from version control, and import again",
                         entry.local_id
                     ),
                 ));
@@ -2040,7 +2132,7 @@ fn reconcile_pending(
 
 #[implements("FR-254-AC-5")]
 fn preflight_state_projections(scope: &Path, state: &ImportState) -> Result<(), ImportFailure> {
-    for entry in &state.items {
+    for entry in state.items.iter().filter(|entry| !entry.retired) {
         let path = scope.join(&entry.relative_path);
         match fs::read_to_string(&path) {
             Ok(text)
@@ -2052,8 +2144,8 @@ fn preflight_state_projections(scope: &Path, state: &ImportState) -> Result<(), 
                         .pending
                         .as_ref()
                         .is_some_and(|projection| record_matches(&text, entry, projection)) => {}
-            Err(error)
-                if error.kind() == std::io::ErrorKind::NotFound && entry.current.is_none() => {}
+            // A missing record was settled or refused before this check.
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Ok(_) => {
                 return Err(ImportFailure::refused(
                     "reqif.local-edit",
@@ -2127,20 +2219,6 @@ fn ensure_existing_imports_have_state(
                     ),
                 ));
             }
-        }
-    }
-    for entry in &state.items {
-        let awaits_first_write = entry.current.is_none() && entry.pending.is_some();
-        let record = records_dir.join(
-            Path::new(&entry.relative_path)
-                .file_name()
-                .unwrap_or_default(),
-        );
-        if !awaits_first_write && !record.is_file() {
-            return Err(ImportFailure::refused(
-                "reqif.record-missing",
-                format!("{} is missing", entry.relative_path),
-            ));
         }
     }
     Ok(())
@@ -3291,6 +3369,8 @@ mod tests {
             relative_path: "spec/functional/FR-001-a-requirement.md".to_owned(),
             current: None,
             pending: None,
+            seen_in: None,
+            retired: false,
         };
         let content = Projection {
             source_namespace: entry.source_namespace.clone(),
@@ -3557,6 +3637,8 @@ mod tests {
             relative_path,
             current: None,
             pending: None,
+            seen_in: None,
+            retired: false,
         };
         let pending = StoredProjection {
             revision: "2".to_owned(),
@@ -3613,6 +3695,8 @@ mod tests {
             relative_path,
             current: None,
             pending: None,
+            seen_in: None,
+            retired: false,
         };
         let make_projection = |revision: &str, description: &str| StoredProjection {
             revision: revision.to_owned(),

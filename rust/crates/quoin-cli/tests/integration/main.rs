@@ -100,6 +100,7 @@ mod tc_nfr044_selftest_offline;
 mod tc_observe_command;
 mod tc_plat1806_record_exit;
 mod tc_plat2435_reqif_matrix;
+mod tc_plat2851_reqif_gone;
 mod tc_plat_1789_signed_approval_chain;
 mod tc_plat_1791_gc_cli;
 mod tc_release_artifact;

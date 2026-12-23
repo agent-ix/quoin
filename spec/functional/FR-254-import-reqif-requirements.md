@@ -28,7 +28,7 @@ provenance digest.
 
 ## Inputs
 
-- `quoin import reqif --input <FILE> --scope <DIR> --module <DIR> --mapping <FILE> [--accept-unversioned-change]`.
+- `quoin import reqif --input <FILE> --scope <DIR> --module <DIR> --mapping <FILE> [--accept-unversioned-change] [--json]`.
 - `<FILE>` is a regular local ReqIF 1.2 XML file. `<DIR>` is a repository
   checkout whose functional requirements are below `spec/functional/`.
 - `<module>` is the installed ISO artifact module. `<mapping>` is a bounded,
@@ -151,6 +151,63 @@ provenance digest.
   and report imported, unchanged, and refused items. The importer SHALL NOT
   claim an external workflow, credential, or repository-admission gate.
 
+## Gone requirements
+
+A requirement is gone when an earlier import of the same source holds its
+record and a later file of that source no longer holds its source identity.
+
+- On every successful import the importer SHALL remember, for each imported
+  requirement, the input file name and the `IDENTIFIER` of each
+  `SPECIFICATION` whose `SPEC-HIERARCHY` lists its object.
+- The importer SHALL compare only records whose source namespace occurs in
+  the file. A record of another namespace SHALL NOT be counted or reported as
+  gone. When the file covers where it was last seen, by having the same file
+  name and every specification that listed it, the importer SHALL name it as
+  not compared. A record of another namespace that the file does not cover
+  SHALL NOT be named.
+- The importer SHALL report an absent requirement as gone only when the file
+  covers where it was last seen: it holds every specification that listed the
+  requirement, or, when none listed it, it has the same file name. A
+  requirement that moved between specifications and is still in the file is
+  not gone.
+- The file is incomplete when a `SPEC-HIERARCHY` lists an object that
+  `SPEC-OBJECTS` does not hold. The importer SHALL NOT report any requirement
+  as gone from an incomplete file and SHALL emit a `reqif.file-incomplete`
+  diagnostic.
+- The importer SHALL name every absent requirement that it could not compare,
+  with the reason: the file is incomplete, the file lacks a specification that
+  listed it, the file is a different one, no earlier import recorded where
+  it was seen, or the file holds no requirement of its source.
+- The report SHALL give the number of gone requirements and, for each, the
+  local id, record path, source namespace and source item id. When none is
+  gone it SHALL say so. When there is no earlier requirement of the source it
+  SHALL say that there is nothing to compare.
+- The importer SHALL NOT change or remove the record of a gone requirement or
+  of one it could not compare. A requirement that returns in a later file is
+  matched to its record again.
+- A person decides to drop a requirement by deleting its record. When a record
+  is missing, its requirement is not in the file, the file is complete and it
+  covers where the requirement was last seen (or no import recorded where), the
+  importer SHALL retire the requirement and name it once in the report, under
+  `retired` in `--json`. A retired requirement SHALL NOT be compared again. Its
+  local id, record path and criterion ids SHALL stay reserved for its source
+  identity, and SHALL be used again when it returns or its record is restored.
+- A retired requirement SHALL NOT resolve a dependency. The importer SHALL
+  refuse with `reqif.dependency-unresolved` before any write, and say to
+  restore the record or to remove the dependency at the source. A gone
+  requirement that still has its record resolves a dependency.
+- When a record is missing and its requirement is in the file, or the file is
+  incomplete, the importer SHALL refuse with `reqif.record-missing` before any
+  write and say how to proceed: restore the record, or import a complete file
+  that lacks the requirement.
+- A missing record of another source, or of a requirement that the file does
+  not cover, SHALL NOT refuse the import and SHALL NOT retire the requirement.
+- `--json` SHALL print the report as one JSON object with `created`,
+  `updated`, `unchanged`, `compared`, `goneCount`, `gone` and `notCompared`.
+- A gone requirement is a result of a complete comparison and SHALL NOT change
+  the exit status. An incomplete file gives the partial status, as other
+  diagnostics do, because the comparison is then incomplete.
+
 ## Dependencies
 
 - **Upstream**: [FR-010](ix://agent-ix/spec-artifacts-iso/FR-010) source-owned metadata and [FR-007](ix://agent-ix/spec-artifacts-iso/FR-007) typed Markdown mappings in the compatible ISO module.
@@ -172,3 +229,9 @@ provenance digest.
 | FR-254-AC-10 | A held scope lock excludes a second ReqIF import for the same scope while allowing a lock for a different scope. The same scope can be locked again after the first import releases its lock. | Test |
 | FR-254-AC-11 | A value with `&lt;`, `&gt;`, `&amp;`, `&quot;`, a decimal and a hexadecimal character reference, or a CDATA section gives the same result as a nested element and as an attribute: `a & b`, `a < 10` and `a >= 5` are written exactly, and a text in which `<` or `>` would be Markdown or HTML structure is refused before writes. White space around a definition reference is no part of the id. An undeclared entity, an element inside the value, a second `THE-VALUE` element and a value without a definition are refused. A `ReqIF.ForeignDeleted` value of `true` written with a character reference or CDATA is a deletion marker. | Test |
 | FR-254-AC-12 | A refusal because `mappings.yaml` of the installed module cannot be opened or does not parse states the path of that file. | Test |
+| FR-254-AC-13 | Importing a file, removing one requirement and importing it again reports one gone requirement with its local id, path, namespace and item id, in the text and in the `--json` report, exits as the same import with nothing removed does, and leaves every record of an absent requirement byte for byte unchanged. | Test |
+| FR-254-AC-14 | A re-import with nothing removed says that no requirement is gone, and a first import says that there is nothing to compare. A requirement moved to another specification of the file is not gone, and one that returns after being gone is reported as unchanged. | Test |
+| FR-254-AC-15 | Importing a file of other specifications, or without specifications under another file name, reports no requirement as gone and names the ones it could not compare. Records of another source namespace are not counted or reported as gone. When the file has the name and the specifications they were last seen in, they are named as not compared, also when every requirement of their source has left the file; otherwise they are not named. | Test |
+| FR-254-AC-16 | A file whose specification lists an object that it does not hold reports no requirement as gone, names each absent one as not compared, emits `reqif.file-incomplete` and returns the partial status. | Test |
+| FR-254-AC-17 | After the record of a gone requirement is deleted, the next import of a complete file succeeds and names it once as retired, in the text and the `--json` report, and the import after that does not mention it. A new requirement does not take its id, and when it returns it has the same id, path and criterion ids. An import of other specifications succeeds and retires nothing. A file with a dependency on a retired requirement is refused with `reqif.dependency-unresolved` and a message saying how to proceed, and changes neither the records nor the import state. | Test |
+| FR-254-AC-18 | With a record missing, an import of a file that holds its requirement, or of an incomplete file, is refused with `reqif.record-missing` and a message saying how to proceed, and changes neither the records nor the import state. | Test |
