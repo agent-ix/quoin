@@ -15,6 +15,7 @@ use ix_trace_rs::implements;
 use crate::error::{ModulesError, RollbackOutcome};
 
 mod lock;
+mod named_files;
 mod npm;
 mod support;
 
@@ -30,6 +31,7 @@ use crate::source::Source;
 
 /// Marker published only after a module root has been copied into its target.
 pub(crate) const MATERIALIZED_MARKER: &str = ".quoin-materialize-complete";
+pub use lock::is_install_leftover;
 use lock::{LOCK_WAIT, StoreLock};
 #[cfg(test)]
 use support::civil_from_days;
@@ -201,9 +203,31 @@ impl<'a> ModuleInstaller<'a> {
         };
 
         let staged = StagedModule::copy(&content_root, &name, &self.paths.target_root)?;
+        let not_loaded = |detail: &str| ModulesError::PackLoadFailed {
+            path: content_root.clone(),
+            detail: staged.in_source_terms(detail),
+            rollback: rollback.clone(),
+        };
         let unloaded = match locate_manifest(&staged.root()) {
-            Ok(manifest) => {
-                self.refuse_unplaceable_pack(source, origin, &name, &content_root, &manifest)?
+            Ok(copied) => {
+                let load_error =
+                    self.refuse_unplaceable_pack(source, origin, &name, &content_root, &copied)?;
+                match staged.missing_files(&copied) {
+                    Ok(missing) if missing.is_empty() => load_error,
+                    Ok(missing) => {
+                        let report = render_missing(&missing);
+                        // The gate would only say that the file is absent, and
+                        // its place in the source holds a link.
+                        if missing.iter().any(|file| staged.is_link(file)) {
+                            return Err(not_loaded(&report));
+                        }
+                        Some(load_error.unwrap_or(report))
+                    }
+                    Err(error) => Some(load_error.unwrap_or_else(|| error.to_string())),
+                }
+            }
+            Err(_) if staged.is_link(&manifest) => {
+                return Err(not_loaded(&render_missing(&[manifest])));
             }
             Err(error) => Some(error.to_string()),
         };
@@ -221,15 +245,12 @@ impl<'a> ModuleInstaller<'a> {
             });
         }
 
-        // A copy that did not load for the pack check is judged by the gate
-        // first, which owns the reasons a module is unusable, and is failed
-        // here when the gate let it through. It is never taken for a non-pack.
+        // A copy that lacks a file or did not load for the pack check is judged
+        // by the gate first, which owns the reasons a module is unusable, and is
+        // failed here when the gate let it through. It is never taken for a
+        // non-pack.
         if let Some(load_error) = unloaded {
-            return Err(ModulesError::PackLoadFailed {
-                path: content_root,
-                detail: staged.in_source_terms(&load_error),
-                rollback,
-            });
+            return Err(not_loaded(&load_error));
         }
 
         let record = InstalledModule {
@@ -327,6 +348,15 @@ impl<'a> ModuleInstaller<'a> {
             }
         }
     }
+}
+
+/// One line for each file of a module that an install needs and does not have.
+fn render_missing(files: &[PathBuf]) -> String {
+    files
+        .iter()
+        .map(|file| format!("the module needs the regular file {}", file.display()))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 #[cfg(test)]

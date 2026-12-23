@@ -67,7 +67,8 @@ pub enum ModulesErrorCode {
     PackInsideWorkTree,
     /// A pack arrived from a hosted source or in the default module set.
     PackSourceRefused,
-    /// The clause sets of a module being installed did not load.
+    /// The clause sets of a module being installed did not load, or it lacks a
+    /// file that its manifest names.
     PackLoadFailed,
     /// A public npm registry or tarball request exceeded its deadline.
     NpmTimeout,
@@ -472,7 +473,8 @@ pub enum ModulesError {
         sets: String,
     },
 
-    /// The clause sets of a module being installed did not load.
+    /// The clause sets of a module being installed did not load, or it lacks a
+    /// file that its manifest names.
     #[error("{code}: cannot install {path}: the module did not load: {detail} ({rollback})", code = ModulesErrorCode::PackLoadFailed, path = path.display())]
     PackLoadFailed {
         /// The module directory.

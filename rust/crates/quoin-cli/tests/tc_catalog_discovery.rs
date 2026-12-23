@@ -239,11 +239,21 @@ fn tc_2546_050_no_reader_finds_a_module_that_an_install_left_behind() {
         assert!(report.contains("installed"), "{report}");
     }
 
-    let folder = modules.join(".quoin-install/install-1");
-    for state in ["new", "previous", "refused"] {
-        let left = folder.join(state).join("probe");
+    let current = modules.join(".quoin-install/install-1");
+    // Earlier releases put the module directly into the state folder, one level
+    // below the modules directory, and before `probe` in name order.
+    let earlier = modules.join("module-install-AbC123");
+    for (folder, state, module) in [
+        (&current, "new", "probe"),
+        (&current, "previous", "probe"),
+        (&current, "refused", "probe"),
+        (&earlier, "new", ""),
+        (&earlier, "previous", ""),
+        (&earlier, "refused", ""),
+    ] {
+        let left = folder.join(state).join(module);
         write_probe(&left, "leftover");
-        assert_eq!(read(), installed, "{state}");
+        assert_eq!(read(), installed, "{}", left.display());
 
         let listed = run(&["module", "list"]);
         assert!(listed.status.success(), "{}", text(&listed.stderr));
@@ -255,7 +265,7 @@ fn tc_2546_050_no_reader_finds_a_module_that_an_install_left_behind() {
             assert!(warning.contains(part), "no {part}: {warning}");
         }
         assert!(left.join("manifest.yaml").is_file(), "nothing removes it");
-        fs::remove_dir_all(&folder).expect("the folder is deleted by hand");
+        fs::remove_dir_all(folder).expect("the folder is deleted by hand");
         assert!(!text(&run(&["module", "list"]).stderr).contains("QM034"));
     }
 

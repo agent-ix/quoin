@@ -400,6 +400,89 @@ fn tc_2546_102_a_clause_set_file_that_is_a_symbolic_link_is_refused() {
     refuse("the installed copy was left untouched");
 }
 
+/// The rule for a linked file is the same for every key of the manifest, and a
+/// link that the manifest does not name is no reason to refuse.
+#[cfg(unix)]
+#[trace("FR-019-AC-10")]
+#[test]
+fn tc_2546_104_no_file_that_the_manifest_names_may_be_a_symbolic_link() {
+    let scratch = scratch();
+    let home = scratch.path().join("ix-home");
+    let store = home.join("filament");
+    let module = scratch.path().join("src/widget-types");
+    let elsewhere = scratch.path().join("elsewhere");
+    let schema = r#"{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object"}"#;
+    let manifest = "name: widget-types\n\
+                    version: 0.1.0\n\
+                    artifact_types:\n\
+                    \x20 - name: widget\n\
+                    \x20   frontmatter_schema_ref: schemas/widget.json\n\
+                    \x20   examples: [examples/widget.md]\n";
+    let files = [
+        ("manifest.yaml", manifest),
+        ("schemas/widget.json", schema),
+        ("examples/widget.md", "# Widget\n"),
+    ];
+    for root in [&module, &elsewhere] {
+        for (file, content) in files {
+            let path = root.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, content).unwrap();
+        }
+    }
+    let link = |file: &str| {
+        std::os::unix::fs::symlink(elsewhere.join(file), module.join(file)).unwrap();
+    };
+    let install = || {
+        let arguments = ["module", "install", &source_arg(&module)];
+        quoin(&home, scratch.path(), &arguments, &[])
+    };
+    let refuse_links = |state: &str| {
+        for (file, content) in files {
+            let path = module.join(file);
+            std::fs::remove_file(&path).unwrap();
+            link(file);
+            let before = snapshot(&store);
+            let refused = install();
+            let output = text(&refused);
+            assert!(!refused.status.success(), "{file}: {output}");
+            let named = module.canonicalize().unwrap().join(file);
+            for part in [
+                "QM026_PACK_LOAD_FAILED",
+                &format!("{} is a symbolic link", named.display()),
+                state,
+            ] {
+                assert!(output.contains(part), "{file}: no {part}: {output}");
+            }
+            assert!(!output.contains(".quoin-install"), "{file}: {output}");
+            assert_eq!(snapshot(&store), before, "{file}");
+            std::fs::remove_file(&path).unwrap();
+            std::fs::write(&path, content).unwrap();
+        }
+        // The whole folder of a named file is a link.
+        let folder = module.join("schemas");
+        std::fs::remove_dir_all(&folder).unwrap();
+        link("schemas");
+        let refused = install();
+        assert!(!refused.status.success(), "{}", text(&refused));
+        assert!(
+            text(&refused).contains("schemas is a symbolic link"),
+            "{}",
+            text(&refused)
+        );
+        std::fs::remove_file(&folder).unwrap();
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("widget.json"), schema).unwrap();
+    };
+    refuse_links("nothing was installed");
+
+    std::os::unix::fs::symlink(&elsewhere, module.join("unnamed")).unwrap();
+    let installed = install();
+    assert!(installed.status.success(), "{}", text(&installed));
+    assert!(!store.join("modules/widget-types/unnamed").exists());
+    refuse_links("the installed copy was left untouched");
+}
+
 #[trace("FR-019-AC-8")]
 #[test]
 fn tc_2546_103_the_clause_set_reader_ignores_what_an_install_left_behind() {

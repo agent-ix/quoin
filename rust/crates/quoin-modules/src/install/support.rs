@@ -12,7 +12,7 @@ use tempfile::{Builder, TempDir};
 
 use crate::error::ModulesError;
 use crate::ids::ModuleName;
-use crate::install::MATERIALIZED_MARKER;
+use crate::install::{MATERIALIZED_MARKER, named_files};
 use crate::pack::RestrictedSet;
 use crate::source::Source;
 
@@ -48,6 +48,9 @@ pub(super) fn join_checked(base: &Path, sub: &str) -> Result<PathBuf, ModulesErr
 /// of installed modules opens `<modules>/X` and `<modules>/X/Y` only, so none
 /// finds a manifest here.
 pub(super) const STAGING_DIR: &str = ".quoin-install";
+
+/// The states of a module in the folder of one install.
+pub(super) const STATES: [&str; 3] = ["new", "previous", "refused"];
 
 /// The directories that an install created on the way to the modules directory.
 ///
@@ -117,7 +120,7 @@ impl StagedModule {
                 source: content_root.to_path_buf(),
                 links: Vec::new(),
             };
-            for state in ["new", "previous", "refused"] {
+            for state in STATES {
                 fs::create_dir(staged.staging.path().join(state))?;
             }
             let root = staged.root();
@@ -138,6 +141,26 @@ impl StagedModule {
     /// The root of the copy.
     pub(super) fn root(&self) -> PathBuf {
         self.place("new")
+    }
+
+    /// The files that the copied `manifest` names and that the copy lacks.
+    pub(super) fn missing_files(&self, manifest: &Path) -> Result<Vec<PathBuf>, ModulesError> {
+        let links: Vec<PathBuf> = self
+            .links
+            .iter()
+            .filter_map(|link| link.strip_prefix(&self.source).ok())
+            .map(|link| self.root().join(link))
+            .collect();
+        named_files::missing(manifest, &links)
+    }
+
+    /// Whether `file`, in the copy or in the source, is a symbolic link in the
+    /// source or is below one.
+    pub(super) fn is_link(&self, file: &Path) -> bool {
+        let file = file
+            .strip_prefix(self.root())
+            .map_or_else(|_| file.to_path_buf(), |file| self.source.join(file));
+        self.links.iter().any(|link| file.starts_with(link))
     }
 
     /// `text` about the copy, told about the source.

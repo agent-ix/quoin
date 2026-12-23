@@ -40,6 +40,8 @@ pub(crate) struct FakeHost {
     pub(crate) modules: Vec<InstalledModule>,
     /// What `install_leftovers` answers.
     pub(crate) leftovers: Vec<std::path::PathBuf>,
+    /// Whether `install_leftovers` fails instead.
+    pub(crate) leftovers_unreadable: bool,
     pub(crate) fail_with: Option<ModulesErrorCode>,
     /// An installed module whose manifest no longer satisfies the contract.
     ///
@@ -94,6 +96,12 @@ impl ModuleHost for FakeHost {
         &self,
         _home: Option<&Path>,
     ) -> Result<Vec<std::path::PathBuf>, ModulesError> {
+        if self.leftovers_unreadable {
+            return Err(ModulesError::MaterializeFailed {
+                target: "/h/filament/modules".into(),
+                source: std::io::Error::other("permission denied"),
+            });
+        }
         Ok(self.leftovers.clone())
     }
 

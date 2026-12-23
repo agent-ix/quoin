@@ -30,7 +30,7 @@ never reused.** `tc_381_202` asserts the catalogue round-trips.
 | `QM023_INSTALLED_MODULE_INVALID`      | `InstalledModuleInvalid`                  | A read-only inspection found an installed module's manifest, semantic block or import lock invalid. Distinct from `QM020`: nothing is rejected and there is no `RollbackOutcome`. |
 | `QM024_PACK_INSIDE_WORK_TREE`         | `PackInsideWorkTree`                      | A pack's canonical source directory has a `.git` entry at or above it. |
 | `QM025_PACK_SOURCE_REFUSED`           | `PackSourceRefused`                       | A pack arrived from a github, git, git-subdir or package source, or as an entry of the default module set. |
-| `QM026_PACK_LOAD_FAILED`              | `PackLoadFailed`                          | The clause sets of a module being installed did not load; the module is not treated as a non-pack. |
+| `QM026_PACK_LOAD_FAILED`              | `PackLoadFailed`                          | The clause sets of a module being installed did not load, or the module lacks a file that its manifest names, for example because that file is a symbolic link. The module is not treated as a non-pack. |
 | `QM027_NPM_TIMEOUT`                   | `NpmTimeout`                              | A public npm metadata or tarball request exceeds its 300-second deadline. |
 | `QM028_NPM_TRANSPORT`                 | `NpmTransport`                            | A public npm metadata or tarball request fails or returns a non-success response. |
 | `QM029_NPM_METADATA`                  | `NpmMetadata`                             | Registry metadata omits the requested release or its tarball URL. |

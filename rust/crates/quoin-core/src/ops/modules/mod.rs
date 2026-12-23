@@ -101,12 +101,17 @@ pub fn list(
         })
         .collect();
     let mut response = ok(&ListPayload { modules })?;
-    response.diagnostics = host
-        .install_leftovers(request.home.as_deref().map(Path::new))
-        .map_err(|e| map_error(&e, "modules.list"))?
-        .iter()
-        .map(|folder| leftover_warning(folder))
-        .collect();
+    response.diagnostics = match host.install_leftovers(request.home.as_deref().map(Path::new)) {
+        Ok(folders) => folders
+            .iter()
+            .map(|folder| leftover_warning(folder))
+            .collect(),
+        Err(error) => vec![Diagnostic {
+            code: error.code().as_str().to_owned(),
+            message: format!("folders left by an install that did not end are not listed: {error}"),
+            context: BTreeMap::new(),
+        }],
+    };
     Ok(response)
 }
 
@@ -119,8 +124,8 @@ fn leftover_warning(folder: &Path) -> Diagnostic {
         message: format!(
             "an install that did not end left {folder}; no command reads or removes it, and its \
              folder `previous` can hold the version that was installed before; check that each \
-             module you need is listed without a loadError, or install it again, and then delete \
-             {folder}"
+             module you need is listed without a loadError, or install it again; check that no \
+             other install is running, and then delete {folder}"
         ),
         context: BTreeMap::from([("folder".to_owned(), folder)]),
     }

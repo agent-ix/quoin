@@ -59,6 +59,28 @@ fn tc_2546_030_list_names_a_leftover_folder_and_how_to_remove_it() {
     );
 }
 
+/// Folders that cannot be searched for leftovers cost a warning and no row.
+#[trace("FR-019-AC-8")]
+#[test]
+fn tc_2546_031_list_survives_leftovers_that_cannot_be_read() {
+    let host = FakeHost {
+        leftovers_unreadable: true,
+        ..FakeHost::with_module("alpha")
+    };
+    let capabilities = Capabilities::with_modules(&host);
+    let response = list(&serde_json::json!({}), &capabilities).unwrap();
+    assert_eq!(response.outcome.code(), 0);
+    assert_eq!(response.payload["modules"][0]["name"], "alpha");
+    assert_eq!(response.diagnostics.len(), 1);
+    let warning = &response.diagnostics[0];
+    assert_eq!(warning.code, ModulesErrorCode::MaterializeFailed.as_str());
+    assert!(
+        warning.message.contains("permission denied"),
+        "{}",
+        warning.message
+    );
+}
+
 /// A pack row is `true`, any other row `false`, and a module that does not
 /// load is `null` with its load error while every other row is still listed.
 #[trace("FR-137-AC-11")]

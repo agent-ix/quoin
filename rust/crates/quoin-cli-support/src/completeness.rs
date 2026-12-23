@@ -276,7 +276,7 @@ fn default_roots() -> Vec<String> {
 }
 
 /// The module directories installed under `home`, in name order.
-#[implements("FR-007-AC-4")]
+#[implements("FR-007-AC-4", "FR-019-AC-8")]
 fn installed_roots(home: &Path) -> Vec<String> {
     let Ok(entries) = std::fs::read_dir(home.join("filament/modules")) else {
         return Vec::new();
@@ -284,6 +284,7 @@ fn installed_roots(home: &Path) -> Vec<String> {
     let mut paths = entries
         .flatten()
         .map(|entry| entry.path())
+        .filter(|path| !quoin_modules::is_install_leftover(path))
         .collect::<Vec<_>>();
     paths.sort_unstable();
     paths
@@ -423,11 +424,14 @@ mod tests {
         }
     }
 
-    #[trace("FR-007-AC-4")]
+    #[trace("FR-007-AC-4", "FR-019-AC-8")]
     #[test]
     fn completeness_lists_installed_modules_in_name_order() {
         let home = tempdir().expect("scratch home");
-        let expected = modules_under(&home.path().join("filament/modules"))
+        let installed = home.path().join("filament/modules");
+        std::fs::create_dir_all(installed.join("module-install-AbC123/previous"))
+            .expect("folder of an install that did not end");
+        let expected = modules_under(&installed)
             .iter()
             .map(|module| module.display().to_string())
             .collect::<Vec<_>>();

@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use ix_trace_rs::implements;
 
-use super::support::STAGING_DIR;
+use super::support::{STAGING_DIR, STATES};
 use crate::error::ModulesError;
 use crate::paths::InstallPaths;
 
@@ -63,12 +63,60 @@ impl StoreLock {
     }
 }
 
+/// Whether `folder` of the modules directory is the staging folder of an
+/// install that did not end, in the layout of releases before v0.54.0:
+/// `module-install-<random>/<state>`, with the module directly in the state.
+///
+/// A reader of installed modules looks for a manifest one level below such a
+/// folder, so it has to ask this first. A module can have a name with the same
+/// start; it holds its own manifest and not only these states.
+#[must_use]
+#[implements("FR-019-AC-8")]
+pub fn is_install_leftover(folder: &Path) -> bool {
+    folder
+        .file_name()
+        .is_some_and(|name| name.to_string_lossy().starts_with("module-install-"))
+        && fs::read_dir(folder).is_ok_and(|mut entries| {
+            entries.all(|entry| {
+                entry.is_ok_and(|entry| {
+                    STATES
+                        .iter()
+                        .any(|state| entry.file_name().to_str() == Some(*state))
+                })
+            })
+        })
+}
+
+fn folder_entries(folder: &Path) -> Result<Vec<PathBuf>, ModulesError> {
+    fs::read_dir(folder)
+        .and_then(|entries| {
+            entries
+                .map(|entry| entry.map(|entry| entry.path()))
+                .collect()
+        })
+        .map_err(|source| ModulesError::MaterializeFailed {
+            target: folder.to_path_buf(),
+            source,
+        })
+}
+
 /// The staging folders of installs that did not end, in name order.
 ///
-/// Empty while another process holds the lock: the folder it uses is not a
-/// leftover, and nothing tells the two apart.
+/// The folders in [`STAGING_DIR`] are left out while another process holds the
+/// lock: the one it uses is not a leftover, and nothing tells the two apart.
 #[implements("FR-019-AC-8")]
 pub(super) fn leftovers(paths: &InstallPaths) -> Result<Vec<PathBuf>, ModulesError> {
+    if !paths.target_root.is_dir() {
+        return Ok(Vec::new());
+    }
+    let mut found = folder_entries(&paths.target_root)?;
+    found.retain(|folder| is_install_leftover(folder));
+    found.extend(unlocked_staging(paths)?);
+    found.sort_unstable();
+    Ok(found)
+}
+
+fn unlocked_staging(paths: &InstallPaths) -> Result<Vec<PathBuf>, ModulesError> {
     let staging = paths.target_root.join(STAGING_DIR);
     if !staging.is_dir() {
         return Ok(Vec::new());
@@ -81,19 +129,9 @@ pub(super) fn leftovers(paths: &InstallPaths) -> Result<Vec<PathBuf>, ModulesErr
     {
         return Ok(Vec::new());
     }
-    let mut found = fs::read_dir(&staging)
-        .and_then(|entries| {
-            entries
-                .map(|entry| entry.map(|entry| entry.path()))
-                .collect::<std::io::Result<Vec<_>>>()
-        })
-        .map_err(|source| ModulesError::MaterializeFailed {
-            target: staging,
-            source,
-        })?;
-    found.sort_unstable();
+    let found = folder_entries(&staging);
     drop(lock);
-    Ok(found)
+    found
 }
 
 #[cfg(test)]
@@ -140,5 +178,34 @@ mod tests {
 
         drop(running);
         assert_eq!(leftovers(&paths).unwrap(), [folder]);
+    }
+
+    #[trace("FR-019-AC-8")]
+    #[test]
+    fn tc_2546_015_a_folder_of_an_earlier_release_is_a_leftover_and_a_module_is_not() {
+        let scratch = tempfile::tempdir().expect("scratch directory");
+        let paths = InstallPaths::for_home(&IxHome::new(scratch.path()));
+        let folder = |name: &str| paths.target_root.join(name);
+        let module = |dir: PathBuf| {
+            fs::create_dir_all(&dir).expect("module directory");
+            fs::write(dir.join("manifest.yaml"), "name: mod\n").expect("manifest");
+        };
+        // Two installs of an earlier release: one ended during its copy.
+        module(folder("module-install-AbC123").join("previous"));
+        module(folder("module-install-AbC123").join("new"));
+        fs::create_dir_all(folder("module-install-Zz9999")).expect("staging folder");
+        // Modules with such a name, with the manifest at the root and nested.
+        module(folder("module-install-tools"));
+        fs::create_dir_all(folder("module-install-tools").join("new")).expect("own folder");
+        module(folder("module-install-nested").join("module-install-nested"));
+        module(folder("spec-objects"));
+
+        assert_eq!(
+            leftovers(&paths).unwrap(),
+            [
+                folder("module-install-AbC123"),
+                folder("module-install-Zz9999")
+            ]
+        );
     }
 }
