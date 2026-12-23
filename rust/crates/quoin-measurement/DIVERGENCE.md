@@ -380,7 +380,8 @@ on every raw-evidence file, the entry has no claim, and gaps give the reason
 text had no time and no subject, and an old record kept its claim after a later record of
 the same control said `unavailable`. `observation.rs` compares the records of one control,
 service, environment and subject, and every line about the state of a control names all
-four and the time (FR-060-AC-18 to AC-28).
+four and the time (FR-060-AC-18 to AC-28). A record that says it was observed after it was
+pulled has a wrong time and is left out of this comparison (FR-060-AC-32).
 
 ### §11.11 — the summary and the portfolio name operational records
 

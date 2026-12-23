@@ -33,7 +33,11 @@ const NAMES: [&str; 5] = [
     "subject",
 ];
 
-/// Every record with a readable subject and time.
+/// How much later than its pull a record can say that it was observed. The
+/// clocks of two systems can differ by this much.
+const CLOCK_TOLERANCE_MILLIS: i64 = 5 * 60 * 1000;
+
+/// Every record that can be compared with others.
 pub(super) struct Observations<'a> {
     /// The records of each place.
     places: BTreeMap<Place<'a>, Vec<Observation<'a>>>,
@@ -65,7 +69,7 @@ impl<'a> Observations<'a> {
         let mut places: BTreeMap<Place<'a>, Vec<Observation<'a>>> = BTreeMap::new();
         for &checked in records {
             let record = checked.record();
-            if unreadable(record).is_some() {
+            if incomparable(record).is_some() {
                 continue;
             }
             if let Some(at) = instant(happened_at(record)) {
@@ -92,7 +96,7 @@ impl<'a> Observations<'a> {
     pub(super) fn is_current(&self, record: &OperationalEvidenceRecord) -> bool {
         let peers = self.at(&place(record));
         let newest = newest_of(peers, record.record_shape());
-        unreadable(record).is_some()
+        incomparable(record).is_some()
             || newest
                 .iter()
                 .any(|peer| std::ptr::eq(peer.checked.record(), record))
@@ -282,18 +286,34 @@ pub(super) fn happened_at(record: &OperationalEvidenceRecord) -> &WireInstant {
     }
 }
 
-/// Why the record cannot say what it is about, or when. Intake refuses such a
-/// record, but the typed record can hold one.
-#[implements("FR-060-AC-24")]
-pub(super) fn unreadable(record: &OperationalEvidenceRecord) -> Option<String> {
+/// Why the record cannot say what it is about, or when. Such a record makes no
+/// claim and says nothing about the claims of others.
+///
+/// Intake refuses an empty subject and a time that cannot be read, but the typed
+/// record can hold them. It accepts a time after the pull.
+#[implements("FR-060-AC-24", "FR-060-AC-32")]
+pub(super) fn incomparable(record: &OperationalEvidenceRecord) -> Option<String> {
     let base = record.base();
     if base.subject.id.as_str().trim().is_empty() {
         return Some("its subject is empty".to_owned());
     }
-    [&base.observed_at, happened_at(record)]
+    let times = [&base.observed_at, happened_at(record)];
+    if let Some(time) = times.into_iter().find(|time| instant(time).is_none()) {
+        return Some(format!("its time \"{time}\" cannot be read"));
+    }
+    let pulled_at = &base.source.as_ref()?.pulled_at;
+    let Some(pulled) = instant(pulled_at) else {
+        return Some(format!("its pull time \"{pulled_at}\" cannot be read"));
+    };
+    let latest = pulled.saturating_add(CLOCK_TOLERANCE_MILLIS);
+    let time = times
         .into_iter()
-        .find(|time| instant(time).is_none())
-        .map(|time| format!("its time \"{time}\" cannot be read"))
+        .find(|time| instant(time).is_some_and(|at| at > latest))?;
+    Some(format!(
+        "its time \"{time}\" is more than 5 minutes after \"{pulled_at}\", when it was pulled \
+         from its source system; what to do: check both times, and import the evidence again from \
+         its source system"
+    ))
 }
 
 fn place(record: &OperationalEvidenceRecord) -> Place<'_> {

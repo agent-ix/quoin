@@ -18,7 +18,7 @@ use crate::common::identity::{RecordId, WireInstant};
 use crate::common::recorded_evidence::RecordedEvidenceReference;
 use crate::operational::integrity::CheckedOperationalRecord;
 use crate::operational::observation::{
-    Observations, Standing, affirms, control, happened_at, state, unreadable,
+    Observations, Standing, affirms, control, happened_at, incomparable, state,
 };
 use crate::operational::record::{
     CapabilityStatus, OperationalBase, OperationalControlKind, OperationalEvidenceRecord,
@@ -154,7 +154,7 @@ fn entry_for(
     let mut counterevidence: Vec<String> = Vec::new();
     let mut gaps = base.gaps.clone();
 
-    if let Some(reason) = unreadable(record) {
+    if let Some(reason) = incomparable(record) {
         gaps.push(single_line_text(&format!(
             "record {} makes no claim: {reason}",
             base.record_id
