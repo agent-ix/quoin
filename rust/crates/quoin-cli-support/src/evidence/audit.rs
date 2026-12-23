@@ -14,7 +14,7 @@ use quoin_evidence::join::ObligationJoin;
 use quoin_evidence::monitoring::{SeriesReport, SessionReport, is_session_run};
 use quoin_evidence::origin::{FailedTest, SourceState, count};
 use quoin_evidence::types::{
-    Binding, GoneTest, IndependencePolicy, Outcome as RunOutcome, RunRecord,
+    Binding, GoneTest, IndependencePolicy, Outcome as RunOutcome, RunEntry, RunRecord,
 };
 use quoin_evidence::{ObligationId, SuiteId, SymbolId, parse_timestamp};
 use quoin_finding_types::{RecordedFailure, UnbackedReason, UnbackedTest, first_files};
@@ -655,7 +655,7 @@ fn resolved_history(
             }
         }
     }
-    end_left_failures(&mut history, &left);
+    let file_names = end_left_failures(&mut history, &left);
     for entry in history.iter_mut().flat_map(|run| &mut run.entries) {
         if entry.outcome != RunOutcome::Pass {
             let named = join.obligations_of(entry).into_iter().map(str::to_owned);
@@ -666,6 +666,12 @@ fn resolved_history(
             entry.trace_ids = Some(named.into_iter().collect());
         }
     }
+    // Added last, so that they are given no criterion and are never listed.
+    for (run, entry) in file_names {
+        if let Some(run) = history.get_mut(run) {
+            run.entries.push(entry);
+        }
+    }
     let history = serde_json::to_value(history).map_err(malformed)?;
     Ok((history, gone))
 }
@@ -674,11 +680,15 @@ fn resolved_history(
 /// pass of the name ends its failure, however many files hold the name, and a
 /// failure of that file that no pass has ended is read as naming none. A pass
 /// keeps its file, so it does not end the failure of a namesake in another one.
-#[implements("FR-032-AC-61")]
+///
+/// The history still names each file that was left: of each of its failures, the
+/// result is an entry with that file and no criterion, with the position of its run.
+/// Without it a pass that names no file could end the failure in another file.
+#[implements("FR-032-AC-25", "FR-032-AC-61")]
 fn end_left_failures(
     history: &mut [RunRecord],
     left: &BTreeSet<(SuiteId, SymbolId, Option<String>)>,
-) {
+) -> Vec<(usize, RunEntry)> {
     let mut passed = BTreeMap::new();
     for run in history.iter() {
         let at = parse_timestamp(&run.timestamp);
@@ -690,7 +700,8 @@ fn end_left_failures(
             *last = (*last).max(at);
         }
     }
-    for run in history {
+    let mut file_names = Vec::new();
+    for (index, run) in history.iter_mut().enumerate() {
         let at = parse_timestamp(&run.timestamp);
         let suite = run.suite.clone();
         run.entries.retain_mut(|entry| {
@@ -701,11 +712,17 @@ fn end_left_failures(
             let is_failure = matches!(entry.outcome, RunOutcome::Fail | RunOutcome::Error);
             let ended = passed.get(&(key.0, key.1)).is_some_and(|pass| *pass > at);
             if is_failure {
-                entry.path = None;
+                let name = RunEntry {
+                    path: entry.path.take(),
+                    trace_ids: Some(Vec::new()),
+                    ..RunEntry::new(entry.symbol.as_str(), entry.outcome)
+                };
+                file_names.push((index, name));
             }
             !(is_failure && ended)
         });
     }
+    file_names
 }
 
 /// Name the run records that cannot be read (FR-032-AC-62).
