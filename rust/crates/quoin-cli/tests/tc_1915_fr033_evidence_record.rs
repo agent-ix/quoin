@@ -311,3 +311,34 @@ fn tc_2609_a_monitored_log_without_an_access_binds_nothing_and_exits_1() {
         assert_eq!(payload["bound"], bound, "{log_text}");
     }
 }
+
+/// Neither line takes the place of the other: the log holds no access, and no
+/// requirement states the criterion that the clause was to discharge.
+/// Provenance: PLAT-2609
+#[trace("FR-277-AC-10", "FR-030-AC-32", "FR-030-AC-33")]
+#[test]
+fn tc_2609_an_unknown_criterion_and_a_log_without_an_access_are_both_named() {
+    let fixture = Fixture::new();
+    let log = fixture.home.path().join("records.jsonl");
+    fs::write(&log, "{\"end\":true}\n").expect("observation log");
+    let output = fixture.record_with(
+        Some("fsl-monitor"),
+        "fsl monitor 0.3.1",
+        r#"{"clauses":[{"basis":"closed-scope","category":"success","clause":"Audited","disposition":{"category":"success","stage":"evaluate"},"settled":false,"settlement":{"step":"1","trigger":"finish"}}],"format":"filament.monitor-summary/1","records":1,"refused":0}"#,
+        "SUITE-MONITOR",
+        &[
+            "--log",
+            log.to_str().expect("UTF-8 log path"),
+            "--discharges",
+            "FR-404-AC-1",
+        ],
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    assert!(
+        stderr.contains("unmatched trace ids: FR-404-AC-1"),
+        "{stderr}"
+    );
+    assert!(stderr.contains("nothing observed"), "{stderr}");
+    assert!(!stderr.contains("no entry carries a trace id"), "{stderr}");
+}
