@@ -105,11 +105,25 @@ for use by the [Dossier operational-evidence report](ix://agent-ix/dossier/FR-06
   exercise can be recorded long after it was completed, so its `observed_at` SHALL NOT decide,
   except as the next rule says.
 - An exercise can be recorded while its clock is `open`, and again after the clock has ended.
-  Both records have the same `completed_at`. Among exercises with the same `completed_at` in one
-  comparison, a record with an `open` clock SHALL count as older than a record that was observed
-  later and whose clock is not `open`. The later record decides, also if its clock is `missed`
-  or its exercise did not succeed. Without such a later record, the open record is ordered like
-  every other exercise.
+  Both records have the same `completed_at`. The open record SHALL count as older than a record
+  that was observed later only if that record says the same with more knowledge. In every other
+  case both records stay current and neither makes a claim. For an open record and a record of
+  the same `completed_at` in one comparison that was observed later:
+
+  | Outcomes | Clock of the later record | Its start and deadline | Current | Claim | Attention items |
+  | --- | --- | --- | --- | --- | --- |
+  | Both `succeeded` | `met` | Same | Later | Later | None |
+  | Both `succeeded` | `missed` | Same | Later | None | Later |
+  | Both `failed`, both `partial` or both `aborted` | `met` or `missed` | Same | Later | None | Later |
+  | Different | `met` or `missed` | Same | Both | None | Both |
+  | Same or different | `met` or `missed` | Another start or deadline | Both | None | Both |
+  | Same or different | `open` | Same or another | Both | None | Both |
+  | Same or different | `not_applicable` | It has none | Both | None | Both |
+
+  The table is for two records with confirmed raw evidence and without a newer exercise. Starts
+  and deadlines are compared as instants. The column for the attention items leaves out the gaps
+  that a record has for another reason, such as a declared one. A record that was observed at the
+  same time as the open one, or earlier, does not end its clock.
 - Among records of one shape, only the newest record SHALL make a claim.
   Standing capabilities and exercises are separate claims, so an available capability does not
   replace a successful exercise, and an exercise does not replace a capability.
@@ -196,7 +210,7 @@ for use by the [Dossier operational-evidence report](ix://agent-ix/dossier/FR-06
 | FR-060-AC-5 | Reusing a record id for different semantic bytes returns `record_id_collision` without replacement; store-wide serialization prevents standalone/pair writers from retaining that logical id twice, and a stale intake lock fails closed as `intake_busy`. | Test |
 | FR-060-AC-6 | Standing capabilities and succeeded, failed, partial, and aborted exercises remain independently queryable with their raw-evidence references. | Test |
 | FR-060-AC-7 | A clocked obligation discharges only from a control-kind, subject, scope, and accepted-mode-matched exercise whose clock start/deadline identify the exact obligation clock condition, whose outcome is `succeeded`, and whose completion falls within that condition; every other case remains a named non-discharge or gap. | Test |
-| FR-060-AC-8 | The shared projection distinguishes available capabilities and succeeded, clock-satisfying exercises in claims and evidence. Unavailable, unknown, not-applicable, adverse, missed, and open states appear in counterevidence or gaps alongside the record's owner and actions. AC-12 to AC-17 state when the raw evidence allows a claim, and AC-18 to AC-28 which record makes it and how it is dated. | Test |
+| FR-060-AC-8 | The shared projection distinguishes available capabilities and succeeded, clock-satisfying exercises in claims and evidence. Unavailable, unknown, not-applicable, adverse, missed, and open states appear in counterevidence or gaps alongside the record's owner and actions. AC-12 to AC-17 state when the raw evidence allows a claim, and AC-18 to AC-28 and AC-31 which record makes it and how it is dated. | Test |
 | FR-060-AC-9 | The shared operational evidence projection and its library views contain no aggregate trust, confidence, or quality score. | Test |
 | FR-060-AC-10 | The shared operational evidence projection is deterministic across equivalent inputs. Its library Markdown and JSON views carry the same claims, evidence, counterevidence, gaps, owners, and actions. | Test |
 | FR-060-AC-11 | A caller-supplied operational renderer receives the ordered report entries and replaces only the operational section. Quoin's default route still renders the established operational section. | Test |
@@ -214,11 +228,12 @@ for use by the [Dossier operational-evidence report](ix://agent-ix/dossier/FR-06
 | FR-060-AC-23 | A successful exercise keeps its claim beside a later available capability. A later failed exercise, or a capability of the same or a later time that is not available, stops it. A failed exercise does not stop the claim of a capability. | Test |
 | FR-060-AC-24 | A record with an empty subject or a time that cannot be read makes no claim, and a gap names the record. | Test |
 | FR-060-AC-25 | After production was observed unavailable, a later available record of staging makes a claim for staging only. Production has no claim and keeps its counterevidence. A later unavailable record of staging does not stop the claim of production. | Test |
-| FR-060-AC-26 | Exercises are ordered by `completed_at`. An `unavailable` capability that was observed after the exercise was completed stops its claim, also if the exercise was recorded later. A newer failed exercise stops the claim of an older successful one that was recorded later, and an old failed exercise that was recorded late does not stop a newer success. Two exercises that were completed at the same time and disagree make no claim. A record with an `open` clock does not stop a record of the same `completed_at` that was observed later and has the clock `met`, `missed` or `not_applicable`, and it is not current beside that record. | Test |
+| FR-060-AC-26 | Exercises are ordered by `completed_at`. An `unavailable` capability that was observed after the exercise was completed stops its claim, also if the exercise was recorded later. A newer failed exercise stops the claim of an older successful one that was recorded later, and an old failed exercise that was recorded late does not stop a newer success. Two exercises that were completed at the same time and disagree make no claim. AC-31 says when a record with an `open` clock gives way to another one of the same `completed_at`. | Test |
 | FR-060-AC-27 | A rollback and a kill switch with the same control id, service, environment and subject have no effect on each other. | Test |
 | FR-060-AC-28 | If a current record spells the environment `Production`, or `production` with a space at the end, the claim about `production` stays, and its entry gets a gap that names that record and both spellings. | Test |
 | FR-060-AC-29 | The Markdown report has one attention item for each current record with counterevidence or a gap: changed or deleted raw evidence, an outage, an unknown state, a failed exercise. It says "No factual attention items." when each current record makes its claim without a gap, also if an older record of the same control was unavailable. The items with counterevidence come first. A caller-supplied operational renderer gets the same items. | Test |
 | FR-060-AC-30 | The Markdown portfolio states for each readable repository the number of operational records, claims, and current records with counterevidence or a gap. For a repository without operational records it says that there is none. | Test |
+| FR-060-AC-31 | For an exercise with an `open` clock and a later observed record of the same `completed_at`, each combination of the two outcomes, the clock of the later record, and the same or another start or deadline gives the current records, the claim and the attention items of the table above. A failed, partial or aborted exercise never gives way to a success. A record that was not observed later does not end the clock. | Test |
 
 ## Constraints
 
