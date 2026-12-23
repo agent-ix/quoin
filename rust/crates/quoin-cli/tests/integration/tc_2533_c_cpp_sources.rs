@@ -426,6 +426,43 @@ fn each_source_walking_command_writes_the_source_warnings_to_stderr() {
     }
 }
 
+/// A file that cannot be read leaves a test that the source does not name open for
+/// the criteria whose ids it holds, and changes no other answer.
+#[trace("FR-029-AC-25", "FR-030-AC-49")]
+#[test]
+fn an_unread_file_decides_only_the_criteria_whose_ids_it_holds() {
+    let without = Tree::untagged();
+    without.record(1);
+    let without_id = Tree::untagged();
+    without_id.write(UNREAD.0, UNREAD.1);
+    without_id.record(1);
+    let with_id = Tree::untagged();
+    with_id.write(UNREAD.0, &format!("// FR-001-AC-3\n{}", UNREAD.1));
+    with_id.record(1);
+    for command in [
+        &["matrix", "--module", "."][..],
+        &["evidence", "audit", "--module", ".", "--strict"],
+    ] {
+        let [plain, same, other] =
+            [&without, &without_id, &with_id].map(|tree| (tree.quoin(command), tree));
+        assert_eq!(diagnostics(&plain.0, "source-unreadable"), []);
+        for unread in [&same, &other] {
+            let named = diagnostics(&unread.0, "source-unreadable");
+            assert_eq!(named.len(), 1, "{command:?}");
+            assert_eq!(named[0].1["files"], UNREAD.0, "{command:?}");
+        }
+        assert_eq!(same.0.status.code(), plain.0.status.code(), "{command:?}");
+        assert_eq!(stdout_of(&same.0, same.1), stdout_of(&plain.0, plain.1));
+        assert_ne!(stdout_of(&other.0, other.1), stdout_of(&plain.0, plain.1));
+    }
+    let (details, unbacked) = with_id.evidence();
+    assert_eq!(unbacked, ["lamp_turns_on: source-unreadable"]);
+    assert_eq!(details[..2], without.evidence().0[..2]);
+    let open = "lamp_turns_on is not evaluated: the test was not found and an unread file";
+    assert!(details[2].contains(open), "{details:?}");
+    assert!(details[2].contains(UNREAD.0), "{details:?}");
+}
+
 /// Thirteen warnings of one kind and ten of another: only the first kind has a
 /// line for the rest.
 #[trace("FR-029-AC-26")]
