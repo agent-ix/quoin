@@ -19,7 +19,6 @@ use super::series_report::SeriesReport;
 use super::stored::{
     SESSION_ADAPTER, StoredSession, StoredSessions, is_bound_by_session, session_tool,
 };
-use super::taken::{SessionEvents, Track};
 use crate::ids::SuiteId;
 use crate::types::Binding;
 
@@ -68,9 +67,6 @@ pub struct SessionReport {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "schema", schemars(with = "Option<serde_json::Value>"))]
     pub session: Option<SessionResult>,
-    /// What the run says about the events, when the session is accepted.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub events: Option<SessionEvents>,
     /// The violation, when it recorded one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub violation: Option<ViolationReport>,
@@ -146,7 +142,7 @@ impl MonitoringReport {
 pub enum MonitoringStop {
     /// A document has no run, and the run may have been a violation.
     #[error(
-        "{document}: this monitoring session has no run, which may have been a violation. Complete the pair with `quoin evidence record --adapter {SESSION_ADAPTER} --suite {suite} --tool \"{tool}\" --timestamp {timestamp} --discharges <criterion> --results spec/evidence/{document}`, or take both files back from the history of the repository. What the run said about the events is lost: when the events were saved, judge them again with `quoin evidence monitor --input` instead, because a pass recorded from its document alone supports no criterion"
+        "{document}: this monitoring session has no run, which may have been a violation. Complete the pair with `quoin evidence record --adapter {SESSION_ADAPTER} --suite {suite} --tool \"{tool}\" --timestamp {timestamp} --discharges <criterion> --results spec/evidence/{document}`, or take both files back from the history of the repository"
     )]
     WithoutRun {
         /// The document.
@@ -295,10 +291,7 @@ pub fn suite_series(
         .sessions
         .iter()
         .filter(|session| session.suite == *suite)
-        .filter(|session| {
-            let named = session.criterion.as_deref();
-            named.is_none_or(|named| named == criterion)
-        })
+        .filter(|session| session.counts_for(criterion))
         // Whether a violation was closed changes nothing in the series.
         .map(|session| session.standing(false))
         .collect();
@@ -340,18 +333,21 @@ fn judge_suite<'a>(
 ) -> Result<Judged<'a>, MonitoringStop> {
     let mut criteria: Vec<&str> = Vec::new();
     for session in &sessions {
-        let Some(criterion) = session.criterion.as_deref() else {
-            continue;
-        };
-        if !known.contains(criterion) {
-            return Err(MonitoringStop::UnknownCriterion {
-                suite: session.suite.as_str().to_owned(),
-                timestamp: session.timestamp.clone(),
-                criterion: criterion.to_owned(),
-            });
-        }
-        if !criteria.contains(&criterion) {
-            criteria.push(criterion);
+        // A document that is not valid can name anything. What it names is held back only
+        // when it is a criterion.
+        let of_document = session.document_criterion.as_deref();
+        let of_document = of_document.filter(|it| session.result.is_some() || known.contains(it));
+        for criterion in session.criterion.as_deref().into_iter().chain(of_document) {
+            if !known.contains(criterion) {
+                return Err(MonitoringStop::UnknownCriterion {
+                    suite: session.suite.as_str().to_owned(),
+                    timestamp: session.timestamp.clone(),
+                    criterion: criterion.to_owned(),
+                });
+            }
+            if !criteria.contains(&criterion) {
+                criteria.push(criterion);
+            }
         }
     }
     if let (true, Some(session)) = (criteria.is_empty(), sessions.first()) {
@@ -397,18 +393,15 @@ fn closed_by<'a>(
 }
 
 impl<'a> Judged<'a> {
-    /// The sessions that name `criterion`, and those whose criterion nobody can read.
-    #[implements("FR-280-AC-25")]
+    /// The sessions that count for `criterion`.
+    #[implements("FR-280-AC-25", "FR-280-AC-69", "FR-280-AC-70")]
     fn counted(&self, criterion: &str) -> Counted {
         let (places, standings): (Vec<usize>, Vec<Standing>) = self
             .sessions
             .iter()
             .zip(&self.closed)
             .enumerate()
-            .filter(|(_, (session, _))| {
-                let named = session.criterion.as_deref();
-                named.is_none_or(|named| named == criterion)
-            })
+            .filter(|(_, (session, _))| session.counts_for(criterion))
             .map(|(place, (session, closed))| (place, session.standing(closed.is_some())))
             .unzip();
         Counted {
@@ -461,11 +454,10 @@ impl<'a> Judged<'a> {
     ) -> Option<SessionFault> {
         let (session, closed, refused) = self.at(counted.place(Some(index))?)?;
         let found = outcome_text(session);
-        let events = session.events.as_ref();
-        let text = match fault {
+        let mut text = match fault {
             Fault::OpenViolation => {
                 let mut text = format!("recorded a violation that is open ({found})");
-                if is_unfinished(events) {
+                if session.result.as_ref().is_some_and(is_unfinished) {
                     let _ = write!(text, ", and {NOT_ENDED}");
                 }
                 for refused in refused {
@@ -500,7 +492,7 @@ impl<'a> Judged<'a> {
             Fault::NotAPass => match &session.result {
                 Some(result) if result.outcome == SessionOutcome::Pass => format!(
                     "is the newest of its suite and does not support the criterion: {}",
-                    outcome_words(result, events)
+                    outcome_words(result)
                 ),
                 _ => format!("is the newest of its suite and is no pass ({found})"),
             },
@@ -516,6 +508,11 @@ impl<'a> Judged<'a> {
                     .map_or("a later time", |result| result.period.end.as_str())
             ),
         };
+        if !session.criteria().any(|named| named == criterion) {
+            text.push_str(
+                "; no document confirms which criterion of the suite it is about, so it counts for each",
+            );
+        }
         Some(session_fault(session, criterion, fault, text))
     }
 
@@ -543,7 +540,6 @@ impl<'a> Judged<'a> {
                     suite: session.suite.as_str().to_owned(),
                     timestamp: session.timestamp.clone(),
                     session: session.result.clone().filter(|_| session.error.is_none()),
-                    events: session.events.clone(),
                     violation: session.violation.then(|| violation_report(closed)),
                     error: (!error.is_empty()).then_some(error),
                 })
@@ -553,11 +549,11 @@ impl<'a> Judged<'a> {
 }
 
 /// What the text says of a session that had not ended when it was recorded.
-const NOT_ENDED: &str = "the session did not end, or is still running";
+const NOT_ENDED: &str =
+    "the session did not end, is still running, or was recorded again at its end";
 
-fn is_unfinished(events: Option<&SessionEvents>) -> bool {
-    let track = events.and_then(SessionEvents::track);
-    track.is_some_and(|track| track.is_unfinished)
+fn is_unfinished(result: &SessionResult) -> bool {
+    result.followed().is_some_and(|followed| !followed.ended)
 }
 
 fn session_fault(
@@ -632,16 +628,19 @@ impl SessionReport {
                 } else {
                     line.push_str("violation, open");
                 }
-                if is_unfinished(self.events.as_ref()) {
+                if self.session.as_ref().is_some_and(is_unfinished) {
                     let _ = write!(line, ", {NOT_ENDED}");
                 }
             }
-            (None, Some(session)) => line.push_str(&outcome_words(session, self.events.as_ref())),
+            (None, Some(session)) => line.push_str(&outcome_words(session)),
             (None, None) => line.push_str("not accepted"),
         }
         if let Some(session) = &self.session {
             line.push_str(", ");
             line.push_str(&coverage_words(session));
+            if session.track.is_none() {
+                line.push_str(", its document is of version 1 and names no criterion");
+            }
         }
         for reason in self.error.iter().flat_map(|error| error.lines()) {
             let _ = write!(line, "\n  - {reason}");
@@ -651,18 +650,19 @@ impl SessionReport {
 }
 
 /// The wording of an outcome. A document does not name the record of its session,
-/// so the words are the same for each. `events` is what the run says about them.
+/// so the words are the same for each.
 #[implements("FR-280-AC-6", "FR-280-AC-49")]
 #[must_use]
-pub fn outcome_words(result: &SessionResult, events: Option<&SessionEvents>) -> String {
-    match (result.outcome, events.and_then(SessionEvents::track)) {
-        (SessionOutcome::Pass, Some(Track { watched: 0, .. })) => format!(
+pub fn outcome_words(result: &SessionResult) -> String {
+    match (result.outcome, result.followed()) {
+        (SessionOutcome::Pass, Some(followed)) if followed.watched.count == 0 => format!(
             "complete, but the rule had nothing to check: 0 of {} subject events have a category that it watches",
             result.subjects.seen
         ),
         (SessionOutcome::Pass, Some(_)) => "held in every window of this session".to_owned(),
         (SessionOutcome::Pass, None) => {
-            "complete, but recorded by hand, so nothing says what it followed or watched".to_owned()
+            "complete, but a document of version 1 does not say what the session followed or watched"
+                .to_owned()
         }
         (SessionOutcome::NothingObserved, _) => {
             "nothing observed that the rule is about".to_owned()

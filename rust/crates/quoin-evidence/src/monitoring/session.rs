@@ -18,7 +18,7 @@ use super::document::{Counts, GapRange, Gaps, Violation, Violations};
 use super::event::{self, Event, Kind, Refusal, Stated};
 use super::moment::{Moment, Period};
 use super::subject::Record;
-use super::taken::{SessionEvents, Span, Taken, Track, WatchedBetween};
+use super::taken::{Followed, Span, Taken, Watched};
 use super::{LARGEST, LISTED, Reason, SessionOutcome};
 
 /// The limits of FR-280 that the session itself applies.
@@ -223,8 +223,8 @@ pub struct Findings {
     /// The kinds that a window close counts otherwise, in the order of the record.
     pub differing: Vec<DifferingKind>,
     /// Which lines the session took, where it stands among others and what its rule
-    /// had to check. The result document has no member for it.
-    pub taken: SessionEvents,
+    /// had to check.
+    pub followed: Followed,
 }
 
 /// The close of a window that has been received.
@@ -287,9 +287,7 @@ pub struct Session<'c> {
     windows: u64,
     events: Counts,
     subjects: Counts,
-    watched: u64,
-    watched_between: Option<WatchedBetween>,
-    unclassified: u64,
+    watched: Watched,
     gaps: Gaps,
     violations: Violations,
     /// Whether every window so far is covered, and until when.
@@ -327,9 +325,7 @@ impl<'c> Session<'c> {
             windows: 0,
             events: Counts::default(),
             subjects: Counts::default(),
-            watched: 0,
-            watched_between: None,
-            unclassified: 0,
+            watched: Watched::default(),
             gaps: Gaps::default(),
             violations: Violations::default(),
             unbroken: true,
@@ -487,13 +483,13 @@ impl<'c> Session<'c> {
             violations: self.violations.clone(),
             limits: self.limits.values().copied().collect(),
             differing: self.differing.values().copied().collect(),
-            taken: self.taken.events(self.track(is_unfinished)),
+            followed: self.followed(is_unfinished),
         }
     }
 
     /// Where the session stands among others, and what its rule had to check.
     #[implements("FR-280-AC-46", "FR-280-AC-48")]
-    fn track(&self, is_unfinished: bool) -> Track {
+    fn followed(&self, is_unfinished: bool) -> Followed {
         let span = self
             .first_number
             .zip(self.first_opened.as_ref())
@@ -504,13 +500,12 @@ impl<'c> Session<'c> {
                 opened: opened.clone(),
                 closed: last.time.clone(),
             });
-        Track {
-            watched: self.watched,
-            unclassified: self.unclassified,
+        Followed {
+            record: self.plan.record.schema(),
             span,
-            watched_between: self.watched_between.clone(),
-            replaces: BTreeSet::new(),
-            is_unfinished,
+            watched: self.watched.clone(),
+            lines: self.taken.lines(),
+            ended: !is_unfinished,
         }
     }
 
@@ -654,21 +649,10 @@ impl<'c> Session<'c> {
             let seen = Counts::length(range.len());
             self.events.add(stated.events, seen);
             let whole = seen == stated.events;
-            self.unclassified +=
-                Counts::length(range.iter().filter(|it| it.is_unclassified).count());
+            let unclassified = range.iter().filter(|open| open.is_unclassified);
+            self.watched.unclassified += Counts::length(unclassified.count());
             for time in range.iter().filter_map(|open| open.watched.as_ref()) {
-                self.watched += 1;
-                match &mut self.watched_between {
-                    Some(between) if *time < between.first => between.first.clone_from(time),
-                    Some(between) if *time > between.last => between.last.clone_from(time),
-                    Some(_) => {}
-                    None => {
-                        self.watched_between = Some(WatchedBetween {
-                            first: time.clone(),
-                            last: time.clone(),
-                        });
-                    }
-                }
+                self.watched.add(time);
             }
             // Each kind by itself: the totals can be equal when two kinds differ.
             let mut agrees = true;
@@ -698,6 +682,7 @@ impl<'c> Session<'c> {
                 }
             }
             let began_earlier = earlier.last().is_some_and(|open| open.number + 1 == start);
+            let has_earlier = !earlier.is_empty();
             let doubtful = self.conflicts.iter().any(|conflict| *conflict >= start);
             // Also when the window is not run for another reason: each is named.
             let is_too_large = self.is_over_limit(stated.events);
@@ -705,7 +690,7 @@ impl<'c> Session<'c> {
                 self.undecided(Some(Limit::WindowEvents), number);
             }
             // An event that is in no range may belong to this window.
-            sound &= earlier.is_empty() && (!whole || agrees);
+            sound &= !has_earlier && (!whole || agrees);
             if whole && agrees && !began_earlier && !doubtful && !is_too_large {
                 (decided, violation) = self.judge(number, start, judge);
             }

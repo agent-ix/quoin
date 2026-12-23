@@ -14,11 +14,10 @@
 use std::collections::BTreeSet;
 
 use ix_trace_rs::trace;
-use quoin_evidence::error::EvidenceError;
 use quoin_evidence::ids::SuiteId;
 use quoin_evidence::monitoring::{
-    Closing, Fault, Introduced, MonitoringReport, MonitoringStop, SessionEvents, SessionFault,
-    SessionKey, SessionReport, SessionResult, StoredSessions, ViolationStanding, judge_sessions,
+    Closing, Fault, Introduced, MonitoringReport, MonitoringStop, Reason, SessionFault, SessionKey,
+    SessionReport, SessionResult, Span, StoredSessions, ViolationStanding, Watched, judge_sessions,
     listed_sessions,
 };
 use quoin_evidence::observation::Tool;
@@ -29,16 +28,14 @@ use quoin_evidence::qualify::manual::{
 };
 use quoin_evidence::source::{EvidenceSource as _, MemoryEvidence};
 use quoin_evidence::store::{
-    SessionWritten, gc, read_bindings, read_runs, read_sessions, validate_run_record, write_run,
-    write_session, write_session_with_events,
+    gc, read_bindings, read_runs, read_sessions, validate_run_record, write_run, write_session,
 };
 use quoin_evidence::types::{Outcome, RunEntry, RunRecord};
 use quoin_quire_types::TargetLocus;
 use serde_json::{Value, json};
 
-use crate::monitoring_support::{document, events_of};
+use crate::monitoring_support::{CRITERION, about, change, document, first_version, rewrite};
 
-const CRITERION: &str = "FR-1-AC-1";
 const OTHER: &str = "FR-1-AC-2";
 const WARD: &str = "WARD";
 const LAB: &str = "LAB";
@@ -70,20 +67,16 @@ fn document_file(suite: &str, day: u8) -> String {
     file_of(ANALYSIS_REPORTS_DIR, suite, day)
 }
 
-/// Record a session with events that it can have had.
-fn write(
-    store: &mut MemoryEvidence,
-    key: &SessionKey,
-    result: &SessionResult,
-) -> Result<SessionWritten, EvidenceError> {
-    write_session_with_events(store, key, result, Some(&events_of(result)), None)
-}
-
 fn store(rows: &[Row]) -> MemoryEvidence {
     let mut store = MemoryEvidence::new();
     for (suite, name, days, recorded) in rows {
-        write(&mut store, &key(suite, *recorded), &document(name, *days))
-            .unwrap_or_else(|error| panic!("{suite} {name}: {error}"));
+        write_session(
+            &mut store,
+            &key(suite, *recorded),
+            &document(name, *days),
+            None,
+        )
+        .unwrap_or_else(|error| panic!("{suite} {name}: {error}"));
     }
     store
 }
@@ -112,14 +105,6 @@ fn faults_of(report: &MonitoringReport, criterion: &str) -> Vec<(String, u8, Fau
 
 fn fault(suite: &str, day: u8, fault: Fault) -> (String, u8, Fault) {
     (suite.to_owned(), day, fault)
-}
-
-/// Change a JSON file of the store.
-fn change(store: &mut MemoryEvidence, path: &str, change: impl FnOnce(&mut Value)) {
-    let text = store.read(path).unwrap().expect("the file");
-    let mut value = serde_json::from_str(&text).unwrap();
-    change(&mut value);
-    store.write(path, value.to_string().as_bytes()).unwrap();
 }
 
 fn other_run(suite: &str, day: u8) -> RunRecord {
@@ -210,7 +195,7 @@ fn tc_1555_051_the_same_session_again_changes_nothing_and_completes_a_pair() {
     ] {
         assert!(stop.contains(part), "{part} is not in {stop}");
     }
-    write(&mut crashed, &key(WARD, 2), &pass).unwrap();
+    write_session(&mut crashed, &key(WARD, 2), &pass, None).unwrap();
     assert_eq!(crashed, whole);
 }
 
@@ -237,8 +222,8 @@ fn tc_1555_052_a_suite_holds_the_sessions_of_one_subject_and_nothing_else() {
         assert!(refusal.to_string().contains(what), "{what}: {refusal}");
     }
     let mut about_other = key(WARD, 3);
-    about_other.criterion = "FR-1-AC-2".to_owned();
-    let result = document("pass", (2, 3));
+    about_other.criterion = OTHER.to_owned();
+    let result = about(document("pass", (2, 3)), OTHER);
     let refusal = write_session(&mut store, &about_other, &result, None).unwrap_err();
     assert!(refusal.to_string().contains("criterion"), "{refusal}");
     assert_eq!(store, whole);
@@ -246,6 +231,7 @@ fn tc_1555_052_a_suite_holds_the_sessions_of_one_subject_and_nothing_else() {
     let mut tests = MemoryEvidence::new();
     write_run(&mut tests, &other_run(WARD, 1)).unwrap();
     let before = tests.clone();
+    let result = document("pass", (2, 3));
     assert!(write_session(&mut tests, &key(WARD, 3), &result, None).is_err());
     assert_eq!(tests, before);
 
@@ -282,6 +268,16 @@ fn damages() -> Vec<Damage> {
                 value["period"]["start"] = json!("2026-02-28T00:00:00Z");
             });
         }),
+        ("another criterion in the document", |store| {
+            rewrite(store, &key(WARD, 2), |value| {
+                value["criterion"] = json!(OTHER);
+            });
+        }),
+        ("no criterion in the document", |store| {
+            rewrite(store, &key(WARD, 2), |value| {
+                value.as_object_mut().unwrap().remove("criterion");
+            });
+        }),
         ("invalid document", |store| {
             document(store, |value| value["actor"] = json!("Mrs Miller"));
         }),
@@ -308,6 +304,9 @@ fn damages() -> Vec<Damage> {
             entry(store, |entry| {
                 entry["symbol"] = json!("fsl-monitor-session:ward-records:Other");
             });
+        }),
+        ("another criterion in the run", |store| {
+            entry(store, |entry| entry["traceIds"] = json!([OTHER]));
         }),
         ("changed outcome", |store| {
             entry(store, |entry| {
@@ -372,15 +371,24 @@ fn tc_1555_053_a_damaged_session_never_looks_better_than_a_sound_one() {
 #[trace("FR-280-AC-16", "FR-280-AC-30")]
 #[test]
 fn tc_1555_054_a_session_without_a_known_criterion_stops_the_audit() {
+    // Version 2 of the document names the criterion also without the run.
     let mut alone = store(&[(WARD, "pass", (1, 2), 2)]);
+    alone.write(&run_file(WARD, 2), b"{").unwrap();
+    let expected = [fault(WARD, 2, Fault::NotAccepted)];
+    assert_eq!(faults(&judge(&alone, &[]).unwrap()), expected);
+
+    let mut alone = MemoryEvidence::new();
+    let old = first_version(document("pass", (1, 2)));
+    write_session(&mut alone, &key(WARD, 2), &old, None).unwrap();
     alone.write(&run_file(WARD, 2), b"{").unwrap();
     let stop = judge(&alone, &[]).unwrap_err();
     assert!(matches!(stop, MonitoringStop::NoCriterion { .. }), "{stop}");
 
     let mut renamed = MemoryEvidence::new();
-    let mut about = key(WARD, 2);
-    about.criterion = "FR-9-AC-9".to_owned();
-    write_session(&mut renamed, &about, &document("pass", (1, 2)), None).unwrap();
+    let mut unknown = key(WARD, 2);
+    unknown.criterion = "FR-9-AC-9".to_owned();
+    let result = about(document("pass", (1, 2)), "FR-9-AC-9");
+    write_session(&mut renamed, &unknown, &result, None).unwrap();
     let stop = judge(&renamed, &[]).unwrap_err().to_string();
     for part in [WARD, "2026-03-02T12:00:00.000Z", "FR-9-AC-9"] {
         assert!(stop.contains(part), "{part} is not in {stop}");
@@ -725,10 +733,14 @@ fn tc_1555_060_a_binding_counts_only_when_a_session_names_the_criterion() {
     assert_eq!(faults_of(&report, OTHER), does_not_count);
 
     // One session that names it is enough, also an older one.
-    change(&mut bound, &run_file(WARD, 2), |run| {
+    let mut named = bound.clone();
+    rewrite(&mut named, &key(WARD, 2), |document| {
+        document["criterion"] = json!(OTHER);
+    });
+    change(&mut named, &run_file(WARD, 2), |run| {
         run["entries"][0]["traceIds"] = json!([OTHER]);
     });
-    assert_eq!(judge(&bound, &[]).unwrap().faults, none);
+    assert_eq!(judge(&named, &[]).unwrap().faults, none);
 
     // The sessions made both bindings, and none of them is left.
     for day in [2, 3] {
@@ -749,6 +761,191 @@ fn tc_1555_060_a_binding_counts_only_when_a_session_names_the_criterion() {
     assert_lost(&bound);
     write_run(&mut bound, &other_run(WARD, 5)).unwrap();
     assert_lost(&bound);
+}
+
+/// The id in a run is no longer the only thing that says what a session is about, so
+/// changing it takes no session away from its criterion.
+#[trace("FR-280-AC-69", "FR-280-AC-8", "FR-280-AC-16")]
+#[test]
+fn tc_2566_060_a_violation_whose_id_was_changed_still_holds_its_criterion_back() {
+    for days in [
+        vec![(1, 2, "pass"), (2, 3, "violation")],
+        vec![
+            (1, 2, "pass"),
+            (2, 3, "violation"),
+            (3, 4, "pass"),
+            (4, 5, "pass"),
+        ],
+    ] {
+        let rows: Vec<Row> = days
+            .iter()
+            .map(|(start, end, name)| (WARD, *name, (*start, *end), *end))
+            .collect();
+        let sound = store(&rows);
+        assert_eq!(
+            faults(&judge(&sound, &[]).unwrap()),
+            [fault(WARD, 3, Fault::OpenViolation)]
+        );
+        let of_run = |store: &mut MemoryEvidence| {
+            change(store, &run_file(WARD, 3), |run| {
+                run["entries"][0]["traceIds"] = json!([OTHER]);
+            });
+        };
+        let of_document = |store: &mut MemoryEvidence| {
+            rewrite(store, &key(WARD, 3), |document| {
+                document["criterion"] = json!(OTHER);
+            });
+        };
+        let changes: [&dyn Fn(&mut MemoryEvidence); 2] = [&of_run, &of_document];
+        for change_one in changes {
+            let mut changed = sound.clone();
+            change_one(&mut changed);
+            let report = judge(&changed, &[]).unwrap();
+            for criterion in [CRITERION, OTHER] {
+                let found = faults_of(&report, criterion);
+                let expected = [fault(WARD, 3, Fault::OpenViolation)];
+                assert_eq!(found, expected, "{criterion}");
+            }
+            let error = report.sessions.iter().find_map(|it| it.error.as_deref());
+            let error = error.expect("the session is not accepted");
+            for part in [CRITERION, OTHER, "/entries/0/traceIds"] {
+                assert!(error.contains(part), "{part} is not in {error}");
+            }
+        }
+    }
+}
+
+/// A session of version 1 that is no `pass` says nowhere but in its run which
+/// criterion it is about. So it counts for each criterion of its suite.
+#[trace("FR-280-AC-70")]
+#[test]
+fn tc_2566_061_a_violation_of_version_1_holds_every_criterion_of_its_suite_back() {
+    let mut store = MemoryEvidence::new();
+    let pass = document("pass", (1, 2));
+    write_session(&mut store, &key(WARD, 2), &pass, None).unwrap();
+    let old = first_version(document("violation", (2, 3)));
+    write_session(&mut store, &key(WARD, 3), &old, None).unwrap();
+    let later = document("pass", (3, 4));
+    write_session(&mut store, &key(WARD, 4), &later, None).unwrap();
+    let expected = [fault(WARD, 3, Fault::OpenViolation)];
+    let report = judge(&store, &[]).unwrap();
+    assert_eq!(faults(&report), expected);
+    assert_eq!(faults_of(&report, OTHER), []);
+    assert!(!report.faults[0].to_string().contains("counts for each"));
+
+    change(&mut store, &run_file(WARD, 3), |run| {
+        run["entries"][0]["traceIds"] = json!([OTHER]);
+    });
+    let report = judge(&store, &[]).unwrap();
+    for criterion in [CRITERION, OTHER] {
+        assert_eq!(faults_of(&report, criterion), expected, "{criterion}");
+    }
+    let of_first = report.faults_of(CRITERION).next().unwrap().to_string();
+    assert!(of_first.ends_with("so it counts for each"), "{of_first}");
+}
+
+/// Two criteria that share a suite, each with sessions of its own.
+#[trace("FR-280-AC-69", "FR-280-AC-25")]
+#[test]
+fn tc_2566_062_a_confirmed_violation_holds_only_its_own_criterion_back() {
+    let sound = store(&[(WARD, "pass", (1, 2), 2), (WARD, "pass", (2, 3), 3)]);
+    let mut store = MemoryEvidence::new();
+    let mut other = key(LAB, 4);
+    other.criterion = OTHER.to_owned();
+    let violation = about(document("violation", (3, 4)), OTHER);
+    write_session(&mut store, &other, &violation, None).unwrap();
+    // As a merge of two branches leaves it: no command records it so.
+    let mut merged = sound;
+    for family in [RUNS_DIR, ANALYSIS_REPORTS_DIR] {
+        let text = store.read(&file_of(family, LAB, 4)).unwrap().unwrap();
+        let path = file_of(family, WARD, 4);
+        merged.write(&path, text.as_bytes()).unwrap();
+    }
+    change(&mut merged, &run_file(WARD, 4), |run| {
+        run["suite"] = json!(WARD)
+    });
+    let report = judge(&merged, &[]).unwrap();
+    assert_eq!(
+        report
+            .sessions
+            .iter()
+            .filter(|it| it.error.is_some())
+            .count(),
+        0
+    );
+    assert_eq!(faults(&report), []);
+    let expected = [fault(WARD, 4, Fault::OpenViolation)];
+    assert_eq!(faults_of(&report, OTHER), expected);
+}
+
+/// What `quoin evidence record --discharges` gives beside the document.
+#[trace("FR-280-AC-71", "FR-280-AC-69")]
+#[test]
+fn tc_2566_063_a_document_is_recorded_only_for_the_criterion_that_it_names() {
+    let mut store = MemoryEvidence::new();
+    let mut other = key(WARD, 2);
+    other.criterion = OTHER.to_owned();
+    let result = document("pass", (1, 2));
+    let refused = write_session(&mut store, &other, &result, None).unwrap_err();
+    let refused = refused.to_string();
+    for part in [CRITERION, OTHER, &run_file(WARD, 2)] {
+        assert!(refused.contains(part), "{part} is not in {refused}");
+    }
+    assert_eq!(store, MemoryEvidence::new());
+}
+
+/// A last close that is raised together with the digest in the run contradicts the
+/// numbers of the same document.
+#[trace("FR-280-AC-47")]
+#[test]
+fn tc_2566_064_a_raised_last_close_does_not_hide_a_hole() {
+    let mut store = MemoryEvidence::new();
+    let (first, next) = numbered((1, 2), 1, 1);
+    write_session(&mut store, &key(WARD, 2), &first, None).unwrap();
+    let (second, _) = numbered((2, 3), next + 5, 1);
+    write_session(&mut store, &key(WARD, 3), &second, None).unwrap();
+    let hole = [fault(WARD, 3, Fault::BehindHole)];
+    assert_eq!(faults(&judge(&store, &[]).unwrap()), hole);
+    rewrite(&mut store, &key(WARD, 2), |document| {
+        document["span"]["last_sequence"] = json!(next + 4);
+    });
+    let report = judge(&store, &[]).unwrap();
+    let refused = fault(WARD, 2, Fault::NotAccepted);
+    assert_eq!(faults(&report), [refused, hole[0].clone()]);
+}
+
+/// Without a window close, a session says no numbers. What it received is lost all the
+/// same, also when every line of it was refused.
+#[trace("FR-280-AC-51")]
+#[test]
+fn tc_2566_065_lines_without_a_window_close_leave_a_hole() {
+    let after = |lines: u64, reasons: &[Reason], is_first_version: bool| {
+        let mut result = document("incomplete-no-window", (1, 2));
+        result.reasons = reasons.to_vec();
+        result.track.as_mut().unwrap().followed.lines.count = lines;
+        if is_first_version {
+            result = first_version(result);
+        }
+        let mut store = MemoryEvidence::new();
+        write_session(&mut store, &key(WARD, 2), &result, None).unwrap();
+        let (pass, _) = numbered((2, 3), 7, 1);
+        write_session(&mut store, &key(WARD, 3), &pass, None).unwrap();
+        let report = judge(&store, &[]).unwrap();
+        assert!(
+            report
+                .sessions
+                .iter()
+                .all(|session| session.error.is_none())
+        );
+        faults(&report)
+    };
+    let hole = [fault(WARD, 3, Fault::BehindHole)];
+    let refused = [Reason::EventRefused, Reason::NoWindow];
+    assert_eq!(after(0, &[Reason::NoWindow], false), []);
+    assert_eq!(after(3, &[Reason::NoWindow], false), hole);
+    assert_eq!(after(3, &refused, false), hole);
+    assert_eq!(after(3, &refused, true), hole);
+    assert_eq!(after(0, &[Reason::NoWindow], true), []);
 }
 
 /// The document of a session under another version of the rule.
@@ -777,7 +974,7 @@ fn tc_2567_020_a_session_under_another_version_of_the_rule_is_stored() {
     assert_eq!(symbols(&store), symbol("AccessIsAudited"));
 
     let violation = with_rule("violation", (2, 3), "Weaker", "7");
-    write(&mut store, &key(WARD, 3), &violation).unwrap();
+    write_session(&mut store, &key(WARD, 3), &violation, None).unwrap();
     assert_eq!(symbols(&store), symbol("AccessIsAudited"));
     let report = judge(&store, &[]).unwrap();
     let expected = [
@@ -787,7 +984,7 @@ fn tc_2567_020_a_session_under_another_version_of_the_rule_is_stored() {
     assert_eq!(faults(&report), expected);
 
     let pass = with_rule("pass", (3, 4), "Weaker", "7");
-    write(&mut store, &key(WARD, 4), &pass).unwrap();
+    write_session(&mut store, &key(WARD, 4), &pass, None).unwrap();
     assert_eq!(symbols(&store), symbol("Weaker"));
 }
 
@@ -800,7 +997,7 @@ fn tc_2567_021_the_finding_prints_what_the_next_session_has_to_state() {
     let old = document("pass", (1, 2)).rule;
     let clause = old.clause.as_str();
     let next = with_rule("pass", (2, 3), clause, "7");
-    write(&mut store, &key(WARD, 3), &next).unwrap();
+    write_session(&mut store, &key(WARD, 3), &next, None).unwrap();
     let report = judge(&store, &[]).unwrap();
     assert_eq!(faults(&report), [fault(WARD, 2, Fault::RuleNotStated)]);
     let old = old.digest.trim_start_matches("sha256:").to_owned();
@@ -808,9 +1005,9 @@ fn tc_2567_021_the_finding_prints_what_the_next_session_has_to_state() {
     let option = format!("--replaces-rule {old}");
     assert!(text.ends_with(&option), "{text}");
 
-    let last = with_rule("pass", (3, 4), clause, "7");
-    let events = events_of(&last).replacing(&BTreeSet::from([old]));
-    write_session_with_events(&mut store, &key(WARD, 4), &last, Some(&events), None).unwrap();
+    let mut last = with_rule("pass", (3, 4), clause, "7");
+    last.track.as_mut().unwrap().replaces_rule = BTreeSet::from([format!("sha256:{old}")]);
+    write_session(&mut store, &key(WARD, 4), &last, None).unwrap();
     let report = judge(&store, &[]).unwrap();
     assert_eq!(faults(&report), []);
     let changes = &report.series[0].rule_changes;
@@ -827,7 +1024,7 @@ fn tc_2567_021_the_finding_prints_what_the_next_session_has_to_state() {
 fn tc_2567_022_two_suites_with_two_rules_each_show_their_clause_and_digest() {
     let mut store = store(&[(WARD, "pass", (1, 2), 2)]);
     let weaker = with_rule("pass", (1, 3), "Weaker", "7");
-    write(&mut store, &key(LAB, 3), &weaker).unwrap();
+    write_session(&mut store, &key(LAB, 3), &weaker, None).unwrap();
     let report = judge(&store, &[]).unwrap();
     assert_eq!(faults(&report), []);
     let shown: Vec<(String, String)> = report
@@ -853,36 +1050,40 @@ fn tc_2567_022_two_suites_with_two_rules_each_show_their_clause_and_digest() {
     );
 }
 
+/// A pass over whole days whose first event has the number `first`, and the number after
+/// its last one. Its rule had `watched` events to check.
+fn numbered(days: (u8, u8), first: u64, watched: u64) -> (SessionResult, u64) {
+    let mut result = document("pass", days);
+    let lines = result.windows + result.events.seen;
+    let track = result.track.as_mut().unwrap();
+    track.followed.span = Some(Span {
+        first,
+        last: first + lines - 1,
+        opened: result.period.start.clone(),
+        closed: result.period.end.clone(),
+    });
+    let within = (watched > 0).then(|| result.period.start.clone());
+    track.followed.watched = Watched {
+        count: watched,
+        unclassified: 0,
+        first: within.clone(),
+        last: within,
+    };
+    (result, first + lines)
+}
+
 /// The report names a hole that a later pass healed, and a pass that supports
 /// nothing says why.
 #[trace("FR-280-AC-49", "FR-280-AC-51", "FR-280-AC-64")]
 #[test]
 fn tc_2610_020_the_report_names_a_healed_hole_and_why_a_pass_supports_nothing() {
-    let placed = |days: (u8, u8), first: u64, watched: u64| {
-        let result = document("pass", days);
-        let mut events = serde_json::to_value(events_of(&result)).unwrap();
-        let lines = result.windows + result.events.seen;
-        let track = &mut events["track"];
-        track["span"] = json!({
-            "first": first, "last": first + lines - 1,
-            "opened": result.period.start, "closed": result.period.end,
-        });
-        track["watched"] = json!(watched);
-        if watched == 0 {
-            track.as_object_mut().unwrap().remove("watched_between");
-        }
-        let events: SessionEvents = serde_json::from_value(events).unwrap();
-        (result, events, first + lines)
-    };
     let mut store = MemoryEvidence::new();
-    let mut record = |day: u8, (result, events, next): (SessionResult, SessionEvents, u64)| {
-        let written =
-            write_session_with_events(&mut store, &key(WARD, day), &result, Some(&events), None);
-        written.unwrap();
+    let mut record = |day: u8, (result, next): (SessionResult, u64)| {
+        write_session(&mut store, &key(WARD, day), &result, None).unwrap();
         (judge(&store, &[]).unwrap(), next)
     };
-    let (_, next) = record(2, placed((1, 2), 1, 1));
-    let (report, after) = record(3, placed((2, 3), next + 5, 1));
+    let (_, next) = record(2, numbered((1, 2), 1, 1));
+    let (report, after) = record(3, numbered((2, 3), next + 5, 1));
     assert_eq!(faults(&report), [fault(WARD, 3, Fault::BehindHole)]);
     let missing = format!("events {next} to {} are in no session", next + 4);
     assert!(
@@ -890,7 +1091,7 @@ fn tc_2610_020_the_report_names_a_healed_hole_and_why_a_pass_supports_nothing() 
         "{report:?}"
     );
 
-    let (report, after) = record(4, placed((3, 4), after, 1));
+    let (report, after) = record(4, numbered((3, 4), after, 1));
     assert_eq!(faults(&report), []);
     let series = &report.series[0];
     assert!(series.is_impaired());
@@ -901,7 +1102,7 @@ fn tc_2610_020_the_report_names_a_healed_hole_and_why_a_pass_supports_nothing() 
     assert_eq!(*hole, json!({ "first": next, "last": next + 4 }));
     assert_eq!(shown["series"][0]["claim"]["claim"], "not_complete");
 
-    let (report, _) = record(5, placed((4, 5), after, 0));
+    let (report, _) = record(5, numbered((4, 5), after, 0));
     assert_eq!(faults(&report), [fault(WARD, 5, Fault::NotAPass)]);
     let text = report.faults[0].to_string();
     assert!(text.contains("nothing to check: 0 of "), "{text}");

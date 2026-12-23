@@ -145,9 +145,11 @@ impl Closing {
         if let Err(reason) = &self.signed {
             return Some(reason.clone());
         }
-        let is_named = match session.criterion.as_deref() {
-            Some(criterion) => criterion == self.obligation,
-            None => criteria.contains(&self.obligation.as_str()),
+        let mut named = session.criteria().peekable();
+        let is_named = if named.peek().is_some() {
+            named.any(|criterion| criterion == self.obligation)
+        } else {
+            criteria.contains(&self.obligation.as_str())
         };
         if !is_named {
             return Some(format!("it is for {}, another criterion", self.obligation));

@@ -130,7 +130,6 @@ pub(crate) fn command() -> Command {
                 .arg(Arg::new("policy").long("policy").help("licence-policy-v1 file; required by the licence-policy adapter and refused by every other."))
                 .arg(Arg::new("results").long("results").required(true).help("Run results; - reads stdin. For osv-scanner, the engineering-assurance producer-execute result line."))
                 .arg(Arg::new("log").long("log").help("Observation log paired with the fsl-monitor summary; refused by every other adapter. Record each part of a split log under its own suite. Supply both from one run: a summary of another log with the same line count is not detected, and the exit status is not seen."))
-                .arg(Arg::new("session-events").long("session-events").value_name("JSON").help("What an fsl-monitor-session run says about the events, as quoin evidence monitor prints it when it could not store the session. Without it, a pass supports no criterion."))
                 .arg(Arg::new("capability-root").long("capability-root").value_name("DIR").help("capabilityRoot of the producer request, where the advisory-report artifact is read; required by the osv-scanner adapter and refused by every other."))
                 .arg(repo_arg().help("Repository root."))
                 .arg(Arg::new("module").long("module").help("Module directory supplying the traceability model."))
@@ -193,17 +192,6 @@ pub(crate) fn run(matches: &ArgMatches) -> Result<Response, String> {
     }
 }
 
-/// What an adapter that reads no events is told about them, as JSON.
-fn session_events(arguments: &ArgMatches) -> Result<Option<serde_json::Value>, String> {
-    arguments
-        .get_one::<String>("session-events")
-        .map(|text| {
-            serde_json::from_str(text)
-                .map_err(|error| format!("--session-events is no JSON: {error}"))
-        })
-        .transpose()
-}
-
 #[implements("FR-030-AC-28", "FR-277-AC-6", "FR-277-AC-7")]
 #[implements("FR-030-AC-18", "FR-030-AC-49")]
 fn record_run(arguments: &ArgMatches) -> Result<Response, String> {
@@ -257,7 +245,7 @@ fn record_run(arguments: &ArgMatches) -> Result<Response, String> {
         &serde_json::json!({
             "repo": repo, "suite": required(arguments, "suite")?, "tool": required(arguments, "tool")?,
             "kind": arguments.get_one::<String>("kind"), "lineage": lineage, "timestamp": timestamp, "adapter": arguments.get_one::<String>("adapter"), "policy": policy, "artifact": artifact, "results": results, "log": log, "discharges": discharges, "obligations": audit::list::<serde_json::Value>(&coverage.payload, "obligations")?,
-            "run_kind": arguments.get_one::<String>("run-kind"), "session_events": session_events(arguments)?, "formal_rule_selection": formal_rule_selection,
+            "run_kind": arguments.get_one::<String>("run-kind"), "formal_rule_selection": formal_rule_selection,
             "coverage_matrix": audit::list::<serde_json::Value>(&coverage.payload, "coverage_matrix")?, "source_symbols": audit::list::<serde_json::Value>(&coverage.payload, "source_symbols")?, "unreadable_sources": audit::list::<serde_json::Value>(&coverage.payload, "unreadable_sources")?,
         }),
     )?;

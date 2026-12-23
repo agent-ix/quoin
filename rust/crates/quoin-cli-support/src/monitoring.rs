@@ -187,6 +187,8 @@ pub(crate) fn without_closings(inspections: &mut Vec<AdmittedInspection>, stored
     reason = "test assertions may panic"
 )]
 mod tests {
+    use std::collections::BTreeSet;
+
     use ix_trace_rs::trace;
     use quoin_evidence::ids::SuiteId;
     use quoin_evidence::monitoring::{
@@ -240,6 +242,8 @@ mod tests {
                 request_digest: digest,
             },
             fsl_version: "0.3.1".to_owned(),
+            criterion: "FR-1-AC-1".to_owned(),
+            replaces_rule: BTreeSet::new(),
         };
         let key = SessionKey {
             suite: SuiteId::new("WARD"),

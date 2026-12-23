@@ -6,8 +6,8 @@
 
 use ix_trace_rs::implements;
 use quoin_evidence::monitoring::{
-    Counts, DifferingKind, Limit, LimitNote, Refused, RuleVersion, SeriesReport, SessionEvents,
-    SessionResult, coverage_words, outcome_words,
+    Counts, DifferingKind, Limit, LimitNote, Refused, RuleVersion, SeriesReport, SessionResult,
+    coverage_words, outcome_words,
 };
 
 use super::run::Failure;
@@ -49,7 +49,7 @@ impl Notes {
     "FR-280-AC-49",
     "FR-280-AC-66"
 )]
-pub(super) fn lines(result: &SessionResult, events: &SessionEvents, notes: &Notes) -> Vec<String> {
+pub(super) fn lines(result: &SessionResult, notes: &Notes) -> Vec<String> {
     let reasons: Vec<&str> = result
         .reasons
         .iter()
@@ -57,10 +57,7 @@ pub(super) fn lines(result: &SessionResult, events: &SessionEvents, notes: &Note
         .collect();
     let counts = |counts: Counts| format!("{} of {} stated", counts.seen, counts.expected);
     let version = RuleVersion::of(&result.rule);
-    let mut lines = vec![format!(
-        "  outcome: {}",
-        outcome_words(result, Some(events))
-    )];
+    let mut lines = vec![format!("  outcome: {}", outcome_words(result))];
     if !reasons.is_empty() {
         lines.push(format!("  reasons: {}", reasons.join(", ")));
     }
@@ -71,15 +68,16 @@ pub(super) fn lines(result: &SessionResult, events: &SessionEvents, notes: &Note
         format!("  events received: {}", counts(result.events)),
         format!("  subject events received: {}", counts(result.subjects)),
     ]);
-    if let Some(track) = events.track() {
+    if let Some(followed) = result.followed() {
+        let watched = &followed.watched;
         lines.push(format!(
             "  events that the rule had to check: {}",
-            track.watched
+            watched.count
         ));
-        if track.unclassified > 0 {
+        if watched.unclassified > 0 {
             lines.push(format!(
                 "  subject events without a category: {}",
-                track.unclassified
+                watched.unclassified
             ));
         }
     }
@@ -143,6 +141,15 @@ pub(super) fn of_suite(series: Result<Option<SeriesReport>, String>) -> Vec<Stri
     lost.chain(paused).collect()
 }
 
+/// What to say of the record `left`, which the session made before its end and could not
+/// remove, beside the record `ended` of the whole session.
+#[implements("FR-280-AC-61")]
+pub(super) fn left_behind(left: &str, ended: &str, suite: &str) -> String {
+    format!(
+        "this one session has two records in the suite {suite}: {left}, which it made before its end and could not remove, and {ended}, which holds every violation of the first. The audit shows a violation for each. One inspection attestation that lists the files of both closes both"
+    )
+}
+
 /// What to say when the suite of a session that was recorded cannot be read.
 pub(super) fn unread(error: &str) -> String {
     format!("the other sessions of the suite cannot be read: {error}")
@@ -188,7 +195,7 @@ mod tests {
     use agent_ix_monitoring_contracts::RESULTS_VALID;
     use ix_trace_rs::trace;
     use quoin_evidence::monitoring::{
-        Contracts, DifferingKind, Limit, LimitNote, Refusal, Refused, SessionEvents, read_result,
+        Contracts, DifferingKind, Limit, LimitNote, Refusal, Refused, read_result,
     };
 
     use super::{Failure, Notes, limit, lines};
@@ -204,11 +211,9 @@ mod tests {
             .find(|(name, _)| *name == "pass")
             .expect("a shipped result");
         let result = read_result(&contracts, text.as_bytes()).expect("a valid result");
-        let events = r#"{"digest":"DIGEST","lines":4}"#.replace("DIGEST", &"a".repeat(64));
-        let events: SessionEvents = serde_json::from_str(&events).expect("events");
-        let plain = lines(&result, &events, &Notes::default());
+        let plain = lines(&result, &Notes::default());
         let added = |notes: &Notes| -> Vec<String> {
-            let mut lines = lines(&result, &events, notes);
+            let mut lines = lines(&result, notes);
             assert_eq!(lines.drain(..plain.len()).collect::<Vec<_>>(), plain);
             lines
         };

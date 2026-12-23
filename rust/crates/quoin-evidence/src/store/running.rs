@@ -8,10 +8,10 @@
 use ix_trace_rs::implements;
 
 use super::codec::canonical_bytes_of;
-use super::write_session_with_events;
+use super::write_session;
 use crate::error::EvidenceError;
 use crate::ids::SuiteId;
-use crate::monitoring::{SessionEvents, SessionKey, SessionResult, session_run_with_events};
+use crate::monitoring::{SessionKey, SessionResult, session_run};
 use crate::paths::{ANALYSIS_REPORTS_DIR, RUNS_DIR, record_path};
 use crate::source::EvidenceSource;
 
@@ -28,14 +28,10 @@ struct Pair {
 const FAMILIES: [&str; 2] = [ANALYSIS_REPORTS_DIR, RUNS_DIR];
 
 impl Pair {
-    fn new(
-        key: SessionKey,
-        result: &SessionResult,
-        events: &SessionEvents,
-    ) -> Result<Self, EvidenceError> {
+    fn new(key: SessionKey, result: &SessionResult) -> Result<Self, EvidenceError> {
         let document = result.bytes()?;
         let digest = quoin_store::attachment::sha256_hex(&document);
-        let run = session_run_with_events(&key, result, &digest, Some(events));
+        let run = session_run(&key, result, &digest);
         Ok(Self {
             run: canonical_bytes_of("run record", &run)?,
             document,
@@ -109,18 +105,17 @@ impl RunningSession {
     ///
     /// # Errors
     ///
-    /// Those of [`write_session_with_events`]. The violation stays owed then.
+    /// Those of [`write_session`]. The violation stays owed then.
     #[implements("FR-280-AC-59", "FR-280-AC-61", "FR-280-AC-62")]
     pub fn store<S: EvidenceSource + ?Sized>(
         &mut self,
         source: &mut S,
         key: SessionKey,
         result: &SessionResult,
-        events: &SessionEvents,
         violated: Option<u64>,
     ) -> Result<Vec<u64>, EvidenceError> {
-        let written = Pair::new(key, result, events).and_then(|pair| {
-            let written = write_session_with_events(source, &pair.key, result, Some(events), None);
+        let written = Pair::new(key, result).and_then(|pair| {
+            let written = write_session(source, &pair.key, result, None);
             if written.is_ok() {
                 self.replaced.extend(self.stored.replace(pair));
             } else if pair.is_there(source) {

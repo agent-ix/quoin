@@ -13,7 +13,7 @@ use time::Duration;
 
 use super::document::{GapRange, Rule};
 use super::moment::{Moment, Period};
-use super::taken::{Span, WatchedBetween};
+use super::taken::Span;
 
 /// How far the period of a pass may reach past the time of its record.
 const AHEAD: Duration = Duration::seconds(300);
@@ -45,7 +45,7 @@ pub struct RuleVersion {
 }
 
 /// The hexadecimal digits of a digest.
-fn digits(digest: &str) -> &str {
+pub(super) fn digits(digest: &str) -> &str {
     digest.strip_prefix("sha256:").unwrap_or(digest)
 }
 
@@ -101,6 +101,15 @@ impl std::fmt::Display for RuleVersion {
     }
 }
 
+/// The earliest and the latest time of a watched event.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WatchedBetween {
+    /// The earliest.
+    pub first: Moment,
+    /// The latest.
+    pub last: Moment,
+}
+
 /// What one session contributes to its suite.
 #[allow(
     clippy::struct_excessive_bools,
@@ -124,14 +133,14 @@ pub struct Standing {
     pub document_missing: bool,
     /// Whether a person closed the violation it recorded.
     pub closed: bool,
-    /// Whether it received a window close.
-    pub has_window: bool,
-    /// Whether events were cut off at its end.
-    pub is_cut: bool,
+    /// Whether it received a line.
+    pub has_received: bool,
     /// Whether it says that something in it was not judged.
     pub is_incomplete: bool,
     /// Whether an event was refused or in conflict, or its rule changed.
     pub is_doubtful: bool,
+    /// Its source, which its run names too. `None` when nothing legible names it.
+    pub source: Option<String>,
     /// What it is about. `None` when the document cannot be read.
     pub subject: Option<Subject>,
     /// The version of its rule. `None` when the document cannot be read.
@@ -190,8 +199,14 @@ impl Standing {
         };
         match &self.span {
             Some(own) => own.first < span.first || own.opened < span.opened,
-            None => (self.has_window || self.is_cut) && period.start < span.opened,
+            None => self.has_received && period.start < span.opened,
         }
+    }
+
+    /// Whether it is about something else than `other`, whose document can be read. A
+    /// source that nobody can tell counts as another one.
+    fn is_other_than(&self, other: &Self) -> bool {
+        self.source != other.source || self.subject.is_some() && self.subject != other.subject
     }
 
     /// Whether it was recorded later, and says that its rule replaces the version of
@@ -483,16 +498,15 @@ fn fault(
     // An end that is not known is never passed.
     let is_passed = matches!((reached, session.end()), (Some(reached), Some(end)) if reached > end);
     let in_force = at(series.in_force);
-    let has_other = |differs: fn(&Standing, &Standing) -> bool| {
-        session.version.is_some() && in_force.is_some_and(|in_force| differs(session, in_force))
-    };
+    let is_other_version =
+        |in_force: &Standing| session.version.is_some() && session.version != in_force.version;
     if session.violation && !session.closed {
         Some(Fault::OpenViolation)
     } else if !(session.accepted || session.violation && session.document_missing) {
         Some(Fault::NotAccepted)
-    } else if has_other(|session, in_force| session.subject != in_force.subject) {
+    } else if in_force.is_some_and(|in_force| session.is_other_than(in_force)) {
         Some(Fault::OtherSubject)
-    } else if has_other(|session, in_force| session.version != in_force.version)
+    } else if in_force.is_some_and(is_other_version)
         && !sessions.iter().any(|later| later.covers(session))
     {
         Some(Fault::RuleNotStated)
@@ -784,9 +798,8 @@ pub fn period_claim(
     }
     let unaccepted = sessions.iter().filter(|session| !session.accepted);
     lacks.extend(unaccepted.map(|session| Lack::NotAccepted(session.recorded.clone())));
-    let mut subjects = sessions.iter().filter_map(|it| it.subject.as_ref());
-    let first = subjects.next();
-    if subjects.any(|subject| Some(subject) != first) {
+    let in_force = series.in_force.and_then(|index| sessions.get(index));
+    if in_force.is_some_and(|in_force| sessions.iter().any(|it| it.is_other_than(in_force))) {
         lacks.push(Lack::TwoSubjects);
     }
     let of_period: Vec<&Standing> = of_period.into_iter().map(|(_, it)| it).collect();

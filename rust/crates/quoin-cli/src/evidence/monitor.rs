@@ -29,8 +29,8 @@ use quoin_core::protocol::Response;
 use quoin_evidence::ids::SuiteId;
 use quoin_evidence::monitoring::{
     Contracts, DifferingKind, End, Limits, Line, Moment, Period, Plan, Record, RuleVersion,
-    SESSION_ADAPTER, SeriesReport, Session, SessionEvents, SessionIdentity, SessionKey,
-    SessionResult, Standing, is_support, read_result, session_run, session_tool, suite_series,
+    SESSION_ADAPTER, SeriesReport, Session, SessionIdentity, SessionKey, SessionResult, Standing,
+    is_support, read_result, session_run, session_tool, suite_series,
 };
 use quoin_evidence::source::DiskEvidence;
 use quoin_evidence::store::{
@@ -59,7 +59,7 @@ const SINK_WRITE: &str = "sink-write";
 const ABOUT: &str = "Run fsl monitor on numbered events and record one monitoring session";
 const LONG_ABOUT: &str = "Run fsl monitor on numbered events and record one monitoring session.
 
-Reads numbered events from stdin or a file, one on each line, runs `fsl monitor` once on each window that a window close ends, and records one run with its monitoring-session-result/v1 document. The record says what the session covered, so that silence is not read as compliance.
+Reads numbered events from stdin or a file, one on each line, runs `fsl monitor` once on each window that a window close ends, and records one run with its monitoring-session-result/v2 document. The record says what the session covered, so that silence is not read as compliance.
 
 With --record access the events are numbered-monitor-event/v1. With --record sink-write they are numbered-sink-event/v1, and the rule is one that `quoin evidence monitor-rule` wrote: its clause name states the kinds of sink that it is about.
 
@@ -206,13 +206,12 @@ impl Asked {
 struct Prepared {
     repo: String,
     suite: String,
-    criterion: String,
     /// The coverage read that the record is checked against.
     coverage: Value,
     fsl: PathBuf,
     files: RuleFiles,
     identity: SessionIdentity,
-    /// The digests that the rule is said to replace.
+    /// The digests that the rule is said to replace, without the name of the algorithm.
     replaces: BTreeSet<String>,
     plan: Plan,
 }
@@ -284,12 +283,13 @@ impl Prepared {
     fn series(&self) -> Result<Option<SeriesReport>, String> {
         let (store, suite) = (DiskEvidence::new(&self.repo), self.suite());
         let stored = sessions_of(&store, &suite).map_err(|error| error.to_string())?;
-        Ok(suite_series(&stored, &suite, &self.criterion))
+        Ok(suite_series(&stored, &suite, &self.identity.criterion))
     }
 
     /// Refuse whatever could not be recorded in the end.
     #[implements("FR-280-AC-13", "FR-280-AC-27")]
     fn check(&self, contracts: &Contracts) -> Result<(), String> {
+        let criterion = &self.identity.criterion;
         let is_known = self
             .coverage
             .get("obligations")
@@ -297,12 +297,11 @@ impl Prepared {
             .into_iter()
             .flatten()
             .any(|obligation| {
-                obligation.get("id").and_then(Value::as_str) == Some(&self.criterion)
+                obligation.get("id").and_then(Value::as_str) == Some(criterion.as_str())
             });
         if !is_known {
             return Err(format!(
-                "--discharges {}: no requirement states this criterion",
-                self.criterion
+                "--discharges {criterion}: no requirement states this criterion"
             ));
         }
         // The schema decides which names it accepts, so an empty session with
@@ -311,12 +310,13 @@ impl Prepared {
         let empty = Session::new(contracts, self.plan.clone()).finish(&now);
         let empty = SessionResult::new(self.identity.clone(), empty);
         let bytes = empty.bytes().map_err(|error| error.to_string())?;
-        read_result(contracts, &bytes)
-            .map_err(|refusal| format!("--source or --request cannot be recorded: {refusal}"))?;
+        read_result(contracts, &bytes).map_err(|refusal| {
+            format!("--source, --request or --discharges cannot be recorded: {refusal}")
+        })?;
         let key = SessionKey {
             suite: SuiteId::new(&self.suite),
             timestamp,
-            criterion: self.criterion.clone(),
+            criterion: criterion.clone(),
         };
         validate_run_record(&session_run(&key, &empty, &sha256_hex(&bytes)))
             .map_err(|error| error.to_string())?;
@@ -324,20 +324,15 @@ impl Prepared {
             source: &self.identity.source,
             authority: &self.identity.rule.authority,
             identity: &self.identity.rule.identity,
-            criterion: &self.criterion,
+            criterion,
         };
         let store = DiskEvidence::new(&self.repo);
         check_session_suite(&store, &key.suite, subject).map_err(|error| error.to_string())
     }
 
     /// Record the session through the operation that `evidence record` uses.
-    #[implements("FR-280-AC-17", "FR-280-AC-43")]
-    fn record(
-        &self,
-        timestamp: &str,
-        document: &str,
-        events: &SessionEvents,
-    ) -> Result<Value, String> {
+    #[implements("FR-280-AC-17")]
+    fn record(&self, timestamp: &str, document: &str) -> Result<Value, String> {
         let list = |name: &str| {
             self.coverage
                 .get(name)
@@ -350,9 +345,9 @@ impl Prepared {
                 "repo": self.repo, "suite": self.suite, "tool": session_tool(&self.identity.fsl_version),
                 "kind": null, "lineage": null, "timestamp": timestamp, "adapter": SESSION_ADAPTER,
                 "policy": null, "artifact": null, "results": document, "log": null,
-                "discharges": [self.criterion], "obligations": list("obligations"),
+                "discharges": [self.identity.criterion], "obligations": list("obligations"),
                 "run_kind": null, "formal_rule_selection": null,
-                "coverage_matrix": list("coverage_matrix"), "session_events": events,
+                "coverage_matrix": list("coverage_matrix"),
             }),
         )?;
         if response.outcome.carries_payload() {
@@ -368,15 +363,13 @@ impl Prepared {
     }
 
     /// How to record a document that the store did not take.
-    fn repair(&self, timestamp: &str, events: &SessionEvents) -> Result<String, String> {
-        // It has numbers, times and digests, and so nothing that a shell reads in quotes.
-        let events = serde_json::to_string(events).map_err(|error| error.to_string())?;
-        Ok(format!(
-            "quoin evidence record --adapter {SESSION_ADAPTER} --suite {} --discharges {} --timestamp {timestamp} --tool \"{}\" --session-events '{events}' --results <file with the document>",
+    fn repair(&self, timestamp: &str) -> String {
+        format!(
+            "quoin evidence record --adapter {SESSION_ADAPTER} --suite {} --discharges {} --timestamp {timestamp} --tool \"{}\" --results <file with the document>",
             self.suite,
-            self.criterion,
+            self.identity.criterion,
             session_tool(&self.identity.fsl_version)
-        ))
+        )
     }
 }
 
@@ -466,12 +459,13 @@ pub(super) fn run(arguments: &ArgMatches) -> Result<Response, String> {
     let prepared = Prepared {
         repo,
         suite: required(arguments, "suite")?,
-        criterion,
         coverage: coverage.payload,
         identity: SessionIdentity {
             source: source.clone(),
             rule: files.rule.clone(),
             fsl_version: run::version(&fsl)?,
+            criterion,
+            replaces_rule: replaces.iter().map(|it| format!("sha256:{it}")).collect(),
         },
         fsl,
         files,
@@ -498,12 +492,7 @@ pub(super) fn run(arguments: &ArgMatches) -> Result<Response, String> {
     let mut monitor = Monitor::new(&prepared.fsl, &prepared.files, signals);
     let mut session = Session::new(&contracts, prepared.plan.clone());
     let mut notes = Notes::default();
-    let mut keeper = Keeper::new(
-        &prepared.repo,
-        (&prepared.suite, &prepared.criterion),
-        &prepared.identity,
-        &prepared.replaces,
-    );
+    let mut keeper = Keeper::new(&prepared.repo, &prepared.suite, &prepared.identity);
     let deadline = asked.deadline(OffsetDateTime::now_utc());
     read_events(
         &asked,
@@ -524,12 +513,10 @@ pub(super) fn run(arguments: &ArgMatches) -> Result<Response, String> {
     notes.limits.clone_from(&findings.limits);
     notes.differing.clone_from(&findings.differing);
     notes.failed = monitor.failed;
-    let events = findings.taken.replacing(&prepared.replaces);
     let result = SessionResult::new(prepared.identity.clone(), findings);
     let taken = Taken {
         timestamp: &timestamp,
         result: &result,
-        events: &events,
         notes: &notes,
     };
     record(&prepared, keeper, &taken, arguments.get_flag("json"))
@@ -615,7 +602,6 @@ struct Shown<'a> {
 struct Taken<'a> {
     timestamp: &'a str,
     result: &'a SessionResult,
-    events: &'a SessionEvents,
     notes: &'a Notes,
 }
 
@@ -637,12 +623,11 @@ fn record(
     let Taken {
         timestamp,
         result,
-        events,
         notes,
     } = *taken;
     let bytes = result.bytes().map_err(|error| error.to_string())?;
     let document = String::from_utf8(bytes).map_err(|error| error.to_string())?;
-    let stored = match prepared.record(timestamp, &document, events) {
+    let stored = match prepared.record(timestamp, &document) {
         Ok(stored) => stored,
         Err(error) => {
             return Ok(Response {
@@ -650,7 +635,7 @@ fn record(
                     "rendered": document.trim_end(),
                     "warning": format!(
                         "nothing was recorded: {error}\nThe session is the document on stdout. Record it with:\n  {}{}",
-                        prepared.repair(timestamp, events)?,
+                        prepared.repair(timestamp),
                         keeper.stored().map_or_default(|stored| format!(
                             "\nThe store has the record {stored}, which this session made before its end."
                         ))
@@ -662,12 +647,18 @@ fn record(
         }
     };
     let left = keeper.end();
+    let left: Vec<String> = left
+        .iter()
+        .map(|left| summary::left_behind(left, timestamp, &prepared.suite))
+        .collect();
     let series = prepared.series();
     let path = |name: &str| stored.get(name).cloned().unwrap_or(Value::Null);
     let mut payload = json!({});
     let rendered = if as_json {
-        if let Err(error) = &series {
-            payload["warning"] = json!(summary::unread(error));
+        let unread = series.as_ref().err().map(|error| summary::unread(error));
+        let warnings: Vec<String> = left.into_iter().chain(unread).collect();
+        if !warnings.is_empty() {
+            payload["warning"] = json!(warnings.join("\n"));
         }
         serde_json::to_string_pretty(&Shown {
             run_path: path("run_path"),
@@ -686,16 +677,14 @@ fn record(
                 path("document_path").as_str().unwrap_or_default()
             ),
         ];
-        lines.extend(summary::lines(result, events, notes));
-        lines.extend(left.iter().map(|left| {
-            format!("  the record {left}, which this session made before its end, could not be removed; it is about the same violation")
-        }));
+        lines.extend(summary::lines(result, notes));
+        lines.extend(left.iter().map(|left| format!("  {left}")));
         lines.extend(summary::of_suite(series));
         lines.join("\n")
     };
     payload["rendered"] = json!(rendered);
     Ok(Response {
-        outcome: if is_support(result, Some(events)) {
+        outcome: if is_support(result) {
             Outcome::Ok
         } else {
             Outcome::Partial

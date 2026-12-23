@@ -6,16 +6,19 @@
 
 use agent_ix_flow_monitor::{CATEGORIES, KINDS, kinds};
 use ix_trace_rs::implements;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::event::Kind;
 
 /// The schema of the events that a session reads.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum EventSchema {
     /// `numbered-monitor-event/v1`: accesses and their audits.
+    #[serde(rename = "numbered-monitor-event/v1")]
     Access,
     /// `numbered-sink-event/v1`: writes to data sinks.
+    #[serde(rename = "numbered-sink-event/v1")]
     SinkWrite,
 }
 

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! What the run of a session says beside its document: its first event and last
-//! close, and what its rule had to check. Each value is worked out here from the
+//! What the document of a session says of its place among others: its first event and
+//! last close, and what its rule had to check. Each value is worked out here from the
 //! lines alone.
 
 #![allow(
@@ -20,17 +20,17 @@ use agent_ix_monitoring_contracts::{EXAMPLES, Example, SINK_EXAMPLES};
 use ix_trace_rs::trace;
 use quoin_evidence::ids::SuiteId;
 use quoin_evidence::monitoring::{
-    Judgement, Line, Moment, Period, Plan, Session, SessionEvents, SessionKey, SessionOutcome,
+    Judgement, Line, Moment, Period, Plan, ResultRefusal, Session, SessionKey, SessionOutcome,
     SessionResult, Window, read_result,
 };
-use quoin_evidence::paths::{RUNS_DIR, record_path};
+use quoin_evidence::paths::{ANALYSIS_REPORTS_DIR, RUNS_DIR, record_path};
 use quoin_evidence::source::{EvidenceSource as _, MemoryEvidence};
-use quoin_evidence::store::{read_bindings, read_sessions, write_session_with_events};
+use quoin_evidence::store::{read_bindings, read_sessions, write_session};
 use serde_json::{Value, json};
 
 use crate::monitoring_support::{
-    CONTRACTS, Ran, Stream, document, events_of, moment, plan, result, run, sink_example,
-    sink_plan, watched,
+    CONTRACTS, CRITERION, Ran, Stream, change, document, first_version, moment, plan, result,
+    rewrite, run, sink_example, sink_plan, watched,
 };
 
 fn holds(_: &Window<'_>) -> Judgement {
@@ -141,33 +141,33 @@ fn members(ran: &Ran, text: &str, join: bool, about: &About) -> Value {
         }
         before = number(close);
     }
-    let mut members = json!({
-        "session_watched": found.len().to_string(),
-        "session_unclassified": unclassified.to_string(),
-    });
+    let mut watched = json!({ "count": found.len(), "unclassified": unclassified });
+    let mut span = None;
     if let (Some(first), Some(last)) = (closes.first(), closes.last()) {
         let events = first["window"]["events"].as_u64().unwrap();
         let start = number(first).checked_sub(events).filter(|start| *start > 0);
         let received = number(&received[0]);
         let start = start.map_or(received, |start| start.min(received));
-        members["session_first_event"] = json!(start.to_string());
-        members["session_last_close"] = json!(number(last).to_string());
-        members["session_opened"] = first["window"]["opened"].clone();
-        members["session_closed"] = last["time"].clone();
+        span = Some(json!({
+            "first_sequence": start,
+            "last_sequence": number(last),
+            "opened": first["window"]["opened"],
+            "closed": last["time"],
+        }));
     }
     found.sort_by_key(|time| moment(time));
     if let (Some(first), Some(last)) = (found.first(), found.last()) {
-        members["session_first_watched"] = json!(first);
-        members["session_last_watched"] = json!(last);
+        watched["first"] = json!(first);
+        watched["last"] = json!(last);
     }
-    members
+    json!({ "span": span, "watched": watched })
 }
 
 fn key(suite: &str) -> SessionKey {
     SessionKey {
         suite: SuiteId::new(suite),
         timestamp: "2026-03-02T12:00:00.000Z".to_owned(),
-        criterion: "FR-1-AC-1".to_owned(),
+        criterion: CRITERION.to_owned(),
     }
 }
 
@@ -176,23 +176,25 @@ fn run_file(suite: &str) -> String {
     record_path(RUNS_DIR, &key.suite, &key.timestamp)
 }
 
+fn document_file(suite: &str) -> String {
+    let key = key(suite);
+    record_path(ANALYSIS_REPORTS_DIR, &key.suite, &key.timestamp)
+}
+
 fn write(store: &mut MemoryEvidence, suite: &str, ran: Ran) -> SessionResult {
-    let events = ran.findings.taken.clone();
     let result = result(ran.findings);
-    write_session_with_events(store, &key(suite), &result, Some(&events), None)
+    write_session(store, &key(suite), &result, None)
         .unwrap_or_else(|error| panic!("{suite}: {error}"));
     result
 }
 
-fn config(store: &MemoryEvidence, suite: &str) -> Value {
-    let text = store.read(&run_file(suite)).unwrap().unwrap();
-    let run: Value = serde_json::from_str(&text).unwrap();
-    run["entries"][0]["config"].clone()
+fn json_of(store: &MemoryEvidence, path: &str) -> Value {
+    serde_json::from_str(&store.read(path).unwrap().unwrap()).unwrap()
 }
 
 #[trace("FR-280-AC-46", "FR-280-AC-48")]
 #[test]
-fn tc_2566_020_the_run_says_where_the_session_stands_and_what_was_watched() {
+fn tc_2566_020_the_document_says_where_the_session_stands_and_what_was_watched() {
     let (mut passes, mut joined_windows, mut watched) = (0, 0, 0);
     for (plan, example, about) in examples() {
         let twice: String = example
@@ -214,17 +216,20 @@ fn tc_2566_020_the_run_says_where_the_session_stands_and_what_was_watched() {
             let expected = members(&ran, text, join, &about);
             let mut store = MemoryEvidence::new();
             write(&mut store, "WARD", ran);
-            let mut config = config(&store, "WARD");
-            for name in ["outcome", "digest", "events_digest", "events_lines"] {
-                let config = config.as_object_mut().unwrap();
-                assert!(config.remove(&format!("session_{name}")).is_some());
-            }
-            assert_eq!(config, expected, "{} {join}", example.name);
-            watched += findings.taken.track().unwrap().watched;
+            let path = document_file("WARD");
+            let document = json_of(&store, &path);
+            let found = json!({ "span": document.get("span"), "watched": document["watched"] });
+            assert_eq!(found, expected, "{} {join}", example.name);
+            // The run has the outcome and the digest of the document, and no copy.
+            let run = json_of(&store, &run_file("WARD"));
+            let config = run["entries"][0]["config"].as_object().unwrap();
+            let names: Vec<&String> = config.keys().collect();
+            assert_eq!(names, ["session_digest", "session_outcome"]);
+            watched += findings.followed.watched.count;
             joined_windows += if join { findings.windows } else { 0 };
             if findings.outcome == SessionOutcome::Pass {
                 passes += 1;
-                let span = findings.taken.track().unwrap().span.as_ref().unwrap();
+                let span = findings.followed.span.as_ref().unwrap();
                 let numbers = span.last - span.first + 1;
                 assert_eq!(
                     numbers,
@@ -248,8 +253,8 @@ fn watched_of(plan: &Plan, stream: &str, line: usize, pointer: &str, value: &Val
     let text: String = lines.iter().map(|line| format!("{line}\n")).collect();
     let ran = run(plan.clone(), &text, &mut holds);
     assert_eq!(ran.findings.outcome, SessionOutcome::Pass, "{value}");
-    let track = ran.findings.taken.track().unwrap();
-    (track.watched, track.unclassified)
+    let watched = ran.findings.followed.watched;
+    (watched.count, watched.unclassified)
 }
 
 #[trace("FR-280-AC-48")]
@@ -342,262 +347,264 @@ fn tc_2613_010_a_pass_without_a_watched_event_is_a_skip_and_binds_nothing() {
     }
 }
 
-/// A rule about the members that is broken: the outcome of the document, the change
-/// and the member that the error names.
-type Broken = (&'static str, fn(&mut Value), &'static str);
+/// A rule about the members of version 2 that is broken: the outcome of the document,
+/// the member, its new value, and the member that the error names.
+type Broken = (
+    &'static str,
+    &'static str,
+    &'static str,
+    Value,
+    &'static str,
+);
 
-const BROKEN: [Broken; 21] = [
-    (
-        "pass",
-        |track| track["span"] = Value::Null,
-        "session_first_event",
-    ),
-    (
-        "incomplete-no-window",
-        |track| {
-            track["span"] = json!({
-                "first": 1, "last": 2,
-                "opened": "2026-03-01T00:00:00Z", "closed": "2026-03-03T00:00:00Z",
-            });
-        },
-        "session_first_event",
-    ),
-    (
-        "violation",
-        |track| track["span"]["first"] = json!(1_000),
-        "session_first_event",
-    ),
-    (
-        "pass",
-        |track| track["span"]["first"] = json!(2),
-        "session_first_event",
-    ),
-    (
-        "nothing-observed",
-        |track| track["span"]["last"] = json!(1_000),
-        "session_first_event",
-    ),
-    (
-        "pass",
-        |track| track["span"]["opened"] = json!("2026-03-09T00:00:00Z"),
-        "session_opened",
-    ),
-    (
-        "pass",
-        |track| track["span"]["opened"] = json!("2026-03-01T00:00:01Z"),
-        "session_opened",
-    ),
-    (
-        "nothing-observed",
-        |track| track["span"]["opened"] = json!("2026-03-01T00:00:01Z"),
-        "session_opened",
-    ),
-    (
-        "pass",
-        |track| track["span"]["closed"] = json!("2026-03-01T23:59:59Z"),
-        "session_closed",
-    ),
-    (
-        "violation",
-        |track| track["span"]["last"] = json!(2),
-        "session_first_event",
-    ),
-    (
-        "pass",
-        |track| track["watched"] = json!(1_000),
-        "session_watched",
-    ),
-    (
-        "incomplete",
-        |track| track["watched"] = json!(1_000),
-        "session_watched",
-    ),
-    (
-        "pass",
-        |track| track["unclassified"] = json!(1_000),
-        "session_unclassified",
-    ),
-    (
-        "pass",
-        |track| track["watched"] = json!(0),
-        "session_first_watched",
-    ),
-    (
-        "pass",
-        |track| track["watched_between"] = Value::Null,
-        "session_first_watched",
-    ),
-    (
-        "pass",
-        |track| track["watched_between"]["last"] = json!("2025-01-01T00:00:00Z"),
-        "session_first_watched",
-    ),
-    (
-        "pass",
-        |track| track["is_unfinished"] = json!(true),
-        "session_unfinished",
-    ),
-    (
-        "nothing-observed",
-        |track| track["is_unfinished"] = json!(true),
-        "session_unfinished",
-    ),
-    (
-        "incomplete",
-        |track| track["is_unfinished"] = json!(true),
-        "session_unfinished",
-    ),
-    (
-        "incomplete",
-        |track| track["span"] = Value::Null,
-        "session_first_event",
-    ),
-    (
-        "violation",
-        |track| track["span"] = Value::Null,
-        "session_first_event",
-    ),
-];
-
-#[trace("FR-280-AC-47")]
-#[test]
-fn tc_2566_022_members_that_the_document_rules_out_are_refused_on_both_ways() {
-    for (outcome, change, member) in BROKEN {
-        let result = document(outcome, (1, 2));
-        let events = events_of(&result);
-        let mut sound = MemoryEvidence::new();
-        write_session_with_events(&mut sound, &key("WARD"), &result, Some(&events), None)
-            .unwrap_or_else(|error| panic!("{outcome}: {error}"));
-
-        let mut broken = serde_json::to_value(&events).unwrap();
-        change(&mut broken["track"]);
-        let broken: SessionEvents = serde_json::from_value(broken).unwrap();
-        let mut empty = MemoryEvidence::new();
-        let refused =
-            write_session_with_events(&mut empty, &key("WARD"), &result, Some(&broken), None);
-        let refused = refused.unwrap_err().to_string();
-        let expected = format!("{}: /entries/0/config/{member} ", run_file("WARD"));
-        assert!(refused.starts_with(&expected), "{outcome}: {refused}");
-        assert_eq!(empty, MemoryEvidence::new(), "{outcome} {member}");
-
-        // The same members in a run that somebody changed.
-        let mut store = sound.clone();
-        let text = store.read(&run_file("WARD")).unwrap().unwrap();
-        let mut run: Value = serde_json::from_str(&text).unwrap();
-        run["entries"][0]["config"] = config_with(&run["entries"][0]["config"], &broken);
-        let watched = broken.track().unwrap().watched;
-        if outcome == "pass" && watched == 0 {
-            run["entries"][0]["outcome"] = json!("skip");
-        }
-        let bytes = run.to_string();
-        store.write(&run_file("WARD"), bytes.as_bytes()).unwrap();
-        let [session] = read_sessions(&store).unwrap().sessions.try_into().unwrap();
-        assert_eq!(session.error, Some(refused), "{outcome} {member}");
-        assert_eq!(session.events, None);
-    }
+/// Those that the schema accepts.
+fn broken_rules() -> Vec<Broken> {
+    let digest = |digit: &str| format!("sha256:{}", digit.repeat(64));
+    vec![
+        (
+            "violation",
+            "/span",
+            "first_sequence",
+            json!(1_000),
+            "/span/last_sequence",
+        ),
+        ("pass", "/span", "first_sequence", json!(2), "/span"),
+        (
+            "nothing-observed",
+            "/span",
+            "last_sequence",
+            json!(1_000),
+            "/span",
+        ),
+        ("violation", "/span", "last_sequence", json!(2), "/span"),
+        (
+            "pass",
+            "/span",
+            "opened",
+            json!("2026-03-09T00:00:00Z"),
+            "/span/opened",
+        ),
+        (
+            "pass",
+            "/span",
+            "opened",
+            json!("2026-03-01T00:00:01Z"),
+            "/span/opened",
+        ),
+        (
+            "nothing-observed",
+            "/span",
+            "opened",
+            json!("2026-03-01T00:00:01Z"),
+            "/span/opened",
+        ),
+        (
+            "pass",
+            "/span",
+            "closed",
+            json!("2026-03-01T23:59:59Z"),
+            "/span/closed",
+        ),
+        (
+            "incomplete",
+            "/span",
+            "closed",
+            json!("2026-02-30T00:00:00Z"),
+            "/span/closed",
+        ),
+        ("pass", "/watched", "count", json!(1_000), "/watched/count"),
+        (
+            "incomplete",
+            "/watched",
+            "count",
+            json!(1_000),
+            "/watched/count",
+        ),
+        (
+            "pass",
+            "/watched",
+            "unclassified",
+            json!(1_000),
+            "/watched/unclassified",
+        ),
+        (
+            "pass",
+            "/watched",
+            "last",
+            json!("2025-01-01T00:00:00Z"),
+            "/watched/first",
+        ),
+        ("pass", "/lines", "count", json!(5), "/lines/count"),
+        (
+            "violation",
+            "",
+            "replaces_rule",
+            json!([digest("2"), digest("1")]),
+            "/replaces_rule",
+        ),
+        (
+            "pass",
+            "",
+            "record",
+            json!("numbered-reading-event/v1"),
+            "/record",
+        ),
+    ]
 }
 
-/// The `config` of a run with these members in place of its own.
-fn config_with(config: &Value, events: &SessionEvents) -> Value {
-    let track = events.track().unwrap();
-    let mut changed = json!({
-        "session_outcome": config["session_outcome"],
-        "session_digest": config["session_digest"],
-        "session_events_digest": events.digest(),
-        "session_events_lines": events.lines().to_string(),
-        "session_watched": track.watched.to_string(),
-        "session_unclassified": track.unclassified.to_string(),
+/// Those that the schema refuses.
+fn broken_forms() -> Vec<Broken> {
+    let span = json!({
+        "first_sequence": 1, "last_sequence": 2,
+        "opened": "2026-03-01T00:00:00Z", "closed": "2026-03-03T00:00:00Z",
     });
-    if let Some(span) = &track.span {
-        changed["session_first_event"] = json!(span.first.to_string());
-        changed["session_last_close"] = json!(span.last.to_string());
-        changed["session_opened"] = json!(span.opened);
-        changed["session_closed"] = json!(span.closed);
-    }
-    if let Some(between) = &track.watched_between {
-        changed["session_first_watched"] = json!(between.first);
-        changed["session_last_watched"] = json!(between.last);
-    }
-    if track.is_unfinished {
-        changed["session_unfinished"] = json!("true");
-    }
-    changed
+    let digest = "1".repeat(64);
+    vec![
+        ("pass", "", "span", Value::Null, "/"),
+        ("incomplete", "", "span", Value::Null, "/"),
+        ("violation", "", "span", Value::Null, "/"),
+        ("incomplete-no-window", "", "span", span, "/"),
+        ("pass", "/watched", "count", json!(0), "/watched"),
+        ("pass", "/watched", "first", Value::Null, "/watched"),
+        ("pass", "", "ended", json!(false), "/"),
+        ("nothing-observed", "", "ended", json!(false), "/"),
+        ("incomplete", "", "ended", json!(false), "/"),
+        ("incomplete", "", "faults", json!(["late"]), "/"),
+        ("pass", "", "criterion", json!("one two"), "/criterion"),
+        ("pass", "", "criterion", Value::Null, "/criterion"),
+        ("pass", "", "record", json!("numbered-event/v1"), "/record"),
+        ("pass", "/lines", "digest", json!(digest), "/lines/digest"),
+        (
+            "pass",
+            "/span",
+            "last_sequence",
+            json!(9_007_199_254_740_992_u64),
+            "/span",
+        ),
+        (
+            "violation",
+            "",
+            "replaces_rule",
+            json!([digest]),
+            "/replaces_rule",
+        ),
+        (
+            "pass",
+            "",
+            "schema",
+            json!("monitoring-session-result/v1"),
+            "/",
+        ),
+    ]
 }
 
-#[trace("FR-280-AC-47")]
-#[test]
-fn tc_2566_023_a_missing_or_malformed_member_is_refused_and_named() {
-    let result = document("violation", (1, 2));
-    let mut events = serde_json::to_value(events_of(&result)).unwrap();
-    let digests = ["1", "2"].map(|digit| digit.repeat(64));
-    events["track"]["replaces"] = json!(digests);
-    events["track"]["is_unfinished"] = json!(true);
-    let events: SessionEvents = serde_json::from_value(events).unwrap();
-    let mut sound = MemoryEvidence::new();
-    write_session_with_events(&mut sound, &key("WARD"), &result, Some(&events), None).unwrap();
-    let whole = config(&sound, "WARD");
-    assert_eq!(whole["session_replaces_rule"], json!(digests.join(" ")));
-    assert_eq!(whole["session_unfinished"], "true");
+/// Put `value` into the document, or take the member out for `null`.
+fn put(document: &mut Value, object: &str, member: &str, value: &Value) {
+    let object = document.pointer_mut(object).expect("the object");
+    let object = object.as_object_mut().unwrap();
+    if value.is_null() {
+        object.remove(member);
+    } else {
+        object.insert(member.to_owned(), value.clone());
+    }
+}
 
-    let read = |member: &str, value: Option<&str>| {
-        let mut store = sound.clone();
-        let text = store.read(&run_file("WARD")).unwrap().unwrap();
-        let mut run: Value = serde_json::from_str(&text).unwrap();
-        let config = run["entries"][0]["config"].as_object_mut().unwrap();
-        match value {
-            Some(value) => config.insert(member.to_owned(), json!(value)),
-            None => config.remove(member),
-        };
-        let bytes = run.to_string();
-        store.write(&run_file("WARD"), bytes.as_bytes()).unwrap();
-        let [session] = read_sessions(&store).unwrap().sessions.try_into().unwrap();
-        session
-    };
-    let twice = [digests[0].as_str(), digests[0].as_str()].join(" ");
-    let reversed = [digests[1].as_str(), digests[0].as_str()].join(" ");
-    let cases: [(&str, &[Option<&str>]); 10] = [
-        (
-            "session_watched",
-            &[None, Some("+2"), Some("02"), Some("two")],
-        ),
-        ("session_unclassified", &[None, Some("-0"), Some("0.0")]),
-        ("session_first_event", &[None, Some("01")]),
-        ("session_last_close", &[None, Some("9007199254740992")]),
-        (
-            "session_opened",
-            &[None, Some("2026-01-01"), Some("2026-02-30T00:00:00Z")],
-        ),
-        ("session_closed", &[None, Some("yesterday")]),
-        ("session_first_watched", &[None, Some("08:00")]),
-        ("session_last_watched", &[None, Some("08:00")]),
-        (
-            "session_replaces_rule",
-            &[Some("1"), Some(&twice), Some(&reversed)],
-        ),
-        ("session_unfinished", &[Some("false"), Some("yes")]),
-    ];
-    for (member, values) in cases {
-        for value in values {
-            let error = read(member, *value).error;
-            let expected = format!(
-                "{}: /entries/0/config/{member} is missing or malformed",
-                run_file("WARD")
+/// The run has the digest of the changed document, so that nothing else refuses it.
+#[trace("FR-280-AC-47", "FR-280-AC-71")]
+#[test]
+fn tc_2566_022_a_document_that_contradicts_itself_is_refused_and_the_member_named() {
+    for (is_form, cases) in [(false, broken_rules()), (true, broken_forms())] {
+        for (outcome, object, member, value, named) in cases {
+            let case = format!("{outcome} {object}/{member} {value}");
+            let mut store = MemoryEvidence::new();
+            let result = document(outcome, (1, 2));
+            write_session(&mut store, &key("WARD"), &result, None)
+                .unwrap_or_else(|error| panic!("{outcome}: {error}"));
+            rewrite(&mut store, &key("WARD"), |document| {
+                put(document, object, member, &value);
+            });
+            let text = store.read(&document_file("WARD")).unwrap().unwrap();
+            let refusal = read_result(&CONTRACTS, text.as_bytes()).unwrap_err();
+            assert_eq!(
+                matches!(refusal, ResultRefusal::AgainstSchema { .. }),
+                is_form,
+                "{case}: {refusal}"
             );
-            assert_eq!(error, Some(expected), "{value:?}");
+            let refusal = refusal.to_string();
+            assert!(refusal.starts_with(named), "{case}: {refusal}");
+            let [session] = read_sessions(&store).unwrap().sessions.try_into().unwrap();
+            let expected = format!("{}: {refusal}", document_file("WARD"));
+            assert_eq!(session.error, Some(expected), "{case}");
+            assert_eq!(session.result, None, "{case}");
         }
     }
-    let unknown = read("session_watched_by", Some("2")).error;
-    assert!(unknown.is_some_and(|error| error.contains("/entries/0 does not match")));
-    // Both are said by a person or by the command, and only the document rules one out.
-    for member in ["session_replaces_rule", "session_unfinished"] {
-        assert_eq!(read(member, None).error, None, "{member}");
+}
+
+/// The store does not write what no reader would accept.
+#[trace("FR-280-AC-47")]
+#[test]
+fn tc_2566_023_a_result_that_a_reader_refuses_is_not_written() {
+    let mut result = document("pass", (1, 2));
+    let track = result.track.as_mut().unwrap();
+    track.followed.span.as_mut().unwrap().last += 1;
+    let mut store = MemoryEvidence::new();
+    let refused = write_session(&mut store, &key("WARD"), &result, None).unwrap_err();
+    assert!(refused.to_string().contains("/span: "), "{refused}");
+    assert_eq!(store, MemoryEvidence::new());
+}
+
+/// What a run could once say about the events, and any other member, is refused: only
+/// the document says it.
+#[trace("FR-280-AC-46")]
+#[test]
+fn tc_2566_027_a_run_with_a_further_member_is_refused() {
+    let mut sound = MemoryEvidence::new();
+    write_session(&mut sound, &key("WARD"), &document("pass", (1, 2)), None).unwrap();
+    for member in ["session_last_close", "session_watched", "session_note"] {
+        let mut store = sound.clone();
+        change(&mut store, &run_file("WARD"), |run| {
+            run["entries"][0]["config"][member] = json!("6");
+        });
+        let [session] = read_sessions(&store).unwrap().sessions.try_into().unwrap();
+        let error = session.error.unwrap();
+        assert!(
+            error.contains("/entries/0 does not match"),
+            "{member}: {error}"
+        );
     }
 }
 
-/// No rule about the members refuses a run that a session gives.
+/// A document of version 1 is read, keeps its bytes, and supports nothing.
+#[trace("FR-280-AC-70", "FR-280-AC-49")]
+#[test]
+fn tc_2566_028_a_document_of_version_1_is_read_and_supports_nothing() {
+    for (name, is_open) in [("pass", false), ("incomplete", false), ("violation", true)] {
+        let old = first_version(document(name, (1, 2)));
+        let bytes = old.bytes().unwrap();
+        let written: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(written["schema"], "monitoring-session-result/v1");
+        assert_eq!(written.as_object().unwrap().len(), 13);
+        let mut store = MemoryEvidence::new();
+        write_session(&mut store, &key("WARD"), &old, None).unwrap();
+        let stored = store.read(&document_file("WARD")).unwrap().unwrap();
+        assert_eq!(stored.as_bytes(), bytes, "{name}");
+        assert!(read_bindings(&store).unwrap().bindings.is_empty(), "{name}");
+        let [session] = read_sessions(&store).unwrap().sessions.try_into().unwrap();
+        assert_eq!(
+            (&session.error, &session.document_criterion),
+            (&None, &None)
+        );
+        let standing = session.standing(false);
+        assert!(!standing.supports, "{name}");
+        assert_eq!((standing.span, standing.violation), (None, is_open));
+        assert_eq!(session.result, Some(old), "{name}");
+    }
+}
+
+/// No rule refuses a document that a session gives.
 #[trace("FR-280-AC-47")]
 #[test]
-fn tc_2566_024_every_run_that_a_session_can_give_is_accepted() {
+fn tc_2566_024_every_document_that_a_session_can_give_is_accepted() {
     let mut store = MemoryEvidence::new();
     let mut written = 0;
     for (plan, example, _) in examples() {
@@ -633,14 +640,10 @@ fn tc_2566_024_every_run_that_a_session_can_give_is_accepted() {
                     ("V", &mut odd),
                 ] {
                     let suite = format!("S{written}");
-                    let findings = run(plan.clone(), &text, judge).findings;
-                    let events = findings.taken.clone();
-                    let result = result(findings);
-                    let key = key(&suite);
-                    write_session_with_events(&mut store, &key, &result, Some(&events), None)
-                        .unwrap_or_else(|error| {
-                            panic!("{} {number} {join} {verdict}: {error}", example.name)
-                        });
+                    let result = result(run(plan.clone(), &text, judge).findings);
+                    write_session(&mut store, &key(&suite), &result, None).unwrap_or_else(
+                        |error| panic!("{} {number} {join} {verdict}: {error}", example.name),
+                    );
                     written += 1;
                 }
             }
@@ -665,8 +668,8 @@ fn tc_2566_025_a_session_whose_closes_go_back_in_time_is_accepted() {
     write(&mut store, "WARD", ran);
     let [session] = read_sessions(&store).unwrap().sessions.try_into().unwrap();
     assert_eq!(session.error, None);
-    let events = session.events.unwrap();
-    let span = events.track().unwrap().span.as_ref().unwrap();
+    let result = session.result.unwrap();
+    let span = result.followed().unwrap().span.as_ref().unwrap();
     assert!(span.closed < span.opened);
 }
 
@@ -687,9 +690,7 @@ fn tc_2566_026_the_record_of_a_running_session_is_that_of_one_asked_to_end_there
             let close: Value = serde_json::from_str(line).unwrap();
             let closed = moment(close["time"].as_str().unwrap());
             assert_eq!(so_far.outcome, SessionOutcome::Violation);
-            let mut track = so_far.taken.track().unwrap().clone();
-            assert!(track.is_unfinished);
-            track.is_unfinished = false;
+            assert!(!so_far.followed.ended);
             let is_later = latest.as_ref().is_none_or(|latest| closed > *latest);
             if !is_later || closed < so_far.period.start {
                 continue;
@@ -703,11 +704,10 @@ fn tc_2566_026_the_record_of_a_running_session_is_that_of_one_asked_to_end_there
                 }),
                 ..plan.clone()
             };
-            let ended = run(asked, example.stream, &mut violated).findings;
-            assert_eq!(*ended.taken.track().unwrap(), track, "{}", example.name);
-            assert_eq!(ended.taken.digest(), so_far.taken.digest());
-            assert_eq!(ended.taken.lines(), so_far.taken.lines());
-            // The document says the same, member by member.
+            let mut ended = run(asked, example.stream, &mut violated).findings;
+            assert!(ended.followed.ended);
+            // The document says the same, member by member, apart from the end.
+            ended.followed.ended = false;
             let bytes = |found| result(found).bytes().unwrap();
             let so_far = bytes(so_far);
             assert_eq!(bytes(ended), so_far, "{}", example.name);

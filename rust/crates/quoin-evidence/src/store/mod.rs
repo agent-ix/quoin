@@ -30,7 +30,7 @@ pub use graph::{BindOutcome, bind, read_bindings, write_bindings};
 pub use history::{AuditRuns, audit_runs, failure_history};
 pub use monitoring::{
     SessionWritten, SuiteSubject, attested_files, check_session_suite, read_sessions, sessions_of,
-    write_session, write_session_with_events,
+    write_session,
 };
 pub(crate) use policy_analysis::open_questions;
 pub use policy_analysis::{

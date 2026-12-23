@@ -4,7 +4,6 @@
 //! What a session has in the store while it runs: a violation is stored first and
 //! said after that, so that a session that is killed does not take it away.
 
-use std::collections::BTreeSet;
 use std::io::Write as _;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -27,9 +26,7 @@ const LOCK_WAIT: Duration = Duration::from_secs(2);
 pub(super) struct Keeper<'a> {
     repo: &'a str,
     suite: &'a str,
-    criterion: &'a str,
     identity: &'a SessionIdentity,
-    replaces: &'a BTreeSet<String>,
     running: RunningSession,
     /// The timestamp of the last record that it tried to write.
     last: Option<String>,
@@ -47,18 +44,11 @@ fn say_stored(closes: &[u64]) {
 }
 
 impl<'a> Keeper<'a> {
-    pub(super) fn new(
-        repo: &'a str,
-        (suite, criterion): (&'a str, &'a str),
-        identity: &'a SessionIdentity,
-        replaces: &'a BTreeSet<String>,
-    ) -> Self {
+    pub(super) fn new(repo: &'a str, suite: &'a str, identity: &'a SessionIdentity) -> Self {
         Self {
             repo,
             suite,
-            criterion,
             identity,
-            replaces,
             running: RunningSession::default(),
             last: None,
         }
@@ -112,7 +102,6 @@ impl<'a> Keeper<'a> {
 
     fn store(&mut self, findings: Findings, violated: Option<u64>) -> Result<Vec<u64>, String> {
         let (_, timestamp) = self.now()?;
-        let events = findings.taken.replacing(self.replaces);
         let result = SessionResult::new(self.identity.clone(), findings);
         let wait = if violated.is_some() {
             LOCK_WAIT
@@ -123,10 +112,10 @@ impl<'a> Keeper<'a> {
         let key = SessionKey {
             suite: SuiteId::new(self.suite),
             timestamp,
-            criterion: self.criterion.to_owned(),
+            criterion: self.identity.criterion.clone(),
         };
         self.running
-            .store(&mut store, key, &result, &events, violated)
+            .store(&mut store, key, &result, violated)
             .map_err(|error| error.to_string())
     }
 

@@ -73,8 +73,9 @@ fn session(kind: Kind, (first, last): (u64, u64), (opened, closed): (u64, u64)) 
         accepted: true,
         supports: kind == Held,
         violation: kind == Violation,
-        has_window: true,
+        has_received: true,
         is_incomplete: kind == Incomplete,
+        source: Some("ward".to_owned()),
         subject: Some(Subject {
             source: "ward".to_owned(),
             authority: "agent-ix".to_owned(),
@@ -126,6 +127,7 @@ trait Change: Sized {
                 recorded: it.recorded.clone(),
                 violation: it.violation,
                 closed: it.closed,
+                source: it.source.clone(),
                 document_missing: true,
                 ..Standing::default()
             };
@@ -136,9 +138,19 @@ trait Change: Sized {
         self.by_hand().change(|it| it.accepted = false)
     }
 
-    /// Without a window close.
-    fn without_windows(self) -> Standing {
-        self.by_hand().change(|it| it.has_window = false)
+    /// It received nothing.
+    fn without_lines(self) -> Standing {
+        self.by_hand().change(|it| it.has_received = false)
+    }
+
+    /// About this source, or one that nobody can tell.
+    fn from_source(self, source: Option<&str>) -> Standing {
+        self.change(|it| {
+            it.source = source.map(str::to_owned);
+            if let (Some(subject), Some(source)) = (&mut it.subject, source) {
+                source.clone_into(&mut subject.source);
+            }
+        })
     }
 }
 
@@ -303,23 +315,18 @@ fn tc_2566_030_each_sequence_gives_the_state_that_was_worked_out_by_hand() {
             vec![(1, NotAPass)],
         ),
         (
-            "no window close last",
-            vec![first(Held), second(Incomplete).without_windows()],
+            "one that received nothing last",
+            vec![first(Held), second(Incomplete).without_lines()],
             vec![(1, NotAPass)],
         ),
         (
             "a session that received nothing first",
-            vec![first(Incomplete).without_windows(), second(Held)],
+            vec![first(Incomplete).without_lines(), second(Held)],
             vec![],
         ),
         (
-            "a session that was cut before its first window close first",
-            vec![
-                first(Incomplete)
-                    .without_windows()
-                    .change(|it| it.is_cut = true),
-                second(Held),
-            ],
+            "a session that received lines and no window close first",
+            vec![first(Incomplete).by_hand(), second(Held)],
             vec![(1, BehindHole)],
         ),
         (
@@ -371,6 +378,39 @@ fn tc_2566_030_each_sequence_gives_the_state_that_was_worked_out_by_hand() {
             "a closed violation without its document",
             vec![first(Violation).closed().without_document(), second(Held)],
             vec![(1, BehindHole)],
+        ),
+        (
+            "a closed violation without its document and two passes",
+            vec![
+                first(Violation).closed().without_document(),
+                second(Held),
+                third(Held),
+            ],
+            vec![],
+        ),
+        (
+            "a closed violation of another source without its document",
+            vec![
+                first(Violation)
+                    .closed()
+                    .without_document()
+                    .from_source(Some("other")),
+                second(Held),
+                third(Held),
+            ],
+            vec![(0, OtherSubject)],
+        ),
+        (
+            "a closed violation without its document and without a source",
+            vec![
+                first(Violation)
+                    .closed()
+                    .without_document()
+                    .from_source(None),
+                second(Held),
+                third(Held),
+            ],
+            vec![(0, OtherSubject)],
         ),
         ("nothing to check", vec![first(Empty)], vec![(0, NotAPass)]),
         (
@@ -485,10 +525,7 @@ fn tc_2566_030_each_sequence_gives_the_state_that_was_worked_out_by_hand() {
         ),
         (
             "two sources",
-            vec![
-                first(Held).change(|it| it.subject.as_mut().unwrap().source = "other".to_owned()),
-                second(Held),
-            ],
+            vec![first(Held).from_source(Some("other")), second(Held)],
             vec![(0, OtherSubject)],
         ),
         (

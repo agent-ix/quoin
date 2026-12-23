@@ -18,11 +18,9 @@ use quoin_evidence::error::EvidenceError;
 use quoin_evidence::ids::SuiteId;
 use quoin_evidence::monitoring::{SessionKey, SessionResult, StoredSession};
 use quoin_evidence::source::{DiskEvidence, EvidenceSource, MemoryEvidence, StoreLock};
-use quoin_evidence::store::{
-    RunningSession, read_sessions, session_directories, write_session_with_events,
-};
+use quoin_evidence::store::{RunningSession, read_sessions, session_directories, write_session};
 
-use crate::monitoring_support::{document, events_of};
+use crate::monitoring_support::{document, placed};
 
 const WARD: &str = "WARD";
 
@@ -48,7 +46,7 @@ fn violated(count: u64) -> SessionResult {
         })
         .collect();
     result.windows = count.max(result.windows);
-    result
+    placed(result)
 }
 
 /// A store in memory in which some of the changes fail.
@@ -148,8 +146,7 @@ fn tc_2566_040_a_store_that_fails_anywhere_keeps_what_was_said_to_be_stored() {
             for close in 1..=3_u64 {
                 let result = violated(close);
                 let second = u8::try_from(close).unwrap();
-                let events = events_of(&result);
-                match running.store(&mut store, key(second), &result, &events, Some(close)) {
+                match running.store(&mut store, key(second), &result, Some(close)) {
                     Ok(before) => {
                         assert_eq!(before, owed, "from {first}, {count} times");
                         owed.clear();
@@ -168,8 +165,7 @@ fn tc_2566_040_a_store_that_fails_anywhere_keeps_what_was_said_to_be_stored() {
                 }
             }
             let end = document("violation", (1, 9));
-            let events = events_of(&end);
-            let written = write_session_with_events(&mut store, &key(9), &end, Some(&events), None);
+            let written = write_session(&mut store, &key(9), &end, None);
             if written.is_ok() {
                 let (now_stored, left) = running.end(&mut store);
                 assert_eq!(now_stored, owed);
@@ -189,8 +185,7 @@ fn tc_2566_040_a_store_that_fails_anywhere_keeps_what_was_said_to_be_stored() {
 /// The store that a session leaves which had no trouble.
 fn only_the_end(end: &SessionResult) -> MemoryEvidence {
     let mut store = MemoryEvidence::new();
-    let events = events_of(end);
-    write_session_with_events(&mut store, &key(9), end, Some(&events), None).unwrap();
+    write_session(&mut store, &key(9), end, None).unwrap();
     store
 }
 
@@ -200,15 +195,15 @@ fn only_the_end(end: &SessionResult) -> MemoryEvidence {
 fn tc_2566_041_the_files_of_another_session_are_left_alone() {
     let other = violated(2);
     let mut store = MemoryEvidence::new();
-    write_session_with_events(&mut store, &key(1), &other, Some(&events_of(&other)), None).unwrap();
+    write_session(&mut store, &key(1), &other, None).unwrap();
     let before = store.clone();
     let own = violated(1);
     let mut running = RunningSession::default();
-    let refused = running.store(&mut store, key(1), &own, &events_of(&own), Some(3));
+    let refused = running.store(&mut store, key(1), &own, Some(3));
     assert!(refused.is_err());
     running.tidy(&mut store);
     assert_eq!(store, before);
-    let stored = running.store(&mut store, key(2), &own, &events_of(&own), None);
+    let stored = running.store(&mut store, key(2), &own, None);
     assert_eq!(stored.unwrap(), [3]);
     let (_, left) = running.end(&mut store);
     assert_eq!(left, Vec::<String>::new());

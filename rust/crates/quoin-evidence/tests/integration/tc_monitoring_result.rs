@@ -42,11 +42,19 @@ fn tc_1555_030_the_document_of_every_example_reads_back_as_it_was_written() {
     }
 }
 
-#[trace("FR-280-AC-17")]
+#[trace("FR-280-AC-17", "FR-280-AC-71")]
 #[test]
 fn tc_1555_031_the_shipped_results_are_read_or_refused_as_the_schema_says() {
+    let mut readings = 0;
     for (name, text) in RESULTS_VALID {
         let read = read_result(&CONTRACTS, text.as_bytes());
+        // Its events are none that a rule for subject events is about.
+        if text.contains("numbered-reading-event/v1") {
+            let refusal = read.unwrap_err().to_string();
+            assert!(refusal.starts_with("/record: "), "{name}: {refusal}");
+            readings += 1;
+            continue;
+        }
         let read = read.unwrap_or_else(|refusal| panic!("{name}: {refusal}"));
         let written: Value = serde_json::from_slice(&read.bytes().unwrap()).unwrap();
         assert_eq!(
@@ -55,6 +63,7 @@ fn tc_1555_031_the_shipped_results_are_read_or_refused_as_the_schema_says() {
             "{name}"
         );
     }
+    assert!(readings > 0, "a document of a session over readings");
     for (name, text) in RESULTS_REFUSED {
         assert!(
             matches!(
