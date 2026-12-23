@@ -260,3 +260,45 @@ fn a_text_after_a_carriage_return_is_a_line_of_its_own() {
     assert_eq!(result.findings.len(), 1);
     assert_eq!(result.findings[0].rule_id, "layering");
 }
+
+/// `no` or `none` takes back a verdict of its own clause.
+///
+/// Provenance: PLAT-2576
+#[trace("FR-036-AC-12")]
+#[test]
+fn a_failure_denied_in_the_same_clause_is_no_finding() {
+    for line in [
+        "No rules failed",
+        "no rules FAILED",
+        "None of the rules failed",
+        "none of the 12 rules failed",
+        "no layering rule failed",
+        "no checks failed.",
+        "No rules are broken",
+    ] {
+        let result = parse_audit_script(&format!("deps: OK\n{line}\n")).unwrap();
+        assert_eq!(result.findings, [], "{line}");
+        assert_eq!(
+            result.notes,
+            [format!("line 2 states no result: {line:?}")],
+            "{line}"
+        );
+    }
+}
+
+/// A negation of another clause, or of another word, takes nothing back.
+///
+/// Provenance: PLAT-2576
+#[trace("FR-036-AC-12")]
+#[test]
+fn a_failure_behind_a_negated_clause_is_a_finding() {
+    for line in [
+        "no cycles, layering failed",
+        "layering: no baseline found, check failed",
+        "not all rules passed, layering failed",
+    ] {
+        let result = parse_audit_script(&format!("deps: OK\n{line}\n")).unwrap();
+        assert_eq!(result.findings.len(), 1, "{line}");
+        assert_eq!(result.findings[0].message.as_deref(), Some(line));
+    }
+}
