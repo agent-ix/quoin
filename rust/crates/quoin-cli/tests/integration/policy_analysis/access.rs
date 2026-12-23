@@ -34,6 +34,7 @@ const SUPPLIER: &str = "facility/spec/ROLE-supplier.md";
 const ASSIGNMENT: &str = "access/spec/ASSIGN-supplier.md";
 const DIRECTORY: &str = "exports/directory-09.json";
 const DATABASE: &str = "exports/database-09.json";
+const LATER_DATABASE: &str = "exports/database-11.json";
 
 /// A request directory with the records, the exports, the generated questions
 /// and the recorded runs.
@@ -976,13 +977,16 @@ fn vibration_grant(id: &str, grantee: &str) -> Value {
 #[trace("FR-279-AC-12")]
 #[test]
 fn a_loss_through_a_foreign_group_needs_the_earlier_approved_members() {
-    let wind = Wind::new();
+    let mut wind = Wind::new();
     wind.set(DIRECTORY, "memberships", members(&[(CHILD, VENDOR)]));
     approve_child(&wind, "tenant: south-reach\n");
-    let mut ended = vibration_grant("direct", VENDOR);
+    let direct = vibration_grant("direct", VENDOR);
+    let mut ended = direct.clone();
     ended["revoked_at"] = json!("2026-12-21T11:00:00Z");
     let child = vibration_grant("child", CHILD);
-    wind.set(DATABASE, "grants", json!([ended, child]));
+    wind.set(DATABASE, "grants", json!([direct, child]));
+    wind.set(LATER_DATABASE, "grants", json!([ended, child]));
+    wind.request["exports"] = json!([DIRECTORY, DATABASE, LATER_DATABASE]);
 
     let output = wind.run(&["policy-analysis", "access"], &wind.request);
     let message = stderr(&output);
@@ -1002,17 +1006,24 @@ fn a_loss_through_a_foreign_group_needs_the_earlier_approved_members() {
 #[trace("FR-279-AC-13")]
 #[test]
 fn an_earlier_access_through_a_foreign_group_cannot_be_judged() {
-    let wind = Wind::new();
+    let mut wind = Wind::new();
     wind.set(DIRECTORY, "memberships", members(&[(CHILD, VENDOR)]));
     approve_child(&wind, "tenant: south-reach\n");
-    let mut child = vibration_grant("child", CHILD);
+    wind.request["exports"] = json!([DIRECTORY, DATABASE, LATER_DATABASE]);
+    let active = vibration_grant("child", CHILD);
+    let revoked = |at: &str| {
+        let mut grant = active.clone();
+        grant["revoked_at"] = json!(at);
+        grant
+    };
+    let (between, before) = (
+        revoked("2026-12-21T11:00:00Z"),
+        revoked("2026-12-21T09:00:00Z"),
+    );
     // Revoked between the points, or before both. Then the access is closed anyway.
-    for (revoked_at, advised) in [
-        ("2026-12-21T11:00:00Z", true),
-        ("2026-12-21T09:00:00Z", false),
-    ] {
-        child["revoked_at"] = json!(revoked_at);
-        wind.set(DATABASE, "grants", json!([child]));
+    for (earlier, later, advised) in [(&active, &between, true), (&before, &before, false)] {
+        wind.set(DATABASE, "grants", json!([earlier]));
+        wind.set(LATER_DATABASE, "grants", json!([later]));
         let output = wind.run(&["policy-analysis", "access"], &wind.request);
         let message = stderr(&output);
         assert!(output.status.success(), "{message}");

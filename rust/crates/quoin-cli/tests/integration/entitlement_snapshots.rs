@@ -1535,7 +1535,7 @@ fn cli_names_an_earlier_access_that_it_cannot_judge() {
 #[trace("FR-270-AC-14")]
 fn cli_gives_no_advice_on_an_earlier_access_that_is_closed_anyway() {
     let revoked: EditGrants = |export| {
-        grant(export, "cloud-nested-read").revoked_at = Some(at("2026-12-21T09:30:00Z"));
+        grant(export, "cloud-nested-read").revoked_at = Some(at("2026-12-21T09:00:00Z"));
     };
     let denied: EditGrants = |export| {
         let mut denial = grant(export, "cloud-nested-read").clone();
