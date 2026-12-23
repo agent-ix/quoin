@@ -9,5 +9,8 @@
 )]
 
 mod cases;
+mod histories;
 mod model;
 mod model_agrees_with_the_text;
+mod product;
+mod product_agrees_with_the_model;

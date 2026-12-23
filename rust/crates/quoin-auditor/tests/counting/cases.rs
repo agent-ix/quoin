@@ -3,8 +3,11 @@
 //! Hand-worked histories with the answer that FR-030 and FR-032 give.
 //!
 //! Each expected answer was worked out on paper from the clause that `clause`
-//! names, before the product's code was read. The same cases judge the
-//! reference model and the product.
+//! names. The same cases judge the reference model and the product.
+//!
+//! Those of [`cases`] rest on the text and were first written before the
+//! product's code was read. Those of [`ruled_cases`] rest on the design of
+//! PLAT-2544 and were written after that.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -134,6 +137,14 @@ fn unread(path: &str, mentions: &[&str]) -> File {
     }
 }
 
+/// An unread file whose bytes hold a test of this name and no id.
+fn unread_with(path: &str, test: &str) -> File {
+    File {
+        bytes: Bytes::Unread,
+        ..file(path, &[(test, &[])])
+    }
+}
+
 fn opaque(path: &str) -> File {
     File {
         bytes: Bytes::Opaque,
@@ -215,14 +226,14 @@ pub(crate) fn cases() -> Vec<Case> {
     all.extend(unread_files());
     all.extend(origins());
     all.extend(suites_and_names());
-    all.extend(known_defects());
+    all.extend(unbound_failures());
     all
 }
 
 use Outcome::{Error, Fail};
 use Reason::{
-    AbsentWhenRecorded, CriterionUntagged, OriginNotRecorded, SourceUnreadable, TagRemoved,
-    TestRemoved,
+    AbsentWhenRecorded, CriterionUntagged, OriginNotRecorded, SeveralTests, SourceUnreadable,
+    TagRemoved, TestRemoved,
 };
 use Verdict::{Healthy, NotEvaluated, Stale, Undischarged, Vacuous};
 
@@ -1124,7 +1135,7 @@ fn origins() -> Vec<Case> {
         ),
         case(
             "a run of another release: its test has another name now",
-            "'an old results file recorded as a new run looks like a new run', row 11",
+            "row 11; that this counts is a trust assumption, in design review",
             vec![
                 source(vec![file(A, &[(U, &[C1])])]),
                 run(S1, 1, vec![pass(T).at(A).names(C1)]),
@@ -1139,7 +1150,7 @@ fn origins() -> Vec<Case> {
         ),
         case(
             "a run replayed from another project, with the same trace id",
-            "row 14: the name was never in the source",
+            "row 14; that this counts is a trust assumption, in design review",
             vec![
                 source(vec![file(A, &[(U, &[C2])])]),
                 run(S1, 1, vec![pass(T).at("other/tests/a.rs").names(C1)]),
@@ -1272,6 +1283,15 @@ fn suites_and_names() -> Vec<Case> {
             ],
         ),
         case(
+            "a source tag with the test case's id, and no trace id on the result",
+            "FR-030-AC-50: 'change neither binders nor status', so no join",
+            vec![
+                source(vec![file(A, &[(T, &[TC])])]),
+                run(S1, 1, vec![pass(T).at(A)]),
+            ],
+            vec![want(C2, Undischarged)],
+        ),
+        case(
             "the tag with the test case's id is removed",
             "FR-030-AC-50",
             vec![
@@ -1336,21 +1356,9 @@ fn suites_and_names() -> Vec<Case> {
     ]
 }
 
-/// Cases of defects that have a ticket of their own.
-fn known_defects() -> Vec<Case> {
-    let two_tests = |tagged: Entry, namesake: Entry, namesake_first: bool| {
-        let newest = if namesake_first {
-            vec![namesake, tagged]
-        } else {
-            vec![tagged, namesake]
-        };
-        vec![
-            source(vec![file(A, &[(T, &[C1])]), file(B, &[(T, &[])])]),
-            run(S1, 1, vec![pass(T).at(A), pass(T).at(B)]),
-            run(S1, 2, newest),
-        ]
-    };
-    let unbound_failure = || {
+/// PLAT-2543: what the text says today about a failure that no test is bound to.
+fn unbound_failures() -> Vec<Case> {
+    let recorded = || {
         vec![
             tagged(),
             run(S1, 1, vec![pass(T).at(A), fail("elsewhere").names(C1)]),
@@ -1358,21 +1366,9 @@ fn known_defects() -> Vec<Case> {
     };
     vec![
         case(
-            "PLAT-2544: the tagged test is skipped, a namesake listed first passes",
-            "FR-032-AC-4",
-            two_tests(skip(T).at(A), pass(T).at(B), true),
-            vec![want(C1, Vacuous).counts(S1, T)],
-        ),
-        case(
-            "PLAT-2544: the tagged test is skipped, a namesake listed last passes",
-            "FR-032-AC-4",
-            two_tests(skip(T).at(A), pass(T).at(B), false),
-            vec![want(C1, Vacuous).counts(S1, T)],
-        ),
-        case(
             "PLAT-2543: a failure bound to no test beside a healthy criterion",
             "FR-032-AC-24, on purpose",
-            unbound_failure(),
+            recorded(),
             vec![
                 want(C1, Healthy)
                     .counts(S1, T)
@@ -1383,12 +1379,484 @@ fn known_defects() -> Vec<Case> {
             "PLAT-2543: garbage collection ends the memory of that failure",
             "FR-030-AC-8, FR-032 'what the store cannot tell'",
             {
-                let mut steps = unbound_failure();
+                let mut steps = recorded();
                 steps.push(run(S1, 2, vec![pass(T).at(A)]));
                 steps.push(Step::Gc);
                 steps
             },
             vec![want(C1, Healthy).counts(S1, T)],
+        ),
+    ]
+}
+
+/// Cases that rest on the design of PLAT-2544: "a test is its name and its
+/// file; what was not read is neither absent nor passed".
+pub(crate) fn ruled_cases() -> Vec<Case> {
+    let mut all = namesakes();
+    all.extend(results_without_a_file());
+    all.extend(spelled_paths());
+    all
+}
+
+/// The test of file A carries the criterion and its namesake in B does not.
+fn one_tagged() -> Step {
+    source(vec![file(A, &[(T, &[C1])]), file(B, &[(T, &[])])])
+}
+
+/// Both tests pass in a first run, and then comes this one.
+fn both_ran(first: Step, newest: Vec<Entry>) -> Vec<Step> {
+    vec![
+        first,
+        run(S1, 1, vec![pass(T).at(A), pass(T).at(B)]),
+        run(S1, 2, newest),
+    ]
+}
+
+fn namesakes() -> Vec<Case> {
+    let both_tagged = || source(vec![file(A, &[(T, &[C1])]), file(B, &[(T, &[C1])])]);
+    let vacuous = || vec![want(C1, Vacuous).counts(S1, T)];
+    let healthy = || vec![want(C1, Healthy).counts(S1, T)];
+    let failed = || {
+        vec![
+            want(C1, Stale(Cause::FailedRun))
+                .counts(S1, T)
+                .failure(S1, T, Fail, 2),
+        ]
+    };
+    vec![
+        case(
+            "the tagged test is skipped, its namesake listed first passes",
+            "FR-032-AC-4",
+            both_ran(one_tagged(), vec![pass(T).at(B), skip(T).at(A)]),
+            vacuous(),
+        ),
+        case(
+            "the tagged test is skipped, its namesake listed last passes",
+            "FR-032-AC-4",
+            both_ran(one_tagged(), vec![skip(T).at(A), pass(T).at(B)]),
+            vacuous(),
+        ),
+        case(
+            "only the namesake ran",
+            "'a test without a result of its own is absent'",
+            both_ran(one_tagged(), vec![pass(T).at(B)]),
+            vacuous(),
+        ),
+        case(
+            "the tagged test passes, its namesake listed first is skipped",
+            "FR-032-AC-1",
+            both_ran(one_tagged(), vec![skip(T).at(B), pass(T).at(A)]),
+            healthy(),
+        ),
+        case(
+            "the tagged test passes, its namesake listed first fails",
+            "'a result of another file neither supports nor blames the test'",
+            both_ran(one_tagged(), vec![fail(T).at(B), pass(T).at(A)]),
+            healthy(),
+        ),
+        case(
+            "the tagged test passes, its namesake listed last fails",
+            "'a result of another file neither supports nor blames the test'",
+            both_ran(one_tagged(), vec![pass(T).at(A), fail(T).at(B)]),
+            healthy(),
+        ),
+        case(
+            "the tagged test fails, its namesake passes",
+            "FR-032-AC-17",
+            both_ran(one_tagged(), vec![pass(T).at(B), fail(T).at(A)]),
+            failed(),
+        ),
+        case(
+            "both are tagged, one is skipped and the other passes",
+            "FR-032: 'one passing symbol is evidence'",
+            both_ran(both_tagged(), vec![skip(T).at(A), pass(T).at(B)]),
+            healthy(),
+        ),
+        case(
+            "both are tagged and one fails",
+            "FR-032-AC-17",
+            both_ran(both_tagged(), vec![pass(T).at(A), fail(T).at(B)]),
+            failed(),
+        ),
+        case(
+            "a second suite passes beside a skipped tagged test",
+            "FR-032-AC-8: a pass in any suite is evidence",
+            {
+                let mut steps = both_ran(one_tagged(), vec![pass(T).at(B), skip(T).at(A)]);
+                steps.push(run(S2, 3, vec![pass(T).at(A)]));
+                steps
+            },
+            vec![want(C1, Healthy).counts(S1, T).counts(S2, T)],
+        ),
+        case(
+            "a retried test that is skipped and then passes",
+            "'the order of results never matters'",
+            vec![
+                tagged(),
+                run(S1, 1, vec![pass(T).at(A)]),
+                run(S1, 2, vec![skip(T).at(A), pass(T).at(A)]),
+            ],
+            healthy(),
+        ),
+        case(
+            "H1: the test moved with its tag and fails, another test passes",
+            "the test's files are the stored ones and those of the tagged test today",
+            vec![
+                source(vec![file(A, &[(T, &[C1]), (U, &[C1])])]),
+                run(S1, 1, vec![pass(T).at(A), pass(U).at(A)]),
+                source(vec![file(A, &[(U, &[C1])]), file(B, &[(T, &[C1])])]),
+                run(S1, 2, vec![fail(T).at(B), pass(U).at(A)]),
+            ],
+            vec![
+                want(C1, Stale(Cause::FailedRun))
+                    .counts(S1, T)
+                    .counts(S1, U)
+                    .failure(S1, T, Fail, 2),
+            ],
+        ),
+        case(
+            "H1: the test lost its tag and fails, another test passes",
+            "FR-032-AC-34: the tag limits only what supports the test",
+            vec![
+                source(vec![file(A, &[(T, &[C1]), (U, &[C1])])]),
+                run(S1, 1, vec![pass(T).at(A), pass(U).at(A)]),
+                source(vec![file(A, &[(T, &[]), (U, &[C1])])]),
+                run(S1, 2, vec![fail(T).at(A), pass(U).at(A)]),
+            ],
+            vec![
+                want(C1, Stale(Cause::FailedRun))
+                    .kept(S1, T, TagRemoved)
+                    .counts(S1, U),
+            ],
+        ),
+        case(
+            "the test is gone and one of its name without the tag fails elsewhere",
+            "another test, because the tag did not move with it",
+            vec![
+                tagged(),
+                run(S1, 1, vec![pass(T).at(A)]),
+                source(vec![file(A, &[]), file(B, &[(T, &[])])]),
+                run(S1, 2, vec![fail(T).at(B)]),
+            ],
+            vec![want(C1, Undischarged)],
+        ),
+        case(
+            "G2: a store without files, and a result without a trace id",
+            "the file of the tagged test today is the test's file",
+            vec![
+                one_tagged(),
+                run(S1, 1, vec![pass(T).at(A), pass(T).at(B)]),
+                Step::Forget,
+            ],
+            healthy(),
+        ),
+        case(
+            "the result names an unread file and the stored file holds the test",
+            "a result of another file",
+            vec![
+                tagged(),
+                run(S1, 1, vec![pass(T).at(A)]),
+                source(vec![file(A, &[(T, &[C1])]), unread(B, &[])]),
+                run(S1, 2, vec![skip(T).at(B)]),
+            ],
+            vacuous(),
+        ),
+        case(
+            "the stored file is unread and the result names another without the test",
+            "OQ-3: not evaluated",
+            vec![
+                tagged(),
+                run(S1, 1, vec![pass(T).at(A)]),
+                source(vec![unread(A, &[]), file(B, &[(T, &[C1])])]),
+                run(S1, 2, vec![skip(T).at("tests/c.rs")]),
+            ],
+            vec![want(C1, NotEvaluated).out(S1, T, SourceUnreadable)],
+        ),
+        case(
+            "a missing suite beside one whose only test is skipped",
+            "OQ-7: the first disqualifying finding and no other",
+            vec![
+                tagged(),
+                run(S1, 1, vec![pass(T).at(A)]),
+                run(S2, 1, vec![pass(T).at(A)]),
+                Step::DropRuns(S1.to_owned()),
+                run(S2, 2, vec![skip(T).at(A)]),
+            ],
+            vec![
+                want(C1, Stale(Cause::MissingRun))
+                    .counts(S1, T)
+                    .counts(S2, T),
+            ],
+        ),
+    ]
+}
+
+fn results_without_a_file() -> Vec<Case> {
+    let several = || vec![want(C1, NotEvaluated).out(S1, T, SeveralTests)];
+    vec![
+        case(
+            "the name in two files, the first one tagged, binds nothing",
+            "OQ-6: 'recording binds nothing by it'",
+            vec![one_tagged(), run(S1, 1, vec![pass(T)])],
+            vec![want(C1, Undischarged)],
+        ),
+        case(
+            "the name in two files, the second one tagged, binds nothing",
+            "OQ-6: 'recording binds nothing by it'",
+            vec![
+                source(vec![file(A, &[(T, &[])]), file(B, &[(T, &[C1])])]),
+                run(S1, 1, vec![pass(T)]),
+            ],
+            vec![want(C1, Undischarged)],
+        ),
+        case(
+            "an ambiguous pass of a bound test",
+            "'the audit reports test-origin as not evaluated (several-tests)'",
+            both_ran(one_tagged(), vec![pass(T)]),
+            several(),
+        ),
+        case(
+            "an ambiguous pass and an ambiguous skip",
+            "several-tests: they are not all skipped",
+            both_ran(one_tagged(), vec![skip(T), pass(T)]),
+            several(),
+        ),
+        case(
+            "an ambiguous failure",
+            "'unless an ambiguous result failed (stale-evidence)'",
+            both_ran(one_tagged(), vec![pass(T), fail(T)]),
+            vec![want(C1, Stale(Cause::FailedRun)).counts(S1, T)],
+        ),
+        case(
+            "only ambiguous skips",
+            "'or all were skipped (vacuous-evidence)'",
+            both_ran(one_tagged(), vec![skip(T)]),
+            vec![want(C1, Vacuous).counts(S1, T)],
+        ),
+        case(
+            "C1: the name in two files and the result states the criterion",
+            "a result belongs to the test when it states the criterion by a trace id",
+            both_ran(one_tagged(), vec![pass(T).names(C1)]),
+            vec![want(C1, Healthy).counts(S1, T)],
+        ),
+        case(
+            "G1: the test's own pass beside an ambiguous failure",
+            "stale-evidence",
+            both_ran(one_tagged(), vec![pass(T).at(A), fail(T)]),
+            vec![want(C1, Stale(Cause::FailedRun)).counts(S1, T)],
+        ),
+        case(
+            "G1: the test's own pass beside an ambiguous skip",
+            "the own result decides",
+            both_ran(one_tagged(), vec![skip(T), pass(T).at(A)]),
+            vec![want(C1, Healthy).counts(S1, T)],
+        ),
+        case(
+            "G1: the test's own skip beside an ambiguous pass",
+            "the own result decides",
+            both_ran(one_tagged(), vec![pass(T), skip(T).at(A)]),
+            vec![want(C1, Vacuous).counts(S1, T)],
+        ),
+        case(
+            "a name that is nowhere passes and is skipped",
+            "'a mix of pass and skip is ambiguous'",
+            vec![
+                source(vec![file(A, &[(U, &[C1])])]),
+                run(S1, 1, vec![pass(T).names(C1)]),
+                run(S1, 2, vec![pass(T), skip(T)]),
+            ],
+            several(),
+        ),
+        case(
+            "C2: the same where both state the criterion",
+            "that limit is for results without the trace id",
+            vec![
+                source(vec![file(A, &[(U, &[C1])])]),
+                run(S1, 1, vec![skip(T).names(C1), pass(T).names(C1)]),
+            ],
+            vec![want(C1, Healthy).counts(S1, T)],
+        ),
+        case(
+            "H2: an unread file without an id holds the name too",
+            "a possible namesake, so recording binds nothing by the name",
+            vec![
+                source(vec![file(A, &[(T, &[C1])]), unread_with(B, T)]),
+                run(S1, 1, vec![pass(T)]),
+            ],
+            vec![want(C1, Undischarged)],
+        ),
+        case(
+            "H2: the bytes of another file cannot be had",
+            "a possible namesake, so recording binds nothing by the name",
+            vec![
+                source(vec![file(A, &[(T, &[C1])]), opaque(B)]),
+                run(S1, 1, vec![pass(T)]),
+            ],
+            vec![want(C1, Undischarged)],
+        ),
+        case(
+            "an unread file holds neither the id nor the name",
+            "FR-029-AC-25",
+            vec![
+                source(vec![file(A, &[(T, &[C1])]), unread_with(B, U)]),
+                run(S1, 1, vec![pass(T)]),
+            ],
+            vec![want(C1, Healthy).counts(S1, T)],
+        ),
+        case(
+            "an unread file holds the id, and the result has no file",
+            "'recording does not join by name alone'",
+            vec![
+                source(vec![file(A, &[(T, &[C1])]), unread(B, &[C1])]),
+                run(S1, 1, vec![pass(T)]),
+            ],
+            vec![want(C1, Undischarged)],
+        ),
+        case(
+            "the same for a test that was bound earlier",
+            "'a test bound earlier whose name is unique in the read files still counts'",
+            vec![
+                tagged(),
+                run(S1, 1, vec![pass(T)]),
+                source(vec![file(A, &[(T, &[C1])]), unread(B, &[C1])]),
+            ],
+            vec![want(C1, Healthy).counts(S1, T)],
+        ),
+    ]
+}
+
+/// The path of a file that ends with the whole path of [`INNER`].
+const OUTER: &str = "src/a/t.rs";
+const INNER: &str = "a/t.rs";
+
+fn spelled_paths() -> Vec<Case> {
+    // The outer file holds the tagged test and the inner one its namesake.
+    let recorded = |path: &str| {
+        vec![
+            source(vec![file(OUTER, &[(T, &[C1])]), file(INNER, &[(T, &[])])]),
+            run(S1, 1, vec![pass(T).at(OUTER)]),
+            run(S1, 2, vec![pass(T).at(path)]),
+        ]
+    };
+    let alone = |path: &str| vec![tagged(), run(S1, 1, vec![pass(T).at(path)])];
+    let healthy = || vec![want(C1, Healthy).counts(S1, T)];
+    let several = || vec![want(C1, NotEvaluated).out(S1, T, SeveralTests)];
+    let unbound = || vec![want(C1, Undischarged)];
+    let inner = || vec![want(C1, Vacuous).counts(S1, T)];
+    vec![
+        case(
+            "an absolute path under the repository root",
+            "'when it lies under the repository root'",
+            alone("/repo/tests/a.rs"),
+            healthy(),
+        ),
+        case(
+            "an absolute path of another checkout",
+            "'when it ends, at a folder boundary, with the full repository path'",
+            alone("/ci/work/tests/a.rs"),
+            healthy(),
+        ),
+        case(
+            "an absolute path that does not end at a folder boundary",
+            "'at a folder boundary'",
+            alone("/ci/work/xtests/a.rs"),
+            unbound(),
+        ),
+        case(
+            "a folder whose name begins with the root's",
+            "'/repo2' is not under '/repo', but the path ends with the file's",
+            alone("/repo2/tests/a.rs"),
+            healthy(),
+        ),
+        case(
+            "a relative path that ends with the file's",
+            "'a relative path that matches no candidate is ambiguous'",
+            alone("work/tests/a.rs"),
+            unbound(),
+        ),
+        case(
+            "an absolute path that ends with two candidates",
+            "'of exactly one candidate file'",
+            recorded("/ci/src/a/t.rs"),
+            several(),
+        ),
+        case(
+            "the same under the repository root",
+            "the root goes first",
+            recorded("/repo/src/a/t.rs"),
+            healthy(),
+        ),
+        case(
+            "an absolute path that ends with the inner file only",
+            "a result of another file",
+            recorded("/ci/a/t.rs"),
+            inner(),
+        ),
+        case(
+            "the inner file under the repository root",
+            "a result of another file",
+            recorded("/repo/a/t.rs"),
+            inner(),
+        ),
+        case(
+            "a folder boundary is missing before the inner file",
+            "'at a folder boundary'",
+            recorded("/ci/xa/t.rs"),
+            several(),
+        ),
+        case(
+            "a relative path that is no candidate",
+            "ambiguous",
+            recorded("xa/t.rs"),
+            several(),
+        ),
+        case(
+            "the outer file with a leading './'",
+            "'./' is dropped",
+            recorded("./src/a/t.rs"),
+            healthy(),
+        ),
+        case(
+            "the inner file with a leading './'",
+            "'./' is dropped, a result of another file",
+            recorded("./a/t.rs"),
+            inner(),
+        ),
+        case(
+            "the inner file with '/./' under the repository root",
+            "'./' is dropped, a result of another file",
+            recorded("/repo/./a/t.rs"),
+            inner(),
+        ),
+        case(
+            "the outer file with the other separator",
+            "a backslash separates folders",
+            recorded("src\\a\\t.rs"),
+            healthy(),
+        ),
+        case(
+            "the inner file with the other separator",
+            "a backslash separates folders, a result of another file",
+            recorded(".\\a\\t.rs"),
+            inner(),
+        ),
+        case(
+            "a path to the inner file with '..'",
+            "'..' is not followed, so the path is ambiguous",
+            recorded("src/../a/t.rs"),
+            several(),
+        ),
+        case(
+            "a path to the outer file with '..'",
+            "'..' is not followed, so the path is ambiguous",
+            recorded("a/../src/a/t.rs"),
+            several(),
+        ),
+        case(
+            "a path with '..' that ends with the inner file",
+            "'..' is not followed, so the path is ambiguous",
+            recorded("/ci/src/../a/t.rs"),
+            several(),
         ),
     ]
 }
