@@ -109,10 +109,13 @@ pub struct Corpus {
     pub documents: Vec<Document>,
     /// The files the walker could not load, ordered by path.
     pub unreadable: Vec<Unreadable>,
-    /// The files that open a frontmatter fence (`---`) yet yield no parseable
-    /// frontmatter, omit a non-empty `type`, or fail the identity fields of a
-    /// checked type's declared contract. A file with no fence at all is not
-    /// listed. They contribute no document, ordered by path.
+    /// The files that can be a record and give none, ordered by path: the
+    /// frontmatter cannot be parsed, omits a non-empty `type`, or fails the
+    /// identity fields of a checked type's declared contract. A file without
+    /// frontmatter is one if it is empty, has a NUL byte, starts with a fence
+    /// (`---`) or a part of one, or has a line outside a code block that starts
+    /// with `id:`, `type:`, `object:` or `relationships:`. Other prose is not
+    /// listed.
     pub malformed: Vec<PathBuf>,
 }
 
