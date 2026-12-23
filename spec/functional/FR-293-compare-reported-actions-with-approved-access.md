@@ -92,9 +92,10 @@ value.
   of the approved period that holds the time. Group membership therefore comes from
   the snapshot of that period, and start, end and revocation come from its grants
   and assignments.
-- When an approved period begins or ends, or a grant or an assignment begins, ends
-  or is revoked, inside the interval, Quoin SHALL evaluate each side of the change.
-  When the answers differ, the entry is undecided with `near_a_change`.
+- When an approved period begins or ends, a grant or an assignment begins, ends or is
+  revoked, or the `observation` of a member begins or ends, inside the interval, Quoin
+  SHALL evaluate each side of the change. When the answers differ, the entry is
+  undecided with `near_a_change`. The place of a destination follows the same rule.
 - When every grant behind an allowance has an FR-268 approval finding, the executed
   entry is undecided with `access_not_approved`.
 - Quoin SHALL evaluate FR-268 with the `conditions` of the approved period that holds
@@ -209,7 +210,7 @@ covered or a log has a problem.
 | FR-293-AC-4 | An actor, an action or an item without a name or a record, and one that the row does not state, each make the entry undecided with their reason. This holds for an executed and for a denied row, also at a time in no approved period, near a change and with a time that cannot be compared. | Test |
 | FR-293-AC-5 | A missing time, one without a zone, an unreadable one and one after the export each make the entry undecided with their reason, and the row stays in the report. | Test |
 | FR-293-AC-6 | A place without a name in the request is unexpected when the trace is complete, and `flow_unknown` when a mapping record is cut off. A missing destination and a missing flow have their reasons. A destination of an action that sends no data is unexpected, also when only the attempted row states it. A destination that only the attempted row of a data action states is in the report and does not replace the missing one. | Test |
-| FR-293-AC-7 | An approved snapshot with a record that cannot be read gives `access_unknown`, and the report names the gap. An allowance that rests only on a grant without an approver is `access_not_approved`. A member without an observation, or with one that does not hold the time of the row, gives `access_unknown`. | Test |
+| FR-293-AC-7 | An approved snapshot with a record that cannot be read gives `access_unknown`, and the report names the gap. An allowance that rests only on a grant without an approver is `access_not_approved`. A member without an observation, or with one that does not hold the time of the row, gives `access_unknown`, also when another row of the same log lies inside the observation, and no destination at that time is unexpected. A row nearer to the start or the end of an observation than the clock tolerance is `near_a_change`. | Test |
 | FR-293-AC-8 | An attempt without an outcome, a denial without an attempt id before an execution of the same action, a denial and a later execution from two sources, also with the same attempt id, an earlier one of two denials of an attempt before an execution, and rows of one attempt or one id that disagree, also only in the destination, each make their entries undecided. | Test |
 | FR-293-AC-9 | Periods without a log, with a partial export and within the clock tolerance of an edge have their state. A source without a log and a log without stated coverage leave the whole window `not_covered`. A period that one log states as complete, and the same or another log as partial, is not `covered`. None of these runs ends with exit 0 or says that no action took place. | Test |
 | FR-293-AC-10 | A log that is cut off, inside a line or between two lines, one with an unreadable line, one without its header, one with a wrong row count and one with lines after its end each have their problem, and their coverage is `damaged` or absent. The readable rows are still judged. The content of the unreadable line is in no output. | Test |
