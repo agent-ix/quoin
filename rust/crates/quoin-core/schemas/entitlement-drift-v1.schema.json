@@ -123,6 +123,19 @@
             }
           }
         },
+        "not_applied": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "repo", "reference"],
+            "properties": {
+              "kind": { "enum": ["unknown_target", "unread_key", "unread_body"] },
+              "repo": { "type": "string" },
+              "reference": { "type": "string" }
+            }
+          }
+        },
         "decisions": {
           "type": "array",
           "items": {
