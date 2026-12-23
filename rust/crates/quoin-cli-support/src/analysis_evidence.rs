@@ -13,10 +13,12 @@ use ix_trace_rs::implements;
 use quoin_core::protocol::Diagnostic;
 use quoin_evidence::monitoring::StoredSessions;
 use quoin_evidence::paths::{ANALYSIS_REPORTS_DIR, RUNS_DIR, TRUST_DIR, record_path, suite_dir};
-use quoin_evidence::qualify::manual::Signer;
+use quoin_evidence::qualify::manual::{
+    INSPECTION_PROTOCOL, SIGNED_INSPECTION_PROTOCOL, Signer, covers_protocol,
+};
 use quoin_evidence::qualify::{
-    ActorAdmission, Cause, ExecutionAssociation, HostObservations, POSITIVE_USE_DECISION,
-    RetainedRun, RunObservation, USE_DECISIONS,
+    ActorAdmission, Cause, ExecutionAssociation, HostObservations, INSPECTION_USE_DECISION,
+    POSITIVE_USE_DECISION, RetainedRun, RunObservation, USE_DECISIONS,
 };
 use quoin_evidence::source::DiskEvidence;
 use quoin_evidence::store::{
@@ -34,6 +36,7 @@ use quoin_store::trusted_git::holds;
 use crate::ci_collector::{Collected, Collector, NotAdmitted, Subject};
 use crate::core_runtime::Failure;
 use crate::run_observation::RunObservationFile;
+use crate::signed_response::{SignedResponses, Trust, ssh_keygen};
 
 /// Carry an exact native target onto a CLI obligation only where both the
 /// obligation id and target are unique in the evidence-mode matrix.
@@ -98,6 +101,8 @@ pub struct HostInputs {
     pub(crate) observations: Vec<RunObservationFile>,
     /// The configured signature verifier.
     pub(crate) signature_verifier: Option<SignatureVerifier>,
+    /// The trust in Signet responses beside signed attestations.
+    pub(crate) signed_responses: Option<SignedResponses>,
     /// The repository being qualified, as `owner/name`.
     pub(crate) github_repository: Option<String>,
     /// The protected branch whose policy the collector verifier reads.
@@ -132,9 +137,16 @@ impl HostInputs {
                 .map_or_else(Vec::new, |values| values.cloned().collect::<Vec<_>>())
         };
         let one = |name: &str| many(name).pop();
+        let signature_verifier = signature_verifier(arguments)?;
+        let signed_responses = signed_responses(
+            &many(SIGNET_SIGNER),
+            signature_verifier.as_ref(),
+            one("github-repository"),
+        )?;
         Ok(Self {
             observations: crate::run_observation::read_run_observations(&many("run-observation"))?,
-            signature_verifier: signature_verifier(arguments)?,
+            signature_verifier,
+            signed_responses,
             github_repository: one("github-repository"),
             base_branch: one("base-branch").unwrap_or_else(|| "main".to_owned()),
             gh: std::ffi::OsString::new(),
@@ -184,6 +196,18 @@ pub fn host_arguments() -> [clap::Arg; 3] {
             .action(clap::ArgAction::SetTrue)
             .help("Read the trusted signers from the protected branch, not a supplied file."),
     ]
+}
+
+/// The option of the commands that qualify Inspection attestations, beside
+/// `--allowed-signers`.
+#[must_use]
+pub fn signet_signer_argument() -> clap::Arg {
+    clap::Arg::new(SIGNET_SIGNER)
+        .long(SIGNET_SIGNER)
+        .num_args(1)
+        .action(clap::ArgAction::Append)
+        .value_name("ABSOLUTE-PATH")
+        .help("Signet public enrollment of a trusted signer (repeatable); supplied with --allowed-signers.")
 }
 
 /// Run the FR-153 qualifier over every current retained run and caller observation.
@@ -265,8 +289,14 @@ fn repository_observations(repo: &str, inputs: &HostInputs) -> Result<HostObserv
         }
     } else {
         let mut host = host_observations(repo, &inputs.observations, verifier)?;
-        host.inspections =
-            crate::manual_acts::inspections(repo, verifier, host.selected_head.as_deref())?;
+        let read = crate::manual_acts::Reader {
+            repo,
+            responses: inputs.signed_responses.as_ref(),
+            selected_head: host.selected_head.as_deref(),
+        }
+        .read(verifier)?;
+        host.inspections = read.admitted;
+        host.held_inspections = read.held;
         host.waivers = crate::manual_acts::waivers(repo, verifier)?;
         host
     };
@@ -461,8 +491,116 @@ pub(crate) fn signature_verifier(
 
 /// The flag that reads the trusted signers from the protected default branch.
 const FROM_BASE_BRANCH: &str = "allowed-signers-from-base-branch";
+/// The flag that names one Signet public enrollment.
+const SIGNET_SIGNER: &str = "signet-signer";
 /// Where the repository keeps the signers its Inspections are verified against.
 const SIGNERS_PATH: &str = ".engineering-assurance/allowed_signers";
+/// Where the repository keeps the Signet public enrollments of those signers.
+const ENROLLMENTS_DIR: &str = ".engineering-assurance/signet";
+/// Where the enrollments of the protected branch are staged, beside its signers.
+const STAGED_ENROLLMENTS: &str = "signet";
+
+/// The trust in signed responses: the trusted signers file with the enrollments
+/// staged from the same protected commit, or with the files the caller names.
+#[implements("FR-116-AC-29", "FR-116-AC-30")]
+fn signed_responses(
+    named: &[String],
+    verifier: Option<&SignatureVerifier>,
+    repository: Option<String>,
+) -> Result<Option<SignedResponses>, String> {
+    let Some(verifier) = verifier else {
+        if named.is_empty() {
+            return Ok(None);
+        }
+        return Err(format!(
+            "--{SIGNET_SIGNER} needs --engineering-assurance and --allowed-signers"
+        ));
+    };
+    let files = match &verifier.staged {
+        Some(_) if !named.is_empty() => {
+            return Err(format!(
+                "--{SIGNET_SIGNER} and --{FROM_BASE_BRANCH} are exclusive"
+            ));
+        }
+        Some(staged) => staged_enrollments(staged.path())?,
+        None => named
+            .iter()
+            .map(|file| absolute_existing_file(file, &format!("--{SIGNET_SIGNER}")))
+            .collect::<Result<_, _>>()?,
+    };
+    let read = |file: &Path| {
+        std::fs::read(file).map_err(|error| format!("cannot read {}: {error}", file.display()))
+    };
+    let enrollments = files
+        .into_iter()
+        .map(|file| {
+            let name = file
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned();
+            Ok((name, read(&file)?))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    SignedResponses::new(Trust {
+        enrollments,
+        trusted_signers: read(&verifier.allowed_signers)?,
+        repository,
+        tool: ssh_keygen(std::env::var_os("PATH").as_deref()),
+        clock: Box::new(ix_signet::acceptance::SystemClock),
+    })
+    .map(Some)
+}
+
+/// The enrollment files [`stage_enrollments`] wrote, in name order.
+fn staged_enrollments(staged: &Path) -> Result<Vec<PathBuf>, String> {
+    let mut files = std::fs::read_dir(staged.join(STAGED_ENROLLMENTS))
+        .and_then(Iterator::collect::<Result<Vec<_>, _>>)
+        .map_err(|error| format!("cannot list the staged Signet enrollments: {error}"))?
+        .into_iter()
+        .map(|entry| entry.path())
+        .collect::<Vec<_>>();
+    files.sort();
+    Ok(files)
+}
+
+/// Copy the Signet enrollments `commit` holds into the staged directory.
+fn stage_enrollments(repo: &str, commit: &str, staged: &Path) -> Result<(), String> {
+    let cannot = |error: &dyn std::fmt::Display| {
+        format!("cannot stage the protected Signet enrollments: {error}")
+    };
+    let directory = staged.join(STAGED_ENROLLMENTS);
+    std::fs::create_dir(&directory).map_err(|error| cannot(&error))?;
+    let listed = git(
+        repo,
+        &[
+            "ls-tree",
+            "-z",
+            "--name-only",
+            commit,
+            "--",
+            &format!("{ENROLLMENTS_DIR}/"),
+        ],
+    )
+    .map_err(|error| cannot(&error))?;
+    if !listed.status.success() {
+        return Err(cannot(&String::from_utf8_lossy(&listed.stderr).trim()));
+    }
+    let listed = String::from_utf8(listed.stdout).map_err(|error| cannot(&error))?;
+    for file in listed.split_terminator('\0') {
+        let Some(name) = file
+            .strip_prefix(ENROLLMENTS_DIR)
+            .and_then(|name| name.strip_prefix('/'))
+            .filter(|name| Path::new(name).extension() == Some("json".as_ref()))
+        else {
+            continue;
+        };
+        let bytes =
+            git_show(repo, commit, file).ok_or_else(|| cannot(&format!("cannot read {file}")))?;
+        std::fs::write(directory.join(name), bytes).map_err(|error| cannot(&error))?;
+    }
+    Ok(())
+}
 
 /// The trusted signers file as the protected default branch holds it, copied
 /// to a file the verifier can read. The commit comes from the GitHub API (the
@@ -476,17 +614,20 @@ pub(crate) fn protected_allowed_signers(
     github_repository: &str,
     branch: &str,
 ) -> Result<(tempfile::TempDir, PathBuf), String> {
-    protected_allowed_signers_with_api(repo, github_repository, branch, |path| {
-        let output = std::process::Command::new("gh")
-            .args(["api", path])
-            .output()
-            .map_err(|error| format!("gh is unavailable: {error}"))?;
-        if !output.status.success() {
-            return Err(format!("gh api {path} failed"));
-        }
-        serde_json::from_slice(&output.stdout)
-            .map_err(|error| format!("gh api {path} returned invalid JSON: {error}"))
-    })
+    protected_allowed_signers_with_api(repo, github_repository, branch, github_api)
+}
+
+/// One GitHub API answer, read through `gh`.
+fn github_api(path: &str) -> Result<serde_json::Value, String> {
+    let output = std::process::Command::new("gh")
+        .args(["api", path])
+        .output()
+        .map_err(|error| format!("gh is unavailable: {error}"))?;
+    if !output.status.success() {
+        return Err(format!("gh api {path} failed"));
+    }
+    serde_json::from_slice(&output.stdout)
+        .map_err(|error| format!("gh api {path} returned invalid JSON: {error}"))
 }
 
 #[implements("FR-116-AC-24")]
@@ -496,6 +637,43 @@ fn protected_allowed_signers_with_api(
     branch: &str,
     api: impl Fn(&str) -> Result<serde_json::Value, String>,
 ) -> Result<(tempfile::TempDir, PathBuf), String> {
+    let commit = &protected_commit_with_api(repo, github_repository, branch, api)?;
+    let bytes = git_show(repo, commit, SIGNERS_PATH)
+        .ok_or_else(|| format!("the protected branch commit {commit} holds no {SIGNERS_PATH}"))?;
+    let directory = tempfile::Builder::new()
+        .prefix("quoin-protected-signers")
+        .tempdir()
+        .map_err(|error| format!("cannot stage the protected signers: {error}"))?;
+    let file = directory.path().join("allowed_signers");
+    std::fs::write(&file, bytes)
+        .map_err(|error| format!("cannot stage the protected signers: {error}"))?;
+    stage_enrollments(repo, commit, directory.path())?;
+    Ok((directory, file))
+}
+
+/// The commit GitHub reports for the protected default branch, which the
+/// checkout holds.
+///
+/// # Errors
+///
+/// When `branch` is not the default branch, is not protected, or its commit is
+/// not in the checkout.
+#[implements("FR-116-AC-36")]
+pub(crate) fn protected_commit(
+    repo: &str,
+    github_repository: &str,
+    branch: &str,
+) -> Result<String, String> {
+    protected_commit_with_api(repo, github_repository, branch, github_api)
+}
+
+#[implements("FR-116-AC-24")]
+fn protected_commit_with_api(
+    repo: &str,
+    github_repository: &str,
+    branch: &str,
+    api: impl Fn(&str) -> Result<serde_json::Value, String>,
+) -> Result<String, String> {
     let named = |value: &str| {
         !value.is_empty()
             && !value.starts_with('-')
@@ -532,16 +710,7 @@ fn protected_allowed_signers_with_api(
             "the protected branch commit {commit} is not in this checkout; fetch it first"
         ));
     }
-    let bytes = git_show(repo, commit, SIGNERS_PATH)
-        .ok_or_else(|| format!("the protected branch commit {commit} holds no {SIGNERS_PATH}"))?;
-    let directory = tempfile::Builder::new()
-        .prefix("quoin-protected-signers")
-        .tempdir()
-        .map_err(|error| format!("cannot stage the protected signers: {error}"))?;
-    let file = directory.path().join("allowed_signers");
-    std::fs::write(&file, bytes)
-        .map_err(|error| format!("cannot stage the protected signers: {error}"))?;
-    Ok((directory, file))
+    Ok(commit.to_owned())
 }
 
 fn absolute_existing_file(value: &str, flag: &str) -> Result<PathBuf, String> {
@@ -1028,11 +1197,15 @@ fn host_observations(
     // Trust decisions are append-only, so a revalidation is a new decision: the
     // one with the latest `decided_at` governs the use. Two distinct decisions
     // sharing that instant are ambiguous, and an ambiguous reliance is no
-    // reliance (FR-093-AC-9).
-    let governing = |use_decision: &str| {
+    // reliance (FR-093-AC-9). An inspection decision may cover one attestation
+    // protocol and not the other, so each protocol has its own governing one.
+    let governing_protocol = |use_decision: &str, protocol: &str| {
         let mut matches = decisions
             .iter()
             .filter(|decision| decision.r#use.id == use_decision)
+            .filter(|decision| {
+                use_decision != INSPECTION_USE_DECISION || covers_protocol(decision, protocol)
+            })
             .collect::<Vec<_>>();
         matches.sort_by(|a, b| a.decided_at.cmp(&b.decided_at));
         let latest = matches.pop()?;
@@ -1041,6 +1214,7 @@ fn host_observations(
             .is_some_and(|previous| previous.decided_at == latest.decided_at);
         (!tied).then(|| latest.clone())
     };
+    let governing = |use_decision: &str| governing_protocol(use_decision, INSPECTION_PROTOCOL);
     let workspace_members = selected_head
         .as_deref()
         .filter(|_| {
@@ -1058,6 +1232,10 @@ fn host_observations(
     Ok(HostObservations {
         reliance,
         act_reliance,
+        signed_inspection_reliance: governing_protocol(
+            INSPECTION_USE_DECISION,
+            SIGNED_INSPECTION_PROTOCOL,
+        ),
         selected_head,
         workspace_members,
         ..HostObservations::default()
@@ -1423,9 +1601,12 @@ pub(crate) fn git(repo: &str, arguments: &[&str]) -> Result<Output, std::io::Err
     quoin_store::trusted_git::command(repo, arguments).output()
 }
 
-fn valid_object_id(value: &str) -> bool {
+pub(crate) fn valid_object_id(value: &str) -> bool {
     matches!(value.len(), 40 | 64) && value.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
+
+#[cfg(all(test, unix))]
+mod signed_tests;
 
 #[cfg(test)]
 #[allow(

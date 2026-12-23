@@ -79,7 +79,7 @@ rustix = { workspace = true }
 [dev-dependencies]
 agent-ix-monitoring-contracts = { workspace = true, features = ["examples"] }
 filament-exact = { git = "https://github.com/agent-ix/filament-exact", rev = "e6b18d79c25923c6453c49bfc79759257de009e2" }
-quoin-test-support = { path = "../quoin-test-support" }
+quoin-test-support = { path = "../quoin-test-support", features = ["signet"] }
 base64 = { workspace = true }
 quoin-jsonschema = { workspace = true }
 schemars = { workspace = true }

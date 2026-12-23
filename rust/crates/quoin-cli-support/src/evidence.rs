@@ -8,6 +8,7 @@ use ix_trace_rs::implements;
 use time::OffsetDateTime;
 
 pub mod audit;
+pub mod request_signature;
 
 /// Select the repository whose evidence is read or written.
 #[must_use]

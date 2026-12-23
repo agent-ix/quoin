@@ -68,6 +68,14 @@ confidence-threshold = 0.9
 crate = "ix-trace-rs"
 allow = ["AGPL-3.0-or-later"]
 
+# FR-116: the signed response library and its Windows helper crate.
+[[licenses.exceptions]]
+crate = "ix-signet"
+allow = ["AGPL-3.0-or-later"]
+[[licenses.exceptions]]
+crate = "signet-win32"
+allow = ["AGPL-3.0-or-later"]
+
 # `uluru` (an LRU cache, reached through gix-worktree) is MPL-2.0, which is
 # weak copyleft and therefore a different kind of thing from everything in
 # `allow` above. It gets a named per-crate exception rather than an allow-list
@@ -399,6 +407,8 @@ allow-git = [
     # PLAT-989: shared RFC 8785 encoding, also used by the core boundary.
     "https://github.com/agent-ix/filament-canonical",
     "https://github.com/agent-ix/ix-cli-kit",
+    # FR-116: the signed responses of Inspection attestations.
+    "https://github.com/agent-ix/signet",
     "https://github.com/agent-ix/quire-rs",
     "https://github.com/agent-ix/engineering-assurance",
     "https://github.com/agent-ix/quire-code-rs",

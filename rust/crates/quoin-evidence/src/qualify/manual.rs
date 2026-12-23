@@ -2,10 +2,12 @@
 // Copyright (C) 2026 Agent-IX
 
 //! The manual acts of FR-116: a signed Inspection attestation and a signed
-//! waiver, each a JSON record the host admits through its introducing commit.
+//! waiver, each a JSON record the host admits through its introducing commit, or
+//! through the signed response beside it for a [`SIGNED_INSPECTION_PROTOCOL`]
+//! file.
 //!
-//! Pure: the host reads the file, verifies the commit signature and compares
-//! the inspected material; this module only judges what the host admitted.
+//! Pure: the host reads the file, verifies the signature and compares the
+//! inspected material; this module only judges what the host admitted.
 
 use ix_trace_rs::implements;
 use quoin_quire_types::TargetLocus;
@@ -17,19 +19,22 @@ use super::{
     RunLocator,
 };
 use crate::observation::Tool;
+use crate::types::TrustDecision;
 
 /// The protocol of an Inspection attestation file.
 pub const INSPECTION_PROTOCOL: &str = "quoin.inspection-attestation/v1";
+/// The protocol of an Inspection attestation file that a signed response admits.
+pub const SIGNED_INSPECTION_PROTOCOL: &str = "quoin.inspection-attestation/v2";
 /// The protocol of a waiver file.
 pub const WAIVER_PROTOCOL: &str = "quoin.waiver/v1";
 /// The declared method a manual Inspection discharges.
 pub const INSPECTION_METHOD: &str = "Inspection";
 
-/// A signed Inspection attestation.
+/// An Inspection attestation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct InspectionAttestation {
-    /// Always [`INSPECTION_PROTOCOL`].
+    /// The protocol of the file it was read from.
     pub protocol: String,
     /// Each target inspected, with its own material and findings.
     pub targets: Vec<InspectedTarget>,
@@ -39,6 +44,48 @@ pub struct InspectionAttestation {
     pub recording_tool: Tool,
     /// Why CI is not applicable.
     pub ci_not_applicable_reason: CiNotApplicable,
+}
+
+/// The file of an Inspection attestation that a signed response admits. It
+/// states the revision examined, because the commit that carries it is unsigned.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SignedInspection {
+    /// Always [`SIGNED_INSPECTION_PROTOCOL`].
+    pub protocol: String,
+    /// The full id of the commit at which the material was examined.
+    pub performed_revision: String,
+    /// Exactly one target: the signed text names one.
+    pub targets: Vec<InspectedTarget>,
+    /// The inspection procedure followed.
+    pub procedure: String,
+    /// The tool that recorded the attestation.
+    pub recording_tool: Tool,
+    /// Why CI is not applicable.
+    pub ci_not_applicable_reason: CiNotApplicable,
+}
+
+impl SignedInspection {
+    /// The one target, or `None` when the file states another number of them.
+    #[must_use]
+    pub fn target(&self) -> Option<&InspectedTarget> {
+        match self.targets.as_slice() {
+            [target] => Some(target),
+            _ => None,
+        }
+    }
+
+    /// The attestation without its revision, which [`Signed::commit`] carries.
+    #[must_use]
+    pub fn into_attestation(self) -> InspectionAttestation {
+        InspectionAttestation {
+            protocol: self.protocol,
+            targets: self.targets,
+            procedure: self.procedure,
+            recording_tool: self.recording_tool,
+            ci_not_applicable_reason: self.ci_not_applicable_reason,
+        }
+    }
 }
 
 /// One inspected target.
@@ -51,6 +98,18 @@ pub struct InspectedTarget {
     pub material: Vec<String>,
     /// The questions asked and what was found.
     pub questions: Vec<InspectionQuestion>,
+}
+
+impl InspectedTarget {
+    /// The result of the inspection: a failing finding fails it.
+    #[must_use]
+    pub fn result(&self) -> Finding {
+        if failing_questions(self).is_empty() {
+            Finding::Pass
+        } else {
+            Finding::Fail
+        }
+    }
 }
 
 /// One inspection question.
@@ -75,6 +134,17 @@ pub enum Finding {
     Pass,
     /// It is not.
     Fail,
+}
+
+impl Finding {
+    /// The stable name.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Pass => "pass",
+            Self::Fail => "fail",
+        }
+    }
 }
 
 /// The bounded reasons CI cannot perform an act.
@@ -139,9 +209,11 @@ pub enum Signer {
 pub struct Signed<T> {
     /// The record's repository path.
     pub file: String,
-    /// The commit that introduced these exact bytes, when one exists.
+    /// The commit that introduced these exact bytes, when one exists. For a
+    /// [`SIGNED_INSPECTION_PROTOCOL`] file it is the performed revision that the
+    /// file states, when that is a full commit id.
     pub commit: Option<String>,
-    /// Who signed that commit.
+    /// Who signed that commit, or the response beside the file.
     pub signer: Signer,
     /// The record.
     pub record: T,
@@ -152,9 +224,32 @@ pub struct Signed<T> {
 pub struct AdmittedInspection {
     /// The signed record.
     pub signed: Signed<InspectionAttestation>,
-    /// Per entry of `targets`: whether the material is unchanged between the
-    /// introducing commit and the selected HEAD; `None` when not compared.
+    /// Per entry of `targets`: whether the material is unchanged between
+    /// [`Signed::commit`] and the selected HEAD; `None` when not compared.
     pub material_current: Vec<Option<bool>>,
+}
+
+/// A target that no record may qualify: a failing attestation names it, and the
+/// host cannot show that the failure does not count.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeldInspection {
+    /// The failing attestation's repository path.
+    pub file: String,
+    /// The target it names.
+    pub target: TargetLocus,
+    /// Why the failure could not be judged.
+    pub reason: String,
+}
+
+impl HeldInspection {
+    /// Whether this is the same selected target, whatever its display line.
+    fn holds(&self, target: &TargetLocus) -> bool {
+        self.target.source == target.source
+            && self.target.document == target.document
+            && self.target.id == target.id
+            && self.target.origin == target.origin
+            && self.target.row == target.row
+    }
 }
 
 /// An admitted waiver.
@@ -172,8 +267,9 @@ fn locator<T>(signed: &Signed<T>, entry: &str) -> RunLocator {
 /// an attestation and the index of its matching `targets` entry.
 ///
 /// A current attestation with a failing finding fails the target whatever else
-/// passes; otherwise one clean current attestation qualifies it.
-#[implements("FR-116-AC-2", "FR-116-AC-9")]
+/// passes, and a held target cannot pass; otherwise one clean current
+/// attestation qualifies it.
+#[implements("FR-116-AC-2", "FR-116-AC-9", "FR-116-AC-34")]
 #[must_use]
 pub fn qualify_inspection(
     obligation: &str,
@@ -183,7 +279,7 @@ pub fn qualify_inspection(
 ) -> Qualification {
     let mut decisions = Vec::new();
     let mut refusals = Vec::new();
-    let mut failed = false;
+    let mut failed = held(attestations, host, obligation, &mut refusals);
     for (admitted, index) in attestations {
         let locator = locator(&admitted.signed, obligation);
         let before = refusals.len();
@@ -227,7 +323,7 @@ pub fn qualify_inspection(
         );
         let tool = &admitted.signed.record.recording_tool;
         reliance(
-            host.reliance_for(INSPECTION_USE_DECISION),
+            host.inspection_reliance(&admitted.signed.record.protocol),
             INSPECTION_USE_DECISION,
             Some((&tool.name, &tool.version)),
             &locator,
@@ -280,6 +376,42 @@ pub fn qualify_inspection(
     Qualification::NotQualified(refusals)
 }
 
+/// Whether a held attestation names the target of these attestations, with one
+/// refusal for each that does.
+fn held(
+    attestations: &[(&AdmittedInspection, usize)],
+    host: &HostObservations,
+    obligation: &str,
+    refusals: &mut Vec<Refusal>,
+) -> bool {
+    let target = attestations
+        .iter()
+        .find_map(|(admitted, index)| admitted.signed.record.targets.get(*index));
+    let Some(target) = target else {
+        return false;
+    };
+    let before = refusals.len();
+    for held in &host.held_inspections {
+        if held.holds(&target.target) {
+            let locator = RunLocator {
+                record: held.file.clone(),
+                run: String::new(),
+                entry: obligation.to_owned(),
+            };
+            refusals.push(refusal(
+                Cause::Unevaluated,
+                Premise::ActorAuthority,
+                &locator,
+                &format!(
+                    "{} records a failed inspection, so no other record qualifies this target: {}",
+                    held.file, held.reason
+                ),
+            ));
+        }
+    }
+    refusals.len() > before
+}
+
 fn failing_questions(target: &InspectedTarget) -> Vec<&str> {
     target
         .questions
@@ -291,7 +423,8 @@ fn failing_questions(target: &InspectedTarget) -> Vec<&str> {
 
 /// An attestation of a protocol this build does not read is unevaluated.
 fn unread_protocol(protocol: &str, locator: &RunLocator) -> Option<Refusal> {
-    (protocol != INSPECTION_PROTOCOL).then(|| {
+    let read = [INSPECTION_PROTOCOL, SIGNED_INSPECTION_PROTOCOL].contains(&protocol);
+    (!read).then(|| {
         refusal(
             Cause::Unevaluated,
             Premise::ToolAndConfiguration,
@@ -318,8 +451,41 @@ fn signer_premise<'a>(
     None
 }
 
-/// A manual act's performed revision is its introducing commit; it stays
-/// current while the inspected material is unchanged at the selected HEAD.
+/// Whether a decision for the inspection use covers attestations of `protocol`.
+///
+/// A decision that names one protocol does not cover the other, and one that
+/// names neither covers both. The first version is also named by `v1` alone in
+/// the input contract.
+#[implements("FR-116-AC-37")]
+#[must_use]
+pub fn covers_protocol(decision: &TrustDecision, protocol: &str) -> bool {
+    let context = &decision.accepted_context;
+    let names = |protocol: &str| {
+        [
+            &decision.r#use.intended_function,
+            &context.configuration,
+            &context.validation_corpus,
+            &context.input_contract,
+        ]
+        .into_iter()
+        .any(|text| text.contains(protocol))
+    };
+    let names_first = names(INSPECTION_PROTOCOL)
+        || context
+            .input_contract
+            .split(|character: char| !character.is_ascii_alphanumeric())
+            .any(|word| word.eq_ignore_ascii_case("v1"));
+    let names_signed = names(SIGNED_INSPECTION_PROTOCOL);
+    match protocol {
+        INSPECTION_PROTOCOL => names_first || !names_signed,
+        SIGNED_INSPECTION_PROTOCOL => names_signed || !names_first,
+        _ => false,
+    }
+}
+
+/// A manual act's performed revision is its introducing commit, or the one its
+/// signed file states; it stays current while the inspected material is
+/// unchanged at the selected HEAD.
 fn revision_premise(
     admitted: &AdmittedInspection,
     index: usize,
@@ -355,7 +521,13 @@ fn revision_premise(
             Cause::Unevaluated,
             premise,
             locator,
-            "the inspected material could not be compared",
+            &if admitted.signed.record.protocol == SIGNED_INSPECTION_PROTOCOL {
+                format!(
+                    "the inspected material could not be compared: the signed revision {performed} may not be in the history of {head}"
+                )
+            } else {
+                "the inspected material could not be compared".to_owned()
+            },
         )),
     }
 }

@@ -63,6 +63,7 @@ pub fn command() -> Command {
         )
         .args(crate::formal_rules::trust_arguments())
         .args(crate::analysis_evidence::host_arguments())
+        .arg(crate::analysis_evidence::signet_signer_argument())
         .args(policy_args())
 }
 

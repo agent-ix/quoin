@@ -19,7 +19,7 @@ use time::OffsetDateTime;
 use crate::core_runtime::invoke;
 
 pub(crate) use quoin_cli_support::evidence::{
-    audit, canonical_timestamp, json_arg, repo_arg, required,
+    audit, canonical_timestamp, json_arg, repo_arg, request_signature, required,
 };
 mod monitor;
 mod monitor_rule;
@@ -28,7 +28,7 @@ mod release_provenance;
 mod test_result;
 
 const DESCRIPTION: &str = "The artifact of record for verification (FR-030). quoin TRANSCRIBES; the\nconsumer's CI executes — nothing here runs a test. `monitor` runs fsl.\n\nLayout, under spec/evidence/:\n\n  suites.md        authored suite registry     (validated corpus document)\n  inspections.md   authored inspection acts    (validated corpus document)\n  bindings.json    obligation -> evidence\n  runs/<SUITE-N>/<timestamp>.json  one file = one run of one suite\n  customer-artifacts/<artifact-id>.json  customer-supplied record or document\n  experiments/<recordId>.json      experiment records\n  operational/<recordId>.json       operational evidence\n\nSubcommands:\n  quoin evidence record     transcribe a suite run\n  quoin evidence monitor    run fsl monitor on numbered events and record the session\n  quoin evidence monitor-rule  write the monitor rule of a data-flow rule, or check it\n  quoin evidence record-lean-proofs  retain a signed Lean proof report\n  quoin evidence lean-proofs  show authenticated Lean proof evidence\n  quoin evidence trust      record a use-specific producer trust decision\n  quoin evidence record-experiment  publish an immutable experiment record\n  quoin evidence record-operational publish immutable operational evidence\n  quoin evidence record-customer-artifact  retain a record or document the customer supplied\n  quoin evidence suite-context  capture tool context and the expected test inventory\n  quoin evidence retain-suite  retain a suite run with its matrix for release reporting
-  quoin evidence audit      read the store and report\n  quoin evidence gc         drop run records superseded by a newer one\n  quoin evidence export-test-result  export runs as an in-toto Test Result statement";
+  quoin evidence audit      read the store and report\n  quoin evidence request-signature  write the request to sign an inspection\n  quoin evidence gc         drop run records superseded by a newer one\n  quoin evidence export-test-result  export runs as an in-toto Test Result statement";
 
 #[implements("FR-030-AC-17")]
 fn validate_tool_identity(tool: &str) -> Result<(), String> {
@@ -143,6 +143,7 @@ pub(crate) fn command() -> Command {
         .subcommand(test_result::command())
         .subcommand(release_provenance::command())
         .subcommand(audit::command())
+        .subcommand(request_signature::command())
 }
 
 /// The `--adapter` help, listing every name the adapter registry takes.
@@ -188,6 +189,7 @@ pub(crate) fn run(matches: &ArgMatches) -> Result<Response, String> {
         "export-test-result" => test_result::run(arguments),
         "release-provenance" => release_provenance::run(arguments),
         "audit" => audit::run(arguments),
+        "request-signature" => request_signature::run(arguments),
         _ => Err("an unknown evidence command reached dispatch".to_owned()),
     }
 }

@@ -63,6 +63,8 @@ mod tc_fr048_record_assurance;
 mod tc_fr069_conformance_record;
 mod tc_fr099_validator_parity;
 mod tc_fr112_npm_update;
+#[cfg(unix)]
+mod tc_fr116_signed_inspection;
 mod tc_fr278_security_testing;
 mod tc_graph_command;
 mod tc_ix_config_root;

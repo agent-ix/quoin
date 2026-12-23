@@ -47,6 +47,7 @@ const NATIVE_OWNED_ROUTES: &[&str] = &[
     "quoin evidence record-customer-artifact",
     "quoin evidence record-experiment",
     "quoin evidence record-operational",
+    "quoin evidence request-signature",
     "quoin evidence retain-suite",
     "quoin evidence suite-context",
     "quoin evidence trust",

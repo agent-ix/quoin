@@ -18,6 +18,7 @@ mod manual_acts;
 pub mod matrix;
 mod monitoring;
 mod run_observation;
+mod signed_response;
 
 /// Return the version of the Quoin source that supplied these evidence operations.
 #[must_use]

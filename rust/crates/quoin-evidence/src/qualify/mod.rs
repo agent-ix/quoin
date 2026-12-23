@@ -255,6 +255,12 @@ pub struct HostObservations {
     pub repository: Option<String>,
     /// The admitted Inspection attestations.
     pub inspections: Vec<manual::AdmittedInspection>,
+    /// The targets a failing signed attestation holds (FR-116-AC-34).
+    pub held_inspections: Vec<manual::HeldInspection>,
+    /// The FR-093 decision for the inspection use that covers
+    /// [`manual::SIGNED_INSPECTION_PROTOCOL`]; [`Self::act_reliance`] holds the
+    /// one that covers [`manual::INSPECTION_PROTOCOL`].
+    pub signed_inspection_reliance: Option<TrustDecision>,
     /// The admitted waivers.
     pub waivers: Vec<manual::AdmittedWaiver>,
     /// The workspace members `cargo metadata` lists at the observed commit; a
@@ -275,6 +281,16 @@ impl HostObservations {
         self.act_reliance
             .iter()
             .find(|decision| decision.r#use.id == use_decision)
+    }
+}
+
+impl HostObservations {
+    /// The decision that covers Inspection attestations of `protocol`.
+    fn inspection_reliance(&self, protocol: &str) -> Option<&TrustDecision> {
+        if protocol == manual::SIGNED_INSPECTION_PROTOCOL {
+            return self.signed_inspection_reliance.as_ref();
+        }
+        self.reliance_for(INSPECTION_USE_DECISION)
     }
 }
 

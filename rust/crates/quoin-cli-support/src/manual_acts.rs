@@ -4,28 +4,38 @@
 //! Host admission of the signed manual records (FR-116): an Inspection
 //! attestation or a waiver is admitted through the commit that introduced its
 //! exact bytes, verified by Engineering Assurance `signature-verify` under the
-//! host's allowed-signers file, whose principals are the organization owners.
+//! host's allowed-signers file, whose principals are the organization owners. An
+//! attestation of [`SIGNED_INSPECTION_PROTOCOL`] is admitted through the Signet
+//! response beside it instead.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path};
 
 use ix_trace_rs::implements;
 use quoin_evidence::observation::Tool;
 use quoin_evidence::qualify::manual::{
-    AdmittedInspection, AdmittedWaiver, CiNotApplicable, INSPECTION_PROTOCOL, InspectedTarget,
-    InspectionAttestation, Signed, Signer, WAIVER_PROTOCOL, Waiver,
+    AdmittedInspection, AdmittedWaiver, CiNotApplicable, Finding, HeldInspection,
+    INSPECTION_PROTOCOL, InspectedTarget, InspectionAttestation, SIGNED_INSPECTION_PROTOCOL,
+    Signed, SignedInspection, Signer, WAIVER_PROTOCOL, Waiver,
 };
 use quoin_store::trusted_git::{Content, Untracked, holds, is_work_tree_root, matches_head};
 
-use crate::analysis_evidence::{SignatureVerifier, admitted_signer, git, introducing_commit};
+use crate::analysis_evidence::{
+    SignatureVerifier, admitted_signer, git, introducing_commit, valid_object_id,
+};
+use crate::signed_response::{Evaluation, NO_ENROLLMENT, OUTSIDE_WINDOW, SignedResponses};
 
 /// Where the store holds Inspection attestations.
-const INSPECTIONS_DIR: &str = "spec/evidence/inspections";
+pub(crate) const INSPECTIONS_DIR: &str = "spec/evidence/inspections";
+/// What the file name of a signed response adds to that of its attestation.
+const RESPONSE_SUFFIX: &str = ".signet";
+/// What a checkout without its whole history says about a signed record.
+const INCOMPLETE_HISTORY: &str = "the checkout does not hold the whole history of the repository; fetch it with `git fetch --unshallow`, or with `fetch-depth: 0` in a workflow";
 /// Where the store holds waivers.
 const WAIVERS_DIR: &str = "spec/evidence/waivers";
 
 /// A repository-relative path that stays inside the repository.
-fn relative(path: &str) -> bool {
+pub(crate) fn relative(path: &str) -> bool {
     !path.is_empty()
         && !path.contains(['\0', '\\', '\n'])
         && Path::new(path)
@@ -42,7 +52,7 @@ fn run_git(repo: &str, arguments: &[&str]) -> Result<std::process::Output, Strin
 }
 
 /// The bytes `revision` holds at `file`, when it holds the file.
-fn held(repo: &str, revision: &str, file: &str) -> Result<Option<Vec<u8>>, String> {
+pub(crate) fn held(repo: &str, revision: &str, file: &str) -> Result<Option<Vec<u8>>, String> {
     let output = run_git(
         repo,
         &["show", "--end-of-options", &format!("{revision}:./{file}")],
@@ -59,16 +69,9 @@ pub(crate) fn complete_history(repo: &str) -> bool {
             .is_ok_and(|output| output.status.success() && output.stdout.starts_with(b"false"))
 }
 
-/// A signed record that a later commit removed or rewrote refuses the read
-/// unless an admitted signer made that commit: otherwise anyone could drop a
-/// revocation or a failing record and let an older one govern again. A record
-/// whose exact bytes are back at HEAD is not removed.
-#[implements("FR-093-AC-10", "FR-116-AC-21")]
-fn refuse_unadmitted_removals(
-    repo: &str,
-    directory: &str,
-    verifier: &SignatureVerifier,
-) -> Result<(), String> {
+/// Each file a commit of the first-parent history removed or rewrote in
+/// `directory`, newest first, as the commit and the path.
+fn removals(repo: &str, directory: &str) -> Result<Vec<(String, String)>, String> {
     let log = run_git(
         repo,
         &[
@@ -85,38 +88,59 @@ fn refuse_unadmitted_removals(
             directory,
         ],
     )?;
+    let mut removed = Vec::new();
     // Outside a git repository, or before its first commit, nothing is removed.
     if !log.status.success() {
-        return Ok(());
+        return Ok(removed);
     }
-    let mut judged = std::collections::BTreeSet::new();
     let mut commit = "";
-    // Newest first: the latest removal of a record's bytes is the one judged.
     let text = String::from_utf8_lossy(&log.stdout);
     for line in text.lines() {
         if let Some(id) = line.strip_prefix("commit ") {
             commit = id;
+        } else if !line.is_empty() {
+            removed.push((commit.to_owned(), line.to_owned()));
+        }
+    }
+    Ok(removed)
+}
+
+/// Whether an admitted signer made `commit`.
+fn made_by_admitted_signer(repo: &str, commit: &str, verifier: &SignatureVerifier) -> bool {
+    matches!(
+        admitted_signer(repo, commit, verifier),
+        Signer::Admitted { .. }
+    )
+}
+
+/// A signed record that a later commit removed or rewrote refuses the read
+/// unless an admitted signer made that commit: otherwise anyone could drop a
+/// revocation or a failing record and let an older one govern again. A record
+/// whose exact bytes are back at HEAD is not removed. The commit that introduced
+/// a signed attestation admits nobody, so [`removed_pairs`] judges those.
+#[implements("FR-093-AC-10", "FR-116-AC-21")]
+fn refuse_unadmitted_removals(
+    repo: &str,
+    directory: &str,
+    verifier: &SignatureVerifier,
+) -> Result<(), String> {
+    let mut judged = BTreeSet::new();
+    // Newest first: the latest removal of a record's bytes is the one judged.
+    for (commit, line) in removals(repo, directory)? {
+        if !json(&line) {
             continue;
         }
-        if !json(line) {
-            continue;
-        }
-        let removed = held(repo, &format!("{commit}^1"), line)?
+        let removed = held(repo, &format!("{commit}^1"), &line)?
             .ok_or_else(|| format!("cannot read {line} as it was before commit {commit}"))?;
-        if !judged.insert((line.to_owned(), removed.clone()))
-            || held(repo, "HEAD", line)?.as_ref() == Some(&removed)
+        if !judged.insert((line.clone(), removed.clone()))
+            || held(repo, "HEAD", &line)?.as_ref() == Some(&removed)
+            || is_signed_attestation(&line, &removed)
         {
             continue;
         }
-        let admitted = |commit: &str| {
-            matches!(
-                admitted_signer(repo, commit, verifier),
-                Signer::Admitted { .. }
-            )
-        };
-        let was_signed = introducing_commit(repo, &[(line.to_owned(), &removed)])
-            .is_some_and(|introduced| admitted(&introduced));
-        if was_signed && !admitted(commit) {
+        let was_signed = introducing_commit(repo, &[(line.clone(), &removed)])
+            .is_some_and(|introduced| made_by_admitted_signer(repo, &introduced, verifier));
+        if was_signed && !made_by_admitted_signer(repo, &commit, verifier) {
             return Err(format!(
                 "{line}: commit {commit} removed or rewrote a signed record without an admitted signature; restore it, or remove it in an owner-signed commit"
             ));
@@ -167,7 +191,28 @@ pub(crate) fn discover(
         refuse_unadmitted_removals(repo, directory, verifier)?;
     }
     let mut found = on_disk(repo, directory)?;
-    // Outside a git repository nothing is committed and nothing is admitted.
+    // Without git no commit can be read, so the records are the files on disk
+    // and none of them is attributed or admitted.
+    for file in committed_files(repo, directory)? {
+        if json(&file) {
+            let committed = held(repo, "HEAD", &file)?
+                .ok_or_else(|| format!("cannot read the committed {file}"))?;
+            if !found.contains_key(&file) || !holds(Path::new(repo), &file, &committed) {
+                return Err(missing_or_edited(&file));
+            }
+            found.insert(file, committed);
+        }
+    }
+    Ok(found.into_iter().collect())
+}
+
+fn missing_or_edited(file: &str) -> String {
+    format!("{file} is committed at HEAD but missing or edited in the checkout")
+}
+
+/// The files the checked-out commit holds in one store directory: none outside a
+/// git repository and on a host without git.
+fn committed_files(repo: &str, directory: &str) -> Result<BTreeSet<String>, String> {
     let listed = git(
         repo,
         &[
@@ -181,35 +226,22 @@ pub(crate) fn discover(
     );
     let listed = match listed {
         Ok(listed) => listed,
-        // The host has no git: no commit can be read, so the records are the
-        // files on disk and none of them is attributed or admitted.
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(found.into_iter().collect());
-        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeSet::new()),
         Err(error) => return Err(format!("cannot run git: {error}")),
     };
-    if listed.status.success() {
-        for file in String::from_utf8_lossy(&listed.stdout)
-            .split('\0')
-            .filter(|file| json(file))
-        {
-            let committed = held(repo, "HEAD", file)?
-                .ok_or_else(|| format!("cannot read the committed {file}"))?;
-            if !found.contains_key(file) || !holds(Path::new(repo), file, &committed) {
-                return Err(format!(
-                    "{file} is committed at HEAD but missing or edited in the checkout"
-                ));
-            }
-            found.insert(file.to_owned(), committed);
-        }
+    if !listed.status.success() {
+        return Ok(BTreeSet::new());
     }
-    Ok(found.into_iter().collect())
+    Ok(String::from_utf8_lossy(&listed.stdout)
+        .split_terminator('\0')
+        .map(str::to_owned)
+        .collect())
 }
 
 /// The protocol a record states and the whole value, for a record that may not
 /// have this build's shape.
 #[implements("FR-116-AC-2", "FR-116-AC-17")]
-fn stated(file: &str, bytes: &[u8]) -> Result<(String, serde_json::Value), String> {
+pub(crate) fn stated(file: &str, bytes: &[u8]) -> Result<(String, serde_json::Value), String> {
     let value = quoin_store::parse_external(bytes)
         .map_err(|error| format!("cannot parse {file}: {error}"))?;
     let protocol = value
@@ -232,13 +264,10 @@ fn sign<T>(
         (None, _) => {
             Signer::Unavailable("no commit introduced the record with these exact bytes".to_owned())
         }
-        (Some(_), None) => {
-            Signer::Unavailable("no signature verifier is configured".to_owned())
+        (Some(_), None) => Signer::Unavailable("no signature verifier is configured".to_owned()),
+        (Some(_), Some(_)) if !complete_history(repo) => {
+            Signer::Unavailable(INCOMPLETE_HISTORY.to_owned())
         }
-        (Some(_), Some(_)) if !complete_history(repo) => Signer::Unavailable(
-            "the checkout does not hold the whole history of the repository; fetch it with `git fetch --unshallow`, or with `fetch-depth: 0` in a workflow"
-                .to_owned(),
-        ),
         (Some(commit), Some(verifier)) => admitted_signer(repo, commit, verifier),
     };
     Signed {
@@ -252,7 +281,7 @@ fn sign<T>(
 /// Whether every material path existed at `performed` and is unchanged at
 /// `head` and in the work tree; `None` when that cannot be established.
 #[implements("FR-116-AC-22")]
-fn material_unchanged(
+pub(crate) fn material_unchanged(
     repo: &str,
     performed: &str,
     head: &str,
@@ -335,37 +364,269 @@ fn unread_attestation(protocol: String, value: &serde_json::Value) -> Inspection
     }
 }
 
-/// Read and admit every Inspection attestation in the store.
+/// Read every Inspection attestation in the store and admit those that need no
+/// signed response.
 #[implements("FR-116-AC-2")]
 pub(crate) fn inspections(
     repo: &str,
     verifier: Option<&SignatureVerifier>,
     selected_head: Option<&str>,
 ) -> Result<Vec<AdmittedInspection>, String> {
-    discover(repo, INSPECTIONS_DIR, verifier)?
-        .into_iter()
-        .map(|(file, bytes)| {
+    let reader = Reader {
+        repo,
+        responses: None,
+        selected_head,
+    };
+    reader.read(verifier).map(|read| read.admitted)
+}
+
+/// The Inspection attestations of a store.
+#[derive(Default)]
+pub(crate) struct ReadInspections {
+    /// Every attestation, with what the host established about it.
+    pub(crate) admitted: Vec<AdmittedInspection>,
+    /// The targets that a failing signed attestation holds.
+    pub(crate) held: Vec<HeldInspection>,
+}
+
+/// One read of the Inspection attestations of a repository.
+pub(crate) struct Reader<'a> {
+    /// The repository.
+    pub(crate) repo: &'a str,
+    /// The receiver's trust in signed responses.
+    pub(crate) responses: Option<&'a SignedResponses>,
+    /// The checked-out commit.
+    pub(crate) selected_head: Option<&'a str>,
+}
+
+impl Reader<'_> {
+    /// Read and admit every Inspection attestation in the store.
+    #[implements("FR-116-AC-2", "FR-116-AC-29")]
+    pub(crate) fn read(
+        &self,
+        verifier: Option<&SignatureVerifier>,
+    ) -> Result<ReadInspections, String> {
+        let found = discover(self.repo, INSPECTIONS_DIR, verifier)?;
+        let committed = committed_files(self.repo, INSPECTIONS_DIR)?;
+        self.refuse_changed_responses(&committed)?;
+        let mut read = ReadInspections::default();
+        if let Some(verifier) = verifier.filter(|_| complete_history(self.repo)) {
+            read.held = self.removed_pairs(verifier)?;
+        }
+        for (file, bytes) in found {
+            let (protocol, value) = stated(&file, &bytes)?;
+            if protocol == SIGNED_INSPECTION_PROTOCOL {
+                let record = signed_inspection(&file, value)?;
+                let (admitted, held) = self.signed(&file, &bytes, record, &committed)?;
+                read.admitted.push(admitted);
+                read.held.extend(held);
+                continue;
+            }
             let record = attestation_record(&file, &bytes)?;
-            let signed = sign(repo, &file, &bytes, verifier, record);
+            let signed = sign(self.repo, &file, &bytes, verifier, record);
             let material_current = signed
                 .record
                 .targets
                 .iter()
                 .map(|target| {
                     material_unchanged(
-                        repo,
+                        self.repo,
                         signed.commit.as_deref()?,
-                        selected_head?,
+                        self.selected_head?,
                         &target.material,
                     )
                 })
                 .collect();
-            Ok(AdmittedInspection {
+            read.admitted.push(AdmittedInspection {
                 signed,
                 material_current,
-            })
-        })
-        .collect()
+            });
+        }
+        Ok(read)
+    }
+
+    /// A response that the checked-out commit holds and the checkout does not is
+    /// refused as an attestation is: without it a failing record would count as
+    /// unsigned.
+    #[implements("FR-116-AC-35")]
+    fn refuse_changed_responses(&self, committed: &BTreeSet<String>) -> Result<(), String> {
+        for file in committed {
+            if file.ends_with(RESPONSE_SUFFIX) {
+                let bytes = held(self.repo, "HEAD", file)?
+                    .ok_or_else(|| format!("cannot read the committed {file}"))?;
+                if !holds(Path::new(self.repo), file, &bytes) {
+                    return Err(missing_or_edited(file));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Admit one attestation through the response the checked-out commit holds
+    /// beside it, and say whether it holds its target.
+    #[implements("FR-116-AC-29", "FR-116-AC-30", "FR-116-AC-32")]
+    fn signed(
+        &self,
+        file: &str,
+        bytes: &[u8],
+        record: SignedInspection,
+        committed: &BTreeSet<String>,
+    ) -> Result<(AdmittedInspection, Option<HeldInspection>), String> {
+        let beside = format!("{file}{RESPONSE_SUFFIX}");
+        let mut held_target = None;
+        let mut material_current = None;
+        let signer = if !committed.contains(file) {
+            Signer::Unavailable("the attestation is not committed at HEAD".to_owned())
+        } else if !committed.contains(&beside) {
+            Signer::Unavailable("no signed response is committed beside the attestation".to_owned())
+        } else {
+            let response = held(self.repo, "HEAD", &beside)?
+                .ok_or_else(|| format!("cannot read the committed {beside}"))?;
+            let evaluation = self.evaluation(file, bytes, &record, &response);
+            material_current = self.current(&record);
+            held_target = hold(file, &record, &evaluation, material_current);
+            evaluation.signer()
+        };
+        let commit =
+            valid_object_id(&record.performed_revision).then(|| record.performed_revision.clone());
+        let admitted = AdmittedInspection {
+            material_current: vec![material_current; record.targets.len()],
+            signed: Signed {
+                file: file.to_owned(),
+                commit,
+                signer,
+                record: record.into_attestation(),
+            },
+        };
+        Ok((admitted, held_target))
+    }
+
+    fn evaluation(
+        &self,
+        file: &str,
+        bytes: &[u8],
+        record: &SignedInspection,
+        response: &[u8],
+    ) -> Evaluation {
+        if !complete_history(self.repo) {
+            return Evaluation::Unevaluated(INCOMPLETE_HISTORY.to_owned());
+        }
+        match (self.responses, record.target()) {
+            (Some(responses), Some(target)) => responses.evaluate(file, bytes, target, response),
+            _ => Evaluation::Unevaluated(NO_ENROLLMENT.to_owned()),
+        }
+    }
+
+    /// Whether the material is unchanged since the revision the signer stated.
+    /// Only a commit in the history of the checked-out one can be compared: a
+    /// squash merge drops the commits of its branch.
+    #[implements("FR-116-AC-32")]
+    fn current(&self, record: &SignedInspection) -> Option<bool> {
+        let (revision, head) = (&record.performed_revision, self.selected_head?);
+        if !is_ancestor(self.repo, revision, head) {
+            return None;
+        }
+        material_unchanged(self.repo, revision, head, &record.target()?.material)
+    }
+
+    /// The commits that carry signed attestations are unsigned, so a removal is
+    /// judged by the pair it removed: each attestation and response that stood
+    /// together on the first-parent history. Judging one file at a time would
+    /// miss a pair removed at once and then added and removed file by file.
+    #[implements("FR-116-AC-35")]
+    fn removed_pairs(&self, verifier: &SignatureVerifier) -> Result<Vec<HeldInspection>, String> {
+        let mut judged = BTreeSet::new();
+        let mut holding = Vec::new();
+        for (commit, line) in removals(self.repo, INSPECTIONS_DIR)? {
+            let file = line.strip_suffix(RESPONSE_SUFFIX).unwrap_or(&line);
+            if !json(file) {
+                continue;
+            }
+            let beside = format!("{file}{RESPONSE_SUFFIX}");
+            let at = |revision: &str| -> Result<Option<(Vec<u8>, Vec<u8>)>, String> {
+                let attestation = held(self.repo, revision, file)?;
+                Ok(attestation.zip(held(self.repo, revision, &beside)?))
+            };
+            let Some(pair) = at(&format!("{commit}^1"))? else {
+                continue;
+            };
+            if !judged.insert((file.to_owned(), pair.clone()))
+                || at("HEAD")?.as_ref() == Some(&pair)
+            {
+                continue;
+            }
+            let (bytes, response) = pair;
+            // A file that is no signed attestation has no signed pair.
+            let Some(record) = stated(file, &bytes)
+                .ok()
+                .filter(|(protocol, _)| protocol == SIGNED_INSPECTION_PROTOCOL)
+                .and_then(|(_, value)| signed_inspection(file, value).ok())
+            else {
+                continue;
+            };
+            let evaluation = self.evaluation(file, &bytes, &record, &response);
+            let approved = matches!(
+                evaluation,
+                Evaluation::Admitted { .. } | Evaluation::OutsideWindow
+            );
+            let held_target = hold(file, &record, &evaluation, self.current(&record));
+            if !(approved || held_target.is_some())
+                || made_by_admitted_signer(self.repo, &commit, verifier)
+            {
+                continue;
+            }
+            if approved {
+                return Err(format!(
+                    "{file}: commit {commit} removed or rewrote a signed attestation or its response without an admitted signature; restore both files, or remove them in an owner-signed commit"
+                ));
+            }
+            holding.extend(held_target.map(|held_target| HeldInspection {
+                reason: format!(
+                    "commit {commit} removed it without an admitted signature, and {}",
+                    held_target.reason
+                ),
+                ..held_target
+            }));
+        }
+        Ok(holding)
+    }
+}
+
+/// Whether `revision` is the full id of a commit in the history of `head`.
+pub(crate) fn is_ancestor(repo: &str, revision: &str, head: &str) -> bool {
+    valid_object_id(revision)
+        && git(repo, &["merge-base", "--is-ancestor", revision, head])
+            .is_ok_and(|output| output.status.success())
+}
+
+/// A failing attestation keeps its target from passing while the host cannot
+/// show that the failure does not count: an expiry, a missing tool or a lost
+/// commit must not bring an older pass back. A material change does show it.
+#[implements("FR-116-AC-34")]
+fn hold(
+    file: &str,
+    record: &SignedInspection,
+    evaluation: &Evaluation,
+    material_current: Option<bool>,
+) -> Option<HeldInspection> {
+    let target = record
+        .target()
+        .filter(|target| target.result() == Finding::Fail)?;
+    let reason = match evaluation {
+        _ if material_current == Some(false) => return None,
+        Evaluation::Unevaluated(reason) => reason.clone(),
+        Evaluation::OutsideWindow => OUTSIDE_WINDOW.to_owned(),
+        Evaluation::Admitted { .. } if material_current.is_none() => format!(
+            "its signed revision {} cannot be compared with the selected HEAD",
+            record.performed_revision
+        ),
+        Evaluation::Admitted { .. } | Evaluation::Rejected(_) => return None,
+    };
+    Some(HeldInspection {
+        file: file.to_owned(),
+        target: target.target.clone(),
+        reason,
+    })
 }
 
 /// Read and admit every waiver in the store. A waiver of a protocol this build
@@ -384,12 +645,34 @@ pub(crate) fn waivers(
     Ok(waivers)
 }
 
+fn is_signed_attestation(file: &str, bytes: &[u8]) -> bool {
+    stated(file, bytes).is_ok_and(|(protocol, _)| protocol == SIGNED_INSPECTION_PROTOCOL)
+}
+
+/// The [`SIGNED_INSPECTION_PROTOCOL`] attestation a file states. The text its
+/// signer saw names one target, so it states exactly one.
+pub(crate) fn signed_inspection(
+    file: &str,
+    value: serde_json::Value,
+) -> Result<SignedInspection, String> {
+    let record: SignedInspection = serde_json::from_value(value)
+        .map_err(|error| format!("cannot parse inspection attestation {file}: {error}"))?;
+    if record.target().is_none() {
+        return Err(format!(
+            "inspection attestation {file} needs exactly one target"
+        ));
+    }
+    Ok(record)
+}
+
 /// The Inspection attestation a file states.
 fn attestation_record(file: &str, bytes: &[u8]) -> Result<InspectionAttestation, String> {
     let (protocol, value) = stated(file, bytes)?;
     if protocol == INSPECTION_PROTOCOL {
         serde_json::from_value(value)
             .map_err(|error| format!("cannot parse inspection attestation {file}: {error}"))
+    } else if protocol == SIGNED_INSPECTION_PROTOCOL {
+        signed_inspection(file, value).map(SignedInspection::into_attestation)
     } else {
         Ok(unread_attestation(protocol, &value))
     }
@@ -457,6 +740,9 @@ pub(crate) fn records_on_disk(
     }
     Ok((inspections, waivers))
 }
+
+#[cfg(all(test, unix))]
+mod signed_tests;
 
 #[cfg(all(test, unix))]
 #[allow(
