@@ -120,16 +120,25 @@ pub struct AdapterResult {
 }
 
 impl AdapterResult {
-    /// A result carrying entries and nothing else — what nine of the ten
-    /// shipped adapters return.
+    /// A result carrying entries, and the number of surviving mutants beyond the
+    /// bound of an entry where there are more.
     #[must_use]
+    #[implements("FR-033-AC-24")]
     pub(crate) fn from_entries(mut entries: Vec<RunEntry>) -> Self {
+        let mut unrepresented = Vec::new();
         for entry in &mut entries {
-            entry.bound_survivors();
+            let more = entry.bound_survivors();
+            if more > 0 {
+                unrepresented.push(UnrepresentedResult {
+                    symbol: entry.symbol.to_string(),
+                    state: "more survivors".to_owned(),
+                    reason: format!("surviving mutants that the entry does not list: {more}"),
+                });
+            }
         }
         Self {
             entries,
-            unrepresented: None,
+            unrepresented: (!unrepresented.is_empty()).then_some(unrepresented),
             evidence_kind: None,
             analysis_projection: None,
         }

@@ -18,7 +18,7 @@
 use ix_trace_rs::implements;
 use serde_json::Value;
 
-use super::AdapterResult;
+use super::{AdapterResult, UnrepresentedResult};
 use crate::error::EvidenceError;
 use crate::types::{Outcome, RunEntry};
 
@@ -27,8 +27,9 @@ use crate::types::{Outcome, RunEntry};
 /// # Errors
 ///
 /// Refuses input that is not JSON, a document with no `results` array or an
-/// empty one, and a result without an `id`.
-#[implements("FR-033-AC-23")]
+/// empty one, a result without an `id` or without a run, and a report whose own
+/// totals do not match its results.
+#[implements("FR-033-AC-23", "FR-033-AC-25")]
 pub fn parse_agent_eval(raw: &str) -> Result<AdapterResult, EvidenceError> {
     let report: Value = serde_json::from_str(raw)
         .map_err(|error| EvidenceError::adapter("agent-eval", format!("not JSON: {error}")))?;
@@ -43,6 +44,7 @@ pub fn parse_agent_eval(raw: &str) -> Result<AdapterResult, EvidenceError> {
         })?;
 
     let mut entries: Vec<RunEntry> = Vec::new();
+    let mut unrepresented: Vec<UnrepresentedResult> = Vec::new();
     for (index, result) in results.iter().enumerate() {
         let id = result
             .get("id")
@@ -67,7 +69,22 @@ pub fn parse_agent_eval(raw: &str) -> Result<AdapterResult, EvidenceError> {
         );
         // The scenario id is also the trace id. Stated rather than mapped.
         entry.trace_ids = Some(vec![id.to_owned()]);
-        entry.score = score_of(result);
+        match result.get("passRate").filter(|rate| !rate.is_null()) {
+            None => {}
+            Some(rate) => match rate.as_str().and_then(ratio) {
+                Some((_, 0.0)) => {
+                    return Err(refuse(format!(
+                        "scenario {id} ran 0 times, so it proves nothing"
+                    )));
+                }
+                Some((passed, total)) => entry.score = Some(passed / total),
+                None => unrepresented.push(UnrepresentedResult {
+                    symbol: id.to_owned(),
+                    state: "passRate".to_owned(),
+                    reason: format!("{rate} is no pass rate, so the scenario has no score"),
+                }),
+            },
+        }
         entries.push(entry);
     }
 
@@ -80,31 +97,61 @@ pub fn parse_agent_eval(raw: &str) -> Result<AdapterResult, EvidenceError> {
             "no scenario results in the report — did the suite run?",
         ));
     }
-    Ok(AdapterResult::from_entries(entries))
+    check_totals(&report, &entries)?;
+    Ok(AdapterResult {
+        unrepresented: (!unrepresented.is_empty()).then_some(unrepresented),
+        ..AdapterResult::from_entries(entries)
+    })
 }
 
-/// `passRate` as a ratio, where the report states one.
+fn refuse(message: impl Into<String>) -> EvidenceError {
+    EvidenceError::adapter("agent-eval", message)
+}
+
+/// Compare the totals of the report with its results. The harness computes
+/// `successRate` and `ok` from the same list, so a difference means that
+/// results are missing or changed.
+#[implements("FR-033-AC-25")]
+fn check_totals(report: &Value, entries: &[RunEntry]) -> Result<(), EvidenceError> {
+    let passed = entries
+        .iter()
+        .filter(|entry| entry.outcome == Outcome::Pass)
+        .count();
+    let read = format!("{passed}/{}", entries.len());
+    if let Some(stated) = report
+        .pointer("/aggregates/successRate")
+        .filter(|stated| !stated.is_null())
+        && stated.as_str().is_none_or(|stated| stated.trim() != read)
+    {
+        return Err(refuse(format!(
+            "`successRate` is {stated} but the results give {read} — the report is not complete"
+        )));
+    }
+    if report.get("ok") == Some(&Value::Bool(false)) && passed == entries.len() {
+        return Err(refuse(
+            "the report says `ok: false` but lists no failed scenario — the report is not complete",
+        ));
+    }
+    Ok(())
+}
+
+/// The two numbers of a `passRate` such as `"2/3"`: the runs that passed and
+/// the runs that were made.
 ///
-/// `"2/3"` becomes `0.666…`. Recorded because a scenario that passes two runs
+/// The ratio is recorded as the score because a scenario that passes two runs
 /// in three is flaky rather than passing, and `outcome` alone cannot say so —
 /// but note this is NOT a mutation score: agent-ix/quoin#138 is why `score`
 /// needs a metric discriminator before any threshold reads it, and this adapter
 /// sets none.
-fn score_of(result: &Value) -> Option<f64> {
-    let rate = result.get("passRate")?.as_str()?;
-    // `"2/3".split("/").map(Number)` — JavaScript's `Number` trims whitespace,
-    // reads `""` as 0 and anything else unparseable as NaN, which
-    // `Number.isFinite` then rejects. `str::parse::<f64>` rejects the empty
-    // string instead of reading it as 0; the two agree because a total of 0 is
-    // refused on the next line either way, and a passed count of `""` under the
-    // retained reader produced `0/total`, which no report emits.
-    let mut parts = rate.split('/');
-    let passed: f64 = parts.next()?.trim().parse().ok()?;
-    let total: f64 = parts.next()?.trim().parse().ok()?;
-    if !passed.is_finite() || !total.is_finite() || total == 0.0 {
-        return None;
-    }
-    Some(passed / total)
+fn ratio(rate: &str) -> Option<(f64, f64)> {
+    let (passed, total) = rate.split_once('/')?;
+    let number = |text: &str| {
+        text.trim()
+            .parse::<f64>()
+            .ok()
+            .filter(|number| number.is_finite())
+    };
+    Some((number(passed)?, number(total)?))
 }
 
 #[cfg(test)]
@@ -131,8 +178,7 @@ mod tests {
             r#"{"results":[
                 {"id":"TC-EV-054","ok":true,"passRate":"3/3"},
                 {"id":"TC-EV-055","ok":false,"passRate":"2/3"},
-                {"id":"TC-EV-056","ok":true},
-                {"ok":true}
+                {"id":"TC-EV-056","ok":true}
             ]}"#,
         )
         .unwrap();
