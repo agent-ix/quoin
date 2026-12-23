@@ -28,8 +28,8 @@ use crate::store::policy_analysis::{check_pair, is_policy_analysis};
 use crate::timestamp::{TimestampKey, parse_timestamp};
 use crate::types::{
     FindingRecord, FuzzCrashEvidence, FuzzMetric, InspectedTests, MockInspectionRecord, RunRecord,
-    SESSION_RUN_VERSION, STORE_SCHEMA_VERSION, SecurityTestEvidence, UninspectedReason,
-    qualified_spec_reference,
+    RunSource, SESSION_RUN_VERSION, SOURCE_RUN_VERSION, STORE_SCHEMA_VERSION, SecurityTestEvidence,
+    UninspectedReason, qualified_spec_reference,
 };
 
 /// What the store orders records by: the caller's timestamp, then the file name.
@@ -86,10 +86,18 @@ impl StoredRecord for RunRecord {
             self.schema_version,
             if is_session_run(self) {
                 SESSION_RUN_VERSION
+            } else if self.source.is_some() {
+                SOURCE_RUN_VERSION
             } else {
                 STORE_SCHEMA_VERSION
             },
         )?;
+        if let Some(problem) = self.source.as_ref().and_then(RunSource::problem) {
+            return Err(invalid(Self::LABEL, problem));
+        }
+        if is_session_run(self) && self.source.is_some() {
+            return Err(invalid(Self::LABEL, "source: a session has none"));
+        }
         validate_identity(Self::LABEL, &self.suite, &self.tool, &self.timestamp)?;
         optional_text(Self::LABEL, "evidenceKind", self.evidence_kind.as_deref())?;
         for (index, entry) in self.entries.iter().enumerate() {

@@ -217,6 +217,7 @@ fn nonpassing_tagged_junit_cases_keep_ids_without_discharging_them() {
             lineage: None,
             timestamp: "2026-11-27T00:00:00Z".to_owned(),
             entries: parsed.entries,
+            source: None,
         },
         &obligations,
     )

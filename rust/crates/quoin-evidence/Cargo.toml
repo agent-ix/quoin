@@ -47,6 +47,8 @@ regex = "=1.13.1"
 semver = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true, features = ["raw_value"] }
+# The index and the object store in which the trees of a run are built (FR-294).
+tempfile = { workspace = true }
 thiserror = { workspace = true }
 time = { workspace = true }
 uuid = { workspace = true }
@@ -63,7 +65,6 @@ schema = ["dep:schemars", "quoin-finding-types/schema", "quoin-quire-types/schem
 
 [dev-dependencies]
 agent-ix-monitoring-contracts = { workspace = true, features = ["examples"] }
-tempfile = "=3.27.0"
 # On in the shipped binary, and what keeps the sign of an integer `-0`, which
 # the adapter tests feed in.
 serde_json = { workspace = true, features = ["arbitrary_precision"] }

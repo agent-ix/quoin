@@ -121,6 +121,21 @@ impl SourceState {
         }
     }
 
+    /// The files of a test: the one that its result names if the test is there,
+    /// else each file that holds a test of its name.
+    #[implements("FR-294-AC-1")]
+    pub(crate) fn test_files<'a>(
+        &'a self,
+        test: &SymbolId,
+        named: Option<&str>,
+    ) -> impl Iterator<Item = &'a str> {
+        let files = self.tests.get(test.as_str());
+        let own = files.and_then(|files| files.get(named?));
+        let others = files.filter(|_| own.is_none());
+        let others = others.into_iter().flatten();
+        own.into_iter().chain(others).map(String::as_str)
+    }
+
     /// Whether every file that may hold the criterion's tag was read, so a test
     /// that is not named is gone.
     pub(crate) fn is_complete(&self, criterion: &str) -> bool {

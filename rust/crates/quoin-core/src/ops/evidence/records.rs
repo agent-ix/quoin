@@ -8,7 +8,7 @@
 //! acquires the store through the granted [`EvidenceHost`] and hands back the
 //! absolute path of what it wrote.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use ix_trace_rs::implements;
@@ -20,13 +20,14 @@ use quoin_evidence::assurance_records::{
     write_experiment_record, write_operational_evidence_record,
 };
 use quoin_evidence::customer_artifact::write_customer_artifact;
+use quoin_evidence::footprints::declared_paths;
 use quoin_evidence::mock_inspection::{MockInspection, inspect_mocks as inspect_suite};
 use quoin_evidence::monitoring::{
     Contracts, SESSION_ADAPTER, SessionKey, read_result, session_tool,
 };
 use quoin_evidence::origin::SourceState;
 use quoin_evidence::record::{
-    RecordRequest as StoreRecordRequest, record_run_with_coverage_matrix,
+    RecordRequest as StoreRecordRequest, covered_files, record_run_with_coverage_matrix,
 };
 use quoin_evidence::scenario::{INTAKE_CONTRACT, INTAKE_OWNER, write_scenario_evidence};
 use quoin_evidence::store::{
@@ -35,7 +36,8 @@ use quoin_evidence::store::{
 };
 use quoin_evidence::trust::assess_trust;
 use quoin_evidence::types::{
-    Binding, FindingRecord, MockInspectionRecord, STORE_SCHEMA_VERSION, TrustDecision,
+    Binding, FindingRecord, MockInspectionRecord, NotKnownReason, RunSource, STORE_SCHEMA_VERSION,
+    TrustDecision,
 };
 use quoin_evidence::{EvidenceError, ObligationId, SuiteId};
 use quoin_quire_types::UnreadableSource;
@@ -99,7 +101,15 @@ pub fn record(
     check_cedar_selection(selection).map_err(|e| map_error(&e, op))?;
     refuse_cedar_discharges(&request, op)?;
     let host = host(capabilities, op)?;
-    if request.adapter.as_deref() == Some(SESSION_ADAPTER) {
+    let is_session = request.adapter.as_deref() == Some(SESSION_ADAPTER);
+    if request.imported && (is_session || select_finding_adapter(selection).is_some()) {
+        return Err(CoreError::new(
+            CoreErrorCode::BadRequest,
+            "--imported applies only to a suite run; a scan or a session states no source",
+        )
+        .with_context("op", op));
+    }
+    if is_session {
         return Ok(Response::ok(record_session(&request, host, op)?));
     }
     // Finding-shaped first, and that ORDER is the rule: `select_adapter` has a
@@ -370,6 +380,7 @@ fn record_session(
             ambiguous: Vec::new(),
             warning: None,
             unrepresented: None,
+            source: None,
         })
     })
 }
@@ -488,6 +499,26 @@ fn transcribe(
     }
 }
 
+/// What a run of `suite` says about its source: the declared footprint and `files`,
+/// the tests and documents that it connects, as they are on disk.
+#[implements("FR-294-AC-1", "FR-294-AC-8", "FR-294-AC-10")]
+fn run_source(
+    request: &RecordRequest,
+    host: &dyn EvidenceHost,
+    mut declared: BTreeSet<String>,
+    files: BTreeSet<String>,
+) -> RunSource {
+    let not_known = |reason| RunSource::NotKnown { reason };
+    if request.imported {
+        return not_known(NotKnownReason::ImportedResult);
+    }
+    let Some(results_written) = request.results_written else {
+        return not_known(NotKnownReason::ResultsTimeNotKnown);
+    };
+    declared.extend(files);
+    host.read_source(Path::new(&request.repo), &declared, results_written)
+}
+
 /// The run-shaped half of [`record`]: transcribe the entries and let
 /// `quoin_evidence::record::record_run` update the binding graph.
 #[implements("FR-030-AC-18", "FR-277-AC-6")]
@@ -553,13 +584,24 @@ fn record_entries(
     }
     let root = host.store_root(Path::new(&request.repo));
     host.with_store(Path::new(&request.repo), &mut |source| {
+        let suite = SuiteId::new(&request.suite);
+        let declared = declared_paths(&*source, &suite).map_err(|e| map_error(&e, op))?;
+        let files = covered_files(
+            &entries,
+            &request.obligations,
+            &request.coverage_matrix,
+            &state,
+            analysis_projection.as_ref(),
+        )
+        .map_err(|e| map_error(&e, op))?;
         let store_request = StoreRecordRequest {
-            suite: SuiteId::new(&request.suite),
+            suite,
             tool: request.tool.clone(),
             evidence_kind: request.kind.clone(),
             lineage: request.lineage.clone(),
             timestamp: request.timestamp.clone(),
             entries: entries.clone(),
+            source: Some(run_source(request, host, declared, files)),
         };
         let outcome = if let Some(projection) = analysis_projection.as_ref() {
             quoin_evidence::record::record_run_with_analysis_projection(
@@ -592,6 +634,7 @@ fn record_entries(
             unmatched,
             ambiguous,
             unrepresented: unrepresented.clone(),
+            source: outcome.source,
         })
     })
 }

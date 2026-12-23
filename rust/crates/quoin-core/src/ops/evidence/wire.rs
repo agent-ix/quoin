@@ -31,8 +31,8 @@ use serde::{Deserialize, Serialize};
 use quoin_evidence::monitoring::StoredSessions;
 use quoin_evidence::types::{
     Binding, EvidenceLineage, Finding, FindingRecord, IndependenceAssessment, IndependencePolicy,
-    InspectedTests, MockInjection, RunEntry, RunRecord, SuiteUninspected, TrustAssessment,
-    TrustTrigger,
+    InspectedTests, MockInjection, RunEntry, RunRecord, RunSource, SuiteUninspected,
+    TrustAssessment, TrustTrigger,
 };
 use quoin_evidence::{ObligationId, SuiteId};
 
@@ -387,6 +387,13 @@ pub struct RecordRequest {
     /// The source files that coverage run could not read.
     #[serde(default)]
     pub unreadable_sources: Vec<quoin_quire_types::UnreadableSource>,
+    /// When the results were written, in nanoseconds after 1970, if the caller
+    /// knows. Without it the source of the run is not known (FR-294).
+    #[serde(default)]
+    pub results_written: Option<u64>,
+    /// Whether the results come from another checkout than `repo`.
+    #[serde(default)]
+    pub imported: bool,
 }
 
 /// The payload `evidence.record` writes to stdout.
@@ -416,6 +423,9 @@ pub enum RecordPayload {
         /// Results no run outcome represents.
         #[serde(skip_serializing_if = "Option::is_none")]
         unrepresented: Option<Vec<UnrepresentedView>>,
+        /// What the run says about its source. A monitoring session has none.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        source: Option<RunSource>,
     },
     /// A finding-shaped scan record was written.
     Scan {

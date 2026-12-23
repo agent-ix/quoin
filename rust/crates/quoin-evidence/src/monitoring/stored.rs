@@ -101,6 +101,7 @@ pub fn session_run(key: &SessionKey, result: &SessionResult, digest: &str) -> Ru
             ])),
             ..RunEntry::new(symbol, outcome)
         }],
+        source: None,
     }
 }
 

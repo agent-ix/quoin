@@ -64,6 +64,7 @@ fn raw_run(suite: &str, timestamp: &str, entries: Vec<RunEntry>) -> RunRecord {
         evidence_kind: None,
         timestamp: timestamp.to_owned(),
         entries,
+        source: None,
     }
 }
 

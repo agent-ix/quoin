@@ -62,6 +62,7 @@
 //! path's inputs — it builds a real tree, runs both paths over it, and reads
 //! the documents off that same tree.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use quoin_assurance::ApprovalVerifier;
@@ -69,6 +70,7 @@ use quoin_auditor::MethodCatalog;
 use quoin_catalog::ModuleDocument;
 use quoin_change_assurance::EvidenceStore;
 use quoin_evidence::EvidenceSource;
+use quoin_evidence::types::RunSource;
 use quoin_graph_analysis::GraphInputReader;
 use quoin_modules::{InstallOutcome, InstalledModule, MarketplaceManifest, ModuleName, Source};
 use quoin_modules::{ModulesError, ReconcileMode, ReconcileReport};
@@ -331,6 +333,16 @@ pub trait EvidenceHost {
     /// happen somewhere, and it happens here: the only place that knows where
     /// the store actually is.
     fn store_root(&self, repo: &Path) -> PathBuf;
+
+    /// The source of a run that covered these paths of `repo`, read from the files
+    /// as they are now. `results_written` is the end of the run, in nanoseconds
+    /// after 1970: what changed later is not what the run covered (FR-294).
+    fn read_source(
+        &self,
+        repo: &Path,
+        covered: &BTreeSet<String>,
+        results_written: u64,
+    ) -> RunSource;
 }
 
 /// Running the quire engine over a repository (quoin#502, Stage 7).

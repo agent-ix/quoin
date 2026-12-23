@@ -64,6 +64,7 @@ fn request(suite: &str, timestamp: &str, entries: Vec<RunEntry>) -> RecordReques
         lineage: None,
         timestamp: timestamp.to_owned(),
         entries,
+        source: None,
     }
 }
 
@@ -75,6 +76,7 @@ fn run(suite: &str, timestamp: &str, entries: Vec<RunEntry>) -> RunRecord {
         evidence_kind: None,
         timestamp: timestamp.to_owned(),
         entries,
+        source: None,
     }
 }
 

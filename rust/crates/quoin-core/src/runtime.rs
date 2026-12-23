@@ -7,6 +7,7 @@
 //! library surface. The domain engine remains capability-only; the binary and
 //! the native CLI both call dispatch with one explicit runtime setting set.
 
+use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
 
 use ix_trace_rs::implements;
@@ -17,6 +18,7 @@ use quoin_auditor::{
 };
 use quoin_catalog::ModuleDocument;
 use quoin_change_assurance::{EvidenceStore, intake::disk::DiskEvidenceStore};
+use quoin_evidence::types::RunSource;
 use quoin_evidence::{DiskEvidence, EvidenceSource};
 use quoin_graph_analysis::OsGraphInputReader;
 use quoin_modules::{
@@ -613,6 +615,15 @@ impl EvidenceHost for HostEvidence {
 
     fn store_root(&self, repo: &Path) -> PathBuf {
         DiskEvidence::new(repo).root().to_path_buf()
+    }
+
+    fn read_source(
+        &self,
+        repo: &Path,
+        covered: &BTreeSet<String>,
+        results_written: u64,
+    ) -> RunSource {
+        quoin_evidence::work_tree::read_source(repo, covered, results_written)
     }
 }
 

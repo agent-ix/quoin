@@ -313,18 +313,37 @@ fn converts_line_endings(root: &Path, path: &str) -> bool {
     match (value(b"text"), value(b"eol")) {
         (Some(b"unset"), _) => false,
         (Some(b"set" | b"auto"), _) | (_, Some(b"lf" | b"crlf")) => true,
-        _ => Command::new("git")
-            .arg("-C")
-            .arg(root)
-            .args(["config", "--get", "core.autocrlf"])
-            .output()
-            .is_ok_and(|output| {
-                matches!(
-                    output.stdout.trim_ascii().to_ascii_lowercase().as_slice(),
-                    b"true" | b"input" | b"yes" | b"on" | b"1"
-                )
-            }),
+        _ => effective_setting(root, "core.autocrlf").is_some_and(|value| {
+            matches!(
+                value.to_ascii_lowercase().as_str(),
+                "true" | "input" | "yes" | "on" | "1"
+            )
+        }),
     }
+}
+
+/// One value of the whole configuration, the user's included.
+fn effective_setting(root: &Path, name: &str) -> Option<String> {
+    let output = Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(["config", "--get", name])
+        .output()
+        .ok()?;
+    let value = String::from_utf8(output.stdout).ok()?;
+    let value = value.trim();
+    (output.status.success() && !value.is_empty()).then(|| value.to_owned())
+}
+
+/// The `name=value` settings with which the user's Git converts line endings.
+/// [`command`] does not see them otherwise.
+#[must_use]
+#[implements("FR-294-AC-13")]
+pub fn line_ending_settings(root: &Path) -> Vec<String> {
+    ["core.autocrlf", "core.eol"]
+        .into_iter()
+        .filter_map(|name| Some(format!("{name}={}", effective_setting(root, name)?)))
+        .collect()
 }
 
 /// The bytes of `path` on disk with each CRLF read as LF, when the file is

@@ -24,7 +24,10 @@ use crate::source::EvidenceSource;
 use crate::store::{
     bind, latest_run, open_questions, read_bindings, write_analysis_pair, write_bindings, write_run,
 };
-use crate::types::{Binding, EvidenceLineage, Outcome, RunEntry, RunRecord, STORE_SCHEMA_VERSION};
+use crate::types::{
+    Binding, EvidenceLineage, Outcome, RunEntry, RunRecord, RunSource, SOURCE_RUN_VERSION,
+    STORE_SCHEMA_VERSION, is_source_path,
+};
 
 /// What a caller supplies to record one run.
 #[derive(Debug, Clone)]
@@ -42,6 +45,8 @@ pub struct RecordRequest {
     pub timestamp: String,
     /// The transcribed producer results.
     pub entries: Vec<RunEntry>,
+    /// The source that the run covered, when the caller looked (FR-294).
+    pub source: Option<RunSource>,
 }
 
 /// What recording a run changed.
@@ -55,6 +60,8 @@ pub struct RecordOutcome {
     pub unmatched: Vec<String>,
     /// Qualified symbols that occur in more than one source file without an entry path.
     pub ambiguous: Vec<String>,
+    /// What the stored run says about its source.
+    pub source: Option<RunSource>,
 }
 
 /// Record one suite run and update the binding graph, without a look at the
@@ -147,33 +154,33 @@ fn record_run_inner<S: EvidenceSource + ?Sized>(
     // and rewritten whole, so a second recorder that read before this one wrote
     // would drop this recorder's bindings (PLAT-1791, FR-030-AC-20).
     let _lock = source.lock_store()?;
-    let run = RunRecord {
-        schema_version: STORE_SCHEMA_VERSION,
+    let mut run = RunRecord {
+        schema_version: if request.source.is_some() {
+            SOURCE_RUN_VERSION
+        } else {
+            STORE_SCHEMA_VERSION
+        },
         suite: request.suite.clone(),
         tool: request.tool.clone(),
         evidence_kind: request.evidence_kind.clone(),
         timestamp: request.timestamp.clone(),
         entries: request.entries.clone(),
+        source: request.source.clone(),
     };
     let record = record_path(RUNS_DIR, &run.suite, &run.timestamp);
-    let is_replay = source.read(&record)?.is_some();
+    let stored = source.read(&record)?;
+    let is_replay = stored.is_some();
+    keep_stored_source(&mut run, stored.as_deref());
     let run_path = match projection {
         Some(projection) => write_analysis_pair(source, &run, projection)?,
         None => write_run(source, &run)?,
     };
 
     let Discharge {
-        mut discharged,
+        discharged,
         unmatched,
         ambiguous,
-    } = discharge_entries(&request.entries, obligations, coverage_matrix);
-    // A policy analysis asks several questions about one criterion, and one
-    // that is not answered leaves the criterion open (FR-276-AC-20).
-    if let Some(projection) = projection {
-        let open = open_questions(projection)?;
-        let left_open = discharge_entries(&open, obligations, coverage_matrix).discharged;
-        discharged.retain(|id, _| !left_open.contains_key(id));
-    }
+    } = discharge_answered(&request.entries, obligations, coverage_matrix, projection)?;
 
     let mut bindings = read_bindings(source)?.bindings;
     // A run that is recorded again changes nothing, so no other suite is asked.
@@ -246,7 +253,58 @@ fn record_run_inner<S: EvidenceSource + ?Sized>(
         bound,
         unmatched: unmatched.into_iter().collect(),
         ambiguous: ambiguous.into_iter().collect(),
+        source: run.source,
     })
+}
+
+/// Take over what the stored record of the same run says about its source. The run
+/// is over, so the files on disk now say nothing new about it.
+#[implements("FR-294-AC-12")]
+fn keep_stored_source(run: &mut RunRecord, stored: Option<&str>) {
+    let stored = stored.and_then(|text| serde_json::from_str::<RunRecord>(text).ok());
+    let Some(stored) = stored else { return };
+    let as_stored = RunRecord {
+        schema_version: stored.schema_version,
+        source: stored.source.clone(),
+        ..run.clone()
+    };
+    if as_stored == stored {
+        *run = stored;
+    }
+}
+
+/// The files of each test that `entries` connect to a criterion with a pass, and the
+/// document of each of these criteria.
+///
+/// # Errors
+///
+/// As [`record_run_with_analysis_projection`] for a result with open questions.
+#[implements("FR-294-AC-1")]
+pub fn covered_files(
+    entries: &[RunEntry],
+    obligations: &[Obligation],
+    coverage_matrix: &[CoverageMatrixRequirement],
+    state: &SourceState,
+    projection: Option<&serde_json::Value>,
+) -> Result<BTreeSet<String>, EvidenceError> {
+    let Discharge { discharged, .. } =
+        discharge_answered(entries, obligations, coverage_matrix, projection)?;
+    let symbols: BTreeSet<&SymbolId> = discharged.values().flatten().collect();
+    let passed = entries
+        .iter()
+        .filter(|entry| entry.outcome == Outcome::Pass && symbols.contains(&entry.symbol));
+    let tests = passed.flat_map(|entry| state.test_files(&entry.symbol, entry.path.as_deref()));
+    let documents = obligations
+        .iter()
+        .filter(|obligation| discharged.contains_key(obligation.id.as_str()))
+        .filter_map(|obligation| obligation.document.as_deref());
+    let files = tests
+        .chain(documents)
+        .map(|path| path.trim_start_matches("./"));
+    Ok(files
+        .filter(|path| is_source_path(path))
+        .map(str::to_owned)
+        .collect())
 }
 
 /// What a run's entries say about today's obligations.
@@ -258,6 +316,26 @@ struct Discharge<'a> {
     unmatched: BTreeSet<String>,
     /// Unpathed symbols the coverage matrix places in more than one file.
     ambiguous: BTreeSet<String>,
+}
+
+/// [`discharge_entries`] without the criteria that an analysis leaves open.
+fn discharge_answered<'a>(
+    entries: &[RunEntry],
+    obligations: &'a [Obligation],
+    coverage_matrix: &'a [CoverageMatrixRequirement],
+    projection: Option<&serde_json::Value>,
+) -> Result<Discharge<'a>, EvidenceError> {
+    let mut discharge = discharge_entries(entries, obligations, coverage_matrix);
+    // A policy analysis asks several questions about one criterion, and one
+    // that is not answered leaves the criterion open (FR-276-AC-20).
+    if let Some(projection) = projection {
+        let open = open_questions(projection)?;
+        let left_open = discharge_entries(&open, obligations, coverage_matrix).discharged;
+        discharge
+            .discharged
+            .retain(|id, _| !left_open.contains_key(id));
+    }
+    Ok(discharge)
 }
 
 /// Join a run's entries to obligations by coverage-matrix symbol and trace id.
