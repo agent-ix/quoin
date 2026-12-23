@@ -16,8 +16,8 @@ relationships:
 The key of a clause set is its `authority`, `id` and exact `version`. When the
 manifest of one module lists two files with the same key, the module does not say
 which clauses the set holds. Quire keeps the first file, reports the second only when
-its content differs, and does not name the files. A result would then depend on the
-order of the manifest.
+its content differs, and does not name the files. The order of the manifest would then
+decide whether a clause needs an approval, and which clauses apply.
 
 Quoin SHALL refuse such a module wherever it reads clause sets, before it evaluates
 or judges any of them. The crate `quoin-quire` owns this rule, so every program that
