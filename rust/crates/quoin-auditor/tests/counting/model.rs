@@ -4,8 +4,8 @@
 //! verdict the audit gives from them (FR-032).
 //!
 //! It is written from the text of the two requirements, and for tests of equal
-//! names from the design of PLAT-2544 ([`Ruling`]), never from the product, so
-//! that a mistake in the product is not repeated here. It favours the shortest
+//! names from the design of PLAT-2544 ([`Ruling`]), not from the product, so that
+//! a mistake in the product is not repeated here. It favours the shortest
 //! statement of a rule over speed. Do not change it to agree with the product:
 //! change it only when the text says something else.
 //!
