@@ -143,6 +143,19 @@ impl MeasurementSource for MemoryMeasurement {
         Ok(())
     }
 
+    fn raw_evidence_reader(
+        &self,
+        path: &RawEvidencePath,
+    ) -> Result<Box<dyn std::io::Read + '_>, MeasurementError> {
+        let text = self.retained.get(path.as_str()).ok_or_else(|| {
+            MeasurementError::new(
+                MeasurementErrorCode::RawEvidenceUnavailable,
+                format!("this source holds no file at `{path}`"),
+            )
+        })?;
+        Ok(Box::new(text.as_bytes()))
+    }
+
     fn retained_evidence_text(&self, path: &RawEvidencePath) -> Result<String, MeasurementError> {
         self.retained.get(path.as_str()).cloned().ok_or_else(|| {
             MeasurementError::new(
