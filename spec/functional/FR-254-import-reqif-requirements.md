@@ -159,9 +159,12 @@ record and a later file of that source no longer holds its source identity.
 - On every successful import the importer SHALL remember, for each imported
   requirement, the input file name and the `IDENTIFIER` of each
   `SPECIFICATION` whose `SPEC-HIERARCHY` lists its object.
-- The importer SHALL consider only records whose source namespace occurs in
-  the file. A record of another namespace is another source and SHALL NOT be
-  counted or named.
+- The importer SHALL compare only records whose source namespace occurs in
+  the file. A record of another namespace SHALL NOT be counted or reported as
+  gone. When the file covers where it was last seen, by having the same file
+  name and every specification that listed it, the importer SHALL name it as
+  not compared. A record of another namespace that the file does not cover
+  SHALL NOT be named.
 - The importer SHALL report an absent requirement as gone only when the file
   covers where it was last seen: it holds every specification that listed the
   requirement, or, when none listed it, it has the same file name. A
@@ -173,8 +176,8 @@ record and a later file of that source no longer holds its source identity.
   diagnostic.
 - The importer SHALL name every absent requirement that it could not compare,
   with the reason: the file is incomplete, the file lacks a specification that
-  listed it, the file is a different one, or no earlier import recorded where
-  it was seen.
+  listed it, the file is a different one, no earlier import recorded where
+  it was seen, or the file holds no requirement of its source.
 - The report SHALL give the number of gone requirements and, for each, the
   local id, record path, source namespace and source item id. When none is
   gone it SHALL say so. When there is no earlier requirement of the source it
@@ -189,6 +192,10 @@ record and a later file of that source no longer holds its source identity.
   `retired` in `--json`. A retired requirement SHALL NOT be compared again. Its
   local id, record path and criterion ids SHALL stay reserved for its source
   identity, and SHALL be used again when it returns or its record is restored.
+- A retired requirement SHALL NOT resolve a dependency. The importer SHALL
+  refuse with `reqif.dependency-unresolved` before any write, and say to
+  restore the record or to remove the dependency at the source. A gone
+  requirement that still has its record resolves a dependency.
 - When a record is missing and its requirement is in the file, or the file is
   incomplete, the importer SHALL refuse with `reqif.record-missing` before any
   write and say how to proceed: restore the record, or import a complete file
@@ -224,7 +231,7 @@ record and a later file of that source no longer holds its source identity.
 | FR-254-AC-12 | A refusal because `mappings.yaml` of the installed module cannot be opened or does not parse states the path of that file. | Test |
 | FR-254-AC-13 | Importing a file, removing one requirement and importing it again reports one gone requirement with its local id, path, namespace and item id, in the text and in the `--json` report, exits as the same import with nothing removed does, and leaves every record of an absent requirement byte for byte unchanged. | Test |
 | FR-254-AC-14 | A re-import with nothing removed says that no requirement is gone, and a first import says that there is nothing to compare. A requirement moved to another specification of the file is not gone, and one that returns after being gone is reported as unchanged. | Test |
-| FR-254-AC-15 | Importing a file of other specifications, or without specifications under another file name, reports no requirement as gone and names the ones it could not compare. Records of another source namespace are not counted or named. | Test |
+| FR-254-AC-15 | Importing a file of other specifications, or without specifications under another file name, reports no requirement as gone and names the ones it could not compare. Records of another source namespace are not counted or reported as gone. When the file has the name and the specifications they were last seen in, they are named as not compared, also when every requirement of their source has left the file; otherwise they are not named. | Test |
 | FR-254-AC-16 | A file whose specification lists an object that it does not hold reports no requirement as gone, names each absent one as not compared, emits `reqif.file-incomplete` and returns the partial status. | Test |
-| FR-254-AC-17 | After the record of a gone requirement is deleted, the next import of a complete file succeeds and names it once as retired, in the text and the `--json` report, and the import after that does not mention it. A new requirement does not take its id, and when it returns it has the same id, path and criterion ids. An import of other specifications succeeds and retires nothing. | Test |
+| FR-254-AC-17 | After the record of a gone requirement is deleted, the next import of a complete file succeeds and names it once as retired, in the text and the `--json` report, and the import after that does not mention it. A new requirement does not take its id, and when it returns it has the same id, path and criterion ids. An import of other specifications succeeds and retires nothing. A file with a dependency on a retired requirement is refused with `reqif.dependency-unresolved` and a message saying how to proceed, and changes neither the records nor the import state. | Test |
 | FR-254-AC-18 | With a record missing, an import of a file that holds its requirement, or of an incomplete file, is refused with `reqif.record-missing` and a message saying how to proceed, and changes neither the records nor the import state. | Test |
