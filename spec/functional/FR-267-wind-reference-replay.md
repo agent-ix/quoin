@@ -67,12 +67,19 @@ the tool that produced it.
   Approval and configured paths are evaluated separately. An access closure
   ends the access of its case. It needs a fresh full snapshot after the
   relevant removal showing no active path for the persons of the case, with the
-  old grant and its administrator still traceable. The persons of the case are
-  the actors with a role of a cited approval and the actors of the cited
-  memberships. A grant may remain as standing access when it began before the
-  first cited approval, a membership of its group is in a current full export,
-  and the register shows each member and the administrator of that group to be
-  of the operator of the site and no person of the case. Attempts,
+  old grant and its administrator still traceable. The operator
+  is the organisation that the register names for the site. The persons of the
+  case are the actors with a role of a cited approval, the actors of the cited
+  memberships and every actor of another registered organisation, whatever its
+  role. The crew is each registered actor of the operator who is no person of
+  the case. A grant may remain as standing access only when all of this holds.
+  The grant and at least one membership in force of its group are in a current
+  full export of the equipment. The grant and every membership in force of its
+  group, in any export, began before the first cited approval. The
+  administrator of the grant, and the member and the administrator of each of
+  these memberships, are crew. Each approval that the grant names is known, in
+  force and only for a role of the crew. A grant that names no approval may
+  remain. Attempts,
   recorded denials and executions come from their own events. The replay
   keeps potential destinations and observed recipients separate. For each
   case `audit_requests` entry, join the expected decision ID and equipment
