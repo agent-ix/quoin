@@ -44,6 +44,7 @@ fn a_binding(obligation: &str, suite: &str, symbol: &str) -> Binding {
         symbols: vec![SymbolId::new(symbol)],
         origins: std::collections::BTreeMap::new(),
         files: std::collections::BTreeMap::new(),
+        skip_marked: std::collections::BTreeSet::new(),
         lineage: None,
     }
 }
@@ -384,6 +385,7 @@ fn tc_1760_deterministic_failing_symbol_selection() {
         symbols: vec![SymbolId::new("tests::tc_z"), SymbolId::new("tests::tc_a")],
         origins: std::collections::BTreeMap::new(),
         files: std::collections::BTreeMap::new(),
+        skip_marked: std::collections::BTreeSet::new(),
         lineage: None,
     };
     let run = a_run(

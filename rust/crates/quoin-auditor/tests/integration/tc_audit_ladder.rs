@@ -62,6 +62,7 @@ fn bind(obligation: &str, suite: &str, symbols: &[&str]) -> Binding {
             .collect(),
         origins: std::collections::BTreeMap::new(),
         files: std::collections::BTreeMap::new(),
+        skip_marked: std::collections::BTreeSet::new(),
         lineage: None,
     }
 }
