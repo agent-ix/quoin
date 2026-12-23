@@ -240,7 +240,7 @@ impl SourceState {
         // The only test of a name needs no look at each criterion.
         let is_sure = is_known && held.map(BTreeSet::len).sum::<usize>() < 2;
         let all = self.carriers.keys().map(String::as_str);
-        all.filter(move |criterion| !is_sure).filter(|criterion| {
+        all.filter(move |_| !is_sure).filter(|criterion| {
             !self.states(criterion, entry) && self.claim(criterion, entry) == Claim::Open
         })
     }
