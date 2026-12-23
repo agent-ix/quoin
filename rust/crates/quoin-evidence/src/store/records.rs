@@ -10,7 +10,6 @@
 //! would have three places for the ordering defect agent-ix/quoin#104 fixed to
 //! come back to.
 
-use crate::types::{IMAGE_CONFIG_KEY, ImageDigest};
 use ix_trace_rs::implements;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -127,16 +126,6 @@ impl StoredRecord for RunRecord {
                 &format!("entries[{index}].metric"),
                 entry.metric.as_deref(),
             )?;
-            let image = entry
-                .config
-                .as_ref()
-                .and_then(|it| it.get(IMAGE_CONFIG_KEY));
-            if let Some(Err(problem)) = image.map(|image| ImageDigest::parse(image)) {
-                return Err(invalid(
-                    Self::LABEL,
-                    format!("entries[{index}].config[{IMAGE_CONFIG_KEY}]: {problem}"),
-                ));
-            }
             if let Some(config) = &entry.config {
                 for (key, value) in config {
                     identity(Self::LABEL, &format!("entries[{index}].config key"), key)?;

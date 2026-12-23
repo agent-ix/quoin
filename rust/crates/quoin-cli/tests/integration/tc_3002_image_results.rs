@@ -104,6 +104,10 @@ impl Fixture {
 
     /// Record `payload` as one run of `suite` at second `at`.
     fn record(&self, suite: &str, at: u32, payload: &str) -> Output {
+        self.record_of("lab 1.0.0", suite, at, payload)
+    }
+
+    fn record_of(&self, tool: &str, suite: &str, at: u32, payload: &str) -> Output {
         let results = self.home.path().join("entries.json");
         fs::write(&results, payload).unwrap();
         let timestamp = format!("2026-12-22T00:00:0{at}Z");
@@ -117,7 +121,7 @@ impl Fixture {
             "--adapter",
             "entries",
             "--tool",
-            "lab 1.0.0",
+            tool,
             "--results",
             results.to_str().unwrap(),
             "--timestamp",
@@ -126,8 +130,12 @@ impl Fixture {
     }
 
     fn recorded(&self, suite: &str, at: u32, entries: Vec<RunEntry>) {
+        self.recorded_of("lab 1.0.0", suite, at, entries);
+    }
+
+    fn recorded_of(&self, tool: &str, suite: &str, at: u32, entries: Vec<RunEntry>) {
         let payload = serde_json::to_string(&EntriesDocument { entries }).unwrap();
-        let output = self.record(suite, at, &payload);
+        let output = self.record_of(tool, suite, at, &payload);
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert_eq!(output.status.code(), Some(0), "{stderr}");
     }
@@ -181,21 +189,103 @@ fn a_result_without_an_image_or_with_a_path_still_asks_for_an_inspection() {
 
 #[trace("FR-300-AC-2")]
 #[test]
-fn a_digest_of_another_form_is_refused_and_nothing_is_stored() {
+fn an_image_value_that_is_no_digest_stays_an_ordinary_dimension() {
     let fixture = Fixture::new();
-    for image in [
-        "latest".to_owned(),
+    for (at, image) in [
+        "ubuntu-22.04".to_owned(),
         format!("sha256:{}", "A".repeat(64)),
         format!("sha256:{}", "a".repeat(63)),
-    ] {
+    ]
+    .into_iter()
+    .enumerate()
+    {
         let payload = json!({"entries": [{"symbol": IMAGE_TEST, "outcome": "pass",
-            "config": {"image": image}}]});
-        let output = fixture.record("image-tests", 1, &payload.to_string());
+            "traceIds": ["FR-001-AC-1"], "config": {"image": image}}]});
+        // From the second on, the stored run of the suite is read first.
+        let output = fixture.record(
+            "image-tests",
+            u32::try_from(at).unwrap(),
+            &payload.to_string(),
+        );
         let stderr = String::from_utf8_lossy(&output.stderr);
-        assert_ne!(output.status.code(), Some(0), "{image}");
-        assert!(stderr.contains("sha256:"), "{stderr}");
-        assert!(!fixture.repo.path().join("spec/evidence/runs").exists());
+        assert_eq!(output.status.code(), Some(0), "{image}: {stderr}");
+        let criterion = fixture.criterion(0);
+        assert_eq!(criterion["evidence_status"], "undischarged", "{criterion}");
+        assert_eq!(criterion["images"], Value::Null, "{criterion}");
     }
+}
+
+/// A source test named `press_passes` that stands a mock in, here or in a helper.
+fn write_source_test(fixture: &Fixture, body: &str) {
+    let folder = fixture.repo.path().join("tests");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("press.rs"), body).unwrap();
+}
+
+const MOCKING_TEST: &str = "mod tests {
+    #[test]
+    fn press_passes() {
+        let procedure = MockProcedure::new();
+    }
+}
+";
+const MOCKING_HELPER: &str = "mod tests {
+    fn helper() {
+        let procedure = MockProcedure::new();
+    }
+
+    #[test]
+    fn press_passes() {
+        helper();
+    }
+}
+";
+
+fn press_result() -> Vec<RunEntry> {
+    vec![entry(
+        "tests::press_passes",
+        Outcome::Pass,
+        "FR-001-AC-1",
+        'a',
+    )]
+}
+
+#[trace("FR-300-AC-3", "FR-032-AC-41")]
+#[test]
+fn an_image_does_not_exempt_the_result_of_a_test_runner() {
+    for body in [MOCKING_TEST, MOCKING_HELPER] {
+        let fixture = Fixture::new();
+        write_source_test(&fixture, body);
+        fixture.recorded_of("cargo test 1.93.0", "unit", 1, press_result());
+        let criterion = fixture.criterion(0);
+        assert_ne!(criterion["evidence_status"], "bound", "{criterion}");
+        fixture.ok(&["evidence", "inspect-mocks", "--suite", "unit"]);
+        let criterion = fixture.criterion(0);
+        assert_ne!(criterion["evidence_status"], "bound", "{criterion}");
+    }
+    // No test of the name exists, and a test runner is still not exempt.
+    let fixture = Fixture::new();
+    fixture.recorded_of("cargo test 1.93.0", "unit", 1, press_result());
+    fixture.ok(&["evidence", "inspect-mocks", "--suite", "unit"]);
+    let criterion = fixture.criterion(0);
+    assert_ne!(criterion["evidence_status"], "bound", "{criterion}");
+}
+
+#[trace("FR-300-AC-3")]
+#[test]
+fn an_image_result_keeps_what_an_inspection_could_not_answer() {
+    let fixture = Fixture::new();
+    write_source_test(&fixture, MOCKING_HELPER);
+    fixture.recorded("image-tests", 1, press_result());
+    let inspected = fixture.ok(&["evidence", "inspect-mocks", "--suite", "image-tests"]);
+    assert!(inspected.contains("NOT INSPECTED"), "{inspected}");
+    let criterion = fixture.criterion(0);
+    assert_eq!(criterion["evidence_status"], "undischarged", "{criterion}");
+
+    // The inspection does not speak for a later run.
+    fixture.recorded("image-tests", 2, press_result());
+    let criterion = fixture.criterion(0);
+    assert_eq!(criterion["evidence_status"], "bound", "{criterion}");
 }
 
 #[trace("FR-300-AC-4", "FR-300-AC-5")]

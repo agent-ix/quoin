@@ -35,11 +35,20 @@ another image replaces an earlier one (FR-030).
 
 ## Behavior
 
-An entry that has `config.image` and no `path` is an image result. No source test
-produced it, so there is no test that could stand in for the behaviour, and the
-`mocked-confirmation` check of FR-032 does not ask for an inspection of it. A stand-in
-that an inspection did find under its symbol still counts. Every other rule of FR-032
-applies to it as to any result.
+`config` is also the dimension map of FR-035. A `config.image` of any other value is an
+ordinary dimension: it is stored and read as such, and it is neither an image result
+nor listed in the matrix.
+
+An entry whose `config.image` is such a digest and that has no `path` is an image result.
+The `mocked-confirmation` check of FR-032 does not ask for an inspection of it when both
+of these hold:
+
+- the tool of its run is no test runner in the table of FR-032-AC-37;
+- an inspection of its run, when there is one, gives it no reason other than
+  `no-test-found`. An inspection of another run is none of this run.
+
+Otherwise it is treated as any result. A stand-in that an inspection did find under its
+symbol still counts. Every other rule of FR-032 applies to it as to any result.
 
 `quoin matrix` lists, for each criterion, the images of the results that state the
 criterion in the newest run of each suite, passing or not. The list does not change the
@@ -56,8 +65,8 @@ the detail of the criterion names each one.
 | ID | Criteria | Verification |
 |----|----------|--------------|
 | FR-300-AC-1 | `quoin evidence record` stores an `entries` payload serialised from `EntriesDocument`, with the image of each entry unchanged. | Test |
-| FR-300-AC-2 | An entry whose `config.image` is not `sha256:` and 64 lower-case hexadecimal digits is refused, and no run is stored. | Test |
-| FR-300-AC-3 | A criterion whose bound results are all passing image results is healthy and `bound` in `quoin matrix`, with or without `quoin evidence inspect-mocks` for the suite. A passing result without an image in an uninspected suite leaves its criterion not healthy, and so does one that has a `path`. | Test |
+| FR-300-AC-2 | An entry whose `config.image` is not `sha256:` and 64 lower-case hexadecimal digits, such as `ubuntu-22.04`, is stored and read as an ordinary dimension, also when a later run of the suite is recorded. It is no image result: it asks for an inspection as any result, and the matrix lists no image for it. | Test |
+| FR-300-AC-3 | A criterion whose bound results are all passing image results of a tool that is no test runner of FR-032-AC-37 is healthy and `bound` in `quoin matrix`, with no inspection of the run, or with one that gives them no reason other than `no-test-found`. An image result of a test runner is never exempt, and neither is one for which an inspection of its run states another reason. A passing result without an image in an uninspected suite leaves its criterion not healthy, and so does one that has a `path`. | Test |
 | FR-300-AC-4 | `quoin matrix` names, as JSON and as text, the image, outcome, suite and time of each result of the newest run of each suite that states the criterion, also of a failing one that never passed. | Test |
 | FR-300-AC-5 | After a failing image result the criterion is `stale`; after a later passing result of the same symbol with another image it is `bound` again, and the matrix names the new image. | Test |
 
