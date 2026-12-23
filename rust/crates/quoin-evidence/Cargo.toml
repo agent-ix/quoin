@@ -27,6 +27,8 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+# The kinds of sink that a rule is about (FR-280).
+agent-ix-flow-monitor = { workspace = true }
 agent-ix-monitoring-contracts = { workspace = true }
 # `Identifier.json`, to which the monitoring schemas refer (FR-280).
 agent-ix-semantic-schema = { workspace = true }

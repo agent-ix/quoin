@@ -26,12 +26,14 @@ use ix_trace_rs::implements;
 use quoin_core::protocol::Response;
 use quoin_evidence::ids::SuiteId;
 use quoin_evidence::monitoring::{
-    Contracts, End, Limits, Line, Moment, Period, Plan, SESSION_ADAPTER, Session, SessionIdentity,
-    SessionKey, SessionOutcome, SessionResult, read_result, session_run, session_tool,
+    Contracts, DifferingKind, End, Limits, Line, Moment, Period, Plan, Record, SESSION_ADAPTER,
+    Session, SessionIdentity, SessionKey, SessionOutcome, SessionResult, read_result, session_run,
+    session_tool,
 };
 use quoin_evidence::source::DiskEvidence;
 use quoin_evidence::store::{SuiteSubject, check_session_suite, validate_run_record};
 use quoin_store::attachment::sha256_hex;
+use serde::Serialize;
 use serde_json::{Value, json};
 use time::OffsetDateTime;
 
@@ -46,12 +48,17 @@ use crate::core_runtime::invoke;
 /// How long to wait for a line between two looks at the signals and the clock.
 const LOOK: Duration = Duration::from_millis(50);
 
+const ACCESS: &str = "access";
+const SINK_WRITE: &str = "sink-write";
+
 const ABOUT: &str = "Run fsl monitor on numbered events and record one monitoring session";
 const LONG_ABOUT: &str = "Run fsl monitor on numbered events and record one monitoring session.
 
-Reads numbered-monitor-event/v1 lines from stdin or a file, runs `fsl monitor` once on each window that a window close ends, and records one run with its monitoring-session-result/v1 document. The record says what the session covered, so that silence is not read as compliance.
+Reads numbered events from stdin or a file, one on each line, runs `fsl monitor` once on each window that a window close ends, and records one run with its monitoring-session-result/v1 document. The record says what the session covered, so that silence is not read as compliance.
 
-Exit code 0 is a recorded pass. Exit code 1 is every other recorded outcome (violation, incomplete, no access observed) and a refusal, which records nothing. Each window with a violation is named on stderr at once.
+With --record access the events are numbered-monitor-event/v1. With --record sink-write they are numbered-sink-event/v1, and the rule is one that `quoin evidence monitor-rule` wrote: its clause name states the kinds of sink that it is about.
+
+Exit code 0 is a recorded pass. Exit code 1 is every other recorded outcome (violation, incomplete, nothing observed that the rule is about) and a refusal, which records nothing. Each window with a violation is named on stderr at once.
 
 The first interrupt stops the reading, judges the windows received so far and records the session. The second also stops the monitor that is running.";
 
@@ -66,6 +73,11 @@ pub(super) fn command() -> Command {
         .arg(argument("source", "NAME", "Source of the events, from the configuration of the deployment. An event of another source is refused.").required(true))
         .arg(argument("request", "FILE", "native-monitor/1 request with one clause. It names the rule file.").required(true))
         .arg(argument("discharges", "ID", "The one criterion that the rule checks.").required(true))
+        .arg(
+            argument("record", "RECORD", "What the events state: accesses to records, or writes to data sinks.")
+                .value_parser([ACCESS, SINK_WRITE])
+                .default_value(ACCESS),
+        )
         .arg(argument("input", "FILE", "File of numbered events. Without it, or with -, they come from stdin."))
         .arg(
             Arg::new("join")
@@ -311,6 +323,19 @@ fn one_criterion(arguments: &ArgMatches) -> Result<String, String> {
     }
 }
 
+/// The record that the session reads, for a rule with this clause.
+#[implements("FR-280-AC-35", "FR-280-AC-36")]
+fn record_of(stated: &str, clause: &str) -> Result<Record, String> {
+    if stated != SINK_WRITE {
+        return Ok(Record::access());
+    }
+    Record::sink_write(clause).ok_or_else(|| {
+        format!(
+            "--request: the clause {clause} does not state the kinds of sink that the rule is about, as in _kinds_56; write the rule with quoin evidence monitor-rule"
+        )
+    })
+}
+
 /// Run and record one session.
 pub(super) fn run(arguments: &ArgMatches) -> Result<Response, String> {
     let asked = Asked::read(arguments)?;
@@ -325,6 +350,7 @@ pub(super) fn run(arguments: &ArgMatches) -> Result<Response, String> {
         return Ok(coverage);
     }
     let files = RuleFiles::read(&required(arguments, "request")?)?;
+    let record_read = record_of(&required(arguments, "record")?, &files.rule.clause)?;
     let fsl = find_fsl(arguments.get_one::<String>("fsl"))?;
     let source = required(arguments, "source")?;
     let prepared = Prepared {
@@ -340,6 +366,7 @@ pub(super) fn run(arguments: &ArgMatches) -> Result<Response, String> {
         fsl,
         files,
         plan: Plan {
+            record: record_read,
             source,
             asked: asked.period.clone(),
             join: asked.join,
@@ -369,6 +396,7 @@ pub(super) fn run(arguments: &ArgMatches) -> Result<Response, String> {
     let (ended, timestamp) = now()?;
     let findings = session.finish(&ended);
     notes.limits.clone_from(&findings.limits);
+    notes.differing.clone_from(&findings.differing);
     notes.failed = monitor.failed;
     let result = SessionResult::new(prepared.identity.clone(), findings);
     record(
@@ -441,6 +469,16 @@ fn read_events(
     }
 }
 
+/// What `--json` shows.
+#[derive(Serialize)]
+struct Shown<'a> {
+    run_path: Value,
+    document_path: Value,
+    document: &'a SessionResult,
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    differing_kinds: &'a [DifferingKind],
+}
+
 /// Store the session and say what it found.
 #[implements("FR-280-AC-4", "FR-280-AC-5", "FR-280-AC-6", "FR-280-AC-17")]
 fn record(
@@ -470,11 +508,12 @@ fn record(
     };
     let path = |name: &str| stored.get(name).cloned().unwrap_or(Value::Null);
     let rendered = if as_json {
-        serde_json::to_string_pretty(&json!({
-            "run_path": path("run_path"),
-            "document_path": path("document_path"),
-            "document": result,
-        }))
+        serde_json::to_string_pretty(&Shown {
+            run_path: path("run_path"),
+            document_path: path("document_path"),
+            document: result,
+            differing_kinds: &notes.differing,
+        })
         .map_err(|error| error.to_string())?
     } else {
         let mut lines = vec![

@@ -21,14 +21,16 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
-use agent_ix_monitoring_contracts::{EXAMPLES, Example, REQUEST, RULE, Verdict};
+use agent_ix_monitoring_contracts::{
+    EXAMPLES, Example, REQUEST, RULE, SINK_EXAMPLES, SinkExample, Verdict,
+};
 use quoin_test_support::write_script;
 use serde_json::Value;
 
 pub(crate) const CRITERION: &str = "FR-001-AC-1";
 pub(crate) const WARD: &str = "WARD";
 
-const MODULE: &str = r"name: quoin-cli-monitoring-fixture
+pub(crate) const MODULE: &str = r"name: quoin-cli-monitoring-fixture
 version: 0.1.0
 description: Synthetic module for monitoring session tests
 artifact_types:
@@ -63,7 +65,7 @@ say() {
     settled=true
     settlement='{"step":"0","trigger":"decided","basis":"open-scope","horizon":"now","position":"'"$3"'"}'
   fi
-  printf '{"format":"filament.monitor-summary/1","clauses":[{"clause":"AccessIsAudited","settled":%s,"category":"%s","basis":"%s","disposition":{"category":"%s","stage":"evaluate"},"settlement":%s}],"records":%s,"refused":0}\n' "$settled" "$1" "$basis" "$1" "$settlement" "$records"
+  printf '{"format":"filament.monitor-summary/1","clauses":[{"clause":"@CLAUSE@","settled":%s,"category":"%s","basis":"%s","disposition":{"category":"%s","stage":"evaluate"},"settlement":%s}],"records":%s,"refused":0}\n' "$settled" "$1" "$basis" "$1" "$settlement" "$records"
   exit "$2"
 }
 echo run >> "$here/calls"
@@ -80,6 +82,16 @@ pub(crate) fn example(name: &str) -> &'static Example {
         .find(|example| example.name == name)
         .unwrap_or_else(|| panic!("no example {name}"))
 }
+
+pub(crate) fn sink_example(name: &str) -> &'static SinkExample {
+    SINK_EXAMPLES
+        .iter()
+        .find(|sink| sink.example.name == name)
+        .unwrap_or_else(|| panic!("no example {name}"))
+}
+
+/// The arguments of a session over the example streams of sink events.
+pub(crate) const SINKS: [(&str, &str); 2] = [("--record", "sink-write"), ("--source", "ward-app")];
 
 /// The first `count` lines of a stream, and the rest.
 pub(crate) fn split(stream: &str, count: usize) -> (String, String) {
@@ -129,6 +141,15 @@ pub(crate) struct Site {
 
 impl Site {
     pub(crate) fn new() -> Self {
+        Self::under("access_logging.fsl", RULE, REQUEST)
+    }
+
+    /// A site for the example streams of sink events, with the rule of one.
+    pub(crate) fn for_sinks(sink: &SinkExample) -> Self {
+        Self::under("rule.fsl", sink.rule, sink.request)
+    }
+
+    fn under(rule_file: &str, rule: &str, request: &str) -> Self {
         let site = Self {
             repo: tempfile::tempdir().unwrap(),
             home: tempfile::tempdir().unwrap(),
@@ -138,11 +159,14 @@ impl Site {
         fs::create_dir(site.home.path().join("tmp")).unwrap();
         fs::write(site.repo.path().join("manifest.yaml"), MODULE).unwrap();
         fs::write(site.repo.path().join("spec/FR-001.md"), SPEC).unwrap();
-        fs::write(site.tool("access_logging.fsl"), RULE).unwrap();
-        fs::write(site.tool("request.json"), REQUEST).unwrap();
+        fs::write(site.tool(rule_file), rule).unwrap();
+        fs::write(site.tool("request.json"), request).unwrap();
         fs::write(site.tool("version"), "0.3.1\n").unwrap();
         let here = site.tools.path().to_str().unwrap();
-        write_script(&site.tool("fsl"), FSL.replace("@HERE@", here).as_bytes()).unwrap();
+        let request: Value = serde_json::from_str(request).unwrap();
+        let clause = request["request"]["clauses"][0]["name"].as_str().unwrap();
+        let script = FSL.replace("@HERE@", here).replace("@CLAUSE@", clause);
+        write_script(&site.tool("fsl"), script.as_bytes()).unwrap();
         site
     }
 

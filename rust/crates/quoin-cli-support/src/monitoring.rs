@@ -190,7 +190,8 @@ mod tests {
     use ix_trace_rs::trace;
     use quoin_evidence::ids::SuiteId;
     use quoin_evidence::monitoring::{
-        Contracts, Limits, Moment, Plan, Rule, Session, SessionIdentity, SessionKey, SessionResult,
+        Contracts, Limits, Moment, Plan, Record, Rule, Session, SessionIdentity, SessionKey,
+        SessionResult,
     };
     use quoin_evidence::paths::{ANALYSIS_REPORTS_DIR, RUNS_DIR, record_path};
     use quoin_evidence::qualify::manual::{AdmittedInspection, Signed, Signer};
@@ -214,6 +215,7 @@ mod tests {
     fn store() -> MemoryEvidence {
         let contracts = Contracts::load().expect("the schemas compile");
         let plan = Plan {
+            record: Record::access(),
             source: "ward-records".to_owned(),
             asked: None,
             join: false,

@@ -6,7 +6,7 @@
 
 use ix_trace_rs::implements;
 use quoin_evidence::monitoring::{
-    Counts, Limit, LimitNote, Refused, SessionResult, coverage_words, outcome_words,
+    Counts, DifferingKind, Limit, LimitNote, Refused, SessionResult, coverage_words, outcome_words,
 };
 
 use super::run::Failure;
@@ -26,6 +26,8 @@ pub(super) struct Notes {
     /// The number of the first window close whose run failed, and why.
     pub(super) failed: Option<(u64, Failure)>,
     pub(super) limits: Vec<LimitNote>,
+    /// The kinds of which a window close states another number than was received.
+    pub(super) differing: Vec<DifferingKind>,
 }
 
 impl Notes {
@@ -38,7 +40,7 @@ impl Notes {
 }
 
 /// The summary, one line for each fact.
-#[implements("FR-280-AC-6", "FR-280-AC-10", "FR-280-AC-11")]
+#[implements("FR-280-AC-6", "FR-280-AC-10", "FR-280-AC-11", "FR-280-AC-34")]
 pub(super) fn lines(result: &SessionResult, notes: &Notes) -> Vec<String> {
     let reasons: Vec<&str> = result
         .reasons
@@ -74,6 +76,12 @@ pub(super) fn lines(result: &SessionResult, notes: &Notes) -> Vec<String> {
     if let Some((window, failure)) = notes.failed {
         lines.push(format!("  window close {window}: {failure}"));
     }
+    lines.extend(notes.differing.iter().map(|it| {
+        format!(
+            "  {} events: window close {} states {}, received {} ({} such windows in all)",
+            it.kind, it.window_sequence, it.stated, it.received, it.windows
+        )
+    }));
     lines.extend(notes.limits.iter().map(|note| format!("  {}", limit(note))));
     if notes.goes_on {
         lines.push(
@@ -123,13 +131,15 @@ fn limit(note: &LimitNote) -> String {
 mod tests {
     use agent_ix_monitoring_contracts::RESULTS_VALID;
     use ix_trace_rs::trace;
-    use quoin_evidence::monitoring::{Contracts, Limit, LimitNote, Refusal, Refused, read_result};
+    use quoin_evidence::monitoring::{
+        Contracts, DifferingKind, Limit, LimitNote, Refusal, Refused, read_result,
+    };
 
     use super::{Failure, Notes, limit, lines};
 
     /// Each fact that the document has no member for has its own line, and is
     /// not said when it is not so.
-    #[trace("FR-280-AC-10", "FR-280-AC-11")]
+    #[trace("FR-280-AC-10", "FR-280-AC-11", "FR-280-AC-34")]
     #[test]
     fn tc_1555_114_the_summary_says_what_the_document_does_not() {
         let contracts = Contracts::load().expect("the schemas compile");
@@ -162,6 +172,21 @@ mod tests {
         };
         let [line] = added(&failed).try_into().expect("one line");
         assert!(line.starts_with("  window close 46: "), "{line}");
+
+        let differing = Notes {
+            differing: vec![DifferingKind {
+                kind: "llm_prompt",
+                window_sequence: 13,
+                stated: 0,
+                received: 1,
+                windows: 2,
+            }],
+            ..Notes::default()
+        };
+        assert_eq!(
+            added(&differing),
+            ["  llm_prompt events: window close 13 states 0, received 1 (2 such windows in all)"]
+        );
 
         // Seven refused lines: all are counted, and the first five are named.
         let mut refused = Notes::default();

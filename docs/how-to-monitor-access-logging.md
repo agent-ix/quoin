@@ -8,6 +8,8 @@ description: Run fsl monitor on numbered events, record what each session covere
 
 Run a rule on the events of a running system and record what the monitoring
 covered. The example checks that every access to a health record is audited.
+To check where a system writes its data, read this page and then
+[Monitor writes to data sinks against the model](how-to-monitor-writes-to-data-sinks.md).
 
 ## Before you start
 
@@ -70,7 +72,7 @@ allow time for this before the process is killed: a killed session records nothi
 | Outcome | Meaning |
 | --- | --- |
 | `held in every window` | Every event arrived and the rule held. Only this supports the criterion. |
-| `no access observed` | The source confirmed that there was no access. |
+| `nothing observed that the rule is about` | The source confirmed that there was no access. |
 | `incomplete` | Something is missing or was not decided. The reasons say what. |
 | `violation` | The rule was broken in at least one window. |
 

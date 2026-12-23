@@ -511,13 +511,14 @@ impl SessionReport {
     }
 }
 
-/// The wording of an outcome. An access is the only subject event there is, so
-/// it is the same for every rule.
+/// The wording of an outcome. A document does not name the record of its session,
+/// so the words are the same for each.
+#[implements("FR-280-AC-6")]
 #[must_use]
 pub fn outcome_words(result: &SessionResult) -> String {
     match result.outcome {
         SessionOutcome::Pass => "held in every window".to_owned(),
-        SessionOutcome::NothingObserved => "no access observed".to_owned(),
+        SessionOutcome::NothingObserved => "nothing observed that the rule is about".to_owned(),
         SessionOutcome::Incomplete => format!("incomplete: {}", reasons(result)),
         SessionOutcome::Violation => "violation".to_owned(),
     }

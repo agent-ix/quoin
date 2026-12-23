@@ -96,6 +96,8 @@ fn tc_1555_152_evidence_help_describes_the_monitor() {
         "--source",
         "--request",
         "--discharges",
+        "--record",
+        "access, sink-write",
         "--input",
         "--join",
         "--from",
@@ -103,6 +105,26 @@ fn tc_1555_152_evidence_help_describes_the_monitor() {
         "--grace",
         "--fsl",
         "Exit code 0 is a recorded pass.",
+    ] {
+        assert!(help.contains(literal), "help omits {literal}: {help}");
+    }
+}
+
+#[trace("FR-281-AC-5")]
+#[test]
+fn tc_1564_044_evidence_help_describes_the_monitor_rule() {
+    let help = text(&invoke(&["evidence", "--help"]).stdout);
+    assert!(help.contains("quoin evidence monitor-rule"), "{help}");
+    let output = invoke(&["evidence", "monitor-rule", "--help"]);
+    assert_eq!(output.status.code(), Some(0));
+    let help = text(&output.stdout);
+    for literal in [
+        "--flow-report <FILE>",
+        "--rule <NAME>",
+        "--out <DIR>",
+        "--check",
+        "Exit code 0: the files were written or, with --check, are up to date.",
+        "Exit code 1: with --check, a file is missing or differs",
     ] {
         assert!(help.contains(literal), "help omits {literal}: {help}");
     }
