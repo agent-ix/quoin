@@ -112,7 +112,7 @@ const MAX_NAMED_TESTS: usize = 5;
 /// its suite's inspection did not read means "could not look". Neither is
 /// "nothing was mocked", so the result is recorded under `unevaluated` rather
 /// than granting a clean bill (#204).
-#[implements("FR-032-AC-39", "FR-032-AC-40")]
+#[implements("FR-032-AC-39", "FR-032-AC-40", "FR-300-AC-3")]
 pub(super) fn uninspected(
     indexed: &Indexed<'_>,
     obligation: &Obligation,
@@ -128,13 +128,27 @@ pub(super) fn uninspected(
         .filter(|binding| indexed.runs_by_suite.contains_key(binding.suite.as_str()));
     for binding in run_backed {
         let suite = binding.suite.as_str();
+        // An image result is of no test in the source, so none can be read.
+        let run = indexed.runs_by_suite.get(suite);
+        let is_of_source = |symbol: &&SymbolId| {
+            let mut results = run
+                .iter()
+                .flat_map(|run| &run.entries)
+                .filter(|entry| entry.symbol == **symbol)
+                .peekable();
+            results.peek().is_none() || !results.all(RunEntry::is_image_result)
+        };
+        let symbols: Vec<&SymbolId> = binding.symbols.iter().filter(is_of_source).collect();
+        if symbols.is_empty() && !binding.symbols.is_empty() {
+            continue;
+        }
         let is_inspected = indexed.inspected_suites.iter().any(|seen| seen == suite);
         let known = indexed.uninspected.get(suite);
         if known.is_none() && !is_inspected {
             suites.insert(suite);
             without_record.insert(suite);
         }
-        for symbol in &binding.symbols {
+        for symbol in symbols {
             if let Some(test) = known.and_then(|known| known.get(symbol.as_str())) {
                 suites.insert(suite);
                 tests
