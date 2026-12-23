@@ -21,6 +21,7 @@ use quoin_combinatorial::js;
 use quoin_combinatorial::{
     Configuration, DimensionName, DimensionValue, parse_space, tway_coverage,
 };
+use quoin_evidence::monitoring::is_session_run;
 use quoin_evidence::types::{
     Binding, FindingRecord, IndependenceStatus, MockInjection, Outcome, RetestState, RunRecord,
     SecurityTestEvidence,
@@ -457,6 +458,15 @@ fn scan_result(
     }
 }
 
+/// Whether an entry of `run` carries the criterion.
+fn names(run: &RunRecord, criterion: &str) -> bool {
+    let mut ids = run
+        .entries
+        .iter()
+        .flat_map(|it| it.trace_ids.iter().flatten());
+    ids.any(|id| id == criterion)
+}
+
 /// ── 3. Vacuous evidence ──
 ///
 /// Vacuous only when EVERY symbol in EVERY suite was skipped or absent. One
@@ -468,6 +478,11 @@ fn vacuous_run(obligation: &Obligation, paired: &[Paired<'_>]) -> Option<Finding
     let mut bound_symbols = 0usize;
     for (binding, run) in paired {
         bound_symbols += binding.symbols.len();
+        // A session about another criterion says nothing about this one, and the
+        // sessions of this one are judged before (FR-280-AC-70).
+        if is_session_run(run) && !names(run, &obligation.id) {
+            continue;
+        }
         for symbol in &binding.symbols {
             // A symbol the run never reported is vacuous in the strongest
             // sense: the binding names evidence the suite did not produce.

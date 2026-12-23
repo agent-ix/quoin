@@ -12,7 +12,7 @@ use quoin_core::protocol::{Diagnostic, Response};
 use quoin_evidence::ObligationId;
 use quoin_evidence::independence::assess_independence;
 use quoin_evidence::join::ObligationJoin;
-use quoin_evidence::monitoring::{SessionReport, is_session_run};
+use quoin_evidence::monitoring::{SeriesReport, SessionReport, is_session_run};
 use quoin_evidence::origin::{SourceState, count};
 use quoin_evidence::types::{Binding, IndependencePolicy, Outcome as RunOutcome, RunRecord};
 use quoin_finding_types::{RecordedFailure, UnbackedReason, UnbackedTest, first_files};
@@ -856,6 +856,7 @@ fn json_report(
         "recordedFailuresOmitted",
         "unbackedTests",
         "monitoringSessions",
+        "monitoringSeries",
     ] {
         if let (Some(object), Some(member)) = (output.as_object_mut(), report.get(name)) {
             object.insert(name.to_owned(), member.clone());
@@ -1079,8 +1080,50 @@ fn failure_rows(
     Ok(rows)
 }
 
+/// What the first line of the text says of the monitoring when nothing else is
+/// reported. A pause is no loss and has its own sentence.
+#[implements("FR-280-AC-64")]
+fn of_series(series: &[SeriesReport]) -> String {
+    let of = |is_so: fn(&SeriesReport) -> bool| {
+        let found = series.iter().filter(|series| is_so(series));
+        found
+            .map(|series| series.obligation.as_str())
+            .collect::<BTreeSet<_>>()
+            .len()
+    };
+    let impaired = of(SeriesReport::is_impaired);
+    let paused = of(|series| !series.pauses.is_empty());
+    let mut text = if impaired == 0 {
+        "nothing to report".to_owned()
+    } else {
+        format!(
+            "no finding. The monitoring of {impaired} of them lost events or had a violation: see below"
+        )
+    };
+    if paused > 0 {
+        let _ = write!(
+            text,
+            ". The source of {paused} of them paused without losing an event"
+        );
+    }
+    text
+}
+
+/// The text of a member, empty when it has none.
+fn member<'a>(value: &'a serde_json::Value, name: &str) -> &'a str {
+    let found = value.get(name).and_then(serde_json::Value::as_str);
+    found.unwrap_or("")
+}
+
 /// `saw_all` says whether the audit saw every criterion that the documents state.
-#[implements("FR-032-AC-27", "FR-032-AC-32", "FR-280-AC-24", "FR-283-AC-10")]
+#[implements(
+    "FR-032-AC-27",
+    "FR-032-AC-32",
+    "FR-280-AC-24",
+    "FR-280-AC-64",
+    "FR-280-AC-66",
+    "FR-283-AC-10"
+)]
 fn render_text(
     report: &serde_json::Value,
     reported: &serde_json::Value,
@@ -1095,6 +1138,7 @@ fn render_text(
         .and_then(serde_json::Value::as_array)
         .ok_or_else(|| "auditor.audit did not return unevaluated checks".to_owned())?;
     let sessions: Vec<SessionReport> = list(report, "monitoringSessions")?;
+    let series: Vec<SeriesReport> = list(report, "monitoringSeries")?;
     let mut listed = failure_rows(report, &sessions)?;
     let unbacked: Vec<UnbackedTest> = list(report, "unbackedTests")?;
     let has_rows = !(findings.is_empty()
@@ -1102,46 +1146,27 @@ fn render_text(
         && listed.is_empty()
         && unbacked.is_empty());
     if !has_rows && saw_all {
+        let healthy = report.get("healthy").and_then(serde_json::Value::as_array);
         lines.push(format!(
-            "{} obligation(s) with healthy evidence; nothing to report",
-            report
-                .get("healthy")
-                .and_then(serde_json::Value::as_array)
-                .map_or(0, Vec::len)
+            "{} obligation(s) with healthy evidence; {}",
+            healthy.map_or(0, Vec::len),
+            of_series(&series)
         ));
     } else {
         for finding in findings {
             lines.push(format!(
                 "[{}] {}: {}",
-                finding
-                    .get("severity")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or(""),
-                finding
-                    .get("kind")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or(""),
-                finding
-                    .get("summary")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or("")
+                member(finding, "severity"),
+                member(finding, "kind"),
+                member(finding, "summary")
             ));
         }
         for check in unevaluated {
             lines.push(format!(
                 "[not-evaluated] {}: {}: {}",
-                check
-                    .get("check")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or(""),
-                check
-                    .get("obligation")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or(""),
-                check
-                    .get("reason")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or("")
+                member(check, "check"),
+                member(check, "obligation"),
+                member(check, "reason")
             ));
         }
         if !lines.is_empty() {
@@ -1177,6 +1202,9 @@ fn render_text(
                 .iter()
                 .map(|session| format!("- {}", session.line())),
         );
+        for series in &series {
+            lines.push(format!("- {}", series.lines().join("\n")));
+        }
     }
     if let Some(class) = report.get("classReport") {
         lines.push(String::new());

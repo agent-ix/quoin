@@ -11,8 +11,11 @@ mod field_lineage;
 #[cfg(unix)]
 mod flow_model;
 mod lean_proof_observation;
+mod monitoring_events;
 #[cfg(unix)]
 mod monitoring_support;
+#[cfg(unix)]
+mod monitoring_ward;
 #[path = "../pack_support/mod.rs"]
 mod pack_support;
 mod policy_analysis;
@@ -83,7 +86,13 @@ mod tc_monitor_sinks;
 #[cfg(all(unix, feature = "fsl-monitor-integration"))]
 mod tc_monitor_sinks_fsl;
 #[cfg(unix)]
+mod tc_monitoring_running;
+#[cfg(unix)]
+mod tc_monitoring_series;
+#[cfg(unix)]
 mod tc_monitoring_states;
+#[cfg(unix)]
+mod tc_monitoring_watches;
 mod tc_nfr044_selftest_offline;
 mod tc_observe_command;
 mod tc_plat1806_record_exit;

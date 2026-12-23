@@ -26,7 +26,8 @@ use quoin_evidence::paths::{ANALYSIS_REPORTS_DIR, RUNS_DIR, record_path};
 use quoin_test_support::write_script;
 use serde_json::{Value, json};
 
-use crate::monitoring_support::{CRITERION, SPEC, Site, WARD, files};
+use crate::monitoring_events::{first_version, placed};
+use crate::monitoring_support::{CRITERION, SPEC, Site, WARD, files, json};
 use crate::tc_2512_recorded_failures::ACCESS_LOG;
 
 const LAB: &str = "LAB";
@@ -68,7 +69,23 @@ fn result(name: &str, days: (u8, u8)) -> Value {
     let mut result: Value = serde_json::from_str(text).unwrap();
     result["period"] = json!({ "start": at(days.0), "end": at(days.1) });
     result["covered_until"] = json!(at(days.1));
-    result
+    placed(result, CRITERION)
+}
+
+fn unchanged(_: &mut Value) {}
+
+/// Its rule had nothing to check.
+fn unwatched(result: &mut Value) {
+    result["watched"] = json!({ "count": 0, "unclassified": 0 });
+}
+
+fn new_rule(result: &mut Value) {
+    result["rule"]["digest"] = json!(format!("sha256:{}", "7".repeat(64)));
+}
+
+fn new_rule_stated(result: &mut Value) {
+    result["replaces_rule"] = json!([result["rule"]["digest"]]);
+    new_rule(result);
 }
 
 struct Store {
@@ -194,9 +211,38 @@ impl Store {
 
     /// Record a session with a shipped result about these days.
     fn session(&self, suite: &str, name: &str, days: (u8, u8), day: u8) -> &Self {
-        let document = result(name, days).to_string();
-        self.record(suite, day, "fsl-monitor-session", &document, &[]);
+        let result = result(name, days).to_string();
+        self.record(suite, day, "fsl-monitor-session", &result, &[]);
         self
+    }
+
+    /// Record a pass over the day before `day` whose six events have the numbers from
+    /// `first` on.
+    fn numbered(&self, day: u8, first: u64, change: impl FnOnce(&mut Value)) -> &Self {
+        let mut result = result("pass", (day - 1, day));
+        let (start, end) = (at(day - 1), at(day));
+        result["span"] = json!({
+            "first_sequence": first, "last_sequence": first + 5, "opened": start, "closed": end,
+        });
+        result["watched"]["first"] = json!(start);
+        change(&mut result);
+        self.record(WARD, day, "fsl-monitor-session", &result.to_string(), &[]);
+        self
+    }
+
+    /// Make run and document of a session name another criterion, with the digest that
+    /// belongs to it.
+    fn rename(&self, suite: &str, day: u8, criterion: &str) {
+        let mut document = json(&self.document(suite, day));
+        document["criterion"] = json!(criterion);
+        let document = document.to_string();
+        fs::write(self.document(suite, day), &document).unwrap();
+        let mut run = json(&self.run(suite, day));
+        let entry = &mut run["entries"][0];
+        entry["traceIds"] = json!([criterion]);
+        let digest = quoin_store::attachment::sha256_hex(document.as_bytes());
+        entry["config"]["session_digest"] = json!(digest);
+        fs::write(self.run(suite, day), run.to_string()).unwrap();
     }
 
     /// Record a run of an ordinary suite that passes.
@@ -396,6 +442,9 @@ type Case = (&'static str, fn(&Store), (&'static str, &'static str));
     "FR-280-AC-25",
     "FR-280-AC-26",
     "FR-280-AC-29",
+    "FR-280-AC-49",
+    "FR-280-AC-51",
+    "FR-280-AC-53",
     "FR-032-AC-51",
     "FR-032-AC-53",
     "FR-030-AC-46",
@@ -404,7 +453,7 @@ type Case = (&'static str, fn(&Store), (&'static str, &'static str));
 )]
 #[test]
 fn tc_1555_140_the_audit_and_the_matrix_follow_the_state_of_the_sessions() {
-    let cases: [Case; 25] = [
+    let cases: [Case; 32] = [
         (
             "a pass",
             |store| {
@@ -515,7 +564,8 @@ fn tc_1555_140_the_audit_and_the_matrix_follow_the_state_of_the_sessions() {
                 fs::remove_file(store.document(WARD, 2)).unwrap();
                 store.attest(&[store.run(WARD, 2)], SIGNED);
             },
-            HEALTHY,
+            // Nobody can tell what the pass follows.
+            NO_PASS,
         ),
         (
             "a document that was removed after the closing",
@@ -645,6 +695,74 @@ fn tc_1555_140_the_audit_and_the_matrix_follow_the_state_of_the_sessions() {
             },
             NOT_ACCEPTED,
         ),
+        (
+            "events that no session received",
+            |store| {
+                store
+                    .numbered(2, 1, unchanged)
+                    .numbered(3, 20, unchanged)
+                    .session(LAB, "pass", (3, 4), 4);
+            },
+            NO_PASS,
+        ),
+        (
+            "and a session that follows",
+            |store| {
+                store
+                    .numbered(2, 1, unchanged)
+                    .numbered(3, 20, unchanged)
+                    .numbered(4, 26, unchanged);
+            },
+            HEALTHY,
+        ),
+        (
+            "a changed rule that nobody states",
+            |store| {
+                store
+                    .numbered(2, 1, unchanged)
+                    .numbered(3, 7, new_rule)
+                    .session(LAB, "pass", (3, 4), 4);
+            },
+            NO_PASS,
+        ),
+        (
+            "a changed rule that is stated",
+            |store| {
+                store
+                    .numbered(2, 1, unchanged)
+                    .numbered(3, 7, new_rule_stated);
+            },
+            HEALTHY,
+        ),
+        (
+            "another rule in another suite",
+            |store| {
+                store
+                    .numbered(2, 1, new_rule)
+                    .session(LAB, "pass", (3, 4), 4);
+            },
+            HEALTHY,
+        ),
+        (
+            "nothing to check in the newest session",
+            |store| {
+                store
+                    .numbered(2, 1, unchanged)
+                    .numbered(3, 7, unwatched)
+                    .session(LAB, "pass", (3, 4), 4);
+            },
+            NO_PASS,
+        ),
+        (
+            "nothing to check in an older one",
+            |store| {
+                store
+                    .numbered(2, 1, unchanged)
+                    .numbered(3, 7, unwatched)
+                    .numbered(4, 13, unchanged);
+            },
+            HEALTHY,
+        ),
     ];
     // Every case is judged before the test fails, so that it names them all.
     let mut wrong = Vec::new();
@@ -680,7 +798,7 @@ fn tc_1555_141_the_report_names_the_session_and_who_closed_it() {
     for part in [WARD, "2026-03-02T12:00:00.000Z"] {
         assert!(finding.contains(part), "{part} is not in {finding}");
     }
-    let open = "Monitoring sessions:\n- FR-001-AC-1 WARD 2026-03-02T12:00:00.000Z: violation, open, covered until 2026-03-02T00:00:00Z\n- FR-001-AC-1 WARD 2026-03-04T12:00:00.000Z: held in every window, covered until 2026-03-04T00:00:00Z\n";
+    let open = "Monitoring sessions:\n- FR-001-AC-1 WARD 2026-03-02T12:00:00.000Z: violation, open, covered until 2026-03-02T00:00:00Z\n- FR-001-AC-1 WARD 2026-03-04T12:00:00.000Z: held in every window of this session, covered until 2026-03-04T00:00:00Z\n";
     let text = store.text();
     assert!(text.contains(open), "{text}");
     assert!(!text.contains("Recorded failures"), "{text}");
@@ -707,17 +825,12 @@ fn tc_1555_141_the_report_names_the_session_and_who_closed_it() {
     let closed = format!("violation, closed by owner@example.invalid on {day}, covered until");
     assert!(store.text().contains(&closed), "{}", store.text());
 
-    // Collection removes the pass between the two and changes no finding.
-    let before = (store.judged(), store.text());
+    // Collection removes no session, and so no gap between two of them appears.
+    let before = files(&store.site.evidence());
     let output = store.site.quoin(&["evidence", "gc", "--json"]);
     let collected: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(
-        collected["deleted"].as_array().unwrap().len(),
-        2,
-        "{collected}"
-    );
-    assert!(!store.run(WARD, 3).exists() && !store.document(WARD, 3).exists());
-    assert_eq!((store.judged(), store.text()), before);
+    assert_eq!(collected["deleted"], json!([]), "{collected}");
+    assert_eq!(files(&store.site.evidence()), before);
 }
 
 /// A reader that cannot check who closed a violation shows it as open, and so
@@ -801,19 +914,30 @@ fn tc_1555_142_a_closing_that_cannot_be_checked_leaves_the_violation_open() {
 fn tc_1555_143_a_store_that_could_hide_a_violation_stops_both_commands() {
     let store = Store::new();
     store.session(WARD, "violation", (1, 2), 2);
-    let run = fs::read(store.run(WARD, 2)).unwrap();
+    let run = json(&store.run(WARD, 2));
     fs::remove_file(store.run(WARD, 2)).unwrap();
     let words = [
         "quoin evidence record --adapter fsl-monitor-session --suite WARD",
         "--timestamp 2026-03-02T12:00:00.000Z",
     ];
     store.assert_stops(&words);
-    // The command it names completes the pair with the same bytes.
+    // The command it names completes the pair.
     let document = fs::read_to_string(store.document(WARD, 2)).unwrap();
     store.record(WARD, 2, "fsl-monitor-session", &document, &[]);
-    assert_eq!(fs::read(store.run(WARD, 2)).unwrap(), run);
+    assert_eq!(json(&store.run(WARD, 2)), run);
     store.assert_judged("repaired", UNBOUND);
 
+    // The document says which criterion a run that cannot be read was about. Version 1
+    // of it does not.
+    let store = Store::new();
+    store
+        .session(WARD, "pass", (1, 2), 2)
+        .session(WARD, "violation", (2, 3), 3);
+    fs::write(store.run(WARD, 3), "{").unwrap();
+    store.assert_judged("an unreadable run beside its document", OPEN);
+    let store = Store::new();
+    let old = first_version(result("violation", (1, 2))).to_string();
+    store.record(WARD, 2, "fsl-monitor-session", &old, &[]);
     fs::write(store.run(WARD, 2), "{").unwrap();
     store.assert_stops(&[WARD, "2026-03-02T12"]);
 
@@ -879,6 +1003,45 @@ fn tc_1555_144_a_session_binds_a_criterion_without_a_test_and_stays_bound() {
     assert_eq!(files(&store.site.evidence()), before);
 }
 
+/// The two stores differ in the digest of the lines, or in their number.
+#[trace("FR-280-AC-44")]
+#[test]
+fn tc_2466_031_other_lines_of_a_session_with_a_window_give_the_same_state_matrix_and_binding() {
+    let other_digest: fn(&mut Value) = |result| {
+        result["lines"]["digest"] = json!(format!("sha256:{}", "9".repeat(64)));
+    };
+    let more: fn(&mut Value) = |result| {
+        let lines = result["lines"]["count"].as_u64().unwrap();
+        result["lines"]["count"] = json!(lines + 90);
+    };
+    for (case, first, expected) in [("no hole", 7, HEALTHY), ("a hole", 20, NO_PASS)] {
+        let store = Store::new();
+        let evidence = store.site.evidence();
+        // The lines in both documents, and everything that is shown apart from them.
+        let shown = |change: fn(&mut Value)| {
+            store.numbered(2, 1, change).numbered(3, first, change);
+            store.assert_judged(case, expected);
+            let lines = [2, 3].map(|day| json(&store.document(WARD, day))["lines"].take());
+            let mut audit = store.audit();
+            for session in audit["monitoringSessions"].as_array_mut().unwrap() {
+                assert_ne!(session["session"]["lines"].take(), Value::Null, "{case}");
+            }
+            let matrix = store.json(&["matrix"]);
+            let bindings = fs::read_to_string(evidence.join("bindings.json")).unwrap();
+            fs::remove_dir_all(&evidence).unwrap();
+            (lines, (audit, matrix, bindings))
+        };
+        let (lines, rest) = shown(unchanged);
+        for change in [other_digest, more] {
+            let (other_lines, other_rest) = shown(change);
+            for (other, one) in other_lines.iter().zip(&lines) {
+                assert_ne!(other, one, "{case}");
+            }
+            assert_eq!(other_rest, rest, "{case}");
+        }
+    }
+}
+
 /// The specification has two criteria here, and each is looked at by itself.
 #[trace("FR-280-AC-29", "FR-032-AC-53")]
 #[test]
@@ -927,8 +1090,8 @@ fn tc_1555_145_a_binding_to_sessions_about_another_criterion_does_not_count() {
     store
         .session(WARD, "pass", (1, 2), 2)
         .session(WARD, "pass", (2, 3), 3);
-    let document = result("pass", (1, 4)).to_string();
-    store.record_about(OTHER, (LAB, 4), "fsl-monitor-session", &document, &[]);
+    let lab = placed(result("pass", (1, 4)), OTHER).to_string();
+    store.record_about(OTHER, (LAB, 4), "fsl-monitor-session", &lab, &[]);
     assert_eq!(judged(OTHER), ["bound"]);
     store.rebind(|bindings| {
         let ward = bindings.iter().find(|binding| binding["suite"] == WARD);
@@ -939,9 +1102,7 @@ fn tc_1555_145_a_binding_to_sessions_about_another_criterion_does_not_count() {
     assert_does_not_count("a binding that somebody wrote");
 
     // The suite as a merge of two branches leaves it: one session names each.
-    let mut run: Value = serde_json::from_slice(&fs::read(store.run(WARD, 2)).unwrap()).unwrap();
-    run["entries"][0]["traceIds"] = json!([OTHER]);
-    fs::write(store.run(WARD, 2), run.to_string()).unwrap();
+    store.rename(WARD, 2, OTHER);
     assert_eq!(judged(OTHER), ["bound"]);
     assert_eq!(judged(CRITERION), ["bound"]);
     store.remove(&store.pairs(WARD, &[2]));
@@ -951,6 +1112,87 @@ fn tc_1555_145_a_binding_to_sessions_about_another_criterion_does_not_count() {
     });
     assert_eq!(judged(OTHER), ["bound"], "without the binding");
     assert_eq!(judged(CRITERION), ["bound"], "without the binding");
+}
+
+/// The id in the run is not the only thing that says what a session is about.
+#[trace("FR-280-AC-69", "FR-280-AC-70", "FR-280-AC-71")]
+#[test]
+fn tc_2566_070_a_session_is_about_the_criterion_that_its_document_names() {
+    const OTHER: &str = "FR-001-AC-2";
+    let with_two = || {
+        let store = Store::new();
+        let spec = format!("{SPEC}| {OTHER} | Every watched change is audited. |  |\n");
+        fs::write(store.site.repo.path().join("spec/FR-001.md"), spec).unwrap();
+        store
+            .session(WARD, "pass", (1, 2), 2)
+            .session(WARD, "violation", (2, 3), 3)
+            .session(WARD, "pass", (3, 4), 4)
+            .session(WARD, "pass", (4, 5), 5);
+        store
+    };
+    let rename_run = |store: &Store| {
+        let mut run = json(&store.run(WARD, 3));
+        run["entries"][0]["traceIds"] = json!([OTHER]);
+        fs::write(store.run(WARD, 3), run.to_string()).unwrap();
+    };
+    // Both criteria are held back, and the finding names both ids.
+    let store = with_two();
+    rename_run(&store);
+    let audit = store.audit();
+    assert_eq!(audit["healthy"], json!([]), "{audit}");
+    let sessions = audit["monitoringSessions"].to_string();
+    for part in ["/entries/0/traceIds", CRITERION, OTHER] {
+        assert!(sessions.contains(part), "{part} is not in {sessions}");
+    }
+    let held_back = |audit: &Value, id: &str| {
+        let findings = audit["findings"].as_array().unwrap();
+        let mut of_it = findings
+            .iter()
+            .filter(|finding| finding["obligation"] == id);
+        of_it.any(|finding| {
+            let summary = finding["summary"].as_str().unwrap();
+            summary.contains("a violation that is open")
+        })
+    };
+    assert!(
+        held_back(&audit, CRITERION) && held_back(&audit, OTHER),
+        "{audit}"
+    );
+
+    // Version 1 of the document cannot say that the run was changed.
+    let store = with_two();
+    let old = first_version(result("violation", (2, 3))).to_string();
+    fs::remove_file(store.run(WARD, 3)).unwrap();
+    fs::remove_file(store.document(WARD, 3)).unwrap();
+    let tool = ("fsl-monitor-session", "fsl monitor 0.3.1");
+    store.store_run(CRITERION, (WARD, 3), tool, &old, &[]);
+    rename_run(&store);
+    let audit = store.audit();
+    assert!(
+        held_back(&audit, CRITERION) && held_back(&audit, OTHER),
+        "{audit}"
+    );
+    assert!(
+        audit.to_string().contains("so it counts for each"),
+        "{audit}"
+    );
+
+    // `quoin evidence record` does not record it for another one either.
+    let store = with_two();
+    let before = files(&store.site.evidence());
+    let results = store.site.home.path().join("results");
+    fs::write(&results, result("pass", (5, 6)).to_string()).unwrap();
+    let mut command = vec!["evidence", "record", "--module", ".", "--suite", LAB];
+    command.extend(["--adapter", "fsl-monitor-session", "--discharges", OTHER]);
+    command.extend(["--tool", "fsl monitor 0.3.1"]);
+    command.extend(["--results", results.to_str().unwrap()]);
+    let output = store.site.quoin(&command);
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{error}");
+    for part in [CRITERION, OTHER] {
+        assert!(error.contains(part), "{part} is not in {error}");
+    }
+    assert_eq!(files(&store.site.evidence()), before);
 }
 
 /// A session is no result of a test function: no source file answers for it,
@@ -974,9 +1216,9 @@ fn tc_1555_146_an_inspection_for_mocks_has_no_test_of_a_session_to_read() {
     let stand_in = "#[test]\nfn access() {\n    FakeAccess::audited();\n}\n";
     write("tests/ward.rs", stand_in);
     let session = |days: (u8, u8), day: u8| {
-        let document = result("pass", days).to_string();
+        let result = result("pass", days).to_string();
         let tool = ("fsl-monitor-session", "fsl monitor 0.3.1");
-        store.store_run(CRITERION, (WARD, day), tool, &document, &[]);
+        store.store_run(CRITERION, (WARD, day), tool, &result, &[]);
     };
     // The suites whose mocks are not known, and the healthy criteria.
     let judged = || {

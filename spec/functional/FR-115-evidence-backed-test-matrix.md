@@ -59,7 +59,7 @@ Every criterion in the population gets exactly one of:
 |---|---|
 | `bound` | A passing run backs this criterion, and the auditor found nothing wrong with it. |
 | `stale` | The auditor reports `stale-evidence`: a binding names a suite with **no recorded run** at all, or its bound run failed or errored, or a monitoring session recorded a violation that is open or cannot be accepted, or a binding names a suite of monitoring sessions of which none names the criterion, or a session made the binding and its suite holds none any more ([FR-280](./FR-280-run-and-record-a-monitoring-session.md)). |
-| `suspect` | The auditor distrusts the binding: `mocked-confirmation` (a stand-in for the verified behavior), `insufficient-independence` (a separation-axis violation), or `vacuous-evidence` (every bound symbol was skipped or absent from its run, or a suite of monitoring sessions has no current pass). All three are the auditor's own "claims to exist and does not hold" class. |
+| `suspect` | The auditor distrusts the binding: `mocked-confirmation` (a stand-in for the verified behavior), `insufficient-independence` (a separation-axis violation), or `vacuous-evidence` (every bound symbol was skipped or absent from its run, or a suite of monitoring sessions has no newest session that supports the criterion, follows the one before it and has a stated rule). All three are the auditor's own "claims to exist and does not hold" class. |
 | `undischarged` | No binding exists for this criterion while the store holds bindings for others, or the auditor's remaining finding kinds apply (`undischarged`, `unknown-method`, `method-conformance`, `insufficient-multiplicity`, `insufficient-mutation-score`, `unmeasured-mutation-score`, `surviving-mutant`, `combinatorial-gap`), or the criterion has an `unevaluated` entry, or it appears in none of `healthy`/`findings`/`unevaluated`. |
 | `no run evidence` | The evidence store's binding graph is **empty** — no criterion in this run has ever been discharged. A graph whose tests are all withdrawn or not evaluated is not empty. |
 
@@ -265,6 +265,18 @@ does not change quire-rs FR-078 or its `CoverageReport` schema.
   separate items. Items are sorted by status, record/run/entry locator, then
   detail in ASCII byte order. No result is matched by suite, symbol or digest
   alone.
+- `monitoring_lost`: for each criterion and suite whose monitoring sessions lost
+  something, `{obligation, suite, lost}`, where `lost` is the list of texts of
+  `monitoringSeries` in the audit
+  ([FR-280](./FR-280-run-and-record-a-monitoring-session.md)). It is absent when nothing
+  was lost. It changes no `evidence_status`: a criterion can be `bound` now although
+  the monitoring lost events before.
+- `monitoring_rules`: for each criterion and each of its suites of monitoring sessions,
+  `{obligation, suite, rules}`, where `rules` has the `clause`, the `digest` of the rule
+  file and the `request_digest` of each version of the rule that judged a session. Quoin
+  does not compare two suites, so a reader sees here that one of them has another rule.
+  The text shows the same below the table. It is absent without a session, and changes no
+  `evidence_status`.
 - `reason`: present, and `requirements` empty, when the supplied `coverage`
   is absent or carries no criteria at all (mirrors `AssuranceCase.reason`,
   [FR-040](./FR-040-assurance-case-view.md)).
@@ -369,6 +381,8 @@ does not change quire-rs FR-078 or its `CoverageReport` schema.
 | FR-115-AC-31 | The detail text of a criterion names suite, test and reason of every stored test that is withdrawn, not evaluated or kept only because it failed, also when the criterion is `bound`. The JSON output has no member for them: the summary of an `undischarged` finding names a withdrawn test, and `unevaluated` holds `test-origin`. | Test |
 | FR-115-AC-32 | Each criterion of `quoin matrix --json` has the member `test_case_binders`: the tests that carry the id of a test case which the criterion's row names (FR-030-AC-50), in the shape of `binders`, and an empty list when there is none. `matrix.build` copies the member verbatim and omits it when its input does not have it. `binders` and `static_status` do not depend on it. | Test |
 | FR-115-AC-33 | The outcome counts and the run that `quoin matrix` states for a binding are those of the results that belong to the bound tests (FR-030-AC-57). A result of a test of the same name in another file is not counted and selects no run, and neither does a pass or a skip that does not say which of several tests ran. When a result states the criterion and the recording did not bind its test, only the results that state the criterion count: with a skip that states it and a pass that does not, `quoin matrix` and `quoin evidence audit` both leave the criterion undischarged. | Test |
+| FR-115-AC-34 | For a criterion whose monitoring sessions lost events and are in a good state again, `quoin matrix` shows `bound`, names the hole with its numbers and times below the table, and has it in `monitoring_lost`. For a pause, and for a store without a loss, the member and its lines are absent. | Test |
+| FR-115-AC-35 | For a criterion with two suites of monitoring sessions under two rules, `quoin matrix` names the clause and both digests of each suite below the table, and has them in `monitoring_rules`, also while the criterion is not `bound`. After a stated change of the rule both versions are there. Without a session the member and the lines are absent and the output is as before. | Test |
 
 ## Dependencies
 
