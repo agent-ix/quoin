@@ -113,34 +113,6 @@ macro_rules! open {
 }
 
 open! {
-    #[trace("FR-033-AC-4")]
-    #[ignore = "PLAT-2548: cases of a report that is cut off are lost"]
-    a_junit_report_that_is_cut_off_is_refused: junit::check, "cut off";
-
-    #[trace("FR-033-AC-4")]
-    #[ignore = "PLAT-2548: the stated number of tests is not compared"]
-    a_junit_report_that_states_more_tests_is_refused: junit::check, "states more tests";
-
-    #[trace("FR-033-AC-4")]
-    #[ignore = "PLAT-2548: a case in a comment is read"]
-    a_case_in_a_comment_is_no_case: junit::check, "case in a comment";
-
-    #[trace("FR-033-AC-4")]
-    #[ignore = "PLAT-2548: a test's output is read as markup"]
-    output_in_cdata_is_no_markup: junit::check, "markup in CDATA";
-
-    #[trace("FR-033-AC-4")]
-    #[ignore = "PLAT-2548: an attribute in single quotes is not read"]
-    an_attribute_in_single_quotes_is_read: junit::check, "single quotes";
-
-    #[trace("FR-033-AC-4")]
-    #[ignore = "PLAT-2548: a character reference is not decoded"]
-    a_character_reference_is_decoded: junit::check, "character reference";
-
-    #[trace("FR-033-AC-4")]
-    #[ignore = "PLAT-2548: a plain > in an attribute ends the tag"]
-    a_plain_greater_than_sign_does_not_end_the_tag: junit::check, "plain > in an attribute";
-
     #[trace("FR-034-AC-3")]
     #[ignore = "PLAT-2576: a run that states no results is read as clean"]
     a_run_that_states_no_results_is_refused: sarif::check, "no results stated";
@@ -176,6 +148,15 @@ open! {
     #[trace("FR-030-AC-13")]
     #[ignore = "PLAT-2568: a member that this version does not know is dropped"]
     a_member_that_is_not_known_is_not_dropped: own_json::check_bindings, "unknown member";
+}
+
+/// The spellings that PLAT-2548 is about, in any combination. Each of them alone
+/// has a test beside the reader in `quoin-evidence`.
+#[trace("FR-033-AC-4", "FR-033-AC-5")]
+#[ignore = "PLAT-2548: the report is read with regular expressions"]
+#[test]
+fn a_junit_report_in_any_spelling_is_read_whole_or_refused() {
+    run(junit::check, |checked| !checked.tickets.is_empty());
 }
 
 #[trace("FR-034-AC-1", "FR-034-AC-3", "FR-034-AC-4")]
