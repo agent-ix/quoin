@@ -501,6 +501,25 @@ fn tc_1555_056_collection_keeps_violations_the_newest_and_what_is_attested() {
     assert_eq!(collect(&hidden).1, Vec::<String>::new());
 }
 
+/// A session that a record of another kind names stays, like any other run.
+#[trace("FR-030-AC-55")]
+#[test]
+fn collection_keeps_a_session_that_a_release_provenance_names() {
+    let sessions = [2, 3, 4, 5].map(|day| (WARD, "pass", (day - 1, day), day));
+    let mut store = store(&sessions);
+    let provenance = json!({ "runs": [{ "recordPath": run_file(WARD, 2) }] });
+    store
+        .write("release-provenance.json", provenance.to_string().as_bytes())
+        .unwrap();
+    let mut expected = files(&store, &[3]);
+    expected.sort();
+    assert_eq!(gc(&mut store, false, &mut Vec::new()).unwrap(), expected);
+    store.remove("release-provenance.json").unwrap();
+    let mut expected = files(&store, &[2]);
+    expected.sort();
+    assert_eq!(gc(&mut store, false, &mut Vec::new()).unwrap(), expected);
+}
+
 /// An attestation that is in order and lists these files.
 fn attestation(material: &[String]) -> AdmittedInspection {
     AdmittedInspection {
