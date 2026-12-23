@@ -1023,7 +1023,6 @@ fn the_metric_and_not_the_tool_decides_whether_a_score_is_judged() {
                     Some(MUTATION_SCORE_METRIC),
                 )],
             )
-            source: None,
         }],
     );
     audited.mutation_floor = Some(floor(&[("P0", 0.8)]));
@@ -1046,7 +1045,6 @@ fn an_unlabelled_entry_is_not_a_score_whatever_the_tool_says() {
                 None,
                 vec![scored("t::a", Outcome::Pass, 1.0, None)],
             )
-            source: None,
         }],
     );
     audited.mutation_floor = Some(floor(&[("P0", 0.8)]));
