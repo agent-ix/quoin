@@ -90,7 +90,7 @@ people to click through it.
   `quoin.analysis-report-projection/v1` allowlisted projection paired with a
   differential-report run, or the canonical
   `authorization-policy-analysis-result/v1` source result paired with a
-  Cedar-analysis run, or the canonical `monitoring-session-result/v1` document
+  Cedar-analysis run, or the canonical `monitoring-session-result` document
   paired with a monitoring-session run ([FR-280](./FR-280-run-and-record-a-monitoring-session.md)), at the same suite
   and timestamp
 - `spec/evidence/bindings.json` — obligation → evidence, with the origin of each test
@@ -148,20 +148,17 @@ people to click through it.
   identity. A mismatch invalidates the pair.
 - For a monitoring-session pair, the run's one entry carries the SHA-256 digest
   of the document's stored bytes in `config.session_digest`, because the entry
-  alone does not repeat the counts and times of the document. When Quoin
-  read the events itself, `config.session_events_digest` and
-  `config.session_events_lines` say which events the session judged. The document
-  is published before the run. FR-280 states when a reader accepts the pair.
+  alone does not repeat what the document says. The document names the criterion too,
+  and a reader accepts no pair of which the two differ. The document is published
+  before the run. FR-280 states when a reader accepts the pair.
 - The `schemaVersion` of a monitoring-session run SHALL be 2, that of a run that
   states its source 3 ([FR-296](./FR-296-state-the-source-of-a-recorded-run.md)), and
   that of every other run 1, so that a Quoin that does not know a form refuses the
   record instead of misreading it (FR-280-AC-28, FR-296-AC-11).
 - A suite SHALL hold either monitoring sessions or other runs and scans. The
   store SHALL refuse the other kind before it writes anything (FR-280-AC-27).
-- For a suite of monitoring sessions, `gc` SHALL keep both files of the newest
-  session by covered period, of the newest by timestamp, and of every session
-  that recorded a violation, whatever its age, and SHALL delete no session that an
-  Inspection attestation in the store lists (FR-030-AC-51).
+- `gc` SHALL remove no file of a suite of monitoring sessions, because the sessions
+  themselves show whether one follows another (FR-030-AC-51).
 - When `gc` removes an analysis companion, the store SHALL remove its exact
   paired run in the same operation; when it retains that run, it SHALL retain
   the companion too.
@@ -305,8 +302,7 @@ path, with or without `.json`, whatever kind of record that file is.
 
 `gc` checks no signature, so an unsigned attestation keeps its files too. When a file
 that could name a record cannot be read, nobody can say what it names: `gc` names the
-file as skipped and deletes nothing. The same holds for a monitoring session,
-beside its own rule (FR-030-AC-51).
+file as skipped and deletes nothing.
 
 These references keep nothing:
 
@@ -696,7 +692,7 @@ undischarged with the evidence sitting right there.
 
 | ID | Criteria | Verification |
 |----|----------|--------------|
-| FR-030-AC-1 | The store root is `spec/evidence/`, and a run path is `runs/<SUITE-N>/<timestamp>.json`, the timestamp reduced to ASCII letters, digits and `-`. No run record carries a commit; the object ids of the files that a run covered are in its `source` (FR-296). An analysis companion is at `analysis-reports/<SUITE-N>/<timestamp>.json` under the same key: an allowlisted differential-report projection, the canonical authorization-policy result or the canonical monitoring-session result. No companion adds a commit, derived content digest, CI association, signer principal or result/report field to `RunRecord`. The only digests are `config.session_digest` and `config.session_events_digest` in the entry of a monitoring session, which FR-280 defines; `config` is an existing member and the record has no new field for them. | Test |
+| FR-030-AC-1 | The store root is `spec/evidence/`, and a run path is `runs/<SUITE-N>/<timestamp>.json`, the timestamp reduced to ASCII letters, digits and `-`. No run record carries a commit; the object ids of the files that a run covered are in its `source` (FR-296). An analysis companion is at `analysis-reports/<SUITE-N>/<timestamp>.json` under the same key: an allowlisted differential-report projection, the canonical authorization-policy result or the canonical monitoring-session result. No companion adds a commit, derived content digest, CI association, signer principal or result/report field to `RunRecord`. The only digest is `config.session_digest` in the entry of a monitoring session, which FR-280 defines; `config` is an existing member and the record has no new field for it. | Test |
 | FR-030-AC-2 | Writes are canonical and byte-identical across repeated serialization of the same record. | Test |
 | FR-030-AC-3 | Two suites at one timestamp produce separate records. A re-run at the same timestamp is idempotent when the record is identical and refused, with the stored record unchanged, when it differs (see FR-030-AC-22). For an analysis companion/run pair, identical replay is idempotent and any changed companion or run at the occupied key is refused with both files unchanged. | Test |
 | FR-030-AC-4 | A passing symbol binds its obligation; a failing or skipped symbol binds nothing while its run is still recorded. | Test |
@@ -746,11 +742,11 @@ undischarged with the evidence sitting right there.
 | FR-030-AC-48 | Recording a stored run again keeps every stored origin and all stored files, stores an origin for a test that has none only when the test carries the tag now, and removes nothing. | Test |
 | FR-030-AC-49 | While a source file that Quire could not read holds the id of the criterion or of a test case in its row, `quoin evidence record` stores no new origin for a test that it did not find. A test with the origin `tagged` or `untagged` that is not found while one of its stored files is unread is not evaluated, whether or not the file holds the id, and a recording in that state keeps its origin and its files. Without such a file, every test is decided as if every file had been read. A file whose bytes cannot be had or hold a NUL byte counts as holding every id. `quoin matrix`, `quoin evidence audit` and `quoin evidence record` give the unread files in a `source-unreadable` diagnostic: at most ten names, then the number left. | Test |
 | FR-030-AC-50 | A test tagged with the id of a test case that a criterion's row names carries that criterion for FR-030-AC-46 and FR-030-AC-47: removing the tag, or moving it to another test, withdraws the evidence, and a store without origins counts it while the tag is in place. `quire.coverage` and `quire.design_matrix` list such tests per criterion in `test_case_binders`, an empty list when there is none, and change neither `binders` nor `status`. | Test |
-| FR-030-AC-51 | `gc` keeps the run and the document of each monitoring session that recorded a violation, of the newest session of the suite by covered period and of the newest by timestamp, and of each session that an Inspection attestation in the store lists. The retirement log names none of them, and `--dry-run` lists none. | Test |
-| FR-030-AC-52 | For a criterion that no source test names, a monitoring session that passes binds it, and recording a further session of any outcome in that suite, with the current coverage matrix, leaves the binding in place. Matrix and audit reads count it, whatever the source says of its tests. | Test |
+| FR-030-AC-51 | `gc` keeps the run and the document of every monitoring session, whatever its outcome and age. The retirement log names none of them, and `--dry-run` lists none. | Test |
+| FR-030-AC-52 | For a criterion that no source test names, a monitoring session that supports it (FR-280) binds it, and recording a further session of any outcome in that suite, with the current coverage matrix, leaves the binding in place. The binding has the symbol of the last session that supported it and no other. Matrix and audit reads count it, whatever the source says of its tests. | Test |
 | FR-030-AC-53 | `gc` changes nothing in the standing failures that `quoin evidence audit` lists (FR-032-AC-25, FR-032-AC-28), for every combination of failing, passing and absent results of two tests, one of them with and without a path, over three runs and a newest run of neither test. For each symbol, path and set of trace ids with a standing failure it keeps the latest failing run, also when the failure carries no trace id, and with it the companion document. A skipped result is no failure and ends none. A failing entry that carries a mutation score and no trace id keeps no run. | Test |
 | FR-030-AC-54 | A failure that a later run of its suite passed keeps no run by itself, and does not stand again after `gc`: while a retained run still holds it, `gc` also keeps the run of the latest pass that ends it. A second `gc` deletes nothing. | Test |
-| FR-030-AC-55 | `gc` keeps a superseded run or scan while any other JSON record of the store, or `inspections.md`, holds its path or that of its companion document, with or without `.json` and whatever stands before the path in that text. An Inspection attestation, a release provenance file, a discharge fact and an experiment record are examples. Once nothing names it, the next `gc` deletes it. A retirement log keeps nothing. A monitoring session that such a record names stays too. When one of those records, or `bindings.json`, cannot be read, `gc` reports it as skipped and deletes no run and no scan. A signed attestation that qualifies its criterion before `gc` qualifies it after `gc`. | Test |
+| FR-030-AC-55 | `gc` keeps a superseded run or scan while any other JSON record of the store, or `inspections.md`, holds its path or that of its companion document, with or without `.json` and whatever stands before the path in that text. An Inspection attestation, a release provenance file, a discharge fact and an experiment record are examples. Once nothing names it, the next `gc` deletes it. A retirement log keeps nothing. When one of those records, or `bindings.json`, cannot be read, `gc` reports it as skipped and deletes no run and no scan. A signed attestation that qualifies its criterion before `gc` qualifies it after `gc`. | Test |
 | FR-030-AC-56 | `quoin evidence audit`, `quoin matrix` and `quoin advise` print the same before and after `gc`, in text and as JSON. For the matrix `gc` keeps the latest run in which a test passed for a criterion that the same test does not pass in the newest run, the latest run that names a criterion which the newest run does not name, the newest run that holds a test of a binding, every run that shares its instant with another run of the suite, and every run whose companion document cannot be read or does not match it. The last kind is reported as skipped. | Test |
 | FR-030-AC-57 | Matrix and audit reads decide which results of a run belong to a bound test by "Which result belongs to a bound test", and every order of the results gives the same answer. A result of a test of the same name in another file neither supports the bound test nor is blamed on it. Where the results do not say which test ran, the test is not evaluated with the reason `several-tests` and the files that hold the name, or stays as failed when one of them failed. A passing result that is ambiguous for a criterion and that no recording bound is listed in the same way, by the audit too. A store in which no test shares its name reads as before. A recording that holds only the namesake, or that leaves the bound test undecided, removes no evidence of the bound test. With a skip that states the criterion and an unstated pass, both with the same relative path of two crates, the pass counts for no test. A pass, or a pass and a skip, that were ambiguous when they were recorded stay so after the other test of the name is deleted, until the suite is recorded again, also when an older run of the suite was recorded in between. | Test |
 | FR-030-AC-58 | A stored test whose result names an unread file, while another stored file holds the test, is not evaluated and names the unread file. A stored test whose result names a readable file without the test, while its stored file is unread, is not evaluated, also when a tagged test of the name is in another file. | Test |

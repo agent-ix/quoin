@@ -26,7 +26,13 @@ fn named(monitoring: Option<&MonitoringReport>, obligation: &str) -> Option<(Fau
 
 /// The one finding of a bound obligation whose suites of sessions are not all
 /// in a good state. It comes before every other check of what is bound.
-#[implements("FR-032-AC-51", "FR-032-AC-53", "FR-280-AC-29")]
+#[implements(
+    "FR-032-AC-51",
+    "FR-032-AC-53",
+    "FR-280-AC-29",
+    "FR-280-AC-51",
+    "FR-280-AC-53"
+)]
 pub(super) fn finding(
     monitoring: Option<&MonitoringReport>,
     obligation: &Obligation,
@@ -48,7 +54,17 @@ pub(super) fn finding(
             Some(StaleCause::MissingRun),
             "rests on a binding to monitoring sessions of which none names it",
         ),
-        Fault::NoLaterPass | Fault::NotAPass | Fault::Ahead => (
+        Fault::OtherSubject => (
+            FindingKind::STALE_EVIDENCE,
+            Some(StaleCause::MissingRun),
+            "rests on a suite of monitoring sessions about more than one source or rule",
+        ),
+        Fault::RuleNotStated => (
+            FindingKind::VACUOUS_EVIDENCE,
+            None,
+            "rests on monitoring sessions under a rule that changed without a statement",
+        ),
+        Fault::NoLaterPass | Fault::NotAPass | Fault::Ahead | Fault::BehindHole => (
             FindingKind::VACUOUS_EVIDENCE,
             None,
             "has no current pass of every suite of monitoring sessions",
@@ -82,14 +98,22 @@ fn is_open(fault: &SessionFault) -> bool {
     fault.fault == Fault::OpenViolation
 }
 
-/// The member of the report with the state of the sessions. It is no declared
-/// member, for the reason `independence` is not one.
+/// The members of the report with the sessions, each and together. They are no
+/// declared members, for the reason `independence` is not one.
+#[implements("FR-280-AC-24", "FR-280-AC-64")]
 pub(super) fn members(monitoring: Option<&MonitoringReport>) -> Result<OtherMembers, AuditorError> {
     let mut members = OtherMembers::new();
     if let Some(monitoring) = monitoring.filter(|monitoring| !monitoring.sessions.is_empty()) {
-        let sessions = serde_json::to_value(&monitoring.sessions)
-            .map_err(|error| AuditorError::report_not_serialisable(&error))?;
-        members.insert("monitoringSessions".to_owned(), sessions);
+        for (name, value) in [
+            (
+                "monitoringSessions",
+                serde_json::to_value(&monitoring.sessions),
+            ),
+            ("monitoringSeries", serde_json::to_value(&monitoring.series)),
+        ] {
+            let value = value.map_err(|error| AuditorError::report_not_serialisable(&error))?;
+            members.insert(name.to_owned(), value);
+        }
     }
     Ok(members)
 }

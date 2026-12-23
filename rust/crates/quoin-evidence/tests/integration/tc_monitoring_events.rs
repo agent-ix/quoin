@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Agent-IX
 
 //! Which events a session judged: the digest and the number of the lines that it
-//! took, in the session and in the run that the store holds.
+//! took, in the session and in the document that the store holds.
 
 #![allow(
     clippy::panic,
@@ -12,28 +12,23 @@
     reason = "integration-test bodies: a panic here is a failing test, which is the intended signal"
 )]
 
-use std::collections::BTreeSet;
-
 use agent_ix_monitoring_contracts::{EXAMPLES, SINK_EXAMPLES};
 use ix_trace_rs::trace;
 use quoin_evidence::ids::SuiteId;
 use quoin_evidence::monitoring::{
-    End, Judgement, Limits, Line, Plan, Session, SessionEvents, SessionKey, SessionOutcome,
-    StoredSession, Window, judge_sessions, session_run,
+    End, Judgement, Limits, Line, Lines, Plan, Session, SessionKey, SessionOutcome, StoredSession,
+    Window,
 };
-use quoin_evidence::paths::{RUNS_DIR, record_path};
-use quoin_evidence::source::{EvidenceSource as _, MemoryEvidence};
-use quoin_evidence::store::{
-    read_bindings, read_runs, read_sessions, write_session, write_session_with_events,
-};
+use quoin_evidence::paths::{ANALYSIS_REPORTS_DIR, record_path};
+use quoin_evidence::source::MemoryEvidence;
+use quoin_evidence::store::{read_sessions, write_session};
 use quoin_store::attachment::sha256_hex;
 use serde_json::{Value, json};
 
 use crate::monitoring_support::{
-    CONTRACTS, Ran, example, moment, plan, replay, result, run, sink_example, sink_plan,
+    CONTRACTS, CRITERION, Ran, Stream, example, first_version, moment, plan, replay, result,
+    rewrite, run, sink_example, sink_plan,
 };
-
-const CRITERION: &str = "FR-1-AC-1";
 
 fn holds(_: &Window<'_>) -> Judgement {
     Judgement::Holds
@@ -43,15 +38,15 @@ fn holds(_: &Window<'_>) -> Judgement {
 fn of(text: &str) -> (String, u64) {
     assert!(text.is_empty() || text.ends_with('\n'));
     let lines = u64::try_from(text.lines().count()).unwrap();
-    (sha256_hex(text.as_bytes()), lines)
+    (format!("sha256:{}", sha256_hex(text.as_bytes())), lines)
 }
 
-fn stated(events: &SessionEvents) -> (String, u64) {
-    (events.digest().to_owned(), events.lines())
+fn stated(lines: &Lines) -> (String, u64) {
+    (lines.digest.clone(), lines.count)
 }
 
 fn taken(ran: &Ran) -> (String, u64) {
-    stated(&ran.findings.taken)
+    stated(&ran.findings.followed.lines)
 }
 
 /// A stream with one member of one line changed.
@@ -73,7 +68,7 @@ fn respelled(stream: &str) -> String {
 
 #[trace("FR-280-AC-41")]
 #[test]
-fn tc_2466_010_streams_that_give_the_same_document_have_different_digests() {
+fn tc_2466_010_streams_that_give_the_same_counts_have_different_digests() {
     let access = example("complete");
     let sink = sink_example("covered-write");
     let text = |name: &str| format!("/observation/sample/{name}/text");
@@ -115,8 +110,10 @@ fn tc_2466_010_streams_that_give_the_same_document_have_different_digests() {
         assert_eq!(one.findings.outcome, SessionOutcome::Pass, "{pointer}");
         assert_ne!(taken(&one).0, taken(&other).0, "{pointer}");
         assert_eq!(taken(&one).1, taken(&other).1, "{pointer}");
-        let bytes = |ran: Ran| result(ran.findings).bytes().unwrap();
-        assert_eq!(bytes(one), bytes(other), "{pointer}");
+        let [one, other] = [one, other].map(|ran| result(ran.findings));
+        assert_ne!(one, other, "{pointer}");
+        // Version 1 of the document could not tell them apart.
+        assert_eq!(first_version(one), first_version(other), "{pointer}");
     }
 }
 
@@ -184,7 +181,35 @@ fn tc_2466_012_every_line_that_was_taken_counts_and_no_other_does() {
     }
 
     let nothing = Session::new(&CONTRACTS, plan(complete)).finish(&moment("2026-03-02T09:00:00Z"));
-    assert_eq!(stated(&nothing.taken), of(""));
+    assert_eq!(stated(&nothing.followed.lines), of(""));
+}
+
+/// The session begins after the second of three closes, and the reader has the whole
+/// stream: the document says which part of it was judged.
+#[trace("FR-280-AC-41", "FR-280-AC-46")]
+#[test]
+fn tc_2466_015_a_reader_with_the_whole_stream_finds_where_a_joined_session_begins() {
+    let mut stream = Stream::new();
+    for _ in 0..3 {
+        stream.access().close();
+    }
+    let whole = stream.text();
+    let numbered = |line: &str| -> u64 {
+        let event: Value = serde_json::from_str(line).unwrap();
+        event["sequence"].as_u64().unwrap()
+    };
+    let received: String = whole.split_inclusive('\n').skip(3).collect();
+    let mut joining = Stream::plan();
+    (joining.join, joining.asked) = (true, None);
+    let ran = run(joining, &received, &mut holds);
+    assert_eq!(ran.findings.windows, 1);
+    let span = ran.findings.followed.span.clone().unwrap();
+    assert_eq!((span.first, span.last), (7, 9));
+    let judged: String = whole
+        .split_inclusive('\n')
+        .filter(|line| (span.first..=span.last).contains(&numbered(line)))
+        .collect();
+    assert_eq!(taken(&ran), of(&judged));
 }
 
 #[trace("FR-280-AC-42")]
@@ -196,7 +221,8 @@ fn tc_2466_013_a_line_that_was_too_long_is_that_of_no_other_stream() {
         for line in lines {
             session.line(*line, &mut holds);
         }
-        stated(&session.finish(&moment("2026-03-02T09:00:00Z")).taken)
+        let findings = session.finish(&moment("2026-03-02T09:00:00Z"));
+        stated(&findings.followed.lines)
     };
     let (before, after) = (Line::Bytes(b"before"), Line::Bytes(b"after"));
     let with = |line| session(&[before, line, after]);
@@ -244,10 +270,10 @@ fn tc_2466_018_every_session_took_a_line_for_each_window_and_event_it_counts() {
         let repeated = run(plan, &twice, &mut holds);
         let joined = run(joining.clone(), example.stream, &mut holds);
         let joined_repeated = run(joining, &twice, &mut holds);
-        at_the_least += u64::from(once.findings.taken.lines() == least(&once));
+        at_the_least += u64::from(once.findings.followed.lines.count == least(&once));
         joined_windows += joined.findings.windows;
         for ran in [once, repeated, joined, joined_repeated] {
-            let lines = ran.findings.taken.lines();
+            let lines = ran.findings.followed.lines.count;
             assert!(lines >= least(&ran), "{}: {lines}", example.name);
         }
     }
@@ -263,19 +289,11 @@ fn key() -> SessionKey {
     }
 }
 
-fn run_file() -> String {
-    let key = key();
-    record_path(RUNS_DIR, &key.suite, &key.timestamp)
-}
-
-/// A store with one session over an example, whose run has both members or none.
-fn store(name: &str, has_events: bool) -> MemoryEvidence {
+/// A store with one session over an example.
+fn store(name: &str) -> MemoryEvidence {
     let ran = replay(plan(example(name)), example(name));
-    let events = ran.findings.taken.clone();
     let mut store = MemoryEvidence::new();
-    let result = result(ran.findings);
-    let events = has_events.then_some(&events);
-    write_session_with_events(&mut store, &key(), &result, events, None).unwrap();
+    write_session(&mut store, &key(), &result(ran.findings), None).unwrap();
     store
 }
 
@@ -285,177 +303,51 @@ fn only(store: &MemoryEvidence) -> StoredSession {
     sessions.remove(0)
 }
 
+/// So a session that is recorded again from its document says the same.
 #[trace("FR-280-AC-43")]
 #[test]
-fn tc_2466_014_the_run_says_which_events_were_judged_when_they_were_at_hand() {
-    let stream = example("complete").stream;
-    let whole = store("complete", true);
-    let run: Value = serde_json::from_str(&whole.read(&run_file()).unwrap().unwrap()).unwrap();
-    let config = &run["entries"][0]["config"];
-    let (digest, lines) = of(stream);
-    assert_eq!(config["session_events_digest"], json!(digest));
-    assert_eq!(config["session_events_lines"], json!(lines.to_string()));
+fn tc_2466_014_the_document_says_which_events_were_judged() {
+    let whole = store("complete");
     let session = only(&whole);
     assert_eq!(session.error, None);
-    assert_eq!(stated(&session.events.unwrap()), of(stream));
-
-    // What `quoin evidence record` has: the document alone.
     let result = session.result.unwrap();
-    let mut recorded = MemoryEvidence::new();
-    write_session(&mut recorded, &key(), &result, None).unwrap();
-    assert_eq!(recorded, store("complete", false));
-    let session = only(&recorded);
-    assert_eq!((session.events, session.error), (None, None));
-    let runs = read_runs(&recorded, &key().suite, &mut Vec::new()).unwrap();
-    let digest = sha256_hex(&result.bytes().unwrap());
-    assert_eq!(runs, [session_run(&key(), &result, &digest)]);
+    let lines = &result.followed().unwrap().lines;
+    assert_eq!(stated(lines), of(example("complete").stream));
 
-    // The same document again leaves the run as it is, and the reverse is refused.
-    let mut again = whole.clone();
+    let mut again = MemoryEvidence::new();
     write_session(&mut again, &key(), &result, None).unwrap();
     assert_eq!(again, whole);
-    let events = only(&whole).events;
-    let taken = write_session_with_events(&mut recorded, &key(), &result, events.as_ref(), None);
-    assert!(taken.is_err());
-    assert_eq!(recorded, store("complete", false));
-}
-
-#[trace("FR-280-AC-44", "FR-280-AC-8")]
-#[test]
-fn tc_2466_015_a_malformed_or_single_member_is_refused_and_named() {
-    let sound = store("complete", true);
-    let digest = "session_events_digest";
-    let lines = "session_events_lines";
-    let hex = "a".repeat(64);
-    let over = (quoin_evidence::monitoring::LARGEST + 1).to_string();
-    let mut cases: Vec<(&str, Option<String>)> = vec![(digest, None), (lines, None)];
-    for text in [
-        "",
-        &hex[1..],
-        &format!("{hex}a"),
-        &hex.to_uppercase(),
-        &format!("g{}", &hex[1..]),
-        &format!("sha256:{hex}"),
-    ] {
-        cases.push((digest, Some(text.to_owned())));
-    }
-    for text in [
-        "", "+6", "-6", "06", "6.0", "6 ", "six", "6e0", &over, "\u{666}",
-    ] {
-        cases.push((lines, Some(text.to_owned())));
-    }
-    for (member, value) in cases {
-        let mut store = sound.clone();
-        let text = store.read(&run_file()).unwrap().unwrap();
-        let mut run: Value = serde_json::from_str(&text).unwrap();
-        let config = run["entries"][0]["config"].as_object_mut().unwrap();
-        match &value {
-            Some(value) => config.insert(member.to_owned(), json!(value)),
-            None => config.remove(member),
-        };
-        store
-            .write(&run_file(), run.to_string().as_bytes())
-            .unwrap();
-        let session = only(&store);
-        let error = session
-            .error
-            .unwrap_or_else(|| panic!("{member} {value:?}"));
-        assert_eq!(session.events, None);
-        let known = BTreeSet::from([CRITERION]);
-        let bindings = read_bindings(&store).unwrap().bindings;
-        let sessions = read_sessions(&store).unwrap();
-        let report = judge_sessions(&sessions, &bindings, &[], &known).unwrap();
-        assert_eq!(report.faults_of(CRITERION).count(), 1, "{member} {value:?}");
-        // An empty text or a space at its end makes the record itself invalid as well.
-        let invalid = format!("{}: the run record is not valid; ", run_file());
-        let expected = format!(
-            "{}: /entries/0/config/{member} is missing or malformed",
-            run_file()
-        );
-        assert_eq!(error.strip_prefix(&invalid).unwrap_or(&error), expected);
-    }
-    // Any other value of the right form is one that only a replay can tell.
-    let store = changed(&sound, digest, &hex);
-    assert_eq!(only(&store).events.unwrap().digest(), hex);
-}
-
-/// The store with another value in a member of the run.
-fn changed(sound: &MemoryEvidence, member: &str, value: &str) -> MemoryEvidence {
-    let mut store = sound.clone();
-    let text = store.read(&run_file()).unwrap().unwrap();
-    let mut run: Value = serde_json::from_str(&text).unwrap();
-    run["entries"][0]["config"][member] = json!(value);
-    store
-        .write(&run_file(), run.to_string().as_bytes())
-        .unwrap();
-    store
 }
 
 /// The document of `complete` has two windows and four events, and its session took
 /// one line for each.
-#[trace("FR-280-AC-44")]
+#[trace("FR-280-AC-44", "FR-280-AC-47")]
 #[test]
 fn tc_2466_019_fewer_lines_than_the_document_counts_are_refused() {
-    let sound = store("complete", true);
-    let session = only(&sound);
-    let result = session.result.unwrap();
+    let sound = store("complete");
+    let result = only(&sound).result.unwrap();
     assert_eq!((result.windows, result.events.seen), (2, 4));
-    let fault = "/entries/0/config/session_events_lines is less than the windows and events of the document";
-    let expected = format!("{}: {fault}", run_file());
+    let path = record_path(ANALYSIS_REPORTS_DIR, &key().suite, &key().timestamp);
+    let rule = "/lines/count: it is not below `windows` and `events.seen` together";
     for lines in [0_u64, 5, 6, 7] {
-        let read = only(&changed(&sound, "session_events_lines", &lines.to_string()));
-        let stated = json!({ "digest": "a".repeat(64), "lines": lines });
-        let stated: SessionEvents = serde_json::from_value(stated).unwrap();
+        let mut store = sound.clone();
+        rewrite(&mut store, &key(), |document| {
+            document["lines"]["count"] = json!(lines);
+        });
+        let read = only(&store);
+        let mut stated = result.clone();
+        stated.track.as_mut().unwrap().followed.lines.count = lines;
         let mut empty = MemoryEvidence::new();
-        let written = write_session_with_events(&mut empty, &key(), &result, Some(&stated), None);
+        let written = write_session(&mut empty, &key(), &stated, None);
         if lines < 6 {
-            assert_eq!(read.error.as_deref(), Some(expected.as_str()), "{lines}");
-            assert_eq!(read.events, None, "{lines}");
-            assert_eq!(written.unwrap_err().to_string(), expected, "{lines}");
+            assert_eq!(read.error, Some(format!("{path}: {rule}")), "{lines}");
+            let refused = written.unwrap_err().to_string();
+            assert!(refused.ends_with(rule), "{lines}: {refused}");
             assert_eq!(empty, MemoryEvidence::new(), "{lines}");
         } else {
             assert_eq!(read.error, None, "{lines}");
-            assert_eq!(read.events.unwrap().lines(), lines);
+            assert_eq!(read.result, Some(stated), "{lines}");
             assert!(written.is_ok(), "{lines}");
         }
-    }
-}
-
-#[trace("FR-280-AC-44")]
-#[test]
-fn tc_2466_016_the_two_members_change_nothing_that_is_judged() {
-    let mut outcomes = BTreeSet::new();
-    for example in EXAMPLES {
-        let judged = |has_events: bool| {
-            let store = store(example.name, has_events);
-            let sessions = read_sessions(&store).unwrap();
-            let bindings = read_bindings(&store).unwrap().bindings;
-            let known = BTreeSet::from([CRITERION]);
-            let report = judge_sessions(&sessions, &bindings, &[], &known).unwrap();
-            (format!("{report:?}"), bindings)
-        };
-        assert_eq!(judged(true), judged(false), "{}", example.name);
-        outcomes.insert(example.expected.outcome);
-    }
-    assert_eq!(outcomes.len(), 4, "{outcomes:?}");
-}
-
-/// The form in which the values go from the reader of a store to its caller.
-#[trace("FR-280-AC-44")]
-#[test]
-fn tc_2466_017_a_malformed_value_is_not_taken_over_from_json() {
-    let read = |value: Value| serde_json::from_value::<SessionEvents>(value);
-    let hex = "a".repeat(64);
-    let sound = read(json!({ "digest": hex, "lines": 6 })).unwrap();
-    assert_eq!((sound.digest(), sound.lines()), (hex.as_str(), 6));
-    assert_eq!(serde_json::to_value(&sound).unwrap()["digest"], hex);
-    for value in [
-        json!({ "digest": hex.to_uppercase(), "lines": 6 }),
-        json!({ "digest": hex, "lines": -6 }),
-        json!({ "digest": hex, "lines": quoin_evidence::monitoring::LARGEST + 1 }),
-        json!({ "digest": hex }),
-        json!({ "digest": hex, "lines": 6, "more": 1 }),
-    ] {
-        assert!(read(value.clone()).is_err(), "{value}");
     }
 }

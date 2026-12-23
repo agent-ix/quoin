@@ -10,7 +10,6 @@ use ix_trace_rs::implements;
 use serde_json::{Value, json};
 
 use crate::error::EvidenceError;
-use crate::monitoring::{SessionKey, StoredSession, collectable, session_run};
 use crate::paths::{
     ANALYSIS_REPORTS_DIR, RUNS_DIR, SCANS_DIR, bindings_path, inspections_path, record_path,
     suite_dir,
@@ -254,10 +253,9 @@ impl Retire for FindingRecord {
 /// be the newest, and deleting the readable ones around it could leave no
 /// evidence of the suite at all. `gc` holds the store lock while it runs.
 ///
-/// A suite of monitoring sessions has its own rule: every violation, the two
-/// newest sessions and every session that another record names are kept. Nothing of
-/// the suite is collected while one of its sessions is not accepted and while they
-/// name more than one criterion (FR-280-AC-22).
+/// Nothing of a suite of monitoring sessions is removed: only the sessions
+/// themselves show whether one follows another (FR-280-AC-22). Those that are not
+/// accepted are named in `skipped`.
 ///
 /// Mock inspections are deliberately **not** collected, matching the retained
 /// behaviour: an inspection record is the only evidence anybody looked, and
@@ -267,6 +265,7 @@ impl Retire for FindingRecord {
 ///
 /// [`EvidenceError::StoreIo`] when a directory cannot be listed or a file
 /// cannot be removed.
+#[implements("FR-280-AC-22", "FR-030-AC-51")]
 pub fn gc<S: EvidenceSource + ?Sized>(
     source: &mut S,
     dry_run: bool,
@@ -279,8 +278,10 @@ pub fn gc<S: EvidenceSource + ?Sized>(
     for suite in list_recorded_suites(source)? {
         let sessions = sessions_of(source, &suite)?.sessions;
         if !sessions.is_empty() {
-            let references = references.as_ref();
-            collect_sessions(&sessions, references, skipped, &mut deleted, &mut retired);
+            let damaged = sessions
+                .into_iter()
+                .filter(|session| session.error.is_some());
+            skipped.extend(damaged.map(|session| session.run));
             continue;
         }
         let Some(references) = &references else {
@@ -435,61 +436,6 @@ fn record_paths(text: &str) -> Vec<String> {
         }
     }
     paths
-}
-
-/// Collect the sessions of one suite that decide nothing. No signature is
-/// checked here, so every attestation on disk protects what it lists.
-#[implements("FR-280-AC-22", "FR-030-AC-51", "FR-030-AC-55")]
-fn collect_sessions(
-    sessions: &[StoredSession],
-    references: Option<&References>,
-    skipped: &mut Vec<String>,
-    deleted: &mut Vec<String>,
-    retired: &mut Vec<(String, Value)>,
-) {
-    skipped.extend(
-        sessions
-            .iter()
-            .filter(|session| session.error.is_some())
-            .map(|session| session.run.clone()),
-    );
-    let criteria: BTreeSet<_> = sessions
-        .iter()
-        .map(|session| session.criterion.as_deref())
-        .collect();
-    let standings: Vec<_> = sessions
-        .iter()
-        .map(|session| session.standing(false))
-        .collect();
-    // Without the last session about one of them, that criterion would lose the
-    // suite and what keeps it from being healthy.
-    if criteria.len() > 1 {
-        return;
-    }
-    let Some(References { named, .. }) = references else {
-        return;
-    };
-    let collectable = collectable(&standings);
-    for (index, session) in sessions.iter().enumerate() {
-        let (true, Some(result), Some(criterion)) = (
-            collectable.contains(&index),
-            &session.result,
-            &session.criterion,
-        ) else {
-            continue;
-        };
-        if session.files().any(|file| named.contains(file)) {
-            continue;
-        }
-        let key = SessionKey {
-            suite: session.suite.clone(),
-            timestamp: session.timestamp.clone(),
-            criterion: criterion.clone(),
-        };
-        let run = session_run(&key, result, "");
-        retired.push((session.run.clone(), facts_of(&run, &session.run)));
-        deleted.extend(session.files().map(str::to_owned));
-    }
 }
 
 /// The facts of a record with its path, suite and timestamp.

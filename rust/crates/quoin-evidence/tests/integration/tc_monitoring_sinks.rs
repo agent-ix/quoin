@@ -101,10 +101,10 @@ fn tc_1564_011_one_write_more_or_less_is_seen_for_each_kind_of_the_rule_alone() 
                 let case = format!("{kind} {change} at {window}");
                 if !OF_RULE.contains(&kind) {
                     // Only the digest shows it.
-                    let taken = correct.findings.taken.clone();
-                    assert_ne!(ran.findings.taken, taken, "{case}");
+                    let followed = correct.findings.followed.clone();
+                    assert_ne!(ran.findings.followed, followed, "{case}");
                     let findings = Findings {
-                        taken,
+                        followed,
                         ..ran.findings
                     };
                     assert_eq!(findings, correct.findings, "{case}");

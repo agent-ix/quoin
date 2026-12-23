@@ -347,6 +347,15 @@ impl Session {
         let expected = i32::from(outcome != "pass");
         assert_eq!(self.status, Some(expected), "{}", self.stderr);
     }
+
+    /// It is complete, and the rule had nothing to check.
+    #[track_caller]
+    pub(crate) fn assert_unwatched(&self) {
+        assert_eq!(self.found(), ("pass".to_owned(), Vec::new()));
+        assert_eq!(self.status, Some(1), "{}", self.stderr);
+        let words = "the rule had nothing to check";
+        assert!(self.stdout.contains(words), "{}", self.stdout);
+    }
 }
 
 /// A session whose stream is open.

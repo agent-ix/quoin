@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! The `monitoring-session-result/v1` document: written from the findings of a
-//! session, and read back with the rules that JSON Schema does not enforce.
+//! The `monitoring-session-result` document: written as version 2 from the findings of
+//! a session, and read back in both versions with the rules that JSON Schema does not
+//! enforce.
+
+use std::collections::BTreeSet;
 
 use ix_trace_rs::implements;
 use quoin_jsonschema::SchemaErrorParams;
@@ -12,17 +15,23 @@ use serde_json::Value;
 use super::contracts::Contracts;
 use super::moment::{Moment, Period};
 use super::session::Findings;
+use super::subject::EventSchema;
+use super::taken::{Followed, Lines, Span, Track, Watched};
 use super::{LISTED, Reason, SessionOutcome};
 use crate::error::EvidenceError;
 use crate::store::codec::canonical_bytes_of;
 
-/// The name of the one result schema that is read and written.
+/// The version of a document.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ResultSchema {
-    /// Version 1.
+enum Version {
     #[serde(rename = "monitoring-session-result/v1")]
     V1,
+    #[serde(rename = "monitoring-session-result/v2")]
+    V2,
 }
+
+/// The `record` of a session over readings.
+const READINGS: &str = "numbered-reading-event/v1";
 
 /// What a source says it sent, and what arrived.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -99,14 +108,16 @@ pub struct SessionIdentity {
     pub rule: Rule,
     /// The version that the `fsl` executable printed.
     pub fsl_version: String,
+    /// The one criterion that the rule checks.
+    pub criterion: String,
+    /// The digests of rule files and requests that a person said this rule replaces.
+    pub replaces_rule: BTreeSet<String>,
 }
 
 /// One monitoring session result.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(try_from = "Written", into = "Written")]
 pub struct SessionResult {
-    /// The schema.
-    pub schema: ResultSchema,
     /// The source.
     pub source: String,
     /// The period the session was to cover.
@@ -131,14 +142,149 @@ pub struct SessionResult {
     pub outcome: SessionOutcome,
     /// Why the outcome is not `pass`.
     pub reasons: Vec<Reason>,
+    /// What version 2 adds. `None` for a document of version 1.
+    pub track: Option<Track>,
+}
+
+/// The members of a document as they are written, in both versions.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Written {
+    schema: Version,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    criterion: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    record: Option<EventSchema>,
+    source: String,
+    period: Period,
+    covered_until: Moment,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    span: Option<Span>,
+    windows: u64,
+    events: Counts,
+    subjects: Counts,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    watched: Option<Watched>,
+    gaps: Gaps,
+    violations: Violations,
+    /// The causes that only a source of readings states.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    faults: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    lines: Option<Lines>,
+    rule: Rule,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    replaces_rule: Option<BTreeSet<String>>,
+    fsl_version: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ended: Option<bool>,
+    outcome: SessionOutcome,
+    reasons: Vec<Reason>,
+}
+
+impl From<SessionResult> for Written {
+    fn from(result: SessionResult) -> Self {
+        let mut written = Self {
+            schema: Version::V1,
+            criterion: None,
+            record: None,
+            source: result.source,
+            period: result.period,
+            covered_until: result.covered_until,
+            span: None,
+            windows: result.windows,
+            events: result.events,
+            subjects: result.subjects,
+            watched: None,
+            gaps: result.gaps,
+            violations: result.violations,
+            faults: None,
+            lines: None,
+            rule: result.rule,
+            replaces_rule: None,
+            fsl_version: result.fsl_version,
+            ended: None,
+            outcome: result.outcome,
+            reasons: result.reasons,
+        };
+        if let Some(track) = result.track {
+            written.schema = Version::V2;
+            written.criterion = Some(track.criterion);
+            written.replaces_rule = Some(track.replaces_rule);
+            written.faults = Some(Vec::new());
+            written.record = Some(track.followed.record);
+            written.span = track.followed.span;
+            written.watched = Some(track.followed.watched);
+            written.lines = Some(track.followed.lines);
+            written.ended = Some(track.followed.ended);
+        }
+        written
+    }
+}
+
+impl TryFrom<Written> for SessionResult {
+    type Error = &'static str;
+
+    fn try_from(written: Written) -> Result<Self, Self::Error> {
+        let added = (
+            written.criterion,
+            written.record,
+            written.watched,
+            written.faults,
+            written.lines,
+            written.replaces_rule,
+            written.ended,
+        );
+        let track = match (written.schema, added, written.span) {
+            (Version::V1, (None, None, None, None, None, None, None), None) => None,
+            (
+                Version::V2,
+                (
+                    Some(criterion),
+                    Some(record),
+                    Some(watched),
+                    Some(faults),
+                    Some(lines),
+                    Some(replaces_rule),
+                    Some(ended),
+                ),
+                span,
+            ) if faults.is_empty() => Some(Track {
+                criterion,
+                replaces_rule,
+                followed: Followed {
+                    record,
+                    span,
+                    watched,
+                    lines,
+                    ended,
+                },
+            }),
+            _ => return Err("the members do not fit the version of the document"),
+        };
+        Ok(Self {
+            source: written.source,
+            period: written.period,
+            covered_until: written.covered_until,
+            windows: written.windows,
+            events: written.events,
+            subjects: written.subjects,
+            gaps: written.gaps,
+            violations: written.violations,
+            rule: written.rule,
+            fsl_version: written.fsl_version,
+            outcome: written.outcome,
+            reasons: written.reasons,
+            track,
+        })
+    }
 }
 
 impl SessionResult {
-    /// The result of a session that has ended.
+    /// The result of a session, as version 2.
     #[must_use]
     pub fn new(identity: SessionIdentity, findings: Findings) -> Self {
         Self {
-            schema: ResultSchema::V1,
             source: identity.source,
             period: findings.period,
             covered_until: findings.covered_until,
@@ -151,7 +297,18 @@ impl SessionResult {
             fsl_version: identity.fsl_version,
             outcome: findings.outcome,
             reasons: findings.reasons.into_iter().collect(),
+            track: Some(Track {
+                criterion: identity.criterion,
+                replaces_rule: identity.replaces_rule,
+                followed: findings.followed,
+            }),
         }
+    }
+
+    /// What the session followed. `None` for a document of version 1.
+    #[must_use]
+    pub fn followed(&self) -> Option<&Followed> {
+        self.track.as_ref().map(|track| &track.followed)
     }
 
     /// The canonical bytes that the store keeps.
@@ -194,11 +351,18 @@ pub enum ResultRefusal {
 /// # Errors
 ///
 /// [`ResultRefusal`] for anything FR-061 calls on a reader to refuse.
-#[implements("FR-280-AC-16", "FR-280-AC-17")]
+#[implements(
+    "FR-280-AC-16",
+    "FR-280-AC-17",
+    "FR-280-AC-47",
+    "FR-280-AC-67",
+    "FR-280-AC-71"
+)]
 pub fn read_result(contracts: &Contracts, bytes: &[u8]) -> Result<SessionResult, ResultRefusal> {
     quoin_store::parse_strict_json(bytes).map_err(|_| ResultRefusal::Damaged)?;
     let value: Value = quoin_store::parse_external(bytes).map_err(|_| ResultRefusal::Damaged)?;
-    if let Some(error) = contracts.result.errors(&value).into_iter().next() {
+    let schema = contracts.result(value.get("schema").and_then(Value::as_str));
+    if let Some(error) = schema.errors(&value).into_iter().next() {
         let mut member = error.instance_path;
         if let SchemaErrorParams::MissingProperty(name) = &error.params {
             member.push('/');
@@ -212,26 +376,62 @@ pub fn read_result(contracts: &Contracts, bytes: &[u8]) -> Result<SessionResult,
             keyword: error.keyword.as_str(),
         });
     }
+    // Its schema is known, and its events are not: they would count as events that the
+    // rule is about.
+    require(
+        value.get("record").and_then(Value::as_str) != Some(READINGS),
+        "/record",
+        "this version of Quoin does not read a session over readings",
+    )?;
     check_times(&value)?;
+    check_order(&value)?;
     let result: SessionResult =
         serde_json::from_value(value).map_err(|_| ResultRefusal::AgainstRule {
             member: "/",
             rule: "an integer is written without a fraction or an exponent",
         })?;
-    check(&result)?;
+    check_rules(&result)?;
     Ok(result)
+}
+
+/// Refuse a result that breaks a rule of FR-061 that a schema cannot state.
+pub(crate) fn check_rules(result: &SessionResult) -> Result<(), ResultRefusal> {
+    check(result)?;
+    result
+        .followed()
+        .map_or(Ok(()), |followed| check_followed(result, followed))
 }
 
 /// The pattern of a time accepts a day that a month does not have.
 fn check_times(value: &Value) -> Result<(), ResultRefusal> {
-    for member in ["/period/start", "/period/end", "/covered_until"] {
-        let real = value
-            .pointer(member)
-            .and_then(Value::as_str)
-            .and_then(Moment::parse);
+    for member in [
+        "/period/start",
+        "/period/end",
+        "/covered_until",
+        "/span/opened",
+        "/span/closed",
+        "/watched/first",
+        "/watched/last",
+    ] {
+        // The schema says which of them have to be there.
+        let Some(time) = value.pointer(member) else {
+            continue;
+        };
+        let real = time.as_str().and_then(Moment::parse);
         require(real.is_some(), member, "the time names a real instant")?;
     }
     Ok(())
+}
+
+/// A list that is kept as a set has one order.
+fn check_order(value: &Value) -> Result<(), ResultRefusal> {
+    let digests = value.get("replaces_rule").and_then(Value::as_array);
+    let digests = digests.into_iter().flatten().map(Value::as_str);
+    require(
+        digests.is_sorted(),
+        "/replaces_rule",
+        "it is in alphabetical order",
+    )
 }
 
 fn check(result: &SessionResult) -> Result<(), ResultRefusal> {
@@ -245,6 +445,21 @@ fn check(result: &SessionResult) -> Result<(), ResultRefusal> {
         result.covered_until >= *start,
         "/covered_until",
         "it is not before `period.start`",
+    )?;
+    require(
+        result.windows > 0 || result.covered_until == *start,
+        "/covered_until",
+        "it is `period.start` without a window",
+    )?;
+    require(
+        result.events.seen <= result.events.expected,
+        "/events",
+        "`seen` is not above `expected`",
+    )?;
+    require(
+        result.violations.count <= result.windows,
+        "/violations/count",
+        "it is not above `windows`",
     )?;
     if matches!(
         result.outcome,
@@ -272,6 +487,16 @@ fn check(result: &SessionResult) -> Result<(), ResultRefusal> {
         "/gaps/ranges",
         "no range ends before it begins",
     )?;
+    require(
+        result
+            .gaps
+            .ranges
+            .iter()
+            .zip(result.gaps.ranges.iter().skip(1))
+            .all(|(range, next)| next.first.saturating_sub(range.last) > 1),
+        "/gaps/ranges",
+        "they are in order, with a received number between two of them",
+    )?;
     let fits = |count: u64, listed: usize| {
         usize::try_from(count).unwrap_or(usize::MAX).min(LISTED) == listed
     };
@@ -285,6 +510,70 @@ fn check(result: &SessionResult) -> Result<(), ResultRefusal> {
         "/violations/count",
         "it fits its list",
     )
+}
+
+/// The rules for the members that version 2 adds.
+fn check_followed(result: &SessionResult, followed: &Followed) -> Result<(), ResultRefusal> {
+    let Followed { watched, lines, .. } = followed;
+    for (number, member) in [
+        (watched.count, "/watched/count"),
+        (watched.unclassified, "/watched/unclassified"),
+    ] {
+        require(
+            number <= result.subjects.seen,
+            member,
+            "it is not above `subjects.seen`",
+        )?;
+    }
+    require(
+        watched.first <= watched.last,
+        "/watched/first",
+        "it is not after `watched.last`",
+    )?;
+    // Each window close and each event that was seen in a window is a line.
+    let received = result.windows.saturating_add(result.events.seen);
+    require(
+        lines.count >= received,
+        "/lines/count",
+        "it is not below `windows` and `events.seen` together",
+    )?;
+    let Some(span) = &followed.span else {
+        return Ok(());
+    };
+    require(
+        span.first <= span.last,
+        "/span/last_sequence",
+        "it is not below `span.first_sequence`",
+    )?;
+    let numbers = span.first..=span.last;
+    require(
+        result.violations.positions.iter().all(|at| {
+            numbers.contains(&at.window_sequence) && numbers.contains(&at.event_sequence)
+        }),
+        "/span",
+        "each listed violation lies in it",
+    )?;
+    if matches!(
+        result.outcome,
+        SessionOutcome::Pass | SessionOutcome::NothingObserved
+    ) {
+        require(
+            span.last - span.first == received.saturating_sub(1),
+            "/span",
+            "it has as many numbers as `windows` and `events.seen` together for this outcome",
+        )?;
+        require(
+            span.opened <= result.period.start,
+            "/span/opened",
+            "it is not after `period.start` for this outcome",
+        )?;
+        require(
+            span.closed >= result.period.end,
+            "/span/closed",
+            "it is not before `period.end` for this outcome",
+        )?;
+    }
+    Ok(())
 }
 
 /// Refuse the document unless its `member` keeps `rule`.

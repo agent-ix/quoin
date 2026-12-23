@@ -28,7 +28,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use quoin_evidence::monitoring::{SessionEvents, StoredSessions};
+use quoin_evidence::monitoring::StoredSessions;
 use quoin_evidence::types::{
     Binding, EvidenceLineage, Finding, FindingRecord, IndependenceAssessment, IndependencePolicy,
     InspectedTests, MockInjection, RunEntry, RunRecord, RunSource, SuiteUninspected,
@@ -411,10 +411,6 @@ pub struct RecordRequest {
     /// Whether the results come from another checkout than `repo`.
     #[serde(default)]
     pub imported: bool,
-    /// Which events a monitoring session judged, from the caller that read them.
-    /// Only for a session document.
-    #[serde(default)]
-    pub session_events: Option<SessionEvents>,
 }
 
 /// The payload `evidence.record` writes to stdout.

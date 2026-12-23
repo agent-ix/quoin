@@ -28,7 +28,7 @@ use quoin_finding_types::UnbackedReason;
 use quoin_quire_types::{Obligation, UnreadableSource};
 use serde_json::json;
 
-use crate::monitoring_support::document;
+use crate::monitoring_support::{about, document};
 
 const SPEC: &str = include_str!("../../../../../spec/functional/FR-030-evidence-store.md");
 const ID: &str = "FR-001-AC-1";
@@ -317,7 +317,8 @@ fn session(store: &mut MemoryEvidence, name: &str, day: u8) {
         timestamp: format!("2026-03-{day:02}T12:00:00.000Z"),
         criterion: ID.to_owned(),
     };
-    write_session(store, &key, &document(name, (day - 1, day)), None).expect("a session");
+    let result = about(document(name, (day - 1, day)), ID);
+    write_session(store, &key, &result, None).expect("a session");
 }
 
 /// No source test backs a session, so nothing the source says takes a binding to

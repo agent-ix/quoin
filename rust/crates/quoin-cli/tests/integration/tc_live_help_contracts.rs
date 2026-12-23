@@ -104,7 +104,8 @@ fn tc_1555_152_evidence_help_describes_the_monitor() {
         "--to",
         "--grace",
         "--fsl",
-        "Exit code 0 is a recorded pass.",
+        "--replaces-rule",
+        "Exit code 0 is a recorded pass in which the rule had something to check.",
     ] {
         assert!(help.contains(literal), "help omits {literal}: {help}");
     }

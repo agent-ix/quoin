@@ -8,12 +8,11 @@ use std::collections::BTreeMap;
 
 use ix_trace_rs::implements;
 use serde::{Deserialize, Serialize};
-use time::OffsetDateTime;
 
-use super::document::SessionResult;
+use super::document::{GapRange, SessionResult};
 use super::moment::Moment;
-use super::state::Standing;
-use super::taken::SessionEvents;
+use super::series::{Received, RuleVersion, Standing, Subject, WatchedBetween, digits};
+use super::taken::Followed;
 use super::{Reason, SessionOutcome};
 use crate::ids::{SuiteId, SymbolId};
 use crate::types::{Binding, Outcome, RunEntry, RunRecord, SESSION_RUN_VERSION};
@@ -59,6 +58,13 @@ pub fn session_symbol(source: &str, clause: &str) -> String {
     format!("{SESSION_ADAPTER}:{source}:{clause}")
 }
 
+/// The source that a symbol of a session names.
+pub(crate) fn source_of(symbol: &str) -> Option<&str> {
+    let rest = symbol.strip_prefix(SESSION_ADAPTER)?.strip_prefix(':')?;
+    // No name of a source has a colon.
+    rest.split_once(':').map(|(source, _)| source)
+}
+
 /// The `--tool` of a session.
 #[must_use]
 pub fn session_tool(fsl_version: &str) -> String {
@@ -76,36 +82,33 @@ pub struct SessionKey {
     pub criterion: String,
 }
 
-/// The run of a session whose events are not at hand. See
-/// [`session_run_with_events`].
+/// Whether a session with this result supports its criterion: it is a `pass`, and its
+/// rule had something to check. A document of version 1 does not say that.
+#[implements("FR-280-AC-49")]
 #[must_use]
-pub fn session_run(key: &SessionKey, result: &SessionResult, digest: &str) -> RunRecord {
-    session_run_with_events(key, result, digest, None)
+pub fn is_support(result: &SessionResult) -> bool {
+    let followed = result.followed();
+    result.outcome == SessionOutcome::Pass && followed.is_some_and(|it| it.watched.count > 0)
 }
 
-/// The run of a session. A reader makes it again from the document and from what
-/// the run says about the events, so nothing else in it can be changed without
-/// being found.
-#[implements("FR-280-AC-5", "FR-280-AC-6", "FR-280-AC-28", "FR-280-AC-43")]
+/// The run of a session. A reader makes it again from the document, so nothing in it
+/// can be changed without being found.
+#[implements("FR-280-AC-5", "FR-280-AC-6", "FR-280-AC-28")]
 #[must_use]
-pub fn session_run_with_events(
-    key: &SessionKey,
-    result: &SessionResult,
-    digest: &str,
-    events: Option<&SessionEvents>,
-) -> RunRecord {
+pub fn session_run(key: &SessionKey, result: &SessionResult, digest: &str) -> RunRecord {
     let symbol = session_symbol(&result.source, &result.rule.clause);
     let (symbol, outcome) = match result.outcome {
-        SessionOutcome::Pass => (symbol, Outcome::Pass),
-        SessionOutcome::NothingObserved | SessionOutcome::Incomplete => (symbol, Outcome::Skip),
+        SessionOutcome::Pass if is_support(result) => (symbol, Outcome::Pass),
+        SessionOutcome::Pass | SessionOutcome::NothingObserved | SessionOutcome::Incomplete => {
+            (symbol, Outcome::Skip)
+        }
         // Its own symbol, so that no later session passes it.
         SessionOutcome::Violation => (format!("{symbol}@{}", key.timestamp), Outcome::Fail),
     };
-    let mut config = BTreeMap::from([
+    let config = BTreeMap::from([
         (OUTCOME.to_owned(), result.outcome.as_str().to_owned()),
         (DIGEST.to_owned(), digest.to_owned()),
     ]);
-    config.extend(events.into_iter().flat_map(SessionEvents::members));
     RunRecord {
         schema_version: SESSION_RUN_VERSION,
         suite: key.suite.clone(),
@@ -190,6 +193,13 @@ pub(crate) fn document_says_violation(document: &serde_json::Value) -> bool {
             .is_some_and(|count| count.as_u64() != Some(0))
 }
 
+/// The criterion that a document names, also when it is no valid document.
+pub(crate) fn criterion_of(document: &serde_json::Value) -> Option<&str> {
+    document
+        .get("criterion")
+        .and_then(serde_json::Value::as_str)
+}
+
 /// One session of the store, as far as it can be read.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -201,6 +211,9 @@ pub struct StoredSession {
     /// The criterion its entry names, when it names one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub criterion: Option<String>,
+    /// The criterion its document names, also when the document is not valid.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub document_criterion: Option<String>,
     /// The symbol of its entry, when it can be read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub symbol: Option<String>,
@@ -215,9 +228,6 @@ pub struct StoredSession {
     /// The document, when it is valid. It can still disagree with the run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub result: Option<SessionResult>,
-    /// Which events it judged, when it is accepted and its run says so.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub events: Option<SessionEvents>,
     /// Why run and document are not accepted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
@@ -230,28 +240,103 @@ impl StoredSession {
             .chain((!self.document_missing).then_some(self.document.as_str()))
     }
 
+    /// The criteria that its run and its document name.
+    pub fn criteria(&self) -> impl Iterator<Item = &str> {
+        let named = [&self.criterion, &self.document_criterion];
+        named.into_iter().filter_map(|named| named.as_deref())
+    }
+
+    /// Whether it counts for a criterion of its suite. Without a document that confirms
+    /// the criterion of the run, the session can have been one about any of them, and
+    /// only a `pass` hides nothing.
+    #[implements("FR-280-AC-69", "FR-280-AC-70")]
+    #[must_use]
+    pub fn counts_for(&self, criterion: &str) -> bool {
+        let result = self.result.as_ref().filter(|_| self.error.is_none());
+        let is_about_its_own = result
+            .is_some_and(|result| result.track.is_some() || result.outcome == SessionOutcome::Pass);
+        !is_about_its_own || self.criteria().any(|named| named == criterion)
+    }
+
     /// What it contributes to the state of its suite.
     #[must_use]
     pub fn standing(&self, closed: bool) -> Standing {
-        let instant = |moment: &Moment| -> OffsetDateTime { moment.instant() };
+        let result = self.result.as_ref();
         let accepted = self.error.is_none();
+        let track = result.and_then(|result| result.track.as_ref());
+        let track = track.filter(|_| accepted);
+        let followed = track.map(|track| &track.followed);
+        // A damaged document that states lines received them all the same: it never
+        // looks better than a sound one.
+        let lines = result
+            .and_then(|result| result.track.as_ref())
+            .map_or(0, |track| track.followed.lines.count);
+        let reasons = result.map_or(&[][..], |result| result.reasons.as_slice());
+        let has_one = |named: &[Reason]| named.iter().any(|reason| reasons.contains(reason));
+        // Neither of these says that something was not judged.
+        let complete = [Reason::RuleViolated, Reason::NoSubjectEvent];
+        let source = result.map(|result| result.source.as_str());
+        let span = followed.and_then(|followed| followed.span.as_ref());
+        let gaps = result.map_or(&[][..], |result| result.gaps.ranges.as_slice());
+        let lost_before = span.zip(gaps.first()).and_then(|(span, gap)| {
+            // The gap can go on into the first window, as when the event after the lost
+            // close is lost too.
+            (gap.first < span.first).then(|| GapRange {
+                first: gap.first,
+                last: span.first.saturating_sub(1),
+            })
+        });
         Standing {
-            recorded: Moment::parse(&self.timestamp).map(|moment| instant(&moment)),
-            period: self
-                .result
-                .as_ref()
-                .map(|result| (instant(&result.period.start), instant(&result.period.end))),
+            recorded: Moment::parse(&self.timestamp),
+            period: result.map(|result| result.period.clone()),
+            covered_until: result.map(|result| result.covered_until.clone()),
             accepted,
-            pass: accepted
-                && self
-                    .result
-                    .as_ref()
-                    .is_some_and(|result| result.outcome == SessionOutcome::Pass),
+            supports: accepted && result.is_some_and(is_support),
             violation: self.violation,
             document_missing: self.document_missing,
             closed,
+            received: if result.is_some_and(|result| result.windows > 0) {
+                Received::Windows
+            } else if lines > 0 || has_one(&[Reason::StreamCut, Reason::EventRefused]) {
+                Received::Lines
+            } else {
+                Received::Nothing
+            },
+            is_incomplete: reasons.iter().any(|reason| !complete.contains(reason)),
+            is_doubtful: has_one(&[
+                Reason::EventRefused,
+                Reason::SequenceConflict,
+                Reason::RuleChanged,
+            ]),
+            source: source
+                .or_else(|| self.symbol.as_deref().and_then(source_of))
+                .map(str::to_owned),
+            subject: result.map(|result| Subject {
+                source: result.source.clone(),
+                authority: result.rule.authority.clone(),
+                identity: result.rule.identity.clone(),
+            }),
+            version: result.map(|result| RuleVersion::of(&result.rule)),
+            replaces: track
+                .into_iter()
+                .flat_map(|track| &track.replaces_rule)
+                .map(|digest| digits(digest).to_owned())
+                .collect(),
+            span: followed.and_then(|followed| followed.span.clone()),
+            lost_before,
+            watched_between: followed.and_then(watched_between),
         }
     }
+}
+
+/// The times of the first and the last event that the rule had to check.
+fn watched_between(followed: &Followed) -> Option<WatchedBetween> {
+    let times = followed
+        .watched
+        .first
+        .clone()
+        .zip(followed.watched.last.clone());
+    times.map(|(first, last)| WatchedBetween { first, last })
 }
 
 /// Every session of a store.
