@@ -81,7 +81,9 @@ for use by the [Dossier operational-evidence report](ix://agent-ix/dossier/FR-06
   and exercise mode match the obligation, its clock start and deadline identify the
   obligation's exact clock condition, the exercise outcome is `succeeded`, and its
   clock completion timestamp falls within that condition. Quoin SHALL derive this
-  result without trusting the producer's status label.
+  result without trusting the producer's status label. An exercise with a time that is wrong
+  under the 5-minute rule below SHALL NOT discharge an obligation, and the reason SHALL name
+  the exercise and both times.
 - Each time Quoin builds a report, it SHALL compare every raw-evidence file that a record
   names with the record's `source.digest` ([FR-252](./FR-252-operational-evidence-v2.md)).
   It SHALL compute the digest of the file's bytes with the algorithm that the record names,
@@ -164,14 +166,15 @@ for use by the [Dossier operational-evidence report](ix://agent-ix/dossier/FR-06
 - The report has no period and no evaluation time, so Quoin SHALL NOT check the age of an
   observation. An old observation keeps its dated claim, and the reader sees the date.
 - Nothing is observed after it was pulled from its source system. If the `observed_at` of a
-  record is more than 5 minutes after its own `source.pulled_at`, one of the two times is
-  wrong. The record SHALL then make no claim and have no effect on another record, and a gap
-  SHALL name the record and both times and say what the user can do. Up to 5 minutes count as
-  a difference between two clocks. The record is current, so it is an attention item, and it
-  does not hide a real outage that has an earlier time.
+  record, or the time when its exercise or its clock was completed, is more than 5 minutes
+  after its own `source.pulled_at`, one of the two times is wrong. The record SHALL then make
+  no claim and have no effect on another record, and a gap SHALL name the record and both
+  times and say what the user can do. Up to 5 minutes count as a difference between two
+  clocks. The record is current, so it is an attention item, and it does not hide a real
+  outage that has an earlier time.
 - Quoin cannot see a wrong time if `source.pulled_at` is wrong too, or if the record has no
   `source`. A record without `source` makes no claim, but with a wrong later time it still
-  counts as the newest one.
+  counts as the newest one, and with a wrong completion it can discharge an obligation.
 - If the record would make a claim with confirmed raw evidence, a gap SHALL say that no claim
   is made about the control, with the time, the subject, the service and the environment. A
   record that makes no claim in any case, such as one with the status `unknown` or
@@ -242,7 +245,8 @@ for use by the [Dossier operational-evidence report](ix://agent-ix/dossier/FR-06
 | FR-060-AC-29 | The Markdown report has one attention item for each current record with counterevidence or a gap: changed or deleted raw evidence, an outage, an unknown state, a failed exercise. It says "No factual attention items." when each current record makes its claim without a gap, also if an older record of the same control was unavailable. The items with counterevidence come first. A caller-supplied operational renderer gets the same items. | Test |
 | FR-060-AC-30 | The Markdown portfolio states for each readable repository the number of operational records, claims, and current records with counterevidence or a gap. For a repository without operational records it says that there is none. | Test |
 | FR-060-AC-31 | For an exercise with an `open` clock and a later observed record of the same `completed_at`, each combination of the two outcomes, the clock of the later record, and the same or another start or deadline gives the current records, the claim and the attention items of the table above. A failed, partial or aborted exercise never gives way to a success. A record that was not observed later does not end the clock. | Test |
-| FR-060-AC-32 | A record whose `observed_at` is more than 5 minutes after its `source.pulled_at` makes no claim, and a gap names the record and both times. It has no effect on another record: beside an available record of 2062 that was pulled in 2026, a later outage of 2026 is current and an attention item, and a claim of 2026 stays. Exactly 5 minutes, also in another time offset, give no gap. The same holds for an exercise. A `source.pulled_at` that cannot be read gives no claim. | Test |
+| FR-060-AC-32 | A record whose `observed_at` is more than 5 minutes after its `source.pulled_at` makes no claim, and a gap names the record and both times. It has no effect on another record: beside an available record of 2062 that was pulled in 2026, a later outage of 2026 is current and an attention item, and a claim of 2026 stays. Exactly 5 minutes, also in another time offset, give no gap. The same holds for an exercise, also if only the completion of its clock is too late. A `source.pulled_at` that cannot be read gives no claim. | Test |
+| FR-060-AC-33 | An exercise that was completed within the clock of an obligation, but more than 5 minutes after its own `source.pulled_at`, does not discharge the obligation, and the reason names the exercise and both times. The same holds if only its `observed_at` or only the completion of its clock is too late. If its times are at most 5 minutes after the pull, the exercise discharges the obligation. | Test |
 
 ## Constraints
 
