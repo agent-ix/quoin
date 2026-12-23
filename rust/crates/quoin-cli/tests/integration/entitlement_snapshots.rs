@@ -1485,7 +1485,11 @@ fn cli_reads_the_loss_from_earlier_approved_members_or_from_ended_grants() {
 /// `OPERATORS`, now a group of another tenant. It is active at the earlier point and
 /// revoked at the current one.
 fn only_through_a_foreign_group() -> CliFixture {
-    let cli = left_through_a_foreign_group();
+    with_only_nested_read(left_through_a_foreign_group())
+}
+
+/// Leave only the grant to `OPERATORS` for the read access, and end it between the points.
+fn with_only_nested_read(cli: CliFixture) -> CliFixture {
     for name in ["cloud-0900.json", "cloud-1100.json"] {
         let mut export = fixture(name);
         export
@@ -1544,6 +1548,12 @@ fn cli_gives_no_advice_on_an_earlier_access_that_is_closed_anyway() {
         denial.decision = GrantEffect::Deny;
         export.grants.push(denial);
     };
+    let denied_to_group: EditGrants = |export| {
+        let mut denial = grant(export, "cloud-nested-read").clone();
+        "cloud-deny-operators".clone_into(&mut denial.id);
+        denial.decision = GrantEffect::Deny;
+        export.grants.push(denial);
+    };
     let denies: EditGrants = |export| {
         grant(export, "cloud-nested-read").decision = GrantEffect::Deny;
     };
@@ -1556,6 +1566,11 @@ fn cli_gives_no_advice_on_an_earlier_access_that_is_closed_anyway() {
     for (what, name, edit) in [
         ("the grant was revoked", "cloud-0900.json", revoked),
         ("a denial applied", "cloud-0900.json", denied),
+        (
+            "a denial goes through the same group",
+            "cloud-0900.json",
+            denied_to_group,
+        ),
         ("the grant is a denial", "cloud-0900.json", denies),
         ("the account was disabled", "directory.json", disabled),
     ] {
@@ -1568,6 +1583,44 @@ fn cli_gives_no_advice_on_an_earlier_access_that_is_closed_anyway() {
         let report = read_release_report(&output, &validator);
         assert_eq!(read_change(&report), None, "{what}");
         assert_eq!(output.stderr, b"", "{what}");
+    }
+}
+
+/// The vendor is in `VENDORS`, and `VENDORS` is in `OPERATORS`. Both are now groups of
+/// another tenant. A denial to one of them stands beside an allowance to the other.
+#[test]
+#[trace("FR-270-AC-14")]
+fn cli_names_an_earlier_access_only_if_no_denial_shares_its_foreign_groups() {
+    let validator = report_validator();
+    for (allowed, denied, is_named) in [
+        // If only `VENDORS` was of the evaluated tenant, the access was open.
+        ("VENDORS", "OPERATORS", true),
+        ("OPERATORS", "VENDORS", false),
+    ] {
+        let cli = with_only_nested_read(CliFixture::with_documents(documents_with(&[
+            ("OPERATORS", "tenant: birch"),
+            ("VENDORS", "tenant: birch"),
+        ])));
+        let mut export = fixture("cloud-0900.json");
+        export
+            .grants
+            .retain(|grant| grant.id != "cloud-direct-read");
+        let mut denial = grant(&mut export, "cloud-nested-read").clone();
+        "cloud-deny-read".clone_into(&mut denial.id);
+        denial.grantee = addr(DIRECTORY, denied);
+        denial.decision = GrantEffect::Deny;
+        grant(&mut export, "cloud-nested-read").grantee = addr(DIRECTORY, allowed);
+        export.grants.push(denial);
+        cli.write_export("cloud-0900.json", &export);
+        let output = cli.run();
+        let report = read_release_report(&output, &validator);
+        assert_eq!(read_change(&report), None, "{denied}");
+        if is_named {
+            let message = read_advice(&output);
+            assert!(message.contains("at the previous point"), "{message}");
+        } else {
+            assert_eq!(output.stderr, b"", "{denied}");
+        }
     }
 }
 
