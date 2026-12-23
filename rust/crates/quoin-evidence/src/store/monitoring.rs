@@ -5,7 +5,7 @@
 //! written and read back as one pair (FR-280, FR-030).
 
 use std::cell::OnceCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ix_trace_rs::implements;
 use serde_json::Value;
@@ -551,6 +551,9 @@ pub fn write_session<S: EvidenceSource + ?Sized>(
                     .iter()
                     .map(|entry| entry.symbol.clone())
                     .collect(),
+                // No source test backs a session (FR-030-AC-52).
+                origins: BTreeMap::new(),
+                files: BTreeMap::new(),
                 lineage,
             },
         );

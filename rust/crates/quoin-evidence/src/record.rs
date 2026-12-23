@@ -12,15 +12,17 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ix_trace_rs::implements;
+use quoin_finding_types::{UnbackedReason, UnbackedTest};
 use quoin_quire_types::{CoverageMatrixRequirement, Obligation};
 
 use crate::error::EvidenceError;
 use crate::ids::{ObligationId, SuiteId, SymbolId};
 use crate::join::ObligationJoin;
-use crate::monitoring::is_bound_by_session;
+use crate::origin::{SourceState, count_keeping};
+use crate::paths::{RUNS_DIR, record_path};
 use crate::source::EvidenceSource;
 use crate::store::{
-    bind, open_questions, read_bindings, write_analysis_pair, write_bindings, write_run,
+    bind, latest_run, open_questions, read_bindings, write_analysis_pair, write_bindings, write_run,
 };
 use crate::types::{Binding, EvidenceLineage, Outcome, RunEntry, RunRecord, STORE_SCHEMA_VERSION};
 
@@ -55,7 +57,8 @@ pub struct RecordOutcome {
     pub ambiguous: Vec<String>,
 }
 
-/// Record one suite run and update the binding graph.
+/// Record one suite run and update the binding graph, without a look at the
+/// source: no origin is stored, so a bound test counts only while it is tagged.
 ///
 /// The join is: run entry → trace ids it carries → obligation of the same id.
 /// A trace id matching no obligation is reported rather than dropped, because
@@ -85,7 +88,8 @@ pub fn record_run<S: EvidenceSource + ?Sized>(
     request: &RecordRequest,
     obligations: &[Obligation],
 ) -> Result<RecordOutcome, EvidenceError> {
-    record_run_inner(source, request, obligations, &[], None)
+    let unseen = SourceState::default();
+    record_run_inner(source, request, obligations, &[], &unseen, None)
 }
 
 /// Record one suite run and use Quire's coverage binders to resolve source symbols.
@@ -93,25 +97,25 @@ pub fn record_run<S: EvidenceSource + ?Sized>(
 /// An unpathed qualified name that appears in multiple files is reported as
 /// ambiguous and does not bind through the symbol join. Explicit trace ids are
 /// processed independently and continue to bind.
-/// A binding for the suite being recorded is withdrawn when the current matrix
-/// reports its obligation as untagged with no binders, without removing an
-/// independent binding for the same obligation from another suite.
+/// Each bound test gets its origin from `state`, and the suite's bindings lose
+/// the tests that no longer count (FR-030-AC-46).
 ///
 /// # Errors
 ///
 /// Returns the same errors as [`record_run`].
-#[implements("FR-030-AC-46")]
 pub fn record_run_with_coverage_matrix<S: EvidenceSource + ?Sized>(
     source: &mut S,
     request: &RecordRequest,
     obligations: &[Obligation],
     coverage_matrix: &[CoverageMatrixRequirement],
+    state: &SourceState,
 ) -> Result<RecordOutcome, EvidenceError> {
-    record_run_inner(source, request, obligations, coverage_matrix, None)
+    record_run_inner(source, request, obligations, coverage_matrix, state, None)
 }
 
 /// Record a run and the immutable document it came from: a differential
-/// report's allowlisted projection, or a complete policy-analysis result.
+/// report's allowlisted projection, or a complete policy-analysis result. Its
+/// questions and claims bind by trace id only; `state` gives their origin.
 ///
 /// # Errors
 ///
@@ -124,16 +128,19 @@ pub fn record_run_with_analysis_projection<S: EvidenceSource + ?Sized>(
     source: &mut S,
     request: &RecordRequest,
     obligations: &[Obligation],
+    state: &SourceState,
     projection: &serde_json::Value,
 ) -> Result<RecordOutcome, EvidenceError> {
-    record_run_inner(source, request, obligations, &[], Some(projection))
+    record_run_inner(source, request, obligations, &[], state, Some(projection))
 }
 
+#[implements("FR-030-AC-46")]
 fn record_run_inner<S: EvidenceSource + ?Sized>(
     source: &mut S,
     request: &RecordRequest,
     obligations: &[Obligation],
     coverage_matrix: &[CoverageMatrixRequirement],
+    state: &SourceState,
     projection: Option<&serde_json::Value>,
 ) -> Result<RecordOutcome, EvidenceError> {
     // From the run write to the graph write. `bindings.json` is read, extended
@@ -148,6 +155,8 @@ fn record_run_inner<S: EvidenceSource + ?Sized>(
         timestamp: request.timestamp.clone(),
         entries: request.entries.clone(),
     };
+    let record = record_path(RUNS_DIR, &run.suite, &run.timestamp);
+    let is_replay = source.read(&record)?.is_some();
     let run_path = match projection {
         Some(projection) => write_analysis_pair(source, &run, projection)?,
         None => write_run(source, &run)?,
@@ -167,18 +176,29 @@ fn record_run_inner<S: EvidenceSource + ?Sized>(
     }
 
     let mut bindings = read_bindings(source)?.bindings;
-    let untagged: BTreeSet<&str> = coverage_matrix
+    // A run that is recorded again changes nothing, so no other suite is asked.
+    let before: Vec<Binding> = bindings
         .iter()
-        .flat_map(|requirement| requirement.criteria.iter())
-        .filter(|criterion| criterion.status == "untagged" && criterion.binders.is_empty())
-        .map(|criterion| criterion.id.as_str())
+        .filter(|binding| discharged.contains_key(binding.obligation.as_str()))
+        .filter(|binding| !is_replay || binding.suite == run.suite)
+        .cloned()
         .collect();
-    // No source test backs a session, so none is missed for its binding.
-    bindings.retain(|binding| {
-        binding.suite != request.suite
-            || !untagged.contains(binding.obligation.as_str())
-            || is_bound_by_session(binding)
-    });
+    let suites: BTreeSet<&SuiteId> = before.iter().map(|binding| &binding.suite).collect();
+    let newest = suites
+        .into_iter()
+        .filter_map(|suite| latest_run(source, suite, &mut Vec::new()).transpose())
+        .collect::<Result<Vec<_>, _>>()?;
+    // The suite's newest run decides again for each of its stored tests. The rule
+    // keeps a test that failed in it, and `bind` puts back one that it connects.
+    // A criterion whose tag may be in an unread file keeps every test, and a test
+    // whose own file is unread stays too.
+    if !is_replay && latest_run(source, &run.suite, &mut Vec::new())?.as_ref() == Some(&run) {
+        let is_undecided = |test: &UnbackedTest| {
+            test.reason == UnbackedReason::SourceUnreadable || !state.is_complete(&test.obligation)
+        };
+        let run = std::slice::from_ref(&run);
+        bindings = count_keeping(bindings, run, state, is_undecided).bindings;
+    }
     let mut bound = Vec::new();
 
     // `BTreeMap` iteration is already the plain byte order the retained source
@@ -188,19 +208,34 @@ fn record_run_inner<S: EvidenceSource + ?Sized>(
     for (id, mut symbols) in discharged {
         symbols.sort();
         symbols.dedup();
+        let obligation = ObligationId::new(id);
+        if !before
+            .iter()
+            .any(|it| it.obligation == obligation && it.suite == run.suite)
+        {
+            bound.push(obligation.clone());
+        }
+        let (mut origins, mut files) = (BTreeMap::new(), BTreeMap::new());
+        for symbol in &symbols {
+            let was = state.stored_test(id, symbol, &run, &before, &newest);
+            let now = state.at_recording(id, symbol, &run.entries, was, is_replay);
+            origins.extend(now.origin.map(|origin| (symbol.clone(), origin)));
+            if !now.files.is_empty() {
+                files.insert(symbol.clone(), now.files);
+            }
+        }
         let outcome = bind(
             &bindings,
             &Binding {
-                obligation: ObligationId::new(id),
+                obligation,
                 suite: request.suite.clone(),
                 symbols,
+                origins,
+                files,
                 lineage: request.lineage.clone(),
             },
         );
         bindings = outcome.bindings;
-        if outcome.created {
-            bound.push(ObligationId::new(id));
-        }
     }
 
     write_bindings(source, &bindings)?;

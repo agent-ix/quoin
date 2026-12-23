@@ -220,6 +220,7 @@ impl Recorded {
                 entries: result.entries,
             },
             &obligations(),
+            &quoin_evidence::origin::SourceState::default(),
             &report,
         )
         .unwrap();
@@ -264,6 +265,7 @@ fn count(
         requested_targets: vec![None; requested.len()],
         runs,
         bindings,
+        unbacked_tests: Vec::new(),
         injections: Some(Vec::new()),
         mock_inspection_suites: Some(suites.into_iter().collect()),
         uninspected_tests: Vec::new(),

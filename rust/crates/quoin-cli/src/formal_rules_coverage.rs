@@ -139,10 +139,7 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
     let obligations: Vec<quoin_quire_types::Obligation> =
         serde_json::from_value(obligation_value.clone())
             .map_err(|error| format!("quire.coverage obligations are malformed: {error}"))?;
-    let store = crate::core_runtime::invoke(
-        "evidence.audit_inputs",
-        &json!({"repo": repo_text, "independence_policy": Value::Null}),
-    )?;
+    let store = counted_store(repo_text, &coverage.payload)?;
     if !store.outcome.carries_payload() {
         return Ok(store);
     }
@@ -221,6 +218,19 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
         diagnostics: damaged,
         ..Response::ok(json!({"rendered": rendered}))
     })
+}
+
+/// What the store holds, with the tests that count for the source in `coverage`.
+#[implements("FR-204-AC-10")]
+fn counted_store(repo: &str, coverage: &Value) -> Result<Response, String> {
+    let mut store = crate::core_runtime::invoke(
+        "evidence.audit_inputs",
+        &json!({"repo": repo, "independence_policy": Value::Null}),
+    )?;
+    if store.outcome.carries_payload() {
+        crate::evidence::audit::count_stored(&mut store.payload, coverage, false)?;
+    }
+    Ok(store)
 }
 
 #[derive(Debug, Clone)]
@@ -519,6 +529,51 @@ mod tests {
         disposition_of_causes, render_report,
     };
     use ix_trace_rs::trace;
+
+    /// The report reads a stored test only while the source backs it.
+    #[trace("FR-204-AC-10")]
+    #[test]
+    fn the_report_reads_the_counted_bindings() {
+        let repo = tempfile::tempdir().expect("a repository");
+        let suite = repo.path().join("spec/evidence/runs/unit");
+        std::fs::create_dir_all(&suite).expect("the store");
+        std::fs::write(
+            suite.join("2026-12-22T00~3A00~3A00Z.json"),
+            json!({
+                "schemaVersion": 1, "suite": "unit", "tool": "t 1.0.0",
+                "timestamp": "2026-12-22T00:00:00Z",
+                "entries": [{"symbol": "works", "outcome": "pass"}]
+            })
+            .to_string(),
+        )
+        .expect("the run");
+        std::fs::write(
+            repo.path().join("spec/evidence/bindings.json"),
+            json!({"schemaVersion": 1, "bindings": [{
+                "obligation": "FR-001-AC-1", "suite": "unit", "symbols": ["works"],
+                "origins": {"works": "untagged"}
+            }]})
+            .to_string(),
+        )
+        .expect("the bindings");
+        let test = json!({
+            "path": "tests/a.rs", "line": 1, "column": 1, "qualified_name": "works",
+            "kind": "test_function", "ignored": false
+        });
+        for (source, expected) in [(json!([test]), 1), (json!([]), 0)] {
+            let coverage = json!({
+                "obligations": [], "coverage_matrix": [], "source_symbols": source,
+                "unreadable_sources": []
+            });
+            let store = super::counted_store(repo.path().to_str().expect("UTF-8"), &coverage)
+                .expect("the store reads");
+            let bindings = store
+                .payload
+                .get("stored_bindings")
+                .and_then(Value::as_array);
+            assert_eq!(bindings.map(Vec::len), Some(expected));
+        }
+    }
 
     #[trace("FR-204-AC-4")]
     #[test]

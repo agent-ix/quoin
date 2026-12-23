@@ -68,13 +68,7 @@ pub fn build(request: &Request) -> Result<Outcome> {
         &[std::path::Path::new(DOCUMENT_ROOT_DIR)],
         model.map_or(&no_excludes, |traceability| &traceability.source_exclude),
     );
-    for diagnostic in &extraction.diagnostics {
-        notices.push(Notice {
-            kind: NoticeKind::SymbolExtraction,
-            message: diagnostic.reason.clone(),
-            path: Some(diagnostic.path.clone()),
-        });
-    }
+    crate::modules::collect_symbol_walk(&extraction.diagnostics, &mut notices);
     // A module set with no traceability model still exports artifacts,
     // obligations and symbols; only the bound `verifies`/`implements`
     // relations need the model. An empty graph is the modelled answer, not a

@@ -8,6 +8,7 @@
 //! acquires the store through the granted [`EvidenceHost`] and hands back the
 //! absolute path of what it wrote.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use ix_trace_rs::implements;
@@ -23,6 +24,7 @@ use quoin_evidence::mock_inspection::{MockInspection, inspect_mocks as inspect_s
 use quoin_evidence::monitoring::{
     Contracts, SESSION_ADAPTER, SessionKey, read_result, session_tool,
 };
+use quoin_evidence::origin::SourceState;
 use quoin_evidence::record::{
     RecordRequest as StoreRecordRequest, record_run_with_coverage_matrix,
 };
@@ -36,6 +38,7 @@ use quoin_evidence::types::{
     Binding, FindingRecord, MockInspectionRecord, STORE_SCHEMA_VERSION, TrustDecision,
 };
 use quoin_evidence::{EvidenceError, ObligationId, SuiteId};
+use quoin_quire_types::UnreadableSource;
 
 use crate::capabilities::{Capabilities, EvidenceHost};
 use crate::error::{CoreError, CoreErrorCode};
@@ -246,8 +249,7 @@ fn record_scan(
         )
         .map_err(|e| map_error(&e, op))?;
 
-        let mut bound_ids = Vec::new();
-        let mut unknown = Vec::new();
+        let (mut bound_ids, mut unknown) = (Vec::new(), Vec::new());
         // A rule-less scan reports zero findings and proves nothing, so binding
         // on it would put the store's strongest claim behind its weakest
         // evidence (FR-034 vacuity).
@@ -268,6 +270,8 @@ fn record_scan(
                         // A scan binds no symbol: it has none. The record is
                         // the evidence.
                         symbols: Vec::new(),
+                        origins: BTreeMap::new(),
+                        files: BTreeMap::new(),
                         lineage: request.lineage.clone(),
                     },
                 );
@@ -540,6 +544,13 @@ fn record_entries(
             }
         }
     }
+    let tests = request.source_symbols.as_deref().unwrap_or_default();
+    let unread = &request.unreadable_sources;
+    let mut state = SourceState::scanned(&request.coverage_matrix, tests, unread);
+    if request.source_symbols.is_none() {
+        // A caller that did not look knows as little as one that could read no file.
+        state.set_scanned(&[UnreadableSource::default()]);
+    }
     let root = host.store_root(Path::new(&request.repo));
     host.with_store(Path::new(&request.repo), &mut |source| {
         let store_request = StoreRecordRequest {
@@ -555,6 +566,7 @@ fn record_entries(
                 source,
                 &store_request,
                 &request.obligations,
+                &state,
                 projection,
             )
         } else {
@@ -563,6 +575,7 @@ fn record_entries(
                 &store_request,
                 &request.obligations,
                 &request.coverage_matrix,
+                &state,
             )
         }
         .map_err(|e| map_error(&e, op))?;

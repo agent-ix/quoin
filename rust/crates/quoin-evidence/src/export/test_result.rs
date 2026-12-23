@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::monitoring::{Fault, MonitoringReport};
+use crate::origin::{SourceState, count};
 use crate::stale::failed_bound_symbols;
 use crate::types::{Binding, Outcome, RunRecord};
 
@@ -119,6 +120,8 @@ pub struct ExportScope<'a> {
     pub source_revision: &'a str,
     /// Every active Test obligation the statement must give exactly one verdict.
     pub required: &'a BTreeSet<String>,
+    /// What the signed Test Matrix says about the source at that revision.
+    pub source: &'a SourceState,
     /// What the monitoring sessions of the store say, with every violation open.
     /// The provenance does not cover them, so they can only take a pass away.
     /// `None` when the store holds none.
@@ -155,7 +158,7 @@ pub enum ExportError {
 /// [`ExportError`] when the subject is not a non-empty array of resource
 /// descriptors with valid `digest.sha256` and one shared revision, when it
 /// differs from `scope.source_revision`, or when the population is empty.
-#[implements("FR-185")]
+#[implements("FR-185", "FR-185-AC-14", "FR-185-AC-15")]
 pub fn build_statement(
     subject: Value,
     bindings: &[Binding],
@@ -177,10 +180,17 @@ pub fn build_statement(
         .iter()
         .map(|run| (run.suite.as_str(), run))
         .collect();
-    let bindings: Vec<&Binding> = bindings
+    let required: Vec<Binding> = bindings
         .iter()
         .filter(|binding| scope.required.contains(binding.obligation.as_str()))
+        .cloned()
         .collect();
+    let counted = count(required, latest_runs, scope.source);
+    let is_undecided = |obligation: &str| {
+        let mut tests = counted.unbacked.iter();
+        tests.any(|test| test.is_not_evaluated() && test.obligation == obligation)
+    };
+    let bindings: Vec<&Binding> = counted.bindings.iter().collect();
 
     let mut configuration: BTreeMap<&str, TestConfiguration> = BTreeMap::new();
     for binding in &bindings {
@@ -214,6 +224,8 @@ pub fn build_statement(
     for (obligation, obligation_bindings) in obligations {
         let verdict = if failing_trace(obligation, latest_runs) {
             Verdict::Failed
+        } else if obligation_bindings.is_empty() && is_undecided(obligation) {
+            Verdict::Warned
         } else {
             classify(obligation, &obligation_bindings, &runs)
         };

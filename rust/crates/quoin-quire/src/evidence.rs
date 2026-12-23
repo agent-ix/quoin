@@ -47,8 +47,10 @@ pub struct Request {
     pub requested_targets: Vec<Option<quoin_quire_types::TargetLocus>>,
     /// Every retained run, in any order, with its own host observations.
     pub runs: Vec<RetainedRun>,
-    /// The binding graph, read by the FR-032 audit.
+    /// The counted bindings, read by the FR-032 audit.
     pub bindings: Vec<Binding>,
+    /// The stored tests that the source no longer backs, from the same count.
+    pub unbacked_tests: Vec<quoin_finding_types::UnbackedTest>,
     /// What each suite's tests inject in place of real behaviour, as the host
     /// inspected it. Absent means nobody looked, so the audit cannot call an
     /// obligation healthy (FR-032, #204).
@@ -208,6 +210,7 @@ fn audit_report(
     quoin_auditor::audit(&quoin_auditor::AuditInput {
         obligations,
         bindings: request.bindings.clone(),
+        unbacked_tests: request.unbacked_tests.clone(),
         runs: qualify::latest_per_suite(&request.runs)
             .into_iter()
             .map(|run| run.record.clone())

@@ -342,7 +342,7 @@ fn tc_160_304_two_runs_are_identical_and_write_no_file() {
     assert_eq!(fixture.files(), before);
 }
 
-const BINDINGS: &str = r#"{"schemaVersion":1,"bindings":[{"obligation":"FR-001-AC-1","suite":"SUITE-1","symbols":["tests::classed"]},{"obligation":"FR-001-AC-2","suite":"SUITE-1","symbols":["tests::classed"]}]}"#;
+const BINDINGS: &str = r#"{"schemaVersion":1,"bindings":[{"obligation":"FR-001-AC-1","suite":"SUITE-1","symbols":["tests::classed"],"origins":{"tests::classed":"absent"}},{"obligation":"FR-001-AC-2","suite":"SUITE-1","symbols":["tests::classed"],"origins":{"tests::classed":"absent"}}]}"#;
 
 fn run_record(outcome: &str) -> String {
     format!(

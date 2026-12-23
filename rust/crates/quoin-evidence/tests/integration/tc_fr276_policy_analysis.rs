@@ -85,6 +85,7 @@ fn record_at(
             entries: result.entries,
         },
         obligations,
+        &quoin_evidence::origin::SourceState::default(),
         &projection,
     )
 }

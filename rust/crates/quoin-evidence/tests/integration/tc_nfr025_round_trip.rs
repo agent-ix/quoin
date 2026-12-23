@@ -112,15 +112,14 @@ fn populate(store: &mut DiskEvidence) {
     let scan: FindingRecord = typed(json!({
         "schemaVersion": 1, "suite": "scan", "tool": "scanner 1.0.0",
         "timestamp": "2026-01-01T00:00:00Z", "ruleset": "default", "rulesEvaluated": 4,
-        "findings": [{"ruleId": "no-eval", "severity": "high", "line": 7}],
-        "evaluated": ["pkg:npm/a@1"],
+        "findings": [{"ruleId": "no-eval", "severity": "high", "line": 7}], "evaluated": ["pkg:npm/a@1"],
     }));
     write_scan(store, &scan).unwrap();
     write_mock_inspection(store, &inspection()).unwrap();
     write_bindings(
         store,
         &[typed(json!({
-            "obligation": "FR-001-AC-1", "suite": "unit", "symbols": ["a"],
+            "obligation": "FR-001-AC-1", "suite": "unit", "symbols": ["a"], "origins": {"a": "tagged"},
             "lineage": {"actor": "someone", "technique": "unit"},
         }))],
     )
@@ -190,6 +189,7 @@ fn populate(store: &mut DiskEvidence) {
             entries: vec![RunEntry::new("consistency", Outcome::Pass)],
         },
         &[],
+        &quoin_evidence::origin::SourceState::default(),
         &json!({"protocol": "quoin.analysis-report-projection/v1", "disposition": "agreement"}),
     )
     .unwrap();

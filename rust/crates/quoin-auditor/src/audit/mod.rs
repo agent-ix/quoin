@@ -35,7 +35,7 @@ use quoin_evidence::types::{
     Binding, FindingRecord, IndependenceAssessment, IndependenceStatus, MockInjection, RunRecord,
     UninspectedTest,
 };
-use quoin_finding_types::{AuditReport, Finding, RecordedFailure, UnevaluatedCheck};
+use quoin_finding_types::{AuditReport, Finding, RecordedFailure, UnbackedTest, UnevaluatedCheck};
 
 pub use class::{ClassFloors, ClassIndependenceAssessment, ClassPolicy};
 pub use input::AuditInput;
@@ -66,6 +66,8 @@ struct Indexed<'a> {
     class: Option<ClassContext<'a>>,
     /// Failures no later run has passed, in obligation order.
     failures: Vec<RecordedFailure>,
+    /// The stored tests that the source no longer backs.
+    unbacked: &'a [UnbackedTest],
 }
 
 impl<'a> Indexed<'a> {
@@ -132,7 +134,15 @@ impl<'a> Indexed<'a> {
                 failures::standing(input),
                 input.monitoring.as_ref(),
             ),
+            unbacked: &input.unbacked_tests,
         }
+    }
+
+    /// The stored tests of an obligation that do not count. One that failed is
+    /// in a binding, and the ladder judges it there.
+    fn uncounted(&self, obligation: &str) -> impl Iterator<Item = &'a UnbackedTest> {
+        let tests = self.unbacked.iter();
+        tests.filter(move |test| !test.failed && test.obligation == obligation)
     }
 }
 
@@ -169,8 +179,7 @@ struct Pass {
 pub fn audit(input: &AuditInput) -> Result<AuditReport, AuditorError> {
     // Refused before anything is audited: a class floor that silently does not
     // apply reads as a passing gate (FR-160).
-    let class = ClassContext::prepare(input)?;
-    let indexed = Indexed::of(input, class);
+    let indexed = Indexed::of(input, ClassContext::prepare(input)?);
 
     let mut obligations: Vec<&quoin_quire_types::Obligation> = input.obligations.iter().collect();
     obligations.sort_by(|left, right| js::compare(&left.id, &right.id));
@@ -300,6 +309,7 @@ pub fn audit(input: &AuditInput) -> Result<AuditReport, AuditorError> {
         healthy,
         unevaluated,
         recorded_failures: indexed.failures,
+        unbacked_tests: input.unbacked_tests.clone(),
         other,
     })
 }

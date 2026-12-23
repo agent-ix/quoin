@@ -79,13 +79,35 @@ path, only a pass at the same path counts. The rule reads outcomes, suites,
 symbols, paths and run times only, so it is the same for every adapter. A failing
 entry speaks to a criterion through the join that
 recording uses for a passing one: a trace id naming the criterion or a test case
-its row names, or the coverage matrix's symbol for that criterion. An entry whose
-pass FR-030-AC-46 would not count for a criterion does not speak to it when it
-fails either.
+its row names, or the coverage matrix's symbol for that criterion. A failure that
+names a criterion keeps naming it when the test loses the criterion's tag, gets
+another name or leaves the source.
 
 The rule needs only the latest failure and the latest pass of each test that has
 failed, so that is all of the run history the audit reads. Its size follows the
 tests that have failed, not the number of runs.
+
+### A stored test that the source no longer backs
+
+The audit reads the counted bindings of FR-030, "Which recorded tests still
+count", and the list of the tests that the source no longer backs. The list says
+for each one its criterion, suite, symbol, reason and whether it failed in the
+newest run of its suite.
+
+- A criterion that has a counted test is judged by its counted tests only. It can
+  be healthy, and the output still names the tests that do not count.
+- A criterion whose stored tests are all withdrawn is `undischarged`, and the
+  summary names each withdrawn test with its reason.
+- A criterion without a counted test that has a test the rule cannot decide is
+  **not evaluated**: the check `test-origin` in `unevaluated` names the suite, the
+  test and the reason. The audit does not say that no evidence is bound.
+- A test that failed stays in the binding, so its failure stays `stale-evidence`.
+
+A test that is not counted takes no part in any other check. Otherwise it could
+stand in as a second suite, a class method or an independent line. A counted test
+goes through every other check. So a result whose name leads to no test function in
+the source can count, and its criterion is still not healthy: the mock inspection
+does not answer for it (FR-032-AC-39).
 
 ### A monitoring violation stands until a person closes it
 
@@ -208,6 +230,7 @@ exempt by a kind: a C test run recorded as `Static` by mistake is still reported
   (`missing-run` or `failed-run`), omitted when not determined
 - The set of obligations whose evidence is healthy
 - `recordedFailures`: every standing failure in the runs the audit was given, as `{obligation, suite, symbol, outcome, timestamp}`, omitted when there is none
+- `unbackedTests`: every stored test that the source no longer backs, as `{obligation, suite, symbol, reason, failed, skipped, unread}`, omitted when there is none; `skipped` is present only when it is true: the newest run of the suite reports the test, and only as skipped; `unread` is present only for `source-unreadable` and names the unread files that may hold the criterion's tag, or in which the test was last found, at most ten and then the number left
 - `recordedFailuresOmitted`: the reason code when the run history did not fit the audit request, omitted otherwise
 - `monitoringSessions`: of each suite the newest session by covered period and by timestamp, every session that recorded a violation and every one that is not accepted, with the members that FR-280 states, omitted when the store holds none
 - Under `--strict`, a non-zero exit when any reported finding remains; and, when a class policy sets `gate: true` ([FR-160](./FR-160-per-class-evidence-floors.md)), a non-zero exit when a finding that policy caused remains
@@ -326,9 +349,12 @@ exempt by a kind: a C test run recorded as `Static` by mistake is still reported
 | FR-032-AC-26 | A symbol with several standing failures is listed once per obligation and suite, with the latest of them; `error` is listed rather than `fail` at one instant; and the list is in obligation, suite and symbol order whatever order the runs are supplied in. | Test |
 | FR-032-AC-27 | `quoin evidence audit` prints standing failures in their own section, headed `Recorded failures (no effect on findings or exit code):`, and `--json` carries them as `recordedFailures`; both omit it when there is none. | Test |
 | FR-032-AC-28 | `evidence.audit_inputs` serves, for each suite and each symbol that has failed in it, the latest failure per path and trace-id set and the latest pass per path, so the history does not grow with the number of runs; for suites whose runs can all be read, it gives the same `recordedFailures` as every run would. A suite holding an unreadable run serves none, as it serves no newest run (FR-030-AC-29). An audit given no run history applies the rule to the newest runs. | Test |
-| FR-032-AC-29 | A failing entry is joined to an obligation by the rule that binds a passing one: trace id, named test case, or coverage-matrix symbol. An obligation for which FR-030-AC-46 would not count the entry is not named, whether the entry carries the criterion id or a test case its row names. Supplying the run history changes only `recordedFailures` and the summary of an `undischarged` finding. | Test |
+| FR-032-AC-29 | A failing entry is joined to an obligation by the rule that binds a passing one: trace id, named test case, or coverage-matrix symbol. A failing entry that carries the criterion id, or a test case its row names, stays named when its test no longer carries the tag or is gone; one that carries neither is named only while the source tag joins it. Supplying the run history changes only `recordedFailures` and the summary of an `undischarged` finding. | Test |
 | FR-032-AC-30 | For each registered run adapter, a failing result that carries or is given the criterion id is named by the audit; `cargo-mutants` and `sbom` name none, nor does a failing result whose producer wrote no id and whose symbol no source test carries. | Test |
 | FR-032-AC-31 | When the run history would take the auditor's request over its size limit, `quoin evidence audit` and `quoin matrix` audit without it instead of refusing: they name no recorded failure but the open monitoring violations, which are not part of the history (AC-52), give the findings of an audit without the history, and write a `run-history-left-out` diagnostic. The reason code is also in the JSON, as `recordedFailuresOmitted` of the audit and `recorded_failures_omitted` of the matrix, and the text of both commands says that recorded failures are not listed. Both members and both notes are absent when the request fits, so their absence does not say that every suite was read. | Test |
+| FR-032-AC-32 | `quoin evidence audit --json` carries `unbackedTests`, with one entry per test that is withdrawn, not evaluated or kept only because it failed, in obligation, suite and symbol order; the text output has one line for each. Both omit it when there is none. A line names a remedy only where it works: to run the suite again and record it; for a test that the newest run only skipped, a run in which it passes; for `source-unreadable`, to make the named files readable, or to exclude one that holds neither the test nor the tag; or, for a test with the origin `lost` or `lost-tagged`, to record a run without it or to give it the tag and a name that is in the source. | Test |
+| FR-032-AC-33 | A criterion with no counted test and at least one that is not evaluated has one `test-origin` entry in `unevaluated` that names suite, test and reason, no `undischarged` finding unless its monitoring sessions do not support it (AC-51, AC-53), is not healthy, and fails `--strict`. A criterion whose stored tests are all withdrawn has an `undischarged` finding that names each of them. A criterion with one counted test beside such tests is judged as without them. | Test |
+| FR-032-AC-34 | A test that failed in the newest run of its suite stays a `stale-evidence` finding when its tag is removed, it is renamed or it is deleted, also when another suite passes for the same criterion, until the suite is recorded again. | Test |
 | FR-032-AC-35 | An inspection record carries `tests` with `run`, the timestamp of the suite's newest recorded run, `inspected`, the tests of that run that were inspected, and `notInspected`, every other test of that run, each with its symbol, a `reason` and, when one file decides it, a `path`: that file's repository path, or the path as the result recorded it when it matches no file. The reason is `language-not-read`, `file-not-read`, `path-outside-repository`, `no-test-found`, `several-tests`, `end-not-found` or `unplaced-stand-in`, the last with the `line` of the stand-in. A result that is exempt by AC-41 is in neither list. Both lists are sorted. A suite with no recorded run gives no `run` and two empty lists. | Test |
 | FR-032-AC-36 | A Rust, Python, JavaScript or TypeScript test is inspected under each of these names: a Rust test under its module path, with any test attribute (`#[test]`, `#[tokio::test]`, `#[rstest]`, `#[test_case]`), and with a case name after the function; a pytest or unittest function or method, alone or under its module and classes, with a parameter id; a JavaScript or TypeScript title alone or after its file and `describe` titles, whatever quotes it holds, with `each` placeholders or template values, and registered through `skipIf(…).each(…)` or a function that `extend(…)` returned. A title that the source does not show at all is inspected only when the result names its file. | Test |
 | FR-032-AC-37 | The run's tool decides which languages a result can be in: cargo test and nextest Rust; pytest and unittest Python; Jest, Vitest, Mocha, Playwright and Node's own test runner (`node`) JavaScript and TypeScript; CTest, GoogleTest, Unity and CppUTest none, so that their tests are `language-not-read`. One table holds these tools; a name in it is recognized without regard to case, a folder before it, a launcher such as `npx` or `python -m`, or a version after it. For any other tool a test function in each of the four languages can match, except that a result which names no file is `language-not-read` when a file in an unread language could define a test of its name: as a function name, a macro argument or a quoted title. A comment, a text file and a shell script define none. For such a tool a title with parts that only a run knows is no proof unless the result names its file. The class `test` that Node's report gives every test is no title. A result that no test function matches is `no-test-found`. | Test |
@@ -393,6 +419,10 @@ exempt by a kind: a C test run recorded as `Static` by mistake is still reported
 > add the typed `cause` the auditor now sets. It is a new optional key on the
 > `Finding` JSON, so the canonical bytes of a `stale-evidence` finding change;
 > no other kind's bytes do.
+>
+> **CR note (PLAT-2525, 2026-12-22):** The audit counts stored tests by the shared
+> rule of FR-030-AC-46 and names those that the source no longer backs.
+> FR-032-AC-29 no longer withdraws a failure. FR-032-AC-32 to FR-032-AC-34 are new.
 >
 > **CR note (2026-10-29, PLAT-1213):** The suspect-link check is removed with the
 > binding hash it compared (FR-030 CR note). FR-032-AC-2 and TC-138 are withdrawn;

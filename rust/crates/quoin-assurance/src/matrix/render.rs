@@ -5,14 +5,19 @@
 
 use std::fmt::Write as _;
 
+use ix_trace_rs::implements;
+use quoin_finding_types::{UnbackedTest, UnevaluatedCheck};
+
 use super::{EvidenceDetail, MatrixCriterion, MatrixOutput, MatrixRequirement, UNASSIGNED};
 
 /// Render the matrix as markdown.
 ///
 /// One `##` section per requirement, in the payload's order, each holding one
-/// table. An empty matrix renders its reason, never an empty table.
+/// table. An empty matrix renders its reason, never an empty table. Each
+/// criterion's detail names the tests in `unbacked`, which the source no longer
+/// backs and the matrix payload has no member for.
 #[must_use]
-pub fn render_markdown(matrix: &MatrixOutput) -> String {
+pub fn render_markdown(matrix: &MatrixOutput, unbacked: &[UnbackedTest]) -> String {
     let mut out = String::from("# Test Matrix\n");
     if let Some(code) = &matrix.recorded_failures_omitted {
         let _ = write!(
@@ -58,7 +63,7 @@ pub fn render_markdown(matrix: &MatrixOutput) -> String {
             } else {
                 String::new()
             };
-            let detail = detail_text(&criterion.evidence_detail);
+            let detail = detail_text(&criterion.evidence_detail, &criterion.id, unbacked);
             let analysis = criterion
                 .analysis_evidence
                 .as_ref()
@@ -204,25 +209,33 @@ pub fn design_cell(requirement: &MatrixRequirement, criterion: &MatrixCriterion)
     }
 }
 
-/// The detail column: findings, then bindings, then unevaluated checks.
-fn detail_text(detail: &EvidenceDetail) -> String {
+/// The detail column: findings, then bindings, then unevaluated checks, then the
+/// stored tests of the criterion that no finding names.
+#[implements("FR-115-AC-30", "FR-115-AC-31")]
+fn detail_text(detail: &EvidenceDetail, criterion: &str, unbacked: &[UnbackedTest]) -> String {
+    let notes: Vec<String> = unbacked
+        .iter()
+        .filter(|test| test.obligation == criterion)
+        .map(ToString::to_string)
+        .filter(|note| !detail.findings.iter().any(|it| it.summary.contains(note)))
+        .collect();
     let mut parts: Vec<String> = detail
         .findings
         .iter()
         .map(|finding| format!("{}: {}", finding.kind, finding.summary))
         .collect();
-    parts.extend(
-        detail
-            .bindings
-            .iter()
-            .map(|binding| format!("bound by {}", binding.suite)),
-    );
+    parts.extend(detail.bindings.iter().map(|binding| match &binding.run {
+        Some(run) => format!("bound by {} (run {})", binding.suite, run.timestamp),
+        None => format!("bound by {}", binding.suite),
+    }));
     parts.extend(
         detail
             .unevaluated
             .iter()
+            .filter(|check| notes.is_empty() || *check != UnevaluatedCheck::TEST_ORIGIN)
             .map(|check| format!("not evaluated: {check}")),
     );
+    parts.extend(notes);
     if parts.is_empty() {
         "—".to_owned()
     } else {

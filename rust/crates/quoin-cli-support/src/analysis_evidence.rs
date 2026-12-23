@@ -11,7 +11,6 @@ use std::process::Output;
 use clap::ArgMatches;
 use ix_trace_rs::implements;
 use quoin_core::protocol::Diagnostic;
-use quoin_evidence::EvidenceSource;
 use quoin_evidence::monitoring::StoredSessions;
 use quoin_evidence::paths::{ANALYSIS_REPORTS_DIR, RUNS_DIR, TRUST_DIR, record_path, suite_dir};
 use quoin_evidence::qualify::manual::Signer;
@@ -317,11 +316,7 @@ fn request(
         .iter()
         .map(|obligation| obligation.id.clone())
         .collect::<Vec<_>>();
-    let Retained {
-        runs,
-        bindings,
-        diagnostics,
-    } = retained_runs(
+    let (runs, diagnostics) = retained_runs(
         canonical_repo,
         &HostRead {
             inputs,
@@ -330,6 +325,16 @@ fn request(
             sessions: &sessions,
         },
     )?;
+    // Both members are written by the counting rule, so a caller that hands on
+    // the stored bindings without it is refused.
+    let mut bindings =
+        decode_field::<Vec<Binding>>(audit_inputs, "stored_bindings")?.unwrap_or_default();
+    // A binding to a suite of sessions is no act either (FR-116-AC-28).
+    bindings.retain(|binding| {
+        let mut suites = sessions.sessions.iter().map(|session| &session.suite);
+        !suites.any(|suite| *suite == binding.suite)
+    });
+    let unbacked_tests = decode_field(audit_inputs, "unbacked_tests")?.unwrap_or_default();
     let injections = decode_field::<Vec<MockInjection>>(audit_inputs, "injections")?;
     let mock_inspection_suites =
         decode_field::<Vec<String>>(audit_inputs, "mock_inspection_suites")?;
@@ -358,6 +363,7 @@ fn request(
         requested_targets,
         runs,
         bindings,
+        unbacked_tests,
         injections,
         mock_inspection_suites,
         uninspected_tests: uninspected_tests.unwrap_or_default(),
@@ -602,35 +608,13 @@ impl HostRead<'_> {
     }
 }
 
-/// What the store holds for qualification.
-struct Retained {
-    runs: Vec<RetainedRun>,
-    bindings: Vec<Binding>,
-    /// Each damaged policy analysis.
-    diagnostics: Vec<Diagnostic>,
-}
-
+/// Every retained run, and a diagnostic for each damaged policy analysis.
 #[implements("FR-116-AC-28")]
-fn retained_runs(repo: &str, read: &HostRead<'_>) -> Result<Retained, String> {
+fn retained_runs(
+    repo: &str,
+    read: &HostRead<'_>,
+) -> Result<(Vec<RetainedRun>, Vec<Diagnostic>), String> {
     let source = DiskEvidence::new(repo);
-    let bindings_text = source
-        .read("bindings.json")
-        .map_err(|error| error.to_string())?;
-    let mut bindings = match bindings_text {
-        Some(text) => {
-            let file: quoin_evidence::types::BindingsFile = serde_json::from_str(&text)
-                .map_err(|error| format!("bindings.json is malformed: {error}"))?;
-            file.bindings
-        }
-        None => Vec::new(),
-    };
-    bindings.retain(|binding| {
-        !read
-            .sessions
-            .sessions
-            .iter()
-            .any(|session| session.suite == binding.suite)
-    });
     let as_stored = |path: &str, bytes: Vec<u8>| {
         if read.inputs.without_git {
             bytes
@@ -695,11 +679,7 @@ fn retained_runs(repo: &str, read: &HostRead<'_>) -> Result<Retained, String> {
             run
         })
         .collect();
-    Ok(Retained {
-        runs,
-        bindings,
-        diagnostics,
-    })
+    Ok((runs, diagnostics))
 }
 
 /// One diagnostic for each damaged policy analysis whose run was read, with its
@@ -1605,6 +1585,44 @@ mod tests {
         }
     }
 
+    /// The qualification reads the stored bindings that count, and none for a test
+    /// that the count left out.
+    #[cfg(unix)]
+    #[trace("FR-204-AC-10")]
+    #[test]
+    fn the_qualification_reads_the_counted_bindings() {
+        let fixture = formal_rule_status_fixture();
+        let binding = |symbols: serde_json::Value| serde_json::json!([{"obligation": "FR-001-AC-1", "suite": "unit", "symbols": symbols}]);
+        let kept = binding(serde_json::json!(["analysis-result"]));
+        let gone = serde_json::json!([{
+            "obligation": "FR-001-AC-1", "suite": "unit", "symbol": "gone",
+            "reason": "test-removed", "failed": false
+        }]);
+        for (counted, expected) in [(&kept, 1), (&serde_json::json!([]), 0)] {
+            let (built, _) = request(
+                fixture.repo.path().to_str().expect("repository path"),
+                &[],
+                &serde_json::json!({
+                    "stored_bindings": counted, "unbacked_tests": gone,
+                    "bindings": [],
+                    "injections": null, "mock_inspection_suites": null,
+                    "uninspected_tests": null
+                }),
+                std::slice::from_ref(&fixture.obligation),
+                &formal_rule_inputs("analysis", &fixture.verifier),
+            )
+            .expect("the request is built");
+            assert_eq!(built.bindings.len(), expected);
+            assert!(
+                built
+                    .bindings
+                    .iter()
+                    .all(|binding| binding.symbols.len() == 1)
+            );
+            assert_eq!(built.unbacked_tests.len(), 1);
+        }
+    }
+
     #[cfg(unix)]
     #[trace("FR-184-AC-25")]
     #[test]
@@ -1613,7 +1631,7 @@ mod tests {
         let repo_path = fixture.repo.path().to_str().expect("repository path");
         let verifier_marker = fixture.verifier_marker.clone();
         let audit_inputs = serde_json::json!({
-            "bindings": [], "injections": null, "mock_inspection_suites": null,
+            "bindings": [], "stored_bindings": [], "unbacked_tests": [], "injections": null, "mock_inspection_suites": null,
             "uninspected_tests": null
         });
         let (formal_request, _) = request(
@@ -1761,13 +1779,12 @@ mod tests {
                 sessions: &super::StoredSessions::default(),
             };
             let root = self.repo.path().to_str().expect("UTF-8 temp path");
-            super::retained_runs(root, &read).map(|retained| {
-                let files: Vec<String> = retained.runs.into_iter().map(|run| run.file).collect();
+            super::retained_runs(root, &read).map(|(runs, diagnostics)| {
+                let files: Vec<String> = runs.into_iter().map(|run| run.file).collect();
                 assert!(files.iter().any(|path| path == RUN), "another suite counts");
                 (
                     files.into_iter().filter(|path| path != RUN).collect(),
-                    retained
-                        .diagnostics
+                    diagnostics
                         .into_iter()
                         .map(|diagnostic| diagnostic.message)
                         .collect(),
@@ -1944,7 +1961,7 @@ printf '{{"protocol":"engineering-assurance.signature-verify-result/v1","status"
             ..super::HostInputs::default()
         };
         let audit_inputs = serde_json::json!({
-            "bindings": [], "injections": null, "mock_inspection_suites": null,
+            "bindings": [], "stored_bindings": [], "unbacked_tests": [], "injections": null, "mock_inspection_suites": null,
             "uninspected_tests": null
         });
         let read = || {

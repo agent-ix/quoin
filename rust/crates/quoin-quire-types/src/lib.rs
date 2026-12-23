@@ -66,6 +66,8 @@ pub use clauses::{
     OutputPolicy, SetPolicy,
 };
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 
 /// One obligation, as quoin reads it off `quire coverage --json`.
@@ -269,6 +271,10 @@ pub struct CoverageMatrixCriterion {
     pub method: Option<String>,
     /// Every binding test symbol, empty (never absent) when there is none.
     pub binders: Vec<CoverageMatrixBinder>,
+    /// The tests that carry the id of a test case this criterion's row names, in
+    /// the shape of `binders`; absent when the producer did not look (FR-030-AC-50).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub test_case_binders: Option<Vec<CoverageMatrixBinder>>,
     /// The exact native selected identity when this coverage came from an
     /// evidence-mode `CoverageReport` (FR-153/FR-115).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -358,6 +364,20 @@ pub struct CoverageMatrixBinder {
     /// as quire does.
     #[serde(default, skip_serializing_if = "is_false")]
     pub ignored: bool,
+}
+
+/// A source file that the symbol walk could not read or parse.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct UnreadableSource {
+    /// Repo-relative, `/`-separated.
+    pub path: String,
+    /// The criteria whose tag the file may hold, because its bytes hold the id of
+    /// the criterion or of a test case in its row. Absent when the bytes are not
+    /// plain text or could not be had: the file may hold any tag then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub criteria: Option<BTreeSet<String>>,
 }
 
 #[expect(
