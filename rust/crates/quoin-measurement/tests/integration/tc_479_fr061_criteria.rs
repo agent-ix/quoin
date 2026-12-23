@@ -211,7 +211,7 @@ fn tc_479_450_synthetic_release_inputs_produce_one_exact_linked_pair() {
 /// refused without either operational record.
 ///
 /// Provenance: quoin#479
-#[trace("FR-061-AC-2")]
+#[trace("FR-061-AC-2", "FR-291-AC-7")]
 #[test]
 fn tc_479_451_malformed_and_mismatched_inputs_are_refused_without_either_record() {
     let cases = refusal_cases();
