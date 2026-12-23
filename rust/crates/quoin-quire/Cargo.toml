@@ -34,6 +34,7 @@ quoin-auditor = { workspace = true }
 quoin-evidence = { workspace = true }
 quoin-finding-types = { workspace = true }
 quoin-quire-types = { workspace = true }
+globset = { workspace = true }
 ix-trace-rs = { workspace = true }
 quoin-jsonschema = { workspace = true }
 quoin-yaml = { workspace = true }

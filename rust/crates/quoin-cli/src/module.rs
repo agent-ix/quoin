@@ -10,11 +10,11 @@
 use clap::{Arg, ArgMatches, Command};
 use ix_cli_kit::exit::Outcome;
 use ix_trace_rs::implements;
+use quoin_cli_support::installed_modules::{InstalledModules, engine_modules, unchecked};
 use quoin_core::protocol::Response;
 
 use crate::core_runtime::invoke;
 
-const DEFAULT_MODULES: &str = include_str!("../../../../default-modules.yaml");
 const RECORD_KEYS: &[&str] = &[
     "name",
     "source",
@@ -55,7 +55,7 @@ pub(crate) fn command() -> Command {
         )
         .subcommand(
             Command::new("doctor")
-                .about("Warn when installed default modules are older than this CLI's pins"),
+                .about("Report missing modules, and default modules that are older than this CLI's pins"),
         )
         .subcommand(
             Command::new("ensure-defaults")
@@ -80,22 +80,8 @@ pub(crate) fn run(matches: &ArgMatches) -> Result<Response, String> {
 /// Warnings for every installed default module not at this CLI's pin
 /// (FR-212), read from the registry via `modules.list`.
 pub(crate) fn lag_diagnostics() -> Result<Vec<quoin_core::protocol::Diagnostic>, String> {
-    let listed = invoke("modules.list", &serde_json::json!({}))?;
-    if !listed.outcome.carries_payload() {
-        return Err("modules.list failed while checking installed module versions".to_owned());
-    }
-    let plugins = listed
-        .payload
-        .get("modules")
-        .cloned()
-        .ok_or_else(|| "modules.list did not return modules".to_owned())?;
-    let registry = quoin_modules::ModuleRegistry {
-        schema_version: 1,
-        plugins: serde_json::from_value(plugins).map_err(|error| error.to_string())?,
-    };
-    let manifest = quoin_modules::MarketplaceManifest::from_yaml(DEFAULT_MODULES)
-        .map_err(|e| e.to_string())?;
-    Ok(lag_warnings(&manifest, &registry))
+    let installed = InstalledModules::read(invoke)?;
+    Ok(lag_warnings(&installed.manifest, &installed.registry))
 }
 
 /// The lag check as a command that must not fail on its account: a failed
@@ -103,15 +89,7 @@ pub(crate) fn lag_diagnostics() -> Result<Vec<quoin_core::protocol::Diagnostic>,
 pub(crate) fn lag_diagnostics_or_warning(
     check: Result<Vec<quoin_core::protocol::Diagnostic>, String>,
 ) -> Vec<quoin_core::protocol::Diagnostic> {
-    check.unwrap_or_else(|detail| {
-        vec![quoin_core::protocol::Diagnostic {
-            code: quoin_modules::ModulesErrorCode::RegistryUnreadable
-                .as_str()
-                .to_owned(),
-            message: format!("could not check installed modules against this CLI's pins: {detail}"),
-            context: std::collections::BTreeMap::new(),
-        }]
-    })
+    check.unwrap_or_else(|detail| vec![unchecked(&detail)])
 }
 
 #[implements("FR-212-AC-1")]
@@ -153,22 +131,47 @@ fn lag_warnings(
         .collect()
 }
 
-/// `quoin module doctor` (FR-212): the lag warnings and a summary line; exit zero.
-#[implements("FR-212")]
+/// `quoin module doctor` (FR-212): the missing modules, the lag warnings and a
+/// summary line. Only a missing module makes it exit 1.
+#[implements("FR-212-AC-5", "FR-212-AC-9", "FR-212-AC-10", "FR-212-AC-12")]
 fn doctor() -> Result<Response, String> {
-    let diagnostics = lag_diagnostics()?;
-    let rendered = if diagnostics.is_empty() {
+    let installed = InstalledModules::read(invoke)?;
+    let find_missing = |loaded: &[String]| {
+        let mut missing = installed.gone(loaded);
+        missing.extend(installed.uninstalled(loaded));
+        missing
+    };
+    let mut missing = find_missing(&[]);
+    if !missing.is_empty() {
+        // The engine may still find such a module in its search path.
+        missing = find_missing(&engine_modules());
+    }
+    let lagging = lag_warnings(&installed.manifest, &installed.registry);
+    let mut problems = Vec::new();
+    if !missing.is_empty() {
+        problems.push(format!("{} module(s) missing", missing.len()));
+    }
+    if !lagging.is_empty() {
+        problems.push(format!(
+            "{} installed module(s) not at this CLI's pins",
+            lagging.len()
+        ));
+    }
+    let rendered = if problems.is_empty() {
         "module doctor: installed modules are at this CLI's pins".to_owned()
     } else {
-        format!(
-            "module doctor: {} installed module(s) not at this CLI's pins",
-            diagnostics.len()
-        )
+        format!("module doctor: {}", problems.join(", "))
     };
+    let outcome = if missing.is_empty() {
+        Outcome::Ok
+    } else {
+        Outcome::Partial
+    };
+    missing.extend(lagging);
     Ok(Response {
         payload: serde_json::json!({ "rendered": rendered }),
-        diagnostics,
-        outcome: Outcome::Ok,
+        diagnostics: missing,
+        outcome,
     })
 }
 
@@ -500,8 +503,9 @@ fn indent_json(value: &str, indent: usize) -> String {
     reason = "test fixtures may panic"
 )]
 mod tests {
-    use super::{DEFAULT_MODULES, command, lag_diagnostics_or_warning, modules_json};
+    use super::{command, lag_diagnostics_or_warning, modules_json};
     use ix_trace_rs::trace;
+    use quoin_cli_support::installed_modules::DEFAULT_MODULES;
 
     #[trace("FR-017")]
     #[test]

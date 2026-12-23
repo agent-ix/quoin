@@ -82,6 +82,9 @@ pub enum ModulesErrorCode {
     /// An installed default module is older than the release the CLI pins.
     /// A warning, never a failure.
     ModuleLagsPin,
+    /// The files of an installed module are gone, or a default module is not
+    /// installed. Carried on a diagnostic, never raised.
+    ModuleMissing,
 }
 
 impl ModulesErrorCode {
@@ -121,6 +124,7 @@ impl ModulesErrorCode {
             Self::NpmArchive => "QM030_NPM_ARCHIVE",
             Self::NpmRegistryUnsupported => "QM031_NPM_REGISTRY_UNSUPPORTED",
             Self::ModuleLagsPin => "QM032_MODULE_LAGS_PIN",
+            Self::ModuleMissing => "QM033_MODULE_MISSING",
         }
     }
 
@@ -160,6 +164,7 @@ impl ModulesErrorCode {
             Self::NpmArchive,
             Self::NpmRegistryUnsupported,
             Self::ModuleLagsPin,
+            Self::ModuleMissing,
         ]
     }
 

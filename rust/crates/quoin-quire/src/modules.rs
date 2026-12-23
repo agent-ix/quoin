@@ -102,6 +102,16 @@ pub enum ModuleSelection {
 }
 
 impl ModuleSelection {
+    /// Whether the engine finds the modules of this scope by itself.
+    #[must_use]
+    pub fn is_ambient(&self, scope: &ScopeRoot) -> bool {
+        match self {
+            Self::Closed(_) => false,
+            Self::ScopeOrAmbient => !scope.as_path().join("manifest.yaml").is_file(),
+            Self::Ambient => true,
+        }
+    }
+
     /// Load the registry this selection names, collecting its notices.
     ///
     /// # Errors
@@ -141,7 +151,7 @@ impl ModuleSelection {
                 }
                 registry
             }
-            Self::ScopeOrAmbient if scope.as_path().join("manifest.yaml").is_file() => {
+            Self::ScopeOrAmbient if !self.is_ambient(scope) => {
                 let root = scope.as_path();
                 let registry = Registry::load_module(root).map_err(|error| Error::ModuleLoad {
                     path: root.to_path_buf(),

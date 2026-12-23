@@ -83,7 +83,8 @@ const fn core_code(code: ModulesErrorCode) -> Option<CoreErrorCode> {
         | ModulesErrorCode::PackLoadFailed
         | ModulesErrorCode::NpmMetadata
         | ModulesErrorCode::NpmArchive
-        | ModulesErrorCode::ModuleLagsPin => CoreErrorCode::Refused,
+        | ModulesErrorCode::ModuleLagsPin
+        | ModulesErrorCode::ModuleMissing => CoreErrorCode::Refused,
 
         ModulesErrorCode::RegistryUnreadable
         | ModulesErrorCode::RegistryUnwritable
@@ -151,6 +152,7 @@ mod tests {
             ModulesErrorCode::NpmMetadata,
             ModulesErrorCode::NpmArchive,
             ModulesErrorCode::ModuleLagsPin,
+            ModulesErrorCode::ModuleMissing,
         ];
         let internal = [
             ModulesErrorCode::RegistryUnreadable,

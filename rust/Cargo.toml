@@ -170,6 +170,9 @@ regex = "=1.13.1"
 # The search for many criterion ids at once in a source file that could not be read
 # (FR-030-AC-49). Already in the graph through `regex`, at this version.
 aho-corasick = "=1.1.5"
+# The document globs of a module (FR-283). Already in the graph through `quire-rs`, at
+# this version.
+globset = "=0.4.20"
 rustix = { version = "=1.1.6", features = ["process"] }
 # Property testing for the covering-array invariants (quoin#382 acceptance).
 # The workspace had no property-testing dependency before this; quoin#446

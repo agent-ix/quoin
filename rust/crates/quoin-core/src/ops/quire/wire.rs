@@ -152,6 +152,13 @@ pub struct CoveragePayload {
     /// hold is missing from `source_symbols` (FR-030-AC-49).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unreadable_sources: Vec<UnreadableSource>,
+    /// The names of the loaded modules when the engine found them by itself, and
+    /// absent when the caller or the scope named them (FR-283).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ambient_modules: Option<Vec<String>>,
+    /// The documents that state a criterion when none was recognized (FR-283).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unrecognized_documents: Vec<String>,
     /// The ordered permitted values of each declared carried field, keyed by
     /// the carried name (quire-rs FR-090), omitted when empty as quire omits
     /// it. The class floors (FR-160) read the legal classes from here.
@@ -189,6 +196,13 @@ pub struct DesignMatrixPayload {
     /// hold is missing from `source_symbols` (FR-030-AC-49).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unreadable_sources: Vec<UnreadableSource>,
+    /// The names of the loaded modules when the engine found them by itself, and
+    /// absent when the caller or the scope named them (FR-283).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ambient_modules: Option<Vec<String>>,
+    /// The documents that state a criterion when none was recognized (FR-283).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unrecognized_documents: Vec<String>,
     /// Required relations dropped while loading their declaring modules.
     /// Kept beside valid entries so partial engine results remain actionable.
     pub design_matrix_errors: Vec<serde_json::Value>,

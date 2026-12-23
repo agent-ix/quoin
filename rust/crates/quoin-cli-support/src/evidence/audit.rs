@@ -25,6 +25,7 @@ use std::fmt::Write as _;
 use super::{json_arg, repo_arg, required};
 use crate::analysis_evidence::HostInputs;
 use crate::core_runtime::invoke;
+use crate::installed_modules::{self, InstalledModules};
 
 /// Define the evidence audit command.
 #[must_use]
@@ -81,6 +82,9 @@ pub struct Audited {
     /// The store's whole host input, used by the FR-153 evidence bridge, with the
     /// counted bindings and `unbacked_tests`.
     pub store_inputs: serde_json::Value,
+    /// Why the audit cannot speak for every requirement of the project. Each is among
+    /// the diagnostics of `response` too.
+    pub requirements_not_seen: Vec<Diagnostic>,
 }
 
 /// What [`assemble`] produced.
@@ -227,6 +231,7 @@ fn assemble_with_operation(
     if !catalog.outcome.carries_payload() {
         return Ok(Assembly::Declined(catalog));
     }
+    let sight = sight(&coverage.payload, &store.payload, &mut operation)?;
     let with_trace_ids = coverage_operation == "quire.design_matrix";
     count_stored(&mut store.payload, &coverage.payload, with_trace_ids)?;
     let bindings = field(&store.payload, "bindings")?;
@@ -272,6 +277,9 @@ fn assemble_with_operation(
     }
     audited.diagnostics.extend(left_out);
     audited.diagnostics.extend(source_diagnostics(&coverage));
+    audited.diagnostics.extend(sight.unchecked);
+    let not_seen = sight.requirements_not_seen;
+    audited.diagnostics.extend(not_seen.iter().cloned());
     if !audited.outcome.carries_payload() {
         return Ok(Assembly::Declined(audited));
     }
@@ -281,7 +289,88 @@ fn assemble_with_operation(
         audit_input: field(&request, "input")?,
         response: audited,
         store_inputs: store.payload,
+        requirements_not_seen: not_seen,
     })))
+}
+
+/// What an audit saw of the modules and requirements it depends on.
+struct Sight {
+    /// Why it cannot speak for every requirement (FR-283).
+    requirements_not_seen: Vec<Diagnostic>,
+    /// Why the installed modules could not be checked, which fails no audit.
+    unchecked: Option<Diagnostic>,
+}
+
+/// Compare what the coverage run recognized with what is installed, written and
+/// bound. An audit over criteria that it did not see has no finding to report.
+#[implements(
+    "FR-283-AC-1",
+    "FR-283-AC-2",
+    "FR-283-AC-3",
+    "FR-283-AC-4",
+    "FR-283-AC-5"
+)]
+fn sight(
+    coverage: &serde_json::Value,
+    store: &serde_json::Value,
+    operation: impl FnOnce(&str, &serde_json::Value) -> Result<Response, String>,
+) -> Result<Sight, String> {
+    let loaded: Vec<String> = list(coverage, "ambient_modules")?;
+    // Modules that the caller or the repository named do not come from the install.
+    let is_ambient = coverage.get("ambient_modules").is_some();
+    let (installed, unchecked) = match is_ambient.then(|| InstalledModules::read(operation)) {
+        Some(Ok(installed)) => (Some(installed), None),
+        Some(Err(detail)) => (None, Some(installed_modules::unchecked(&detail))),
+        None => (None, None),
+    };
+    let mut not_seen = installed
+        .as_ref()
+        .map_or_else(Vec::new, |installed| installed.gone(&loaded));
+    let obligations: Vec<serde_json::Value> = list(coverage, "obligations")?;
+    if obligations.is_empty() {
+        let not_loaded = installed
+            .as_ref()
+            .map_or_else(Vec::new, |installed| installed.defaults_not_loaded(&loaded));
+        let documents: Vec<String> = list(coverage, "unrecognized_documents")?;
+        let bindings: Vec<Binding> = list(store, "bindings")?;
+        let bound: BTreeSet<&str> = bindings
+            .iter()
+            .map(|binding| binding.obligation.as_str())
+            .collect();
+        not_seen.extend(unrecognized(
+            "criteria are stated in",
+            &first_files(documents.iter().map(String::as_str)),
+            &not_loaded,
+        ));
+        not_seen.extend(unrecognized(
+            "the evidence store binds evidence to",
+            &first_files(bound.into_iter()),
+            &not_loaded,
+        ));
+    }
+    Ok(Sight {
+        requirements_not_seen: not_seen,
+        unchecked,
+    })
+}
+
+/// Say that no criterion was recognized although `named` ones exist, or nothing
+/// when there is none.
+fn unrecognized(exist: &str, named: &str, not_loaded: &[String]) -> Option<Diagnostic> {
+    let mut repair = "name the modules that define the criteria with --module".to_owned();
+    if !not_loaded.is_empty() {
+        repair = format!(
+            "these default modules are not loaded: {}; run `quoin module ensure-defaults`, or {repair}",
+            not_loaded.join(", ")
+        );
+    }
+    (!named.is_empty()).then(|| Diagnostic {
+        code: "requirements-not-recognized".to_owned(),
+        message: format!(
+            "no loaded module recognizes a criterion of this project, but {exist} {named}; {repair}"
+        ),
+        context: BTreeMap::new(),
+    })
 }
 
 /// The request for the method catalog of the modules that the obligations are
@@ -544,6 +633,7 @@ fn collect_ids(value: &serde_json::Value, ids: &mut BTreeSet<String>) {
 /// # Errors
 ///
 /// Returns an error if evidence assembly or rendering fails.
+#[implements("FR-283-AC-6")]
 pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
     let repo = required(arguments, "repo")?;
     let assembled = match assemble(arguments, &repo)? {
@@ -564,8 +654,13 @@ pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
         .and_then(serde_json::Value::as_array)
         .map_or(0, Vec::len);
     let findings = reported.as_array().map_or(0, Vec::len);
+    let not_seen: Vec<&str> = assembled
+        .requirements_not_seen
+        .iter()
+        .map(|diagnostic| diagnostic.message.as_str())
+        .collect();
     let rendered = if arguments.get_flag("json") {
-        serde_json::to_string_pretty(&json_report(
+        let mut output = json_report(
             report,
             reported,
             audited
@@ -573,10 +668,17 @@ pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
                 .get("independence")
                 .unwrap_or(&serde_json::Value::Null),
             &assembled.store_inputs,
-        ))
-        .map_err(|error| error.to_string())?
+        );
+        if let (Some(output), false) = (output.as_object_mut(), not_seen.is_empty()) {
+            output.insert("requirementsNotSeen".to_owned(), not_seen.clone().into());
+        }
+        serde_json::to_string_pretty(&output).map_err(|error| error.to_string())?
     } else {
         let mut rendered = render_text(report, reported)?;
+        if !not_seen.is_empty() {
+            rendered.push_str("\n\nRequirements that this audit did not see:\n- ");
+            rendered.push_str(&not_seen.join("\n- "));
+        }
         rendered.push_str(&render_security_tests(&security_test_records(
             &assembled.store_inputs,
         )));
@@ -585,7 +687,8 @@ pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
     Ok(Response {
         payload: serde_json::json!({ "rendered": rendered }),
         diagnostics: audited.diagnostics,
-        outcome: if (arguments.get_flag("strict") && (findings > 0 || unevaluated > 0))
+        outcome: if (arguments.get_flag("strict")
+            && (findings > 0 || unevaluated > 0 || !not_seen.is_empty()))
             || (class_gate && class_findings(reported) > 0)
         {
             Outcome::Partial

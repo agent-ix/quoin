@@ -3917,6 +3917,7 @@ dependencies = [
  "quoin-core",
  "quoin-evidence",
  "quoin-finding-types",
+ "quoin-modules",
  "quoin-quire",
  "quoin-quire-types",
  "quoin-store",
@@ -4174,6 +4175,7 @@ name = "quoin-quire"
 version = "0.54.0"
 dependencies = [
  "aho-corasick",
+ "globset",
  "ix-trace-rs",
  "quire-fixtures",
  "quire-rs",

@@ -9,9 +9,11 @@ use std::path::{Path, PathBuf};
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use ix_cli_kit::exit::Outcome;
 use ix_trace_rs::implements;
-use quoin_core::{ops::quire::DocumentSnapshotPayload, protocol::Response};
+use quoin_core::ops::quire::DocumentSnapshotPayload;
+use quoin_core::protocol::{Diagnostic, Response};
 
 use crate::core_runtime::invoke;
+use crate::installed_modules::{InstalledModules, unchecked};
 
 /// Define the completeness command.
 #[must_use]
@@ -52,6 +54,13 @@ pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
         .get_one::<String>("module")
         .map_or_else(default_roots, |root| vec![root.clone()]);
     let modules = module_snapshot(&roots)?;
+    // Modules that the caller named do not come from the install.
+    let is_installed_set = arguments.get_one::<String>("module").is_none();
+    let (gone, not_checked) = if is_installed_set {
+        gone_modules(&modules)
+    } else {
+        (Vec::new(), None)
+    };
     let response = invoke(
         "completeness.assess_bundle",
         &serde_json::json!({ "bundle_root": bundle, "strict": arguments.get_flag("strict"), "documents": documents, "unreadable": unreadable, "modules": modules }),
@@ -73,21 +82,42 @@ pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
         .and_then(serde_json::Value::as_str)
         == Some("FAIL")
         || (arguments.get_flag("strict")
-            && response
-                .payload
-                .get("verdict")
-                .and_then(serde_json::Value::as_str)
-                == Some("UNCHECKED"))
+            && (!gone.is_empty()
+                || response
+                    .payload
+                    .get("verdict")
+                    .and_then(serde_json::Value::as_str)
+                    == Some("UNCHECKED")))
     {
         Outcome::Partial
     } else {
         response.outcome
     };
+    let mut diagnostics = response.diagnostics;
+    diagnostics.extend(gone);
+    diagnostics.extend(not_checked);
     Ok(Response {
         payload: serde_json::json!({ "rendered": rendered, "warning": warning }),
-        diagnostics: response.diagnostics,
+        diagnostics,
         outcome,
     })
+}
+
+/// The installed modules whose files are gone, and why they could not be checked if
+/// so. A vocabulary that such a module declares is missing from the assessment.
+#[implements("FR-283-AC-8")]
+fn gone_modules(modules: &[serde_json::Value]) -> (Vec<Diagnostic>, Option<Diagnostic>) {
+    let loaded: Vec<String> = modules
+        .iter()
+        .filter_map(|module| {
+            let manifest = quoin_yaml::from_str(module.get("manifest")?.as_str()?).ok()?;
+            manifest.get("name")?.as_str().map(str::to_owned)
+        })
+        .collect();
+    match InstalledModules::read(invoke) {
+        Ok(installed) => (installed.gone(&loaded), None),
+        Err(detail) => (Vec::new(), Some(unchecked(&detail))),
+    }
 }
 
 /// Read bundle frontmatter through the sole parser shared with assurance.
