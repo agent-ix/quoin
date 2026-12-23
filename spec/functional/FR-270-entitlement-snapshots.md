@@ -37,9 +37,11 @@ the local members of the corresponding approved corpus. A comparison can
 also name an earlier effective time, its knowledge cutoff and approved
 members. The same tenant, query direction, seed and traversal limits apply
 to both points. An evaluation requires at least one expected directory.
-It is about one tenant and uses every supplied export: an export of another
-tenant, or of a source that the evaluation does not name, is refused. A named
-source with no eligible observation is unavailable.
+It is about one tenant. An export of another tenant, or of a source that the
+evaluation does not name, is refused. An export that is effective after the
+current effective time, or captured after the current knowledge cutoff, is not
+used at the current point, and the report names it. A named source with no
+eligible observation is unavailable.
 
 ## Behavior
 
@@ -56,11 +58,14 @@ source with no eligible observation is unavailable.
   export does not restore rows from an older complete export.
 - When a supplied export is of another tenant, or its authority and kind are
   not one of the expected sources, Quoin SHALL refuse the evaluation. The
-  refusal names the export, its authority and its kind. Without this refusal,
-  access that the export still allows would be reported as removed. An export
-  that is not selected at a point because of its times is no error. The report
-  shows the effective time, the knowledge cutoff and the selected exports of
-  each point.
+  refusal names the export, its authority and its kind, and says to add the
+  source or to use one request for each tenant. Without this refusal, access
+  that the export still allows would be reported as removed.
+- When the effective time or the capture time of a supplied export leaves it out
+  of the current point, Quoin SHALL name the export, its source and the reason in
+  the findings of that point. This is no error, because a history can hold later
+  exports, and it changes no decision. Such an export can be a correction that
+  still allows an access which the report shows as removed.
 - When evaluating a point, Quoin SHALL use FR-268 for approved declarations
   and independently for configured access reconstructed from the selected
   memberships and grants. Starts are inclusive. Revocation and expiry
@@ -103,10 +108,13 @@ source with no eligible observation is unavailable.
   that the previous point used. Quoin SHALL then report no loss of access as
   proven, and no omitted row of that source as removed. This happens only if the
   previous knowledge cutoff is the later one.
-- When an approved group is of the requested tenant at the previous point and of
-  another tenant at the current point, the approved record changed and not the
-  configured access. Quoin SHALL report no loss of access as proven while an
-  active grant still reaches the access through that group.
+- When an access ends between two points, Quoin SHALL report its loss as proven
+  only if no path of the current point can still give it. An applicable denial
+  closes every path. Otherwise a path is closed only if a revocation, an expiry
+  or a later start in the exports ends it, or if an approved group on it is of
+  another tenant at both points. If an approved group moves to another tenant
+  between the points, the approved record changed and not the configured access,
+  so an active grant through that group leaves the loss unproven.
 
 ## Outputs
 
@@ -122,7 +130,7 @@ carry-forward decision. Access review can use the same output.
 | `sources` | Expected authorities at each point, effective coverage (`complete`, `partial`, `stale`, `unavailable`), and selected original exports. An unavailable source has a null snapshot. |
 | `grant_origins`, `membership_origins` | Original source authority, export ID and row ID for the configured path edges. |
 | `account_restrictions` | Qualified principals for which a fresh directory reports a disabled account. `disabled` means covered and uncontradicted. `uncertain` means incomplete or conflicting directory evidence. These restrictions only adjust allowances. |
-| `findings` | Point-level discrepancies. `missing_removal` means approval withdrew while access remained allowed. `withdrawal_unproven` means the observed configuration cannot establish that the withdrawal took effect. |
+| `findings` | Point-level discrepancies. `missing_removal` means approval withdrew while access remained allowed. `withdrawal_unproven` means the observed configuration cannot establish that the withdrawal took effect. `export_not_used` names a supplied export that the current point does not use, with its source and a `reason`: `effective_after_as_of` or `captured_after_known_at`. |
 | `row_changes` | Selected export record changes. An omitted row is `removed` with a fresh complete later export and `removal_unproven` otherwise. A changed row carries its complete previous and current values. Row removal alone does not establish loss of effective access. |
 | `access_changes` | Decision transitions by qualified principal, Security asset and verb. Each carries `before`, `after`, and a `change`. `removed` is a proven loss of a previous allowance. `removal_unproven` means a previous allowance cannot be shown to have ended. `added` is a covered deny-to-allow transition with a stable binding. `decision_changed` carries other unequal decisions. Unchanged decisions are absent from this list. |
 | `binding_changes` | Previous and current qualified GovernedAsset/Security asset pairs for each changed link. Affected access changes carry a null `governed_asset` because there is no stable pair across both points. |
@@ -143,7 +151,8 @@ closure. Coverage and binding evidence apply to the requested tenant and scope.
 | FR-270-AC-7 | An export that still allows an access is supplied, and the request does not name its source. The request is refused without a report, and the refusal names the export, its authority and its kind. The same holds for an export of a named authority with another kind. With the source named, the same exports give `missing_removal` and no removed access. A source that is named twice is refused. | Test |
 | FR-270-AC-8 | An export of another tenant is refused, also when its authority and kind are one of the sources. The refusal names the export, its source and its tenant. | Test |
 | FR-270-AC-9 | An export that is effective or captured after a point is not selected there and is no error. If the previous point selects a later observation of a source than the current point, an ended allowance and an omitted row are `removal_unproven`, and an approved withdrawal is `withdrawal_unproven`. | Test |
-| FR-270-AC-10 | An approved group moves to another tenant between the points, and its grant is still active in the exports. The lost allowance is `removal_unproven`, and the approved withdrawal is `withdrawal_unproven`. If the group is of the other tenant at both points, a revoked direct grant is `removed`. | Test |
+| FR-270-AC-10 | An approved group moves to another tenant between the points, and its grant is still active in the exports. The lost allowance is `removal_unproven`, and the approved withdrawal is `withdrawal_unproven`. The same holds if the grant to the group is new at the current point, if the group had no approved record before, and if another group on the path has no usable tenant. If the group is of the other tenant at both points, a revoked direct grant is `removed`. | Test |
+| FR-270-AC-11 | A correction of the current export still allows an access and is captured after the knowledge cutoff. The finding `export_not_used` names the correction, its source and `captured_after_known_at`, and the access change stays `removed`. An export that is effective after the current point is named with `effective_after_as_of`. With a cutoff at the capture time of the correction, the report uses it, gives `missing_removal` and does not name it. | Test |
 
 ## Dependencies
 
