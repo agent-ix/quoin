@@ -353,7 +353,8 @@ fn default_roots() -> Vec<String> {
 }
 
 /// The module directories installed under `home`, in name order. A file there
-/// is not a module; a link that leads nowhere is a module that is missing.
+/// is not a module, nor is a hidden folder without one, such as the state folder
+/// of an install; a link that leads nowhere is a module that is missing.
 #[implements("FR-007-AC-4", "FR-019-AC-8")]
 fn installed_roots(home: &Path) -> Vec<String> {
     let Ok(entries) = std::fs::read_dir(home.join("filament/modules")) else {
@@ -363,6 +364,7 @@ fn installed_roots(home: &Path) -> Vec<String> {
         .flatten()
         .map(|entry| entry.path())
         .filter(|path| !path.is_file() && !quoin_modules::is_install_leftover(path))
+        .filter(|path| !is_hidden(path) || !located(path).is_empty())
         .collect::<Vec<_>>();
     paths.sort_unstable();
     paths
@@ -370,6 +372,11 @@ fn installed_roots(home: &Path) -> Vec<String> {
         .map(|path| path.display().to_string())
         .collect()
 }
+fn is_hidden(path: &Path) -> bool {
+    path.file_name()
+        .is_some_and(|name| name.to_string_lossy().starts_with('.'))
+}
+
 fn required(arguments: &ArgMatches, name: &str) -> Result<String, String> {
     arguments
         .get_one::<String>(name)
