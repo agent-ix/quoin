@@ -500,8 +500,8 @@ fn a_stand_in_in_no_test_of_the_run_is_recorded_with_its_place() {
     );
     assert_eq!(
         found.tests.not_inspected[0].to_string(),
-        "TestPress.test_stops: test_press.py:3 uses a stand-in outside every test that the run \
-         has a result of, so this test may confirm the stand-in and not the real thing"
+        "TestPress.test_stops: test_press.py:3 uses a stand-in that is in no test known to have \
+         run, so this test may confirm the stand-in and not the real thing"
     );
 }
 
