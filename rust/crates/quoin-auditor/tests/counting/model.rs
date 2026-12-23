@@ -23,6 +23,9 @@ pub(crate) enum Open {
     /// OQ-1: results that name several files of the test say different things
     /// about its tag.
     NameTwiceInOneRun,
+    /// Whether garbage collection deleted the run that is recorded again. Only the
+    /// names of the runs that it must keep are given (FR-030-AC-53 to AC-56).
+    CollectedRun,
     /// OQ-4: whether another suite's test of that name is the same test.
     WhichNamesake,
 }
@@ -48,8 +51,8 @@ pub(crate) enum Ruling {
     /// "An absolute path counts as the file when it lies under the repository
     /// root, or when it ends, at a folder boundary, with the full repository
     /// path of exactly one candidate file." Any other path that is no candidate
-    /// is ambiguous. `./` is dropped and a backslash separates folders, but `..`
-    /// is not followed.
+    /// is ambiguous. A backslash separates folders, and `.` and `..` are resolved
+    /// (FR-030-AC-65).
     PathOfNoCandidate,
 }
 
@@ -208,9 +211,10 @@ pub(crate) fn judge(facts: Facts) -> Judgement {
     };
     let reason = match (facts.origin, facts.now) {
         (Some(Origin::Lost | Origin::LostTagged), _) => Some(Reason::AbsentWhenRecorded),
-        (Some(Origin::Absent), _) | (_, Now::Tagged) => None,
+        (Some(Origin::Absent), _) | (_, Now::Tagged) | (Some(Origin::Untagged), Now::Untagged) => {
+            None
+        }
         (Some(Origin::Tagged), Now::Untagged) => Some(Reason::TagRemoved),
-        (Some(Origin::Untagged), Now::Untagged) => None,
         (Some(Origin::Tagged | Origin::Untagged), Now::Gone) => gone_or(Reason::TestRemoved),
         (Some(Origin::AbsentCriterionTagged), _) if facts.elsewhere => None,
         (Some(Origin::AbsentCriterionTagged), _) => gone_or(Reason::CriterionUntagged),
@@ -324,6 +328,10 @@ pub(crate) struct Model {
     pub(crate) criteria: Vec<Criterion>,
     pub(crate) source: Vec<File>,
     pub(crate) runs: Vec<Run>,
+    /// The suite and instant of the runs that garbage collection may have deleted.
+    /// They stay in `runs`, because the audit "prints the same before and after
+    /// `gc`" (FR-030-AC-56).
+    collected: BTreeSet<(String, u32)>,
     /// By criterion and suite.
     pub(crate) bindings: BTreeMap<(String, String), Tests>,
     /// The rulings that an answer has rested on so far.
@@ -367,6 +375,7 @@ impl Model {
             criteria,
             source: Vec::new(),
             runs: Vec::new(),
+            collected: BTreeSet::new(),
             bindings: BTreeMap::new(),
             rulings: RefCell::default(),
         }
@@ -390,13 +399,17 @@ impl Model {
                     *stored = Stored::default();
                 }
             }
-            Step::DropRuns(suite) => self.runs.retain(|run| run.suite != *suite),
+            Step::DropRuns(suite) => {
+                self.runs.retain(|run| run.suite != *suite);
+                self.collected.retain(|(other, _)| other != suite);
+            }
             Step::Gc => {
-                let all = self.runs.clone();
-                self.runs.retain(|run| {
-                    !all.iter()
-                        .any(|other| other.suite == run.suite && other.at > run.at)
+                let older = self.runs.iter().filter(|run| {
+                    self.newest(&run.suite)
+                        .is_some_and(|newest| newest.at > run.at)
                 });
+                let older: Vec<_> = older.map(|run| (run.suite.clone(), run.at)).collect();
+                self.collected.extend(older);
             }
         }
         Ok(None)
@@ -554,10 +567,15 @@ impl Model {
         let unread = self.source.iter().filter(|file| !file.read());
         candidates.extend(unread.map(|file| file.path.clone()));
         let path = path.replace('\\', "/");
-        let mut parts: Vec<_> = path.split('/').collect();
-        parts.retain(|part| *part != ".");
-        if parts.contains(&"..") {
-            return None;
+        let mut parts: Vec<&str> = Vec::new();
+        for part in path.split('/') {
+            match (part, parts.last()) {
+                (".", _) => {}
+                ("..", Some(last)) if !matches!(*last, "" | "..") => {
+                    parts.pop();
+                }
+                _ => parts.push(part),
+            }
         }
         let path = parts.join("/");
         let under_root = path.strip_prefix(ROOT).and_then(|it| it.strip_prefix('/'));
@@ -739,6 +757,9 @@ impl Model {
     // ---- recording ----------------------------------------------------------
 
     fn record(&mut self, run: &Run) -> Result<Recorded, Open> {
+        if self.collected.contains(&(run.suite.clone(), run.at)) {
+            return Err(Open::CollectedRun);
+        }
         let occupied = self
             .runs
             .iter()
@@ -1082,6 +1103,16 @@ impl Model {
             }
             passed |= results.has_passed();
         }
+        // "While a test that names a criterion has failed last, the criterion is
+        // not healthy: the finding is `stale-evidence` with the cause `failed-run`,
+        // also when another test of the criterion passes" (FR-032-AC-24).
+        if self
+            .failures()
+            .iter()
+            .any(|failure| failure.criterion == *id)
+        {
+            return Verdict::Stale(Cause::FailedRun);
+        }
         // "Evidence is vacuous only when every symbol in every suite was
         // skipped or absent."
         if passed {
@@ -1091,25 +1122,44 @@ impl Model {
         }
     }
 
-    /// `recordedFailures`: "a failure stands until a later run of the same
-    /// suite passes the same symbol", at the same path when both have one.
+    /// The file that a result of a stored run names.
+    fn file_of(&self, entry: &Entry) -> Option<String> {
+        let path = entry.path.as_ref()?;
+        let resolved = self.resolve(path, &entry.test, &BTreeSet::new());
+        Some(resolved.unwrap_or_else(|| path.clone()))
+    }
+
+    /// Whether a later pass of the suite ends a failure of this file (FR-032-AC-25).
+    ///
+    /// "When both entries carry a path, only a pass at the same path counts. While
+    /// the history names several files for the name, a pass or a failure without a
+    /// path matches no other entry." Passes and failures name files, skips do not.
+    fn is_ended(&self, suite: &str, at: u32, test: &str, file: Option<&String>) -> bool {
+        let runs = self.runs.iter().filter(|run| run.suite == suite);
+        let results: Vec<_> = runs
+            .flat_map(|run| run.entries.iter().map(move |entry| (run.at, entry)))
+            .filter(|(_, entry)| entry.test == test && entry.outcome != Outcome::Skip)
+            .map(|(at, entry)| (at, entry.outcome, self.file_of(entry)))
+            .collect();
+        let files: BTreeSet<_> = results.iter().filter_map(|it| it.2.as_ref()).collect();
+        results.iter().any(|(later, outcome, passed)| {
+            *later > at
+                && *outcome == Outcome::Pass
+                && match (passed.as_ref(), file) {
+                    (Some(passed), Some(failed)) => passed == failed,
+                    _ => files.len() <= 1,
+                }
+        })
+    }
+
+    /// `recordedFailures`: "a failure stands until a later run of the same suite
+    /// passes the same symbol".
     fn failures(&self) -> BTreeSet<Failure> {
         let mut latest: BTreeMap<Triple, (u32, Outcome)> = BTreeMap::new();
         for run in &self.runs {
             for entry in run.entries.iter().filter(|entry| entry.outcome.failed()) {
-                let superseded = self
-                    .runs
-                    .iter()
-                    .filter(|later| later.suite == run.suite && later.at > run.at)
-                    .flat_map(|later| &later.entries)
-                    .any(|pass| {
-                        pass.outcome == Outcome::Pass
-                            && pass.test == entry.test
-                            && (pass.path.is_none()
-                                || entry.path.is_none()
-                                || pass.path == entry.path)
-                    });
-                if superseded {
+                let file = self.file_of(entry);
+                if self.is_ended(&run.suite, run.at, &entry.test, file.as_ref()) {
                     continue;
                 }
                 for criterion in self.join(entry).0 {

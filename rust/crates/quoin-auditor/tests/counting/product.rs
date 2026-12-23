@@ -7,23 +7,26 @@
 //! No expected answer is worked out here.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
 use quoin_auditor::{AuditInput, audit};
 use quoin_evidence::join::ObligationJoin;
 use quoin_evidence::origin::{SourceState, count};
 use quoin_evidence::record::{RecordRequest, record_run_with_coverage_matrix};
 use quoin_evidence::store::{audit_runs, gc, read_bindings, write_bindings};
-use quoin_evidence::types::{Binding, SymbolOrigin};
+use quoin_evidence::types::{Binding, RunRecord, SymbolOrigin};
 use quoin_evidence::{EvidenceSource, MemoryEvidence, RunEntry, SuiteId, SymbolId};
-use quoin_finding_types::{AuditReport, FindingKind, StaleCause, UnbackedReason, UnevaluatedCheck};
+use quoin_finding_types::{
+    AuditReport, FindingKind, StaleCause, UnbackedReason, UnbackedTest, UnevaluatedCheck,
+};
 use quoin_quire_types::{
     CoverageMatrixBinder, CoverageMatrixCriterion, CoverageMatrixRequirement, Obligation,
     UnreadableSource,
 };
 
 use crate::model::{
-    Bytes, Cause, Criterion, Failure, File, Origin, Outcome, Reason, Recorded, Report, Run, Step,
-    Stored, Unbacked, Verdict,
+    Bytes, Cause, Criterion, Failure, File, Origin, Outcome, ROOT, Reason, Recorded, Report, Run,
+    Step, Stored, Unbacked, Verdict,
 };
 
 pub(crate) struct Product {
@@ -109,6 +112,9 @@ impl Product {
             Step::Gc => {
                 let mut unread = Vec::new();
                 gc(&mut self.store, false, &mut unread).expect("the store is collected");
+                let collected = self.store.clone();
+                gc(&mut self.store, false, &mut unread).expect("the store is collected");
+                assert_eq!(self.store, collected, "a second gc deletes nothing");
                 assert!(unread.is_empty(), "{unread:?}");
             }
         }
@@ -217,17 +223,25 @@ impl Product {
                 UnreadableSource {
                     path: file.path.clone(),
                     criteria: (file.bytes == Bytes::Unread).then_some(criteria),
-                    names: (file.bytes == Bytes::Unread)
-                        .then(|| {
+                    names: match file.bytes {
+                        Bytes::Unread => {
                             let names = file.tests.keys();
                             let names = names.filter(|name| found.contains(name.as_str()));
                             names.cloned().collect()
-                        })
-                        .unwrap_or_default(),
+                        }
+                        Bytes::Read | Bytes::Opaque => Default::default(),
+                    },
                 }
             })
             .collect();
-        SourceState::scanned(&self.matrix(), &tests, &unread)
+        let mut state = SourceState::scanned(&self.matrix(), &tests, &unread);
+        state.set_root(Path::new(ROOT));
+        for criterion in &self.criteria {
+            for case in &criterion.test_cases {
+                state.add_case(&criterion.id, case);
+            }
+        }
+        state
     }
 
     fn bindings(&self) -> Vec<Binding> {
@@ -265,12 +279,16 @@ impl Product {
         let suites = bindings.iter().map(|it| it.suite.as_str().to_owned());
         let suites: BTreeSet<String> = suites.collect();
         let source = self.state();
-        let counted = count(bindings, &runs.newest, &source);
+        let open = open_tests(&bindings, &runs.newest, &source);
+        let mut counted = count(bindings, &runs.newest, &source);
+        counted.unbacked.extend(open);
+        counted.unbacked.sort();
 
         let (obligations, matrix) = (self.obligations(), self.matrix());
         let mut history = runs.failure_history;
         let join = ObligationJoin::new(&obligations, &matrix, &source);
         for entry in history.iter_mut().flat_map(|run| &mut run.entries) {
+            entry.path = source.path_of(entry);
             if entry.outcome != quoin_evidence::Outcome::Pass {
                 let named = join.obligations_of(entry);
                 entry.trace_ids = Some(named.into_iter().map(str::to_owned).collect());
@@ -329,6 +347,41 @@ impl Product {
             verdicts: verdicts.collect::<Result<_, String>>()?,
         })
     }
+}
+
+/// The passes that no binding holds because they can be of several tests, as
+/// `quoin evidence audit` lists them (FR-030-AC-57).
+fn open_tests(
+    bindings: &[Binding],
+    runs: &[RunRecord],
+    source: &SourceState,
+) -> BTreeSet<UnbackedTest> {
+    let mut open = BTreeSet::new();
+    for run in runs {
+        let passes = run.entries.iter();
+        for entry in passes.filter(|entry| entry.outcome == quoin_evidence::Outcome::Pass) {
+            for criterion in source.open_criteria(entry) {
+                let is_bound = bindings.iter().any(|binding| {
+                    binding.obligation.as_str() == criterion
+                        && binding.suite == run.suite
+                        && binding.symbols.contains(&entry.symbol)
+                });
+                if !is_bound {
+                    open.insert(UnbackedTest {
+                        obligation: criterion.to_owned(),
+                        suite: run.suite.as_str().to_owned(),
+                        symbol: entry.symbol.as_str().to_owned(),
+                        reason: UnbackedReason::SeveralTests,
+                        failed: false,
+                        skipped: false,
+                        unread: String::new(),
+                        candidates: source.candidates(entry.symbol.as_str()),
+                    });
+                }
+            }
+        }
+    }
+    open
 }
 
 /// The one thing that the audit says about a criterion.

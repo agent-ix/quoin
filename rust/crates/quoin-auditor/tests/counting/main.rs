@@ -11,6 +11,10 @@
     clippy::panic,
     reason = "a test stops at the first thing that is not as it says"
 )]
+#![allow(
+    clippy::too_many_lines,
+    reason = "a table of cases is read as one list"
+)]
 
 mod cases;
 mod histories;

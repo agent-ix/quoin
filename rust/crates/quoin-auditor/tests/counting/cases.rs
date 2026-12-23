@@ -1337,7 +1337,11 @@ fn suites_and_names() -> Vec<Case> {
                 run(S1, 1, vec![fail(T).at(A)]),
                 run(S1, 2, vec![pass(T).at(B)]),
             ],
-            vec![want(C1, Healthy).counts(S1, T).failure(S1, T, Fail, 1)],
+            vec![
+                want(C1, Stale(Cause::FailedRun))
+                    .counts(S1, T)
+                    .failure(S1, T, Fail, 1),
+            ],
         ),
         case(
             "withdrawn and not evaluated together",
@@ -1356,7 +1360,7 @@ fn suites_and_names() -> Vec<Case> {
     ]
 }
 
-/// PLAT-2543: what the text says today about a failure that no test is bound to.
+/// A failure that no test is bound to.
 fn unbound_failures() -> Vec<Case> {
     let recorded = || {
         vec![
@@ -1366,25 +1370,29 @@ fn unbound_failures() -> Vec<Case> {
     };
     vec![
         case(
-            "PLAT-2543: a failure bound to no test beside a healthy criterion",
-            "FR-032-AC-24, on purpose",
+            "a failure bound to no test beside a passing test",
+            "FR-032-AC-24",
             recorded(),
             vec![
-                want(C1, Healthy)
+                want(C1, Stale(Cause::FailedRun))
                     .counts(S1, T)
                     .failure(S1, "elsewhere", Fail, 1),
             ],
         ),
         case(
-            "PLAT-2543: garbage collection ends the memory of that failure",
-            "FR-030-AC-8, FR-032 'what the store cannot tell'",
+            "garbage collection keeps that failure",
+            "FR-030-AC-53",
             {
                 let mut steps = recorded();
                 steps.push(run(S1, 2, vec![pass(T).at(A)]));
                 steps.push(Step::Gc);
                 steps
             },
-            vec![want(C1, Healthy).counts(S1, T)],
+            vec![
+                want(C1, Stale(Cause::FailedRun))
+                    .counts(S1, T)
+                    .failure(S1, "elsewhere", Fail, 1),
+            ],
         ),
     ]
 }
@@ -1842,21 +1850,21 @@ fn spelled_paths() -> Vec<Case> {
         ),
         case(
             "a path to the inner file with '..'",
-            "'..' is not followed, so the path is ambiguous",
+            "FR-030-AC-65: '..' is resolved, a result of another file",
             recorded("src/../a/t.rs"),
-            several(),
+            inner(),
         ),
         case(
             "a path to the outer file with '..'",
-            "'..' is not followed, so the path is ambiguous",
+            "FR-030-AC-65: '..' is resolved",
             recorded("a/../src/a/t.rs"),
-            several(),
+            healthy(),
         ),
         case(
             "a path with '..' that ends with the inner file",
-            "'..' is not followed, so the path is ambiguous",
+            "FR-030-AC-65, FR-030-AC-59: it ends with the inner file only",
             recorded("/ci/src/../a/t.rs"),
-            several(),
+            inner(),
         ),
     ]
 }

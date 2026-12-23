@@ -51,7 +51,7 @@ pub(crate) struct Result {
 }
 
 #[derive(Clone, Debug)]
-enum When {
+pub(crate) enum When {
     /// After every run so far.
     Next,
     /// At this instant, which may be before other runs or taken.
