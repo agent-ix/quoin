@@ -33,7 +33,8 @@ reads clause sets through it gives the same refusal.
 - When a function reads the complete installed module set, a repeated key in any module of that set SHALL refuse the call.
 - When two different modules declare one key, `quoin-quire` SHALL load both. The caller owns that refusal, because only the caller knows whether the key is used.
 - `quoin module install` SHALL refuse the module and leave the registry and the modules directory unchanged ([FR-137](./FR-137-detect-and-place-licensed-packs.md)).
-- `quoin module list` SHALL show `"pack": null` and the refusal on the row of an installed module with a repeated key, and SHALL list every other module.
+- `quoin module list` SHALL show `"pack": null` and the refusal on the row of an installed module with a repeated key.
+- `quoin module list` SHALL list every other module as before.
 
 ## Acceptance Criteria
 
