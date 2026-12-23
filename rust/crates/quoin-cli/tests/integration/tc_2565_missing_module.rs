@@ -732,7 +732,9 @@ fn each_kind_of_criterion_counts_and_an_example_does_not() {
         ]
     );
     let sentence = report["requirementsNotSeen"][0].as_str().unwrap();
-    assert!(sentence.contains("no loaded module recognizes (5): "));
+    assert!(sentence.contains("no loaded module recognizes (4): "));
+    let note = "not audited (1): US-001-AC-1 in spec/US-001.md";
+    assert!(stdout(&site.quoin(&["evidence", "audit"])).contains(note));
 }
 
 /// A module leaves out a folder for its whole model, or for one section and type.
@@ -769,4 +771,154 @@ fn an_exclusion_hides_only_the_rows_that_it_is_about() {
         errors.contains("(1): FR-002-AC-1 in spec/drafts/FR-002.md"),
         "{errors}"
     );
+}
+
+/// A module reads each of these sections, and gives no obligation for the row. The
+/// legend beside the table of `FR-002` states nothing.
+#[trace("FR-283-AC-15")]
+#[test]
+fn a_table_that_the_module_cannot_read_is_named() {
+    let unread = REQUIREMENT.replace("| Criteria |", "| Criterion |");
+    let without_an_id = REQUIREMENT
+        .replace("FR-001-AC-1", " ")
+        .replace("FR-001", "FR-002");
+    let dimensions = "---\nid: FR-003\ntype: FR\ntitle: Fixture\n---\n\n## Configuration Dimensions\n\n| Dimension | Options |\n|-----------|---------|\n| target | linux, wasm |\n| features | default, full |\n";
+    let measured = MEASURED.replace("| Metric |", "| Measure |");
+    for (case, site) in [
+        ("fixture modules", Site::complete()),
+        ("pinned modules", Site::pinned()),
+    ] {
+        let site = site
+            .with("spec/FR-001.md", &unread)
+            .with(
+                "spec/FR-002.md",
+                &format!(
+                    "{without_an_id}\n| Term | Meaning |\n|------|---------|\n| It | The pump. |\n"
+                ),
+            )
+            .with("spec/FR-003.md", dimensions)
+            .with("spec/NFR-001.md", &measured);
+        let output = site.strict_audit();
+        let errors = stderr(&output);
+        assert_eq!(output.status.code(), Some(0), "{case}: {errors}");
+        let note = "not audited (4): FR-001-AC-1 in spec/FR-001.md";
+        assert!(errors.contains(note), "{case}: {errors}");
+        assert!(
+            stdout(&output).contains(note),
+            "{case}: {}",
+            stdout(&output)
+        );
+        assert_eq!(
+            site.json_audit()["criteriaNotAudited"],
+            json!([
+                { "id": "FR-001-AC-1", "document": "spec/FR-001.md" },
+                { "id": "Acceptance Criteria row 1", "document": "spec/FR-002.md" },
+                { "id": "Configuration Dimensions table", "document": "spec/FR-003.md" },
+                { "id": "Measurement and Evaluation row 1", "document": "spec/NFR-001.md" },
+            ]),
+            "{case}"
+        );
+    }
+}
+
+/// Each repository has only such rows, so nothing else can fail the audit.
+#[trace("FR-283-AC-16")]
+#[test]
+fn a_criterion_counts_whatever_its_spelling_and_its_column() {
+    let interface = REQUIREMENT
+        .replace("id: FR-001", "id: interface_001")
+        .replace("type: FR", "type: interface")
+        .replace("FR-001-AC-1", "interface-001-AC-1");
+    let second = REQUIREMENT
+        .replace("| ID | Criteria |", "| Nr | ID | Criteria |")
+        .replace("|----|----------|", "|----|----|----------|")
+        .replace("| FR-001-AC-1 |", "| 1 | FR-001-AC-1 |");
+    for (path, text, criterion) in [
+        ("spec/interface-001.md", interface, "interface-001-AC-1"),
+        ("spec/FR-001.md", second, "FR-001-AC-1"),
+    ] {
+        let site = Site::new(&[TYPES]).with(path, &text);
+        let output = site.strict_audit();
+        let errors = stderr(&output);
+        assert_eq!(output.status.code(), Some(1), "{errors}");
+        assert!(
+            errors.contains(&format!("(1): {criterion} in {path}")),
+            "{errors}"
+        );
+        assert!(errors.contains(CRITERIA), "{errors}");
+    }
+}
+
+/// A list and a range, in a section that states no criterion of its own.
+#[trace("FR-283-AC-17")]
+#[test]
+fn a_cell_with_several_ids_names_each_of_them() {
+    let text = format!(
+        "{REQUIREMENT}| FR-001-AC-2 | It stops. |\n\n## Tests\n\n| Criteria | Test |\n|----------|------|\n| FR-001-AC-1, FR-001-AC-2 | TC-1 |\n| FR-001-AC-1..FR-001-AC-2 | TC-2 |\n"
+    );
+    for site in [Site::complete(), Site::new(&[OWN])] {
+        let report = site.with("spec/FR-001.md", &text).json_audit();
+        assert!(report.get("criteriaNotAudited").is_none(), "{report}");
+        assert!(report.get("requirementsNotSeen").is_none(), "{report}");
+    }
+    let report = Site::new(&[TYPES])
+        .with("spec/FR-001.md", &text)
+        .json_audit();
+    assert_eq!(
+        report["criteriaNotAudited"],
+        json!([
+            { "id": "FR-001-AC-1", "document": "spec/FR-001.md" },
+            { "id": "FR-001-AC-2", "document": "spec/FR-001.md" },
+        ])
+    );
+}
+
+/// No default module reads the rows of `US`, so there is nothing that a person could
+/// name or install.
+#[trace("FR-283-AC-18")]
+#[test]
+fn rows_of_an_own_type_fail_no_audit_with_a_module_selection() {
+    let site = Site::new(&[OWN])
+        .with("spec/FR-001.md", REQUIREMENT)
+        .discharging("FR-001-AC-1")
+        .with("spec/US-001.md", &stating("US"));
+    let own = site.folder(OWN);
+    let named = site.quoin(&[
+        "evidence",
+        "audit",
+        "--strict",
+        "--module",
+        own.to_str().unwrap(),
+    ]);
+    // The repository is the module now.
+    copy_folder(&own, site.repo.path());
+    let itself = site.strict_audit();
+    for output in [named, itself] {
+        let errors = stderr(&output);
+        assert_eq!(output.status.code(), Some(0), "{errors}");
+        let note = "read by no loaded module, not audited (1): US-001-AC-1 in spec/US-001.md";
+        assert!(errors.contains(note), "{errors}");
+        assert!(stdout(&output).contains(note), "{}", stdout(&output));
+    }
+
+    let site = Site::new(&[TYPES]).with("spec/US-001.md", &stating("US"));
+    assert_passes_with_a_note(&site);
+
+    // The missing module does read the rows of `FR`.
+    let site = site.with("spec/FR-001.md", REQUIREMENT);
+    let types = site.folder(TYPES);
+    let output = site.quoin(&[
+        "evidence",
+        "audit",
+        "--strict",
+        "--module",
+        types.to_str().unwrap(),
+    ]);
+    let errors = stderr(&output);
+    assert_eq!(output.status.code(), Some(1), "{errors}");
+    assert!(
+        errors.contains("(1): FR-001-AC-1 in spec/FR-001.md"),
+        "{errors}"
+    );
+    assert!(errors.contains(CRITERIA), "{errors}");
 }
