@@ -559,7 +559,8 @@ impl Record {
         }
     }
 
-    /// Whether it comes before `later`, which says its numbers.
+    /// Whether it comes before `later`, which says its numbers, or can have received
+    /// events from before it.
     fn is_before(&self, later: &Self) -> bool {
         let has_lower_number = || {
             let both = self.numbers().zip(later.numbers());

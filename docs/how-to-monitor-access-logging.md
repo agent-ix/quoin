@@ -145,6 +145,10 @@ healthy, and the finding names the events 10 to 499. It becomes healthy again
 So begin the next session where the last one ended, or a little earlier. Sessions
 may overlap.
 
+Name the period with `--from` and `--to` for a file too. When a session received lines
+and no window close, only that period says which time they can be about. Without it, Quoin
+reports for the first session of the suite that nothing says what came before it.
+
 **What can you claim for a period?** A criterion that is healthy now can have lost
 events last month. After the sessions, the audit lists for each suite what was lost,
 when the source paused, and when the rule changed. `quoin matrix` names the losses

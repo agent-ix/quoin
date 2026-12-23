@@ -203,8 +203,9 @@ impl Standing {
         }
     }
 
-    /// Whether it comes before `later`, whose windows have this span.
-    fn is_before(&self, later: &Self, span: &Span) -> bool {
+    /// Whether it comes before `other`, whose windows have this span, or can have
+    /// received events from before it.
+    fn is_before(&self, other: &Self, span: &Span) -> bool {
         let Some(period) = &self.period else {
             // Nobody can tell when it was.
             return true;
@@ -214,8 +215,13 @@ impl Standing {
         }
         match self.received {
             Received::Nothing => false,
-            // The period can be the instant at which it ended, after all that it received.
-            Received::Lines => period.start < span.opened || self.recorded < later.recorded,
+            // Only a period that was asked for says when it can have received them.
+            // Without one, the period is the instant at which it ended.
+            Received::Lines => {
+                self.recorded < other.recorded
+                    || period.start >= period.end
+                    || period.start < span.closed
+            }
             Received::Windows => period.start < span.opened,
         }
     }
