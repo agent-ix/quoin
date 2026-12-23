@@ -2405,7 +2405,10 @@ fn an_answer_holds_only_for_the_time_that_the_observation_covers() {
                  2026-12-21T10:30:00Z, asked for {time}"
             )]
         );
-        assert!(references(&report, GapCode::StaleSource, PLANT).is_empty());
+        assert_eq!(
+            references(&report, GapCode::StaleSource, PLANT),
+            Vec::<&str>::new()
+        );
         let coverage: Vec<_> = report
             .members
             .iter()
@@ -2424,7 +2427,10 @@ fn an_answer_without_an_observation_says_that_the_age_was_not_checked() {
         references(&report, GapCode::MissingField, ID),
         ["directory-21: no observation is stated, so its age was not checked"]
     );
-    assert!(references(&report, GapCode::MissingField, PLANT).is_empty());
+    assert_eq!(
+        references(&report, GapCode::MissingField, PLANT),
+        Vec::<&str>::new()
+    );
     assert!(!report.observations.contains_key(ID));
 
     let mut sources = fixture(Coverage::Complete, &Facts::default());
