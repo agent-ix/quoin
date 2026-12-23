@@ -326,8 +326,9 @@ different speeds, and only the producer knows which one it is.
 - When an available member has no `observation`, every decision and the absence
   decision SHALL be unknown, and a `missing_field` gap names the repository and
   says that the age of the revision was not checked.
-- An explicit deny is unknown in both cases. It can have been lifted since. The
-  candidate paths stay in the report with their dispositions.
+- An explicit deny is unknown in both cases, and when the request itself states the
+  coverage `stale`. It can have been lifted since. The candidate paths stay in the
+  report with their dispositions.
 - Quoin SHALL refuse an observation that does not end after it starts, or that
   lacks one of the two times.
 
