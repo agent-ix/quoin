@@ -265,6 +265,11 @@ impl StoredSession {
         let track = result.and_then(|result| result.track.as_ref());
         let track = track.filter(|_| accepted);
         let followed = track.map(|track| &track.followed);
+        // A damaged document that states lines received them all the same: it never
+        // looks better than a sound one.
+        let lines = result
+            .and_then(|result| result.track.as_ref())
+            .map_or(0, |track| track.followed.lines.count);
         let reasons = result.map_or(&[][..], |result| result.reasons.as_slice());
         let has_one = |named: &[Reason]| named.iter().any(|reason| reasons.contains(reason));
         // Neither of these says that something was not judged.
@@ -281,9 +286,7 @@ impl StoredSession {
             closed,
             received: if result.is_some_and(|result| result.windows > 0) {
                 Received::Windows
-            } else if followed.is_some_and(|followed| followed.lines.count > 0)
-                || has_one(&[Reason::StreamCut, Reason::EventRefused])
-            {
+            } else if lines > 0 || has_one(&[Reason::StreamCut, Reason::EventRefused]) {
                 Received::Lines
             } else {
                 Received::Nothing

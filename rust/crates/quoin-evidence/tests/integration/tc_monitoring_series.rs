@@ -65,7 +65,8 @@ use Kind::{Empty, Held, Incomplete, NothingObserved, Violation};
 /// A session under rule 1 that received the numbers `first` to `last` between two
 /// times. It is recorded when it ends.
 fn session(kind: Kind, (first, last): (u64, u64), (opened, closed): (u64, u64)) -> Standing {
-    let passed = matches!(kind, Held | Empty);
+    // A `nothing_observed` result covers its period too (FR-061).
+    let passed = matches!(kind, Held | Empty | NothingObserved);
     Standing {
         recorded: Some(at(closed)),
         period: Some(period(opened, closed)),

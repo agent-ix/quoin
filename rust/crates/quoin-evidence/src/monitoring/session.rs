@@ -350,6 +350,8 @@ impl<'c> Session<'c> {
         judge: &mut dyn FnMut(&Window<'_>) -> Judgement,
     ) -> Step {
         let mut step = Step::default();
+        // A line after the end is not the close that ended the session.
+        self.is_at_close = false;
         if self.stage == Stage::Ended {
             return step;
         }
@@ -360,7 +362,6 @@ impl<'c> Session<'c> {
             return step;
         }
         self.lines += 1;
-        self.is_at_close = false;
         let read = match line {
             Line::Bytes(bytes) if bytes.len() <= self.plan.limits.line_bytes => {
                 event::read(self.contracts, &self.plan.record, &self.plan.source, bytes)

@@ -1118,6 +1118,12 @@ fn of_series(series: &[SeriesReport]) -> String {
     "FR-280-AC-66",
     "FR-283-AC-10"
 )]
+/// The text of a member, empty when it has none.
+fn member<'a>(value: &'a serde_json::Value, name: &str) -> &'a str {
+    let found = value.get(name).and_then(serde_json::Value::as_str);
+    found.unwrap_or("")
+}
+
 fn render_text(
     report: &serde_json::Value,
     reported: &serde_json::Value,
@@ -1150,35 +1156,17 @@ fn render_text(
         for finding in findings {
             lines.push(format!(
                 "[{}] {}: {}",
-                finding
-                    .get("severity")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or(""),
-                finding
-                    .get("kind")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or(""),
-                finding
-                    .get("summary")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or("")
+                member(finding, "severity"),
+                member(finding, "kind"),
+                member(finding, "summary")
             ));
         }
         for check in unevaluated {
             lines.push(format!(
                 "[not-evaluated] {}: {}: {}",
-                check
-                    .get("check")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or(""),
-                check
-                    .get("obligation")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or(""),
-                check
-                    .get("reason")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or("")
+                member(check, "check"),
+                member(check, "obligation"),
+                member(check, "reason")
             ));
         }
         if !lines.is_empty() {

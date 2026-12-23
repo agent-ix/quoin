@@ -250,7 +250,7 @@ fn watched_of(plan: &Plan, stream: &str, line: usize, pointer: &str, value: &Val
         .map(|line| serde_json::from_str(line).unwrap())
         .collect();
     *lines[line].pointer_mut(pointer).expect("the member") = value.clone();
-    let text: String = lines.iter().map(|line| format!("{line}\n")).collect();
+    let text: String = lines.iter().map(|line| line.to_string() + "\n").collect();
     let ran = run(plan.clone(), &text, &mut holds);
     assert_eq!(ran.findings.outcome, SessionOutcome::Pass, "{value}");
     let watched = ran.findings.followed.watched;

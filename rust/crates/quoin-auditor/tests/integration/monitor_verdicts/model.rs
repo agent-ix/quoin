@@ -654,10 +654,10 @@ fn hole(at: usize, suite: &[Record]) -> Hole {
     let before = || others(at, suite).filter(|other| other.is_before(session));
     let numbered = before().filter_map(|other| Some((other.period, other.numbers()?.1)));
     let known: Vec<_> = numbered.filter(|((from, _), _)| *from <= opened).collect();
-    let closes = known.iter().map(|((_, closed), last)| (*closed, *last));
-    let last_before = closes.clone().filter(|(closed, _)| *closed <= opened).max();
+    let ends = known.iter().map(|((_, closed), last)| (*closed, *last));
+    let last_before = ends.clone().filter(|(closed, _)| *closed <= opened).max();
     // "When each of them was still running"
-    let Some((closed, last)) = last_before.or_else(|| closes.min()) else {
+    let Some((closed, last)) = last_before.or_else(|| ends.min()) else {
         let mut sessions: Vec<i64> = before().map(|other| other.recorded).collect();
         sessions.sort_unstable();
         return Hole {

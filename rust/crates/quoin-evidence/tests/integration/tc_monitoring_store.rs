@@ -800,9 +800,9 @@ fn tc_2566_060_a_violation_whose_id_was_changed_still_holds_its_criterion_back()
         };
         let changes: [&dyn Fn(&mut MemoryEvidence); 2] = [&of_run, &of_document];
         for change_one in changes {
-            let mut changed = sound.clone();
-            change_one(&mut changed);
-            let report = judge(&changed, &[]).unwrap();
+            let mut store = sound.clone();
+            change_one(&mut store);
+            let report = judge(&store, &[]).unwrap();
             for criterion in [CRITERION, OTHER] {
                 let found = faults_of(&report, criterion);
                 let expected = [fault(WARD, 3, Fault::OpenViolation)];
@@ -820,7 +820,7 @@ fn tc_2566_060_a_violation_whose_id_was_changed_still_holds_its_criterion_back()
                 let mut admitted = attestation(&files);
                 let target = &mut admitted.signed.record.targets[0].target;
                 criterion.clone_into(&mut target.id);
-                let report = judge(&changed, &closings(&changed, &admitted, &[])).unwrap();
+                let report = judge(&store, &closings(&store, &admitted, &[])).unwrap();
                 for held_back in [CRITERION, OTHER] {
                     let expected = [fault(WARD, 3, Fault::OpenViolation)];
                     assert_eq!(faults_of(&report, held_back), expected, "{criterion}");
