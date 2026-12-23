@@ -93,7 +93,9 @@ compute:
   path the document had in its own commit so a rename hides nothing, and the
   work-tree document against the last commit
   (`definition_changed_without_version_bump`, engineering-assurance's
-  `definition_change_without_version_bump`).
+  `definition_change_without_version_bump`). A committed revision that names the
+  plan and cannot be read as a plan is not skipped: it is named, and the question
+  stays open (`definition_history_unreadable`, FR-108-AC-26).
 
 A deleted or edited collection is attributed to a plan when that plan's id
 appears among its observations' `planId`s in the content intake first added
@@ -148,6 +150,7 @@ exits 1 with the complete document and a `CORE_INCONCLUSIVE` diagnostic.
 | `paired_run_inconclusive` | inconclusive | the plan declares `paired_run` and its latest two collections hold fewer comparable slices than `minimum_pairs`, or a slice without a value (FR-132-AC-11) |
 | `no_prior` | inconclusive | a baseline rule has no earlier usable run |
 | `order_unattested` | inconclusive | the order source is `git-shallow`; or the candidate, or a `prior-collection` rule's prior, shares its intake position with another run, or a run on one side of it states a timestamp on the other side |
+| `definition_history_unreadable` | inconclusive | a committed revision of the plan's document names the plan and cannot be read as a plan, so a change of its definition there is not known (FR-108-AC-26) |
 | `constant_predictor_rows_absent` | inconclusive | a `constant-predictor` baseline needs per-item answers by answer family, and the run being decided carries no per-item observations for its metric (PLAT-1016) |
 | `constant_predictor_rows_malformed` | inconclusive | one of the run's constant-predictor item observations lacks a non-empty string `item_id`, `family` or `expected`, states a `contested` that is not an array of strings, or repeats another's `item_id` (PLAT-1016) |
 | `constant_predictor_rows_mismatch` | inconclusive | the run's constant-predictor item observations do not number the governed observation's own `population.examined` (PLAT-1016) |
@@ -207,6 +210,7 @@ exits 1 with the complete document and a `CORE_INCONCLUSIVE` diagnostic.
 | FR-108-AC-23 | The mapping from the harness's graded rows to `ConstantPredictorItem` (`item_id` the fixture id, `family` the answer space the fixture is graded in, `expected`, `contested`, `actual` the answer class) is a function separate from the live call, tested offline on the default path over the committed fixture corpus: it yields 15 items in two families, `weakness_kind` 11 and `coverage` 4 (FR-108's worked example), and `graded_corpus_collection` over them passes `quoin_measurement::validate` against a plan fixture. The live write itself is the only part gated by the environment and the `live-api` feature. | Test |
 | FR-108-AC-24 | A `constant-predictor` baseline holds the run's item rows' distinct `family` values against the plan's `statistical_design.answer_families`, compared as a set (engineering-assurance FR-021), before computing anything: a plan stating none is `inconclusive` with `constant_predictor_families_unstated`; an item row whose `family` is not declared (two declared families merged under a new name, or one split) is `constant_predictor_family_unexpected`; a declared family with no item row (including two declared families merged under one of the declared names) is `constant_predictor_family_missing`. No baseline is computed in any of these cases, the same families in any order are accepted, and an undeclared family is reported before a missing one. | Test |
 | FR-108-AC-25 | A plan whose `statistical_design.decision_rule.baseline` is `constant-predictor` and which states no `statistical_design.answer_families` is refused at load as `QM-PLAN-INVALID` naming `statistical_design.answer_families`; a plan that states the list loads. Only the current plan is held to this: an earlier revision without the list still parses when read as history, so the definition-change tamper findings between such revisions are kept. | Test |
+| FR-108-AC-26 | A committed revision of the plan's document that cannot be read as a plan (git cannot give its content, it does not parse, it states an invalid plan, or it holds no `MeasurementPlan`) is never passed over. `quoin measurement verify` names its file, commit and reason on stderr, and the verdict carries the plan-level reason `definition_history_unreadable`, which is `inconclusive`. The readable revisions around it are still compared with each other, and a change found there is a `reject`. Not a revision of the plan, and so neither named nor open: a commit that removed the document, and a readable text that does not hold the plan's id, such as the template that git follows a copied document into. | Test |
 
 > **CR note (2026-09-29, agent-ix/quoin#654):** FR-108-AC-13 is withdrawn. It
 > required the engineering-assurance crate `version` to move to a stated value

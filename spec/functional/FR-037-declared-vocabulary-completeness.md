@@ -75,6 +75,10 @@ this feature printed exactly that until `FR-037-AC-12` caught it. It fails only 
 installing quoin must not break a repository that has not adopted the vocabulary, but a repository
 asking for strict completeness is told that completeness cannot be known.
 
+A module that cannot be read has the same effect. Its vocabularies are unknown, not absent, so a
+bundle with nothing else against it is `UNCHECKED` and the report names the module
+(`FR-037-AC-14`).
+
 ### Advisory by default
 
 `--strict` promotes an admitted gap to a failure; it does not invent one. A new check landing as a
@@ -110,6 +114,7 @@ tell an owned value from an excused one without opening documents. Filed as `age
 | FR-037-AC-11 | `quoin completeness --strict` exits non-zero on gaps alone. | Test |
 | FR-037-AC-12 | A bundle with no declared vocabulary reports `UNCHECKED`, never `PASS`. | Test |
 | FR-037-AC-13 | The unowned set quoin reports equals the one the bundle read yields for the same declaration. | Test |
+| FR-037-AC-14 | A module that `quoin completeness` is given or finds installed, and whose declarations it cannot read, is named with the reason: in `unreadableModules` of the report and on stderr. This holds when no `manifest.yaml` is found, when it cannot be opened, is larger than 1 MiB or does not parse, and when the manifest, `traceability` or `vocabulary_coverage` does not have the declared shape. A bundle that would be `PASS` is then `UNCHECKED`; `CONDITIONAL` and `FAIL` stay. | Test |
 
 ## Constraints
 
