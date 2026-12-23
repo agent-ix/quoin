@@ -47,7 +47,7 @@ fn the_product_gives_the_hand_worked_answers() {
 }
 
 #[trace("FR-032-AC-4", "FR-032-AC-17")]
-#[ignore = "PLAT-2544: a test is its name and its file"]
+#[ignore = "PLAT-3031: an ambiguous pass of a name that is nowhere gets no mark"]
 #[test]
 fn the_product_tells_tests_of_equal_names_apart() {
     let found = judge_product(ruled_cases());
