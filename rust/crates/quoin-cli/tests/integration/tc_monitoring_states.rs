@@ -1003,10 +1003,30 @@ fn tc_1555_146_an_inspection_for_mocks_has_no_test_of_a_session_to_read() {
 
     // The test of another suite is in a language that is not read.
     write("tests/ward_test.c", "void test_audit(void) { check(); }\n");
-    let xml =
-        "<testsuite name=\"w\"><testcase classname=\"ward_test\" name=\"test_audit\"/></testsuite>";
-    let tool = ("junit", "unity 2.6.1");
-    store.store_run(CRITERION, (TESTS, 4), tool, xml, &[]);
+    let xml = format!(
+        "<testsuite name=\"w\"><testcase classname=\"ward_test\" name=\"test_audit\"><properties>\
+         <property name=\"trace\" value=\"{CRITERION}\"/></properties></testcase></testsuite>"
+    );
+    let results = store.site.home.path().join("junit.xml");
+    fs::write(&results, xml).unwrap();
+    let output = store.site.quoin(&[
+        "evidence",
+        "record",
+        "--module",
+        ".",
+        "--suite",
+        TESTS,
+        "--adapter",
+        "junit",
+        "--tool",
+        "unity 2.6.1",
+        "--timestamp",
+        &recorded(4),
+        "--results",
+        results.to_str().unwrap(),
+    ]);
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{error}");
     store.inspect(TESTS, 4);
     assert_eq!(judged(), (vec![json!([TESTS])], json!([])), "a C test");
 }
