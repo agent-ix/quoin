@@ -387,11 +387,7 @@ fn a_failure_outlives_its_source_tag_when_the_run_names_the_criterion() {
     let untraced = r#"{"entries":[{"symbol":"unit_case","outcome":"fail"}]}"#;
     let traced =
         |id: &str| untraced.replace("\"fail\"", &format!("\"fail\",\"traceIds\":[\"{id}\"]"));
-    for results in [
-        untraced.to_owned(),
-        traced("FR-001-AC-1"),
-        traced("TC-001"),
-    ] {
+    for results in [untraced.to_owned(), traced("FR-001-AC-1"), traced("TC-001")] {
         let fixture = Fixture::new();
         let spec = SPEC.replace("| It works. |  |", "| It works. | Test (TC-001) |");
         fs::write(fixture.repo.path().join("spec/FR-001.md"), spec).unwrap();
@@ -408,7 +404,10 @@ fn a_failure_outlives_its_source_tag_when_the_run_names_the_criterion() {
             let report = fixture.json();
             assert_eq!(listed(&report), ["SUITE-1:unit_case"], "{results}");
             let summary = report["findings"][0]["summary"].as_str().unwrap();
-            assert!(summary.starts_with("FR-001-AC-1 ran and failed"), "{summary}");
+            assert!(
+                summary.starts_with("FR-001-AC-1 ran and failed"),
+                "{summary}"
+            );
         }
     }
 }
