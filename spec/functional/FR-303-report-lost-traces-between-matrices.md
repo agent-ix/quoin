@@ -27,13 +27,16 @@ FR-301, and the verdict is that of FR-301.
 ## Behavior
 
 - Quoin SHALL count a code trace for a requirement when a mark on production code names
-  it or one of its criteria. A requirement with a code trace in the old matrix and none in the new one
-  SHALL be `lost` with the requirement id as key and the field `code`.
+  it or one of its criteria.
+- Quoin SHALL report each requirement with a code trace in the old matrix and none in
+  the new one as `lost`, with the requirement id as key and the field `code`.
 - Quoin SHALL count a test trace for a criterion that has a test binder or a test case
-  binder that is not ignored. A criterion with a test trace in the old matrix and none in the new one,
-  also because the criterion or its requirement is gone, SHALL be `lost` with the
+  binder that is not ignored.
+- Quoin SHALL report each criterion with a test trace in the old matrix and none in the
+  new one as `lost`, also when the criterion or its requirement is gone, with the
   requirement id as key and the field `test <criterion id>`.
-- The report SHALL state the number of traced requirements and criteria of each matrix.
+- Quoin SHALL state in the report the number of traced requirements and criteria of each
+  matrix.
 - Quoin SHALL refuse with exit 2 a file that is not a matrix in full, a requirement or
   criterion id given twice and an old matrix without a requirement.
 
@@ -47,4 +50,4 @@ FR-301, and the verdict is that of FR-301.
 
 ## Dependencies
 
-- **Upstream**: [FR-301](./FR-301-reconcile-source-and-target-data.md), [FR-115](./FR-115-render-evidence-backed-matrix.md).
+- **Upstream**: [FR-301](./FR-301-reconcile-source-and-target-data.md), [FR-115](./FR-115-evidence-backed-test-matrix.md).

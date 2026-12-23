@@ -104,7 +104,7 @@ covered nothing. Markdown is the default; `--json` writes the report as JSON.
 | ID | Criteria | Verification |
 |----|----------|--------------|
 | FR-301-AC-1 | A merger of three sources into one target, with a lost row, a changed value, an id held by two sources and a row in the target that no source has, exits 1 and names each with its source and key. | Test |
-| FR-301-AC-2 | The same run with an explanation for each difference exits 0. When a value then changes again, or a further difference of an explained kind appears, the run exits 1 and names it, and a selector whose count no longer matches is named. | Test |
+| FR-301-AC-2 | The same run with an explanation for each difference exits 0. A value that then changes again, or a further difference of an explained kind, makes it exit 1 and is named, and so is a selector whose count no longer matches. | Test |
 | FR-301-AC-3 | Equal data through a field mapping, a dropped field and a crosswalk exits 0, with equal digests, also in another record order, and the counts and coverage of each source. | Test |
 | FR-301-AC-4 | A source record without a crosswalk line, a source field outside the mapping and a target field that no source maps to are each named `unmapped`. | Test |
 | FR-301-AC-5 | A missing file, a broken line, a member given twice, a record without its key and a repeated crosswalk key are each refused with exit 2, naming the file and line or the key. A request with two modes or an unknown member exits 3. | Test |
