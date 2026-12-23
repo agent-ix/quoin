@@ -19,6 +19,7 @@ use crate::adapters::ReportModule;
 use crate::error::EvidenceError;
 use crate::ids::{ObligationId, SuiteId, SymbolId};
 use crate::join::ObligationJoin;
+use crate::marks::{clear_open, mark_open};
 use crate::origin::{SourceState, count_keeping};
 use crate::paths::{RUNS_DIR, record_path};
 use crate::report_modules::is_same_result;
@@ -207,6 +208,11 @@ fn record_run_inner<S: EvidenceSource + ?Sized>(
     }
 
     let mut bindings = read_bindings(source)?.bindings;
+    let is_newest =
+        !is_replay && latest_run(source, &run.suite, &mut Vec::new())?.as_ref() == Some(&run);
+    if is_newest {
+        clear_open(&mut bindings, &run.suite);
+    }
     // A run that is recorded again changes nothing, so no other suite is asked.
     let before: Vec<Binding> = bindings
         .iter()
@@ -223,15 +229,15 @@ fn record_run_inner<S: EvidenceSource + ?Sized>(
     // keeps a test that failed in it, and `bind` puts back one that it connects.
     // A criterion whose tag may be in an unread file keeps every test, and a test
     // whose own file is unread stays too.
-    if !is_replay && latest_run(source, &run.suite, &mut Vec::new())?.as_ref() == Some(&run) {
+    if is_newest {
         let is_undecided = |test: &UnbackedTest| {
             matches!(
                 test.reason,
                 UnbackedReason::SourceUnreadable | UnbackedReason::SeveralTests
             ) || !state.is_complete(&test.obligation)
         };
-        let run = std::slice::from_ref(&run);
-        bindings = count_keeping(bindings, run, state, is_undecided);
+        let newest = std::slice::from_ref(&run);
+        bindings = count_keeping(bindings, newest, state, is_undecided);
     }
     let mut bound = Vec::new();
 
@@ -270,6 +276,9 @@ fn record_run_inner<S: EvidenceSource + ?Sized>(
             },
         );
         bindings = outcome.bindings;
+    }
+    if is_newest {
+        mark_open(&mut bindings, &run, state);
     }
 
     write_bindings(source, &bindings)?;

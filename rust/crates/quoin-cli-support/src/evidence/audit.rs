@@ -231,7 +231,7 @@ fn assemble_with_operation(
     count_stored(&mut store.payload, &coverage.payload, repo, with_trace_ids)?;
     let bindings = field(&store.payload, "bindings")?;
     let runs = field(&store.payload, "runs")?;
-    let independence = independence_assessments(&policy, &bindings)?;
+    let independence = independence_assessments(&policy, &bindings, &runs)?;
     if let Some(payload) = store.payload.as_object_mut() {
         payload.insert("independence".to_owned(), independence.clone());
     }
@@ -546,9 +546,13 @@ pub fn unreadable_sources(coverage: &serde_json::Value) -> Option<Diagnostic> {
     })
 }
 
+/// The assessment of each requirement over the suites in whose newest run a bound test
+/// passed.
+#[implements("FR-094-AC-6")]
 fn independence_assessments(
     policy: &serde_json::Value,
     bindings: &serde_json::Value,
+    runs: &serde_json::Value,
 ) -> Result<serde_json::Value, String> {
     if policy.is_null() {
         return Ok(serde_json::json!([]));
@@ -557,6 +561,12 @@ fn independence_assessments(
         .map_err(|error| format!("independence policy is malformed: {error}"))?;
     let bindings: Vec<Binding> = serde_json::from_value(bindings.clone())
         .map_err(|error| format!("evidence bindings are malformed: {error}"))?;
+    let runs: Vec<RunRecord> = serde_json::from_value(runs.clone())
+        .map_err(|error| format!("evidence runs are malformed: {error}"))?;
+    let has_passed = |binding: &Binding| {
+        let mut runs = runs.iter().filter(|run| run.suite == binding.suite);
+        runs.any(|run| binding.has_passed(run))
+    };
     let assessments = policy
         .requirements
         .iter()
@@ -564,6 +574,7 @@ fn independence_assessments(
             let matching: Vec<Binding> = bindings
                 .iter()
                 .filter(|binding| binding.obligation == requirement.obligation)
+                .filter(|binding| has_passed(binding))
                 .cloned()
                 .collect();
             assess_independence(&policy.profile, requirement, &matching)

@@ -332,15 +332,22 @@ impl<'a> ClassContext<'a> {
 
     /// The class independence assessment for an obligation whose class lists
     /// dimensions, or `None` when its class lists none.
+    #[implements("FR-160-AC-4")]
     pub(super) fn independence(
         &self,
+        indexed: &Indexed<'_>,
         obligation: &Obligation,
         bindings: &[&Binding],
     ) -> Option<ClassIndependenceAssessment> {
         let class = self.class_of(&obligation.id)?;
         let dimensions = self.dimensions.get(class).filter(|list| !list.is_empty())?;
         let requirement = requirement_of(&obligation.id);
-        let lines = assess_lines(requirement, dimensions, bindings);
+        let has_passed = |it: &&&Binding| {
+            let run = indexed.runs_by_suite.get(it.suite.as_str());
+            run.is_some_and(|run| it.has_passed(run))
+        };
+        let bindings: Vec<&Binding> = bindings.iter().filter(has_passed).copied().collect();
+        let lines = assess_lines(requirement, dimensions, &bindings);
         Some(ClassIndependenceAssessment {
             source: SOURCE_CLASS,
             class: class.to_owned(),

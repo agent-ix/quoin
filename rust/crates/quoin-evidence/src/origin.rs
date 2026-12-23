@@ -16,7 +16,9 @@ use quoin_finding_types::{UnbackedReason, UnbackedTest, first_files};
 use quoin_quire_types::{CoverageMatrixBinder, CoverageMatrixRequirement, UnreadableSource};
 
 use crate::ids::{SuiteId, SymbolId};
+use crate::marks::is_open_mark;
 use crate::monitoring::{is_bound_by_session, is_session_run};
+use crate::results::Own;
 use crate::types::{Binding, RunEntry, RunRecord, SymbolOrigin};
 
 /// The files that hold a test of one name, each with the line and column of every test
@@ -40,6 +42,8 @@ const EVERY: &str = "";
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SourceState {
     pub(crate) carriers: BTreeMap<String, Places>,
+    /// Test name to the criteria that a test of the name carries.
+    pub(crate) criteria: BTreeMap<String, BTreeSet<String>>,
     pub(crate) tests: Places,
     /// Criterion to the ids of the test cases in its row.
     pub(crate) cases: BTreeMap<String, BTreeSet<String>>,
@@ -114,6 +118,8 @@ impl SourceState {
         let carriers = self.carriers.entry(criterion.to_owned()).or_default();
         add(carriers, path, test, at);
         add(&mut self.tests, path, test, at);
+        let criteria = self.criteria.entry(test.to_owned()).or_default();
+        criteria.insert(criterion.to_owned());
     }
 
     /// Name a carrier that a coverage matrix lists. Its place is known when the tests
@@ -193,14 +199,9 @@ impl SourceState {
     ///
     /// The file decides only while it still holds the test or is unread. Otherwise
     /// the name does, so a test that moved with its name and tag is the same test.
-    #[implements("FR-030-AC-46")]
-    fn locate(
-        &self,
-        criterion: &str,
-        test: &str,
-        paths: Option<&BTreeSet<String>>,
-        stored: &BTreeSet<String>,
-    ) -> Now {
+    #[implements("FR-030-AC-46", "FR-030-AC-64")]
+    fn locate(&self, criterion: &str, test: &str, own: &Own<'_>, stored: &BTreeSet<String>) -> Now {
+        let paths = own.files.as_ref();
         let named = |places: &Places, exact: bool| {
             places.get(test).is_some_and(|files| {
                 !exact || paths.is_some_and(|paths| paths.iter().any(|it| files.contains_key(it)))
@@ -219,7 +220,7 @@ impl SourceState {
             Now::Tagged
         } else if !self.is_walked {
             Now::NotTagged
-        } else if named(&self.tests, exact) {
+        } else if named(&self.tests, exact) && !own.is_gone {
             Now::Untagged
         } else if is_stored_unread {
             Now::Hidden
@@ -252,7 +253,7 @@ impl SourceState {
         let results: Vec<_> = entries.iter().filter(|it| it.symbol == *test).collect();
         let StoredTest { origin, files } = before;
         let own = self.own(criterion, test.as_str(), &results, &files, origin);
-        let now = self.locate(criterion, test.as_str(), own.files.as_ref(), &files);
+        let now = self.locate(criterion, test.as_str(), &own, &files);
         if is_replay {
             let origin = origin.or((now == Now::Tagged).then_some(Tagged));
             return StoredTest { origin, files };
@@ -268,7 +269,7 @@ impl SourceState {
             _ => Some(Absent),
         };
         let mut held: BTreeSet<String> = self.files_with(test.as_str()).cloned().collect();
-        if now == Now::Hidden {
+        if now == Now::Hidden || own.is_gone {
             held.clear();
         }
         // A result that names no file is one of a test with the tag, when there is one.
@@ -285,7 +286,11 @@ impl SourceState {
         }
         let files = match origin {
             Some(Tagged | Untagged) if held.is_empty() => files,
-            _ => held,
+            _ if own.is_gone => files,
+            _ => {
+                held.extend(files.into_iter().filter(|file| is_open_mark(file)));
+                held
+            }
         };
         StoredTest { origin, files }
     }
@@ -329,8 +334,9 @@ impl SourceState {
                 origin >= Some(SymbolOrigin::Untagged) && !is_another_test(&binding.suite);
             if binding.suite == run.suite || is_known {
                 before.origin = before.origin.max(origin);
-                let files = binding.files.get(test).into_iter().flatten().cloned();
-                before.files.extend(files);
+                let files = binding.files.get(test).into_iter().flatten();
+                let is_kept = |file: &&String| binding.suite == run.suite || !is_open_mark(file);
+                before.files.extend(files.filter(is_kept).cloned());
             }
         }
         before
@@ -452,12 +458,7 @@ fn judge(
             if let Some(files) = own.files_to_read(stored).filter(|_| is_for_reader) {
                 read.insert(symbol.clone(), files);
             }
-            let now = source.locate(criterion, symbol.as_str(), own.files.as_ref(), files);
-            let now = if own.is_gone && now == Now::Untagged {
-                Now::Gone
-            } else {
-                now
-            };
+            let now = source.locate(criterion, symbol.as_str(), &own, files);
             let reason = source.unbacked(criterion, origin, now);
             let reason = reason.or(own.is_open().then_some(UnbackedReason::SeveralTests));
             let Some(reason) = reason else {

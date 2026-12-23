@@ -1050,9 +1050,7 @@ fn a_test_bound_by_a_trace_id_does_not_live_on_in_a_namesake() {
         fs::remove_file(tests.join("a.rs")).unwrap();
         let (audit, strict, _, text) = read(&fixture);
         assert_eq!((&audit["healthy"], strict), (&json!([]), Some(1)), "{text}");
-        if second != Some(first) {
-            assert!(text.contains(GONE), "{second:?}: {text}");
-        }
+        assert!(text.contains(GONE), "{second:?}: {text}");
         if let Some(second) = second {
             record(&fixture, 3, second);
             let (audit, strict, _, text) = read(&fixture);
@@ -1354,7 +1352,13 @@ fn a_path_that_only_a_stating_result_names_does_not_lend_its_test_to_others() {
     for (second, is_healthy) in [
         ([("skip", A, true), ("pass", A, false)], false),
         ([("pass", A, false), ("skip", A, true)], false),
-        ([("pass", A, true), ("skip", A, false)], true),
+        (
+            [
+                ("pass", Some("crates/a/tests/a.rs"), false),
+                ("skip", Some("crates/b/tests/a.rs"), false),
+            ],
+            true,
+        ),
     ] {
         let fixture = Fixture::new();
         let repo = fixture.repo.path();
@@ -1369,6 +1373,9 @@ fn a_path_that_only_a_stating_result_names_does_not_lend_its_test_to_others() {
         let label = format!("{second:?}: {criterion}");
         assert_eq!(audit["healthy"] == json!([ID]), is_healthy, "{label}");
         assert_eq!(strict == Some(0), is_healthy, "{label}");
+        if !is_healthy {
+            assert_eq!(audit["unevaluated"][0]["check"], "test-origin", "{audit}");
+        }
     }
 }
 

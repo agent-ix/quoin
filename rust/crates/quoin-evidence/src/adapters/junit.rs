@@ -17,6 +17,7 @@ use regex::Regex;
 
 use super::{AdapterResult, ReportModule};
 use crate::error::EvidenceError;
+use crate::source::{is_absolute, normal};
 use crate::types::{Outcome, RunEntry};
 
 /// Compile a pattern that is a source literal.
@@ -147,6 +148,13 @@ fn pytest_module(classname: &str, name: &str) -> Option<String> {
     (classname != name.trim() && !path.is_empty()).then(|| format!("{path}.py"))
 }
 
+/// The number of `<testsuite>` elements that start in `text`.
+fn runs_in(text: &str) -> usize {
+    let mut names = text.split("<testsuite");
+    names.next();
+    names.filter(|rest| !rest.starts_with('s')).count()
+}
+
 /// Trace ids named in a `<testcase>`'s own properties, if any.
 fn trace_ids(body: &str) -> Option<Vec<String>> {
     let mut ids: Vec<String> = Vec::new();
@@ -237,22 +245,17 @@ pub fn parse_junit_for_tool(raw: &str, tool: &str) -> Result<AdapterResult, Evid
         let mut entry = RunEntry::new(symbol, outcome(body));
         entry.path = attrs.get("file").cloned();
         entry.trace_ids = trace_ids(body);
-        if pytest && entry.path.is_none() {
+        if pytest {
             let start = capture.get(0).map_or(seen, |case| case.start());
-            let before = raw.get(seen..start).unwrap_or_default();
-            let suites = before
-                .match_indices("<testsuite")
-                .map(|(at, tag)| at + tag.len());
-            run += suites
-                .filter(|end| {
-                    before
-                        .get(*end..)
-                        .is_some_and(|rest| !rest.starts_with('s'))
-                })
-                .count();
+            run += runs_in(raw.get(seen..start).unwrap_or_default());
             seen = start;
-            let module = pytest_module(classname, name);
-            let module = module.map(|file| ReportModule { file, run });
+            // Every file that pytest names is relative to the folder in which it ran.
+            let file = match entry.path.as_deref() {
+                Some(path) if is_absolute(&path.replace('\\', "/")) => None,
+                Some(path) => normal(&path.replace('\\', "/")),
+                None => pytest_module(classname, name),
+            };
+            let module = file.map(|file| ReportModule { file, run });
             modules.extend(module.map(|module| (entries.len(), module)));
         }
         entries.push(entry);

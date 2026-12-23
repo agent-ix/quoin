@@ -109,15 +109,14 @@ pub struct AdapterResult {
     /// The document retained beside the run: a closed allowlisted projection of
     /// a differential report, or the complete policy-analysis result.
     pub analysis_projection: Option<serde_json::Value>,
-    /// The module of an entry whose report names no file, by the index of the entry.
+    /// The file of an entry of pytest as the report names it, by the index of the entry.
     pub modules: std::collections::BTreeMap<usize, ReportModule>,
 }
 
-/// A module that a report names in the place of a file.
+/// A file that a report names relative to the folder in which the tool ran.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReportModule {
-    /// Its file, relative to the folder in which the tool ran, which the report does
-    /// not name.
+    /// Its path from that folder, which the report does not name.
     pub file: String,
     /// The number of the run in the report. Every module of one run has the same root.
     pub run: usize,

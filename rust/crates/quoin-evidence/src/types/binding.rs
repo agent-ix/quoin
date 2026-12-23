@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{Outcome, RunEntry, RunRecord};
 use crate::ids::{ObligationId, SuiteId, SymbolId};
+use crate::marks::{id_mark, open_mark};
 
 /// Separation facts carried by one evidence relationship.
 ///
@@ -75,17 +76,6 @@ pub enum SymbolOrigin {
     LostTagged,
 }
 
-/// Among the files of a counted binding: a pass or a skip with this path, or without
-/// one, is the test's only when it states the criterion.
-pub(crate) fn open_mark(path: Option<&str>) -> String {
-    format!("?{}", path.unwrap_or_default())
-}
-
-/// Among the files of a counted binding: a result with this id states the criterion.
-pub(crate) fn id_mark(id: &str) -> String {
-    format!("#{id}")
-}
-
 /// One obligation bound to the evidence that discharges it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -101,9 +91,9 @@ pub struct Binding {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub origins: BTreeMap<SymbolId, SymbolOrigin>,
     /// The source files, relative to the project root, in which the last recording
-    /// found each symbol. In a counted binding they are the files whose results are the
-    /// symbol's, with the marks of [`open_mark`] and [`id_mark`], and [`Binding::holds`]
-    /// reads them.
+    /// found each symbol, and `?` with the path of each result that it left open. In a
+    /// counted binding they are the files whose results are the symbol's, with `#` and
+    /// each id that states the obligation, and [`Binding::holds`] reads them.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub files: BTreeMap<SymbolId, BTreeSet<String>>,
     /// Separation facts, for profile-selected independence checks.
@@ -153,6 +143,15 @@ impl Binding {
             let ids = it.trace_ids.as_deref();
             self.holds(it.symbol.as_str(), it.path.as_deref(), it.outcome, ids)
         })
+    }
+
+    /// Whether a bound test passed in `run`, so the suite says something about the
+    /// obligation. A skipped suite, and one that only scanned, exercised nothing.
+    #[implements("FR-032-AC-8", "FR-094-AC-6", "FR-160-AC-4")]
+    #[must_use]
+    pub fn has_passed(&self, run: &RunRecord) -> bool {
+        let mut symbols = self.symbols.iter();
+        symbols.any(|symbol| self.outcome(symbol, run) == Some(Outcome::Pass))
     }
 
     /// What `symbol` did in `run`, whatever the order of its results: an error before a

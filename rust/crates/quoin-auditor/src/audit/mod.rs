@@ -209,7 +209,7 @@ pub fn audit(input: &AuditInput) -> Result<AuditReport, AuditorError> {
         let class_assessment = indexed
             .class
             .as_ref()
-            .and_then(|class| class.independence(obligation, &bindings));
+            .and_then(|class| class.independence(&indexed, obligation, &bindings));
         let mut pass = ladder::run(
             input,
             &indexed,

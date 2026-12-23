@@ -3,9 +3,9 @@
 
 //! The files of the results of one recording, as repository paths (FR-033-AC-22).
 //!
-//! A report can name a module relative to the folder in which the tool ran, and not
-//! say which folder that was. Several files can fit one module then. All modules of one
-//! run have the same root, so together they often tell which file each one means.
+//! A pytest report names each file relative to the folder in which pytest ran, and does
+//! not say which folder that was. All files of one run have the same root, so together
+//! they often tell which file each one means.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -14,7 +14,7 @@ use ix_trace_rs::implements;
 
 use crate::adapters::ReportModule;
 use crate::origin::SourceState;
-use crate::results::ends_with_path;
+use crate::results::{ANY_FOLDER, ends_with_path};
 use crate::source::{is_absolute, normal};
 use crate::types::RunEntry;
 
@@ -28,83 +28,117 @@ enum Root {
 }
 
 impl Root {
-    fn file(&self, module: &str) -> String {
+    /// The file of the repository that `module` is from here.
+    fn file(&self, module: &str) -> Option<String> {
         match self {
-            Self::Below(folder) => format!("{folder}{module}"),
-            Self::Above(folder) => module.strip_prefix(folder).unwrap_or(module).to_owned(),
+            Self::Below(folder) => Some(format!("{folder}{module}")),
+            Self::Above(folder) => module.strip_prefix(folder).map(str::to_owned),
         }
     }
 }
 
-/// The part of `path` in front of `end`, when that is a folder.
-fn folder_before(path: &str, end: &str) -> Option<String> {
-    let folder = path.strip_suffix(end)?;
-    (folder.is_empty() || folder.ends_with('/')).then(|| folder.to_owned())
+/// Each part of `path` that ends with a `/`, the shortest first.
+fn folders(path: &str) -> impl Iterator<Item = &str> {
+    let ends = path.match_indices('/');
+    ends.filter_map(|(at, slash)| path.get(..at + slash.len()))
+}
+
+/// The roots of one run, and the module files that some root holds.
+#[derive(Default)]
+struct Run<'a> {
+    modules: BTreeSet<&'a str>,
+    held: BTreeSet<&'a str>,
+    roots: Vec<Root>,
 }
 
 impl SourceState {
-    /// The roots from which `module` is a file that holds a test of the name.
-    fn roots_of(&self, test: &str, module: &str) -> BTreeSet<Root> {
-        // An unread file that holds the name can hold the test, too.
-        let held = || {
-            let held = self.tests.get(test).into_iter().flat_map(BTreeMap::keys);
-            let unread = self.unread_with(test).filter(|file| !file.is_empty());
-            held.chain(unread)
+    /// Every source file that is known, whether or not it was read.
+    fn known_files(&self) -> BTreeSet<&str> {
+        let tests = self.tests.values().flat_map(BTreeMap::keys);
+        tests.chain(&self.unread).map(String::as_str).collect()
+    }
+
+    /// Find the root directories that hold every module file of the run that one holds.
+    #[implements("FR-033-AC-22")]
+    fn find_roots(&self, run: &mut Run<'_>, known: &BTreeSet<&str>) {
+        let below: BTreeSet<&str> = known.iter().flat_map(|file| folders(file)).collect();
+        let below = below.into_iter().chain([""]);
+        let below = below.map(|folder| Root::Below(folder.to_owned()));
+        let above: BTreeSet<&str> = run.modules.iter().flat_map(|file| folders(file)).collect();
+        let held_by = |root: Root| {
+            let is_held = |module: &&&str| {
+                let file = root.file(module);
+                file.is_some_and(|file| known.contains(file.as_str()) || self.has_file(&file))
+            };
+            let held: BTreeSet<&str> = run.modules.iter().filter(is_held).copied().collect();
+            (root, held)
         };
-        let below = held().filter_map(|file| folder_before(file, module));
-        let mut roots: BTreeSet<Root> = below.map(Root::Below).collect();
-        let is_only = roots.is_empty();
-        let is_here = |folder: &String| {
+        let mut found: Vec<_> = below.map(held_by).filter(|it| !it.1.is_empty()).collect();
+        let is_only = found.is_empty();
+        let is_here = |folder: &&str| {
             let name = Path::new(folder.trim_end_matches('/'));
-            self.roots.iter().any(|root| root.ends_with(name))
+            is_only || self.roots.iter().any(|root| root.ends_with(name))
         };
-        let above = held().filter_map(|file| folder_before(module, file));
-        let above = above.filter(|folder| !folder.is_empty() && (is_only || is_here(folder)));
-        roots.extend(above.map(Root::Above));
-        roots
+        let above = above.into_iter().filter(is_here);
+        let above = above.map(|folder| held_by(Root::Above(folder.to_owned())));
+        found.extend(above.filter(|it| !it.1.is_empty()));
+        let all: BTreeSet<&str> = found.iter().flat_map(|it| &it.1).copied().collect();
+        found.retain(|it| it.1 == all);
+        run.held = all;
+        run.roots = found.into_iter().map(|it| it.0).collect();
+    }
+
+    /// The path of a result of `test`, which the source holds, for the file `module` of
+    /// the report.
+    fn path_in(&self, run: &Run<'_>, test: &str, module: &str) -> String {
+        if !run.held.contains(module) {
+            return module.to_owned();
+        }
+        let files: Vec<String> = run.roots.iter().filter_map(|it| it.file(module)).collect();
+        let held = self.tests.get(test);
+        let has_test = |file: &&String| {
+            held.is_some_and(|held| held.contains_key(*file))
+                || self.unread_with(test).any(|unread| unread == *file)
+        };
+        let fitting: BTreeSet<&String> = files.iter().filter(has_test).collect();
+        match (fitting.first(), fitting.len(), files.first()) {
+            (Some(file), 1, _) => (*file).clone(),
+            // The file is there, and Quire lists no test of the name in it.
+            (None, _, Some(file)) => file.clone(),
+            _ => format!("{ANY_FOLDER}{module}"),
+        }
     }
 
     /// `entries` with the repository path of each file that they name. `modules` holds
-    /// the module of an entry that names no file, by its index.
-    ///
-    /// The one root that fits every module of a run decides for all of them. Without
-    /// one, a module that several files fit names none of them.
-    #[implements("FR-033-AC-22")]
+    /// the module of an entry of pytest, by its index.
+    #[implements("FR-030-AC-59", "FR-033-AC-22")]
     #[must_use]
     pub fn with_files(
         &self,
         mut entries: Vec<RunEntry>,
         modules: &BTreeMap<usize, ReportModule>,
     ) -> Vec<RunEntry> {
-        let mut runs: BTreeMap<usize, BTreeSet<Root>> = BTreeMap::new();
-        for (index, module) in modules {
-            let Some(entry) = entries.get(*index) else {
-                continue;
-            };
-            let roots = self.roots_of(entry.symbol.as_str(), &module.file);
-            if !roots.is_empty() {
-                let common = runs.entry(module.run).or_insert_with(|| roots.clone());
-                common.retain(|root| roots.contains(root));
+        let mut runs: BTreeMap<usize, Run<'_>> = BTreeMap::new();
+        for module in modules.values() {
+            let run = runs.entry(module.run).or_default();
+            run.modules.insert(&module.file);
+        }
+        if !runs.is_empty() {
+            let known = self.known_files();
+            for run in runs.values_mut() {
+                self.find_roots(run, &known);
             }
         }
         for (index, entry) in entries.iter_mut().enumerate() {
             let test = entry.symbol.as_str();
-            if let Some(path) = &entry.path {
-                entry.path = Some(self.file_of(test, path).into_owned());
-                continue;
-            }
-            let Some(module) = modules.get(&index) else {
-                continue;
-            };
-            let own = self.roots_of(test, &module.file);
-            let common = runs.get(&module.run).filter(|common| common.len() == 1);
-            let roots = common.filter(|_| !own.is_empty()).unwrap_or(&own);
-            entry.path = match (roots.first(), roots.len()) {
-                (Some(root), 1) => Some(root.file(&module.file)),
-                (Some(_), _) => None,
-                // No file fits. The name of the module keeps the result apart from the
-                // tests of the name in other files.
-                (None, _) => self.tests.contains_key(test).then(|| module.file.clone()),
+            let module = modules
+                .get(&index)
+                .filter(|_| self.tests.contains_key(test));
+            let run = module.and_then(|module| Some((runs.get(&module.run)?, module)));
+            entry.path = match (run, &entry.path) {
+                (Some((run, module)), _) => Some(self.path_in(run, test, &module.file)),
+                (None, Some(path)) => Some(self.file_of(test, path).into_owned()),
+                (None, None) => None,
             };
         }
         entries
@@ -120,15 +154,15 @@ pub(crate) fn is_same_result(
     module: Option<&ReportModule>,
 ) -> bool {
     let is_same_file = match (&stored.path, &given.path, module) {
-        (Some(stored), Some(given), _) => {
+        (Some(stored), _, Some(module)) => {
+            ends_with_path(stored, &module.file) || ends_with_path(&module.file, stored)
+        }
+        (Some(stored), Some(given), None) => {
             let plain = given.strip_prefix("file://").unwrap_or(given);
             let plain = plain.replace('\\', "/");
             let is_far = is_absolute(&plain);
             let plain = normal(&plain).unwrap_or(plain);
             stored == given || *stored == plain || (is_far && ends_with_path(&plain, stored))
-        }
-        (Some(stored), None, Some(module)) => {
-            ends_with_path(stored, &module.file) || ends_with_path(&module.file, stored)
         }
         (None, None, _) => true,
         (Some(_), None, None) | (None, Some(_), _) => false,

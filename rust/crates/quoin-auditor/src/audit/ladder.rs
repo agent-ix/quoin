@@ -146,7 +146,7 @@ pub(super) fn run(
         pass.findings.push(finding);
         return Ok(pass);
     }
-    if let Some(finding) = multiplicity_finding(obligation, bindings, input) {
+    if let Some(finding) = multiplicity_finding(obligation, &paired, input) {
         pass.findings.push(finding);
         return Ok(pass);
     }
@@ -178,9 +178,7 @@ pub(super) fn run(
 /// stand-in in `mocked`, and one passed. A scan or a skipped suite exercised nothing.
 #[implements("FR-032-AC-15")]
 fn is_real((binding, run): Paired<'_>, mocked: &[&MockInjection]) -> bool {
-    let mut symbols = binding.symbols.iter();
-    let has_passed = symbols.any(|it| binding.outcome(it, run) == Some(Outcome::Pass));
-    has_passed && !mocked.iter().any(|it| it.suite == binding.suite)
+    binding.has_passed(run) && !mocked.iter().any(|it| it.suite == binding.suite)
 }
 
 /// Profile-selected independence, then the class's own (FR-094, FR-160).
@@ -413,7 +411,7 @@ fn scans_of<'a>(indexed: &Indexed<'a>, bindings: &[&Binding]) -> Vec<&'a Finding
         .collect()
 }
 
-/// The severity word of each finding that no retest closed.
+/// The severity word of each finding that neither the scanner nor a retest closed.
 fn open_findings(scan: &FindingRecord) -> Vec<Option<&str>> {
     let retests = match &scan.security_test {
         Some(SecurityTestEvidence::PenTest { findings, .. }) => findings.as_slice(),
@@ -424,7 +422,7 @@ fn open_findings(scan: &FindingRecord) -> Vec<Option<&str>> {
         retest == Some(RetestState::Closed)
     };
     let findings = scan.findings.iter().enumerate();
-    let open = findings.filter(|(at, _)| !is_closed(*at));
+    let open = findings.filter(|(at, it)| it.closed.is_none() && !is_closed(*at));
     open.map(|(_, it)| it.severity.as_deref()).collect()
 }
 

@@ -518,6 +518,24 @@ fn transcribe(
     }
 }
 
+/// What the request says about the tests of the source.
+fn source_state(request: &RecordRequest) -> SourceState {
+    let tests = request.source_symbols.as_deref().unwrap_or_default();
+    let unread = &request.unreadable_sources;
+    let mut state = SourceState::scanned(&request.coverage_matrix, tests, unread);
+    if request.source_symbols.is_none() {
+        // A caller that did not look knows as little as one that could read no file.
+        state.set_scanned(&[UnreadableSource::default()]);
+    }
+    state.set_root(Path::new(&request.repo));
+    for obligation in &request.obligations {
+        for case in obligation.target_ids.iter().flatten() {
+            state.add_case(&obligation.id, case);
+        }
+    }
+    state
+}
+
 /// The run-shaped half of [`record`]: transcribe the entries and let
 /// `quoin_evidence::record::record_run` update the binding graph.
 #[implements("FR-030-AC-18", "FR-277-AC-6")]
@@ -575,19 +593,7 @@ fn record_entries(
             }
         }
     }
-    let tests = request.source_symbols.as_deref().unwrap_or_default();
-    let unread = &request.unreadable_sources;
-    let mut state = SourceState::scanned(&request.coverage_matrix, tests, unread);
-    if request.source_symbols.is_none() {
-        // A caller that did not look knows as little as one that could read no file.
-        state.set_scanned(&[UnreadableSource::default()]);
-    }
-    state.set_root(Path::new(&request.repo));
-    for obligation in &request.obligations {
-        for case in obligation.target_ids.iter().flatten() {
-            state.add_case(&obligation.id, case);
-        }
-    }
+    let state = source_state(request);
     let join = ObligationJoin::new(&request.obligations, &request.coverage_matrix, &state);
     let untagged = untagged_cases(&entries, &join);
     let root = host.store_root(Path::new(&request.repo));
