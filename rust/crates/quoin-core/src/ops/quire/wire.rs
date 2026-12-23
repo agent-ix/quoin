@@ -23,8 +23,8 @@ use std::collections::BTreeMap;
 use quoin_auditor::advise::PropertyShape;
 pub use quoin_quire_types::FormalizationIdentity;
 use quoin_quire_types::{
-    CoverageDiagnostic, CoverageMatrixBinder, CoverageMatrixRequirement, Obligation,
-    UnreadableSource,
+    CoverageDiagnostic, CoverageMatrixBinder, CoverageMatrixRequirement, ImplementsRecord,
+    Obligation, UnreadableSource,
 };
 use serde::{Deserialize, Serialize};
 
@@ -182,6 +182,9 @@ pub struct DesignMatrixPayload {
     pub diagnostics: Vec<CoverageDiagnostic>,
     /// The design-bearing matrix entries, exactly as the engine emitted them.
     pub coverage_matrix: Vec<serde_json::Value>,
+    /// The marks on production code, in the engine's order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub implements: Vec<ImplementsRecord>,
     /// Current source symbols, including tests without trace tags.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub source_symbols: Vec<CoverageMatrixBinder>,

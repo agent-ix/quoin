@@ -146,7 +146,13 @@ pub fn build(
     )
 }
 
-#[implements("FR-027-AC-10", "FR-165-AC-21", "FR-165-AC-22", "FR-115-AC-27")]
+#[implements(
+    "FR-027-AC-10",
+    "FR-165-AC-21",
+    "FR-165-AC-22",
+    "FR-115-AC-27",
+    "FR-115-AC-34"
+)]
 fn build_with_limit(
     options: &AuditOptions,
     repo: &str,
@@ -212,14 +218,11 @@ fn build_with_limit(
         set_test_case_binders(rows, &named.collect());
     }
     request.insert("design_coverage".to_owned(), design);
-    request.insert(
-        "parented_target_groups".to_owned(),
-        audited
-            .coverage
-            .get("parented_target_groups")
-            .cloned()
-            .unwrap_or_else(|| serde_json::json!([])),
-    );
+    for name in ["parented_target_groups", "implements"] {
+        let rows = audited.coverage.get(name).cloned();
+        let rows = rows.unwrap_or_else(|| serde_json::json!([]));
+        request.insert(name.to_owned(), rows);
+    }
     request.insert(
         "analysis_evidence".to_owned(),
         serde_json::json!({

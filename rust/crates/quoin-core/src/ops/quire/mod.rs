@@ -64,7 +64,7 @@ use quoin_auditor::advise::PropertyShape;
 use quoin_evidence::join::ObligationJoin;
 use quoin_quire_types::{
     CoverageDiagnostic, CoverageMatrixBinder, CoverageMatrixCriterion, CoverageMatrixRequirement,
-    CoverageMatrixUnbackedClaim, Obligation,
+    CoverageMatrixUnbackedClaim, ImplementsRecord, Obligation,
 };
 use serde::{Deserialize, Serialize};
 
@@ -304,6 +304,12 @@ pub fn design_matrix(
             obligations,
             diagnostics: outcome.report.diagnostics.iter().map(diagnostic).collect(),
             coverage_matrix,
+            implements: outcome
+                .report
+                .implements
+                .iter()
+                .map(implements_record)
+                .collect(),
             source_symbols: outcome.source_symbols,
             unreadable_sources: outcome.unread,
             design_matrix_errors,
@@ -490,6 +496,16 @@ fn matrix_binder(source: &quoin_quire::model::CoverageMatrixBinder) -> CoverageM
         qualified_name: source.qualified_name.clone(),
         kind: source.kind.clone(),
         ignored: source.ignored,
+    }
+}
+
+#[implements("FR-115-AC-33")]
+fn implements_record(source: &quoin_quire::model::ImplementsRecord) -> ImplementsRecord {
+    ImplementsRecord {
+        path: source.path.clone(),
+        symbol: source.symbol.clone(),
+        trace_id: source.trace_id.clone(),
+        form: source.form.clone(),
     }
 }
 
