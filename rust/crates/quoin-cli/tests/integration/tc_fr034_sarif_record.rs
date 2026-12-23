@@ -120,6 +120,19 @@ impl Fixture {
         payload(&output)
     }
 
+    /// Record `text` with `adapter`, whatever the outcome.
+    fn attempt(&self, adapter: &str, tool: &str, text: &str, extra: &[&str]) -> Output {
+        std::fs::write(&self.results, text).unwrap();
+        self.command()
+            .args(["evidence", "record", "--module", ".", "--suite", "SCAN"])
+            .args(["--adapter", adapter, "--tool", tool])
+            .args(["--timestamp", "2026-11-26T00:00:00Z", "--results"])
+            .arg(&self.results)
+            .args(extra)
+            .output()
+            .unwrap()
+    }
+
     fn read_scan(&self, report: &Value) -> Value {
         let path = report["scan_path"].as_str().unwrap();
         serde_json::from_slice(&std::fs::read(self.repo.path().join(path)).unwrap()).unwrap()
@@ -245,4 +258,116 @@ fn audit_keeps_a_clean_scan_discharge_of_an_untagged_criterion() {
         ["undischarged", "unknown-method"],
         "{audit}"
     );
+}
+
+const AUDIT_REAL: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../tests/fixtures/evidence/cargo-audit-real.json"
+));
+
+/// A scan that failed discharges nothing: it is refused in its own words and the
+/// store stays as it was.
+#[trace("FR-034-AC-28", "FR-034-AC-29")]
+#[test]
+fn a_report_of_a_failed_run_is_refused_and_binds_nothing() {
+    let run = |members: &str| {
+        format!(
+            r#"{{"version":"2.1.0","runs":[{{"tool":{{"driver":{{"name":"semgrep","rules":[{{"id":"r1"}}]}}}}{members}}}]}}"#
+        )
+    };
+    let mut audit: Value = serde_json::from_str(AUDIT_REAL).unwrap();
+    audit["vulnerabilities"] = json!({"found":true,"count":3,"list":[]});
+    for (adapter, tool, text, said) in [
+        (
+            "sarif",
+            "semgrep 1.2.3",
+            run(
+                r#","results":[],"invocations":[{"executionSuccessful":false,"toolExecutionNotifications":[{"level":"error","message":{"text":"out of memory"}}]}]"#,
+            ),
+            "out of memory",
+        ),
+        ("sarif", "semgrep 1.2.3", run(""), "`results`"),
+        (
+            "sarif",
+            "semgrep 1.2.3",
+            run(r#","results":null"#),
+            "`results`",
+        ),
+        (
+            "sarif",
+            "semgrep 1.2.3",
+            run(
+                r#","results":[],"externalPropertyFileReferences":{"results":[{"location":{"uri":"r.json"},"itemCount":7}]}"#,
+            ),
+            "r.json",
+        ),
+        ("cargo-audit", "cargo-audit 0.21.0", audit.to_string(), "3"),
+    ] {
+        let fixture = Fixture::new();
+        let output = fixture.attempt(adapter, tool, &text, &["--discharges", "FR-001-AC-1"]);
+        assert!(!output.status.success(), "{text}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(said), "{text}: {stderr}");
+        let store = fixture.repo.path().join("spec/evidence");
+        assert!(!store.join("scans").exists(), "{text}");
+        assert!(!store.join("bindings.json").exists(), "{text}");
+    }
+}
+
+/// A run that succeeded can still say that it skipped something.
+#[trace("FR-034-AC-30", "FR-034-AC-31", "FR-036-AC-11")]
+#[test]
+fn what_a_scan_report_says_beside_its_results_is_named_in_the_answer() {
+    let sarif = json!({"runs":[{"tool":{"driver":{"name":"semgrep"}},"results":[],"invocations":[{
+        "executionSuccessful":true,
+        "toolExecutionNotifications":[
+            {"level":"warning","message":{"text":"a.c was not parsed"}},
+            {"level":"note","message":{"text":"took 3 s"}}],
+        "toolConfigurationNotifications":[{"message":{"text":"rule r9 is unknown"}}]
+    }]}]})
+    .to_string();
+    let deny = concat!(
+        r#"{"type":"log","fields":{"level":"WARN","message":"db is old"}}"#,
+        "\n",
+        r#"{"type":"summary","fields":{"bans":{"errors":0,"warnings":0}}}"#
+    );
+    for (adapter, tool, text, named) in [
+        (
+            "sarif",
+            "semgrep 1.2.3",
+            sarif.as_str(),
+            ["a.c was not parsed", "rule r9 is unknown"].as_slice(),
+        ),
+        (
+            "cargo-deny",
+            "cargo-deny 0.19.8",
+            deny,
+            ["db is old"].as_slice(),
+        ),
+        (
+            "audit-script",
+            "audit-script 1.0.0",
+            "Boundary checks\n=====\n\nlayering: OK\nall checked\n",
+            ["2 lines state no result; the first is line 1: \"Boundary checks\""].as_slice(),
+        ),
+    ] {
+        let fixture = Fixture::new();
+        let answer = payload(&fixture.attempt(adapter, tool, text, &["--json"]));
+        assert_eq!(answer["findings"], json!([]), "{text}");
+        let reasons: Vec<&str> = answer["unrepresented"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["reason"].as_str().unwrap())
+            .collect();
+        assert_eq!(reasons, named, "{text}");
+        let human = fixture.attempt(adapter, tool, text, &[]);
+        let human = String::from_utf8(human.stdout).unwrap();
+        for reason in named {
+            assert!(human.contains("not transcribed"), "{human}");
+            assert!(human.contains(reason), "{human}");
+        }
+    }
+    let quiet = Fixture::new().attempt("sarif", "semgrep 1.2.3", CLEAN_SARIF, &["--json"]);
+    assert!(payload(&quiet).get("unrepresented").is_none());
 }

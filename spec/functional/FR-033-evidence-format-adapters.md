@@ -136,7 +136,7 @@ record every run as bound to nothing.
 | FR-033-AC-7 | Input carrying no `<testcase>` is an error, not an empty run; a case with neither `classname` nor `name` is skipped. | Test |
 | FR-033-AC-8 | The cargo-mutants adapter produces a per-function `score`, with unviable mutants in neither side of the ratio. | Test |
 | FR-033-AC-9 | Outcome reflects the **tool's own** classification, never a threshold. | Test |
-| FR-033-AC-10 | Malformed, empty and unattributable mutation reports are rejected; a timed-out mutant counts as survived. | Test |
+| FR-033-AC-10 | Malformed and empty mutation reports and those with a mutant that names no file are rejected; a timed-out mutant counts as survived. | Test |
 | FR-033-AC-11 | `quoin evidence record --adapter junit --results <file>` records a JUnit file end to end, preserving symbols and trace ids. | Test |
 | FR-033-AC-12 | `quoin evidence record --adapter cargo-mutants` records a mutation report end to end, preserving `score`. | Test |
 | FR-033-AC-13 | `quoin evidence record` selects the adapter from `--tool` when none is named. | Test |

@@ -298,9 +298,9 @@ fn tc_160_bad_mutation_reports_are_rejected_and_a_timeout_survives() {
     assert!(parse_cargo_mutants("not json").is_err());
     assert!(parse_cargo_mutants("{}").is_err());
     assert!(parse_cargo_mutants(r#"{"outcomes":[]}"#).is_err());
-    // A mutant with no function to attribute it to measures nothing.
+    // A mutant with no file to attribute it to measures nothing.
     let unattributable =
-        r#"{"outcomes":[{"scenario":{"Mutant":{"file":"a.rs"}},"summary":"CaughtMutant"}]}"#;
+        r#"{"outcomes":[{"scenario":{"Mutant":{"name":"m"}},"summary":"CaughtMutant"}]}"#;
     assert!(parse_cargo_mutants(unattributable).is_err());
     let timed_out = parse_cargo_mutants(&report(&[mutant("a.rs", "f", "Timeout")]))
         .unwrap()

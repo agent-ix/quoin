@@ -320,7 +320,7 @@ mod tests {
     }
 
     /// Rule id, level, message and location are read; the nested `rule.id`
-    /// form is accepted and a result naming no rule at all is skipped.
+    /// form is accepted and a result naming no rule at all is kept.
     ///
     /// Provenance: quoin#458
     #[trace("FR-034-AC-3", "FR-034-AC-4")]
@@ -335,12 +335,14 @@ mod tests {
             ]}]}"#,
         )
         .unwrap();
-        assert_eq!(result.findings.len(), 2);
+        assert_eq!(result.findings.len(), 3);
         assert_eq!(result.findings[0].rule_id, "r1");
         assert_eq!(result.findings[0].severity.as_deref(), Some("error"));
         assert_eq!(result.findings[0].path.as_deref(), Some("a.ts"));
         assert_eq!(result.findings[0].line, Some(7));
         assert_eq!(result.findings[1].rule_id, "r2");
+        assert_eq!(result.findings[2].rule_id, "unclassified");
+        assert_eq!(result.findings[2].severity.as_deref(), Some("note"));
     }
 
     /// A log with no run proves nothing executed, and text that is not JSON is

@@ -309,3 +309,18 @@ fn only_a_completed_producer_result_with_exit_0_or_1_makes_its_report_readable()
     let other = format!("{report}\n");
     assert!(parse_osv_scanner(&completed, Some(&other)).is_err());
 }
+
+/// Status 1 is how the scanner says that it found something.
+#[trace("FR-034-AC-32")]
+#[test]
+fn a_run_that_found_something_is_refused_when_its_report_lists_nothing() {
+    let run = |exit: &str, report: &str| {
+        let state = format!(r#"{{"kind":"completed","observation":{{"exitCode":{exit}}}}}"#);
+        let result = result_line("osv-scanner", &state, "out/report.json", report.len());
+        parse_osv_scanner(&result, Some(report))
+    };
+    assert!(run("0", CLEAN).is_ok());
+    assert_eq!(run("1", VULNERABLE).unwrap().findings.len(), 1);
+    let error = run("1", CLEAN).unwrap_err().to_string();
+    assert!(error.contains("status 1"), "{error}");
+}
