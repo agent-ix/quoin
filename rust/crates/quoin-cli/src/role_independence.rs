@@ -4,6 +4,7 @@
 //! `quoin role-independence` (FR-299): the arguments and the two renderings of
 //! the report of `agent-ix-role-independence`.
 
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
@@ -17,16 +18,33 @@ use quoin_cli_support::core_runtime::settings;
 use quoin_core::protocol::Response;
 use quoin_quire::role_records::{self, RoleRecords};
 use quoin_quire::{ModuleRoot, ModuleSelection};
-use serde::Serialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 
+use crate::core_runtime::invoke;
 use crate::{ShellError, ShellOutput};
 
 pub(crate) const ABOUT: &str =
     "Report who held each role in a release and which independence rules are not met.";
 
-/// The most bytes read from one approval trail.
-const MAX_TRAIL_BYTES: u64 = 8 * 1024 * 1024;
+/// The most bytes read from one approval trail or release history.
+const MAX_INPUT_BYTES: u64 = 8 * 1024 * 1024;
+
+const HISTORY_PROTOCOL: &str = "engineering-assurance.release-history/v1";
+
+/// The members of a release history that say which record revisions were
+/// merged for this release.
+#[derive(Deserialize)]
+struct ReleaseHistory {
+    protocol: String,
+    records: Vec<ReleasedRecord>,
+}
+
+#[derive(Deserialize)]
+struct ReleasedRecord {
+    record_id: String,
+    revision: u64,
+}
 
 pub(crate) fn command() -> Command {
     let path = |name: &'static str, value: &'static str| {
@@ -50,6 +68,9 @@ pub(crate) fn command() -> Command {
                 .action(ArgAction::Append)
                 .help("An approval-trail result of Engineering Assurance. Repeat for each record"),
         )
+        .arg(path("release-history", "FILE").help(
+            "A release-history result of Engineering Assurance. Needed when a role names an approval",
+        ))
         .arg(
             path("module", "DIR")
                 .action(ArgAction::Append)
@@ -69,9 +90,9 @@ pub(crate) fn command() -> Command {
         )
         .after_long_help(concat!(
             "The document references its independence_policy with one `references`\n",
-            "relationship. Exit 2 and no report: a document or a trail is refused.\n",
-            "The report shows the digest of each approved record and cannot tell that a\n",
-            "trail belongs to another release.",
+            "relationship. Exit 2 and no report: a document or a trail is refused, or an\n",
+            "approval is not of the newest stored revision of a record in the release\n",
+            "history.",
         ))
 }
 
@@ -112,9 +133,16 @@ pub(crate) fn run(matches: &ArgMatches) -> Result<Response, ShellError> {
         .get_many::<PathBuf>("trail")
         .into_iter()
         .flatten()
-        .map(|path| trail(path))
+        .map(|path| input::<ApprovalTrail>(path))
         .collect::<Result<Vec<_>, _>>()?;
-    let report = report(&records, &trails)?;
+    let history = matches
+        .get_one::<PathBuf>("release-history")
+        .map(|path| release_history(path))
+        .transpose()?;
+    let policy: IndependencePolicy = typed(&records.policy, &records.policy_path)?;
+    let roles: ReleaseRoles = typed(&records.roles, &records.roles_path)?;
+    let report = report(&policy, &roles, &trails)?;
+    check_approvals(scope, &roles, &trails, history.as_ref())?;
     let rendered = if matches.get_flag("json") {
         serde_json::to_string_pretty(&report).map_err(|error| refused(&error.to_string()))?
     } else {
@@ -127,11 +155,114 @@ pub(crate) fn run(matches: &ArgMatches) -> Result<Response, ShellError> {
     Ok(response)
 }
 
-fn trail(path: &Path) -> Result<ApprovalTrail, ShellError> {
+fn input<T: DeserializeOwned>(path: &Path) -> Result<T, ShellError> {
     let shown = path.display();
-    let bytes = quoin_store::read_regular_file_bounded(path, MAX_TRAIL_BYTES)
+    let bytes = quoin_store::read_regular_file_bounded(path, MAX_INPUT_BYTES)
         .map_err(|error| refused(&format!("{shown}: {error}")))?;
     serde_json::from_slice(&bytes).map_err(|error| refused(&format!("{shown}: {error}")))
+}
+
+fn release_history(path: &Path) -> Result<ReleaseHistory, ShellError> {
+    let history: ReleaseHistory = input(path)?;
+    if history.protocol != HISTORY_PROTOCOL {
+        return Err(refused(&format!(
+            "{}: the protocol is {}, not {HISTORY_PROTOCOL}",
+            path.display(),
+            history.protocol
+        )));
+    }
+    Ok(history)
+}
+
+/// Refuse an approval that is not of the newest stored revision of a change
+/// record that was merged for this release.
+#[implements("FR-299-AC-8", "FR-299-AC-9")]
+fn check_approvals(
+    scope: &Path,
+    roles: &ReleaseRoles,
+    trails: &[ApprovalTrail],
+    history: Option<&ReleaseHistory>,
+) -> Result<(), ShellError> {
+    let approvals: BTreeSet<&str> = roles
+        .roles
+        .iter()
+        .map(|holder| holder.approval.as_str())
+        .filter(|approval| !approval.trim().eq_ignore_ascii_case("none"))
+        .collect();
+    for record in approvals {
+        let revision = newest_revision(scope, record)?.ok_or_else(|| {
+            refused(&format!(
+                "record_not_stored: {record} has no revision below spec/evidence/change-assurance/records/"
+            ))
+        })?;
+        let digest = record_digest(scope, record, revision)?;
+        if let Some(trail) = trails
+            .iter()
+            .find(|trail| trail.record_id == record && trail.record_digest != digest)
+        {
+            return Err(refused(&format!(
+                "record_digest_mismatch: the trail of {record} is over {}, and revision {revision}, the newest stored, is {digest}",
+                trail.record_digest
+            )));
+        }
+        let history = history.ok_or_else(|| {
+            refused(&format!(
+                "release_history_missing: a role names {record}; pass --release-history"
+            ))
+        })?;
+        if !history
+            .records
+            .iter()
+            .any(|released| released.record_id == record && released.revision == revision)
+        {
+            return Err(refused(&format!(
+                "approval_not_in_release: the release history does not list revision {revision} of {record}"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// The highest revision of `record` stored below `scope`.
+fn newest_revision(scope: &Path, record: &str) -> Result<Option<u64>, ShellError> {
+    let first = quoin_store::store::record_path(scope, record, 1);
+    let Some(directory) = first.parent() else {
+        return Ok(None);
+    };
+    let failed = |error: std::io::Error| refused(&format!("{}: {error}", directory.display()));
+    let entries = match std::fs::read_dir(directory) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(failed(error)),
+    };
+    let mut newest = None;
+    for entry in entries {
+        let name = entry.map_err(failed)?.file_name();
+        let revision = name
+            .to_str()
+            .and_then(|name| name.strip_suffix(".json"))
+            .and_then(|stem| {
+                stem.parse::<u64>()
+                    .ok()
+                    .filter(|revision| *revision > 0 && revision.to_string() == stem)
+            });
+        newest = newest.max(revision);
+    }
+    Ok(newest)
+}
+
+fn record_digest(scope: &Path, record: &str, revision: u64) -> Result<String, ShellError> {
+    let response = invoke(
+        "change_assurance.record_digest",
+        &serde_json::json!({ "repo": scope, "record_id": record, "revision": revision }),
+    )
+    .map_err(|error| refused(&format!("{record}: {error}")))?;
+    response
+        .payload
+        .get("record_digest")
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_owned)
+        .ok_or_else(|| refused(&format!("{record}: no record digest")))
 }
 
 fn typed<T: DeserializeOwned>(record: &serde_json::Value, path: &Path) -> Result<T, ShellError> {
@@ -139,10 +270,12 @@ fn typed<T: DeserializeOwned>(record: &serde_json::Value, path: &Path) -> Result
 }
 
 #[implements("FR-299-AC-5")]
-fn report(records: &RoleRecords, trails: &[ApprovalTrail]) -> Result<Report, ShellError> {
-    let policy: IndependencePolicy = typed(&records.policy, &records.policy_path)?;
-    let roles: ReleaseRoles = typed(&records.roles, &records.roles_path)?;
-    evaluate(&policy, &roles, trails).map_err(|error| {
+fn report(
+    policy: &IndependencePolicy,
+    roles: &ReleaseRoles,
+    trails: &[ApprovalTrail],
+) -> Result<Report, ShellError> {
+    evaluate(policy, roles, trails).map_err(|error| {
         refused(&format!(
             "{}: {error}",
             snake_case(&format!("{:?}", error.code()))

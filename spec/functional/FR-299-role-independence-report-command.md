@@ -24,6 +24,8 @@ the policy and the crate. Quoin adds none of its own.
 - `DOCUMENT`: the `release_roles` document, below the folder `spec/` of the scope.
 - `--scope DIR`: the repository that holds the records. The default is the current directory.
 - `--trail FILE`, repeatable: one `engineering-assurance.approval-trail-result/v1` document.
+- `--release-history FILE`: one `engineering-assurance.release-history/v1` document, the change
+  records merged since the previous release.
 - `--module DIR`, repeatable: the exact module roots. Without it Quoin finds the modules as for
   [FR-004](./FR-004-resolve-config-root.md).
 - `--json`: print JSON. `--strict`: fail when the outcome is not `met`.
@@ -50,6 +52,12 @@ the policy and the crate. Quoin adds none of its own.
 - When the crate refuses the inputs because they contradict each other, the command SHALL print
   the error code of the crate, in the form `repeated_trail`, and its message.
 - The command SHALL print each finding under the code the crate gives it.
+- For each approval that a role names, the command SHALL give no report unless all of this holds:
+  the record is stored below `spec/evidence/change-assurance/records/<id>/` of the scope
+  (`record_not_stored`); the `record_digest` of a supplied trail of the record is the digest of its
+  newest stored revision (`record_digest_mismatch`, with both digests); a release history is
+  supplied (`release_history_missing`); and it lists the record at that newest revision
+  (`approval_not_in_release`).
 - The command reads files only. It runs no program, verifies no signature and writes nothing.
 
 ## Acceptance Criteria
@@ -63,9 +71,12 @@ the policy and the crate. Quoin adds none of its own.
 | FR-299-AC-5 | Two trails for one record give exit status 2, no report and the code `repeated_trail`. | Test |
 | FR-299-AC-6 | A document with a row that fails validation, a document that references no policy or two, and a reference that names no policy give exit status 2 and no report. | Test |
 | FR-299-AC-7 | A default installation declares `release_roles` and `independence_policy`: the pin of `spec-objects-safety` in `default-modules.yaml` is a release or commit that holds them. | Test |
+| FR-299-AC-8 | A trail over an older revision of a record or over a made-up digest, and an approval of a record that is not stored, give exit status 2 and no report; the message for a digest names both digests. | Test |
+| FR-299-AC-9 | An approval without a release history, or whose record and newest revision the history does not list, gives exit status 2 and no report, as does a history of another protocol. | Test |
 
 ## Dependencies
 
 - **Upstream**: `agent-ix/spec-objects-safety` FR-501 to FR-503 define the records and the report;
-  `agent-ix/engineering-assurance` FR-043 produces the approval trails;
+  `agent-ix/engineering-assurance` FR-043 produces the approval trails and FR-052 the release
+  history;
   [FR-004](./FR-004-resolve-config-root.md) selects the config root.

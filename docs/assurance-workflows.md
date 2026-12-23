@@ -50,17 +50,18 @@ reports. See the [v0.47.0 migration note](release-notes/v0.47.0.md).
 rules of your independence policy are not met or cannot be shown
 ([FR-299](../spec/functional/FR-299-role-independence-report-command.md)).
 Write the `release_roles` record, copy a policy into `spec/`, reference it from
-the record with a `references` relationship, and pass each approval trail of
-Engineering Assurance:
+the record with a `references` relationship, and pass each approval trail and
+the release history of Engineering Assurance:
 
 ```sh
 quoin role-independence spec/safety/RELEASE-ROLES-001.md \
-  --trail CAR-101.json --strict
+  --trail CAR-101.json --release-history release-history.json --strict
 ```
 
-Add `--json` for the report as JSON. The report shows the digest of each
-approved record. Compare it with the release you report on: the report cannot
-tell that a trail belongs to another one.
+Add `--json` for the report as JSON. An approval counts only for the newest
+revision of its change record stored below `spec/evidence/change-assurance/`,
+and only when the release history lists that revision. Otherwise the command
+gives no report.
 
 ## Show policy questions beside configured access
 

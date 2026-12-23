@@ -171,11 +171,55 @@ fn roles() -> Vec<Role> {
     ]
 }
 
+/// In a trail, the digest of the newest stored revision of its record.
+const STORED: &str = "stored";
+
+/// The change record that every stored revision copies.
+const RECORD: &str =
+    include_str!("../../../../../tests/fixtures/change-assurance-cli/record-body.json");
+
+const RELEASED: [&str; 3] = ["CAR-VER", "CAR-VAL", "CAR-ASS"];
+
+/// Retain `revision` of the change record `record` below `repo`.
+fn store(repo: &Path, record: &str, revision: u64) {
+    let mut body: Value = serde_json::from_str(RECORD).unwrap();
+    body["record_id"] = json!(record);
+    body["revision"] = json!(revision);
+    let dir = repo
+        .join("spec/evidence/change-assurance/records")
+        .join(record);
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join(format!("{revision}.json")), body.to_string()).unwrap();
+}
+
+/// The record digest as `quoin change-assurance record-digest` gives it.
+fn digest(repo: &Path, record: &str, revision: u64) -> String {
+    let output = Command::new(env!("CARGO_BIN_EXE_quoin"))
+        .args(["change-assurance", "record-digest", "--record", record])
+        .args(["--revision", &revision.to_string(), "--repo"])
+        .arg(repo)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    text(&output.stdout).trim().to_owned()
+}
+
+fn history(records: &[(&str, u64)]) -> Value {
+    let records: Vec<Value> = records
+        .iter()
+        .map(|(record, revision)| json!({"record_id": record, "revision": revision}))
+        .collect();
+    json!({
+        "protocol": "engineering-assurance.release-history/v1",
+        "records": records,
+    })
+}
+
 fn trail(record: &str, person: &str, meaning: &str, complete: bool) -> Value {
     json!({
         "protocol": "engineering-assurance.approval-trail-result/v1",
         "record_id": record,
-        "record_digest": format!("sha256:{record}"),
+        "record_digest": STORED,
         "complete": complete,
         "entries": [{
             "tag": format!("approve/{record}"),
@@ -193,10 +237,12 @@ fn trails() -> Vec<Value> {
         .to_vec()
 }
 
-/// A repository with one release record, the shipped rail policy and trails.
+/// A repository with one release record, the shipped rail policy, the stored
+/// change records, the release history and trails.
 struct Project {
     dir: TempDir,
     trails: Vec<PathBuf>,
+    history: Option<PathBuf>,
 }
 
 impl Project {
@@ -245,16 +291,34 @@ impl Project {
             ),
         )
         .unwrap();
+        for record in RELEASED {
+            store(dir.path(), record, 1);
+        }
+        let released = dir.path().join("release-history.json");
+        fs::write(
+            &released,
+            history(&RELEASED.map(|record| (record, 1))).to_string(),
+        )
+        .unwrap();
         let trails = trails
             .iter()
             .enumerate()
             .map(|(index, trail)| {
+                let mut trail = trail.clone();
+                if trail["record_digest"] == STORED {
+                    let record = trail["record_id"].as_str().unwrap().to_owned();
+                    trail["record_digest"] = json!(digest(dir.path(), &record, 1));
+                }
                 let path = dir.path().join(format!("trail-{index}.json"));
                 fs::write(&path, trail.to_string()).unwrap();
                 path
             })
             .collect();
-        Self { dir, trails }
+        Self {
+            dir,
+            trails,
+            history: Some(released),
+        }
     }
 
     fn run(&self, extra: &[&str]) -> Output {
@@ -268,6 +332,9 @@ impl Project {
             .args(extra);
         for trail in &self.trails {
             command.arg("--trail").arg(trail);
+        }
+        if let Some(history) = &self.history {
+            command.arg("--release-history").arg(history);
         }
         command.output().unwrap()
     }
@@ -351,7 +418,7 @@ fn tc_2993_002_a_release_that_meets_the_policy_is_met() {
         "spec/POLICY.md",
         "brake (SIL 4): met",
         "verifier: ver",
-        "CAR-VER sha256:CAR-VER",
+        "CAR-VER sha256:",
         "does not say that a person is independent",
     ] {
         assert!(printed.contains(words), "{words} is not in {printed}");
@@ -448,4 +515,64 @@ fn tc_2993_007_a_document_that_cannot_be_read_in_full_gives_no_report() {
         let project = Project::with_references(&people(), &roles(), &trails(), references);
         assert_refused(&project, word);
     }
+}
+
+#[trace("FR-299-AC-8")]
+#[test]
+fn tc_2993_008_an_approval_of_another_record_revision_is_never_met() {
+    let mut older = Project::new(&people(), &roles(), &trails());
+    older.history = None;
+    let first = digest(older.dir.path(), "CAR-VER", 1);
+    store(older.dir.path(), "CAR-VER", 2);
+    let second = digest(older.dir.path(), "CAR-VER", 2);
+    assert_refused(&older, "record_digest_mismatch");
+    assert_refused(&older, &first);
+    assert_refused(&older, &second);
+
+    let mut made_up = trails();
+    made_up[0]["record_digest"] = json!("sha256:old");
+    let mut project = Project::new(&people(), &roles(), &made_up);
+    project.history = None;
+    assert_refused(&project, "record_digest_mismatch");
+    assert_refused(&project, "sha256:old");
+
+    let mut unstored = Project::new(&people(), &roles(), &trails());
+    unstored.history = None;
+    fs::remove_dir_all(
+        unstored
+            .dir
+            .path()
+            .join("spec/evidence/change-assurance/records/CAR-VER"),
+    )
+    .unwrap();
+    assert_refused(&unstored, "record_not_stored");
+}
+
+#[trace("FR-299-AC-9")]
+#[test]
+fn tc_2993_009_an_approval_outside_the_release_history_is_never_met() {
+    let mut without = Project::new(&people(), &roles(), &trails());
+    let released = without.history.take().unwrap();
+    assert_refused(&without, "release_history_missing");
+    without.history = Some(released.clone());
+    assert_eq!(without.report()["outcome"], "met");
+
+    // CAR-VER was merged for an earlier release.
+    fs::write(
+        &released,
+        history(&[("CAR-VAL", 1), ("CAR-ASS", 1)]).to_string(),
+    )
+    .unwrap();
+    assert_refused(&without, "approval_not_in_release");
+    assert_refused(&without, "CAR-VER");
+
+    // Only an earlier revision of the record is in this release.
+    let mut revised = trails();
+    revised.remove(0);
+    let project = Project::new(&people(), &roles(), &revised);
+    store(project.dir.path(), "CAR-VER", 2);
+    assert_refused(&project, "approval_not_in_release");
+
+    fs::write(&released, "{\"protocol\": \"other\", \"records\": []}").unwrap();
+    assert_refused(&without, "engineering-assurance.release-history/v1");
 }
