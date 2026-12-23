@@ -8,7 +8,8 @@
 
 use ix_trace_rs::implements;
 
-use super::{AdapterResult, junit_xml};
+use super::AdapterResult;
+use super::junit_xml::{self, SymbolOf};
 use crate::error::EvidenceError;
 use crate::types::RunEntry;
 
@@ -89,8 +90,8 @@ fn trace_ids(properties: &[(String, String)]) -> Option<Vec<String>> {
 ///
 /// # Errors
 ///
-/// Refuses a report that cannot be read completely, and one holding no
-/// `<testcase>` element with a non-empty symbol.
+/// Refuses a report that cannot be read completely, one that states a failure
+/// no entry could name, and one holding no `<testcase>` element.
 pub fn parse_junit(raw: &str) -> Result<AdapterResult, EvidenceError> {
     parse_junit_for_tool(raw, "")
 }
@@ -102,23 +103,20 @@ pub fn parse_junit(raw: &str) -> Result<AdapterResult, EvidenceError> {
 ///
 /// # Errors
 ///
-/// Refuses a report that cannot be read completely, and one holding no
-/// `<testcase>` element with a non-empty symbol.
+/// Refuses a report that cannot be read completely, one that states a failure
+/// no entry could name, and one holding no `<testcase>` element.
 #[implements("FR-030-AC-18", "FR-120-AC-3", "FR-120-AC-6", "NFR-029-M-1")]
 pub fn parse_junit_for_tool(raw: &str, tool: &str) -> Result<AdapterResult, EvidenceError> {
-    let pytest = is_pytest(tool);
-    let report = junit_xml::read(raw).map_err(|reason| EvidenceError::adapter("junit", reason))?;
+    let symbol_of: SymbolOf = if is_pytest(tool) {
+        pytest_symbol
+    } else {
+        qualified_name
+    };
+    let report = junit_xml::read(raw, symbol_of)
+        .map_err(|reason| EvidenceError::adapter("junit", reason))?;
     let mut entries: Vec<RunEntry> = Vec::new();
     for case in report.cases {
-        let symbol = if pytest {
-            pytest_symbol(&case.classname, &case.name)
-        } else {
-            qualified_name(&case.classname, &case.name)
-        };
-        if symbol.is_empty() {
-            continue;
-        }
-        let mut entry = RunEntry::new(symbol, case.outcome);
+        let mut entry = RunEntry::new(case.symbol, case.outcome);
         entry.path = case.file;
         entry.trace_ids = trace_ids(&case.properties);
         entries.push(entry);
