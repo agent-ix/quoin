@@ -85,15 +85,16 @@ impl<'a> Observations<'a> {
         self.places.get(place).map_or_default(Vec::as_slice)
     }
 
-    /// Whether no record of the same shape and place is newer. A record that
-    /// cannot be compared is current too: nothing else speaks for it.
+    /// Whether no record of the same shape and place is newer, or ended the
+    /// clock that this one left open. A record that cannot be compared is
+    /// current too: nothing else speaks for it.
     pub(super) fn is_current(&self, record: &OperationalEvidenceRecord) -> bool {
         let peers = self.at(&place(record));
         let newest = newest_of(peers, record.record_shape());
         unreadable(record).is_some()
             || newest
                 .iter()
-                .any(|peer| Some(peer.at) == instant(happened_at(record)))
+                .any(|peer| std::ptr::eq(peer.checked.record(), record))
     }
 
     /// One line for each current record whose place is spelled almost like the
@@ -176,18 +177,41 @@ impl<'a> Observations<'a> {
     }
 }
 
-/// The records of `shape` with the newest time among `peers`.
+/// The records of `shape` with the newest time among `peers`, without those
+/// whose open clock another of them ended.
 fn newest_of<'a>(peers: &[Observation<'a>], shape: OperationalRecordShape) -> Vec<Observation<'a>> {
     let of_shape = || {
         peers
             .iter()
             .filter(|peer| peer.checked.record().record_shape() == shape)
     };
-    let newest = of_shape().map(|peer| peer.at).max();
-    of_shape()
-        .filter(|peer| Some(peer.at) == newest)
+    let last = of_shape().map(|peer| peer.at).max();
+    let newest: Vec<Observation<'a>> = of_shape()
+        .filter(|peer| Some(peer.at) == last)
+        .copied()
+        .collect();
+    newest
+        .iter()
+        .filter(|peer| !newest.iter().any(|other| ended_clock(peer, other)))
         .copied()
         .collect()
+}
+
+/// Whether `later` tells how the clock ended that `open` left open. Both are
+/// records of exercises with the same completion, so only the time of the
+/// record shows which one knows more.
+#[implements("FR-060-AC-26")]
+fn ended_clock(open: &Observation<'_>, later: &Observation<'_>) -> bool {
+    let (open, later) = (open.checked.record(), later.checked.record());
+    let observed = |record: &OperationalEvidenceRecord| instant(&record.base().observed_at);
+    has_open_clock(open) && !has_open_clock(later) && observed(later) > observed(open)
+}
+
+fn has_open_clock(record: &OperationalEvidenceRecord) -> bool {
+    match record {
+        OperationalEvidenceRecord::StandingCapability(_) => false,
+        OperationalEvidenceRecord::Exercise(record) => record.exercise.clock.status_str() == "open",
+    }
 }
 
 /// Whether the record states what a claim says: the control was available, or

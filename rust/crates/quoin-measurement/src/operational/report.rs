@@ -57,7 +57,7 @@ pub(crate) struct OperationalProjection {
     /// One entry for each record.
     pub(crate) entries: Vec<OperationalReportEntry>,
     /// One attention item for each current record whose entry has
-    /// counterevidence or a gap.
+    /// counterevidence or a gap. Those with counterevidence come first.
     pub(crate) attention: Vec<String>,
 }
 
@@ -98,14 +98,19 @@ pub(crate) fn project_operational_records(
     let observations = Observations::of(&ordered);
     let mut entries = Vec::with_capacity(ordered.len());
     let mut attention = Vec::new();
+    let mut gaps_only = Vec::new();
     for checked in ordered {
         let entry = entry_for(checked, &observations);
-        let open = !(entry.counterevidence.is_empty() && entry.gaps.is_empty());
-        if open && observations.is_current(checked.record()) {
-            attention.push(attention_item(checked.record(), &entry));
+        if observations.is_current(checked.record()) {
+            if !entry.counterevidence.is_empty() {
+                attention.push(attention_item(checked.record(), &entry));
+            } else if !entry.gaps.is_empty() {
+                gaps_only.push(attention_item(checked.record(), &entry));
+            }
         }
         entries.push(entry);
     }
+    attention.append(&mut gaps_only);
     OperationalProjection { entries, attention }
 }
 
