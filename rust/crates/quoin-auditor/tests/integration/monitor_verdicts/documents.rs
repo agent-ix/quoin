@@ -275,7 +275,7 @@ fn the_documents_reach_both_answers_for_every_outcome() {
 /// FR-061 lists what a reader refuses. These documents keep that list, and no
 /// session gives one of them.
 #[test]
-#[ignore = "PLAT-2539: a finding, the reader accepts documents that no session gives"]
+#[ignore = "PLAT-2567: the reader accepts documents that no session gives"]
 fn a_reader_refuses_a_document_that_no_session_gives() {
     let gap = sound(Outcome::Incomplete);
     let broken = sound(Outcome::Violation);

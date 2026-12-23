@@ -567,19 +567,19 @@ fn follows(mix: Mix) {
 }
 
 #[test]
-#[ignore = "FR-280 as decided for PLAT-2567, not yet implemented"]
+#[ignore = "PLAT-2567: FR-280 as decided there, not yet implemented"]
 fn only_sessions_that_name_a_criterion_count_for_it() {
     follows(Mix::Criterion);
 }
 
 #[test]
-#[ignore = "FR-280 as decided for PLAT-2567, not yet implemented"]
+#[ignore = "PLAT-2567: FR-280 as decided there, not yet implemented"]
 fn a_suite_with_sessions_of_two_sources_is_not_good() {
     follows(Mix::Source);
 }
 
 #[test]
-#[ignore = "FR-280 as decided for PLAT-2567, not yet implemented"]
+#[ignore = "PLAT-2567: FR-280 as decided there, not yet implemented"]
 fn a_suite_with_sessions_of_two_rule_files_is_not_good() {
     follows(Mix::Rule);
 }

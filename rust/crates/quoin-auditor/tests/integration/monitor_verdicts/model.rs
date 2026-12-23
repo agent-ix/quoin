@@ -359,10 +359,10 @@ pub(crate) fn session(input: &Input) -> Session {
     if last_event.is_some_and(is_plain) {
         reasons.insert(Reason::StreamCut);
     }
-    if let (Some(first), Some(last)) = (closes.first(), closes.last()) {
-        if first.opened > period.0 || last.time < period.1 {
-            reasons.insert(Reason::StreamCut);
-        }
+    if let (Some(first), Some(last)) = (closes.first(), closes.last())
+        && (first.opened > period.0 || last.time < period.1)
+    {
+        reasons.insert(Reason::StreamCut);
     }
 
     let mut covered_until = period.0;
@@ -506,8 +506,8 @@ pub(crate) fn faults(suite: &[Record]) -> BTreeSet<Fault> {
             .filter(|r| violation(r))
             .all(|r| newest.period.1 > end(r))
     });
-    if !suite.is_empty() && !(by_period.is_some_and(counts) && by_time.is_some_and(counts) && later)
-    {
+    let good = by_period.is_some_and(counts) && by_time.is_some_and(counts) && later;
+    if !suite.is_empty() && !good {
         found.insert(Fault::NewestIsNoPass);
     }
     found

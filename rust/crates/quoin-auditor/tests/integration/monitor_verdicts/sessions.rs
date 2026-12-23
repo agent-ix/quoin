@@ -461,19 +461,19 @@ fn follows(decision: Decided) {
 }
 
 #[test]
-#[ignore = "FR-280 as decided for PLAT-2567, not yet implemented"]
+#[ignore = "PLAT-2567: FR-280 as decided there, not yet implemented"]
 fn an_event_in_no_range_uncovers_the_window_after_it() {
     follows(Decided::StrayEventUncovers);
 }
 
 #[test]
-#[ignore = "FR-280 as decided for PLAT-2567, not yet implemented"]
+#[ignore = "PLAT-2567: FR-280 as decided there, not yet implemented"]
 fn the_same_event_with_another_offset_is_a_conflict() {
     follows(Decided::OtherOffsetConflicts);
 }
 
 #[test]
-#[ignore = "FR-280 as decided for PLAT-2567, not yet implemented"]
+#[ignore = "PLAT-2567: FR-280 as decided there, not yet implemented"]
 fn a_window_over_the_limit_says_so_beside_its_other_reasons() {
     follows(Decided::LimitReasonAddsUp);
 }
