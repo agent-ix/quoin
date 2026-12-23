@@ -61,7 +61,9 @@ pub use registry::{
     select_adapter, select_finding_adapter,
 };
 pub use sarif::{parse_cargo_audit, parse_sarif};
-pub use sbom::{DeclaredLicence, SbomComponent, parse_sbom, read_components};
+pub use sbom::{
+    DeclaredLicence, Inventory, SbomComponent, UnidentifiedComponent, parse_sbom, read_inventory,
+};
 pub use security_testing::{
     parse_afl_plus_plus, parse_cargo_fuzz, parse_libfuzzer, parse_pen_test,
 };
