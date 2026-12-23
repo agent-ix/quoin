@@ -358,7 +358,7 @@ fn a_capability_and_an_exercise_are_separate_claims() {
         entry(&entries, "drill"),
         &drill_claim(MORNING),
         &format!(
-            "record failed, observed at {EVENING}, states outcome failed; clock not_applicable"
+            "record failed, completed at {EVENING}, states outcome failed; clock not_applicable"
         ),
     );
     assert_eq!(

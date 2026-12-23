@@ -380,7 +380,15 @@ on every raw-evidence file, the entry has no claim, and gaps give the reason
 text had no time and no subject, and an old record kept its claim after a later record of
 the same control said `unavailable`. `observation.rs` compares the records of one control,
 service, environment and subject, and every line about the state of a control names all
-four and the time (FR-060-AC-18 to AC-25).
+four and the time (FR-060-AC-18 to AC-28).
+
+### §11.11 — the summary and the portfolio name operational records
+
+`report.ts:158-198` makes the attention items without the operational evidence, so it wrote
+"No factual attention items." above an outage. `portfolio.ts:142-217` does not mention that
+evidence. The report now has an attention item for each current record with counterevidence
+or a gap, and the Markdown portfolio has one line of counts for each repository
+(FR-060-AC-29 and AC-30).
 
 # Wave 4 — intake, the record-id encoding, and the agent-eval producer (quoin#471)
 

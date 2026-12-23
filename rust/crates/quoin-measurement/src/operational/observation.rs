@@ -18,14 +18,30 @@ use crate::operational::record::{
     CapabilityStatus, ExerciseOutcome, OperationalEvidenceRecord, OperationalRecordShape,
 };
 
-/// The control id, service, environment and subject id of a record. Records
-/// decide about the claims of each other only when all four are the same.
-type Place<'a> = [&'a str; 4];
+/// The control kind, control id, service, environment and subject id of a
+/// record. Records decide about the claims of each other only when all five are
+/// the same.
+type Place<'a> = [&'a str; 5];
 
-/// Every record with a readable subject and time, by its place.
-pub(super) struct Observations<'a>(BTreeMap<Place<'a>, Vec<Observation<'a>>>);
+/// What each member of a [`Place`] is called in the report.
+const NAMES: [&str; 5] = [
+    "control kind",
+    "control id",
+    "service",
+    "environment",
+    "subject",
+];
 
-/// One record and the instant of its `observed_at`, in epoch milliseconds.
+/// Every record with a readable subject and time.
+pub(super) struct Observations<'a> {
+    /// The records of each place.
+    places: BTreeMap<Place<'a>, Vec<Observation<'a>>>,
+    /// The places whose names differ only in letter case or in spaces at the
+    /// ends, by the names without these differences.
+    alike: BTreeMap<[String; 5], Vec<Place<'a>>>,
+}
+
+/// One record and the instant when its event happened, in epoch milliseconds.
 #[derive(Clone, Copy)]
 struct Observation<'a> {
     at: i64,
@@ -51,14 +67,57 @@ impl<'a> Observations<'a> {
             if unreadable(record).is_some() {
                 continue;
             }
-            if let Some(at) = instant(&record.base().observed_at) {
+            if let Some(at) = instant(happened_at(record)) {
                 places
                     .entry(place(record))
                     .or_default()
                     .push(Observation { at, checked });
             }
         }
-        Self(places)
+        let mut alike: BTreeMap<[String; 5], Vec<Place<'a>>> = BTreeMap::new();
+        for place in places.keys() {
+            alike.entry(plain(place)).or_default().push(*place);
+        }
+        Self { places, alike }
+    }
+
+    fn at(&self, place: &Place<'_>) -> &[Observation<'a>] {
+        self.places.get(place).map_or_default(Vec::as_slice)
+    }
+
+    /// Whether no record of the same shape and place is newer. A record that
+    /// cannot be compared is current too: nothing else speaks for it.
+    pub(super) fn is_current(&self, record: &OperationalEvidenceRecord) -> bool {
+        let peers = self.at(&place(record));
+        let newest = newest_of(peers, record.record_shape());
+        unreadable(record).is_some()
+            || newest
+                .iter()
+                .any(|peer| Some(peer.at) == instant(happened_at(record)))
+    }
+
+    /// One line for each current record whose place is spelled almost like the
+    /// place of `record`. The two can be the same place, and then the claim of
+    /// `record` leaves out what the other one says.
+    #[implements("FR-060-AC-28")]
+    pub(super) fn near_spellings(&self, record: &OperationalEvidenceRecord) -> Vec<String> {
+        let own = place(record);
+        let places = self.alike.get(&plain(&own)).map_or_default(Vec::as_slice);
+        places
+            .iter()
+            .filter(|other| **other != own)
+            .flat_map(|other| self.at(other))
+            .map(|peer| peer.checked.record())
+            .filter(|other| self.is_current(other))
+            .map(|other| {
+                format!(
+                    "{}, is not compared with this record, because it spells {}; if both mean \
+                     the same, spell the name the same way in every record",
+                    named(other),
+                    differences(&place(other), &own)
+                )
+            })
+            .collect()
     }
 
     /// Whether `checked`, which would make a claim, may make it.
@@ -68,23 +127,21 @@ impl<'a> Observations<'a> {
         "FR-060-AC-21",
         "FR-060-AC-22",
         "FR-060-AC-23",
-        "FR-060-AC-25"
+        "FR-060-AC-25",
+        "FR-060-AC-26",
+        "FR-060-AC-27"
     )]
     pub(super) fn standing(&self, checked: &CheckedOperationalRecord) -> Standing {
         let record = checked.record();
         if !checked.raw_evidence_confirmed() {
             return Standing::Stopped("its raw evidence is not confirmed".to_owned());
         }
-        let peers = self
-            .0
-            .get(&place(record))
-            .map(Vec::as_slice)
-            .unwrap_or_default();
+        let peers = self.at(&place(record));
         let Some(own) = peers
             .iter()
             .find(|peer| std::ptr::eq(peer.checked, checked))
         else {
-            return Standing::Claims;
+            return Standing::Stopped("it cannot be compared with the other records".to_owned());
         };
 
         let newest = newest_of(peers, record.record_shape());
@@ -101,8 +158,7 @@ impl<'a> Observations<'a> {
             .chain(&capabilities)
             .find(|peer| peer.at >= own.at && !affirms(peer.checked.record()));
         if let Some(against) = against {
-            let record = against.checked.record();
-            return Standing::Stopped(format!("{}, states {}", named(record), state(record)));
+            return Standing::Stopped(stated(against.checked));
         }
 
         let Some(first) = newest.first().filter(|peer| peer.at > own.at) else {
@@ -115,14 +171,7 @@ impl<'a> Observations<'a> {
             Some(newer) => {
                 Standing::History(format!("{}, is newer", named(newer.checked.record())))
             }
-            None => {
-                let record = first.checked.record();
-                Standing::Stopped(format!(
-                    "{}, states {}, and its raw evidence is not confirmed",
-                    named(record),
-                    state(record)
-                ))
-            }
+            None => Standing::Stopped(stated(first.checked)),
         }
     }
 }
@@ -204,6 +253,7 @@ pub(super) fn unreadable(record: &OperationalEvidenceRecord) -> Option<String> {
 fn place(record: &OperationalEvidenceRecord) -> Place<'_> {
     let base = record.base();
     [
+        base.control_kind.as_str(),
         control(record).as_str(),
         base.scope.service.as_str(),
         base.scope.environment.as_str(),
@@ -217,10 +267,42 @@ fn instant(time: &WireInstant) -> Option<i64> {
         .map(|parsed| parsed.epoch_millis())
 }
 
+/// The names of a place without letter case and spaces at the ends.
+fn plain(place: &Place<'_>) -> [String; 5] {
+    place.map(|name| name.trim().to_lowercase())
+}
+
+/// The names that `other` spells in another way than `own`.
+fn differences(other: &Place<'_>, own: &Place<'_>) -> String {
+    let differing: Vec<String> = NAMES
+        .iter()
+        .zip(other.iter().zip(own))
+        .filter(|(_, (other, own))| other != own)
+        .map(|(name, (other, own))| format!("the {name} \"{other}\" and not \"{own}\""))
+        .collect();
+    differing.join(", ")
+}
+
+/// A record and the time that orders it.
 fn named(record: &OperationalEvidenceRecord) -> String {
-    let base = record.base();
+    let event = match record {
+        OperationalEvidenceRecord::StandingCapability(_) => "observed",
+        OperationalEvidenceRecord::Exercise(_) => "completed",
+    };
     format!(
-        "record {}, observed at {}",
-        base.record_id, base.observed_at
+        "record {}, {event} at {}",
+        record.base().record_id,
+        happened_at(record)
     )
+}
+
+/// What a record that stops a claim states, and whether that is confirmed.
+fn stated(checked: &CheckedOperationalRecord) -> String {
+    let record = checked.record();
+    let doubt = if checked.raw_evidence_confirmed() {
+        ""
+    } else {
+        ", and its raw evidence is not confirmed"
+    };
+    format!("{}, states {}{doubt}", named(record), state(record))
 }

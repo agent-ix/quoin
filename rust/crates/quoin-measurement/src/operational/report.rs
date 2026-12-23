@@ -51,6 +51,15 @@ pub struct OperationalReportEntry {
     pub raw_evidence: Vec<RecordedEvidenceReference>,
 }
 
+/// The entries, and what the summary of a report has to say about them.
+pub(crate) struct OperationalProjection {
+    /// One entry for each record.
+    pub(crate) entries: Vec<OperationalReportEntry>,
+    /// One attention item for each current record whose entry has
+    /// counterevidence or a gap.
+    pub(crate) attention: Vec<String>,
+}
+
 /// Projects records into report entries.
 ///
 /// `buildOperationalReport` (`operational-report.ts:17-85`).
@@ -66,6 +75,17 @@ pub struct OperationalReportEntry {
 pub fn build_operational_report(
     records: &[CheckedOperationalRecord],
 ) -> Vec<OperationalReportEntry> {
+    project_operational_records(records).entries
+}
+
+/// [`build_operational_report`], with the attention items for the summary.
+///
+/// The items are made here and not from the entries, because an entry does not
+/// say whether a newer record of the same control exists.
+#[implements("FR-060-AC-29")]
+pub(crate) fn project_operational_records(
+    records: &[CheckedOperationalRecord],
+) -> OperationalProjection {
     let mut ordered: Vec<&CheckedOperationalRecord> = records.iter().collect();
     ordered.sort_by(|left, right| {
         let (left, right) = (left.record().base(), right.record().base());
@@ -75,10 +95,36 @@ pub fn build_operational_report(
             .then_with(|| left.record_id.as_str().cmp(right.record_id.as_str()))
     });
     let observations = Observations::of(&ordered);
-    ordered
-        .into_iter()
-        .map(|checked| entry_for(checked, &observations))
-        .collect()
+    let mut entries = Vec::with_capacity(ordered.len());
+    let mut attention = Vec::new();
+    for checked in ordered {
+        let entry = entry_for(checked, &observations);
+        let open = !(entry.counterevidence.is_empty() && entry.gaps.is_empty());
+        if open && observations.is_current(checked.record()) {
+            attention.push(attention_item(checked.record(), &entry));
+        }
+        entries.push(entry);
+    }
+    OperationalProjection { entries, attention }
+}
+
+/// The line of the summary about one entry.
+fn attention_item(record: &OperationalEvidenceRecord, entry: &OperationalReportEntry) -> String {
+    let counterevidence = match entry.counterevidence.len() {
+        1 => "1 item".to_owned(),
+        count => format!("{count} items"),
+    };
+    let gaps = match entry.gaps.len() {
+        1 => "1 gap".to_owned(),
+        count => format!("{count} gaps"),
+    };
+    single_line_text(&format!(
+        "{} {}: record {} has {counterevidence} of counterevidence and {gaps}; see \
+         \"Operational evidence\".",
+        control_of(record),
+        place_of(record),
+        entry.record_id
+    ))
 }
 
 /// One record's entry.
@@ -113,6 +159,8 @@ fn entry_for(
             Standing::Claims => {
                 claims.push(single_line_text(&claim));
                 evidence.push(support);
+                let near = observations.near_spellings(record);
+                gaps.extend(near.iter().map(|line| single_line_text(line)));
             }
             Standing::History(newer) => {
                 evidence.push(single_line_text(&format!("history: {claim}; {newer}")));
@@ -237,13 +285,14 @@ fn control_of(record: &OperationalEvidenceRecord) -> String {
 /// The time, the subject, the service and the environment of a record. No line
 /// about the state of a control goes without them (FR-060).
 fn when_and_where(record: &OperationalEvidenceRecord) -> String {
+    format!("at {} {}", happened_at(record), place_of(record))
+}
+
+fn place_of(record: &OperationalEvidenceRecord) -> String {
     let base = record.base();
     format!(
-        "at {} for subject {} (service {}, environment {})",
-        happened_at(record),
-        base.subject.id,
-        base.scope.service,
-        base.scope.environment
+        "for subject {} (service {}, environment {})",
+        base.subject.id, base.scope.service, base.scope.environment
     )
 }
 
