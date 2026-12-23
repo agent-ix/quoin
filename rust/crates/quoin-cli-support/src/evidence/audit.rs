@@ -386,19 +386,18 @@ fn trace_bindings(
                         && !binding.symbols.is_empty()
                 });
                 if let Some(binding) = binding {
-                    if !binding.symbols.contains(&entry.symbol) {
-                        binding.symbols.push(entry.symbol.clone());
-                        binding.symbols.sort();
-                    }
+                    binding.add_stated(&entry.symbol, run);
                 } else {
-                    bindings.push(Binding {
+                    let mut binding = Binding {
                         obligation: ObligationId::new(obligation),
                         suite: run.suite.clone(),
-                        symbols: vec![entry.symbol.clone()],
+                        symbols: Vec::new(),
                         origins: BTreeMap::new(),
                         files: BTreeMap::new(),
                         lineage: None,
-                    });
+                    };
+                    binding.add_stated(&entry.symbol, run);
+                    bindings.push(binding);
                 }
             }
         }
@@ -1394,7 +1393,7 @@ mod tests {
         assert!(notice.message.ends_with(", 8.rs, 9.rs and 2 more"));
     }
 
-    #[trace("FR-094-AC-3")]
+    #[trace("FR-094-AC-3", "FR-094-AC-6")]
     #[test]
     fn tc_2503_independence_requirements_ignore_other_obligation_bindings() {
         let policy = serde_json::json!({
@@ -1411,11 +1410,32 @@ mod tests {
             {"obligation": "FR-001-AC-2", "suite": "ac2b", "symbols": ["test_c"], "lineage": {"actor": "second"}}
         ]);
 
-        let assessments = independence_assessments(&policy, &bindings).expect("assessments");
+        let runs = |last: &str| {
+            let run = |(suite, symbol, outcome): (&str, &str, &str)| {
+                serde_json::json!({
+                    "schemaVersion": 1, "suite": suite, "tool": "t 1.0.0",
+                    "timestamp": "2026-12-22T00:00:00Z",
+                    "entries": [{"symbol": symbol, "outcome": outcome}]
+                })
+            };
+            let runs = [
+                ("ac1", "test_a", "pass"),
+                ("ac2a", "test_b", "pass"),
+                ("ac2b", "test_c", last),
+            ];
+            serde_json::Value::from_iter(runs.map(run))
+        };
+        let assessments =
+            independence_assessments(&policy, &bindings, &runs("pass")).expect("assessments");
 
         assert_eq!(assessments[0]["obligation"], "FR-001-AC-1");
         assert_eq!(assessments[0]["status"], "insufficient");
         assert_eq!(assessments[1]["obligation"], "FR-001-AC-2");
         assert_eq!(assessments[1]["status"], "satisfied");
+
+        // A skipped suite is no second line.
+        let assessments =
+            independence_assessments(&policy, &bindings, &runs("skip")).expect("assessments");
+        assert_eq!(assessments[1]["status"], "insufficient");
     }
 }

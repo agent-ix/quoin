@@ -109,7 +109,7 @@ pub struct AdapterResult {
     /// The document retained beside the run: a closed allowlisted projection of
     /// a differential report, or the complete policy-analysis result.
     pub analysis_projection: Option<serde_json::Value>,
-    /// The file of an entry of pytest as the report names it, by the index of the entry.
+    /// The file of an entry as a JUnit report names it, by the index of the entry.
     pub modules: std::collections::BTreeMap<usize, ReportModule>,
 }
 

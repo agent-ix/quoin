@@ -28,6 +28,28 @@ pub(crate) fn id_mark(id: &str) -> String {
     format!("#{id}")
 }
 
+/// Whether `bindings` connect `symbol` of `suite` with the criterion.
+pub(crate) fn is_stored(
+    bindings: &[Binding],
+    criterion: &str,
+    suite: &SuiteId,
+    symbol: &SymbolId,
+) -> bool {
+    let mut of_suite = bindings.iter().filter(|it| it.suite == *suite);
+    of_suite.any(|it| it.obligation.as_str() == criterion && it.symbols.contains(symbol))
+}
+
+/// The marks of each result of `symbol` that does not have the criterion's id.
+pub(crate) fn silent_marks(
+    criterion: &str,
+    symbol: &SymbolId,
+    run: &RunRecord,
+) -> BTreeSet<String> {
+    let results = run.entries.iter().filter(|it| it.symbol == *symbol);
+    let silent = results.filter(|it| !it.trace_ids.iter().flatten().any(|id| id == criterion));
+    silent.map(|it| open_mark(it.path.as_deref())).collect()
+}
+
 /// Forget what the run of `suite` that was the newest one left open.
 pub(crate) fn clear_open(bindings: &mut [Binding], suite: &SuiteId) {
     for binding in bindings.iter_mut().filter(|it| it.suite == *suite) {
@@ -40,8 +62,16 @@ pub(crate) fn clear_open(bindings: &mut [Binding], suite: &SuiteId) {
 
 /// Store which results of `run`, the newest one of its suite, are ambiguous on the
 /// source of today. A later change of the source does not make them clear.
+///
+/// `known` are the earlier bindings when an older run was recorded after `run`. `run` did
+/// not bind a test that is not among them, so its silent results do not count for it.
 #[implements("FR-030-AC-57")]
-pub(crate) fn mark_open(bindings: &mut [Binding], run: &RunRecord, source: &SourceState) {
+pub(crate) fn mark_open(
+    bindings: &mut [Binding],
+    run: &RunRecord,
+    source: &SourceState,
+    known: Option<&[Binding]>,
+) {
     let mut results: BTreeMap<&SymbolId, Vec<&RunEntry>> = BTreeMap::new();
     for entry in &run.entries {
         results.entry(&entry.symbol).or_default().push(entry);
@@ -61,8 +91,13 @@ pub(crate) fn mark_open(bindings: &mut [Binding], run: &RunRecord, source: &Sour
             let files = binding.files.get(symbol).unwrap_or(&nowhere);
             let origin = binding.origins.get(symbol).copied();
             let criterion = binding.obligation.as_str();
-            let own = source.own(criterion, symbol.as_str(), results, files, origin);
-            let open: BTreeSet<String> = own.open_marks().collect();
+            let is_known = |known| is_stored(known, criterion, &run.suite, symbol);
+            let open: BTreeSet<String> = if known.is_none_or(is_known) {
+                let own = source.own(criterion, symbol.as_str(), results, files, origin);
+                own.open_marks().collect()
+            } else {
+                silent_marks(criterion, symbol, run)
+            };
             if !open.is_empty() {
                 let files = binding.files.entry(symbol.clone()).or_default();
                 files.extend(open);

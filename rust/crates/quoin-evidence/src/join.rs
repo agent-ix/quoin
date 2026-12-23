@@ -100,7 +100,7 @@ impl<'a> ObligationJoin<'a> {
         )
     }
 
-    fn stated(&self, entry: &RunEntry) -> BTreeSet<&'a str> {
+    pub(crate) fn stated(&self, entry: &RunEntry) -> BTreeSet<&'a str> {
         let named = entry.trace_ids.iter().flatten();
         named.flat_map(|id| self.by_trace_id(id)).collect()
     }

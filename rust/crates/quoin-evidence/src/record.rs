@@ -19,7 +19,7 @@ use crate::adapters::ReportModule;
 use crate::error::EvidenceError;
 use crate::ids::{ObligationId, SuiteId, SymbolId};
 use crate::join::ObligationJoin;
-use crate::marks::{clear_open, mark_open};
+use crate::marks::{clear_open, is_stored, mark_open};
 use crate::origin::{SourceState, count_keeping};
 use crate::paths::{RUNS_DIR, record_path};
 use crate::report_modules::is_same_result;
@@ -194,22 +194,25 @@ fn record_run_inner<S: EvidenceSource + ?Sized>(
         None => write_run(source, &run)?,
     };
 
+    let mut bindings = read_bindings(source)?.bindings;
+    let known = is_replay.then_some((&run.suite, bindings.as_slice()));
     let Discharge {
         mut discharged,
         unmatched,
         ambiguous,
-    } = discharge_entries(&request.entries, obligations, coverage_matrix, state);
+    } = discharge_entries(&request.entries, obligations, coverage_matrix, state, known);
     // A policy analysis asks several questions about one criterion, and one
     // that is not answered leaves the criterion open (FR-276-AC-20).
     if let Some(projection) = projection {
         let open = open_questions(projection)?;
-        let left_open = discharge_entries(&open, obligations, coverage_matrix, state).discharged;
+        let left_open =
+            discharge_entries(&open, obligations, coverage_matrix, state, None).discharged;
         discharged.retain(|id, _| !left_open.contains_key(id));
     }
 
-    let mut bindings = read_bindings(source)?.bindings;
-    let is_newest =
-        !is_replay && latest_run(source, &run.suite, &mut Vec::new())?.as_ref() == Some(&run);
+    let latest = latest_run(source, &run.suite, &mut Vec::new())?.filter(|_| !is_replay);
+    let is_newest = latest.as_ref() == Some(&run);
+    let known = bindings.clone();
     if is_newest {
         clear_open(&mut bindings, &run.suite);
     }
@@ -277,8 +280,9 @@ fn record_run_inner<S: EvidenceSource + ?Sized>(
         );
         bindings = outcome.bindings;
     }
-    if is_newest {
-        mark_open(&mut bindings, &run, state);
+    if let Some(latest) = &latest {
+        let known = (!is_newest).then_some(known.as_slice());
+        mark_open(&mut bindings, latest, state, known);
     }
 
     write_bindings(source, &bindings)?;
@@ -304,12 +308,17 @@ struct Discharge<'a> {
 }
 
 /// Join a run's entries to obligations by coverage-matrix symbol and trace id.
-#[implements("FR-030-AC-18")]
+///
+/// `known` holds the suite and the stored bindings when the store has the run already.
+/// A result without a path then adds no test by its name: which tests of the name the
+/// source held at the first recording is not known any more.
+#[implements("FR-030-AC-18", "FR-030-AC-67")]
 fn discharge_entries<'a>(
     entries: &[RunEntry],
     obligations: &'a [Obligation],
     coverage_matrix: &'a [CoverageMatrixRequirement],
     state: &SourceState,
+    known: Option<(&SuiteId, &[Binding])>,
 ) -> Discharge<'a> {
     let join = ObligationJoin::new(obligations, coverage_matrix, state);
     let mut discharged: BTreeMap<&str, Vec<SymbolId>> = BTreeMap::new();
@@ -318,7 +327,16 @@ fn discharge_entries<'a>(
 
     for entry in entries {
         if entry.outcome == Outcome::Pass {
-            let named = join.by_symbol(entry);
+            let mut named = join.by_symbol(entry);
+            if let Some((suite, bindings)) = known.filter(|_| entry.path.is_none()) {
+                let stated = join.stated(entry);
+                let is_bound = |id: &&str| {
+                    stated.contains(*id) || is_stored(bindings, id, suite, &entry.symbol)
+                };
+                let (own, open): (Vec<&str>, Vec<&str>) = named.own.into_iter().partition(is_bound);
+                named.own = own;
+                named.open.extend(open);
+            }
             for id in named.own {
                 discharged.entry(id).or_default().push(entry.symbol.clone());
             }

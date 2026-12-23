@@ -3,8 +3,8 @@
 
 //! The files of the results of one recording, as repository paths (FR-033-AC-22).
 //!
-//! A pytest report names each file relative to the folder in which pytest ran, and does
-//! not say which folder that was. All files of one run have the same root, so together
+//! A JUnit report can name each file relative to the folder in which the tool ran, and
+//! does not say which folder that was. All files of one run have the same root, so together
 //! they often tell which file each one means.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -88,29 +88,21 @@ impl SourceState {
         run.roots = found.into_iter().map(|it| it.0).collect();
     }
 
-    /// The path of a result of `test`, which the source holds, for the file `module` of
-    /// the report.
-    fn path_in(&self, run: &Run<'_>, test: &str, module: &str) -> String {
+    /// The path of a result for the file `module` of the report. The file is the one of
+    /// the only root that fits, whether or not Quire lists the test in it.
+    fn path_in(run: &Run<'_>, module: &str) -> String {
         if !run.held.contains(module) {
             return module.to_owned();
         }
-        let files: Vec<String> = run.roots.iter().filter_map(|it| it.file(module)).collect();
-        let held = self.tests.get(test);
-        let has_test = |file: &&String| {
-            held.is_some_and(|held| held.contains_key(*file))
-                || self.unread_with(test).any(|unread| unread == *file)
-        };
-        let fitting: BTreeSet<&String> = files.iter().filter(has_test).collect();
-        match (fitting.first(), fitting.len(), files.first()) {
-            (Some(file), 1, _) => (*file).clone(),
-            // The file is there, and Quire lists no test of the name in it.
-            (None, _, Some(file)) => file.clone(),
+        match run.roots.as_slice() {
+            [root] => root.file(module).unwrap_or_else(|| module.to_owned()),
             _ => format!("{ANY_FOLDER}{module}"),
         }
     }
 
     /// `entries` with the repository path of each file that they name. `modules` holds
-    /// the module of an entry of pytest, by its index.
+    /// the file of each entry of a JUnit report that is relative to the folder of the run,
+    /// by the index of the entry.
     #[implements("FR-030-AC-59", "FR-033-AC-22")]
     #[must_use]
     pub fn with_files(
@@ -136,7 +128,7 @@ impl SourceState {
                 .filter(|_| self.tests.contains_key(test));
             let run = module.and_then(|module| Some((runs.get(&module.run)?, module)));
             entry.path = match (run, &entry.path) {
-                (Some((run, module)), _) => Some(self.path_in(run, test, &module.file)),
+                (Some((run, module)), _) => Some(Self::path_in(run, &module.file)),
                 (None, Some(path)) => Some(self.file_of(test, path).into_owned()),
                 (None, None) => None,
             };

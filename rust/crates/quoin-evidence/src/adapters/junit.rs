@@ -17,6 +17,7 @@ use regex::Regex;
 
 use super::{AdapterResult, ReportModule};
 use crate::error::EvidenceError;
+use crate::results::climbs;
 use crate::source::{is_absolute, normal};
 use crate::types::{Outcome, RunEntry};
 
@@ -148,6 +149,17 @@ fn pytest_module(classname: &str, name: &str) -> Option<String> {
     (classname != name.trim() && !path.is_empty()).then(|| format!("{path}.py"))
 }
 
+/// The path that a report writes in `file`, when it counts from the folder in which the
+/// tool ran.
+fn relative_file(path: &str) -> Option<String> {
+    let path = path.strip_prefix("file://").unwrap_or(path);
+    let path = path.replace('\\', "/");
+    if is_absolute(&path) || climbs(&path) {
+        return None;
+    }
+    normal(&path).filter(|path| !path.is_empty())
+}
+
 /// The number of `<testsuite>` elements that start in `text`.
 fn runs_in(text: &str) -> usize {
     let mut names = text.split("<testsuite");
@@ -225,6 +237,7 @@ pub fn parse_junit_for_tool(raw: &str, tool: &str) -> Result<AdapterResult, Evid
     let mut entries: Vec<RunEntry> = Vec::new();
     let mut modules = BTreeMap::new();
     // One `<testsuite>` is one run of pytest. A name in a comment only parts a run.
+    // Another tool writes one for each file, so there the report is the run.
     let (mut run, mut seen) = (0, 0);
     for capture in TESTCASE.captures_iter(raw) {
         let attrs = capture
@@ -249,15 +262,14 @@ pub fn parse_junit_for_tool(raw: &str, tool: &str) -> Result<AdapterResult, Evid
             let start = capture.get(0).map_or(seen, |case| case.start());
             run += runs_in(raw.get(seen..start).unwrap_or_default());
             seen = start;
-            // Every file that pytest names is relative to the folder in which it ran.
-            let file = match entry.path.as_deref() {
-                Some(path) if is_absolute(&path.replace('\\', "/")) => None,
-                Some(path) => normal(&path.replace('\\', "/")),
-                None => pytest_module(classname, name),
-            };
-            let module = file.map(|file| ReportModule { file, run });
-            modules.extend(module.map(|module| (entries.len(), module)));
         }
+        let file = match entry.path.as_deref() {
+            Some(path) => relative_file(path),
+            None if pytest => pytest_module(classname, name),
+            None => None,
+        };
+        let module = file.map(|file| ReportModule { file, run });
+        modules.extend(module.map(|module| (entries.len(), module)));
         entries.push(entry);
     }
     if entries.is_empty() {

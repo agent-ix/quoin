@@ -337,29 +337,26 @@ impl SourceState {
             // Whether a result here that states nothing can be another test's.
             let mark = open_mark(entry.path.as_deref());
             let mut is_shared = is_unlisted || marks.contains(&mark);
-            let is_open = match file {
-                Some(file) => {
-                    let is_counted = stored.contains(file) || carriers.contains_key(file);
-                    let is_kept = is_failure && is_counted;
-                    let is_place = place.files.contains(file);
-                    if !is_place && !is_kept {
-                        own.has_other = true;
-                        continue;
-                    }
-                    // The next recording has to know this file as one of the test.
-                    if is_kept {
-                        failing.insert(file.clone());
-                    }
-                    is_shared |= !is_place || place.is_open || sight.is_shared(file);
-                    // Only another result brought this path in.
-                    is_shared |= !held.contains_key(file) && !is_stored && place.is_stated;
-                    !states && !is_kept && is_shared
+            let is_open = if let Some(file) = file {
+                let is_counted = stored.contains(file) || carriers.contains_key(file);
+                let is_kept = is_failure && is_counted;
+                let is_place = place.files.contains(file);
+                if !is_place && !is_kept {
+                    own.has_other = true;
+                    continue;
                 }
-                None => {
-                    is_shared |= entry.path.is_some();
-                    is_shared |= self.is_nameless_shared(test, held, carriers);
-                    !states && is_shared
+                // The next recording has to know this file as one of the test.
+                if is_kept {
+                    failing.insert(file.clone());
                 }
+                is_shared |= !is_place || place.is_open || sight.is_shared(file);
+                // Only another result brought this path in.
+                is_shared |= !held.contains_key(file) && !is_stored && place.is_stated;
+                !states && !is_kept && is_shared
+            } else {
+                is_shared |= entry.path.is_some();
+                is_shared |= self.is_nameless_shared(test, held, carriers);
+                !states && is_shared
             };
             if is_shared {
                 own.marks.insert(mark);
@@ -389,7 +386,7 @@ pub(crate) fn ends_with_path(path: &str, end: &str) -> bool {
 }
 
 /// Whether the path leaves a folder that it entered, or the one it starts in.
-fn climbs(path: &str) -> bool {
+pub(crate) fn climbs(path: &str) -> bool {
     path.split('/').any(|segment| segment == "..")
 }
 

@@ -257,17 +257,17 @@ pub(crate) fn unreadable_sources(
             let before = at.start().checked_sub(1).and_then(|it| bytes.get(it));
             !is_word(before) && !is_word(bytes.get(at.end()))
         });
-        let named = found.filter_map(|at| names.get(at.pattern().as_usize()));
-        named.map(|name| (*name).to_owned()).collect()
+        let words = found.filter_map(|at| names.get(at.pattern().as_usize()));
+        words.map(|name| (*name).to_owned()).collect()
     };
     let held_by = |bytes: &[u8]| {
         let search = search.as_ref().filter(|_| !bytes.contains(&0))?;
         // `FR-1-AC-1` is not in `FR-1-AC-12`.
         let is_whole = |end: usize| !bytes.get(end).is_some_and(u8::is_ascii_digit);
-        let found = search.find_overlapping_iter(&bytes);
+        let found = search.find_overlapping_iter(bytes);
         let found = found.filter(|at| is_whole(at.end()));
-        let named = found.filter_map(|at| criteria.get(at.pattern().as_usize()));
-        Some(named.map(|criterion| (*criterion).clone()).collect())
+        let tagged = found.filter_map(|at| criteria.get(at.pattern().as_usize()));
+        Some(tagged.map(|criterion| (*criterion).clone()).collect())
     };
     let paths = unread.iter().filter_map(|notice| notice.path.as_ref());
     let files = paths.map(|path| {
@@ -275,7 +275,7 @@ pub(crate) fn unreadable_sources(
         UnreadableSource {
             path: path.clone(),
             criteria: bytes.as_deref().and_then(held_by),
-            names: bytes.as_deref().map(named_in).unwrap_or_default(),
+            names: bytes.as_deref().map_or_default(named_in),
         }
     });
     files.collect()

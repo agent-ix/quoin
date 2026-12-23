@@ -1169,7 +1169,7 @@ fn a_skipped_or_unbound_result_reaches_no_combination() {
         for gap in ["a=1 & b=4", "a=2 & b=3", "a=2 & b=4"] {
             assert!(found[0].summary.contains(gap), "{}", found[0].summary);
         }
-        assert!(out.healthy.is_empty());
+        assert_eq!(out.healthy.len(), 0);
     }
 }
 

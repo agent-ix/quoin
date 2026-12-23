@@ -387,7 +387,8 @@ fn class_independence_needs_two_lines_differing_on_every_listed_dimension() {
 #[test]
 fn a_skipped_suite_is_no_second_line_of_class_independence() {
     let mut input = two_suites(lineage("ann", "fuzz"), lineage("bob", "review"));
-    assert!(of_kind(&report(&input), "insufficient-independence").is_empty());
+    let both = report(&input);
+    assert_eq!(of_kind(&both, "insufficient-independence").len(), 0);
     for entry in &mut input.runs[1].entries {
         entry.outcome = Outcome::Skip;
     }
