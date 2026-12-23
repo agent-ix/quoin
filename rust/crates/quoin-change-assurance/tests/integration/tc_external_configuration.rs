@@ -764,3 +764,93 @@ fn approval_of_exact_record_bytes_is_separate_from_observation() {
     );
     assert!(rejected.decision_event.unwrap().claimed_approval.is_none());
 }
+
+const SETTING_SCOPE: &str = "client:finance-production";
+const ENVIRONMENT: &str = "tenant 100, production";
+
+/// The item identity of `setting`, written out from its definition.
+fn setting_id(setting: &str) -> String {
+    let named = json!({"environment": ENVIRONMENT, "setting": setting});
+    let digest = record_digest(&canonical_bytes(&native(&named)).unwrap());
+    format!("erp:{}", &digest["sha256:".len()..][..32])
+}
+
+fn setting(name: &str, state: &Value) -> Value {
+    json!({
+        "item_id": setting_id(name), "kind": "system_setting",
+        "digest": record_digest(&canonical_bytes(&native(state)).unwrap()),
+        "setting": name, "state": state,
+        "changed_by": "ana", "approved_by": "ben", "changed_at": "2026-01-10T08:00:00Z",
+    })
+}
+
+fn settings_manifest(revision: u64, captured_at: &str, items: &[Value]) -> Value {
+    let mut manifest = manifest(revision, SETTING_SCOPE, items);
+    manifest["source"] = json!({
+        "system": "erp", "environment": ENVIRONMENT, "captured_at": captured_at,
+        "fresh_until": "2026-03-31T00:00:00Z", "completeness": "complete",
+        "export_digest": record_digest(b"the export"),
+    });
+    manifest
+}
+
+#[trace("FR-294-AC-1")]
+#[test]
+fn a_system_setting_keeps_its_state_and_who_changed_it() {
+    let written = settings_manifest(
+        1,
+        "2026-01-31T10:00:00+01:00",
+        &[
+            setting("posting.limit", &json!({"value": "1000", "version": "4"})),
+            setting(
+                "posting.rules",
+                &json!({"export_digest": record_digest(b"rules")}),
+            ),
+        ],
+    );
+    let retained = BaselineManifest::from_json(&native(&written))
+        .expect("a manifest holds system settings")
+        .canonical_bytes()
+        .unwrap();
+    let read = BaselineManifest::from_bytes(&retained).unwrap();
+    assert_eq!(read.canonical_bytes().unwrap(), retained);
+    let mut expected = written;
+    expected["items"]
+        .as_array_mut()
+        .unwrap()
+        .sort_by_key(|item| item["item_id"].as_str().unwrap().to_owned());
+    assert_eq!(
+        serde_json::from_slice::<Value>(&retained).unwrap(),
+        expected
+    );
+}
+
+/// The bytes and digest are written out: this manifest was formed before a
+/// manifest could state its source.
+#[trace("FR-294-AC-2")]
+#[test]
+fn a_manifest_without_the_new_members_keeps_its_exact_bytes() {
+    let digest = |digit: &str| format!("sha256:{}", digit.repeat(64));
+    let items = [
+        json!({"item_id": "operator:patch", "kind": "patch", "digest": digest("3")}),
+        json!({"item_id": "operator:device-a", "kind": "device_configuration", "digest": digest("1")}),
+        json!({"item_id": "operator:firmware", "kind": "firmware", "digest": digest("2")}),
+    ];
+    let expected = concat!(
+        r#"{"baseline_id":"operator:inventory","coverage_scope_id":"operator:equipment-a","items":["#,
+        r#"{"digest":"sha256:1111111111111111111111111111111111111111111111111111111111111111","item_id":"operator:device-a","kind":"device_configuration"},"#,
+        r#"{"digest":"sha256:2222222222222222222222222222222222222222222222222222222222222222","item_id":"operator:firmware","kind":"firmware"},"#,
+        r#"{"digest":"sha256:3333333333333333333333333333333333333333333333333333333333333333","item_id":"operator:patch","kind":"patch"}"#,
+        r#"],"revision":7,"schema_version":1}"#,
+    );
+    let bytes = manifest_bytes(7, SCOPE, &items);
+    assert_eq!(String::from_utf8(bytes.clone()).unwrap(), expected);
+    assert_eq!(
+        BaselineManifest::from_bytes(&bytes)
+            .unwrap()
+            .reference()
+            .unwrap()
+            .digest(),
+        "sha256:134c31c8bae7ef3856b6056a948932426219181446dc73f1a24157a1c9ce0761"
+    );
+}
