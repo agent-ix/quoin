@@ -117,7 +117,7 @@ pub(super) fn own_name<'n>(run: &RunRecord, symbol: &'n str) -> &'n str {
 }
 
 /// The entries of a run that can be results of test functions.
-#[implements("FR-032-AC-41")]
+#[implements("FR-032-AC-41", "FR-280-AC-31")]
 pub(super) fn test_entries(run: &RunRecord) -> impl Iterator<Item = &RunEntry> {
     let entries = run.entries.iter().filter(|_| reports_tests(&run.tool));
     entries.filter(|entry| entry.metric.as_deref() != Some(MUTATION_SCORE_METRIC))

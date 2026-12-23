@@ -12,6 +12,7 @@ use quoin_core::protocol::{Diagnostic, Response};
 use quoin_evidence::ObligationId;
 use quoin_evidence::independence::assess_independence;
 use quoin_evidence::join::ObligationJoin;
+use quoin_evidence::monitoring::{SessionReport, is_session_run};
 use quoin_evidence::types::{Binding, IndependencePolicy, Outcome as RunOutcome, RunRecord};
 use quoin_finding_types::RecordedFailure;
 use quoin_quire_types::{CoverageMatrixRequirement, Obligation};
@@ -19,6 +20,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use super::{json_arg, repo_arg, required};
+use crate::analysis_evidence::HostInputs;
 use crate::core_runtime::invoke;
 
 /// Define the evidence audit command.
@@ -30,6 +32,8 @@ pub fn command() -> Command {
         .arg(module_arg())
         .arg(Arg::new("strict").long("strict").action(ArgAction::SetTrue))
         .arg(json_arg())
+        .args(crate::formal_rules::trust_arguments())
+        .args(crate::analysis_evidence::host_arguments())
         .args(policy_args())
 }
 
@@ -142,7 +146,8 @@ impl AuditOptions {
 ///
 /// Returns an error if any audit operation or input fails.
 pub fn assemble(arguments: &ArgMatches, repo: &str) -> Result<Assembly, String> {
-    assemble_with(&AuditOptions::from_arguments(arguments), repo)
+    let host = HostInputs::from_arguments(arguments)?;
+    assemble_with(&AuditOptions::from_arguments(arguments), repo, &host)
 }
 
 /// [`assemble`] over options already read from the flags.
@@ -150,8 +155,12 @@ pub fn assemble(arguments: &ArgMatches, repo: &str) -> Result<Assembly, String> 
 /// # Errors
 ///
 /// Returns an error if any audit operation or input fails.
-pub fn assemble_with(options: &AuditOptions, repo: &str) -> Result<Assembly, String> {
-    assemble_with_coverage_operation(options, repo, "quire.coverage")
+pub fn assemble_with(
+    options: &AuditOptions,
+    repo: &str,
+    host: &HostInputs,
+) -> Result<Assembly, String> {
+    assemble_with_coverage_operation(options, repo, host, "quire.coverage")
 }
 
 /// Assemble a matrix audit using quire-rs `design_matrix` for its coverage input.
@@ -163,28 +172,35 @@ pub fn assemble_with(options: &AuditOptions, repo: &str) -> Result<Assembly, Str
 ///
 /// Returns an error if any audit operation or input fails.
 #[implements("FR-115-AC-26")]
-pub fn assemble_for_matrix_with(options: &AuditOptions, repo: &str) -> Result<Assembly, String> {
-    assemble_with_coverage_operation(options, repo, "quire.design_matrix")
+pub fn assemble_for_matrix_with(
+    options: &AuditOptions,
+    repo: &str,
+    host: &HostInputs,
+) -> Result<Assembly, String> {
+    assemble_with_coverage_operation(options, repo, host, "quire.design_matrix")
 }
 
 fn assemble_with_coverage_operation(
     options: &AuditOptions,
     repo: &str,
+    host: &HostInputs,
     coverage_operation: &str,
 ) -> Result<Assembly, String> {
-    assemble_with_operation(options, repo, coverage_operation, |operation, request| {
+    let operation = |operation: &str, request: &serde_json::Value| {
         if operation == "quire.design_matrix" {
             crate::core_runtime::invoke_declining(operation, request)
         } else {
             invoke(operation, request)
         }
-    })
+    };
+    assemble_with_operation(options, repo, host, coverage_operation, operation)
 }
 
 #[implements("NFR-011-M-2")]
 fn assemble_with_operation(
     options: &AuditOptions,
     repo: &str,
+    host: &HostInputs,
     coverage_operation: &str,
     mut operation: impl FnMut(&str, &serde_json::Value) -> Result<Response, String>,
 ) -> Result<Assembly, String> {
@@ -203,12 +219,7 @@ fn assemble_with_operation(
     if !store.outcome.carries_payload() {
         return Ok(Assembly::Declined(store));
     }
-    let catalog_request = if modules.is_empty() {
-        serde_json::json!({})
-    } else {
-        serde_json::json!({ "roots": modules })
-    };
-    let catalog = operation("catalog.methods", &catalog_request)?;
+    let catalog = operation("catalog.methods", &catalog_request(&modules))?;
     if !catalog.outcome.carries_payload() {
         return Ok(Assembly::Declined(catalog));
     }
@@ -239,6 +250,8 @@ fn assemble_with_operation(
         payload.insert("bindings".to_owned(), bindings.clone());
         payload.insert("independence".to_owned(), independence.clone());
     }
+    // It reads the bindings that count, so it comes after them.
+    let monitoring = monitoring_report(repo, &store.payload, host, &obligations)?;
     let history = resolved_history(
         &mut store.payload,
         &coverage.payload,
@@ -263,6 +276,9 @@ fn assemble_with_operation(
         "mutationFloor": mutation_floor(&options.mutation_floor)?,
         "independencePolicy": policy,
     });
+    if let (Some(report), Some(input)) = (monitoring, input.as_object_mut()) {
+        input.insert("monitoring".to_owned(), report);
+    }
     if let Some(path) = options.class_policy.as_deref() {
         add_class_inputs(&mut input, path, &coverage.payload)?;
     }
@@ -287,6 +303,36 @@ fn assemble_with_operation(
     })))
 }
 
+/// The request for the method catalog of the modules that the obligations are
+/// from.
+fn catalog_request(modules: &[String]) -> serde_json::Value {
+    if modules.is_empty() {
+        serde_json::json!({})
+    } else {
+        serde_json::json!({ "roots": modules })
+    }
+}
+
+/// The state of the monitoring sessions, as the auditor reads it.
+fn monitoring_report(
+    repo: &str,
+    store: &serde_json::Value,
+    host: &HostInputs,
+    obligations: &serde_json::Value,
+) -> Result<Option<serde_json::Value>, String> {
+    let sessions = crate::monitoring::stored(store)?;
+    let known: BTreeSet<&str> = obligations
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|obligation| obligation.get("id")?.as_str())
+        .collect();
+    crate::monitoring::report(repo, store, &sessions, host, &known)?
+        .map(serde_json::to_value)
+        .transpose()
+        .map_err(|error| format!("cannot serialize the monitoring sessions: {error}"))
+}
+
 /// Add in-memory matrix bindings for criterion ids carried by retained runs.
 /// The evidence store remains append-only and `bindings.json` is not changed.
 fn trace_bindings(
@@ -304,7 +350,13 @@ fn trace_bindings(
     let mut known = BTreeSet::new();
     collect_ids(obligations, &mut known);
     for run in runs {
+        // A session binds only when it passed: a closed violation or an
+        // incomplete session is no evidence that has gone stale.
+        let is_session = is_session_run(&run);
         for entry in run.entries {
+            if is_session && entry.outcome != RunOutcome::Pass {
+                continue;
+            }
             for obligation in entry.trace_ids.unwrap_or_default() {
                 if !known.contains(obligation.as_str()) {
                     continue;
@@ -717,9 +769,14 @@ fn json_report(
         "independence": independence,
         "securityTests": security_test_records(store_inputs),
     });
-    // Present only when a failure stands (FR-032-AC-27), or when the run
-    // history did not fit the request (FR-032-AC-31).
-    for name in ["recordedFailures", "recordedFailuresOmitted"] {
+    // Present only when a failure stands (FR-032-AC-27), when the run history
+    // did not fit the request (FR-032-AC-31), or when the store holds a
+    // monitoring session (FR-280-AC-24).
+    for name in [
+        "recordedFailures",
+        "recordedFailuresOmitted",
+        "monitoringSessions",
+    ] {
         if let (Some(object), Some(member)) = (output.as_object_mut(), report.get(name)) {
             object.insert(name.to_owned(), member.clone());
         }
@@ -901,7 +958,43 @@ fn field(value: &serde_json::Value, name: &str) -> Result<serde_json::Value, Str
         .ok_or_else(|| format!("core response did not return {name}"))
 }
 
-#[implements("FR-032-AC-27")]
+/// A list of the report that is there only when it has something to say.
+fn list<T: serde::de::DeserializeOwned>(
+    report: &serde_json::Value,
+    name: &str,
+) -> Result<Vec<T>, String> {
+    let value = report.get(name).cloned();
+    value
+        .map_or_else(|| Ok(Vec::new()), serde_json::from_value)
+        .map_err(|error| format!("auditor.audit {name} are malformed: {error}"))
+}
+
+/// The recorded failures that have no effect. An open violation of a monitoring
+/// session has one, so it is not among them (FR-032-AC-52).
+#[implements("FR-032-AC-27", "FR-032-AC-52")]
+fn failure_rows(
+    report: &serde_json::Value,
+    sessions: &[SessionReport],
+) -> Result<Vec<String>, String> {
+    let failures: Vec<RecordedFailure> = list(report, "recordedFailures")?;
+    let is_session = |failure: &RecordedFailure| {
+        sessions
+            .iter()
+            .any(|session| session.suite == failure.suite && session.timestamp == failure.timestamp)
+    };
+    let mut rows: Vec<String> = failures
+        .iter()
+        .filter(|failure| !is_session(failure))
+        .map(|failure| format!("- {}: {failure}", failure.obligation))
+        .collect();
+    let omitted = report.get("recordedFailuresOmitted");
+    rows.extend(omitted.and_then(serde_json::Value::as_str).map(|code| {
+        format!("- not listed: the run history does not fit the audit request ({code})")
+    }));
+    Ok(rows)
+}
+
+#[implements("FR-032-AC-27", "FR-280-AC-24")]
 fn render_text(report: &serde_json::Value, reported: &serde_json::Value) -> Result<String, String> {
     let mut lines = Vec::new();
     let findings = reported
@@ -911,21 +1004,8 @@ fn render_text(report: &serde_json::Value, reported: &serde_json::Value) -> Resu
         .get("unevaluated")
         .and_then(serde_json::Value::as_array)
         .ok_or_else(|| "auditor.audit did not return unevaluated checks".to_owned())?;
-    let failures: Vec<RecordedFailure> = report
-        .get("recordedFailures")
-        .map_or_else(
-            || Ok(Vec::new()),
-            |value| serde_json::from_value(value.clone()),
-        )
-        .map_err(|error| format!("auditor.audit recordedFailures are malformed: {error}"))?;
-    let mut listed: Vec<String> = failures
-        .iter()
-        .map(|failure| format!("- {}: {failure}", failure.obligation))
-        .collect();
-    let omitted = report.get("recordedFailuresOmitted");
-    listed.extend(omitted.and_then(serde_json::Value::as_str).map(|code| {
-        format!("- not listed: the run history does not fit the audit request ({code})")
-    }));
+    let sessions: Vec<SessionReport> = list(report, "monitoringSessions")?;
+    let mut listed = failure_rows(report, &sessions)?;
     if findings.is_empty() && unevaluated.is_empty() && listed.is_empty() {
         lines.push(format!(
             "{} obligation(s) with healthy evidence; nothing to report",
@@ -987,6 +1067,15 @@ fn render_text(report: &serde_json::Value, reported: &serde_json::Value) -> Resu
         lines.push("Recorded failures (no effect on findings or exit code):".to_owned());
         lines.append(&mut listed);
     }
+    if !sessions.is_empty() {
+        lines.push(String::new());
+        lines.push("Monitoring sessions:".to_owned());
+        lines.extend(
+            sessions
+                .iter()
+                .map(|session| format!("- {}", session.line())),
+        );
+    }
     if let Some(class) = report.get("classReport") {
         lines.push(String::new());
         lines.push("class".to_owned());
@@ -1041,9 +1130,9 @@ mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
     use super::{
-        Assembly, AuditOptions, assemble_with, assemble_with_operation, command, criterion_binders,
-        independence_assessments, is_withdrawn, json_report, render_text, source_symbols,
-        trace_bindings, untagged_criteria, values, without_stale_bindings,
+        Assembly, AuditOptions, HostInputs, assemble_with, assemble_with_operation, command,
+        criterion_binders, independence_assessments, is_withdrawn, json_report, render_text,
+        source_symbols, trace_bindings, untagged_criteria, values, without_stale_bindings,
     };
 
     /// Provenance: PLAT-2045.
@@ -1054,6 +1143,7 @@ mod tests {
         let assembly = assemble_with_operation(
             &AuditOptions::default(),
             "/caller",
+            &HostInputs::without_git(),
             "quire.coverage",
             |name, request| {
                 calls.push((name.to_owned(), request.clone()));
@@ -1128,7 +1218,8 @@ mod tests {
                 history_limit,
                 ..AuditOptions::for_modules(vec![root.clone()])
             };
-            let audited = match assemble_with(&options, &root).expect("an audit") {
+            let host = HostInputs::without_git();
+            let audited = match assemble_with(&options, &root, &host).expect("an audit") {
                 Assembly::Audited(audited) => Some(audited),
                 Assembly::Declined(_) => None,
             }
@@ -1147,7 +1238,6 @@ mod tests {
                 .iter()
                 .map(|diagnostic| diagnostic.code.clone())
                 .collect();
-            let host = crate::analysis_evidence::HostInputs::without_git();
             let matrix = match crate::matrix::build(&options, &root, &host).expect("a matrix") {
                 crate::matrix::Built::Matrix(built) => Some(built.response.payload),
                 crate::matrix::Built::Declined(_) => None,

@@ -85,8 +85,9 @@ every entry as a trace id, so the inventory binds through the same join and unde
 inventory listing nothing has no entry to bind and discharges nothing.
 
 `--discharges` is accepted on the sbom adapter, on finding-shaped recordings and on the `differential-report` adapter
-([FR-152](./FR-152-analysis-run-entry-link-to-obligation.md)), and on the `fsl-monitor` adapter
-([FR-277](./FR-277-fsl-monitor-run-evidence.md)). For `fsl-monitor`, the stated criterion id is copied to each represented clause entry; the store binds only passing symbols, while a failing entry remains visible as recorded evidence and cannot satisfy the criterion. It is **refused on every other run adapter** with an error naming the adapter: a test run derives what it discharges from the trace ids its entries carry, and stating an obligation on one would let a failing suite discharge it.
+([FR-152](./FR-152-analysis-run-entry-link-to-obligation.md)), on the `fsl-monitor` adapter
+([FR-277](./FR-277-fsl-monitor-run-evidence.md)) and on the `fsl-monitor-session` adapter
+([FR-280](./FR-280-run-and-record-a-monitoring-session.md)). For `fsl-monitor`, the stated criterion id is copied to each represented clause entry; the store binds only passing symbols, while a failing entry remains visible as recorded evidence and cannot satisfy the criterion. It is **refused on every other run adapter** with an error naming the adapter: a test run derives what it discharges from the trace ids its entries carry, and stating an obligation on one would let a failing suite discharge it.
 
 ### quoin does not generate the SBOM
 

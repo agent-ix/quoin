@@ -18,6 +18,7 @@ pub(crate) mod codec;
 mod gc;
 mod graph;
 mod history;
+mod monitoring;
 mod policy_analysis;
 mod records;
 pub(crate) use records::write_analysis_pair;
@@ -26,6 +27,9 @@ mod trust_store;
 pub use gc::{COLLECTED_FAMILIES, gc};
 pub use graph::{BindOutcome, bind, read_bindings, write_bindings};
 pub use history::{AuditRuns, audit_runs, failure_history};
+pub use monitoring::{
+    SessionWritten, SuiteSubject, attested_files, check_session_suite, read_sessions, write_session,
+};
 pub(crate) use policy_analysis::open_questions;
 pub use policy_analysis::{
     PolicyAnalysisEntry, PolicyAnalysisRecord, is_policy_analysis_tool, read_policy_analyses,

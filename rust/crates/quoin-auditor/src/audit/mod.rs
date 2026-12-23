@@ -25,6 +25,7 @@ pub mod scores;
 
 mod failures;
 mod ladder;
+mod sessions;
 mod stale;
 
 use std::collections::BTreeMap;
@@ -127,7 +128,10 @@ impl<'a> Indexed<'a> {
             vacuous_suites: input.vacuous_scan_suites.clone().unwrap_or_default(),
             independence_by_obligation,
             class,
-            failures: failures::standing(input),
+            failures: sessions::with_open_violations(
+                failures::standing(input),
+                input.monitoring.as_ref(),
+            ),
         }
     }
 }
@@ -263,7 +267,7 @@ pub fn audit(input: &AuditInput) -> Result<AuditReport, AuditorError> {
     // implementation accepted. See `quoin_finding_types::AuditReport::other`.
     // The assessments are typed on this side of the boundary, which is the
     // side that knows what it wrote.
-    let mut other = quoin_finding_types::OtherMembers::new();
+    let mut other = sessions::members(input.monitoring.as_ref())?;
     if let Some(independence) = independence {
         let mut records = serde_json::to_value(independence)
             .map_err(|error| AuditorError::report_not_serialisable(&error))?;

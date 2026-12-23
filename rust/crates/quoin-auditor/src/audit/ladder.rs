@@ -30,6 +30,7 @@ use super::mocks::{mocked_bindings, mocked_finding, uninspected};
 use super::scores::{
     FloorSource, floor_for, multiplicity_finding, mutation_finding, surviving_mutant_findings,
 };
+use super::sessions;
 use super::stale::stale_evidence;
 use super::{ClassIndependenceAssessment, Indexed, Pass, is_insufficient};
 use crate::error::AuditorError;
@@ -63,7 +64,11 @@ pub(super) fn run(
     }
 
     if bindings.is_empty() {
-        pass.findings.push(undischarged(indexed, obligation));
+        pass.findings.push(undischarged(input, indexed, obligation));
+        return Ok(pass);
+    }
+    if let Some(finding) = sessions::finding(input.monitoring.as_ref(), obligation) {
+        pass.findings.push(finding);
         return Ok(pass);
     }
     if let Some(finding) = stale_evidence(indexed, obligation, bindings) {
@@ -212,14 +217,17 @@ fn independence_failed(
 
 /// Nothing is bound to this obligation: it never ran, or it ran and failed.
 #[implements("FR-032-AC-22", "FR-032-AC-23")]
-fn undischarged(indexed: &Indexed<'_>, obligation: &Obligation) -> Finding {
+fn undischarged(input: &AuditInput, indexed: &Indexed<'_>, obligation: &Obligation) -> Finding {
+    let monitoring = input.monitoring.as_ref();
     let failures: Vec<String> = indexed
         .failures
         .iter()
         .filter(|failure| failure.obligation == obligation.id)
+        // Named with the sessions, which say more of it.
+        .filter(|failure| !sessions::is_monitoring(monitoring, failure))
         .map(ToString::to_string)
         .collect();
-    let summary = if failures.is_empty() {
+    let mut summary = if failures.is_empty() {
         format!("no evidence is bound to {}", obligation.id)
     } else {
         format!(
@@ -228,6 +236,9 @@ fn undischarged(indexed: &Indexed<'_>, obligation: &Obligation) -> Finding {
             failures.join("; ")
         )
     };
+    if let Some(sessions) = sessions::undischarged(monitoring, &obligation.id) {
+        summary = format!("{summary}; {sessions}");
+    }
     Finding::new(
         FindingKind::UNDISCHARGED,
         &obligation.id,

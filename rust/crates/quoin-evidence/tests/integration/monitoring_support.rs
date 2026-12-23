@@ -1,0 +1,247 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Agent-IX
+
+//! Sessions over text, for the tests of `quoin_evidence::monitoring`.
+//!
+//! No rule is evaluated here. A verdict is one that `fsl monitor` gave and the
+//! contracts crate recorded, or one that a test states as its input.
+
+#![allow(
+    clippy::panic,
+    clippy::expect_used,
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    reason = "integration-test bodies: a panic here is a failing test, which is the intended signal"
+)]
+
+use std::collections::BTreeMap;
+use std::sync::LazyLock;
+
+use agent_ix_monitoring_contracts::{ENDED, EXAMPLES, Example, RESULTS_VALID, Verdict};
+use quoin_evidence::monitoring::{
+    Contracts, Findings, Judgement, Limits, Line, Moment, Period, Plan, Rule, Session,
+    SessionIdentity, SessionResult, Step, Window, read_result,
+};
+use serde_json::{Value, json};
+
+pub(crate) static CONTRACTS: LazyLock<Contracts> =
+    LazyLock::new(|| Contracts::load().expect("the schemas compile"));
+
+pub(crate) fn moment(text: &str) -> Moment {
+    Moment::parse(text).expect("a real time")
+}
+
+pub(crate) fn period(asked: (&str, &str)) -> Period {
+    Period {
+        start: moment(asked.0),
+        end: moment(asked.1),
+    }
+}
+
+pub(crate) fn example(name: &str) -> &'static Example {
+    EXAMPLES
+        .iter()
+        .find(|example| example.name == name)
+        .unwrap_or_else(|| panic!("no example {name}"))
+}
+
+pub(crate) fn plan(example: &Example) -> Plan {
+    Plan {
+        source: example.source.to_owned(),
+        asked: example.asked.map(period),
+        join: false,
+        limits: Limits::default(),
+    }
+}
+
+/// What a session over a text did.
+pub(crate) struct Ran {
+    pub(crate) findings: Findings,
+    /// The step of each line that was given, the ones after the end included.
+    pub(crate) steps: Vec<Step>,
+    /// The closes of the windows whose verdict was asked for.
+    pub(crate) judged: Vec<u64>,
+}
+
+pub(crate) fn run(plan: Plan, text: &str, judge: &mut dyn FnMut(&Window<'_>) -> Judgement) -> Ran {
+    let mut judged = Vec::new();
+    let mut session = Session::new(&CONTRACTS, plan);
+    let steps = text
+        .lines()
+        .map(|line| {
+            session.line(Line::Bytes(line.as_bytes()), &mut |window| {
+                judged.push(window.sequence());
+                judge(window)
+            })
+        })
+        .collect();
+    Ran {
+        findings: session.finish(&moment(ENDED)),
+        steps,
+        judged,
+    }
+}
+
+/// A session over an example with its recorded verdicts. A window without one
+/// fails the test, and so does a verdict that no window asked for.
+pub(crate) fn replay(example: &Example) -> Ran {
+    let mut recorded: BTreeMap<u64, Verdict> = example
+        .verdicts
+        .iter()
+        .map(|entry| (entry.window_sequence, entry.verdict))
+        .collect();
+    let ran = run(plan(example), example.stream, &mut |window| {
+        let verdict = recorded
+            .remove(&window.sequence())
+            .unwrap_or_else(|| panic!("{}: no verdict on {}", example.name, window.sequence()));
+        judgement(verdict, window)
+    });
+    assert!(
+        recorded.is_empty(),
+        "{}: nothing asked for {recorded:?}",
+        example.name
+    );
+    ran
+}
+
+/// A recorded verdict as the monitor states it: with a stamp in the window's log.
+fn judgement(verdict: Verdict, window: &Window<'_>) -> Judgement {
+    match verdict {
+        Verdict::Holds => Judgement::Holds,
+        Verdict::Undecided => Judgement::Undecided(None),
+        Verdict::Violated { event_sequence } => Judgement::Violated {
+            position: event_sequence.map(|event| {
+                // The log holds every event of the window, the close, and an end line.
+                let events = u64::try_from(window.log_lines()).unwrap() - 2;
+                event - (window.sequence() - events)
+            }),
+        },
+    }
+}
+
+pub(crate) fn identity() -> SessionIdentity {
+    SessionIdentity {
+        source: "ward-records".to_owned(),
+        rule: Rule {
+            authority: "agent-ix".to_owned(),
+            identity: "access-logging".to_owned(),
+            clause: "AccessIsAudited".to_owned(),
+            digest: format!("sha256:{}", "1".repeat(64)),
+            request_digest: format!("sha256:{}", "2".repeat(64)),
+        },
+        fsl_version: "0.3.1".to_owned(),
+    }
+}
+
+pub(crate) fn result(findings: Findings) -> SessionResult {
+    SessionResult::new(identity(), findings)
+}
+
+/// A stream made of the events of the example `complete`, renumbered.
+pub(crate) struct Stream {
+    templates: Vec<Value>,
+    lines: Vec<Value>,
+    next: u64,
+    events: u64,
+    accesses: u64,
+    minute: u64,
+    opened: u64,
+}
+
+impl Stream {
+    /// A stream from the number 1 and 08:00 on.
+    pub(crate) fn new() -> Self {
+        let templates = example("complete")
+            .stream
+            .lines()
+            .map(|line| serde_json::from_str(line).expect("an event"))
+            .collect();
+        Self {
+            templates,
+            lines: Vec::new(),
+            next: 1,
+            events: 0,
+            accesses: 0,
+            minute: 0,
+            opened: 0,
+        }
+    }
+
+    fn time(minute: u64) -> String {
+        format!("2026-03-02T{:02}:{:02}:00Z", 8 + minute / 60, minute % 60)
+    }
+
+    fn push(&mut self, template: usize) -> &mut Value {
+        let mut event = self.templates[template].clone();
+        event["sequence"] = json!(self.next);
+        event["time"] = json!(Self::time(self.minute));
+        self.next += 1;
+        self.lines.push(event);
+        self.lines.last_mut().expect("just pushed")
+    }
+
+    /// An access and its audit.
+    pub(crate) fn access(&mut self) -> &mut Self {
+        self.push(0);
+        self.push(1);
+        self.events += 2;
+        self.accesses += 1;
+        self
+    }
+
+    /// Skip a number that a window close still counts.
+    pub(crate) fn lose(&mut self) -> &mut Self {
+        self.next += 1;
+        self.events += 1;
+        self
+    }
+
+    /// A window close, a minute after the last one.
+    pub(crate) fn close(&mut self) -> &mut Self {
+        let window = json!({
+            "opened": Self::time(self.opened),
+            "events": self.events,
+            "accesses": self.accesses,
+        });
+        self.minute += 1;
+        self.push(2)["window"] = window;
+        self.opened = self.minute;
+        self.events = 0;
+        self.accesses = 0;
+        self
+    }
+
+    /// Change the last event.
+    pub(crate) fn change(&mut self, pointer: &str, value: Value) -> &mut Self {
+        let last = self.lines.last_mut().expect("an event");
+        *last.pointer_mut(pointer).expect("the member") = value;
+        self
+    }
+
+    pub(crate) fn text(&self) -> String {
+        let mut text = String::new();
+        for line in &self.lines {
+            text.push_str(&line.to_string());
+            text.push('\n');
+        }
+        text
+    }
+
+    pub(crate) fn plan() -> Plan {
+        plan(example("complete"))
+    }
+}
+
+/// A shipped valid result, about other days of March 2026: from the beginning
+/// of the first to the beginning of the last.
+pub(crate) fn document(name: &str, days: (u8, u8)) -> SessionResult {
+    let (_, text) = RESULTS_VALID
+        .iter()
+        .find(|(valid, _)| *valid == name)
+        .unwrap_or_else(|| panic!("no result {name}"));
+    let mut document: Value = serde_json::from_str(text).expect("a document");
+    let at = |day: u8| json!(format!("2026-03-{day:02}T00:00:00Z"));
+    document["period"] = json!({ "start": at(days.0), "end": at(days.1) });
+    document["covered_until"] = at(days.1);
+    read_result(&CONTRACTS, document.to_string().as_bytes()).expect("a valid document")
+}

@@ -260,6 +260,9 @@ pub struct HostObservations {
     /// The workspace members `cargo metadata` lists at the observed commit; a
     /// gate or doctest is unevaluated without them.
     pub workspace_members: Option<std::collections::BTreeSet<String>>,
+    /// The state of the monitoring sessions, which can keep a criterion from
+    /// being qualified and never qualifies one (FR-280).
+    pub monitoring: Option<crate::monitoring::MonitoringReport>,
 }
 
 impl HostObservations {

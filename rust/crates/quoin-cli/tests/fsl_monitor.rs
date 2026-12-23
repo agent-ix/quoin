@@ -21,11 +21,19 @@ mod installed_binary;
 
 use std::fmt::Write as _;
 use std::fs;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 
+use agent_ix_monitoring_contracts::{EXAMPLES, Example, FSL_VERSION, REQUEST, RULE, Verdict};
 use ix_trace_rs::trace;
-use quoin_evidence::adapters::{is_canonical_semver, validate_monitor_log};
+use quoin_evidence::adapters::{
+    MonitorCategory, is_canonical_semver, monitor_exit_status, read_monitor_summary,
+    validate_monitor_log,
+};
+use quoin_evidence::monitoring::{
+    Contracts, Judgement, Limits, Line, Moment, Period, Plan, Session, Window,
+};
 use serde_json::{Value, json};
 
 const MODULE: &str = r"name: quoin-cli-fsl-monitor-fixture
@@ -118,24 +126,12 @@ impl Run {
 
     /// The exit status FSL FR-285 derives from every final clause category.
     fn expected_status(&self) -> i32 {
-        const MOST_SEVERE_FIRST: [i32; 7] = [30, 20, 21, 22, 10, 11, 0];
-        let codes: Vec<i32> = self
+        let categories: Vec<MonitorCategory> = self
             .categories()
             .iter()
-            .map(|category| match category.as_str() {
-                "success" | "pending" => 0,
-                "violation" | "undefined" => 10,
-                "indeterminate" => 11,
-                "refusal" => 20,
-                "unsupported" => 21,
-                "incomplete" | "inconclusive" => 22,
-                _ => 30,
-            })
+            .map(|category| MonitorCategory::from_code(category))
             .collect();
-        MOST_SEVERE_FIRST
-            .into_iter()
-            .find(|code| codes.contains(code))
-            .expect("at least one clause")
+        monitor_exit_status(&categories).expect("at least one clause")
     }
 
     fn whole_log_passed(&self) -> bool {
@@ -466,4 +462,119 @@ fn a_mixed_run_keeps_both_clauses_and_is_no_whole_log_pass() {
             entry("NoWatchedAccess", "fail")
         ])
     );
+}
+
+/// The verdict that `fsl monitor` gives on a window now, as the examples
+/// record it.
+fn verdict_now(request: &Path, window: &Window<'_>) -> Verdict {
+    let mut child = Command::new(required("FSL_BIN"))
+        .arg("monitor")
+        .arg(request)
+        .args(["--format", "json"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("fsl monitor starts");
+    let mut stdin = child.stdin.take().unwrap();
+    stdin.write_all(window.log().as_bytes()).unwrap();
+    drop(stdin);
+    let output = child.wait_with_output().unwrap();
+    let output = String::from_utf8(output.stdout).unwrap();
+    let clauses = read_monitor_summary(&output, window.log_lines()).expect("a summary");
+    let [clause] = clauses.as_slice() else {
+        panic!("one clause");
+    };
+    match clause.category {
+        MonitorCategory::Success => Verdict::Holds,
+        MonitorCategory::Violation => Verdict::Violated {
+            // The log holds the events of the window, the close and an end line.
+            event_sequence: clause.position.map(|position| {
+                let events = u64::try_from(window.log_lines()).unwrap() - 2;
+                window.sequence() - events + position
+            }),
+        },
+        _ => Verdict::Undecided,
+    }
+}
+
+fn plan(example: &Example) -> Plan {
+    let moment = |text| Moment::parse(text).expect("a real time");
+    Plan {
+        source: example.source.to_owned(),
+        asked: example.asked.map(|(start, end)| Period {
+            start: moment(start),
+            end: moment(end),
+        }),
+        join: false,
+        limits: Limits::default(),
+    }
+}
+
+/// The verdicts that every other test takes as recorded are those of the
+/// monitor, and the command comes to the same outcome with it.
+#[trace("FR-280-AC-3")]
+#[test]
+fn the_recorded_verdicts_of_the_example_streams_are_those_of_the_monitor() {
+    assert_eq!(tool(), format!("fsl monitor {FSL_VERSION}"));
+    let contracts = Contracts::load().unwrap();
+    let mut windows = 0;
+    for example in EXAMPLES {
+        let workflow = Workflow::new();
+        let request = workflow.scratch.path().join("request.json");
+        fs::write(&request, REQUEST).unwrap();
+        fs::write(workflow.scratch.path().join("access_logging.fsl"), RULE).unwrap();
+        let mut session = Session::new(&contracts, plan(example));
+        let mut found = Vec::new();
+        for line in example.stream.lines() {
+            session.line(Line::Bytes(line.as_bytes()), &mut |window| {
+                found.push((window.sequence(), verdict_now(&request, window)));
+                Judgement::Undecided(None)
+            });
+        }
+        let recorded: Vec<(u64, Verdict)> = example
+            .verdicts
+            .iter()
+            .map(|entry| (entry.window_sequence, entry.verdict))
+            .collect();
+        assert_eq!(found, recorded, "{}", example.name);
+        windows += found.len();
+
+        let input = workflow.scratch.path().join("events.jsonl");
+        fs::write(&input, example.stream).unwrap();
+        let mut command = workflow.command(&installed_binary::quoin_binary());
+        command
+            .args(["evidence", "monitor", "--module", ".", "--json"])
+            .args(["--suite", "access-log", "--source", example.source])
+            .args(["--discharges", CRITERION, "--request"])
+            .arg(&request)
+            .arg("--fsl")
+            .arg(required("FSL_BIN"))
+            .arg("--input")
+            .arg(input);
+        if let Some((from, to)) = example.asked {
+            command.args(["--from", from, "--to", to]);
+        }
+        let output = command.output().expect("quoin evidence monitor starts");
+        let error = String::from_utf8_lossy(&output.stderr);
+        let shown: Value = serde_json::from_slice(&output.stdout)
+            .unwrap_or_else(|_| panic!("{}: {error}", example.name));
+        assert_eq!(
+            shown["document"]["outcome"], example.expected.outcome,
+            "{}",
+            example.name
+        );
+        let positions: Vec<Value> = example
+            .expected
+            .violations
+            .iter()
+            .map(|(window, event)| json!({ "window_sequence": window, "event_sequence": event }))
+            .collect();
+        assert_eq!(
+            shown["document"]["violations"]["positions"],
+            json!(positions),
+            "{}",
+            example.name
+        );
+    }
+    assert!(windows > 0);
 }

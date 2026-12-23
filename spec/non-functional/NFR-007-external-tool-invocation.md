@@ -19,7 +19,8 @@ absence or non-zero exit SHALL surface as a non-zero `quoin` exit. The fixed
 process dependencies are `git`, `ix-flow`, `node`, `engineering-assurance`, the
 `quoin` executable used by `selftest`, the release-provided `quoin-selftest-runner`
 used to list and execute the packaged self-test cases, `/bin/sh` for the Linux self-test sandbox,
-and the `quire` CLI used by dossier export. Quoin also uses linked quire-rs APIs;
+the `quire` CLI used by dossier export, and `fsl`, started by
+`quoin evidence monitor` only (FR-280). Quoin also uses linked quire-rs APIs;
 the `quire` CLI is a subprocess (FR-036-AC-8). Quoin may also start the
 operator's `$EDITOR` for `config edit` and tool paths explicitly supplied through
 configured runtime/capability inputs. `ix-flow` is not version-pinned, which is

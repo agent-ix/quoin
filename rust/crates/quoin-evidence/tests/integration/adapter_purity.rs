@@ -59,8 +59,18 @@ const FORBIDDEN: &[(&str, &str)] = &[
     ("eprintln!", "as above — the boundary owns both streams"),
 ];
 
-fn adapters_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("src/adapters")
+/// What the session rules must not name besides: their end is an input.
+const CLOCKS: &[(&str, &str)] = &[
+    ("SystemTime", "the time of the end is an input"),
+    ("Instant::now", "the time of the end is an input"),
+    ("now_utc", "the time of the end is an input"),
+    ("now_local", "the time of the end is an input"),
+];
+
+fn source_dir(module: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("src")
+        .join(module)
 }
 
 /// Every adapter module is pure over the text it was handed.
@@ -69,7 +79,19 @@ fn adapters_dir() -> PathBuf {
 #[trace("FR-033-CON-1", "FR-149-AC-9")]
 #[test]
 fn tc_458_250_no_adapter_module_names_a_host_capability() {
-    for entry in fs::read_dir(adapters_dir()).expect("src/adapters is readable") {
+    assert_pure("adapters", &[FORBIDDEN]);
+}
+
+/// The session rules take lines, verdicts and the time of the end as inputs.
+#[trace("FR-280-CON-1")]
+#[test]
+fn tc_1555_001_no_monitoring_module_names_a_process_a_file_or_a_clock() {
+    assert_pure("monitoring", &[FORBIDDEN, CLOCKS]);
+}
+
+fn assert_pure(module: &str, tables: &[&[(&str, &str)]]) {
+    let mut examined = 0;
+    for entry in fs::read_dir(source_dir(module)).expect("the module is readable") {
         let path = entry.expect("a readable directory entry").path();
         if path.extension().is_none_or(|ext| ext != "rs") {
             continue;
@@ -82,18 +104,20 @@ fn tc_458_250_no_adapter_module_names_a_host_capability() {
         // `mod.rs` is the contract's prose and `registry.rs` the table; both
         // are examined too, because a capability smuggled into either would
         // reach every adapter through it.
-        let text = fs::read_to_string(&path).expect("an adapter module is readable");
+        let text = fs::read_to_string(&path).expect("a module is readable");
         // The doc comments state the rule, so the census reads code only.
         let code: String = text
             .lines()
             .filter(|line| !line.trim_start().starts_with("//"))
             .collect::<Vec<_>>()
             .join("\n");
-        for (forbidden, why) in FORBIDDEN {
+        for (forbidden, why) in tables.iter().copied().flatten() {
             assert!(
                 !code.contains(forbidden),
-                "{name} names `{forbidden}` — {why}"
+                "{module}/{name} names `{forbidden}` — {why}"
             );
         }
+        examined += 1;
     }
+    assert!(examined > 0, "{module} has no source file");
 }

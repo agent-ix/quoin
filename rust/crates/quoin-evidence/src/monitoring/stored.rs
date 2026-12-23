@@ -1,0 +1,265 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Agent-IX
+
+//! How a session is kept in the evidence store (FR-280, FR-030): the one entry
+//! that its run has, and what a reader found of it.
+
+use std::collections::BTreeMap;
+
+use ix_trace_rs::implements;
+use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
+
+use super::document::SessionResult;
+use super::moment::Moment;
+use super::state::Standing;
+use super::{Reason, SessionOutcome};
+use crate::ids::{SuiteId, SymbolId};
+use crate::types::{Binding, Outcome, RunEntry, RunRecord, SESSION_RUN_VERSION};
+
+/// The adapter name, and the first part of the symbol of every session.
+pub const SESSION_ADAPTER: &str = "fsl-monitor-session";
+/// The member of `config` with the outcome of the document.
+const OUTCOME: &str = "session_outcome";
+/// The member of `config` with the digest of the document.
+const DIGEST: &str = "session_digest";
+
+/// Whether a symbol is one that only a monitoring session has.
+fn is_session_symbol(symbol: &SymbolId) -> bool {
+    let rest = symbol.as_str().strip_prefix(SESSION_ADAPTER);
+    rest.is_some_and(|rest| rest.starts_with(':'))
+}
+
+/// Whether a monitoring session made this binding, alone or among others.
+#[must_use]
+pub fn is_bound_by_session(binding: &Binding) -> bool {
+    binding.symbols.iter().any(is_session_symbol)
+}
+
+/// Whether an entry is that of a monitoring session.
+fn is_session_entry(entry: &RunEntry) -> bool {
+    is_session_symbol(&entry.symbol)
+        || entry
+            .config
+            .as_ref()
+            .is_some_and(|config| config.contains_key(OUTCOME) || config.contains_key(DIGEST))
+}
+
+/// Whether a run says that it is a monitoring session.
+#[must_use]
+pub fn is_session_run(run: &RunRecord) -> bool {
+    run.entries.iter().any(is_session_entry)
+}
+
+/// The symbol under which every session of one source and clause is recorded.
+/// A violation has the timestamp after it.
+#[must_use]
+pub fn session_symbol(source: &str, clause: &str) -> String {
+    format!("{SESSION_ADAPTER}:{source}:{clause}")
+}
+
+/// The `--tool` of a session.
+#[must_use]
+pub fn session_tool(fsl_version: &str) -> String {
+    format!("fsl monitor {fsl_version}")
+}
+
+/// Where a session belongs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionKey {
+    /// The suite.
+    pub suite: SuiteId,
+    /// The time of the record, which is the end of the session.
+    pub timestamp: String,
+    /// The criterion the rule checks.
+    pub criterion: String,
+}
+
+/// The run of a session. A reader makes it again from the document, so nothing
+/// in it can be changed without being found.
+#[implements("FR-280-AC-5", "FR-280-AC-6", "FR-280-AC-28")]
+#[must_use]
+pub fn session_run(key: &SessionKey, result: &SessionResult, digest: &str) -> RunRecord {
+    let symbol = session_symbol(&result.source, &result.rule.clause);
+    let (symbol, outcome) = match result.outcome {
+        SessionOutcome::Pass => (symbol, Outcome::Pass),
+        SessionOutcome::NothingObserved | SessionOutcome::Incomplete => (symbol, Outcome::Skip),
+        // Its own symbol, so that no later session passes it.
+        SessionOutcome::Violation => (format!("{symbol}@{}", key.timestamp), Outcome::Fail),
+    };
+    RunRecord {
+        schema_version: SESSION_RUN_VERSION,
+        suite: key.suite.clone(),
+        tool: session_tool(&result.fsl_version),
+        evidence_kind: None,
+        timestamp: key.timestamp.clone(),
+        entries: vec![RunEntry {
+            trace_ids: Some(vec![key.criterion.clone()]),
+            config: Some(BTreeMap::from([
+                (OUTCOME.to_owned(), result.outcome.as_str().to_owned()),
+                (DIGEST.to_owned(), digest.to_owned()),
+            ])),
+            ..RunEntry::new(symbol, outcome)
+        }],
+    }
+}
+
+/// The first member of a stored run that differs from the one its document
+/// gives.
+pub(crate) fn differing_member(expected: &RunRecord, stored: &RunRecord) -> Option<&'static str> {
+    if expected == stored {
+        return None;
+    }
+    if expected.tool != stored.tool {
+        return Some("/tool");
+    }
+    if stored.evidence_kind.is_some() {
+        return Some("/evidenceKind");
+    }
+    let (Some(expected), [stored]) = (expected.entries.first(), stored.entries.as_slice()) else {
+        return Some("/entries");
+    };
+    let config = |entry: &RunEntry, name: &str| {
+        entry
+            .config
+            .as_ref()
+            .and_then(|config| config.get(name).cloned())
+    };
+    Some(if config(expected, DIGEST) != config(stored, DIGEST) {
+        "/entries/0/config/session_digest"
+    } else if config(expected, OUTCOME) != config(stored, OUTCOME) {
+        "/entries/0/config/session_outcome"
+    } else if expected.symbol != stored.symbol {
+        "/entries/0/symbol"
+    } else if expected.outcome != stored.outcome {
+        "/entries/0/outcome"
+    } else if expected.trace_ids != stored.trace_ids {
+        "/entries/0/traceIds"
+    } else {
+        "/entries/0"
+    })
+}
+
+/// Whether the entry of a run says that its session recorded a violation.
+pub(crate) fn entry_says_violation(run: &RunRecord) -> bool {
+    run.entries.iter().any(|entry| {
+        matches!(entry.outcome, Outcome::Fail | Outcome::Error)
+            || entry.symbol.as_str().contains('@')
+            || entry
+                .config
+                .as_ref()
+                .and_then(|config| config.get(OUTCOME))
+                .is_some_and(|outcome| outcome == SessionOutcome::Violation.as_str())
+    })
+}
+
+/// Whether a document says that its session recorded a violation, also when it
+/// is no valid document.
+pub(crate) fn document_says_violation(document: &serde_json::Value) -> bool {
+    let is = |value: Option<&serde_json::Value>, text: &str| {
+        value.and_then(serde_json::Value::as_str) == Some(text)
+    };
+    is(document.get("outcome"), SessionOutcome::Violation.as_str())
+        || document
+            .get("reasons")
+            .and_then(serde_json::Value::as_array)
+            .is_some_and(|reasons| {
+                reasons
+                    .iter()
+                    .any(|reason| is(Some(reason), Reason::RuleViolated.as_str()))
+            })
+        || document
+            .pointer("/violations/count")
+            .is_some_and(|count| count.as_u64() != Some(0))
+}
+
+/// One session of the store, as far as it can be read.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct StoredSession {
+    /// The suite.
+    pub suite: SuiteId,
+    /// The timestamp of the record.
+    pub timestamp: String,
+    /// The criterion its entry names, when it names one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub criterion: Option<String>,
+    /// The symbol of its entry, when it can be read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub symbol: Option<String>,
+    /// Its run file, from the root of the store.
+    pub run: String,
+    /// Its document, from the root of the store, whether or not it is there.
+    pub document: String,
+    /// Whether the document is missing.
+    pub document_missing: bool,
+    /// Whether the document or the entry says that it recorded a violation.
+    pub violation: bool,
+    /// The document, when it is valid. It can still disagree with the run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<SessionResult>,
+    /// Why run and document are not accepted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+impl StoredSession {
+    /// The files of the session that are in the store.
+    pub fn files(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(self.run.as_str())
+            .chain((!self.document_missing).then_some(self.document.as_str()))
+    }
+
+    /// What it contributes to the state of its suite.
+    #[must_use]
+    pub fn standing(&self, closed: bool) -> Standing {
+        let instant = |moment: &Moment| -> OffsetDateTime { moment.instant() };
+        let accepted = self.error.is_none();
+        Standing {
+            recorded: Moment::parse(&self.timestamp).map(|moment| instant(&moment)),
+            period: self
+                .result
+                .as_ref()
+                .map(|result| (instant(&result.period.start), instant(&result.period.end))),
+            accepted,
+            pass: accepted
+                && self
+                    .result
+                    .as_ref()
+                    .is_some_and(|result| result.outcome == SessionOutcome::Pass),
+            violation: self.violation,
+            document_missing: self.document_missing,
+            closed,
+        }
+    }
+}
+
+/// Every session of a store.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct StoredSessions {
+    /// The sessions, by suite and then by time.
+    pub sessions: Vec<StoredSession>,
+    /// The runs, and the documents beside them, that are no session although
+    /// their suite holds one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub other_files: Vec<String>,
+    /// The session documents without a run.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub without_run: Vec<OrphanDocument>,
+}
+
+/// A session document whose run is missing. The run may have been a violation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OrphanDocument {
+    /// The suite.
+    pub suite: SuiteId,
+    /// The timestamp to give when the pair is completed.
+    pub timestamp: String,
+    /// The document, from the root of the store.
+    pub document: String,
+    /// The version of `fsl` it names, when it is valid.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fsl_version: Option<String>,
+}

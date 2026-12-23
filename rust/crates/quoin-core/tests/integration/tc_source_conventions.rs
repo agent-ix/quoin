@@ -589,6 +589,7 @@ const EXPECTED_EXECUTABLES: &[&str] = &[
     "/bin/sh",
     "cargo",
     "engineering-assurance",
+    "fsl",
     "gh",
     "git",
     "ix-flow",
@@ -630,6 +631,9 @@ const KNOWN_ARGUMENTS: &[(&str, &str, &str)] = &[
         "ea",
         "engineering-assurance",
     ),
+    // `evidence monitor` runs the monitor that the person chose with `--fsl`.
+    ("quoin-cli/src/evidence/monitor/run.rs", "self.fsl", "fsl"),
+    ("quoin-cli/src/evidence/monitor/run.rs", "fsl", "fsl"),
     // The Lean adapter resolves lean, lake and leanchecker within --toolchain-dir.
     (
         "quoin-cli/src/lean_proofs/tools.rs",
@@ -652,6 +656,11 @@ const KNOWN_ARGUMENTS: &[(&str, &str, &str)] = &[
         "$CAPABILITY_TOOL",
     ),
 ];
+
+/// Executables that only an entry of `KNOWN_ARGUMENTS` may start, so that the
+/// file which owns the entry is the only one that starts them. `fsl` decides
+/// rules, and FR-036-CON-1 leaves that to the consumer except in a session.
+const ONLY_BY_ENTRY: &[&str] = &["fsl"];
 
 /// Fillers keep each character's UTF-8 width so byte offsets agree with the
 /// original text.
@@ -964,7 +973,13 @@ fn executables_in(path: &str, source: &str) -> Result<BTreeSet<String>, Vec<Stri
         };
         let original = call_argument(source, open).unwrap_or(argument).trim();
         if original.starts_with('"') && original.ends_with('"') && original.len() >= 2 {
-            found.insert(original[1..original.len() - 1].to_owned());
+            let name = &original[1..original.len() - 1];
+            if ONLY_BY_ENTRY.contains(&name) {
+                errors.push(format!(
+                    "{path}:{line}: `{name}` is started only through its declared argument"
+                ));
+            }
+            found.insert(name.to_owned());
         } else if let Some((_, _, name)) = KNOWN_ARGUMENTS
             .iter()
             .find(|(file, arg, _)| path.ends_with(file) && *arg == original)
@@ -1020,6 +1035,32 @@ fn quoin_process_launches_match_the_declared_tool_policy() {
 
 fn injected(source: &str) -> Result<BTreeSet<String>, Vec<String>> {
     executables_in("quoin-x/src/lib.rs", source)
+}
+
+/// `fsl` is started for a monitoring session and nowhere else in Quoin.
+#[trace("FR-036-AC-8", "FR-036-CON-1")]
+#[test]
+fn tc_1555_160_fsl_is_started_only_by_a_monitoring_session() {
+    const SESSION: &str = "quoin-cli/src/evidence/monitor/run.rs";
+    let launch = |argument: &str| format!("fn f() {{ std::process::Command::new({argument}); }}\n");
+    for argument in ["fsl", "self.fsl"] {
+        assert_eq!(
+            executables_in(SESSION, &launch(argument)),
+            Ok(BTreeSet::from(["fsl".to_owned()]))
+        );
+        for elsewhere in [
+            "quoin-cli/src/evidence/monitor.rs",
+            "quoin-cli/src/evidence/record.rs",
+            "quoin-evidence/src/monitoring/session.rs",
+        ] {
+            let errors = executables_in(elsewhere, &launch(argument)).unwrap_err();
+            assert_eq!(errors.len(), 1, "{elsewhere}: {errors:?}");
+        }
+    }
+    for path in [SESSION, "quoin-cli/src/evidence/record.rs"] {
+        let errors = executables_in(path, &launch("\"fsl\"")).unwrap_err();
+        assert!(errors[0].contains("declared argument"), "{errors:?}");
+    }
 }
 
 /// The check must be able to fail: each way the first version silently

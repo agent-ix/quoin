@@ -47,6 +47,8 @@ pub struct Provenance {
     pub source_revision: String,
     /// Every active Test obligation in the signed Test Matrix.
     pub required: BTreeSet<String>,
+    /// Every criterion of the signed Test Matrix, whatever its status and method.
+    pub criteria: BTreeSet<String>,
     /// Expected runs, in payload order.
     pub runs: Vec<ExpectedRun>,
     /// Subject names and SHA-256 digests authenticated by the signed bundle.
@@ -179,7 +181,7 @@ pub fn read_provenance(envelope: &[u8], suites_md: &[u8]) -> Result<Provenance, 
     if quoin_store::attachment::sha256_hex(suites_md) != payload.suite_declarations_sha256 {
         return Err(ProvenanceError::SuiteDeclarationsMismatch);
     }
-    let required = active_criteria(&payload.test_matrix)?;
+    let Criteria { required, all } = criteria_of(&payload.test_matrix)?;
     if required.is_empty() {
         return Err(ProvenanceError::EmptyMatrix);
     }
@@ -217,6 +219,7 @@ pub fn read_provenance(envelope: &[u8], suites_md: &[u8]) -> Result<Provenance, 
     Ok(Provenance {
         source_revision: payload.source_revision,
         required,
+        criteria: all,
         runs,
         subjects,
     })
@@ -288,14 +291,23 @@ fn parse_subjects(values: Vec<Value>) -> Result<BTreeSet<ProvenanceSubject>, Pro
     Ok(subjects)
 }
 
-/// The active Test criteria of the signed Test Matrix, the `requirements` array
+/// The criteria of a signed Test Matrix.
+#[derive(Debug, Default)]
+struct Criteria {
+    /// The active ones with the method Test.
+    required: BTreeSet<String>,
+    /// All of them.
+    all: BTreeSet<String>,
+}
+
+/// The criteria of the signed Test Matrix, the `requirements` array
 /// `quoin matrix --json` writes. Active criteria with other verification methods
 /// remain in signed provenance but are not Test Result obligations. A row or
 /// criterion without an id, `static_status` or method refuses.
 #[implements("FR-185-AC-10", "FR-185-AC-13", "FR-186-AC-6")]
-fn active_criteria(rows: &[Value]) -> Result<BTreeSet<String>, ProvenanceError> {
+fn criteria_of(rows: &[Value]) -> Result<Criteria, ProvenanceError> {
     let malformed = |what: &str| ProvenanceError::Payload(format!("testMatrix: {what}"));
-    let mut required = BTreeSet::new();
+    let mut found = Criteria::default();
     for row in rows {
         let criteria = row
             .get("criteria")
@@ -316,11 +328,12 @@ fn active_criteria(rows: &[Value]) -> Result<BTreeSet<String>, ProvenanceError> 
                 .and_then(Value::as_str)
                 .ok_or_else(|| malformed("a criterion has no method"))?;
             if status != "retired" && method == "Test" {
-                required.insert(id.to_owned());
+                found.required.insert(id.to_owned());
             }
+            found.all.insert(id.to_owned());
         }
     }
-    Ok(required)
+    Ok(found)
 }
 
 /// The suite a release run records.
@@ -346,7 +359,7 @@ pub fn build_release_predicate(
         .get("requirements")
         .and_then(Value::as_array)
         .ok_or_else(|| ProvenanceError::Payload("testMatrix: no requirements array".to_owned()))?;
-    if active_criteria(rows)?.is_empty() {
+    if criteria_of(rows)?.required.is_empty() {
         return Err(ProvenanceError::EmptyMatrix);
     }
     if !is_commit(source_revision) {

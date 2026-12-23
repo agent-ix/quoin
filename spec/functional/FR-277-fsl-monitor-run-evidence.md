@@ -22,6 +22,8 @@ relationships:
 
 When a person records an offline FSL monitor run, Quoin SHALL validate the supplied observation log and monitor output before recording one result per clause. A represented result is a `RunEntry`; a `pending` clause is an `UnrepresentedResult` and has no `RunEntry`.
 
+A log says nothing about events that never reached it. [FR-280](./FR-280-run-and-record-a-monitoring-session.md) runs the monitor over numbered events and records what the session covered. It changes nothing in this requirement.
+
 ## Inputs
 
 - The newline-delimited observation log supplied to `fsl monitor`.

@@ -16,6 +16,7 @@ use ix_trace_rs::trace;
 use quoin_evidence::export::test_result::{
     ExportError, ExportScope, TestResult, TestResultPredicate, TestResultStatement, build_statement,
 };
+use quoin_evidence::monitoring::{Fault, MonitoringReport, SessionFault};
 use quoin_evidence::types::{Binding, Outcome, RunEntry, RunRecord};
 use quoin_evidence::{ObligationId, SuiteId, SymbolId};
 use serde_json::{Value, json};
@@ -49,6 +50,7 @@ fn stmt(
         ExportScope {
             source_revision: REVISION,
             required: &required,
+            monitoring: None,
         },
     )
 }
@@ -402,6 +404,7 @@ fn scope(required: &BTreeSet<String>) -> ExportScope<'_> {
     ExportScope {
         source_revision: REVISION,
         required,
+        monitoring: None,
     }
 }
 
@@ -455,6 +458,7 @@ fn tc_1792_002_zero_symbol_and_unrelated_bindings() {
     let scope = ExportScope {
         source_revision: REVISION,
         required: &full,
+        monitoring: None,
     };
     bindings.push(binding("FR-OTHER-AC-1", "suite-ok", &["ok"]));
     let unrelated = build_statement(subject(), &bindings, &runs, scope).unwrap();
@@ -477,6 +481,7 @@ fn tc_1792_003_missing_run_duplicate_failure_and_revision_mismatch() {
     let scope = ExportScope {
         source_revision: REVISION,
         required: &full,
+        monitoring: None,
     };
     let missing = build_statement(subject(), &bindings, &[], scope).unwrap();
     assert_eq!(missing.predicate.failed_tests, ["FR-9-AC-1"]);
@@ -495,9 +500,66 @@ fn tc_1792_003_missing_run_duplicate_failure_and_revision_mismatch() {
     let other = ExportScope {
         source_revision: "fedcba9876543210fedcba9876543210fedcba98",
         required: &full,
+        monitoring: None,
     };
     assert!(matches!(
         build_statement(subject(), &bindings, &runs, other),
         Err(ExportError::RevisionMismatch { .. })
     ));
+}
+
+/// What the sessions of a store say of one obligation.
+fn sessions(obligation: &str, fault: Fault) -> MonitoringReport {
+    MonitoringReport {
+        faults: vec![SessionFault {
+            obligation: obligation.to_owned(),
+            suite: "WARD".to_owned(),
+            timestamp: Some("2026-03-02T12:00:00.000Z".to_owned()),
+            symbol: "fsl-monitor-session:ward-records:AccessIsAudited".to_owned(),
+            fault,
+            text: String::new(),
+        }],
+        ..MonitoringReport::default()
+    }
+}
+
+/// The provenance names no session, so a session only takes a pass away.
+#[trace("FR-185-AC-17", "FR-280-AC-29")]
+#[test]
+fn tc_1555_061_a_session_takes_a_pass_away_and_gives_none() {
+    let (bindings, runs) = passing_pair();
+    let full = required(&["FR-9-AC-1"]);
+    let lists = |runs: &[RunRecord], monitoring: &MonitoringReport| {
+        let scope = ExportScope {
+            source_revision: REVISION,
+            required: &full,
+            monitoring: Some(monitoring),
+        };
+        let predicate = build_statement(subject(), &bindings, runs, scope)
+            .unwrap()
+            .predicate;
+        [
+            predicate.passed_tests,
+            predicate.warned_tests,
+            predicate.failed_tests,
+        ]
+        .map(|list| list.len())
+    };
+    let good = MonitoringReport::default();
+    assert_eq!(lists(&runs, &good), [1, 0, 0]);
+    assert_eq!(lists(&[], &good), [0, 0, 1], "a session replaces no run");
+    let other = sessions("FR-9-AC-2", Fault::OpenViolation);
+    assert_eq!(lists(&runs, &other), [1, 0, 0]);
+    for (fault, expected) in [
+        (Fault::OpenViolation, [0, 0, 1]),
+        (Fault::NotAccepted, [0, 0, 1]),
+        (Fault::NotNamed, [0, 0, 1]),
+        (Fault::NotAPass, [0, 1, 0]),
+        (Fault::NoLaterPass, [0, 1, 0]),
+        (Fault::Ahead, [0, 1, 0]),
+    ] {
+        let state = sessions("FR-9-AC-1", fault);
+        assert_eq!(lists(&runs, &state), expected, "{fault:?}");
+        assert_eq!(lists(&[], &state), [0, 0, 1], "{fault:?}");
+    }
 }

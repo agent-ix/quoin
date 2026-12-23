@@ -1,0 +1,190 @@
+---
+type: how-to
+title: Monitor a running system against an fsl rule
+description: Run fsl monitor on numbered events, record what each session covered, and close a violation.
+---
+
+# Monitor a running system against an fsl rule
+
+Run a rule on the events of a running system and record what the monitoring
+covered. The example checks that every access to a health record is audited.
+
+## Before you start
+
+You need `fsl` 0.3.1 or later and the default modules
+(`quoin module ensure-defaults`). Quoin 0.53 and older do not know monitoring
+sessions, so every pipeline that reads this repository's evidence needs a later
+version too.
+
+You also need:
+
+- a requirement whose criterion the rule checks, here `FR-001-AC-1`;
+- the rule and its request, here `monitors/access_logging.fsl` and
+  `monitors/request.json` from the security module. The request has one clause;
+- a source that writes one `numbered-monitor-event/v1` object on each line, with
+  a number that rises by one and regular window closes that state how many events
+  the window had.
+
+Follow these steps:
+
+1. Run a session.
+2. Read the result.
+3. Close a violation.
+4. Take a source out that was switched off.
+
+## Run a session
+
+On a live stream, name the period. The session ends at the first window close
+that reaches `--to`, or 300 seconds after it (`--grace`):
+
+```sh
+event-source | quoin evidence monitor \
+  --suite SUITE-010 --source ward-records \
+  --request monitors/request.json --discharges FR-001-AC-1 \
+  --from 2026-12-22T08:00:00+01:00 --to 2026-12-22T09:00:00+01:00
+```
+
+If the stream was already running, add `--join`. The session then begins after
+the next window close, so choose a `--from` that is later than that close.
+
+On a file, the period is optional:
+
+```sh
+quoin evidence monitor --input events.jsonl \
+  --suite SUITE-010 --source ward-records \
+  --request monitors/request.json --discharges FR-001-AC-1
+```
+
+Give each source, rule and criterion its own suite. A suite with sessions takes no
+other run.
+
+Each violation is a line on stderr as soon as its window is judged. The exit code
+is 0 for a recorded pass and 1 for everything else.
+
+To stop a live session, interrupt it once. It judges the windows it has received
+and records them. A second interrupt also stops the monitor. In a service manager,
+allow time for this before the process is killed: a killed session records nothing.
+
+## Read the result
+
+| Outcome | Meaning |
+| --- | --- |
+| `held in every window` | Every event arrived and the rule held. Only this supports the criterion. |
+| `no access observed` | The source confirmed that there was no access. |
+| `incomplete` | Something is missing or was not decided. The reasons say what. |
+| `violation` | The rule was broken in at least one window. |
+
+`covered until` says how far the monitoring reaches. No age limit applies to it:
+when the monitoring stops, the last result stays, and this time shows it.
+
+After the first session of a suite, inspect the suite for mocks once:
+
+```sh
+quoin evidence inspect-mocks --suite SUITE-010
+```
+
+A session has no test to read, but the audit still asks for this record. Without
+it the criterion is not healthy, also when every session passed. A later session
+does not outdate the record.
+
+Commit the files under `spec/evidence/`, then read the state of the criterion:
+
+```sh
+quoin evidence audit --engineering-assurance "$(command -v engineering-assurance)" \
+  --allowed-signers "$HOME/allowed_signers"
+```
+
+The record holds counts, times and event numbers. It holds no person, no item and
+no other content of an event.
+
+## Close a violation
+
+A later session that passes does not close a violation. A person does, with a
+signed inspection that lists both files of the session and nothing else. Take the
+two paths from the output of the session, from `spec/` on. Save the inspection as
+a new file under `spec/evidence/inspections/`:
+
+```json
+{
+  "protocol": "quoin.inspection-attestation/v1",
+  "targets": [
+    {
+      "target": {
+        "source": "acceptance-criterion",
+        "document": "spec/functional/FR-001-access.md",
+        "id": "FR-001-AC-1",
+        "origin": "authored-row"
+      },
+      "material": [
+        "spec/evidence/runs/SUITE-010/2026-12-22T08~3A00~3A07~2E120Z.json",
+        "spec/evidence/analysis-reports/SUITE-010/2026-12-22T08~3A00~3A07~2E120Z.json"
+      ],
+      "questions": [
+        {
+          "id": "Q1",
+          "text": "Why can this violation be closed?",
+          "finding": "pass",
+          "note": "The audit service was down for two minutes. The entries were added from its queue."
+        }
+      ]
+    }
+  ],
+  "procedure": "incident review",
+  "recording_tool": {"name": "hand-written", "version": "1"},
+  "ci_not_applicable_reason": "requires-human-judgement"
+}
+```
+
+Do not name a person or a record in the note, because the repository keeps it.
+An owner from the allowed-signers file commits the file with their signature:
+
+```sh
+git add spec/evidence/inspections
+git commit -S -m "Close the access violation of 22 December"
+```
+
+The criterion is healthy again when a session over a later period has passed. No
+trust decision is needed, because a closing qualifies nothing.
+
+To check the signature, the audit needs the whole history. In a shallow clone it
+shows the violation as open: run `git fetch --unshallow`, or set `fetch-depth: 0`
+for the checkout in a workflow.
+
+`quoin evidence export-test-result` reads no signatures. It keeps the criterion in
+`failedTests` after the violation is closed.
+
+## Take a source out that was switched off
+
+A source that was switched off keeps its suite. When the suite has an open
+violation, or its last session is no pass, the criterion stays unhealthy, also when
+another suite passes: nobody monitors that source any more.
+
+When you have decided that the suite no longer speaks for the criterion, remove it
+in one commit:
+
+1. Delete the files of all its sessions, under `spec/evidence/runs/` and
+   `spec/evidence/analysis-reports/`.
+2. When a session of it ever passed, delete the entries with this suite from
+   `spec/evidence/bindings.json`. Otherwise the audit says that the suite holds no
+   session.
+
+```sh
+git rm -r spec/evidence/runs/SUITE-010 spec/evidence/analysis-reports/SUITE-010
+```
+
+Say why in the commit message, and have the commit reviewed. Quoin does not detect
+it, and it removes the violations of the suite from the audit too. The history of
+the repository keeps the files.
+
+Leave the closing attestations of the suite in `spec/evidence/inspections/`:
+`quoin matrix` stops when a commit without an admitted signature removes one. The
+audit stops too, but only while the store still holds a session. When this suite
+was the only one with sessions, the audit says nothing. Without another suite of
+sessions, a unit test alone can then make the criterion healthy, although nobody
+monitors it.
+
+## Repair a damaged session
+
+The audit names a session whose files are missing or changed. Take both files back
+from the history of the repository. When only the run is missing, the audit prints
+the `quoin evidence record` command that completes the pair.

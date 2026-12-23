@@ -20,18 +20,22 @@ use quoin_evidence::assurance_records::{
 };
 use quoin_evidence::customer_artifact::write_customer_artifact;
 use quoin_evidence::mock_inspection::{MockInspection, inspect_mocks as inspect_suite};
+use quoin_evidence::monitoring::{
+    Contracts, SESSION_ADAPTER, SessionKey, read_result, session_tool,
+};
 use quoin_evidence::record::{
     RecordRequest as StoreRecordRequest, record_run_with_coverage_matrix,
 };
 use quoin_evidence::scenario::{INTAKE_CONTRACT, INTAKE_OWNER, write_scenario_evidence};
 use quoin_evidence::store::{
-    bind, read_bindings, write_bindings, write_mock_inspection, write_scan, write_trust_decision,
+    bind, read_bindings, write_bindings, write_mock_inspection, write_scan, write_session,
+    write_trust_decision,
 };
 use quoin_evidence::trust::assess_trust;
 use quoin_evidence::types::{
     Binding, FindingRecord, MockInspectionRecord, STORE_SCHEMA_VERSION, TrustDecision,
 };
-use quoin_evidence::{ObligationId, SuiteId};
+use quoin_evidence::{EvidenceError, ObligationId, SuiteId};
 
 use crate::capabilities::{Capabilities, EvidenceHost};
 use crate::error::{CoreError, CoreErrorCode};
@@ -92,6 +96,9 @@ pub fn record(
     check_cedar_selection(selection).map_err(|e| map_error(&e, op))?;
     refuse_cedar_discharges(&request, op)?;
     let host = host(capabilities, op)?;
+    if request.adapter.as_deref() == Some(SESSION_ADAPTER) {
+        return Ok(Response::ok(record_session(&request, host, op)?));
+    }
     // Finding-shaped first, and that ORDER is the rule: `select_adapter` has a
     // default, so a scan that fell through here would be parsed as entries and
     // written into `runs/`, losing the clean-versus-unrun distinction at intake.
@@ -280,6 +287,85 @@ fn record_scan(
             vacuous,
             rules_evaluated: result.rules_evaluated,
             security_test: result.security_test.clone(),
+        })
+    })
+}
+
+/// Record a monitoring session from its result document: the run is made from
+/// the document, so nothing else about the result can be stated here.
+#[implements("FR-280-AC-17", "FR-280-AC-27")]
+fn record_session(
+    request: &RecordRequest,
+    host: &dyn EvidenceHost,
+    op: &'static str,
+) -> Result<serde_json::Value, CoreError> {
+    let bad = |message: &str| {
+        CoreError::new(CoreErrorCode::BadRequest, message.to_owned()).with_context("op", op)
+    };
+    refuse_finding_inputs(request, SESSION_ADAPTER, op)?;
+    if request.kind.is_some()
+        || request.run_kind.is_some()
+        || request.formal_rule_selection.is_some()
+    {
+        return Err(bad(
+            "the fsl-monitor-session adapter takes no --kind, --run-kind or --formal-rule-selection",
+        ));
+    }
+    let stated = stated_obligations(&request.discharges);
+    let [criterion] = stated.as_slice() else {
+        return Err(bad(
+            "the fsl-monitor-session adapter requires exactly one --discharges id",
+        ));
+    };
+    if !request
+        .obligations
+        .iter()
+        .any(|known| &known.id == criterion)
+    {
+        return Err(bad(&format!(
+            "--discharges {criterion}: no requirement states this criterion"
+        )));
+    }
+    let contracts = Contracts::load().map_err(|error| map_error(&error, op))?;
+    let result = read_result(&contracts, request.results.as_bytes()).map_err(|refusal| {
+        let error = EvidenceError::Adapter {
+            adapter: SESSION_ADAPTER.to_owned(),
+            message: refusal.to_string(),
+        };
+        map_error(&error, op)
+    })?;
+    let tool = session_tool(&result.fsl_version);
+    if request.tool != tool {
+        return Err(CoreError::new(
+            CoreErrorCode::Refused,
+            format!(
+                "the document names fsl {}, so --tool has to be {tool:?}",
+                result.fsl_version
+            ),
+        )
+        .with_context("op", op));
+    }
+    let key = SessionKey {
+        suite: SuiteId::new(&request.suite),
+        timestamp: request.timestamp.clone(),
+        criterion: criterion.clone(),
+    };
+    let root = host.store_root(Path::new(&request.repo));
+    host.with_store(Path::new(&request.repo), &mut |source| {
+        let written = write_session(source, &key, &result, request.lineage.clone())
+            .map_err(|error| map_error(&error, op))?;
+        value(&RecordPayload::Run {
+            run_path: absolute(&root, &written.run_path),
+            document_path: Some(absolute(&root, &written.document_path)),
+            bound: written
+                .is_newly_bound
+                .then(|| ObligationId::new(criterion))
+                .into_iter()
+                .collect(),
+            unmatched: Vec::new(),
+            ambiguous: Vec::new(),
+            warning: None,
+            unrepresented: None,
         })
     })
 }
@@ -487,6 +573,7 @@ fn record_entries(
         unmatched.dedup();
         value(&RecordPayload::Run {
             run_path: absolute(&root, &outcome.run_path),
+            document_path: None,
             bound: outcome.bound,
             warning: recording_warning(adapter.name, &entries, &unmatched, &ambiguous),
             unmatched,

@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 
 use ix_trace_rs::implements;
 use quoin_evidence::join::ObligationJoin;
+use quoin_evidence::monitoring::is_session_run;
 use quoin_evidence::parse_timestamp;
 use quoin_evidence::types::Outcome;
 use quoin_finding_types::RecordedFailure;
@@ -27,7 +28,10 @@ pub(super) fn standing(input: &AuditInput) -> Vec<RecordedFailure> {
     let join = ObligationJoin::new(&input.obligations, &[]);
     let history = input.run_history.as_ref().unwrap_or(&input.runs);
     let entries = || {
-        history.iter().flat_map(|run| {
+        // No later pass ends a violation of a monitoring session. It is listed
+        // from the state of the sessions instead.
+        let runs = history.iter().filter(|run| !is_session_run(run));
+        runs.flat_map(|run| {
             let at = parse_timestamp(&run.timestamp);
             run.entries.iter().map(move |entry| (run, at, entry))
         })

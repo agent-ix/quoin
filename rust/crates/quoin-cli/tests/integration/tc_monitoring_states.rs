@@ -1,0 +1,1032 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Agent-IX
+
+//! What `quoin evidence audit` and `quoin matrix` say of a store with
+//! monitoring sessions, over a repository with signed commits (FR-280).
+//!
+//! The state itself is tested exhaustively in `quoin-evidence`. These are the
+//! named sequences that show that both commands follow it.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    reason = "integration-test bodies: a panic here is a failing test, which is the intended signal"
+)]
+
+use std::fs;
+use std::path::PathBuf;
+use std::process::{Command, Output};
+
+use agent_ix_monitoring_contracts::RESULTS_VALID;
+use ix_trace_rs::trace;
+use quoin_evidence::ids::SuiteId;
+use quoin_evidence::paths::{ANALYSIS_REPORTS_DIR, RUNS_DIR, record_path};
+use quoin_test_support::write_script;
+use serde_json::{Value, json};
+
+use crate::monitoring_support::{CRITERION, SPEC, Site, WARD, files};
+
+const LAB: &str = "LAB";
+const TESTS: &str = "TESTS";
+const SIGNED: &str = "owner: close";
+
+const HEALTHY: (&str, &str) = ("healthy", "bound");
+const OPEN: (&str, &str) = ("stale-evidence failed-run", "stale");
+const NOT_ACCEPTED: (&str, &str) = ("stale-evidence missing-run", "stale");
+const NO_PASS: (&str, &str) = ("vacuous-evidence", "suspect");
+/// The matrix says this of every criterion while the store binds none.
+const UNBOUND: (&str, &str) = ("undischarged", "no run evidence");
+
+/// Finds a valid owner signature on the commits whose subject starts with
+/// `owner`.
+const VERIFIER: &str = r#"#!/bin/sh
+if [ "$1" = --version ]; then echo 'engineering-assurance 0.10.1'; exit 0; fi
+rev=$(sed -n 's/.*"revision":"\([0-9a-f]*\)".*/\1/p')
+case "$(git -C '@REPO@' log -1 --format=%s "$rev")" in
+owner*) status=signed_valid;;
+*) status=unsigned;;
+esac
+printf '{"protocol":"engineering-assurance.signature-verify-result/v1","kind":"commit","status":"%s","verified_commit_id":"%s","signer":{"mapping":"mapped","principal":"owner@example.invalid"}}\n' "$status" "$rev"
+"#;
+
+fn at(day: u8) -> String {
+    format!("2026-03-{day:02}T00:00:00Z")
+}
+
+fn recorded(day: u8) -> String {
+    format!("2026-03-{day:02}T12:00:00.000Z")
+}
+
+fn result(name: &str, days: (u8, u8)) -> Value {
+    let (_, text) = RESULTS_VALID
+        .iter()
+        .find(|(valid, _)| *valid == name)
+        .unwrap_or_else(|| panic!("no result {name}"));
+    let mut result: Value = serde_json::from_str(text).unwrap();
+    result["period"] = json!({ "start": at(days.0), "end": at(days.1) });
+    result["covered_until"] = json!(at(days.1));
+    result
+}
+
+struct Store {
+    site: Site,
+}
+
+impl Store {
+    fn new() -> Self {
+        let store = Self { site: Site::new() };
+        let site = &store.site;
+        let repo = site.repo.path().to_str().unwrap();
+        write_script(
+            &site.tool("engineering-assurance"),
+            VERIFIER.replace("@REPO@", repo).as_bytes(),
+        )
+        .unwrap();
+        fs::write(site.tool("allowed_signers"), "fixture\n").unwrap();
+        store.git(&["init", "-q"]);
+        store.git(&["config", "user.name", "monitoring test"]);
+        store.git(&["config", "user.email", "m@example.invalid"]);
+        store.git(&["config", "commit.gpgsign", "false"]);
+        store.commit("begin");
+        store
+    }
+
+    fn git(&self, arguments: &[&str]) {
+        let output = Command::new("git")
+            .arg("-C")
+            .arg(self.site.repo.path())
+            .args(arguments)
+            .output()
+            .unwrap();
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{arguments:?}: {error}");
+    }
+
+    fn head(&self) -> String {
+        let output = Command::new("git")
+            .arg("-C")
+            .arg(self.site.repo.path())
+            .args(["rev-parse", "HEAD"])
+            .output()
+            .unwrap();
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    }
+
+    fn commit(&self, subject: &str) {
+        self.git(&["add", "-A"]);
+        self.git(&["commit", "-q", "--allow-empty", "-m", subject]);
+    }
+
+    fn record(&self, suite: &str, day: u8, adapter: &str, results: &str, extra: &[&str]) {
+        self.record_about(CRITERION, (suite, day), adapter, results, extra);
+    }
+
+    fn record_about(
+        &self,
+        criterion: &str,
+        (suite, day): (&str, u8),
+        adapter: &str,
+        results: &str,
+        extra: &[&str],
+    ) {
+        let tool = (adapter, "fsl monitor 0.3.1");
+        self.store_run(criterion, (suite, day), tool, results, extra);
+        self.inspect(suite, day);
+    }
+
+    /// Record without an inspection for mocks.
+    fn store_run(
+        &self,
+        criterion: &str,
+        (suite, day): (&str, u8),
+        (adapter, tool): (&str, &str),
+        results: &str,
+        extra: &[&str],
+    ) {
+        let path = self.site.home.path().join("results");
+        fs::write(&path, results).unwrap();
+        let timestamp = recorded(day);
+        let mut arguments = vec![
+            "evidence",
+            "record",
+            "--module",
+            ".",
+            "--suite",
+            suite,
+            "--adapter",
+            adapter,
+            "--tool",
+            tool,
+            "--discharges",
+            criterion,
+            "--timestamp",
+            &timestamp,
+            "--results",
+            path.to_str().unwrap(),
+        ];
+        arguments.extend(extra);
+        let output = self.site.quoin(&arguments);
+        assert!(
+            self.run(suite, day).is_file(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    /// Inspect the newest run of a suite for mocks.
+    fn inspect(&self, suite: &str, day: u8) -> Value {
+        let output = self.site.quoin(&[
+            "evidence",
+            "inspect-mocks",
+            "--suite",
+            suite,
+            "--timestamp",
+            &recorded(day),
+            "--json",
+        ]);
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{error}");
+        serde_json::from_slice(&output.stdout).unwrap()
+    }
+
+    /// Record a session with a shipped result about these days.
+    fn session(&self, suite: &str, name: &str, days: (u8, u8), day: u8) -> &Self {
+        let document = result(name, days).to_string();
+        self.record(suite, day, "fsl-monitor-session", &document, &[]);
+        self
+    }
+
+    /// Record a run of an ordinary suite that passes.
+    fn passing_test(&self, day: u8) -> &Self {
+        self.passing_run(TESTS, day)
+    }
+
+    fn passing_run(&self, suite: &str, day: u8) -> &Self {
+        let log = self.site.home.path().join("log");
+        fs::write(&log, "{\"end\":true}\n").unwrap();
+        let summary = json!({
+            "format": "filament.monitor-summary/1", "records": 1, "refused": 0,
+            "clauses": [{
+                "clause": "A", "settled": false, "category": "success", "basis": "closed-scope",
+                "disposition": { "category": "success", "stage": "evaluate" },
+                "settlement": { "step": "0", "trigger": "finish" },
+            }],
+        });
+        let extra = ["--log", log.to_str().unwrap()];
+        self.record(suite, day, "fsl-monitor", &summary.to_string(), &extra);
+        self
+    }
+
+    fn file(&self, family: &str, suite: &str, day: u8) -> PathBuf {
+        let file = record_path(family, &SuiteId::new(suite), &recorded(day));
+        self.site.evidence().join(file)
+    }
+
+    fn run(&self, suite: &str, day: u8) -> PathBuf {
+        self.file(RUNS_DIR, suite, day)
+    }
+
+    fn document(&self, suite: &str, day: u8) -> PathBuf {
+        self.file(ANALYSIS_REPORTS_DIR, suite, day)
+    }
+
+    /// Both files of these sessions.
+    fn pairs(&self, suite: &str, days: &[u8]) -> Vec<PathBuf> {
+        days.iter()
+            .flat_map(|day| [self.run(suite, *day), self.document(suite, *day)])
+            .collect()
+    }
+
+    /// Commit what there is, then an attestation of these files.
+    fn attest(&self, material: &[PathBuf], subject: &str) -> &Self {
+        let note = "The audit entry was written late.";
+        self.attest_as("close.json", note, material, subject)
+    }
+
+    fn attest_as(&self, file: &str, note: &str, material: &[PathBuf], subject: &str) -> &Self {
+        self.commit("record");
+        let material: Vec<&str> = material
+            .iter()
+            .map(|file| file.strip_prefix(self.site.repo.path()).unwrap())
+            .map(|file| file.to_str().unwrap())
+            .collect();
+        let attestation = json!({
+            "protocol": "quoin.inspection-attestation/v1",
+            "targets": [{
+                "target": {
+                    "source": "s", "document": "spec/FR-001.md", "id": CRITERION,
+                    "origin": "criterion",
+                },
+                "material": material,
+                "questions": [{
+                    "id": "Q1", "text": "Why can it be closed?", "finding": "pass",
+                    "note": note,
+                }],
+            }],
+            "procedure": "read",
+            "recording_tool": { "name": "recorder", "version": "1.0" },
+            "ci_not_applicable_reason": "requires-human-judgement",
+        });
+        let directory = self.site.evidence().join("inspections");
+        fs::create_dir_all(&directory).unwrap();
+        fs::write(directory.join(file), attestation.to_string()).unwrap();
+        self.commit(subject);
+        self
+    }
+
+    /// Commit what there is, then remove these files in a commit that nobody
+    /// signed.
+    fn remove(&self, files: &[PathBuf]) {
+        self.commit("record");
+        for file in files {
+            fs::remove_file(file).unwrap();
+        }
+        self.commit("remove");
+    }
+
+    /// Change the bindings by hand.
+    fn rebind(&self, change: impl FnOnce(&mut Vec<Value>)) {
+        let path = self.site.evidence().join("bindings.json");
+        let mut graph: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        change(graph["bindings"].as_array_mut().unwrap());
+        fs::write(&path, graph.to_string()).unwrap();
+    }
+
+    /// Take the bindings to a suite out by hand.
+    fn unbind(&self, suite: &str) {
+        self.rebind(|bindings| bindings.retain(|binding| binding["suite"] != suite));
+    }
+
+    fn read(&self, command: &[&str]) -> Output {
+        let path = |name: &str| self.site.tool(name).to_str().unwrap().to_owned();
+        let (verifier, signers) = (path("engineering-assurance"), path("allowed_signers"));
+        let mut arguments = command.to_vec();
+        arguments.extend(["--module", ".", "--engineering-assurance", &verifier]);
+        arguments.extend(["--allowed-signers", &signers]);
+        self.site.quoin(&arguments)
+    }
+
+    fn json(&self, command: &[&str]) -> Value {
+        let output = self.read(&[command, &["--json"]].concat());
+        serde_json::from_slice(&output.stdout)
+            .unwrap_or_else(|_| panic!("{}", String::from_utf8_lossy(&output.stderr)))
+    }
+
+    fn audit(&self) -> Value {
+        self.json(&["evidence", "audit"])
+    }
+
+    fn text(&self) -> String {
+        String::from_utf8(self.read(&["evidence", "audit"]).stdout).unwrap()
+    }
+
+    /// What the audit and the matrix say of the criterion.
+    fn judged(&self) -> (String, String) {
+        let audit = self.audit();
+        let is_healthy = audit["healthy"] == json!([CRITERION]);
+        let findings: Vec<String> = audit["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|finding| {
+                let cause = finding["cause"].as_str().unwrap_or_default();
+                format!("{} {cause}", finding["kind"].as_str().unwrap())
+                    .trim()
+                    .to_owned()
+            })
+            .collect();
+        assert_eq!(is_healthy, findings.is_empty(), "{audit}");
+        let said = if is_healthy {
+            "healthy".to_owned()
+        } else {
+            findings.join(", ")
+        };
+        let matrix = self.json(&["matrix"]);
+        let criterion = &matrix["requirements"][0]["criteria"][0];
+        assert_eq!(criterion["id"], CRITERION);
+        (
+            said,
+            criterion["evidence_status"].as_str().unwrap().to_owned(),
+        )
+    }
+
+    #[track_caller]
+    fn assert_judged(&self, case: &str, expected: (&str, &str)) {
+        let (audit, matrix) = self.judged();
+        assert_eq!((audit.as_str(), matrix.as_str()), expected, "{case}");
+    }
+
+    /// The summary of the one finding.
+    fn finding(&self) -> String {
+        let audit = self.audit();
+        let findings = audit["findings"].as_array().unwrap();
+        assert_eq!(findings.len(), 1, "{audit}");
+        findings[0]["summary"].as_str().unwrap().to_owned()
+    }
+
+    /// Both commands stop and say this.
+    #[track_caller]
+    fn assert_stops(&self, words: &[&str]) {
+        for command in [&["evidence", "audit"][..], &["matrix"]] {
+            let output = self.read(command);
+            let error = String::from_utf8_lossy(&output.stderr);
+            assert!(!output.status.success(), "{command:?} goes on");
+            for part in words {
+                assert!(
+                    error.contains(part),
+                    "{command:?}: {part} is not in {error}"
+                );
+            }
+        }
+    }
+}
+
+/// One sequence and what both commands have to say after it.
+type Case = (&'static str, fn(&Store), (&'static str, &'static str));
+
+#[allow(clippy::too_many_lines, reason = "a table of sequences")]
+#[trace(
+    "FR-280-AC-18",
+    "FR-280-AC-19",
+    "FR-280-AC-20",
+    "FR-280-AC-23",
+    "FR-280-AC-25",
+    "FR-280-AC-26",
+    "FR-280-AC-29",
+    "FR-032-AC-51",
+    "FR-032-AC-53",
+    "FR-030-AC-46",
+    "FR-030-AC-52",
+    "FR-115-AC-26"
+)]
+#[test]
+fn tc_1555_140_the_audit_and_the_matrix_follow_the_state_of_the_sessions() {
+    let cases: [Case; 25] = [
+        (
+            "a pass",
+            |store| {
+                store.session(WARD, "pass", (1, 2), 2);
+            },
+            HEALTHY,
+        ),
+        (
+            "a later pass does not close a violation",
+            |store| {
+                store
+                    .session(WARD, "violation", (1, 2), 2)
+                    .session(WARD, "pass", (2, 3), 3);
+            },
+            OPEN,
+        ),
+        (
+            "neither does one in another suite",
+            |store| {
+                store
+                    .session(WARD, "violation", (1, 2), 2)
+                    .session(LAB, "pass", (2, 3), 3);
+            },
+            OPEN,
+        ),
+        (
+            "a violation alone",
+            |store| {
+                store.session(WARD, "violation", (1, 2), 2);
+            },
+            UNBOUND,
+        ),
+        (
+            "a closed violation with a later pass",
+            |store| {
+                store
+                    .session(WARD, "violation", (1, 2), 2)
+                    .session(WARD, "pass", (2, 3), 3);
+                store.attest(&store.pairs(WARD, &[2]), SIGNED);
+            },
+            HEALTHY,
+        ),
+        (
+            "one closed before the later pass",
+            |store| {
+                store.session(WARD, "violation", (1, 2), 2);
+                store.attest(&store.pairs(WARD, &[2]), SIGNED);
+                store.session(WARD, "pass", (2, 3), 3);
+            },
+            HEALTHY,
+        ),
+        (
+            "a closed violation without a later pass",
+            |store| {
+                store
+                    .session(WARD, "pass", (1, 2), 2)
+                    .session(WARD, "violation", (2, 3), 3);
+                store.attest(&store.pairs(WARD, &[3]), SIGNED);
+            },
+            NO_PASS,
+        ),
+        (
+            "a closed violation with a pass of the same period",
+            |store| {
+                store
+                    .session(WARD, "violation", (1, 3), 3)
+                    .session(WARD, "pass", (1, 3), 4);
+                store.attest(&store.pairs(WARD, &[3]), SIGNED);
+            },
+            NO_PASS,
+        ),
+        (
+            "a closed violation with a pass in another suite only",
+            |store| {
+                store
+                    .session(WARD, "violation", (1, 2), 2)
+                    .session(LAB, "pass", (2, 3), 3);
+                store.attest(&store.pairs(WARD, &[2]), SIGNED);
+            },
+            NO_PASS,
+        ),
+        (
+            "a closing that nobody signed",
+            |store| {
+                store
+                    .session(WARD, "violation", (1, 2), 2)
+                    .session(WARD, "pass", (2, 3), 3);
+                store.attest(&store.pairs(WARD, &[2]), "close");
+            },
+            OPEN,
+        ),
+        (
+            "a closing that lists the run alone",
+            |store| {
+                store
+                    .session(WARD, "violation", (1, 2), 2)
+                    .session(WARD, "pass", (2, 3), 3);
+                store.attest(&[store.run(WARD, 2)], SIGNED);
+            },
+            OPEN,
+        ),
+        (
+            "the run alone when the document was missing",
+            |store| {
+                store
+                    .session(WARD, "violation", (1, 2), 2)
+                    .session(WARD, "pass", (2, 3), 3);
+                fs::remove_file(store.document(WARD, 2)).unwrap();
+                store.attest(&[store.run(WARD, 2)], SIGNED);
+            },
+            HEALTHY,
+        ),
+        (
+            "a document that was removed after the closing",
+            |store| {
+                store
+                    .session(WARD, "violation", (1, 2), 2)
+                    .session(WARD, "pass", (2, 3), 3);
+                store.attest(&store.pairs(WARD, &[2]), SIGNED);
+                store.remove(&[store.document(WARD, 2)]);
+            },
+            OPEN,
+        ),
+        (
+            "a run that was listed alone while its document was there",
+            |store| {
+                store
+                    .session(WARD, "violation", (1, 2), 2)
+                    .session(WARD, "pass", (2, 3), 3);
+                store.attest(&[store.run(WARD, 2)], SIGNED);
+                store.remove(&[store.document(WARD, 2)]);
+            },
+            OPEN,
+        ),
+        (
+            "a newer incomplete session",
+            |store| {
+                store
+                    .session(WARD, "pass", (1, 2), 2)
+                    .session(WARD, "incomplete", (2, 3), 3);
+            },
+            NO_PASS,
+        ),
+        (
+            "and a pass after it",
+            |store| {
+                store
+                    .session(WARD, "pass", (1, 2), 2)
+                    .session(WARD, "incomplete", (2, 3), 3);
+                store.session(WARD, "pass", (3, 4), 4);
+            },
+            HEALTHY,
+        ),
+        (
+            "an older period that passes later",
+            |store| {
+                store
+                    .session(WARD, "incomplete", (3, 4), 4)
+                    .session(WARD, "pass", (1, 2), 5);
+            },
+            NO_PASS,
+        ),
+        (
+            "a period that had not come yet",
+            |store| {
+                store.session(WARD, "pass", (1, 9), 4);
+            },
+            NO_PASS,
+        ),
+        (
+            "no access observed, beside a test that passes",
+            |store| {
+                store
+                    .passing_test(2)
+                    .session(WARD, "nothing-observed", (1, 2), 3);
+            },
+            NO_PASS,
+        ),
+        (
+            "a pass beside a test that passes",
+            |store| {
+                store.passing_test(2).session(WARD, "pass", (1, 2), 3);
+            },
+            HEALTHY,
+        ),
+        (
+            "a source that was switched off, beside another that goes on",
+            |store| {
+                store
+                    .session(WARD, "violation", (1, 2), 2)
+                    .session(WARD, "incomplete", (2, 3), 3);
+                store.session(LAB, "pass", (1, 5), 5);
+                store.attest(&store.pairs(WARD, &[2, 3]), SIGNED);
+            },
+            NO_PASS,
+        ),
+        (
+            "the same after a person removed the files of its sessions",
+            |store| {
+                store
+                    .session(WARD, "pass", (1, 2), 2)
+                    .session(WARD, "incomplete", (2, 3), 3);
+                store.session(LAB, "pass", (1, 5), 5);
+                store.remove(&store.pairs(WARD, &[2, 3]));
+            },
+            NOT_ACCEPTED,
+        ),
+        (
+            "an ordinary run in the place of the only session",
+            |store| {
+                store.session(WARD, "pass", (1, 2), 2);
+                store.remove(&store.pairs(WARD, &[2]));
+                store.passing_run(WARD, 3);
+            },
+            NOT_ACCEPTED,
+        ),
+        (
+            "and its binding",
+            |store| {
+                store
+                    .session(WARD, "pass", (1, 2), 2)
+                    .session(WARD, "incomplete", (2, 3), 3);
+                store.session(LAB, "pass", (1, 5), 5);
+                store.unbind(WARD);
+                store.remove(&store.pairs(WARD, &[2, 3]));
+            },
+            HEALTHY,
+        ),
+        (
+            "a changed document",
+            |store| {
+                store
+                    .session(WARD, "pass", (1, 2), 2)
+                    .session(WARD, "pass", (2, 3), 3);
+                let mut changed = result("pass", (1, 2));
+                changed["windows"] = json!(7);
+                fs::write(store.document(WARD, 2), changed.to_string()).unwrap();
+            },
+            NOT_ACCEPTED,
+        ),
+    ];
+    // Every case is judged before the test fails, so that it names them all.
+    let mut wrong = Vec::new();
+    for (case, act, (audit, matrix)) in cases {
+        let store = Store::new();
+        act(&store);
+        let judged = store.judged();
+        if judged != (audit.to_owned(), matrix.to_owned()) {
+            wrong.push((case, judged));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
+}
+
+#[trace(
+    "FR-280-AC-18",
+    "FR-280-AC-19",
+    "FR-280-AC-22",
+    "FR-280-AC-24",
+    "FR-032-AC-52",
+    "FR-030-AC-51"
+)]
+#[test]
+fn tc_1555_141_the_report_names_the_session_and_who_closed_it() {
+    let store = Store::new();
+    assert!(store.audit().get("monitoringSessions").is_none());
+    assert!(!store.text().contains("Monitoring sessions"));
+    store
+        .session(WARD, "violation", (1, 2), 2)
+        .session(WARD, "pass", (2, 3), 3)
+        .session(WARD, "pass", (3, 4), 4);
+    let finding = store.finding();
+    for part in [WARD, "2026-03-02T12:00:00.000Z"] {
+        assert!(finding.contains(part), "{part} is not in {finding}");
+    }
+    let open = "Monitoring sessions:\n- FR-001-AC-1 WARD 2026-03-02T12:00:00.000Z: violation, open, covered until 2026-03-02T00:00:00Z\n- FR-001-AC-1 WARD 2026-03-04T12:00:00.000Z: held in every window, covered until 2026-03-04T00:00:00Z\n";
+    let text = store.text();
+    assert!(text.contains(open), "{text}");
+    assert!(!text.contains("Recorded failures"), "{text}");
+    let audit = store.audit();
+    let failures = audit["recordedFailures"].as_array().unwrap();
+    assert_eq!(failures.len(), 1, "{audit}");
+    assert_eq!(failures[0]["timestamp"], "2026-03-02T12:00:00.000Z");
+
+    store.attest(&store.pairs(WARD, &[2]), SIGNED);
+    let audit = store.audit();
+    assert!(audit.get("recordedFailures").is_none(), "{audit}");
+    let sessions = audit["monitoringSessions"].as_array().unwrap();
+    assert_eq!(sessions.len(), 2);
+    let violation = &sessions[0]["violation"];
+    assert_eq!(violation["state"], "closed");
+    assert_eq!(violation["closed_by"], "owner@example.invalid");
+    assert_eq!(violation["record"], "spec/evidence/inspections/close.json");
+    assert_eq!(
+        violation["notes"],
+        json!(["The audit entry was written late."])
+    );
+    assert_eq!(sessions[0]["session"], result("violation", (1, 2)));
+    let day = &violation["closed_at"].as_str().unwrap()[..10];
+    let closed = format!("violation, closed by owner@example.invalid on {day}, covered until");
+    assert!(store.text().contains(&closed), "{}", store.text());
+
+    // Collection removes the pass between the two and changes no finding.
+    let before = (store.judged(), store.text());
+    let output = store.site.quoin(&["evidence", "gc", "--json"]);
+    let collected: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        collected["deleted"].as_array().unwrap().len(),
+        2,
+        "{collected}"
+    );
+    assert!(!store.run(WARD, 3).exists() && !store.document(WARD, 3).exists());
+    assert_eq!((store.judged(), store.text()), before);
+}
+
+/// A reader that cannot check who closed a violation shows it as open, and so
+/// does one that no longer finds the attestation.
+#[trace("FR-280-AC-20")]
+#[test]
+fn tc_1555_142_a_closing_that_cannot_be_checked_leaves_the_violation_open() {
+    let store = Store::new();
+    store
+        .session(WARD, "violation", (1, 2), 2)
+        .session(WARD, "pass", (2, 3), 3);
+    // The second one corrects the first, which stays in the store.
+    let closed = store.pairs(WARD, &[2]);
+    store.attest_as("a1.json", " ", &closed, SIGNED);
+    store.attest(&closed, SIGNED);
+    store.assert_judged("with a verifier and the whole history", HEALTHY);
+    let command = ["evidence", "audit", "--module", ".", "--json"];
+    let faulty = ["a1.json", "its question Q1 has an empty note"];
+    let assert_open = |case: &str, output: &Output, why: &[&[&str]]| {
+        let audit: Value = serde_json::from_slice(&output.stdout)
+            .unwrap_or_else(|_| panic!("{case}: {}", String::from_utf8_lossy(&output.stderr)));
+        assert_eq!(audit["healthy"], json!([]), "{case}");
+        assert_eq!(audit["findings"][0]["kind"], "stale-evidence", "{case}");
+        assert_eq!(audit["findings"][0]["cause"], "failed-run", "{case}");
+        let shown = &audit["monitoringSessions"][0];
+        assert_eq!(shown["violation"]["state"], "open", "{case}");
+        // One line for each attestation, in the order of the files.
+        let lines: Vec<&str> = shown["error"].as_str().unwrap().lines().collect();
+        assert_eq!(lines.len(), why.len(), "{case}: {lines:?}");
+        for (line, words) in lines.iter().zip(why) {
+            assert!(
+                words.iter().all(|word| line.contains(word)),
+                "{case}: {lines:?}"
+            );
+        }
+    };
+    assert_open(
+        "without a verifier",
+        &store.site.quoin(&command),
+        &[
+            &faulty,
+            &["close.json", "no signature verifier is configured"],
+        ],
+    );
+
+    // Everything is as it was, and only the history is short.
+    let shallow = store.site.repo.path().join(".git/shallow");
+    let head = store.head();
+    fs::write(&shallow, format!("{head}\n")).unwrap();
+    assert_open(
+        "in a shallow clone",
+        &store.read(&["evidence", "audit", "--json"]),
+        &[
+            &faulty,
+            &["close.json", "git fetch --unshallow", "fetch-depth: 0"],
+        ],
+    );
+    let text = store.text();
+    for file in ["a1.json", "close.json"] {
+        let line = format!("\n  - spec/evidence/inspections/{file} closes nothing here: ");
+        assert!(text.contains(&line), "{text}");
+    }
+    store.assert_judged("in a shallow clone", OPEN);
+    fs::remove_file(&shallow).unwrap();
+    store.assert_judged("with the whole history again", HEALTHY);
+
+    // An unsigned commit removes the attestation.
+    store.remove(&[store.site.evidence().join("inspections/close.json")]);
+    store.assert_stops(&["close.json", "removed or rewrote a signed record"]);
+    assert_open(
+        "removed, without a verifier",
+        &store.site.quoin(&command),
+        &[&faulty],
+    );
+    fs::write(&shallow, format!("{}\n", store.head())).unwrap();
+    store.assert_judged("removed, in a shallow clone", OPEN);
+}
+
+#[trace("FR-280-AC-16", "FR-280-AC-17", "FR-280-AC-30")]
+#[test]
+fn tc_1555_143_a_store_that_could_hide_a_violation_stops_both_commands() {
+    let store = Store::new();
+    store.session(WARD, "violation", (1, 2), 2);
+    let run = fs::read(store.run(WARD, 2)).unwrap();
+    fs::remove_file(store.run(WARD, 2)).unwrap();
+    let words = [
+        "quoin evidence record --adapter fsl-monitor-session --suite WARD",
+        "--timestamp 2026-03-02T12:00:00.000Z",
+    ];
+    store.assert_stops(&words);
+    // The command it names completes the pair with the same bytes.
+    let document = fs::read_to_string(store.document(WARD, 2)).unwrap();
+    store.record(WARD, 2, "fsl-monitor-session", &document, &[]);
+    assert_eq!(fs::read(store.run(WARD, 2)).unwrap(), run);
+    store.assert_judged("repaired", UNBOUND);
+
+    fs::write(store.run(WARD, 2), "{").unwrap();
+    store.assert_stops(&[WARD, "2026-03-02T12"]);
+
+    let store = Store::new();
+    store.session(WARD, "pass", (1, 2), 2);
+    let renamed = SPEC.replace(CRITERION, "FR-001-AC-2");
+    fs::write(store.site.repo.path().join("spec/FR-001.md"), renamed).unwrap();
+    store.assert_stops(&[WARD, "2026-03-02T12:00:00.000Z", CRITERION]);
+}
+
+#[trace("FR-280-AC-27", "FR-030-AC-46", "FR-030-AC-52")]
+#[test]
+fn tc_1555_144_a_session_binds_a_criterion_without_a_test_and_stays_bound() {
+    let store = Store::new();
+    store.session(WARD, "pass", (1, 2), 2);
+    let bindings = store.site.evidence().join("bindings.json");
+    let bound = fs::read(&bindings).unwrap();
+    assert!(String::from_utf8_lossy(&bound).contains(CRITERION));
+    for (name, day) in [("incomplete", 3), ("violation", 4), ("nothing-observed", 5)] {
+        store.session(WARD, name, (day - 1, day), day);
+        assert_eq!(fs::read(&bindings).unwrap(), bound, "{name}");
+    }
+
+    // An ordinary run is no session, so the suite does not take it.
+    let before = files(&store.site.evidence());
+    let log = store.site.home.path().join("log");
+    let results = store.site.home.path().join("results");
+    fs::write(&log, "{\"end\":true}\n").unwrap();
+    fs::write(
+        &results,
+        json!({
+            "format": "filament.monitor-summary/1", "records": 1, "refused": 0,
+            "clauses": [{
+                "clause": "A", "settled": false, "category": "success", "basis": "closed-scope",
+                "disposition": { "category": "success", "stage": "evaluate" },
+                "settlement": { "step": "0", "trigger": "finish" },
+            }],
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let output = store.site.quoin(&[
+        "evidence",
+        "record",
+        "--module",
+        ".",
+        "--suite",
+        WARD,
+        "--adapter",
+        "fsl-monitor",
+        "--tool",
+        "fsl monitor 0.3.1",
+        "--discharges",
+        CRITERION,
+        "--log",
+        log.to_str().unwrap(),
+        "--results",
+        results.to_str().unwrap(),
+    ]);
+    assert!(!output.status.success());
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(error.contains("holds monitoring sessions"), "{error}");
+    assert_eq!(files(&store.site.evidence()), before);
+}
+
+/// The specification has two criteria here, and each is looked at by itself.
+#[trace("FR-280-AC-29", "FR-032-AC-53")]
+#[test]
+fn tc_1555_145_a_binding_to_sessions_about_another_criterion_does_not_count() {
+    const OTHER: &str = "FR-001-AC-2";
+    let store = Store::new();
+    let spec = format!("{SPEC}| {OTHER} | Every watched change is audited. |  |\n");
+    fs::write(store.site.repo.path().join("spec/FR-001.md"), spec).unwrap();
+    // The audit and the matrix for one criterion, with the summary.
+    let judged = |id: &str| {
+        let audit = store.audit();
+        let is_healthy = audit["healthy"].as_array().unwrap().contains(&json!(id));
+        let of_it: Vec<&Value> = audit["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|finding| finding["obligation"] == id)
+            .collect();
+        assert_eq!(is_healthy, of_it.is_empty(), "{audit}");
+        let matrix = store.json(&["matrix"]);
+        let criteria = matrix["requirements"][0]["criteria"].as_array().unwrap();
+        let row = criteria.iter().find(|row| row["id"] == id).unwrap();
+        let mut said = vec![row["evidence_status"].as_str().unwrap().to_owned()];
+        for finding in of_it {
+            said.extend(
+                ["kind", "cause", "summary"]
+                    .map(|member| finding[member].as_str().unwrap_or_default().to_owned()),
+            );
+        }
+        said
+    };
+    let assert_does_not_count = |case: &str| {
+        let said = judged(OTHER);
+        assert_eq!(said.len(), 4, "{case}: {said:?}");
+        assert_eq!(
+            said[..3],
+            ["stale", "stale-evidence", "missing-run"],
+            "{case}"
+        );
+        for part in [WARD, "2026-03-03T12:00:00.000Z", CRITERION] {
+            assert!(said[3].contains(part), "{case}: {part} is not in {said:?}");
+        }
+        assert_eq!(judged(CRITERION), ["bound"], "{case}");
+    };
+
+    store
+        .session(WARD, "pass", (1, 2), 2)
+        .session(WARD, "pass", (2, 3), 3);
+    let document = result("pass", (1, 4)).to_string();
+    store.record_about(OTHER, (LAB, 4), "fsl-monitor-session", &document, &[]);
+    assert_eq!(judged(OTHER), ["bound"]);
+    store.rebind(|bindings| {
+        let ward = bindings.iter().find(|binding| binding["suite"] == WARD);
+        let mut other = ward.unwrap().clone();
+        other["obligation"] = json!(OTHER);
+        bindings.push(other);
+    });
+    assert_does_not_count("a binding that somebody wrote");
+
+    // The suite as a merge of two branches leaves it: one session names each.
+    let mut run: Value = serde_json::from_slice(&fs::read(store.run(WARD, 2)).unwrap()).unwrap();
+    run["entries"][0]["traceIds"] = json!([OTHER]);
+    fs::write(store.run(WARD, 2), run.to_string()).unwrap();
+    assert_eq!(judged(OTHER), ["bound"]);
+    assert_eq!(judged(CRITERION), ["bound"]);
+    store.remove(&store.pairs(WARD, &[2]));
+    assert_does_not_count("the files are removed and the binding stays");
+    store.rebind(|bindings| {
+        bindings.retain(|binding| binding["suite"] != WARD || binding["obligation"] != OTHER);
+    });
+    assert_eq!(judged(OTHER), ["bound"], "without the binding");
+    assert_eq!(judged(CRITERION), ["bound"], "without the binding");
+}
+
+/// A session is no result of a test function: no source file answers for it,
+/// and it answers for no test.
+#[trace(
+    "FR-280-AC-31",
+    "FR-032-AC-39",
+    "FR-032-AC-40",
+    "FR-032-AC-41",
+    "FR-032-AC-42"
+)]
+#[test]
+fn tc_1555_146_an_inspection_for_mocks_has_no_test_of_a_session_to_read() {
+    let store = Store::new();
+    let write = |path: &str, text: &str| {
+        let path = store.site.repo.path().join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    };
+    // The stand-in shares its words with the criterion.
+    let stand_in = "#[test]\nfn access() {\n    FakeAccess::audited();\n}\n";
+    write("tests/ward.rs", stand_in);
+    let session = |days: (u8, u8), day: u8| {
+        let document = result("pass", days).to_string();
+        let tool = ("fsl-monitor-session", "fsl monitor 0.3.1");
+        store.store_run(CRITERION, (WARD, day), tool, &document, &[]);
+    };
+    // The suites whose mocks are not known, and the healthy criteria.
+    let judged = || {
+        let audit = store.audit();
+        assert_eq!(audit["findings"], json!([]), "{audit}");
+        let checks = audit["unevaluated"].as_array().unwrap().iter();
+        let checks = checks.map(|check| {
+            assert_eq!(check["check"], "mocked-confirmation");
+            assert_eq!(check["obligation"], CRITERION);
+            check["suites"].clone()
+        });
+        (checks.collect::<Vec<_>>(), audit["healthy"].clone())
+    };
+    let healthy = (Vec::new(), json!([CRITERION]));
+
+    session((1, 2), 2);
+    assert_eq!(judged(), (vec![json!([WARD])], json!([])), "no inspection");
+    let inspected = store.inspect(WARD, 2);
+    let tests = json!({ "run": recorded(2), "inspected": [], "notInspected": [] });
+    assert_eq!(inspected["tests"], tests);
+    assert_eq!(inspected["injections"][0]["symbol"], "access");
+    assert_eq!(judged(), healthy, "one inspection");
+    session((2, 3), 3);
+    assert_eq!(judged(), healthy, "a later session, not inspected again");
+
+    // The test of another suite is in a language that is not read.
+    write("tests/ward_test.c", "void test_audit(void) { check(); }\n");
+    let xml = format!(
+        "<testsuite name=\"w\"><testcase classname=\"ward_test\" name=\"test_audit\"><properties>\
+         <property name=\"trace\" value=\"{CRITERION}\"/></properties></testcase></testsuite>"
+    );
+    let results = store.site.home.path().join("junit.xml");
+    fs::write(&results, xml).unwrap();
+    let output = store.site.quoin(&[
+        "evidence",
+        "record",
+        "--module",
+        ".",
+        "--suite",
+        TESTS,
+        "--adapter",
+        "junit",
+        "--tool",
+        "unity 2.6.1",
+        "--timestamp",
+        &recorded(4),
+        "--results",
+        results.to_str().unwrap(),
+    ]);
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{error}");
+    store.inspect(TESTS, 4);
+    assert_eq!(judged(), (vec![json!([TESTS])], json!([])), "a C test");
+}

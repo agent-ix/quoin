@@ -292,8 +292,9 @@ fn run_result(stdout: &str) -> Result<Value, LaunchFailure> {
         .map_err(|error| format!("ix-flow returned invalid JSON: {error}").into())
 }
 
+/// The first executable file called `program` in a search path.
 #[implements("FR-099-AC-10")]
-fn executable_path_in(program: &str, path: &OsStr) -> Result<PathBuf, LaunchFailure> {
+pub(crate) fn find_executable(program: &str, path: &OsStr) -> Option<PathBuf> {
     std::env::split_paths(path)
         .map(|directory| directory.join(program))
         .find(|candidate| {
@@ -313,9 +314,13 @@ fn executable_path_in(program: &str, path: &OsStr) -> Result<PathBuf, LaunchFail
                 true
             }
         })
-        .ok_or_else(|| {
-            LaunchFailure::Local("could not resolve ix-flow executable on PATH".to_owned())
-        })
+}
+
+#[implements("FR-099-AC-10")]
+fn executable_path_in(program: &str, path: &OsStr) -> Result<PathBuf, LaunchFailure> {
+    find_executable(program, path).ok_or_else(|| {
+        LaunchFailure::Local("could not resolve ix-flow executable on PATH".to_owned())
+    })
 }
 
 #[implements("FR-099-AC-10")]
