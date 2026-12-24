@@ -98,10 +98,12 @@ impl InstalledModules {
                 )
             })
             .collect();
-        found.extend(missing(
-            gone_modules(&self.manifest, &self.registry),
-            loaded,
-        ));
+        let gone = gone_modules(&self.manifest, &self.registry);
+        // Two or more, one of them not a default: no other command replaces
+        // them all, and one left out stops an install.
+        let together = (gone.len() > 1 && gone.iter().any(|module| !module.is_default))
+            .then(|| self.repair_command());
+        found.extend(missing(gone, loaded, together.as_deref()));
         found
     }
 
@@ -168,7 +170,11 @@ impl InstalledModules {
     #[must_use]
     #[implements("FR-212-AC-10", "FR-212-AC-12")]
     pub fn uninstalled(&self, loaded: &[String]) -> Vec<Diagnostic> {
-        missing(uninstalled_defaults(&self.manifest, &self.registry), loaded)
+        missing(
+            uninstalled_defaults(&self.manifest, &self.registry),
+            loaded,
+            None,
+        )
     }
 }
 
@@ -312,14 +318,18 @@ fn module_missing(name: &str, folder: Option<&str>, message: String) -> Diagnost
     }
 }
 
-fn missing(modules: Vec<MissingModule>, loaded: &[String]) -> Vec<Diagnostic> {
+fn missing(
+    modules: Vec<MissingModule>,
+    loaded: &[String],
+    together: Option<&str>,
+) -> Vec<Diagnostic> {
     modules
         .into_iter()
         .filter(|module| !loaded.iter().any(|name| name == module.name.as_str()))
         .map(|module| {
             let (name, folder) = (module.name.as_str(), module.recorded_folder.as_deref());
             let kind = kind(module.is_default);
-            let install = install_command(module.is_default);
+            let install = together.map_or_else(|| install_command(module.is_default), str::to_owned);
             let message = match folder {
                 Some(folder) => format!(
                     "{kind}module {name} is recorded as installed, but {folder} holds no manifest.yaml, so nothing that it defines is checked; run {install} to install it again, or {} if you do not want it",

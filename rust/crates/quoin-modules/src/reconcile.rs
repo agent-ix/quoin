@@ -52,8 +52,9 @@ impl ReconcileReport {
 /// Reconcile `manifest` into the installer's home.
 ///
 /// # Errors
-/// The first entry's failure stops the reconcile and is returned; entries
-/// already processed keep their effect, matching the oracle's fail-fast loop.
+/// The entries to install or update are installed together. The first failure
+/// is returned, and then none of them is installed.
+#[implements("FR-017-AC-4")]
 #[implements("FR-099-AC-11")]
 #[implements("FR-212-AC-8")]
 #[implements("FR-212-AC-15")]
@@ -76,6 +77,9 @@ pub fn reconcile(
         std::collections::HashSet::new()
     };
 
+    // One install for all of them: the gate judges each beside the recorded
+    // modules that the install does not replace, and refuses one without files.
+    let mut wanted = Vec::new();
     for entry in &manifest.entries {
         if !entry.is_enabled() {
             report.skipped.push(entry.name.clone());
@@ -100,11 +104,13 @@ pub fn reconcile(
             continue;
         }
 
-        let outcome = installer.install(entry)?;
+        wanted.push(entry);
+    }
+    for outcome in installer.install_defaults(&wanted)? {
         if outcome.replaced_previous {
-            report.updated.push(entry.name.clone());
+            report.updated.push(outcome.module.name);
         } else {
-            report.installed.push(entry.name.clone());
+            report.installed.push(outcome.module.name);
         }
     }
     Ok(report)
