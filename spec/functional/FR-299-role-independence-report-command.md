@@ -113,7 +113,7 @@ the policy and the crate. Quoin adds none of its own.
 
 ## Dependencies
 
-- **Upstream**: `agent-ix/spec-objects-safety` FR-501 to FR-503 define the records and the report;
-  `agent-ix/engineering-assurance` FR-043 produces the approval trails and FR-052 the release
+- **Upstream**: `agent-ix/spec-objects-safety` [FR-501](ix://agent-ix/spec-objects-safety/FR-501) to [FR-503](ix://agent-ix/spec-objects-safety/FR-503) define the records and the report;
+  `agent-ix/engineering-assurance` [FR-043](ix://agent-ix/engineering-assurance/FR-043) produces the approval trails and [FR-052](ix://agent-ix/engineering-assurance/FR-052) the release
   history;
   [FR-004](./FR-004-resolve-config-root.md) selects the config root.
