@@ -563,7 +563,7 @@ impl Sight<'_> {
                 && origin != Some(SymbolOrigin::Untagged);
             if is_moved {
                 return Place {
-                    is_open: left.len() > 1 || self.held.len() > 1,
+                    is_open: left.len() > 1,
                     files: left,
                     ..Place::default()
                 };

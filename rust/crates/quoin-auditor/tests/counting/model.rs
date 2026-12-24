@@ -24,8 +24,8 @@ pub(crate) enum Open {
     /// Whether garbage collection deleted the run that is recorded again. Only the
     /// names of the runs that it must keep are given (FR-030-AC-53 to AC-56).
     CollectedRun,
-    /// Whether a pass that no recording bound, and that names a read file without
-    /// the test, is ambiguous for a test of the name in another file. The lines
+    /// Whether a pass that no recording bound, and that names a file in which no
+    /// test of the name was found, is ambiguous for a test of the name in another file. The lines
     /// that choose the files speak of a bound test only.
     UnboundInAnotherFile,
     /// OQ-4: whether another suite's test of that name is the same test.
@@ -747,7 +747,8 @@ impl Model {
                         let is_old_file_of_several =
                             !self.may_hold(test, path) && holders.len() > 1;
                         let is_read = self.file(path).is_some_and(File::read);
-                        (line != 1 && (fits_more || is_old_file_of_several))
+                        (line != 1
+                            && (fits_more || (is_old_file_of_several && !(line == 2 && is_left))))
                             || (line == 3
                                 && (!stored.is_empty() || (is_read && !holders.is_empty())))
                             || (stating.contains(path)
@@ -1311,6 +1312,16 @@ impl Model {
                     let mut passes = passes
                         .filter(|entry| entry.outcome == Outcome::Pass)
                         .peekable();
+                    let is_elsewhere = |entry: &&Entry| {
+                        entry.test == *test
+                            && entry.outcome == Outcome::Pass
+                            && !self.states(entry, criterion)
+                            && matches!(self.place(entry.path.as_ref(), test),
+                                Place::File(path) if !self.is_held_by(test, &path))
+                    };
+                    if passes.peek().is_none() && run.entries.iter().any(|it| is_elsewhere(&it)) {
+                        return Err(Open::UnboundInAnotherFile);
+                    }
                     if passes.peek().is_some() {
                         if passes.all(|entry| {
                             matches!(self.place(entry.path.as_ref(), test), Place::File(_))

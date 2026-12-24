@@ -616,7 +616,8 @@ criterion and one of these holds:
 - its file holds several tests of the name, and not each of them carries the criterion;
 - its file comes from line 2, 3 or 5 and is not the only one that fits, or it can be
   the old file of more than one test. For line 2 every stored file that still holds a
-  test of the name fits, because the bound test can be the one in each of them;
+  test of the name fits, because the bound test can be the one in each of them. When the
+  test moved, the one that carries the criterion now is the one that moved;
 - its file comes from line 3, and the store holds files for the test, or the file is one
   of the repository that was read while another file holds the name. A name that no file
   holds, such as a generated one, stays with the file that its result names;
