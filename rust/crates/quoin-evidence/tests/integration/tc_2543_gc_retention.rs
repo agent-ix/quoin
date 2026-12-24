@@ -12,7 +12,7 @@
     reason = "integration-test bodies: a panic here is a failing test, which is the intended signal"
 )]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ix_trace_rs::trace;
 use quoin_evidence::adapters::parse_cargo_mutants;
@@ -187,6 +187,7 @@ fn the_newest_run_of_a_bound_test_is_kept() {
         symbols: vec![SymbolId::new(symbol)],
         origins: BTreeMap::new(),
         files: BTreeMap::new(),
+        skip_marked: BTreeSet::new(),
         lineage: None,
     };
     let older = record(&mut store, 1, vec![RunEntry::new("t::a", Outcome::Pass)]);

@@ -9,6 +9,7 @@ use ix_trace_rs::implements;
 use serde::Serialize;
 
 use super::data::DataSummary;
+use super::mask::Mask;
 use super::matrix::MatrixSummary;
 use super::{Difference, Explanation, Unused, explain};
 use crate::error::{CoreError, CoreErrorCode};
@@ -34,6 +35,8 @@ pub enum Summary {
         timeout_seconds: u64,
         /// Whether standard output was compared as JSON values.
         json_stdout: bool,
+        /// The masks the outputs were compared under.
+        masks: Vec<Mask>,
         /// What of the working directory is not compared.
         not_compared: &'static str,
     },
@@ -218,6 +221,7 @@ impl Report {
                 old,
                 timeout_seconds,
                 json_stdout,
+                masks,
                 not_compared,
             } => {
                 let _ = write!(
@@ -227,6 +231,12 @@ impl Report {
                 );
                 if let Some(old) = old {
                     let _ = writeln!(out, "Old program: {}", old.line());
+                }
+                if masks.is_empty() {
+                    out.push_str("Masks: none\n");
+                }
+                for mask in masks {
+                    let _ = writeln!(out, "Mask: {}", cell(&mask.line()));
                 }
                 let _ = writeln!(out, "Not compared: {not_compared}");
             }

@@ -557,6 +557,7 @@ fn trace_bindings(
                         symbols: Vec::new(),
                         origins: BTreeMap::new(),
                         files: BTreeMap::new(),
+                        skip_marked: BTreeSet::new(),
                         lineage: None,
                     };
                     binding.add_stated(&entry.symbol, run);

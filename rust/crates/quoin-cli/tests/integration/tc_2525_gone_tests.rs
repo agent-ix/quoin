@@ -30,6 +30,10 @@ const TWO_WITHOUT_WORKS: &str = "#[trace(\"FR-001-AC-1\")]\n#[test]\nfn other() 
 const OTHER_ONLY: &str = "#[test]\nfn unrelated() {}\n";
 const RENAMED_BESIDE_WORKS: &str =
     "#[trace(\"FR-001-AC-1\")]\n#[test]\nfn renamed() {}\n#[test]\nfn works() {}\n";
+/// `TAGGED` and `UNTAGGED` with the mark of a skipped test.
+const TAGGED_MARKED: &str = "#[trace(\"FR-001-AC-1\")]\n#[test]\n#[ignore]\nfn works() {}\n";
+const UNTAGGED_MARKED: &str = "#[test]\n#[ignore]\nfn works() {}\n";
+const TWO_WITH_WORKS_MARKED: &str = "#[trace(\"FR-001-AC-1\")]\n#[test]\n#[ignore]\nfn works() {}\n#[trace(\"FR-001-AC-1\")]\n#[test]\nfn other() {}\n";
 const CASE_TAGGED: &str = "#[trace(\"TC-001\")]\n#[test]\nfn works() {}\n";
 const CASE_ON_ANOTHER: &str =
     "#[test]\nfn works() {}\n#[trace(\"TC-001\")]\n#[test]\nfn never_run() {}\n";
@@ -37,6 +41,10 @@ const CASE_ROW: &str = "(TC-001)";
 
 const TAG_REMOVED: &str = "SUITE-1:works is withdrawn: the test no longer carries";
 const TEST_REMOVED: &str = "SUITE-1:works is withdrawn: the test is no longer in the source";
+const MARKED: &str =
+    "SUITE-1:works is withdrawn: the source marks the test as skipped, and did not";
+const MARK_NOT_RECORDED: &str = "SUITE-1:works is not evaluated: the source marks the test as skipped, and the store does not say whether it did when the result was recorded; run the suite again and record it";
+const MARKED_AND_SKIPPED: &str = "whether it did when the result was recorded; the newest run skipped it, so it needs a run in which it passes";
 const LOST: &str = "SUITE-1:works is not evaluated: the test left the source before its result";
 const LOST_REMEDY: &str =
     "; record a run without it, or give it the tag and a name that is in the source";
@@ -87,7 +95,7 @@ enum Step {
     RecordBare(u32, &'static [(&'static str, &'static str)]),
     /// The same for a second suite.
     Other(u32, &'static [(&'static str, &'static str)]),
-    /// The stored origins and files are dropped, as in a store of an earlier version.
+    /// The stored origins, files and marks are dropped, as in a store of an earlier version.
     ForgetOrigins,
     /// The stored files are dropped, and the origins are not.
     ForgetFiles,
@@ -846,6 +854,95 @@ const STORIES: &[Story] = &[
         status: "undischarged",
         detail: OPEN_AFTER_3,
     },
+    Story {
+        name: "marked as skipped after it passed",
+        steps: &[Source(TAGGED), Record(1, PASS), Source(TAGGED_MARKED)],
+        status: "undischarged",
+        detail: MARKED,
+    },
+    Story {
+        name: "never tagged, marked as skipped after it passed",
+        steps: &[Source(UNTAGGED), Record(1, PASS), Source(UNTAGGED_MARKED)],
+        status: "undischarged",
+        detail: MARKED,
+    },
+    Story {
+        name: "marked as skipped, and the mark is removed again",
+        steps: &[
+            Source(TAGGED),
+            Record(1, PASS),
+            Source(TAGGED_MARKED),
+            Source(TAGGED),
+        ],
+        status: "bound",
+        detail: BOUND,
+    },
+    Story {
+        name: "marked as skipped, and run in spite of it",
+        steps: &[Source(TAGGED_MARKED), Record(1, PASS)],
+        status: "bound",
+        detail: BOUND,
+    },
+    Story {
+        name: "marked as skipped after it passed, then run in spite of it",
+        steps: &[
+            Source(TAGGED),
+            Record(1, PASS),
+            Source(TAGGED_MARKED),
+            Record(2, PASS),
+        ],
+        status: "bound",
+        detail: BOUND_BY_1_AT_2,
+    },
+    Story {
+        name: "marked as skipped after it passed, then skipped in the new run",
+        steps: &[
+            Source(TAGGED),
+            Record(1, PASS),
+            Source(TAGGED_MARKED),
+            Record(2, SKIP),
+        ],
+        status: "undischarged",
+        detail: MARKED_AND_SKIPPED,
+    },
+    Story {
+        name: "failing, then marked as skipped",
+        steps: &[
+            Source(TAGGED),
+            Record(1, PASS),
+            Record(2, FAIL),
+            Source(TAGGED_MARKED),
+        ],
+        status: "stale",
+        detail: FAILED_WITHOUT_TAG,
+    },
+    Story {
+        name: "one of two tests marked as skipped",
+        steps: &[
+            Source(TWO),
+            Record(1, &[("works", "pass"), ("other", "pass")]),
+            Source(TWO_WITH_WORKS_MARKED),
+        ],
+        status: "bound",
+        detail: MARKED,
+    },
+    Story {
+        name: "old store, marked as skipped",
+        steps: &[Source(TAGGED_MARKED), Record(1, PASS), ForgetOrigins],
+        status: "undischarged",
+        detail: MARK_NOT_RECORDED,
+    },
+    Story {
+        name: "old store, marked as skipped, run in spite of it and recorded",
+        steps: &[
+            Source(TAGGED_MARKED),
+            Record(1, PASS),
+            ForgetOrigins,
+            Record(2, PASS),
+        ],
+        status: "bound",
+        detail: BOUND_BY_1_AT_2,
+    },
 ];
 
 /// Record `results`, each of which names `ids`.
@@ -897,7 +994,7 @@ fn play(steps: &[Step]) -> Fixture {
                 )
                 .unwrap();
             }
-            ForgetOrigins => forget(&fixture, &["origins", "files"]),
+            ForgetOrigins => forget(&fixture, &["origins", "files", "skipMarked"]),
             ForgetFiles => forget(&fixture, &["files"]),
         }
     }
@@ -933,6 +1030,7 @@ fn matrix(fixture: &Fixture) -> (Value, String) {
     "FR-030-AC-47",
     "FR-030-AC-49",
     "FR-030-AC-50",
+    "FR-030-AC-71",
     "FR-032-AC-32",
     "FR-032-AC-33",
     "FR-032-AC-34",

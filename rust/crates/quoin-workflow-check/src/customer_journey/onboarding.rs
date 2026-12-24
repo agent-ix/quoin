@@ -6,11 +6,13 @@
 mod account;
 mod gate;
 
-use super::{Case, CaseResult, Product, Tool, Tools};
+use super::{Case, CaseResult, Product, Tool, Tools, sha256};
 use account::{Account, Kind};
 use gate::{Denial, Gate, Phase};
 use ix_trace_rs::implements;
 use serde_json::json;
+
+pub(super) mod pilot;
 
 pub(super) const CUSTOMER: &str = "SyntheticOnboarding-REDACT-001";
 const ACCOUNT: &str = include_str!("../../fixtures/customer-journey/onboarding-v1/account.json");
@@ -33,7 +35,7 @@ pub(super) const FIXTURE: &[(&str, &str)] = &[
     ("stand-in/src/check.rs", STAND_IN_SRC),
 ];
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Repository {
     Sample,
     StandIn,
@@ -48,8 +50,9 @@ impl Repository {
     }
 }
 
-#[implements("IT-005-SC-02", "IT-005-SC-03")]
-fn trace(case: &mut Case<'_>, tool: &Tool, repo: Repository) -> CaseResult<()> {
+/// Query the trace link of one repository. Returns the SHA-256 of the output.
+#[implements("IT-005-SC-02", "IT-005-SC-03", "IT-007-SC-01")]
+fn trace(case: &mut Case<'_>, tool: &Tool, repo: Repository) -> CaseResult<String> {
     let (directory, symbol, step) = repo.details();
     let output = case.execute(
         tool,
@@ -83,7 +86,7 @@ fn trace(case: &mut Case<'_>, tool: &Tool, repo: Repository) -> CaseResult<()> {
         "label": match repo { Repository::Sample => "sample", Repository::StandIn => "synthetic stand-in" },
         "first_value": "pending"
     }), true);
-    Ok(())
+    Ok(sha256(&output.stdout))
 }
 
 #[implements("IT-005-SC-02", "IT-005-SC-03")]
@@ -189,7 +192,7 @@ fn initial_intake<'a>(
     case.note(
         Product::Suite,
         "environment",
-        "corrected environment with pinned version probes",
+        "corrected environment with probes of the stated versions",
         json!({"day":3,"language":"Rust", "platform":"Linux", "supported":true}),
         true,
     );
@@ -304,7 +307,7 @@ pub(super) mod tests;
     "IT-005-SC-05"
 )]
 pub(super) fn rehearse(case: &mut Case<'_>, tools: &Tools) -> CaseResult<()> {
-    let account = Account::load(case)?;
+    let account = Account::load(case, tools)?;
     let mut gate = Gate::new();
     initial_intake(case, tools, &account, &mut gate)?;
     resume_and_change(case, tools, &account, &mut gate)?;

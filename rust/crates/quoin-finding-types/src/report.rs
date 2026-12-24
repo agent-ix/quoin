@@ -74,6 +74,12 @@ pub enum UnbackedReason {
     AbsentWhenRecorded,
     /// The test may be in a source file that could not be read.
     SourceUnreadable,
+    /// The source marks the test as skipped, and did not when its result was
+    /// recorded.
+    TestSkipped,
+    /// The source marks the test as skipped, and nothing was recorded about its
+    /// source.
+    SkipNotRecorded,
     /// Several tests have, or may have, the name, and the results do not say which one
     /// ran.
     SeveralTests,
@@ -83,7 +89,10 @@ impl UnbackedReason {
     /// Whether the source itself takes the test back, so nothing is unknown.
     #[must_use]
     pub const fn is_withdrawn(self) -> bool {
-        matches!(self, Self::TagRemoved | Self::TestRemoved)
+        matches!(
+            self,
+            Self::TagRemoved | Self::TestRemoved | Self::TestSkipped
+        )
     }
 
     const fn text(self) -> &'static str {
@@ -95,6 +104,13 @@ impl UnbackedReason {
             Self::AbsentWhenRecorded => "the test left the source before its result was recorded",
             Self::SourceUnreadable => {
                 "the test was not found and an unread file may hold it or the criterion's tag"
+            }
+            Self::TestSkipped => {
+                "the source marks the test as skipped, and did not when its result was recorded"
+            }
+            Self::SkipNotRecorded => {
+                "the source marks the test as skipped, and the store does not say whether it did \
+                 when the result was recorded"
             }
             Self::SeveralTests => "the results do not say which test of this name ran",
         }
@@ -158,14 +174,16 @@ impl std::fmt::Display for UnbackedTest {
         // A new pass settles what the store does not know. It says nothing about a
         // test that is withdrawn.
         let remedy = match self.reason {
-            UnbackedReason::OriginNotRecorded | UnbackedReason::CriterionUntagged
+            UnbackedReason::OriginNotRecorded
+            | UnbackedReason::CriterionUntagged
+            | UnbackedReason::SkipNotRecorded
                 if self.skipped =>
             {
                 "; the newest run skipped it, so it needs a run in which it passes"
             }
-            UnbackedReason::OriginNotRecorded | UnbackedReason::CriterionUntagged => {
-                "; run the suite again and record it"
-            }
+            UnbackedReason::OriginNotRecorded
+            | UnbackedReason::CriterionUntagged
+            | UnbackedReason::SkipNotRecorded => "; run the suite again and record it",
             UnbackedReason::AbsentWhenRecorded => {
                 "; record a run without it, or give it the tag and a name that is in the source"
             }

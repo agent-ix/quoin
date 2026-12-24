@@ -12,6 +12,7 @@ mod tc_2525_counted_tests;
 mod tc_2526_case_table;
 mod tc_2526_mock_inspection;
 mod tc_2543_gc_retention;
+mod tc_2850_skipped_tests;
 mod tc_2920_run_source;
 mod tc_adapters_behaviour;
 mod tc_audit_lines;

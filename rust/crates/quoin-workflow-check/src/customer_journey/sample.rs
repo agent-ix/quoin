@@ -25,6 +25,28 @@ pub(super) const RECORD: &str =
     "spec/evidence/runs/SUITE-ACCEPT-SAMPLE/2026-12-01T00~3A00~3A00Z.json";
 pub(super) const GAPS: &[&str] = &["criticality_unassigned", "safety_class_unassigned"];
 
+/// A fixture repository with one requirement, and what a journey makes in it. The
+/// paths are relative to the working directory of the case.
+#[derive(Clone, Copy)]
+pub(super) struct Journey {
+    pub(super) directory: &'static str,
+    pub(super) suite: &'static str,
+    pub(super) results: &'static str,
+    pub(super) out: &'static str,
+    pub(super) document: &'static str,
+    /// The title of the requirement.
+    pub(super) title: &'static str,
+}
+
+const JOURNEY: Journey = Journey {
+    directory: ".",
+    suite: "SUITE-ACCEPT-SAMPLE",
+    results: "results.json",
+    out: "artifacts",
+    document: "artifacts/DOS-SRS.md",
+    title: CUSTOMER,
+};
+
 pub(super) fn sample(case: &mut Case<'_>, tools: &Tools) -> CaseResult<()> {
     case.sample(tools, false)
 }
@@ -37,7 +59,7 @@ impl Case<'_> {
     #[implements("IT-004-SC-01", "IT-004-SC-03", "IT-004-SC-05")]
     fn sample(&mut self, tools: &Tools, remove_record: bool) -> CaseResult<()> {
         self.parse_requirement(&tools.quire)?;
-        self.record_run(&tools.quoin)?;
+        self.record_run(&tools.quoin, JOURNEY)?;
         if remove_record {
             fs::remove_file(self.repo(RECORD)).map_err(|_| {
                 Failure::new(
@@ -55,7 +77,7 @@ impl Case<'_> {
             )?;
         }
         self.check_record()?;
-        self.generate_dossier(&tools.quoin)?;
+        self.generate_dossier(&tools.dossier, JOURNEY)?;
         self.inventory_dossier(&tools.ea)
     }
 
@@ -81,8 +103,8 @@ impl Case<'_> {
         )
     }
 
-    #[implements("IT-004-SC-01")]
-    fn record_run(&mut self, tool: &Tool) -> CaseResult<()> {
+    #[implements("IT-004-SC-01", "IT-007-SC-01")]
+    pub(super) fn record_run(&mut self, tool: &Tool, journey: Journey) -> CaseResult<()> {
         let output = self.execute(
             tool,
             Product::Quoin,
@@ -91,11 +113,11 @@ impl Case<'_> {
                 "evidence",
                 "record",
                 "--repo",
-                ".",
+                journey.directory,
                 "--module",
-                ".",
+                journey.directory,
                 "--suite",
-                "SUITE-ACCEPT-SAMPLE",
+                journey.suite,
                 "--tool",
                 "sample 1.0.0",
                 "--kind",
@@ -103,7 +125,7 @@ impl Case<'_> {
                 "--adapter",
                 "entries",
                 "--results",
-                "results.json",
+                journey.results,
                 "--timestamp",
                 "2026-12-01T00:00:00Z",
                 "--json",
@@ -175,23 +197,22 @@ impl Case<'_> {
         )
     }
 
-    #[implements("IT-004-SC-01")]
-    fn generate_dossier(&mut self, tool: &Tool) -> CaseResult<()> {
+    #[implements("IT-004-SC-01", "IT-007-SC-01")]
+    pub(super) fn generate_dossier(&mut self, tool: &Tool, journey: Journey) -> CaseResult<()> {
         let output = self.execute(
             tool,
             Product::Dossier,
             "dossier_generate",
             &[
-                "dossier",
                 "generate",
                 "--doc",
                 "srs",
                 "--scope",
-                ".",
+                journey.directory,
                 "--module",
-                ".",
+                journey.directory,
                 "--out",
-                "artifacts",
+                journey.out,
                 "--version",
                 "1.0",
                 "--json",
@@ -202,6 +223,7 @@ impl Case<'_> {
         let gaps = generated
             .pointer("/documents/0/gaps")
             .and_then(Value::as_array);
+        let mut observed = Vec::new();
         for gap in GAPS {
             if gaps.is_some_and(|items| {
                 items.iter().any(|item| {
@@ -209,9 +231,10 @@ impl Case<'_> {
                         && item.get("subject").and_then(Value::as_str) == Some("FR-001")
                 })
             }) {
-                self.observed_gaps.push(gap);
+                observed.push(*gap);
             }
         }
+        self.observed_gaps.extend(&observed);
         self.check(
             Product::Dossier,
             "dossier_gaps",
@@ -226,9 +249,9 @@ impl Case<'_> {
                     .and_then(Value::as_str)
                     == Some("incomplete")
                 && gaps.is_some_and(|items| items.len() == GAPS.len())
-                && self.observed_gaps == GAPS,
+                && observed == GAPS,
         )?;
-        let dossier = fs::read_to_string(self.repo("artifacts/DOS-SRS.md")).map_err(|_| {
+        let dossier = fs::read_to_string(self.repo(journey.document)).map_err(|_| {
             Failure::new(
                 Outcome::Failed,
                 Product::Dossier,
@@ -243,7 +266,7 @@ impl Case<'_> {
             [
                 "FR-001",
                 "FR-001-AC-1",
-                CUSTOMER,
+                journey.title,
                 "criticality_unassigned",
                 "safety_class_unassigned",
             ]
@@ -274,7 +297,7 @@ impl Case<'_> {
                     "subjects_unreadable",
                 )
             })?;
-        let dossier = fs::read(self.repo("artifacts/DOS-SRS.md")).map_err(|_| {
+        let dossier = fs::read(self.repo(JOURNEY.document)).map_err(|_| {
             Failure::new(
                 Outcome::Failed,
                 Product::Dossier,
