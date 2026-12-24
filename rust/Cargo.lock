@@ -428,7 +428,7 @@ dependencies = [
 [[package]]
 name = "build-npm-fetch"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/quire-rs?rev=fab1ef4355ee70b49867b693025e98f3d42cac86#fab1ef4355ee70b49867b693025e98f3d42cac86"
+source = "git+https://github.com/agent-ix/quire-rs?rev=f2f2a7dab68a4f0f89ebd1f9210b4f74ae262ff2#f2f2a7dab68a4f0f89ebd1f9210b4f74ae262ff2"
 
 [[package]]
 name = "bumpalo"
@@ -3822,7 +3822,7 @@ dependencies = [
 [[package]]
 name = "quire-code-extraction"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/quire-rs?rev=fab1ef4355ee70b49867b693025e98f3d42cac86#fab1ef4355ee70b49867b693025e98f3d42cac86"
+source = "git+https://github.com/agent-ix/quire-rs?rev=f2f2a7dab68a4f0f89ebd1f9210b4f74ae262ff2#f2f2a7dab68a4f0f89ebd1f9210b4f74ae262ff2"
 dependencies = [
  "quire-code-parse",
 ]
@@ -3830,7 +3830,7 @@ dependencies = [
 [[package]]
 name = "quire-code-parse"
 version = "0.4.0"
-source = "git+https://github.com/agent-ix/quire-code-rs?rev=ae01037b9dd421aaf0c84f5e2da2784694809bb2#ae01037b9dd421aaf0c84f5e2da2784694809bb2"
+source = "git+https://github.com/agent-ix/quire-code-rs?rev=c8979a00f274a692e19135c2d1c7d940659640f6#c8979a00f274a692e19135c2d1c7d940659640f6"
 dependencies = [
  "ix-trace-rs",
  "thiserror 2.0.20",
@@ -3838,6 +3838,7 @@ dependencies = [
  "tree-sitter-ada",
  "tree-sitter-bash",
  "tree-sitter-c",
+ "tree-sitter-c-sharp",
  "tree-sitter-cpp",
  "tree-sitter-python",
  "tree-sitter-rust",
@@ -3847,7 +3848,7 @@ dependencies = [
 [[package]]
 name = "quire-fixtures"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/quire-rs?rev=fab1ef4355ee70b49867b693025e98f3d42cac86#fab1ef4355ee70b49867b693025e98f3d42cac86"
+source = "git+https://github.com/agent-ix/quire-rs?rev=f2f2a7dab68a4f0f89ebd1f9210b4f74ae262ff2#f2f2a7dab68a4f0f89ebd1f9210b4f74ae262ff2"
 dependencies = [
  "serde_json",
  "spec-objects-safety-fixture",
@@ -3856,7 +3857,7 @@ dependencies = [
 [[package]]
 name = "quire-rs"
 version = "0.73.1"
-source = "git+https://github.com/agent-ix/quire-rs?rev=fab1ef4355ee70b49867b693025e98f3d42cac86#fab1ef4355ee70b49867b693025e98f3d42cac86"
+source = "git+https://github.com/agent-ix/quire-rs?rev=f2f2a7dab68a4f0f89ebd1f9210b4f74ae262ff2#f2f2a7dab68a4f0f89ebd1f9210b4f74ae262ff2"
 dependencies = [
  "agent-ix-semantic-schema 0.3.1 (git+https://github.com/agent-ix/filament-core-data?rev=0c557b802b2eac3448c275d1c6f6fd903f6da75f)",
  "cap-std",
@@ -5333,7 +5334,7 @@ dependencies = [
 [[package]]
 name = "spec-objects-safety-fixture"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/quire-rs?rev=fab1ef4355ee70b49867b693025e98f3d42cac86#fab1ef4355ee70b49867b693025e98f3d42cac86"
+source = "git+https://github.com/agent-ix/quire-rs?rev=f2f2a7dab68a4f0f89ebd1f9210b4f74ae262ff2#f2f2a7dab68a4f0f89ebd1f9210b4f74ae262ff2"
 dependencies = [
  "build-npm-fetch",
 ]
@@ -5844,6 +5845,16 @@ name = "tree-sitter-c"
 version = "0.24.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a9b2eb57a55fed6b00812912e730b7a275cf4fe98bfd6a5d76263d4438371728"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-c-sharp"
+version = "0.25.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "21693507657ac083a43a7b00452521eef1760a54dbde80d9b1567367daa5257d"
 dependencies = [
  "cc",
  "tree-sitter-language",

@@ -109,7 +109,17 @@ IX_IMPLEMENTS("FR-012-AC-4", "FR-012-AC-5");
 void Pump::start() { … }
 ```
 
-- The default `spec-artifacts-process` declares the C and C++ form; its v0.45.0 does not.
+In C# the marks are attributes. A test method takes `Trace`, other code takes `Implements`:
+
+```csharp
+[Implements("FR-012-AC-3")]
+public void Stop() { }
+
+[Fact, Trace("FR-012-AC-3")]
+public void Stops() { }
+```
+
+- The default `spec-artifacts-process` declares the C, C++ and C# forms; its v0.45.0 does not.
 - Put the mark directly above the definition. A mark above a declaration without a body, such as
   `void start();` or a prototype in a header, names no code.
 - The mark takes plain string literals and ends in a semicolon. A comment that mentions the id does

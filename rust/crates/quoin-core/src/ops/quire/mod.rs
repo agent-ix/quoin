@@ -523,6 +523,7 @@ fn matrix_status(status: quoin_quire::model::CoverageMatrixStatus) -> &'static s
         Status::Untagged => "untagged",
         Status::TaggedByIgnoredTest => "tagged-by-ignored-test",
         Status::MethodWithoutSymbol => "method-without-symbol",
+        Status::InspectionRecord => "inspection-record",
     }
 }
 

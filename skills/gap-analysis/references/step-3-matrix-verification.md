@@ -123,7 +123,7 @@ error to swallow.
 Only after verifying that no active module declares a usable traceability model,
 fall back to a grep index of trace tags
 across the test tree (`.py` / `.ts` / `.rs` / `.c` / `.cpp`: `#[trace("FR-001-AC-2")]`,
-`@pytest.mark.trace("FR-001-AC-2")`, `trace("FR-001-AC-2")`, `// trace: FR-001-AC-2` (not for C or C++), in C and C++ `IX_TRACE("FR-001-AC-2")`, criterion ids in test docstrings), reconcile it against
+`@pytest.mark.trace("FR-001-AC-2")`, `trace("FR-001-AC-2")`, `// trace: FR-001-AC-2` (not for C or C++), in C and C++ `IX_TRACE("FR-001-AC-2")`, in C# `[Trace("FR-001-AC-2")]`, criterion ids in test docstrings), reconcile it against
 the criteria ids in `spec/` by hand, and **say which path ran** in `## Coverage`:
 
 ```

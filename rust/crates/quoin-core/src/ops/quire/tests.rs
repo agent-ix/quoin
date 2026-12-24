@@ -679,6 +679,12 @@ fn engine_matrix() -> Vec<quoin_quire::model::CoverageMatrixRequirement> {
                 Vec::new(),
                 CoverageMatrixStatus::Retired,
             ),
+            criterion(
+                "FR-001-AC-6",
+                Some("Inspection"),
+                Vec::new(),
+                CoverageMatrixStatus::InspectionRecord,
+            ),
         ],
     }]
 }
