@@ -32,7 +32,8 @@ This is all that you get from the supplier.
 | Criterion | `FR-001-AC-1`, in full: "The check identifies the test link." |
 | Expected test link | The test `stand_in_link` in `src/check.rs`, line 6, marked with the identifier `FR-001-AC-1` |
 | Not included | Production rollout, write or admin access, certification, installation in CI |
-| Stop authority, access approver and reviewer | You |
+| Stop authority and reviewer | You |
+| Access approver | You and Delivery |
 | Kickoff, Day 7, Day 30 | 2026-12-01, 2026-12-07, 2026-12-30 |
 | Kickoff plan | The question, today, repository, check, criterion, what is not included, your roles and the dates, as in the rows above. The sales remark is not part of it |
 | Scope revision | `scope-v1` |

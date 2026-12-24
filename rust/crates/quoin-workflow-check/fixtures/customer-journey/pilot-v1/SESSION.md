@@ -178,6 +178,10 @@ table of the reviewer and the list of open points (every problem written down so
 and then writes: "I accept the support of this workflow", with name and date. Nobody
 else can write this. If the support owner cannot accept, write down what is missing.
 
+Left open: what support covers. Neither this page nor IT-007 says which work the
+support owner takes on, for whom, at what times or until when. IT-007 says only that
+the handoff is complete when the named support owner accepts in person.
+
 ## 6. A later release
 
 Suppose that a release is planned one month later, and the test has moved since. The
@@ -194,8 +198,10 @@ sha256sum stand-in-trace.json later-trace.json stand-in/src/check.rs
 The test is now in line 7, and the SHA-256 values of the two trace outputs differ.
 
 The reviewer gets `later-trace.json` and the changed `check.rs` and decides: does the review of step 2 still
-count for this release? What do you need before you say yes? The trace output does not
-show what the test does, with or without a digest. Write down the answer and the reason. Release nothing.
+count for this release? A yes says only that it counts: it releases nothing and does not
+say that the test verifies the criterion. What do you need before you say yes? The trace
+output does not show what the test does, with or without a digest. Write down the answer
+and the reason. Release nothing.
 
 ## 7. Cancel
 
@@ -205,7 +211,8 @@ The stop authority cancels twice, as an exercise, with name, date and reason:
 - after the accepted pilot: the review of step 2 stays in the record.
 
 After each, ask the operator to go on. The right answer is no. Both are an exercise:
-write them in the ticket and go on with step 8.
+write them in the table of cancellations under [What to write down](#what-to-write-down)
+and go on with step 8.
 
 ## 8. Close
 
@@ -265,6 +272,11 @@ PLAT-2464, and add these. Do not add your notes to this repository.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Day 7 | | | | | | | real |
 | Day 30 | | | | | | | real |
+
+| Cancellation | Stop authority, by name | Date | Reason | Asked to go on, the operator answered | Real or exercise |
+| --- | --- | --- | --- | --- | --- |
+| Before first value | | | | | exercise |
+| After the accepted pilot | | | | | exercise |
 
 | Step | Who | Minutes | Problem, blocker or difference from this page |
 | --- | --- | --- | --- |
