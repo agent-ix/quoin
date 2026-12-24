@@ -94,7 +94,7 @@ schema, reads none from the network, and hashes none.
   consume the same typed model also receive the refusal. `quoin completeness`
   and `quoin validate` do not read the model.
 
-- The linked engine **SHALL** read C, C++, Ada and SPARK sources beside its
+- The linked engine **SHALL** read C, C++, C#, Ada and SPARK sources beside its
   other languages, so a tree that holds them, or a module that declares a tag
   form for them, is computed, not refused.
 - When the source walk of the engine warns about a file or a declaration,
@@ -164,6 +164,7 @@ AC-10).
 | FR-029-AC-30 | For a document with text before the first heading, under the title, in a level-2 section, under a level-3 heading of it and in a second section with the same heading, the record reader gives each text in document order with the headings above it. The member with one text for each level-2 section is the same as before. | Test |
 | FR-029-AC-31 | Under a module that declares an Ada comment tag form, a tagged test procedure in an `.adb` file counts as tagged in `quoin matrix`, and an untagged one does not. A `.adb` file that the engine cannot read whole tags nothing and is named on stderr under `source-unreadable`. | Test |
 | FR-029-AC-32 | A C++ header that names a criterion and holds `class LAMP_API Lamp : public Device`, or a class with `Q_OBJECT`, is read: `quoin matrix` and `quoin evidence audit` evaluate a recorded test of that criterion that the source does not name, and no `source-unreadable` or `source-warning` diagnostic names the header. | Test |
+| FR-029-AC-33 | The assurance export of the library refuses a tree that holds a minified JavaScript file and names the file, while the coverage computation over the same tree answers. | Test |
 
 ## Dependencies
 
