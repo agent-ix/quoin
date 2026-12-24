@@ -56,6 +56,11 @@ directory and drop its registry entry.
   module of the same command is judged against the copy of that module that the command
   installs, so two modules that refer to each other install. Either every module of the
   command is installed, or none of them is. Two sources with one module name are refused.
+  The semantic contract of each module is judged against the new versions of the other
+  modules of the command and the installed modules that the command does not replace, so
+  two of them cannot declare one `semantic.package`
+  ([FR-070](./FR-070-semantic-module-manifest-extension.md)) and one can import another
+  ([FR-075](./FR-075-semantic-package-exports-and-locks.md)).
 - Before it changes anything, `plugin install` SHALL read the references of these keys that
   the other installed modules have into the modules it replaces. When a referenced file
   is there now and the new version does not have it, `plugin install` SHALL refuse and name
@@ -65,6 +70,10 @@ directory and drop its registry entry.
   reference, `plugin remove` SHALL refuse with `QM037_MODULE_REFERENCED`, name each
   referring module and its reference, and remove nothing. A referring module that the same
   command removes does not count.
+- `plugin remove` SHALL remove every named module or none. When a module folder cannot be
+  moved out of its place, or the registry cannot be written, every named module SHALL keep
+  its folder and its registry record. A folder that is moved out and cannot be deleted
+  stays in the staging folder.
 - `plugin list` and `catalog list` SHALL give a warning with the code
   `QM038_MODULE_REFERENCE_MISSING` for each such reference of an installed module into
   another folder of the modules directory that ends in no regular file, and name the
@@ -131,6 +140,7 @@ directory and drop its registry entry.
 | FR-019-AC-13 | An install of a new version that no longer has a file that another installed module refers to is refused, names the referring module and its reference, and leaves the installed version in place. A version that keeps the file installs | Test |
 | FR-019-AC-14 | Two modules that refer to each other install for the first time in one `plugin install` command. When one of the two is refused, neither is installed | Test |
 | FR-019-AC-15 | When a file that an installed module refers to in another module is gone, `plugin list` and `catalog list` give `QM038_MODULE_REFERENCE_MISSING` with the module and the reference | Test |
+| FR-019-AC-16 | When `plugin remove` of several modules cannot remove one of them, it exits non-zero and leaves the registry file and every module folder as they were | Test |
 
 ## Dependencies
 

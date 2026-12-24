@@ -54,7 +54,11 @@ are gone, and fail.
   whether a person chose it: the install registry records the same for both.
   `quoin module ensure-defaults` SHALL then leave the module as it is.
 - For such a module the warning SHALL name the installed ref, the pinned commit and
-  the command that moves it:
+  the command that moves it: `quoin module install <pinned source>`, such as
+  `github:<owner>/<repo>//<path>@<commit>`. It replaces the installed module in place, so
+  a module that refers to a file of it does not stop the move
+  ([FR-019](./FR-019-manage-plugin-registry.md)). When no install argument can express the
+  pinned source, the command is
   `quoin module remove <name> && quoin module ensure-defaults`.
 - `quoin module ensure-defaults` SHALL print the warning for each module that it left
   at another ref than its commit pin, and keep its exit status.
@@ -113,7 +117,7 @@ are gone, and fail.
 | FR-212-AC-12 | A default module that the engine finds in `IX_FILAMENT_MODULES_PATH` is not missing. | Test |
 | FR-212-AC-13 | A recorded module whose `manifest.yaml` cannot be read makes `quoin module doctor` exit 1, and its diagnostic names the module, the folder and `quoin module remove` as the first step of the repair. | Test |
 | FR-212-AC-14 | With `--config-root`, `quoin module doctor` checks the modules of that root, and the repair commands of the missing-module and the lag diagnostics name it. | Test |
-| FR-212-AC-15 | When the pin is a commit id and the installed module has another ref or none, `quoin module ensure-defaults` resolves nothing for it, leaves it installed, exits zero and prints one warning. The warning names the module, the installed ref, the pinned commit and `quoin module remove <name> && quoin module ensure-defaults`. `quoin module doctor` prints the same warning. After that command the module is at the pinned commit and there is no warning. | Test |
+| FR-212-AC-15 | When the pin is a commit id and the installed module has another ref or none, `quoin module ensure-defaults` resolves nothing for it, leaves it installed, exits zero and prints one warning. The warning names the module, the installed ref, the pinned commit and `quoin module install` with the pinned source, which needs no removal first. `quoin module doctor` prints the same warning. After that command the module is at the pinned commit and there is no warning. | Test |
 
 ## Dependencies
 
