@@ -2036,7 +2036,23 @@ mod tests {
                 "ordinal": 0
             }))
             .expect("selected claim id");
-        let lowered = checked.lower(
+        let bounds = filament_exact::Bounds::new(
+            filament_exact::ValueLimits {
+                integer_bits: u64::MAX,
+                decimal_digits: u64::MAX,
+                scale_expansion: u64::MAX,
+                text_input_bytes: u64::MAX,
+                text_scalars: u64::MAX,
+                normalized_scalars: u64::MAX,
+                unit_edges: u64::MAX,
+                value_occurrences: u64::MAX,
+            },
+            filament_exact::Cancel::new(),
+        );
+        let storage =
+            filament_exact::StorageBudget::new(filament_exact::StorageClass::Workspace, u64::MAX);
+        let lowered = checked
+            .lower(
             &[selected_claim],
             &filament_contract_model::CompleteLoweringProfileV2 {
                 reference: filament_contract_model::LoweringProfileRef {
@@ -2049,9 +2065,11 @@ mod tests {
                     .copied()
                     .collect(),
                 require_bounds: true,
-                work_limit: u64::MAX,
             },
-        );
+            &bounds,
+            &storage,
+        )
+        .expect("claim lowers");
         fs::write(
             package_path,
             lowered

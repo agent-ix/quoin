@@ -2065,9 +2065,11 @@ fn contract_analysis_package(
         required_source_selections: Vec::new(),
         supported_tags: CheckedNodeTag::ALL.iter().copied().collect(),
         require_bounds: true,
-        work_limit: u64::MAX,
     };
-    let lowered = checked.lower(&requested, &profile);
+    let (bounds, storage) = crate::analysis_package::lowering_budget();
+    let lowered = checked
+        .lower(&requested, &profile, &bounds, &storage)
+        .expect("claims lower");
     assert!(
         lowered
             .records
