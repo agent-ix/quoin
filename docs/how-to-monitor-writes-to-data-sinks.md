@@ -146,6 +146,9 @@ clause, and
 
 ## What a pass does not say
 
+For what `healthy` does not establish, see
+[What healthy does not say](./how-to-monitor-access-logging.md#what-healthy-does-not-say).
+
 - **That a control did its work.** The rule knows that the model states a control.
   It does not know whether the data was in fact pseudonymized or validated.
 - **That an agreement exists today.** The rule knows the model as it was when the
