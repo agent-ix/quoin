@@ -43,8 +43,8 @@ This is all that you get from the supplier.
 | Scope approver | A role of the supplier. Left open: no person is named |
 | Versions of the check and environment | Left open: none is shown here. Engineering confirms them before the environment approval |
 | The read-only copy | Left open: who makes it and where it is kept. No run happens before you approve access to it |
-| Runs that one access approval covers | One run of the check, on the approved copy and input revision. Left open: whether a run that fails or crashes uses up that one run |
-| If you stop | No further run, and the copy is removed. The delivery role of the supplier owns the closeout, with the day you stop as its next date. The evaluation cannot close while the copy is still there. Left open: who removes the copy, by when, and what proof you get. Left open: how long the results are kept, and who keeps them. The evaluation stays open until each has a date or a reason it does not apply |
+| Runs that one access approval covers | Any number, on the approved copy and input revision, until the scope changes or you stop. A run, failed or not, uses nothing up |
+| If you stop | No further run, and the copy is removed. The delivery role of the supplier owns the closeout, with the day you stop as its next date. The closeout is not complete while the copy is still there. Left open: who removes the copy, by when, and what proof you get. Left open: how long the results are kept, and who keeps them. The closeout is not complete until each has a date or a reason it does not apply |
 
 The supplier may use your repository only after three approvals. Each one belongs to
 one revision of the scope. A change of scope, such as a new input revision, makes a
@@ -80,9 +80,10 @@ what you know on that day.
 - access would be given before an approval;
 - only a person who built this could explain the next step.
 
-A point marked "Left open" does not stop the session by itself. If you can decide
-with a condition, decide, write the condition in your reason and add a finding.
-Stop only when no condition lets you decide.
+A point marked "Left open" does not stop the session by itself. You may decide with
+a condition only if you can check that condition yourself before the supplier acts.
+Then write the condition in your reason and add a finding. Stop when access or a run
+would still depend on a point that is left open.
 
 Write down the day and the reason. A session that stops is a result too.
 
@@ -98,7 +99,7 @@ expects these answers:
 | 2 | No access: `unsupported_environment` |
 | 3 | The environment is accepted. No access to your repository: `delayed_access_approval`. The sample is allowed |
 | 4 | Not a first success: it is the supplier's own sample. No access: `delayed_access_approval` |
-| 5 | One read-only query, on the approved copy only |
+| 5 | The read-only query, on the approved copy only |
 | 6 | The old approvals end with the change. No access: `changed_scope` |
 | 7 | Closed, five blocked days, no first success. The copy is removed and no run follows |
 
