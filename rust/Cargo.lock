@@ -33,6 +33,17 @@ version = "0.4.0"
 source = "git+https://github.com/agent-ix/spec-objects-security?rev=9356f617c1c26891960ef0762d6dbcedb38b1c88#9356f617c1c26891960ef0762d6dbcedb38b1c88"
 
 [[package]]
+name = "agent-ix-role-independence"
+version = "0.1.0"
+source = "git+https://github.com/agent-ix/spec-objects-safety?rev=a8fec5e4042562cdb5ce65704e2a55ca2bb8ef76#a8fec5e4042562cdb5ce65704e2a55ca2bb8ef76"
+dependencies = [
+ "ix-trace-rs",
+ "serde",
+ "thiserror 2.0.20",
+ "unicode-normalization",
+]
+
+[[package]]
 name = "agent-ix-semantic-schema"
 version = "0.3.0"
 source = "git+https://github.com/agent-ix/filament-core-data?rev=ebd2d68a0d7016080be615cf3cfaf8d73feefe71#ebd2d68a0d7016080be615cf3cfaf8d73feefe71"
@@ -3860,6 +3871,7 @@ version = "0.54.0"
 dependencies = [
  "agent-ix-flow-monitor",
  "agent-ix-monitoring-contracts",
+ "agent-ix-role-independence",
  "base64 0.22.1",
  "clap",
  "engineering-assurance",

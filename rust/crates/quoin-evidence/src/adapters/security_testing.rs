@@ -53,7 +53,7 @@ struct PenTestFinding {
 /// Refuses malformed JSON, missing or blank context, invalid date order,
 /// duplicate scope or finding identities, unqualified vulnerability refs, or
 /// an unsupported schema version.
-#[implements("FR-278-AC-1")]
+#[implements("FR-278-AC-1", "FR-278-AC-13")]
 pub fn parse_pen_test(raw: &str) -> Result<FindingResult, EvidenceError> {
     let document: PenTestDocument = serde_json::from_str(raw).map_err(|error| {
         refused(
@@ -73,11 +73,10 @@ pub fn parse_pen_test(raw: &str) -> Result<FindingResult, EvidenceError> {
             .len()
             != document.scope.len()
         || blank(&document.tester)
-        || document.findings.is_empty()
     {
         return Err(refused(
             "pen-test",
-            "scope, tester, and at least one finding are required; scope entries must be distinct",
+            "scope and tester are required; scope entries must be distinct",
         ));
     }
     let started = parse_timestamp(&document.started_at);
