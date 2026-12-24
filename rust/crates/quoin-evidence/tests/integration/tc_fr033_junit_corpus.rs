@@ -46,25 +46,25 @@ fn check_with_warnings(report: &str, tool: &str, expected: &[(&str, Outcome)], w
     }
 }
 
-#[trace("FR-033-AC-18")]
+#[trace("FR-033-AC-18", "FR-033-AC-43")]
 #[test]
 fn node() {
     check(
         include_str!("../fixtures/junit/node.xml"),
         "node 22.22.1",
         &[
-            ("test::panel stops", Pass),
-            ("test::panel stops when speed > 3", Fail),
+            ("panel stops", Pass),
+            ("panel stops when speed > 3", Fail),
             // Node escapes a double quote twice.
-            ("test::panel names &quot;a&quot; & <b>", Pass),
-            ("test::panel waits for the rig", Skip),
-            ("test::panel logs", Fail),
-            ("test::holds", Pass),
-            ("test::releases < 2 s", Fail),
-            ("test::holds cold", Skip),
+            ("panel names &quot;a&quot; & <b>", Pass),
+            ("panel waits for the rig", Skip),
+            ("panel logs", Fail),
+            ("holds", Pass),
+            ("releases < 2 s", Fail),
+            ("holds cold", Skip),
             // Node writes an empty `describe` as a case.
-            ("test::empty", Pass),
-            ("test::sounds", Pass),
+            ("empty", Pass),
+            ("sounds", Pass),
         ],
     );
 }

@@ -27,6 +27,102 @@ For native release archives, supported platforms, and source builds, see the
 For OpenCode, run `gh skill install agent-ix/quoin --all --scope user --agent opencode`.
 For GitHub Copilot, install `quoin@quoin` with `copilot plugin install`.
 
+## First evidence
+
+This takes one acceptance criterion from no evidence to healthy evidence. You
+need Git and Node.js 22.18 or later, on Linux (glibc 2.35 or later) or macOS. Run
+the commands in an empty folder, after the install command above.
+
+Install the default modules. They say what a requirement, a criterion and a test
+tag are. The first run downloads them from GitHub.
+
+```sh
+quoin module ensure-defaults
+```
+
+Write one requirement with one criterion:
+
+```sh
+mkdir -p spec/evidence tests
+
+cat > spec/FR-001.md <<'DOC'
+---
+id: FR-001
+type: FR
+title: Stop the machine
+---
+
+## Description
+
+The controller shall stop the machine on a stop request.
+
+## Acceptance Criteria
+
+| ID          | Criteria                               | Verification |
+|-------------|----------------------------------------|--------------|
+| FR-001-AC-1 | A stop request leaves the machine off. | Test         |
+DOC
+```
+
+Declare the suite that will supply the evidence:
+
+```sh
+cat > spec/evidence/suites.md <<'DOC'
+---
+id: SR-001
+type: SuiteRegistry
+title: Suite registry
+---
+
+## Suites
+
+| ID        | Name       | Command       | Tool | Evidence Kind |
+|-----------|------------|---------------|------|---------------|
+| SUITE-001 | Unit tests | `node --test` | node | Unit          |
+DOC
+```
+
+Write a test and tag it with the criterion id. The `trace` call is the tag:
+
+```sh
+cat > tests/stop.test.ts <<'DOC'
+import assert from "node:assert";
+import { test } from "node:test";
+
+function trace(..._ids: string[]): void {}
+
+test("a stop request leaves the machine off", () => {
+  trace("FR-001-AC-1");
+  const machine = { on: true };
+  machine.on = false;
+  assert.equal(machine.on, false);
+});
+DOC
+```
+
+Run the test, record its result, and inspect its source for mocks:
+
+```sh
+node --test --test-reporter=junit --test-reporter-destination=results.xml tests/stop.test.ts
+
+quoin evidence record --repo . --suite SUITE-001 \
+  --tool "node $(node -p process.versions.node)" \
+  --adapter junit --results results.xml
+
+quoin evidence inspect-mocks --repo . --suite SUITE-001
+```
+
+Ask whether the evidence holds:
+
+```sh
+quoin matrix --repo .
+quoin evidence audit --repo . --strict
+```
+
+The matrix shows `FR-001-AC-1` as `bound` by `SUITE-001`, and the audit prints
+`1 obligation(s) with healthy evidence; nothing to report`. With `--strict` the
+audit exits nonzero while a criterion lacks evidence.
+
 ## Usage
 
 1. Use the `specify` skill to author requirements and acceptance criteria

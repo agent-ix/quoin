@@ -228,7 +228,7 @@ fn a_failure_that_a_later_run_passed_is_collected_and_does_not_return() {
 
 /// Answers every signature request with a valid owner signature.
 #[cfg(unix)]
-const VERIFIER: &str = r#"#!/bin/sh
+pub(super) const VERIFIER: &str = r#"#!/bin/sh
 if [ "$1" = --version ]; then echo 'engineering-assurance 0.10.1'; exit 0; fi
 rev=$(sed -n 's/.*"revision":"\([0-9a-f]*\)".*/\1/p')
 printf '{"protocol":"engineering-assurance.signature-verify-result/v1","kind":"commit","status":"signed_valid","verified_commit_id":"%s","signer":{"mapping":"mapped","principal":"owner@example.invalid"}}\n' "$rev"
@@ -236,7 +236,7 @@ printf '{"protocol":"engineering-assurance.signature-verify-result/v1","kind":"c
 
 /// Record the decision to rely on a hand-written inspection attestation.
 #[cfg(unix)]
-fn rely_on_hand_written(fixture: &Fixture, tools: &std::path::Path) {
+pub(super) fn rely_on_hand_written(fixture: &Fixture, tools: &std::path::Path) {
     let context = json!({
         "name": "hand-written", "version": "1", "configuration": "none",
         "validationCorpus": "checklist", "inputContract": "quoin.inspection-attestation/v1",

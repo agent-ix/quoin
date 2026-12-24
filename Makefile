@@ -216,3 +216,17 @@ mutation-test: build-inputs
 e2e-signing: build-inputs
 	@: "$${QUOIN_TEST_ENGINEERING_ASSURANCE:?set it to the absolute path of engineering-assurance 0.20.0 or later}"
 	cd $(RUST_DIR) && cargo test --locked -j 4 $(CARGO_TARGET_FLAG) -p quoin-cli --test integration tc_plat_1789_signed_approval_chain -- --ignored --test-threads=4
+
+# The README's install and first-evidence commands as a new user runs them
+# (FR-112-AC-12). `ONBOARDING_BINARY=` walks the released quoin.
+ONBOARDING_BINARY ?= $(CARGO_TARGET)/debug/quoin
+
+.PHONY: onboarding-test onboarding-test-container
+
+onboarding-test: build-inputs
+	cd $(RUST_DIR) && cargo build --locked -j 4 -p quoin-cli --bin quoin $(CARGO_TARGET_FLAG)
+	cd $(RUST_DIR) && QUOIN_ONBOARDING_BINARY=$(ONBOARDING_BINARY) cargo test --locked -j 4 -p quoin-cli --test onboarding $(CARGO_TARGET_FLAG) -- --ignored --test-threads=4
+
+onboarding-test-container:
+	docker build -f Dockerfile.onboarding -t quoin-onboarding .
+	docker run --rm quoin-onboarding
