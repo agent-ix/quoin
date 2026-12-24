@@ -197,7 +197,7 @@ fn every_default_module_accepts_its_own_examples() {
     let mut refused = Vec::new();
     for root in &roots {
         let module = root.file_name().expect("module name").to_string_lossy();
-        let folders = ["skeletons", "examples"].map(|folder| root.join(folder));
+        let folders = ["templates", "skeletons", "examples"].map(|folder| root.join(folder));
         let below = |suffix| folders.iter().flat_map(move |at| files_below(at, suffix));
         let documents: Vec<_> = below(".md").collect();
         let records: Vec<_> = below(".record.json").collect();

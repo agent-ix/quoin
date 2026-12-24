@@ -60,7 +60,7 @@
       },
       {
         "name": "tc_521_catalog_list_discovers_a_nested_module_through_the_shipped_binary",
-        "checks": "`quoin catalog list` finds a nested module and states its artifact type and skeleton path.",
+        "checks": "`quoin catalog list` finds a nested module and states its artifact type and template path.",
         "criteria": [
           {
             "id": "FR-099-AC-3",

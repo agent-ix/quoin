@@ -5,7 +5,7 @@ type: scope_exclusion
 object: scope_exclusion
 ---
 <!-- Scope exclusion template for spec-security-analysis. One exclusion per
-     clause outside the component's boundary. Take the skeleton with
+     clause outside the component's boundary. Take the module's template with
      `quoin write <repo> --types scope_exclusion`; delete this comment.
      - Set / Clause: as in a control mapping; one inline-code value each.
      - Responsible: the bare id of the bundle artifact for the component,

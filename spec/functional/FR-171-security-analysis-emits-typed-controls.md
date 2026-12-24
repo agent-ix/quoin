@@ -31,7 +31,7 @@ Nothing is written into `spec/spec.md` because the artifacts are the record.
 
 ## Behavior
 
-- The skill's output step SHALL author each control with `quoin write` using the `control` skeleton.
+- The skill's output step SHALL author each control with `quoin write` using the `control` template.
 - The skill SHALL fill `## Mappings` with Set and Clause rows (spec-objects-security FR-014).
 - The skill SHALL link each control to the FR, NFR or StR it implements, in the control's frontmatter `relationships`.
 - The skill SHALL report a clause that applies with no covering requirement as a gap in its reply.

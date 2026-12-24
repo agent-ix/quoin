@@ -200,7 +200,7 @@ pub trait ModuleHost {
 /// while `Some` is the explicit list a caller supplied for a reproducible
 /// catalog view.
 pub trait CatalogHost {
-    /// Locate candidates, read their manifests, and list skeleton filenames.
+    /// Locate candidates, read their manifests, and list template files.
     ///
     /// # Errors
     /// The first filesystem failure that prevents an otherwise located module

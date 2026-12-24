@@ -132,7 +132,7 @@ fn catalog_for_installed_module(root: &Path) -> quoin_catalog::Catalog {
     let document = ModuleDocument {
         root: root.display().to_string(),
         manifest: fs::read_to_string(root.join("manifest.yaml")).expect("module manifest"),
-        skeleton_names: Vec::new(),
+        template_files: Vec::new(),
     };
     build_catalog(&[document], &[]).expect("installed module builds a catalog")
 }

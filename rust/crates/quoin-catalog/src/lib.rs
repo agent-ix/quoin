@@ -19,6 +19,11 @@ use quoin_semantic::{SemanticBlock, SemanticDiagnostic};
 use serde::Serialize;
 use serde_json::Value;
 
+/// The folders of a module that can hold its authoring templates, in the order
+/// they are searched. Module releases before the rename (PLAT-3108) ship
+/// `skeletons/`.
+pub const TEMPLATE_FOLDERS: [&str; 2] = ["templates", "skeletons"];
+
 /// One already-located module document supplied by a filesystem host.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModuleDocument {
@@ -26,8 +31,8 @@ pub struct ModuleDocument {
     pub root: String,
     /// The text of `<root>/manifest.yaml`.
     pub manifest: String,
-    /// Direct entries of `<root>/skeletons`, or an empty list when it is absent.
-    pub skeleton_names: Vec<String>,
+    /// The entries of each folder in [`TEMPLATE_FOLDERS`], as `<folder>/<name>`.
+    pub template_files: Vec<String>,
 }
 
 /// A semantic result supplied separately because semantic validation owns its
@@ -98,9 +103,9 @@ pub struct SpecCatalogEntry {
     /// The artifact schema path, derived from [`Self::schema_ref`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub schema_path: Option<String>,
-    /// A real skeleton filename with disk-accurate casing, when supplied.
+    /// A real template filename with disk-accurate casing, when supplied.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub skeleton_path: Option<String>,
+    pub template_path: Option<String>,
     /// The raw object `data_schema` value, preserving inline JSON and refs.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub data_schema: Option<Value>,
@@ -152,7 +157,7 @@ pub enum CatalogError {
     },
 }
 
-/// Build a catalog from located manifests and already-read skeleton directories.
+/// Build a catalog from located manifests and already-read template directories.
 ///
 /// Duplicate roots and duplicate declared module names are ignored after their
 /// first occurrence, matching `loadCatalog`. Semantic answers pair by root,
@@ -224,7 +229,7 @@ pub fn build(
                     .as_ref()
                     .map(|reference| join(&document.root, reference)),
                 schema_ref,
-                skeleton_path: skeleton_path(&document.root, &entry_name, &document.skeleton_names),
+                template_path: template_path(&document.root, &entry_name, &document.template_files),
                 data_schema: None,
             });
         }
@@ -237,7 +242,7 @@ pub fn build(
                 module_root: document.root.clone(),
                 schema_ref: None,
                 schema_path: None,
-                skeleton_path: skeleton_path(&document.root, &entry_name, &document.skeleton_names),
+                template_path: template_path(&document.root, &entry_name, &document.template_files),
                 data_schema: object.get("data_schema").cloned(),
             });
         }
@@ -341,14 +346,13 @@ fn join(root: &str, child: &str) -> String {
     }
 }
 
-fn skeleton_path(root: &str, type_name: &str, names: &[String]) -> Option<String> {
-    let exact = format!("{type_name}.md");
-    let lower = format!("{}.md", type_name.to_lowercase());
-    names
+fn template_path(root: &str, type_name: &str, files: &[String]) -> Option<String> {
+    let lower = type_name.to_lowercase();
+    TEMPLATE_FOLDERS
         .iter()
-        .find(|name| **name == exact)
-        .or_else(|| names.iter().find(|name| **name == lower))
-        .map(|name| join(&join(root, "skeletons"), name))
+        .flat_map(|folder| [type_name, &lower].map(|name| format!("{folder}/{name}.md")))
+        .find(|file| files.contains(file))
+        .map(|file| join(root, &file))
 }
 
 #[implements("FR-099-AC-12", "NFR-002-M-2")]
@@ -408,12 +412,12 @@ mod tests {
     use super::{EntryKind, ModuleDocument, build, find_entry};
 
     #[test]
-    fn tc_373_catalog_projects_manifest_types_and_real_skeleton_casing() {
+    fn tc_373_catalog_projects_manifest_types_and_real_template_casing() {
         let catalog = build(
             &[ModuleDocument {
                 root: "/modules/alpha".to_owned(),
                 manifest: "name: alpha\nversion: 1.2.3\nartifact_types:\n  - name: FR\n    frontmatter_schema_ref: schemas/fr.json\nobject_types:\n  - name: Entity\n    data_schema: {type: object}\n".to_owned(),
-                skeleton_names: vec!["FR.md".to_owned(), "entity.md".to_owned()],
+                template_files: vec!["templates/FR.md".to_owned(), "templates/entity.md".to_owned()],
             }],
             &[],
         )
@@ -430,8 +434,8 @@ mod tests {
             Some("/modules/alpha/schemas/fr.json")
         );
         assert_eq!(
-            artifact.skeleton_path.as_deref(),
-            Some("/modules/alpha/skeletons/FR.md")
+            artifact.template_path.as_deref(),
+            Some("/modules/alpha/templates/FR.md")
         );
         assert_eq!(object.data_schema, Some(json!({"type": "object"})));
         assert_eq!(object.kind, EntryKind::Object);
@@ -449,7 +453,7 @@ mod tests {
                 &[ModuleDocument {
                     root: "/modules/broken".to_owned(),
                     manifest: manifest.to_owned(),
-                    skeleton_names: Vec::new(),
+                    template_files: Vec::new(),
                 }],
                 &[],
             )
@@ -464,14 +468,14 @@ mod tests {
     }
 
     #[test]
-    fn tc_373_catalog_matches_node_path_and_skeleton_precedence() {
+    fn tc_373_catalog_matches_node_path_and_template_precedence() {
         let catalog = build(
             &[ModuleDocument {
                 root: "/modules/alpha".to_owned(),
                 manifest:
                     "artifact_types: [{name: Foo, frontmatter_schema_ref: ./schemas/../foo.json}]\n"
                         .to_owned(),
-                skeleton_names: vec!["foo.md".to_owned(), "Foo.md".to_owned()],
+                template_files: vec!["templates/foo.md".to_owned(), "templates/Foo.md".to_owned()],
             }],
             &[],
         )
@@ -484,8 +488,8 @@ mod tests {
             Some("/modules/alpha/foo.json")
         );
         assert_eq!(
-            entry.skeleton_path.as_deref(),
-            Some("/modules/alpha/skeletons/Foo.md")
+            entry.template_path.as_deref(),
+            Some("/modules/alpha/templates/Foo.md")
         );
 
         let relative = build(
@@ -493,7 +497,7 @@ mod tests {
                 root: "alpha".to_owned(),
                 manifest: "artifact_types: [{name: Relative, frontmatter_schema_ref: ../../schema.json}]\n"
                     .to_owned(),
-                skeleton_names: Vec::new(),
+                template_files: Vec::new(),
             }],
             &[],
         )
@@ -514,7 +518,7 @@ mod tests {
         let document = |root: &str, name: &str| ModuleDocument {
             root: root.to_owned(),
             manifest: format!("name: {name}\nartifact_types: [{{name: FR}}]\n"),
-            skeleton_names: Vec::new(),
+            template_files: Vec::new(),
         };
         let catalog = build(
             &[
@@ -543,12 +547,12 @@ mod tests {
         let document = |root: &str, module: &str, type_name: &str| ModuleDocument {
             root: root.to_owned(),
             manifest: format!("name: {module}\nartifact_types: [{{name: {type_name}}}]\n"),
-            skeleton_names: Vec::new(),
+            template_files: Vec::new(),
         };
         let object_document = |root: &str, module: &str, type_name: &str| ModuleDocument {
             root: root.to_owned(),
             manifest: format!("name: {module}\nobject_types: [{{name: {type_name}}}]\n"),
-            skeleton_names: Vec::new(),
+            template_files: Vec::new(),
         };
         let catalog = build(
             &[
@@ -577,7 +581,7 @@ mod tests {
                 root: "/modules/same".to_owned(),
                 manifest: "name: same\nartifact_types: [{name: CollisionT}]\nobject_types: [{name: collisiont}]\n"
                     .to_owned(),
-                skeleton_names: Vec::new(),
+                template_files: Vec::new(),
             }],
             &[],
         )
@@ -593,7 +597,7 @@ mod tests {
         let document = |root: &str, name: &str, types: &str| ModuleDocument {
             root: root.to_owned(),
             manifest: format!("name: {name}\n{types}"),
-            skeleton_names: Vec::new(),
+            template_files: Vec::new(),
         };
         let catalog = build(
             &[
@@ -620,7 +624,7 @@ mod tests {
         let document = |root: &str, name: &str| ModuleDocument {
             root: root.to_owned(),
             manifest: format!("name: {name}\nartifact_types: [{{name: FR}}]\n"),
-            skeleton_names: Vec::new(),
+            template_files: Vec::new(),
         };
         let catalog = build(
             &[document("/one", "\u{e000}"), document("/two", "\u{10000}")],
@@ -640,12 +644,12 @@ mod tests {
             ModuleDocument {
                 root: "/roots/first".to_owned(),
                 manifest: "name: first\nartifact_types: [{name: FR}]\n".to_owned(),
-                skeleton_names: Vec::new(),
+                template_files: Vec::new(),
             },
             ModuleDocument {
                 root: "/roots/second".to_owned(),
                 manifest: "name: second\nartifact_types: [{name: FR}]\n".to_owned(),
-                skeleton_names: Vec::new(),
+                template_files: Vec::new(),
             },
         ];
 
@@ -674,12 +678,12 @@ mod tests {
             ModuleDocument {
                 root: "/roots/zeta".to_owned(),
                 manifest: "name: zeta\nartifact_types: [{name: FR}]\n".to_owned(),
-                skeleton_names: Vec::new(),
+                template_files: Vec::new(),
             },
             ModuleDocument {
                 root: "/roots/alpha".to_owned(),
                 manifest: "name: alpha\nartifact_types: [{name: FR}]\n".to_owned(),
-                skeleton_names: Vec::new(),
+                template_files: Vec::new(),
             },
         ];
 
