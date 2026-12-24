@@ -12,6 +12,7 @@ mod customer_journey;
 mod inventory;
 mod platform_evidence;
 mod release_run;
+mod selftest_container;
 mod smoke;
 
 use std::process::ExitCode;
@@ -22,6 +23,7 @@ fn main() -> ExitCode {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     let result = match args.as_slice() {
         [operation, repo] if operation == "inventory" => inventory::run(repo),
+        [operation] if operation == "selftest-container" => selftest_container::run(),
         [operation, stack, output] if operation == "customer-journey" => customer_journey::run(stack, output),
         [operation, binary, runner, plugin] if operation == "smoke" => smoke::run(binary, runner, plugin),
         [operation, state, repos @ ..] if operation == "audit" => audit::run(state, repos),
@@ -59,7 +61,7 @@ fn main() -> ExitCode {
                 output,
             })
         }
-        _ => Err("usage: quoin-workflow-check inventory <repo> | smoke <quoin-executable> <ix-flow.js> <quoin-plugin-directory> | audit <state-directory> <repo>... | release-run <run-json> <tag-commit-sha-file> <tag> <run-id> <run-attempt> <repository> <artifact-root> <report-html-output> <expected-workflow-id-file> | platform-evidence <target> <tag> <commit> <run-id> <run-attempt> <binary> <archive> <smoke-status> <smoke-log-or-dash> <selftest-status> <selftest-result-or-dash> <output> | assurance-handoff <request.json> | customer-journey <stack-file> <new-output-directory>".to_owned()),
+        _ => Err("usage: quoin-workflow-check inventory <repo> | smoke <quoin-executable> <ix-flow.js> <quoin-plugin-directory> | audit <state-directory> <repo>... | release-run <run-json> <tag-commit-sha-file> <tag> <run-id> <run-attempt> <repository> <artifact-root> <report-html-output> <expected-workflow-id-file> | platform-evidence <target> <tag> <commit> <run-id> <run-attempt> <binary> <archive> <smoke-status> <smoke-log-or-dash> <selftest-status> <selftest-result-or-dash> <output> | assurance-handoff <request.json> | customer-journey <stack-file> <new-output-directory> | selftest-container".to_owned()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
