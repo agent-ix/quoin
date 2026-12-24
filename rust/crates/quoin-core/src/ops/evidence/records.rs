@@ -183,13 +183,20 @@ const TEST_CASE_ADAPTERS: [&str; 4] = ["entries", "junit", "agent-eval", "contra
 fn recording_warning(
     adapter: &str,
     entries: &[quoin_evidence::types::RunEntry],
-    bound_any: bool,
+    names_criterion: bool,
     unmatched: &[String],
     ambiguous: &[String],
     untagged: &str,
 ) -> Option<String> {
     let warnings: Vec<String> = [
-        unbound_warning(adapter, entries, bound_any, unmatched, ambiguous, untagged),
+        unbound_warning(
+            adapter,
+            entries,
+            names_criterion,
+            unmatched,
+            ambiguous,
+            untagged,
+        ),
         unobserved_warning(adapter, entries),
     ]
     .into_iter()
@@ -218,14 +225,14 @@ fn unobserved_warning(
     })
 }
 
-/// The line for ids that bind nothing, and for a run that bound nothing.
+/// The line for ids that bind nothing, and for a run that names no criterion.
 ///
 /// An unmatched id and a run no entry of which carries an id are never both
 /// true: an unmatched id is carried by an entry.
 fn unbound_warning(
     adapter: &str,
     entries: &[quoin_evidence::types::RunEntry],
-    bound_any: bool,
+    names_criterion: bool,
     unmatched: &[String],
     ambiguous: &[String],
     untagged: &str,
@@ -242,7 +249,7 @@ fn unbound_warning(
             unmatched.join(", ")
         ));
     }
-    (!bound_any
+    (!names_criterion
         && TEST_CASE_ADAPTERS.contains(&adapter)
         && !entries.is_empty()
         && entries
@@ -976,6 +983,10 @@ fn record_entries(
     // The names that the store and each warning use.
     let named = state.with_dotted_names(entries.clone(), &dotted);
     let untagged = untagged_cases(&named, &join);
+    // A pass can bind by the tag of its test in the source, with no trace id.
+    let names_criterion = named
+        .iter()
+        .any(|entry| !join.obligations_of(entry).is_empty());
     let root = host.store_root(Path::new(&request.repo));
     host.with_store(Path::new(&request.repo), &mut |source| {
         let suite = SuiteId::new(&request.suite);
@@ -1024,8 +1035,6 @@ fn record_entries(
         let (declared, mut unmatched) = by_declaration(outcome.unmatched, &request.declared_ids);
         let ambiguous = outcome.ambiguous;
         let candidates = with_candidate_files(&ambiguous, &state);
-        // A pass can bind by the tag of its test in the source, with no trace id.
-        let bound_any = !outcome.bound.is_empty();
         unmatched.extend(unknown.iter().cloned());
         unmatched.sort();
         unmatched.dedup();
@@ -1041,7 +1050,7 @@ fn record_entries(
                     recording_warning(
                         adapter.name,
                         &named,
-                        bound_any,
+                        names_criterion,
                         &unmatched,
                         &candidates,
                         &untagged,

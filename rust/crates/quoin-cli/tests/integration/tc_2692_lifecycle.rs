@@ -311,8 +311,8 @@ const DAMAGES: [Damage; 10] = [
 ];
 
 /// Every damage of every file of a healthy and of a failing store. The only
-/// damaged stores that are healthy are those that lost one whole run and still
-/// hold another that passed: nothing else in the store names the lost one.
+/// damaged stores that are healthy lost one whole file that nothing else names: a
+/// run beside another that passed, or the mock inspection of an older run.
 #[trace("FR-030-AC-13", "FR-030-AC-29")]
 #[test]
 fn no_damaged_store_reads_healthy() {
@@ -339,7 +339,7 @@ fn no_damaged_store_reads_healthy() {
                 let lost = removable.iter().any(|&at| *file == project.run_file(at));
                 // A lost inspection of the run that is no longer the newest one is not read.
                 let unread = file == older;
-                if (name == "deleted" && lost) || unread {
+                if name == "deleted" && (lost || unread) {
                     assert!(state.healthy, "{case}");
                 } else {
                     assert!(!state.healthy && state.exit != Some(0), "{case}");
