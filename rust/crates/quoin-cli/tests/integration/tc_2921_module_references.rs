@@ -316,8 +316,7 @@ fn a_reference_whose_file_is_gone_is_named_by_module_list_and_catalog_list() {
 #[cfg(unix)]
 fn printed_install(output: &Output, count: usize) -> (Vec<String>, String) {
     let said = text(output);
-    let diagnostics: Vec<serde_json::Value> =
-        serde_json::from_slice(&output.stderr).expect(&said);
+    let diagnostics: Vec<serde_json::Value> = serde_json::from_slice(&output.stderr).expect(&said);
     let after: Vec<&str> = diagnostics
         .iter()
         .filter_map(|diagnostic| diagnostic["message"].as_str())
@@ -325,8 +324,9 @@ fn printed_install(output: &Output, count: usize) -> (Vec<String>, String) {
         .map(|message| message.split_once("; run `quoin ").expect(message).1)
         .collect();
     assert_eq!(after.len(), count, "{said}");
-    assert!(after.iter().all(|rest| rest == &after[0]), "{said}");
-    let (command, rest) = after[0].split_once('`').expect("end of the command");
+    let first = after.first().expect("a diagnostic");
+    assert!(after.iter().all(|rest| rest == first), "{said}");
+    let (command, rest) = first.split_once('`').expect("end of the command");
     let words = std::process::Command::new("sh")
         .arg("-c")
         .arg(format!("printf '%s\\n' {command}"))
@@ -427,14 +427,7 @@ fn the_printed_install_has_the_pinned_source_of_a_default_module_beside_the_othe
     let home = site.home().display().to_string();
     assert_eq!(
         words,
-        [
-            "module",
-            "install",
-            &pinned,
-            &own,
-            "--config-root",
-            &home
-        ]
+        ["module", "install", &pinned, &own, "--config-root", &home]
     );
     assert!(
         rest.starts_with(" with the source of lost added to it"),

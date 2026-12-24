@@ -11,8 +11,7 @@ use ix_trace_rs::implements;
 use quoin_core::protocol::{Diagnostic, Response};
 use quoin_modules::{
     InstalledModule, MarketplaceEntry, MarketplaceManifest, MissingModule, ModuleRegistry,
-    ModulesErrorCode, Source, gone_modules,
-    uninstalled_defaults,
+    ModulesErrorCode, Source, gone_modules, uninstalled_defaults,
 };
 use quoin_quire::{ModuleRoot, ModuleSelection, ScopeRoot};
 
@@ -134,10 +133,7 @@ impl InstalledModules {
         }
         let without = without.join(" and ");
         if arguments.is_empty() {
-            return format!(
-                "{} with the source of {without}",
-                module_command("install")
-            );
+            return format!("{} with the source of {without}", module_command("install"));
         }
         let command = module_command(&format!("install {}", arguments.join(" ")));
         if without.is_empty() {
