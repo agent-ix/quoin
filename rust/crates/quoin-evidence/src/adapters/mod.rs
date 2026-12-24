@@ -20,12 +20,15 @@ mod audit_script;
 mod cargo_deny;
 mod cargo_mutants;
 mod cedar_analysis;
+mod cobertura;
 mod contract_conformance;
+mod coverage;
 mod differential_report;
 mod entries;
 mod fsl_monitor;
 mod junit;
 mod junit_xml;
+mod lcov;
 mod licence_policy;
 mod lockfile;
 mod mutation;
@@ -38,6 +41,7 @@ mod security_testing;
 mod shape;
 mod stryker;
 mod tool_identity;
+mod xml;
 
 pub use agent_eval::parse_agent_eval;
 pub use audit_script::parse_audit_script;
@@ -47,7 +51,9 @@ pub use cedar_analysis::{
     CEDAR_ANALYSIS, HOLDS_MEANING, HOLDS_SCOPE, check_cedar_selection, parse_cedar_analysis,
 };
 pub(crate) use cedar_analysis::{open_entries, policy_entries, read_result};
+pub use cobertura::parse_cobertura;
 pub use contract_conformance::{PROTOCOL, parse_contract_conformance};
+pub use coverage::CoverageResult;
 pub use differential_report::{
     build_approved_claim_selection, build_approved_formal_rule_selection,
     parse_differential_report, parse_differential_report_for_run,
@@ -59,13 +65,15 @@ pub use fsl_monitor::{
     read_window_summary, validate_monitor_log,
 };
 pub use junit::{parse_junit, parse_junit_for_tool, qualified_name};
+pub use lcov::parse_lcov;
 pub use licence_policy::parse_licence_policy;
 pub use mutmut::parse_mutmut;
 pub use osv_scanner::{AdvisoryReportArtifact, osv_advisory_artifact, parse_osv_scanner};
 pub use registry::{
-    ADAPTERS, AdapterSelection, FINDING_ADAPTERS, FindingAdapter, FindingInputs, FindingParser,
-    RunAdapter, adapter_names, matches_declared_tool, refuse_artifact, refuse_lockfile,
-    refuse_policy, reports_tests, select_adapter, select_finding_adapter,
+    ADAPTERS, AdapterSelection, COVERAGE_ADAPTERS, CoverageAdapter, FINDING_ADAPTERS,
+    FindingAdapter, FindingInputs, FindingParser, RunAdapter, adapter_names, matches_declared_tool,
+    refuse_artifact, refuse_lockfile, refuse_policy, reports_tests, select_adapter,
+    select_coverage_adapter, select_finding_adapter,
 };
 pub use sarif::{parse_cargo_audit, parse_sarif};
 pub use sbom::{

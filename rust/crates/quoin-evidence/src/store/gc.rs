@@ -12,8 +12,8 @@ use serde_json::{Value, json};
 use crate::error::EvidenceError;
 use crate::ids::SymbolId;
 use crate::paths::{
-    ANALYSIS_REPORTS_DIR, RUNS_DIR, SCANS_DIR, bindings_path, inspections_path, record_path,
-    suite_dir,
+    ANALYSIS_REPORTS_DIR, COVERAGE_DIR, RUNS_DIR, SCANS_DIR, bindings_path, inspections_path,
+    record_path, suite_dir,
 };
 use crate::source::EvidenceSource;
 use crate::store::codec::{canonical_bytes_of, decode};
@@ -24,7 +24,7 @@ use crate::store::policy_analysis::read_policy_analyses;
 use crate::store::records::{StoredRecord, list, list_recorded_suites};
 use crate::timestamp::{TimestampKey, parse_timestamp};
 use crate::types::{
-    Binding, FindingRecord, MUTATION_SCORE_METRIC, Outcome, RunEntry, RunRecord,
+    Binding, CoverageRecord, FindingRecord, MUTATION_SCORE_METRIC, Outcome, RunEntry, RunRecord,
     STORE_SCHEMA_VERSION,
 };
 
@@ -237,7 +237,15 @@ impl Retire for FindingRecord {
     }
 }
 
-/// Delete the runs and scans that a newer one of their suite supersedes. Returns
+impl Retire for CoverageRecord {
+    #[implements("FR-290-AC-16")]
+    fn facts(&self) -> Value {
+        json!({ "tool": self.tool, "files": self.files.len() })
+    }
+}
+
+/// Delete the runs, scans and coverage records that a newer one of their suite
+/// supersedes. Returns
 /// the deleted store-relative paths, sorted.
 ///
 /// "Latest" is the newest by parsed UTC instant read from the record, whatever
@@ -306,6 +314,14 @@ pub fn gc<S: EvidenceSource + ?Sized>(
     // Scans first: a run that a kept scan names is kept, whatever its suite.
     for suite in &collectable {
         collect::<S, FindingRecord>(
+            source,
+            suite,
+            &references,
+            skipped,
+            &mut deleted,
+            &mut retired,
+        )?;
+        collect::<S, CoverageRecord>(
             source,
             suite,
             &references,
@@ -407,7 +423,14 @@ fn references<S: EvidenceSource + ?Sized>(
         files.extend(source.list_files(&directory)?.into_iter().map(inside));
         let below = source.list_directories(&directory)?.into_iter().map(inside);
         directories.extend(below.filter(|path| {
-            ![RUNS_DIR, SCANS_DIR, ANALYSIS_REPORTS_DIR, RETIRED_DIR].contains(&path.as_str())
+            ![
+                RUNS_DIR,
+                SCANS_DIR,
+                COVERAGE_DIR,
+                ANALYSIS_REPORTS_DIR,
+                RETIRED_DIR,
+            ]
+            .contains(&path.as_str())
         }));
     }
     for path in files {
@@ -482,7 +505,7 @@ fn damaged_analyses<S: EvidenceSource + ?Sized>(
 /// store or of the repository, or `evidence://runs/SUITE-1/<timestamp>`.
 fn record_paths(text: &str) -> Vec<String> {
     let mut paths = Vec::new();
-    for family in [RUNS_DIR, SCANS_DIR, ANALYSIS_REPORTS_DIR] {
+    for family in [RUNS_DIR, SCANS_DIR, COVERAGE_DIR, ANALYSIS_REPORTS_DIR] {
         for (at, _) in text.match_indices(&format!("{family}/")) {
             let mut parts = text.get(at..).unwrap_or_default().splitn(3, '/').skip(1);
             let (Some(suite), Some(file)) = (parts.next(), parts.next()) else {
@@ -634,6 +657,6 @@ where
     Ok(())
 }
 
-/// The two families `gc` collects, named so a test can assert the population is
+/// The families `gc` collects, named so a test can assert the population is
 /// not empty.
-pub const COLLECTED_FAMILIES: [&str; 2] = [RUNS_DIR, SCANS_DIR];
+pub const COLLECTED_FAMILIES: [&str; 3] = [RUNS_DIR, SCANS_DIR, COVERAGE_DIR];

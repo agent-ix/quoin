@@ -37,6 +37,9 @@ pub const ANALYSIS_REPORTS_DIR: &str = "analysis-reports";
 /// reader must not have to open a file to learn which kind it is.
 pub const SCANS_DIR: &str = "scans";
 
+/// Where a suite's coverage records live (FR-290).
+pub const COVERAGE_DIR: &str = "coverage";
+
 /// Where source-level mock inspection records live.
 pub const MOCK_INSPECTIONS_DIR: &str = "mock-inspections";
 

@@ -19,8 +19,8 @@ use crate::error::EvidenceError;
 use crate::ids::SuiteId;
 use crate::monitoring::is_session_run;
 use crate::paths::{
-    ANALYSIS_REPORTS_DIR, MOCK_INSPECTIONS_DIR, RUNS_DIR, SCANS_DIR, is_repository_path,
-    record_path, suite_dir,
+    ANALYSIS_REPORTS_DIR, COVERAGE_DIR, MOCK_INSPECTIONS_DIR, RUNS_DIR, SCANS_DIR,
+    is_repository_path, record_path, suite_dir,
 };
 use crate::source::EvidenceSource;
 use crate::store::codec::{canonical_bytes_of, decode};
@@ -28,9 +28,10 @@ use crate::store::monitoring::refuse_session_suite;
 use crate::store::policy_analysis::{check_pair, is_policy_analysis};
 use crate::timestamp::{TimestampKey, parse_timestamp};
 use crate::types::{
-    FindingRecord, FuzzCrashEvidence, FuzzMetric, InspectedTests, MEASURED_RUN_VERSION,
-    MockInspectionRecord, RunRecord, RunSource, SESSION_RUN_VERSION, SOURCE_RUN_VERSION,
-    STORE_SCHEMA_VERSION, SecurityTestEvidence, UninspectedReason, qualified_spec_reference,
+    Branches, Count, CoverageRecord, FindingRecord, FuzzCrashEvidence, FuzzMetric, InspectedTests,
+    MEASURED_RUN_VERSION, MockInspectionRecord, RunRecord, RunSource, SESSION_RUN_VERSION,
+    SOURCE_RUN_VERSION, STORE_SCHEMA_VERSION, SecurityTestEvidence, UninspectedReason,
+    qualified_spec_reference,
 };
 
 /// What the store orders records by: the caller's timestamp, then the file name.
@@ -430,6 +431,52 @@ fn check_crash_links(
         ));
     }
     Ok(())
+}
+
+impl StoredRecord for CoverageRecord {
+    const FAMILY: &'static str = COVERAGE_DIR;
+    const LABEL: &'static str = "coverage record";
+    const IS_REFUSED_BESIDE_SESSIONS: bool = true;
+
+    fn suite(&self) -> &SuiteId {
+        &self.suite
+    }
+    fn timestamp(&self) -> &str {
+        &self.timestamp
+    }
+
+    #[implements("FR-290-AC-3")]
+    fn validate(&self) -> Result<(), EvidenceError> {
+        validate_envelope(
+            Self::LABEL,
+            self.schema_version,
+            &self.suite,
+            &self.tool,
+            &self.timestamp,
+        )?;
+        let count = |field: String, count: Count| {
+            if count.covered > count.valid {
+                return Err(invalid(
+                    Self::LABEL,
+                    format!("{field}: covered above valid"),
+                ));
+            }
+            Ok(())
+        };
+        for (index, file) in self.files.iter().enumerate() {
+            repository_path(Self::LABEL, &format!("files[{index}].path"), &file.path)?;
+            count(format!("files[{index}].lines"), file.lines)?;
+            if let Branches::Measured(branches) = file.branches {
+                count(format!("files[{index}].branches"), branches)?;
+            }
+        }
+        if let Some(totals) = self.stated_totals {
+            for stated in [totals.lines, totals.branches].into_iter().flatten() {
+                count("statedTotals".to_owned(), stated)?;
+            }
+        }
+        Ok(())
+    }
 }
 
 impl StoredRecord for MockInspectionRecord {
@@ -907,9 +954,9 @@ where
     Ok(records)
 }
 
-/// Every suite with at least one recorded run, scan **or** inspection.
+/// Every suite with at least one recorded run, scan, inspection **or** coverage record.
 ///
-/// All three directories. A suite that recorded only scans has evidence, and
+/// All four directories. A suite that recorded only scans has evidence, and
 /// reading `runs/` alone made it invisible to every caller that enumerates —
 /// the auditor included, so its obligations read as undischarged while the
 /// evidence sat on disk (SR-005 FND-003).
@@ -922,7 +969,7 @@ where
     S: EvidenceSource + ?Sized,
 {
     let mut suites = std::collections::BTreeSet::new();
-    for family in [RUNS_DIR, SCANS_DIR, MOCK_INSPECTIONS_DIR] {
+    for family in [RUNS_DIR, SCANS_DIR, MOCK_INSPECTIONS_DIR, COVERAGE_DIR] {
         for name in source.list_directories(family)? {
             suites.insert(name);
         }

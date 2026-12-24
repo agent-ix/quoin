@@ -330,6 +330,7 @@ mod tests {
         };
     }
     type Sample = (&'static str, &'static str);
+    type Listed<'a> = &'a [(&'a str, Count, Branches)];
     const VITEST_V8: Sample = sample!("vitest-v8", "vitest 5.1.2");
     const VITEST_ISTANBUL: Sample = sample!("vitest-istanbul", "vitest 5.1.2");
     const PY_BRANCH: Sample = sample!("coverage-py-branch", "coverage.py 7.18.0");
@@ -370,7 +371,7 @@ mod tests {
             ]
         };
         let rust = |branches| [("/work/rs/lib.rs", count(10, 12), branches)];
-        let cases: [(Sample, &[(&str, Count, Branches)]); 6] = [
+        let cases: [(Sample, Listed<'_>); 6] = [
             (VITEST_V8, typescript),
             (VITEST_ISTANBUL, typescript),
             (PY_BRANCH, &python(measured(4, 6))),
