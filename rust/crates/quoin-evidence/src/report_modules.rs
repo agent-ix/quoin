@@ -223,8 +223,8 @@ mod tests {
         for (joined, dotted, expected) in cases {
             let entries = vec![RunEntry::new(joined, Outcome::Pass)];
             let named = state.with_dotted_names(entries, &BTreeMap::from([(0, dotted.into())]));
-            let names: Vec<&str> = named.iter().map(|entry| entry.symbol.as_str()).collect();
-            assert_eq!(names, [expected]);
+            let found: Vec<&str> = named.iter().map(|entry| entry.symbol.as_str()).collect();
+            assert_eq!(found, [expected]);
         }
     }
 }
