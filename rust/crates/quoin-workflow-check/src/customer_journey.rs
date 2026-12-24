@@ -129,7 +129,7 @@ impl Product {
         match self {
             Self::Quire => "agent-ix/quire-rs",
             Self::Quoin | Self::Suite => "agent-ix/quoin",
-            Self::Dossier => "agent-ix/dossier",
+            Self::Dossier => "Dossier (not public)",
             Self::Ea => "agent-ix/engineering-assurance",
         }
     }
