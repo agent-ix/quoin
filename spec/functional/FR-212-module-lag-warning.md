@@ -92,6 +92,11 @@ are gone, and fail.
   first: a removal is refused when another module refers to a file of the module
   ([FR-019](./FR-019-manage-plugin-registry.md)). The diagnostics of these modules SHALL
   come before those of the other missing modules.
+- An install judges its modules against each recorded module that it does not
+  replace. When two or more recorded modules have no files, and one of them is not
+  an enabled default one, neither `quoin module ensure-defaults` nor an install of one
+  source can replace them all. The diagnostic of each SHALL then name the one
+  `quoin module install` above, with a source for each.
 - A damaged module can import a module that is not recorded, and the damaged files
   cannot be read to say which. The diagnostic SHALL say to add the source of each
   such module to the same command, and SHALL give the pinned source of each
@@ -133,6 +138,7 @@ are gone, and fail.
 | FR-212-AC-13 | A recorded module whose `manifest.yaml` cannot be read makes `quoin module doctor` exit 1. Its diagnostic names the module, the folder and one `quoin module install` with the source of each recorded module whose files are gone or cannot be read, which is the pinned one for a default module. It names no removal, and that command, run from any folder, repairs those modules. A module whose source no install argument can express is named as one to add to the command. The diagnostic also says to add to the command the source of each module that is not installed and that a damaged one imports, and gives the pinned source of each enabled default module that is not recorded. | Test         |
 | FR-212-AC-14 | With `--config-root`, `quoin module doctor` checks the modules of that root, and the repair commands of the missing-module and the lag diagnostics name it. | Test |
 | FR-212-AC-15 | When the pin is a commit id and the installed module has another ref or none, `quoin module ensure-defaults` resolves nothing for it, leaves it installed, exits zero and prints one warning. The warning names the module, the installed ref, the pinned commit and `quoin module install` with the pinned source, which needs no removal first. `quoin module doctor` prints the same warning. After that command the module is at the pinned commit and there is no warning. | Test |
+| FR-212-AC-16 | With the folders of one default module, of two default modules, of one default module beside stale ones, or of a default module and another one gone, the repair commands that `quoin module doctor` prints, run in the printed order, exit zero and leave every recorded module with its files. | Test |
 
 ## Dependencies
 

@@ -33,6 +33,10 @@ external tools such as `quire validate`.
 
 ## Behavior
 
+- One reconcile SHALL install every module that it installs or updates in one
+  install ([FR-019](./FR-019-manage-plugin-registry.md)): all of them or none. The
+  modules of one install replace their records together, so two or more recorded
+  modules whose files are gone do not stop each other's repair.
 - On first `catalog`/`write` access, the CLI SHALL reconcile the default set into
   the shared store.
 - Reconciliation SHALL be idempotent and SHALL skip git work for a module that is
@@ -47,6 +51,7 @@ external tools such as `quire validate`.
 | FR-017-AC-1 | First catalog access installs the default modules into the shared store and loads their types | Test |
 | FR-017-AC-2 | `plugin ensure-defaults` runs the installer and reports `{ensured:true, plugins}`             | Test |
 | FR-017-AC-3 | `ensure-defaults` reports installed plugin names from a non-empty registry                    | Test |
+| FR-017-AC-4 | When the folders of two recorded default modules with a `semantic` block are gone, `module ensure-defaults` installs both and exits zero | Test |
 
 ## Dependencies
 
