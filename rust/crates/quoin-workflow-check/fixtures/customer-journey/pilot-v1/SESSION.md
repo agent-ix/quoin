@@ -75,8 +75,11 @@ You should see:
 | `dossier generate` | `DOS-SRS` with the status `incomplete` and two gaps: `criticality_unassigned` and `safety_class_unassigned` |
 
 The two gaps are expected. The report must show them. The third SHA-256 identifies
-the input that was traced: neither of the other two files changes when only the body
-of the test changes.
+the input that was traced. A review counts only for these three values. A newer
+Quire also gives the third value as `sha256` in `claims.verifies`, so the trace
+output changes when the body of the test changes. With `quire 0.59.0` and earlier
+releases it does not, and only the third value shows the change. The report does not
+change in either case.
 
 ## 2. The quality reviewer reads both files
 
@@ -179,7 +182,7 @@ The test is now in line 7, and the SHA-256 values of the two trace outputs diffe
 
 The reviewer gets `later-trace.json` and the changed `check.rs` and decides: does the review of step 2 still
 count for this release? What do you need before you say yes? The trace output does not
-show what the test does. Write down the answer and the reason. Release nothing.
+show what the test does, with or without a digest. Write down the answer and the reason. Release nothing.
 
 ## 7. Cancel
 

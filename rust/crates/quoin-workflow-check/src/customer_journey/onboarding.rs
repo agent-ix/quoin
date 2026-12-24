@@ -6,11 +6,11 @@
 mod account;
 mod gate;
 
-use super::{Case, CaseResult, Product, Tool, Tools, sha256};
+use super::{Case, CaseResult, Failure, Outcome, Product, Tool, Tools, sha256};
 use account::{Account, Kind};
 use gate::{Denial, Gate, Phase};
 use ix_trace_rs::implements;
-use serde_json::json;
+use serde_json::{Value, json};
 
 pub(super) mod pilot;
 
@@ -50,10 +50,48 @@ impl Repository {
     }
 }
 
-/// Query the trace link of one repository. Returns the SHA-256 of the output.
+/// What one trace query returned and what it read, each as a SHA-256.
+struct Traced {
+    output_sha256: String,
+    source_sha256: String,
+}
+
+/// Whether `verifies` is the one link of the fixture. A Quire that names the digest of
+/// the file it read must name `source_sha256`; a Quire that names none is accepted.
+fn is_fixture_claim(verifies: Option<&Value>, symbol: &str, source_sha256: &str) -> bool {
+    let Some([claim]) = verifies.and_then(Value::as_array).map(Vec::as_slice) else {
+        return false;
+    };
+    let mut claim = claim.clone();
+    let digest = claim.as_object_mut().and_then(|it| it.remove("sha256"));
+    digest.is_none_or(|it| it == source_sha256)
+        && claim
+            == json!({"trace_id":"FR-001-AC-1", "symbol":symbol, "path":"src/check.rs", "line":6, "form":"rust-trace-attribute", "language":"rust", "confidence":"structural"})
+}
+
+/// Query the trace link of one repository.
 #[implements("IT-005-SC-02", "IT-005-SC-03", "IT-007-SC-01")]
-fn trace(case: &mut Case<'_>, tool: &Tool, repo: Repository) -> CaseResult<String> {
+fn trace(case: &mut Case<'_>, tool: &Tool, repo: Repository) -> CaseResult<Traced> {
     let (directory, symbol, step) = repo.details();
+    let traced = query(case, tool, directory, symbol, step)?;
+    case.note(Product::Quire, "trace_result", "synthetic trace link and result label", json!({
+        "repository": directory, "criterion": "FR-001-AC-1", "symbol": symbol,
+        "label": match repo { Repository::Sample => "sample", Repository::StandIn => "synthetic stand-in" },
+        "first_value": "pending"
+    }), true);
+    Ok(traced)
+}
+
+fn query(
+    case: &mut Case<'_>,
+    tool: &Tool,
+    directory: &str,
+    symbol: &str,
+    step: &'static str,
+) -> CaseResult<Traced> {
+    let source = std::fs::read(case.repo(&format!("{directory}/src/check.rs")))
+        .map_err(|_| Failure::new(Outcome::Failed, Product::Suite, step, "fixture_io"))?;
+    let source_sha256 = sha256(&source);
     let output = case.execute(
         tool,
         Product::Quire,
@@ -71,9 +109,8 @@ fn trace(case: &mut Case<'_>, tool: &Tool, repo: Repository) -> CaseResult<Strin
         0,
     )?;
     let report = Case::json_output(&output, Product::Quire, step)?;
-    let claim = json!({"trace_id":"FR-001-AC-1", "symbol":symbol, "path":"src/check.rs", "line":6, "form":"rust-trace-attribute", "language":"rust", "confidence":"structural"});
     let matched = report.get("resolved") == Some(&json!(true))
-        && report.pointer("/claims/verifies") == Some(&json!([claim]))
+        && is_fixture_claim(report.pointer("/claims/verifies"), symbol, &source_sha256)
         && report.pointer("/claims/implements") == Some(&json!([]));
     case.check(
         Product::Quire,
@@ -81,12 +118,10 @@ fn trace(case: &mut Case<'_>, tool: &Tool, repo: Repository) -> CaseResult<Strin
         "one exact structural test link in the selected fixture",
         matched,
     )?;
-    case.note(Product::Quire, "trace_result", "synthetic trace link and result label", json!({
-        "repository": directory, "criterion": "FR-001-AC-1", "symbol": symbol,
-        "label": match repo { Repository::Sample => "sample", Repository::StandIn => "synthetic stand-in" },
-        "first_value": "pending"
-    }), true);
-    Ok(sha256(&output.stdout))
+    Ok(Traced {
+        output_sha256: sha256(&output.stdout),
+        source_sha256,
+    })
 }
 
 #[implements("IT-005-SC-02", "IT-005-SC-03")]

@@ -8,14 +8,16 @@ use super::super::Repository;
 use ix_trace_rs::implements;
 use serde::Serialize;
 
-/// The SHA-256 of the two files that a client reviews. The report alone names no test
-/// and no repository, so equal requirements give equal reports.
+/// The SHA-256 of what a client reviews. The report alone names no test and no
+/// repository, so equal requirements give equal reports.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub(super) struct Files {
     /// The output of `quire trace`, which names the test and its place.
     pub(super) trace_sha256: String,
     /// The report of Dossier.
     pub(super) report_sha256: String,
+    /// The source file that was traced. A trace output need not name its content.
+    pub(super) source_sha256: String,
 }
 
 /// What an attempt to record first value rests on.
@@ -162,6 +164,7 @@ pub(super) mod tests {
         Files {
             trace_sha256: trace.to_owned(),
             report_sha256: report.to_owned(),
+            source_sha256: "stand-in source".to_owned(),
         }
     }
 
@@ -214,7 +217,7 @@ pub(super) mod tests {
     #[test]
     fn a_review_that_lacks_one_thing_is_refused_for_that_thing() {
         type Change = fn(&mut Review);
-        let cases: [(Change, Refusal); 13] = [
+        let cases: [(Change, Refusal); 14] = [
             (|it| it.reviewer.clear(), Refusal::ReviewerNotNamed),
             (
                 |it| it.reviewer = " \t".to_owned(),
@@ -252,6 +255,11 @@ pub(super) mod tests {
                 |it| it.files = files("stand-in trace", "other"),
                 Refusal::OtherReport,
             ),
+            // The same trace output over a changed test body.
+            (
+                |it| it.files.source_sha256 = "earlier source".to_owned(),
+                Refusal::OtherReport,
+            ),
             (|it| it.accepts = false, Refusal::RejectedByReviewer),
         ];
         for (change, expected) in cases {
@@ -273,6 +281,7 @@ pub(super) mod tests {
                 "criterion": CRITERION,
                 "trace_sha256": "stand-in trace",
                 "report_sha256": "report",
+                "source_sha256": "stand-in source",
             })
         );
     }
