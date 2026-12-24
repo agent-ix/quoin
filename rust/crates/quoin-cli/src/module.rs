@@ -140,9 +140,8 @@ fn lag_warnings(
                     )
                 }
                 quoin_modules::LagKind::CommitPin => format!(
-                    "Quoin cannot tell whether you chose this install, so it stays; run `{} && {}` to move it to the default",
-                    module_command(&format!("remove {}", lag.name)).trim_matches('`'),
-                    module_command("ensure-defaults").trim_matches('`')
+                    "Quoin cannot tell whether you chose this install, so it stays; run {} to move it to the default",
+                    move_to_pin(manifest, &lag.name)
                 ),
             };
             quoin_core::protocol::Diagnostic {
@@ -158,6 +157,30 @@ fn lag_warnings(
             }
         })
         .collect()
+}
+
+/// The command that replaces the installed module `name` by the pinned one.
+///
+/// An install over it, because a removal is refused when another module refers
+/// to a file of it. A source that no install argument expresses is removed first.
+fn move_to_pin(
+    manifest: &quoin_modules::MarketplaceManifest,
+    name: &quoin_modules::ModuleName,
+) -> String {
+    let argument = manifest
+        .enabled_entries()
+        .find(|entry| &entry.name == name)
+        .and_then(|entry| entry.source.install_arg());
+    argument.map_or_else(
+        || {
+            format!(
+                "`{} && {}`",
+                module_command(&format!("remove {name}")).trim_matches('`'),
+                module_command("ensure-defaults").trim_matches('`')
+            )
+        },
+        |argument| module_command(&format!("install {argument}")),
+    )
 }
 
 /// `quoin module doctor` (FR-212): the missing modules, the lag warnings and a
@@ -662,7 +685,7 @@ mod tests {
         for part in [
             "installed module process is at v0.45.0",
             commit.as_str(),
-            "`quoin module remove process && quoin module ensure-defaults`",
+            &format!("`quoin module install github:o/r@{commit}`"),
         ] {
             assert!(diagnostic.message.contains(part), "{}", diagnostic.message);
         }

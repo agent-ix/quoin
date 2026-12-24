@@ -38,8 +38,7 @@ pub use references::ModuleReference;
 #[cfg(test)]
 use support::civil_from_days;
 use support::{
-    ResolvedSource, StagedModule, install_all, join_checked, remove_dir_if_present, render_sets,
-    rfc3339_now,
+    ResolvedSource, StagedModule, install_all, join_checked, remove_all, render_sets, rfc3339_now,
 };
 
 /// What an install did.
@@ -179,7 +178,8 @@ impl<'a> ModuleInstaller<'a> {
     /// installed, [`ModulesError::ModuleReferenced`] when a module that stays
     /// refers to a file of one of them, [`ModulesError::StoreBusy`] when
     /// another process changes the modules, plus registry read/write failures.
-    /// Nothing is removed on the first two.
+    /// Nothing is removed on the first two, nor when a folder cannot be moved
+    /// out or the registry cannot be written.
     #[implements("FR-019-AC-12")]
     pub fn remove(&self, names: &[ModuleName]) -> Result<(), ModulesError> {
         let _lock = StoreLock::acquire(&self.paths.lock_path, LOCK_WAIT)?;
@@ -212,11 +212,12 @@ impl<'a> ModuleInstaller<'a> {
                 ),
             });
         }
-        for (name, target) in names.iter().zip(&targets) {
-            remove_dir_if_present(target)?;
-            registry.remove(name);
-        }
-        registry.write(&self.paths.registry_path)
+        remove_all(&self.paths.target_root, names, || {
+            for name in names {
+                registry.remove(name);
+            }
+            registry.write(&self.paths.registry_path)
+        })
     }
 
     /// Install one entry, replacing any previous version of the same module.
@@ -335,7 +336,7 @@ impl<'a> ModuleInstaller<'a> {
                 .filter(|other| other.name() != &candidate.name)
                 .map(|other| other.as_peer(modules_dir))
                 .collect();
-            self.judge(candidate, copy, origin, &registry, &peers)?;
+            self.judge(candidate, copy, origin, &registry, &peers, &staged.0)?;
         }
         self.refuse_broken_references(&registry, &staged.0)?;
 
@@ -413,6 +414,7 @@ impl<'a> ModuleInstaller<'a> {
         origin: Origin,
         registry: &ModuleRegistry,
         peers: &[named_files::Peer],
+        together: &[StagedModule],
     ) -> Result<(), ModulesError> {
         let Candidate {
             source,
@@ -463,11 +465,19 @@ impl<'a> ModuleInstaller<'a> {
         // `data_schema` references are outside the contract is rejected at
         // install, not loaded as an empty model. The gate writes into the root
         // it accepts, so it is handed the copy and never the source.
-        let verdict = self.gate.inspect(name, &staged.root());
+        let new_versions: Vec<_> = together
+            .iter()
+            .map(|copy| (copy.name().clone(), copy.root()))
+            .collect();
+        let verdict = self
+            .gate
+            .inspect_among(name, &staged.root(), &new_versions);
         if verdict.has_errors() {
             return Err(ModulesError::SemanticContractViolation {
                 name: name.clone(),
-                report: staged.in_source_terms(&verdict.render()),
+                report: together
+                    .iter()
+                    .fold(verdict.render(), |text, copy| copy.in_source_terms(&text)),
                 rollback: rollback.clone(),
             });
         }

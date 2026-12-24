@@ -147,7 +147,7 @@ fn leftover_warning(folder: &Path) -> Diagnostic {
     Diagnostic {
         code: ModulesErrorCode::InstallLeftover.as_str().to_owned(),
         message: format!(
-            "an install that did not end left {folder}; no command reads or removes it, and its \
+            "an install or a removal that did not finish left {folder}; no command reads or removes it, and its \
              folder `previous` can hold the version that was installed before; check that each \
              module you need is listed without a loadError, or install it again; check that no \
              other install is running, and then delete {folder}"

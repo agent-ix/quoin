@@ -351,6 +351,59 @@ pub(super) fn install_all(
     ))
 }
 
+/// Move the folders of `names` out of `modules_dir`, then run `record`. When one
+/// of these fails, the folders are moved back. The folders are deleted only
+/// after `record`.
+#[implements("FR-019-AC-16")]
+pub(super) fn remove_all(
+    modules_dir: &Path,
+    names: &[ModuleName],
+    record: impl FnOnce() -> Result<(), ModulesError>,
+) -> Result<(), ModulesError> {
+    // Declared before `staging`, so that the staging folder goes first.
+    let (_created, staging_dir) =
+        CreatedDirs::staging_in(modules_dir).map_err(|source| failed(modules_dir, source))?;
+    let staging = Builder::new()
+        .prefix("remove-")
+        .tempdir_in(staging_dir)
+        .map_err(|source| failed(modules_dir, source))?;
+    let previous = staging.path().join("previous");
+    fs::create_dir(&previous).map_err(|source| failed(modules_dir, source))?;
+    let mut moved = Vec::with_capacity(names.len());
+    let moved_out = names.iter().try_for_each(|name| {
+        let target = name.dir_under(modules_dir);
+        let aside = name.dir_under(&previous);
+        if move_if_present(&target, &aside).map_err(|source| failed(&target, source))? {
+            moved.push((target, aside));
+        }
+        Ok(())
+    });
+    let Err(failure) = moved_out.and_then(|()| record()) else {
+        return Ok(());
+    };
+    let stuck: Vec<String> = moved
+        .iter()
+        .rev()
+        .filter_map(|(target, aside)| {
+            let error = fs::rename(aside, target).err()?;
+            Some(format!(
+                "{} could not be moved back ({error}) and is kept at {}",
+                target.display(),
+                aside.display()
+            ))
+        })
+        .collect();
+    if stuck.is_empty() {
+        return Err(failure);
+    }
+    // Keeps the staging folder, and with it the modules.
+    let _ = staging.keep();
+    Err(failed(
+        modules_dir,
+        std::io::Error::other(format!("{failure}; {}", stuck.join("; "))),
+    ))
+}
+
 fn failed(target: &Path, source: std::io::Error) -> ModulesError {
     ModulesError::MaterializeFailed {
         target: target.to_path_buf(),
@@ -364,17 +417,6 @@ fn move_if_present(from: &Path, to: &Path) -> std::io::Result<bool> {
         Ok(()) => Ok(true),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
         Err(error) => Err(error),
-    }
-}
-
-pub(super) fn remove_dir_if_present(path: &Path) -> Result<(), ModulesError> {
-    match fs::remove_dir_all(path) {
-        Ok(()) => Ok(()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(source) => Err(ModulesError::MaterializeFailed {
-            target: path.to_path_buf(),
-            source,
-        }),
     }
 }
 
