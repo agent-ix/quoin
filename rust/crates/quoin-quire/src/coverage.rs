@@ -18,6 +18,8 @@
 //! unused surface is how a boundary grows things nobody asked for. A caller
 //! that wants projection has the full report and can do it as data.
 
+use std::collections::BTreeSet;
+
 use crate::error::{Error, Result};
 use crate::ids::{DOCUMENT_ROOT_DIR, ScopeRoot};
 use crate::modules::{ModuleSelection, Notice, NoticeKind, unreadable_sources};
@@ -43,6 +45,9 @@ pub struct Request {
 pub struct Outcome {
     /// The engine's report, unmodified.
     pub report: quire_rs::CoverageReport,
+    /// Every id the specification declares, criterion or not (quire-rs
+    /// FR-050-AC-86). A test may carry any of them.
+    pub declared_ids: BTreeSet<String>,
     /// Advisory notices from the module, corpus and symbol walks.
     pub notices: Vec<Notice>,
     /// All extracted source symbols, including untagged tests.
@@ -101,8 +106,13 @@ pub(crate) fn compute_with_spec_loader(
         test_claims,
         ..
     } = walk_with_dropped_relation_policy_and_spec_loader(request, false, load_spec)?;
-    let report = quire_rs::compute_coverage(&spec, &registry, &graph, request.scope.as_path())
-        .map_err(coverage_error)?;
+    let (report, declared_ids) = quire_rs::compute_coverage_with_declared_ids(
+        &spec,
+        &registry,
+        &graph,
+        request.scope.as_path(),
+    )
+    .map_err(coverage_error)?;
     let rows = &report.obligations;
     let unread = unreadable_sources(&request.scope, &notices, rows, &source_symbols);
     let recognition = crate::recognition::of(request, &registry, &spec, rows);
@@ -113,6 +123,7 @@ pub(crate) fn compute_with_spec_loader(
     };
     Ok(Outcome {
         report,
+        declared_ids,
         notices,
         source_symbols,
         test_claims,
