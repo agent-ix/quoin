@@ -166,6 +166,18 @@ people to click through it.
   rather than dropping it. That is the quire-rs#72 class arriving from the other
   direction: a test claiming to verify something the spec does not state.
 - The `record` verb SHALL exit 1 (Partial: the status that still prints the payload on stdout), after the run record and any bindings are published, when a trace id is unmatched (FR-030-AC-32), and, for an adapter whose entries are test cases (`entries`, `junit`, `agent-eval`, `contract-conformance`), when the run has at least one entry and no entry carries a trace id (FR-030-AC-33). A run that carries trace ids and binds nothing only because every entry failed, errored or skipped exits 0 (FR-030-AC-34), except a monitored log in which nothing was observed: that exits 1 ([FR-277](./FR-277-fsl-monitor-run-evidence.md)). Recordings whose entries bind nothing by design (`cargo-mutants`, `stryker`, `mutmut`, and `sbom` without `--discharges`, FR-041-AC-7) exit 0 when no id is unmatched (FR-030-AC-35).
+- `quoin evidence record --measured-suite <SUITE>` SHALL state on the run record, in the member
+  `measuredSuite`, the suite whose tests a mutation run measured
+  ([FR-039](./FR-039-mutation-score-threshold.md)). A run record with `measuredSuite` has
+  `schemaVersion` 4, so that a Quoin that does not know the member refuses the record instead of
+  dropping it; it states its `source` like any other run. A record without the member does not
+  write it and keeps the version it had.
+- With `--measured-suite`, `quoin evidence record` SHALL refuse the recording and store nothing when an entry of the
+  run is not labelled `metric: mutation-score` or carries a trace id, when `--discharges` is given,
+  when the named suite is the run's own, and for a recording that is not a run of entries (a scan, a
+  monitoring session, MC/DC). A named suite without a recorded run is accepted, because a CI job may
+  record in any order; the audit names it.
+- A run with `measuredSuite` SHALL create no binding. FR-030-AC-33 does not apply to it.
 - The store SHALL serialise recorders on a writer lock held from the run write to the graph write, so concurrent recordings never drop each other's bindings (FR-030-AC-20). A recording interrupted between those writes SHALL be completed by repeating the same request, without a second run record (FR-030-AC-21).
 - The store SHALL NOT replace a run, scan or mock-inspection record at an occupied `(suite, timestamp)` key with different content (FR-030-AC-22).
 - `gc` SHALL record what it deletes in a retirement log before deleting it (FR-030-AC-23).
@@ -796,6 +808,9 @@ undischarged with the evidence sitting right there.
 | FR-030-AC-69 | When `bindings.json` holds no origin for a test that an earlier run of its suite passed with `foundInSource`, a recording takes the origin from that run: a test that carried the tag and lost it does not count, also after an older version rewrote the file. `gc` keeps the run that the origin is taken from. | Test |
 | FR-030-AC-70 | A `bindings.json` with another `schemaVersion` than 1, or with a member, also inside `lineage`, that this version does not know, is refused by name and left as it is. The members that older versions wrote are read. | Test |
 | FR-030-AC-71 | A test that counts by the table and that the source marks as skipped now counts only when the source marked it when its pass was recorded; `bindings.json` holds that in the optional member `skipMarked`, and the schema version stays 1. Otherwise it is listed with the reason `test-skipped` and withdrawn, or, when the store holds no origin for it, with `skip-not-recorded` and not evaluated. This applies to every reader of the rule, `quoin evidence export-test-result` with the marks of the signed test matrix included. A test of the same name that is not marked, in the same place, keeps the test counting. Removing the mark before the next recording makes the test count again. A run that executes the marked test and passes it, recorded while the mark is there, counts. | Test |
+| FR-030-AC-72 | `quoin evidence record --measured-suite SUITE-1` stores a run with `measuredSuite: "SUITE-1"` and `schemaVersion` 4; without the option the record has no such member. A record written before the member existed is read and written back byte for byte. A record with `measuredSuite` and another version, and one with version 4 and no `measuredSuite`, is refused. | Test |
+| FR-030-AC-73 | With `--measured-suite`, `quoin evidence record` refuses, and leaves the store unchanged, a run with an entry without `metric: mutation-score`, a run with an entry that carries a trace id, `--discharges`, the run's own suite as the named suite, and a finding-shaped recording. | Test |
+| FR-030-AC-74 | A run recorded with `--measured-suite` that names a suite without a recorded run is stored, exits 0 without the AC-33 line, and leaves the bindings of the store unchanged, also when the entry's symbol is one that the coverage matrix joins to a criterion. | Test |
 > **CR note (PLAT-2850, 2026-12-22):** A test that the source marks as skipped after
 > its pass was recorded no longer counts. FR-030-AC-71 is new.
 
