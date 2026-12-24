@@ -132,13 +132,36 @@ public void stop() { }
 void stops() { }
 ```
 
-Declare the library's annotation processor in the build (`annotationProcessorPaths` in Maven,
-`annotationProcessor` in Gradle). Without it, from JDK 23 the build accepts a mark whose id is
-empty or malformed, and such a mark counts for nothing.
+The library has an annotation processor that fails the build on a mark with no id or a malformed
+id. The library is not published and its source is private. A project can define the two
+annotations itself, each in its own file of its own package, without that build check:
+
+```java
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
+
+@Retention(RetentionPolicy.SOURCE)
+public @interface Trace {
+    String[] value();
+}
+```
+
+```java
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
+
+@Retention(RetentionPolicy.SOURCE)
+public @interface Implements {
+    String[] value();
+}
+```
+
+Without the check, the build accepts a mark whose id is empty or malformed, and such a mark counts
+for nothing.
 
 - The default `spec-artifacts-process` declares the C, C++, C# and Java forms; its v0.45.0 does not.
-- Put the mark directly above the definition. A mark above a declaration without a body, such as
-  `void start();` or a prototype in a header, names no code.
+- Put the mark directly above the definition. In C and C++, a mark above a declaration without a
+  body, such as `void start();` or a prototype in a header, names no code.
 - The mark takes plain string literals. In C and C++ it ends in a semicolon. A comment that
   mentions the id does not count.
 - After marking, run `quoin matrix --repo .` and check that the file is listed. A comment that
