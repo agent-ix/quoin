@@ -35,6 +35,7 @@ use self::lexer::{Language, Lexed};
 use self::markers::{Scope, TestMarker, aliases, enclosing, pattern, test_markers};
 use self::proof::{Index, State, Verdict, decide};
 use self::rust_path::RustPaths;
+pub use self::tools::is_test_runner;
 use self::tools::{has_exempt_results, test_entries};
 use crate::error::EvidenceError;
 use crate::ids::{SuiteId, SymbolId};

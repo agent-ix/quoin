@@ -13,9 +13,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use ix_trace_rs::implements;
 use quoin_combinatorial::js;
 use quoin_evidence::SymbolId;
+use quoin_evidence::mock_inspection::is_test_runner;
 pub use quoin_evidence::mock_inspection::same_test_symbol;
 use quoin_evidence::types::{
-    Binding, MockInjection, RunEntry, RunRecord, SuiteUninspected, UninspectedTest,
+    Binding, MockInjection, RunEntry, RunRecord, SuiteUninspected, UninspectedReason,
+    UninspectedTest,
 };
 use quoin_finding_types::UnevaluatedCheck;
 use quoin_quire_types::Obligation;
@@ -106,13 +108,37 @@ pub(super) fn by_symbol(
 /// The most tests one reason names; the rest are counted.
 const MAX_NAMED_TESTS: usize = 5;
 
+/// Whether every result of `symbol` in `run` is an image result for which no
+/// inspection is asked: the run's tool is no test runner, and an inspection of
+/// the run, when there is one, found no test of the name.
+#[implements("FR-300-AC-3", "FR-032-AC-41")]
+fn is_exempt_image(
+    run: &RunRecord,
+    symbol: &SymbolId,
+    uninspected: Option<&BTreeMap<&str, &UninspectedTest>>,
+) -> bool {
+    let mut results = run
+        .entries
+        .iter()
+        .filter(|entry| entry.symbol == *symbol)
+        .peekable();
+    let is_image = results.peek().is_some() && results.all(RunEntry::is_image_result);
+    // An outdated or unstated inspection is none of this run.
+    let is_answered = uninspected
+        .and_then(|tests| tests.get(symbol.as_str()))
+        .is_some_and(|test| {
+            !test.reason.is_outdated() && test.reason != UninspectedReason::NoTestFound
+        });
+    is_image && !is_answered && !is_test_runner(&run.tool)
+}
+
 /// The mocked-confirmation check of an obligation that no inspection answers.
 ///
 /// A suite without an inspection means "nobody looked", and a bound test that
 /// its suite's inspection did not read means "could not look". Neither is
 /// "nothing was mocked", so the result is recorded under `unevaluated` rather
 /// than granting a clean bill (#204).
-#[implements("FR-032-AC-39", "FR-032-AC-40")]
+#[implements("FR-032-AC-39", "FR-032-AC-40", "FR-300-AC-3")]
 pub(super) fn uninspected(
     indexed: &Indexed<'_>,
     obligation: &Obligation,
@@ -128,13 +154,21 @@ pub(super) fn uninspected(
         .filter(|binding| indexed.runs_by_suite.contains_key(binding.suite.as_str()));
     for binding in run_backed {
         let suite = binding.suite.as_str();
-        let is_inspected = indexed.inspected_suites.iter().any(|seen| seen == suite);
         let known = indexed.uninspected.get(suite);
+        // An image result is of no test in the source, so none can be read.
+        let run = indexed.runs_by_suite.get(suite);
+        let needs_inspection =
+            |symbol: &&SymbolId| run.is_none_or(|run| !is_exempt_image(run, symbol, known));
+        let symbols: Vec<&SymbolId> = binding.symbols.iter().filter(needs_inspection).collect();
+        if symbols.is_empty() && !binding.symbols.is_empty() {
+            continue;
+        }
+        let is_inspected = indexed.inspected_suites.iter().any(|seen| seen == suite);
         if known.is_none() && !is_inspected {
             suites.insert(suite);
             without_record.insert(suite);
         }
-        for symbol in &binding.symbols {
+        for symbol in symbols {
             if let Some(test) = known.and_then(|known| known.get(symbol.as_str())) {
                 suites.insert(suite);
                 tests

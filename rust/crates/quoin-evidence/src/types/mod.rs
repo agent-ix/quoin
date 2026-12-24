@@ -38,8 +38,8 @@ pub use mock::{
     UninspectedTest,
 };
 pub use run::{
-    GoneTest, MAX_SURVIVOR_CHARS, MAX_SURVIVORS_PER_ENTRY, MUTATION_SCORE_METRIC, Outcome,
-    RunEntry, RunRecord, Survivor,
+    GoneTest, IMAGE_CONFIG_KEY, ImageDigest, MAX_SURVIVOR_CHARS, MAX_SURVIVORS_PER_ENTRY,
+    MUTATION_SCORE_METRIC, Outcome, RunEntry, RunRecord, Survivor,
 };
 pub(crate) use scan::qualified_spec_reference;
 pub use scan::{

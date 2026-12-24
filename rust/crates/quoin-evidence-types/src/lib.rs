@@ -3,8 +3,11 @@
 
 #![forbid(unsafe_code)]
 
-//! Producer-reliance and independence assessments, as the assurance renderer
-//! observes them (quoin#384).
+//! The evidence types that more than one reader or writer uses: the run entry
+//! ([`EntriesDocument`], FR-300), and the producer-reliance and independence
+//! assessments as the assurance renderer observes them (quoin#384).
+//!
+//! The rest of this page is about the assessments.
 //!
 //! # This crate exists because an import list lied in the other direction
 //!
@@ -43,9 +46,18 @@
 //! observes cannot be covered by anything, so declaring it would add surface a
 //! byte comparison could not check.
 //!
-//! There is no `deny_unknown_fields` anywhere in this crate. The caller hands
+//! The assessments have no `deny_unknown_fields`. The caller hands
 //! the renderer whatever `build_case` emitted, which carries every field the
 //! evidence store wrote.
+
+mod ids;
+mod run;
+
+pub use ids::SymbolId;
+pub use run::{
+    EntriesDocument, IMAGE_CONFIG_KEY, ImageDigest, InvalidImageDigest, MAX_SURVIVOR_CHARS,
+    MAX_SURVIVORS_PER_ENTRY, MUTATION_SCORE_METRIC, Outcome, RunEntry, Survivor,
+};
 
 use serde::{Deserialize, Serialize};
 

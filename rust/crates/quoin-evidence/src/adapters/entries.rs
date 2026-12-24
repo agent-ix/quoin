@@ -10,20 +10,14 @@
 //! from being a gate.
 
 use ix_trace_rs::implements;
-use serde::Deserialize;
+use quoin_evidence_types::EntriesDocument;
 
 use super::AdapterResult;
 use crate::error::EvidenceError;
-use crate::types::RunEntry;
 
 /// The one message this adapter uses for a shape it cannot read, matching the
 /// retained TypeScript byte for byte.
 const SHAPE: &str = r#"expected JSON of the form {"entries": [{symbol, outcome, traceIds?}]}"#;
-
-#[derive(Deserialize)]
-struct Document {
-    entries: Option<Vec<RunEntry>>,
-}
 
 /// Parse the normalized `{"entries": [...]}` payload.
 ///
@@ -46,12 +40,9 @@ pub fn parse_entries(raw: &str) -> Result<AdapterResult, EvidenceError> {
     let value: serde_json::Value = serde_json::from_str(raw).map_err(|error| {
         EvidenceError::adapter("entries", format!("input is not JSON: {error}"))
     })?;
-    let document: Document =
+    let document: EntriesDocument =
         serde_json::from_value(value).map_err(|_| EvidenceError::adapter("entries", SHAPE))?;
-    let entries = document
-        .entries
-        .ok_or_else(|| EvidenceError::adapter("entries", SHAPE))?;
-    Ok(AdapterResult::from_entries(entries))
+    Ok(AdapterResult::from_entries(document.entries))
 }
 
 #[cfg(test)]

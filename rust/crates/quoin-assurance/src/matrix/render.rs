@@ -3,13 +3,19 @@
 
 //! Markdown rendering for the evidence-backed test matrix.
 
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use ix_trace_rs::implements;
 use quoin_finding_types::{UnbackedTest, UnevaluatedCheck};
 use quoin_quire_types::ImplementsRecord;
 
-use super::{EvidenceDetail, MatrixCriterion, MatrixOutput, MatrixRequirement, UNASSIGNED};
+use super::{
+    EvidenceDetail, ImageResult, MatrixCriterion, MatrixOutput, MatrixRequirement, UNASSIGNED,
+};
+
+/// The detail cell of a criterion with nothing to say.
+const NO_DETAIL: &str = "—";
 
 /// Render the matrix as markdown.
 ///
@@ -66,6 +72,7 @@ pub fn render_markdown(matrix: &MatrixOutput, unbacked: &[UnbackedTest]) -> Stri
                 String::new()
             };
             let detail = detail_text(&criterion.evidence_detail, &criterion.id, unbacked);
+            let detail = with_images(detail, &criterion.images);
             let analysis = criterion
                 .analysis_evidence
                 .as_ref()
@@ -284,7 +291,28 @@ fn detail_text(detail: &EvidenceDetail, criterion: &str, unbacked: &[UnbackedTes
     );
     parts.extend(notes);
     if parts.is_empty() {
-        "—".to_owned()
+        NO_DETAIL.to_owned()
+    } else {
+        parts.join("; ")
+    }
+}
+
+/// The detail followed by each image result of the criterion.
+#[implements("FR-300-AC-4")]
+fn with_images(detail: String, images: &BTreeSet<ImageResult>) -> String {
+    let named = images.iter().map(|result| {
+        format!(
+            "image {} {} ({}, {})",
+            result.image.as_str(),
+            result.outcome.as_str(),
+            result.suite,
+            result.timestamp
+        )
+    });
+    let had = (detail != NO_DETAIL).then_some(detail);
+    let parts: Vec<String> = had.into_iter().chain(named).collect();
+    if parts.is_empty() {
+        NO_DETAIL.to_owned()
     } else {
         parts.join("; ")
     }
