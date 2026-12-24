@@ -31,6 +31,8 @@ done
 
 The upstream files come from the same commands with `clang-N`, `llvm-profdata-N` and `llvm-cov-N`.
 
+`unused.json` and `used.json` are `unused.c` and `used.c`, each linked with `other.c`, all built with MC/DC.
+
 `check-measured.json`, `require-measured.json` and `assertand-measured.json` are `check.c`, `require.c` and
 `assertand.c` of the loop above built with MC/DC
 like `main2.c`. `src/sys/vendor.h` stands for a system header.

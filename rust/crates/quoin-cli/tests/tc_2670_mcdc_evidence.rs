@@ -836,3 +836,84 @@ fn tc_2670_a_compound_require_built_with_mcdc_is_recorded() {
     let output = tree.record(export, "2026-12-02T00:00:00Z");
     assert!(output.status.success(), "{output:?}");
 }
+
+const LIMIT_H: &str = include_str!("fixtures/mcdc/src/limit.h");
+const OTHER_C: &str = include_str!("fixtures/mcdc/src/other.c");
+
+fn program_with_header(main: (&str, &str), header: &str, export: &str) -> Tree {
+    let tree = Tree::new();
+    fs::remove_file(tree.repo.path().join("src/dose.c")).unwrap();
+    tree.write("src/limit.h", header);
+    tree.write("src/other.c", OTHER_C);
+    tree.write(main.0, main.1);
+    tree.record_tests(RUN_AT);
+    let output = tree.record(export, "2026-12-02T00:00:00Z");
+    assert!(output.status.success(), "{output:?}");
+    tree
+}
+
+#[trace("FR-298-AC-10")]
+#[test]
+fn tc_2670_a_function_that_was_never_run_is_not_covered() {
+    let main = ("src/unused.c", include_str!("fixtures/mcdc/src/unused.c"));
+    let export = include_str!("fixtures/mcdc/unused.json");
+    let tree = program_with_header(main, LIMIT_H, export);
+    let (status, report) = tree.report();
+    assert_eq!(status, Some(1), "{report}");
+    assert_eq!(statuses(&report), [("FR-001-AC-1", "missing-data")]);
+    assert_eq!(report["not_measured"][0]["path"], "src/limit.h", "{report}");
+
+    // Without a mark on it, it is listed and fails the report all the same.
+    let unmarked = LIMIT_H.replace("// implements: FR-001-AC-1", "// no mark");
+    let tree = program_with_header(main, &unmarked, export);
+    let (status, report) = tree.report();
+    assert_eq!(status, Some(1), "{report}");
+    assert_eq!(statuses(&report), [("FR-001-AC-1", "covered")]);
+    assert_eq!(report["not_measured"][0]["path"], "src/limit.h", "{report}");
+}
+
+#[trace("FR-298-AC-10")]
+#[test]
+fn tc_2670_a_header_function_that_one_file_runs_is_measured() {
+    let main = ("src/used.c", include_str!("fixtures/mcdc/src/used.c"));
+    let export = include_str!("fixtures/mcdc/used.json");
+    let tree = program_with_header(main, LIMIT_H, export);
+    let (status, report) = tree.report();
+    assert_eq!(status, Some(0), "{report}");
+    assert_eq!(statuses(&report), [("FR-001-AC-1", "covered")]);
+    assert_eq!(report["not_measured"], json!([]));
+}
+
+#[trace("FR-298-AC-11")]
+#[test]
+fn tc_2670_a_source_file_that_cannot_be_read_for_marks_fails_the_report() {
+    let main = ("src/used.c", include_str!("fixtures/mcdc/src/used.c"));
+    let export = include_str!("fixtures/mcdc/used.json");
+    let tree = program_with_header(main, LIMIT_H, export);
+    assert_eq!(tree.report().0, Some(0));
+    // A mark in a file with a Latin-1 byte, outside what the test run states.
+    let latin = b"// Dosis \xE9\n// implements: FR-001-AC-2\nint stop(void) { return 1; }\n";
+    fs::create_dir_all(tree.repo.path().join("tools")).unwrap();
+    fs::write(tree.repo.path().join("tools/stop.c"), latin).unwrap();
+    let (status, report) = tree.report();
+    assert_eq!(status, Some(1), "{report}");
+    assert_eq!(report["not_read"], json!(["tools/stop.c"]), "{report}");
+}
+
+#[trace("FR-298-AC-12")]
+#[test]
+fn tc_2670_gc_keeps_the_test_run_that_a_scan_names() {
+    let tree = Tree::with_run();
+    let output = tree.record(DOSE, "2026-12-02T00:00:00Z");
+    assert!(output.status.success(), "{output:?}");
+    tree.record_tests("2026-12-03T00:00:00Z");
+    let runs = || {
+        fs::read_dir(tree.repo.path().join("spec/evidence/runs/SUITE-1"))
+            .unwrap()
+            .count()
+    };
+    assert_eq!(runs(), 2);
+    let output = tree.quoin(&["evidence", "gc"]);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(runs(), 2, "{output:?}");
+}
