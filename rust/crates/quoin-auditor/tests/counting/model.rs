@@ -273,6 +273,15 @@ enum Place {
     Unclear,
 }
 
+/// What the results of one name say about their files.
+struct Said {
+    named: BTreeSet<String>,
+    /// The files of the results that state the criterion.
+    stating: BTreeSet<String>,
+    /// Whether a result states the criterion, with or without a file.
+    is_stated: bool,
+}
+
 /// What one run says about one bound test.
 #[derive(Default)]
 struct Results<'a> {
@@ -605,10 +614,9 @@ impl Model {
         criterion: &Criterion,
         test: &str,
         stored: &BTreeSet<String>,
-        named: &BTreeSet<String>,
-        stating: &BTreeSet<String>,
-        is_stated: bool,
+        said: &Said,
     ) -> (u8, BTreeSet<String>) {
+        let Said { named, stating, .. } = said;
         let holders = self.holders(test);
         let tagged = self.tagged_holders(criterion, test);
         let pick = |fits: &dyn Fn(&String) -> bool| -> BTreeSet<String> {
@@ -637,7 +645,7 @@ impl Model {
         if !third.is_empty() {
             return (3, third);
         }
-        if !stored.is_empty() || is_stated {
+        if !stored.is_empty() || said.is_stated {
             return (4, BTreeSet::new());
         }
         (5, named.clone())
@@ -675,11 +683,17 @@ impl Model {
                 })
                 .collect()
         };
-        let named = paths(None);
-        let stating = paths(Some(true));
-        let is_stated = entries.iter().any(|(_, _, states)| *states);
-        let (line, chosen) =
-            self.files_of_the_test(criterion, test, &stored, &named, &stating, is_stated);
+        let said = Said {
+            named: paths(None),
+            stating: paths(Some(true)),
+            is_stated: entries.iter().any(|(_, _, states)| *states),
+        };
+        let (line, chosen) = self.files_of_the_test(criterion, test, &stored, &said);
+        let Said {
+            named,
+            stating,
+            is_stated,
+        } = said;
         // "It is not the only one that fits": for line 2 also a stored file that no
         // result names and that holds the name.
         let is_other_stored = |path: &String| holders.contains(path) && !chosen.contains(path);
@@ -734,7 +748,8 @@ impl Model {
                             !self.may_hold(test, path) && holders.len() > 1;
                         let is_read = self.file(path).is_some_and(File::read);
                         (line != 1 && (fits_more || is_old_file_of_several))
-                            || (line == 3 && (!stored.is_empty() || is_read))
+                            || (line == 3
+                                && (!stored.is_empty() || (is_read && !holders.is_empty())))
                             || (stating.contains(path)
                                 && !holders.contains(path)
                                 && !stored.contains(path))

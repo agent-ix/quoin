@@ -194,7 +194,7 @@ pub(crate) fn namesakes() -> impl Strategy<Value = Vec<Step>> {
         ])
     });
     let entry = (
-        prop_oneof![1 => Just(None), 3 => select(vec![Some(A), Some(B)])],
+        prop_oneof![Just(None), select(vec![Some(A), Some(B)])],
         prop_oneof![3 => Just(&[][..]), 1 => Just(&[C1][..])],
         select(vec![
             Outcome::Pass,

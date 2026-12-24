@@ -245,7 +245,7 @@ fn any_history_of_two_tests_of_one_name_gives_the_answer_of_the_model() {
         ("histories to the end", 3),
         ("verdict Healthy", 2),
         ("verdict Vacuous", 5),
-        ("verdict NotEvaluated", 10),
+        ("verdict NotEvaluated", 60),
         ("verdict Stale(FailedRun)", 5),
     ];
     assert_reached(&tally, &wanted);

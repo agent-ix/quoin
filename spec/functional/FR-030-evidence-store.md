@@ -617,8 +617,9 @@ criterion and one of these holds:
 - its file comes from line 2, 3 or 5 and is not the only one that fits, or it can be
   the old file of more than one test. For line 2 every stored file that still holds a
   test of the name fits, because the bound test can be the one in each of them;
-- its file comes from line 3, and the store holds files for the test or the file is one
-  of the repository that was read;
+- its file comes from line 3, and the store holds files for the test, or the file is one
+  of the repository that was read while another file holds the name. A name that no file
+  holds, such as a generated one, stays with the file that its result names;
 - its file is one of the test only because another result with this path states the
   criterion: the source holds no test of the name there, and the store does not have the
   file for the test;
