@@ -589,10 +589,12 @@ fn load_strict(
 }
 
 fn exact<'a>(
-    sets: impl Iterator<Item = &'a quire_rs::ClauseSet> + Clone,
+    sets: impl Iterator<Item = &'a quire_rs::ClauseSet>,
     wanted: &ClauseSetRef,
 ) -> Result<&'a quire_rs::ClauseSet> {
-    sets.clone()
+    let sets: Vec<&quire_rs::ClauseSet> = sets.collect();
+    sets.iter()
+        .copied()
         .find(|set| {
             set.authority == wanted.authority.as_str()
                 && set.id == wanted.id.as_str()
@@ -600,6 +602,7 @@ fn exact<'a>(
         })
         .ok_or_else(|| {
             let available: Vec<String> = sets
+                .iter()
                 .map(|set| format!("{}/{}/{}", set.authority, set.id, set.version))
                 .collect();
             Error::ClauseSetNotLoaded {
