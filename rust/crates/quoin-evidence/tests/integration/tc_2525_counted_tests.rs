@@ -839,6 +839,34 @@ fn the_stored_origin_of_a_namesake_in_another_file_does_not_apply() {
     }
 }
 
+/// A result of the recorded name that belongs to no bound test, and names no file,
+/// does not hide which file the test being recorded is in.
+#[trace("FR-030-AC-47")]
+#[test]
+fn a_namesake_result_without_a_path_leaves_the_recorded_file_known() {
+    const THERE: &str = "tests/b.rs";
+    let mut state = SourceState::default();
+    state.add_test(HERE, "works");
+    state.add_carrier(ID, THERE, "works");
+    state.set_scanned(&[]);
+    let mut store = MemoryEvidence::new();
+    assert_eq!(
+        record_in(&mut store, (SUITE, 1), None, &state),
+        Some(SymbolOrigin::Tagged)
+    );
+
+    let mut second = request(2, &[("works", Outcome::Pass), ("works", Outcome::Pass)]);
+    second.suite = SuiteId::new("SUITE-2");
+    second.entries[0].path = Some(HERE.to_owned());
+    second.entries[1].trace_ids = vec!["TC-001".to_owned()];
+    record_run_with_coverage_matrix(&mut store, &second, &[obligation()], &[], &state)
+        .expect("the run is recorded");
+    let bindings = read_bindings(&store).expect("the store reads").bindings;
+    let own = bindings.iter().find(|it| it.suite.as_str() == "SUITE-2");
+    let origin = own.and_then(|it| it.origins.get(&SymbolId::new("works")).copied());
+    assert_eq!(origin, Some(SymbolOrigin::Untagged));
+}
+
 /// An unread file matters for the criteria whose id it holds, or for all when its
 /// bytes say nothing. The listed test names at most ten files, and the number left.
 #[trace("FR-030-AC-46", "FR-030-AC-49", "FR-032-AC-32")]

@@ -382,16 +382,19 @@ impl SourceState {
         };
         let mut held = files(&self.tests);
         held.extend(self.unread.iter().cloned());
-        let here = self.paths_in(&run.entries, test).unwrap_or_default();
+        let named = |run: &RunRecord, stored: &BTreeSet<String>, origin| {
+            let results = run.entries.iter().filter(|it| it.symbol == *test);
+            let results: Vec<_> = results.collect();
+            let own = self.own(criterion, test.as_str(), &results, stored, origin);
+            own.named_files().cloned()
+        };
+        let here = named(run, &BTreeSet::new(), None).unwrap_or_default();
         let is_another_test = |binding: &Binding| {
             let other = newest.iter().find(|run| run.suite == binding.suite);
             let there = other.and_then(|run| {
-                let results = run.entries.iter().filter(|it| it.symbol == *test);
-                let results: Vec<_> = results.collect();
                 let files = binding.files.get(test).cloned().unwrap_or_default();
                 let origin = binding.origins.get(test).copied();
-                let own = self.own(criterion, test.as_str(), &results, &files, origin);
-                own.named_files().cloned()
+                named(run, &files, origin)
             });
             let carriers = self.carriers.get(criterion);
             let there = there.or_else(|| carriers.map(files)).unwrap_or_default();
@@ -410,17 +413,6 @@ impl SourceState {
             }
         }
         before
-    }
-
-    /// The files that `entries` name for `test`, or `None` when one names none.
-    fn paths_in(&self, entries: &[RunEntry], test: &SymbolId) -> Option<BTreeSet<String>> {
-        let results = entries.iter().filter(|entry| entry.symbol == *test);
-        let paths = results.map(|entry| {
-            let path = entry.path.as_deref()?;
-            Some(self.file_of(test.as_str(), path).into_owned())
-        });
-        let paths: BTreeSet<String> = paths.collect::<Option<_>>()?;
-        (!paths.is_empty()).then_some(paths)
     }
 
     /// Why a test does not count, or `None` when it does.
