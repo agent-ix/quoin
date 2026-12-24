@@ -8,7 +8,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
-description = "Producer-reliance and independence assessments, as the assurance renderer observes them."
+description = "Quoin's shared evidence types: the run entry a producer writes, and the assessments the assurance renderer reads."
 publish.workspace = true
 
 [lib]
@@ -19,7 +19,12 @@ path = "src/lib.rs"
 workspace = true
 
 [dependencies]
+ix-trace-rs = { workspace = true }
 serde = { workspace = true }
+schemars = { workspace = true, optional = true }
+
+[features]
+schema = ["dep:schemars"]
 
 [dev-dependencies]
 serde_json = { workspace = true }

@@ -41,7 +41,7 @@ quoin-jsonschema = { workspace = true }
 quoin-yaml = { workspace = true }
 rayon = { workspace = true }
 # Same commit as `quire-fixtures` in the workspace manifest, which says why.
-quire-rs = { version = "=0.73.1", git = "https://github.com/agent-ix/quire-rs", rev = "419fa77b0604783f1b11ff2ba711503eac7dd615", features = [
+quire-rs = { version = "=0.73.1", git = "https://github.com/agent-ix/quire-rs", rev = "805113305a297ad03c38a191931555f7941f73cb", features = [
     "c-symbols",
     "cpp-symbols",
 ] }

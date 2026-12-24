@@ -38,8 +38,10 @@ because a later run is clean.
   those references from output text or filenames.
 - `quoin evidence record --adapter pen-test --results <file>` SHALL accept only
   the `pen-test-evidence-v1` JSON object shown below. The `schemaVersion`,
-  `scope`, `tester`, `independent`, `startedAt`, `endedAt`, and non-empty
-  `findings` fields are required. Each finding requires `findingId`,
+  `scope`, `tester`, `independent`, `startedAt`, `endedAt`, and `findings`
+  fields are required. `scope` is not empty and `tester` is not blank. An empty
+  `findings` list states a test that found nothing: Quoin SHALL accept it and
+  store the scan without a finding. Each finding requires `findingId`,
   `vulnerabilityRef`, and `retest`; `severity` and `message` are optional.
 - `quoin evidence record` SHALL accept the `fuzzing-evidence-v1` JSON object
   shown below as `--results` for the `cargo-fuzz`, `libfuzzer`, and `afl++`
@@ -113,7 +115,7 @@ because a later run is clean.
 | FR-278-AC-2 | `cargo-fuzz` and `libFuzzer` native log samples preserve campaign target, harness, duration, corpus identifier, coverage and reported corpus count/size, and map each crash artifact to its explicitly supplied anomaly reference; native status and both complete crash-announcement forms are accepted, slow-unit announcements remain non-crashes, and malformed forms are refused. | Test |
 | FR-278-AC-3 | An AFL++ `fuzzer_stats` sample preserves its reported execution and coverage metrics and maps each reported unique crash to exactly one explicitly supplied anomaly reference; mismatched crash counts are refused. | Test |
 | FR-278-AC-4 | The stored scan and `evidence record` response expose typed security-test metadata and links; the JSON verification report exposes them under `securityTests`, and the human report displays each test and its linked records. | Integration |
-| FR-278-AC-5 | Unknown fields, malformed output, absent campaign metadata, invalid references, undeclared tool names or extra identity words, and empty or unsupported reports are refused before a scan or binding is written. | Test |
+| FR-278-AC-5 | Unknown fields, malformed output, absent campaign metadata, invalid references, undeclared tool names or extra identity words, and a report file with no content or in an unsupported form, are refused before a scan or binding is written. An empty `findings` list in a complete penetration-test envelope is not such a report (FR-278-AC-13). | Test |
 | FR-278-AC-6 | Each adapter accepts text and returns parsed records without invoking an operating-system process or accessing files or networks. | Inspection |
 | FR-278-AC-7 | `quoin evidence record --help` states the versioned envelope names and required fields; this requirement provides complete example envelopes for both input types. | Test |
 | FR-278-AC-8 | Real libFuzzer logs of a crash, a timeout, an out-of-memory error and a leak are refused without the matching anomaly reference and stored as a finding with it. Each of these logs without its `Test unit written` line, a crash outside a fuzz unit, a leak at exit, and a sanitizer error before a regular end are refused with the error line, and nothing is written. | Test |
@@ -121,6 +123,7 @@ because a later run is clean.
 | FR-278-AC-10 | An AFL++ report with `saved_hangs` above zero is stored with a finding `afl-hangs` and the metric; one without `saved_hangs` names that in `unrepresented`; a line without `:` and an `execs_done` of zero are refused. | Test |
 | FR-278-AC-11 | A libFuzzer log with an end whose rows and `Done` line all state 0 executions is refused, also as one of two runs; the same log with 1 execution is stored. | Test |
 | FR-278-AC-12 | A libFuzzer log with the line `WARNING: no interesting inputs were found so far` is stored with a note of the record that quotes the line and its run. A log without the line has no such note. | Test |
+| FR-278-AC-13 | A penetration-test envelope with a scope, a tester and an empty `findings` list is stored as a finding-shaped record with no finding, binds the criteria it discharges, and is reported by the audit as a scan with no open finding; with an empty scope or a blank tester it is refused without a write. | Test |
 
 ## Input examples
 

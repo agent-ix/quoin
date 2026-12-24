@@ -33,6 +33,17 @@ version = "0.4.0"
 source = "git+https://github.com/agent-ix/spec-objects-security?rev=9356f617c1c26891960ef0762d6dbcedb38b1c88#9356f617c1c26891960ef0762d6dbcedb38b1c88"
 
 [[package]]
+name = "agent-ix-role-independence"
+version = "0.1.0"
+source = "git+https://github.com/agent-ix/spec-objects-safety?rev=a8fec5e4042562cdb5ce65704e2a55ca2bb8ef76#a8fec5e4042562cdb5ce65704e2a55ca2bb8ef76"
+dependencies = [
+ "ix-trace-rs",
+ "serde",
+ "thiserror 2.0.20",
+ "unicode-normalization",
+]
+
+[[package]]
 name = "agent-ix-semantic-schema"
 version = "0.3.0"
 source = "git+https://github.com/agent-ix/filament-core-data?rev=ebd2d68a0d7016080be615cf3cfaf8d73feefe71#ebd2d68a0d7016080be615cf3cfaf8d73feefe71"
@@ -40,12 +51,12 @@ source = "git+https://github.com/agent-ix/filament-core-data?rev=ebd2d68a0d70160
 [[package]]
 name = "agent-ix-semantic-schema"
 version = "0.3.1"
-source = "git+https://github.com/agent-ix/filament-core-data?rev=81fedf14861388990cfd06c917c6d026ffb42a26#81fedf14861388990cfd06c917c6d026ffb42a26"
+source = "git+https://github.com/agent-ix/filament-core-data?rev=0c557b802b2eac3448c275d1c6f6fd903f6da75f#0c557b802b2eac3448c275d1c6f6fd903f6da75f"
 
 [[package]]
 name = "agent-ix-semantic-schema"
 version = "0.3.1"
-source = "git+https://github.com/agent-ix/filament-core-data?rev=fb2f6ccdd8a24ad50821ddf60db39d04d31d18af#fb2f6ccdd8a24ad50821ddf60db39d04d31d18af"
+source = "git+https://github.com/agent-ix/filament-core-data?rev=81fedf14861388990cfd06c917c6d026ffb42a26#81fedf14861388990cfd06c917c6d026ffb42a26"
 
 [[package]]
 name = "ahash"
@@ -411,7 +422,7 @@ dependencies = [
 [[package]]
 name = "build-npm-fetch"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/quire-rs?rev=419fa77b0604783f1b11ff2ba711503eac7dd615#419fa77b0604783f1b11ff2ba711503eac7dd615"
+source = "git+https://github.com/agent-ix/quire-rs?rev=805113305a297ad03c38a191931555f7941f73cb#805113305a297ad03c38a191931555f7941f73cb"
 
 [[package]]
 name = "bumpalo"
@@ -3735,7 +3746,7 @@ dependencies = [
 [[package]]
 name = "quire-code-extraction"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/quire-rs?rev=419fa77b0604783f1b11ff2ba711503eac7dd615#419fa77b0604783f1b11ff2ba711503eac7dd615"
+source = "git+https://github.com/agent-ix/quire-rs?rev=805113305a297ad03c38a191931555f7941f73cb#805113305a297ad03c38a191931555f7941f73cb"
 dependencies = [
  "quire-code-parse",
 ]
@@ -3743,7 +3754,7 @@ dependencies = [
 [[package]]
 name = "quire-code-parse"
 version = "0.4.0"
-source = "git+https://github.com/agent-ix/quire-code-rs?rev=3bbfe8723ab6b4b78eecb6f247733c2fb6ae010c#3bbfe8723ab6b4b78eecb6f247733c2fb6ae010c"
+source = "git+https://github.com/agent-ix/quire-code-rs?rev=eca56515b4854085743af22dfb4985b9d8228c5e#eca56515b4854085743af22dfb4985b9d8228c5e"
 dependencies = [
  "ix-trace-rs",
  "thiserror 2.0.20",
@@ -3759,7 +3770,7 @@ dependencies = [
 [[package]]
 name = "quire-fixtures"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/quire-rs?rev=419fa77b0604783f1b11ff2ba711503eac7dd615#419fa77b0604783f1b11ff2ba711503eac7dd615"
+source = "git+https://github.com/agent-ix/quire-rs?rev=805113305a297ad03c38a191931555f7941f73cb#805113305a297ad03c38a191931555f7941f73cb"
 dependencies = [
  "serde_json",
  "spec-objects-safety-fixture",
@@ -3768,9 +3779,9 @@ dependencies = [
 [[package]]
 name = "quire-rs"
 version = "0.73.1"
-source = "git+https://github.com/agent-ix/quire-rs?rev=419fa77b0604783f1b11ff2ba711503eac7dd615#419fa77b0604783f1b11ff2ba711503eac7dd615"
+source = "git+https://github.com/agent-ix/quire-rs?rev=805113305a297ad03c38a191931555f7941f73cb#805113305a297ad03c38a191931555f7941f73cb"
 dependencies = [
- "agent-ix-semantic-schema 0.3.1 (git+https://github.com/agent-ix/filament-core-data?rev=fb2f6ccdd8a24ad50821ddf60db39d04d31d18af)",
+ "agent-ix-semantic-schema 0.3.1 (git+https://github.com/agent-ix/filament-core-data?rev=0c557b802b2eac3448c275d1c6f6fd903f6da75f)",
  "globset",
  "ignore",
  "indexmap",
@@ -3860,6 +3871,7 @@ version = "0.54.0"
 dependencies = [
  "agent-ix-flow-monitor",
  "agent-ix-monitoring-contracts",
+ "agent-ix-role-independence",
  "base64 0.22.1",
  "clap",
  "engineering-assurance",
@@ -3884,6 +3896,7 @@ dependencies = [
  "quoin-core",
  "quoin-delivery",
  "quoin-evidence",
+ "quoin-evidence-types",
  "quoin-graph-analysis",
  "quoin-jsonschema",
  "quoin-measurement",
@@ -4039,6 +4052,7 @@ dependencies = [
  "filament-analyze",
  "ix-trace-rs",
  "quick-xml",
+ "quoin-evidence-types",
  "quoin-finding-types",
  "quoin-jsonschema",
  "quoin-quire-types",
@@ -4061,6 +4075,8 @@ dependencies = [
 name = "quoin-evidence-types"
 version = "0.54.0"
 dependencies = [
+ "ix-trace-rs",
+ "schemars 1.2.2",
  "serde",
  "serde_json",
 ]
@@ -5227,7 +5243,7 @@ dependencies = [
 [[package]]
 name = "spec-objects-safety-fixture"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/quire-rs?rev=419fa77b0604783f1b11ff2ba711503eac7dd615#419fa77b0604783f1b11ff2ba711503eac7dd615"
+source = "git+https://github.com/agent-ix/quire-rs?rev=805113305a297ad03c38a191931555f7941f73cb#805113305a297ad03c38a191931555f7941f73cb"
 dependencies = [
  "build-npm-fetch",
 ]

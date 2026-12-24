@@ -215,6 +215,7 @@ index; the files are authoritative.
 - [FR-210](./functional/FR-210-retained-proof-integrity-statement.md) — retain signed proof integrity statements in independent storage.
 - [FR-212](./functional/FR-212-module-lag-warning.md) — warn when an installed default module is not at the CLI pin, and fail when one is missing.
 - [FR-283](./functional/FR-283-refuse-a-strict-audit-that-cannot-see-the-requirements.md) — refuse a strict audit that cannot see the requirements.
+- [FR-299](./functional/FR-299-role-independence-report-command.md) — report the role independence of a release from a project's records.
 - [FR-221](./functional/FR-221-quoin-vulnerability-reporting-policy.md) — document the private vulnerability reporting route for quoin.
 
 **Authorization policy analysis**
@@ -222,6 +223,7 @@ index; the files are authoritative.
 - [FR-275](./functional/FR-275-generate-never-permits-questions-from-authored-policy-mappings.md) — generate stable never-permits questions from authored mappings.
 - [FR-276](./functional/FR-276-record-policy-analysis-results-as-evidence.md) — adapt analyzer question results into Quoin evidence.
 - [FR-279](./functional/FR-279-policy-questions-beside-configured-access.md) — report policy questions beside configured access.
+- [FR-300](./functional/FR-300-record-results-of-a-built-image.md) — record results of a built image and show the image in the matrix.
 - [FR-293](./functional/FR-293-compare-reported-actions-with-approved-access.md) — compare reported actions with approved access.
 **Tool verification evidence**
 

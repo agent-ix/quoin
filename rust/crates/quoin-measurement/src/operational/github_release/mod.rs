@@ -197,7 +197,10 @@ fn read_workflow(
     definition: &GitHubReleaseProducerDefinition,
 ) -> Result<Value, GitHubReleaseError> {
     let text = retained_text(source, &definition.workflow_evidence_path)?;
-    quoin_yaml::from_str(&text).map_err(|error| GitHubReleaseError::Input(error.to_string()))
+    quoin_yaml::from_str(&text).map_err(|error| {
+        let path = definition.workflow_evidence_path.as_str();
+        GitHubReleaseError::Input(format!("{path}: {error}"))
+    })
 }
 
 /// One retained JSON export, accounted for and then read.

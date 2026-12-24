@@ -9,8 +9,8 @@ use std::path::Path;
 use ix_trace_rs::implements;
 use quoin_quire::contract_impact::{
     FileChange, ImpactFinding, ImpactInput, ImpactReport, LineRange, QuireSection, RevisionSide,
-    SourceLanguage, SourceSnapshot, TraceMarkerForm, TraceMarkerSyntax, TraceTagGrammar,
-    TraceabilityModel, analyze, parse_document, parse_tables,
+    SourceLanguage, SourceSnapshot, TagRelation, TraceMarkerForm, TraceMarkerSyntax,
+    TraceTagGrammar, TraceabilityModel, analyze, parse_document, parse_tables,
 };
 use serde::Serialize;
 use serde_json::Value;
@@ -576,6 +576,9 @@ fn traced_code<'a>(
 #[implements("FR-272-AC-4")]
 fn collect_trace_gaps(seeds: &mut Seeds, report: &ImpactReport, changes: &[FileChange]) {
     for finding in &report.findings {
+        if concerns_test_selection(finding) {
+            continue;
+        }
         let detail = quoin_core::protocol::canonical_json(finding)
             .unwrap_or_else(|_| format!("{finding:?}"));
         let locations = finding_locations(finding, report, changes);
@@ -611,6 +614,24 @@ fn collect_trace_gaps(seeds: &mut Seeds, report: &ImpactReport, changes: &[FileC
     }
 }
 
+/// Whether the finding qualifies Quire's choice of tests to run, which this
+/// report does not state.
+fn concerns_test_selection(finding: &ImpactFinding) -> bool {
+    matches!(
+        finding,
+        ImpactFinding::SharedTestCodeChanged { .. }
+            | ImpactFinding::UnreadTestTag { .. }
+            | ImpactFinding::UnreadTags {
+                relation: TagRelation::Verifies,
+                ..
+            }
+            | ImpactFinding::UnreadLanguageTags {
+                relation: TagRelation::Verifies,
+                ..
+            }
+    )
+}
+
 fn trace_gap(
     report: &ImpactReport,
     side: RevisionSide,
@@ -637,11 +658,15 @@ fn finding_locations<'a>(
         ImpactFinding::ExtractionUnavailable { path, side, .. }
         | ImpactFinding::UnresolvedId { path, side, .. }
         | ImpactFinding::UnavailableSpecification { path, side, .. }
-        | ImpactFinding::NonBindingMarker { path, side, .. } => {
+        | ImpactFinding::NonBindingMarker { path, side, .. }
+        | ImpactFinding::UnreadTags { path, side, .. }
+        | ImpactFinding::SharedTestCodeChanged { path, side, .. } => {
             BTreeSet::from([(*side, path.as_str())])
         }
         ImpactFinding::LanguagesUnavailable { side, .. } => BTreeSet::from([(*side, "")]),
-        ImpactFinding::CallerSearchIncomplete { path, .. } => {
+        ImpactFinding::UnreadLanguageTags { .. } => BTreeSet::from([(RevisionSide::Head, "")]),
+        ImpactFinding::CallerSearchIncomplete { path, .. }
+        | ImpactFinding::UnreadTestTag { path, .. } => {
             BTreeSet::from([(RevisionSide::Head, path.as_str())])
         }
         ImpactFinding::UnlinkedSymbol {

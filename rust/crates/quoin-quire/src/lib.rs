@@ -67,6 +67,7 @@ pub mod payload;
 pub mod properties;
 mod recognition;
 pub mod records;
+pub mod role_records;
 pub mod schema;
 pub mod systems;
 pub mod validate;
@@ -134,7 +135,7 @@ pub mod model {
 pub mod contract_impact {
     pub use quire_rs::impact::{
         FileChange, ImpactFinding, ImpactInput, ImpactReport, LineRange, RevisionSide,
-        SourceSnapshot, analyze,
+        SourceSnapshot, TagRelation, analyze,
     };
     pub use quire_rs::traceability::{
         SourceLanguage, TraceMarkerForm, TraceMarkerSyntax, TraceTagGrammar, TraceabilityModel,

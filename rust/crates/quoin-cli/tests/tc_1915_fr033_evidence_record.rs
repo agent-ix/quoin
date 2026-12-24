@@ -11,6 +11,8 @@
 )]
 
 mod installed_binary;
+#[cfg(unix)]
+mod seeded_fault;
 
 use ix_trace_rs::trace;
 use serde_json::Value;
@@ -115,7 +117,7 @@ fn tc_1915_junit_record_keeps_the_extracted_symbol_and_trace_id() {
     let output = fixture.record(
         Some("junit"),
         "junit 1.0.0",
-        r#"<testsuite><testcase classname="tests.adapter" name="test_acceptance"><properties><property name="trace" value="FR-001-AC-1"/></properties></testcase></testsuite>"#,
+        r#"<testsuite><testcase classname="tests.adapter" name="test_acceptance"><properties><property name="trace" value="FR-001-AC-1"/></properties></testcase><testcase classname="tests.adapter" name="test_rejection"><properties><property name="trace" value="FR-001-AC-1"/></properties><failure/></testcase></testsuite>"#,
         "SUITE-JUNIT",
     );
     assert!(
@@ -132,6 +134,15 @@ fn tc_1915_junit_record_keeps_the_extracted_symbol_and_trace_id() {
     assert_eq!(
         run["entries"][0]["traceIds"],
         serde_json::json!(["FR-001-AC-1"])
+    );
+    assert_eq!(run["entries"][0]["outcome"], "pass");
+    assert_eq!(
+        run["entries"][1]["symbol"],
+        "tests::adapter::test_rejection"
+    );
+    assert_eq!(
+        run["entries"][1]["outcome"], "fail",
+        "the stored outcome of the failed case"
     );
 }
 
@@ -179,8 +190,21 @@ fn tc_1915_tool_name_selects_the_run_adapter_when_adapter_flag_is_absent() {
 #[test]
 fn tc_1915_malformed_conformance_row_after_valid_row_writes_no_run_or_binding() {
     let fixture = Fixture::new();
-    let valid = r#"{"protocol":"filament.contract.conformance-jsonl/v1","corpus_id":"c","operation":"o","fixture_id":"good","status":"match"}"#;
+    let valid = r#"{"protocol":"filament.contract.conformance-jsonl/v1","corpus_id":"c","operation":"o","fixture_id":"good","status":"match","trace_ids":["FR-001-AC-1"]}"#;
     let malformed = r#"{"protocol":"filament.contract.conformance-jsonl/v1","corpus_id":"c","operation":"o","fixture_id":"bad","status":"match","trace_ids":[]}"#;
+    // The control: the valid row alone is recorded, so the refusal below is of
+    // the malformed row and not of every recording.
+    let control = Fixture::new().record(
+        Some("contract-conformance"),
+        "filament-contract-conformance 0.1.0",
+        valid,
+        "SUITE-CONFORMANCE",
+    );
+    assert!(
+        control.status.success(),
+        "the valid row alone must be recorded: {}",
+        String::from_utf8_lossy(&control.stderr)
+    );
     let output = fixture.record(
         Some("contract-conformance"),
         "filament-contract-conformance 0.1.0",
@@ -440,4 +464,23 @@ fn tc_1915_a_junit_failure_that_no_entry_could_carry_stores_nothing() {
         assert!(stderr.contains("nothing was recorded"), "{stderr}");
         assert!(!fixture.repo.path().join("spec/evidence").exists());
     }
+}
+
+/// Evidence store: a tool that keeps a failed result as passing.
+#[cfg(unix)]
+#[trace("FR-297-AC-5")]
+#[test]
+fn a_tool_that_stores_a_failed_case_as_passed_fails_the_junit_check() {
+    seeded_fault::require_failure(
+        "tc_1915_junit_record_keeps_the_extracted_symbol_and_trace_id",
+        "the stored outcome of the failed case",
+        r#"previous=
+for argument in "$@"; do
+  if [ "$previous" = --results ]; then
+    sed 's|<failure/>||g' "$argument" > "$argument.kept" && mv "$argument.kept" "$argument"
+  fi
+  previous=$argument
+done
+exec "$REAL" "$@""#,
+    );
 }

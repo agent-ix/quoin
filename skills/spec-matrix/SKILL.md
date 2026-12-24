@@ -116,8 +116,6 @@ void Pump::start() { … }
   mentions the id does not count.
 - After marking, run `quoin matrix --repo .` and check that the file is listed. A comment that is
   not in this form gives no warning.
-- A definition without a name, such as `typedef struct { int on; } pump_t;`, cannot be marked.
-  Give the struct, union or enum a name: `typedef struct pump { int on; } pump_t;`.
 - A `//` line that holds a mark and nothing else counts even between `//` lines of prose, so do
   not start a line of prose with `implements:`.
 
