@@ -33,7 +33,8 @@ answer the question the static matrix cannot: was a criterion discharged by a
 **passing run**, or only tagged?
 
 `coverage_matrix` already computes, per criterion, one of `tagged` /
-`untagged` / `tagged-by-ignored-test` / `method-without-symbol` — whether a
+`untagged` / `tagged-by-ignored-test` / `method-without-symbol` /
+`inspection-record` — whether a
 test *exists* for the obligation. It is silent on whether that test *ran and
 passed*, whether the passing run is *current*, or whether the binding backing
 it is *suspect*. Those three questions are exactly what
@@ -403,6 +404,7 @@ does not change quire-rs FR-078 or its `CoverageReport` schema.
 | FR-115-AC-37 | Over a module that declares C and C++ `implements` comment forms, `quoin matrix` names, as text and as JSON, the file of a marked C function, of a C++ method marked in its class body and of one marked outside it as the code of the requirement. A file that names the same id only in an ordinary comment is not named, and no criterion counts as tagged. | Test |
 | FR-115-AC-38 | Over the same module, `quoin matrix --json` names the file and the typedef name of a marked unnamed `typedef struct`, `union` and `enum`, in a C file and in a C++ file. | Test |
 | FR-115-AC-39 | On the default modules, `quoin matrix` names a C function and a C++ method marked `IX_IMPLEMENTS("<id>");` as the code of the criterion, and a C test and a C++ test marked `IX_TRACE("<id>", ...);` as its tests. A comment that names a criterion id, also in the form `// trace:` or `// implements:`, names no code and tags no test. | Test |
+| FR-115-AC-40 | On the default modules, `quoin matrix` names a C# type and method marked `[Implements("<id>")]` as the code of the criterion, and a C# test method marked `[Trace("<id>")]` as its test. The same id in a comment counts as neither. | Test |
 
 ## Dependencies
 
@@ -429,6 +431,9 @@ does not change quire-rs FR-078 or its `CoverageReport` schema.
 >
 > **CR note (PLAT-2832, 2026-12-23):** FR-115-AC-38 is new. The engine names an unnamed
 > `typedef` struct, union or enum after its typedef; before, a mark above one named no code.
+
+> **CR note (PLAT-2996, 2026-12-24):** FR-115-AC-40 is new: Quoin reads C#, and the default
+> `spec-artifacts-process` declares its two attribute marks.
 
 > **CR note (PLAT-2994, 2026-12-23):** FR-115-AC-39 is new. The C and C++ forms of the default
 > `spec-artifacts-process` are macro marks in code; its comment forms are removed.
