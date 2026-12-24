@@ -133,7 +133,7 @@ void stops() { }
 ```
 
 The library has an annotation processor that fails the build on a mark with no id or a malformed
-id. The library is not published and its source is private. A project can define the two
+id. The library is not published. A project can define the two
 annotations itself, each in its own file of its own package, without that build check:
 
 ```java

@@ -40,7 +40,7 @@ For GitHub Copilot, install `quoin@quoin` with `copilot plugin install`.
    In Java the tags are the annotations `Trace` and `Implements`. The
    `io.github.agentix.trace` library defines them, with an annotation processor
    that fails the build on a mark with no id or a malformed id. That library is
-   not published and its source is private. A project can define the two
+   not published. A project can define the two
    annotations itself, each in its own file of its own package, without that
    build check:
 
