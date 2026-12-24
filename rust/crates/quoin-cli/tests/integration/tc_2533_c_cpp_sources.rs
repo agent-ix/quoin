@@ -856,3 +856,56 @@ fn stdout_of(output: &Output, tree: &Tree) -> String {
         )
         .replace(&root.display().to_string(), "<repo>")
 }
+
+/// Two headers that name a criterion, each with a macro name that the class
+/// reader has to pass over.
+const MACRO_HEADERS: [&str; 2] = [
+    "// Lamp, see FR-001-AC-3.
+class LAMP_API Lamp {
+ public:
+  void on();
+};
+",
+    "// Panel, see FR-001-AC-3.
+class Panel : public QObject {
+  Q_OBJECT
+ public:
+  void stop();
+};
+",
+];
+
+/// The matrix detail of FR-001-AC-3, what stderr names as unread and the tests
+/// that the audit does not count, with `header` at `path` and a recorded test of
+/// the criterion that no source names.
+fn recorded_beside(path: &str, header: &str) -> (String, Vec<(String, Value)>, Vec<String>) {
+    let tree = Tree::new(&with_forms(), C_TEST, CPP_TEST);
+    tree.write(path, header);
+    tree.record_results(
+        1,
+        &json!([{ "symbol": "bench_turns_on", "outcome": "pass", "traceIds": ["FR-001-AC-3"] }]),
+    );
+    let unread = diagnostics(
+        &tree.quoin(&["matrix", "--module", "."]),
+        "source-unreadable",
+    );
+    let (details, unbacked) = tree.evidence();
+    (details[2].clone(), unread, unbacked)
+}
+
+#[trace("FR-029-AC-32")]
+#[test]
+fn a_cpp_header_behind_a_macro_name_leaves_its_criterion_evaluated() {
+    for header in MACRO_HEADERS {
+        let (detail, unread, unbacked) = recorded_beside("src/lamp.hpp", header);
+        assert!(detail.starts_with("bound by SUITE-1"), "{header}{detail}");
+        assert_eq!(unread, [], "{header}");
+        assert_eq!(unbacked, [""; 0], "{header}");
+    }
+    // The same record beside a file that cannot be read, which names the criterion.
+    let split = format!("// FR-001-AC-3\n{}", UNREAD.1);
+    let (detail, unread, unbacked) = recorded_beside(UNREAD.0, &split);
+    assert!(detail.contains("not evaluated"), "{detail}");
+    assert_eq!(unread.len(), 1, "{unread:?}");
+    assert_eq!(unbacked, ["bench_turns_on: source-unreadable"]);
+}

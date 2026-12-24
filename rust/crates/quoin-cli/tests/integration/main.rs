@@ -58,6 +58,7 @@ mod tc_2544_same_name;
 mod tc_2565_missing_module;
 mod tc_2568_older_writer;
 mod tc_2599_scan_only;
+mod tc_2672_ada_sources;
 mod tc_2920_run_source;
 mod tc_2921_module_references;
 mod tc_3002_image_results;
