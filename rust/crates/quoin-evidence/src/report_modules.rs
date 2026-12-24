@@ -13,6 +13,7 @@ use std::path::Path;
 use ix_trace_rs::implements;
 
 use crate::adapters::ReportModule;
+use crate::ids::SymbolId;
 use crate::origin::SourceState;
 use crate::results::{ANY_FOLDER, ends_with_path};
 use crate::source::{is_absolute, normal};
@@ -73,7 +74,7 @@ impl SourceState {
             if !self.tests.contains_key(entry.symbol.as_str())
                 && files.is_some_and(|files| files.keys().any(is_dotted_source))
             {
-                entry.symbol = name.as_str().into();
+                entry.symbol = SymbolId::new(name.as_str());
             }
         }
         entries
