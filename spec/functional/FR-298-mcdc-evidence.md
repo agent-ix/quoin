@@ -17,7 +17,8 @@ built with `clang -fcoverage-mcdc`, store it as a finding-shaped scan (FR-034) t
 source it belongs to, and report for each decision which conditions are covered and which are missing. Quoin
 measures nothing and builds no coverage tool: it transcribes what llvm-cov says.
 
-Coverage of a decision that Quoin cannot state is shown as missing data. It is never shown as covered.
+Coverage of a decision that Quoin cannot state is shown as missing data. It is never shown as covered, except
+where Limits state what llvm-cov itself does not show.
 
 A **decision** is a boolean expression that holds `&&` or `||` (or `and`, `or`), and the expression that controls
 an `if`, a `while`, a `for`, a `do` or a `?:`. Its **conditions** are the parts that `&&` and `||` join; a
@@ -107,9 +108,16 @@ A test run with a failed or errored result is recorded with a note that says so.
   export, when a marked range holds no compiled function, or when no decision was reported for its marked code;
   else `uncovered` when a condition is uncovered; else `covered-with-exceptions` when a condition is excepted;
   else `covered`.
+- A function that the export states with a count of 0, one region and no branch or MC/DC record was not measured:
+  llvm-cov writes this for a function that was never run, as an unused `static` function. It is listed as not
+  measured, and each requirement that marks it is `missing-data`. It is no such function when another record at
+  the same file and line was measured, as a header function has that one file uses and another does not.
+- A source file that cannot be read for its marks is listed as not read, since the requirements it marks are
+  unknown.
 
 The command exits 0 only when the scan is current, each listed requirement is `covered` or
-`covered-with-exceptions`, and no decision has an uncovered condition. Otherwise it exits 1.
+`covered-with-exceptions`, no decision has an uncovered condition, and no function is listed as not measured and no
+file as not read. Otherwise it exits 1.
 `--requirement <id>` limits the list of requirements and the decisions to one id.
 
 ## Limits
@@ -121,6 +129,9 @@ The command exits 0 only when the scan is current, each listed requirement is `c
   must name each file that the program is built from.
 - A requirement covers only the code that carries its mark. Code without a mark is listed with its decisions and
   no requirement.
+- A compound condition that is written only inside the body of a system-header macro, as `#define BOTH(x, y)`
+  `((x) && (y))` in such a header used as `BOTH(a, b)`, is one condition in the export. It is reported as one, and
+  can read covered.
 
 ## Acceptance Criteria
 
@@ -135,6 +146,9 @@ The command exits 0 only when the scan is current, each listed requirement is `c
 | FR-298-AC-7 | A one-condition decision is reported beside the compound ones, uncovered unless it was true and false; a constant and a `case` are not reported. | Test |
 | FR-298-AC-8 | Real exports of LLVM 18, 19 and 20 (format 2) are read as those of format 3, with a decision that a macro writes and one whose conditions macros write. | Test |
 | FR-298-AC-9 | A build without MC/DC whose decisions have one condition each, written close together, is accepted, and so are an `assert(a && b)` and a macro of the program given a compound condition, built with MC/DC. | Test |
+| FR-298-AC-10 | A function that was never run, marked or not, is listed as not measured and the report exits 1; a header function that one file runs and another does not use is measured. | Test |
+| FR-298-AC-11 | A source file that cannot be read for its marks is listed by the report, which exits 1. | Test |
+| FR-298-AC-12 | `quoin evidence gc` keeps the test run that a kept MC/DC scan names. | Test |
 
 ## Dependencies
 
