@@ -54,7 +54,7 @@ may legitimately know.
 ### Three formats, three corners of the contract
 
 - **JUnit XML** — the common case. The real work is `classname` + `name` → the qualified name the
-  symbol extractor emits (`tests::corpus::tc001`, or `Plant.PumpTests.Stops` for C# and C++). A tool's own test name is **not** a symbol
+  symbol extractor emits (`tests::corpus::tc001`, or `Plant.PumpTests.Stops` for C#, Java and C++). A tool's own test name is **not** a symbol
   identity; an adapter that skipped this would write a store whose entries match no declared symbol,
   and every obligation would read as unmatched while looking recorded.
 - **cargo-mutants** — a format with a native `score`, the proof that the contract carries more than
@@ -368,7 +368,7 @@ record every run as bound to nothing.
 | FR-033-AC-35 | `quoin evidence record` with `--tool "stryker 10.2.0"` or `--tool "mutmut 3.10.0"` selects the adapter and stores the score, the metric and the survivors of a real report; the entries carry no trace id, `--discharges` is refused, and a refused report leaves the store unchanged. | Test |
 | FR-033-AC-36 | Each entry of a Stryker or mutmut report carries its score with `metric: mutation-score`, and recording the report leaves the bindings of the store unchanged. Recorded with `--measured-suite` naming the suite bound to a criterion, a report of `cargo-mutants`, `stryker` or `mutmut` gives its scores to the mutation floor of that criterion (FR-039-AC-18). | Test |
 | FR-033-AC-37 | `quoin evidence record --help` and the how-to page state that a mutmut text cut at the end of a line is accepted, that a survivor can be lost by it, and how to compare the number of mutants. | Test |
-| FR-033-AC-38 | A `JUnit` case of a C# or C++ test, whose `classname` and `name` the report writes apart, is recorded under the dotted name that the engine emits, such as `Plant.PumpTests.Stops` or `PumpTest.Stops`, when the source holds that name in a C# or C++ file and not the `::` one. A nested C# class written `Outer+Inner` reads as `Outer.Inner`, and the arguments of one case of a parameterized test are no part of the name. So the case binds the criterion that its test is tagged with. | Test |
+| FR-033-AC-38 | A `JUnit` case of a C#, Java or C++ test, whose `classname` and `name` the report writes apart, is recorded under the dotted name that the engine emits, such as `Plant.PumpTests.Stops`, `plant.LampTest.startsOff` or `PumpTest.Stops`, when the source holds that name in a C#, Java or C++ file and not the `::` one. A nested C# class written `Outer+Inner`, or a nested Java class written `Outer$Inner`, reads as `Outer.Inner`, and the arguments of one case of a parameterized test are no part of the name. So the case binds the criterion that its test is tagged with. | Test |
 
 ## Constraints
 

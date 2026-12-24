@@ -168,7 +168,7 @@ AC-10).
 | FR-029-AC-31 | Under a module that declares an Ada comment tag form, a tagged test procedure in an `.adb` file counts as tagged in `quoin matrix`, and an untagged one does not. A `.adb` file that the engine cannot read whole tags nothing and is named on stderr under `source-unreadable`. | Test |
 | FR-029-AC-32 | A C++ header that names a criterion and holds `class LAMP_API Lamp : public Device`, or a class with `Q_OBJECT`, is read: `quoin matrix` and `quoin evidence audit` evaluate a recorded test of that criterion that the source does not name, and no `source-unreadable` or `source-warning` diagnostic names the header. | Test |
 | FR-029-AC-33 | The assurance export of the library refuses a tree that holds a minified JavaScript file and names the file, while the coverage computation over the same tree answers. | Test |
-| FR-029-AC-34 | Under a module that declares a Java annotation tag form, a test method marked with it in a `.java` file counts as tagged in `quoin matrix`, and an unmarked one does not. | Test |
+| FR-029-AC-34 | Under a module that declares Java annotation forms (`syntax: java_annotation`), the module loads, `quoin matrix` counts a test method that carries a test mark as tagged and names the file of a marked type and method as the code of the criterion. The same id in a comment counts as neither. A `.java` file that the engine cannot read whole tags nothing and is named on stderr under `source-unreadable`. | Test |
 
 ## Dependencies
 
