@@ -850,7 +850,7 @@ fn execute_command(
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 fn execute_script(
     script: &Path,
     quoin_binary: &Path,
