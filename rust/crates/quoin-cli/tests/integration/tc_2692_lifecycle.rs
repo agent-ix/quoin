@@ -393,8 +393,15 @@ fn an_attested_run_stops_qualifying_while_its_material_is_edited() {
     fs::write(project.path("design.md"), "The pump stops.\n").unwrap();
     let git = |arguments: &[&str]| {
         let mut command = std::process::Command::new("git");
-        command.arg("-C").arg(repo).env("GIT_CONFIG_GLOBAL", "/dev/null");
-        for setting in ["user.name=t", "user.email=t@example.invalid", "commit.gpgsign=false"] {
+        command
+            .arg("-C")
+            .arg(repo)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null");
+        for setting in [
+            "user.name=t",
+            "user.email=t@example.invalid",
+            "commit.gpgsign=false",
+        ] {
             command.args(["-c", setting]);
         }
         assert!(command.args(arguments).status().unwrap().success());
