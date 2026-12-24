@@ -196,6 +196,9 @@ fn check(request: &DataRequest) -> Result<(), CoreError> {
                 "source `{name}` drops a field without a reason"
             )));
         }
+        if source.crosswalk.is_none() {
+            check_key_order(source, &request.target.key)?;
+        }
         let mut targets = BTreeSet::new();
         for (from, to) in source.fields.iter().flatten() {
             if request.target.drop.contains_key(to) {
@@ -206,6 +209,31 @@ fn check(request: &DataRequest) -> Result<(), CoreError> {
                     "source `{name}` maps `{from}` and also drops it, or maps two fields to `{to}`"
                 )));
             }
+        }
+    }
+    Ok(())
+}
+
+/// Without a crosswalk the keys are matched by position, so a key field that
+/// is mapped, or named, at another position of the target key would be compared
+/// with another column.
+#[implements("FR-301-AC-12")]
+fn check_key_order(source: &SourceSpec, target_key: &[String]) -> Result<(), CoreError> {
+    for (at, field) in source.key.iter().enumerate() {
+        let to = source
+            .fields
+            .as_ref()
+            .and_then(|fields| fields.get(field))
+            .unwrap_or(field);
+        if target_key
+            .iter()
+            .position(|key| key == to)
+            .is_some_and(|other| other != at)
+        {
+            return Err(invalid(format!(
+                "source `{}`: key field `{field}` goes to `{to}`, at another position of the target key; list both keys in the same order",
+                source.name
+            )));
         }
     }
     Ok(())
@@ -229,7 +257,27 @@ type MappedRecords<'a> = BTreeMap<String, Vec<Mapped<'a>>>;
 struct Merged<'a> {
     records: MappedRecords<'a>,
     produced: BTreeSet<String>,
+    /// The target key fields each source maps a value to, by source name.
+    compared: BTreeMap<&'a str, BTreeSet<String>>,
     differences: Vec<Difference>,
+}
+
+/// Whether the record key, matched without a crosswalk, carries the source field
+/// `field` that goes to `to`. The key is made of the key values, so it carries a
+/// key field mapped to the target key field at its position, and one that is not
+/// mapped elsewhere.
+fn key_carries(
+    spec: &SourceSpec,
+    target_key: &[String],
+    field: &String,
+    to: Option<&String>,
+) -> bool {
+    let position = spec.key.iter().position(|key| key == field);
+    position.is_some_and(|at| {
+        to.is_none_or(|to| {
+            target_key.get(at) == Some(to) || (spec.fields.is_none() && !target_key.contains(to))
+        })
+    })
 }
 
 /// Map the records of one source into the shape of the target, and name what
@@ -245,6 +293,7 @@ fn map_source<'a>(
     let Merged {
         records: mapped,
         produced,
+        compared,
         differences,
     } = merged;
     let records = read(&files.records, &spec.key)?;
@@ -253,6 +302,18 @@ fn map_source<'a>(
     if records.is_empty() {
         return Err(refused(format!("source `{}` has no record", spec.name)));
     }
+    let crosswalked = crosswalk.is_some();
+    let carried = |field: &String, to: Option<&String>| {
+        !crosswalked && key_carries(spec, &target.key, field, to)
+    };
+    let compared = compared.entry(&spec.name).or_default();
+    compared.extend(
+        spec.fields
+            .iter()
+            .flatten()
+            .filter(|(from, to)| target.key.contains(to) && !carried(from, Some(to)))
+            .map(|(_, to)| to.clone()),
+    );
     let mut mapped_fields = BTreeSet::new();
     let mut unmapped_fields: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut unmapped_records: BTreeMap<String, Vec<String>> = BTreeMap::new();
@@ -276,13 +337,7 @@ fn map_source<'a>(
                 Some(fields) => fields.get(field),
                 None => Some(field),
             };
-            // The record key carries a key field that the request maps to a
-            // target key field, and, without a crosswalk, one that it does not
-            // map elsewhere. Every other field is compared.
-            let carried = spec.key.contains(field)
-                && (to.is_some_and(|to| target.key.contains(to))
-                    || (crosswalk.is_none() && (spec.fields.is_none() || to.is_none())));
-            if carried {
+            if carried(field, to) {
                 mapped_fields.insert(field.clone());
             } else if let Some(to) = to {
                 if target.drop.contains_key(to) {
@@ -290,6 +345,9 @@ fn map_source<'a>(
                 }
                 mapped_fields.insert(field.clone());
                 produced.insert(to.clone());
+                if target.key.contains(to) {
+                    compared.insert(to.clone());
+                }
                 // A null and an absent field are the same: a merged table has
                 // the columns of every source.
                 if value != "null" {
@@ -437,11 +495,9 @@ fn read_target(
     })
 }
 
-/// One record in a digest: its key and its fields outside the target key.
-fn line(key: &str, record: &Record, target_key: &[String]) -> String {
-    let mut compared = record.clone();
-    compared.retain(|field, _| !target_key.contains(field));
-    format!("{}{}", value::quoted(key), value::encode(&compared))
+/// One record in a digest: its key and its compared fields.
+fn line(key: &str, record: &Record) -> String {
+    format!("{}{}", value::quoted(key), value::encode(record))
 }
 
 /// Name a target key that more than one source record maps to.
@@ -471,11 +527,14 @@ fn changed_fields(
     record: &Mapped<'_>,
     other: &Record,
     target_key: &[String],
+    compared: Option<&BTreeSet<String>>,
 ) -> Vec<Difference> {
     let fields: BTreeSet<&String> = record.projected.keys().chain(other.keys()).collect();
     fields
         .into_iter()
-        .filter(|field| !target_key.contains(*field) || record.projected.contains_key(*field))
+        .filter(|field| {
+            !target_key.contains(*field) || compared.is_some_and(|keys| keys.contains(*field))
+        })
         .filter_map(|field| {
             let (old, new) = (record.projected.get(field), other.get(field));
             (old != new).then(|| {
@@ -560,6 +619,7 @@ pub fn compare(
     let Merged {
         records: mapped,
         produced,
+        compared,
         mut differences,
     } = merged;
     let target = read_target(stage, &request.target, target, &produced, &mut differences)?;
@@ -569,7 +629,7 @@ pub fn compare(
     for (key, records) in &mapped {
         differences.extend(duplicate_sources(stage, key, records));
         for record in records {
-            mapped_lines.push(line(key, &record.projected, &request.target.key));
+            mapped_lines.push(line(key, &record.projected));
             let found = target.by_key.get(key);
             if let Some(summary) = summaries
                 .iter_mut()
@@ -595,7 +655,10 @@ pub fn compare(
             };
             let changed: Vec<Difference> = found
                 .iter()
-                .flat_map(|other| changed_fields(stage, key, record, other, &request.target.key))
+                .flat_map(|other| {
+                    let keys = compared.get(record.source);
+                    changed_fields(stage, key, record, other, &request.target.key, keys)
+                })
                 .collect();
             changed_records += usize::from(!changed.is_empty());
             differences.extend(changed);
@@ -603,16 +666,22 @@ pub fn compare(
     }
 
     let added = target_only(stage, &target, &mapped, &mut differences);
-    let target_lines = target
-        .by_key
-        .iter()
-        .flat_map(|(key, records)| {
-            records
-                .iter()
-                .map(|record| line(key, record, &request.target.key))
-                .collect::<Vec<_>>()
-        })
-        .collect();
+    let mut target_lines = Vec::new();
+    for (key, records) in &target.by_key {
+        // A target key field is in the digest if a source of the key compares it.
+        let keys: BTreeSet<&String> = mapped
+            .get(key)
+            .into_iter()
+            .flatten()
+            .filter_map(|record| compared.get(record.source))
+            .flatten()
+            .collect();
+        for record in records {
+            let mut record = record.clone();
+            record.retain(|field, _| !request.target.key.contains(field) || keys.contains(field));
+            target_lines.push(line(key, &record));
+        }
+    }
     let summary = DataSummary {
         sources: summaries,
         target_records: target.records,

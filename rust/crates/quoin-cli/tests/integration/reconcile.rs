@@ -360,6 +360,81 @@ fn a_target_drop_cannot_hide_a_mapped_value() {
     }
 }
 
+#[trace("FR-301-AC-7")]
+#[test]
+fn a_target_drop_of_a_field_no_source_has_needs_a_reason() {
+    for reason in ["", "  "] {
+        let (directory, request) = pair(
+            r#"{"id":"1"}"#,
+            r#"{"id":"1","score":2}"#,
+            json!({"key": ["id"]}),
+            json!({"key": ["id"], "drop": {"score": reason}}),
+        );
+        let run = reconcile(directory.path(), &request);
+        assert_eq!(run.exit, 3, "{}", run.stderr);
+        assert!(run.stderr.contains("without a reason"), "{}", run.stderr);
+    }
+}
+
+#[trace("FR-301-AC-11")]
+#[test]
+fn a_key_column_that_the_crosswalk_fills_is_compared_with_the_mapped_field() {
+    for (old, fields, expected) in [
+        (r#"{"id":5,"tenant":"acme"}"#, Value::Null, vec![]),
+        (r#"{"id":5,"tenant":null}"#, Value::Null, vec!["tenant"]),
+        (r#"{"id":5,"tenant":"other"}"#, Value::Null, vec!["tenant"]),
+        (
+            r#"{"id":5}"#,
+            json!({"id": "id", "tenant": "tenant"}),
+            vec!["tenant"],
+        ),
+        (r#"{"id":4,"tenant":"acme"}"#, Value::Null, vec!["id"]),
+    ] {
+        let (directory, request) = pair(
+            old,
+            r#"{"tenant":"acme","id":5}"#,
+            json!({"key": ["id"], "fields": fields, "crosswalk": "map.jsonl"}),
+            json!({"key": ["tenant", "id"]}),
+        );
+        let to = r#"["acme",5]"#;
+        let from = if old.contains(r#""id":4"#) { "4" } else { "5" };
+        write(
+            directory.path(),
+            "map.jsonl",
+            &[json!({"from": from, "to": to})],
+        );
+        let run = reconcile(directory.path(), &request);
+        let changed: Vec<String> = expected
+            .iter()
+            .map(|field| format!("changed old {to} {field}"))
+            .collect();
+        assert_eq!(named(&run), changed, "{old}: {}", run.stderr);
+        assert_eq!(run.exit, i32::from(!changed.is_empty()), "{old}");
+        let summary = &run.report["summary"];
+        assert_eq!(
+            summary["mapped_digest"] == summary["target_digest"],
+            changed.is_empty(),
+            "{old}"
+        );
+    }
+}
+
+#[trace("FR-301-AC-12")]
+#[test]
+fn keys_listed_in_another_order_without_a_crosswalk_are_refused() {
+    for fields in [Value::Null, json!({}), json!({"a": "a", "b": "b"})] {
+        let (directory, request) = pair(
+            r#"{"a":1,"b":2}"#,
+            r#"{"a":2,"b":1}"#,
+            json!({"key": ["a", "b"], "fields": fields}),
+            json!({"key": ["b", "a"]}),
+        );
+        let run = reconcile(directory.path(), &request);
+        assert_eq!(run.exit, 3, "{fields}: {}", run.stderr);
+        assert!(run.stderr.contains("same order"), "{}", run.stderr);
+    }
+}
+
 #[trace("FR-301-AC-8")]
 #[test]
 fn a_key_field_that_is_mapped_or_crosswalked_is_compared() {
@@ -739,6 +814,41 @@ mod replay {
         );
         assert_eq!(summary["timeout_seconds"], 60);
         assert_eq!(summary["json_stdout"], false);
+    }
+
+    #[trace("FR-302-AC-7")]
+    #[test]
+    fn an_empty_directory_and_an_executable_file_are_named() {
+        let directory = TempDir::new().expect("temp dir");
+        let path = directory.path();
+        let plain = json!({"exit": 0, "stdout": ""});
+        for (program, args, files, field, expect) in [
+            (
+                "mkdir",
+                json!(["-p", "out/logs"]),
+                json!({}),
+                "file:out/logs/",
+                json!({"exit": 0, "stdout": "", "files": {"out/logs/": ""}}),
+            ),
+            (
+                "chmod",
+                json!(["755", "f"]),
+                json!({"f": "x"}),
+                "mode:f",
+                json!({"exit": 0, "stdout": "", "executable": ["f"]}),
+            ),
+        ] {
+            let run = one(path, program, &args, &files, &plain);
+            assert_eq!(run.exit, 1, "{program}: {}", run.stderr);
+            assert_eq!(named(&run), [format!("changed - one {field}")]);
+            assert!(
+                run.report["summary"]["not_compared"]
+                    .as_str()
+                    .is_some_and(|text| text.contains("permission bits"))
+            );
+            let run = one(path, program, &args, &files, &expect);
+            assert_eq!(run.exit, 0, "{program}: {}", run.stderr);
+        }
     }
 
     #[trace("FR-302-AC-4")]

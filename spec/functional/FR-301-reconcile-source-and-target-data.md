@@ -89,9 +89,14 @@ covered nothing. Markdown is the default; `--json` writes the report as JSON.
 - For each matched pair, each target field whose value differs from that of the
   mapped source field, also one that only one side has, SHALL be a `changed`
   difference. Dropped fields are not compared.
-- The record key carries a source key field that is mapped to a target key field and,
-  without a crosswalk, one that is not mapped elsewhere. Quoin SHALL map and compare
-  every other source field, key fields included.
+- Without a crosswalk, the record key carries a source key field that is mapped to the
+  target key field at the same position, and one that is not mapped elsewhere. With a
+  crosswalk, the record key carries none. Quoin SHALL map and compare every other
+  source field, key fields included: a target key field that a source maps a value to
+  is compared for each record of that source, also when the value is null or absent.
+  Without `fields`, a source maps the fields that any of its records has.
+- Without a crosswalk, a source key field that is mapped, or named, at another position
+  of the target key SHALL be refused with exit 3.
 - Quoin SHALL compare a field with the value `null` as an absent field.
 - A field of a source record that is not in `fields`, `drop` or `key`, when the source
   states `fields`, and a field of the target that no source maps to and that is not in
@@ -111,7 +116,7 @@ covered nothing. Markdown is the default; `--json` writes the report as JSON.
   read and added.
 - The report SHALL state a digest of the mapped source records and a digest of the
   compared target records, each independent of record order and without the target key
-  fields. They are equal when no record was lost, added or changed.
+  fields that no source value is compared with. They are equal when no record was lost, added or changed.
 
 ## Acceptance Criteria
 
@@ -127,6 +132,8 @@ covered nothing. Markdown is the default; `--json` writes the report as JSON.
 | FR-301-AC-8 | A source key field that a mapping sends to a target column, under a crosswalk, is compared: an equal value passes, a lost and a changed one are named. | Test |
 | FR-301-AC-9 | A source or target without a record is refused with exit 2. | Test |
 | FR-301-AC-10 | The report states the request digest and the dropped fields of each side with their reasons. | Test |
+| FR-301-AC-11 | Under a crosswalk, a target key column is compared with the field mapped to it: a null, an absent and another value are each `changed` and the digests differ. | Test |
+| FR-301-AC-12 | Source and target keys listed in another order, without a crosswalk, are refused with exit 3. | Test |
 
 ## Dependencies
 

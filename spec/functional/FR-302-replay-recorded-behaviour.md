@@ -26,7 +26,7 @@ each `{"program": <name or path>, "args": [...]}`, optionally `timeout_seconds` 
 
 A case has `id` and optionally `args` (added after those of the program), `stdin`,
 `files` (relative path to text, placed in the working directory) and `expect`:
-`exit`, `stdout`, optionally `stderr` and `files`, the whole working directory after
+`exit`, `stdout`, optionally `stderr`, `executable` (the executable files) and `files`, the whole working directory after
 the run. Without `expect.files` the directory is expected to hold the case `files`
 unchanged.
 
@@ -42,6 +42,9 @@ unchanged.
   token where the old program printed its directory.
 - The report SHALL state each program with its arguments and the SHA-256 of its file,
   the time limit, whether `json_stdout` was set and the number of cases.
+- Quoin SHALL compare each empty directory, named as its path with a final `/`, and
+  whether a file is executable, named as `mode:<path>`. It SHALL NOT compare other
+  permission bits, directory modes, owners or times, and the report SHALL say so.
 - A difference in the exit status, standard output, standard error or a file SHALL be
   `changed` with the case id as key and `exit`, `stdout`, `stderr` or `file:<path>` as
   field. A file that only one side has is `changed` with the other value absent.
@@ -66,6 +69,7 @@ unchanged.
 | FR-302-AC-4 | A case that runs longer than the time limit is named with the exit `timeout`. | Test |
 | FR-302-AC-5 | Old and new runs that print their directory pass, and a recorded `{case-dir}` matches it. | Test |
 | FR-302-AC-6 | The report of a replay states the old and new program, arguments and file digests, the time limit and `json_stdout`. | Test |
+| FR-302-AC-7 | An empty directory and an executable file that the recorded run did not leave are each named, and the report states what is not compared. | Test |
 
 ## Dependencies
 

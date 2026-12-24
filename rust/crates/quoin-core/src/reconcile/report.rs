@@ -34,6 +34,8 @@ pub enum Summary {
         timeout_seconds: u64,
         /// Whether standard output was compared as JSON values.
         json_stdout: bool,
+        /// What of the working directory is not compared.
+        not_compared: &'static str,
     },
     /// FR-303.
     Matrix(MatrixSummary),
@@ -216,6 +218,7 @@ impl Report {
                 old,
                 timeout_seconds,
                 json_stdout,
+                not_compared,
             } => {
                 let _ = write!(
                     out,
@@ -225,6 +228,7 @@ impl Report {
                 if let Some(old) = old {
                     let _ = writeln!(out, "Old program: {}", old.line());
                 }
+                let _ = writeln!(out, "Not compared: {not_compared}");
             }
             Summary::Matrix(matrix) => {
                 let _ = write!(

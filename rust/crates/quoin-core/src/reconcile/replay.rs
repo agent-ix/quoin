@@ -69,6 +69,9 @@ pub struct Expect {
     stdout: String,
     stderr: Option<String>,
     files: Option<BTreeMap<String, String>>,
+    /// The files that are executable.
+    #[serde(default)]
+    executable: BTreeSet<String>,
 }
 
 /// One recorded input.
@@ -99,8 +102,11 @@ pub struct Outcome {
     pub stdout: Vec<u8>,
     /// Standard error.
     pub stderr: Vec<u8>,
-    /// Every file of the working directory after the run.
+    /// Every file of the working directory after the run, and each empty
+    /// directory as its path with a final `/`.
     pub files: BTreeMap<String, Vec<u8>>,
+    /// The files that are executable.
+    pub executable: BTreeSet<String>,
 }
 
 impl Case {
@@ -117,6 +123,7 @@ impl Case {
                 .iter()
                 .map(|(path, content)| (path.clone(), content.clone().into_bytes()))
                 .collect(),
+            executable: expect.executable.clone(),
         };
         Some((outcome, expect.stderr.is_some()))
     }
@@ -229,6 +236,20 @@ pub fn compare(
                 after.map(|bytes| shown(bytes)),
             );
         }
+    }
+    for path in old.executable.symmetric_difference(&new.executable) {
+        let mode = |outcome: &Outcome| {
+            let executable = outcome.executable.contains(path);
+            Some(
+                if executable {
+                    "executable"
+                } else {
+                    "not executable"
+                }
+                .to_owned(),
+            )
+        };
+        changed(&format!("mode:{path}"), mode(old), mode(new));
     }
     differences
 }

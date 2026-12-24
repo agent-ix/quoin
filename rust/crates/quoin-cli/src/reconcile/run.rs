@@ -4,7 +4,7 @@
 //! Runs the programs of a replay, each case in its own empty directory
 //! (FR-302). Standard streams are files, so no pipe can block a run.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
@@ -24,6 +24,8 @@ const TIMEOUT: &str = "timeout";
 /// What outputs say instead of the path of the case directory, which is new
 /// for every run.
 const CASE_DIR: &str = "{case-dir}";
+const NOT_COMPARED: &str =
+    "permission bits other than executable, directory modes, owners and times";
 
 #[implements("FR-302-AC-1", "FR-302-AC-2")]
 pub(super) fn replay(
@@ -81,6 +83,7 @@ pub(super) fn replay(
             .transpose()?,
         timeout_seconds: timeout.as_secs(),
         json_stdout: request.json_stdout,
+        not_compared: NOT_COMPARED,
     };
     Ok((differences, summary))
 }
@@ -177,7 +180,8 @@ fn execute(
     let status = status?;
     let mut files = BTreeMap::new();
     let mut remaining = MAX_OUTPUT_BYTES;
-    collect(&work, "", &mut files, &mut remaining)?;
+    let mut executable = BTreeSet::new();
+    collect(&work, "", &mut files, &mut executable, &mut remaining)?;
     // The resolved spelling first: it can contain the other one.
     let spellings: Vec<String> = [fs::canonicalize(&work).map_err(io)?, work]
         .iter()
@@ -191,6 +195,7 @@ fn execute(
         stdout: anywhere(bounded(&stdout, MAX_OUTPUT_BYTES)?, &spellings),
         stderr: anywhere(bounded(&stderr, MAX_OUTPUT_BYTES)?, &spellings),
         files,
+        executable,
     })
 }
 
@@ -255,31 +260,58 @@ fn bounded(path: &Path, limit: u64) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-/// Every file below `directory`, by its `/`-separated path.
+/// Every file and empty directory below `directory`, by its `/`-separated path,
+/// and the executable files.
+#[implements("FR-302-AC-7")]
 fn collect(
     directory: &Path,
     prefix: &str,
     files: &mut BTreeMap<String, Vec<u8>>,
+    executable: &mut BTreeSet<String>,
     remaining: &mut u64,
 ) -> Result<(), String> {
+    let mut empty = true;
     for entry in fs::read_dir(directory).map_err(|error| error.to_string())? {
         let entry = entry.map_err(|error| error.to_string())?;
+        empty = false;
         let name = entry.file_name();
         let name = name.to_str().ok_or("a written file name is not UTF-8")?;
         let path = format!("{prefix}{name}");
         let kind = entry.file_type().map_err(|error| error.to_string())?;
         if kind.is_dir() {
-            collect(&entry.path(), &format!("{path}/"), files, remaining)?;
+            let prefix = format!("{path}/");
+            collect(&entry.path(), &prefix, files, executable, remaining)?;
         } else if kind.is_file() {
             if files.len() >= MAX_FILES {
                 return Err(format!("the run left more than {MAX_FILES} files"));
             }
             let bytes = bounded(&entry.path(), *remaining)?;
             *remaining -= u64::try_from(bytes.len()).map_err(|error| error.to_string())?;
+            if is_executable(&entry)? {
+                executable.insert(path.clone());
+            }
             files.insert(path, bytes);
         } else {
             return Err(format!("`{path}` is a link or special file"));
         }
     }
+    if empty && !prefix.is_empty() {
+        if files.len() >= MAX_FILES {
+            return Err(format!("the run left more than {MAX_FILES} files"));
+        }
+        files.insert(prefix.to_owned(), Vec::new());
+    }
     Ok(())
+}
+
+#[cfg(unix)]
+fn is_executable(entry: &fs::DirEntry) -> Result<bool, String> {
+    use std::os::unix::fs::PermissionsExt;
+    let metadata = entry.metadata().map_err(|error| error.to_string())?;
+    Ok(metadata.permissions().mode() & 0o111 != 0)
+}
+
+#[cfg(not(unix))]
+fn is_executable(_: &fs::DirEntry) -> Result<bool, String> {
+    Ok(false)
 }
