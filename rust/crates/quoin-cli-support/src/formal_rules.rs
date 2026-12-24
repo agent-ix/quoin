@@ -2073,7 +2073,7 @@ mod tests {
                 &bounds,
                 &storage,
             )
-            .unwrap();
+            .expect("claim lowers");
         fs::write(
             package_path,
             lowered
