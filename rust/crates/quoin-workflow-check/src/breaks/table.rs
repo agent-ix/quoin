@@ -44,7 +44,11 @@ const GC: &[Tests] = &[evidence(&[
     "tc_monitoring_store",
     "store_behaviour",
 ])];
-const SESSIONS: &[Tests] = &[evidence(&["tc_monitoring_state", "tc_monitoring_store"])];
+const SESSIONS: &[Tests] = &[evidence(&[
+    "tc_monitoring_state",
+    "tc_monitoring_series",
+    "tc_monitoring_store",
+])];
 const LADDER: &[Tests] = &[auditor(&[
     "tc_audit_ladder",
     "tc_160_class",
@@ -55,7 +59,7 @@ const STRICT: &[Tests] = &[command_line(&["tc_2525", "tc_2526"])];
 const PROOFS: &[Tests] = &[assurance(&["tc_455", "tc_1788", "tc_proof_integrity"])];
 
 const ORIGIN: &str = "quoin-evidence/src/origin.rs";
-const STATE: &str = "quoin-evidence/src/monitoring/state.rs";
+const SERIES: &str = "quoin-evidence/src/monitoring/series.rs";
 const CLOSING: &str = "quoin-evidence/src/monitoring/closing.rs";
 const LADDER_RS: &str = "quoin-auditor/src/audit/ladder.rs";
 const GC_RS: &str = "quoin-evidence/src/store/gc.rs";
@@ -78,14 +82,6 @@ macro_rules! broke {
 
 pub(super) const BREAKS: &[Break] = &[
     // Withdrawn, replaced, moved and unread tests.
-    broke!(
-        "hidden-gone",
-        "FR-030-AC-49",
-        ORIGIN,
-        "if is_hidden {",
-        "if false && is_hidden {",
-        COUNTED
-    ),
     broke!(
         "tag-removed-counts",
         "FR-030-AC-46",
@@ -127,14 +123,6 @@ pub(super) const BREAKS: &[Break] = &[
         COUNTED
     ),
     broke!(
-        "error-not-failed",
-        "FR-030-AC-52",
-        ORIGIN,
-        "outcomes.contains(&Outcome::Fail) || outcomes.contains(&Outcome::Error)",
-        "outcomes.contains(&Outcome::Fail)",
-        COUNTED
-    ),
-    broke!(
         "testcase-binders",
         "FR-030-AC-46",
         ORIGIN,
@@ -159,80 +147,7 @@ pub(super) const BREAKS: &[Break] = &[
         COUNTED
     ),
     // Namesakes.
-    broke!(
-        "ambiguous-join",
-        "FR-030-AC-18",
-        "quoin-evidence/src/join.rs",
-        "if entry.path.is_none() && files.len() > 1 {",
-        "if false && files.len() > 1 {",
-        &[evidence(&["tc_fr030_symbol_path_join"])]
-    ),
-    broke!(
-        "first-entry-only",
-        "FR-032-AC-4",
-        "quoin-evidence/src/stale.rs",
-        ".filter(|entry| entry.symbol.as_str() == symbol.as_str())\n",
-        ".filter(|entry| entry.symbol.as_str() == symbol.as_str())\n                .take(1)\n",
-        LADDER
-    ),
-    // Open violations and session order.
-    broke!(
-        "open-violation",
-        "FR-280-AC-18",
-        STATE,
-        "if session.violation && !session.closed {",
-        "if session.violation && !session.closed && is_newest {",
-        SESSIONS
-    ),
-    broke!(
-        "no-later-pass",
-        "FR-280-AC-19",
-        STATE,
-        "(reached, end), (Some(reached), Some(end)) if reached > end",
-        "(reached, end), (Some(reached), Some(end)) if reached >= end",
-        SESSIONS
-    ),
-    broke!(
-        "ahead-300",
-        "FR-280-AC-26",
-        STATE,
-        "end - recorded > AHEAD",
-        "end - recorded >= AHEAD",
-        SESSIONS
-    ),
-    broke!(
-        "by-timestamp",
-        "FR-280-AC-26",
-        STATE,
-        "let is_newest = [by_period, by_timestamp].contains(&Some(index));",
-        "let is_newest = by_period == Some(index);",
-        SESSIONS
-    ),
     // Garbage collection.
-    broke!(
-        "gc-violation",
-        "FR-280-AC-22",
-        STATE,
-        "!session.violation && !kept",
-        "!kept",
-        GC
-    ),
-    broke!(
-        "gc-attested",
-        "FR-030-AC-51",
-        GC_RS,
-        "if session.files().any(|file| attested.contains(file)) {",
-        "if false && session.files().any(|file| attested.contains(file)) {",
-        GC
-    ),
-    broke!(
-        "gc-keep-newest",
-        "FR-030-AC-12",
-        GC_RS,
-        ".max_by(|(left_name",
-        ".min_by(|(left_name",
-        GC
-    ),
     // Closing a violation.
     broke!(
         "close-other-criterion",
@@ -292,14 +207,6 @@ pub(super) const BREAKS: &[Break] = &[
         LADDER
     ),
     broke!(
-        "mocked-one",
-        "FR-032-AC-43",
-        LADDER_RS,
-        "&& mocked.len() == bindings.len()",
-        "&& mocked.len() == bindings.len() + 1",
-        LADDER
-    ),
-    broke!(
         "undecided",
         "FR-032-AC-33",
         LADDER_RS,
@@ -332,22 +239,6 @@ pub(super) const BREAKS: &[Break] = &[
         &[evidence(&["tc_fr033_junit"])]
     ),
     // Strict exit codes and the material of a manual act.
-    broke!(
-        "strict-unevaluated",
-        "FR-032",
-        AUDIT_RS,
-        "(findings > 0 || unevaluated > 0)",
-        "(findings > 0)",
-        STRICT
-    ),
-    broke!(
-        "strict-findings",
-        "FR-032",
-        AUDIT_RS,
-        "(findings > 0 || unevaluated > 0)",
-        "(unevaluated > 0)",
-        STRICT
-    ),
     broke!(
         "material-dirty",
         "FR-116-AC-22",
@@ -445,5 +336,141 @@ pub(super) const BREAKS: &[Break] = &[
             target: &["--bin", "quoin"],
             filters: &["reqif_import::tests"]
         }]
+    ),
+    broke!(
+        "hidden-gone",
+        "FR-030-AC-49",
+        ORIGIN,
+        "(Some(Tagged | Untagged), Now::Hidden) => Some(UnbackedReason::SourceUnreadable)",
+        "(Some(Tagged | Untagged), Now::Hidden) => None",
+        COUNTED
+    ),
+    broke!(
+        "error-not-failed",
+        "FR-030-AC-52",
+        "quoin-evidence/src/results.rs",
+        "const fn is_failure(outcome: Outcome) -> bool {\n    matches!(outcome, Outcome::Fail | Outcome::Error)",
+        "const fn is_failure(outcome: Outcome) -> bool {\n    matches!(outcome, Outcome::Fail)",
+        COUNTED
+    ),
+    broke!(
+        "ambiguous-join",
+        "FR-030-AC-18",
+        "quoin-evidence/src/results.rs",
+        "(None, _) if count > 1 => Claim::Open,",
+        "(None, _) if false && count > 1 => Claim::Open,",
+        &[evidence(&["tc_fr030_symbol_path_join", "tc_2525"])]
+    ),
+    broke!(
+        "first-entry-only",
+        "FR-032-AC-4",
+        "quoin-evidence/src/types/binding.rs",
+        "filter(move |it| it.symbol == *symbol);",
+        "filter(move |it| it.symbol == *symbol).take(1);",
+        LADDER
+    ),
+    broke!(
+        "mocked-one",
+        "FR-032-AC-43",
+        LADDER_RS,
+        "&& !paired.iter().any(|paired| is_real(*paired, &mocked))\n",
+        "\n",
+        LADDER
+    ),
+    broke!(
+        "open-violation",
+        "FR-280-AC-18",
+        SERIES,
+        "if session.violation && !session.closed {",
+        "if session.violation && !session.closed && is_newest {",
+        SESSIONS
+    ),
+    broke!(
+        "no-later-pass",
+        "FR-280-AC-19",
+        SERIES,
+        "(Some(reached), Some(end)) if reached > end",
+        "(Some(reached), Some(end)) if reached >= end",
+        SESSIONS
+    ),
+    broke!(
+        "ahead-300",
+        "FR-280-AC-26",
+        SERIES,
+        "end.instant() - recorded.instant() > AHEAD",
+        "end.instant() - recorded.instant() >= AHEAD",
+        SESSIONS
+    ),
+    broke!(
+        "by-timestamp",
+        "FR-280-AC-26",
+        SERIES,
+        "[series.by_period, series.by_timestamp].contains(&Some(index))",
+        "series.by_period == Some(index)",
+        SESSIONS
+    ),
+    broke!(
+        "behind-hole",
+        "FR-280-AC-51",
+        SERIES,
+        "is_newest && series.behind.contains_key(&index)",
+        "false && is_newest && series.behind.contains_key(&index)",
+        SESSIONS
+    ),
+    broke!(
+        "rule-not-stated",
+        "FR-280-AC-23",
+        SERIES,
+        "&& !sessions.iter().any(|later| later.covers(session))\n    {\n        Some(Fault::RuleNotStated)",
+        "&& false\n    {\n        Some(Fault::RuleNotStated)",
+        SESSIONS
+    ),
+    broke!(
+        "gc-sessions",
+        "FR-280-AC-22",
+        GC_RS,
+        "if !sessions.is_empty() {",
+        "if false {",
+        GC
+    ),
+    broke!(
+        "gc-standing-failure",
+        "FR-030-AC-53",
+        GC_RS,
+        "matches!(entry.outcome, Outcome::Fail | Outcome::Error)\n            && !(is_mutant",
+        "matches!(entry.outcome, Outcome::Fail)\n            && !(is_mutant",
+        GC
+    ),
+    broke!(
+        "gc-attested",
+        "FR-030-AC-51",
+        GC_RS,
+        ".any(|at| references.named.contains(&format!(\"{at}/{name}\")))",
+        ".any(|at| false && references.named.contains(&format!(\"{at}/{name}\")))",
+        GC
+    ),
+    broke!(
+        "gc-keep-newest",
+        "FR-030-AC-12",
+        GC_RS,
+        "let newest = readable.len().checked_sub(1);",
+        "let newest: Option<usize> = None;",
+        GC
+    ),
+    broke!(
+        "strict-unevaluated",
+        "FR-032",
+        AUDIT_RS,
+        "(findings > 0 || unevaluated > 0 || !not_seen.is_empty())",
+        "(findings > 0 || !not_seen.is_empty())",
+        STRICT
+    ),
+    broke!(
+        "strict-findings",
+        "FR-032",
+        AUDIT_RS,
+        "(findings > 0 || unevaluated > 0 || !not_seen.is_empty())",
+        "(unevaluated > 0 || !not_seen.is_empty())",
+        STRICT
     ),
 ];
