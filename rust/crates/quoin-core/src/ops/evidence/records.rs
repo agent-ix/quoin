@@ -389,6 +389,7 @@ pub(super) fn write_scan_record(
                         symbols: Vec::new(),
                         origins: BTreeMap::new(),
                         files: BTreeMap::new(),
+                        skip_marked: BTreeSet::new(),
                         lineage: request.lineage.clone(),
                     },
                 );

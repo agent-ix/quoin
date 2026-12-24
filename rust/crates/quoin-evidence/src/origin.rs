@@ -20,6 +20,7 @@ use crate::marks::is_open_mark;
 use crate::monitoring::{is_bound_by_session, is_session_run};
 pub use crate::results::FailedTest;
 use crate::results::Own;
+use crate::skip::SkipMarks;
 use crate::types::{Binding, RunEntry, RunRecord, SymbolOrigin};
 
 /// The files that hold a test of one name, each with the line and column of every test
@@ -62,6 +63,7 @@ pub struct SourceState {
     partial: BTreeMap<String, BTreeSet<String>>,
     /// Every unread file.
     pub(crate) unread: BTreeSet<String>,
+    marks: SkipMarks,
 }
 
 /// What the store holds about one test of a criterion.
@@ -99,12 +101,15 @@ impl SourceState {
             let named = criterion.test_case_binders.iter().flatten();
             for binder in criterion.binders.iter().chain(named) {
                 let at = (binder.line, binder.column);
-                state.carry(&criterion.id, &binder.path, &binder.qualified_name, at);
+                let (path, name) = (&binder.path, &binder.qualified_name);
+                state.carry(&criterion.id, path, name, at);
+                state.set_skip_mark(Some(&criterion.id), path, name, binder.ignored);
             }
         }
         for test in tests {
             let at = (test.line, test.column);
             add(&mut state.tests, &test.path, &test.qualified_name, at);
+            state.set_skip_mark(None, &test.path, &test.qualified_name, test.ignored);
         }
         state.set_scanned(unread);
         state
@@ -145,6 +150,18 @@ impl SourceState {
     /// Name the repository root, below which an absolute path of a result can lie.
     pub fn set_root(&mut self, repo: &Path) {
         self.roots = crate::source::roots(repo);
+    }
+
+    /// State whether the source marks a test as skipped, and the criterion that the
+    /// test carries. A test without this statement is not marked.
+    pub(crate) fn set_skip_mark(
+        &mut self,
+        criterion: Option<&str>,
+        path: &str,
+        test: &str,
+        is_marked: bool,
+    ) {
+        self.marks.add(criterion, path, test, is_marked);
     }
 
     /// State that more tests may carry a criterion than the ones named.
@@ -313,6 +330,27 @@ impl SourceState {
         StoredTest { origin, files }
     }
 
+    /// Whether the source marks a test bound at this recording as skipped, or `None`
+    /// when the test is not found. `was` is what the store holds for the test.
+    #[implements("FR-030-AC-71")]
+    pub(crate) fn skip_mark(
+        &self,
+        criterion: &str,
+        test: &SymbolId,
+        entries: &[RunEntry],
+        was: &StoredTest,
+    ) -> Option<bool> {
+        let results: Vec<_> = entries.iter().filter(|it| it.symbol == *test).collect();
+        let own = self.own(criterion, test.as_str(), &results, &was.files, was.origin);
+        let now = self.locate(criterion, test.as_str(), &own, &was.files);
+        if now == Now::Hidden {
+            return None;
+        }
+        let paths = own.files.iter().flatten().map(String::as_str);
+        let marks = &self.marks;
+        marks.is_marked(criterion, test.as_str(), paths, &was.files)
+    }
+
     /// What `stored` holds for `test` before `run` is recorded: the strictest origin
     /// when several suites hold one, and the files of all of them.
     ///
@@ -465,6 +503,7 @@ fn judge(
         };
         let (criterion, suite) = (binding.obligation.as_str(), binding.suite.as_str());
         let (origins, files) = (&binding.origins, &binding.files);
+        let skip_marked = &binding.skip_marked;
         let no_file = BTreeSet::new();
         let mut read = BTreeMap::new();
         binding.symbols.retain(|symbol| {
@@ -479,6 +518,16 @@ fn judge(
             let now = source.locate(criterion, symbol.as_str(), &own, files);
             let reason = source.unbacked(criterion, origin, now);
             let reason = reason.or(own.is_open().then_some(UnbackedReason::SeveralTests));
+            let reason = reason.or_else(|| {
+                let paths = own.files.iter().flatten().map(String::as_str);
+                let marks = &source.marks;
+                let mark = marks.is_marked(criterion, symbol.as_str(), paths, files);
+                let is_new = mark == Some(true) && !skip_marked.contains(symbol);
+                is_new.then_some(match origin {
+                    Some(_) => UnbackedReason::TestSkipped,
+                    None => UnbackedReason::SkipNotRecorded,
+                })
+            });
             let Some(reason) = reason else {
                 return true;
             };
@@ -510,6 +559,7 @@ fn judge(
         let left = &binding.symbols;
         binding.origins.retain(|symbol, _| left.contains(symbol));
         binding.files.retain(|symbol, _| left.contains(symbol));
+        binding.skip_marked.retain(|symbol| left.contains(symbol));
         if !binding.symbols.is_empty() {
             counted.bindings.push(binding);
         }

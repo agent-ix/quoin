@@ -58,6 +58,7 @@ pub mod record;
 mod report_modules;
 mod results;
 pub mod scenario;
+mod skip;
 pub mod source;
 pub mod stale;
 pub mod store;

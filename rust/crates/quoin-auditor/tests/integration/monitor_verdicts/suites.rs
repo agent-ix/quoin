@@ -384,6 +384,7 @@ impl World {
                     .collect(),
                 origins: BTreeMap::new(),
                 files: BTreeMap::new(),
+                skip_marked: BTreeSet::new(),
                 lineage: None,
             }
         };
