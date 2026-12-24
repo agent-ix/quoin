@@ -11,6 +11,10 @@ use serde::Serialize;
 /// The SHA-256 of what a client reviews. The report alone names no test and no
 /// repository, so equal requirements give equal reports.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[expect(
+    clippy::struct_field_names,
+    reason = "each field is a digest, and the names are the members of the retained report"
+)]
 pub(super) struct Files {
     /// The output of `quire trace`, which names the test and its place.
     pub(super) trace_sha256: String,
