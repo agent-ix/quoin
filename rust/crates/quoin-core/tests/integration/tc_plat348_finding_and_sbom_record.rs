@@ -86,8 +86,9 @@ fn tc_2706_a_failed_cargo_deny_run_is_not_recorded_as_clean() {
 
 /// An SBOM carries no trace ids, so the obligation it discharges is stated
 /// with `--discharges`; every component is a passing entry, so the obligation
-/// binds, and an id no obligation states is reported rather than dropped.
-#[trace("FR-041-AC-7", "FR-041-AC-8")]
+/// binds, and an id no obligation states is reported rather than dropped, also
+/// when the specification declares it.
+#[trace("FR-041-AC-7", "FR-041-AC-8", "FR-030-AC-75")]
 #[test]
 fn tc_2704_an_sbom_discharges_the_obligation_it_is_stated_to_check() {
     let dir = repo();
@@ -103,12 +104,13 @@ fn tc_2704_an_sbom_discharges_the_obligation_it_is_stated_to_check() {
         "timestamp": "2026-01-01T00:00:00Z",
         "adapter": "sbom",
         "results": sbom,
-        "discharges": ["SCA-1", "NO-SUCH-1"],
+        "discharges": ["SCA-1", "NO-SUCH-1", "TC-1"],
         "obligations": [obligation("SCA-1")],
+        "declared_ids": ["SCA-1", "TC-1"],
     }));
     assert_eq!(payload["kind"], "run", "{payload}");
     assert_eq!(payload["bound"], json!(["SCA-1"]));
-    assert_eq!(payload["unmatched"], json!(["NO-SUCH-1"]));
+    assert_eq!(payload["unmatched"], json!(["NO-SUCH-1", "TC-1"]));
     let bindings: Value = serde_json::from_str(
         &fs::read_to_string(dir.path().join("spec/evidence/bindings.json")).unwrap(),
     )

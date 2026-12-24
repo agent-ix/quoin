@@ -49,6 +49,31 @@ In JUnit XML the mark is a `<property>` child of `<testcase>`:
 | Whole report | A report that cannot be read completely is refused and nothing of it is stored (FR-033-AC-19). |
 | Normalized JSON | A runtime no adapter reads writes `{"entries":[{"symbol","path","outcome","traceIds"}]}`. `path` is the same repo-relative path the JUnit `file` attribute carries, and the `RunEntry` type gains an optional `path` field to hold it. |
 
+### Which ids a test may carry
+
+**A test may carry any id that the specification of its repository declares.** This is the
+one rule for a source tag and for the mark in a result. Quire applies it to the tags and
+Quoin to the marks, over the same set of declared ids (quire-rs FR-050, "Declared ids").
+The two report one case differently. An id that a reference cell cites and that the
+specification does not declare is left out of Quire's `untracked_symbols`, and Quoin lists
+it as unmatched.
+
+An id is declared when the specification states it as its own: the id of an acceptance
+criterion, a constraint or a metric, of a test case, of a validation criterion of a
+stakeholder requirement, or of any other row or document that a loaded module declares as
+a trace target. An id that a table cell only cites is not declared by the citation.
+
+| The id | What `quoin evidence record` does | Exit status |
+| --- | --- | --- |
+| A criterion, constraint or metric | Binds it. | 0 |
+| A test case that the Verification cell of a criterion names | Binds that criterion (FR-030-AC-15). | 0 |
+| Declared, and none of the above | Binds nothing and lists the id as declared (FR-030-AC-75). Quire counts a test case or validation row as backed by it. | 0 |
+| Not declared | Lists the id as unmatched and warns (FR-030-AC-32). Quire lists the tag in `untracked_symbols`, unless a reference cell cites the id. | 1 |
+
+So `FR-001-AC-1,TC-041` binds `FR-001-AC-1`. `TC-041` backs its own row in Quire, and it
+binds a criterion only when a Verification cell names it. If no row or document declares
+`TC-041` and no Verification cell names it, the recording exits 1.
+
 ### The symbol must equal the extractor's
 
 `quire coverage --json` identifies a test as `{language, path, qualified_name}`.
@@ -97,7 +122,7 @@ file path, and the evidence store reports an ambiguous join (FR-030-AC-18).
 
 | ID | Criteria | Verification |
 | --- | --- | --- |
-| FR-120-AC-1 | A `<testcase>` carrying `<property name="trace" value="FR-001-AC-1,TC-041"/>` records both ids on that case's entry; repeated properties accumulate and whitespace also separates ids. | Test |
+| FR-120-AC-1 | A `<testcase>` carrying `<property name="trace" value="FR-001-AC-1,TC-041"/>` records both ids on that case's entry; repeated properties accumulate and whitespace also separates ids. When the specification declares both ids and no Verification cell names `TC-041`, the recording binds `FR-001-AC-1`, lists `TC-041` as declared and exits 0; when it does not declare `TC-041`, the recording exits 1 (FR-030-AC-32). | Test |
 | FR-120-AC-2 | A case whose `classname` equals its `name` records the name unchanged, including a name containing `.` or a space. | Test |
 | FR-120-AC-3 | The JUnit adapter records a case's `file` attribute, and the normalized shape its `path` field, as the entry's path. | Test |
 | FR-120-AC-4 | The join of an entry to a symbol, and the ambiguity report for an entry with no path, are those of FR-030-AC-18; the adapter performs neither and reads no source file. | Inspection |

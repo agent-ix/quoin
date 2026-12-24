@@ -258,6 +258,77 @@ fn tc_1822_clean_home_default_modules_pass_catalog_validation() {
     assert_eq!(report.get("duplicates"), Some(&serde_json::json!([])));
 }
 
+/// Write `files`, each a repository path and its text, below `repo`.
+fn write_tree(repo: &Path, files: &[(&str, &str)]) {
+    for (path, source) in files {
+        let path = repo.join(path);
+        fs::create_dir_all(path.parent().expect("fixture folder")).expect("folder is created");
+        fs::write(path, source).expect("fixture is written");
+    }
+}
+
+/// Run the binary in the repository `repo` of `scratch`, with the default modules of
+/// `ix_home`.
+fn invoke_in(scratch: &Path, ix_home: &Path, arguments: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_quoin"))
+        .args(arguments)
+        .env("IX_HOME", ix_home)
+        .env("GIT_CEILING_DIRECTORIES", scratch)
+        .env_remove("QUOIN_MODULE_PATHS")
+        .current_dir(scratch.join("repo"))
+        .output()
+        .expect("the native binary runs")
+}
+
+/// The standard output of a run that succeeds.
+fn shown(scratch: &Path, ix_home: &Path, arguments: &[&str]) -> String {
+    let output = invoke_in(scratch, ix_home, arguments);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    text(&output.stdout)
+}
+
+/// Record a `JUnit` report that writes the class and the method apart: the run binds the
+/// first criterion by the test's tag. The record exits 1 all the same, because no entry
+/// states a trace id itself (FR-030-AC-33).
+fn assert_junit_binds(scratch: &Path, ix_home: &Path, tool: &str, report: &str) {
+    let results = scratch.join("junit.xml");
+    fs::write(&results, report).expect("report is written");
+    let results = results.to_str().expect("a UTF-8 path");
+    let recorded = invoke_in(
+        scratch,
+        ix_home,
+        &[
+            "evidence",
+            "record",
+            "--suite",
+            "SUITE-1",
+            "--adapter",
+            "junit",
+            "--tool",
+            tool,
+            "--results",
+            results,
+        ],
+    );
+    let warned = text(&recorded.stderr);
+    assert_eq!(recorded.status.code(), Some(1), "{warned}");
+    assert!(warned.contains("no entry carries a trace id"), "{warned}");
+
+    let matrix: serde_json::Value =
+        serde_json::from_str(&shown(scratch, ix_home, &["matrix", "--json"]))
+            .expect("the matrix is JSON");
+    // The status stays `undischarged`: `inspect-mocks` cannot read these languages.
+    let criterion = "/requirements/0/criteria/0";
+    let passes = format!("{criterion}/evidence_detail/bindings/0/run/outcomes/pass");
+    assert_eq!(
+        matrix.pointer(&passes),
+        Some(&serde_json::json!(1)),
+        "{matrix}"
+    );
+    let status = matrix.pointer(&format!("{criterion}/evidence_status"));
+    assert_eq!(status, Some(&serde_json::json!("undischarged")), "{matrix}");
+}
+
 /// What the guide shows works on a default install: a marked C function and C++
 /// method are the code of the criterion, a marked C test and C++ test are its
 /// tests, and a comment that names an id is neither.
@@ -267,63 +338,50 @@ fn the_default_modules_name_marked_c_and_cpp_code_and_tests() {
     let scratch = tempfile::tempdir().expect("clean-home fixture is created");
     let ix_home = install_defaults(&scratch.path().join("home"));
     let repo = scratch.path().join("repo");
-    for (path, source) in [
-        (
-            "spec/functional/FR-001-pump.md",
-            "---\nid: FR-001\ntitle: Pump\ntype: FR\n---\n\n# FR-001: Pump\n\n\
+    write_tree(
+        &repo,
+        &[
+            (
+                "spec/functional/FR-001-pump.md",
+                "---\nid: FR-001\ntitle: Pump\ntype: FR\n---\n\n# FR-001: Pump\n\n\
              ## Acceptance Criteria\n\n\
              | ID | Criteria | Verification |\n| --- | --- | --- |\n\
              | FR-001-AC-1 | The pump stops. | Test |\n\
              | FR-001-AC-2 | The pump starts. | Test |\n",
-        ),
-        (
-            "src/pump.c",
-            "IX_IMPLEMENTS(\"FR-001-AC-1\");\nint pump_stop(void) { return 0; }\n",
-        ),
-        (
-            "src/pump.cpp",
-            "class Pump {\n public:\n  IX_IMPLEMENTS(\"FR-001-AC-1\");\n  void stop() {}\n};\n",
-        ),
-        (
-            "tests/test_pump.c",
-            "#include \"unity.h\"\n\n\
+            ),
+            (
+                "src/pump.c",
+                "IX_IMPLEMENTS(\"FR-001-AC-1\");\nint pump_stop(void) { return 0; }\n",
+            ),
+            (
+                "src/pump.cpp",
+                "class Pump {\n public:\n  IX_IMPLEMENTS(\"FR-001-AC-1\");\n  void stop() {}\n};\n",
+            ),
+            (
+                "tests/test_pump.c",
+                "#include \"unity.h\"\n\n\
              IX_TRACE(\"FR-001-AC-1\", \"TC-1\");\n\
              void test_stops(void) { TEST_ASSERT_EQUAL(0, 0); }\n\n\
              // trace: FR-001-AC-2\n\
              void test_starts(void) { TEST_ASSERT_EQUAL(0, 0); }\n\n\
              int main(void) {\n    UNITY_BEGIN();\n    RUN_TEST(test_stops);\n    \
              RUN_TEST(test_starts);\n    return UNITY_END();\n}\n",
-        ),
-        (
-            "tests/pump_test.cpp",
-            "#include <gtest/gtest.h>\n\n\
+            ),
+            (
+                "tests/pump_test.cpp",
+                "#include <gtest/gtest.h>\n\n\
              IX_TRACE(\"FR-001-AC-1\", \"TC-2\");\n\
              TEST(Pump, Stops) { EXPECT_EQ(1, 1); }\n\n\
              // IX_TRACE(\"FR-001-AC-2\", \"TC-3\");\n\
              TEST(Pump, Starts) { EXPECT_EQ(1, 1); }\n",
-        ),
-        (
-            "src/note.c",
-            "// implements: FR-001-AC-2\nint note(void) { return 0; }\n",
-        ),
-    ] {
-        let path = repo.join(path);
-        fs::create_dir_all(path.parent().expect("fixture folder")).expect("folder is created");
-        fs::write(path, source).expect("fixture is written");
-    }
-
-    let matrix = |arguments: &[&str]| {
-        let output = Command::new(env!("CARGO_BIN_EXE_quoin"))
-            .args(arguments)
-            .env("IX_HOME", &ix_home)
-            .env("GIT_CEILING_DIRECTORIES", scratch.path())
-            .env_remove("QUOIN_MODULE_PATHS")
-            .current_dir(&repo)
-            .output()
-            .expect("the native binary builds the matrix");
-        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
-        text(&output.stdout)
-    };
+            ),
+            (
+                "src/note.c",
+                "// implements: FR-001-AC-2\nint note(void) { return 0; }\n",
+            ),
+        ],
+    );
+    let matrix = |arguments: &[&str]| shown(scratch.path(), &ix_home, arguments);
     let shown = matrix(&["matrix"]);
     let code = "\nCode:\n\n\
         - FR-001-AC-1: src/pump.c (pump_stop)\n\
@@ -358,29 +416,12 @@ fn the_default_modules_name_marked_c_and_cpp_code_and_tests() {
             ("FR-001-AC-2", vec![]),
         ]
     );
-    // A report writes the class and the method apart, and the run binds all the same.
-    let results = scratch.path().join("junit.xml");
-    fs::write(
-        &results,
-        r#"<testsuite><testcase classname="Pump" name="Stops"/></testsuite>"#,
-    )
-    .expect("report is written");
-    matrix(&[
-        "evidence",
-        "record",
-        "--suite",
-        "SUITE-1",
-        "--adapter",
-        "junit",
-        "--tool",
+    assert_junit_binds(
+        scratch.path(),
+        &ix_home,
         "googletest 1.15.2",
-        "--results",
-        results.to_str().expect("a UTF-8 path"),
-    ]);
-    let report: serde_json::Value =
-        serde_json::from_str(&matrix(&["matrix", "--json"])).expect("the matrix is JSON");
-    let evidence = report.pointer("/requirements/0/criteria/0/evidence_status");
-    assert_eq!(evidence, Some(&serde_json::json!("bound")), "{report}");
+        r#"<testsuite><testcase classname="Pump" name="Stops"/></testsuite>"#,
+    );
 }
 
 /// What the guide shows for C# works on a default install: a marked type and
@@ -392,48 +433,35 @@ fn the_default_modules_name_marked_csharp_code_and_tests() {
     let scratch = tempfile::tempdir().expect("clean-home fixture is created");
     let ix_home = install_defaults(&scratch.path().join("home"));
     let repo = scratch.path().join("repo");
-    for (path, source) in [
-        (
-            "spec/functional/FR-001-pump.md",
-            "---\nid: FR-001\ntitle: Pump\ntype: FR\n---\n\n# FR-001: Pump\n\n\
+    write_tree(
+        &repo,
+        &[
+            (
+                "spec/functional/FR-001-pump.md",
+                "---\nid: FR-001\ntitle: Pump\ntype: FR\n---\n\n# FR-001: Pump\n\n\
              ## Acceptance Criteria\n\n\
              | ID | Criteria | Verification |\n| --- | --- | --- |\n\
              | FR-001-AC-1 | The pump stops. | Test |\n\
              | FR-001-AC-2 | The pump starts. | Test |\n",
-        ),
-        (
-            "src/Pump.cs",
-            "namespace Plant;\n\n\
+            ),
+            (
+                "src/Pump.cs",
+                "namespace Plant;\n\n\
              [Implements(\"FR-001-AC-1\")]\n\
              public sealed class Pump\n{\n    \
              [Implements(\"FR-001-AC-1\")]\n    public void Stop() { }\n\n    \
              // [Implements(\"FR-001-AC-2\")]\n    public void Start() { }\n}\n",
-        ),
-        (
-            "tests/PumpTests.cs",
-            "namespace Plant;\n\n\
+            ),
+            (
+                "tests/PumpTests.cs",
+                "namespace Plant;\n\n\
              public class PumpTests\n{\n    \
              [Fact, Trace(\"FR-001-AC-1\", \"TC-1\")]\n    public void Stops() { }\n\n    \
              // [Trace(\"FR-001-AC-2\")]\n    [Fact]\n    public void Starts() { }\n}\n",
-        ),
-    ] {
-        let path = repo.join(path);
-        fs::create_dir_all(path.parent().expect("fixture folder")).expect("folder is created");
-        fs::write(path, source).expect("fixture is written");
-    }
-
-    let matrix = |arguments: &[&str]| {
-        let output = Command::new(env!("CARGO_BIN_EXE_quoin"))
-            .args(arguments)
-            .env("IX_HOME", &ix_home)
-            .env("GIT_CEILING_DIRECTORIES", scratch.path())
-            .env_remove("QUOIN_MODULE_PATHS")
-            .current_dir(&repo)
-            .output()
-            .expect("the native binary builds the matrix");
-        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
-        text(&output.stdout)
-    };
+            ),
+        ],
+    );
+    let matrix = |arguments: &[&str]| shown(scratch.path(), &ix_home, arguments);
     let shown = matrix(&["matrix"]);
     let code = "\nCode:\n\n- FR-001-AC-1: src/Pump.cs (Plant.Pump, Plant.Pump.Stop)\n\n";
     assert!(shown.contains(code), "{shown}");
@@ -462,29 +490,12 @@ fn the_default_modules_name_marked_csharp_code_and_tests() {
             ("FR-001-AC-2", vec![]),
         ]
     );
-    // A report writes the class and the method apart, and the run binds all the same.
-    let results = scratch.path().join("junit.xml");
-    fs::write(
-        &results,
-        r#"<testsuite><testcase classname="Plant.PumpTests" name="Stops"/></testsuite>"#,
-    )
-    .expect("report is written");
-    matrix(&[
-        "evidence",
-        "record",
-        "--suite",
-        "SUITE-1",
-        "--adapter",
-        "junit",
-        "--tool",
+    assert_junit_binds(
+        scratch.path(),
+        &ix_home,
         "xunit 2.9.3",
-        "--results",
-        results.to_str().expect("a UTF-8 path"),
-    ]);
-    let report: serde_json::Value =
-        serde_json::from_str(&matrix(&["matrix", "--json"])).expect("the matrix is JSON");
-    let evidence = report.pointer("/requirements/0/criteria/0/evidence_status");
-    assert_eq!(evidence, Some(&serde_json::json!("bound")), "{report}");
+        r#"<testsuite><testcase classname="Plant.PumpTests" name="Stops"/></testsuite>"#,
+    );
 }
 
 /// Bare `quoin catalog` (and `quoin catalog --json`) defaults to `list` and

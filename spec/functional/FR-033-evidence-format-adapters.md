@@ -313,9 +313,9 @@ other format.
 
 A pytest case obtains trace ids from the `trace` property that the FR-120 emitter
 writes from the `trace` marker on the test. A case without the property has none.
-The store therefore detects an unbound run from the entries alone: a case whose
-ids no obligation states is unmatched, and a run in which no case has an id binds
-nothing and is an error (FR-030-AC-32, FR-030-AC-33).
+The store therefore detects an unbound run from the entries alone: a case id
+that the specification does not declare is unmatched, and a run in which no case has
+an id binds nothing and is an error (FR-030-AC-32, FR-030-AC-33).
 
 ### A nextest report names tests, not criteria (interim)
 
@@ -350,7 +350,7 @@ record every run as bound to nothing.
 | FR-033-AC-14 | `quoin evidence record` still accepts the normalized shape with no adapter at all. | Test |
 | FR-033-AC-15 | Interim, removed when the PLAT-333 Rust emitter lands (ADR-100): a cargo-nextest JUnit report annotated by `quoin-suite-trace` carries, on each tagged test case, a `trace` property naming that test's acceptance criteria, so `quoin evidence record --adapter junit` binds the run to them. | Test |
 | FR-033-AC-16 | A case recorded with a `--tool` containing `pytest` (case-insensitive, for example `pytest 8.3.2`) is stored under the symbol the Python extractor emits. `classname="tests.test_bolus" name="test_basic"` is `test_basic`; `classname="tests.test_bolus.TestDose" name="test_a[1]"` is `TestDose.test_a`; `classname="tests.TestA.Inner" name="test_b"` is `TestA.Inner.test_b`; `classname="test_basic" name="test_basic"` is `test_basic`, not `test_basic.test_basic`; an empty `classname` gives the name alone. The same case recorded under another tool is stored by the `::` rule. | Test |
-| FR-033-AC-17 | A pytest case that carries no `trace` property is recorded with its outcome and no `traceIds`. The run it belongs to is an error under FR-030-AC-33 when no case carries one, and a case whose id no obligation states is listed as unmatched under FR-030-AC-32. | Test |
+| FR-033-AC-17 | A pytest case that carries no `trace` property is recorded with its outcome and no `traceIds`. The run it belongs to is an error under FR-030-AC-33 when no case carries one, and a case id that the specification does not declare is listed as unmatched under FR-030-AC-32. | Test |
 | FR-033-AC-18 | A JUnit report is parsed as XML. A `>` in an attribute value, single quotes, character and entity references, CDATA, comments, `system-out` text, nested suites, self-closing cases, namespace prefixes, a byte order mark and CRLF line ends are read by the rules of XML: the stored entries are the cases of the report, each with its own name and outcome. | Test |
 | FR-033-AC-19 | A report that cannot be read completely (not well-formed, cut off, unreadable encoding, DOCTYPE with an internal subset, over the size or depth limit) is refused with the results file, line, column and reason, and nothing of it is stored. | Test |
 | FR-033-AC-20 | A case's outcome follows the table of this requirement, including a case that the report marks as not run by an attribute, a PHPUnit `<warning>`, and a `<rerunFailure>` or `<rerunError>` without a `<failure>`. A `status` or `result` word that is not in the table, on a case that no child element decides, is refused with the word and the case named. A case stored as `pass` that holds an unknown child element, or an attribute that may state another result, gives a warning that names it. These warnings come first, and warnings about names or counts never displace them. A failure that no entry would carry or name is refused; every other case is stored, one without a usable name under a substitute name and with a warning. | Test |

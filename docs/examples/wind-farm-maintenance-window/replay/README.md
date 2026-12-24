@@ -4,6 +4,11 @@ This example compares the exported logs of the T7 maintenance window with the
 access that was approved for it. One command reads both and writes the tables
 [below](#reported-actions-beside-approved-access).
 
+The rows of the source `AUDIT` belong to the T7 story: the supplier read vibration data,
+and its one command was denied. The rows of `SYNTHETIC-LOCAL-AUDIT` are a "what if". They
+show how a breach would look, and they are not part of what happened to T7. Turbine T8
+exists only in this "what if".
+
 Every identity, approval and log row is synthetic. The rows stand for statements of
 the logging systems. Quoin did not observe an action, and the command is no monitor.
 
@@ -12,8 +17,8 @@ the logging systems. Quoin did not observe an action, and the command is no moni
 [`requests/window-comparison.json`](../requests/window-comparison.json) names them:
 
 - **The approved access** in `../inputs`, the same records as in the
-  [walkthrough](../README.md): grant `G-T7` allows `VENDOR` to read the vibration of
-  T7 from 09:00 to 11:00. The flow records declare two places for the readings,
+  [walkthrough](../README.md): grant `G-T7` allows Ilan Roque (`VENDOR` in the records),
+  visiting engineer of Mere Turbine Works, to read the vibration of T7 from 09:00 to 11:00. The flow records declare two places for the readings,
   `HISTORIAN` and `SUPPLIER-ANALYTICS`. Each snapshot states when it
   was observed. The open access snapshot counts until 10:30, and a row after that time
   is undecided.
@@ -23,9 +28,9 @@ the logging systems. Quoin did not observe an action, and the command is no moni
   first is complete from 09:00 to 09:05. The second is partial from 10:55 to 11:00 and
   has no rows.
 - **One log of the source `SYNTHETIC-LOCAL-AUDIT`**, `synthetic-local-audit.jsonl`,
-  with cases that the fixture does not have: a read of turbine T8, an export to a place
-  that no flow declares, and a change of settings that was denied and then done. This
-  source does not state which time its export covers.
+  the "what if", with cases that the fixture does not have: a read of turbine T8, an
+  export to a place that no flow declares, and a change of settings that was denied and
+  then done. This source does not state which time its export covers.
 - **The names**: which principal, permission, turbine and data sink the words of the
   logs mean. A clock tolerance of 0 seconds says that all clocks agree. For a real
   system, state how far its clock can be off.

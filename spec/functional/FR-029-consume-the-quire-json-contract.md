@@ -97,6 +97,9 @@ schema, reads none from the network, and hashes none.
 - The linked engine **SHALL** read C, C++, C#, Ada and SPARK sources beside its
   other languages, so a tree that holds them, or a module that declares a tag
   form for them, is computed, not refused.
+- The linked engine **SHALL** read Java sources in the same way, so a tree that
+  holds `.java` files, or a module that declares a Java tag form, is computed,
+  not refused.
 - When the source walk of the engine warns about a file or a declaration,
   `quoin matrix`, `quoin advise`, `quoin evidence record`,
   `quoin evidence audit` and `quoin formal-rules coverage` **SHALL** write the

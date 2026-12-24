@@ -196,6 +196,7 @@ fn coverage_payload(
             .collect(),
         source_symbols: outcome.source_symbols.clone(),
         unreadable_sources: outcome.unread.clone(),
+        declared_ids: outcome.declared_ids.iter().cloned().collect(),
         recognition: outcome.recognition.clone(),
         carried_vocabulary: report.carried_vocabulary.clone(),
         formalization_identities: include_formalization_identities.then(|| {

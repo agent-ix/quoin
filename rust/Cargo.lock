@@ -428,7 +428,7 @@ dependencies = [
 [[package]]
 name = "build-npm-fetch"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/quire-rs?rev=aa7448c736590e066533565b815c6fb99e55a846#aa7448c736590e066533565b815c6fb99e55a846"
+source = "git+https://github.com/agent-ix/quire-rs?rev=b08c210ef8449d98314c7d74bfa94b1bfe3e7460#b08c210ef8449d98314c7d74bfa94b1bfe3e7460"
 
 [[package]]
 name = "bumpalo"
@@ -3822,7 +3822,7 @@ dependencies = [
 [[package]]
 name = "quire-code-extraction"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/quire-rs?rev=aa7448c736590e066533565b815c6fb99e55a846#aa7448c736590e066533565b815c6fb99e55a846"
+source = "git+https://github.com/agent-ix/quire-rs?rev=b08c210ef8449d98314c7d74bfa94b1bfe3e7460#b08c210ef8449d98314c7d74bfa94b1bfe3e7460"
 dependencies = [
  "quire-code-parse",
 ]
@@ -3849,7 +3849,7 @@ dependencies = [
 [[package]]
 name = "quire-fixtures"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/quire-rs?rev=aa7448c736590e066533565b815c6fb99e55a846#aa7448c736590e066533565b815c6fb99e55a846"
+source = "git+https://github.com/agent-ix/quire-rs?rev=b08c210ef8449d98314c7d74bfa94b1bfe3e7460#b08c210ef8449d98314c7d74bfa94b1bfe3e7460"
 dependencies = [
  "serde_json",
  "spec-objects-safety-fixture",
@@ -3858,7 +3858,7 @@ dependencies = [
 [[package]]
 name = "quire-rs"
 version = "0.73.1"
-source = "git+https://github.com/agent-ix/quire-rs?rev=aa7448c736590e066533565b815c6fb99e55a846#aa7448c736590e066533565b815c6fb99e55a846"
+source = "git+https://github.com/agent-ix/quire-rs?rev=b08c210ef8449d98314c7d74bfa94b1bfe3e7460#b08c210ef8449d98314c7d74bfa94b1bfe3e7460"
 dependencies = [
  "agent-ix-semantic-schema 0.3.1 (git+https://github.com/agent-ix/filament-core-data?rev=0c557b802b2eac3448c275d1c6f6fd903f6da75f)",
  "cap-std",
@@ -5335,7 +5335,7 @@ dependencies = [
 [[package]]
 name = "spec-objects-safety-fixture"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/quire-rs?rev=aa7448c736590e066533565b815c6fb99e55a846#aa7448c736590e066533565b815c6fb99e55a846"
+source = "git+https://github.com/agent-ix/quire-rs?rev=b08c210ef8449d98314c7d74bfa94b1bfe3e7460#b08c210ef8449d98314c7d74bfa94b1bfe3e7460"
 dependencies = [
  "build-npm-fetch",
 ]

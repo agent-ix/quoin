@@ -259,6 +259,7 @@ fn record_run(arguments: &ArgMatches) -> Result<Response, String> {
             "test_run": arguments.get_one::<String>("test-run"),
             "measured_suite": arguments.get_one::<String>("measured-suite"),
             "coverage_matrix": audit::list::<serde_json::Value>(&coverage.payload, "coverage_matrix")?, "source_symbols": audit::list::<serde_json::Value>(&coverage.payload, "source_symbols")?, "unreadable_sources": audit::list::<serde_json::Value>(&coverage.payload, "unreadable_sources")?,
+            "declared_ids": audit::list::<String>(&coverage.payload, "declared_ids")?,
         }),
     )
     .map_err(|error| {
@@ -288,7 +289,7 @@ fn naming_policy(path: Option<&String>, policy: Option<&str>, error: String) -> 
 
 /// The human answer: where the record is, and what of the results is not in it
 /// or stays open.
-#[implements("FR-034-AC-30", "FR-034-AC-35")]
+#[implements("FR-034-AC-30", "FR-034-AC-35", "FR-030-AC-75")]
 fn recorded_answer(suite: &str, payload: &serde_json::Value) -> Result<String, String> {
     match payload.get("kind").and_then(serde_json::Value::as_str) {
         Some("coverage") => Ok(format!(
@@ -339,12 +340,26 @@ fn recorded_answer(suite: &str, payload: &serde_json::Value) -> Result<String, S
             Ok(std::iter::once(recorded)
                 .chain(named)
                 .chain(notes)
+                .chain(declared_lines(payload))
                 .chain(source_lines(payload.get("source")))
                 .collect::<Vec<_>>()
                 .join("\n"))
         }
         _ => Err("evidence.record returned an unknown payload kind".to_owned()),
     }
+}
+
+/// The trace ids that the specification declares and that bind no criterion, one line
+/// each.
+#[implements("FR-030-AC-75")]
+fn declared_lines(payload: &serde_json::Value) -> impl Iterator<Item = String> {
+    let ids = payload
+        .get("declared")
+        .and_then(serde_json::Value::as_array);
+    ids.into_iter()
+        .flatten()
+        .filter_map(serde_json::Value::as_str)
+        .map(|id| format!("  declared, binds no criterion: {id}"))
 }
 
 /// When the results at `path` were written, if a file holds them. It is asked before

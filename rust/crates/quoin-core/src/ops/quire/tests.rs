@@ -27,7 +27,7 @@
 )]
 
 use ix_trace_rs::trace;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use quoin_quire::properties::{
@@ -113,6 +113,7 @@ impl QuireHost for FakeEngine {
             .clone_from(&self.carried_vocabulary);
         Ok(quoin_quire::coverage::Outcome {
             report,
+            declared_ids: BTreeSet::new(),
             // A corpus notice is not carried (only source warnings are); a
             // double that emitted none could not distinguish "dropped" from
             // "never there".
@@ -145,6 +146,7 @@ impl QuireHost for FakeEngine {
         Ok(quoin_quire::advise::Inputs {
             coverage: quoin_quire::coverage::Outcome {
                 report,
+                declared_ids: BTreeSet::new(),
                 notices: Vec::new(),
                 source_symbols: Vec::new(),
                 test_claims: Vec::new(),
