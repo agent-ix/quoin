@@ -40,8 +40,8 @@ entries:
       type: git-subdir
       url: agent-ix/spec-artifacts-process
       path: spec_artifacts_process
-      # A commit: no release has the C and C++ macro marks, the C# and Java forms or the added document schema values yet.
-      ref: "719478d9db76b6725bce21c33b397eb8840082c0"
+      # A commit: no release has the C and C++ macro marks, the C#, Java and Go forms or the added document schema values yet.
+      ref: "04ef10a06911c571cc763df69d9b5682d80c9ea1"
 
   - name: spec-objects-business
     defaultEnabled: true

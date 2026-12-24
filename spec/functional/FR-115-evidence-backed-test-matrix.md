@@ -406,6 +406,7 @@ does not change quire-rs FR-078 or its `CoverageReport` schema.
 | FR-115-AC-39 | On the default modules, `quoin matrix` names a C function and a C++ method marked `IX_IMPLEMENTS("<id>");` as the code of the criterion, and a C test and a C++ test marked `IX_TRACE("<id>", ...);` as its tests. A comment that names a criterion id, also in the form `// trace:` or `// implements:`, names no code and tags no test. | Test |
 | FR-115-AC-40 | On the default modules, `quoin matrix` names a C# type and method marked `[Implements("<id>")]` as the code of the criterion, and a C# test method marked `[Trace("<id>")]` as its test. The same id in a comment counts as neither. | Test |
 | FR-115-AC-41 | On the default modules, `quoin matrix` names a Java type and method marked `@Implements("<id>")` as the code of the criterion, and a Java test method marked `@Trace("<id>")` as its test. The same id in a comment counts as neither. | Test |
+| FR-115-AC-42 | On the default modules, `quoin matrix` names a Go type and method marked `//ix:implements <id>` as the code of the criterion, and a Go test that calls `ixtrace.Verifies` with the id as its test. A comment that only names an id counts as neither. | Test |
 
 ## Dependencies
 
@@ -438,6 +439,9 @@ does not change quire-rs FR-078 or its `CoverageReport` schema.
 
 > **CR note (PLAT-2995, 2026-12-24):** FR-115-AC-41 is new: the default `spec-artifacts-process`
 > declares the two Java annotation marks.
+
+> **CR note (PLAT-2650, 2026-12-24):** FR-115-AC-42 is new: the default `spec-artifacts-process`
+> declares the Go call and directive marks.
 
 > **CR note (PLAT-2994, 2026-12-23):** FR-115-AC-39 is new. The C and C++ forms of the default
 > `spec-artifacts-process` are macro marks in code; its comment forms are removed.
