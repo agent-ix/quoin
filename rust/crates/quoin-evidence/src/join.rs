@@ -30,7 +30,10 @@ pub struct ObligationJoin<'a> {
     targets: BTreeMap<&'a str, Vec<&'a str>>,
     /// Qualified test name → the criteria whose own tag a test of that name carries.
     symbols: BTreeMap<&'a str, BTreeSet<&'a str>>,
-    /// The same for tests that carry the id of a test case in the criterion's row.
+    /// The criterion, the name and the file of each test that carries the criterion's own
+    /// tag.
+    tagged: BTreeSet<(&'a str, &'a str, &'a str)>,
+    /// The same as `symbols` for tests that carry the id of a test case in the criterion's row.
     cases: BTreeMap<&'a str, BTreeSet<&'a str>>,
     /// Every test of the source, tagged or not.
     source: SourceState,
@@ -70,12 +73,15 @@ impl<'a> ObligationJoin<'a> {
         let mut source = source.clone();
         let mut symbols: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
         let mut cases: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+        let mut tagged = BTreeSet::new();
         for criterion in coverage_matrix.iter().flat_map(|entry| &entry.criteria) {
             for binder in &criterion.binders {
                 let at = (binder.line, binder.column);
                 source.know_carrier(&criterion.id, &binder.path, &binder.qualified_name, at);
                 let named = symbols.entry(&binder.qualified_name).or_default();
                 named.insert(&criterion.id);
+                let name = binder.qualified_name.as_str();
+                tagged.insert((criterion.id.as_str(), name, binder.path.as_str()));
             }
             for binder in criterion.test_case_binders.iter().flatten() {
                 let named = cases.entry(&binder.qualified_name).or_default();
@@ -86,6 +92,7 @@ impl<'a> ObligationJoin<'a> {
             ids,
             targets,
             symbols,
+            tagged,
             cases,
             source,
         }
@@ -113,11 +120,18 @@ impl<'a> ObligationJoin<'a> {
             return named;
         };
         let stated = self.stated(entry);
+        let file = self.source.path_of(entry);
+        // Another test of the name can carry only the id of a test case of the row.
+        let has_own_tag = |id: &str| {
+            let name = entry.symbol.as_str();
+            file.as_deref()
+                .is_none_or(|file| self.tagged.contains(&(id, name, file)))
+        };
         for id in criteria.iter().filter_map(|id| self.ids.get(id).copied()) {
             match self.source.claim(id, entry) {
-                Claim::Own => named.own.push(id),
+                Claim::Own if has_own_tag(id) => named.own.push(id),
                 Claim::Open if !stated.contains(id) => named.open.push(id),
-                Claim::Open | Claim::None => {}
+                Claim::Own | Claim::Open | Claim::None => {}
             }
         }
         named

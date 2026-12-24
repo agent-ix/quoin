@@ -295,7 +295,6 @@ impl SourceState {
         held = own.files_to_store(held, carriers);
         let files = match origin {
             Some(Tagged | Untagged) if held.is_empty() => files,
-            _ if own.is_gone => files,
             _ => {
                 held.extend(files.into_iter().filter(|file| is_open_mark(file)));
                 held

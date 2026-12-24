@@ -417,7 +417,9 @@ impl SourceState {
         for (entry, file, states) in &named {
             let is_failure = is_failure(entry.outcome);
             let is_stored = file.as_ref().is_some_and(|file| stored.contains(file));
-            if own.is_gone && !states && !is_stored {
+            // A name that no file holds has no other test that gave a result without a file.
+            let is_nowhere = file.is_none() && held.is_empty();
+            if own.is_gone && !states && !is_stored && !is_nowhere {
                 own.has_other = true;
                 continue;
             }
@@ -452,6 +454,9 @@ impl SourceState {
             own.results.push((entry, is_open));
         }
         own.files = place.files;
+        if own.is_gone {
+            own.files.retain(|file| stored.contains(file));
+        }
         if !own.marks.is_empty() {
             let cases = self.cases.get(criterion).into_iter().flatten();
             own.marks.extend(cases.map(|case| id_mark(case)));
@@ -524,7 +529,7 @@ impl Sight<'_> {
     #[implements("FR-030-AC-64")]
     fn is_gone(&self, named: &[Named<'_>]) -> bool {
         let is_left = self.stored.iter().any(|file| self.held.contains_key(file));
-        if self.stored.is_empty() || is_left || self.held.is_empty() || !self.carriers.is_empty() {
+        if self.stored.is_empty() || is_left || !self.carriers.is_empty() {
             return false;
         }
         let is_stored = |file: Option<&String>| file.is_some_and(|it| self.stored.contains(it));
@@ -558,7 +563,7 @@ impl Sight<'_> {
                 && origin != Some(SymbolOrigin::Untagged);
             if is_moved {
                 return Place {
-                    is_open: left.len() > 1,
+                    is_open: left.len() > 1 || self.held.len() > 1,
                     files: left,
                     ..Place::default()
                 };
