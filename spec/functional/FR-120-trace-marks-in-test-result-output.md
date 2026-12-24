@@ -28,7 +28,7 @@ marker declarations that name the source tags (`trace_tags`) belong to
 
 ### What an emitter writes
 
-Every pytest, vitest/jest and Rust emitter writes the mark below, under the
+Every pytest, vitest/jest, Rust and Go emitter writes the mark below, under the
 emitter contract at the end of this requirement.
 
 In JUnit XML the mark is a `<property>` child of `<testcase>`:
@@ -64,6 +64,7 @@ agree.
 | Rust | The extractor's container chain joined by `::`: each enclosing `mod`, `struct`, `enum` or `trait`, the `impl` target type (never the trait), and an enclosing `fn`, then the function. A test in `mod tests` is `tests::name`. Neither the crate name nor the file stem appears, so `module_path!()` is not the symbol. A test in `tests/x.rs` is `name` and its path is `tests/x.rs`. |
 | Python | Bare `name` at module level, `Class.method` under a class. The module is never a prefix. |
 | vitest/jest | The registered title exactly as written in source. An enclosing `describe` does not qualify its members; a class qualifies as `Class.method`. |
+| Go | The name of the top-level `Test`, `Benchmark` or `Fuzz` function, such as `TestPump`. Neither the package name nor the import path is part of it; the `file` attribute separates packages. |
 
 Awkward cases, settled once here:
 
@@ -77,6 +78,12 @@ Awkward cases, settled once here:
 - **Same qualified name in two files:** the `file` attribute separates them.
   A result without `file` is still recorded with its ids.
 - **Nested suites:** the title alone is the symbol, per the table.
+- **Go subtests and table cases:** a `t.Run` subtest, a fuzz seed (`FuzzX/seed#0`)
+  and a sub-benchmark are no static symbol. Each is its own `<testcase>` under the
+  top-level function, carrying that function's symbol, with only the ids called
+  on its own `t`. An `Example` function has no `t`, so it is an untagged case.
+  A package that fails without any case of its own failing is one `<error>` case
+  named by the package folder, with no `trace` and no `file`.
 
 ### Who joins symbols
 
@@ -115,7 +122,8 @@ file path, and the evidence store reports an ambiguous join (FR-030-AC-18).
 This section binds the emitters. It is normative for the repositories that own
 them, and each of those repositories' own specs must carry criteria satisfying
 it: `quire-rs` and `ix-trace-rs` for the Rust emitter (PLAT-333), the vitest/jest
-helper (PLAT-334), and the pytest plugin (PLAT-335). Quoin tests none of it.
+helper (PLAT-334), the pytest plugin (PLAT-335) and `ix-trace-go` for the Go
+emitter (PLAT-2649). Quoin tests none of it.
 
 | Rule | Requirement |
 | --- | --- |
@@ -130,7 +138,24 @@ helper (PLAT-334), and the pytest plugin (PLAT-335). Quoin tests none of it.
 | E-9 Rust shape | The Rust run SHALL write JUnit in which each case carries `name` and `classname` equal to the extractor's `qualified_name`, a `file` attribute and the `trace` property. The runner or harness that meets this shape, whether a custom harness or a nextest feature confirmed to provide it, is chosen in PLAT-333. |
 | E-10 Worked example | One repository SHALL demonstrate source marker, run, result file with marks, `quoin evidence record`, and a bound obligation, plus a failing variant that binds nothing. |
 
+### E-6 for Go
+
+A call in a Go test body is compiled into the test binary, so rule E-6 cannot hold as written. For Go
+only, E-6 is met by the following. E-6 is unchanged for every other language.
+
+- Every non-test package SHALL build byte-identical with and without the marked test files, compared
+  with `-trimpath -buildvcs=false` and the same `go.mod`, and SHALL link no package of the emitter.
+  Without `-buildvcs=false` Go stamps the state of the version control into the binary.
+- With emission off, no `trace` attribute or property is written. The call still checks its arguments
+  and its caller, and a misuse fails the test with emission off as it does with it on, so that the
+  switch changes no outcome.
+- The `require` line in `go.mod` is allowed, because Go has no development dependency. The emitter's
+  documentation SHALL state its cost: a module that requires Go 1.25 raises the user's `go` line to
+  1.25, which changes `DefaultGODEBUG`, and so the production binary, and raises the minimum Go
+  version of everyone who imports a tagged library.
+
 ## Dependencies
 
 - **Upstream**: [FR-033](./FR-033-evidence-format-adapters.md) (the adapter this extends), [FR-030](./FR-030-evidence-store.md) (the store that owns the join).
-- **Downstream**: the pytest plugin (PLAT-335), the vitest/jest helper (PLAT-334) and the Rust emitter (PLAT-333), each in its own repository.
+- **Downstream**: the pytest plugin (PLAT-335), the vitest/jest helper (PLAT-334), the Rust emitter (PLAT-333) and the Go emitter (PLAT-2649), each in its own
+  repository.
