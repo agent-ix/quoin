@@ -22,6 +22,7 @@ use crate::core_runtime::invoke;
 pub(crate) use quoin_cli_support::evidence::{
     audit, canonical_timestamp, json_arg, repo_arg, required,
 };
+mod coverage;
 mod mcdc;
 mod monitor;
 mod monitor_rule;
@@ -29,7 +30,7 @@ mod normal_suite;
 mod release_provenance;
 mod test_result;
 
-const DESCRIPTION: &str = "The artifact of record for verification (FR-030). quoin TRANSCRIBES; the\nconsumer's CI executes — nothing here runs a test. `monitor` runs fsl.\n\nLayout, under spec/evidence/:\n\n  suites.md        authored suite registry     (validated corpus document)\n  inspections.md   authored inspection acts    (validated corpus document)\n  bindings.json    obligation -> evidence\n  runs/<SUITE-N>/<timestamp>.json  one file = one run of one suite\n  customer-artifacts/<artifact-id>.json  customer-supplied record or document\n  experiments/<recordId>.json      experiment records\n  operational/<recordId>.json       operational evidence\n\nSubcommands:\n  quoin evidence record     transcribe a suite run\n  quoin evidence mcdc       report MC/DC coverage per decision and requirement\n  quoin evidence monitor    run fsl monitor on numbered events and record the session\n  quoin evidence monitor-rule  write the monitor rule of a data-flow rule, or check it\n  quoin evidence record-lean-proofs  retain a signed Lean proof report\n  quoin evidence lean-proofs  show authenticated Lean proof evidence\n  quoin evidence trust      record a use-specific producer trust decision\n  quoin evidence record-experiment  publish an immutable experiment record\n  quoin evidence record-operational publish immutable operational evidence\n  quoin evidence record-customer-artifact  retain a record or document the customer supplied\n  quoin evidence suite-context  capture tool context and the expected test inventory\n  quoin evidence retain-suite  retain a suite run with its matrix for release reporting
+const DESCRIPTION: &str = "The artifact of record for verification (FR-030). quoin TRANSCRIBES; the\nconsumer's CI executes — nothing here runs a test. `monitor` runs fsl.\n\nLayout, under spec/evidence/:\n\n  suites.md        authored suite registry     (validated corpus document)\n  inspections.md   authored inspection acts    (validated corpus document)\n  bindings.json    obligation -> evidence\n  runs/<SUITE-N>/<timestamp>.json  one file = one run of one suite\n  coverage/<SUITE-N>/<timestamp>.json  line and branch coverage of one run\n  customer-artifacts/<artifact-id>.json  customer-supplied record or document\n  experiments/<recordId>.json      experiment records\n  operational/<recordId>.json       operational evidence\n\nSubcommands:\n  quoin evidence record     transcribe a suite run\n  quoin evidence coverage   show line and branch coverage records\n  quoin evidence mcdc       report MC/DC coverage per decision and requirement\n  quoin evidence monitor    run fsl monitor on numbered events and record the session\n  quoin evidence monitor-rule  write the monitor rule of a data-flow rule, or check it\n  quoin evidence record-lean-proofs  retain a signed Lean proof report\n  quoin evidence lean-proofs  show authenticated Lean proof evidence\n  quoin evidence trust      record a use-specific producer trust decision\n  quoin evidence record-experiment  publish an immutable experiment record\n  quoin evidence record-operational publish immutable operational evidence\n  quoin evidence record-customer-artifact  retain a record or document the customer supplied\n  quoin evidence suite-context  capture tool context and the expected test inventory\n  quoin evidence retain-suite  retain a suite run with its matrix for release reporting
   quoin evidence audit      read the store and report\n  quoin evidence gc         drop run records superseded by a newer one\n  quoin evidence export-test-result  export runs as an in-toto Test Result statement";
 
 #[implements("FR-030-AC-17")]
@@ -115,7 +116,7 @@ pub(crate) fn command() -> Command {
         .subcommand(
             Command::new("record")
                 .about("Transcribe one suite run into the evidence store")
-                .long_about("Transcribe one suite run into the evidence store.\n\nRecords one run of one suite, then binds every obligation that run discharged. This command runs no test and judges no result. The record states the Git object ids of the files that the run covered: what spec/evidence/footprints.yaml declares for the suite, the tests, and their requirements. Record the results before you change these files. --results takes normalized entries:\n\n{\"entries\": [{\"symbol\": \"tests::tc001\", \"outcome\": \"pass\", \"traceIds\": [\"FR-001-AC-1\"]}]}\n\nMutation reports (cargo-mutants, stryker, mutmut): record each in a suite of its own with --measured-suite naming the suite of the tests it ran, one mutation suite for each test suite. `mutmut results --all true` states no total, so a text cut at the end of a line is accepted, and a survivor lost by it raises the score. Write the output to a file directly and compare its number of lines with the `total` of `mutmut export-cicd-stats`.")
+                .long_about("Transcribe one suite run into the evidence store.\n\nRecords one run of one suite, then binds every obligation that run discharged. This command runs no test and judges no result. The record states the Git object ids of the files that the run covered: what spec/evidence/footprints.yaml declares for the suite, the tests, and their requirements. Record the results before you change these files. --results takes normalized entries:\n\n{\"entries\": [{\"symbol\": \"tests::tc001\", \"outcome\": \"pass\", \"traceIds\": [\"FR-001-AC-1\"]}]}\n\nMutation reports (cargo-mutants, stryker, mutmut): record each in a suite of its own with --measured-suite naming the suite of the tests it ran, one mutation suite for each test suite. `mutmut results --all true` states no total, so a text cut at the end of a line is accepted, and a survivor lost by it raises the score. Write the output to a file directly and compare its number of lines with the `total` of `mutmut export-cicd-stats`.\n\nCoverage reports (lcov, cobertura): kept under coverage/ as counts per file; they discharge nothing. An lcov tracefile cut between two files is accepted, because the format states no number of files. Lost line records of llvm-cov cannot be noticed, because llvm-cov counts a line once for each function that holds it. Record a coverage.py project with more than one source directory with `coverage lcov`.")
                 .arg(Arg::new("suite").long("suite").required(true).help("Suite id from spec/evidence/suites.md."))
                 .arg(Arg::new("tool").long("tool").required(true).help("Tool name followed by its exact semantic version."))
                 .arg(Arg::new("kind").long("kind").help("Evidence kind this run produced (Unit, Property, Static, Manual, ...)."))
@@ -142,6 +143,7 @@ pub(crate) fn command() -> Command {
                 .arg(Arg::new("timestamp").long("timestamp").help("ISO-8601 run time. Defaults to now."))
                 .arg(json_arg().help("Emit the outcome as JSON.")),
         )
+        .subcommand(coverage::command())
         .subcommand(mcdc::command())
         .subcommand(monitor::command())
         .subcommand(monitor_rule::command())
@@ -188,6 +190,7 @@ pub(crate) fn run(matches: &ArgMatches) -> Result<Response, String> {
         "record-customer-artifact" => record_customer_artifact(arguments),
         "inspect-mocks" => inspect_mocks(arguments),
         "record" => record_run(arguments),
+        "coverage" => coverage::run(arguments),
         "mcdc" => mcdc::run(arguments),
         "monitor" => monitor::run(arguments),
         "monitor-rule" => monitor_rule::run(arguments),
@@ -288,6 +291,17 @@ fn naming_policy(path: Option<&String>, policy: Option<&str>, error: String) -> 
 #[implements("FR-034-AC-30", "FR-034-AC-35")]
 fn recorded_answer(suite: &str, payload: &serde_json::Value) -> Result<String, String> {
     match payload.get("kind").and_then(serde_json::Value::as_str) {
+        Some("coverage") => Ok(format!(
+            "recorded coverage {suite} → {} ({} files)",
+            payload
+                .get("coverage_path")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or(""),
+            payload
+                .get("files")
+                .and_then(serde_json::Value::as_u64)
+                .unwrap_or(0)
+        )),
         Some(kind @ ("scan" | "run")) => {
             let (what, path) = if kind == "scan" {
                 ("recorded scan", "scan_path")

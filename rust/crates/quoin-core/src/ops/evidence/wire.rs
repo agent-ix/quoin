@@ -30,9 +30,9 @@ use serde::{Deserialize, Serialize};
 
 use quoin_evidence::monitoring::StoredSessions;
 use quoin_evidence::types::{
-    Binding, EvidenceLineage, Finding, FindingRecord, IndependenceAssessment, IndependencePolicy,
-    InspectedTests, MockInjection, RunEntry, RunRecord, RunSource, SuiteUninspected,
-    TrustAssessment, TrustTrigger,
+    Binding, EvidenceLineage, FileCoverage, Finding, FindingRecord, IndependenceAssessment,
+    IndependencePolicy, InspectedTests, MockInjection, RunEntry, RunRecord, RunSource,
+    StatedTotals, SuiteUninspected, TrustAssessment, TrustTrigger,
 };
 use quoin_evidence::{ObligationId, SuiteId};
 
@@ -283,6 +283,15 @@ pub enum ParseResultsPayload {
         #[serde(skip_serializing_if = "Option::is_none")]
         evidence_kind: Option<String>,
     },
+    /// A coverage adapter's figures (FR-290), with paths as the report writes
+    /// them.
+    Coverage {
+        /// The figures of each file.
+        files: Vec<FileCoverage>,
+        /// The totals of the report, when they differ and are kept.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        stated_totals: Option<StatedTotals>,
+    },
     /// A finding-shaped adapter's transcript.
     Finding {
         /// The transcribed findings. Empty is meaningful.
@@ -453,6 +462,17 @@ pub enum RecordPayload {
         source: Option<RunSource>,
         /// Lines about the results file that change no entry and not the exit
         /// status.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        report_warnings: Vec<String>,
+    },
+    /// A coverage record was written (FR-290).
+    Coverage {
+        /// Where it was written, as an **absolute** path.
+        coverage_path: String,
+        /// How many files it holds.
+        files: usize,
+        /// The stated totals that differ from the files, one stderr line each.
+        /// They do not change the exit status.
         #[serde(skip_serializing_if = "Vec::is_empty")]
         report_warnings: Vec<String>,
     },

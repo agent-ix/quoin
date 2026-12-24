@@ -13,7 +13,7 @@ use std::path::Path;
 use quoin_evidence::MUTATION_SCORE_METRIC;
 use quoin_evidence::adapters::{
     AdapterSelection, FindingInputs, refuse_artifact, refuse_lockfile, refuse_policy,
-    select_adapter, select_finding_adapter,
+    select_adapter, select_coverage_adapter, select_finding_adapter,
 };
 use quoin_evidence::independence::{
     require_known_policy_obligations, validate_evidence_lineage, validate_independence_policy,
@@ -185,6 +185,22 @@ pub(super) fn parsed_results(
             rules_evaluated: result.rules_evaluated,
             evaluated: result.evaluated,
             notes: result.notes,
+        });
+    }
+    if let Some(coverage) = select_coverage_adapter(selection) {
+        if inputs.artifact.is_some() {
+            return Err(map_error(&refuse_artifact(coverage.name), op));
+        }
+        if inputs.lockfile.is_some() {
+            return Err(map_error(&refuse_lockfile(coverage.name), op));
+        }
+        if inputs.policy.is_some() {
+            return Err(map_error(&refuse_policy(coverage.name), op));
+        }
+        let result = (coverage.parse)(text, tool.unwrap_or("")).map_err(|e| map_error(&e, op))?;
+        return Ok(ParseResultsPayload::Coverage {
+            files: result.files,
+            stated_totals: result.stated_totals,
         });
     }
     let run = select_adapter(selection).map_err(|e| map_error(&e, op))?;

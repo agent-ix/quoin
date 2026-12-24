@@ -57,6 +57,7 @@ records.
 - [Retain advisory, license, and SBOM evidence](docs/how-to-record-dependency-scans.md).
 - [Monitor a running system against an fsl rule](docs/how-to-monitor-access-logging.md).
 - [Record mutation runs so they reach the mutation floor](docs/how-to-record-mutation-runs.md).
+- [Record line and branch coverage](docs/how-to-record-coverage.md).
 - [Monitor writes to data sinks against the model](docs/how-to-monitor-writes-to-data-sinks.md).
 - [Retain experiment and operational evidence](docs/assurance-workflows.md).
 - [Record signed Lean proof checks](docs/how-to-record-lean-proofs.md).

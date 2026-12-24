@@ -1735,3 +1735,74 @@ mod readings_sessions {
         }
     }
 }
+
+#[trace("FR-290-AC-17")]
+#[test]
+fn a_suite_holds_sessions_or_coverage_records_and_never_both() {
+    const REPORT: &str = "SF:src/lib.rs\nDA:1,1\nend_of_record\n";
+    let store = Store::new();
+    let report = store.site.home.path().join("lcov.info");
+    fs::write(&report, REPORT).unwrap();
+    let coverage = |suite: &str, day: u8| {
+        store.site.quoin(&[
+            "evidence",
+            "record",
+            "--module",
+            ".",
+            "--suite",
+            suite,
+            "--tool",
+            "lcov 2.3.1",
+            "--timestamp",
+            &recorded(day),
+            "--results",
+            report.to_str().unwrap(),
+        ])
+    };
+    store.session(WARD, "pass", (1, 2), 2);
+    let refused = coverage(WARD, 3);
+    let error = String::from_utf8_lossy(&refused.stderr);
+    assert!(!refused.status.success(), "{error}");
+    assert!(error.contains("session"), "{error}");
+    assert!(
+        !store
+            .site
+            .repo
+            .path()
+            .join("spec/evidence/coverage")
+            .exists()
+    );
+
+    assert!(coverage("SUITE-9", 3).status.success());
+    let document = store.site.home.path().join("results");
+    fs::write(&document, result("pass", (1, 2)).to_string()).unwrap();
+    let refused = store.site.quoin(&[
+        "evidence",
+        "record",
+        "--module",
+        ".",
+        "--suite",
+        "SUITE-9",
+        "--adapter",
+        "fsl-monitor-session",
+        "--tool",
+        "fsl monitor 0.3.1",
+        "--discharges",
+        CRITERION,
+        "--timestamp",
+        &recorded(4),
+        "--results",
+        document.to_str().unwrap(),
+    ]);
+    let error = String::from_utf8_lossy(&refused.stderr);
+    assert!(!refused.status.success(), "{error}");
+    assert!(error.contains("no monitoring session"), "{error}");
+    assert!(
+        !store
+            .site
+            .repo
+            .path()
+            .join("spec/evidence/runs/SUITE-9")
+            .exists()
+    );
+}
