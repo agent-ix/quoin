@@ -120,12 +120,35 @@ fn rehearse(
 
     let (passed, record) = selftest(image, &stage.join("faulted"), Some(faulted))?;
     let failed = failed_tests(&record, version, expected)?;
-    require(
-        !passed && failed.iter().any(|name| name == NOTICED_BY),
-        format!("the seeded fault was not noticed by {NOTICED_BY}; failed: {failed:?}"),
-    )?;
+    require(!passed, "the self-test of the faulted program passed")?;
+    require_noticed(&record, NOTICED_BY, REPLACEMENT)?;
     println!("self-test of the faulted program failed: {failed:?}");
     Ok(())
+}
+
+/// Require that `test` ran, failed and reported the `seeded` text. A timeout or
+/// a runner that did not start shows nothing about the fault.
+#[implements("FR-235-AC-16")]
+fn require_noticed(record: &Value, test: &str, seeded: &str) -> Result<()> {
+    let result = record["results"]
+        .as_array()
+        .and_then(|results| results.iter().find(|result| result["id"] == test))
+        .ok_or_else(|| format!("the record has no result for {test}"))?;
+    require(
+        result["status"] == "fail",
+        format!(
+            "{test} did not fail on the seeded fault: its status is {}",
+            result["status"]
+        ),
+    )?;
+    require(
+        ["detail", "stderr"].iter().any(|field| {
+            result[*field]
+                .as_str()
+                .is_some_and(|text| text.contains(seeded))
+        }),
+        format!("{test} failed without stating {seeded:?}"),
+    )
 }
 
 /// Run `selftest --run` with no network. Returns whether it exited 0, and the
@@ -296,5 +319,27 @@ mod tests {
         );
         assert!(failed_tests(&record, "1.2.3", &["a", "b", "c"]).is_err());
         assert!(failed_tests(&record, "1.2.4", &["a", "b"]).is_err());
+    }
+
+    #[trace("FR-235-AC-16")]
+    #[test]
+    fn only_a_failed_test_that_states_the_seeded_text_has_noticed() {
+        let record = |status: &str, detail: &str, stderr: &str| {
+            json!({"results": [
+                {"id": "a", "status": status, "detail": detail, "stderr": stderr}]})
+        };
+        assert_eq!(
+            require_noticed(&record("fail", "abd", ""), "a", "abd"),
+            Ok(())
+        );
+        assert_eq!(
+            require_noticed(&record("fail", "", "abd"), "a", "abd"),
+            Ok(())
+        );
+        for status in ["error", "not-executed", "pass"] {
+            assert!(require_noticed(&record(status, "abd", "abd"), "a", "abd").is_err());
+        }
+        assert!(require_noticed(&record("fail", "abc", "abc"), "a", "abd").is_err());
+        assert!(require_noticed(&record("fail", "abd", ""), "b", "abd").is_err());
     }
 }
