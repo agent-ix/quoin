@@ -9,6 +9,7 @@
     reason = "in a test, a panic IS the failure report; the production lints stand"
 )]
 
+use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -78,9 +79,11 @@ impl Site {
         }
         for (index, reference) in refers.iter().enumerate() {
             let (module, schema) = reference.split_once('/').expect("module/schema");
-            manifest.push_str(&format!(
-                "  - {{name: {name}-{index}, frontmatter_schema_ref: ../{module}/schemas/{schema}.json}}\n"
-            ));
+            writeln!(
+                manifest,
+                "  - {{name: {name}-{index}, frontmatter_schema_ref: ../{module}/schemas/{schema}.json}}"
+            )
+            .expect("manifest text");
         }
         fs::write(root.join("manifest.yaml"), manifest).expect("manifest");
         format!("path:{}", root.display())
