@@ -17,8 +17,8 @@ the logging systems. Quoin did not observe an action, and the command is no moni
 [`requests/window-comparison.json`](../requests/window-comparison.json) names them:
 
 - **The approved access** in `../inputs`, the same records as in the
-  [walkthrough](../README.md): grant `G-T7` allows `VENDOR` to read the vibration of
-  T7 from 09:00 to 11:00. The flow records declare two places for the readings,
+  [walkthrough](../README.md): grant `G-T7` allows Ilan Roque (`VENDOR` in the records),
+  visiting engineer of Mere Turbine Works, to read the vibration of T7 from 09:00 to 11:00. The flow records declare two places for the readings,
   `HISTORIAN` and `SUPPLIER-ANALYTICS`. Each snapshot states when it
   was observed. The open access snapshot counts until 10:30, and a row after that time
   is undecided.

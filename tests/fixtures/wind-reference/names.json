@@ -1,0 +1,18 @@
+{
+  "format": "wind-reference.names/1",
+  "synthetic": true,
+  "v1": {
+    "repository": "agent-ix/quoin",
+    "path": "tests/fixtures/wind-reference/v1",
+    "commit": "599a75c6a9ccf52c91c319fbb5c0f1f46a2bed96",
+    "sha256": "f4be2e5375999d97cf9fdf17e6b1f570157a9f2f3e7bc7d10862b13a29016661"
+  },
+  "people": [
+    { "code": "OP-APPROVER", "name": "Noor Halvard", "job": "North site manager, approves changes", "company": "North Reach Wind" },
+    { "code": "OP-REVIEWER", "name": "Sanne Vidmar", "job": "Site acceptance reviewer", "company": "North Reach Wind" },
+    { "code": "OP-GROUP-ADMIN", "name": "Jorun Askeland", "job": "Access administrator", "company": "North Reach Wind" },
+    { "code": "INDEP-REVIEWER", "name": "Matti Kerola", "job": "Independent reviewer", "company": "North Reach Wind" },
+    { "code": "SUP-ISSUER", "name": "Tamsin Eck", "job": "Release signer", "company": "Mere Turbine Works" },
+    { "code": "VENDOR", "name": "Ilan Roque", "job": "Visiting engineer", "company": "Mere Turbine Works" }
+  ]
+}

@@ -127,3 +127,4 @@ mod tc_ver80_differential_report_command;
 mod tc_version_command;
 mod wind_comparison;
 mod wind_example;
+mod wind_names;
