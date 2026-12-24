@@ -33,9 +33,22 @@ For GitHub Copilot, install `quoin@quoin` with `copilot plugin install`.
    with the installed catalog. Use `spec-review` to check the specification
    and `spec-to-plan` to turn it into an implementation plan.
 2. Tag tests with the acceptance criteria they exercise. Quoin reads tests
-   written in Rust, Python, TypeScript, C, C++, C# and shell. Record their outcomes
+   written in Rust, Python, TypeScript, C, C++, C#, Java and shell. Record their outcomes
    in the evidence store. The [suite registry](spec/evidence/suites.md)
    describes how Quoin records its own Rust suite.
+
+   In Java the tags are annotations of the `io.github.agentix.trace` library.
+   Declare its annotation processor in the build, so that a mark with no id or a
+   malformed id fails it:
+
+   ```java
+   @Implements("FR-001-AC-1")
+   public void stop() { }
+
+   @Test
+   @Trace("FR-001-AC-1")
+   void stops() { }
+   ```
 3. Inspect the test matrix and audit its evidence in the repository you
    are verifying.
 

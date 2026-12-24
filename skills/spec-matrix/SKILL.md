@@ -120,7 +120,23 @@ public void Stop() { }
 public void Stops() { }
 ```
 
-- The default `spec-artifacts-process` declares the C, C++ and C# forms; its v0.45.0 does not.
+In Java the marks are annotations of the `io.github.agentix.trace` library. A test method takes
+`Trace`, a type, constructor or method takes `Implements`. Several ids are an array:
+
+```java
+@Implements("FR-012-AC-3")
+public void stop() { }
+
+@Test
+@Trace({"FR-012-AC-3", "FR-012-AC-4"})
+void stops() { }
+```
+
+Declare the library's annotation processor in the build (`annotationProcessorPaths` in Maven,
+`annotationProcessor` in Gradle). Without it, from JDK 23 the build accepts a mark whose id is
+empty or malformed, and such a mark counts for nothing.
+
+- The default `spec-artifacts-process` declares the C, C++, C# and Java forms; its v0.45.0 does not.
 - Put the mark directly above the definition. A mark above a declaration without a body, such as
   `void start();` or a prototype in a header, names no code.
 - The mark takes plain string literals. In C and C++ it ends in a semicolon. A comment that
