@@ -1202,6 +1202,7 @@ dependencies = [
  "filament-analyze",
  "ix-trace-rs",
  "quick-xml",
+ "quoin-evidence-types",
  "quoin-finding-types",
  "quoin-jsonschema",
  "quoin-quire-types",
@@ -1217,6 +1218,14 @@ dependencies = [
  "time",
  "toml",
  "uuid",
+]
+
+[[package]]
+name = "quoin-evidence-types"
+version = "0.54.0"
+dependencies = [
+ "ix-trace-rs",
+ "serde",
 ]
 
 [[package]]
