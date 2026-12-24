@@ -1161,12 +1161,22 @@ fn an_unusable_request_gives_no_report() {
 }
 
 /// A holder in a source that was not read is no missing holder.
-#[trace("FR-268-AC-10", "FR-268-AC-12")]
+#[trace("FR-268-AC-10", "FR-268-AC-12", "FR-268-AC-28")]
 #[test]
 fn role_holders_are_incomplete_when_an_approved_source_was_not_read() {
     let member = "  - {type: assigned_principal, target: 'ix://example/wind-access/DIAGNOSTICS'}\n";
     let outside = "  - {type: assigned_principal, target: 'ix://example/partners/CREW'}\n";
-    let changes: [(&str, Change); 2] = [
+    let changes: [(&str, Change); 3] = [
+        (
+            "an assignment names a role that has no record",
+            Box::new(|wind| {
+                let text = fs::read_to_string(wind.path(ASSIGNMENT)).expect("assignment");
+                let lost = text
+                    .replace("ASSIGN-supplier", "ASSIGN-lost")
+                    .replace("ROLE-supplier", "ROLE-gone");
+                wind.write("access/spec/ASSIGN-lost.md", &lost);
+            }),
+        ),
         (
             "the assignment is cut off",
             Box::new(|wind| {

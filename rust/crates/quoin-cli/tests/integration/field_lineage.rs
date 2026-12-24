@@ -1177,6 +1177,26 @@ fn cli_rejects_invalid_request_without_a_report() {
     assert!(String::from_utf8_lossy(&output.stderr).contains("invalid Quire UTC time"));
 }
 
+#[test]
+#[trace("FR-269-AC-9")]
+fn a_mapping_from_a_record_that_is_not_there_keeps_the_trace_partial() {
+    let mut source = wind(false);
+    replace(&mut source, "MAP-T8", "target: 'T8'", "target: 'GONE'");
+    let report = lineage(
+        &corpus(source),
+        &request("T7", LineageDirection::Downstream),
+    )
+    .expect("trace beside a lost source");
+    assert_eq!(report.status, ReportStatus::Partial);
+    assert!(
+        report.path_gaps.iter().any(|gap| {
+            gap.code == GapCode::DanglingTarget && gap.reference.as_deref() == Some("GONE")
+        }),
+        "{:#?}",
+        report.path_gaps
+    );
+}
+
 fn document<'a>(source: &'a mut SnapshotDocuments, id: &str) -> &'a mut String {
     let path = PathBuf::from(format!("spec/{id}.md"));
     let (_, text) = source
