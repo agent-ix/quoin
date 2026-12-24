@@ -856,3 +856,70 @@ fn stdout_of(output: &Output, tree: &Tree) -> String {
         )
         .replace(&root.display().to_string(), "<repo>")
 }
+
+/// Two headers that name a criterion, each with a macro name that the class
+/// reader has to pass over.
+const MACRO_HEADERS: [&str; 2] = [
+    "// Lamp, see FR-001-AC-3.
+class LAMP_API Lamp : public Device {
+ public:
+  void on();
+};
+",
+    "// Panel, see FR-001-AC-3.
+class Panel : public QObject {
+  Q_OBJECT
+ public:
+  void stop();
+};
+",
+];
+
+struct RecordedBeside {
+    detail: String,
+    unread: Vec<(String, Value)>,
+    warned: Vec<(String, Value)>,
+    unbacked: Vec<String>,
+}
+
+/// The matrix detail of FR-001-AC-3, what stderr names as unread, the source
+/// warnings that name `path` and the tests that the audit does not count, with
+/// `header` at `path` and a recorded test of the criterion that no source names.
+fn recorded_beside(path: &str, header: &str) -> RecordedBeside {
+    let tree = Tree::new(&with_forms(), C_TEST, CPP_TEST);
+    tree.write(path, header);
+    tree.record_results(
+        1,
+        &json!([{ "symbol": "bench_turns_on", "outcome": "pass", "traceIds": ["FR-001-AC-3"] }]),
+    );
+    let matrix = tree.quoin(&["matrix", "--module", "."]);
+    let mut warned = diagnostics(&matrix, "source-warning");
+    warned.retain(|(message, context)| format!("{message} {context}").contains(path));
+    let (details, unbacked) = tree.evidence();
+    RecordedBeside {
+        detail: details[2].clone(),
+        unread: diagnostics(&matrix, "source-unreadable"),
+        warned,
+        unbacked,
+    }
+}
+
+#[trace("FR-029-AC-32")]
+#[test]
+fn a_cpp_header_behind_a_macro_name_leaves_its_criterion_evaluated() {
+    for header in MACRO_HEADERS {
+        let found = recorded_beside("src/lamp.hpp", header);
+        let detail = &found.detail;
+        assert!(detail.starts_with("bound by SUITE-1"), "{header}{detail}");
+        assert_eq!(found.unread, [], "{header}");
+        assert_eq!(found.warned, [], "{header}");
+        assert_eq!(found.unbacked, [""; 0], "{header}");
+    }
+    // The same record beside a file that cannot be read, which names the criterion.
+    let split = format!("// FR-001-AC-3\n{}", UNREAD.1);
+    let found = recorded_beside(UNREAD.0, &split);
+    let (detail, unread) = (&found.detail, &found.unread);
+    assert!(detail.contains("not evaluated"), "{detail}");
+    assert_eq!(unread.len(), 1, "{unread:?}");
+    assert_eq!(found.unbacked, ["bench_turns_on: source-unreadable"]);
+}
