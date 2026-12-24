@@ -317,8 +317,16 @@ fn assert_junit_binds(scratch: &Path, ix_home: &Path, tool: &str, report: &str) 
     let matrix: serde_json::Value =
         serde_json::from_str(&shown(scratch, ix_home, &["matrix", "--json"]))
             .expect("the matrix is JSON");
-    let evidence = matrix.pointer("/requirements/0/criteria/0/evidence_status");
-    assert_eq!(evidence, Some(&serde_json::json!("bound")), "{matrix}");
+    // The status stays `undischarged`: `inspect-mocks` cannot read these languages.
+    let criterion = "/requirements/0/criteria/0";
+    let passes = format!("{criterion}/evidence_detail/bindings/0/run/outcomes/pass");
+    assert_eq!(
+        matrix.pointer(&passes),
+        Some(&serde_json::json!(1)),
+        "{matrix}"
+    );
+    let status = matrix.pointer(&format!("{criterion}/evidence_status"));
+    assert_eq!(status, Some(&serde_json::json!("undischarged")), "{matrix}");
 }
 
 /// What the guide shows works on a default install: a marked C function and C++
