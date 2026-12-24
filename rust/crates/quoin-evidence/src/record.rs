@@ -151,29 +151,36 @@ pub fn record_run_with_analysis_projection<S: EvidenceSource + ?Sized>(
 /// `entries` with the repository path of each file that they name, for a run of `suite`
 /// at `timestamp`. When the store holds that run and `entries` say the same, they keep
 /// the stored paths, so recording it again is no change, wherever the tests are now.
+/// Else each entry takes its name in `dotted` where the source has that one.
 ///
 /// # Errors
 ///
 /// [`EvidenceError::StoreIo`] when the store cannot be read.
-#[implements("FR-030-AC-59", "FR-030-AC-67", "FR-033-AC-22")]
+#[implements("FR-030-AC-59", "FR-030-AC-67", "FR-033-AC-22", "FR-033-AC-38")]
 pub fn entries_with_files<S: EvidenceSource + ?Sized>(
     source: &S,
     (suite, timestamp): (&SuiteId, &str),
     entries: Vec<RunEntry>,
-    modules: &BTreeMap<usize, ReportModule>,
+    (modules, dotted): (&BTreeMap<usize, ReportModule>, &BTreeMap<usize, String>),
     state: &SourceState,
 ) -> Result<Vec<RunEntry>, EvidenceError> {
     let stored = source.read(&record_path(RUNS_DIR, suite, timestamp))?;
     let stored = stored.and_then(|text| serde_json::from_str::<RunRecord>(&text).ok());
     let is_same = |stored: &[RunEntry]| {
-        let pairs = stored.iter().zip(&entries).enumerate();
-        let mut pairs = pairs.map(|(at, (was, is))| (was, is, modules.get(&at)));
+        let mut pairs = stored.iter().zip(&entries).enumerate();
         stored.len() == entries.len()
-            && pairs.all(|(was, is, module)| is_same_result(was, is, module))
+            && pairs.all(|(at, (was, is))| {
+                // The stored name stands, though the source may no longer say it.
+                let mut is = is.clone();
+                if dotted.get(&at).is_some_and(|it| it == was.symbol.as_str()) {
+                    is.symbol.clone_from(&was.symbol);
+                }
+                is_same_result(was, &is, modules.get(&at))
+            })
     };
     match stored {
         Some(run) if is_same(&run.entries) => Ok(run.entries),
-        _ => Ok(state.with_files(entries, modules)),
+        _ => Ok(state.with_files(state.with_dotted_names(entries, dotted), modules)),
     }
 }
 

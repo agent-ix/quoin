@@ -140,6 +140,10 @@ pub struct AdapterResult {
     pub warnings: Vec<String>,
     /// The file of an entry as a `JUnit` report names it, by the index of the entry.
     pub modules: std::collections::BTreeMap<usize, ReportModule>,
+    /// The `container.member` name of an entry of a `JUnit` report, by the index of the
+    /// entry. It is the entry's name where the source holds it as a C# or C++ test
+    /// ([`SourceState::with_dotted_names`](crate::origin::SourceState::with_dotted_names)).
+    pub dotted: std::collections::BTreeMap<usize, String>,
 }
 
 /// A file that a report names relative to the folder in which the tool ran.
@@ -174,6 +178,7 @@ impl AdapterResult {
             evidence_kind: None,
             analysis_projection: None,
             modules: std::collections::BTreeMap::new(),
+            dotted: std::collections::BTreeMap::new(),
             warnings: Vec::new(),
         }
     }
