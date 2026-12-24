@@ -162,10 +162,9 @@ fn marked_java_code_and_tests_are_named_and_an_unread_java_file_is_named() {
         ]
     );
     assert!(
-        stderr
-            .lines()
-            .any(|line| line.contains("source-unreadable")
-                && line.contains("tests/BrokenTest.java")),
+        stderr.lines().any(
+            |line| line.contains("source-unreadable") && line.contains("tests/BrokenTest.java")
+        ),
         "{stderr}"
     );
 }
