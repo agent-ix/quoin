@@ -1038,6 +1038,7 @@ pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
         )));
         rendered
     };
+    let unread_input = audited.diagnostics.iter().any(names_unread_input);
     Ok(Response {
         payload: serde_json::json!({ "rendered": rendered }),
         diagnostics: audited.diagnostics,
@@ -1045,7 +1046,7 @@ pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
             && (findings > 0
                 || unevaluated > 0
                 || !not_seen.is_empty()
-                || audited.diagnostics.iter().any(names_unread_input)))
+                || unread_input))
             || (class_gate && class_findings(reported) > 0)
         {
             Outcome::Partial
