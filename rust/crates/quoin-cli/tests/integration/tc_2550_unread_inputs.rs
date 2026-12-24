@@ -43,6 +43,7 @@ fn clean() -> Fixture {
     let tree = Fixture::new();
     fs::write(tree.repo.path().join("tests/a.rs"), TAGGED).unwrap();
     tree.record("SUITE-1", 1, ["entries", "cargo 1.0.0"], RESULTS, &[]);
+    tree.quoin(&["evidence", "inspect-mocks", "--suite", "SUITE-1"]);
     tree
 }
 
@@ -54,10 +55,12 @@ fn put(tree: &Fixture, path: &str, bytes: &[u8]) {
 
 /// The diagnostics of `code`, as their text.
 fn named(output: &Output, code: &str) -> Vec<String> {
-    let all: Vec<Value> = serde_json::from_slice(&output.stderr).unwrap_or_default();
-    all.iter()
+    String::from_utf8_lossy(&output.stderr)
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Vec<Value>>(line).ok())
+        .flatten()
         .filter(|one| one["code"] == code)
-        .map(ToString::to_string)
+        .map(|one| one.to_string())
         .collect()
 }
 

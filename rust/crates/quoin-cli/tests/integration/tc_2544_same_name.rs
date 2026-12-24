@@ -441,13 +441,15 @@ fn the_bound_test_has_its_own_result_in_every_order() {
         if forward != backward {
             wrong.push(format!("{}: the order decides", case.name));
         }
+        // A source file that cannot be parsed fails a strict audit (FR-029-AC-37).
+        let all_read = !case.sources.iter().any(|source| source.contains("{{{"));
         for (audit, strict, criterion, text) in [forward, backward] {
             let is_healthy = audit["healthy"] == json!([ID]);
             let status = criterion["evidence_status"].as_str().unwrap();
             if status != case.status
                 || !text.contains(case.detail)
                 || is_healthy != (case.status == "bound")
-                || (strict == Some(0)) != is_healthy
+                || (strict == Some(0)) != (is_healthy && all_read)
             {
                 let line = text.lines().last().unwrap_or_default();
                 wrong.push(format!(
