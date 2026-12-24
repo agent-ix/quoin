@@ -60,12 +60,12 @@ entry); the TypeScript form is `trace("FR-012-AC-3")` from `@agent-ix/ix-trace-t
 inside the `it(...)` callback (vitest only).
 
 ```c
-// trace: FR-012-AC-3
+IX_TRACE("FR-012-AC-3");
 void test_rejects_an_unpinned_import(void) { … }
 ```
 
-In C and C++ the tag is a whole comment directly above the test. Ids in one comment are separated by
-commas, without quotes. The form binds only when the installed `spec-artifacts-process` declares it, which v0.45.0 does not.
+In C and C++ the tag is a macro mark directly above the test, with its semicolon. Each id is its own
+quoted string. The module reads the marks and does not define the macros: your project's C or C++ trace header does. A comment is no tag. The form binds only when the installed `spec-artifacts-process` declares it, which v0.45.0 does not.
 Quoin reads these as tests: a function that `RUN_TEST` registers in `main` of the same file (Unity), and the
 `TEST` macros of GoogleTest and CppUTest in a file that itself includes the framework's header, outside
 any `#if`. Anything else that looks like such a macro test gives an `uncounted-test` warning on stderr.
@@ -90,34 +90,32 @@ any `#if`. Anything else that looks like such a macro test gives an `uncounted-t
 A mark on production code names the criterion that the code implements. It is no evidence and
 changes no status. `quoin matrix` lists the marked code under the requirement, as `Code:` in the
 text and as `implements` in the JSON. In Rust the mark is `#[implements("FR-012-AC-3")]`. In C and
-C++ it is the test comment with the word `implements`:
+C++ it is the macro mark `IX_IMPLEMENTS`:
 
 ```c
-// implements: FR-012-AC-3
+IX_IMPLEMENTS("FR-012-AC-3");
 int pump_stop(void) { … }
 ```
 
 ```cpp
 class Pump {
  public:
-  // implements: FR-012-AC-3
+  IX_IMPLEMENTS("FR-012-AC-3");
   void stop() { … }
   void start();
 };
 
-// implements: FR-012-AC-4, FR-012-AC-5
+IX_IMPLEMENTS("FR-012-AC-4", "FR-012-AC-5");
 void Pump::start() { … }
 ```
 
 - The default `spec-artifacts-process` declares the C and C++ form; its v0.45.0 does not.
 - Put the mark directly above the definition. A mark above a declaration without a body, such as
   `void start();` or a prototype in a header, names no code.
-- The comment holds the mark and nothing else, and the word is lowercase. An ordinary comment that
-  mentions the id does not count.
-- After marking, run `quoin matrix --repo .` and check that the file is listed. A comment that is
-  not in this form gives no warning.
-- A `//` line that holds a mark and nothing else counts even between `//` lines of prose, so do
-  not start a line of prose with `implements:`.
+- The mark takes plain string literals and ends in a semicolon. A comment that mentions the id does
+  not count.
+- After marking, run `quoin matrix --repo .` and check that the file is listed. A comment that
+  holds a mark gives no warning.
 
 ## 3. Re-run and confirm
 

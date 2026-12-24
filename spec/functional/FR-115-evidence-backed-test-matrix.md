@@ -400,8 +400,9 @@ does not change quire-rs FR-078 or its `CoverageReport` schema.
 | FR-115-AC-34 | For a criterion whose monitoring sessions lost events and are in a good state again, `quoin matrix` shows `bound`, names the hole with its numbers and times below the table, and has it in `monitoring_lost`. For a pause, and for a store without a loss, the member and its lines are absent. | Test |
 | FR-115-AC-35 | For a criterion with two suites of monitoring sessions under two rules, `quoin matrix` names the clause and both digests of each suite below the table, and has them in `monitoring_rules`, also while the criterion is not `bound`. After a stated change of the rule both versions are there. Without a session the member and the lines are absent and the output is as before. | Test |
 | FR-115-AC-36 | `matrix.build` puts each mark of its `implements` input under the requirement whose id, or one of whose criteria, the mark names, in the order the Outputs section states, and leaves out a mark that names neither. The text lists one line for each id and file with the symbols of that file. Without a mark, the JSON has no `implements` member and the text has no `Code:` list. The criteria are the same with and without marks. | Test |
-| FR-115-AC-37 | Over a module that declares the C and C++ `implements` comment forms of `spec-artifacts-process`, `quoin matrix` names, as text and as JSON, the file of a marked C function, of a C++ method marked in its class body and of one marked outside it as the code of the requirement. A file that names the same id only in an ordinary comment is not named, and no criterion counts as tagged. | Test |
+| FR-115-AC-37 | Over a module that declares C and C++ `implements` comment forms, `quoin matrix` names, as text and as JSON, the file of a marked C function, of a C++ method marked in its class body and of one marked outside it as the code of the requirement. A file that names the same id only in an ordinary comment is not named, and no criterion counts as tagged. | Test |
 | FR-115-AC-38 | Over the same module, `quoin matrix --json` names the file and the typedef name of a marked unnamed `typedef struct`, `union` and `enum`, in a C file and in a C++ file. | Test |
+| FR-115-AC-39 | On the default modules, `quoin matrix` names a C function and a C++ method marked `IX_IMPLEMENTS("<id>");` as the code of the criterion, and a C test and a C++ test marked `IX_TRACE("<id>", ...);` as its tests. A comment that names a criterion id, also in the form `// trace:` or `// implements:`, names no code and tags no test. | Test |
 
 ## Dependencies
 
@@ -428,6 +429,9 @@ does not change quire-rs FR-078 or its `CoverageReport` schema.
 >
 > **CR note (PLAT-2832, 2026-12-23):** FR-115-AC-38 is new. The engine names an unnamed
 > `typedef` struct, union or enum after its typedef; before, a mark above one named no code.
+
+> **CR note (PLAT-2994, 2026-12-23):** FR-115-AC-39 is new. The C and C++ forms of the default
+> `spec-artifacts-process` are macro marks in code; its comment forms are removed.
 
 > **CR note (PLAT-2525, 2026-12-22):** FR-115-AC-32 is new: the matrix also names the
 > tests that carry the id of a test case. FR-115-AC-3 and FR-115-AC-26 follow the

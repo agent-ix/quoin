@@ -259,10 +259,11 @@ fn tc_1822_clean_home_default_modules_pass_catalog_validation() {
 }
 
 /// What the guide shows works on a default install: a marked C function and C++
-/// method are the code of the requirement, a comment that mentions the id is not.
-#[trace("FR-115-AC-37")]
+/// method are the code of the criterion, a marked C test and C++ test are its
+/// tests, and a comment that names an id is neither.
+#[trace("FR-115-AC-39")]
 #[test]
-fn the_default_modules_name_marked_c_and_cpp_code() {
+fn the_default_modules_name_marked_c_and_cpp_code_and_tests() {
     let scratch = tempfile::tempdir().expect("clean-home fixture is created");
     let ix_home = install_defaults(&scratch.path().join("home"));
     let repo = scratch.path().join("repo");
@@ -272,19 +273,38 @@ fn the_default_modules_name_marked_c_and_cpp_code() {
             "---\nid: FR-001\ntitle: Pump\ntype: FR\n---\n\n# FR-001: Pump\n\n\
              ## Acceptance Criteria\n\n\
              | ID | Criteria | Verification |\n| --- | --- | --- |\n\
-             | FR-001-AC-1 | The pump stops. | Test |\n",
+             | FR-001-AC-1 | The pump stops. | Test |\n\
+             | FR-001-AC-2 | The pump starts. | Test |\n",
         ),
         (
             "src/pump.c",
-            "// implements: FR-001-AC-1\nint pump_stop(void) { return 0; }\n",
+            "IX_IMPLEMENTS(\"FR-001-AC-1\");\nint pump_stop(void) { return 0; }\n",
         ),
         (
             "src/pump.cpp",
-            "class Pump {\n public:\n  // implements: FR-001-AC-1\n  void stop() {}\n};\n",
+            "class Pump {\n public:\n  IX_IMPLEMENTS(\"FR-001-AC-1\");\n  void stop() {}\n};\n",
+        ),
+        (
+            "tests/test_pump.c",
+            "#include \"unity.h\"\n\n\
+             IX_TRACE(\"FR-001-AC-1\", \"TC-1\");\n\
+             void test_stops(void) { TEST_ASSERT_EQUAL(0, 0); }\n\n\
+             // trace: FR-001-AC-2\n\
+             void test_starts(void) { TEST_ASSERT_EQUAL(0, 0); }\n\n\
+             int main(void) {\n    UNITY_BEGIN();\n    RUN_TEST(test_stops);\n    \
+             RUN_TEST(test_starts);\n    return UNITY_END();\n}\n",
+        ),
+        (
+            "tests/pump_test.cpp",
+            "#include <gtest/gtest.h>\n\n\
+             IX_TRACE(\"FR-001-AC-1\", \"TC-2\");\n\
+             TEST(Pump, Stops) { EXPECT_EQ(1, 1); }\n\n\
+             // IX_TRACE(\"FR-001-AC-2\", \"TC-3\");\n\
+             TEST(Pump, Starts) { EXPECT_EQ(1, 1); }\n",
         ),
         (
             "src/note.c",
-            "// Stops the pump, see FR-001-AC-1.\nint note(void) { return 0; }\n",
+            "// implements: FR-001-AC-2\nint note(void) { return 0; }\n",
         ),
     ] {
         let path = repo.join(path);
@@ -292,20 +312,52 @@ fn the_default_modules_name_marked_c_and_cpp_code() {
         fs::write(path, source).expect("fixture is written");
     }
 
-    let matrix = Command::new(env!("CARGO_BIN_EXE_quoin"))
-        .arg("matrix")
-        .env("IX_HOME", &ix_home)
-        .env("GIT_CEILING_DIRECTORIES", scratch.path())
-        .env_remove("QUOIN_MODULE_PATHS")
-        .current_dir(&repo)
-        .output()
-        .expect("the native binary builds the matrix");
-    assert_eq!(matrix.status.code(), Some(0), "{}", text(&matrix.stderr));
-    let matrix = text(&matrix.stdout);
+    let matrix = |arguments: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_quoin"))
+            .args(arguments)
+            .env("IX_HOME", &ix_home)
+            .env("GIT_CEILING_DIRECTORIES", scratch.path())
+            .env_remove("QUOIN_MODULE_PATHS")
+            .current_dir(&repo)
+            .output()
+            .expect("the native binary builds the matrix");
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+        text(&output.stdout)
+    };
+    let shown = matrix(&["matrix"]);
     let code = "\nCode:\n\n\
         - FR-001-AC-1: src/pump.c (pump_stop)\n\
         - FR-001-AC-1: src/pump.cpp (Pump.stop)\n\n";
-    assert!(matrix.contains(code), "{matrix}");
+    assert!(shown.contains(code), "{shown}");
+
+    let report: serde_json::Value =
+        serde_json::from_str(&matrix(&["matrix", "--json"])).expect("the matrix is JSON");
+    let tests: Vec<(&str, Vec<&str>)> = report
+        .pointer("/requirements/0/criteria")
+        .and_then(|criteria| criteria.as_array())
+        .expect("criteria")
+        .iter()
+        .map(|criterion| {
+            let mut paths: Vec<&str> = criterion["binders"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|binder| binder["path"].as_str())
+                .collect();
+            paths.sort_unstable();
+            (criterion["id"].as_str().expect("id"), paths)
+        })
+        .collect();
+    assert_eq!(
+        tests,
+        [
+            (
+                "FR-001-AC-1",
+                vec!["tests/pump_test.cpp", "tests/test_pump.c"]
+            ),
+            ("FR-001-AC-2", vec![]),
+        ]
+    );
 }
 
 /// Bare `quoin catalog` (and `quoin catalog --json`) defaults to `list` and
