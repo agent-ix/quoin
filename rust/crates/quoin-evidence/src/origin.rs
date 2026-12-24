@@ -336,7 +336,7 @@ impl SourceState {
         if now == Now::Hidden {
             return None;
         }
-        let paths = own.files.iter().flatten().map(String::as_str);
+        let paths = own.named_files().into_iter().flatten().map(String::as_str);
         let marks = &self.marks;
         marks.is_marked(criterion, test.as_str(), paths, &was.files)
     }
@@ -509,7 +509,7 @@ fn judge(
             let reason = source.unbacked(criterion, origin, now);
             let reason = reason.or(own.is_open().then_some(UnbackedReason::SeveralTests));
             let reason = reason.or_else(|| {
-                let paths = own.files.iter().flatten().map(String::as_str);
+                let paths = own.named_files().into_iter().flatten().map(String::as_str);
                 let marks = &source.marks;
                 let mark = marks.is_marked(criterion, symbol.as_str(), paths, files);
                 let is_new = mark == Some(true) && !skip_marked.contains(symbol);

@@ -449,5 +449,8 @@ fn reason(reason: UnbackedReason) -> Reason {
         UnbackedReason::AbsentWhenRecorded => Reason::AbsentWhenRecorded,
         UnbackedReason::OriginNotRecorded => Reason::OriginNotRecorded,
         UnbackedReason::SeveralTests => Reason::SeveralTests,
+        UnbackedReason::TestSkipped | UnbackedReason::SkipNotRecorded => {
+            panic!("the histories mark no test as skipped")
+        }
     }
 }
