@@ -60,12 +60,12 @@ entry); the TypeScript form is `trace("FR-012-AC-3")` from `@agent-ix/ix-trace-t
 inside the `it(...)` callback (vitest only).
 
 ```c
-IX_TRACE("FR-012-AC-3", "TC-1");
+IX_TRACE("FR-012-AC-3");
 void test_rejects_an_unpinned_import(void) { … }
 ```
 
 In C and C++ the tag is a macro mark directly above the test, with its semicolon. Each id is its own
-quoted string. A comment is no tag. The form binds only when the installed `spec-artifacts-process` declares it, which v0.45.0 does not.
+quoted string. The module reads the marks and does not define the macros: your project's C or C++ trace header does. A comment is no tag. The form binds only when the installed `spec-artifacts-process` declares it, which v0.45.0 does not.
 Quoin reads these as tests: a function that `RUN_TEST` registers in `main` of the same file (Unity), and the
 `TEST` macros of GoogleTest and CppUTest in a file that itself includes the framework's header, outside
 any `#if`. Anything else that looks like such a macro test gives an `uncounted-test` warning on stderr.
