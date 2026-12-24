@@ -104,7 +104,7 @@ const UNREAD: &str = r#"class BrokenTest {
 }
 "#;
 
-#[trace("FR-029-AC-34")]
+#[trace("FR-029-AC-34", "FR-033-AC-38")]
 #[test]
 fn marked_java_code_and_tests_are_named_and_an_unread_java_file_is_named() {
     let dir = tempfile::tempdir().unwrap();
@@ -167,4 +167,32 @@ fn marked_java_code_and_tests_are_named_and_an_unread_java_file_is_named() {
         ),
         "{stderr}"
     );
+
+    // Surefire writes the class and the method apart, and the run binds all the same.
+    let results = home.path().join("surefire.xml");
+    std::fs::write(
+        &results,
+        r#"<testsuite><testcase classname="plant.LampTest" name="startsOff"/></testsuite>"#,
+    )
+    .unwrap();
+    let recorded = Command::new(env!("CARGO_BIN_EXE_quoin"))
+        .current_dir(dir.path())
+        .env("IX_HOME", home.path())
+        .env("GIT_CEILING_DIRECTORIES", dir.path().parent().unwrap())
+        .args(["evidence", "record", "--module", "."])
+        .args(["--suite", "SUITE-1", "--adapter", "junit"])
+        .args(["--tool", "maven-surefire 3.5.2", "--results"])
+        .arg(&results)
+        .output()
+        .expect("the native quoin binary runs");
+    assert_eq!(
+        recorded.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&recorded.stderr)
+    );
+    let (json, _) = matrix(&["--json"]);
+    let report: Value = serde_json::from_str(&json).unwrap();
+    let evidence = &report["requirements"][0]["criteria"][0]["evidence_status"];
+    assert_eq!(evidence, "bound", "{json}");
 }
