@@ -1,0 +1,19 @@
+{
+  "bindings": [
+    {
+      "obligation": "FR-001-AC-1",
+      "suite": "UNIT",
+      "symbols": [
+        "works"
+      ]
+    },
+    {
+      "obligation": "FR-001-AC-2",
+      "suite": "UNIT",
+      "symbols": [
+        "holds"
+      ]
+    }
+  ],
+  "schemaVersion": 1
+}

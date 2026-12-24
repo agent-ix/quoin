@@ -1,0 +1,93 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Agent-IX
+
+# Fuzz targets for the readers of customer files. The rules they check are in
+# crates/quoin-auditor/tests/integration/readers, which the ordinary tests run as well. The
+# target `raw` gives each reader the bytes themselves.
+#
+# From this folder:  cargo +nightly fuzz run junit --fuzz-dir . -- -max_total_time=60
+#
+# A workspace of its own, because libFuzzer needs a nightly compiler.
+[workspace]
+
+[package]
+name = "quoin-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "=0.4.13"
+quoin-evidence = { path = "../crates/quoin-evidence" }
+quoin-store = { path = "../crates/quoin-store" }
+serde_json = "1"
+
+[profile.release]
+debug = 1
+
+[[bin]]
+name = "junit"
+path = "fuzz_targets/junit.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "junit_text"
+path = "fuzz_targets/junit_text.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sarif"
+path = "fuzz_targets/sarif.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sbom"
+path = "fuzz_targets/sbom.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_log"
+path = "fuzz_targets/fuzz_log.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fsl_log"
+path = "fuzz_targets/fsl_log.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "own_json"
+path = "fuzz_targets/own_json.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "session_files"
+path = "fuzz_targets/session_files.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "raw"
+path = "fuzz_targets/raw.rs"
+test = false
+doc = false
+bench = false

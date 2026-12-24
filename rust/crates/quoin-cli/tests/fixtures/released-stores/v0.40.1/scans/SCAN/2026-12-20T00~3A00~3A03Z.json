@@ -1,0 +1,16 @@
+{
+  "findings": [
+    {
+      "line": 3,
+      "message": "no",
+      "path": "tests/t.rs",
+      "ruleId": "r1",
+      "severity": "error"
+    }
+  ],
+  "rulesEvaluated": 1,
+  "schemaVersion": 1,
+  "suite": "SCAN",
+  "timestamp": "2026-12-20T00:00:03Z",
+  "tool": "scanner 1.0.0"
+}
