@@ -40,8 +40,8 @@ entries:
       type: git-subdir
       url: agent-ix/spec-artifacts-process
       path: spec_artifacts_process
-      # The C and C++ `implements` forms are in no release yet; the next one replaces this.
-      ref: "9c064703441e72d35296d0d398a2f083411743c3"
+      # A commit: no release has the C and C++ `implements` forms or the added document schema values yet.
+      ref: "73565ca659bc7f74c7316bdd8822ed9eb23629d8"
 
   - name: spec-objects-business
     defaultEnabled: true
