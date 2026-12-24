@@ -187,7 +187,29 @@ fn listed(report: &Value) -> Vec<String> {
         .collect()
 }
 
-const HEALTHY: &str = "1 obligation(s) with healthy evidence; nothing to report\n";
+const LIMITS: &str = "Healthy describes evidence present in this project's current store. \
+Removed suites and their violations may be absent. Verify the expected suite list, source \
+project, revision and collection history independently. Review deletions and check coverage \
+end times before relying on this result.";
+
+const HEALTHY: &str = "1 obligation(s) with healthy evidence; nothing to report";
+
+/// The report as printed: what it says, then what `healthy` does not establish.
+fn printed(report: &str) -> String {
+    format!("{report}\n\n{LIMITS}\n")
+}
+
+#[trace("FR-032-AC-63")]
+#[test]
+fn tc_2552_001_every_audit_report_says_what_healthy_does_not_establish() {
+    let fixture = Fixture::new();
+    let (text, _) = fixture.text();
+    assert!(text.ends_with(&format!("\n\n{LIMITS}\n")), "{text}");
+    assert_eq!(fixture.json()["healthyLimits"], LIMITS);
+    fixture.monitor("SUITE-1", 1, &[("A", "success")]);
+    assert_eq!(fixture.text(), (printed(HEALTHY), Some(0)));
+    assert_eq!(fixture.json()["healthyLimits"], LIMITS);
+}
 
 #[trace("FR-032-AC-22", "FR-032-AC-23", "FR-032-AC-25", "FR-032-AC-27")]
 #[test]
@@ -196,7 +218,9 @@ fn never_run_only_failing_and_fixed_read_differently() {
     let (text, strict) = fixture.text();
     assert_eq!(
         text,
-        "[medium] undischarged: no evidence is bound to FR-001-AC-1\n\n1 finding(s), 0 check(s) not evaluated, 0 healthy\n"
+        printed(
+            "[medium] undischarged: no evidence is bound to FR-001-AC-1\n\n1 finding(s), 0 check(s) not evaluated, 0 healthy"
+        )
     );
     assert_eq!(strict, Some(1));
     assert!(fixture.json().get("recordedFailures").is_none());
@@ -205,12 +229,14 @@ fn never_run_only_failing_and_fixed_read_differently() {
     let (text, strict) = fixture.text();
     assert_eq!(
         text,
-        "[medium] undischarged: FR-001-AC-1 ran and failed, and no passing run is bound: SUITE-1:fsl-monitor:A failed in the run of 2026-12-22T00:00:01Z\n\n1 finding(s), 0 check(s) not evaluated, 0 healthy\n\nRecorded failures:\n- FR-001-AC-1: SUITE-1:fsl-monitor:A failed in the run of 2026-12-22T00:00:01Z\n"
+        printed(
+            "[medium] undischarged: FR-001-AC-1 ran and failed, and no passing run is bound: SUITE-1:fsl-monitor:A failed in the run of 2026-12-22T00:00:01Z\n\n1 finding(s), 0 check(s) not evaluated, 0 healthy\n\nRecorded failures:\n- FR-001-AC-1: SUITE-1:fsl-monitor:A failed in the run of 2026-12-22T00:00:01Z"
+        )
     );
     assert_eq!(strict, Some(1));
 
     fixture.monitor("SUITE-1", 2, &[("A", "success")]);
-    assert_eq!(fixture.text(), (HEALTHY.to_owned(), Some(0)));
+    assert_eq!(fixture.text(), (printed(HEALTHY), Some(0)));
     assert!(fixture.json().get("recordedFailures").is_none());
 }
 

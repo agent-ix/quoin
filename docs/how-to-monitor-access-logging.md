@@ -249,6 +249,32 @@ for the checkout in a workflow.
 `quoin evidence export-test-result` reads no signatures. It keeps the criterion in
 `failedTests` after the violation is closed.
 
+## What healthy does not say
+
+Every report of `quoin evidence audit` and `quoin evidence monitor` ends with this text:
+
+> Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
+
+Healthy describes the current store only, and a report does not show what was removed
+from it. Healthy holds for evidence that a trusted writer collected in this project. No
+record names the project. You supply two controls:
+
+1. Review every commit that removes or changes a file under `spec/evidence`, also
+   `bindings.json`.
+2. Keep, outside the store, which project, revision and writer the evidence came from.
+
+Nobody is told about these cases:
+
+- A suite that violated was removed together with its binding. The criterion can be
+  `healthy` again, with no closing record.
+- Both files of a session were deleted.
+- A stored failing run was edited to pass, or a violation was rewritten to a pass in
+  the document, the run and the digest together.
+- A `pass` session was copied to a later timestamp. It keeps its old `covered until`.
+- A session or a whole store was copied from another project with the same local keys,
+  also when the criterion there has another text.
+- A scan that recorded an error is bound to a criterion that also has a passing test.
+
 ## Take a source out that was switched off
 
 A source that was switched off keeps its suite. When the suite has an open

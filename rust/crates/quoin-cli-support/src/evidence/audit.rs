@@ -959,12 +959,18 @@ fn collect_ids(value: &serde_json::Value, ids: &mut BTreeSet<String>) {
     }
 }
 
+/// What a reader of `healthy` has to check outside the evidence store.
+pub const HEALTHY_LIMITS: &str = "Healthy describes evidence present in this project's current \
+store. Removed suites and their violations may be absent. Verify the expected suite list, source \
+project, revision and collection history independently. Review deletions and check coverage end \
+times before relying on this result.";
+
 /// Audit the selected evidence and render its findings.
 ///
 /// # Errors
 ///
 /// Returns an error if evidence assembly or rendering fails.
-#[implements("FR-283-AC-6")]
+#[implements("FR-283-AC-6", "FR-032-AC-63")]
 pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
     let repo = required(arguments, "repo")?;
     let assembled = match assemble(arguments, &repo)? {
@@ -1025,6 +1031,7 @@ pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
         rendered.push_str(&render_security_tests(&security_test_records(
             &assembled.store_inputs,
         )));
+        let _ = write!(rendered, "\n\n{HEALTHY_LIMITS}");
         rendered
     };
     Ok(Response {
@@ -1054,6 +1061,7 @@ fn json_report(
         "unevaluated": report.get("unevaluated"),
         "independence": independence,
         "securityTests": security_test_records(store_inputs),
+        "healthyLimits": HEALTHY_LIMITS,
     });
     // Present only when a failure stands (FR-032-AC-27), when the run history
     // did not fit the request (FR-032-AC-31), when the source no longer backs a

@@ -806,6 +806,14 @@ close it, and neither does time.
   matrix neither.
 - `covered until` is information. No age limit applies to it.
 
+### What the report says of healthy
+
+The summary of a recorded session, from `quoin evidence monitor`, SHALL end with the text
+that FR-032 gives under What healthy does not establish, and its `--json` SHALL carry it
+as `healthy_limits`. A reader of `healthy` needs two controls of its own: a review of the
+removals from the store, and a record, outside the store, of which project, revision and
+writer the evidence came from.
+
 ### What stays undetected
 
 - A change of the rule file that was undone before the next comparison.
@@ -821,11 +829,17 @@ close it, and neither does time.
   takes its place.
 - A rule under another `identity` or in another suite. Each suite is judged by itself.
 - A session that was copied from the store of another project, and a session of another
-  release of the monitored system.
+  release of the monitored system. The same holds for a whole store, also when the
+  criterion there has another text. No record names the project.
+- A `pass` session that was copied to a later timestamp. It keeps the `covered until` of
+  the original, so it adds no covered time.
+- A failing run of an ordinary suite that a person edited to pass. Nothing signs a run.
+- A scan that recorded an error, on a criterion that also has a passing test. The scan
+  gives no verdict (FR-034-CON-3), so the audit calls the criterion `healthy`.
 - A document that was changed by hand to other values that agree with each other, when
   its digest in the run, and where needed its criterion there, were changed with it. The
   history of the repository shows it. A replay of the events shows other lines, numbers
-  or counts.
+  or counts. This includes a violation rewritten to a pass.
 - A `watches` line that does not say what the clause checks, and a valid category that is
   the wrong one for an item.
 - A source that begins to number again and happens to go on where a session ended, and two
@@ -956,6 +970,7 @@ so:
 | FR-280-AC-71 | `quoin evidence record` refuses a `--discharges` that differs from the criterion of the document, names both ids and leaves the store unchanged. | Test |
 | FR-280-AC-72 | A session with the access rule of spec-objects-security at the ref that `default-modules.yaml` pins is accepted, and a complete stream that holds it gives `pass`. | Test |
 | FR-280-AC-73 | After a session over the events 1 to 9, one that receives the events 10 and 11, loses the window close 12 and judges the window 13 to 15, and a later pass that follows it, the audit, the matrix and the in-toto export name the events 10 to 12 as lost between the close of 9 and the opening of the window 13 to 15, and no pause. When the second session is the first of its suite, the audit names the event 12 as lost, also when it loses the event 13 with the close 12, and still when the window of 13 to 15 is recorded again. | Test |
+| FR-280-AC-74 | The text of a recorded `quoin evidence monitor` session ends with the text of FR-032 What healthy does not establish, and the JSON carries it as `healthy_limits`. | Test |
 
 ## Dependencies
 
