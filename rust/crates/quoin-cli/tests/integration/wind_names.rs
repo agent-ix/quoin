@@ -56,15 +56,15 @@ fn names() -> Names {
     serde_json::from_str(&text).expect("names JSON")
 }
 
-/// Every file below `directory`, without the installed module copies.
-fn files(directory: &Path, found: &mut Vec<PathBuf>) {
+/// Every file below `directory`, without the directories named in `skipped`.
+fn files(directory: &Path, skipped: &[&str], found: &mut Vec<PathBuf>) {
     for entry in fs::read_dir(directory).expect("directory") {
         let entry = entry.expect("directory entry");
-        if entry.file_name() == ".module-home" {
+        if skipped.iter().any(|name| entry.file_name() == *name) {
             continue;
         }
         if entry.file_type().expect("file type").is_dir() {
-            files(&entry.path(), found);
+            files(&entry.path(), skipped, found);
         } else {
             found.push(entry.path());
         }
@@ -205,7 +205,7 @@ fn each_actor_of_revision_1_has_one_name_job_and_company() {
     let records: Value =
         serde_json::from_str(&fs::read_to_string(v1.join("records.json")).expect("records"))
             .expect("records JSON");
-    let rows = records["rows"].as_array().expect("rows");
+    let rows = records.as_array().expect("rows");
     let kind = |kind: &'static str| rows.iter().filter(move |row| row["kind"] == kind);
     let actors: BTreeSet<&str> = kind("actor")
         .map(|row| row["actor_id"].as_str().expect("actor"))
@@ -234,7 +234,7 @@ fn each_actor_of_revision_1_has_one_name_job_and_company() {
 fn revision_1_is_byte_for_byte_the_published_one() {
     let v1 = Path::new(FIXTURE).join("v1");
     let mut found = Vec::new();
-    files(&v1, &mut found);
+    files(&v1, &[], &mut found);
     found.sort();
     let mut lines = String::new();
     for file in found {
@@ -251,7 +251,12 @@ fn revision_1_is_byte_for_byte_the_published_one() {
 fn the_walkthrough_pages_name_each_code_they_show() {
     let people = names().people;
     let mut pages = Vec::new();
-    files(Path::new(WALKTHROUGH), &mut pages);
+    // `inputs` holds records, not pages, and `.module-home` the installed modules.
+    files(
+        Path::new(WALKTHROUGH),
+        &["inputs", ".module-home"],
+        &mut pages,
+    );
     pages.retain(|path| path.extension().is_some_and(|extension| extension == "md"));
     let mut with_codes = 0;
     for page in pages {
