@@ -251,6 +251,14 @@ a result only when the result leads to no test function and no file in an unread
 language could define its name. A test runner that the inspector knows is never
 exempt by a kind: a C test run recorded as `Static` by mistake is still reported.
 
+### What healthy does not establish
+
+The evidence store says nothing about what was removed from it or which project its
+records came from. Every report of `quoin evidence audit` SHALL therefore end with this
+text, and `--json` SHALL carry it as `healthyLimits`:
+
+> Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
+
 ## Inputs
 
 - Obligations from a validated `quire coverage --json` payload
@@ -441,6 +449,7 @@ exempt by a kind: a C test run recorded as `Static` by mistake is still reported
 | FR-032-AC-60 | After the failing test of AC-24 passes in a later run of its suite, the criterion is healthy again and the failure is not listed. | Test |
 | FR-032-AC-61 | A failing result whose test the source held when it was recorded, and that no file holds after the test was renamed or deleted, is listed as no longer in the source and changes no finding, healthy entry or exit code. While a source file cannot be read, the failure counts. When the test left the file that the result names and another file holds a test of the name, a later pass of the name ends the failure, however many files hold the name. A result whose test was not in the source when it was recorded is never taken for gone. | Test |
 | FR-032-AC-62 | While a run record cannot be read, `quoin evidence audit` calls no obligation healthy: each obligation that would be healthy is reported as the check `recorded-failures` under `unevaluated` with a reason that names the record, so that `--strict` does not pass, and a `run-record-unreadable` diagnostic names it. | Test |
+| FR-032-AC-63 | The text of `quoin evidence audit` ends with the text of What healthy does not establish, also when it reports findings, and the JSON carries the same text as `healthyLimits`. | Test |
 
 ## Dependencies
 

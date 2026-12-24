@@ -25,6 +25,7 @@ use std::time::Duration;
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use ix_cli_kit::exit::Outcome;
 use ix_trace_rs::implements;
+use quoin_cli_support::evidence::audit::HEALTHY_LIMITS;
 use quoin_core::protocol::Response;
 use quoin_evidence::ids::SuiteId;
 use quoin_evidence::monitoring::{
@@ -605,6 +606,7 @@ struct Shown<'a> {
     differing_kinds: &'a [DifferingKind],
     #[serde(skip_serializing_if = "Option::is_none")]
     series: Option<SeriesReport>,
+    healthy_limits: &'static str,
 }
 
 /// A session that has ended.
@@ -621,7 +623,8 @@ struct Taken<'a> {
     "FR-280-AC-6",
     "FR-280-AC-17",
     "FR-280-AC-49",
-    "FR-280-AC-65"
+    "FR-280-AC-65",
+    "FR-280-AC-74"
 )]
 fn record(
     prepared: &Prepared,
@@ -676,6 +679,7 @@ fn record(
             document: result,
             differing_kinds: &notes.differing,
             series: series.ok().flatten(),
+            healthy_limits: HEALTHY_LIMITS,
         })
         .map_err(|error| error.to_string())?
     } else {
@@ -690,6 +694,7 @@ fn record(
         lines.extend(summary::lines(result, notes));
         lines.extend(left.iter().map(|left| format!("  {left}")));
         lines.extend(summary::of_suite(series));
+        lines.push(format!("\n{HEALTHY_LIMITS}"));
         lines.join("\n")
     };
     payload.insert("rendered".to_owned(), json!(rendered));
