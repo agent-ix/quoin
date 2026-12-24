@@ -51,7 +51,34 @@ struct Run<'a> {
     roots: Vec<Root>,
 }
 
+/// The file name endings of the languages that name a test `container.member`.
+const DOTTED_SOURCES: [&str; 7] = [".cs", ".cpp", ".cc", ".cxx", ".hpp", ".hh", ".hxx"];
+
 impl SourceState {
+    /// `entries`, each under its name in `dotted` where the source holds that name in a
+    /// C# or C++ file and holds no test of the entry's own name.
+    #[implements("FR-033-AC-38")]
+    #[must_use]
+    pub fn with_dotted_names(
+        &self,
+        mut entries: Vec<RunEntry>,
+        dotted: &BTreeMap<usize, String>,
+    ) -> Vec<RunEntry> {
+        let is_dotted_source = |file: &String| DOTTED_SOURCES.iter().any(|it| file.ends_with(it));
+        for (index, name) in dotted {
+            let Some(entry) = entries.get_mut(*index) else {
+                continue;
+            };
+            let files = self.tests.get(name.as_str());
+            if !self.tests.contains_key(entry.symbol.as_str())
+                && files.is_some_and(|files| files.keys().any(is_dotted_source))
+            {
+                entry.symbol = name.as_str().into();
+            }
+        }
+        entries
+    }
+
     /// Every source file that is known, whether or not it was read.
     fn known_files(&self) -> BTreeSet<&str> {
         let tests = self.tests.values().flat_map(BTreeMap::keys);
@@ -165,4 +192,38 @@ pub(crate) fn is_same_result(
         ..given.clone()
     };
     is_same_file && given == *stored
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use ix_trace_rs::trace;
+
+    use crate::origin::SourceState;
+    use crate::types::{Outcome, RunEntry};
+
+    #[trace("FR-033-AC-38")]
+    #[test]
+    fn takes_the_dotted_name_only_where_a_csharp_or_cpp_file_holds_it() {
+        let mut state = SourceState::default();
+        state.add_test("tests/T.cs", "Ns.T.Stops");
+        state.add_test("tests/t.cpp", "Suite.Stops");
+        state.add_test("tests/test_a.py", "TestPump.stops");
+        state.add_test("tests/Both.cs", "Ns.Both.Stops");
+        state.add_test("tests/both.rs", "Ns::Both::Stops");
+        let cases = [
+            ("Ns::T::Stops", "Ns.T.Stops", "Ns.T.Stops"),
+            ("Suite::Stops", "Suite.Stops", "Suite.Stops"),
+            ("TestPump::stops", "TestPump.stops", "TestPump::stops"),
+            ("Ns::Both::Stops", "Ns.Both.Stops", "Ns::Both::Stops"),
+            ("Ns::Gone::Stops", "Ns.Gone.Stops", "Ns::Gone::Stops"),
+        ];
+        for (joined, dotted, expected) in cases {
+            let entries = vec![RunEntry::new(joined, Outcome::Pass)];
+            let named = state.with_dotted_names(entries, &BTreeMap::from([(0, dotted.into())]));
+            let names: Vec<&str> = named.iter().map(|entry| entry.symbol.as_str()).collect();
+            assert_eq!(names, [expected]);
+        }
+    }
 }

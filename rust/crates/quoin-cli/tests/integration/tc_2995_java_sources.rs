@@ -104,7 +104,7 @@ const UNREAD: &str = r#"class BrokenTest {
 }
 "#;
 
-#[trace("FR-029-AC-33")]
+#[trace("FR-029-AC-34")]
 #[test]
 fn marked_java_code_and_tests_are_named_and_an_unread_java_file_is_named() {
     let dir = tempfile::tempdir().unwrap();

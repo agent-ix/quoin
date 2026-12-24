@@ -261,7 +261,7 @@ fn tc_1822_clean_home_default_modules_pass_catalog_validation() {
 /// What the guide shows works on a default install: a marked C function and C++
 /// method are the code of the criterion, a marked C test and C++ test are its
 /// tests, and a comment that names an id is neither.
-#[trace("FR-115-AC-39")]
+#[trace("FR-115-AC-39", "FR-033-AC-38")]
 #[test]
 fn the_default_modules_name_marked_c_and_cpp_code_and_tests() {
     let scratch = tempfile::tempdir().expect("clean-home fixture is created");
@@ -358,12 +358,35 @@ fn the_default_modules_name_marked_c_and_cpp_code_and_tests() {
             ("FR-001-AC-2", vec![]),
         ]
     );
+    // A report writes the class and the method apart, and the run binds all the same.
+    let results = scratch.path().join("junit.xml");
+    fs::write(
+        &results,
+        r#"<testsuite><testcase classname="Pump" name="Stops"/></testsuite>"#,
+    )
+    .expect("report is written");
+    matrix(&[
+        "evidence",
+        "record",
+        "--suite",
+        "SUITE-1",
+        "--adapter",
+        "junit",
+        "--tool",
+        "googletest 1.15.2",
+        "--results",
+        results.to_str().expect("a UTF-8 path"),
+    ]);
+    let report: serde_json::Value =
+        serde_json::from_str(&matrix(&["matrix", "--json"])).expect("the matrix is JSON");
+    let evidence = report.pointer("/requirements/0/criteria/0/evidence_status");
+    assert_eq!(evidence, Some(&serde_json::json!("bound")), "{report}");
 }
 
 /// What the guide shows for C# works on a default install: a marked type and
 /// method are the code of the criterion, a marked test is its test, and a
 /// comment that names an id is neither.
-#[trace("FR-115-AC-40")]
+#[trace("FR-115-AC-40", "FR-033-AC-38")]
 #[test]
 fn the_default_modules_name_marked_csharp_code_and_tests() {
     let scratch = tempfile::tempdir().expect("clean-home fixture is created");
@@ -439,6 +462,29 @@ fn the_default_modules_name_marked_csharp_code_and_tests() {
             ("FR-001-AC-2", vec![]),
         ]
     );
+    // A report writes the class and the method apart, and the run binds all the same.
+    let results = scratch.path().join("junit.xml");
+    fs::write(
+        &results,
+        r#"<testsuite><testcase classname="Plant.PumpTests" name="Stops"/></testsuite>"#,
+    )
+    .expect("report is written");
+    matrix(&[
+        "evidence",
+        "record",
+        "--suite",
+        "SUITE-1",
+        "--adapter",
+        "junit",
+        "--tool",
+        "xunit 2.9.3",
+        "--results",
+        results.to_str().expect("a UTF-8 path"),
+    ]);
+    let report: serde_json::Value =
+        serde_json::from_str(&matrix(&["matrix", "--json"])).expect("the matrix is JSON");
+    let evidence = report.pointer("/requirements/0/criteria/0/evidence_status");
+    assert_eq!(evidence, Some(&serde_json::json!("bound")), "{report}");
 }
 
 /// Bare `quoin catalog` (and `quoin catalog --json`) defaults to `list` and
