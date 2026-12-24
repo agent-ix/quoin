@@ -18,7 +18,7 @@ use ix_trace_rs::trace;
 use serde_json::Value;
 
 const FIRST: &str = "spec-objects-safety";
-const SECOND: &str = "spec-objects-product-strategy";
+const SECOND: &str = "spec-objects-operational";
 
 fn quoin(home: &Path, arguments: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_quoin"))
