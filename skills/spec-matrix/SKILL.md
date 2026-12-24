@@ -35,6 +35,7 @@ Each criterion carries one static status:
 | `untagged` | No test carries the id. | Find or write the test (step 2). |
 | `tagged-by-ignored-test` | Every test carrying the id is ignored or skipped. | Un-ignore it, or write a test that runs. |
 | `method-without-symbol` | The criterion's method is one the module declares mints no source symbol (`Inspection`, `Analysis`, `Manual`, `Eval`). | None — no tag is expected. |
+| `inspection-record` | No test carries the id. A `Pass` row of an `Inspections` document names it and no `Fail` row does. | None for the inspection; it is not test coverage. |
 
 ## 2. Tag the test that asserts the criterion
 
@@ -109,11 +110,21 @@ IX_IMPLEMENTS("FR-012-AC-4", "FR-012-AC-5");
 void Pump::start() { … }
 ```
 
-- The default `spec-artifacts-process` declares the C and C++ form; its v0.45.0 does not.
+In C# the marks are attributes. A test method takes `Trace`, other code takes `Implements`:
+
+```csharp
+[Implements("FR-012-AC-3")]
+public void Stop() { }
+
+[Fact, Trace("FR-012-AC-3")]
+public void Stops() { }
+```
+
+- The default `spec-artifacts-process` declares the C, C++ and C# forms; its v0.45.0 does not.
 - Put the mark directly above the definition. A mark above a declaration without a body, such as
   `void start();` or a prototype in a header, names no code.
-- The mark takes plain string literals and ends in a semicolon. A comment that mentions the id does
-  not count.
+- The mark takes plain string literals. In C and C++ it ends in a semicolon. A comment that
+  mentions the id does not count.
 - After marking, run `quoin matrix --repo .` and check that the file is listed. A comment that
   holds a mark gives no warning.
 

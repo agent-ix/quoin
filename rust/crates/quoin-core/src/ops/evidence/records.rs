@@ -618,6 +618,7 @@ fn record_session(
                 .into_iter()
                 .collect(),
             unmatched: Vec::new(),
+            declared: Vec::new(),
             ambiguous: Vec::new(),
             warning: None,
             report_warnings: Vec::new(),
@@ -904,6 +905,18 @@ fn refuse_measured_run(
     Ok(())
 }
 
+/// The trace ids that bind nothing, split into those that the specification declares
+/// and those that name nothing.
+#[implements("FR-030-AC-7", "FR-030-AC-75")]
+fn by_declaration(
+    unbound: Vec<String>,
+    declared_ids: &BTreeSet<String>,
+) -> (Vec<String>, Vec<String>) {
+    unbound
+        .into_iter()
+        .partition(|id| declared_ids.contains(id))
+}
+
 /// The run-shaped half of [`record`]: transcribe the entries and let
 /// `quoin_evidence::record::record_run` update the binding graph.
 #[implements("FR-030-AC-18", "FR-277-AC-6")]
@@ -918,6 +931,7 @@ fn record_entries(
     let unrepresented = result.unrepresented.as_deref().map(unrepresented_views);
     let analysis_projection = result.analysis_projection;
     let modules = result.modules;
+    let dotted = result.dotted;
     // An inventory (SBOM) names no obligation, so the recorder states which
     // one it was produced to discharge (FR-041). A stated id an obligation
     // states goes onto every entry as a trace id, which is the one join
@@ -950,12 +964,15 @@ fn record_entries(
     }
     let state = source_state(request);
     let join = ObligationJoin::new(&request.obligations, &request.coverage_matrix, &state);
-    let untagged = untagged_cases(&entries, &join);
+    // The names that the store and each warning use.
+    let named = state.with_dotted_names(entries.clone(), &dotted);
+    let untagged = untagged_cases(&named, &join);
     let root = host.store_root(Path::new(&request.repo));
     host.with_store(Path::new(&request.repo), &mut |source| {
         let suite = SuiteId::new(&request.suite);
         let key = (&suite, request.timestamp.as_str());
-        let entries = entries_with_files(source, key, entries.clone(), &modules, &state)
+        let files = (&modules, &dotted);
+        let entries = entries_with_files(source, key, entries.clone(), files, &state)
             .map_err(|e| map_error(&e, op))?;
         let projection = analysis_projection.as_ref();
         let stated = stated_source(
@@ -995,7 +1012,7 @@ fn record_entries(
             )
         }
         .map_err(|e| map_error(&e, op))?;
-        let mut unmatched = outcome.unmatched;
+        let (declared, mut unmatched) = by_declaration(outcome.unmatched, &request.declared_ids);
         let ambiguous = outcome.ambiguous;
         let candidates = with_candidate_files(&ambiguous, &state);
         unmatched.extend(unknown.iter().cloned());
@@ -1010,10 +1027,11 @@ fn record_entries(
                 .measured_suite
                 .is_none()
                 .then(|| {
-                    recording_warning(adapter.name, &entries, &unmatched, &candidates, &untagged)
+                    recording_warning(adapter.name, &named, &unmatched, &candidates, &untagged)
                 })
                 .flatten(),
             unmatched,
+            declared,
             ambiguous,
             unrepresented: unrepresented.clone(),
             source: outcome.source,

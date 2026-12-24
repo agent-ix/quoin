@@ -145,6 +145,10 @@ pub struct AdapterResult {
     /// The Go module that the files of the entries are relative to, when the report
     /// names one instead of repository paths.
     pub go_module: Option<String>,
+    /// The `container.member` name of an entry of a `JUnit` report, by the index of the
+    /// entry. It is the entry's name where the source holds it as a C# or C++ test
+    /// ([`SourceState::with_dotted_names`](crate::origin::SourceState::with_dotted_names)).
+    pub dotted: std::collections::BTreeMap<usize, String>,
 }
 
 /// A file that a report names relative to the folder in which the tool ran.
@@ -180,6 +184,7 @@ impl AdapterResult {
             analysis_projection: None,
             modules: std::collections::BTreeMap::new(),
             go_module: None,
+            dotted: std::collections::BTreeMap::new(),
             warnings: Vec::new(),
         }
     }

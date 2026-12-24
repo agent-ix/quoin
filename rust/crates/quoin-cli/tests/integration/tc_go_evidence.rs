@@ -162,7 +162,7 @@ fn scored(path: &str, function: &str, thousandths: u64) -> (String, String, u64)
     (format!("{path}::{function}"), path.to_owned(), thousandths)
 }
 
-#[trace("FR-033-AC-39", "FR-033-AC-41")]
+#[trace("FR-033-AC-40", "FR-033-AC-42")]
 #[test]
 fn gremlins_scores_each_function_under_its_repository_path() {
     let fixture = Fixture::new();
@@ -191,7 +191,7 @@ fn gremlins_scores_each_function_under_its_repository_path() {
     );
 }
 
-#[trace("FR-033-AC-40", "FR-033-AC-41")]
+#[trace("FR-033-AC-41", "FR-033-AC-42")]
 #[test]
 fn a_gremlins_report_that_cannot_be_placed_or_trusted_stores_nothing() {
     let elsewhere = GREMLINS_SCALE.replace("meter/tools/scale\"", "meter/other\"");
@@ -236,7 +236,7 @@ fn a_gremlins_report_that_cannot_be_placed_or_trusted_stores_nothing() {
     fixture.recorded("SUITE-1", 1, "gremlins 0.10.1", GREMLINS_SCALE, &[]);
 }
 
-#[trace("FR-033-AC-41", "FR-039-AC-18")]
+#[trace("FR-033-AC-42", "FR-039-AC-18")]
 #[test]
 fn a_gremlins_run_reaches_the_mutation_floor() {
     let fixture = Fixture::new();

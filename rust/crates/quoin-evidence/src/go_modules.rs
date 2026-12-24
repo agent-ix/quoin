@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Agent-IX
 
 //! The files that a report names relative to a Go module, as repository paths
-//! (FR-033-AC-41).
+//! (FR-033-AC-42).
 
 use std::path::Path;
 
@@ -60,7 +60,7 @@ fn module_folders(repo: &Path, module: &str) -> std::io::Result<Vec<String>> {
 ///
 /// Refuses, under the name of `adapter`, when no `go.mod` or more than one
 /// declares `module`, and when a joined path is no file of the repository.
-#[implements("FR-033-AC-41")]
+#[implements("FR-033-AC-42")]
 pub fn join_go_module(
     adapter: &str,
     entries: &mut [RunEntry],
@@ -107,7 +107,7 @@ mod tests {
 
     use super::module_line;
 
-    #[trace("FR-033-AC-41")]
+    #[trace("FR-033-AC-42")]
     #[test]
     fn the_module_line_is_read_with_comments_and_quotes() {
         assert_eq!(

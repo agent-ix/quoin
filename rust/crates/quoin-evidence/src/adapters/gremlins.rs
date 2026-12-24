@@ -150,7 +150,7 @@ fn check_totals(totals: &Totals, listed: &[&str]) -> Result<(), EvidenceError> {
 ///
 /// Refuses a report that is not a complete result of schema version 1 over a
 /// verified baseline, or that holds no mutant that was killed or survived.
-#[implements("FR-033-AC-39", "FR-033-AC-40")]
+#[implements("FR-033-AC-40", "FR-033-AC-41")]
 pub fn parse_gremlins(raw: &str) -> Result<AdapterResult, EvidenceError> {
     if raw.trim().is_empty() {
         return Err(refuse("empty input"));
@@ -237,7 +237,7 @@ mod tests {
         })
     }
 
-    #[trace("FR-033-AC-39")]
+    #[trace("FR-033-AC-40")]
     #[test]
     fn each_status_counts_as_the_table_says() {
         for (status, total, score) in [
@@ -257,7 +257,7 @@ mod tests {
         }
     }
 
-    #[trace("FR-033-AC-40")]
+    #[trace("FR-033-AC-41")]
     #[test]
     fn a_report_that_is_not_a_complete_result_is_refused() {
         let cases = [

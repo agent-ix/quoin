@@ -26,6 +26,8 @@
 //! may be read off stdin at all, and [`super`] applies each one **before the
 //! evidence host is consulted**. stdin is untrusted (rust-style §11).
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 
 use quoin_evidence::monitoring::StoredSessions;
@@ -417,6 +419,10 @@ pub struct RecordRequest {
     /// The source files that coverage run could not read.
     #[serde(default)]
     pub unreadable_sources: Vec<quoin_quire_types::UnreadableSource>,
+    /// Every id the specification declares, as the same coverage run found them.
+    /// Without them, a trace id that no obligation states is unmatched.
+    #[serde(default)]
+    pub declared_ids: BTreeSet<String>,
     /// When the results were written, in nanoseconds after 1970, if the caller
     /// knows. Without it the source of the run is not known (FR-296).
     #[serde(default)]
@@ -445,8 +451,12 @@ pub enum RecordPayload {
         document_path: Option<String>,
         /// Obligations bound for the first time, sorted.
         bound: Vec<ObligationId>,
-        /// Trace ids matching no derived obligation, sorted.
+        /// Trace ids that the specification does not declare, sorted.
         unmatched: Vec<String>,
+        /// Trace ids that the specification declares and that bind no criterion,
+        /// sorted. They do not change the exit status.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        declared: Vec<String>,
         /// Qualified symbols that appeared in multiple files without an entry path.
         #[serde(skip_serializing_if = "Vec::is_empty")]
         ambiguous: Vec<String>,
