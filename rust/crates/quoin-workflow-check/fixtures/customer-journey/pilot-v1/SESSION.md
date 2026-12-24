@@ -28,7 +28,8 @@ write that down. If you build one of the three tools from source, first run
 `git submodule update --init` in its clone. For `quire` and `quoin`, then run
 `cargo build --locked --release` in the clone of `quire-cli`, and
 `cargo build --locked --release -p quoin-cli` in `rust/` of the clone of `quoin`. A first
-build can take more than 10 minutes.
+build can take more than 10 minutes. The build needs Rust. The binaries land in
+`target/release` of each workspace; put that folder on the `PATH`.
 
 ```sh
 quire --version
@@ -80,10 +81,10 @@ You should see:
 The two gaps are expected. The report must show them. The third SHA-256 identifies
 the input that was traced. A review counts only for these three values. A newer
 Quire also gives the third value as `sha256` in `claims.verifies`, so the trace
-output changes when the body of the test changes. With `quire 0.59.0` and earlier
-releases it does not, and only the third value shows the change. The report does not
-change in either case. A build from `main` after the 0.59.0 release still reports 0.59.0
-and can give `sha256`.
+output changes when the body of the test changes. `quire 0.58.0` and earlier do not give
+it, and only the third value shows the change. `quire 0.59.0` gives it. A build from
+`main` from before the 0.59.0 release can report 0.59.0 and not give it. The report does
+not change in either case.
 
 ## 2. The quality reviewer reads the files
 
