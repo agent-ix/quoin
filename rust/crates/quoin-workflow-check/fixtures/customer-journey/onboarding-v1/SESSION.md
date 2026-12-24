@@ -34,6 +34,13 @@ This is all that you get from the supplier.
 | Stop authority, access approver and reviewer | You |
 | Kickoff, Day 7, Day 30 | 2026-12-01, 2026-12-07, 2026-12-30 |
 | Open remark of the sales team | "Production rollout on an unsupported stack" |
+| The agreed change | Left open: no change is named. The check is for the criterion at `fixture-r1` |
+| First success | You read a result from your repository and accept it, with your name and the date. An installation or a result from the supplier's sample does not count |
+| Scope approver | A role of the supplier. Left open: no person is named |
+| Versions of the check and environment | Left open: none is shown here. Engineering confirms them before the environment approval |
+| The read-only copy | Left open: who makes it and where it is kept. No run happens before you approve access to it |
+| Runs that one access approval covers | One run of the check, on the approved copy and input revision |
+| If you stop | No further run, and the copy is removed. Left open: how long the results are kept, and who keeps them. The evaluation stays open until each has a date or a reason it does not apply |
 
 The supplier may use your repository only after three approvals. Each one belongs to
 one revision of the scope:

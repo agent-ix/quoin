@@ -11,7 +11,7 @@
 )]
 
 use super::account::STATED_STACK;
-use super::{ACCOUNT, Account, Denial, Gate, Kind, Phase};
+use super::{ACCOUNT, Account, Denial, Gate, Kind, Phase, is_fixture_claim};
 use crate::customer_journey::Case;
 use crate::customer_journey::stack::{Tools, tests::tools};
 use ix_trace_rs::trace;
@@ -91,6 +91,27 @@ fn product_trace_discovery_excludes_synthetic_source_assets() {
         );
         let report: Value = serde_json::from_slice(&output.stdout).expect("product report JSON");
         check_product_binders(&report, group_key);
+    }
+}
+
+#[trace("IT-005-SC-03")]
+#[test]
+fn a_trace_claim_may_name_no_digest_but_never_another_one() {
+    let claim = json!({"trace_id":"FR-001-AC-1", "symbol":"stand_in_link", "path":"src/check.rs", "line":6, "form":"rust-trace-attribute", "language":"rust", "confidence":"structural"});
+    let with = |digest: &str| {
+        let mut claim = claim.clone();
+        claim["sha256"] = json!(digest);
+        claim
+    };
+    for (verifies, expected) in [
+        (json!([claim]), true),
+        (json!([with("read")]), true),
+        (json!([with("other")]), false),
+        (json!([claim, claim]), false),
+        (json!([]), false),
+    ] {
+        let result = is_fixture_claim(Some(&verifies), "stand_in_link", "read");
+        assert_eq!(result, expected, "{verifies}");
     }
 }
 
