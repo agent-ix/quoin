@@ -788,7 +788,7 @@ impl Model {
                     }
                     Place::File(path) => {
                         let is_old_file_of_several =
-                            !self.may_hold(test, path) && holders.len() > 1;
+                            !self.is_held_by(test, path) && holders.len() > 1;
                         let is_read = self.file(path).is_some_and(File::read);
                         (line != 1
                             && (fits_more || (is_old_file_of_several && !(line == 2 && is_left))))

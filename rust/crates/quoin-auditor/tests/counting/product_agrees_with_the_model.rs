@@ -315,6 +315,49 @@ fn a_pass_of_an_old_file_of_two_tests_is_not_evaluated() {
     assert_eq!(report.verdicts.get(C12), Some(&Verdict::NotEvaluated));
 }
 
+/// FR-030-AC-57: an unread file can be the old file of each of two tests of the name,
+/// whether or not those have results of their own.
+#[trace("FR-030-AC-57")]
+#[test]
+fn a_pass_of_an_unread_old_file_of_two_tests_is_not_evaluated() {
+    let untagged: &[(&str, &[&str])] = &[(U, &[])];
+    let mut unread = file(A, &[]);
+    unread.bytes = Bytes::Unread;
+    for with_their_own in [false, true] {
+        let mut product = Product::new(criteria());
+        let run = |at, entries| {
+            Step::Record(Run {
+                suite: S1.to_owned(),
+                at,
+                millis: false,
+                entries,
+            })
+        };
+        product.step(&Step::Source(vec![
+            unread.clone(),
+            file(B, &[]),
+            file("tests/c.rs", &[]),
+        ]));
+        product.step(&run(2, vec![passed(U, None, &[C1])]));
+        let mut entries = vec![passed(U, Some(A), &[TC])];
+        if with_their_own {
+            entries.extend([B, "tests/c.rs"].map(|path| passed(U, Some(path), &[])));
+        }
+        product.step(&run(4, entries));
+        product.step(&Step::Source(vec![
+            unread.clone(),
+            file(B, untagged),
+            file("tests/c.rs", untagged),
+        ]));
+        let report = product.report().unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(
+            report.verdicts.get(C1),
+            Some(&Verdict::NotEvaluated),
+            "{with_their_own}"
+        );
+    }
+}
+
 /// FR-030-AC-58: the readable stored file holds the test without the tag that it once
 /// carried, so the test is withdrawn, whatever a tagged test in a third file says.
 #[trace("FR-030-AC-58")]

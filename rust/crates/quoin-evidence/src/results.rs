@@ -377,7 +377,6 @@ impl SourceState {
             stated: files(&|_, states| states),
             is_stated: named.iter().any(|(.., states)| *states),
             of_another: files(&|file, _| self.is_of_another(test, file)),
-            unread: &self.unread,
             paths,
         }
     }
@@ -515,8 +514,6 @@ struct Sight<'a> {
     is_stated: bool,
     /// The files that the results name and that are another test's.
     of_another: BTreeSet<String>,
-    /// Every unread file.
-    unread: &'a BTreeSet<String>,
 }
 
 /// The files whose results are the bound test's.
@@ -539,11 +536,11 @@ impl Sight<'_> {
         all.is_some_and(|all| all.len() > 1 && tagged.is_none_or(|it| it.len() < all.len()))
     }
 
-    /// Whether one of `files` was read, holds no test of the name, and can be the old
-    /// file of the test in several others.
+    /// Whether no test of the name was read in one of `files`, unread ones included, so
+    /// that it can be the old file of the test in several others.
     #[implements("FR-030-AC-57")]
     fn is_old_file_of_several(&self, files: &BTreeSet<String>) -> bool {
-        let is_old = |file: &String| !self.held.contains_key(file) && !self.unread.contains(file);
+        let is_old = |file: &String| !self.held.contains_key(file);
         self.held.len() > 1 && files.iter().any(is_old)
     }
 
@@ -607,8 +604,7 @@ impl Sight<'_> {
         }
         if !left.is_empty() {
             let count: usize = self.held.values().map(BTreeSet::len).sum();
-            let without = self.held.keys().filter(|it| !self.paths.contains(*it));
-            let is_old = without.count() > 1 || self.is_old_file_of_several(&left);
+            let is_old = self.is_old_file_of_several(&left);
             // Another way to write the path of a file that holds the name now.
             let is_spelling = |path: &String| {
                 let mut held = self.held.keys();
