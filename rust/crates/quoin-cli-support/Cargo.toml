@@ -41,4 +41,5 @@ ix-trace-rs = { workspace = true }
 [dev-dependencies]
 filament-analyze = { workspace = true }
 filament-contract-model = { workspace = true }
+filament-exact = { workspace = true }
 quoin-test-support = { path = "../quoin-test-support" }

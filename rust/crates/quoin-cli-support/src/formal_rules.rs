@@ -1972,6 +1972,24 @@ mod tests {
         assert!(!parent.exists());
     }
 
+    /// A lowering budget that no fixture reaches.
+    fn unbounded_lowering() -> (filament_exact::Bounds, filament_exact::StorageBudget) {
+        let limits = filament_exact::ValueLimits {
+            integer_bits: u64::MAX,
+            decimal_digits: u64::MAX,
+            scale_expansion: u64::MAX,
+            text_input_bytes: u64::MAX,
+            text_scalars: u64::MAX,
+            normalized_scalars: u64::MAX,
+            unit_edges: u64::MAX,
+            value_occurrences: u64::MAX,
+        };
+        (
+            filament_exact::Bounds::new(limits, filament_exact::Cancel::new()),
+            filament_exact::StorageBudget::new(filament_exact::StorageClass::Workspace, u64::MAX),
+        )
+    }
+
     /// The pinned consumer fixture has the same semantic graph. Bind its selected claim and
     /// reached expression to the exact source span Quoin just emitted, and write the
     /// lowered package to `package_path`.
@@ -2036,22 +2054,26 @@ mod tests {
                 "ordinal": 0
             }))
             .expect("selected claim id");
-        let lowered = checked.lower(
-            &[selected_claim],
-            &filament_contract_model::CompleteLoweringProfileV2 {
-                reference: filament_contract_model::LoweringProfileRef {
-                    authority: "filament-analyze".into(),
-                    identity: "fr190-consumer-test".into(),
+        let (bounds, storage) = unbounded_lowering();
+        let lowered = checked
+            .lower(
+                &[selected_claim],
+                &filament_contract_model::CompleteLoweringProfileV2 {
+                    reference: filament_contract_model::LoweringProfileRef {
+                        authority: "filament-analyze".into(),
+                        identity: "fr190-consumer-test".into(),
+                    },
+                    required_source_selections: Vec::new(),
+                    supported_tags: filament_contract_model::CheckedNodeTag::ALL
+                        .iter()
+                        .copied()
+                        .collect(),
+                    require_bounds: true,
                 },
-                required_source_selections: Vec::new(),
-                supported_tags: filament_contract_model::CheckedNodeTag::ALL
-                    .iter()
-                    .copied()
-                    .collect(),
-                require_bounds: true,
-                work_limit: u64::MAX,
-            },
-        );
+                &bounds,
+                &storage,
+            )
+            .expect("claim lowers");
         fs::write(
             package_path,
             lowered
