@@ -43,8 +43,8 @@ pub use input::AuditInput;
 pub use method::{catalog_methods_matching, method_conformance, unknown_method_finding};
 pub use mocks::{MOCK_SUBJECT_FLOOR, mocked_bindings, same_test_symbol, words};
 pub use scores::{
-    Floor, FloorSource, floor_for, multiplicity_finding, mutation_finding, scores_for,
-    surviving_mutant_findings,
+    Floor, FloorSource, MutationRuns, NotCounted, floor_for, multiplicity_finding,
+    mutation_finding, mutation_runs, scores_for, surviving_mutant_findings,
 };
 
 use self::class::{ClassContext, SOURCE_PROFILE};
@@ -73,22 +73,29 @@ struct Indexed<'a> {
 
 impl<'a> Indexed<'a> {
     fn of(input: &'a AuditInput, class: Option<ClassContext<'a>>) -> Self {
-        // An obligation can be discharged by more than one suite — a unit suite
-        // and a mutation suite, say — so the graph is grouped, not indexed.
-        // Keying on the obligation alone was what let the second suite's
-        // binding overwrite the first (agent-ix/quoin#102).
-        let mut bindings_by_obligation: BTreeMap<&str, Vec<&Binding>> = BTreeMap::new();
-        for binding in &input.bindings {
-            bindings_by_obligation
-                .entry(binding.obligation.as_str())
-                .or_default()
-                .push(binding);
-        }
         // `new Map(list.map(…))`: a later entry for the same suite replaces an
         // earlier one, which `BTreeMap::insert` reproduces.
         let mut runs_by_suite = BTreeMap::new();
         for run in &input.runs {
             runs_by_suite.insert(run.suite.as_str(), run);
+        }
+        // An obligation can be discharged by more than one suite — a unit suite
+        // and a mutation suite, say — so the graph is grouped, not indexed.
+        // Keying on the obligation alone was what let the second suite's
+        // binding overwrite the first (agent-ix/quoin#102).
+        let mut bindings_by_obligation: BTreeMap<&str, Vec<&Binding>> = BTreeMap::new();
+        // A suite whose newest run is a mutation run that measured another suite
+        // is no test evidence (FR-039-AC-21).
+        let tests = input.bindings.iter().filter(|binding| {
+            runs_by_suite
+                .get(binding.suite.as_str())
+                .is_none_or(|run: &&RunRecord| run.measured_suite.is_none())
+        });
+        for binding in tests {
+            bindings_by_obligation
+                .entry(binding.obligation.as_str())
+                .or_default()
+                .push(binding);
         }
         let mut scans_by_suite = BTreeMap::new();
         for scan in input.scans.iter().flatten() {

@@ -18,8 +18,9 @@ use quoin_evidence::Outcome;
 use quoin_evidence::adapters::{
     ADAPTERS, AdapterResult, AdapterSelection, CEDAR_ANALYSIS, adapter_names, parse_agent_eval,
     parse_audit_script, parse_cargo_audit, parse_cargo_mutants, parse_cedar_analysis,
-    parse_contract_conformance, parse_differential_report, parse_entries, parse_junit, parse_sbom,
-    parse_session_without_store, parse_summary_without_log, select_adapter,
+    parse_contract_conformance, parse_differential_report, parse_entries, parse_junit,
+    parse_mutmut, parse_sbom, parse_session_without_store, parse_stryker,
+    parse_summary_without_log, select_adapter,
 };
 use quoin_evidence::record::{RecordRequest, record_run};
 use quoin_evidence::store::read_bindings;
@@ -38,6 +39,8 @@ fn tc_1915_each_run_adapter_is_registered_with_its_summary_and_parser() {
         ("entries", parse_entries),
         ("junit", parse_junit),
         ("cargo-mutants", parse_cargo_mutants),
+        ("stryker", parse_stryker),
+        ("mutmut", parse_mutmut),
         ("sbom", parse_sbom),
         ("agent-eval", parse_agent_eval),
         ("contract-conformance", parse_contract_conformance),
@@ -218,6 +221,7 @@ fn nonpassing_tagged_junit_cases_keep_ids_without_discharging_them() {
             timestamp: "2026-11-27T00:00:00Z".to_owned(),
             entries: parsed.entries,
             source: None,
+            measured_suite: None,
         },
         &obligations,
     )

@@ -14,7 +14,8 @@ use std::path::Path;
 use ix_trace_rs::implements;
 use quoin_evidence::adapters::{
     AdapterSelection, CEDAR_ANALYSIS, FindingInputs, check_cedar_selection, matches_declared_tool,
-    refuse_artifact, refuse_lockfile, refuse_policy, select_adapter, select_finding_adapter,
+    refuse_artifact, refuse_lockfile, refuse_policy, select_adapter, select_coverage_adapter,
+    select_finding_adapter,
 };
 use quoin_evidence::assurance_records::{
     write_experiment_record, write_operational_evidence_record,
@@ -35,13 +36,13 @@ use quoin_evidence::record::{
 use quoin_evidence::scenario::{INTAKE_CONTRACT, INTAKE_OWNER, write_scenario_evidence};
 use quoin_evidence::source::EvidenceSource;
 use quoin_evidence::store::{
-    bind, read_bindings, write_bindings, write_mock_inspection, write_scan, write_session,
-    write_trust_decision,
+    bind, read_bindings, write_bindings, write_coverage, write_mock_inspection, write_scan,
+    write_session, write_trust_decision,
 };
 use quoin_evidence::trust::assess_trust;
 use quoin_evidence::types::{
-    Binding, FindingRecord, MockInspectionRecord, NotKnownReason, RunSource, STORE_SCHEMA_VERSION,
-    TrustDecision, UnstatedReason,
+    Binding, Count, CoverageRecord, FindingRecord, MockInspectionRecord, NotKnownReason, RunSource,
+    STORE_SCHEMA_VERSION, StatedTotals, TrustDecision, UnstatedReason,
 };
 use quoin_evidence::{EvidenceError, ObligationId, SuiteId};
 use quoin_finding_types::first_files;
@@ -95,6 +96,10 @@ pub fn record(
         ("adapter", request.adapter.as_deref().unwrap_or("")),
         ("kind", request.kind.as_deref().unwrap_or("")),
         ("run_kind", request.run_kind.as_deref().unwrap_or("")),
+        (
+            "measured_suite",
+            request.measured_suite.as_deref().unwrap_or(""),
+        ),
     ] {
         check_scalar(op, field, text)?;
     }
@@ -114,6 +119,15 @@ pub fn record(
         )
         .with_context("op", op));
     }
+    let is_scan = select_finding_adapter(selection).is_some();
+    if request.measured_suite.is_some()
+        && (is_session || is_scan || request.adapter.as_deref() == Some(MCDC_ADAPTER))
+    {
+        return Err(refuse_measured(
+            "it applies only to a run of mutation scores",
+            op,
+        ));
+    }
     if is_session {
         return Ok(Response::ok(record_session(&request, host, op)?));
     }
@@ -130,6 +144,8 @@ pub fn record(
     // written into `runs/`, losing the clean-versus-unrun distinction at intake.
     let payload = if is_mcdc {
         super::mcdc::record(&request, host, op)?
+    } else if let Some(adapter) = select_coverage_adapter(selection) {
+        record_coverage(&request, adapter, host, op)?
     } else if let Some(adapter) = select_finding_adapter(selection) {
         if request.run_kind.is_some() || request.formal_rule_selection.is_some() {
             return Err(CoreError::new(
@@ -299,6 +315,120 @@ fn require_tool_identity(
         .with_context("op", op));
     }
     Ok(())
+}
+
+/// A coverage recording: the figures of one report, kept beside the runs and
+/// scans. It binds nothing, so nothing that would bind is taken.
+#[implements("FR-290-AC-1", "FR-290-AC-7", "FR-290-AC-12", "FR-290-AC-15")]
+fn record_coverage(
+    request: &RecordRequest,
+    adapter: quoin_evidence::adapters::CoverageAdapter,
+    host: &dyn EvidenceHost,
+    op: &'static str,
+) -> Result<serde_json::Value, CoreError> {
+    let refused = [
+        ("--discharges", !request.discharges.is_empty()),
+        ("--kind", request.kind.is_some()),
+        ("--lineage", request.lineage.is_some()),
+        ("--measured-suite", request.measured_suite.is_some()),
+        ("--imported", request.imported),
+        ("--run-kind", request.run_kind.is_some()),
+        (
+            "--formal-rule-selection",
+            request.formal_rule_selection.is_some(),
+        ),
+        ("--log", request.log.is_some()),
+        ("--policy", request.policy.is_some()),
+        ("--capability-root", request.artifact.is_some()),
+        ("--lockfile", request.lockfile.is_some()),
+    ];
+    if let Some((option, _)) = refused.iter().find(|(_, given)| *given) {
+        return Err(CoreError::new(
+            CoreErrorCode::BadRequest,
+            format!(
+                "{option} does not apply to the {} adapter: a coverage record discharges nothing \
+                 and holds only the figures of the report; nothing was recorded",
+                adapter.name
+            ),
+        )
+        .with_context("op", op));
+    }
+    let refusal = |error: EvidenceError| {
+        let mut error = map_error(&error, op);
+        if let Some(name) = &request.results_name {
+            error.message = format!("{} (results file {name})", error.message).into();
+        }
+        error
+    };
+    let repo = Path::new(&request.repo);
+    // A report names absolute paths as the tool saw them, with links resolved.
+    let absolute_repo = repo
+        .canonicalize()
+        .or_else(|_| std::path::absolute(repo))
+        .map_err(|error| {
+            CoreError::new(CoreErrorCode::Io, format!("{}: {error}", request.repo))
+                .with_context("op", op)
+        })?;
+    let result = (adapter.parse)(&request.results, &request.tool)
+        .and_then(|result| result.relative_to(adapter.name, &absolute_repo.to_string_lossy()))
+        .map_err(refusal)?;
+    let report_warnings = stated_total_warnings(&result.files, result.stated_totals);
+    let record = CoverageRecord {
+        schema_version: STORE_SCHEMA_VERSION,
+        suite: SuiteId::new(&request.suite),
+        tool: request.tool.clone(),
+        timestamp: request.timestamp.clone(),
+        files: result.files,
+        stated_totals: result.stated_totals,
+    };
+    let root = host.store_root(repo);
+    host.with_store(repo, &mut |source| {
+        let path = write_coverage(source, &record).map_err(refusal)?;
+        value(&RecordPayload::Coverage {
+            coverage_path: absolute(&root, &path),
+            files: record.files.len(),
+            report_warnings: report_warnings.clone(),
+        })
+    })
+}
+
+/// One line for each kind of total that the report states other than its files
+/// list.
+#[implements("FR-290-AC-7")]
+fn stated_total_warnings(
+    files: &[quoin_evidence::types::FileCoverage],
+    stated: Option<StatedTotals>,
+) -> Vec<String> {
+    let Some(stated) = stated else {
+        return Vec::new();
+    };
+    [("lines", stated.lines), ("branches", stated.branches)]
+        .into_iter()
+        .filter_map(|(kind, stated)| {
+            let stated = stated?;
+            let listed = counted(files, kind);
+            Some(format!(
+                "warning: the report states {} of {} {kind} covered and its files list {} of {}; \
+                 both are kept",
+                stated.covered, stated.valid, listed.covered, listed.valid
+            ))
+        })
+        .collect()
+}
+
+/// The sum of the lines, or of the measured branches, of `files`.
+fn counted(files: &[quoin_evidence::types::FileCoverage], kind: &str) -> Count {
+    files.iter().fold(Count::default(), |sum, file| {
+        let count = match (kind, file.branches) {
+            ("lines", _) => file.lines,
+            (_, quoin_evidence::types::Branches::Measured(branches)) => branches,
+            (_, quoin_evidence::types::Branches::NotMeasured) => Count::default(),
+        };
+        Count {
+            covered: sum.covered.saturating_add(count.covered),
+            valid: sum.valid.saturating_add(count.valid),
+        }
+    })
 }
 
 /// The finding-shaped half of [`record`]: write the scan, then bind what it
@@ -728,6 +858,51 @@ fn refuse_run_flags(
     Ok(())
 }
 
+fn refuse_measured(why: &str, op: &'static str) -> CoreError {
+    CoreError::new(
+        CoreErrorCode::BadRequest,
+        format!("--measured-suite refused: {why}; nothing was recorded"),
+    )
+    .with_context("op", op)
+}
+
+/// What `--measured-suite` takes: mutation scores alone, of another suite.
+#[implements("FR-030-AC-73")]
+fn refuse_measured_run(
+    request: &RecordRequest,
+    entries: &[quoin_evidence::types::RunEntry],
+    op: &'static str,
+) -> Result<(), CoreError> {
+    let Some(measured) = request.measured_suite.as_deref() else {
+        return Ok(());
+    };
+    if measured.trim().is_empty() {
+        return Err(refuse_measured("the suite id is empty", op));
+    }
+    if measured == request.suite {
+        return Err(refuse_measured("a run cannot measure its own suite", op));
+    }
+    if !request.discharges.is_empty() {
+        return Err(refuse_measured("a mutation run takes no --discharges", op));
+    }
+    for entry in entries {
+        let symbol = entry.symbol.as_str();
+        if entry.metric.as_deref() != Some(quoin_evidence::types::MUTATION_SCORE_METRIC) {
+            return Err(refuse_measured(
+                &format!("entry {symbol} is not labelled metric: mutation-score"),
+                op,
+            ));
+        }
+        if entry.trace_ids.as_ref().is_some_and(|ids| !ids.is_empty()) {
+            return Err(refuse_measured(
+                &format!("entry {symbol} carries a trace id"),
+                op,
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// The run-shaped half of [`record`]: transcribe the entries and let
 /// `quoin_evidence::record::record_run` update the binding graph.
 #[implements("FR-030-AC-18", "FR-277-AC-6")]
@@ -752,6 +927,7 @@ fn record_entries(
     // discharge a stated obligation.
     let stated = stated_obligations(&request.discharges);
     refuse_run_flags(request, adapter.name, !stated.is_empty(), op)?;
+    refuse_measured_run(request, &result.entries, op)?;
     let (known, unknown): (Vec<String>, Vec<String>) = stated
         .into_iter()
         .partition(|id| request.obligations.iter().any(|o| &o.id == id));
@@ -794,6 +970,7 @@ fn record_entries(
             timestamp: request.timestamp.clone(),
             entries: entries.clone(),
             source: Some(stated),
+            measured_suite: request.measured_suite.as_deref().map(SuiteId::new),
         };
         let outcome = if let Some(projection) = analysis_projection.as_ref() {
             quoin_evidence::record::record_run_with_analysis_projection(
@@ -823,7 +1000,14 @@ fn record_entries(
             run_path: absolute(&root, &outcome.run_path),
             document_path: None,
             bound: outcome.bound,
-            warning: recording_warning(adapter.name, &entries, &unmatched, &candidates, &untagged),
+            // A mutation run binds nothing by design, so it warns of nothing.
+            warning: request
+                .measured_suite
+                .is_none()
+                .then(|| {
+                    recording_warning(adapter.name, &entries, &unmatched, &candidates, &untagged)
+                })
+                .flatten(),
             unmatched,
             ambiguous,
             unrepresented: unrepresented.clone(),

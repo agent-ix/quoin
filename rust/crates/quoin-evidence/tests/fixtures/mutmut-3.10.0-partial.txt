@@ -1,0 +1,12 @@
+    dosing.flat.x_double__mutmut_1: killed
+    dosing.flat.x_double__mutmut_2: killed
+    dosing.calc.xǁDoseǁ__init____mutmut_1: not checked
+    dosing.calc.xǁDoseǁtotal__mutmut_1: not checked
+    dosing.calc.xǁDoseǁtotal__mutmut_2: not checked
+    dosing.calc.xǁDoseǁtotal__mutmut_3: not checked
+    dosing.calc.xǁDoseǁtotal__mutmut_4: not checked
+    dosing.calc.xǁDoseǁtotal__mutmut_5: not checked
+    dosing.calc.xǁDoseǁtotal__mutmut_6: not checked
+    dosing.calc.x_clamp__mutmut_1: not checked
+    dosing.calc.x_clamp__mutmut_2: not checked
+    dosing.calc.x_untested__mutmut_1: not checked

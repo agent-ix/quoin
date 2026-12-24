@@ -1250,6 +1250,7 @@ fn inspected_with(
         timestamp: "2026-12-22T00:00:00Z".to_owned(),
         entries: entries.collect(),
         source: None,
+        measured_suite: None,
     };
     let mut store = DiskEvidence::new(repo.path());
     write_run(&mut store, &run).unwrap();

@@ -478,6 +478,7 @@ fn audit_and_matrix_say_the_same_of_every_small_store_after_gc() {
         timestamp: format!("2026-12-22T00:00:0{at}Z"),
         entries: entries.to_vec(),
         source: None,
+        measured_suite: None,
     };
     let newest = [
         entry("unrelated", Outcome::Pass, None),

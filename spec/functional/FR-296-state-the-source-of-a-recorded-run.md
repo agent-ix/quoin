@@ -140,7 +140,8 @@ that the source scan does not hold, to `name-not-in-source`. Its file is not kno
 
 ### Readers
 
-- `source` SHALL be present exactly when `schemaVersion` is 3. A reader can so refuse a
+- `source` SHALL be present when `schemaVersion` is 3, and it can be present when it is 4, the
+  version of a run with `measuredSuite` (FR-030-AC-72). No other version has it. A reader can so refuse a
   version that it does not know before it looks at another member.
 - A record with `schemaVersion` 1 has no `source`. Its source is not known. It stays
   readable, byte for byte.

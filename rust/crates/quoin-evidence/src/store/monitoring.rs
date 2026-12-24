@@ -21,7 +21,7 @@ use crate::monitoring::{
     is_session_run, is_support, read_result, session_run, source_of,
 };
 use crate::paths::{
-    ANALYSIS_REPORTS_DIR, RUNS_DIR, SCANS_DIR, record_path, stem_timestamp, suite_dir,
+    ANALYSIS_REPORTS_DIR, COVERAGE_DIR, RUNS_DIR, SCANS_DIR, record_path, stem_timestamp, suite_dir,
 };
 use crate::source::EvidenceSource;
 use crate::types::{Binding, EvidenceLineage, RunRecord, SESSION_RUN_VERSION};
@@ -440,7 +440,7 @@ impl<'a> SuiteSubject<'a> {
 ///
 /// [`EvidenceError::MonitoringSession`] naming the file, or
 /// [`EvidenceError::StoreIo`].
-#[implements("FR-280-AC-13", "FR-280-AC-27", "FR-280-AC-55")]
+#[implements("FR-280-AC-13", "FR-280-AC-27", "FR-280-AC-55", "FR-290-AC-17")]
 pub fn check_session_suite<S: EvidenceSource + ?Sized>(
     source: &S,
     suite: &SuiteId,
@@ -452,9 +452,11 @@ pub fn check_session_suite<S: EvidenceSource + ?Sized>(
             format!("{suite} holds a record that is no monitoring session"),
         )
     };
-    let directory = suite_dir(SCANS_DIR, suite);
-    if let Some(name) = source.list_files(&directory)?.first() {
-        return Err(other(format!("{directory}/{name}")));
+    for family in [SCANS_DIR, COVERAGE_DIR] {
+        let directory = suite_dir(family, suite);
+        if let Some(name) = source.list_files(&directory)?.first() {
+            return Err(other(format!("{directory}/{name}")));
+        }
     }
     let directory = suite_dir(RUNS_DIR, suite);
     for name in source.list_files(&directory)? {

@@ -11,9 +11,10 @@
 use ix_trace_rs::implements;
 
 use super::{
-    AdapterResult, FindingResult, agent_eval, audit_script, cargo_deny, cargo_mutants,
-    cedar_analysis, contract_conformance, differential_report, entries, fsl_monitor, junit,
-    licence_policy, osv_scanner, sarif, sbom, security_testing,
+    AdapterResult, CoverageResult, FindingResult, agent_eval, audit_script, cargo_deny,
+    cargo_mutants, cedar_analysis, cobertura, contract_conformance, differential_report, entries,
+    fsl_monitor, junit, lcov, licence_policy, mutmut, osv_scanner, sarif, sbom, security_testing,
+    stryker,
 };
 use crate::error::EvidenceError;
 use crate::mcdc::MCDC_ADAPTER;
@@ -198,6 +199,20 @@ pub static ADAPTERS: &[RunAdapter] = &[
         parse: cargo_mutants::parse_cargo_mutants,
     },
     RunAdapter {
+        name: "stryker",
+        summary: "StrykerJS mutation.json (schema 1 or 2) — mutation score per file.",
+        tools: &["stryker"],
+        reports_tests: false,
+        parse: stryker::parse_stryker,
+    },
+    RunAdapter {
+        name: "mutmut",
+        summary: "Text of `mutmut results --all true` — mutation score per function.",
+        tools: &["mutmut"],
+        reports_tests: false,
+        parse: mutmut::parse_mutmut,
+    },
+    RunAdapter {
         name: "sbom",
         summary: "CycloneDX or SPDX JSON — one entry per component, so an empty inventory reads as vacuous.",
         tools: &["cyclonedx", "spdx", "syft", "cdxgen", "cargo-cyclonedx"],
@@ -341,13 +356,60 @@ pub static FINDING_ADAPTERS: &[FindingAdapter] = &[
     },
 ];
 
-/// Every registered name, run-shaped first, in `--help` order.
+/// One coverage adapter: a report and the tool that wrote it → figures.
+#[derive(Clone, Copy, Debug)]
+pub struct CoverageAdapter {
+    /// Registry key, and the value `--adapter` takes.
+    pub name: &'static str,
+    /// One line for `--help`.
+    pub summary: &'static str,
+    /// Tool identifiers this adapter claims, as for [`RunAdapter::tools`].
+    pub tools: &'static [&'static str],
+    /// The parser, given the report and `--tool`.
+    pub parse: fn(&str, &str) -> Result<CoverageResult, EvidenceError>,
+}
+
+/// Every coverage adapter quoin ships.
+pub static COVERAGE_ADAPTERS: &[CoverageAdapter] = &[
+    CoverageAdapter {
+        name: "lcov",
+        summary: "lcov tracefile — line and branch coverage per file.",
+        tools: &["lcov", "llvm-cov"],
+        parse: lcov::parse_lcov,
+    },
+    CoverageAdapter {
+        name: "cobertura",
+        summary: "Cobertura XML — line and branch coverage per file.",
+        tools: &["cobertura", "coverage.py"],
+        parse: |report, _| cobertura::parse_cobertura(report),
+    },
+];
+
+/// The coverage adapter for these options, or `None`.
+#[implements("FR-290-AC-2")]
+#[must_use]
+pub fn select_coverage_adapter(selection: AdapterSelection<'_>) -> Option<CoverageAdapter> {
+    if let Some(name) = selection.adapter.filter(|name| !name.is_empty()) {
+        return COVERAGE_ADAPTERS
+            .iter()
+            .find(|adapter| adapter.name == name)
+            .copied();
+    }
+    let tool = selection.tool.unwrap_or("").to_lowercase();
+    COVERAGE_ADAPTERS
+        .iter()
+        .find(|adapter| adapter.tools.iter().any(|claim| tool.contains(claim)))
+        .copied()
+}
+
+/// Every registered name, run-shaped first and coverage last, in `--help` order.
 #[must_use]
 pub fn adapter_names() -> Vec<&'static str> {
     ADAPTERS
         .iter()
         .map(|adapter| adapter.name)
         .chain(FINDING_ADAPTERS.iter().map(|adapter| adapter.name))
+        .chain(COVERAGE_ADAPTERS.iter().map(|adapter| adapter.name))
         .collect()
 }
 
@@ -534,6 +596,8 @@ mod tests {
                 "entries",
                 "junit",
                 "cargo-mutants",
+                "stryker",
+                "mutmut",
                 "sbom",
                 "agent-eval",
                 "contract-conformance",
@@ -552,6 +616,8 @@ mod tests {
                 "cargo-deny",
                 "osv-scanner",
                 "licence-policy",
+                "lcov",
+                "cobertura",
             ]
         );
         let distinct: BTreeSet<&str> = adapter_names().into_iter().collect();

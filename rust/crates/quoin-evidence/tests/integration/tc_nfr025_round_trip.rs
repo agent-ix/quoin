@@ -188,6 +188,7 @@ fn populate(store: &mut DiskEvidence) {
             timestamp: "2026-01-01T00:00:00Z".to_owned(),
             entries: vec![RunEntry::new("consistency", Outcome::Pass)],
             source: None,
+            measured_suite: None,
         },
         &[],
         &quoin_evidence::origin::SourceState::default(),

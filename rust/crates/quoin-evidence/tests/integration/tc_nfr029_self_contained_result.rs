@@ -45,6 +45,7 @@ fn recording_a_result_uses_only_the_result_artifact() {
             timestamp: "2026-11-27T00:00:00Z".to_owned(),
             entries: parsed.entries,
             source: None,
+            measured_suite: None,
         },
         &[],
     )

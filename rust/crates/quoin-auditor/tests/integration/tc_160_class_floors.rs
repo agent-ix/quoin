@@ -79,6 +79,7 @@ fn run(suite: &str, kind: &str, score: Option<f64>) -> RunRecord {
         timestamp: "2026-11-13T00:00:00Z".to_owned(),
         entries: vec![entry],
         source: None,
+        measured_suite: None,
     }
 }
 
