@@ -1238,6 +1238,12 @@ fn tc_fr297_release_attaches_the_kit_of_each_linux_self_test() {
     let run_at = script
         .find("--kit \"$RUNNER_TEMP/quoin-evidence-kit-$TARGET.md\"")
         .expect("the release self-test writes the kit");
+    // The kit names the `--out` file, which must be the attached record.
+    assert!(
+        script.contains("RECORD=\"$RUNNER_TEMP/quoin-selftest-record-v${VERSION}-${TARGET}.json\"")
+    );
+    assert!(script.contains("selftest --run --out \"$RECORD\""));
+    assert!(script.contains("test \"$RUN_STATUS\" -eq 0"));
     let passed_at = script
         .find("all(.[]; .status == \"pass\")")
         .expect("the run is required to pass");
