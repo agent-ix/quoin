@@ -41,11 +41,12 @@ quoin-jsonschema = { workspace = true }
 quoin-yaml = { workspace = true }
 rayon = { workspace = true }
 # Same commit as `quire-fixtures` in the workspace manifest, which says why.
-quire-rs = { version = "=0.73.1", git = "https://github.com/agent-ix/quire-rs", rev = "f2f2a7dab68a4f0f89ebd1f9210b4f74ae262ff2", features = [
+quire-rs = { version = "=0.73.1", git = "https://github.com/agent-ix/quire-rs", rev = "aa7448c736590e066533565b815c6fb99e55a846", features = [
     "c-symbols",
     "cpp-symbols",
     "ada-symbols",
     "csharp-symbols",
+    "java-symbols",
 ] }
 serde = { workspace = true }
 serde_json = { workspace = true }

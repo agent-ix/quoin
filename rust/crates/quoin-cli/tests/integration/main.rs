@@ -62,6 +62,7 @@ mod tc_2661_measured_mutation_runs;
 mod tc_2672_ada_sources;
 mod tc_2920_run_source;
 mod tc_2921_module_references;
+mod tc_2995_java_sources;
 mod tc_3002_image_results;
 mod tc_3003_nfr_populations;
 mod tc_3513_paired_verify_command;
