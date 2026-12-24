@@ -614,8 +614,8 @@ impl Sight<'_> {
             // The store has the file of each result that a recording found.
             let is_unsure = !self.stored.is_empty() || !left.is_disjoint(&self.of_another);
             return Place {
-                files: left,
                 is_open: is_unsure || left.len() > 1 || (count > 1 && is_open),
+                files: left,
                 ..Place::default()
             };
         }
