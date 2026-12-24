@@ -202,12 +202,8 @@ pub(crate) fn files(
             | Diagnostic::SearchPathNotADirectory { path }
             | Diagnostic::SearchPathUnreadable { path, .. } => Some(path),
             Diagnostic::DocumentWithoutFrontmatter {
-                path,
-                malformed,
-                stated_id,
-            } => {
-                (*malformed || stated_id.is_some() || may_be_record(path)).then_some(path)
-            }
+                path, malformed, ..
+            } => (*malformed || may_be_record(path)).then_some(path),
             _ => None,
         });
     // Quire lowers the coverage for these and does not say which file it was.
@@ -332,7 +328,7 @@ fn below(root: &Path, path: &Path) -> PathBuf {
 mod tests {
     use ix_trace_rs::trace;
 
-    use super::{may_be_record, relation_rows, repeated_keys};
+    use super::{files, may_be_record, may_hold_record, relation_rows, repeated_keys};
 
     #[trace("FR-268-AC-12")]
     #[test]
@@ -358,6 +354,23 @@ mod tests {
         ] {
             assert!(!may_be_record(prose), "{prose:?}");
         }
+    }
+
+    #[trace("FR-268-AC-12")]
+    #[test]
+    #[allow(clippy::unwrap_used, reason = "a panic here is a failing test")]
+    fn a_note_whose_name_looks_like_an_id_is_no_unread_record() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(root.path().join("ISO-9001-notes.md"), "# Audit notes\n").unwrap();
+        let load = quire_rs::load_repo_with(root.path(), &quire_rs::WalkOptions::default());
+        assert!(load.diagnostics.iter().any(|diagnostic| matches!(
+            diagnostic,
+            quire_rs::Diagnostic::DocumentWithoutFrontmatter {
+                stated_id: Some(_),
+                ..
+            }
+        )));
+        assert!(files(&load, root.path(), may_hold_record).is_empty());
     }
 
     #[trace("FR-268-AC-20")]
