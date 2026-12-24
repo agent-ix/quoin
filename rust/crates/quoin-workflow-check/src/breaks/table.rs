@@ -55,6 +55,8 @@ const LADDER: &[Tests] = &[auditor(&[
     "tc_2512",
     "tc_1963",
 ])];
+// A test-case tag is found only by a real coverage run (FR-030-AC-50).
+const TEST_CASES: &[Tests] = &[command_line(&["tc_2525"])];
 const STRICT: &[Tests] = &[command_line(&["tc_2525", "tc_2526"])];
 const PROOFS: &[Tests] = &[assurance(&["tc_455", "tc_1788", "tc_proof_integrity"])];
 
@@ -128,7 +130,7 @@ pub(super) const BREAKS: &[Break] = &[
         ORIGIN,
         "criterion.binders.iter().chain(named)",
         "criterion.binders.iter().chain(named.take(0))",
-        COUNTED
+        TEST_CASES
     ),
     broke!(
         "replay-origin",
@@ -357,8 +359,8 @@ pub(super) const BREAKS: &[Break] = &[
         "ambiguous-join",
         "FR-030-AC-18",
         "quoin-evidence/src/results.rs",
-        "(None, _) if count > 1 => Claim::Open,",
-        "(None, _) if false && count > 1 => Claim::Open,",
+        "let is_only = count == 1 || Self::is_one_file(held, Some(carriers));",
+        "let is_only = true;",
         &[evidence(&["tc_fr030_symbol_path_join", "tc_2525"])]
     ),
     broke!(
