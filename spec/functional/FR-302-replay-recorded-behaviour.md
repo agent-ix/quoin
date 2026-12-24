@@ -22,7 +22,21 @@ the same inputs. The difference, explanation and verdict are those of FR-301.
 
 `replay` of the request has `corpus` (a JSON Lines file), `new` and optionally `old`,
 each `{"program": <name or path>, "args": [...]}`, optionally `timeout_seconds` (default
-60, at most 3600) and `json_stdout` (compare standard output as JSON values).
+60, at most 3600), `json_stdout` (compare standard output as JSON values) and `masks`.
+
+A mask declares one place where a program writes a generated value:
+`{"in", "field"?, "shape", "prefix"?, "identity"?}`.
+
+- `in` is `stdout`, `stderr` or `file:<path>`; a `*` in the path stands for any part of
+  one path segment.
+- `field` is a path of `/`-separated member names or array indexes, `*` for any one, into
+  the JSON value of the text, or into each line of a JSON Lines text. Without `field` the
+  mask covers every value of the shape in the text.
+- `shape` is `uuid` (lower-case, hyphenated), `timestamp` (RFC 3339) or `sha256` (64
+  lower-case hex digits).
+- `prefix` is literal text written directly before the value, such as `evt_`.
+- `identity` (default `true`) keeps which values are equal; `false` does not, for values
+  such as clock readings whose equality is chance.
 
 A case has `id` and optionally `args` (added after those of the program), `stdin`,
 `files` (relative path to text, placed in the working directory) and `expect`:
@@ -59,6 +73,29 @@ unchanged.
 - When a recorded `expect` has no `stderr`, the report SHALL state the number of cases
   whose standard error was not compared.
 
+## Masks
+
+- Quoin SHALL replace, on both sides before it compares them, only a value of the declared
+  shape in a declared place. With `field`, the place SHALL be a JSON string that is
+  exactly the prefix and the value; the prefix stays in the text.
+- A value of another shape, a missing value and an extra value in a masked place SHALL
+  stay a difference, as SHALL a change anywhere else in the same text.
+- A value that the case gives in `args`, `stdin` or `files` is not generated and SHALL be
+  compared as written, as SHALL a UUID or digest of zeros only.
+- With `identity`, Quoin SHALL write each distinct value as a placeholder numbered in the
+  order of first appearance on its side: standard output, standard error, then files
+  present on both sides, then the others, each in path order. Equal values SHALL get one
+  number across all masks of the shape, and distinct values distinct numbers. Without
+  `identity` the placeholder has no number.
+- A timestamp placeholder SHALL keep the layout of the value, so that another precision or
+  offset notation stays a difference.
+- The id of a difference SHALL cover the values as masked, so that it is the same in the
+  next run.
+- The report SHALL state each mask. An unknown shape or member, an `in` of another form,
+  a `field` that does not start with `/` and an empty `prefix` SHALL refuse the request
+  with exit 3.
+- A mask does not check that a digest is the digest of anything.
+
 ## Acceptance Criteria
 
 | ID | Criteria | Verification |
@@ -70,6 +107,11 @@ unchanged.
 | FR-302-AC-5 | Old and new runs that print their directory pass, and a recorded `{case-dir}` matches it. | Test |
 | FR-302-AC-6 | The report of a replay states the old and new program, arguments and file digests, the time limit and `json_stdout`. | Test |
 | FR-302-AC-7 | An empty directory and an executable file that the recorded run did not leave are each named, and the report states what is not compared. | Test |
+| FR-302-AC-8 | Two runs that differ only in masked UUIDs, timestamps and digests, in standard output, a JSON file and a JSON Lines file, pass with `old` and `new` and against a recorded `expect`. | Test |
+| FR-302-AC-9 | With those masks, a change of another field, a value of another shape, a missing and an extra value in a masked place are each named. | Test |
+| FR-302-AC-10 | A value used twice on one side and two distinct values on the other is named, in both directions. With `identity` false it passes. | Test |
+| FR-302-AC-11 | A value the case gives that one side replaces with another is named, and so is a digest of zeros that one side replaces. | Test |
+| FR-302-AC-12 | The report states the masks. A malformed or unknown mask is refused with exit 3. | Test |
 
 ## Dependencies
 
