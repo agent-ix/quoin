@@ -47,7 +47,9 @@ This is all that you get from the supplier.
 | If you stop | No further run, and the copy is removed. The delivery role of the supplier owns the closeout, with the day you stop as its next date. The evaluation cannot close while the copy is still there. Left open: who removes the copy, by when, and what proof you get. Left open: how long the results are kept, and who keeps them. The evaluation stays open until each has a date or a reason it does not apply |
 
 The supplier may use your repository only after three approvals. Each one belongs to
-one revision of the scope:
+one revision of the scope. A change of scope, such as a new input revision, makes a
+new revision. It ends every earlier approval, used or not, so all three are needed
+again:
 
 | Approval | Route | Who gives it | Due |
 | --- | --- | --- | --- |
