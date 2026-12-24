@@ -2053,23 +2053,23 @@ mod tests {
             filament_exact::StorageBudget::new(filament_exact::StorageClass::Workspace, u64::MAX);
         let lowered = checked
             .lower(
-            &[selected_claim],
-            &filament_contract_model::CompleteLoweringProfileV2 {
-                reference: filament_contract_model::LoweringProfileRef {
-                    authority: "filament-analyze".into(),
-                    identity: "fr190-consumer-test".into(),
+                &[selected_claim],
+                &filament_contract_model::CompleteLoweringProfileV2 {
+                    reference: filament_contract_model::LoweringProfileRef {
+                        authority: "filament-analyze".into(),
+                        identity: "fr190-consumer-test".into(),
+                    },
+                    required_source_selections: Vec::new(),
+                    supported_tags: filament_contract_model::CheckedNodeTag::ALL
+                        .iter()
+                        .copied()
+                        .collect(),
+                    require_bounds: true,
                 },
-                required_source_selections: Vec::new(),
-                supported_tags: filament_contract_model::CheckedNodeTag::ALL
-                    .iter()
-                    .copied()
-                    .collect(),
-                require_bounds: true,
-            },
-            &bounds,
-            &storage,
-        )
-        .expect("claim lowers");
+                &bounds,
+                &storage,
+            )
+            .expect("claim lowers");
         fs::write(
             package_path,
             lowered

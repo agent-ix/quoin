@@ -487,20 +487,20 @@ fn a_real_run_package_report_is_recorded_and_reaches_the_qualified_record_consum
         filament_exact::StorageBudget::new(filament_exact::StorageClass::Workspace, u64::MAX);
     let lowered = checked
         .lower(
-        &[selected_claim],
-        &CompleteLoweringProfileV2 {
-            reference: LoweringProfileRef {
-                authority: "filament-analyze".into(),
-                identity: "quoin-fr184-ac26".into(),
+            &[selected_claim],
+            &CompleteLoweringProfileV2 {
+                reference: LoweringProfileRef {
+                    authority: "filament-analyze".into(),
+                    identity: "quoin-fr184-ac26".into(),
+                },
+                required_source_selections: Vec::new(),
+                supported_tags: CheckedNodeTag::ALL.iter().copied().collect(),
+                require_bounds: true,
             },
-            required_source_selections: Vec::new(),
-            supported_tags: CheckedNodeTag::ALL.iter().copied().collect(),
-            require_bounds: true,
-        },
-        &bounds,
-        &storage,
-    )
-    .expect("claim lowers");
+            &bounds,
+            &storage,
+        )
+        .expect("claim lowers");
     let package = lowered.package.canonical_bytes().unwrap();
 
     let fixture = fixture();
