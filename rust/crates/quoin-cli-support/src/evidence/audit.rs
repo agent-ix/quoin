@@ -9,22 +9,27 @@ use ix_trace_rs::implements;
 use quoin_core::ops::auditor::MAX_AUDITOR_REQUEST_BYTES;
 use quoin_core::ops::request_size;
 use quoin_core::protocol::{Diagnostic, Response};
-use quoin_evidence::ObligationId;
 use quoin_evidence::independence::assess_independence;
 use quoin_evidence::join::ObligationJoin;
-use quoin_evidence::monitoring::{SessionReport, is_session_run};
-use quoin_evidence::origin::{SourceState, count};
-use quoin_evidence::types::{Binding, IndependencePolicy, Outcome as RunOutcome, RunRecord};
-use quoin_finding_types::{RecordedFailure, UnbackedTest, first_files};
+use quoin_evidence::monitoring::{SeriesReport, SessionReport, is_session_run};
+use quoin_evidence::origin::{FailedTest, SourceState, count};
+use quoin_evidence::types::{
+    Binding, GoneTest, IndependencePolicy, Outcome as RunOutcome, RunEntry, RunRecord,
+};
+use quoin_evidence::{ObligationId, SuiteId, SymbolId, parse_timestamp};
+use quoin_finding_types::{RecordedFailure, UnbackedReason, UnbackedTest, first_files};
 use quoin_quire_types::{
-    CoverageMatrixBinder, CoverageMatrixRequirement, Obligation, UnreadableSource,
+    CRITERIA_MODULE, CoverageMatrixBinder, CoverageMatrixRequirement, Obligation, Recognition,
+    UnreadableSource, UnrecognizedCriterion,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
+use std::path::Path;
 
 use super::{json_arg, repo_arg, required};
 use crate::analysis_evidence::HostInputs;
 use crate::core_runtime::invoke;
+use crate::installed_modules::{self, InstalledModules, defaults_not_loaded, module_command};
 
 /// Define the evidence audit command.
 #[must_use]
@@ -81,6 +86,14 @@ pub struct Audited {
     /// The store's whole host input, used by the FR-153 evidence bridge, with the
     /// counted bindings and `unbacked_tests`.
     pub store_inputs: serde_json::Value,
+    /// Why the audit cannot speak for every requirement of the project. Each is among
+    /// the diagnostics of `response` too.
+    pub requirements_not_seen: Vec<Diagnostic>,
+    /// The criteria that the documents state and no loaded module recognizes.
+    pub criteria_not_audited: Vec<UnrecognizedCriterion>,
+    /// The sentence about them when no missing module can be the reason, which fails no
+    /// audit. It is among the diagnostics of `response` too.
+    pub criteria_note: Option<Diagnostic>,
 }
 
 /// What [`assemble`] produced.
@@ -227,24 +240,33 @@ fn assemble_with_operation(
     if !catalog.outcome.carries_payload() {
         return Ok(Assembly::Declined(catalog));
     }
+    let sight = sight(&coverage.payload, &store.payload, &mut operation)?;
     let with_trace_ids = coverage_operation == "quire.design_matrix";
-    count_stored(&mut store.payload, &coverage.payload, with_trace_ids)?;
+    count_stored(&mut store.payload, &coverage.payload, repo, with_trace_ids)?;
     let bindings = field(&store.payload, "bindings")?;
     let runs = field(&store.payload, "runs")?;
-    let independence = independence_assessments(&policy, &bindings)?;
+    let independence = independence_assessments(&policy, &bindings, &runs)?;
     if let Some(payload) = store.payload.as_object_mut() {
         payload.insert("independence".to_owned(), independence.clone());
     }
     // It judges the sessions on the bindings that count, so it comes after them.
     let monitoring = monitoring_report(repo, &store.payload, host, &obligations)?;
-    let history = resolved_history(&mut store.payload, &coverage.payload)?;
+    let (history, listed, gone) = resolved_history(&mut store.payload, &coverage.payload, repo)?;
     let scans = field(&store.payload, "scans")?;
+    let skipped: Vec<String> = list(&store.payload, "skipped")?;
+    let unreadable: Vec<String> = skipped
+        .into_iter()
+        .filter(|path| path.starts_with("runs/"))
+        .collect();
     let mut input = serde_json::json!({
         "obligations": obligations,
         "bindings": bindings,
         "unbackedTests": field(&store.payload, "unbacked_tests")?,
         "runs": runs,
         "runHistory": history,
+        "listedHistory": listed,
+        "goneTests": gone,
+        "unreadableRuns": unreadable,
         "scans": scans,
         "injections": field(&store.payload, "injections")?,
         "mockInspectionSuites": field(&store.payload, "mock_inspection_suites")?,
@@ -271,7 +293,14 @@ fn assemble_with_operation(
         report.insert("recordedFailuresOmitted".to_owned(), code);
     }
     audited.diagnostics.extend(left_out);
+    audited
+        .diagnostics
+        .extend(unreadable_run_records(&unreadable));
     audited.diagnostics.extend(source_diagnostics(&coverage));
+    audited.diagnostics.extend(sight.unchecked);
+    audited.diagnostics.extend(sight.note.clone());
+    let not_seen = sight.requirements_not_seen;
+    audited.diagnostics.extend(not_seen.iter().cloned());
     if !audited.outcome.carries_payload() {
         return Ok(Assembly::Declined(audited));
     }
@@ -281,7 +310,141 @@ fn assemble_with_operation(
         audit_input: field(&request, "input")?,
         response: audited,
         store_inputs: store.payload,
+        requirements_not_seen: not_seen,
+        criteria_not_audited: sight.unrecognized,
+        criteria_note: sight.note,
     })))
+}
+
+/// What an audit saw of the modules and requirements it depends on.
+#[derive(Default)]
+struct Sight {
+    /// Why it cannot speak for every requirement (FR-283).
+    requirements_not_seen: Vec<Diagnostic>,
+    /// Why the installed modules could not be checked, which fails no audit.
+    unchecked: Option<Diagnostic>,
+    /// What is not audited although no default module would read it, which fails no
+    /// audit.
+    note: Option<Diagnostic>,
+    /// The stated criteria that no loaded module recognizes.
+    unrecognized: Vec<UnrecognizedCriterion>,
+}
+
+/// Compare what the coverage run recognized with what is installed, written and
+/// bound. An audit over criteria that it did not see has no finding to report.
+#[implements(
+    "FR-283-AC-1",
+    "FR-283-AC-2",
+    "FR-283-AC-3",
+    "FR-283-AC-4",
+    "FR-283-AC-5",
+    "FR-283-AC-10",
+    "FR-283-AC-18"
+)]
+fn sight(
+    coverage: &serde_json::Value,
+    store: &serde_json::Value,
+    operation: impl FnOnce(&str, &serde_json::Value) -> Result<Response, String>,
+) -> Result<Sight, String> {
+    let Some(recognition) = coverage.get("recognition") else {
+        return Ok(Sight::default());
+    };
+    let Recognition {
+        modules,
+        is_ambient,
+        unrecognized,
+        own_types,
+    } = serde_json::from_value(recognition.clone())
+        .map_err(|error| format!("the coverage recognition is malformed: {error}"))?;
+    let mut sight = Sight::default();
+    // Modules that the caller or the repository named do not come from the install.
+    if is_ambient {
+        match InstalledModules::read(operation) {
+            Ok(installed) => sight.requirements_not_seen = installed.not_there(&modules),
+            Err(detail) => sight.unchecked = Some(installed_modules::unchecked(&detail)),
+        }
+    }
+    let not_loaded = defaults_not_loaded(&modules)?;
+    // Loading the module that reads the criteria of the default types is a repair for
+    // these only, and only while it is not loaded.
+    let is_repairable = not_loaded.iter().any(|name| name == CRITERIA_MODULE);
+    if is_repairable && !unrecognized.is_empty() {
+        sight.requirements_not_seen.push(not_recognized(format!(
+            "the documents state criteria that no loaded module recognizes {}; {}",
+            named_criteria(&unrecognized),
+            repair(&not_loaded, is_ambient)
+        )));
+    }
+    sight.unrecognized = [unrecognized, own_types.clone()].concat();
+    let criteria = &mut sight.unrecognized;
+    criteria.sort_by(|left, right| left.document.cmp(&right.document));
+    let not_read = if is_repairable {
+        &own_types
+    } else {
+        &sight.unrecognized
+    };
+    if !not_read.is_empty() {
+        let kind = if is_ambient { "installed" } else { "loaded" };
+        sight.note = Some(Diagnostic {
+            code: "criteria-not-audited".to_owned(),
+            message: format!(
+                "criteria read by no {kind} module, not audited {}; check the headings, columns and cells of their tables, or load a module that defines them",
+                named_criteria(not_read)
+            ),
+            context: BTreeMap::new(),
+        });
+    }
+    let obligations: Vec<Obligation> = list(coverage, "obligations")?;
+    let known: BTreeSet<&str> = obligations.iter().map(|row| row.id.as_str()).collect();
+    let bindings: Vec<Binding> = list(store, "bindings")?;
+    let bound = bindings.iter().map(|binding| binding.obligation.as_str());
+    let unknown: BTreeSet<&str> = bound.filter(|id| !known.contains(id)).collect();
+    if !unknown.is_empty() {
+        let first = first_files(unknown.iter().copied());
+        let repair = if is_repairable {
+            repair(&not_loaded, is_ambient)
+        } else {
+            "load the module that defines them".to_owned()
+        };
+        sight.requirements_not_seen.push(not_recognized(format!(
+            "the evidence store binds evidence to criteria that no loaded module recognizes ({}): {first}; {repair}; if a criterion was withdrawn on purpose, remove its entry from spec/evidence/bindings.json",
+            unknown.len()
+        )));
+    }
+    Ok(sight)
+}
+
+/// The number of the criteria, and the first of them with their documents.
+fn named_criteria(criteria: &[UnrecognizedCriterion]) -> String {
+    let named: Vec<String> = criteria
+        .iter()
+        .map(|criterion| format!("{} in {}", criterion.id, criterion.document))
+        .collect();
+    let first = first_files(named.iter().map(String::as_str));
+    format!("({}): {first}", criteria.len())
+}
+
+/// How to get the modules that would recognize a criterion.
+fn repair(not_loaded: &[String], is_ambient: bool) -> String {
+    let names = not_loaded.join(", ");
+    if is_ambient {
+        let install = module_command("ensure-defaults");
+        format!(
+            "these default modules are not loaded: {names}; run {install}, or load a module that defines these criteria"
+        )
+    } else {
+        format!(
+            "these default modules are not among the named ones: {names}; name the module that defines these criteria with --module too"
+        )
+    }
+}
+
+fn not_recognized(message: String) -> Diagnostic {
+    Diagnostic {
+        code: "requirements-not-recognized".to_owned(),
+        message,
+        context: BTreeMap::new(),
+    }
 }
 
 /// The request for the method catalog of the modules that the obligations are
@@ -330,6 +493,7 @@ fn monitoring_report(
 pub fn count_stored(
     store: &mut serde_json::Value,
     coverage: &serde_json::Value,
+    repo: &str,
     with_trace_ids: bool,
 ) -> Result<(), String> {
     let malformed =
@@ -337,14 +501,19 @@ pub fn count_stored(
     let mut bindings: Vec<Binding> =
         serde_json::from_value(field(store, "bindings")?).map_err(malformed)?;
     let runs: Vec<RunRecord> = serde_json::from_value(field(store, "runs")?).map_err(malformed)?;
-    let source = source_state(coverage)?;
+    let source = source_state(coverage, repo)?;
     // Qualification judges the stored tests only: a trace id of a run does not
     // answer a question that the recording left open (FR-276-AC-20).
     let stored = count(bindings.clone(), &runs, &source).bindings;
+    let mut known = BTreeSet::new();
+    collect_ids(&field(coverage, "obligations")?, &mut known);
     if with_trace_ids {
-        bindings = trace_bindings(bindings, &runs, &field(coverage, "obligations")?);
+        bindings = trace_bindings(bindings, &runs, &known);
     }
-    let counted = count(bindings, &runs, &source);
+    let open = open_tests(&bindings, &runs, &source, &known);
+    let mut counted = count(bindings, &runs, &source);
+    counted.unbacked.extend(open);
+    counted.unbacked.sort();
     if let Some(store) = store.as_object_mut() {
         store.insert("bindings".to_owned(), serde_json::json!(counted.bindings));
         store.insert("stored_bindings".to_owned(), serde_json::json!(stored));
@@ -359,10 +528,8 @@ pub fn count_stored(
 fn trace_bindings(
     mut bindings: Vec<Binding>,
     runs: &[RunRecord],
-    obligations: &serde_json::Value,
+    known: &BTreeSet<String>,
 ) -> Vec<Binding> {
-    let mut known = BTreeSet::new();
-    collect_ids(obligations, &mut known);
     for run in runs {
         // A session binds only when it passed: a closed violation or an
         // incomplete session is no evidence that has gone stale.
@@ -382,19 +549,19 @@ fn trace_bindings(
                         && !binding.symbols.is_empty()
                 });
                 if let Some(binding) = binding {
-                    if !binding.symbols.contains(&entry.symbol) {
-                        binding.symbols.push(entry.symbol.clone());
-                        binding.symbols.sort();
-                    }
+                    binding.add_stated(&entry.symbol, run);
                 } else {
-                    bindings.push(Binding {
+                    let mut binding = Binding {
                         obligation: ObligationId::new(obligation),
                         suite: run.suite.clone(),
-                        symbols: vec![entry.symbol.clone()],
+                        symbols: Vec::new(),
                         origins: BTreeMap::new(),
                         files: BTreeMap::new(),
+                        skip_marked: BTreeSet::new(),
                         lineage: None,
-                    });
+                    };
+                    binding.add_stated(&entry.symbol, run);
+                    bindings.push(binding);
                 }
             }
         }
@@ -407,32 +574,236 @@ fn trace_bindings(
     bindings
 }
 
+/// The tests that no binding holds because their passing result does not say which test
+/// of the name ran, so the criterion they may belong to is listed with the reason.
+#[implements("FR-030-AC-57")]
+fn open_tests(
+    bindings: &[Binding],
+    runs: &[RunRecord],
+    source: &SourceState,
+    known: &BTreeSet<String>,
+) -> Vec<UnbackedTest> {
+    let mut open = BTreeSet::new();
+    for run in runs.iter().filter(|run| !is_session_run(run)) {
+        let passed = run.entries.iter();
+        for entry in passed.filter(|entry| entry.outcome == RunOutcome::Pass) {
+            for criterion in source.open_criteria(entry) {
+                let is_bound = bindings.iter().any(|binding| {
+                    binding.obligation.as_str() == criterion
+                        && binding.suite == run.suite
+                        && binding.symbols.contains(&entry.symbol)
+                });
+                if known.contains(criterion) && !is_bound {
+                    open.insert(UnbackedTest {
+                        obligation: criterion.to_owned(),
+                        suite: run.suite.as_str().to_owned(),
+                        symbol: entry.symbol.as_str().to_owned(),
+                        reason: UnbackedReason::SeveralTests,
+                        failed: false,
+                        skipped: false,
+                        unread: String::new(),
+                        candidates: source.candidates(entry.symbol.as_str()),
+                    });
+                }
+            }
+        }
+    }
+    open.into_iter().collect()
+}
+
 /// Take the store's run history and name, in each failing entry's trace ids,
 /// the obligations a passing one would bind; `null` when the store served none.
-#[implements("FR-032-AC-29")]
+/// With it, the tests of those failures that the source held and holds no more.
+#[implements("FR-032-AC-29", "FR-032-AC-61")]
 fn resolved_history(
     store: &mut serde_json::Value,
     coverage: &serde_json::Value,
-) -> Result<serde_json::Value, String> {
+    repo: &str,
+) -> Result<(serde_json::Value, Vec<RunRecord>, BTreeSet<GoneTest>), String> {
     let Some(history) = store
         .as_object_mut()
         .and_then(|store| store.remove("run_history"))
     else {
-        return Ok(serde_json::Value::Null);
+        return Ok((serde_json::Value::Null, Vec::new(), BTreeSet::new()));
     };
     let malformed = |error| format!("the audit's run history inputs are malformed: {error}");
     let mut history: Vec<RunRecord> = serde_json::from_value(history).map_err(malformed)?;
     let obligations: Vec<Obligation> =
         serde_json::from_value(field(coverage, "obligations")?).map_err(malformed)?;
     let matrix: Vec<CoverageMatrixRequirement> = list(coverage, "coverage_matrix")?;
-    let join = ObligationJoin::new(&obligations, &matrix);
-    for entry in history.iter_mut().flat_map(|run| &mut run.entries) {
-        if entry.outcome != RunOutcome::Pass {
-            let named = join.obligations_of(entry);
-            entry.trace_ids = Some(named.into_iter().map(str::to_owned).collect());
+    let source = source_state(coverage, repo)?;
+    let join = ObligationJoin::new(&obligations, &matrix, &source);
+    let mut gone = BTreeSet::new();
+    // The files that a failed test has left, as its suite and name.
+    let mut left = BTreeSet::new();
+    for run in &mut history {
+        for entry in &mut run.entries {
+            entry.path = source.path_of(entry);
+            let is_failure = matches!(entry.outcome, RunOutcome::Fail | RunOutcome::Error);
+            if !is_failure || entry.found_in_source.is_none() {
+                continue;
+            }
+            match source.failed_test(entry.symbol.as_str(), entry.path.as_deref()) {
+                FailedTest::Gone => {
+                    gone.insert(GoneTest {
+                        suite: run.suite.clone(),
+                        symbol: entry.symbol.clone(),
+                    });
+                }
+                FailedTest::Left => {
+                    let file = entry.path.clone();
+                    left.insert((run.suite.clone(), entry.symbol.clone(), file));
+                }
+                FailedTest::Held => {}
+            }
         }
     }
-    serde_json::to_value(history).map_err(malformed)
+    let mut listed = ended_without_a_file(&history);
+    let file_names = end_left_failures(&mut history, &left, Path::new(repo));
+    let runs = history.iter_mut().chain(&mut listed);
+    for entry in runs.flat_map(|run| &mut run.entries) {
+        if entry.outcome != RunOutcome::Pass {
+            let named = join.obligations_of(entry).into_iter().map(str::to_owned);
+            let mut named: BTreeSet<String> = named.collect();
+            // The criteria that the test carried then: removing the tag or the test
+            // since ends no failure without a word.
+            named.extend(entry.found_in_source.iter().flatten().cloned());
+            entry.trace_ids = Some(named.into_iter().collect());
+        }
+    }
+    // Added last, so that they are given no criterion and are never listed.
+    for (run, entry) in file_names {
+        if let Some(run) = history.get_mut(run) {
+            run.entries.push(entry);
+        }
+    }
+    let history = serde_json::to_value(history).map_err(malformed)?;
+    Ok((history, listed, gone))
+}
+
+/// The failures that a later pass naming no file does not end while the history names
+/// several files for the test, as their runs. Where such a failure ends because the
+/// test has left a file, the records cannot tell a removed test from a moved one, so
+/// the failure has no effect and stays listed.
+#[implements("FR-032-AC-25")]
+fn ended_without_a_file(history: &[RunRecord]) -> Vec<RunRecord> {
+    let mut files = BTreeMap::<_, BTreeSet<&String>>::new();
+    let mut passed = BTreeMap::new();
+    for run in history {
+        let at = parse_timestamp(&run.timestamp);
+        for entry in &run.entries {
+            let test = (&run.suite, &entry.symbol);
+            if entry.outcome != RunOutcome::Skip {
+                files.entry(test).or_default().extend(&entry.path);
+            }
+            if entry.outcome == RunOutcome::Pass {
+                let last = passed.entry((test, entry.path.as_ref())).or_insert(at);
+                *last = (*last).max(at);
+            }
+        }
+    }
+    let runs = history.iter().filter_map(|run| {
+        let at = parse_timestamp(&run.timestamp);
+        let is_listed = |entry: &&RunEntry| {
+            let test = (&run.suite, &entry.symbol);
+            let is_later = |path| passed.get(&(test, path)).is_some_and(|pass| *pass > at);
+            let own = entry.path.as_ref();
+            matches!(entry.outcome, RunOutcome::Fail | RunOutcome::Error)
+                && files.get(&test).is_some_and(|files| files.len() > 1)
+                && is_later(None)
+                && !(own.is_some() && is_later(own))
+        };
+        let entries: Vec<RunEntry> = run.entries.iter().filter(is_listed).cloned().collect();
+        (!entries.is_empty()).then(|| RunRecord {
+            entries,
+            ..run.clone()
+        })
+    });
+    runs.collect()
+}
+
+/// A file that a failed test has left no longer tells it from a namesake: a later
+/// pass of the name ends its failure, however many files hold the name, and a
+/// failure of that file that no pass has ended is read as naming none. A pass
+/// keeps its file, so it does not end the failure of a namesake in another one.
+///
+/// The history still names a left file that had a result beside another file of the
+/// name in one run, or that is deleted from the repository at `root`: of each of its
+/// failures, the result is an entry with that file and no criterion, with the
+/// position of its run. Without it a pass that names no file could end the failure
+/// in the other file. A file that is kept and never shared a run is where the test
+/// moved from.
+#[implements("FR-032-AC-25", "FR-032-AC-61")]
+fn end_left_failures(
+    history: &mut [RunRecord],
+    left: &BTreeSet<(SuiteId, SymbolId, Option<String>)>,
+    root: &Path,
+) -> Vec<(usize, RunEntry)> {
+    let mut passed = BTreeMap::new();
+    for run in history.iter() {
+        let at = parse_timestamp(&run.timestamp);
+        let entries = run.entries.iter();
+        for entry in entries.filter(|entry| entry.outcome == RunOutcome::Pass) {
+            let last = passed
+                .entry((run.suite.clone(), entry.symbol.clone()))
+                .or_insert(at);
+            *last = (*last).max(at);
+        }
+    }
+    let mut beside = BTreeSet::new();
+    for run in history.iter() {
+        let mut files = BTreeMap::<&SymbolId, BTreeSet<&String>>::new();
+        for entry in &run.entries {
+            if entry.outcome != RunOutcome::Skip {
+                files.entry(&entry.symbol).or_default().extend(&entry.path);
+            }
+        }
+        for (symbol, files) in files.into_iter().filter(|(_, files)| files.len() > 1) {
+            let keys = files.into_iter().cloned();
+            beside.extend(keys.map(|file| (run.suite.clone(), symbol.clone(), Some(file))));
+        }
+    }
+    let mut file_names = Vec::new();
+    for (index, run) in history.iter_mut().enumerate() {
+        let at = parse_timestamp(&run.timestamp);
+        let suite = run.suite.clone();
+        run.entries.retain_mut(|entry| {
+            let key = (suite.clone(), entry.symbol.clone(), entry.path.clone());
+            if !left.contains(&key) {
+                return true;
+            }
+            let is_failure = matches!(entry.outcome, RunOutcome::Fail | RunOutcome::Error);
+            let is_beside = beside.contains(&key);
+            let ended = passed.get(&(key.0, key.1)).is_some_and(|pass| *pass > at);
+            if is_failure {
+                let file = entry.path.take();
+                let is_named = |file: &String| is_beside || !root.join(file).is_file();
+                if file.as_ref().is_some_and(is_named) {
+                    let name = RunEntry {
+                        path: file,
+                        trace_ids: Some(Vec::new()),
+                        ..RunEntry::new(entry.symbol.as_str(), entry.outcome)
+                    };
+                    file_names.push((index, name));
+                }
+            }
+            !(is_failure && ended)
+        });
+    }
+    file_names
+}
+
+/// Name the run records that cannot be read (FR-032-AC-62).
+#[implements("FR-032-AC-62")]
+fn unreadable_run_records(records: &[String]) -> Option<Diagnostic> {
+    (!records.is_empty()).then(|| Diagnostic {
+        code: "run-record-unreadable".to_owned(),
+        message: format!(
+            "a run record cannot be read, so this audit calls no criterion healthy: {}",
+            records.join(", ")
+        ),
+        context: BTreeMap::from([("records".to_owned(), records.join(", "))]),
+    })
 }
 
 /// Empty the run history of a request it would push over the auditor's limit,
@@ -451,10 +822,19 @@ fn drop_oversized_history(
         return Ok(None);
     };
     *history = serde_json::json!([]);
+    if let Some(listed) = request.pointer_mut("/input/listedHistory") {
+        *listed = serde_json::json!([]);
+    }
+    if let Some(input) = request
+        .get_mut("input")
+        .and_then(serde_json::Value::as_object_mut)
+    {
+        input.insert("historyLeftOut".to_owned(), true.into());
+    }
     Ok(Some(Diagnostic {
         code: "run-history-left-out".to_owned(),
         message: "the run history does not fit the audit request, so this audit names no \
-                  recorded failure; its findings are otherwise complete"
+                  recorded failure and calls no criterion healthy"
             .to_owned(),
         context: BTreeMap::from([("limit_bytes".to_owned(), limit.to_string())]),
     }))
@@ -462,11 +842,20 @@ fn drop_oversized_history(
 
 /// The source's tests and their tags, from a `quire.coverage` or
 /// `quire.design_matrix` payload.
-fn source_state(coverage: &serde_json::Value) -> Result<SourceState, String> {
+fn source_state(coverage: &serde_json::Value, repo: &str) -> Result<SourceState, String> {
     let matrix: Vec<CoverageMatrixRequirement> = list(coverage, "coverage_matrix")?;
     let tests: Vec<CoverageMatrixBinder> = list(coverage, "source_symbols")?;
     let unread: Vec<UnreadableSource> = list(coverage, "unreadable_sources")?;
-    Ok(SourceState::scanned(&matrix, &tests, &unread))
+    let mut state = SourceState::scanned(&matrix, &tests, &unread);
+    state.set_root(Path::new(repo));
+    for obligation in list::<serde_json::Value>(coverage, "obligations")? {
+        let cases = obligation.get("target_ids").and_then(|ids| ids.as_array());
+        let cases = cases.into_iter().flatten().filter_map(|id| id.as_str());
+        if let Some(id) = obligation.get("id").and_then(|id| id.as_str()) {
+            cases.for_each(|case| state.add_case(id, case));
+        }
+    }
+    Ok(state)
 }
 
 /// What a coverage run says about the source that it could not count or read.
@@ -493,9 +882,13 @@ pub fn unreadable_sources(coverage: &serde_json::Value) -> Option<Diagnostic> {
     })
 }
 
+/// The assessment of each requirement over the suites in whose newest run a bound test
+/// passed.
+#[implements("FR-094-AC-6")]
 fn independence_assessments(
     policy: &serde_json::Value,
     bindings: &serde_json::Value,
+    runs: &serde_json::Value,
 ) -> Result<serde_json::Value, String> {
     if policy.is_null() {
         return Ok(serde_json::json!([]));
@@ -504,6 +897,12 @@ fn independence_assessments(
         .map_err(|error| format!("independence policy is malformed: {error}"))?;
     let bindings: Vec<Binding> = serde_json::from_value(bindings.clone())
         .map_err(|error| format!("evidence bindings are malformed: {error}"))?;
+    let runs: Vec<RunRecord> = serde_json::from_value(runs.clone())
+        .map_err(|error| format!("evidence runs are malformed: {error}"))?;
+    let has_passed = |binding: &Binding| {
+        let mut runs = runs.iter().filter(|run| run.suite == binding.suite);
+        runs.any(|run| binding.has_passed(run))
+    };
     let assessments = policy
         .requirements
         .iter()
@@ -511,6 +910,7 @@ fn independence_assessments(
             let matching: Vec<Binding> = bindings
                 .iter()
                 .filter(|binding| binding.obligation == requirement.obligation)
+                .filter(|binding| has_passed(binding))
                 .cloned()
                 .collect();
             assess_independence(&policy.profile, requirement, &matching)
@@ -544,6 +944,7 @@ fn collect_ids(value: &serde_json::Value, ids: &mut BTreeSet<String>) {
 /// # Errors
 ///
 /// Returns an error if evidence assembly or rendering fails.
+#[implements("FR-283-AC-6")]
 pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
     let repo = required(arguments, "repo")?;
     let assembled = match assemble(arguments, &repo)? {
@@ -564,8 +965,14 @@ pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
         .and_then(serde_json::Value::as_array)
         .map_or(0, Vec::len);
     let findings = reported.as_array().map_or(0, Vec::len);
+    let not_seen: Vec<&str> = assembled
+        .requirements_not_seen
+        .iter()
+        .map(|diagnostic| diagnostic.message.as_str())
+        .collect();
+    let not_audited = &assembled.criteria_not_audited;
     let rendered = if arguments.get_flag("json") {
-        serde_json::to_string_pretty(&json_report(
+        let mut output = json_report(
             report,
             reported,
             audited
@@ -573,10 +980,28 @@ pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
                 .get("independence")
                 .unwrap_or(&serde_json::Value::Null),
             &assembled.store_inputs,
-        ))
-        .map_err(|error| error.to_string())?
+        );
+        if let (Some(output), false) = (output.as_object_mut(), not_seen.is_empty()) {
+            output.insert("requirementsNotSeen".to_owned(), not_seen.clone().into());
+        }
+        if let (Some(output), false) = (output.as_object_mut(), not_audited.is_empty()) {
+            output.insert(
+                "criteriaNotAudited".to_owned(),
+                serde_json::json!(not_audited),
+            );
+        }
+        serde_json::to_string_pretty(&output).map_err(|error| error.to_string())?
     } else {
-        let mut rendered = render_text(report, reported)?;
+        let saw_all = not_seen.is_empty() && not_audited.is_empty();
+        let mut rendered = render_text(report, reported, saw_all)?;
+        if !not_seen.is_empty() {
+            rendered.push_str("\n\nRequirements that this audit did not see:\n- ");
+            rendered.push_str(&not_seen.join("\n- "));
+        }
+        if let Some(note) = &assembled.criteria_note {
+            rendered.push_str("\n\nCriteria that this audit did not judge:\n- ");
+            rendered.push_str(&note.message);
+        }
         rendered.push_str(&render_security_tests(&security_test_records(
             &assembled.store_inputs,
         )));
@@ -585,7 +1010,8 @@ pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
     Ok(Response {
         payload: serde_json::json!({ "rendered": rendered }),
         diagnostics: audited.diagnostics,
-        outcome: if (arguments.get_flag("strict") && (findings > 0 || unevaluated > 0))
+        outcome: if (arguments.get_flag("strict")
+            && (findings > 0 || unevaluated > 0 || !not_seen.is_empty()))
             || (class_gate && class_findings(reported) > 0)
         {
             Outcome::Partial
@@ -618,6 +1044,7 @@ fn json_report(
         "recordedFailuresOmitted",
         "unbackedTests",
         "monitoringSessions",
+        "monitoringSeries",
     ] {
         if let (Some(object), Some(member)) = (output.as_object_mut(), report.get(name)) {
             object.insert(name.to_owned(), member.clone());
@@ -816,8 +1243,8 @@ pub fn list<T: serde::de::DeserializeOwned>(
         .map_err(|error| format!("core response {name} is malformed: {error}"))
 }
 
-/// The recorded failures that have no effect. An open violation of a monitoring
-/// session has one, so it is not among them (FR-032-AC-52).
+/// The rows of the recorded failures. An open violation of a monitoring session is
+/// listed with the sessions, so it is not among them (FR-032-AC-52).
 #[implements("FR-032-AC-27", "FR-032-AC-52")]
 fn failure_rows(
     report: &serde_json::Value,
@@ -841,8 +1268,55 @@ fn failure_rows(
     Ok(rows)
 }
 
-#[implements("FR-032-AC-27", "FR-032-AC-32", "FR-280-AC-24")]
-fn render_text(report: &serde_json::Value, reported: &serde_json::Value) -> Result<String, String> {
+/// What the first line of the text says of the monitoring when nothing else is
+/// reported. A pause is no loss and has its own sentence.
+#[implements("FR-280-AC-64")]
+fn of_series(series: &[SeriesReport]) -> String {
+    let of = |is_so: fn(&SeriesReport) -> bool| {
+        let found = series.iter().filter(|series| is_so(series));
+        found
+            .map(|series| series.obligation.as_str())
+            .collect::<BTreeSet<_>>()
+            .len()
+    };
+    let impaired = of(SeriesReport::is_impaired);
+    let paused = of(|series| !series.pauses.is_empty());
+    let mut text = if impaired == 0 {
+        "nothing to report".to_owned()
+    } else {
+        format!(
+            "no finding. The monitoring of {impaired} of them lost events or had a violation: see below"
+        )
+    };
+    if paused > 0 {
+        let _ = write!(
+            text,
+            ". The source of {paused} of them paused without losing an event"
+        );
+    }
+    text
+}
+
+/// The text of a member, empty when it has none.
+fn member<'a>(value: &'a serde_json::Value, name: &str) -> &'a str {
+    let found = value.get(name).and_then(serde_json::Value::as_str);
+    found.unwrap_or("")
+}
+
+/// `saw_all` says whether the audit saw every criterion that the documents state.
+#[implements(
+    "FR-032-AC-27",
+    "FR-032-AC-32",
+    "FR-280-AC-24",
+    "FR-280-AC-64",
+    "FR-280-AC-66",
+    "FR-283-AC-10"
+)]
+fn render_text(
+    report: &serde_json::Value,
+    reported: &serde_json::Value,
+    saw_all: bool,
+) -> Result<String, String> {
     let mut lines = Vec::new();
     let findings = reported
         .as_array()
@@ -852,49 +1326,35 @@ fn render_text(report: &serde_json::Value, reported: &serde_json::Value) -> Resu
         .and_then(serde_json::Value::as_array)
         .ok_or_else(|| "auditor.audit did not return unevaluated checks".to_owned())?;
     let sessions: Vec<SessionReport> = list(report, "monitoringSessions")?;
+    let series: Vec<SeriesReport> = list(report, "monitoringSeries")?;
     let mut listed = failure_rows(report, &sessions)?;
     let unbacked: Vec<UnbackedTest> = list(report, "unbackedTests")?;
-    if findings.is_empty() && unevaluated.is_empty() && listed.is_empty() && unbacked.is_empty() {
+    let has_rows = !(findings.is_empty()
+        && unevaluated.is_empty()
+        && listed.is_empty()
+        && unbacked.is_empty());
+    if !has_rows && saw_all {
+        let healthy = report.get("healthy").and_then(serde_json::Value::as_array);
         lines.push(format!(
-            "{} obligation(s) with healthy evidence; nothing to report",
-            report
-                .get("healthy")
-                .and_then(serde_json::Value::as_array)
-                .map_or(0, Vec::len)
+            "{} obligation(s) with healthy evidence; {}",
+            healthy.map_or(0, Vec::len),
+            of_series(&series)
         ));
     } else {
         for finding in findings {
             lines.push(format!(
                 "[{}] {}: {}",
-                finding
-                    .get("severity")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or(""),
-                finding
-                    .get("kind")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or(""),
-                finding
-                    .get("summary")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or("")
+                member(finding, "severity"),
+                member(finding, "kind"),
+                member(finding, "summary")
             ));
         }
         for check in unevaluated {
             lines.push(format!(
                 "[not-evaluated] {}: {}: {}",
-                check
-                    .get("check")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or(""),
-                check
-                    .get("obligation")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or(""),
-                check
-                    .get("reason")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or("")
+                member(check, "check"),
+                member(check, "obligation"),
+                member(check, "reason")
             ));
         }
         if !lines.is_empty() {
@@ -912,7 +1372,7 @@ fn render_text(report: &serde_json::Value, reported: &serde_json::Value) -> Resu
     }
     if !listed.is_empty() {
         lines.push(String::new());
-        lines.push("Recorded failures (no effect on findings or exit code):".to_owned());
+        lines.push("Recorded failures:".to_owned());
         lines.append(&mut listed);
     }
     if !unbacked.is_empty() {
@@ -930,6 +1390,9 @@ fn render_text(report: &serde_json::Value, reported: &serde_json::Value) -> Resu
                 .iter()
                 .map(|session| format!("- {}", session.line())),
         );
+        for series in &series {
+            lines.push(format!("- {}", series.lines().join("\n")));
+        }
     }
     if let Some(class) = report.get("classReport") {
         lines.push(String::new());
@@ -1085,7 +1548,7 @@ mod tests {
                 &serde_json::Value::Null,
                 &audited.store_inputs,
             );
-            let text = render_text(report, &report["findings"]).expect("audit text");
+            let text = render_text(report, &report["findings"], true).expect("audit text");
             let codes: Vec<String> = audited
                 .response
                 .diagnostics
@@ -1106,7 +1569,7 @@ mod tests {
         assert_eq!(codes, ["run-history-left-out"]);
         assert_eq!(json["recordedFailuresOmitted"], "run-history-left-out");
         assert!(json.get("recordedFailures").is_none());
-        let audit_note = "\n\nRecorded failures (no effect on findings or exit code):\n\
+        let audit_note = "\n\nRecorded failures:\n\
              - not listed: the run history does not fit the audit request (run-history-left-out)";
         assert!(text.ends_with(audit_note), "{text}");
         assert_eq!(matrix["recorded_failures_omitted"], "run-history-left-out");
@@ -1162,7 +1625,7 @@ mod tests {
                 "timestamp": "2026-01-01T00:00:00Z", "entries": entries
             }]
         });
-        count_stored(&mut store, coverage, with_trace_ids).expect("the bindings are counted");
+        count_stored(&mut store, coverage, ".", with_trace_ids).expect("the bindings are counted");
         (store["bindings"].take(), store["unbacked_tests"].take())
     }
 
@@ -1259,7 +1722,7 @@ mod tests {
                 "runs": [{"schemaVersion": 1, "suite": "unit", "tool": "t 1.0.0",
                     "timestamp": "2026-12-22T00:00:00Z", "entries": entries}]
             });
-            count_stored(&mut store, &coverage(tests), true).expect("the store is counted");
+            count_stored(&mut store, &coverage(tests), ".", true).expect("the store is counted");
             let read = store["stored_bindings"].as_array().map(Vec::len);
             assert_eq!(read, Some(expected), "{store}");
         }
@@ -1330,7 +1793,7 @@ mod tests {
         assert!(notice.message.ends_with(", 8.rs, 9.rs and 2 more"));
     }
 
-    #[trace("FR-094-AC-3")]
+    #[trace("FR-094-AC-3", "FR-094-AC-6")]
     #[test]
     fn tc_2503_independence_requirements_ignore_other_obligation_bindings() {
         let policy = serde_json::json!({
@@ -1347,11 +1810,32 @@ mod tests {
             {"obligation": "FR-001-AC-2", "suite": "ac2b", "symbols": ["test_c"], "lineage": {"actor": "second"}}
         ]);
 
-        let assessments = independence_assessments(&policy, &bindings).expect("assessments");
+        let runs = |last: &str| {
+            let run = |(suite, symbol, outcome): (&str, &str, &str)| {
+                serde_json::json!({
+                    "schemaVersion": 1, "suite": suite, "tool": "t 1.0.0",
+                    "timestamp": "2026-12-22T00:00:00Z",
+                    "entries": [{"symbol": symbol, "outcome": outcome}]
+                })
+            };
+            let runs = [
+                ("ac1", "test_a", "pass"),
+                ("ac2a", "test_b", "pass"),
+                ("ac2b", "test_c", last),
+            ];
+            serde_json::Value::from_iter(runs.map(run))
+        };
+        let assessments =
+            independence_assessments(&policy, &bindings, &runs("pass")).expect("assessments");
 
         assert_eq!(assessments[0]["obligation"], "FR-001-AC-1");
         assert_eq!(assessments[0]["status"], "insufficient");
         assert_eq!(assessments[1]["obligation"], "FR-001-AC-2");
         assert_eq!(assessments[1]["status"], "satisfied");
+
+        // A skipped suite is no second line.
+        let assessments =
+            independence_assessments(&policy, &bindings, &runs("skip")).expect("assessments");
+        assert_eq!(assessments[1]["status"], "insufficient");
     }
 }

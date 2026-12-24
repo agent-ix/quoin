@@ -27,7 +27,81 @@ pub fn read_bindings<S: EvidenceSource + ?Sized>(
             schema_version: STORE_SCHEMA_VERSION,
             bindings: Vec::new(),
         }),
-        Some(text) => decode(&path, &text),
+        Some(text) => {
+            refuse_unknown_form(&path, &text)?;
+            decode(&path, &text)
+        }
+    }
+}
+
+/// Refuse, by name, a `bindings.json` of a form that this version does not know: the
+/// next write would drop what it holds.
+#[implements("FR-030-AC-70")]
+fn refuse_unknown_form(path: &str, text: &str) -> Result<(), EvidenceError> {
+    // Older versions wrote `statementHashAtBinding`, `commit` and `affirmations`. They are
+    // read and dropped.
+    const BINDING: [&str; 10] = [
+        "obligation",
+        "suite",
+        "symbols",
+        "origins",
+        "files",
+        "skipMarked",
+        "lineage",
+        "statementHashAtBinding",
+        "commit",
+        "affirmations",
+    ];
+    const LINEAGE: [&str; 5] = [
+        "actor",
+        "implementationToolchain",
+        "technique",
+        "dataSource",
+        "reviewPath",
+    ];
+    // A file that is no object is refused by the reader that follows.
+    let Ok(file) = serde_json::from_str::<serde_json::Value>(text) else {
+        return Ok(());
+    };
+    let refused = |detail: String| {
+        Err(EvidenceError::StoreRead {
+            path: path.to_owned(),
+            detail,
+        })
+    };
+    let version = file.get("schemaVersion");
+    if version.and_then(serde_json::Value::as_u64) != Some(u64::from(STORE_SCHEMA_VERSION)) {
+        return refused(format!(
+            "schemaVersion {} is not one that this version of quoin knows; update quoin",
+            version.map_or_else(|| "(absent)".to_owned(), ToString::to_string)
+        ));
+    }
+    let members = file.as_object().into_iter().flatten();
+    let unknown = members
+        .map(|(name, _)| name.as_str())
+        .filter(|name| !["schemaVersion", "bindings"].contains(name));
+    let bindings = file.get("bindings").and_then(serde_json::Value::as_array);
+    let bindings = bindings
+        .into_iter()
+        .flatten()
+        .filter_map(serde_json::Value::as_object);
+    let inside = bindings
+        .clone()
+        .flat_map(serde_json::Map::keys)
+        .map(String::as_str)
+        .filter(|name| !BINDING.contains(name))
+        .map(str::to_owned);
+    let in_lineage = bindings
+        .filter_map(|binding| binding.get("lineage")?.as_object())
+        .flat_map(serde_json::Map::keys)
+        .filter(|name| !LINEAGE.contains(&name.as_str()))
+        .map(|name| format!("lineage.{name}"));
+    let unknown = unknown.map(str::to_owned);
+    match unknown.chain(inside).chain(in_lineage).next() {
+        Some(name) => refused(format!(
+            "member `{name}` is not one that this version of quoin knows; update quoin"
+        )),
+        None => Ok(()),
     }
 }
 
@@ -109,6 +183,10 @@ pub fn bind(existing: &[Binding], next: &Binding) -> BindOutcome {
     prior.origins.extend(next.origins.clone());
     prior.files.retain(|test, _| !next.symbols.contains(test));
     prior.files.extend(next.files.clone());
+    prior
+        .skip_marked
+        .retain(|test| !next.symbols.contains(test));
+    prior.skip_marked.extend(next.skip_marked.clone());
     // Lineage describes the CURRENT relationship. Omission on a new record
     // clears it rather than silently carrying an old independence claim into
     // evidence that did not state one.

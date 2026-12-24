@@ -13,9 +13,10 @@
     reason = "in a test, a panic IS the failure report; the production lints stand"
 )]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ix_trace_rs::trace;
+use proptest::prelude::*;
 use quoin_auditor::audit::{AuditInput, audit};
 use quoin_auditor::catalog::{
     MemoryModuleCatalogSource, MethodCatalog, ModuleRoot, VerificationMethod,
@@ -62,6 +63,7 @@ fn bind(obligation: &str, suite: &str, symbols: &[&str]) -> Binding {
             .collect(),
         origins: std::collections::BTreeMap::new(),
         files: std::collections::BTreeMap::new(),
+        skip_marked: std::collections::BTreeSet::new(),
         lineage: None,
     }
 }
@@ -74,6 +76,7 @@ fn run_of(suite: &str, kind: Option<&str>, entries: Vec<RunEntry>) -> RunRecord 
         evidence_kind: kind.map(ToOwned::to_owned),
         timestamp: "2026-09-27T00:00:00Z".to_owned(),
         entries,
+        source: None,
     }
 }
 
@@ -88,7 +91,9 @@ fn scan_of(suite: &str, rules_evaluated: u64) -> FindingRecord {
         rules_evaluated: Some(rules_evaluated),
         findings: Vec::<ScanFinding>::new(),
         evaluated: None,
+        notes: Vec::new(),
         security_test: None,
+        structural_coverage: None,
     }
 }
 
@@ -328,6 +333,68 @@ fn vacuity_needs_every_bound_symbol_skipped_or_absent() {
     assert_eq!(of_kind(&out, "vacuous-evidence", "FR-9-AC-2").len(), 0);
 }
 
+/// The bound test `t::a` of `tests/a.rs`, and results of it and of its namesake in
+/// `tests/b.rs`, in both orders.
+fn beside_a_namesake(own: Outcome, other: Outcome) -> [AuditInput; 2] {
+    let result = |outcome, path: &str| RunEntry {
+        path: Some(path.to_owned()),
+        ..RunEntry::new("t::a", outcome)
+    };
+    let entries = vec![result(own, "tests/a.rs"), result(other, "tests/b.rs")];
+    let reversed = entries.iter().rev().cloned().collect();
+    [entries, reversed].map(|entries| {
+        let mut binding = bind("FR-9-AC-1", "unit", &["t::a"]);
+        let files = BTreeSet::from(["tests/a.rs".to_owned()]);
+        binding.files.insert(SymbolId::new("t::a"), files);
+        input(
+            vec![ob("FR-9-AC-1", "the parser SHALL reject malformed input")],
+            vec![binding],
+            vec![run_of("unit", None, entries)],
+        )
+    })
+}
+
+/// Each check reads the result of the bound test, wherever its namesake's stands.
+#[trace("FR-032-AC-4", "FR-032-AC-54")]
+#[test]
+fn a_namesake_in_another_file_decides_no_check() {
+    use Outcome::{Error, Fail, Pass, Skip};
+    for (own, other, kind) in [
+        (Skip, Pass, "vacuous-evidence"),
+        (Skip, Fail, "vacuous-evidence"),
+        (Fail, Pass, "stale-evidence"),
+        (Error, Pass, "stale-evidence"),
+        (Pass, Skip, ""),
+        (Pass, Fail, ""),
+        (Pass, Error, ""),
+    ] {
+        for audited in beside_a_namesake(own, other) {
+            let out = report(&audited);
+            let kinds: Vec<&str> = out.findings.iter().map(|it| it.kind.as_str()).collect();
+            assert_eq!(kinds.join(""), kind, "{own:?} {other:?}");
+            assert_eq!(out.healthy.is_empty(), !kind.is_empty());
+        }
+    }
+}
+
+/// A stand-in in the file of the namesake is that test's, and one in the file of the
+/// bound test is its own.
+#[trace("FR-032-AC-15", "FR-032-AC-54")]
+#[test]
+fn a_stand_in_belongs_to_the_test_of_its_file() {
+    for (path, expected) in [("tests/a.rs", 1), ("tests/b.rs", 0)] {
+        for mut audited in beside_a_namesake(Outcome::Pass, Outcome::Pass) {
+            audited.injections = Some(vec![MockInjection {
+                path: Some(path.to_owned()),
+                ..injection("unit", "t::a", &["fake_parser_reject"])
+            }]);
+            let out = report(&audited);
+            let found = of_kind(&out, "mocked-confirmation", "FR-9-AC-1");
+            assert_eq!(found.len(), expected, "{path}");
+        }
+    }
+}
+
 /// Vacuity folds symbols across every suite bound to the obligation.
 #[trace("FR-032-AC-8")]
 #[test]
@@ -454,6 +521,42 @@ fn two_independent_methods_means_two_suites_not_two_symbols() {
         of_kind(&below, "insufficient-multiplicity", "FR-9-AC-1").len(),
         0
     );
+}
+
+/// A suite whose bound test was skipped, and a scan, are no second method.
+#[trace("FR-032-AC-8")]
+#[test]
+fn only_a_suite_with_a_passed_test_is_a_second_method() {
+    let bound = |suite: &str, test: &[&str]| {
+        vec![
+            bind("FR-9-AC-1", "unit", &["t::a"]),
+            bind("FR-9-AC-1", suite, test),
+        ]
+    };
+    for (bindings, expected) in [
+        (bound("passed", &["t::c"]), 0),
+        (bound("skipped", &["t::c"]), 1),
+        (bound("scanner", &[]), 1),
+    ] {
+        let mut audited = input(
+            vec![ob_with("FR-9-AC-1", None, Some("P0"))],
+            bindings,
+            vec![
+                run_of("unit", None, vec![pass("t::a")]),
+                run_of("passed", None, vec![pass("t::c")]),
+                run_of(
+                    "skipped",
+                    None,
+                    vec![RunEntry::new("t::c", Outcome::Skip), pass("t::other")],
+                ),
+            ],
+        );
+        audited.scans = Some(vec![scan_of("scanner", 3)]);
+        audited.multiplicity_requires = Some(vec!["P0".to_owned()]);
+        let out = report(&audited);
+        let found = of_kind(&out, "insufficient-multiplicity", "FR-9-AC-1");
+        assert_eq!(found.len(), expected, "{:?}", out.findings);
+    }
 }
 
 /// A run declaring no evidence kind is not judged: the question cannot be
@@ -609,6 +712,76 @@ fn only_mocked_bindings_make_a_mocked_confirmation() {
         of_kind(&unrelated, "mocked-confirmation", "FR-9-AC-1").len(),
         0
     );
+}
+
+fn mocked_findings(statement: &str, stand_in: &str) -> usize {
+    let mut audited = input(
+        vec![ob("FR-9-AC-1", statement)],
+        vec![bind("FR-9-AC-1", "unit", &["t::mocked"])],
+        vec![run_of("unit", None, vec![pass("t::mocked")])],
+    );
+    audited.injections = Some(vec![injection("unit", "t::mocked", &[stand_in])]);
+    of_kind(&report(&audited), "mocked-confirmation", "FR-9-AC-1").len()
+}
+
+#[trace("FR-032-AC-57", "FR-032-AC-15")]
+#[test]
+fn audit_reports_a_camel_case_mock_of_the_criterion_subject() {
+    let brake = "The emergency brake stops the press.";
+    for stand_in in [
+        "MockBrake::new",
+        "FakePress::new",
+        "MockEmergencyBrake::new",
+        "MockBrake::default",
+        "MockBrake::with_pressure_limit",
+        "MockBrake2::new",
+        "MockBrake",
+        "mockBrake",
+        "BrakeMock",
+        "mock_brake",
+        "Mock::brake",
+        "Brake::allow",
+        "MockBrakeController",
+        "MockBrakeController::new",
+        "FakePressDriver",
+    ] {
+        assert_eq!(mocked_findings(brake, stand_in), 1, "{stand_in}");
+    }
+    let client = "The HTTP client retries a request.";
+    assert_eq!(mocked_findings(client, "HTTPClientMock"), 1);
+    assert_eq!(mocked_findings("HTTPClient retries.", "HTTPClientMock"), 1);
+}
+
+/// A mock of something else, and a mock whose name only touches the subject.
+#[trace("FR-032-AC-57", "FR-032-AC-15")]
+#[test]
+fn a_camel_case_mock_of_something_else_is_not_reported() {
+    let brake = "The emergency brake stops the press.";
+    for stand_in in [
+        "MockClock::new",
+        "FakeFileSystem::new",
+        "MockBrakeFluidStore::new",
+        "MockPressure::new",
+        "MockBrakes::new",
+        "Mock::new",
+        "Mockbrake::new",
+        "MockClockController",
+    ] {
+        assert_eq!(mocked_findings(brake, stand_in), 0, "{stand_in}");
+    }
+}
+
+/// Names whose case the criterion does not repeat matched as one word.
+#[trace("FR-032-AC-57")]
+#[test]
+fn a_name_that_matched_as_one_word_still_matches() {
+    for (statement, stand_in) in [
+        ("The GitHub token is refused.", "Github::allow"),
+        ("The github token is refused.", "GitHub::allow"),
+        ("A sha256 mismatch is refused.", "Sha256::allow"),
+    ] {
+        assert_eq!(mocked_findings(statement, stand_in), 1, "{stand_in}");
+    }
 }
 
 /// `stops` and `press::stops` are two results of one run: the stand-in of the
@@ -974,6 +1147,36 @@ fn an_obligation_with_no_declared_space_produces_no_combinatorial_finding() {
     assert_eq!(out.healthy, ["FR-9-AC-1"]);
 }
 
+/// A combination in which the bound test was skipped, or which another test ran, is
+/// named as missing.
+#[trace("FR-035-AC-13")]
+#[test]
+fn a_skipped_or_unbound_result_reaches_no_combination() {
+    let result = |symbol, outcome, a, b| RunEntry {
+        outcome,
+        ..configured(symbol, &[("a", a), ("b", b)])
+    };
+    for (symbol, outcome) in [("t::own", Outcome::Skip), ("t::other", Outcome::Pass)] {
+        let entries = vec![
+            result("t::own", Outcome::Pass, "1", "3"),
+            result(symbol, outcome, "1", "4"),
+            result(symbol, outcome, "2", "3"),
+            result(symbol, outcome, "2", "4"),
+        ];
+        let out = report(&input(
+            vec![ob("FR-9-AC-1", SPACE)],
+            vec![bind("FR-9-AC-1", "matrix", &["t::own"])],
+            vec![run_of("matrix", None, entries)],
+        ));
+        let found = of_kind(&out, "combinatorial-gap", "FR-9-AC-1");
+        assert_eq!(found.len(), 1, "{symbol}: {out:?}");
+        for gap in ["a=1 & b=4", "a=2 & b=3", "a=2 & b=4"] {
+            assert!(found[0].summary.contains(gap), "{}", found[0].summary);
+        }
+        assert_eq!(out.healthy.len(), 0);
+    }
+}
+
 // ── FR-039 surviving mutants ──────────────────────────────────────────────
 
 fn with_survivors(symbol: &str, score: f64, count: usize) -> RunEntry {
@@ -1136,6 +1339,7 @@ fn unbacked(symbol: &str, reason: UnbackedReason) -> UnbackedTest {
         failed: false,
         skipped: false,
         unread: String::new(),
+        candidates: String::new(),
     }
 }
 
@@ -1215,5 +1419,81 @@ fn an_undecided_test_does_not_hide_a_monitoring_session() {
         let summary = &of_kind(&out, "undischarged", id)[0].summary;
         assert!(summary.contains(&unknown.to_string()), "{summary}");
         assert!(summary.contains(&named), "{summary}");
+    }
+}
+
+/// Any mix of evidence for one obligation over two suites: which suite is bound, what
+/// each run holds, which suite has a scan, and what was inspected.
+fn any_store() -> impl Strategy<Value = AuditInput> {
+    let symbol = || prop::sample::select(vec!["t::a", "t::b"]);
+    let outcome = prop::sample::select(vec![
+        Outcome::Pass,
+        Outcome::Fail,
+        Outcome::Error,
+        Outcome::Skip,
+    ]);
+    let entry = (symbol(), outcome).prop_map(|(symbol, outcome)| RunEntry::new(symbol, outcome));
+    let run = prop::option::of(prop::collection::vec(entry, 0..4));
+    let bound = prop::option::of(prop::collection::vec(symbol(), 0..3));
+    let scan = prop::option::of((0..2_u64, 0..3_usize));
+    let suite = (bound, run, scan, any::<bool>());
+    let statement = prop::sample::select(vec!["the system SHALL do the thing", SPACE]);
+    let method = prop::sample::select(vec![None, Some("unit-testing"), Some("Folklore")]);
+    let unbacked = any::<bool>();
+    (statement, method, [suite.clone(), suite], unbacked).prop_map(
+        |(statement, method, suites, unbacked)| {
+            let obligation = Obligation {
+                method: method.map(str::to_owned),
+                ..ob("FR-9-AC-1", statement)
+            };
+            let mut store = input(vec![obligation], vec![], vec![]);
+            store.catalog = Some(catalog());
+            let (mut inspected, mut scans, mut vacuous) = (vec![], vec![], vec![]);
+            for (name, (bound, run, scan, is_inspected)) in ["one", "two"].iter().zip(suites) {
+                let bound = bound.map(|symbols| bind("FR-9-AC-1", name, &symbols));
+                store.bindings.extend(bound);
+                store
+                    .runs
+                    .extend(run.map(|entries| run_of(name, Some("test-run"), entries)));
+                if let Some((rules, findings)) = scan {
+                    let mut scan = scan_of(name, rules);
+                    scan.findings = vec![ScanFinding::new("S001"); findings];
+                    scans.push(scan);
+                    vacuous.extend((rules == 0).then(|| (*name).to_owned()));
+                }
+                inspected.extend(is_inspected.then(|| (*name).to_owned()));
+            }
+            store.mock_inspection_suites = Some(inspected);
+            store.scans = Some(scans);
+            store.vacuous_scan_suites = Some(vacuous);
+            if unbacked {
+                store.unbacked_tests = vec![UnbackedTest {
+                    obligation: "FR-9-AC-1".to_owned(),
+                    suite: "one".to_owned(),
+                    symbol: "t::a".to_owned(),
+                    reason: UnbackedReason::SeveralTests,
+                    failed: false,
+                    skipped: false,
+                    unread: String::new(),
+                    candidates: "tests/a.rs, tests/b.rs".to_owned(),
+                }];
+            }
+            store
+        },
+    )
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(4096))]
+
+    /// The report is never silent about an obligation: it is healthy, or a finding or a
+    /// check that is not evaluated names it, and never both.
+    #[trace("FR-032-AC-58")]
+    #[test]
+    fn every_obligation_is_in_exactly_one_audit_list(store in any_store()) {
+        let out = report(&store);
+        let is_healthy = out.healthy == ["FR-9-AC-1"];
+        let is_open = !out.findings.is_empty() || !out.unevaluated.is_empty();
+        prop_assert!(is_healthy != is_open, "{out:?}");
     }
 }

@@ -72,6 +72,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ),
     ("config", "Read a stored quoin config value."),
     ("design-gate", "Start the Quoin design-gate workflow."),
+    ("access-comparison", crate::access_comparison::ABOUT),
     ("effective-access", crate::effective_access::ABOUT),
     ("entitlement-snapshots", crate::entitlement_snapshots::ABOUT),
     ("import", crate::reqif_import::ABOUT),
@@ -94,7 +95,9 @@ const COMMANDS: &[(&str, &str)] = &[
     ("module", crate::module::ABOUT),
     ("observe", crate::observe::ABOUT),
     ("policy-analysis", crate::policy_analysis::ABOUT),
+    ("reconcile", crate::reconcile::ABOUT),
     ("review", "Run a composite spec review workflow."),
+    ("role-independence", crate::role_independence::ABOUT),
     ("selftest", crate::selftest::ABOUT),
     (
         "to-plan",

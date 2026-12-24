@@ -62,6 +62,7 @@
 //! path's inputs — it builds a real tree, runs both paths over it, and reads
 //! the documents off that same tree.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use quoin_assurance::ApprovalVerifier;
@@ -69,7 +70,9 @@ use quoin_auditor::MethodCatalog;
 use quoin_catalog::ModuleDocument;
 use quoin_change_assurance::EvidenceStore;
 use quoin_evidence::EvidenceSource;
+use quoin_evidence::types::RunSource;
 use quoin_graph_analysis::GraphInputReader;
+use quoin_modules::ModuleReference;
 use quoin_modules::{InstallOutcome, InstalledModule, MarketplaceManifest, ModuleName, Source};
 use quoin_modules::{ModulesError, ReconcileMode, ReconcileReport};
 use quoin_semantic::{CorpusRoot, SemanticError, SemanticReadResult, SweepIdentity, SweepReport};
@@ -91,6 +94,12 @@ pub trait ModuleHost {
     /// # Errors
     /// Whatever the registry read returns.
     fn list(&self, home: Option<&Path>) -> Result<Vec<InstalledModule>, ModulesError>;
+
+    /// The staging folders of installs whose process ended before they did.
+    ///
+    /// # Errors
+    /// The staging directory exists and is unreadable.
+    fn install_leftovers(&self, home: Option<&Path>) -> Result<Vec<PathBuf>, ModulesError>;
 
     /// Whether an installed module is a licensed pack, derived from its clause
     /// sets on this call and never stored (FR-137).
@@ -125,19 +134,31 @@ pub trait ModuleHost {
         String,
     >;
 
-    /// Install one ad-hoc source, rolling back to the previous version on a
-    /// semantic-contract rejection.
+    /// The references of installed modules into other modules whose file is
+    /// missing.
+    ///
+    /// # Errors
+    /// Whatever the registry read returns.
+    fn missing_references(&self, home: Option<&Path>)
+    -> Result<Vec<ModuleReference>, ModulesError>;
+
+    /// Install ad-hoc sources together: all of them, or none. A refused module
+    /// leaves the installed version in place.
     ///
     /// # Errors
     /// Any resolution, materialisation, registry or semantic failure.
-    fn install(&self, home: Option<&Path>, source: &Source)
-    -> Result<InstallOutcome, ModulesError>;
+    fn install(
+        &self,
+        home: Option<&Path>,
+        sources: &[Source],
+    ) -> Result<Vec<InstallOutcome>, ModulesError>;
 
-    /// Remove an installed module and its registry record.
+    /// Remove installed modules and their registry records.
     ///
     /// # Errors
-    /// [`ModulesError::ModuleNotInstalled`] and any registry-write failure.
-    fn remove(&self, home: Option<&Path>, name: &ModuleName) -> Result<(), ModulesError>;
+    /// [`ModulesError::ModuleNotInstalled`],
+    /// [`ModulesError::ModuleReferenced`] and any registry-write failure.
+    fn remove(&self, home: Option<&Path>, names: &[ModuleName]) -> Result<(), ModulesError>;
 
     /// Reconcile the default module set into the home.
     ///
@@ -325,6 +346,21 @@ pub trait EvidenceHost {
     /// happen somewhere, and it happens here: the only place that knows where
     /// the store actually is.
     fn store_root(&self, repo: &Path) -> PathBuf;
+
+    /// The source of a run that covered these paths of `repo`, read from the files
+    /// as they are now. `results_written` is the end of the run, in nanoseconds
+    /// after 1970: what changed later is not what the run covered (FR-296).
+    fn read_source(
+        &self,
+        repo: &Path,
+        covered: &BTreeSet<String>,
+        results_written: u64,
+    ) -> RunSource;
+
+    /// The bytes of one file of `repo`, or `None` when it cannot be read.
+    fn read_file(&self, _repo: &Path, _path: &str) -> Option<Vec<u8>> {
+        None
+    }
 }
 
 /// Running the quire engine over a repository (quoin#502, Stage 7).

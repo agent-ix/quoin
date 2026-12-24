@@ -3,7 +3,8 @@
 
 //! C and C++ sources through the real binary: tagged tests count (FR-029), the
 //! evidence of untagged ones counts whichever version of Quoin recorded it
-//! (FR-030), and the engine's source warnings reach stderr.
+//! (FR-030), marked code is named (FR-115), and the engine's source warnings
+//! reach stderr.
 
 #![allow(
     clippy::unwrap_used,
@@ -346,6 +347,149 @@ fn tagged_c_and_cpp_tests_count_in_the_matrix() {
             row("FR-001-AC-2", "tagged", &["tests/panel_test.cpp"]),
             row("FR-001-AC-3", "untagged", &[]),
         ]
+    );
+}
+
+/// The module with the C and C++ forms for tests and for code.
+fn with_code_forms() -> String {
+    let pattern = C_FAMILY_PATTERN.replacen("trace:", "implements:", 1);
+    let forms = ["c", "cpp"].map(|language| {
+        format!(
+            "      - name: {language}-implements-comment
+        language: {language}
+        syntax: comment
+        pattern: '{pattern}'
+        template: '// implements: {{ids}}'\n"
+        )
+    });
+    format!("{}    implements:\n{}", with_forms(), forms.concat())
+}
+
+const C_CODE: &str = "// implements: FR-001-AC-1
+int lamp_start(void) { return 0; }
+";
+
+const CPP_CODE: &str = "class Panel {
+ public:
+  // implements: FR-001-AC-2
+  void stop() { on_ = false; }
+  void start();
+
+ private:
+  bool on_ = false;
+};
+
+/* implements: FR-001-AC-3 */
+void Panel::start() { on_ = true; }
+";
+
+/// An ordinary comment that names each id, above a C function and a C++ method.
+const NAMED_ONLY: [(&str, &str); 2] = [
+    (
+        "src/note.c",
+        "// Starts the lamp, see FR-001-AC-1.\nint note(void) { return 0; }\n",
+    ),
+    (
+        "src/note.cpp",
+        "struct Note {\n  // FR-001-AC-2, FR-001-AC-3\n  void stop() {}\n};\n",
+    ),
+];
+
+#[trace("FR-115-AC-37")]
+#[test]
+fn the_matrix_names_marked_c_and_cpp_code() {
+    let tree = Tree::new(&with_code_forms(), &untagged(C_TEST), &untagged(CPP_TEST));
+    tree.write("src/lamp.c", C_CODE);
+    tree.write("src/panel.cpp", CPP_CODE);
+    for (path, source) in NAMED_ONLY {
+        tree.write(path, source);
+    }
+    let text = tree.quoin(&["matrix", "--module", "."]);
+    assert_eq!(text.status.code(), Some(0), "{}", stderr(&text));
+    let text = String::from_utf8(text.stdout).unwrap();
+    let code = "\nCode:\n\n\
+        - FR-001-AC-1: src/lamp.c (lamp_start)\n\
+        - FR-001-AC-2: src/panel.cpp (Panel.stop)\n\
+        - FR-001-AC-3: src/panel.cpp (Panel.start)\n\n";
+    assert!(text.contains(code), "{text}");
+    assert!(!text.contains("src/note"), "{text}");
+
+    let json = tree.quoin(&["matrix", "--module", ".", "--json"]);
+    let json: Value = serde_json::from_slice(&json.stdout).unwrap();
+    let mark = |id: &str, path: &str, symbol: &str, form: &str| json!({ "trace_id": id, "path": path, "symbol": symbol, "form": form });
+    assert_eq!(
+        json["requirements"][0]["implements"],
+        json!([
+            mark(
+                "FR-001-AC-1",
+                "src/lamp.c",
+                "lamp_start",
+                "c-implements-comment"
+            ),
+            mark(
+                "FR-001-AC-2",
+                "src/panel.cpp",
+                "Panel.stop",
+                "cpp-implements-comment"
+            ),
+            mark(
+                "FR-001-AC-3",
+                "src/panel.cpp",
+                "Panel.start",
+                "cpp-implements-comment"
+            ),
+        ])
+    );
+    let untagged = ["FR-001-AC-1", "FR-001-AC-2", "FR-001-AC-3"].map(|id| row(id, "untagged", &[]));
+    assert_eq!(tree.matrix(), untagged);
+}
+
+/// A marked `typedef` of an unnamed struct, union and enum.
+fn unnamed_typedefs(prefix: &str) -> String {
+    format!(
+        "// implements: FR-001-AC-1
+typedef struct {{ int on; }} {prefix}_pump_t;
+
+// implements: FR-001-AC-2
+typedef union {{ int raw; float scaled; }} {prefix}_cell_t;
+
+// implements: FR-001-AC-3
+typedef enum {{ {prefix}_OFF, {prefix}_ON }} {prefix}_mode_t;
+"
+    )
+}
+
+#[trace("FR-115-AC-38")]
+#[test]
+fn the_matrix_names_marked_unnamed_typedefs_in_c_and_cpp() {
+    let tree = Tree::new(&with_code_forms(), &untagged(C_TEST), &untagged(CPP_TEST));
+    tree.write("src/types.c", &unnamed_typedefs("c"));
+    tree.write("src/types.cpp", &unnamed_typedefs("cpp"));
+
+    let json = tree.quoin(&["matrix", "--module", ".", "--json"]);
+    assert_eq!(json.status.code(), Some(0), "{}", stderr(&json));
+    let json: Value = serde_json::from_slice(&json.stdout).unwrap();
+    let marks = [
+        ("FR-001-AC-1", "pump_t"),
+        ("FR-001-AC-2", "cell_t"),
+        ("FR-001-AC-3", "mode_t"),
+    ];
+    let expected: Vec<Value> = marks
+        .iter()
+        .flat_map(|(id, name)| {
+            ["c", "cpp"].map(|language| {
+                json!({
+                    "trace_id": id,
+                    "path": format!("src/types.{language}"),
+                    "symbol": format!("{language}_{name}"),
+                    "form": format!("{language}-implements-comment"),
+                })
+            })
+        })
+        .collect();
+    assert_eq!(
+        json["requirements"][0]["implements"],
+        Value::Array(expected)
     );
 }
 
@@ -711,4 +855,71 @@ fn stdout_of(output: &Output, tree: &Tree) -> String {
             "<repo>",
         )
         .replace(&root.display().to_string(), "<repo>")
+}
+
+/// Two headers that name a criterion, each with a macro name that the class
+/// reader has to pass over.
+const MACRO_HEADERS: [&str; 2] = [
+    "// Lamp, see FR-001-AC-3.
+class LAMP_API Lamp : public Device {
+ public:
+  void on();
+};
+",
+    "// Panel, see FR-001-AC-3.
+class Panel : public QObject {
+  Q_OBJECT
+ public:
+  void stop();
+};
+",
+];
+
+struct RecordedBeside {
+    detail: String,
+    unread: Vec<(String, Value)>,
+    warned: Vec<(String, Value)>,
+    unbacked: Vec<String>,
+}
+
+/// The matrix detail of FR-001-AC-3, what stderr names as unread, the source
+/// warnings that name `path` and the tests that the audit does not count, with
+/// `header` at `path` and a recorded test of the criterion that no source names.
+fn recorded_beside(path: &str, header: &str) -> RecordedBeside {
+    let tree = Tree::new(&with_forms(), C_TEST, CPP_TEST);
+    tree.write(path, header);
+    tree.record_results(
+        1,
+        &json!([{ "symbol": "bench_turns_on", "outcome": "pass", "traceIds": ["FR-001-AC-3"] }]),
+    );
+    let matrix = tree.quoin(&["matrix", "--module", "."]);
+    let mut warned = diagnostics(&matrix, "source-warning");
+    warned.retain(|(message, context)| format!("{message} {context}").contains(path));
+    let (details, unbacked) = tree.evidence();
+    RecordedBeside {
+        detail: details[2].clone(),
+        unread: diagnostics(&matrix, "source-unreadable"),
+        warned,
+        unbacked,
+    }
+}
+
+#[trace("FR-029-AC-32")]
+#[test]
+fn a_cpp_header_behind_a_macro_name_leaves_its_criterion_evaluated() {
+    for header in MACRO_HEADERS {
+        let found = recorded_beside("src/lamp.hpp", header);
+        let detail = &found.detail;
+        assert!(detail.starts_with("bound by SUITE-1"), "{header}{detail}");
+        assert_eq!(found.unread, [], "{header}");
+        assert_eq!(found.warned, [], "{header}");
+        assert_eq!(found.unbacked, [""; 0], "{header}");
+    }
+    // The same record beside a file that cannot be read, which names the criterion.
+    let split = format!("// FR-001-AC-3\n{}", UNREAD.1);
+    let found = recorded_beside(UNREAD.0, &split);
+    let (detail, unread) = (&found.detail, &found.unread);
+    assert!(detail.contains("not evaluated"), "{detail}");
+    assert_eq!(unread.len(), 1, "{unread:?}");
+    assert_eq!(found.unbacked, ["bench_turns_on: source-unreadable"]);
 }

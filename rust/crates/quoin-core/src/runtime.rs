@@ -7,22 +7,24 @@
 //! library surface. The domain engine remains capability-only; the binary and
 //! the native CLI both call dispatch with one explicit runtime setting set.
 
+use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
 
 use ix_trace_rs::implements;
 use quoin_assurance::{ApprovalRefusal, ApprovalRequest, ApprovalVerdict, ApprovalVerifier};
 use quoin_auditor::catalog::load_method_catalog_from;
 use quoin_auditor::{
-    DiskModuleCatalogSource, ModuleRoot as AuditorModuleRoot, load_method_catalog,
+    DiskModuleCatalogSource, ModuleCatalogSource, ModuleRoot as AuditorModuleRoot,
 };
 use quoin_catalog::ModuleDocument;
 use quoin_change_assurance::{EvidenceStore, intake::disk::DiskEvidenceStore};
+use quoin_evidence::types::RunSource;
 use quoin_evidence::{DiskEvidence, EvidenceSource};
 use quoin_graph_analysis::OsGraphInputReader;
 use quoin_modules::{
     ContractGate, GixResolver, InstallOutcome, InstallPaths, InstalledModule, IxHome,
-    MarketplaceManifest, ModuleInstaller, ModuleName, ModulesError, PackProbe, ReconcileMode,
-    ReconcileReport, RestrictedSet, Source,
+    MarketplaceManifest, ModuleInstaller, ModuleName, ModuleReference, ModulesError, PackProbe,
+    ReconcileMode, ReconcileReport, RestrictedSet, Source, is_install_leftover,
 };
 use quoin_quire::{ModuleRoot, ModuleSelection, ScopeRoot};
 use quoin_semantic::{
@@ -95,7 +97,9 @@ fn dispatch_impl(
     let change_assurance = HostChangeAssurance;
     let evidence = HostEvidence;
     let graph = OsGraphInputReader;
-    let quire = HostQuire;
+    let quire = HostQuire {
+        ix_home: settings.ix_home.clone(),
+    };
     let approval = HostApproval;
     let capabilities = Capabilities::with_hosts(
         &modules,
@@ -158,12 +162,16 @@ impl HostCatalog {
         }
     }
 
-    #[implements("FR-007-AC-4")]
+    #[implements("FR-007-AC-4", "FR-019-AC-8")]
     fn default_candidates(&self) -> std::io::Result<Vec<PathBuf>> {
         let mut candidates = self.env_roots.clone();
         let installed = self.default_home.as_path().join("filament").join("modules");
         if installed.exists() {
-            candidates.extend(sorted_entries(&installed)?);
+            candidates.extend(
+                sorted_entries(&installed)?
+                    .into_iter()
+                    .filter(|candidate| !is_install_leftover(candidate)),
+            );
         }
         Ok(candidates)
     }
@@ -257,16 +265,18 @@ impl CatalogHost for HostCatalog {
     fn load_method_catalog(&self, roots: Option<&[PathBuf]>) -> quoin_auditor::MethodCatalog {
         let source =
             DiskModuleCatalogSource::new(self.default_home.as_path(), self.module_paths.clone());
-        roots.map_or_else(
-            || load_method_catalog(&source),
-            |roots| {
-                let candidates = roots
-                    .iter()
-                    .map(|root| AuditorModuleRoot::candidate(root.to_string_lossy()))
-                    .collect::<Vec<_>>();
-                load_method_catalog_from(&source, &candidates)
-            },
-        )
+        let candidates: Vec<AuditorModuleRoot> = match roots {
+            Some(roots) => roots
+                .iter()
+                .map(|root| AuditorModuleRoot::candidate(root.to_string_lossy()))
+                .collect(),
+            None => source
+                .default_roots()
+                .into_iter()
+                .filter(|root| !is_install_leftover(root.as_path()))
+                .collect(),
+        };
+        load_method_catalog_from(&source, &candidates)
     }
 }
 
@@ -437,16 +447,37 @@ impl ModuleHost for HostModules {
         self.with_installer(home, |installer| installer.list())
     }
 
+    fn install_leftovers(&self, home: Option<&Path>) -> Result<Vec<PathBuf>, ModulesError> {
+        // As in `list`.
+        #[allow(
+            clippy::redundant_closure_for_method_calls,
+            reason = "the suggested method path fails the higher-ranked bound"
+        )]
+        self.with_installer(home, |installer| installer.leftovers())
+    }
+
+    fn missing_references(
+        &self,
+        home: Option<&Path>,
+    ) -> Result<Vec<ModuleReference>, ModulesError> {
+        // As in `list`.
+        #[allow(
+            clippy::redundant_closure_for_method_calls,
+            reason = "the suggested method path fails the higher-ranked bound"
+        )]
+        self.with_installer(home, |installer| installer.missing_references())
+    }
+
     fn install(
         &self,
         home: Option<&Path>,
-        source: &Source,
-    ) -> Result<InstallOutcome, ModulesError> {
-        self.with_installer(home, |installer| installer.install_ad_hoc(source))
+        sources: &[Source],
+    ) -> Result<Vec<InstallOutcome>, ModulesError> {
+        self.with_installer(home, |installer| installer.install_ad_hoc_all(sources))
     }
 
-    fn remove(&self, home: Option<&Path>, name: &ModuleName) -> Result<(), ModulesError> {
-        self.with_installer(home, |installer| installer.remove(name))
+    fn remove(&self, home: Option<&Path>, names: &[ModuleName]) -> Result<(), ModulesError> {
+        self.with_installer(home, |installer| installer.remove(names))
     }
 
     fn ensure_defaults(
@@ -598,6 +629,19 @@ impl EvidenceHost for HostEvidence {
 
     fn store_root(&self, repo: &Path) -> PathBuf {
         DiskEvidence::new(repo).root().to_path_buf()
+    }
+
+    fn read_source(
+        &self,
+        repo: &Path,
+        covered: &BTreeSet<String>,
+        results_written: u64,
+    ) -> RunSource {
+        quoin_evidence::work_tree::read_source(repo, covered, results_written)
+    }
+
+    fn read_file(&self, repo: &Path, path: &str) -> Option<Vec<u8>> {
+        std::fs::read(repo.join(path)).ok()
     }
 }
 
@@ -774,14 +818,16 @@ impl ApprovalVerifier for ProcessApprovalVerifier<'_> {
 /// The production [`QuireHost`]: the linked engine, walking the real
 /// repository (quoin#502).
 ///
-/// Stateless. Everything a run needs — the scope, the module roots, the
-/// documents — arrives in the request, so there is nothing to resolve from the
-/// environment and nothing to cache between operations. What this host adds is
+/// Everything a run needs — the scope, the module roots, the documents — arrives in
+/// the request, except the config root that the invocation chose, below which the
+/// engine looks for the installed modules (FR-004-AC-5). What this host adds is
 /// the three filesystem acts `ops::quire` may not perform: canonicalizing the
 /// scope, canonicalizing each module root, and — when the caller named no
 /// documents — the `spec/**/*.md` walk that `quoin advise` used to pass as a
 /// glob for `quire` to expand.
-struct HostQuire;
+struct HostQuire {
+    ix_home: Option<PathBuf>,
+}
 
 impl HostQuire {
     /// The module set a request's roots name.
@@ -790,9 +836,9 @@ impl HostQuire {
     /// resolution `quire coverage` performs with no `--module`, which is what
     /// all seven retained commands relied on. `Closed` replaces ambient
     /// discovery rather than adding to it (quire-rs#405).
-    fn selection(modules: &[PathBuf]) -> Result<ModuleSelection, quoin_quire::Error> {
+    fn selection(&self, modules: &[PathBuf]) -> Result<ModuleSelection, quoin_quire::Error> {
         if modules.is_empty() {
-            return Ok(ModuleSelection::ScopeOrAmbient);
+            return Ok(ModuleSelection::ScopeOrAmbient(self.ix_home.clone()));
         }
         modules
             .iter()
@@ -821,7 +867,7 @@ impl QuireHost for HostQuire {
     ) -> Result<quoin_quire::coverage::Outcome, quoin_quire::Error> {
         quoin_quire::coverage::compute(&quoin_quire::coverage::Request {
             scope: ScopeRoot::open(scope)?,
-            modules: Self::selection(modules)?,
+            modules: self.selection(modules)?,
         })
     }
 
@@ -833,7 +879,7 @@ impl QuireHost for HostQuire {
     ) -> Result<quoin_quire::advise::Inputs, quoin_quire::Error> {
         quoin_quire::advise::compute(&quoin_quire::coverage::Request {
             scope: ScopeRoot::open(scope)?,
-            modules: Self::selection(modules)?,
+            modules: self.selection(modules)?,
         })
     }
 
@@ -844,7 +890,7 @@ impl QuireHost for HostQuire {
     ) -> Result<quoin_quire::design_matrix::Outcome, quoin_quire::Error> {
         quoin_quire::design_matrix::compute(&quoin_quire::coverage::Request {
             scope: ScopeRoot::open(scope)?,
-            modules: Self::selection(modules)?,
+            modules: self.selection(modules)?,
         })
     }
 
@@ -855,7 +901,7 @@ impl QuireHost for HostQuire {
     ) -> Result<quoin_quire::model::RelationReport, quoin_quire::Error> {
         quoin_quire::design_join::compute(&quoin_quire::coverage::Request {
             scope: ScopeRoot::open(scope)?,
-            modules: Self::selection(modules)?,
+            modules: self.selection(modules)?,
         })
     }
 
@@ -877,7 +923,7 @@ impl QuireHost for HostQuire {
         };
         quoin_quire::properties::classify(&quoin_quire::properties::Request {
             scope,
-            modules: Self::selection(modules)?,
+            modules: self.selection(modules)?,
             documents: named,
             // Never overridden: the retained `propertyShapes` passed no
             // `--archetype`, and reading frontmatter `type` is what makes an

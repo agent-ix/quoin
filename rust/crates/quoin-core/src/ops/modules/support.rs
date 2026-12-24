@@ -22,8 +22,8 @@ use std::cell::RefCell;
 use std::path::Path;
 
 use quoin_modules::{
-    InstallOutcome, InstalledModule, MarketplaceManifest, ModuleName, ModulesError,
-    ModulesErrorCode, ReconcileMode, ReconcileReport, RollbackOutcome, Source,
+    InstallOutcome, InstalledModule, MarketplaceManifest, ModuleName, ModuleReference,
+    ModulesError, ModulesErrorCode, ReconcileMode, ReconcileReport, RollbackOutcome, Source,
     error::SourceFieldRule,
 };
 
@@ -38,6 +38,10 @@ use crate::capabilities::ModuleHost;
 #[derive(Default)]
 pub(crate) struct FakeHost {
     pub(crate) modules: Vec<InstalledModule>,
+    /// What `install_leftovers` answers.
+    pub(crate) leftovers: Vec<std::path::PathBuf>,
+    /// Whether `install_leftovers` fails instead.
+    pub(crate) leftovers_unreadable: bool,
     pub(crate) fail_with: Option<ModulesErrorCode>,
     /// An installed module whose manifest no longer satisfies the contract.
     ///
@@ -49,6 +53,8 @@ pub(crate) struct FakeHost {
     pub(crate) tampered: Option<&'static str>,
     /// What `is_pack` answers per module name; a name not listed is not a pack.
     pub(crate) packs: Vec<(&'static str, Result<bool, &'static str>)>,
+    /// What `missing_references` answers.
+    pub(crate) missing: Vec<ModuleReference>,
     /// When set, `evaluate_clause_sets` fails with this load error.
     pub(crate) evaluation_error: Option<&'static str>,
     /// What `evaluate_clause_sets` answers for every module.
@@ -88,6 +94,19 @@ impl ModuleHost for FakeHost {
         self.fail().map_or_else(|| Ok(self.modules.clone()), Err)
     }
 
+    fn install_leftovers(
+        &self,
+        _home: Option<&Path>,
+    ) -> Result<Vec<std::path::PathBuf>, ModulesError> {
+        if self.leftovers_unreadable {
+            return Err(ModulesError::MaterializeFailed {
+                target: "/h/filament/modules".into(),
+                source: std::io::Error::other("permission denied"),
+            });
+        }
+        Ok(self.leftovers.clone())
+    }
+
     fn is_pack(&self, module: &InstalledModule) -> Result<bool, String> {
         self.packs
             .iter()
@@ -120,25 +139,34 @@ impl ModuleHost for FakeHost {
         )
     }
 
+    fn missing_references(
+        &self,
+        _home: Option<&Path>,
+    ) -> Result<Vec<ModuleReference>, ModulesError> {
+        Ok(self.missing.clone())
+    }
+
     fn install(
         &self,
         home: Option<&Path>,
-        source: &Source,
-    ) -> Result<InstallOutcome, ModulesError> {
-        self.record(format!("install({home:?},{})", source.type_name()));
+        sources: &[Source],
+    ) -> Result<Vec<InstallOutcome>, ModulesError> {
+        let types: Vec<_> = sources.iter().map(Source::type_name).collect();
+        self.record(format!("install({home:?},{})", types.join(",")));
         self.fail().map_or_else(
             || {
-                Ok(InstallOutcome {
+                Ok(vec![InstallOutcome {
                     module: module("installed"),
                     replaced_previous: true,
-                })
+                }])
             },
             Err,
         )
     }
 
-    fn remove(&self, home: Option<&Path>, name: &ModuleName) -> Result<(), ModulesError> {
-        self.record(format!("remove({home:?},{})", name.as_str()));
+    fn remove(&self, home: Option<&Path>, names: &[ModuleName]) -> Result<(), ModulesError> {
+        let names: Vec<_> = names.iter().map(ModuleName::as_str).collect();
+        self.record(format!("remove({home:?},{})", names.join(",")));
         self.fail().map_or(Ok(()), Err)
     }
 
@@ -205,7 +233,7 @@ pub(super) fn error_with_code(code: ModulesErrorCode) -> ModulesError {
         ModulesErrorCode::SemanticContractViolation => ModulesError::SemanticContractViolation {
             name: ModuleName::new("bad").unwrap(),
             report: "error: import not in contract".to_owned(),
-            rollback: RollbackOutcome::Restored,
+            rollback: RollbackOutcome::NothingInstalled,
         },
         ModulesErrorCode::RegistryUnwritable => ModulesError::RegistryUnwritable {
             path: std::path::PathBuf::from("/h/filament/registry.json"),

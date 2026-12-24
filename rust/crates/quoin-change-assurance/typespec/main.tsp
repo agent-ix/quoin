@@ -42,6 +42,7 @@ enum ExternalItemKind {
   device_configuration,
   firmware,
   patch,
+  system_setting,
 }
 
 model ExternalItemChange {
@@ -509,5 +510,70 @@ model `verification-receipt-v2.schema` {
   governing_plan_id: NonEmptyText | null;
   diff_paths_supplied: boolean;
   external_configuration?: ExternalVerification;
+  ...Record<never>;
+}
+
+enum ExportFormat {
+  csv,
+  json,
+}
+
+enum FieldDelimiter {
+  comma,
+  semicolon,
+  tab,
+}
+
+// A system name leaves room for the colon and the 32 digits of an item ID.
+@pattern("^[A-Za-z0-9][A-Za-z0-9._-]{0,222}$")
+scalar SystemName extends string;
+
+@extension(
+  "anyOf",
+  #[#{ required: #["value"] }, #{ required: #["export_digest"] }]
+)
+model MappedColumns {
+  @minItems(1)
+  @uniqueItems
+  setting: NonEmptyText[];
+
+  value?: NonEmptyText;
+  export_digest?: NonEmptyText;
+  version?: NonEmptyText;
+  changed_by?: NonEmptyText;
+  approved_by?: NonEmptyText;
+  changed_at?: NonEmptyText;
+  ...Record<never>;
+}
+
+@jsonSchema
+@extension("title", "ExternalBaselineMappingV1")
+@extension(
+  "$comment",
+  "Generated from typespec/main.tsp. Regenerate with make change-assurance-schemas."
+)
+@extension(
+  "allOf",
+  #[
+    #{
+      `if`: #{ properties: #{ format: #{ `const`: "csv" } } },
+      then: #{ not: #{ required: #["rows"] } },
+      `else`: #{ not: #{ required: #["delimiter"] } },
+    }
+  ]
+)
+model `external-baseline-mapping-v1.schema` {
+  schema_version: 1;
+  format: ExportFormat;
+  delimiter?: FieldDelimiter;
+
+  @minItems(1)
+  rows?: NonEmptyText[];
+
+  baseline_id: QualifiedItemId;
+  coverage_scope_id: QualifiedItemId;
+  system: SystemName;
+  environment: NonEmptyText;
+  columns: MappedColumns;
   ...Record<never>;
 }

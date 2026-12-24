@@ -2,7 +2,8 @@
 #
 # Lazily installed into ~/.ix/filament/modules on first catalog access. Each
 # entry checks out one module's data subdirectory from its repository at a
-# release tag, so a released quoin installs the module set it was tested with.
+# release tag, or at a commit, so a released quoin installs the module set it was
+# tested with.
 schemaVersion: 1
 name: quoin-default-modules
 entries:
@@ -39,7 +40,8 @@ entries:
       type: git-subdir
       url: agent-ix/spec-artifacts-process
       path: spec_artifacts_process
-      ref: v0.45.0
+      # A commit: no release has the C and C++ macro marks or the added document schema values yet.
+      ref: "feccf9b3ebd38e770e77c197c26f666b88b3e70b"
 
   - name: spec-objects-business
     defaultEnabled: true
@@ -71,7 +73,8 @@ entries:
       type: git-subdir
       url: agent-ix/spec-objects-security
       path: spec_objects_security
-      ref: v0.30.0
+      # A commit: no release has the `watches` rule or the `not_applicable` exclusion yet.
+      ref: 7eb7f51938979d5f29a22aec9d87ea437981e9ea
 
   - name: spec-objects-safety
     defaultEnabled: true
@@ -79,4 +82,5 @@ entries:
       type: git-subdir
       url: agent-ix/spec-objects-safety
       path: spec_objects_safety
-      ref: v0.12.0
+      # A commit: no release has the role records yet.
+      ref: a8fec5e4042562cdb5ce65704e2a55ca2bb8ef76

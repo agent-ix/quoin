@@ -51,6 +51,7 @@ fn a_binding(obligation: &str, suite: &str, symbol: &str) -> Binding {
         symbols: vec![SymbolId::new(symbol)],
         origins: std::collections::BTreeMap::new(),
         files: std::collections::BTreeMap::new(),
+        skip_marked: std::collections::BTreeSet::new(),
         lineage: None,
     }
 }
@@ -68,6 +69,7 @@ fn a_run(suite: &str, timestamp: &str, entries: Vec<(&str, Outcome)>) -> RunReco
             .into_iter()
             .map(|(symbol, outcome)| RunEntry::new(symbol, outcome))
             .collect(),
+        source: None,
     }
 }
 

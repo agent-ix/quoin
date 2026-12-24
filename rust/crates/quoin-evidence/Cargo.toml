@@ -37,18 +37,26 @@ ix-trace-rs = { workspace = true }
 engineering-assurance = { workspace = true, features = ["policy-analysis"] }
 filament-analyze = { workspace = true }
 # The list entry the audit report carries, written by the counting rule (FR-030).
+quoin-evidence-types = { workspace = true }
 quoin-finding-types = { workspace = true }
 quoin-jsonschema = { workspace = true }
 quoin-quire-types = { workspace = true }
 base64 = { workspace = true }
 quoin-store = { workspace = true }
 quoin-yaml = { workspace = true }
+# Reads JUnit reports.
+quick-xml = { workspace = true }
 regex = "=1.13.1"
 semver = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true, features = ["raw_value"] }
+# The index and the object store in which the trees of a run are built (FR-296).
+tempfile = { workspace = true }
+# The digest of the lines of a session, computed while they arrive (FR-280).
+sha2 = { workspace = true }
 thiserror = { workspace = true }
 time = { workspace = true }
+toml = { workspace = true }
 uuid = { workspace = true }
 # Optional, and enabled by `quoin-schemas` through `quoin-core` rather than by
 # this crate: the derives are what let the schema generator read the boundary's TypeScript
@@ -59,11 +67,10 @@ schemars = { workspace = true, optional = true }
 [features]
 # Off by default on purpose: a feature that is on by default is a
 # feature nobody ever proves works when it is off.
-schema = ["dep:schemars", "quoin-finding-types/schema", "quoin-quire-types/schema"]
+schema = ["dep:schemars", "quoin-evidence-types/schema", "quoin-finding-types/schema", "quoin-quire-types/schema"]
 
 [dev-dependencies]
 agent-ix-monitoring-contracts = { workspace = true, features = ["examples"] }
-tempfile = "=3.27.0"
 # On in the shipped binary, and what keeps the sign of an integer `-0`, which
 # the adapter tests feed in.
 serde_json = { workspace = true, features = ["arbitrary_precision"] }

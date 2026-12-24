@@ -64,9 +64,42 @@ CycloneDX carries `purl` at the component; SPDX 2.3 keeps it in
 tool produced the document, and a binding is only as good as the identity it
 names.
 
-Where a component carries neither purl nor name it is **dropped, not given one**. A fabricated symbol
+An SPDX package can state several purls, for example one of its registry and one of its source repository. They name one
+component, so it has one entry, under the first purl. The inventory keeps the others, a ban of any of them holds
+([FR-150](./FR-150-licence-and-ban-policy-findings.md)), and the answer of `evidence record` names them.
+
+Where a component carries neither purl nor name it gets **no entry and no invented name**. A fabricated symbol
 binds to nothing *and* inflates the count that proves the inventory is non-empty — it would make an
-unreadable SBOM look healthier than an empty one.
+unreadable SBOM look healthier than an empty one. It is not left out in silence either: the answer of
+`evidence record` counts such components and names their places in `unrepresented` (FR-034, "Nothing is left out
+in silence").
+
+### Every component at every depth
+
+A CycloneDX component can hold `components` of its own, for example the libraries bundled in a jar or in an
+application image. The reader SHALL return the components of every depth, in document order, a component before
+those in it. The components in `metadata.component` belong to the inventory too. The described product itself
+does not, nor do the tools that made the document (`metadata.tools`), `services`, or the history of a component
+(`pedigree`). SPDX has no nesting: every package is in one list. For SPDX 3 a `software_Package` and its
+subtypes `ai_AIPackage` and `dataset_DatasetPackage` are packages.
+
+cargo-cyclonedx lists the library and the programs that a product is built into in `metadata.component.components`,
+with the package and version of the product. These are the product and no part of it. Read as components, they would
+be judged by the licence policy for the parts of the product. So an entry there whose purl has the type, namespace,
+name and version of the product's own purl is counted in the answer and not in the inventory.
+
+There is one reader and one inventory type. The run adapter and the licence check ([FR-150](./FR-150-licence-and-ban-policy-findings.md))
+both use it, so neither can see a component that the other misses.
+
+The reader SHALL refuse a document whose list of components or packages is not a list, or whose entry in it is
+not an object, with its place. JSON nested deeper than 128 levels is refused by the parser.
+
+A document can state that it does not list everything. The answer of `evidence record` names this in
+`unrepresented`, and the inventory is recorded:
+
+- a CycloneDX `compositions` entry whose `aggregate` is anything but `complete`;
+- the other SPDX documents that an SPDX document refers to, whose packages are not read
+  (`externalDocumentRefs` in SPDX 2.3, `import` in SPDX 3).
 
 ### An unrecognised document is refused
 
@@ -143,11 +176,11 @@ callers ([FR-141](ix://agent-ix/dossier/FR-141)); the run entries it emits are u
 
 | ID | Criteria | Verification |
 |----|----------|--------------|
-| FR-041-AC-1 | A CycloneDX document yields one passing entry per component, identified by purl. | Test |
+| FR-041-AC-1 | A CycloneDX document yields one passing entry per component at every depth, `metadata.component.components` included, identified by purl. | Test |
 | FR-041-AC-2 | An SPDX 2.3 document is read through its purl external refs, and SPDX 3.0 JSON-LD through `software_packageUrl` or an `externalIdentifier` whose type is `packageUrl`, not package names. | Test |
 | FR-041-AC-3 | An inventory listing nothing yields no entries, so the existing vacuity check names it. | Test |
 | FR-041-AC-4 | A document that is neither format is refused, not read as empty. | Test |
-| FR-041-AC-5 | A component with neither purl nor name is dropped rather than given an invented identity. | Test |
+| FR-041-AC-5 | A component with neither purl nor name, at any depth, yields no entry and no invented identity; the answer counts such components and names the first places. | Test |
 | FR-041-AC-6 | The adapter is selected by `--adapter sbom` and by the tools that emit these formats. | Test |
 | FR-041-AC-7 | `--discharges` on an SBOM recording binds the stated obligation to the components it listed; without `--discharges` the SBOM binds nothing. | Test |
 | FR-041-AC-8 | A `--discharges` id that no obligation states is reported `unmatched` and binds nothing, including when the inventory lists no component. | Test |
@@ -157,6 +190,11 @@ callers ([FR-141](ix://agent-ix/dossier/FR-141)); the run entries it emits are u
 | FR-041-AC-12 | A CycloneDX component whose `licenses` entry is `{"license":{"url":"https://example.org/l"}}`, and one whose entry is `{"license":{"name":""}}`, each expose one licence of kind `unreadable` with no text, and a component with one readable and one unreadable entry exposes both, in document order. | Test |
 | FR-041-AC-13 | `quoin evidence record --adapter sbom` refuses an SPDX 3 JSON-LD graph containing a missing or duplicate element identifier. It writes no run and does not fall back to SPDX 2.3 parsing when legacy SPDX 2.3 fields are present. | Test |
 | FR-041-AC-14 | In an SPDX 3 `hasDeclaredLicense` relationship, only a `simplelicensing_LicenseExpression` graph target is read as an expression; an Organization or other unrelated graph target is unreadable. The standard `/terms/Licensing/None` and `/terms/Licensing/NoAssertion` IRIs mean no declared licence, matching SPDX 2.3 `NONE` and `NOASSERTION`. | Test |
+| FR-041-AC-15 | A list of components or packages that is not a list, and an entry in it that is not an object, are refused with the place; a document nested deeper than 128 levels is refused without a crash, and one with 60 levels of components is read whole. | Test |
+| FR-041-AC-16 | A CycloneDX `compositions` entry with an `aggregate` other than `complete`, and a reference to another SPDX document in SPDX 2.3 and in SPDX 3, are each named in the answer, and the inventory is recorded. | Test |
+| FR-041-AC-17 | An SPDX 3 `ai_AIPackage` and a `dataset_DatasetPackage` are read as packages. | Test |
+| FR-041-AC-18 | A package that states several purls, in SPDX 2.3 or in each form that SPDX 3 allows, is one component. Its first purl names its entry, the inventory holds the others, and the answer counts them and names the first ten. An identifier that an SPDX 3 document names and does not hold is counted. | Test |
+| FR-041-AC-19 | An entry of `metadata.component.components` with the package and version of the described product is not in the inventory; the answer counts such entries. The components in it, and an entry of another package or version, are in the inventory. | Test |
 
 ## Constraints
 

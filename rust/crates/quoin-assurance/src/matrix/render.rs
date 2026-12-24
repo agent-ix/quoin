@@ -3,12 +3,19 @@
 
 //! Markdown rendering for the evidence-backed test matrix.
 
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use ix_trace_rs::implements;
 use quoin_finding_types::{UnbackedTest, UnevaluatedCheck};
+use quoin_quire_types::ImplementsRecord;
 
-use super::{EvidenceDetail, MatrixCriterion, MatrixOutput, MatrixRequirement, UNASSIGNED};
+use super::{
+    EvidenceDetail, ImageResult, MatrixCriterion, MatrixOutput, MatrixRequirement, UNASSIGNED,
+};
+
+/// The detail cell of a criterion with nothing to say.
+const NO_DETAIL: &str = "—";
 
 /// Render the matrix as markdown.
 ///
@@ -43,6 +50,7 @@ pub fn render_markdown(matrix: &MatrixOutput, unbacked: &[UnbackedTest]) -> Stri
                 let _ = writeln!(out, "\nDesign gap: no design element ({check})");
             }
         }
+        out.push_str(&code_list(&requirement.implements));
         if requirement.criteria.is_empty() {
             continue;
         }
@@ -64,6 +72,7 @@ pub fn render_markdown(matrix: &MatrixOutput, unbacked: &[UnbackedTest]) -> Stri
                 String::new()
             };
             let detail = detail_text(&criterion.evidence_detail, &criterion.id, unbacked);
+            let detail = with_images(detail, &criterion.images);
             let analysis = criterion
                 .analysis_evidence
                 .as_ref()
@@ -96,6 +105,7 @@ pub fn render_markdown(matrix: &MatrixOutput, unbacked: &[UnbackedTest]) -> Stri
             );
         }
     }
+    add_monitoring(&mut out, matrix);
     if let Some(count) = matrix.unclassified {
         let _ = write!(
             out,
@@ -103,6 +113,50 @@ pub fn render_markdown(matrix: &MatrixOutput, unbacked: &[UnbackedTest]) -> Stri
         );
     }
     out
+}
+
+/// One line for each id and file, with the marked symbols of that file.
+#[implements("FR-115-AC-36")]
+fn code_list(marks: &[ImplementsRecord]) -> String {
+    if marks.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from("\nCode:\n\n");
+    for file in marks.chunk_by(|a, b| a.trace_id == b.trace_id && a.path == b.path) {
+        let mut symbols: Vec<&str> = file.iter().map(|mark| mark.symbol.as_str()).collect();
+        symbols.dedup();
+        if let Some(first) = file.first() {
+            let _ = writeln!(
+                out,
+                "- {}: {} ({})",
+                cell(&first.trace_id),
+                cell(&first.path),
+                cell(&symbols.join(", ")),
+            );
+        }
+    }
+    out
+}
+
+/// What the monitoring sessions lost, and which rules judged them.
+#[implements("FR-115-AC-34", "FR-115-AC-35")]
+fn add_monitoring(out: &mut String, matrix: &MatrixOutput) {
+    if !matrix.monitoring_lost.is_empty() {
+        out.push_str("\nMonitoring lost events:\n\n");
+        for item in &matrix.monitoring_lost {
+            for lost in &item.lost {
+                let _ = writeln!(out, "- {} {}: {lost}", item.obligation, item.suite);
+            }
+        }
+    }
+    if !matrix.monitoring_rules.is_empty() {
+        out.push_str("\nMonitoring rules:\n\n");
+        for item in &matrix.monitoring_rules {
+            for rule in &item.rules {
+                let _ = writeln!(out, "- {} {}: {rule}", item.obligation, item.suite);
+            }
+        }
+    }
 }
 
 fn blocks_with_state<'a>(
@@ -237,7 +291,28 @@ fn detail_text(detail: &EvidenceDetail, criterion: &str, unbacked: &[UnbackedTes
     );
     parts.extend(notes);
     if parts.is_empty() {
-        "—".to_owned()
+        NO_DETAIL.to_owned()
+    } else {
+        parts.join("; ")
+    }
+}
+
+/// The detail followed by each image result of the criterion.
+#[implements("FR-300-AC-4")]
+fn with_images(detail: String, images: &BTreeSet<ImageResult>) -> String {
+    let named = images.iter().map(|result| {
+        format!(
+            "image {} {} ({}, {})",
+            result.image.as_str(),
+            result.outcome.as_str(),
+            result.suite,
+            result.timestamp
+        )
+    });
+    let had = (detail != NO_DETAIL).then_some(detail);
+    let parts: Vec<String> = had.into_iter().chain(named).collect();
+    if parts.is_empty() {
+        NO_DETAIL.to_owned()
     } else {
         parts.join("; ")
     }

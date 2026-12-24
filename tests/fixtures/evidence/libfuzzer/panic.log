@@ -1,0 +1,54 @@
+INFO: Running with entropic power schedule (0xFF, 100).
+INFO: Seed: 7
+INFO: Loaded 1 modules   (380 inline 8-bit counters): 380 [0x575c54218790, 0x575c5421890c), 
+INFO: Loaded 1 PC tables (380 PCs): 380 [0x575c54218910,0x575c5421a0d0), 
+INFO: A corpus is not provided, starting from an empty corpus
+#2	INITED cov: 16 ft: 16 corp: 1/1b exec/s: 0 rss: 33Mb
+#7	NEW    cov: 18 ft: 18 corp: 2/4b lim: 4 exec/s: 0 rss: 33Mb L: 3/3 MS: 5 CrossOver-ChangeBit-ChangeByte-ShuffleBytes-InsertByte-
+#441	NEW    cov: 19 ft: 19 corp: 3/12b lim: 8 exec/s: 0 rss: 37Mb L: 8/8 MS: 4 ChangeByte-InsertByte-InsertByte-CrossOver-
+#4294	NEW    cov: 21 ft: 21 corp: 4/20b lim: 16 exec/s: 0 rss: 40Mb L: 8/8 MS: 3 ChangeBit-CrossOver-InsertRepeatedBytes-
+#4305	NEW    cov: 22 ft: 22 corp: 5/25b lim: 16 exec/s: 0 rss: 40Mb L: 5/8 MS: 1 EraseBytes-
+#4356	REDUCE cov: 22 ft: 22 corp: 5/23b lim: 16 exec/s: 0 rss: 41Mb L: 3/8 MS: 1 EraseBytes-
+
+thread '<unnamed>' (1704922) panicked at src/main.rs:20:28:
+input starts with FU
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+==1704922== ERROR: libFuzzer: deadly signal
+    #0 0x575c5405e531  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x126531) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #1 0x575c5416949b  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x23149b) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #2 0x575c54101115  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x1c9115) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #3 0x7c1baaa45caf  (/usr/lib/x86_64-linux-gnu/libc.so.6+0x45caf) (BuildId: bafde70e5a4c09180547ce14c4440421e46a7a5c)
+    #4 0x7c1baaaa628b  (/usr/lib/x86_64-linux-gnu/libc.so.6+0xa628b) (BuildId: bafde70e5a4c09180547ce14c4440421e46a7a5c)
+    #5 0x7c1baaa45b7d  (/usr/lib/x86_64-linux-gnu/libc.so.6+0x45b7d) (BuildId: bafde70e5a4c09180547ce14c4440421e46a7a5c)
+    #6 0x7c1baaa288eb  (/usr/lib/x86_64-linux-gnu/libc.so.6+0x288eb) (BuildId: bafde70e5a4c09180547ce14c4440421e46a7a5c)
+    #7 0x575c541ebfa9  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x2b3fa9) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #8 0x575c541eabb8  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x2b2bb8) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #9 0x575c54088ea6  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x150ea6) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #10 0x575c541eae41  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x2b2e41) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #11 0x575c541d8d33  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x2a0d33) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #12 0x575c541d20f8  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x29a0f8) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #13 0x575c541d941c  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x2a141c) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #14 0x575c541fdacb  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x2c5acb) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #15 0x575c540866f5  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x14e6f5) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #16 0x575c54087e71  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x14fe71) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #17 0x575c54088aa7  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x150aa7) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #18 0x575c5408943b  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x15143b) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #19 0x575c540882cc  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x1502cc) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #20 0x575c54102012  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x1ca012) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #21 0x575c54111989  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x1d9989) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #22 0x575c54119c44  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x1e1c44) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #23 0x575c541209e7  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x1e89e7) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #24 0x575c540c4b0f  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x18cb0f) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #25 0x575c540894e2  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x1514e2) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #26 0x7c1baaa2a600  (/usr/lib/x86_64-linux-gnu/libc.so.6+0x2a600) (BuildId: bafde70e5a4c09180547ce14c4440421e46a7a5c)
+    #27 0x7c1baaa2a717  (/usr/lib/x86_64-linux-gnu/libc.so.6+0x2a717) (BuildId: bafde70e5a4c09180547ce14c4440421e46a7a5c)
+    #28 0x575c53fbf624  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x87624) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+
+NOTE: libFuzzer has rudimentary signal handlers.
+      Combine libFuzzer with AddressSanitizer or similar for better crash reports.
+SUMMARY: libFuzzer: deadly signal
+MS: 5 CopyPart-CopyPart-ChangeByte-EraseBytes-ShuffleBytes-; base unit: 3cb9098bb98bc47de5f8c860c84148e728e55c41
+0x46,0x55,0x46,0xa,0x46,0x50,
+FUF\012FP
+artifact_prefix='./'; Test unit written to ./crash-00f9ff789761a7b5b736ae7a34e9d29c938d1b77
+Base64: RlVGCkZQ

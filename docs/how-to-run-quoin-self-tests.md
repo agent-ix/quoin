@@ -96,8 +96,71 @@ Without `--case`, `--run` runs each configured test. Add one or more
 failure or error makes the command exit non-zero, and the record keeps the
 result, detail and standard error of every test that ran. With `--out`, the
 command writes the record to that path and prints no record on standard output.
+
+## Write the tool evidence kit
+
+Add `--kit` to write one Markdown document for your assessor:
+
+```sh
+quoin selftest --run --out "$run_dir/selftest.json" --kit "$run_dir/kit.md"
+```
+
+The kit is built from that run and states:
+
+- `pass`, `fail` or `not run` for each function in the table above;
+- each function's intended use, what a wrong result could cause and how it
+  would be noticed;
+- each test with what it checks and its result, and for each requirement
+  criterion the part that is checked and the part that is not;
+- the known-defect records the release embeds, which are not a complete list:
+  ask the supplier for the defects open at your version;
+- how to repeat the run and check that the tests fail against a faulted tool;
+- blank entries for the IEC 61508, ISO 26262 and DO-330 tool classification,
+  which your assessor decides;
+- what the kit does not cover.
+
+The command never overwrites an existing file, so entries already made in a kit
+are kept. Name a new file for each run. A failed test still writes the kit, and
+the command exits non-zero. The kit is not a certification or a qualification of
+Quoin.
+
+## Which tests the record expects
+
+The record states in `expectedTests` every test that the installed binary ships,
+as `quoin selftest --list` prints them. Each entry is written like a
+`results[].id`. The list is the same when `--case` selects fewer tests, so the
+tests that did not run are the ones in `expectedTests` with no result. A run of
+one test writes, in part (the list is shortened here):
+
+```json
+{
+  "schemaVersion": 1,
+  "suite": "SELFTEST",
+  "results": [
+    { "id": "tc_selftest_runner_cli_reports_exact_installed_version", "status": "pass" }
+  ],
+  "expectedTests": [
+    "tc_selftest_runner_cli_reports_exact_installed_version",
+    "tc_selftest_runner_cli_lists_configured_test_ids"
+  ]
+}
+```
+
+To list the expected tests that have no result:
+
+```sh
+jq -r '.expectedTests - [.results[].id] | .[]' "$run_dir/selftest.json"
+```
+
+A record written by Quoin 0.53.0 or earlier has no `expectedTests`. It stays
+readable, but it does not say which tests were expected, so it reads as
+incomplete. Run the self-test again with this version.
+
+## Clean up
+
 Remove the temporary directory when it is no longer needed:
 
 ```sh
 rm -rf "$run_dir"
 ```
+

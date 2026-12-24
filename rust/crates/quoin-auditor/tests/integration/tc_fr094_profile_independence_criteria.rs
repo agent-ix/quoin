@@ -44,6 +44,7 @@ fn binding(suite: &str, actor: &str) -> Binding {
         symbols: vec![SymbolId::new(format!("{suite}::evidence"))],
         origins: std::collections::BTreeMap::new(),
         files: std::collections::BTreeMap::new(),
+        skip_marked: std::collections::BTreeSet::new(),
         lineage: Some(EvidenceLineage {
             actor: Some(actor.to_owned()),
             ..EvidenceLineage::default()
@@ -61,6 +62,7 @@ fn run(binding: &Binding) -> RunRecord {
         evidence_kind: Some("test-run".to_owned()),
         timestamp: "2026-11-27T00:00:00Z".to_owned(),
         entries: vec![RunEntry::new(symbol, Outcome::Pass)],
+        source: None,
     }
 }
 

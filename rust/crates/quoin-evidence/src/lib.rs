@@ -23,7 +23,8 @@
 //! of `TrustAssessment` and `IndependenceAssessment`. This crate owns the full
 //! shapes those are a projection of; the two are deliberately not merged,
 //! because a field nothing renders cannot be covered by a byte comparison and
-//! declaring it there would add unobservable surface.
+//! declaring it there would add unobservable surface. It also declares the run
+//! entry that a producer writes (FR-300), which this crate re-exports.
 //!
 //! # The adapter contract
 //!
@@ -39,10 +40,13 @@ pub mod assurance_records;
 pub mod customer_artifact;
 pub mod error;
 pub mod export;
+pub mod footprints;
 pub mod ids;
 pub mod independence;
 pub mod join;
 pub mod lean_proofs;
+mod marks;
+pub mod mcdc;
 pub mod mock_inspection;
 pub mod monitoring;
 pub mod observation;
@@ -51,13 +55,17 @@ pub mod paths;
 pub mod purl;
 pub mod qualify;
 pub mod record;
+mod report_modules;
+mod results;
 pub mod scenario;
+mod skip;
 pub mod source;
 pub mod stale;
 pub mod store;
 mod timestamp;
 pub mod trust;
 pub mod types;
+pub mod work_tree;
 
 pub use error::{EvidenceError, EvidenceErrorCode};
 pub use ids::{ObligationId, ProfileId, SuiteId, SymbolId, TrustDecisionId};

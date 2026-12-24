@@ -1,22 +1,32 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! Retention: keep the latest record per suite.
+//! Retention: keep the latest record per suite, the runs that `audit` and `matrix`
+//! still speak about, and what another record of the store names.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ix_trace_rs::implements;
 use serde_json::{Value, json};
 
 use crate::error::EvidenceError;
-use crate::monitoring::{SessionKey, StoredSession, collectable, session_run};
-use crate::paths::{ANALYSIS_REPORTS_DIR, RUNS_DIR, SCANS_DIR, suite_dir};
+use crate::ids::SymbolId;
+use crate::paths::{
+    ANALYSIS_REPORTS_DIR, RUNS_DIR, SCANS_DIR, bindings_path, inspections_path, record_path,
+    suite_dir,
+};
 use crate::source::EvidenceSource;
 use crate::store::codec::{canonical_bytes_of, decode};
-use crate::store::monitoring::{attested_files, sessions_of};
+use crate::store::graph::read_bindings;
+use crate::store::history::Endings;
+use crate::store::monitoring::sessions_of;
+use crate::store::policy_analysis::read_policy_analyses;
 use crate::store::records::{StoredRecord, list, list_recorded_suites};
-use crate::timestamp::parse_timestamp;
-use crate::types::{FindingRecord, Outcome, RunRecord, STORE_SCHEMA_VERSION};
+use crate::timestamp::{TimestampKey, parse_timestamp};
+use crate::types::{
+    Binding, FindingRecord, MUTATION_SCORE_METRIC, Outcome, RunEntry, RunRecord,
+    STORE_SCHEMA_VERSION,
+};
 
 /// Where `gc` records what it retired (FR-030-AC-23).
 const RETIRED_DIR: &str = "retired";
@@ -24,10 +34,34 @@ const RETIRED_DIR: &str = "retired";
 /// How many same-named retirement logs `gc` will tell apart before refusing.
 const MAX_LOG_NAMES: u32 = 1000;
 
+/// A record that `gc` could read, with its file name and its instant.
+struct Readable<T> {
+    name: String,
+    at: TimestampKey,
+    record: T,
+}
+
+/// What the other records of the store say about its runs and scans.
+struct References {
+    /// The runs, scans and companion documents that one of them names by its path.
+    named: BTreeSet<String>,
+    bindings: Vec<Binding>,
+}
+
 /// What a retired record said, kept after the record itself is gone.
-trait Retire: StoredRecord {
+trait Retire: StoredRecord + Sized {
     /// The record's own counts, beside its path, suite and timestamp.
     fn facts(&self) -> Value;
+
+    /// Add to `kept` what the readers of the store still need, and what the records
+    /// in it need. `kept` holds positions in `records`, which is ordered from the
+    /// oldest to the newest. `bindings` are those of the suite.
+    fn keep_needed(
+        _records: &[Readable<Self>],
+        _bindings: &[&Binding],
+        _kept: &mut BTreeSet<usize>,
+    ) {
+    }
 }
 
 impl Retire for RunRecord {
@@ -46,6 +80,155 @@ impl Retire for RunRecord {
             "errored": count(Outcome::Error),
         })
     }
+
+    /// The latest run of each failure that stands, the passes that the audit may end
+    /// it with, and the runs that say a bound test carried its tag.
+    ///
+    /// A failure ends here by the rule of the audit on the paths as stored
+    /// ([`Endings`]). The audit resolves those paths and drops a file that the test
+    /// has left, so it can end more: for a failure that stands here, the latest later
+    /// pass of each path stays. A symbol with several files and a standing failure
+    /// keeps the latest run, the latest failing run and the latest run beside another
+    /// file of each file, or the audit could not tell which file it has left. A failure without a trace id is kept as
+    /// well, because only the source can say which criterion it belongs to.
+    #[implements("FR-030-AC-53", "FR-030-AC-54", "FR-030-AC-56", "FR-030-AC-69")]
+    fn keep_needed(records: &[Readable<Self>], bindings: &[&Binding], kept: &mut BTreeSet<usize>) {
+        let endings = Endings::of(records.iter().map(|run| (run.at, &run.record)));
+        let mut standing = BTreeMap::new();
+        let mut last_failed = BTreeMap::new();
+        for (index, run) in records.iter().enumerate() {
+            for entry in failures(&run.record) {
+                last_failed.insert((&entry.symbol, &entry.path), index);
+                if endings.ending(run.at, entry).is_some() {
+                    continue;
+                }
+                let ids: BTreeSet<&String> = entry.trace_ids.iter().flatten().collect();
+                let failure = (run.at, entry.outcome, index);
+                // Once for the failure, and once for each criterion its test carried.
+                let carried = entry.found_in_source.iter().flatten().map(Some);
+                for tag in std::iter::once(None).chain(carried) {
+                    let key = (&entry.symbol, &entry.path, ids.clone(), tag);
+                    let last = standing.entry(key).or_insert(failure);
+                    *last = (*last).max(failure);
+                }
+            }
+        }
+        let several: BTreeMap<_, _> = standing
+            .keys()
+            .filter_map(|(symbol, ..)| Some((*symbol, endings.files.get(symbol)?)))
+            .filter(|(_, named)| named.len() > 1)
+            .collect();
+        kept.extend(several.values().flat_map(|named| named.values().copied()));
+        let shared = several
+            .keys()
+            .filter_map(|symbol| endings.shared.get(symbol));
+        kept.extend(shared.flat_map(|files| files.values().copied()));
+        let failed = last_failed.into_iter();
+        kept.extend(
+            failed
+                .filter(|((symbol, _), _)| several.contains_key(symbol))
+                .map(|(_, index)| index),
+        );
+        kept.extend(standing.into_values().map(|(.., index)| index));
+        kept.extend(named_by_the_matrix(records));
+        for binding in bindings {
+            kept.extend(newest_bound(records, binding));
+            let symbols = binding.symbols.iter();
+            kept.extend(symbols.filter_map(|symbol| origin_run(records, binding, symbol)));
+        }
+        let mut unread: Vec<usize> = kept.iter().copied().collect();
+        while let Some(run) = unread.pop().and_then(|index| records.get(index)) {
+            for entry in failures(&run.record) {
+                let ended = endings.ending(run.at, entry);
+                let others = ended
+                    .is_none()
+                    .then(|| endings.passes_after(run.at, &entry.symbol));
+                for pass in ended.into_iter().chain(others.into_iter().flatten()) {
+                    if kept.insert(pass) {
+                        unread.push(pass);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The run that a recording takes the origin of `symbol` from when `binding` holds
+/// none (FR-030-AC-69): the latest one in which it passed with the tag, and without
+/// such a run the latest one that says it passed without.
+#[implements("FR-030-AC-69")]
+fn origin_run(
+    records: &[Readable<RunRecord>],
+    binding: &Binding,
+    symbol: &SymbolId,
+) -> Option<usize> {
+    let passed = records.iter().enumerate().flat_map(|(index, run)| {
+        let entries = run.record.entries.iter();
+        entries
+            .filter(|entry| entry.outcome == Outcome::Pass && entry.symbol == *symbol)
+            .filter_map(move |entry| {
+                let tagged = entry.found_in_source.as_ref()?;
+                Some((tagged.contains(binding.obligation.as_str()), index))
+            })
+    });
+    passed.max().map(|(_, index)| index)
+}
+
+/// The older runs that decide what `quoin matrix` says of a criterion beside the
+/// newest run (FR-153-AC-5): the latest pass of a test that did not pass in the
+/// newest run, the latest run that names a criterion which the newest one does not
+/// name, and every run that shares its instant with another one. Without one of
+/// two such runs the other would count, and no run says which of them is right.
+#[implements("FR-030-AC-56")]
+fn named_by_the_matrix(records: &[Readable<RunRecord>]) -> BTreeSet<usize> {
+    let mut kept = BTreeSet::new();
+    let mut superseding = BTreeSet::new();
+    let mut named = BTreeSet::new();
+    let mut later: Option<TimestampKey> = None;
+    for (index, run) in records.iter().enumerate().rev() {
+        if later == Some(run.at) {
+            kept.extend([index, index + 1]);
+        }
+        let is_newest = later.replace(run.at).is_none();
+        for entry in &run.record.entries {
+            for id in entry.trace_ids.iter().flatten() {
+                let test = (&entry.symbol, id);
+                if is_newest {
+                    named.insert(id);
+                    if entry.outcome != Outcome::Pass {
+                        superseding.insert(test);
+                    }
+                    continue;
+                }
+                let is_superseded = entry.outcome == Outcome::Pass && superseding.remove(&test);
+                if named.insert(id) || is_superseded {
+                    kept.insert(index);
+                }
+            }
+        }
+    }
+    kept
+}
+
+/// The newest run that holds a test of the binding, whatever its outcome and its
+/// trace ids. `quoin matrix` and `quoin advise` name it as the run that backs the
+/// criterion (FR-115-AC-30).
+#[implements("FR-030-AC-56")]
+fn newest_bound(records: &[Readable<RunRecord>], binding: &Binding) -> Option<usize> {
+    records.iter().rposition(|run| {
+        let mut entries = run.record.entries.iter();
+        entries.any(|entry| binding.symbols.contains(&entry.symbol))
+    })
+}
+
+/// The failures of a run that a criterion can depend on. A surviving mutant
+/// without a trace id is none: no reader joins it to a criterion (FR-032-AC-30).
+fn failures(run: &RunRecord) -> impl Iterator<Item = &RunEntry> {
+    run.entries.iter().filter(|entry| {
+        let is_mutant = entry.metric.as_deref() == Some(MUTATION_SCORE_METRIC);
+        matches!(entry.outcome, Outcome::Fail | Outcome::Error)
+            && !(is_mutant && entry.trace_ids.iter().flatten().next().is_none())
+    })
 }
 
 impl Retire for FindingRecord {
@@ -54,12 +237,20 @@ impl Retire for FindingRecord {
     }
 }
 
-/// Delete every run and scan that is not the suite's latest. Returns the deleted store-relative paths, sorted.
+/// Delete the runs and scans that a newer one of their suite supersedes. Returns
+/// the deleted store-relative paths, sorted.
 ///
 /// "Latest" is the newest by parsed UTC instant read from the record, whatever
 /// the file is called, so a store written under an older naming scheme is safe.
 ///
-/// Scans are collected on the same rule. Walking only `runs/` left every scan
+/// An older run stays while the audit needs it: `gc` never changes which recorded
+/// failures stand (FR-030-AC-53). A failure stands until a later run of its suite
+/// passes its test, so deleting its last run would end it without a pass. The same
+/// holds for what `quoin matrix` says of a criterion (FR-030-AC-56). A record also
+/// stays while another record of the store names its path (FR-030-AC-55). When a
+/// file that could name one cannot be read, nothing is deleted.
+///
+/// Of the scans only the newest stays. Walking only `runs/` left every scan
 /// record on disk forever, so a store with scan suites grew without bound while
 /// `gc` reported it had collected everything (SR-005 FND-004).
 ///
@@ -75,10 +266,9 @@ impl Retire for FindingRecord {
 /// be the newest, and deleting the readable ones around it could leave no
 /// evidence of the suite at all. `gc` holds the store lock while it runs.
 ///
-/// A suite of monitoring sessions has its own rule: every violation, the two
-/// newest sessions and every session that an Inspection attestation lists are
-/// kept. Nothing of the suite is collected while one of its sessions is not
-/// accepted and while they name more than one criterion (FR-280-AC-22).
+/// Nothing of a suite of monitoring sessions is removed: only the sessions
+/// themselves show whether one follows another (FR-280-AC-22). Those that are not
+/// accepted are named in `skipped`.
 ///
 /// Mock inspections are deliberately **not** collected, matching the retained
 /// behaviour: an inspection record is the only evidence anybody looked, and
@@ -88,6 +278,7 @@ impl Retire for FindingRecord {
 ///
 /// [`EvidenceError::StoreIo`] when a directory cannot be listed or a file
 /// cannot be removed.
+#[implements("FR-280-AC-22", "FR-030-AC-51")]
 pub fn gc<S: EvidenceSource + ?Sized>(
     source: &mut S,
     dry_run: bool,
@@ -96,14 +287,46 @@ pub fn gc<S: EvidenceSource + ?Sized>(
     let _lock = source.lock_store()?;
     let mut deleted = Vec::new();
     let mut retired = Vec::new();
+    let references = references(source, skipped)?;
+    let mut collectable = Vec::new();
     for suite in list_recorded_suites(source)? {
         let sessions = sessions_of(source, &suite)?.sessions;
         if !sessions.is_empty() {
-            collect_sessions(source, &sessions, skipped, &mut deleted, &mut retired)?;
+            let damaged = sessions
+                .into_iter()
+                .filter(|session| session.error.is_some());
+            skipped.extend(damaged.map(|session| session.run));
             continue;
         }
+        collectable.push(suite);
+    }
+    let Some(mut references) = references else {
+        return finish(source, dry_run, deleted, &retired);
+    };
+    // Scans first: a run that a kept scan names is kept, whatever its suite.
+    for suite in &collectable {
+        collect::<S, FindingRecord>(
+            source,
+            suite,
+            &references,
+            skipped,
+            &mut deleted,
+            &mut retired,
+        )?;
+    }
+    references
+        .named
+        .extend(runs_named_by_scans(source, &deleted)?);
+    for suite in &collectable {
         let before_runs = deleted.len();
-        collect::<S, RunRecord>(source, &suite, skipped, &mut deleted, &mut retired)?;
+        collect::<S, RunRecord>(
+            source,
+            suite,
+            &references,
+            skipped,
+            &mut deleted,
+            &mut retired,
+        )?;
         let removed_runs = deleted.get(before_runs..).unwrap_or_default().to_vec();
         for run in &removed_runs {
             if let Some(suffix) = run.strip_prefix("runs/") {
@@ -113,10 +336,18 @@ pub fn gc<S: EvidenceSource + ?Sized>(
                 }
             }
         }
-        collect::<S, FindingRecord>(source, &suite, skipped, &mut deleted, &mut retired)?;
     }
+    finish(source, dry_run, deleted, &retired)
+}
+
+fn finish<S: EvidenceSource + ?Sized>(
+    source: &mut S,
+    dry_run: bool,
+    mut deleted: Vec<String>,
+    retired: &[(String, Value)],
+) -> Result<Vec<String>, EvidenceError> {
     if !dry_run {
-        publish_retirement_log(source, &mut deleted, &retired)?;
+        publish_retirement_log(source, &mut deleted, retired)?;
         for path in &deleted {
             source.remove(path)?;
         }
@@ -125,68 +356,148 @@ pub fn gc<S: EvidenceSource + ?Sized>(
     Ok(deleted)
 }
 
-/// Collect the sessions of one suite that decide nothing. No signature is
-/// checked here, so every attestation on disk protects what it lists.
-#[implements("FR-280-AC-22", "FR-030-AC-51")]
-fn collect_sessions<S: EvidenceSource + ?Sized>(
+/// The test run that each scan outside `deleted` names (FR-298). A scan that
+/// cannot be read names none; its report refuses it.
+#[implements("FR-298-AC-12")]
+fn runs_named_by_scans<S: EvidenceSource + ?Sized>(
     source: &S,
-    sessions: &[StoredSession],
+    deleted: &[String],
+) -> Result<BTreeSet<String>, EvidenceError> {
+    let mut named = BTreeSet::new();
+    for suite in list_recorded_suites(source)? {
+        let directory = suite_dir(SCANS_DIR, &suite);
+        for name in list::<S, FindingRecord>(source, &suite)? {
+            let path = format!("{directory}/{name}");
+            if deleted.contains(&path) {
+                continue;
+            }
+            let text = match source.read(&path) {
+                Ok(Some(text)) => text,
+                Ok(None) | Err(EvidenceError::StoreRead { .. }) => continue,
+                Err(other) => return Err(other),
+            };
+            let scan = decode::<FindingRecord>(&path, &text).ok();
+            if let Some(coverage) = scan.and_then(|scan| scan.structural_coverage) {
+                let run = coverage.test_run;
+                named.insert(record_path(RUNS_DIR, &run.suite, &run.timestamp));
+            }
+        }
+    }
+    Ok(named)
+}
+
+/// What the other records of the store say about runs and scans, or `None` when one
+/// of those records cannot be read: nobody can say what it names.
+///
+/// A retirement log names what is gone, so it keeps nothing.
+#[implements("FR-030-AC-55")]
+fn references<S: EvidenceSource + ?Sized>(
+    source: &S,
     skipped: &mut Vec<String>,
-    deleted: &mut Vec<String>,
-    retired: &mut Vec<(String, Value)>,
-) -> Result<(), EvidenceError> {
-    skipped.extend(
-        sessions
-            .iter()
-            .filter(|session| session.error.is_some())
-            .map(|session| session.run.clone()),
-    );
-    let criteria: BTreeSet<_> = sessions
-        .iter()
-        .map(|session| session.criterion.as_deref())
-        .collect();
-    let standings: Vec<_> = sessions
-        .iter()
-        .map(|session| session.standing(false))
-        .collect();
-    // Without the last session about one of them, that criterion would lose the
-    // suite and what keeps it from being healthy.
-    if criteria.len() > 1 {
-        return Ok(());
+) -> Result<Option<References>, EvidenceError> {
+    let skipped_before = skipped.len();
+    let mut named = BTreeSet::new();
+    let mut directories = vec![String::new()];
+    let mut files = vec![inspections_path()];
+    while let Some(directory) = directories.pop() {
+        let inside = |name: String| match directory.as_str() {
+            "" => name,
+            directory => format!("{directory}/{name}"),
+        };
+        files.extend(source.list_files(&directory)?.into_iter().map(inside));
+        let below = source.list_directories(&directory)?.into_iter().map(inside);
+        directories.extend(below.filter(|path| {
+            ![RUNS_DIR, SCANS_DIR, ANALYSIS_REPORTS_DIR, RETIRED_DIR].contains(&path.as_str())
+        }));
     }
-    let collectable = collectable(&standings);
-    if collectable.is_empty() {
-        return Ok(());
+    for path in files {
+        let text = match source.read(&path) {
+            Ok(Some(text)) => text,
+            Ok(None) => continue,
+            Err(EvidenceError::StoreRead { .. }) => {
+                skipped.push(path);
+                continue;
+            }
+            Err(other) => return Err(other),
+        };
+        if path == inspections_path() {
+            named.extend(record_paths(&text));
+        } else if let Ok(value) = serde_json::from_str::<Value>(&text) {
+            // Written again, so that an escaped slash is a slash.
+            named.extend(record_paths(&value.to_string()));
+        } else {
+            skipped.push(path);
+        }
     }
-    let attested = match attested_files(source) {
-        Ok(attested) => attested,
-        Err(EvidenceError::MonitoringSession { at, .. }) => {
-            skipped.push(at);
-            return Ok(());
+    if skipped.len() > skipped_before {
+        return Ok(None);
+    }
+    let bindings = match read_bindings(source) {
+        Ok(graph) => graph.bindings,
+        Err(EvidenceError::StoreRead { .. }) => {
+            skipped.push(bindings_path());
+            return Ok(None);
         }
         Err(other) => return Err(other),
     };
-    for (index, session) in sessions.iter().enumerate() {
-        let (true, Some(result), Some(criterion)) = (
-            collectable.contains(&index),
-            &session.result,
-            &session.criterion,
-        ) else {
-            continue;
-        };
-        if session.files().any(|file| attested.contains(file)) {
-            continue;
+    named.extend(damaged_analyses(source, skipped)?);
+    Ok(Some(References { named, bindings }))
+}
+
+/// The runs with a companion document that cannot be read or does not match its
+/// run. `quoin matrix` reports each of them, and `gc` does not delete what it
+/// cannot characterise.
+#[implements("FR-030-AC-56")]
+fn damaged_analyses<S: EvidenceSource + ?Sized>(
+    source: &S,
+    skipped: &mut Vec<String>,
+) -> Result<BTreeSet<String>, EvidenceError> {
+    let mut damaged = BTreeSet::new();
+    for suite in source.list_directories(ANALYSIS_REPORTS_DIR)? {
+        for name in source.list_files(&format!("{ANALYSIS_REPORTS_DIR}/{suite}"))? {
+            let path = format!("{ANALYSIS_REPORTS_DIR}/{suite}/{name}");
+            let is_json = match source.read(&path) {
+                Ok(text) => text.is_none_or(|text| serde_json::from_str::<Value>(&text).is_ok()),
+                Err(EvidenceError::StoreRead { .. }) => false,
+                Err(other) => return Err(other),
+            };
+            if !is_json {
+                damaged.insert(path);
+            }
         }
-        let key = SessionKey {
-            suite: session.suite.clone(),
-            timestamp: session.timestamp.clone(),
-            criterion: criterion.clone(),
-        };
-        let run = session_run(&key, result, "");
-        retired.push((session.run.clone(), facts_of(&run, &session.run)));
-        deleted.extend(session.files().map(str::to_owned));
     }
-    Ok(())
+    for analysis in read_policy_analyses(source)? {
+        let run = record_path(RUNS_DIR, &analysis.suite, &analysis.timestamp);
+        let companion = record_path(ANALYSIS_REPORTS_DIR, &analysis.suite, &analysis.timestamp);
+        if analysis.record.is_err() && !damaged.contains(&companion) {
+            damaged.insert(run);
+        }
+    }
+    skipped.extend(damaged.iter().cloned());
+    Ok(damaged)
+}
+
+/// The file of every `<family>/<suite>/<timestamp>` in a text, with or without
+/// `.json` after it and whatever stands before it: a path from the root of the
+/// store or of the repository, or `evidence://runs/SUITE-1/<timestamp>`.
+fn record_paths(text: &str) -> Vec<String> {
+    let mut paths = Vec::new();
+    for family in [RUNS_DIR, SCANS_DIR, ANALYSIS_REPORTS_DIR] {
+        for (at, _) in text.match_indices(&format!("{family}/")) {
+            let mut parts = text.get(at..).unwrap_or_default().splitn(3, '/').skip(1);
+            let (Some(suite), Some(file)) = (parts.next(), parts.next()) else {
+                continue;
+            };
+            // The characters that a file name is written in (`record_stem`).
+            let of_a_name = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '~';
+            let stem = file.split(|c| !of_a_name(c)).next().unwrap_or_default();
+            // A suite id is in one JSON string and on one line.
+            if !suite.contains(['"', '\n']) {
+                paths.push(format!("{family}/{suite}/{stem}.json"));
+            }
+        }
+    }
+    paths
 }
 
 /// The facts of a record with its path, suite and timestamp.
@@ -249,6 +560,7 @@ fn publish_retirement_log<S: EvidenceSource + ?Sized>(
 fn collect<S, T>(
     source: &S,
     suite: &crate::ids::SuiteId,
+    references: &References,
     skipped: &mut Vec<String>,
     deleted: &mut Vec<String>,
     retired: &mut Vec<(String, Value)>,
@@ -262,7 +574,7 @@ where
     // by its name, so a file under any older naming scheme is still weighed.
     let directory = suite_dir(T::FAMILY, suite);
     let skipped_before = skipped.len();
-    let mut readable: Vec<(String, crate::timestamp::TimestampKey, T)> = Vec::new();
+    let mut readable: Vec<Readable<T>> = Vec::new();
     for name in &names {
         let path = format!("{directory}/{name}");
         let text = match source.read(&path) {
@@ -280,8 +592,9 @@ where
                     && crate::paths::record_path(T::FAMILY, record.suite(), record.timestamp())
                         == path =>
             {
-                if let Some(timestamp) = parse_timestamp(record.timestamp()) {
-                    readable.push((name.clone(), timestamp, record));
+                if let Some(at) = parse_timestamp(record.timestamp()) {
+                    let name = name.clone();
+                    readable.push(Readable { name, at, record });
                 } else {
                     skipped.push(path);
                 }
@@ -293,16 +606,25 @@ where
     if skipped.len() > skipped_before {
         return Ok(());
     }
-    let keep = readable
-        .iter()
-        .max_by(|(left_name, left_stamp, _), (right_name, right_stamp, _)| {
-            left_stamp
-                .cmp(right_stamp)
-                .then_with(|| left_name.cmp(right_name))
-        })
-        .map(|(name, _, _)| name.as_str());
-    for (name, _, record) in &readable {
-        if keep == Some(name.as_str()) {
+    readable.sort_by(|left, right| (left.at, &left.name).cmp(&(right.at, &right.name)));
+    let companions = suite_dir(ANALYSIS_REPORTS_DIR, suite);
+    let is_named = |name: &String| {
+        [&directory, &companions]
+            .iter()
+            .any(|at| references.named.contains(&format!("{at}/{name}")))
+    };
+    let newest = readable.len().checked_sub(1);
+    let mut kept: BTreeSet<usize> = newest.into_iter().collect();
+    kept.extend((0..readable.len()).filter(|index| {
+        readable
+            .get(*index)
+            .is_some_and(|record| is_named(&record.name))
+    }));
+    let bindings = references.bindings.iter();
+    let bindings: Vec<_> = bindings.filter(|binding| binding.suite == *suite).collect();
+    T::keep_needed(&readable, &bindings, &mut kept);
+    for (index, Readable { name, record, .. }) in readable.iter().enumerate() {
+        if kept.contains(&index) {
             continue;
         }
         let path = format!("{directory}/{name}");

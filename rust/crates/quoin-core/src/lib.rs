@@ -16,6 +16,7 @@
 //! The library is unit-testable without spawning a process; `quoin-cli` owns
 //! the user-facing grammar, I/O, and executable delivery.
 
+pub mod access_comparison;
 pub mod capabilities;
 pub mod dispatch;
 pub mod effective_access;
@@ -26,5 +27,7 @@ pub mod ops;
 pub mod policy_access;
 pub mod policy_questions;
 pub mod protocol;
+/// Old against new: data, behaviour and traces (FR-301 to FR-303).
+pub mod reconcile;
 /// Production capability construction for the native CLI.
 pub mod runtime;

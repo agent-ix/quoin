@@ -51,6 +51,7 @@ struct FakeEngine {
     obligations: Vec<quoin_quire::model::Obligation>,
     diagnostics: Vec<quoin_quire::model::CoverageDiagnostic>,
     matrix: Vec<quoin_quire::model::CoverageMatrixRequirement>,
+    implements: Vec<quoin_quire::model::ImplementsRecord>,
     carried_vocabulary: BTreeMap<String, Vec<String>>,
     documents: Vec<Document>,
     unresolved: Vec<Unresolved>,
@@ -123,6 +124,7 @@ impl QuireHost for FakeEngine {
             source_symbols: Vec::new(),
             test_claims: Vec::new(),
             unread: Vec::new(),
+            recognition: quoin_quire_types::Recognition::default(),
             documents: Vec::new(),
         })
     }
@@ -147,6 +149,7 @@ impl QuireHost for FakeEngine {
                 source_symbols: Vec::new(),
                 test_claims: Vec::new(),
                 unread: Vec::new(),
+                recognition: quoin_quire_types::Recognition::default(),
                 documents: self.snapshot.clone(),
             },
             properties: quoin_quire::properties::Outcome {
@@ -170,6 +173,9 @@ impl QuireHost for FakeEngine {
             relations: vec![],
             errors: vec![],
             flow: None,
+            repeated_keys: vec![],
+            unread_documents: vec![],
+            unread_sources: vec![],
         })
     }
 
@@ -190,6 +196,7 @@ impl QuireHost for FakeEngine {
         let mut report = quire_report();
         report.obligations.clone_from(&self.obligations);
         report.diagnostics.clone_from(&self.diagnostics);
+        report.implements.clone_from(&self.implements);
         report.coverage_matrix.clone_from(&self.matrix);
         report
             .carried_vocabulary
@@ -200,12 +207,15 @@ impl QuireHost for FakeEngine {
                 quoin_quire::design_matrix::DesignMatrix {
                     entries: vec![],
                     errors: vec![],
+                    unread_documents: vec![],
+                    unread_sources: vec![],
                 }
             }),
             notices: Vec::new(),
             source_symbols: Vec::new(),
             test_claims: Vec::new(),
             unread: Vec::new(),
+            recognition: quoin_quire_types::Recognition::default(),
         })
     }
 
@@ -345,6 +355,8 @@ fn design_matrix_preserves_errors_alongside_valid_sibling_entries() {
         design_result: Some(quoin_quire::design_matrix::DesignMatrix {
             entries: vec![entry.clone()],
             errors: vec![error.clone()],
+            unread_documents: vec![],
+            unread_sources: vec![],
         }),
         ..FakeEngine::default()
     };
@@ -356,6 +368,32 @@ fn design_matrix_preserves_errors_alongside_valid_sibling_entries() {
 
     assert_eq!(response.payload["coverage_matrix"], json!([entry]));
     assert_eq!(response.payload["design_matrix_errors"], json!([error]));
+}
+
+/// The marks on production code cross in the engine's own spelling, and no mark
+/// leaves no member.
+#[trace("FR-115-AC-36")]
+#[test]
+fn design_matrix_carries_the_marks_on_production_code() {
+    let marks = vec![quoin_quire::model::ImplementsRecord {
+        path: "src/lamp.c".to_owned(),
+        symbol: "lamp_start".to_owned(),
+        trace_id: "FR-001-AC-1".to_owned(),
+        form: "c-implements-comment".to_owned(),
+    }];
+    let payload_of = |implements| {
+        let engine = FakeEngine {
+            implements,
+            ..FakeEngine::default()
+        };
+        let request = json!({ "scope": "/repo" });
+        design_matrix(&request, &Capabilities::with_quire(&engine))
+            .unwrap()
+            .payload
+    };
+    let expected = serde_json::to_value(&marks).unwrap();
+    assert_eq!(payload_of(marks)["implements"], expected);
+    assert!(payload_of(Vec::new()).get("implements").is_none());
 }
 
 #[trace("FR-205-AC-8")]

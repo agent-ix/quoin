@@ -17,12 +17,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ix_trace_rs::implements;
+use quoin_evidence::monitoring::RuleVersion;
 use quoin_evidence::parse_timestamp;
 use quoin_evidence::qualify::RetainedRun;
-use quoin_evidence::types::{Binding, BindingsFile, Outcome};
+use quoin_evidence::types::{Binding, BindingsFile, ImageDigest, Outcome};
 pub use quoin_finding_types::StaleCause;
 use quoin_finding_types::{AuditReport, Finding, FindingKind};
-use quoin_quire_types::{CoverageMatrixBinder, CoverageMatrixUnbackedClaim, TargetLocus};
+use quoin_quire_types::{
+    CoverageMatrixBinder, CoverageMatrixUnbackedClaim, ImplementsRecord, TargetLocus,
+};
 use serde::{Deserialize, Serialize};
 
 mod render;
@@ -43,6 +46,9 @@ pub struct MatrixInput {
     /// obligation-only design coverage entries.
     #[serde(default)]
     pub parented_target_groups: Vec<serde_json::Value>,
+    /// The marks on production code, in any order.
+    #[serde(default)]
+    pub implements: Vec<ImplementsRecord>,
     /// The evidence store's binding graph, exactly as persisted.
     pub bindings: BindingsFile,
     /// The auditor's report over the same bindings and obligations.
@@ -54,6 +60,58 @@ pub struct MatrixInput {
     /// reduces the store's. Absent when the host supplies none.
     #[serde(default)]
     pub runs: Vec<MatrixRun>,
+    /// The image results of each criterion (FR-300), as [`image_results`] reads
+    /// them from the store.
+    #[serde(default)]
+    pub images: BTreeMap<String, BTreeSet<ImageResult>>,
+}
+
+/// One result of a built image that states a criterion, in the newest run of
+/// its suite (FR-300).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ImageResult {
+    /// The image the result is of.
+    pub image: ImageDigest,
+    /// The suite of the run.
+    pub suite: String,
+    /// The run's recorded timestamp.
+    pub timestamp: String,
+    /// What the producer said.
+    pub outcome: Outcome,
+}
+
+/// The image results of each criterion that the newest run of each suite states,
+/// passing or not. Unlike [`bounded_runs`] it needs no binding: an image that
+/// never passed has none.
+#[implements("FR-300-AC-4")]
+#[must_use]
+pub fn image_results(retained: &[RetainedRun]) -> BTreeMap<String, BTreeSet<ImageResult>> {
+    let mut newest: BTreeMap<&str, &RetainedRun> = BTreeMap::new();
+    let order = |run: &RetainedRun| (parse_timestamp(&run.record.timestamp), run.file.clone());
+    for run in retained {
+        let held = newest.entry(run.record.suite.as_str()).or_insert(run);
+        if order(run) > order(held) {
+            *held = run;
+        }
+    }
+    let mut results: BTreeMap<String, BTreeSet<ImageResult>> = BTreeMap::new();
+    for (suite, run) in newest {
+        for entry in &run.record.entries {
+            let Some(image) = entry.image() else {
+                continue;
+            };
+            for id in entry.trace_ids.iter().flatten() {
+                results.entry(id.clone()).or_default().insert(ImageResult {
+                    image: image.clone(),
+                    suite: suite.to_owned(),
+                    timestamp: run.record.timestamp.clone(),
+                    outcome: entry.outcome,
+                });
+            }
+        }
+    }
+    results
 }
 
 /// One retained run record, as `matrix.build` reads it (FR-196, "Run-identity
@@ -86,6 +144,12 @@ pub struct MatrixRunEntry {
     pub symbol: String,
     /// What the producer said.
     pub outcome: Outcome,
+    /// The file that the producer named, when it named one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// The ids that the producer stated, when it stated any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trace_ids: Option<Vec<String>>,
 }
 
 impl From<&RetainedRun> for MatrixRun {
@@ -103,6 +167,8 @@ impl From<&RetainedRun> for MatrixRun {
                 .map(|entry| MatrixRunEntry {
                     symbol: entry.symbol.as_str().to_owned(),
                     outcome: entry.outcome,
+                    path: entry.path.clone(),
+                    trace_ids: entry.trace_ids.clone(),
                 })
                 .collect(),
         }
@@ -114,8 +180,9 @@ impl From<&RetainedRun> for MatrixRun {
 /// The store is append-only, so sending every run with every entry would grow
 /// without bound against the 16 MiB request ceiling. FR-196 reads, per binding,
 /// the newest run holding a bound entry and the bound entries of that run, so
-/// this keeps exactly those runs, and in each only the entries whose symbol a
-/// binding of its suite names.
+/// this keeps exactly those runs, and in each only the results that belong to a
+/// binding of its suite (FR-030-AC-57).
+#[implements("FR-115-AC-33")]
 #[must_use]
 pub fn bounded_runs(bindings: &[Binding], retained: &[RetainedRun]) -> Vec<MatrixRun> {
     let runs: Vec<MatrixRun> = retained.iter().map(MatrixRun::from).collect();
@@ -123,23 +190,17 @@ pub fn bounded_runs(bindings: &[Binding], retained: &[RetainedRun]) -> Vec<Matri
         .iter()
         .filter_map(|binding| newest_bound_run(binding, &runs))
         .collect();
-    let mut named: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
-    for binding in bindings {
-        named
-            .entry(binding.suite.as_str())
-            .or_default()
-            .extend(binding.symbols.iter().map(quoin_evidence::SymbolId::as_str));
-    }
     runs.iter()
         .enumerate()
         .filter(|(index, _)| selected.contains(index))
         .map(|(_, run)| {
-            let symbols = named.get(run.suite.as_str());
+            let of_suite = bindings.iter().filter(|it| it.suite.as_str() == run.suite);
+            let of_suite: Vec<&Binding> = of_suite.collect();
             MatrixRun {
                 entries: run
                     .entries
                     .iter()
-                    .filter(|entry| symbols.is_some_and(|set| set.contains(entry.symbol.as_str())))
+                    .filter(|entry| of_suite.iter().any(|binding| is_bound(binding, entry)))
                     .cloned()
                     .collect(),
                 ..run.clone()
@@ -228,11 +289,44 @@ pub struct MatrixOutput {
     /// its findings name no recorded failure (FR-032-AC-31); absent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recorded_failures_omitted: Option<String>,
+    /// What the monitoring sessions of a criterion lost, also when a later session
+    /// brought the suite into a good state. Omitted when nothing was lost.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub monitoring_lost: Vec<MonitoringLost>,
+    /// The rules that judged the monitoring sessions of a criterion, by suite. Omitted
+    /// without a session.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub monitoring_rules: Vec<MonitoringRules>,
     /// How many criteria state no software safety class (FR-160). Present
     /// exactly when the audit ran under a class policy, which is also when each
     /// criterion carries its class column; absent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unclassified: Option<usize>,
+}
+
+/// What the monitoring sessions of one criterion lost in one suite (FR-280).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MonitoringLost {
+    /// The criterion.
+    pub obligation: String,
+    /// The suite.
+    pub suite: String,
+    /// What was lost, in the words of the audit.
+    pub lost: Vec<String>,
+}
+
+/// The rules of the monitoring sessions of one criterion in one suite (FR-280). Two
+/// suites can have two rules, and only a person can compare them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MonitoringRules {
+    /// The criterion.
+    pub obligation: String,
+    /// The suite.
+    pub suite: String,
+    /// Each version of its rule once, by its first session.
+    pub rules: Vec<RuleVersion>,
 }
 
 /// One requirement's criteria.
@@ -244,6 +338,11 @@ pub struct MatrixRequirement {
     /// The source documents' design blocks, in repository and document order.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub design: Option<Vec<serde_json::Value>>,
+    /// The marks on production code that name the requirement or one of its
+    /// criteria: those of the requirement first, then those of each criterion, by
+    /// path and symbol. Omitted when there is none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub implements: Vec<ImplementsRecord>,
     /// The requirement's criteria, in `coverage_matrix`'s own relative order.
     pub criteria: Vec<MatrixCriterion>,
 }
@@ -283,6 +382,10 @@ pub struct MatrixCriterion {
     /// Everything the evidence status was read from. Total: present on every
     /// criterion, each list empty rather than absent when nothing applies.
     pub evidence_detail: EvidenceDetail,
+    /// The image results that state the criterion (FR-300). Omitted when there
+    /// is none, and no part of [`MatrixCriterion::evidence_status`].
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub images: BTreeSet<ImageResult>,
     /// FR-078 analysis items matching this criterion's exact native identity.
     /// Present on every criterion when the analysis bridge input is supplied.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -561,7 +664,7 @@ pub fn bucket(kind: &str) -> u8 {
     clippy::too_many_lines,
     reason = "one pure projection joins the audit and evidence fields with the optional design axis"
 )]
-#[implements("FR-165-AC-22")]
+#[implements("FR-165-AC-22", "FR-115-AC-34")]
 pub fn build(input: &MatrixInput) -> Result<MatrixOutput, MatrixRefusal> {
     let healthy: BTreeSet<&str> = input.audit.healthy.iter().map(String::as_str).collect();
     if let Some(obligation) = input
@@ -653,6 +756,7 @@ pub fn build(input: &MatrixInput) -> Result<MatrixOutput, MatrixRefusal> {
                 &bindings,
                 &unevaluated,
                 classes,
+                &input.images,
                 input.analysis_evidence.as_ref(),
                 input.coverage.as_deref().unwrap_or_default(),
             );
@@ -700,6 +804,7 @@ pub fn build(input: &MatrixInput) -> Result<MatrixOutput, MatrixRefusal> {
                     &bindings,
                     &unevaluated,
                     classes,
+                    &input.images,
                     input.analysis_evidence.as_ref(),
                     input.coverage.as_deref().unwrap_or_default(),
                 );
@@ -716,6 +821,10 @@ pub fn build(input: &MatrixInput) -> Result<MatrixOutput, MatrixRefusal> {
             .filter(|criterion| criterion.class.is_none())
             .count()
     });
+    let mut marks: BTreeMap<&str, BTreeSet<&ImplementsRecord>> = BTreeMap::new();
+    for mark in &input.implements {
+        marks.entry(&mark.trace_id).or_default().insert(mark);
+    }
     let requirements = grouped
         .into_iter()
         .map(|(id, criteria)| {
@@ -728,6 +837,7 @@ pub fn build(input: &MatrixInput) -> Result<MatrixOutput, MatrixRefusal> {
                 (!documents.is_empty()).then_some(blocks)
             });
             MatrixRequirement {
+                implements: code_of(&id, &criteria, &mut marks),
                 id,
                 design,
                 criteria,
@@ -736,13 +846,35 @@ pub fn build(input: &MatrixInput) -> Result<MatrixOutput, MatrixRefusal> {
         .collect();
     let omitted = input.audit.other.get("recordedFailuresOmitted");
     let omitted = omitted.and_then(serde_json::Value::as_str);
+    let lost = input.audit.other.get("monitoringLost");
+    let lost = lost.and_then(|lost| serde_json::from_value(lost.clone()).ok());
+    let rules = input.audit.other.get("monitoringRules");
+    let rules = rules.and_then(|rules| serde_json::from_value(rules.clone()).ok());
     Ok(MatrixOutput {
         requirements,
         parented_target_groups: input.parented_target_groups.clone(),
         reason,
         recorded_failures_omitted: omitted.map(str::to_owned),
+        monitoring_lost: lost.unwrap_or_default(),
+        monitoring_rules: rules.unwrap_or_default(),
         unclassified,
     })
+}
+
+/// The marks that name the requirement `id`, then those that name each of its
+/// criteria, taken out of `marks` so that a repeated criterion id lists them once.
+#[implements("FR-115-AC-36")]
+fn code_of(
+    id: &str,
+    criteria: &[MatrixCriterion],
+    marks: &mut BTreeMap<&str, BTreeSet<&ImplementsRecord>>,
+) -> Vec<ImplementsRecord> {
+    std::iter::once(id)
+        .chain(criteria.iter().map(|criterion| criterion.id.as_str()))
+        .filter_map(|named| marks.remove(named))
+        .flatten()
+        .cloned()
+        .collect()
 }
 
 fn analysis_evidence_for(
@@ -879,6 +1011,7 @@ fn add_criterion(
     bindings: &BTreeMap<&str, Vec<BindingDetail>>,
     unevaluated: &BTreeMap<&str, Vec<String>>,
     classes: Option<&serde_json::Value>,
+    images: &BTreeMap<String, BTreeSet<ImageResult>>,
     analysis_evidence: Option<&AnalysisEvidenceInput>,
     coverage: &[MatrixCoverageRequirement],
 ) {
@@ -910,6 +1043,7 @@ fn add_criterion(
                 .map(ToOwned::to_owned),
             evidence_status,
             evidence_detail: detail,
+            images: images.get(id).cloned().unwrap_or_default(),
             analysis_evidence: analysis_evidence_for(
                 criterion.identity.as_ref(),
                 analysis_evidence,
@@ -945,10 +1079,8 @@ fn selected_run(binding: &Binding, runs: &[MatrixRun]) -> Option<RunIdentity> {
 }
 
 fn is_bound(binding: &Binding, entry: &MatrixRunEntry) -> bool {
-    binding
-        .symbols
-        .iter()
-        .any(|symbol| symbol.as_str() == entry.symbol)
+    let ids = entry.trace_ids.as_deref();
+    binding.holds(&entry.symbol, entry.path.as_deref(), entry.outcome, ids)
 }
 
 /// The index of the newest run of the binding's suite that holds an entry the

@@ -20,6 +20,7 @@ mod independence;
 mod mock;
 mod run;
 mod scan;
+mod source;
 mod trust;
 
 pub use assurance::{
@@ -39,13 +40,16 @@ pub use mock::{
     UninspectedTest,
 };
 pub use run::{
-    MAX_SURVIVOR_CHARS, MAX_SURVIVORS_PER_ENTRY, MUTATION_SCORE_METRIC, Outcome, RunEntry,
-    RunRecord, Survivor,
+    GoneTest, IMAGE_CONFIG_KEY, ImageDigest, MAX_SURVIVOR_CHARS, MAX_SURVIVORS_PER_ENTRY,
+    MUTATION_SCORE_METRIC, Outcome, RunEntry, RunRecord, Survivor,
 };
 pub(crate) use scan::qualified_spec_reference;
 pub use scan::{
     Finding, FindingRecord, FuzzCrashEvidence, FuzzMetric, PenTestFindingEvidence, RetestState,
     SecurityTestEvidence,
+};
+pub use source::{
+    NotKnownReason, RunSource, SourceMode, SourceObject, UnstatedReason, is_source_path,
 };
 pub use trust::{
     ProducerContext, TrustAdapter, TrustAssessment, TrustDecision, TrustDecisionKind,
@@ -64,3 +68,8 @@ pub const STORE_SCHEMA_VERSION: u32 = 1;
 /// The `schemaVersion` of the run of a monitoring session. A Quoin that knows
 /// no sessions refuses the record instead of misreading it (FR-280-AC-28).
 pub const SESSION_RUN_VERSION: u32 = 2;
+
+/// The `schemaVersion` of a run that says which source it covered. A Quoin that
+/// does not know the member refuses the record instead of dropping it
+/// (FR-296-AC-11).
+pub const SOURCE_RUN_VERSION: u32 = 3;

@@ -613,6 +613,12 @@ const KNOWN_ARGUMENTS: &[(&str, &str, &str)] = &[
     ("quoin-cli/src/flow.rs", "resolved", "ix-flow"),
     ("quoin-cli/src/flow.rs", "node_program()", "node"),
     ("quoin-cli/src/config.rs", "&editor", "$EDITOR"),
+    // A replay runs the old and new programs that its request names (FR-302).
+    (
+        "quoin-cli/src/reconcile/run.rs",
+        "program_path(directory, &program.program)",
+        "$OPERATOR_COMMAND",
+    ),
     ("quoin-cli/src/selftest.rs", "binary", "quoin"),
     // `evidence suite-context` observes the version of the running quoin.
     ("quoin-cli/src/evidence/normal_suite.rs", "&quoin", "quoin"),

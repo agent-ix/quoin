@@ -44,7 +44,8 @@ quoin evidence monitor-rule --flow-report flow.json \
   --out monitors/health-in-llm-prompt-or-tool-call
 ```
 
-This writes `rule.fsl` and `request.json`. They hold the sinks, processors and
+This writes `rule.fsl` and `request.json`. A rule that an older version wrote has no
+line `// watches …`, and a session refuses it: write it again. The files hold the sinks, processors and
 controls of your model, so commit them and do not edit them.
 
 A rule that cannot be checked on writes is refused with the cause. An example is a
@@ -117,7 +118,9 @@ window is not judged. The output then names the kind:
 ```
 
 When there was no write of these kinds, the outcome is
-`nothing observed that the rule is about`. That does not support the criterion.
+`nothing observed that the rule is about`. When there were some, and none had a
+category that the rule is about, the rule had nothing to check. Neither supports the
+criterion.
 
 Without `--record sink-write`, every event is refused and the session is
 `incomplete`.
@@ -135,12 +138,11 @@ quoin evidence monitor-rule --check --flow-report flow.json \
 ```
 
 It writes nothing. Exit code 1 means that a file is missing or differs. Write the
-rule again, try it once, commit it, and take it to where the sessions run.
-
-When the kinds of sink that a rule is about change, the name of its clause changes
-too. The old suite then takes no more sessions: start a new suite, and take the
-old one out as
-[described for a source that was switched off](how-to-monitor-access-logging.md#take-a-source-out-that-was-switched-off).
+rule again, try it once, commit it, and take it to where the sessions run. Go on in
+the same suite, also when the kinds of sink changed and with them the name of the
+clause, and
+[state the change](how-to-monitor-access-logging.md#change-the-rule) with
+`--replaces-rule`.
 
 ## What a pass does not say
 

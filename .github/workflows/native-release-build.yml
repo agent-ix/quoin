@@ -417,6 +417,8 @@ jobs:
         with:
           repository: agent-ix/spec-objects-safety
           ref: main
+          # The tests read the module at its pin, which can be behind main.
+          fetch-depth: 0
           path: .ci-deps/spec-objects-safety
           persist-credentials: false
       - name: Check out artifact process fixtures used by Rust integration tests
@@ -432,6 +434,8 @@ jobs:
           repository: agent-ix/spec-objects-security
           ref: main
           path: .ci-deps/spec-objects-security
+          # The default manifest pins a commit of this repository, which a test reads.
+          fetch-depth: 0
           persist-credentials: false
       - name: Check out the pinned signature verifier used by FR-153-AC-16 tests
         uses: actions/checkout@v7
@@ -594,7 +598,7 @@ jobs:
             exit 1
           fi
           for record in "${records[@]}"; do
-            jq -e '.schemaVersion == 1 and .suite == "SUITE-001" and .evidenceKind == "Unit" and (.entries | type == "array" and length > 0)' "$record" >/dev/null || {
+            jq -e '(.schemaVersion == 1 or .schemaVersion == 3) and .suite == "SUITE-001" and .evidenceKind == "Unit" and (.entries | type == "array" and length > 0)' "$record" >/dev/null || {
               echo "::error::no_retained_evidence_store: a current-job SUITE-001 run record is invalid" >&2
               exit 1
             }

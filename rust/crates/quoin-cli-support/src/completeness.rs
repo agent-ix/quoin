@@ -9,9 +9,11 @@ use std::path::{Path, PathBuf};
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use ix_cli_kit::exit::Outcome;
 use ix_trace_rs::implements;
-use quoin_core::{ops::quire::DocumentSnapshotPayload, protocol::Response};
+use quoin_core::ops::quire::DocumentSnapshotPayload;
+use quoin_core::protocol::{Diagnostic, Response};
 
-use crate::core_runtime::invoke;
+use crate::core_runtime::{config_root, invoke};
+use crate::installed_modules::{InstalledModules, unchecked};
 
 /// Define the completeness command.
 #[must_use]
@@ -51,10 +53,17 @@ pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
     let roots = arguments
         .get_one::<String>("module")
         .map_or_else(default_roots, |root| vec![root.clone()]);
-    let modules = module_snapshot(&roots)?;
+    let (modules, unreadable_modules) = module_snapshot(&roots);
+    // Modules that the caller named do not come from the install.
+    let is_installed_set = arguments.get_one::<String>("module").is_none();
+    let (gone, not_checked) = if is_installed_set {
+        gone_modules(&modules)
+    } else {
+        (Vec::new(), None)
+    };
     let response = invoke(
         "completeness.assess_bundle",
-        &serde_json::json!({ "bundle_root": bundle, "strict": arguments.get_flag("strict"), "documents": documents, "unreadable": unreadable, "modules": modules }),
+        &serde_json::json!({ "bundle_root": bundle, "strict": arguments.get_flag("strict"), "documents": documents, "unreadable": unreadable, "modules": modules, "unreadable_modules": unreadable_modules }),
     )?;
     if !response.outcome.carries_payload() {
         return Ok(response);
@@ -73,21 +82,42 @@ pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
         .and_then(serde_json::Value::as_str)
         == Some("FAIL")
         || (arguments.get_flag("strict")
-            && response
-                .payload
-                .get("verdict")
-                .and_then(serde_json::Value::as_str)
-                == Some("UNCHECKED"))
+            && (!gone.is_empty()
+                || response
+                    .payload
+                    .get("verdict")
+                    .and_then(serde_json::Value::as_str)
+                    == Some("UNCHECKED")))
     {
         Outcome::Partial
     } else {
         response.outcome
     };
+    let mut diagnostics = response.diagnostics;
+    diagnostics.extend(gone);
+    diagnostics.extend(not_checked);
     Ok(Response {
         payload: serde_json::json!({ "rendered": rendered, "warning": warning }),
-        diagnostics: response.diagnostics,
+        diagnostics,
         outcome,
     })
+}
+
+/// The installed modules that are not there, and why they could not be checked if
+/// so. A vocabulary that such a module declares is missing from the assessment.
+#[implements("FR-283-AC-8", "FR-283-AC-14")]
+fn gone_modules(modules: &[serde_json::Value]) -> (Vec<Diagnostic>, Option<Diagnostic>) {
+    let loaded: Vec<String> = modules
+        .iter()
+        .filter_map(|module| {
+            let manifest = quoin_yaml::from_str(module.get("manifest")?.as_str()?).ok()?;
+            manifest.get("name")?.as_str().map(str::to_owned)
+        })
+        .collect();
+    match InstalledModules::read(invoke) {
+        Ok(installed) => (installed.not_there(&loaded), None),
+        Err(detail) => (Vec::new(), Some(unchecked(&detail))),
+    }
 }
 
 /// Read bundle frontmatter through the sole parser shared with assurance.
@@ -201,28 +231,73 @@ fn walk(path: &Path, files: &mut Vec<PathBuf>) {
     }
 }
 
-fn module_snapshot(roots: &[String]) -> Result<Vec<serde_json::Value>, String> {
+/// The reason for a module folder in which no manifest was found.
+const NO_MANIFEST: &str = "it has no manifest.yaml, and no folder directly in it has one";
+
+/// The reason for a further module beside the one that was read.
+const FURTHER_MODULE: &str = "the folder above it holds more than one module, and only the first by name is read; \
+     name this one on its own";
+
+fn unreadable_module(module: &str, reason: &str) -> serde_json::Value {
+    serde_json::json!({"module":module,"reason":reason})
+}
+
+/// The modules at `roots` as the assessment reads them, and the ones that could
+/// not be found or opened, each with its reason.
+#[implements("FR-037-AC-14")]
+fn module_snapshot(roots: &[String]) -> (Vec<serde_json::Value>, Vec<serde_json::Value>) {
     let mut modules = Vec::new();
+    let mut unreadable = Vec::new();
     let mut seen = BTreeSet::new();
-    for root in roots {
-        let root = locate(Path::new(root));
-        let Some(root) = root else { continue };
+    for given in roots {
+        let mut found = located(Path::new(given)).into_iter();
+        let Some(root) = found.next() else {
+            unreadable.push(unreadable_module(given, NO_MANIFEST));
+            continue;
+        };
         if !seen.insert(root.clone()) {
             continue;
         }
-        let Ok(manifest) = std::fs::read_to_string(root.join("manifest.yaml")) else {
-            continue;
+        unreadable.extend(
+            found.map(|further| unreadable_module(&further.display().to_string(), FURTHER_MODULE)),
+        );
+        let manifest = match std::fs::read_to_string(root.join("manifest.yaml")) {
+            Ok(manifest) => manifest,
+            Err(error) => {
+                unreadable.push(unreadable_module(
+                    &root.display().to_string(),
+                    &format!("manifest.yaml cannot be read: {error}"),
+                ));
+                continue;
+            }
         };
         let refs = invoke(
             "completeness.schema_refs",
             &serde_json::json!({"manifest":manifest}),
-        )?;
-        if !refs.outcome.carries_payload() {
-            continue;
-        }
+        )
+        .and_then(|response| {
+            if response.outcome.carries_payload() {
+                return Ok(response.payload);
+            }
+            let reasons: Vec<_> = response
+                .diagnostics
+                .iter()
+                .map(|diagnostic| diagnostic.message.as_str())
+                .collect();
+            Err(reasons.join("; "))
+        });
+        let refs = match refs {
+            Ok(refs) => refs,
+            Err(reason) => {
+                unreadable.push(unreadable_module(
+                    &root.display().to_string(),
+                    &format!("manifest.yaml is refused: {reason}"),
+                ));
+                continue;
+            }
+        };
         let mut schemas = BTreeMap::new();
         for reference in refs
-            .payload
             .get("refs")
             .and_then(serde_json::Value::as_array)
             .into_iter()
@@ -238,23 +313,26 @@ fn module_snapshot(roots: &[String]) -> Result<Vec<serde_json::Value>, String> {
         }
         modules.push(serde_json::json!({"label":root,"manifest":manifest,"schemas":schemas}));
     }
-    Ok(modules)
+    (modules, unreadable)
 }
 
-#[implements("FR-006-AC-5")]
-fn locate(candidate: &Path) -> Option<PathBuf> {
+/// The module at `candidate`: the folder itself, or the first folder in it with
+/// a manifest. Every further folder with one follows; it is not read.
+#[implements("FR-006-AC-5", "FR-037-AC-14")]
+fn located(candidate: &Path) -> Vec<PathBuf> {
     if candidate.join("manifest.yaml").is_file() {
-        return Some(candidate.to_path_buf());
+        return vec![candidate.to_path_buf()];
     }
-    let mut entries = std::fs::read_dir(candidate)
-        .ok()?
+    let Ok(entries) = std::fs::read_dir(candidate) else {
+        return Vec::new();
+    };
+    let mut modules = entries
         .flatten()
         .map(|entry| entry.path())
+        .filter(|path| path.join("manifest.yaml").is_file())
         .collect::<Vec<_>>();
-    entries.sort_unstable();
-    entries
-        .into_iter()
-        .find(|path| path.join("manifest.yaml").is_file())
+    modules.sort_unstable();
+    modules
 }
 fn default_roots() -> Vec<String> {
     let mut roots = std::env::var("QUOIN_MODULE_PATHS")
@@ -266,8 +344,7 @@ fn default_roots() -> Vec<String> {
                 .map(str::to_owned)
                 .collect()
         });
-    let home = std::env::var_os("IX_HOME")
-        .map(PathBuf::from)
+    let home = config_root()
         .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".ix")));
     if let Some(home) = home {
         roots.extend(installed_roots(&home));
@@ -275,8 +352,10 @@ fn default_roots() -> Vec<String> {
     roots
 }
 
-/// The module directories installed under `home`, in name order.
-#[implements("FR-007-AC-4")]
+/// The module directories installed under `home`, in name order. A file there
+/// is not a module, nor is a hidden folder without one, such as the state folder
+/// of an install; a link that leads nowhere is a module that is missing.
+#[implements("FR-007-AC-4", "FR-019-AC-8")]
 fn installed_roots(home: &Path) -> Vec<String> {
     let Ok(entries) = std::fs::read_dir(home.join("filament/modules")) else {
         return Vec::new();
@@ -284,6 +363,8 @@ fn installed_roots(home: &Path) -> Vec<String> {
     let mut paths = entries
         .flatten()
         .map(|entry| entry.path())
+        .filter(|path| !path.is_file() && !quoin_modules::is_install_leftover(path))
+        .filter(|path| !is_hidden(path) || !located(path).is_empty())
         .collect::<Vec<_>>();
     paths.sort_unstable();
     paths
@@ -291,6 +372,11 @@ fn installed_roots(home: &Path) -> Vec<String> {
         .map(|path| path.display().to_string())
         .collect()
 }
+fn is_hidden(path: &Path) -> bool {
+    path.file_name()
+        .is_some_and(|name| name.to_string_lossy().starts_with('.'))
+}
+
 fn required(arguments: &ArgMatches, name: &str) -> Result<String, String> {
     arguments
         .get_one::<String>(name)
@@ -320,6 +406,13 @@ fn render(payload: &serde_json::Value) -> (String, Option<String>) {
         let path = string(unreadable, "path");
         let reason = string(unreadable, "reason");
         warnings.push(format!("frontmatter unreadable in {path}: {reason}"));
+    }
+    for unreadable in array(payload, "unreadableModules") {
+        let module = string(unreadable, "module");
+        let reason = string(unreadable, "reason");
+        warnings.push(format!(
+            "module {module} not read, so its vocabularies were not checked: {reason}"
+        ));
     }
     for rollup in array(payload, "rollups") {
         lines.push(format!(
@@ -393,7 +486,9 @@ mod tests {
     use std::cell::RefCell;
     use std::path::PathBuf;
 
-    use super::{bundle_sources, command, index_snapshot, installed_roots, locate, render};
+    use super::{
+        bundle_sources, command, index_snapshot, installed_roots, located, module_snapshot, render,
+    };
     use ix_trace_rs::trace;
     use quoin_core::ops::quire::DocumentSnapshotEntry;
     use tempfile::tempdir;
@@ -419,18 +514,64 @@ mod tests {
             let candidate = scratch.path().join(format!("candidate-{candidate}"));
             let modules = modules_under(&candidate);
 
-            assert_eq!(locate(&candidate).as_ref(), modules.first());
+            assert_eq!(located(&candidate), modules);
         }
     }
 
-    #[trace("FR-007-AC-4")]
+    #[trace("FR-037-AC-14")]
+    #[test]
+    fn a_further_module_in_a_folder_is_named() {
+        let scratch = tempdir().expect("scratch directory");
+        let modules = modules_under(scratch.path());
+        let folder = scratch.path().display().to_string();
+
+        let (read, unreadable) = module_snapshot(&[folder.clone(), folder]);
+
+        assert_eq!(read.len(), 1);
+        assert_eq!(unreadable.len(), modules.len() - 1);
+        for (entry, module) in unreadable.iter().zip(modules.iter().skip(1)) {
+            assert_eq!(
+                entry.get("module").and_then(serde_json::Value::as_str),
+                module.to_str()
+            );
+            assert!(
+                entry.to_string().contains("more than one module"),
+                "{entry}"
+            );
+        }
+    }
+
+    /// A module that was installed as a link and then moved is missing, not
+    /// absent.
+    #[cfg(unix)]
+    #[trace("FR-037-AC-14")]
+    #[test]
+    fn an_installed_link_that_leads_nowhere_is_named() {
+        let home = tempdir().expect("scratch home");
+        let installed = home.path().join("filament/modules");
+        std::fs::create_dir_all(&installed).expect("modules folder");
+        let link = installed.join("moved");
+        std::os::unix::fs::symlink(home.path().join("gone"), &link).expect("a link");
+
+        let roots = installed_roots(home.path());
+
+        assert_eq!(roots, [link.display().to_string()]);
+        let (read, unreadable) = module_snapshot(&roots);
+        assert_eq!((read.len(), unreadable.len()), (0, 1));
+    }
+
+    #[trace("FR-007-AC-4", "FR-019-AC-8")]
     #[test]
     fn completeness_lists_installed_modules_in_name_order() {
         let home = tempdir().expect("scratch home");
-        let expected = modules_under(&home.path().join("filament/modules"))
+        let installed = home.path().join("filament/modules");
+        std::fs::create_dir_all(installed.join("module-install-AbC123/previous"))
+            .expect("folder of an install that did not end");
+        let expected = modules_under(&installed)
             .iter()
             .map(|module| module.display().to_string())
             .collect::<Vec<_>>();
+        std::fs::write(home.path().join("filament/modules/notes.txt"), "").expect("a file");
 
         assert_eq!(installed_roots(home.path()), expected);
     }
@@ -463,6 +604,42 @@ mod tests {
                 "no active module declares `traceability.vocabulary_coverage`, so nothing was checked. Install one (e.g. spec-artifacts-iso) or pass --module.\nvocabulary 'quality' not resolved: schema absent\nfrontmatter unreadable in FR-001.md: invalid frontmatter"
             )
         );
+    }
+
+    /// Provenance: PLAT-2808
+    #[trace("FR-037-AC-14")]
+    #[test]
+    fn a_module_that_cannot_be_found_opened_or_accepted_is_named() {
+        let scratch = tempdir().expect("scratch directory");
+        let absent = scratch.path().join("absent");
+        let binary = scratch.path().join("binary");
+        let large = scratch.path().join("large");
+        let good = scratch.path().join("good");
+        for module in [&binary, &large, &good] {
+            std::fs::create_dir(module).expect("module root");
+        }
+        std::fs::write(binary.join("manifest.yaml"), [0xff, 0xfe]).expect("manifest");
+        std::fs::write(large.join("manifest.yaml"), "#".repeat(1024 * 1024 + 1)).expect("manifest");
+        std::fs::write(good.join("manifest.yaml"), "name: good\n").expect("manifest");
+        let roots = [&absent, &binary, &large, &good].map(|root| root.display().to_string());
+
+        let (modules, unreadable) = module_snapshot(&roots);
+
+        assert_eq!(modules.len(), 1);
+        let [first, second, third] = unreadable.as_slice() else {
+            unreachable!("three modules are named: {unreadable:?}");
+        };
+        for (entry, root, reason) in [
+            (first, &absent, "no manifest.yaml"),
+            (second, &binary, "cannot be read"),
+            (third, &large, "exceeds the accepted size"),
+        ] {
+            assert_eq!(
+                entry.get("module").and_then(serde_json::Value::as_str),
+                root.to_str()
+            );
+            assert!(entry.to_string().contains(reason), "{entry}");
+        }
     }
 
     #[trace("FR-037", "FR-062")]

@@ -51,6 +51,8 @@ jobs:
         with:
           repository: agent-ix/spec-objects-safety
           ref: main
+          # The tests read the module at its pin, which can be behind main.
+          fetch-depth: 0
           path: .ci-deps/spec-objects-safety
           persist-credentials: false
       - name: Check out artifact process fixtures used by Rust integration tests
@@ -66,6 +68,8 @@ jobs:
           repository: agent-ix/spec-objects-security
           ref: main
           path: .ci-deps/spec-objects-security
+          # The default manifest pins a commit of this repository, which a test reads.
+          fetch-depth: 0
           persist-credentials: false
       - name: Check out the pinned signature verifier used by FR-153-AC-16 tests
         uses: actions/checkout@v7

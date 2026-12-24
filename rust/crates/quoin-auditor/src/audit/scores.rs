@@ -5,6 +5,8 @@
 
 use std::collections::BTreeSet;
 
+use ix_trace_rs::implements;
+
 use crate::jsvalue::number_text;
 use quoin_evidence::types::{Binding, Outcome, RunEntry, RunRecord};
 use quoin_finding_types::{Finding, FindingKind, Severity};
@@ -79,11 +81,13 @@ fn math_min(values: &[f64]) -> f64 {
 ///
 /// "Independent" means two different suites: two symbols in one suite share a
 /// harness, a fixture set and a failure mode, so counting them as two methods
-/// would let one broken assumption look like corroboration.
+/// would let one broken assumption look like corroboration. A suite in whose newest run
+/// no bound test passed says nothing, so it is no method, and neither is a scan.
+#[implements("FR-032-AC-8")]
 #[must_use]
 pub fn multiplicity_finding(
     obligation: &Obligation,
-    bindings: &[&Binding],
+    bindings: &[(&Binding, &RunRecord)],
     input: &AuditInput,
 ) -> Option<Finding> {
     let demanding = input.multiplicity_requires.as_deref().unwrap_or_default();
@@ -105,7 +109,7 @@ pub fn multiplicity_finding(
     // `new Set(...)` preserves insertion order, and the summary joins it: the
     // suites are listed in binding order, which the caller has already sorted.
     let mut suites: Vec<&str> = Vec::new();
-    for binding in bindings {
+    for (binding, _) in bindings.iter().filter(|(it, run)| it.has_passed(run)) {
         if !suites.contains(&binding.suite.as_str()) {
             suites.push(binding.suite.as_str());
         }

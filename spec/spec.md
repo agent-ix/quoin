@@ -202,6 +202,7 @@ index; the files are authoritative.
 - [FR-032](./functional/FR-032-evidence-auditor.md) — audit freshness, suspicion, and vacuous evidence.
 - [FR-033](./functional/FR-033-evidence-format-adapters.md) — transcribe supported evidence formats.
 - [FR-034](./functional/FR-034-finding-shaped-evidence.md) — retain finding-shaped evidence.
+- [FR-298](./functional/FR-298-mcdc-evidence.md) — retain MC/DC coverage read from llvm-cov and report it per decision.
 - [FR-035](./functional/FR-035-combinatorial-coverage.md) — compute declared combinatorial coverage.
 - [FR-036](./functional/FR-036-architecture-conformance.md) — verify architecture conformance.
 - [FR-037](./functional/FR-037-declared-vocabulary-completeness.md) — verify declared-vocabulary completeness.
@@ -213,7 +214,9 @@ index; the files are authoritative.
 - [FR-043](./functional/FR-043-quality-benchmark.md) — run the governed quality benchmark.
 - [FR-044](./functional/FR-044-plan-governed-measurements.md) — retain plan-governed measurements.
 - [FR-210](./functional/FR-210-retained-proof-integrity-statement.md) — retain signed proof integrity statements in independent storage.
-- [FR-212](./functional/FR-212-module-lag-warning.md) — warn when an installed default module is not at the CLI pin.
+- [FR-212](./functional/FR-212-module-lag-warning.md) — warn when an installed default module is not at the CLI pin, and fail when one is missing.
+- [FR-283](./functional/FR-283-refuse-a-strict-audit-that-cannot-see-the-requirements.md) — refuse a strict audit that cannot see the requirements.
+- [FR-299](./functional/FR-299-role-independence-report-command.md) — report the role independence of a release from a project's records.
 - [FR-221](./functional/FR-221-quoin-vulnerability-reporting-policy.md) — document the private vulnerability reporting route for quoin.
 
 **Authorization policy analysis**
@@ -221,6 +224,14 @@ index; the files are authoritative.
 - [FR-275](./functional/FR-275-generate-never-permits-questions-from-authored-policy-mappings.md) — generate stable never-permits questions from authored mappings.
 - [FR-276](./functional/FR-276-record-policy-analysis-results-as-evidence.md) — adapt analyzer question results into Quoin evidence.
 - [FR-279](./functional/FR-279-policy-questions-beside-configured-access.md) — report policy questions beside configured access.
+- [FR-300](./functional/FR-300-record-results-of-a-built-image.md) — record results of a built image and show the image in the matrix.
+- [FR-293](./functional/FR-293-compare-reported-actions-with-approved-access.md) — compare reported actions with approved access.
+
+**Migration reconciliation**
+
+- [FR-301](./functional/FR-301-reconcile-source-and-target-data.md) — reconcile source and target data of a stage; a difference without a recorded explanation fails it.
+- [FR-302](./functional/FR-302-replay-recorded-behaviour.md) — replay a behaviour corpus, or run old and new on the same inputs.
+- [FR-303](./functional/FR-303-report-lost-traces-between-matrices.md) — report code and test traces lost between two matrices.
 **Tool verification evidence**
 
 - [FR-235](./functional/FR-235-quoin-selftest.md) — run self-tests against the installed binary.
@@ -245,6 +256,7 @@ index; the files are authoritative.
 - [FR-124](./functional/FR-124-inspect-installed-semantic-modules.md) — `quoin module inspect` reports each installed module's semantic contract and import locks.
 - [FR-130](./functional/FR-130-protocol-scenario-evidence-intake.md) — `evidence.record_scenario` files a typed Quire Protocol scenario-evidence record or refuses it by kind.
 - [FR-137](./functional/FR-137-detect-and-place-licensed-packs.md) — a module with a restricted clause set is a pack, derived at install, refused from inside a git work tree, and marked in `module list`.
+- [FR-282](./functional/FR-282-refuse-a-clause-set-declared-twice-in-one-module.md) — a module that lists one clause-set key more than once is refused, naming the files.
 - [FR-138](./functional/FR-138-packs-never-come-from-hosted-sources.md) — a pack is never installed from a hosted source and never sits in the default module set.
 - [FR-139](./functional/FR-139-pack-writes-nothing-into-a-repository.md) — pack install, list, inspect and remove write only under `IX_HOME`.
 - [FR-149](./functional/FR-149-osv-scanner-advisory-report-adapter.md) — the OSV-Scanner JSON report is a finding-shaped adapter behind a replaceable boundary: packages with no vulnerabilities form a clean scan; a missing `results` or `packages` array or a vulnerability without an id is refused; the database is stated `not recorded` when the report exposes none.
@@ -279,7 +291,7 @@ index; the files are authoritative.
 - [FR-060](./functional/FR-060-operational-evidence-intake-report.md) — ingest operational evidence and evaluate clocked discharge.
 - [FR-061](./functional/FR-061-github-actions-release-operational-producer.md) — produce linked operational records from retained GitHub Actions release run exports.
 - [FR-266](./functional/FR-266-wind-reference-scenario.md) — identify the shared synthetic wind scenario and its authoritative sources.
-- [FR-267](./functional/FR-267-wind-reference-replay.md) — replay offline maintenance, rollout and advisory decisions with scoped evidence.
+- [FR-267](./functional/FR-267-wind-reference-replay.md) — publish the expected maintenance, rollout and advisory decisions of the wind scenario with scoped evidence.
 
 
 **Semantic module contract (issue #293)**

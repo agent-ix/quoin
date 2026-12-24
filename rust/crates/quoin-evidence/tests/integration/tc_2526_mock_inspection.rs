@@ -12,7 +12,7 @@
     reason = "in a test, a panic IS the failure report; the production lints stand"
 )]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ix_trace_rs::trace;
 use quoin_evidence::mock_inspection::{MockInspection, inspect_mocks, mock_inspection_input};
@@ -39,6 +39,7 @@ fn run(tool: &str, kind: Option<&str>, entries: Vec<RunEntry>) -> RunRecord {
         evidence_kind: kind.map(str::to_owned),
         timestamp: AT.to_owned(),
         entries,
+        source: None,
     }
 }
 
@@ -535,6 +536,7 @@ fn a_suite_is_served_as_inspected_only_when_its_bound_tests_were() {
         symbols: vec![SymbolId::new(symbol)],
         origins: BTreeMap::new(),
         files: BTreeMap::new(),
+        skip_marked: BTreeSet::new(),
         lineage: None,
     };
     let partial = InspectedTests {

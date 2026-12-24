@@ -14,7 +14,7 @@ use ix_trace_rs::implements;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::adapters::matches_declared_tool;
+use crate::adapters::{AFL_HANGS, matches_declared_tool};
 use crate::error::EvidenceError;
 use crate::ids::SuiteId;
 use crate::monitoring::is_session_run;
@@ -29,8 +29,8 @@ use crate::store::policy_analysis::{check_pair, is_policy_analysis};
 use crate::timestamp::{TimestampKey, parse_timestamp};
 use crate::types::{
     FindingRecord, FuzzCrashEvidence, FuzzMetric, InspectedTests, MockInspectionRecord, RunRecord,
-    SESSION_RUN_VERSION, STORE_SCHEMA_VERSION, SecurityTestEvidence, UninspectedReason,
-    qualified_spec_reference,
+    RunSource, SESSION_RUN_VERSION, SOURCE_RUN_VERSION, STORE_SCHEMA_VERSION, SecurityTestEvidence,
+    UninspectedReason, qualified_spec_reference,
 };
 
 /// What the store orders records by: the caller's timestamp, then the file name.
@@ -87,10 +87,18 @@ impl StoredRecord for RunRecord {
             self.schema_version,
             if is_session_run(self) {
                 SESSION_RUN_VERSION
+            } else if self.source.is_some() {
+                SOURCE_RUN_VERSION
             } else {
                 STORE_SCHEMA_VERSION
             },
         )?;
+        if let Some(problem) = self.source.as_ref().and_then(RunSource::problem) {
+            return Err(invalid(Self::LABEL, problem));
+        }
+        if is_session_run(self) && self.source.is_some() {
+            return Err(invalid(Self::LABEL, "source: a session has none"));
+        }
         validate_identity(Self::LABEL, &self.suite, &self.tool, &self.timestamp)?;
         optional_text(Self::LABEL, "evidenceKind", self.evidence_kind.as_deref())?;
         for (index, entry) in self.entries.iter().enumerate() {
@@ -215,6 +223,9 @@ impl StoredRecord for FindingRecord {
                 identity(Self::LABEL, &format!("evaluated[{index}]"), symbol)?;
             }
         }
+        for (index, note) in self.notes.iter().enumerate() {
+            optional_text(Self::LABEL, &format!("notes[{index}]"), Some(note))?;
+        }
         validate_security_test(self)?;
         Ok(())
     }
@@ -293,6 +304,7 @@ fn validate_security_test(record: &FindingRecord) -> Result<(), EvidenceError> {
             crashes,
         } => {
             let mut metric_names = std::collections::BTreeSet::new();
+            let crash_findings = crash_findings(record);
             if target.trim().is_empty()
                 || harness.trim().is_empty()
                 || *duration_seconds == 0
@@ -305,8 +317,8 @@ fn validate_security_test(record: &FindingRecord) -> Result<(), EvidenceError> {
                 || coverage.iter().any(|metric| {
                     metric.name.trim().is_empty() || !metric_names.insert(&metric.name)
                 })
-                || crashes.len() != record.findings.len()
-                || finding_paths.len() != record.findings.len()
+                || crashes.len() != crash_findings
+                || finding_paths.len() != crash_findings
             {
                 return Err(invalid(
                     "scan record",
@@ -318,6 +330,16 @@ fn validate_security_test(record: &FindingRecord) -> Result<(), EvidenceError> {
         }
     }
     Ok(())
+}
+
+/// The number of findings that need a crash link: all but the one for hangs.
+#[implements("FR-278-AC-10")]
+fn crash_findings(record: &FindingRecord) -> usize {
+    record
+        .findings
+        .iter()
+        .filter(|finding| finding.rule_id != AFL_HANGS)
+        .count()
 }
 
 /// The execution counters of a fuzzing record, and the native metrics an AFL++

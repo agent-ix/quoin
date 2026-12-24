@@ -67,7 +67,8 @@ pub enum ModulesErrorCode {
     PackInsideWorkTree,
     /// A pack arrived from a hosted source or in the default module set.
     PackSourceRefused,
-    /// The clause sets of a module being installed did not load.
+    /// The clause sets of a module being installed did not load, or it lacks a
+    /// file that its manifest names.
     PackLoadFailed,
     /// A public npm registry or tarball request exceeded its deadline.
     NpmTimeout,
@@ -82,6 +83,23 @@ pub enum ModulesErrorCode {
     /// An installed default module is older than the release the CLI pins.
     /// A warning, never a failure.
     ModuleLagsPin,
+    /// Another process kept the module store locked for longer than the limit.
+    StoreBusy,
+    /// An install that did not end left its staging folder. A warning, never a
+    /// failure.
+    InstallLeftover,
+    /// The file that guards the module store could not be opened or locked.
+    StoreLockUnavailable,
+    /// The files of an installed module are gone, or a default module is not
+    /// installed. Carried on a diagnostic, never raised.
+    ModuleMissing,
+    /// A removal or an update would take a referenced file away.
+    ModuleReferenced,
+    /// The file of a reference between installed modules is missing. Carried on
+    /// a diagnostic, never raised.
+    ModuleReferenceMissing,
+    /// One install names one module twice.
+    RepeatedModule,
 }
 
 impl ModulesErrorCode {
@@ -121,6 +139,13 @@ impl ModulesErrorCode {
             Self::NpmArchive => "QM030_NPM_ARCHIVE",
             Self::NpmRegistryUnsupported => "QM031_NPM_REGISTRY_UNSUPPORTED",
             Self::ModuleLagsPin => "QM032_MODULE_LAGS_PIN",
+            Self::StoreBusy => "QM033_MODULE_STORE_BUSY",
+            Self::InstallLeftover => "QM034_INSTALL_LEFTOVER",
+            Self::StoreLockUnavailable => "QM035_MODULE_STORE_LOCK_UNAVAILABLE",
+            Self::ModuleMissing => "QM036_MODULE_MISSING",
+            Self::ModuleReferenced => "QM037_MODULE_REFERENCED",
+            Self::ModuleReferenceMissing => "QM038_MODULE_REFERENCE_MISSING",
+            Self::RepeatedModule => "QM039_MODULE_REPEATED",
         }
     }
 
@@ -160,6 +185,13 @@ impl ModulesErrorCode {
             Self::NpmArchive,
             Self::NpmRegistryUnsupported,
             Self::ModuleLagsPin,
+            Self::StoreBusy,
+            Self::InstallLeftover,
+            Self::StoreLockUnavailable,
+            Self::ModuleMissing,
+            Self::ModuleReferenced,
+            Self::ModuleReferenceMissing,
+            Self::RepeatedModule,
         ]
     }
 
@@ -376,6 +408,24 @@ pub enum ModulesError {
         source: std::io::Error,
     },
 
+    /// Another process kept the module store locked for longer than the limit.
+    #[error("{code}: another process is changing the installed modules and did not finish within {seconds} seconds ({path} is locked); nothing was changed; run the command again when it ends", code = ModulesErrorCode::StoreBusy, seconds = waited.as_secs(), path = path.display())]
+    StoreBusy {
+        /// The locked file.
+        path: PathBuf,
+        /// How long this process waited.
+        waited: std::time::Duration,
+    },
+
+    /// The file that guards the module store could not be opened or locked.
+    #[error("{code}: cannot lock {path}, so nothing was changed: {source}", code = ModulesErrorCode::StoreLockUnavailable, path = path.display())]
+    StoreLockUnavailable {
+        /// The file to lock.
+        path: PathBuf,
+        /// The underlying I/O failure.
+        source: std::io::Error,
+    },
+
     /// A named module is not installed.
     #[error("{code}: module {name} is not installed", code = ModulesErrorCode::ModuleNotInstalled)]
     ModuleNotInstalled {
@@ -396,13 +446,13 @@ pub enum ModulesError {
     },
 
     /// An installed module violated the semantic contract.
-    #[error("{code}: module {name} rejected: semantic contract violations\n{report}", code = ModulesErrorCode::SemanticContractViolation)]
+    #[error("{code}: module {name} rejected: semantic contract violations ({rollback})\n{report}", code = ModulesErrorCode::SemanticContractViolation)]
     SemanticContractViolation {
         /// The offending module.
         name: ModuleName,
         /// The gate's rendered diagnostics.
         report: String,
-        /// Whether the previous version was restored, and any failure doing so.
+        /// Whether a version of the module is still installed.
         rollback: RollbackOutcome,
     },
 
@@ -441,15 +491,34 @@ pub enum ModulesError {
         sets: String,
     },
 
-    /// The clause sets of a module being installed did not load.
+    /// The clause sets of a module being installed did not load, or it lacks a
+    /// file that its manifest names.
     #[error("{code}: cannot install {path}: the module did not load: {detail} ({rollback})", code = ModulesErrorCode::PackLoadFailed, path = path.display())]
     PackLoadFailed {
         /// The module directory.
         path: PathBuf,
         /// The load error.
         detail: String,
-        /// Whether the previous version was restored, and any failure doing so.
+        /// Whether a version of the module is still installed.
         rollback: RollbackOutcome,
+    },
+
+    /// A removal or an update would take a file away that an installed module
+    /// refers to.
+    #[error("{code}: {detail}", code = ModulesErrorCode::ModuleReferenced)]
+    ModuleReferenced {
+        /// The referring modules, their references, and what stays as it was.
+        detail: String,
+    },
+
+    /// Two sources of one install hold a module of the same name.
+    #[error(
+        "{code}: the command names the module `{name}` twice; give one source for each module",
+        code = ModulesErrorCode::RepeatedModule
+    )]
+    RepeatedModule {
+        /// The module.
+        name: ModuleName,
     },
 
     /// An npm registry or tarball request exceeded its fixed deadline.
@@ -482,41 +551,28 @@ pub enum ModulesError {
     NpmRegistryUnsupported,
 }
 
-/// What happened to the previous version when an install was rejected.
+/// What a refused module left in the modules directory.
 ///
-/// Carried as typed data rather than appended to the message, so a caller can
-/// tell "your module is unchanged" from "your module is now absent" without
-/// reading prose.
+/// A module is judged before it replaces anything, so a refusal never has a
+/// previous version to restore. Carried as typed data rather than appended to
+/// the message, so a caller can tell "your module is unchanged" from "you have
+/// no such module" without reading prose.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RollbackOutcome {
-    /// Nothing was installed, so nothing was undone.
+    /// A version of the module is installed, and it was not touched.
     ///
-    /// The violation was found by re-reading a module that was **already**
-    /// installed — the reconcile path's re-validation (FR-070, NFR-017) — not
-    /// by judging an install in progress. Saying `RemovedFreshInstall` there
-    /// would tell the author their copy is gone when it is still on disk,
-    /// exactly the confusion this enum exists to prevent.
+    /// Either an install of another version was refused, or re-reading the
+    /// installed module itself found the violation (FR-070, NFR-017).
     NotAttempted,
-    /// There was no previous version; the freshly installed copy was removed.
-    RemovedFreshInstall,
-    /// The previous version was restored.
-    Restored,
-    /// Restoring the previous version also failed.
-    Failed {
-        /// Why it failed. The rejection is still the primary error.
-        detail: String,
-    },
+    /// No version of the module is installed, and none was added.
+    NothingInstalled,
 }
 
 impl std::fmt::Display for RollbackOutcome {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::NotAttempted => f.write_str("the installed copy was left untouched"),
-            Self::RemovedFreshInstall => f.write_str("the partial install was removed"),
-            Self::Restored => f.write_str("the previous version was restored"),
-            Self::Failed { detail } => {
-                write!(f, "restoring the previous version also failed: {detail}")
-            }
+            Self::NothingInstalled => f.write_str("nothing was installed"),
         }
     }
 }
@@ -547,6 +603,8 @@ impl ModulesError {
             Self::ResourceBoundExceeded { .. } => ModulesErrorCode::ResourceBoundExceeded,
             Self::UnsafeTreePath { .. } => ModulesErrorCode::UnsafeTreePath,
             Self::MaterializeFailed { .. } => ModulesErrorCode::MaterializeFailed,
+            Self::StoreBusy { .. } => ModulesErrorCode::StoreBusy,
+            Self::StoreLockUnavailable { .. } => ModulesErrorCode::StoreLockUnavailable,
             Self::ModuleNotInstalled { .. } => ModulesErrorCode::ModuleNotInstalled,
             Self::SemanticContractViolation { .. } => ModulesErrorCode::SemanticContractViolation,
             Self::SemanticContractUnavailable { .. } => {
@@ -560,6 +618,8 @@ impl ModulesError {
             Self::NpmMetadata { .. } => ModulesErrorCode::NpmMetadata,
             Self::NpmArchive { .. } => ModulesErrorCode::NpmArchive,
             Self::NpmRegistryUnsupported => ModulesErrorCode::NpmRegistryUnsupported,
+            Self::ModuleReferenced { .. } => ModulesErrorCode::ModuleReferenced,
+            Self::RepeatedModule { .. } => ModulesErrorCode::RepeatedModule,
         }
     }
 }

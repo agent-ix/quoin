@@ -131,6 +131,11 @@ allow = ["AGPL-3.0-or-later"]
 crate = "ar_archive_writer"
 allow = ["Apache-2.0 WITH LLVM-exception"]
 
+# `cap-std`, which the engine opens module files with, uses `winx` on Windows.
+[[licenses.exceptions]]
+crate = "winx"
+allow = ["Apache-2.0 WITH LLVM-exception"]
+
 [bans]
 multiple-versions = "deny"
 wildcards = "deny"
@@ -235,6 +240,11 @@ skip = [
     # and package-manifest bytes from npm. Quire's engine pin still supplies
     # the module manifest. Remove this exception when the runtime bundle migrates.
     { crate = "agent-ix-semantic-schema@0.3.0", reason = "Preserves the existing runtime contract while the engine uses 0.3.1" },
+
+    # The monitoring contracts refer to semantic-core 0.4.5, which quoin takes from
+    # filament-core-data ahead of the revision that quire-rs names. Both are 0.3.1.
+    # Remove this exception when the quire-rs pin names the same revision.
+    { crate = "agent-ix-semantic-schema@0.3.1", reason = "semantic-core 0.4.5 for the monitoring contracts while quire-rs names an earlier revision" },
 
     # --- The filament-analyze validator entries (VER-80). ---
     #
@@ -342,6 +352,7 @@ skip = [
     # nothing. `cargo deny check bans` MUST
     # pass with an entry removed -- RUN IT rather than assuming it.
     { crate = "reqwest@0.12.28", reason = "PLAT-837: typesafe-sdk-http 0.6.2 (an exact-pinned, already-approved dependency) declares reqwest = \"0.12\"; reqwest@0.13.5, the workspace's own root pin used by quoin-delivery and (via gix-transport) quoin-modules, stays checked" },
+    { crate = "io-lifetimes@2.0.4", reason = "cap-std 4.0.3 (the engine opens module files with it) resolves it through fs-set-times 0.20.4 beside its own io-lifetimes 3; remove when fs-set-times moves to 3" },
     { crate = "windows-sys@0.52.0", reason = "PLAT-837: reachable only via ring 0.17.14 (typesafe-sdk-http's reqwest 0.12 rustls stack); windows-sys@0.61.2, reached via gix, tokio, mio, socket2 and schannel, stays checked" },
 ]
 
@@ -396,6 +407,8 @@ allow-git = [
     "https://github.com/agent-ix/ix-trace-rs",
     # The schemas of a monitoring session (FR-280) and the rules over sink writes (FR-281).
     "https://github.com/agent-ix/spec-objects-security",
+    # The records and the report of the role independence command (FR-299).
+    "https://github.com/agent-ix/spec-objects-safety",
     # PLAT-989: shared RFC 8785 encoding, also used by the core boundary.
     "https://github.com/agent-ix/filament-canonical",
     "https://github.com/agent-ix/ix-cli-kit",

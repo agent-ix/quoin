@@ -43,6 +43,16 @@ const OPS_SOURCES: &[(&str, &str, &str)] = &[
     ("catalog", "catalog.rs", include_str!("../ops/catalog.rs")),
     (
         "change_assurance",
+        "change_assurance/export_table.rs",
+        include_str!("../ops/change_assurance/export_table.rs"),
+    ),
+    (
+        "change_assurance",
+        "change_assurance/import.rs",
+        include_str!("../ops/change_assurance/import.rs"),
+    ),
+    (
+        "change_assurance",
         "change_assurance/mod.rs",
         include_str!("../ops/change_assurance/mod.rs"),
     ),
@@ -96,6 +106,11 @@ const OPS_SOURCES: &[(&str, &str, &str)] = &[
         "evidence",
         "evidence/mod.rs",
         include_str!("../ops/evidence/mod.rs"),
+    ),
+    (
+        "evidence",
+        "evidence/mcdc.rs",
+        include_str!("../ops/evidence/mcdc.rs"),
     ),
     (
         "evidence",
@@ -575,6 +590,14 @@ const CENSUS_OF_THE_OLDER_DOMAINS: &[(&str, usize)] = &[
     (
         "ops::graph::MAX_SCALAR_BYTES",
         crate::ops::graph::MAX_SCALAR_BYTES,
+    ),
+    (
+        "ops::change_assurance::MAX_EXPORT_BYTES",
+        crate::ops::change_assurance::MAX_EXPORT_BYTES,
+    ),
+    (
+        "ops::change_assurance::MAX_IMPORT_BASELINE_BYTES",
+        crate::ops::change_assurance::MAX_IMPORT_BASELINE_BYTES,
     ),
     (
         "ops::change_assurance::MAX_EXTERNAL_BASELINE_BYTES",

@@ -23,11 +23,15 @@ Quoin SHALL ship `schemas/operational-evidence-v2.schema.json`. It is the FR-059
 `2`, and three additions:
 
 - `control_kind` also admits `monitoring`, `backup_restore`, `access_control`, `identity_proofing`,
-  `build_configuration`, `vulnerability_scanning`, `threat_intelligence` and `configuration_baseline`.
+  `build_configuration`, `vulnerability_scanning`, `threat_intelligence`, `configuration_baseline` and
+  `document_control` ([FR-295](./FR-295-document-evidence-state.md), which also adds `source.coverage` and
+  `source.approval`).
 - An optional `source` names where the evidence was pulled from: `system` (the system of record, as the producer names
   it), `item_id` (the item's identity there), an optional `item_revision`, `pulled_at` (an RFC 3339 instant) and
   `digest` (`algorithm` `sha256` or `sha512`, and its lowercase hex `value` of the matching length). No other member is
-  allowed.
+  allowed. The digest is that of the exact bytes of the record's raw-evidence file, and not of another form of the item in
+  the source system. FR-060 compares the two before it makes a claim. A record that names several files keeps its claim
+  only when every file has this digest, so a record that supports a claim normally names one raw-evidence file.
 - An optional `supports` lists, once each, the records the evidence supports, such as a control, a policy revision or an
   asset, as FR-059 identities.
 
@@ -47,14 +51,16 @@ Version 1 is unchanged: a version-1 record with a version-2 kind, a `source` or 
 - Quoin SHALL validate a candidate whose `schema_version` is `2` against the version-2 schema, and every other candidate
   against the version-1 schema, whose `const` refuses any other version.
 - Intake, the store, reading, clocked discharge and the typed report projection treat a version-2 record as a version-1 record of
-  the same shape ([FR-060](./FR-060-operational-evidence-intake-report.md)).
+  the same shape ([FR-060](./FR-060-operational-evidence-intake-report.md)), except
+  that only a version-2 record can carry the digest that a claim in the report needs, and the
+  pull time that shows a wrong later time in the report and in clocked discharge.
 
 ## Acceptance Criteria
 
 | ID | Criteria | Verification |
 |----|----------|--------------|
 | FR-252-AC-1 | A version-2 record with a `source` and `supports` validates, and its typed record keeps both. | Test |
-| FR-252-AC-2 | Each of the eight version-2 kinds validates in version 2 and is refused in version 1; numeric spellings `2` and `2.0` both select version 2; a version-1 record with `source` or `supports`, and a record with `schema_version` 3, are refused. | Test |
+| FR-252-AC-2 | Each of the nine version-2 kinds validates in version 2 and is refused in version 1; numeric spellings `2` and `2.0` both select version 2; a version-1 record with `source` or `supports`, and a record with `schema_version` 3, are refused. | Test |
 | FR-252-AC-3 | A source without a digest, a digest of the wrong length or case, an impossible pull time, an undeclared source member, and an empty or repeated `supports` are refused; a source without a revision is admitted. | Test |
 | FR-252-AC-4 | The shared operational evidence renderer lists `source` and `supports` on separate evidence lines when present. It omits absent fields and keeps a source line on one line by escaping control characters and Unicode line and paragraph separators while preserving stored values. | Test |
 | FR-252-AC-5 | Version-2 records written through intake read back byte for byte, rewriting the same record keeps the same path and bytes, and a version-2 exercise read from intake discharges the same clocked obligation as its version-1 form. | Test |

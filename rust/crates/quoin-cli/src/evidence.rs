@@ -14,6 +14,7 @@ use quoin_evidence::adapters::{
     osv_advisory_artifact, refuse_artifact, select_finding_adapter,
 };
 use quoin_evidence::types::InspectedTests;
+use quoin_evidence::work_tree::last_written;
 use time::OffsetDateTime;
 
 use crate::core_runtime::invoke;
@@ -21,13 +22,14 @@ use crate::core_runtime::invoke;
 pub(crate) use quoin_cli_support::evidence::{
     audit, canonical_timestamp, json_arg, repo_arg, required,
 };
+mod mcdc;
 mod monitor;
 mod monitor_rule;
 mod normal_suite;
 mod release_provenance;
 mod test_result;
 
-const DESCRIPTION: &str = "The artifact of record for verification (FR-030). quoin TRANSCRIBES; the\nconsumer's CI executes — nothing here runs a test. `monitor` runs fsl.\n\nLayout, under spec/evidence/:\n\n  suites.md        authored suite registry     (validated corpus document)\n  inspections.md   authored inspection acts    (validated corpus document)\n  bindings.json    obligation -> evidence\n  runs/<SUITE-N>/<timestamp>.json  one file = one run of one suite\n  customer-artifacts/<artifact-id>.json  customer-supplied record or document\n  experiments/<recordId>.json      experiment records\n  operational/<recordId>.json       operational evidence\n\nSubcommands:\n  quoin evidence record     transcribe a suite run\n  quoin evidence monitor    run fsl monitor on numbered events and record the session\n  quoin evidence monitor-rule  write the monitor rule of a data-flow rule, or check it\n  quoin evidence record-lean-proofs  retain a signed Lean proof report\n  quoin evidence lean-proofs  show authenticated Lean proof evidence\n  quoin evidence trust      record a use-specific producer trust decision\n  quoin evidence record-experiment  publish an immutable experiment record\n  quoin evidence record-operational publish immutable operational evidence\n  quoin evidence record-customer-artifact  retain a record or document the customer supplied\n  quoin evidence suite-context  capture tool context and the expected test inventory\n  quoin evidence retain-suite  retain a suite run with its matrix for release reporting
+const DESCRIPTION: &str = "The artifact of record for verification (FR-030). quoin TRANSCRIBES; the\nconsumer's CI executes — nothing here runs a test. `monitor` runs fsl.\n\nLayout, under spec/evidence/:\n\n  suites.md        authored suite registry     (validated corpus document)\n  inspections.md   authored inspection acts    (validated corpus document)\n  bindings.json    obligation -> evidence\n  runs/<SUITE-N>/<timestamp>.json  one file = one run of one suite\n  customer-artifacts/<artifact-id>.json  customer-supplied record or document\n  experiments/<recordId>.json      experiment records\n  operational/<recordId>.json       operational evidence\n\nSubcommands:\n  quoin evidence record     transcribe a suite run\n  quoin evidence mcdc       report MC/DC coverage per decision and requirement\n  quoin evidence monitor    run fsl monitor on numbered events and record the session\n  quoin evidence monitor-rule  write the monitor rule of a data-flow rule, or check it\n  quoin evidence record-lean-proofs  retain a signed Lean proof report\n  quoin evidence lean-proofs  show authenticated Lean proof evidence\n  quoin evidence trust      record a use-specific producer trust decision\n  quoin evidence record-experiment  publish an immutable experiment record\n  quoin evidence record-operational publish immutable operational evidence\n  quoin evidence record-customer-artifact  retain a record or document the customer supplied\n  quoin evidence suite-context  capture tool context and the expected test inventory\n  quoin evidence retain-suite  retain a suite run with its matrix for release reporting
   quoin evidence audit      read the store and report\n  quoin evidence gc         drop run records superseded by a newer one\n  quoin evidence export-test-result  export runs as an in-toto Test Result statement";
 
 #[implements("FR-030-AC-17")]
@@ -113,7 +115,7 @@ pub(crate) fn command() -> Command {
         .subcommand(
             Command::new("record")
                 .about("Transcribe one suite run into the evidence store")
-                .long_about("Transcribe one suite run into the evidence store.\n\nRecords one run of one suite, then binds every obligation that run discharged. This command runs no test and judges no result. --results takes normalized entries:\n\n{\"entries\": [{\"symbol\": \"tests::tc001\", \"outcome\": \"pass\", \"traceIds\": [\"FR-001-AC-1\"]}]}")
+                .long_about("Transcribe one suite run into the evidence store.\n\nRecords one run of one suite, then binds every obligation that run discharged. This command runs no test and judges no result. The record states the Git object ids of the files that the run covered: what spec/evidence/footprints.yaml declares for the suite, the tests, and their requirements. Record the results before you change these files. --results takes normalized entries:\n\n{\"entries\": [{\"symbol\": \"tests::tc001\", \"outcome\": \"pass\", \"traceIds\": [\"FR-001-AC-1\"]}]}")
                 .arg(Arg::new("suite").long("suite").required(true).help("Suite id from spec/evidence/suites.md."))
                 .arg(Arg::new("tool").long("tool").required(true).help("Tool name followed by its exact semantic version."))
                 .arg(Arg::new("kind").long("kind").help("Evidence kind this run produced (Unit, Property, Static, Manual, ...)."))
@@ -129,13 +131,17 @@ pub(crate) fn command() -> Command {
                 .arg(Arg::new("formal-rule-selection").long("formal-rule-selection").help("Selection written by formal-rules status --select-out."))
                 .arg(Arg::new("policy").long("policy").help("licence-policy-v1 file; required by the licence-policy adapter and refused by every other."))
                 .arg(Arg::new("results").long("results").required(true).help("Run results; - reads stdin. For osv-scanner, the engineering-assurance producer-execute result line."))
-                .arg(Arg::new("log").long("log").help("Observation log paired with the fsl-monitor summary; refused by every other adapter. Record each part of a split log under its own suite. Supply both from one run: a summary of another log with the same line count is not detected, and the exit status is not seen."))
+                .arg(Arg::new("log").long("log").help("Observation log paired with the fsl-monitor summary; refused by every other adapter. Record each part of a split log under its own suite. A clause that holds over a log without an access is recorded as skipped and exits 1. Supply both from one run: a summary of another log with the same line count is not detected, and the exit status is not seen."))
                 .arg(Arg::new("capability-root").long("capability-root").value_name("DIR").help("capabilityRoot of the producer request, where the advisory-report artifact is read; required by the osv-scanner adapter and refused by every other."))
+                .arg(Arg::new("imported").long("imported").action(ArgAction::SetTrue).help("The results come from another checkout, so the record says that their source is not known."))
+                .arg(Arg::new("test-run").long("test-run").value_name("SUITE@TIMESTAMP").help("The recorded run of the tests that produced an MC/DC export; required by the llvm-cov-mcdc adapter and refused by every other."))
+                .arg(Arg::new("lockfile").long("lockfile").value_name("FILE").help("The Cargo.lock that the scan read; with it the cargo-audit and cargo-deny adapters record which packages the scan covered. Refused by every other adapter."))
                 .arg(repo_arg().help("Repository root."))
                 .arg(Arg::new("module").long("module").help("Module directory supplying the traceability model."))
                 .arg(Arg::new("timestamp").long("timestamp").help("ISO-8601 run time. Defaults to now."))
                 .arg(json_arg().help("Emit the outcome as JSON.")),
         )
+        .subcommand(mcdc::command())
         .subcommand(monitor::command())
         .subcommand(monitor_rule::command())
         .subcommand(normal_suite::context_command())
@@ -181,6 +187,7 @@ pub(crate) fn run(matches: &ArgMatches) -> Result<Response, String> {
         "record-customer-artifact" => record_customer_artifact(arguments),
         "inspect-mocks" => inspect_mocks(arguments),
         "record" => record_run(arguments),
+        "mcdc" => mcdc::run(arguments),
         "monitor" => monitor::run(arguments),
         "monitor-rule" => monitor_rule::run(arguments),
         "suite-context" => normal_suite::context(arguments),
@@ -207,11 +214,8 @@ fn record_run(arguments: &ArgMatches) -> Result<Response, String> {
     if !coverage.outcome.carries_payload() {
         return Ok(coverage);
     }
-    let results = String::from_utf8(bounded_input(
-        &required(arguments, "results")?,
-        MAX_RECORD_RESULTS_BYTES,
-    )?)
-    .map_err(|error| format!("results are not UTF-8: {error}"))?;
+    let results_written = results_written_at(&required(arguments, "results")?);
+    let (results_name, results) = read_results(arguments)?;
     let log = arguments
         .get_one::<String>("log")
         .map(|path| {
@@ -220,7 +224,8 @@ fn record_run(arguments: &ArgMatches) -> Result<Response, String> {
         })
         .transpose()?;
     let formal_rule_selection = read_formal_rule_selection(arguments)?;
-    let policy = read_policy(arguments)?;
+    let policy = read_text(arguments, "policy")?;
+    let lockfile = read_text(arguments, "lockfile")?;
     let artifact = read_producer_artifact(arguments, &results)?;
     let lineage = arguments
         .get_one::<String>("lineage")
@@ -244,57 +249,144 @@ fn record_run(arguments: &ArgMatches) -> Result<Response, String> {
         "evidence.record",
         &serde_json::json!({
             "repo": repo, "suite": required(arguments, "suite")?, "tool": required(arguments, "tool")?,
-            "kind": arguments.get_one::<String>("kind"), "lineage": lineage, "timestamp": timestamp, "adapter": arguments.get_one::<String>("adapter"), "policy": policy, "artifact": artifact, "results": results, "log": log, "discharges": discharges, "obligations": audit::list::<serde_json::Value>(&coverage.payload, "obligations")?,
+            "kind": arguments.get_one::<String>("kind"), "lineage": lineage, "timestamp": timestamp, "adapter": arguments.get_one::<String>("adapter"), "results_name": results_name, "policy": policy, "artifact": artifact, "lockfile": lockfile, "results": results, "log": log, "discharges": discharges, "obligations": audit::list::<serde_json::Value>(&coverage.payload, "obligations")?,
+            "results_written": results_written, "imported": arguments.get_flag("imported"),
             "run_kind": arguments.get_one::<String>("run-kind"), "formal_rule_selection": formal_rule_selection,
+            "test_run": arguments.get_one::<String>("test-run"),
             "coverage_matrix": audit::list::<serde_json::Value>(&coverage.payload, "coverage_matrix")?, "source_symbols": audit::list::<serde_json::Value>(&coverage.payload, "source_symbols")?, "unreadable_sources": audit::list::<serde_json::Value>(&coverage.payload, "unreadable_sources")?,
         }),
-    )?;
+    )
+    .map_err(|error| {
+        naming_policy(arguments.get_one::<String>("policy"), policy.as_deref(), error)
+    })?;
     let source = audit::source_diagnostics(&coverage);
     response.diagnostics.extend(source);
     render(response, |payload| {
         if arguments.get_flag("json") {
             return serde_json::to_string_pretty(payload).map_err(|error| error.to_string());
         }
-        match payload.get("kind").and_then(serde_json::Value::as_str) {
-            Some("scan") => Ok(format!(
-                "recorded scan {} → {}",
-                required(arguments, "suite")?,
+        recorded_answer(&required(arguments, "suite")?, payload)
+    })
+}
+
+/// `error`, with the path of the policy file when it is the refusal of its YAML.
+/// The record operation has the text of the policy and not its path.
+#[implements("FR-291-AC-9")]
+fn naming_policy(path: Option<&String>, policy: Option<&str>, error: String) -> String {
+    match (path, policy.map(quoin_yaml::from_str)) {
+        (Some(path), Some(Err(cause))) if error.ends_with(&cause.to_string()) => {
+            format!("{path}: {error}")
+        }
+        _ => error,
+    }
+}
+
+/// The human answer: where the record is, and what of the results is not in it
+/// or stays open.
+#[implements("FR-034-AC-30", "FR-034-AC-35")]
+fn recorded_answer(suite: &str, payload: &serde_json::Value) -> Result<String, String> {
+    match payload.get("kind").and_then(serde_json::Value::as_str) {
+        Some(kind @ ("scan" | "run")) => {
+            let (what, path) = if kind == "scan" {
+                ("recorded scan", "scan_path")
+            } else {
+                ("recorded", "run_path")
+            };
+            let recorded = format!(
+                "{what} {suite} → {}",
                 payload
-                    .get("scan_path")
+                    .get(path)
                     .and_then(serde_json::Value::as_str)
                     .unwrap_or("")
-            )),
-            Some("run") => {
-                let recorded = format!(
-                    "recorded {} → {}",
-                    required(arguments, "suite")?,
-                    payload
-                        .get("run_path")
-                        .and_then(serde_json::Value::as_str)
-                        .unwrap_or("")
-                );
-                let named = payload
-                    .get("unrepresented")
-                    .and_then(serde_json::Value::as_array)
-                    .into_iter()
-                    .flatten()
-                    .map(|item| {
-                        let field = |name| item.get(name).and_then(serde_json::Value::as_str);
-                        format!(
-                            "  not transcribed — {} reported {}: {}",
-                            field("symbol").unwrap_or(""),
-                            field("state").unwrap_or(""),
-                            field("reason").unwrap_or("")
-                        )
-                    });
-                Ok(std::iter::once(recorded)
-                    .chain(named)
-                    .collect::<Vec<_>>()
-                    .join("\n"))
-            }
-            _ => Err("evidence.record returned an unknown payload kind".to_owned()),
+            );
+            let named = payload
+                .get("unrepresented")
+                .and_then(serde_json::Value::as_array)
+                .into_iter()
+                .flatten()
+                .map(|item| {
+                    let field = |name| item.get(name).and_then(serde_json::Value::as_str);
+                    format!(
+                        "  not transcribed — {} reported {}: {}",
+                        field("symbol").unwrap_or(""),
+                        field("state").unwrap_or(""),
+                        field("reason").unwrap_or("")
+                    )
+                });
+            let notes = payload
+                .get("notes")
+                .and_then(serde_json::Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(serde_json::Value::as_str)
+                .map(|note| format!("  note — {note}"));
+            Ok(std::iter::once(recorded)
+                .chain(named)
+                .chain(notes)
+                .chain(source_lines(payload.get("source")))
+                .collect::<Vec<_>>()
+                .join("\n"))
         }
-    })
+        _ => Err("evidence.record returned an unknown payload kind".to_owned()),
+    }
+}
+
+/// When the results at `path` were written, if a file holds them. It is asked before
+/// the content is read, so a file replaced meanwhile looks older.
+fn results_written_at(path: &str) -> Option<u64> {
+    std::fs::metadata(path)
+        .ok()
+        .filter(|metadata| path != "-" && metadata.is_file())
+        .and_then(|metadata| last_written(&metadata))
+}
+
+/// The text of the results input, and the name it is refused by.
+fn read_results(arguments: &ArgMatches) -> Result<(String, String), String> {
+    let path = required(arguments, "results")?;
+    let bytes = bounded_input(&path, MAX_RECORD_RESULTS_BYTES)?;
+    let name = if path == "-" {
+        "stdin".to_owned()
+    } else {
+        path
+    };
+    let text = String::from_utf8(bytes).map_err(|error| not_utf8(&name, &error))?;
+    Ok((name, text))
+}
+
+/// Where a results file stops being UTF-8, so the reader can find the byte.
+#[implements("FR-033-AC-19")]
+fn not_utf8(name: &str, error: &std::string::FromUtf8Error) -> String {
+    let valid = error.utf8_error().valid_up_to();
+    let before = error.as_bytes().get(..valid).unwrap_or_default();
+    let line = before.split(|byte| *byte == b'\n').count();
+    let column = before
+        .rsplit(|byte| *byte == b'\n')
+        .next()
+        .map_or(0, <[u8]>::len)
+        .saturating_add(1);
+    format!(
+        "results file {name} is not UTF-8 at line {line}, column {column} (byte {valid}); \
+         nothing was recorded"
+    )
+}
+
+/// What a run could not say about its source, one line each.
+#[implements("FR-296-AC-15")]
+fn source_lines(source: Option<&serde_json::Value>) -> Vec<String> {
+    let member = |name: &str| source.and_then(|source| source.get(name));
+    let whole = member("reason").and_then(serde_json::Value::as_str);
+    let whole = whole.map(|reason| format!("  source not known: {reason}"));
+    let paths = member("unstated").and_then(serde_json::Value::as_object);
+    let paths = paths.into_iter().flatten().map(|(path, reason)| {
+        let reason = reason.as_str().unwrap_or("");
+        format!("  source not stated: {path} ({reason})")
+    });
+    let tests = member("unstatedTests").and_then(serde_json::Value::as_object);
+    let tests = tests.into_iter().flatten().map(|(test, reason)| {
+        let reason = reason.as_str().unwrap_or("");
+        format!("  source not stated: test {test} ({reason})")
+    });
+    whole.into_iter().chain(paths).chain(tests).collect()
 }
 
 fn read_formal_rule_selection(arguments: &ArgMatches) -> Result<Option<serde_json::Value>, String> {
@@ -308,12 +400,13 @@ fn read_formal_rule_selection(arguments: &ArgMatches) -> Result<Option<serde_jso
         .transpose()
 }
 
-fn read_policy(arguments: &ArgMatches) -> Result<Option<String>, String> {
+/// The text of the file that the option `name` gives.
+fn read_text(arguments: &ArgMatches, name: &str) -> Result<Option<String>, String> {
     arguments
-        .get_one::<String>("policy")
+        .get_one::<String>(name)
         .map(|path| {
             String::from_utf8(bounded_input(path, MAX_RECORD_RESULTS_BYTES)?)
-                .map_err(|error| format!("policy is not UTF-8: {error}"))
+                .map_err(|error| format!("{name} is not UTF-8: {error}"))
         })
         .transpose()
 }
@@ -631,10 +724,18 @@ fn render(
     }
     // The warning rides beside the rendering: `emit` writes it to stderr.
     let mut payload = serde_json::json!({ "rendered": text(&response.payload)? });
-    if let (Some(warning), Some(fields)) =
-        (response.payload.get("warning"), payload.as_object_mut())
-    {
-        fields.insert("warning".to_owned(), warning.clone());
+    // Lines about the results file come first; they change no exit status.
+    let warnings: Vec<&str> = response
+        .payload
+        .get("report_warnings")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .chain(response.payload.get("warning"))
+        .filter_map(serde_json::Value::as_str)
+        .collect();
+    if let (false, Some(fields)) = (warnings.is_empty(), payload.as_object_mut()) {
+        fields.insert("warning".to_owned(), warnings.join("\n").into());
     }
     Ok(Response {
         payload,

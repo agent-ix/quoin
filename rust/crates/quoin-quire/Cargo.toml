@@ -19,6 +19,7 @@ workspace = true
 
 [dependencies]
 aho-corasick = { workspace = true }
+ignore = { workspace = true }
 # The package version does not move with every engine change; the commit pin
 # selects the exact engine API.
 #
@@ -34,14 +35,16 @@ quoin-auditor = { workspace = true }
 quoin-evidence = { workspace = true }
 quoin-finding-types = { workspace = true }
 quoin-quire-types = { workspace = true }
+globset = { workspace = true }
 ix-trace-rs = { workspace = true }
 quoin-jsonschema = { workspace = true }
 quoin-yaml = { workspace = true }
 rayon = { workspace = true }
 # Same commit as `quire-fixtures` in the workspace manifest, which says why.
-quire-rs = { version = "=0.73.1", git = "https://github.com/agent-ix/quire-rs", rev = "419fa77b0604783f1b11ff2ba711503eac7dd615", features = [
+quire-rs = { version = "=0.73.1", git = "https://github.com/agent-ix/quire-rs", rev = "fab1ef4355ee70b49867b693025e98f3d42cac86", features = [
     "c-symbols",
     "cpp-symbols",
+    "ada-symbols",
 ] }
 serde = { workspace = true }
 serde_json = { workspace = true }

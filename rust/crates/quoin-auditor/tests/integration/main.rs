@@ -3,6 +3,8 @@
 
 //! Integration tests for quoin-auditor.
 
+mod monitor_verdicts;
+mod readers;
 mod tc_160_class_floors;
 mod tc_1760_stale_cause;
 mod tc_1963_failed_run_stale_evidence;

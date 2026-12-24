@@ -94,8 +94,9 @@ schema, reads none from the network, and hashes none.
   consume the same typed model also receive the refusal. `quoin completeness`
   and `quoin validate` do not read the model.
 
-- The linked engine **SHALL** read C and C++ test sources beside its other
-  languages, so a tree that holds them is computed, not refused.
+- The linked engine **SHALL** read C, C++, Ada and SPARK sources beside its
+  other languages, so a tree that holds them, or a module that declares a tag
+  form for them, is computed, not refused.
 - When the source walk of the engine warns about a file or a declaration,
   `quoin matrix`, `quoin advise`, `quoin evidence record`,
   `quoin evidence audit` and `quoin formal-rules coverage` **SHALL** write the
@@ -111,6 +112,14 @@ schema, reads none from the network, and hashes none.
   evaluated: the file holds the id of its criterion or of a test case in the
   criterion's row, or the stored test was last found in the file. A file with a NUL
   byte (UTF-16, for example) counts as holding every id.
+
+### Links of a record
+
+The last part of a link target does not identify a record: ids such as `StR-001` repeat in every repository. The record
+reader of `quoin-quire` therefore gives the target of each relationship exactly as written, beside its last part. A
+caller that decides whether a link names a record of its own repository SHALL compare owner, repository and id, with the
+owner and the repository compared without regard to ASCII case (quire-rs [FR-038](ix://agent-ix/quire-rs/FR-038),
+AC-10).
 
 ## Constraints
 
@@ -147,8 +156,14 @@ schema, reads none from the network, and hashes none.
 | FR-029-AC-22 | The trace-tag walk behind `quoin-suite-trace`, `quoin formal-rules status`, the formal-rules declaration reader, the evidence compute, and `quoin_quire::assurance::build` each refuse with `QQ-1022` on a scope with a dropped declaration. | Test |
 | FR-029-AC-23 | For each command named in the Behavior list, the same scope without a dropped declaration exits 0 and produces that command's normal output: its report, matrix, export, record or dossier. | Test |
 | FR-029-AC-24 | A tagged C test and a tagged C++ test, under a module that declares a C and a C++ comment tag form, each count as tagged in `quoin matrix`; the same tree under a module without those forms exits 0. | Test |
-| FR-029-AC-25 | For each command named for source warnings, a tree with a source declaration the engine warns about writes `source-warning` with that file to stderr, names a source file the engine cannot read under `source-unreadable`, and writes the same stdout and exit status as the tree without them when the unread file is plain text, holds no id of a criterion or of a test case in its row, and no stored test was last found in it. When it holds the id of a criterion, `quoin matrix` and `quoin evidence audit` show a recorded test of that criterion that the source does not name as not evaluated (FR-030-AC-49), and the tests of every other criterion as without the file. | Test |
+| FR-029-AC-25 | For each command named for source warnings, a tree with a source declaration the engine warns about writes `source-warning` with that file to stderr, names a source file the engine cannot read under `source-unreadable`, and writes the same stdout and exit status as the tree without them when the unread file is plain text, holds no id of a criterion or of a test case in its row, does not contain the name of a test whose result names no file, and no stored test was last found in it. When it contains such a name, that result is ambiguous (FR-030-AC-62). When it holds the id of a criterion, `quoin matrix` and `quoin evidence audit` show a recorded test of that criterion that the source does not name as not evaluated (FR-030-AC-49), and the tests of every other criterion as without the file. | Test |
 | FR-029-AC-26 | A tree with more than ten source warnings of one kind writes ten of them and then one line with the number left, for each such kind on its own. | Test |
+| FR-029-AC-27 | For a relationship target that is a bare id, a full address of this repository, one of another repository with the same id, and one with another letter case in the owner, the record reader gives each target exactly as written beside its short id and its type. Each spelling is a link of its own. | Test |
+| FR-029-AC-28 | For a section with two tables and a sentence between them, a table under a level-3 heading of the section, a second section with the same heading, a table under the document title and one before the first heading, the record reader gives each table in document order with the headings above it. The member with the first table of each level-2 section is the same as before. A section with one table gives this one table in both. A table in a fenced code block is not given. | Test |
+| FR-029-AC-29 | A document whose parts stand in two tables of one section, under a sub-heading and in a second section with the same heading gives every part, in document order. | Test |
+| FR-029-AC-30 | For a document with text before the first heading, under the title, in a level-2 section, under a level-3 heading of it and in a second section with the same heading, the record reader gives each text in document order with the headings above it. The member with one text for each level-2 section is the same as before. | Test |
+| FR-029-AC-31 | Under a module that declares an Ada comment tag form, a tagged test procedure in an `.adb` file counts as tagged in `quoin matrix`, and an untagged one does not. A `.adb` file that the engine cannot read whole tags nothing and is named on stderr under `source-unreadable`. | Test |
+| FR-029-AC-32 | A C++ header that names a criterion and holds `class LAMP_API Lamp : public Device`, or a class with `Q_OBJECT`, is read: `quoin matrix` and `quoin evidence audit` evaluate a recorded test of that criterion that the source does not name, and no `source-unreadable` or `source-warning` diagnostic names the header. | Test |
 
 ## Dependencies
 

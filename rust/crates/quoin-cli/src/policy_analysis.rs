@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use ix_trace_rs::implements;
+use quoin_cli_support::core_runtime::settings;
 use quoin_core::error::CoreError;
 use quoin_core::policy_questions::{
     CATEGORIES, CHECKED_TYPES, CLASSIFICATION, OutputFiles, PolicyQuestionError,
@@ -118,7 +119,7 @@ fn generate(
     let repository = quoin_config::package_from_git_config(root);
     let plan = plan(
         root,
-        &ModuleSelection::ScopeOrAmbient,
+        &ModuleSelection::ScopeOrAmbient(settings().ix_home),
         &QuestionRequest {
             record: &record_path,
             given: record,

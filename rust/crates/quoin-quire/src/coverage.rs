@@ -25,7 +25,7 @@ use ix_trace_rs::implements;
 pub use quire_rs::symbols::lean_bindings::{
     LeanBinding, LeanManifest, LeanModule, LeanNameComponent, is_lean_module_name,
 };
-use quoin_quire_types::{CoverageMatrixBinder, UnreadableSource};
+use quoin_quire_types::{CoverageMatrixBinder, Recognition, UnreadableSource};
 
 /// One coverage run.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -51,6 +51,8 @@ pub struct Outcome {
     pub test_claims: Vec<(String, CoverageMatrixBinder)>,
     /// The source files the walk could not read.
     pub unread: Vec<UnreadableSource>,
+    /// The loaded modules, and the criteria that they do not recognize.
+    pub recognition: Recognition,
     /// Selected document contents when a consumer requested the snapshot.
     pub documents: Vec<DocumentRead>,
 }
@@ -101,7 +103,9 @@ pub(crate) fn compute_with_spec_loader(
     } = walk_with_dropped_relation_policy_and_spec_loader(request, false, load_spec)?;
     let report = quire_rs::compute_coverage(&spec, &registry, &graph, request.scope.as_path())
         .map_err(coverage_error)?;
-    let unread = unreadable_sources(&request.scope, &notices, &report.obligations);
+    let rows = &report.obligations;
+    let unread = unreadable_sources(&request.scope, &notices, rows, &source_symbols);
+    let recognition = crate::recognition::of(request, &registry, &spec, rows);
     let documents = if include_documents {
         snapshot_from_spec(&spec)
     } else {
@@ -113,6 +117,7 @@ pub(crate) fn compute_with_spec_loader(
         source_symbols,
         test_claims,
         unread,
+        recognition,
         documents,
     })
 }
@@ -166,6 +171,7 @@ pub(crate) struct Walked {
     pub(crate) notices: Vec<Notice>,
     pub(crate) source_symbols: Vec<CoverageMatrixBinder>,
     pub(crate) test_claims: Vec<(String, CoverageMatrixBinder)>,
+    marked: Vec<MarkedCode>,
     lean_source_paths: std::collections::BTreeSet<String>,
 }
 
@@ -238,6 +244,7 @@ pub(crate) fn walk_with_dropped_relation_policy_and_spec_loader(
     crate::modules::collect_symbol_walk(&extraction.diagnostics, &mut notices);
 
     let graph = quire_rs::symbols::trace::bind(&extraction, model);
+    let marked = marked_code(&extraction, &graph);
     let source_symbols = extraction
         .symbols
         .iter()
@@ -272,9 +279,54 @@ pub(crate) fn walk_with_dropped_relation_policy_and_spec_loader(
         graph,
         notices,
         source_symbols,
+        marked,
         test_claims,
         lean_source_paths: extraction.lean_source_paths,
     })
+}
+
+pub use quoin_evidence::mcdc::report::MarkedCode;
+
+/// Each marked piece of code of the scope with its lines, and each source file
+/// that could not be read for its marks.
+///
+/// # Errors
+/// As [`compute`].
+#[implements("FR-298-AC-5")]
+pub fn marked(request: &Request) -> Result<(Vec<MarkedCode>, Vec<String>)> {
+    let walked = walk(request)?;
+    let not_read = walked
+        .notices
+        .into_iter()
+        .filter(|notice| notice.kind == NoticeKind::SourceUnreadable)
+        .map(|notice| notice.path.unwrap_or(notice.message))
+        .collect();
+    Ok((walked.marked, not_read))
+}
+
+fn marked_code(
+    extraction: &quire_rs::symbols::SymbolExtraction,
+    graph: &quire_rs::symbols::trace::SymbolGraph,
+) -> Vec<MarkedCode> {
+    let line = |line: usize| u64::try_from(line).unwrap_or(u64::MAX);
+    graph
+        .implements
+        .iter()
+        .filter_map(|relation| {
+            let symbol = extraction.symbols.iter().find(|symbol| {
+                symbol.id == relation.symbol_id
+                    && symbol.line == relation.line
+                    && symbol.column == relation.column
+            })?;
+            Some(MarkedCode {
+                requirement: relation.trace_id.clone(),
+                path: symbol.path.clone(),
+                symbol: symbol.qualified_name.clone(),
+                line: line(symbol.line),
+                end_line: line(symbol.end_line),
+            })
+        })
+        .collect()
 }
 
 /// The engine's coverage errors, each mapped onto this crate's variant rather

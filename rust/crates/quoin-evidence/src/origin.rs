@@ -9,21 +9,30 @@
 //! file is gone.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 
 use ix_trace_rs::implements;
 use quoin_finding_types::{UnbackedReason, UnbackedTest, first_files};
 use quoin_quire_types::{CoverageMatrixBinder, CoverageMatrixRequirement, UnreadableSource};
 
 use crate::ids::{SuiteId, SymbolId};
+use crate::marks::is_open_mark;
 use crate::monitoring::{is_bound_by_session, is_session_run};
-use crate::types::{Binding, Outcome, RunEntry, RunRecord, SymbolOrigin};
+pub use crate::results::FailedTest;
+use crate::results::Own;
+use crate::skip::SkipMarks;
+use crate::types::{Binding, RunEntry, RunRecord, SymbolOrigin};
+
+/// The files that hold a test of one name, each with the line and column of every test
+/// of that name in it.
+pub(crate) type Files = BTreeMap<String, BTreeSet<(u64, u64)>>;
 
 /// Test name to the files that hold a test of that name.
-type Places = BTreeMap<String, BTreeSet<String>>;
+type Places = BTreeMap<String, Files>;
 
-fn add(places: &mut Places, path: &str, test: &str) {
+fn add(places: &mut Places, path: &str, test: &str, at: (u64, u64)) {
     let files = places.entry(test.to_owned()).or_default();
-    files.insert(path.to_owned());
+    files.entry(path.to_owned()).or_default().insert(at);
 }
 
 /// Stands for every criterion in [`SourceState::partial`].
@@ -34,16 +43,27 @@ const EVERY: &str = "";
 /// The default knows nothing: no test, no tag, and no complete scan.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SourceState {
-    carriers: BTreeMap<String, Places>,
-    tests: Places,
+    pub(crate) carriers: BTreeMap<String, Places>,
+    /// Test name to the criteria that a test of the name carries.
+    pub(crate) criteria: BTreeMap<String, BTreeSet<String>>,
+    pub(crate) tests: Places,
+    /// Criterion to the ids of the test cases in its row.
+    pub(crate) cases: BTreeMap<String, BTreeSet<String>>,
+    /// The repository root, as given and resolved.
+    pub(crate) roots: Vec<PathBuf>,
+    /// Test name to the unread files whose bytes contain it.
+    pub(crate) unread_names: BTreeMap<String, BTreeSet<String>>,
+    /// The unread files that may hold a test of any name.
+    pub(crate) opaque: BTreeSet<String>,
     /// Whether somebody walked the source: a test that is not named may still be
     /// there otherwise.
-    is_walked: bool,
+    pub(crate) is_walked: bool,
     /// The criteria whose list of carriers may be incomplete, each with the unread
     /// files that may hold its tag. [`EVERY`] stands for all of them.
     partial: BTreeMap<String, BTreeSet<String>>,
     /// Every unread file.
-    unread: BTreeSet<String>,
+    pub(crate) unread: BTreeSet<String>,
+    marks: SkipMarks,
 }
 
 /// What the store holds about one test of a criterion.
@@ -80,11 +100,16 @@ impl SourceState {
         for criterion in coverage_matrix.iter().flat_map(|entry| &entry.criteria) {
             let named = criterion.test_case_binders.iter().flatten();
             for binder in criterion.binders.iter().chain(named) {
-                state.add_carrier(&criterion.id, &binder.path, &binder.qualified_name);
+                let at = (binder.line, binder.column);
+                let (path, name) = (&binder.path, &binder.qualified_name);
+                state.carry(&criterion.id, path, name, at);
+                state.set_skip_mark(Some(&criterion.id), path, name, binder.ignored);
             }
         }
         for test in tests {
-            state.add_test(&test.path, &test.qualified_name);
+            let at = (test.line, test.column);
+            add(&mut state.tests, &test.path, &test.qualified_name, at);
+            state.set_skip_mark(None, &test.path, &test.qualified_name, test.ignored);
         }
         state.set_scanned(unread);
         state
@@ -92,9 +117,51 @@ impl SourceState {
 
     /// Name a test that carries a criterion's tag.
     pub fn add_carrier(&mut self, criterion: &str, path: &str, test: &str) {
+        self.carry(criterion, path, test, (0, 0));
+    }
+
+    pub(crate) fn carry(&mut self, criterion: &str, path: &str, test: &str, at: (u64, u64)) {
         let carriers = self.carriers.entry(criterion.to_owned()).or_default();
-        add(carriers, path, test);
-        self.add_test(path, test);
+        add(carriers, path, test, at);
+        add(&mut self.tests, path, test, at);
+        let criteria = self.criteria.entry(test.to_owned()).or_default();
+        criteria.insert(criterion.to_owned());
+    }
+
+    /// Name a carrier that a coverage matrix lists. Its place is known when the tests
+    /// of the source are.
+    pub(crate) fn know_carrier(&mut self, criterion: &str, path: &str, test: &str, at: (u64, u64)) {
+        let carriers = self.carriers.get(criterion).and_then(|it| it.get(test));
+        if carriers.is_some_and(|carriers| carriers.contains_key(path)) {
+            return;
+        }
+        let known = self.tests.get(test).and_then(|files| files.get(path));
+        for at in known.cloned().unwrap_or_else(|| BTreeSet::from([at])) {
+            self.carry(criterion, path, test, at);
+        }
+    }
+
+    /// Name a test case of the criterion's row.
+    pub fn add_case(&mut self, criterion: &str, case: &str) {
+        let cases = self.cases.entry(criterion.to_owned()).or_default();
+        cases.insert(case.to_owned());
+    }
+
+    /// Name the repository root, below which an absolute path of a result can lie.
+    pub fn set_root(&mut self, repo: &Path) {
+        self.roots = crate::source::roots(repo);
+    }
+
+    /// State whether the source marks a test as skipped, and the criterion that the
+    /// test carries. A test without this statement is not marked.
+    pub(crate) fn set_skip_mark(
+        &mut self,
+        criterion: Option<&str>,
+        path: &str,
+        test: &str,
+        is_marked: bool,
+    ) {
+        self.marks.add(criterion, path, test, is_marked);
     }
 
     /// State that more tests may carry a criterion than the ones named.
@@ -104,7 +171,7 @@ impl SourceState {
 
     /// Name a test, whatever it carries.
     pub fn add_test(&mut self, path: &str, test: &str) {
-        add(&mut self.tests, path, test);
+        add(&mut self.tests, path, test, (0, 0));
     }
 
     /// State that every source file but those in `unread` was walked, so a test that
@@ -113,12 +180,36 @@ impl SourceState {
         self.is_walked = true;
         for file in unread {
             self.unread.insert(file.path.clone());
+            if file.criteria.is_none() {
+                self.opaque.insert(file.path.clone());
+            }
+            for name in &file.names {
+                let files = self.unread_names.entry(name.clone()).or_default();
+                files.insert(file.path.clone());
+            }
             let every = || BTreeSet::from([EVERY.to_owned()]);
             for criterion in file.criteria.clone().unwrap_or_else(every) {
                 let files = self.partial.entry(criterion).or_default();
                 files.insert(file.path.clone());
             }
         }
+    }
+
+    /// The files of a test: the one that its result names if the test is there,
+    /// else each file that holds a test of its name.
+    #[implements("FR-296-AC-1")]
+    pub(crate) fn test_files<'a>(
+        &'a self,
+        test: &SymbolId,
+        named: Option<&str>,
+    ) -> impl Iterator<Item = &'a str> {
+        let files = self.tests.get(test.as_str());
+        let named = named.map(|path| self.file_of(test.as_str(), path));
+        let own = files.and_then(|files| files.get_key_value(named?.as_ref()));
+        let own = own.map(|(file, _)| file);
+        let others = files.filter(|_| own.is_none());
+        let others = others.into_iter().flat_map(BTreeMap::keys);
+        own.into_iter().chain(others).map(String::as_str)
     }
 
     /// Whether every file that may hold the criterion's tag was read, so a test
@@ -143,28 +234,20 @@ impl SourceState {
     ///
     /// The file decides only while it still holds the test or is unread. Otherwise
     /// the name does, so a test that moved with its name and tag is the same test.
-    #[implements("FR-030-AC-46")]
-    fn locate(
-        &self,
-        criterion: &str,
-        test: &str,
-        paths: Option<&BTreeSet<&str>>,
-        stored: &BTreeSet<String>,
-    ) -> Now {
+    #[implements("FR-030-AC-46", "FR-030-AC-64")]
+    fn locate(&self, criterion: &str, test: &str, own: &Own<'_>, stored: &BTreeSet<String>) -> Now {
+        let paths = own.files.as_ref();
         let named = |places: &Places, exact: bool| {
             places.get(test).is_some_and(|files| {
-                !exact || paths.is_some_and(|paths| paths.iter().any(|path| files.contains(*path)))
+                !exact || paths.is_some_and(|paths| paths.iter().any(|it| files.contains_key(it)))
             })
         };
         let exact = named(&self.tests, true);
         let is_stored_unread = !stored.is_disjoint(&self.unread);
-        let is_hidden = if let Some(paths) = paths {
-            !exact && paths.iter().any(|path| self.unread.contains(*path))
-        } else {
-            let held = self.tests.get(test);
-            is_stored_unread && held.is_none_or(|held| held.is_disjoint(stored))
-        };
-        if is_hidden {
+        let is_held = |file: &String| self.tests.get(test).is_some_and(|it| it.contains_key(file));
+        let is_named_unread = paths.is_some_and(|paths| !paths.is_disjoint(&self.unread));
+        let is_left = is_stored_unread && !stored.iter().any(is_held);
+        if !exact && (is_named_unread || is_left) {
             return Now::Hidden;
         }
         let carriers = self.carriers.get(criterion);
@@ -172,13 +255,18 @@ impl SourceState {
             Now::Tagged
         } else if !self.is_walked {
             Now::NotTagged
-        } else if named(&self.tests, exact) {
+        } else if named(&self.tests, exact) && !own.is_gone {
             Now::Untagged
         } else if is_stored_unread {
             Now::Hidden
         } else {
             Now::Gone
         }
+    }
+
+    /// The files that hold a test of the name.
+    fn files_with(&self, test: &str) -> impl Iterator<Item = &String> {
+        self.tests.get(test).into_iter().flat_map(BTreeMap::keys)
     }
 
     /// What to store for a test bound at this recording.
@@ -197,10 +285,10 @@ impl SourceState {
         is_replay: bool,
     ) -> StoredTest {
         use SymbolOrigin::{Absent, AbsentCriterionTagged, Lost, LostTagged, Tagged, Untagged};
-        let results = entries.iter().filter(|entry| entry.symbol == *test);
-        let paths = paths_of(results);
+        let results: Vec<_> = entries.iter().filter(|it| it.symbol == *test).collect();
         let StoredTest { origin, files } = before;
-        let now = self.locate(criterion, test.as_str(), paths.as_ref(), &files);
+        let own = self.own(criterion, test.as_str(), &results, &files, origin);
+        let now = self.locate(criterion, test.as_str(), &own, &files);
         if is_replay {
             let origin = origin.or((now == Now::Tagged).then_some(Tagged));
             return StoredTest { origin, files };
@@ -215,19 +303,52 @@ impl SourceState {
             _ if self.carriers.contains_key(criterion) => Some(AbsentCriterionTagged),
             _ => Some(Absent),
         };
-        let mut held = self.tests.get(test.as_str()).cloned().unwrap_or_default();
-        if now == Now::Hidden {
+        let mut held: BTreeSet<String> = self.files_with(test.as_str()).cloned().collect();
+        if now == Now::Hidden || own.is_gone {
             held.clear();
         }
-        let is_named = |file: &String| paths.iter().any(|it| it.contains(file.as_str()));
-        if held.iter().any(is_named) {
-            held.retain(is_named);
+        // A result that names no file is one of a test with the tag, when there is one.
+        let carriers = self
+            .carriers
+            .get(criterion)
+            .and_then(|it| it.get(test.as_str()));
+        let is_own = |file: &String| match &own.files {
+            Some(files) => files.contains(file),
+            None => carriers.is_some_and(|carriers| carriers.contains_key(file)),
+        };
+        if held.iter().any(is_own) {
+            held.retain(is_own);
         }
         let files = match origin {
             Some(Tagged | Untagged) if held.is_empty() => files,
-            _ => held,
+            _ if own.is_gone => files,
+            _ => {
+                held.extend(files.into_iter().filter(|file| is_open_mark(file)));
+                held
+            }
         };
         StoredTest { origin, files }
+    }
+
+    /// Whether the source marks a test bound at this recording as skipped, or `None`
+    /// when the test is not found. `was` is what the store holds for the test.
+    #[implements("FR-030-AC-71")]
+    pub(crate) fn skip_mark(
+        &self,
+        criterion: &str,
+        test: &SymbolId,
+        entries: &[RunEntry],
+        was: &StoredTest,
+    ) -> Option<bool> {
+        let results: Vec<_> = entries.iter().filter(|it| it.symbol == *test).collect();
+        let own = self.own(criterion, test.as_str(), &results, &was.files, was.origin);
+        let now = self.locate(criterion, test.as_str(), &own, &was.files);
+        if now == Now::Hidden {
+            return None;
+        }
+        let paths = own.files.iter().flatten().map(String::as_str);
+        let marks = &self.marks;
+        marks.is_marked(criterion, test.as_str(), paths, &was.files)
     }
 
     /// What `stored` holds for `test` before `run` is recorded: the strictest origin
@@ -247,13 +368,16 @@ impl SourceState {
         stored: &[Binding],
         newest: &[RunRecord],
     ) -> StoredTest {
-        let files = |places: &Places| places.get(test.as_str()).cloned().unwrap_or_default();
+        let files = |places: &Places| -> BTreeSet<String> {
+            let files = places.get(test.as_str()).into_iter();
+            files.flat_map(BTreeMap::keys).cloned().collect()
+        };
         let mut held = files(&self.tests);
         held.extend(self.unread.iter().cloned());
-        let here = paths_in(&run.entries, test).unwrap_or_default();
+        let here = self.paths_in(&run.entries, test).unwrap_or_default();
         let is_another_test = |suite: &SuiteId| {
             let other = newest.iter().find(|run| run.suite == *suite);
-            let there = other.and_then(|run| paths_in(&run.entries, test));
+            let there = other.and_then(|run| self.paths_in(&run.entries, test));
             let carriers = self.carriers.get(criterion);
             let there = there.or_else(|| carriers.map(files)).unwrap_or_default();
             !here.is_disjoint(&held) && !there.is_disjoint(&held) && here.is_disjoint(&there)
@@ -266,11 +390,23 @@ impl SourceState {
                 origin >= Some(SymbolOrigin::Untagged) && !is_another_test(&binding.suite);
             if binding.suite == run.suite || is_known {
                 before.origin = before.origin.max(origin);
-                let files = binding.files.get(test).into_iter().flatten().cloned();
-                before.files.extend(files);
+                let files = binding.files.get(test).into_iter().flatten();
+                let is_kept = |file: &&String| binding.suite == run.suite || !is_open_mark(file);
+                before.files.extend(files.filter(is_kept).cloned());
             }
         }
         before
+    }
+
+    /// The files that `entries` name for `test`, or `None` when one names none.
+    fn paths_in(&self, entries: &[RunEntry], test: &SymbolId) -> Option<BTreeSet<String>> {
+        let results = entries.iter().filter(|entry| entry.symbol == *test);
+        let paths = results.map(|entry| {
+            let path = entry.path.as_deref()?;
+            Some(self.file_of(test.as_str(), path).into_owned())
+        });
+        let paths: BTreeSet<String> = paths.collect::<Option<_>>()?;
+        (!paths.is_empty()).then_some(paths)
     }
 
     /// Why a test does not count, or `None` when it does.
@@ -304,19 +440,6 @@ impl SourceState {
     }
 }
 
-/// The files that `entries` name for `test`, or `None` when one names none.
-fn paths_in(entries: &[RunEntry], test: &SymbolId) -> Option<BTreeSet<String>> {
-    let paths = paths_of(entries.iter().filter(|entry| entry.symbol == *test))?;
-    Some(paths.into_iter().map(str::to_owned).collect())
-}
-
-/// The files the results of one test name, or `None` when one names none.
-fn paths_of<'a>(results: impl Iterator<Item = &'a RunEntry>) -> Option<BTreeSet<&'a str>> {
-    let paths = results.map(|entry| entry.path.as_deref());
-    let paths: BTreeSet<&str> = paths.collect::<Option<_>>()?;
-    (!paths.is_empty()).then_some(paths)
-}
-
 /// The bindings a reader may count, and what they leave out.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Counted {
@@ -339,15 +462,28 @@ pub struct Counted {
 #[implements("FR-030-AC-46", "FR-030-AC-52", "FR-032-AC-34")]
 #[must_use]
 pub fn count(bindings: Vec<Binding>, runs: &[RunRecord], source: &SourceState) -> Counted {
-    count_keeping(bindings, runs, source, |_| false)
+    judge(bindings, runs, source, |_| false, true)
 }
 
-/// [`count`], but a listed test for which `is_kept` holds also stays in its binding.
+/// The bindings to store: those of [`count`], where a listed test for which `is_kept`
+/// holds also stays, with the files as they are stored.
 pub(crate) fn count_keeping(
     bindings: Vec<Binding>,
     runs: &[RunRecord],
     source: &SourceState,
     is_kept: impl Fn(&UnbackedTest) -> bool,
+) -> Vec<Binding> {
+    judge(bindings, runs, source, is_kept, false).bindings
+}
+
+/// `is_for_reader` says that the files of each counted test become those by which
+/// [`Binding::holds`] knows its results, where the stored ones do not tell.
+fn judge(
+    bindings: Vec<Binding>,
+    runs: &[RunRecord],
+    source: &SourceState,
+    is_kept: impl Fn(&UnbackedTest) -> bool,
+    is_for_reader: bool,
 ) -> Counted {
     let mut suites: BTreeMap<&SuiteId, BTreeMap<&SymbolId, Vec<&RunEntry>>> = BTreeMap::new();
     for run in runs.iter().filter(|run| !is_session_run(run)) {
@@ -367,22 +503,39 @@ pub(crate) fn count_keeping(
         };
         let (criterion, suite) = (binding.obligation.as_str(), binding.suite.as_str());
         let (origins, files) = (&binding.origins, &binding.files);
+        let skip_marked = &binding.skip_marked;
         let no_file = BTreeSet::new();
+        let mut read = BTreeMap::new();
         binding.symbols.retain(|symbol| {
             let results = results.get(symbol).map_or(&[][..], Vec::as_slice);
-            let paths = paths_of(results.iter().copied());
-            let files = files.get(symbol).unwrap_or(&no_file);
-            let now = source.locate(criterion, symbol.as_str(), paths.as_ref(), files);
+            let stored = files.get(symbol);
+            let files = stored.unwrap_or(&no_file);
             let origin = origins.get(symbol).copied();
-            let Some(reason) = source.unbacked(criterion, origin, now) else {
+            let own = source.own(criterion, symbol.as_str(), results, files, origin);
+            if let Some(files) = own.files_to_read(stored).filter(|_| is_for_reader) {
+                read.insert(symbol.clone(), files);
+            }
+            let now = source.locate(criterion, symbol.as_str(), &own, files);
+            let reason = source.unbacked(criterion, origin, now);
+            let reason = reason.or(own.is_open().then_some(UnbackedReason::SeveralTests));
+            let reason = reason.or_else(|| {
+                let paths = own.files.iter().flatten().map(String::as_str);
+                let marks = &source.marks;
+                let mark = marks.is_marked(criterion, symbol.as_str(), paths, files);
+                let is_new = mark == Some(true) && !skip_marked.contains(symbol);
+                is_new.then_some(match origin {
+                    Some(_) => UnbackedReason::TestSkipped,
+                    None => UnbackedReason::SkipNotRecorded,
+                })
+            });
+            let Some(reason) = reason else {
                 return true;
             };
-            let outcomes: Vec<Outcome> = results.iter().map(|entry| entry.outcome).collect();
-            let failed = outcomes.contains(&Outcome::Fail) || outcomes.contains(&Outcome::Error);
+            let failed = own.has_failed();
             let is_unread = reason == UnbackedReason::SourceUnreadable;
-            let own = files.iter().map(String::as_str);
-            let own = own.chain(paths.iter().flatten().copied());
-            let unread = is_unread.then(|| source.unread_files(criterion, own));
+            let named = files.iter().chain(own.files.iter().flatten());
+            let named = named.map(String::as_str);
+            let unread = is_unread.then(|| source.unread_files(criterion, named));
             let unread = unread.unwrap_or_default();
             let test = UnbackedTest {
                 obligation: criterion.to_owned(),
@@ -390,16 +543,23 @@ pub(crate) fn count_keeping(
                 symbol: symbol.as_str().to_owned(),
                 reason,
                 failed,
-                skipped: !outcomes.is_empty() && outcomes.iter().all(|it| *it == Outcome::Skip),
+                skipped: own.is_skipped(),
                 unread,
+                candidates: if reason == UnbackedReason::SeveralTests {
+                    source.candidates(symbol.as_str())
+                } else {
+                    String::new()
+                },
             };
             let stays = failed || is_kept(&test);
             counted.unbacked.push(test);
             stays
         });
+        binding.files.extend(read);
         let left = &binding.symbols;
         binding.origins.retain(|symbol, _| left.contains(symbol));
         binding.files.retain(|symbol, _| left.contains(symbol));
+        binding.skip_marked.retain(|symbol| left.contains(symbol));
         if !binding.symbols.is_empty() {
             counted.bindings.push(binding);
         }
