@@ -1,0 +1,212 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Agent-IX
+
+//! References between installed modules, through the shipped binary (FR-019).
+
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    reason = "in a test, a panic IS the failure report; the production lints stand"
+)]
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Output;
+
+use ix_trace_rs::trace;
+
+use crate::pack_support::{quoin, scratch, snapshot, text};
+
+/// A scratch directory with an IX home and module sources.
+struct Site {
+    scratch: tempfile::TempDir,
+}
+
+impl Site {
+    fn new() -> Self {
+        Self { scratch: scratch() }
+    }
+
+    fn home(&self) -> PathBuf {
+        self.scratch.path().join("ix-home")
+    }
+
+    fn store(&self) -> PathBuf {
+        self.home().join("filament")
+    }
+
+    fn run(&self, arguments: &[&str]) -> Output {
+        quoin(&self.home(), self.scratch.path(), arguments, &[])
+    }
+
+    fn ok(&self, arguments: &[&str]) -> String {
+        let output = self.run(arguments);
+        assert!(output.status.success(), "{arguments:?}: {}", text(&output));
+        text(&output)
+    }
+
+    /// Run a command that is refused: it has to say every one of `parts` and
+    /// leave the registry and the modules as they were.
+    fn refused(&self, arguments: &[&str], parts: &[&str]) {
+        let before = snapshot(&self.store());
+        let output = self.run(arguments);
+        let said = text(&output);
+        assert!(!output.status.success(), "{arguments:?}: {said}");
+        for part in parts {
+            assert!(said.contains(part), "no {part}: {said}");
+        }
+        assert!(!said.contains(".quoin-install"), "{said}");
+        assert_eq!(snapshot(&self.store()), before);
+    }
+
+    /// Write the source of module `name` with the files `schemas/<own>.json`,
+    /// that refers to each `<module>/<schema>` of `refers`, and return its
+    /// install argument.
+    fn source(&self, dir: &str, name: &str, own: &[&str], refers: &[&str]) -> String {
+        let root = self.scratch.path().join(dir).join(name);
+        fs::create_dir_all(root.join("schemas")).expect("module source");
+        for schema in own {
+            fs::write(
+                root.join("schemas").join(format!("{schema}.json")),
+                r#"{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object"}"#,
+            )
+            .expect("schema");
+        }
+        let mut manifest = format!("name: {name}\nversion: 0.1.0\n");
+        if !refers.is_empty() {
+            manifest.push_str("artifact_types:\n");
+        }
+        for (index, reference) in refers.iter().enumerate() {
+            let (module, schema) = reference.split_once('/').expect("module/schema");
+            manifest.push_str(&format!(
+                "  - {{name: {name}-{index}, frontmatter_schema_ref: ../{module}/schemas/{schema}.json}}\n"
+            ));
+        }
+        fs::write(root.join("manifest.yaml"), manifest).expect("manifest");
+        format!("path:{}", root.display())
+    }
+
+    fn installed(&self, module: &str) -> bool {
+        self.store().join("modules").join(module).is_dir()
+    }
+}
+
+#[trace("FR-019-AC-12")]
+#[test]
+fn module_remove_names_the_modules_that_refer_to_it() {
+    let site = Site::new();
+    let base = site.source("src", "base", &["shared"], &[]);
+    let referring = site.source("src", "referring", &[], &["base/shared"]);
+    site.ok(&["module", "install", &base]);
+    site.ok(&["module", "install", &referring]);
+
+    let parts = [
+        "QM037_MODULE_REFERENCED",
+        "`referring`",
+        "`../base/schemas/shared.json`",
+    ];
+    site.refused(&["module", "remove", "base"], &parts);
+    // A name that is not installed stops the whole command.
+    site.refused(
+        &["module", "remove", "referring", "base", "absent"],
+        &["QM019_MODULE_NOT_INSTALLED", "absent"],
+    );
+
+    site.ok(&["module", "remove", "base", "referring"]);
+    assert!(!site.installed("base") && !site.installed("referring"));
+}
+
+#[trace("FR-019-AC-13")]
+#[test]
+fn module_install_names_the_references_that_an_update_breaks() {
+    let site = Site::new();
+    let base = site.source("v1", "base", &["shared", "other"], &[]);
+    let referring = site.source("src", "referring", &[], &["base/shared"]);
+    site.ok(&["module", "install", &base]);
+    site.ok(&["module", "install", &referring]);
+
+    let without = site.source("v2", "base", &["other"], &[]);
+    let parts = [
+        "QM037_MODULE_REFERENCED",
+        "`referring`",
+        "`../base/schemas/shared.json`",
+        "the installed copy was left untouched",
+    ];
+    site.refused(&["module", "install", &without], &parts);
+
+    let keeping = site.source("v3", "base", &["shared"], &[]);
+    site.ok(&["module", "install", &keeping]);
+    // The referring module and the new version that it needs go together.
+    let moved = site.source("v4", "base", &["moved"], &[]);
+    let follower = site.source("v4", "referring", &[], &["base/moved"]);
+    site.ok(&["module", "install", &moved, &follower]);
+}
+
+#[trace("FR-019-AC-14")]
+#[test]
+fn two_modules_that_refer_to_each_other_install_in_one_command() {
+    let site = Site::new();
+    let left = site.source("src", "left", &["own"], &["right/own"]);
+    let right = site.source("src", "right", &["own"], &["left/own"]);
+    site.refused(
+        &["module", "install", &left],
+        &["first install the module `right`"],
+    );
+    let lacking = site.source("lacking", "right", &[], &["left/own"]);
+    site.refused(
+        &["module", "install", &left, &lacking],
+        &["`../right/schemas/own.json`", "nothing was installed"],
+    );
+    site.refused(&["module", "install", &left, &left], &["left", "twice"]);
+
+    site.ok(&["module", "install", &left, &right]);
+    let listed = site.ok(&["module", "list"]);
+    assert!(listed.contains("left") && listed.contains("right"), "{listed}");
+    assert!(!listed.contains("QM038"), "{listed}");
+    // An update of both: the second is refused, so the first is not put in place.
+    let newer = site.source("newer", "left", &["own", "more"], &["right/own"]);
+    let broken = site.source("newer", "right", &["own"], &["left/absent"]);
+    site.refused(&["module", "install", &newer, &broken], &["absent.json"]);
+
+    site.refused(&["module", "remove", "left"], &["`right`"]);
+    site.ok(&["module", "remove", "left", "right"]);
+}
+
+#[trace("FR-019-AC-15")]
+#[test]
+fn a_reference_whose_file_is_gone_is_named_by_module_list_and_catalog_list() {
+    let site = Site::new();
+    // `catalog list` installs the default modules that are not there, so the
+    // home starts from the fixture that has a record for each of them.
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/retained-catalog");
+    copy_tree(&fixture.join("ix-home"), &site.home());
+    let base = site.source("src", "base", &["shared"], &[]);
+    let referring = site.source("src", "referring", &[], &["base/shared"]);
+    site.ok(&["module", "install", &base]);
+    site.ok(&["module", "install", &referring]);
+    fs::remove_file(site.store().join("modules/base/schemas/shared.json")).expect("removed");
+
+    for command in [["module", "list"], ["catalog", "list"]] {
+        let said = site.ok(&command);
+        for part in [
+            "QM038_MODULE_REFERENCE_MISSING",
+            "`referring`",
+            "`../base/schemas/shared.json`",
+        ] {
+            assert!(said.contains(part), "{command:?}: no {part}: {said}");
+        }
+    }
+}
+
+fn copy_tree(from: &Path, to: &Path) {
+    fs::create_dir_all(to).expect("directory");
+    for entry in fs::read_dir(from).expect("fixture directory") {
+        let entry = entry.expect("fixture entry");
+        let target = to.join(entry.file_name());
+        if entry.path().is_dir() {
+            copy_tree(&entry.path(), &target);
+        } else {
+            fs::copy(entry.path(), target).expect("fixture file");
+        }
+    }
+}
