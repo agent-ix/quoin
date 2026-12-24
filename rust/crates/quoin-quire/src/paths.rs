@@ -317,12 +317,18 @@ impl Corpus {
         } = contents;
         let mut incoming = Relations::new();
         let mut outgoing = Relations::new();
+        let mut resolved = unknown::Resolved::new();
         let index = if corpus.is_empty() {
             None
         } else {
             let spec = Spec::from_members(corpus)
                 .map_err(|error| LoadError::InvalidCorpus(error.to_string()))?;
-            for (from, verb, to) in resolved_edges(&spec, &records) {
+            for (from, verb, to, references) in resolved_edges(&spec, &records) {
+                resolved.extend(
+                    references
+                        .iter()
+                        .map(|reference| (from.clone(), verb.clone(), reference.clone())),
+                );
                 incoming
                     .entry(to.clone())
                     .or_default()
@@ -370,7 +376,7 @@ impl Corpus {
                 verbs: &verbs,
                 declared: &declared,
                 names: &names,
-                outgoing: &outgoing,
+                resolved: &resolved,
             };
             (
                 find_faults(&records, judge),
@@ -793,7 +799,7 @@ fn doubled_gaps(
 fn resolved_edges(
     spec: &Spec,
     records: &BTreeMap<Address, Option<Record>>,
-) -> Vec<(Address, String, Address)> {
+) -> Vec<(Address, String, Address, Vec<String>)> {
     let known = |repo: Option<&str>, id: &str| {
         Address::new(repo?, id).filter(|address| records.get(address).is_some_and(Option::is_some))
     };
@@ -802,7 +808,7 @@ fn resolved_edges(
         .filter_map(|edge| {
             let from = known(edge.source_repo.as_deref(), &edge.source)?;
             let to = known(edge.target_repo.as_deref(), &edge.target)?;
-            Some((from, edge.edge_type.clone(), to))
+            Some((from, edge.edge_type.clone(), to, edge.references.clone()))
         })
         .collect()
 }

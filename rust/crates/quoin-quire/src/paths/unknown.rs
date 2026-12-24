@@ -13,7 +13,11 @@ use serde_json::Value;
 use super::declared::Declared;
 use super::names::{Names, address};
 use super::unread::Text;
-use super::{Address, Corpus, Record, Relations, Search, outside};
+use super::{Address, Corpus, Record, Search, outside};
+
+/// The relations that Quire resolved to a record: the declaring record, the
+/// verb and the target as the author wrote it.
+pub(super) type Resolved = BTreeSet<(Address, String, String)>;
 
 /// Something that the sources say and the answer does not use.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -63,8 +67,7 @@ pub(super) struct Loaded<'a> {
     pub(super) verbs: &'a BTreeSet<&'a str>,
     pub(super) declared: &'a Declared<'a>,
     pub(super) names: &'a Names<'a>,
-    /// The relations that Quire resolved to a record.
-    pub(super) outgoing: &'a Relations,
+    pub(super) resolved: &'a Resolved,
 }
 
 impl Unapplied {
@@ -130,16 +133,11 @@ fn missing(
             let target = relation.get("target")?.as_str()?;
             let named = outside::repo(target);
             let repo = named.as_deref().unwrap_or(address.repo());
-            // Quire can resolve a reference that is no address of a record, by
-            // its last part, and the query then applies the relation.
-            let last = target.rsplit('/').next();
-            let is_resolved = loaded
-                .outgoing
-                .get(address)
-                .and_then(|verbs| verbs.get(verb))
-                .is_some_and(|reached| reached.iter().any(|reached| id(reached) == last));
+            // Quire can resolve a reference that is no address of a record, and
+            // the query then applies the relation.
+            let written = (address.clone(), verb.to_owned(), target.to_owned());
             let is_missing = loaded.verbs.contains(verb)
-                && !is_resolved
+                && !loaded.resolved.contains(&written)
                 && is_available(repo)
                 && !self::address(address.repo(), target)
                     .is_some_and(|target| loaded.records.contains_key(&target));

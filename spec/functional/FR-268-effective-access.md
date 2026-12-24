@@ -285,8 +285,10 @@ a relation, so it is not a missing record.
 
 A grant to a removed principal therefore leaves every answer incomplete whose search
 looks over it, also an answer about another principal, and also when the dates of
-the grant have ended. To make those answers complete again, remove the relation or
-the declaration.
+the grant have ended. To make those answers complete again, remove the one
+`has_member` line from a group, but remove a grant, an assignment or a delegation as a
+whole: one of these that is in force and lacks a relation that its type requires is
+still a gap.
 
 **What is named and not applied.** The report SHALL list in `not_applied` what the
 sources say and the answer does not use. Each entry has a `kind`, the repository

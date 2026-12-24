@@ -2596,6 +2596,32 @@ fn a_relation_to_a_record_that_is_not_there_keeps_the_answer_partial() {
 }
 
 #[test]
+#[trace("FR-268-AC-28")]
+fn a_missing_record_is_named_beside_a_loaded_record_of_the_same_id() {
+    let loaded = "ix://example/identity/VENDOR";
+    let missing = "ix://example/facility/VENDOR";
+    let mut sources = fixture(Coverage::Complete, &Facts::default());
+    record(
+        sources.first_mut().expect("identity export"),
+        "access_group",
+        "BOTH",
+        "tenant: cedar",
+        &[
+            ("owned_by_principal", "OWNER"),
+            ("has_member", loaded),
+            ("has_member", missing),
+        ],
+    );
+    let report = evaluate(&load(sources), &vendor(AT)).expect("one member without a record");
+    assert_eq!(report.status, ReportStatus::Partial);
+    assert!(references(&report, GapCode::DanglingTarget, ID).contains(&missing));
+    let place = format!("spec/BOTH.md: has_member: {missing}");
+    assert!(named(&report, "unknown_target", ID, &place));
+    let place = format!("spec/BOTH.md: has_member: {loaded}");
+    assert!(!named(&report, "unknown_target", ID, &place));
+}
+
+#[test]
 #[trace("FR-268-AC-29")]
 fn a_reference_that_quire_resolves_is_not_named_as_not_applied() {
     let recipient = "ix://example/VENDOR";
