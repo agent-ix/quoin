@@ -237,7 +237,11 @@ mod tests {
             ("Plant.PumpTests", "Stops", Some("Plant.PumpTests.Stops")),
             ("PumpTest", "Stops", Some("PumpTest.Stops")),
             ("Ns.Outer+Inner", "Stops", Some("Ns.Outer.Inner.Stops")),
-            ("plant.Outer$Inner", "stops", Some("plant.Outer.Inner.stops")),
+            (
+                "plant.Outer$Inner",
+                "stops",
+                Some("plant.Outer.Inner.stops"),
+            ),
             ("Ns.T", "Cases(n: 2, s: \"a.(b)\")", Some("Ns.T.Cases")),
             ("Ns.T", "Cases (1)", Some("Ns.T.Cases")),
             ("Ns.T", "Ns.T.Stops", Some("Ns.T.Stops")),

@@ -185,12 +185,11 @@ fn marked_java_code_and_tests_are_named_and_an_unread_java_file_is_named() {
         .arg(&results)
         .output()
         .expect("the native quoin binary runs");
-    assert_eq!(
-        recorded.status.code(),
-        Some(0),
-        "{}",
-        String::from_utf8_lossy(&recorded.stderr)
-    );
+    // No case of a Surefire report carries a trace id, so the command warns and exits 1
+    // (FR-030-AC-33); the tag in the source binds.
+    let stderr = String::from_utf8_lossy(&recorded.stderr);
+    assert_eq!(recorded.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("no entry carries a trace id"), "{stderr}");
     let (json, _) = matrix(&["--json"]);
     let report: Value = serde_json::from_str(&json).unwrap();
     let evidence = &report["requirements"][0]["criteria"][0]["evidence_status"];

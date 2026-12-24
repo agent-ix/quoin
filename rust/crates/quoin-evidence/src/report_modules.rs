@@ -53,9 +53,7 @@ struct Run<'a> {
 }
 
 /// The file name endings of the languages that name a test `container.member`.
-const DOTTED_SOURCES: [&str; 8] = [
-    ".cs", ".java", ".cpp", ".cc", ".cxx", ".hpp", ".hh", ".hxx",
-];
+const DOTTED_SOURCES: [&str; 8] = [".cs", ".java", ".cpp", ".cc", ".cxx", ".hpp", ".hh", ".hxx"];
 
 impl SourceState {
     /// `entries`, each under its name in `dotted` where the source holds that name in a
@@ -227,8 +225,8 @@ mod tests {
         for (joined, dotted, expected) in cases {
             let entries = vec![RunEntry::new(joined, Outcome::Pass)];
             let named = state.with_dotted_names(entries, &BTreeMap::from([(0, dotted.into())]));
-            let names: Vec<&str> = named.iter().map(|entry| entry.symbol.as_str()).collect();
-            assert_eq!(names, [expected]);
+            let symbols: Vec<&str> = named.iter().map(|entry| entry.symbol.as_str()).collect();
+            assert_eq!(symbols, [expected]);
         }
     }
 }
