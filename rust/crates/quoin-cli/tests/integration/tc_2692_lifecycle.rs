@@ -339,7 +339,8 @@ fn no_damaged_store_reads_healthy() {
                 let lost = removable.iter().any(|&at| *file == project.run_file(at));
                 // A lost inspection of the run that is no longer the newest one is not read.
                 let unread = file == older;
-                if name == "deleted" && (lost || unread) {
+                // A folder in the place of a record file is no record, as a deletion.
+                if (name == "deleted" || name == "a folder") && (lost || unread) {
                     assert!(state.healthy, "{case}");
                 } else {
                     assert!(!state.healthy && state.exit != Some(0), "{case}");
