@@ -766,6 +766,21 @@ fn tc_2670_a_compound_condition_of_any_shape_without_mcdc_data_is_refused() {
             include_str!("fixtures/mcdc/src/sysboth.c"),
             include_str!("fixtures/mcdc/sysboth.json"),
         ),
+        (
+            "src/wrapcheck.c",
+            include_str!("fixtures/mcdc/src/wrapcheck.c"),
+            include_str!("fixtures/mcdc/wrapcheck.json"),
+        ),
+        (
+            "src/wrapreq.c",
+            include_str!("fixtures/mcdc/src/wrapreq.c"),
+            include_str!("fixtures/mcdc/wrapreq.json"),
+        ),
+        (
+            "src/wrapid.c",
+            include_str!("fixtures/mcdc/src/wrapid.c"),
+            include_str!("fixtures/mcdc/wrapid.json"),
+        ),
     ] {
         let tree = half_measured(name, source);
         let output = tree.record(export, "2026-12-02T00:00:00Z");
@@ -809,6 +824,15 @@ fn tc_2670_a_compound_assert_built_with_mcdc_is_recorded() {
         include_str!("fixtures/mcdc/src/assertand.c"),
     );
     let export = include_str!("fixtures/mcdc/assertand-measured.json");
+    let output = tree.record(export, "2026-12-02T00:00:00Z");
+    assert!(output.status.success(), "{output:?}");
+}
+
+#[trace("FR-298-AC-9")]
+#[test]
+fn tc_2670_a_compound_require_built_with_mcdc_is_recorded() {
+    let tree = half_measured("src/require.c", include_str!("fixtures/mcdc/src/require.c"));
+    let export = include_str!("fixtures/mcdc/require-measured.json");
     let output = tree.record(export, "2026-12-02T00:00:00Z");
     assert!(output.status.success(), "{output:?}");
 }
