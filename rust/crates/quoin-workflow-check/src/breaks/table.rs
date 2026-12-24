@@ -148,8 +148,6 @@ pub(super) const BREAKS: &[Break] = &[
         "if binding.suite == run.suite {",
         COUNTED
     ),
-    // Namesakes.
-    // Garbage collection.
     // Closing a violation.
     broke!(
         "close-other-criterion",
@@ -326,19 +324,7 @@ pub(super) const BREAKS: &[Break] = &[
         "if true || (&record.record_id == record_id && record.revision == revision) {",
         PROOFS
     ),
-    // The ReqIF scope lock.
-    broke!(
-        "reqif-lock-release",
-        "FR-254-AC-10",
-        "quoin-cli/src/reqif_import.rs",
-        "let _ = self.0.unlock();",
-        "let _ = &self.0;",
-        &[Tests {
-            package: "quoin-cli",
-            target: &["--bin", "quoin"],
-            filters: &["reqif_import::tests"]
-        }]
-    ),
+    // Unread files, results, joins, monitoring state, collection and strict exit.
     broke!(
         "hidden-gone",
         "FR-030-AC-49",
@@ -474,5 +460,18 @@ pub(super) const BREAKS: &[Break] = &[
         "(findings > 0 || unevaluated > 0 || !not_seen.is_empty())",
         "(unevaluated > 0 || !not_seen.is_empty())",
         STRICT
+    ),
+    // The ReqIF scope lock.
+    broke!(
+        "reqif-lock-release",
+        "FR-254-AC-10",
+        "quoin-cli/src/reqif_import.rs",
+        "let _ = self.0.unlock();",
+        "let _ = &self.0;",
+        &[Tests {
+            package: "quoin-cli",
+            target: &["--bin", "quoin"],
+            filters: &["reqif_import::tests"]
+        }]
     ),
 ];
