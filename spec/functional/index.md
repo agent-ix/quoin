@@ -179,4 +179,5 @@ description: "Index of functional requirements (FR) for quoin."
 - [FR-295: Operational evidence of a controlled document: its kind, the coverage of the reading and the source's approval](./FR-295-document-evidence-state.md)
 - [FR-296: State the source of a recorded run](./FR-296-state-the-source-of-a-recorded-run.md)
 - [FR-297: Write a tool evidence kit for the installed release](./FR-297-tool-evidence-kit.md)
+- [FR-299: Report the role independence of a release from a project's records](./FR-299-role-independence-report-command.md)
 - [FR-300: Record results of a built image](./FR-300-record-results-of-a-built-image.md)

@@ -215,6 +215,7 @@ index; the files are authoritative.
 - [FR-210](./functional/FR-210-retained-proof-integrity-statement.md) — retain signed proof integrity statements in independent storage.
 - [FR-212](./functional/FR-212-module-lag-warning.md) — warn when an installed default module is not at the CLI pin, and fail when one is missing.
 - [FR-283](./functional/FR-283-refuse-a-strict-audit-that-cannot-see-the-requirements.md) — refuse a strict audit that cannot see the requirements.
+- [FR-299](./functional/FR-299-role-independence-report-command.md) — report the role independence of a release from a project's records.
 - [FR-221](./functional/FR-221-quoin-vulnerability-reporting-policy.md) — document the private vulnerability reporting route for quoin.
 
 **Authorization policy analysis**
