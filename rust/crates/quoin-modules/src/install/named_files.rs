@@ -27,6 +27,20 @@ pub(super) struct Place<'a> {
     pub(super) modules: &'a Path,
     /// The folders of the installed modules.
     pub(super) installed: Vec<PathBuf>,
+    /// The other modules that the same install puts in place.
+    pub(super) peers: &'a [Peer],
+}
+
+/// A module that the same install puts in place, as it is before that.
+pub(super) struct Peer {
+    /// The folder of the module once it is installed.
+    pub(super) target: PathBuf,
+    /// The root of its copy.
+    pub(super) copy: PathBuf,
+    /// The folder it is copied from.
+    pub(super) source: PathBuf,
+    /// The symbolic links that the copy left out, relative to its root.
+    pub(super) links: Vec<PathBuf>,
 }
 
 /// What the files that a manifest names mean for its install.
@@ -96,6 +110,19 @@ impl Place<'_> {
             }
             return;
         }
+        if let Some((peer, own)) = self.peer_of(&file) {
+            if peer.copy.join(own).is_file() {
+                named.neighbours.push(file);
+            } else {
+                let module = peer.target.file_name().unwrap_or_default();
+                named.problems.push(format!(
+                    "the manifest names `{text}`, a file that the new version of the module `{}` \
+                     does not have",
+                    module.display()
+                ));
+            }
+            return;
+        }
         let installed = self.installed.iter().any(|module| file.starts_with(module));
         if installed && file.is_file() {
             named.neighbours.push(file);
@@ -109,7 +136,8 @@ impl Place<'_> {
             let module = module.as_os_str().display();
             format!(
                 "the manifest names `{text}`, a file that no installed module has; first install \
-                 the module `{module}`, in a version with this file"
+                 the module `{module}`, in a version with this file, or name both sources in one \
+                 command"
             )
         }));
     }
@@ -137,17 +165,29 @@ impl Place<'_> {
     }
 
     fn is_link(&self, at: &Path) -> bool {
-        match at.strip_prefix(self.target) {
-            Ok(own) => self.links.contains(&own),
-            // The modules folder itself can be a link: that is up to its user.
-            Err(_) => at != self.modules && at.is_symlink(),
+        if let Ok(own) = at.strip_prefix(self.target) {
+            return self.links.contains(&own);
         }
+        match self.peer_of(at) {
+            Some((peer, own)) => peer.links.iter().any(|link| link == own),
+            // The modules folder itself can be a link: that is up to its user.
+            None => at != self.modules && at.is_symlink(),
+        }
+    }
+
+    fn peer_of<'p>(&self, at: &'p Path) -> Option<(&'a Peer, &'p Path)> {
+        self.peers
+            .iter()
+            .find_map(|peer| Some((peer, at.strip_prefix(&peer.target).ok()?)))
     }
 
     /// Where a file of the installed module is during the install.
     fn now(&self, at: &Path) -> PathBuf {
-        at.strip_prefix(self.target)
-            .map_or_else(|_| at.to_path_buf(), |own| self.copy.join(own))
+        if let Ok(own) = at.strip_prefix(self.target) {
+            return self.copy.join(own);
+        }
+        self.peer_of(at)
+            .map_or_else(|| at.to_path_buf(), |(peer, own)| peer.source.join(own))
     }
 }
 
@@ -162,7 +202,7 @@ impl NamedFiles {
 }
 
 /// The files under the keys that a reader of the module opens.
-fn read_files(document: &Value) -> Vec<&str> {
+pub(super) fn read_files(document: &Value) -> Vec<&str> {
     let list = |key: &str| {
         document
             .get(key)
@@ -233,6 +273,7 @@ mod tests {
             target: &modules.join("mod"),
             modules: &modules,
             installed: vec![modules.join("other"), modules.join("mod")],
+            peers: &[],
         };
         place.judge(&copy.join("manifest.yaml")).expect("judged")
     }

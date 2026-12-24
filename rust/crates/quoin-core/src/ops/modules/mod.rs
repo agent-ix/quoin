@@ -45,8 +45,8 @@ use ix_trace_rs::implements;
 use serde::{Deserialize, Serialize};
 
 use quoin_modules::{
-    InstallOutcome, MarketplaceManifest, ModuleName, ModulesErrorCode, ReconcileReport, Source,
-    parse_source_arg,
+    InstallOutcome, MarketplaceManifest, ModuleName, ModuleReference, ModulesErrorCode,
+    ReconcileReport, Source, parse_source_arg,
 };
 
 use crate::capabilities::{Capabilities, ModuleHost};
@@ -55,9 +55,9 @@ use crate::protocol::{Diagnostic, Response};
 
 use self::taxonomy::map_error;
 pub use self::wire::{
-    EnsureDefaultsPayload, EnsureDefaultsRequest, InstallPayload, InstallRequest, ListPayload,
-    ListRequest, ListedModule, MAX_MANIFEST_BYTES, MAX_SCALAR_BYTES, MAX_SOURCE_ARG_BYTES, Mode,
-    RemovePayload, RemoveRequest,
+    EnsureDefaultsPayload, EnsureDefaultsRequest, InstallPayload, InstallRequest, InstalledEntry,
+    ListPayload, ListRequest, ListedModule, MAX_MANIFEST_BYTES, MAX_MODULES_PER_REQUEST,
+    MAX_SCALAR_BYTES, MAX_SOURCE_ARG_BYTES, Mode, RemovePayload, RemoveRequest,
 };
 
 /// Answer a `modules.list`.
@@ -112,7 +112,32 @@ pub fn list(
             context: BTreeMap::new(),
         }],
     };
+    let missing = host
+        .missing_references(request.home.as_deref().map(Path::new))
+        .map_err(|e| map_error(&e, "modules.list"))?;
+    response
+        .diagnostics
+        .extend(missing.iter().map(missing_reference_warning));
     Ok(response)
+}
+
+/// The warning for a reference into another module whose file is missing.
+#[implements("FR-019-AC-15")]
+fn missing_reference_warning(reference: &ModuleReference) -> Diagnostic {
+    let file = reference.file.display().to_string();
+    Diagnostic {
+        code: ModulesErrorCode::ModuleReferenceMissing.as_str().to_owned(),
+        message: format!(
+            "{reference}, and there is no file {file}; install a version of the other module \
+             that has it, or a version of `{}` without the reference",
+            reference.module
+        ),
+        context: BTreeMap::from([
+            ("module".to_owned(), reference.module.as_str().to_owned()),
+            ("reference".to_owned(), reference.reference.clone()),
+            ("file".to_owned(), file),
+        ]),
+    }
 }
 
 /// The warning for the staging folder of an install that did not end.
@@ -136,7 +161,7 @@ fn leftover_warning(folder: &Path) -> Diagnostic {
 /// # Errors
 ///
 /// - [`CoreErrorCode::BadRequest`] when stdin is not an [`InstallRequest`], or
-///   when `source` is not a source argument this build understands.
+///   when a source is not a source argument this build understands.
 /// - [`CoreErrorCode::Refused`] when a bounded field exceeds its ceiling.
 /// - Whatever [`map_error`] makes of the host's failure — including the
 ///   semantic-contract rejection, which leaves the installed version in place.
@@ -145,12 +170,15 @@ pub fn install(
     capabilities: &Capabilities<'_>,
 ) -> Result<Response, CoreError> {
     let request: InstallRequest = parse::<InstallRequest>(request, "modules.install")?;
-    check_bound(
-        "modules.install",
-        "source",
-        Some(request.source.as_str()),
-        MAX_SOURCE_ARG_BYTES,
-    )?;
+    check_count("modules.install", "sources", request.sources.len())?;
+    for source in &request.sources {
+        check_bound(
+            "modules.install",
+            "sources",
+            Some(source.as_str()),
+            MAX_SOURCE_ARG_BYTES,
+        )?;
+    }
     check_bound(
         "modules.install",
         "home",
@@ -163,17 +191,26 @@ pub fn install(
     // all. `parse_source_arg` is the port of `parseSourceArg`, so the `path:`,
     // `github:owner/repo//subdir@ref` and `package:` spellings are the same
     // ones, refused in the same cases.
-    let source: Source =
-        parse_source_arg(&request.source).map_err(|e| map_error(&e, "modules.install"))?;
+    let sources = request
+        .sources
+        .iter()
+        .map(|source| parse_source_arg(source))
+        .collect::<Result<Vec<Source>, _>>()
+        .map_err(|e| map_error(&e, "modules.install"))?;
 
     let host = host(capabilities, "modules.install")?;
-    let outcome: InstallOutcome = host
-        .install(request.home.as_deref().map(Path::new), &source)
+    let outcomes: Vec<InstallOutcome> = host
+        .install(request.home.as_deref().map(Path::new), &sources)
         .map_err(|e| map_error(&e, "modules.install"))?;
 
     ok(&InstallPayload {
-        module: outcome.module,
-        replaced_previous: outcome.replaced_previous,
+        modules: outcomes
+            .into_iter()
+            .map(|outcome| InstalledEntry {
+                module: outcome.module,
+                replaced_previous: outcome.replaced_previous,
+            })
+            .collect(),
     })
 }
 
@@ -181,21 +218,24 @@ pub fn install(
 ///
 /// # Errors
 ///
-/// - [`CoreErrorCode::BadRequest`] when stdin is not a [`RemoveRequest`] or the
+/// - [`CoreErrorCode::BadRequest`] when stdin is not a [`RemoveRequest`] or a
 ///   name is not usable as a directory name.
-/// - [`CoreErrorCode::Refused`] when a bound is exceeded or the module is not
-///   installed.
+/// - [`CoreErrorCode::Refused`] when a bound is exceeded, a module is not
+///   installed or a module that stays refers to one of them.
 pub fn remove(
     request: &serde_json::Value,
     capabilities: &Capabilities<'_>,
 ) -> Result<Response, CoreError> {
     let request: RemoveRequest = parse::<RemoveRequest>(request, "modules.remove")?;
-    check_bound(
-        "modules.remove",
-        "name",
-        Some(request.name.as_str()),
-        MAX_SCALAR_BYTES,
-    )?;
+    check_count("modules.remove", "names", request.names.len())?;
+    for name in &request.names {
+        check_bound(
+            "modules.remove",
+            "names",
+            Some(name.as_str()),
+            MAX_SCALAR_BYTES,
+        )?;
+    }
     check_bound(
         "modules.remove",
         "home",
@@ -206,15 +246,19 @@ pub fn remove(
     // Validated here, not in the host: `..` or `a/b` as a module name is a
     // path escape, and it is refused before anything holding a filesystem
     // capability ever sees it.
-    let name =
-        ModuleName::new(request.name.clone()).map_err(|e| map_error(&e, "modules.remove"))?;
+    let names = request
+        .names
+        .iter()
+        .map(|name| ModuleName::new(name.clone()))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| map_error(&e, "modules.remove"))?;
 
     let host = host(capabilities, "modules.remove")?;
-    host.remove(request.home.as_deref().map(Path::new), &name)
+    host.remove(request.home.as_deref().map(Path::new), &names)
         .map_err(|e| map_error(&e, "modules.remove"))?;
 
     ok(&RemovePayload {
-        removed: name.as_str().to_owned(),
+        removed: names.iter().map(|name| name.as_str().to_owned()).collect(),
     })
 }
 
@@ -311,6 +355,23 @@ fn host<'a>(
         )
         .with_context("op", op)
     })
+}
+
+/// Refuse a list that names no module, or more than one request takes.
+fn check_count(op: &'static str, field: &str, count: usize) -> Result<(), CoreError> {
+    let refused = |code, message: &str| {
+        Err(CoreError::new(code, message)
+            .with_context("op", op)
+            .with_context("field", field.to_owned()))
+    };
+    match count {
+        0 => refused(CoreErrorCode::BadRequest, "a request names no module"),
+        1..=MAX_MODULES_PER_REQUEST => Ok(()),
+        _ => refused(
+            CoreErrorCode::Refused,
+            "a request names more modules than the accepted count",
+        ),
+    }
 }
 
 /// Refuse an oversized field before any work is done on it.

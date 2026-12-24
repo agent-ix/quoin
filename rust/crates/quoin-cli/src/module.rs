@@ -43,13 +43,23 @@ pub(crate) fn command() -> Command {
         .subcommand(Command::new("list").about("List installed specification modules"))
         .subcommand(
             Command::new("install")
-                .about("Install or update a specification module")
-                .arg(Arg::new("source").value_name("SOURCE").required(true)),
+                .about("Install or update specification modules, all of them or none")
+                .arg(
+                    Arg::new("source")
+                        .value_name("SOURCE")
+                        .required(true)
+                        .num_args(1..),
+                ),
         )
         .subcommand(
             Command::new("remove")
-                .about("Remove an installed specification module")
-                .arg(Arg::new("name").value_name("NAME").required(true)),
+                .about("Remove installed specification modules")
+                .arg(
+                    Arg::new("name")
+                        .value_name("NAME")
+                        .required(true)
+                        .num_args(1..),
+                ),
         )
         .subcommand(
             Command::new("inspect")
@@ -359,20 +369,35 @@ fn declares_compiled_target(block: &serde_json::Value) -> bool {
 }
 
 fn install(arguments: &ArgMatches) -> Result<Response, String> {
-    let source = required(arguments, "source")?;
-    let response = invoke("modules.install", &serde_json::json!({ "source": source }))?;
+    let sources = required(arguments, "source")?;
+    let response = invoke(
+        "modules.install",
+        &serde_json::json!({ "sources": sources }),
+    )?;
     render(response, |payload| {
-        let module = payload
-            .get("module")
-            .ok_or_else(|| "modules.install did not return module".to_owned())?;
-        registry_record_json(module, 0)
+        let records = payload
+            .get("modules")
+            .and_then(serde_json::Value::as_array)
+            .ok_or_else(|| "modules.install did not return modules".to_owned())?
+            .iter()
+            .map(|entry| {
+                let module = entry
+                    .get("module")
+                    .ok_or_else(|| "modules.install did not return module".to_owned())?;
+                registry_record_json(module, 0)
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        Ok(records.join("\n"))
     })
 }
 
 fn remove(arguments: &ArgMatches) -> Result<Response, String> {
-    let name = required(arguments, "name")?;
-    let response = invoke("modules.remove", &serde_json::json!({ "name": name }))?;
-    render(response, |_| Ok(format!("removed {name}")))
+    let names = required(arguments, "name")?;
+    let response = invoke("modules.remove", &serde_json::json!({ "names": names }))?;
+    render(response, |_| {
+        let lines: Vec<String> = names.iter().map(|name| format!("removed {name}")).collect();
+        Ok(lines.join("\n"))
+    })
 }
 
 #[implements("FR-212-AC-8", "FR-212-AC-15")]
@@ -423,10 +448,10 @@ fn render(
     })
 }
 
-fn required(arguments: &ArgMatches, name: &str) -> Result<String, String> {
+fn required(arguments: &ArgMatches, name: &str) -> Result<Vec<String>, String> {
     arguments
-        .get_one::<String>(name)
-        .cloned()
+        .get_many::<String>(name)
+        .map(|values| values.cloned().collect())
         .ok_or_else(|| format!("module command requires <{name}>"))
 }
 

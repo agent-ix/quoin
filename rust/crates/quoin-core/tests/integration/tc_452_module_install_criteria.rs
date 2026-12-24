@@ -132,7 +132,7 @@ fn install(home: &Path, source: &Path) -> Run {
     run(
         "modules.install",
         &json!({
-            "source": format!("path:{}", source.display()),
+            "sources": [format!("path:{}", source.display())],
             "home": home.to_string_lossy(),
         }),
     )

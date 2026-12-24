@@ -17,6 +17,7 @@ use crate::error::{ModulesError, RollbackOutcome};
 mod lock;
 mod named_files;
 mod npm;
+mod references;
 mod support;
 
 use crate::git::{GitResolver, Revision};
@@ -33,10 +34,12 @@ use crate::source::Source;
 pub(crate) const MATERIALIZED_MARKER: &str = ".quoin-materialize-complete";
 pub use lock::is_install_leftover;
 use lock::{LOCK_WAIT, StoreLock};
+pub use references::ModuleReference;
 #[cfg(test)]
 use support::civil_from_days;
 use support::{
-    ResolvedSource, StagedModule, join_checked, remove_dir_if_present, render_sets, rfc3339_now,
+    ResolvedSource, StagedModule, install_all, join_checked, remove_dir_if_present, render_sets,
+    rfc3339_now,
 };
 
 /// What an install did.
@@ -62,6 +65,34 @@ pub struct ModuleInstaller<'a> {
     npm_transport: &'a dyn npm::NpmTransport,
     gate: &'a dyn SemanticGate,
     packs: &'a dyn PackProbe,
+}
+
+/// One module that an install was asked for.
+struct Request<'a> {
+    source: &'a Source,
+    declared_name: Option<&'a ModuleName>,
+    entry_subpath: Option<&'a str>,
+}
+
+/// A requested module whose source is resolved and may be copied from here.
+struct Candidate<'a> {
+    source: &'a Source,
+    resolved: ResolvedSource,
+    content_root: PathBuf,
+    name: ModuleName,
+    manifest: PathBuf,
+}
+
+/// The copies of one install.
+///
+/// They are dropped last first: the first one made the folders that have to be
+/// empty before they can be removed.
+struct Staged(Vec<StagedModule>);
+
+impl Drop for Staged {
+    fn drop(&mut self) {
+        while self.0.pop().is_some() {}
+    }
 }
 
 /// Which door an install came through.
@@ -126,20 +157,65 @@ impl<'a> ModuleInstaller<'a> {
         lock::leftovers(&self.paths)
     }
 
-    /// Remove an installed module and its materialized directory.
+    /// The references of installed modules into other modules whose file is
+    /// missing.
     ///
     /// # Errors
-    /// [`ModulesError::ModuleNotInstalled`] when nothing by that name is
-    /// installed, [`ModulesError::StoreBusy`] when another process changes the
-    /// modules, plus registry read/write failures.
-    pub fn remove(&self, name: &ModuleName) -> Result<(), ModulesError> {
+    /// [`ModulesError::RegistryUnreadable`].
+    #[implements("FR-019-AC-15")]
+    pub fn missing_references(&self) -> Result<Vec<ModuleReference>, ModulesError> {
+        Ok(self
+            .list()?
+            .iter()
+            .flat_map(|module| references::of_module(module, &self.paths.target_root))
+            .filter(|reference| !reference.file.is_file())
+            .collect())
+    }
+
+    /// Remove installed modules and their materialized directories.
+    ///
+    /// # Errors
+    /// [`ModulesError::ModuleNotInstalled`] when nothing by one of the names is
+    /// installed, [`ModulesError::ModuleReferenced`] when a module that stays
+    /// refers to a file of one of them, [`ModulesError::StoreBusy`] when
+    /// another process changes the modules, plus registry read/write failures.
+    /// Nothing is removed on the first two.
+    #[implements("FR-019-AC-12")]
+    pub fn remove(&self, names: &[ModuleName]) -> Result<(), ModulesError> {
         let _lock = StoreLock::acquire(&self.paths.lock_path, LOCK_WAIT)?;
         let mut registry = ModuleRegistry::read(&self.paths.registry_path)?;
-        if !registry.remove(name) {
+        if let Some(name) = names.iter().find(|name| registry.find(name).is_none()) {
             return Err(ModulesError::ModuleNotInstalled { name: name.clone() });
         }
-        let target = name.dir_under(&self.paths.target_root);
-        remove_dir_if_present(&target)?;
+        let targets: Vec<PathBuf> = names
+            .iter()
+            .map(|name| name.dir_under(&self.paths.target_root))
+            .collect();
+        let referring: Vec<ModuleReference> = registry
+            .plugins
+            .iter()
+            .filter(|module| !names.contains(&module.name))
+            .flat_map(|module| references::of_module(module, &self.paths.target_root))
+            .filter(|reference| {
+                targets
+                    .iter()
+                    .any(|target| reference.file.starts_with(target))
+            })
+            .collect();
+        if !referring.is_empty() {
+            return Err(ModulesError::ModuleReferenced {
+                detail: format!(
+                    "nothing was removed, because installed modules refer to files of what was \
+                     named: {}; remove the referring module in the same command, or first \
+                     install a version of it without the reference",
+                    references::render(&referring)
+                ),
+            });
+        }
+        for (name, target) in names.iter().zip(&targets) {
+            remove_dir_if_present(target)?;
+            registry.remove(name);
+        }
         registry.write(&self.paths.registry_path)
     }
 
@@ -152,12 +228,12 @@ impl<'a> ModuleInstaller<'a> {
     /// installed version stays in place; when an I/O failure prevents that,
     /// [`ModulesError::MaterializeFailed`] states what is on disk.
     pub fn install(&self, entry: &MarketplaceEntry) -> Result<InstallOutcome, ModulesError> {
-        self.install_source(
-            &entry.source,
-            Some(&entry.name),
-            entry.path.as_deref(),
-            Origin::Default,
-        )
+        let request = Request {
+            source: &entry.source,
+            declared_name: Some(&entry.name),
+            entry_subpath: entry.path.as_deref(),
+        };
+        one(self.install_requests(&[request], Origin::Default)?)
     }
 
     /// Install an ad-hoc source, deriving the module name from its manifest.
@@ -165,7 +241,59 @@ impl<'a> ModuleInstaller<'a> {
     /// # Errors
     /// As [`ModuleInstaller::install`].
     pub fn install_ad_hoc(&self, source: &Source) -> Result<InstallOutcome, ModulesError> {
-        self.install_source(source, None, None, Origin::AdHoc)
+        one(self.install_ad_hoc_all(std::slice::from_ref(source))?)
+    }
+
+    /// Install several ad-hoc sources together: all of them, or none.
+    ///
+    /// A reference between two of them is judged against their new versions.
+    ///
+    /// # Errors
+    /// As [`ModuleInstaller::install`], and
+    /// [`ModulesError::RepeatedModule`] when two sources hold one module name.
+    pub fn install_ad_hoc_all(
+        &self,
+        sources: &[Source],
+    ) -> Result<Vec<InstallOutcome>, ModulesError> {
+        let requests: Vec<Request<'_>> = sources
+            .iter()
+            .map(|source| Request {
+                source,
+                declared_name: None,
+                entry_subpath: None,
+            })
+            .collect();
+        self.install_requests(&requests, Origin::AdHoc)
+    }
+
+    /// Resolve one request, before anything is written.
+    fn candidate<'s>(
+        &self,
+        request: &Request<'s>,
+        origin: Origin,
+    ) -> Result<Candidate<'s>, ModulesError> {
+        let source = request.source;
+        source.validate()?;
+        let resolved = self.resolve(source)?;
+        let content_root = match request.entry_subpath {
+            Some(sub) => join_checked(&resolved.dir, sub)?,
+            None => resolved.dir.clone(),
+        };
+        let name = match request.declared_name {
+            Some(name) => name.clone(),
+            None => read_module_name(&content_root)?,
+        };
+        // Licensed text that may not be installed from here is not copied
+        // either. Sets that do not load are reported for the copy.
+        let manifest = locate_manifest(&content_root)?;
+        self.refuse_unplaceable_pack(source, origin, &name, &content_root, &manifest)?;
+        Ok(Candidate {
+            source,
+            resolved,
+            content_root,
+            name,
+            manifest,
+        })
     }
 
     #[implements(
@@ -173,42 +301,138 @@ impl<'a> ModuleInstaller<'a> {
         "FR-019-AC-9",
         "FR-019-AC-10",
         "FR-019-AC-11",
+        "FR-019-AC-14",
         "FR-282-AC-4"
     )]
-    fn install_source(
+    fn install_requests(
         &self,
-        source: &Source,
-        declared_name: Option<&ModuleName>,
-        entry_subpath: Option<&str>,
+        requests: &[Request<'_>],
         origin: Origin,
-    ) -> Result<InstallOutcome, ModulesError> {
-        source.validate()?;
-        let resolved = self.resolve(source)?;
-        let content_root = match entry_subpath {
-            Some(sub) => join_checked(&resolved.dir, sub)?,
-            None => resolved.dir.clone(),
-        };
-        let name = match declared_name {
-            Some(name) => name.clone(),
-            None => read_module_name(&content_root)?,
-        };
-        // Before anything is written: licensed text that may not be installed
-        // from here is not copied either. Sets that do not load are reported for
-        // the copy below.
-        let manifest = locate_manifest(&content_root)?;
-        self.refuse_unplaceable_pack(source, origin, &name, &content_root, &manifest)?;
+    ) -> Result<Vec<InstallOutcome>, ModulesError> {
+        let mut candidates: Vec<Candidate<'_>> = Vec::with_capacity(requests.len());
+        for request in requests {
+            let candidate = self.candidate(request, origin)?;
+            if candidates.iter().any(|other| other.name == candidate.name) {
+                return Err(ModulesError::RepeatedModule {
+                    name: candidate.name,
+                });
+            }
+            candidates.push(candidate);
+        }
 
         let _lock = StoreLock::acquire(&self.paths.lock_path, LOCK_WAIT)?;
         let mut registry = ModuleRegistry::read(&self.paths.registry_path)?;
-        let replaced_previous = registry.find(&name).is_some();
-        let target = name.dir_under(&self.paths.target_root);
-        let rollback = if target.is_dir() {
-            RollbackOutcome::NotAttempted
-        } else {
-            RollbackOutcome::NothingInstalled
-        };
+        let modules_dir = &self.paths.target_root;
+        // Read before the copies create a folder.
+        let rollbacks: Vec<RollbackOutcome> = candidates
+            .iter()
+            .map(|candidate| {
+                if candidate.name.dir_under(modules_dir).is_dir() {
+                    RollbackOutcome::NotAttempted
+                } else {
+                    RollbackOutcome::NothingInstalled
+                }
+            })
+            .collect();
+        let mut staged = Staged(Vec::with_capacity(candidates.len()));
+        for candidate in &candidates {
+            let copy = StagedModule::copy(&candidate.content_root, &candidate.name, modules_dir)?;
+            staged.0.push(copy);
+        }
+        for ((candidate, copy), rollback) in candidates.iter().zip(&staged.0).zip(&rollbacks) {
+            let peers: Vec<_> = staged
+                .0
+                .iter()
+                .filter(|other| other.name() != &candidate.name)
+                .map(|other| other.as_peer(modules_dir))
+                .collect();
+            self.judge(candidate, copy, origin, rollback, &registry, &peers)?;
+        }
+        self.refuse_broken_references(&registry, &staged.0)?;
 
-        let staged = StagedModule::copy(&content_root, &name, &self.paths.target_root)?;
+        let mut outcomes = Vec::with_capacity(candidates.len());
+        for candidate in candidates {
+            let target = candidate.name.dir_under(modules_dir);
+            let replaced_previous = registry.find(&candidate.name).is_some();
+            let record = InstalledModule {
+                name: candidate.name,
+                source: candidate.resolved.source,
+                r#ref: candidate.resolved.requested_ref,
+                resolved_path: candidate.content_root.to_string_lossy().into_owned(),
+                target_path: target.to_string_lossy().into_owned(),
+                installed_at: rfc3339_now(),
+            };
+            registry.upsert(record.clone());
+            outcomes.push(InstallOutcome {
+                module: record,
+                replaced_previous,
+            });
+        }
+        let targets = outcomes
+            .iter()
+            .map(|outcome| outcome.module.name.dir_under(modules_dir));
+        install_all(
+            std::mem::take(&mut staged.0)
+                .into_iter()
+                .zip(targets)
+                .collect(),
+            || registry.write(&self.paths.registry_path),
+        )?;
+        Ok(outcomes)
+    }
+
+    /// Refuse new versions that lack a file that an installed module refers to.
+    #[implements("FR-019-AC-13")]
+    fn refuse_broken_references(
+        &self,
+        registry: &ModuleRegistry,
+        staged: &[StagedModule],
+    ) -> Result<(), ModulesError> {
+        let modules_dir = &self.paths.target_root;
+        let broken: Vec<ModuleReference> = registry
+            .plugins
+            .iter()
+            // A module of this install is judged with its new version.
+            .filter(|module| staged.iter().all(|copy| copy.name() != &module.name))
+            .flat_map(|module| references::of_module(module, modules_dir))
+            .filter(|reference| {
+                reference.file.is_file()
+                    && staged
+                        .iter()
+                        .any(|copy| copy.keeps(&reference.file, modules_dir) == Some(false))
+            })
+            .collect();
+        if broken.is_empty() {
+            return Ok(());
+        }
+        Err(ModulesError::ModuleReferenced {
+            detail: format!(
+                "the new version does not have a file that installed modules refer to: {}; \
+                 install a version of the referring module that does not need the file in the \
+                 same command ({})",
+                references::render(&broken),
+                RollbackOutcome::NotAttempted
+            ),
+        })
+    }
+
+    /// Judge the copy of one module.
+    fn judge(
+        &self,
+        candidate: &Candidate<'_>,
+        staged: &StagedModule,
+        origin: Origin,
+        rollback: &RollbackOutcome,
+        registry: &ModuleRegistry,
+        peers: &[named_files::Peer],
+    ) -> Result<(), ModulesError> {
+        let Candidate {
+            source,
+            content_root,
+            name,
+            manifest,
+            ..
+        } = candidate;
         let not_loaded = |detail: &str| ModulesError::PackLoadFailed {
             path: content_root.clone(),
             detail: staged.in_source_terms(detail),
@@ -217,7 +441,7 @@ impl<'a> ModuleInstaller<'a> {
         let unloaded = match locate_manifest(&staged.root()) {
             Ok(copied) => {
                 let modules_dir = &self.paths.target_root;
-                let named = staged.named_files(&copied, &target, modules_dir, &registry);
+                let named = staged.named_files(&copied, modules_dir, registry, peers);
                 let problem = match named {
                     // The gate would only say that the file is absent, and its
                     // place in the source holds a link.
@@ -229,10 +453,10 @@ impl<'a> ModuleInstaller<'a> {
                     Err(error) => Some(error.to_string()),
                 };
                 let load_error =
-                    self.refuse_unplaceable_pack(source, origin, &name, &content_root, &copied)?;
+                    self.refuse_unplaceable_pack(source, origin, name, content_root, &copied)?;
                 problem.or(load_error)
             }
-            Err(_) if staged.is_link(&manifest) => {
+            Err(_) if staged.is_link(manifest) => {
                 return Err(not_loaded(&format!(
                     "the manifest is not a regular file: {}",
                     manifest.display()
@@ -245,12 +469,12 @@ impl<'a> ModuleInstaller<'a> {
         // `data_schema` references are outside the contract is rejected at
         // install, not loaded as an empty model. The gate writes into the root
         // it accepts, so it is handed the copy and never the source.
-        let verdict = self.gate.inspect(&name, &staged.root());
+        let verdict = self.gate.inspect(name, &staged.root());
         if verdict.has_errors() {
             return Err(ModulesError::SemanticContractViolation {
-                name,
+                name: name.clone(),
                 report: staged.in_source_terms(&verdict.render()),
-                rollback,
+                rollback: rollback.clone(),
             });
         }
 
@@ -258,25 +482,10 @@ impl<'a> ModuleInstaller<'a> {
         // by the gate first, which owns the reasons a module is unusable, and is
         // failed here when the gate let it through. It is never taken for a
         // non-pack.
-        if let Some(load_error) = unloaded {
-            return Err(not_loaded(&load_error));
+        match unloaded {
+            Some(load_error) => Err(not_loaded(&load_error)),
+            None => Ok(()),
         }
-
-        let record = InstalledModule {
-            name,
-            source: resolved.source,
-            r#ref: resolved.requested_ref,
-            resolved_path: content_root.to_string_lossy().into_owned(),
-            target_path: target.to_string_lossy().into_owned(),
-            installed_at: rfc3339_now(),
-        };
-        registry.upsert(record.clone());
-        staged.install(&target, || registry.write(&self.paths.registry_path))?;
-
-        Ok(InstallOutcome {
-            module: record,
-            replaced_previous,
-        })
     }
 
     /// Refuse a pack that may not be installed from here (FR-137, FR-138).
@@ -357,6 +566,16 @@ impl<'a> ModuleInstaller<'a> {
             }
         }
     }
+}
+
+/// The outcome of a request for one module.
+fn one(mut outcomes: Vec<InstallOutcome>) -> Result<InstallOutcome, ModulesError> {
+    outcomes
+        .pop()
+        .ok_or_else(|| ModulesError::MaterializeFailed {
+            target: PathBuf::new(),
+            source: std::io::Error::other("the install of one module reported none"),
+        })
 }
 
 #[cfg(test)]

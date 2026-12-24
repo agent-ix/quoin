@@ -13,7 +13,7 @@ use tempfile::{Builder, TempDir};
 use crate::error::ModulesError;
 use crate::ids::ModuleName;
 use crate::install::MATERIALIZED_MARKER;
-use crate::install::named_files::{NamedFiles, Place};
+use crate::install::named_files::{NamedFiles, Peer, Place};
 use crate::pack::RestrictedSet;
 use crate::registry::ModuleRegistry;
 use crate::source::Source;
@@ -145,28 +145,55 @@ impl StagedModule {
         self.place("new")
     }
 
+    /// This module as the others of the same install see it.
+    pub(super) fn as_peer(&self, modules_dir: &Path) -> Peer {
+        Peer {
+            target: self.name.dir_under(modules_dir),
+            copy: self.root(),
+            source: self.source.clone(),
+            links: self.own_links().map(Path::to_path_buf).collect(),
+        }
+    }
+
+    /// The links of the source, relative to it.
+    fn own_links(&self) -> impl Iterator<Item = &Path> {
+        self.links
+            .iter()
+            .filter_map(|link| link.strip_prefix(&self.source).ok())
+    }
+
+    /// The name of the module.
+    pub(super) fn name(&self) -> &ModuleName {
+        &self.name
+    }
+
+    /// Whether the copy has a regular file where `file` stands once it is
+    /// installed, or `None` when `file` is not one of this module.
+    pub(super) fn keeps(&self, file: &Path, modules_dir: &Path) -> Option<bool> {
+        let own = file.strip_prefix(self.name.dir_under(modules_dir)).ok()?;
+        Some(self.root().join(own).is_file())
+    }
+
     /// Judge the files that the copied `manifest` names, for a module that will
-    /// stand at `target` in `modules_dir`, beside those of `registry`.
+    /// stand in `modules_dir`, beside those of `registry` and `peers`.
     ///
-    /// A file that the module reads from another installed module is copied to
-    /// the same place beside this copy, so the copy loads as the module will.
+    /// A file that the module reads from another module is copied to the same
+    /// place beside this copy, so the copy loads as the module will.
     pub(super) fn named_files(
         &self,
         manifest: &Path,
-        target: &Path,
         modules_dir: &Path,
         registry: &ModuleRegistry,
+        peers: &[Peer],
     ) -> Result<NamedFiles, ModulesError> {
         let root = self.root();
+        let target = &self.name.dir_under(modules_dir);
         let place = Place {
             copy: &root,
-            links: self
-                .links
-                .iter()
-                .filter_map(|link| link.strip_prefix(&self.source).ok())
-                .collect(),
+            links: self.own_links().collect(),
             target,
             modules: modules_dir,
+            peers,
             installed: registry
                 .plugins
                 .iter()
@@ -177,10 +204,14 @@ impl StagedModule {
         for file in &named.neighbours {
             if let Ok(neighbour) = file.strip_prefix(modules_dir) {
                 let beside = self.staging.path().join("new").join(neighbour);
+                // A module of the same install is read as its new version.
+                let now = peers
+                    .iter()
+                    .find_map(|peer| Some(peer.copy.join(file.strip_prefix(&peer.target).ok()?)));
                 beside
                     .parent()
                     .map_or(Ok(()), fs::create_dir_all)
-                    .and_then(|()| fs::copy(file, &beside))
+                    .and_then(|()| fs::copy(now.as_ref().unwrap_or(file), &beside))
                     .map_err(|source| failed(target, source))?;
             }
         }
@@ -214,23 +245,14 @@ impl StagedModule {
         told + &named.concat()
     }
 
-    /// Put the copy at `target`, then run `record`. When either fails, the
-    /// module that was at `target` is moved back.
-    ///
-    /// The two renames are not one step: a process that is killed between them
-    /// leaves the previous module in the staging directory.
-    #[implements("FR-019-AC-7")]
-    pub(super) fn install(
+    /// [`install_all`] of this one copy.
+    #[cfg(test)]
+    fn install(
         self,
         target: &Path,
         record: impl FnOnce() -> Result<(), ModulesError>,
     ) -> Result<(), ModulesError> {
-        let had_previous = move_if_present(target, &self.place("previous"))
-            .map_err(|source| failed(target, source))?;
-        if let Err(source) = fs::rename(self.root(), target) {
-            return Err(self.undo(target, false, had_previous, failed(target, source)));
-        }
-        record().map_err(|failure| self.undo(target, true, had_previous, failure))
+        install_all(vec![(self, target.to_path_buf())], record)
     }
 
     /// Give the previous module back after `failure`, and return the error to
@@ -280,6 +302,53 @@ impl StagedModule {
             ),
         )
     }
+}
+
+/// Put each copy at its target, then run `record`. When one of these fails, the
+/// modules that were at the targets are moved back.
+///
+/// The renames are not one step: a process that is killed between them leaves a
+/// previous module in the staging directory.
+#[implements("FR-019-AC-7", "FR-019-AC-14")]
+pub(super) fn install_all(
+    modules: Vec<(StagedModule, PathBuf)>,
+    record: impl FnOnce() -> Result<(), ModulesError>,
+) -> Result<(), ModulesError> {
+    // Each entry: the copy, its target, whether the copy is there, and whether
+    // a previous module was moved aside.
+    let mut moved = Vec::with_capacity(modules.len());
+    let mut failure = None;
+    for (staged, target) in modules {
+        let had_previous = match move_if_present(&target, &staged.place("previous")) {
+            Ok(had_previous) => had_previous,
+            Err(source) => {
+                failure = Some(failed(&target, source));
+                break;
+            }
+        };
+        let placed = fs::rename(staged.root(), &target);
+        if let Err(source) = &placed {
+            let source = std::io::Error::new(source.kind(), source.to_string());
+            failure = Some(failed(&target, source));
+        }
+        moved.push((staged, target, placed.is_ok(), had_previous));
+        if failure.is_some() {
+            break;
+        }
+    }
+    let failure = match failure {
+        Some(failure) => failure,
+        None => match record() {
+            Ok(()) => return Ok(()),
+            Err(failure) => failure,
+        },
+    };
+    Err(moved.into_iter().rev().fold(
+        failure,
+        |failure, (staged, target, placed, had_previous)| {
+            staged.undo(&target, placed, had_previous, failure)
+        },
+    ))
 }
 
 fn failed(target: &Path, source: std::io::Error) -> ModulesError {
