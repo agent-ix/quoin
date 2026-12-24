@@ -81,8 +81,10 @@ enum Now {
     Tagged,
     Untagged,
     Gone,
-    /// Not found, and a file of the test is unread.
+    /// Not found, or not known to be the test that ran, and a file of the test is unread.
     Hidden,
+    /// The same, but a stored file holds the test without the tag.
+    HiddenUntagged,
     /// Nothing carries the tag, and the source state lists no untagged test.
     NotTagged,
 }
@@ -234,28 +236,42 @@ impl SourceState {
     ///
     /// The file decides only while it still holds the test or is unread. Otherwise
     /// the name does, so a test that moved with its name and tag is the same test.
-    #[implements("FR-030-AC-46", "FR-030-AC-64")]
+    /// While a stored file is unread, the other stored files decide instead of the name.
+    #[implements("FR-030-AC-46", "FR-030-AC-58", "FR-030-AC-64")]
     fn locate(&self, criterion: &str, test: &str, own: &Own<'_>, stored: &BTreeSet<String>) -> Now {
         let paths = own.named_files();
-        let named = |places: &Places, exact: bool| {
+        let holds = |places: &Places, wanted: Option<&BTreeSet<String>>| {
             places.get(test).is_some_and(|files| {
-                !exact || paths.is_some_and(|paths| paths.iter().any(|it| files.contains_key(it)))
+                wanted.is_none_or(|wanted| wanted.iter().any(|it| files.contains_key(it)))
             })
         };
-        let exact = named(&self.tests, true);
-        let is_stored_unread = !stored.is_disjoint(&self.unread);
-        let is_held = |file: &String| self.tests.get(test).is_some_and(|it| it.contains_key(file));
-        let is_named_unread = paths.is_some_and(|paths| !paths.is_disjoint(&self.unread));
-        let is_left = is_stored_unread && !stored.iter().any(is_held);
-        if !exact && (is_named_unread || is_left) {
-            return Now::Hidden;
-        }
         let carriers = self.carriers.get(criterion);
-        if carriers.is_some_and(|carriers| named(carriers, exact)) {
+        let is_stored_unread = !stored.is_disjoint(&self.unread);
+        // The files that decide, or `None` when the name does.
+        let mut deciding = paths.filter(|_| holds(&self.tests, paths));
+        if deciding.is_none() {
+            let unread = paths.map(|paths| paths.intersection(&self.unread));
+            let mut unread = unread.into_iter().flatten().peekable();
+            let is_named_unread = unread.peek().is_some();
+            let is_left = is_stored_unread && !holds(&self.tests, Some(stored));
+            if is_left || !unread.all(|file| stored.contains(file)) {
+                return Now::Hidden;
+            }
+            if is_named_unread || (is_stored_unread && !own.without.is_empty()) {
+                let is_tagged = carriers.is_some_and(|it| holds(it, Some(stored)));
+                return if is_tagged {
+                    Now::Hidden
+                } else {
+                    Now::HiddenUntagged
+                };
+            }
+            deciding = is_stored_unread.then_some(stored);
+        }
+        if carriers.is_some_and(|carriers| holds(carriers, deciding)) {
             Now::Tagged
         } else if !self.is_walked {
             Now::NotTagged
-        } else if named(&self.tests, exact) && !own.is_gone {
+        } else if holds(&self.tests, deciding) && !own.is_gone {
             Now::Untagged
         } else if is_stored_unread {
             Now::Hidden
@@ -296,7 +312,9 @@ impl SourceState {
         let origin = match (now, origin) {
             (Now::Tagged, _) | (Now::Untagged, Some(Tagged | LostTagged)) => Some(Tagged),
             (Now::Untagged, _) => Some(Untagged),
-            (Now::NotTagged, _) | (Now::Hidden, Some(Tagged | Untagged)) => origin,
+            (Now::NotTagged, _) | (Now::Hidden | Now::HiddenUntagged, Some(Tagged | Untagged)) => {
+                origin
+            }
             _ if !self.is_complete(criterion) => origin,
             (_, Some(Tagged | LostTagged)) => Some(LostTagged),
             (_, Some(Untagged | Lost)) => Some(Lost),
@@ -304,7 +322,7 @@ impl SourceState {
             _ => Some(Absent),
         };
         let mut held: BTreeSet<String> = self.files_with(test.as_str()).cloned().collect();
-        if now == Now::Hidden || own.is_gone {
+        if matches!(now, Now::Hidden | Now::HiddenUntagged) || own.is_gone {
             held.clear();
         }
         let carriers = self.carriers.get(criterion);
@@ -333,7 +351,7 @@ impl SourceState {
         let results: Vec<_> = entries.iter().filter(|it| it.symbol == *test).collect();
         let own = self.own(criterion, test.as_str(), &results, &was.files, was.origin);
         let now = self.locate(criterion, test.as_str(), &own, &was.files);
-        if now == Now::Hidden {
+        if matches!(now, Now::Hidden | Now::HiddenUntagged) {
             return None;
         }
         let paths = own.named_files().into_iter().flatten().map(String::as_str);
@@ -365,9 +383,16 @@ impl SourceState {
         let mut held = files(&self.tests);
         held.extend(self.unread.iter().cloned());
         let here = self.paths_in(&run.entries, test).unwrap_or_default();
-        let is_another_test = |suite: &SuiteId| {
-            let other = newest.iter().find(|run| run.suite == *suite);
-            let there = other.and_then(|run| self.paths_in(&run.entries, test));
+        let is_another_test = |binding: &Binding| {
+            let other = newest.iter().find(|run| run.suite == binding.suite);
+            let there = other.and_then(|run| {
+                let results = run.entries.iter().filter(|it| it.symbol == *test);
+                let results: Vec<_> = results.collect();
+                let files = binding.files.get(test).cloned().unwrap_or_default();
+                let origin = binding.origins.get(test).copied();
+                let own = self.own(criterion, test.as_str(), &results, &files, origin);
+                own.named_files().cloned()
+            });
             let carriers = self.carriers.get(criterion);
             let there = there.or_else(|| carriers.map(files)).unwrap_or_default();
             !here.is_disjoint(&held) && !there.is_disjoint(&held) && here.is_disjoint(&there)
@@ -376,8 +401,7 @@ impl SourceState {
         let mut before = StoredTest::default();
         for binding in stored.iter().filter(is_named) {
             let origin = binding.origins.get(test).copied();
-            let is_known =
-                origin >= Some(SymbolOrigin::Untagged) && !is_another_test(&binding.suite);
+            let is_known = origin >= Some(SymbolOrigin::Untagged) && !is_another_test(binding);
             if binding.suite == run.suite || is_known {
                 before.origin = before.origin.max(origin);
                 let files = binding.files.get(test).into_iter().flatten();
@@ -400,7 +424,7 @@ impl SourceState {
     }
 
     /// Why a test does not count, or `None` when it does.
-    #[implements("FR-030-AC-46")]
+    #[implements("FR-030-AC-46", "FR-030-AC-58")]
     fn unbacked(
         &self,
         criterion: &str,
@@ -414,11 +438,15 @@ impl SourceState {
             (Some(Tagged), Now::NotTagged) if self.partial.contains_key(criterion) => {
                 Some(UnbackedReason::SourceUnreadable)
             }
-            (Some(Tagged), Now::Untagged | Now::NotTagged) => Some(UnbackedReason::TagRemoved),
+            (Some(Tagged), Now::Untagged | Now::NotTagged | Now::HiddenUntagged) => {
+                Some(UnbackedReason::TagRemoved)
+            }
             (Some(AbsentCriterionTagged), _) if self.carriers.contains_key(criterion) => None,
             (None, Now::Untagged) => Some(UnbackedReason::OriginNotRecorded),
-            (Some(Tagged | Untagged), Now::Hidden) => Some(UnbackedReason::SourceUnreadable),
-            (_, Now::Untagged | Now::Gone | Now::Hidden)
+            (Some(Tagged), Now::Hidden) | (Some(Untagged), Now::Hidden | Now::HiddenUntagged) => {
+                Some(UnbackedReason::SourceUnreadable)
+            }
+            (_, Now::Untagged | Now::Gone | Now::Hidden | Now::HiddenUntagged)
                 if self.is_walked && !self.is_complete(criterion) =>
             {
                 Some(UnbackedReason::SourceUnreadable)

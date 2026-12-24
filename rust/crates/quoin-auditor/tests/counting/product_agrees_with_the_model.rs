@@ -9,9 +9,9 @@ use ix_trace_rs::trace;
 use proptest::prelude::*;
 use proptest::test_runner::{FileFailurePersistence, TestRunner};
 
-use crate::cases::{A, B, C1, C2, C12, Case, S1, T, TC, U, cases, criteria, file, ruled_cases};
+use crate::cases::{A, B, C1, C2, C12, Case, S1, S2, T, TC, U, cases, criteria, file, ruled_cases};
 use crate::histories::{histories, namesakes};
-use crate::model::{Bytes, Entry, Model, Outcome, Recorded, Run, Step, Verdict};
+use crate::model::{Bytes, Entry, Model, Outcome, Reason, Recorded, Run, Step, Verdict};
 use crate::model_agrees_with_the_text::{differences, row_number};
 use crate::product::{Product, request};
 
@@ -215,7 +215,6 @@ fn assert_reached(tally: &BTreeMap<String, usize>, once_in: &[(&str, usize)]) {
     "FR-032-AC-33",
     "FR-032-AC-34"
 )]
-#[ignore = "PLAT-3068, PLAT-3071: a criterion reads healthy where the text asks for not evaluated"]
 #[test]
 fn any_history_gives_the_answer_of_the_model() {
     let tally = check(1_500, &histories());
@@ -255,7 +254,6 @@ fn any_history_of_two_tests_of_one_name_gives_the_answer_of_the_model() {
 /// FR-030-AC-58: a result that names a readable file without the test leaves the
 /// test not evaluated while its stored file is unread, also when another stored
 /// file still holds the test.
-#[ignore = "PLAT-3068: the criterion reads healthy although a stored file is unread"]
 #[trace("FR-030-AC-58")]
 #[test]
 fn a_result_of_a_file_without_the_test_waits_for_the_unread_stored_file() {
@@ -286,7 +284,6 @@ fn a_result_of_a_file_without_the_test_waits_for_the_unread_stored_file() {
 
 /// FR-030: a pass of a file that no longer holds the test is ambiguous when two
 /// files can have taken the test.
-#[ignore = "PLAT-3071: the pass counts although two files can have taken the test"]
 #[trace("FR-030-AC-57")]
 #[test]
 fn a_pass_of_an_old_file_of_two_tests_is_not_evaluated() {
@@ -316,4 +313,119 @@ fn a_pass_of_an_old_file_of_two_tests_is_not_evaluated() {
     let report = product.report().unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(report.verdicts.get(C2), Some(&Verdict::NotEvaluated));
     assert_eq!(report.verdicts.get(C12), Some(&Verdict::NotEvaluated));
+}
+
+/// FR-030-AC-58: the readable stored file holds the test without the tag that it once
+/// carried, so the test is withdrawn, whatever a tagged test in a third file says.
+#[trace("FR-030-AC-58")]
+#[test]
+fn a_test_without_its_tag_is_withdrawn_beside_an_unread_stored_file() {
+    const THIRD: &str = "tests/c.rs";
+    let tagged: &[(&str, &[&str])] = &[(T, &[C1])];
+    let mut unread = file(THIRD, tagged);
+    unread.bytes = Bytes::Unread;
+    for path in [None, Some("tests/d.rs")] {
+        let mut product = Product::new(criteria());
+        let before = vec![
+            file(A, tagged),
+            file(THIRD, tagged),
+            file("tests/d.rs", &[]),
+        ];
+        product.step(&Step::Source(before));
+        product.step(&Step::Record(Run {
+            suite: S1.to_owned(),
+            at: 2,
+            millis: false,
+            entries: vec![passed(T, None, &[]), passed(T, path, &[C1])],
+        }));
+        product.step(&Step::Source(vec![
+            file(A, &[(T, &[])]),
+            file(B, tagged),
+            unread.clone(),
+            file("tests/d.rs", &[]),
+        ]));
+        let report = product.report().unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(
+            report.verdicts.get(C1),
+            Some(&Verdict::Undischarged),
+            "{path:?}"
+        );
+        let reasons: Vec<_> = report.unbacked.iter().map(|it| it.reason).collect();
+        assert_eq!(reasons, [Reason::TagRemoved], "{path:?}");
+    }
+}
+
+/// FR-030-AC-54: the run of an ended failure stays for another failure, so a run that
+/// names a second file lists the ended one again, with `gc` and without.
+#[trace("FR-030-AC-54", "FR-032-AC-25")]
+#[test]
+fn an_ended_failure_of_a_kept_run_is_judged_as_without_gc() {
+    let run = |at, entries| {
+        Step::Record(Run {
+            suite: S1.to_owned(),
+            at,
+            millis: false,
+            entries,
+        })
+    };
+    let failed = |test, id| Entry {
+        outcome: Outcome::Fail,
+        ..passed(test, None, &[id])
+    };
+    let listed = |is_collected: bool| {
+        let mut product = Product::new(criteria());
+        product.step(&Step::Source(vec![file(A, &[]), file(B, &[])]));
+        product.step(&run(2, vec![failed(T, C1), failed(U, C2)]));
+        product.step(&run(4, vec![passed(T, Some(B), &[C1])]));
+        if is_collected {
+            product.step(&Step::Gc);
+        }
+        let failures = |product: &Product| -> Vec<_> {
+            let report = product.report().unwrap_or_else(|error| panic!("{error}"));
+            report.failures.into_iter().map(|it| it.test).collect()
+        };
+        let ended = failures(&product);
+        product.step(&run(6, vec![passed(T, Some(A), &[C1])]));
+        (ended, failures(&product))
+    };
+    let expected = (vec![U.to_owned()], vec![T.to_owned(), U.to_owned()]);
+    assert_eq!(listed(false), expected);
+    assert_eq!(listed(true), expected);
+}
+
+/// FR-030-AC-47: the newest run of the other suite holds only a namesake of its stored
+/// test, so the origin of that test does not apply to the namesake.
+#[trace("FR-030-AC-47")]
+#[test]
+fn a_result_of_a_namesake_does_not_say_where_the_test_of_another_suite_is() {
+    let mut product = Product::new(criteria());
+    product.step(&Step::Source(vec![
+        file(A, &[(T, &[C2])]),
+        file(B, &[(T, &[C1])]),
+    ]));
+    let runs = [
+        (S1, 2, passed(T, Some(B), &[])),
+        (S1, 4, passed(T, Some(A), &[])),
+        (S2, 6, passed(T, Some(A), &[C1])),
+    ];
+    for (suite, at, entry) in runs {
+        product.step(&Step::Record(Run {
+            suite: suite.to_owned(),
+            at,
+            millis: false,
+            entries: vec![entry],
+        }));
+    }
+    let report = product.report().unwrap_or_else(|error| panic!("{error}"));
+    assert!(report.unbacked.is_empty(), "{:?}", report.unbacked);
+    assert_eq!(report.verdicts.get(C1), Some(&Verdict::Healthy));
+}
+
+fn passed(test: &str, path: Option<&str>, traces: &[&str]) -> Entry {
+    Entry {
+        test: test.to_owned(),
+        path: path.map(str::to_owned),
+        traces: traces.iter().map(|&id| id.to_owned()).collect(),
+        outcome: Outcome::Pass,
+    }
 }

@@ -36,6 +36,9 @@ pub(crate) struct Own<'r> {
     marks: BTreeSet<String>,
     /// Whether a result of the name belongs to another test.
     has_other: bool,
+    /// The files that the results name and that were read and hold no test of the name,
+    /// although another file does.
+    pub(crate) without: BTreeSet<String>,
     /// Whether no file of the test holds it any more, and it did not move.
     pub(crate) is_gone: bool,
 }
@@ -353,7 +356,7 @@ impl SourceState {
     /// What the files and the results of `test` tell. The three sets are those of
     /// [`Sight`].
     fn sight<'a>(
-        &self,
+        &'a self,
         test: &str,
         (held, carriers, stored): (&'a Files, &'a Files, &'a BTreeSet<String>),
         named: &[Named<'_>],
@@ -374,6 +377,7 @@ impl SourceState {
             stated: files(&|_, states| states),
             is_stated: named.iter().any(|(.., states)| *states),
             of_another: files(&|file, _| self.is_of_another(test, file)),
+            unread: &self.unread,
             paths,
         }
     }
@@ -419,6 +423,7 @@ impl SourceState {
         let is_unread = !stored.is_disjoint(&self.unread);
         let mut own = Own {
             is_gone: !is_unread && sight.is_gone(&named),
+            without: sight.of_another.clone(),
             ..Own::default()
         };
         for (entry, file, states) in &named {
@@ -510,6 +515,8 @@ struct Sight<'a> {
     is_stated: bool,
     /// The files that the results name and that are another test's.
     of_another: BTreeSet<String>,
+    /// Every unread file.
+    unread: &'a BTreeSet<String>,
 }
 
 /// The files whose results are the bound test's.
@@ -530,6 +537,14 @@ impl Sight<'_> {
     fn is_shared(&self, file: &str) -> bool {
         let (all, tagged) = (self.held.get(file), self.carriers.get(file));
         all.is_some_and(|all| all.len() > 1 && tagged.is_none_or(|it| it.len() < all.len()))
+    }
+
+    /// Whether one of `files` was read, holds no test of the name, and can be the old
+    /// file of the test in several others.
+    #[implements("FR-030-AC-57")]
+    fn is_old_file_of_several(&self, files: &BTreeSet<String>) -> bool {
+        let is_old = |file: &String| !self.held.contains_key(file) && !self.unread.contains(file);
+        self.held.len() > 1 && files.iter().any(is_old)
     }
 
     /// Whether no stored file holds the test any more and it did not move: no result is
@@ -578,8 +593,10 @@ impl Sight<'_> {
                 };
             }
             let fits = |file: &&String| is_held(file) || self.paths.contains(*file);
+            // A test that carries the criterion now is the one that moved.
+            let is_old = self.carriers.is_empty() && self.is_old_file_of_several(&again);
             return Place {
-                is_open: self.stored.iter().filter(fits).count() > 1,
+                is_open: is_old || self.stored.iter().filter(fits).count() > 1,
                 files: again,
                 ..Place::default()
             };
@@ -591,12 +608,13 @@ impl Sight<'_> {
         if !left.is_empty() {
             let count: usize = self.held.values().map(BTreeSet::len).sum();
             let without = self.held.keys().filter(|it| !self.paths.contains(*it));
+            let is_old = without.count() > 1 || self.is_old_file_of_several(&left);
             // Another way to write the path of a file that holds the name now.
             let is_spelling = |path: &String| {
                 let mut held = self.held.keys();
                 climbs(path) || held.any(|it| ends_with_path(it, path) || ends_with_path(path, it))
             };
-            let is_open = left.len() > 1 || without.count() > 1 || left.iter().any(is_spelling);
+            let is_open = left.len() > 1 || is_old || left.iter().any(is_spelling);
             // The store has the file of each result that a recording found.
             let is_unsure = !self.stored.is_empty() || !left.is_disjoint(&self.of_another);
             return Place {

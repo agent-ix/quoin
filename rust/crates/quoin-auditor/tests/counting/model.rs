@@ -21,8 +21,9 @@ pub(crate) enum Open {
     /// OQ-1: results that name several files of the test say different things
     /// about its tag.
     NameTwiceInOneRun,
-    /// Whether garbage collection deleted the run that is recorded again. Only the
-    /// names of the runs that it must keep are given (FR-030-AC-53 to AC-56).
+    /// Whether garbage collection deleted the run that is recorded again, or one that
+    /// a later run is judged with. Only the names of the runs that it must keep are
+    /// given (FR-030-AC-53 to AC-56).
     CollectedRun,
     /// Whether a pass that no recording bound, and that names a file in which no
     /// test of the name was found, is ambiguous for a test of the name in another file. The lines
@@ -356,8 +357,12 @@ pub(crate) struct Model {
     /// `gc`" (FR-030-AC-56).
     collected: BTreeSet<(String, u32)>,
     /// The failed entries, by suite, instant and number, that a later run had passed
-    /// at a `gc`: they "do not stand again after `gc`" (FR-030-AC-54).
-    ended: BTreeSet<(String, u32, usize)>,
+    /// at a `gc`, and whether nothing asks to keep their run. Such a one is not listed
+    /// again, "if its run was deleted" (FR-030-AC-54).
+    ended: BTreeMap<(String, u32, usize), bool>,
+    /// The suite, instant and test of the results that no longer say which files the
+    /// test had, if `gc` deleted their run.
+    forgotten: BTreeSet<(String, u32, String)>,
     /// By criterion and suite.
     pub(crate) bindings: BTreeMap<(String, String), Tests>,
 }
@@ -400,7 +405,8 @@ impl Model {
             source: Vec::new(),
             runs: Vec::new(),
             collected: BTreeSet::new(),
-            ended: BTreeSet::new(),
+            ended: BTreeMap::new(),
+            forgotten: BTreeSet::new(),
             bindings: BTreeMap::new(),
         }
     }
@@ -418,21 +424,41 @@ impl Model {
             Step::DropRuns(suite) => {
                 self.runs.retain(|run| run.suite != *suite);
                 self.collected.retain(|(other, _)| other != suite);
-                self.ended.retain(|(other, ..)| other != suite);
+                self.ended.retain(|(other, ..), _| other != suite);
+                self.forgotten.retain(|(other, ..)| other != suite);
             }
             Step::Gc => {
                 let mut ended = Vec::new();
+                let mut standing = BTreeSet::new();
                 for run in &self.runs {
                     for (number, entry) in run.entries.iter().enumerate() {
-                        let file = self.file_of(entry);
-                        if entry.outcome.failed()
-                            && self.is_ended(&run.suite, run.at, &entry.test, file.as_ref())
-                        {
-                            ended.push((run.suite.clone(), run.at, number));
+                        let key = (run.suite.clone(), run.at, number);
+                        if !entry.outcome.failed() || self.ended.get(&key) == Some(&true) {
+                            continue;
+                        }
+                        if self.is_ended(run, entry)? {
+                            ended.push((key, run));
+                        } else {
+                            standing.insert((&run.suite, &entry.test));
                         }
                     }
                 }
+                let ended = ended.into_iter();
+                let ended: Vec<_> = ended
+                    .map(|(key, run)| (key, !self.may_be_kept(run, &standing)))
+                    .collect();
+                let forgotten = self.runs.iter().flat_map(|run| {
+                    let is_older = |newest: &Run| newest.at > run.at;
+                    let is_older = self.newest(&run.suite).is_some_and(is_older);
+                    let tests = run.entries.iter().map(|entry| &entry.test);
+                    let tests = tests.filter(|test| !standing.contains(&(&run.suite, *test)));
+                    tests
+                        .filter(move |_| is_older)
+                        .map(|test| (run.suite.clone(), run.at, test.clone()))
+                });
+                let forgotten: Vec<_> = forgotten.collect();
                 self.ended.extend(ended);
+                self.forgotten.extend(forgotten);
                 let older = self.runs.iter().filter(|run| {
                     self.newest(&run.suite)
                         .is_some_and(|newest| newest.at > run.at)
@@ -1106,10 +1132,15 @@ impl Model {
         let was_tagged = matches!(before, Some(Origin::Tagged | Origin::LostTagged));
         let was_found = matches!(before, Some(Origin::Untagged | Origin::Lost));
         let results = self.results_of(run, criterion, test, &stored.files);
-        // A recording that cannot read what it needs does not find the test, so it
-        // keeps the files.
-        if results.unread && matches!(stored.origin, Some(Origin::Tagged | Origin::Untagged)) {
-            return Ok(stored);
+        // "A recording that does not find it keeps the files if the origin stays
+        // `tagged` or `untagged`, and stores none otherwise."
+        let mut as_before = stored.clone();
+        if !matches!(before, Some(Origin::Tagged | Origin::Untagged)) {
+            as_before.files.clear();
+        }
+        // A recording that cannot read what it needs does not find the test.
+        if results.unread {
+            return Ok(as_before);
         }
         let now = if results.gone {
             Now::Gone
@@ -1121,7 +1152,7 @@ impl Model {
             Now::Untagged if was_tagged => Origin::Tagged,
             Now::Untagged => Origin::Untagged,
             Now::Gone if self.unread_matters(criterion, &stored, &results.named) => {
-                return Ok(stored);
+                return Ok(as_before);
             }
             Now::Gone => {
                 let origin = if was_tagged {
@@ -1302,16 +1333,17 @@ impl Model {
             }
         }
         unbacked.extend(self.unbound_and_undecided()?);
+        let failures = self.failures()?;
         let mut verdicts = BTreeMap::new();
         for criterion in &self.criteria {
-            let verdict = self.verdict(criterion, &counted, &unbacked);
+            let verdict = self.verdict(criterion, &counted, &unbacked, &failures);
             verdicts.insert(criterion.id.clone(), verdict);
         }
         Ok(Report {
             verdicts,
             counted,
             unbacked,
-            failures: self.failures(),
+            failures,
         })
     }
 
@@ -1375,6 +1407,7 @@ impl Model {
         criterion: &Criterion,
         counted: &BTreeSet<Triple>,
         unbacked: &BTreeSet<Unbacked>,
+        failures: &BTreeSet<Failure>,
     ) -> Verdict {
         let id = &criterion.id;
         // In suite and then test order, bytewise.
@@ -1410,11 +1443,7 @@ impl Model {
         // "While a test that names a criterion has failed last, the criterion is
         // not healthy: the finding is `stale-evidence` with the cause `failed-run`,
         // also when another test of the criterion passes" (FR-032-AC-24).
-        if self
-            .failures()
-            .iter()
-            .any(|failure| failure.criterion == *id)
-        {
+        if failures.iter().any(|failure| failure.criterion == *id) {
             return Verdict::Stale(Cause::FailedRun);
         }
         // "Evidence is vacuous only when every symbol in every suite was
@@ -1440,38 +1469,78 @@ impl Model {
     /// "When both entries carry a path, only a pass at the same path counts. While
     /// the history names several files for the name, a pass or a failure without a
     /// path matches no other entry." Passes and failures name files, skips do not.
-    fn is_ended(&self, suite: &str, at: u32, test: &str, file: Option<&String>) -> bool {
-        let runs = self.runs.iter().filter(|run| run.suite == suite);
+    ///
+    /// Open when that rests on the files of a run that `gc` may have deleted.
+    fn is_ended(&self, failed: &Run, failure: &Entry) -> Result<bool, Open> {
+        let (suite, at, test) = (&failed.suite, failed.at, &failure.test);
+        let file = self.file_of(failure);
+        let runs = self.runs.iter().filter(|run| run.suite == *suite);
         let results: Vec<_> = runs
             .flat_map(|run| run.entries.iter().map(move |entry| (run.at, entry)))
-            .filter(|(_, entry)| entry.test == test && entry.outcome != Outcome::Skip)
+            .filter(|(_, entry)| entry.test == *test && entry.outcome != Outcome::Skip)
             .map(|(at, entry)| (at, entry.outcome, self.file_of(entry)))
             .collect();
-        let files: BTreeSet<_> = results.iter().filter_map(|it| it.2.as_ref()).collect();
-        results.iter().any(|(later, outcome, passed)| {
-            *later > at
-                && *outcome == Outcome::Pass
-                && match (passed.as_ref(), file) {
-                    (Some(passed), Some(failed)) => passed == failed,
-                    _ => files.len() <= 1,
-                }
-        })
+        let is_kept = |at| {
+            let result = (suite.clone(), at, test.clone());
+            !self.forgotten.contains(&result)
+        };
+        let named = results.iter().filter_map(|it| Some((it.0, it.2.as_ref()?)));
+        let files: BTreeSet<_> = named.clone().map(|(_, file)| file).collect();
+        let kept = named.filter(|(at, _)| is_kept(*at)).map(|(_, file)| file);
+        let kept: BTreeSet<_> = kept.collect();
+        let mut later = results
+            .iter()
+            .filter(|(later, outcome, _)| *later > at && *outcome == Outcome::Pass);
+        let same = |passed: &Option<String>| passed.is_some() && *passed == file;
+        if later.clone().any(|(.., passed)| same(passed)) {
+            return Ok(true);
+        }
+        if !later.any(|(.., passed)| passed.is_none() || file.is_none()) {
+            return Ok(false);
+        }
+        if files.len() > 1 && kept.len() <= 1 {
+            return Err(Open::CollectedRun);
+        }
+        Ok(files.len() <= 1)
+    }
+
+    /// Whether something can ask `gc` to keep an older run, one of whose failures ended.
+    /// `standing` are the suites and tests with a failure that stands.
+    fn may_be_kept(&self, run: &Run, standing: &BTreeSet<(&String, &String)>) -> bool {
+        let is_newest = self.newest(&run.suite).is_some_and(|it| it.at == run.at);
+        let is_named_later = |id: &String| {
+            let later = self.runs.iter().filter(|it| it.suite == run.suite);
+            let mut later = later.filter(|it| it.at > run.at).flat_map(|it| &it.entries);
+            later.any(|entry| entry.traces.contains(id))
+        };
+        let is_bound = |test: &String| {
+            let mut bindings = self.bindings.iter();
+            bindings.any(|((_, suite), tests)| *suite == run.suite && tests.contains_key(test))
+        };
+        is_newest
+            || run.entries.iter().any(|entry| {
+                !entry.outcome.failed()
+                    || standing.contains(&(&run.suite, &entry.test))
+                    || is_bound(&entry.test)
+                    || !entry.traces.iter().all(is_named_later)
+            })
     }
 
     /// `recordedFailures`: "a failure stands until a later run of the same suite
     /// passes the same symbol".
-    fn failures(&self) -> BTreeSet<Failure> {
+    fn failures(&self) -> Result<BTreeSet<Failure>, Open> {
         let mut latest: BTreeMap<Triple, (u32, Outcome)> = BTreeMap::new();
         for run in &self.runs {
             for (number, entry) in run.entries.iter().enumerate() {
                 if !entry.outcome.failed() {
                     continue;
                 }
-                let file = self.file_of(entry);
-                if self.ended.contains(&(run.suite.clone(), run.at, number))
-                    || self.is_ended(&run.suite, run.at, &entry.test, file.as_ref())
-                {
+                let was_ended = self.ended.get(&(run.suite.clone(), run.at, number));
+                if was_ended == Some(&true) || self.is_ended(run, entry)? {
                     continue;
+                }
+                if was_ended.is_some() {
+                    return Err(Open::CollectedRun);
                 }
                 for criterion in self.join(entry).0 {
                     let item = latest
@@ -1482,15 +1551,14 @@ impl Model {
                 }
             }
         }
-        latest
-            .into_iter()
-            .map(|((criterion, suite, test), (at, outcome))| Failure {
-                criterion,
-                suite,
-                test,
-                outcome,
-                at,
-            })
-            .collect()
+        let latest = latest.into_iter();
+        let failures = latest.map(|((criterion, suite, test), (at, outcome))| Failure {
+            criterion,
+            suite,
+            test,
+            outcome,
+            at,
+        });
+        Ok(failures.collect())
     }
 }
