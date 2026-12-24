@@ -234,6 +234,19 @@ impl SourceState {
         ids.any(|id| id == criterion || cases.is_some_and(|cases| cases.contains(id)))
     }
 
+    /// The marks to store for the passes and skips in `results` that do not state the
+    /// criterion.
+    #[implements("FR-030-AC-57")]
+    pub(crate) fn silent_marks(
+        &self,
+        criterion: &str,
+        results: &[&RunEntry],
+    ) -> impl Iterator<Item = String> {
+        let silent = results.iter().filter(|it| !self.states(criterion, it));
+        let silent = silent.filter(|it| !is_failure(it.outcome));
+        silent.map(|it| open_mark(it.path.as_deref()))
+    }
+
     /// The unread files that may hold a test of the name.
     pub(crate) fn unread_with<'a>(&'a self, test: &str) -> impl Iterator<Item = &'a String> {
         let named = self.unread_names.get(test).into_iter().flatten();
@@ -509,7 +522,7 @@ impl Sight<'_> {
         let paths = self.paths.iter();
         let tagged = paths.filter(|path| self.carriers.contains_key(*path));
         let files: BTreeSet<String> = tagged.chain(&self.stated).cloned().collect();
-        if self.is_stated || !files.is_empty() {
+        if !files.is_empty() {
             return Place {
                 files,
                 is_stated: true,
@@ -569,8 +582,9 @@ impl Sight<'_> {
                 ..Place::default()
             };
         }
-        // No file of the test holds it any more, so the results are another test's.
-        if !self.stored.is_empty() {
+        // The files hold the name, so the results are another test's when the store has the
+        // files of the bound test, or when one that states the criterion is beside them.
+        if !self.stored.is_empty() || self.is_stated {
             return Place::default();
         }
         Place {

@@ -1529,3 +1529,55 @@ fn matrix_and_audit_agree_on_a_pass_beside_a_skip_that_states_the_criterion() {
         assert_eq!(strict == Some(0), is_bound, "{audit}");
     }
 }
+
+/// A pass that does not say which test ran stays open when the source does not hold the
+/// name at the recording, also beside a result without a file that states the criterion.
+/// Adding the tagged test later does not give it that pass.
+#[trace("FR-030-AC-57")]
+#[test]
+fn a_test_added_later_is_not_given_an_open_pass() {
+    let other = TAGGED.replace("works", "other");
+    let cases: [(&str, &[Said<'_>]); 2] = [
+        ("passes in two files", BOTH),
+        (
+            "a pass with a file beside a stated skip without one",
+            &[("pass", A, false), ("skip", None, true)],
+        ),
+    ];
+    let mut wrong = Vec::new();
+    for (name, second) in cases {
+        let fixture = Fixture::new();
+        let tests = fixture.repo.path().join("tests");
+        fs::write(tests.join("a.rs"), &other).unwrap();
+        record(&fixture, 1, &[("pass", None, true)]);
+        record(&fixture, 2, second);
+        fs::write(tests.join("a.rs"), format!("{other}{TAGGED}")).unwrap();
+        let (audit, strict, criterion, _) = read(&fixture);
+        if (&audit["healthy"], strict) != (&json!([]), Some(1)) {
+            wrong.push(format!("{name}: {criterion}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// A test that carries only the id of a test case of the row does not discharge the
+/// criterion by its name, although a test of the same name carries the criterion's tag.
+#[trace("FR-030-AC-60")]
+#[test]
+fn a_namesake_of_the_tagged_test_with_a_test_case_id_binds_nothing() {
+    for (path, is_healthy) in [(B, false), (A, true)] {
+        let fixture = Fixture::new();
+        let repo = fixture.repo.path();
+        let spec = fs::read_to_string(repo.join("spec/FR-001.md")).unwrap();
+        let row = spec.replace("| It works. |  |", "| It works. | (TC-001) |");
+        assert_ne!(row, spec);
+        fs::write(repo.join("spec/FR-001.md"), row).unwrap();
+        fs::write(repo.join("tests/a.rs"), TAGGED).unwrap();
+        fs::write(repo.join("tests/b.rs"), TAGGED.replace(ID, "TC-001")).unwrap();
+        record(&fixture, 1, &[("pass", path, false)]);
+        let (audit, strict, criterion, _) = read(&fixture);
+        let expected = if is_healthy { json!([ID]) } else { json!([]) };
+        assert_eq!(audit["healthy"], expected, "{path:?}: {criterion}");
+        assert_eq!(strict == Some(0), is_healthy, "{path:?}: {criterion}");
+    }
+}

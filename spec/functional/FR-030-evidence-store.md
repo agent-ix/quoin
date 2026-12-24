@@ -568,8 +568,11 @@ of its row. The files of the bound test are those of the first line that names o
    another file holds the name and the store holds files for the test: that file is
    another test's, for example one of a kind that Quire does not list;
 4. the stored files that still hold the test: the run has no result of it;
-5. every file that a result names, unless the store holds files for the test. None of
-   them holds the test any more then, and the results are another test's.
+5. every file that a result names, unless the store holds files for the test or a result
+   states the criterion. The results are another test's then.
+
+When a result that is the bound test's, and not ambiguous, names no file, the name alone
+decides where the test is now, whatever file another result names.
 
 The bound test is **gone** when the store holds files for it, all of them were read and
 none holds the test any more, no test of the name carries the criterion, and one of
@@ -650,7 +653,8 @@ decides it.
 A run stays ambiguous when the source changes: that the second test of the name is
 deleted later does not say which of them had passed. So the recording also stores, in
 the member `files` of the test, `?` and the path of each of its passing or skipped
-results that were ambiguous, or `?` alone for one without a path. The next recording of
+results that were ambiguous, or `?` alone for one without a path, also when the source
+holds no test of the name. The next recording of
 the suite writes this anew. A recording of an older run writes it for the newest run of
 the suite, which decides, and for a test that only the older run binds it writes `?` for
 each pass or skip of the newest run that does not state the criterion: that run did not
