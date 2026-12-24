@@ -556,8 +556,8 @@ fn record_pass(fixture: &Fixture, path: Option<&str>) -> Output {
 
 /// The text that `quoin evidence record` gives for one passing `works`, which binds
 /// nothing.
-fn recorded(fixture: &Fixture) -> String {
-    let output = record_pass(fixture, None);
+fn recorded(fixture: &Fixture, path: Option<&str>) -> String {
+    let output = record_pass(fixture, path);
     assert_eq!(output.status.code(), Some(1));
     let bindings = fixture.repo.path().join("spec/evidence/bindings.json");
     let stored: Value = serde_json::from_slice(&fs::read(bindings).unwrap()).unwrap();
@@ -584,7 +584,7 @@ fn a_recording_names_the_candidates_of_an_ambiguous_result() {
         let tests = fixture.repo.path().join("tests");
         fs::write(tests.join("a.rs"), TAGGED).unwrap();
         fs::write(tests.join("b.rs"), twin).unwrap();
-        let said = recorded(&fixture);
+        let said = recorded(&fixture, None);
         assert!(said.contains(expected), "{said}");
     }
 }
@@ -601,10 +601,13 @@ fn a_test_with_only_a_test_case_id_needs_the_tag_of_the_criterion() {
     assert_ne!(row, spec);
     fs::write(repo.join("spec/FR-001.md"), row).unwrap();
     fs::write(repo.join("tests/a.rs"), TAGGED.replace(ID, "TC-001")).unwrap();
-    let said = recorded(&fixture);
     let expected =
         "works carries only a test case id of FR-001-AC-1: give the test the criterion's tag";
-    assert!(said.contains(expected), "{said}");
+    // A path that fits no file of the test leaves the file unknown.
+    for path in [None, A, Some("**/a.rs"), Some("/ci/other/a.rs")] {
+        let said = recorded(&fixture, path);
+        assert!(said.contains(expected), "{path:?}: {said}");
+    }
     let (audit, strict, ..) = read(&fixture);
     assert_eq!((&audit["healthy"], strict), (&json!([]), Some(1)));
 }

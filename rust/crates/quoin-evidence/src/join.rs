@@ -150,8 +150,12 @@ impl<'a> ObligationJoin<'a> {
             return Vec::new();
         }
         let test = entry.symbol.as_str();
+        // A path that fits no file of the test leaves the file unknown.
+        let held = self.source.tests.get(test);
         let file = self.source.path_of(entry);
-        let file = file.as_deref();
+        let file = file
+            .as_deref()
+            .filter(|file| held.is_some_and(|held| held.contains_key(*file)));
         let own = self.symbols.get(test);
         let is_own =
             |id: &str| own.is_some_and(|own| own.contains(id)) && self.has_tag(id, test, file);
