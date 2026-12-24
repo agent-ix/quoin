@@ -62,6 +62,7 @@ records.
 - [Retain experiment and operational evidence](docs/assurance-workflows.md).
 - [Record signed Lean proof checks](docs/how-to-record-lean-proofs.md).
 - [Run Quoin's offline self-tests](docs/how-to-run-quoin-self-tests.md).
+- [Get a tool evidence kit](docs/how-to-get-a-tool-evidence-kit.md).
 
 `quoin import reqif` imports bounded ReqIF requirements as source-owned
 records for specification and matrix work. See the

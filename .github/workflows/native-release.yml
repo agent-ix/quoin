@@ -64,6 +64,12 @@ jobs:
         with:
           name: release-artifacts
           path: ${{ runner.temp }}/release-build-artifacts
+      - name: Download the tool evidence kits built from the tag
+        uses: actions/download-artifact@v7
+        with:
+          pattern: evidence-kit-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/release-evidence-kits
       - name: Validate release archives and update manifest
         shell: bash
         env:
@@ -84,12 +90,21 @@ jobs:
             "quoin-selftest-runner-v${VERSION}-x86_64-unknown-linux-gnu.tar.gz"
             "quoin-selftest-runner-v${VERSION}-aarch64-unknown-linux-gnu.tar.gz"
           )
+          evidence_kits=(
+            "quoin-evidence-kit-v${VERSION}-x86_64-unknown-linux-gnu.md"
+            "quoin-evidence-kit-v${VERSION}-aarch64-unknown-linux-gnu.md"
+            "quoin-selftest-record-v${VERSION}-x86_64-unknown-linux-gnu.json"
+            "quoin-selftest-record-v${VERSION}-aarch64-unknown-linux-gnu.json"
+          )
           mkdir -p "$DIST"
           for asset in "${expected[@]}" "${selftest_runners[@]}"; do
             install -m 0644 -- "$SOURCE/$asset" "$DIST/$asset"
           done
+          for asset in "${evidence_kits[@]}"; do
+            install -m 0644 -- "$RUNNER_TEMP/release-evidence-kits/$asset" "$DIST/$asset"
+          done
           mapfile -t actual < <(find "$DIST" -maxdepth 1 -type f -printf '%f\n' | LC_ALL=C sort)
-          mapfile -t expected_sorted < <(printf '%s\n' "${expected[@]}" "${selftest_runners[@]}" | LC_ALL=C sort)
+          mapfile -t expected_sorted < <(printf '%s\n' "${expected[@]}" "${selftest_runners[@]}" "${evidence_kits[@]}" | LC_ALL=C sort)
           diff -u <(printf '%s\n' "${expected_sorted[@]}") <(printf '%s\n' "${actual[@]}")
           jq -e --arg version "$VERSION" '
             .schema_version == 2 and .version == $version and

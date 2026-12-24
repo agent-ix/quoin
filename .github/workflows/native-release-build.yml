@@ -192,10 +192,18 @@ jobs:
               fi
               QUOIN_SELFTEST_CACHE_DIR="$CACHE_ROOT" HOME="$RUNNER_TEMP/customer-home" \
                 unshare -rn -- "$BINARY" selftest --run --out "$RUNNER_TEMP/quoin-selftest-$TARGET.json" \
+                  --kit "$RUNNER_TEMP/quoin-evidence-kit-$TARGET.md" \
                   > "$RUNNER_TEMP/quoin-selftest-$TARGET.log" 2>&1
               cat "$RUNNER_TEMP/quoin-selftest-$TARGET.log"
               jq -e --argjson cases "$CASES" '.results | length == $cases and all(.[]; .status == "pass")' \
                 "$RUNNER_TEMP/quoin-selftest-$TARGET.json"
+              # FR-297: the kit of this passing run and its record, under their
+              # release names.
+              mkdir -p "$GITHUB_WORKSPACE/kit"
+              cp "$RUNNER_TEMP/quoin-evidence-kit-$TARGET.md" \
+                "$GITHUB_WORKSPACE/kit/quoin-evidence-kit-v${VERSION}-${TARGET}.md"
+              cp "$RUNNER_TEMP/quoin-selftest-$TARGET.json" \
+                "$GITHUB_WORKSPACE/kit/quoin-selftest-record-v${VERSION}-${TARGET}.json"
               cat > "$RUNNER_TEMP/quoin-version-fault" <<'WRAPPER'
           #!/usr/bin/env bash
           set -euo pipefail
@@ -318,6 +326,13 @@ jobs:
           name: platform-evidence-${{ matrix.target }}
           path: platform-evidence/
           if-no-files-found: warn
+      - name: Hand over the tool evidence kit
+        if: ${{ endsWith(matrix.target, '-linux-gnu') && steps.selftest.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: evidence-kit-${{ matrix.target }}
+          path: kit/
+          if-no-files-found: error
       - name: Fail the target if smoke or self-test failed
         if: always()
         shell: bash
