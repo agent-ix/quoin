@@ -199,6 +199,8 @@ fn execute(rust: &Path, tests: &Tests) -> Result<Outcome> {
     let output = Command::new(cargo)
         .args(arguments(tests))
         .current_dir(rust)
+        // A property that fails on a break must not be recorded as a regression.
+        .env("PROPTEST_DISABLE_FAILURE_PERSISTENCE", "1")
         .output()
         .map_err(|error| error.to_string())?;
     let stdout = String::from_utf8_lossy(&output.stdout);
