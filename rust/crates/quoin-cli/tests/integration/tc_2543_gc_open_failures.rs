@@ -396,6 +396,7 @@ fn binding(store: &MemoryEvidence) -> Vec<Binding> {
         symbols: symbols.into_iter().collect(),
         origins: BTreeMap::new(),
         files: BTreeMap::new(),
+        skip_marked: BTreeSet::new(),
         lineage: None,
     };
     (!binding.symbols.is_empty())

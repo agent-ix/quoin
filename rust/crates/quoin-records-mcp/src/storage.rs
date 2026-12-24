@@ -541,12 +541,10 @@ pub(crate) fn verify_private_directory(path: &Path) -> Result<(), ServerError> {
     }
     #[cfg(unix)]
     {
-        use rustix::fs::Mode;
         use rustix::process::geteuid;
-        use std::os::unix::fs::{MetadataExt, PermissionsExt};
-        let mode = Mode::from_bits_truncate(metadata.permissions().mode());
+        use std::os::unix::fs::MetadataExt;
         let owner = metadata.uid() == geteuid().as_raw();
-        if !owner || mode.bits() & 0o077 != 0 {
+        if !owner || metadata.mode() & 0o077 != 0 {
             return Err(ServerError::InsecureDataDirectory(path.to_path_buf()));
         }
     }

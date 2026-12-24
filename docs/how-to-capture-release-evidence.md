@@ -80,6 +80,11 @@ An entry is a file or a folder in the repository, not a pattern. Record the resu
 before you change one of these files. Add `--imported` when the results come from
 another checkout.
 
+If you mark a test as skipped later, for example with `#[ignore]`, its earlier pass no
+longer counts. Quoin cannot see a skip that only the run decides, such as pytest
+`skipif` or Rust `cfg_attr(..., ignore)`. After you add one, run the suite again and
+record it.
+
 ## Prepare the export inputs
 
 The subject file lists the released files. Each entry has a name, a SHA-256 digest and the full commit id as `annotations.revision`:

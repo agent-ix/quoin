@@ -6,6 +6,7 @@
 //! trace carry-over (FR-303). Nothing here reads a file or starts a program.
 
 pub mod data;
+pub mod mask;
 pub mod matrix;
 pub mod replay;
 mod report;

@@ -117,6 +117,7 @@ fn bound(origin: Option<SymbolOrigin>) -> Binding {
             .into_iter()
             .collect(),
         files: BTreeMap::new(),
+        skip_marked: BTreeSet::new(),
         lineage: None,
     }
 }

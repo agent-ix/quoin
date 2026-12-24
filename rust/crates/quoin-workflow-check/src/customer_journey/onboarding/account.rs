@@ -3,13 +3,17 @@
 
 //! Versioned synthetic account and approval receipts for IT-005.
 
-use super::super::{Case, CaseResult, Failure, Outcome, Product, QUIRE_VERSION, QUOIN_VERSION};
+use super::super::{Case, CaseResult, Failure, Outcome, Product, Tools};
 use ix_trace_rs::implements;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::fs;
 
 use super::CUSTOMER;
+
+/// What an environment receipt approves: the products of the stack file. The report
+/// puts their versions in its place.
+pub(super) const STATED_STACK: &str = "the stated acceptance stack";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -53,7 +57,7 @@ impl Kind {
             ),
             Self::Environment => (
                 "Linux Rust local trace",
-                format!("{QUIRE_VERSION}; quoin {QUOIN_VERSION}"),
+                STATED_STACK.to_owned(),
                 "Engineering",
                 "Engineering and client role",
                 format!("ENV-R{revision}"),
@@ -117,12 +121,16 @@ impl Prerequisite {
     }
 
     #[implements("IT-005-SC-03")]
-    fn evidence(&self) -> Value {
+    fn evidence(&self, stack: &str) -> Value {
+        let version = match self.kind {
+            Kind::Environment => stack,
+            Kind::Scope | Kind::Access => &self.version,
+        };
         json!({
             "prerequisite": self.kind,
             "scope_revision": self.revision,
             "approved_route": self.route,
-            "version": self.version,
+            "version": version,
             "owner": self.owner,
             "due_date": date(self.due_day),
             "receipt": self.receipt.as_ref().map(|receipt| json!({"id": receipt.id, "date": date(receipt.day), "approver": receipt.approver})),
@@ -148,7 +156,7 @@ fn expected_plan() -> Value {
 
 impl Account {
     #[implements("IT-005-SC-01", "IT-005-SC-03")]
-    pub(super) fn load(case: &mut Case<'_>) -> CaseResult<Self> {
+    pub(super) fn load(case: &mut Case<'_>, tools: &Tools) -> CaseResult<Self> {
         let invalid = || {
             Failure::new(
                 Outcome::Failed,
@@ -190,6 +198,7 @@ impl Account {
                                 || (item.revision == 2 && index == item.kind.index() + 3))
                     }),
         )?;
+        let stack = format!("{}; quoin {}", tools.quire.version, tools.quoin.version);
         case.note(
             Product::Suite,
             "prerequisite_plan",
@@ -198,7 +207,7 @@ impl Account {
                 account
                     .prerequisites
                     .iter()
-                    .map(Prerequisite::evidence)
+                    .map(|record| record.evidence(&stack))
                     .collect::<Vec<_>>()
             ),
             true,

@@ -72,6 +72,7 @@ use quoin_change_assurance::EvidenceStore;
 use quoin_evidence::EvidenceSource;
 use quoin_evidence::types::RunSource;
 use quoin_graph_analysis::GraphInputReader;
+use quoin_modules::ModuleReference;
 use quoin_modules::{InstallOutcome, InstalledModule, MarketplaceManifest, ModuleName, Source};
 use quoin_modules::{ModulesError, ReconcileMode, ReconcileReport};
 use quoin_semantic::{CorpusRoot, SemanticError, SemanticReadResult, SweepIdentity, SweepReport};
@@ -133,19 +134,31 @@ pub trait ModuleHost {
         String,
     >;
 
-    /// Install one ad-hoc source. A refused module leaves the installed version
-    /// in place.
+    /// The references of installed modules into other modules whose file is
+    /// missing.
+    ///
+    /// # Errors
+    /// Whatever the registry read returns.
+    fn missing_references(&self, home: Option<&Path>)
+    -> Result<Vec<ModuleReference>, ModulesError>;
+
+    /// Install ad-hoc sources together: all of them, or none. A refused module
+    /// leaves the installed version in place.
     ///
     /// # Errors
     /// Any resolution, materialisation, registry or semantic failure.
-    fn install(&self, home: Option<&Path>, source: &Source)
-    -> Result<InstallOutcome, ModulesError>;
+    fn install(
+        &self,
+        home: Option<&Path>,
+        sources: &[Source],
+    ) -> Result<Vec<InstallOutcome>, ModulesError>;
 
-    /// Remove an installed module and its registry record.
+    /// Remove installed modules and their registry records.
     ///
     /// # Errors
-    /// [`ModulesError::ModuleNotInstalled`] and any registry-write failure.
-    fn remove(&self, home: Option<&Path>, name: &ModuleName) -> Result<(), ModulesError>;
+    /// [`ModulesError::ModuleNotInstalled`],
+    /// [`ModulesError::ModuleReferenced`] and any registry-write failure.
+    fn remove(&self, home: Option<&Path>, names: &[ModuleName]) -> Result<(), ModulesError>;
 
     /// Reconcile the default module set into the home.
     ///

@@ -174,6 +174,8 @@ impl QuireHost for FakeEngine {
             errors: vec![],
             flow: None,
             repeated_keys: vec![],
+            unread_documents: vec![],
+            unread_sources: vec![],
         })
     }
 
@@ -205,6 +207,8 @@ impl QuireHost for FakeEngine {
                 quoin_quire::design_matrix::DesignMatrix {
                     entries: vec![],
                     errors: vec![],
+                    unread_documents: vec![],
+                    unread_sources: vec![],
                 }
             }),
             notices: Vec::new(),
@@ -351,6 +355,8 @@ fn design_matrix_preserves_errors_alongside_valid_sibling_entries() {
         design_result: Some(quoin_quire::design_matrix::DesignMatrix {
             entries: vec![entry.clone()],
             errors: vec![error.clone()],
+            unread_documents: vec![],
+            unread_sources: vec![],
         }),
         ..FakeEngine::default()
     };

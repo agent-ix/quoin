@@ -8,6 +8,7 @@
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use ix_cli_kit::exit::Outcome;
+use ix_trace_rs::implements;
 use quoin_cli_support::installed_modules::DEFAULT_MODULES;
 use quoin_core::protocol::Response;
 
@@ -80,7 +81,8 @@ fn ensure_defaults() -> Result<(), String> {
 }
 
 fn list(arguments: &ArgMatches) -> Result<Response, String> {
-    let response = invoke("catalog.load", &serde_json::json!({}))?;
+    let mut response = invoke("catalog.load", &serde_json::json!({}))?;
+    response.diagnostics.extend(missing_references()?);
     render_catalog(response, arguments.get_flag("json"), |catalog| {
         let modules = catalog["modules"]
             .as_array()
@@ -96,6 +98,19 @@ fn list(arguments: &ArgMatches) -> Result<Response, String> {
             .collect::<Result<Vec<_>, String>>()
             .map(|lines| lines.join("\n"))
     })
+}
+
+/// The warnings for references between installed modules whose file is gone,
+/// which `modules.list` reports beside the modules.
+#[implements("FR-019-AC-15")]
+fn missing_references() -> Result<Vec<quoin_core::protocol::Diagnostic>, String> {
+    let code = quoin_modules::ModulesErrorCode::ModuleReferenceMissing.as_str();
+    let listed = invoke("modules.list", &serde_json::json!({}))?;
+    Ok(listed
+        .diagnostics
+        .into_iter()
+        .filter(|diagnostic| diagnostic.code == code)
+        .collect())
 }
 
 fn methods(arguments: &ArgMatches) -> Result<Response, String> {

@@ -449,6 +449,31 @@ one that a session made, when an ordinary run took the place of the sessions
 (FR-280-AC-29). A reader SHALL judge the state of the sessions after this rule, on
 the bindings that it counts, and that state decides what the sessions are worth.
 
+A test can also be **marked as skipped** in the source: Rust `#[ignore]`, `.skip` and
+its aliases in JavaScript and TypeScript, an unconditional skip decorator in Python,
+`IGNORE_TEST` of CppUTest and a `DISABLED_` name of GoogleTest in C and C++.
+Quire reports this mark for each test (`ignored`). A recording stores, for each test
+that it binds, whether the source marked it then, in the optional member
+`skipMarked` of the binding. After the table says that a test counts, and unless one
+of the exceptions above applies (no run record, a session, a binding without a test),
+the mark decides once more:
+
+| Marked now | Marked when its pass was recorded | Result |
+|---|---|---|
+| no | any | counts |
+| yes | yes | counts: the run executed it in spite of the mark, for example with `--ignored` |
+| yes | no | withdrawn: test-skipped |
+| yes | the store holds no origin for the test | not evaluated: skip-not-recorded |
+
+The mark is read from the file of the test. Without a path in the result and without
+stored files, it is read from the files whose test of that name carries the
+criterion, and otherwise from every file that holds a test of that name. A test
+counts as marked only when it is marked in each of these files. A failure stays, as
+for every other reason. Until the suite is recorded again, removing the mark makes the
+earlier result count again. A new recording decides as in the table below: a test that
+does not count leaves the binding unless the run reports a pass or a failure of it.
+Recording a stored run again changes no mark.
+
 The origin that a recording stores:
 
 | Found in the source at this recording | Stored before | Stored now |
@@ -521,6 +546,9 @@ What this cannot tell:
   stored result still counts.
 - **A test that moved into another file, which is unread and does not hold the id,**
   reads as gone, because its stored file is not the unread one.
+- **A skip that only the run decides** is not in the source as a mark: pytest
+  `skipif` and `xfail`, Rust `#[cfg_attr(<condition>, ignore)]`, a skip called inside
+  the test. Such a test counts until its suite is recorded again.
 - **Quire reports no Python syntax error.** The tests of such a file look removed.
 - **A failure that names no criterion and was never bound** is joined to one only
   by the source tag, so it leaves the criterion with the tag.
@@ -776,6 +804,9 @@ undischarged with the evidence sitting right there.
 | FR-030-AC-68 | A result of a run that states its source is stored with `foundInSource` when the source holds a test of its name, in the file that it names when it names one: the criteria whose tag that test carries. Recording a stored run again keeps what the record says. The release handoff leaves the member out of the report input. | Test |
 | FR-030-AC-69 | When `bindings.json` holds no origin for a test that an earlier run of its suite passed with `foundInSource`, a recording takes the origin from that run: a test that carried the tag and lost it does not count, also after an older version rewrote the file. `gc` keeps the run that the origin is taken from. | Test |
 | FR-030-AC-70 | A `bindings.json` with another `schemaVersion` than 1, or with a member, also inside `lineage`, that this version does not know, is refused by name and left as it is. The members that older versions wrote are read. | Test |
+| FR-030-AC-71 | A test that counts by the table and that the source marks as skipped now counts only when the source marked it when its pass was recorded; `bindings.json` holds that in the optional member `skipMarked`, and the schema version stays 1. Otherwise it is listed with the reason `test-skipped` and withdrawn, or, when the store holds no origin for it, with `skip-not-recorded` and not evaluated. This applies to every reader of the rule, `quoin evidence export-test-result` with the marks of the signed test matrix included. A test of the same name that is not marked, in the same place, keeps the test counting. Removing the mark before the next recording makes the test count again. A run that executes the marked test and passes it, recorded while the mark is there, counts. | Test |
+> **CR note (PLAT-2850, 2026-12-22):** A test that the source marks as skipped after
+> its pass was recorded no longer counts. FR-030-AC-71 is new.
 
 > **CR note (PLAT-2539, PLAT-3031, 2026-12-23):** A recording stores the files that its
 > own results name, not every file of the name. A second stored file that holds the test

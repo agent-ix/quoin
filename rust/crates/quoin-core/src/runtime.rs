@@ -23,8 +23,8 @@ use quoin_evidence::{DiskEvidence, EvidenceSource};
 use quoin_graph_analysis::OsGraphInputReader;
 use quoin_modules::{
     ContractGate, GixResolver, InstallOutcome, InstallPaths, InstalledModule, IxHome,
-    MarketplaceManifest, ModuleInstaller, ModuleName, ModulesError, PackProbe, ReconcileMode,
-    ReconcileReport, RestrictedSet, Source, is_install_leftover,
+    MarketplaceManifest, ModuleInstaller, ModuleName, ModuleReference, ModulesError, PackProbe,
+    ReconcileMode, ReconcileReport, RestrictedSet, Source, is_install_leftover,
 };
 use quoin_quire::{ModuleRoot, ModuleSelection, ScopeRoot};
 use quoin_semantic::{
@@ -456,16 +456,28 @@ impl ModuleHost for HostModules {
         self.with_installer(home, |installer| installer.leftovers())
     }
 
+    fn missing_references(
+        &self,
+        home: Option<&Path>,
+    ) -> Result<Vec<ModuleReference>, ModulesError> {
+        // As in `list`.
+        #[allow(
+            clippy::redundant_closure_for_method_calls,
+            reason = "the suggested method path fails the higher-ranked bound"
+        )]
+        self.with_installer(home, |installer| installer.missing_references())
+    }
+
     fn install(
         &self,
         home: Option<&Path>,
-        source: &Source,
-    ) -> Result<InstallOutcome, ModulesError> {
-        self.with_installer(home, |installer| installer.install_ad_hoc(source))
+        sources: &[Source],
+    ) -> Result<Vec<InstallOutcome>, ModulesError> {
+        self.with_installer(home, |installer| installer.install_ad_hoc_all(sources))
     }
 
-    fn remove(&self, home: Option<&Path>, name: &ModuleName) -> Result<(), ModulesError> {
-        self.with_installer(home, |installer| installer.remove(name))
+    fn remove(&self, home: Option<&Path>, names: &[ModuleName]) -> Result<(), ModulesError> {
+        self.with_installer(home, |installer| installer.remove(names))
     }
 
     fn ensure_defaults(

@@ -93,6 +93,13 @@ pub enum ModulesErrorCode {
     /// The files of an installed module are gone, or a default module is not
     /// installed. Carried on a diagnostic, never raised.
     ModuleMissing,
+    /// A removal or an update would take a referenced file away.
+    ModuleReferenced,
+    /// The file of a reference between installed modules is missing. Carried on
+    /// a diagnostic, never raised.
+    ModuleReferenceMissing,
+    /// One install names one module twice.
+    RepeatedModule,
 }
 
 impl ModulesErrorCode {
@@ -136,6 +143,9 @@ impl ModulesErrorCode {
             Self::InstallLeftover => "QM034_INSTALL_LEFTOVER",
             Self::StoreLockUnavailable => "QM035_MODULE_STORE_LOCK_UNAVAILABLE",
             Self::ModuleMissing => "QM036_MODULE_MISSING",
+            Self::ModuleReferenced => "QM037_MODULE_REFERENCED",
+            Self::ModuleReferenceMissing => "QM038_MODULE_REFERENCE_MISSING",
+            Self::RepeatedModule => "QM039_MODULE_REPEATED",
         }
     }
 
@@ -179,6 +189,9 @@ impl ModulesErrorCode {
             Self::InstallLeftover,
             Self::StoreLockUnavailable,
             Self::ModuleMissing,
+            Self::ModuleReferenced,
+            Self::ModuleReferenceMissing,
+            Self::RepeatedModule,
         ]
     }
 
@@ -490,6 +503,24 @@ pub enum ModulesError {
         rollback: RollbackOutcome,
     },
 
+    /// A removal or an update would take a file away that an installed module
+    /// refers to.
+    #[error("{code}: {detail}", code = ModulesErrorCode::ModuleReferenced)]
+    ModuleReferenced {
+        /// The referring modules, their references, and what stays as it was.
+        detail: String,
+    },
+
+    /// Two sources of one install hold a module of the same name.
+    #[error(
+        "{code}: the command names the module `{name}` twice; give one source for each module",
+        code = ModulesErrorCode::RepeatedModule
+    )]
+    RepeatedModule {
+        /// The module.
+        name: ModuleName,
+    },
+
     /// An npm registry or tarball request exceeded its fixed deadline.
     #[error("{code}: npm request exceeded its 300-second deadline", code = ModulesErrorCode::NpmTimeout)]
     NpmTimeout,
@@ -587,6 +618,8 @@ impl ModulesError {
             Self::NpmMetadata { .. } => ModulesErrorCode::NpmMetadata,
             Self::NpmArchive { .. } => ModulesErrorCode::NpmArchive,
             Self::NpmRegistryUnsupported => ModulesErrorCode::NpmRegistryUnsupported,
+            Self::ModuleReferenced { .. } => ModulesErrorCode::ModuleReferenced,
+            Self::RepeatedModule { .. } => ModulesErrorCode::RepeatedModule,
         }
     }
 }

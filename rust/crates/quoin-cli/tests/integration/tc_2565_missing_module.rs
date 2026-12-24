@@ -694,10 +694,53 @@ fn a_module_that_cannot_be_read_fails_the_audit_and_the_doctor() {
             errors.contains(&format!("{} cannot be read as a module", folder.display())),
             "{errors}"
         );
-        let remove = errors.find(&format!("`quoin module remove {CRITERIA}"));
-        let install = errors.find("`quoin module ensure-defaults");
-        assert!(remove.is_some() && remove < install, "{errors}");
+        let repair = format!(
+            "`quoin module install {} --config-root {}`",
+            pinned_source(CRITERIA),
+            site.home.path().display()
+        );
+        assert!(errors.contains(&repair), "{errors}");
+        assert!(!errors.contains("quoin module remove"), "{errors}");
     }
+
+    // A module that is not a default one gets its recorded source, and the printed
+    // command repairs it.
+    let site = Site::complete();
+    let source = tempfile::tempdir().unwrap();
+    write(
+        source.path(),
+        "manifest.yaml",
+        "name: own-extra\nversion: 1.0.0\ndescription: Fixture\n",
+    );
+    let argument = format!("path:{}", source.path().canonicalize().unwrap().display());
+    let installed = site.quoin(&["module", "install", &argument]);
+    assert_eq!(installed.status.code(), Some(0), "{}", stderr(&installed));
+    write(&site.folder("own-extra"), "manifest.yaml", "name: [\n");
+
+    let output = site.quoin(&["module", "doctor"]);
+    let errors = stderr(&output);
+    assert_eq!(output.status.code(), Some(1), "{errors}");
+    let repair = format!(
+        "quoin module install {argument} --config-root {}",
+        site.home.path().display()
+    );
+    assert!(errors.contains(&format!("`{repair}`")), "{errors}");
+    assert!(!errors.contains("quoin module remove"), "{errors}");
+
+    let arguments: Vec<&str> = repair.split(' ').skip(1).collect();
+    let repaired = site.quoin(&arguments);
+    assert_eq!(repaired.status.code(), Some(0), "{}", stderr(&repaired));
+    let after = site.quoin(&["module", "doctor"]);
+    assert_eq!(after.status.code(), Some(0), "{}", stderr(&after));
+}
+
+/// The install argument of the source that this build pins for a default module.
+fn pinned_source(name: &str) -> String {
+    let manifest = MarketplaceManifest::from_yaml(DEFAULT_MODULES).unwrap();
+    let entry = manifest
+        .enabled_entries()
+        .find(|entry| entry.name.to_string() == name);
+    entry.and_then(|entry| entry.source.install_arg()).unwrap()
 }
 
 /// The kinds of rows that `spec-artifacts-process` reads, and rows of a type that it

@@ -131,6 +131,11 @@ allow = ["AGPL-3.0-or-later"]
 crate = "ar_archive_writer"
 allow = ["Apache-2.0 WITH LLVM-exception"]
 
+# `cap-std`, which the engine opens module files with, uses `winx` on Windows.
+[[licenses.exceptions]]
+crate = "winx"
+allow = ["Apache-2.0 WITH LLVM-exception"]
+
 [bans]
 multiple-versions = "deny"
 wildcards = "deny"
@@ -347,6 +352,7 @@ skip = [
     # nothing. `cargo deny check bans` MUST
     # pass with an entry removed -- RUN IT rather than assuming it.
     { crate = "reqwest@0.12.28", reason = "PLAT-837: typesafe-sdk-http 0.6.2 (an exact-pinned, already-approved dependency) declares reqwest = \"0.12\"; reqwest@0.13.5, the workspace's own root pin used by quoin-delivery and (via gix-transport) quoin-modules, stays checked" },
+    { crate = "io-lifetimes@2.0.4", reason = "cap-std 4.0.3 (the engine opens module files with it) resolves it through fs-set-times 0.20.4 beside its own io-lifetimes 3; remove when fs-set-times moves to 3" },
     { crate = "windows-sys@0.52.0", reason = "PLAT-837: reachable only via ring 0.17.14 (typesafe-sdk-http's reqwest 0.12 rustls stack); windows-sys@0.61.2, reached via gix, tokio, mio, socket2 and schannel, stays checked" },
 ]
 

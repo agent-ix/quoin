@@ -10,8 +10,8 @@ use std::path::Path;
 use ix_trace_rs::implements;
 use quoin_core::protocol::{Diagnostic, Response};
 use quoin_modules::{
-    MarketplaceManifest, MissingModule, ModuleRegistry, ModulesErrorCode, gone_modules,
-    uninstalled_defaults,
+    InstalledModule, MarketplaceEntry, MarketplaceManifest, MissingModule, ModuleRegistry,
+    ModulesErrorCode, Source, gone_modules, uninstalled_defaults,
 };
 use quoin_quire::{ModuleRoot, ModuleSelection, ScopeRoot};
 
@@ -69,30 +69,98 @@ impl InstalledModules {
         "FR-283-AC-14"
     )]
     pub fn not_there(&self, loaded: &[String]) -> Vec<Diagnostic> {
-        let mut found = missing(gone_modules(&self.manifest, &self.registry), loaded);
         let recorded = self.registry.plugins.iter();
-        let unread = recorded.filter(|module| {
-            !loaded.iter().any(|name| name == module.name.as_str())
-                && is_unreadable(Path::new(&module.target_path))
-        });
-        found.extend(unread.map(|module| {
-            let is_default = self
-                .manifest
-                .enabled_entries()
-                .any(|entry| entry.name == module.name);
-            let (name, folder) = (module.name.as_str(), &module.target_path);
-            module_missing(
-                name,
-                Some(folder),
-                format!(
-                    "{}module {name} is recorded as installed, but {folder} cannot be read as a module, so nothing that it defines is checked; run {} first, because an install keeps the files that are there, and then {} to install it again",
-                    kind(is_default),
-                    module_command(&format!("remove {name}")),
-                    install_command(is_default),
-                ),
-            )
-        }));
+        let unread: Vec<&InstalledModule> = recorded
+            .filter(|module| {
+                !loaded.iter().any(|name| name == module.name.as_str())
+                    && is_unreadable(Path::new(&module.target_path))
+            })
+            .collect();
+        let (repair, imported) = if unread.is_empty() {
+            (String::new(), String::new())
+        } else {
+            (self.repair_command(), self.absent_imports())
+        };
+        // These come first: their command also installs each module whose files
+        // are gone, and another command for such a module can fail before it.
+        let mut found: Vec<Diagnostic> = unread
+            .into_iter()
+            .map(|module| {
+                let is_default = self.pinned(module).is_some();
+                let (name, folder) = (module.name.as_str(), &module.target_path);
+                module_missing(
+                    name,
+                    Some(folder),
+                    format!(
+                        "{}module {name} is recorded as installed, but {folder} cannot be read as a module, so nothing that it defines is checked; run {repair} to replace the damaged files{imported}",
+                        kind(is_default),
+                    ),
+                )
+            })
+            .collect();
+        found.extend(missing(
+            gone_modules(&self.manifest, &self.registry),
+            loaded,
+        ));
         found
+    }
+
+    /// The enabled default entry of the name of `module`.
+    fn pinned(&self, module: &InstalledModule) -> Option<&MarketplaceEntry> {
+        self.manifest
+            .enabled_entries()
+            .find(|entry| entry.name == module.name)
+    }
+
+    /// The one install that replaces every recorded module whose files are gone
+    /// or cannot be read. An install judges its modules against each recorded
+    /// one that it does not replace, so one of these left out can stop it.
+    fn repair_command(&self) -> String {
+        let (mut arguments, mut without) = (Vec::new(), Vec::new());
+        for module in &self.registry.plugins {
+            let folder = Path::new(&module.target_path);
+            if folder.join("manifest.yaml").is_file() && !is_unreadable(folder) {
+                continue;
+            }
+            let argument = self.pinned(module).map_or_else(
+                || recorded_argument(module),
+                |entry| entry.source.install_arg(),
+            );
+            match argument {
+                Some(argument) => arguments.push(shell_word(&argument)),
+                None => without.push(module.name.as_str()),
+            }
+        }
+        let without = without.join(" and ");
+        if arguments.is_empty() {
+            return format!("{} with the source of {without}", module_command("install"));
+        }
+        let command = module_command(&format!("install {}", arguments.join(" ")));
+        if without.is_empty() {
+            command
+        } else {
+            format!("{command} with the source of {without} added to it")
+        }
+    }
+
+    /// What to add to the repair when a damaged module imports one that is not
+    /// recorded. The damaged files do not say which one that is.
+    fn absent_imports(&self) -> String {
+        let advice = "; add to that command the source of each module that is not installed and that a damaged one imports";
+        let defaults: Vec<String> = self
+            .manifest
+            .enabled_entries()
+            .filter(|entry| self.registry.find(&entry.name).is_none())
+            .filter_map(|entry| entry.source.install_arg())
+            .map(|argument| shell_word(&argument))
+            .collect();
+        if defaults.is_empty() {
+            return advice.to_owned();
+        }
+        format!(
+            "{advice}; the default modules that are not installed have these sources: {}",
+            defaults.join(" ")
+        )
     }
 
     /// One diagnostic for each enabled default module that is not installed and not
@@ -141,14 +209,18 @@ pub fn module_command(arguments: &str) -> String {
     let Some(root) = config_root() else {
         return format!("`quoin module {arguments}`");
     };
-    let root = root.display().to_string();
-    let is_plain = |c: char| c.is_alphanumeric() || "/._-+:@%=,".contains(c);
-    let root = if !root.is_empty() && root.chars().all(is_plain) {
-        root
-    } else {
-        format!("'{}'", root.replace('\'', r"'\''"))
-    };
+    let root = shell_word(&root.display().to_string());
     format!("`quoin module {arguments} --config-root {root}`")
+}
+
+/// `word` as one argument of a shell command line.
+fn shell_word(word: &str) -> String {
+    let is_plain = |c: char| c.is_alphanumeric() || "/._-+:@%=,".contains(c);
+    if !word.is_empty() && word.chars().all(is_plain) {
+        word.to_owned()
+    } else {
+        format!("'{}'", word.replace('\'', r"'\''"))
+    }
 }
 
 /// What is wrong with the installed modules, for a command that stops because the
@@ -199,6 +271,21 @@ fn is_unreadable(folder: &Path) -> bool {
                 ModuleSelection::Closed(vec![root]).resolve(&scope, &mut Vec::new())
             })
             .is_err()
+}
+
+/// The install argument for the recorded source of a module, if one works from
+/// any folder. A path source is recorded as it was typed, so a relative one
+/// gives way to the folder that it named. A folder that is gone gives none.
+fn recorded_argument(module: &InstalledModule) -> Option<String> {
+    let Source::Path { path } = &module.source else {
+        return module.source.install_arg();
+    };
+    let path = [&module.resolved_path, path]
+        .into_iter()
+        .map(Path::new)
+        .find(|folder| folder.is_absolute() && folder.is_dir())?;
+    let path = path.to_str()?.to_owned();
+    Source::Path { path }.install_arg()
 }
 
 const fn kind(is_default: bool) -> &'static str {

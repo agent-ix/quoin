@@ -144,7 +144,7 @@ fn the_source_argument_spellings_are_the_typescripts_own() {
     ] {
         let host = FakeHost::default();
         let capabilities = Capabilities::with_modules(&host);
-        install(&serde_json::json!({ "source": arg }), &capabilities).unwrap();
+        install(&serde_json::json!({ "sources": [arg] }), &capabilities).unwrap();
         assert_eq!(
             host.calls.borrow()[0],
             format!("install(None,{expected})"),
@@ -159,7 +159,11 @@ fn the_source_argument_spellings_are_the_typescripts_own() {
 fn an_unparsable_source_never_reaches_the_host() {
     let host = FakeHost::default();
     let capabilities = Capabilities::with_modules(&host);
-    let error = install(&serde_json::json!({ "source": "github:" }), &capabilities).unwrap_err();
+    let error = install(
+        &serde_json::json!({ "sources": ["github:"] }),
+        &capabilities,
+    )
+    .unwrap_err();
     assert_eq!(error.code, CoreErrorCode::BadRequest);
     assert_eq!(error.outcome().code(), 3);
     assert!(host.calls.borrow().is_empty());
@@ -172,7 +176,7 @@ fn a_path_escaping_module_name_never_reaches_the_host() {
     for name in ["..", "a/b", "-flag", ""] {
         let host = FakeHost::default();
         let capabilities = Capabilities::with_modules(&host);
-        let error = remove(&serde_json::json!({ "name": name }), &capabilities).unwrap_err();
+        let error = remove(&serde_json::json!({ "names": [name] }), &capabilities).unwrap_err();
         assert_eq!(error.code, CoreErrorCode::BadRequest, "{name}");
         assert!(host.calls.borrow().is_empty(), "{name}");
     }
@@ -182,7 +186,7 @@ fn a_path_escaping_module_name_never_reaches_the_host() {
 fn removing_an_absent_module_is_refused_not_internal() {
     let host = FakeHost::failing(ModulesErrorCode::ModuleNotInstalled);
     let capabilities = Capabilities::with_modules(&host);
-    let error = remove(&serde_json::json!({ "name": "gone" }), &capabilities).unwrap_err();
+    let error = remove(&serde_json::json!({ "names": ["gone"] }), &capabilities).unwrap_err();
     assert_eq!(error.code, CoreErrorCode::Refused);
     assert_eq!(error.outcome().code(), 2);
     assert_eq!(error.context["modules_code"], "QM019_MODULE_NOT_INSTALLED");
@@ -195,7 +199,11 @@ fn removing_an_absent_module_is_refused_not_internal() {
 fn a_semantic_contract_violation_is_refused_and_names_its_code() {
     let host = FakeHost::failing(ModulesErrorCode::SemanticContractViolation);
     let capabilities = Capabilities::with_modules(&host);
-    let error = install(&serde_json::json!({ "source": "path:/m" }), &capabilities).unwrap_err();
+    let error = install(
+        &serde_json::json!({ "sources": ["path:/m"] }),
+        &capabilities,
+    )
+    .unwrap_err();
     assert_eq!(error.code, CoreErrorCode::Refused);
     assert_eq!(error.outcome().code(), 2);
     assert_eq!(
@@ -330,11 +338,11 @@ fn an_unknown_field_is_bad_request_on_every_operation() {
         ("modules.list", serde_json::json!({ "hom": "/h" })),
         (
             "modules.install",
-            serde_json::json!({ "source": "path:/m", "hom": "/h" }),
+            serde_json::json!({ "sources": ["path:/m"], "hom": "/h" }),
         ),
         (
             "modules.remove",
-            serde_json::json!({ "name": "m", "hom": "/h" }),
+            serde_json::json!({ "names": ["m"], "hom": "/h" }),
         ),
         (
             "modules.ensure_defaults",
@@ -353,8 +361,13 @@ fn an_unknown_field_is_bad_request_on_every_operation() {
 fn each_bound_refuses_before_the_host_is_consulted() {
     let cases: [(&str, &str, &str, usize); 4] = [
         ("modules.list", "home", "home", MAX_SCALAR_BYTES),
-        ("modules.install", "source", "source", MAX_SOURCE_ARG_BYTES),
-        ("modules.remove", "name", "name", MAX_SCALAR_BYTES),
+        (
+            "modules.install",
+            "sources",
+            "sources",
+            MAX_SOURCE_ARG_BYTES,
+        ),
+        ("modules.remove", "names", "names", MAX_SCALAR_BYTES),
         (
             "modules.ensure_defaults",
             "manifest",
@@ -366,17 +379,23 @@ fn each_bound_refuses_before_the_host_is_consulted() {
         let host = FakeHost::default();
         let capabilities = Capabilities::with_modules(&host);
         let mut request = serde_json::Map::new();
+        let long = serde_json::Value::String("x".repeat(limit + 1));
+        let is_list = matches!(key, "sources" | "names");
         request.insert(
             key.to_owned(),
-            serde_json::Value::String("x".repeat(limit + 1)),
+            if is_list {
+                serde_json::Value::Array(vec![long])
+            } else {
+                long
+            },
         );
         // Fill the other required field so the refusal is the bound and not
         // a missing key.
-        if op == "modules.install" && key != "source" {
-            request.insert("source".to_owned(), serde_json::json!("path:/m"));
+        if op == "modules.install" && key != "sources" {
+            request.insert("sources".to_owned(), serde_json::json!(["path:/m"]));
         }
-        if op == "modules.remove" && key != "name" {
-            request.insert("name".to_owned(), serde_json::json!("m"));
+        if op == "modules.remove" && key != "names" {
+            request.insert("names".to_owned(), serde_json::json!(["m"]));
         }
         if op == "modules.ensure_defaults" && key != "manifest" {
             request.insert("manifest".to_owned(), serde_json::json!(""));
@@ -400,12 +419,38 @@ fn a_missing_host_is_internal_not_a_refusal() {
     let none = Capabilities::none();
     for result in [
         list(&serde_json::json!({}), &none),
-        install(&serde_json::json!({ "source": "path:/m" }), &none),
-        remove(&serde_json::json!({ "name": "m" }), &none),
+        install(&serde_json::json!({ "sources": ["path:/m"] }), &none),
+        remove(&serde_json::json!({ "names": ["m"] }), &none),
         ensure_defaults(&serde_json::json!({ "manifest": manifest_yaml() }), &none),
     ] {
         let error = result.unwrap_err();
         assert_eq!(error.code, CoreErrorCode::Io);
         assert_eq!(error.outcome().code(), 4);
     }
+}
+
+/// A list that names no module, or too many, never reaches the host.
+#[trace("FR-019-AC-14")]
+#[test]
+fn an_empty_or_oversized_list_is_refused_before_the_host() {
+    let host = FakeHost::default();
+    let capabilities = Capabilities::with_modules(&host);
+    let many = vec!["m"; MAX_MODULES_PER_REQUEST + 1];
+    for (result, code) in [
+        (
+            install(&serde_json::json!({ "sources": [] }), &capabilities),
+            CoreErrorCode::BadRequest,
+        ),
+        (
+            remove(&serde_json::json!({ "names": [] }), &capabilities),
+            CoreErrorCode::BadRequest,
+        ),
+        (
+            remove(&serde_json::json!({ "names": many }), &capabilities),
+            CoreErrorCode::Refused,
+        ),
+    ] {
+        assert_eq!(result.unwrap_err().code, code);
+    }
+    assert!(host.calls.borrow().is_empty());
 }

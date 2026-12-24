@@ -16,6 +16,9 @@ use quoin_evidence::export::provenance::{
     DSSE_TYPE, PAYLOAD_TYPE, ProvenanceError, STATEMENT_TYPE, build_release_predicate,
     check_signed_subjects, read_provenance,
 };
+use quoin_evidence::origin::count;
+use quoin_evidence::types::{Binding, Outcome, RunEntry, RunRecord, SymbolOrigin};
+use quoin_evidence::{ObligationId, SuiteId, SymbolId};
 use serde_json::{Value, json};
 
 const SUITES: &[u8] = b"# suites\n";
@@ -203,4 +206,48 @@ fn tc_1792_012_signed_subject_mismatch_is_refused() {
         ),
         Err(ProvenanceError::SubjectMismatch)
     );
+}
+
+/// The export judges by the signed Test Matrix, so its mark decides, not the one in
+/// the working tree.
+#[trace("FR-030-AC-71")]
+#[test]
+fn a_test_that_the_signed_matrix_marks_as_skipped_counts_only_with_a_stored_mark() {
+    let works = SymbolId::new("works");
+    let run = RunRecord {
+        schema_version: 1,
+        suite: SuiteId::new("SUITE-001"),
+        tool: "t 1.0.0".to_owned(),
+        evidence_kind: None,
+        timestamp: "2026-01-01T00:00:00Z".to_owned(),
+        entries: vec![RunEntry::new("works", Outcome::Pass)],
+        source: None,
+    };
+    for (signed_mark, stored_mark, counts) in [
+        (true, false, false),
+        (true, true, true),
+        (false, false, true),
+    ] {
+        let mut payload = payload();
+        payload["testMatrix"][0]["criteria"][0]["binders"] = json!([{
+            "path": "tests/a.rs", "line": 1, "column": 1, "qualified_name": "works",
+            "kind": "test_function", "ignored": signed_mark
+        }]);
+        payload["testMatrix"][0]["criteria"][0]["test_case_binders"] = json!([]);
+        let source = read_provenance(&envelope(&payload), SUITES)
+            .expect("valid")
+            .source;
+        let binding = Binding {
+            obligation: ObligationId::new("FR-1-AC-1"),
+            suite: SuiteId::new("SUITE-001"),
+            symbols: vec![works.clone()],
+            origins: [(works.clone(), SymbolOrigin::Tagged)].into(),
+            files: std::collections::BTreeMap::new(),
+            skip_marked: stored_mark.then(|| works.clone()).into_iter().collect(),
+            lineage: None,
+        };
+        let counted = count(vec![binding], std::slice::from_ref(&run), &source);
+        let label = format!("signed {signed_mark}, stored {stored_mark}");
+        assert_eq!(counted.unbacked.is_empty(), counts, "{label}");
+    }
 }

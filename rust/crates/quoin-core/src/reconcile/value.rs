@@ -5,6 +5,7 @@
 //! number keeps the text it was written with (FR-301).
 
 use std::collections::BTreeMap;
+use std::marker::PhantomData;
 
 use ix_trace_rs::implements;
 use serde::de::{Deserialize, DeserializeOwned, Deserializer, MapAccess, Visitor};
@@ -16,19 +17,19 @@ use crate::error::CoreError;
 const MAX_DEPTH: usize = 64;
 
 /// The members of one object in the order written, repeated names included.
-struct Members(Vec<(String, Box<RawValue>)>);
+pub(super) struct Members<V = Box<RawValue>>(pub(super) Vec<(String, V)>);
 
-impl<'de> Deserialize<'de> for Members {
+impl<'de, V: Deserialize<'de>> Deserialize<'de> for Members<V> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct Read;
-        impl<'de> Visitor<'de> for Read {
-            type Value = Members;
+        struct Read<V>(PhantomData<V>);
+        impl<'de, V: Deserialize<'de>> Visitor<'de> for Read<V> {
+            type Value = Members<V>;
 
             fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
                 formatter.write_str("an object")
             }
 
-            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Members, A::Error> {
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Members<V>, A::Error> {
                 let mut members = Vec::new();
                 while let Some(member) = map.next_entry()? {
                     members.push(member);
@@ -36,7 +37,7 @@ impl<'de> Deserialize<'de> for Members {
                 Ok(Members(members))
             }
         }
-        deserializer.deserialize_map(Read)
+        deserializer.deserialize_map(Read(PhantomData))
     }
 }
 
@@ -50,7 +51,8 @@ pub fn object(text: &str) -> Result<BTreeMap<String, String>, String> {
 }
 
 fn members(text: &str, depth: usize) -> Result<BTreeMap<String, String>, String> {
-    let Members(found) = serde_json::from_str(text).map_err(|error| error.to_string())?;
+    let Members::<Box<RawValue>>(found) =
+        serde_json::from_str(text).map_err(|error| error.to_string())?;
     let mut out = BTreeMap::new();
     for (name, raw) in found {
         let value = canonical(raw.get(), depth + 1)?;
@@ -117,6 +119,17 @@ pub fn document<T: DeserializeOwned>(text: &str) -> Result<T, String> {
         return Err("not one object".to_owned());
     }
     serde_json::from_str(text).map_err(|error| error.to_string())
+}
+
+/// `T` from a JSON object already read.
+///
+/// # Errors
+///
+/// Returns why the object is not a `T`.
+pub(super) fn typed<T: DeserializeOwned>(
+    object: serde_json::Map<String, serde_json::Value>,
+) -> Result<T, serde_json::Error> {
+    serde_json::from_value(serde_json::Value::Object(object))
 }
 
 /// The text of each line of a JSON Lines file with its line number. A blank

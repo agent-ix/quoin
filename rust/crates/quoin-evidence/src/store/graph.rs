@@ -40,12 +40,13 @@ pub fn read_bindings<S: EvidenceSource + ?Sized>(
 fn refuse_unknown_form(path: &str, text: &str) -> Result<(), EvidenceError> {
     // Older versions wrote `statementHashAtBinding`, `commit` and `affirmations`. They are
     // read and dropped.
-    const BINDING: [&str; 9] = [
+    const BINDING: [&str; 10] = [
         "obligation",
         "suite",
         "symbols",
         "origins",
         "files",
+        "skipMarked",
         "lineage",
         "statementHashAtBinding",
         "commit",
@@ -182,6 +183,10 @@ pub fn bind(existing: &[Binding], next: &Binding) -> BindOutcome {
     prior.origins.extend(next.origins.clone());
     prior.files.retain(|test, _| !next.symbols.contains(test));
     prior.files.extend(next.files.clone());
+    prior
+        .skip_marked
+        .retain(|test| !next.symbols.contains(test));
+    prior.skip_marked.extend(next.skip_marked.clone());
     // Lineage describes the CURRENT relationship. Omission on a new record
     // clears it rather than silently carrying an old independence claim into
     // evidence that did not state one.

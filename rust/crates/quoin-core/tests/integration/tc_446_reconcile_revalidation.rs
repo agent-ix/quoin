@@ -101,7 +101,7 @@ fn install_fixture() -> Fixture {
 
     let result = run(
         "modules.install",
-        &serde_json::json!({ "source": format!("path:{}", source.display()) }),
+        &serde_json::json!({ "sources": [format!("path:{}", source.display())] }),
         &home,
         &semantic_root(),
     );

@@ -43,13 +43,23 @@ pub(crate) fn command() -> Command {
         .subcommand(Command::new("list").about("List installed specification modules"))
         .subcommand(
             Command::new("install")
-                .about("Install or update a specification module")
-                .arg(Arg::new("source").value_name("SOURCE").required(true)),
+                .about("Install or update specification modules, all of them or none")
+                .arg(
+                    Arg::new("source")
+                        .value_name("SOURCE")
+                        .required(true)
+                        .num_args(1..),
+                ),
         )
         .subcommand(
             Command::new("remove")
-                .about("Remove an installed specification module")
-                .arg(Arg::new("name").value_name("NAME").required(true)),
+                .about("Remove installed specification modules")
+                .arg(
+                    Arg::new("name")
+                        .value_name("NAME")
+                        .required(true)
+                        .num_args(1..),
+                ),
         )
         .subcommand(
             Command::new("inspect")
@@ -130,9 +140,8 @@ fn lag_warnings(
                     )
                 }
                 quoin_modules::LagKind::CommitPin => format!(
-                    "Quoin cannot tell whether you chose this install, so it stays; run `{} && {}` to move it to the default",
-                    module_command(&format!("remove {}", lag.name)).trim_matches('`'),
-                    module_command("ensure-defaults").trim_matches('`')
+                    "Quoin cannot tell whether you chose this install, so it stays; run {} to move it to the default",
+                    move_to_pin(manifest, &lag.name)
                 ),
             };
             quoin_core::protocol::Diagnostic {
@@ -148,6 +157,30 @@ fn lag_warnings(
             }
         })
         .collect()
+}
+
+/// The command that replaces the installed module `name` by the pinned one.
+///
+/// An install over it, because a removal is refused when another module refers
+/// to a file of it. A source that no install argument expresses is removed first.
+fn move_to_pin(
+    manifest: &quoin_modules::MarketplaceManifest,
+    name: &quoin_modules::ModuleName,
+) -> String {
+    let argument = manifest
+        .enabled_entries()
+        .find(|entry| &entry.name == name)
+        .and_then(|entry| entry.source.install_arg());
+    argument.map_or_else(
+        || {
+            format!(
+                "`{} && {}`",
+                module_command(&format!("remove {name}")).trim_matches('`'),
+                module_command("ensure-defaults").trim_matches('`')
+            )
+        },
+        |argument| module_command(&format!("install {argument}")),
+    )
 }
 
 /// `quoin module doctor` (FR-212): the missing modules, the lag warnings and a
@@ -359,20 +392,35 @@ fn declares_compiled_target(block: &serde_json::Value) -> bool {
 }
 
 fn install(arguments: &ArgMatches) -> Result<Response, String> {
-    let source = required(arguments, "source")?;
-    let response = invoke("modules.install", &serde_json::json!({ "source": source }))?;
+    let sources = required(arguments, "source")?;
+    let response = invoke(
+        "modules.install",
+        &serde_json::json!({ "sources": sources }),
+    )?;
     render(response, |payload| {
-        let module = payload
-            .get("module")
-            .ok_or_else(|| "modules.install did not return module".to_owned())?;
-        registry_record_json(module, 0)
+        let records = payload
+            .get("modules")
+            .and_then(serde_json::Value::as_array)
+            .ok_or_else(|| "modules.install did not return modules".to_owned())?
+            .iter()
+            .map(|entry| {
+                let module = entry
+                    .get("module")
+                    .ok_or_else(|| "modules.install did not return module".to_owned())?;
+                registry_record_json(module, 0)
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        Ok(records.join("\n"))
     })
 }
 
 fn remove(arguments: &ArgMatches) -> Result<Response, String> {
-    let name = required(arguments, "name")?;
-    let response = invoke("modules.remove", &serde_json::json!({ "name": name }))?;
-    render(response, |_| Ok(format!("removed {name}")))
+    let names = required(arguments, "name")?;
+    let response = invoke("modules.remove", &serde_json::json!({ "names": names }))?;
+    render(response, |_| {
+        let lines: Vec<String> = names.iter().map(|name| format!("removed {name}")).collect();
+        Ok(lines.join("\n"))
+    })
 }
 
 #[implements("FR-212-AC-8", "FR-212-AC-15")]
@@ -423,10 +471,10 @@ fn render(
     })
 }
 
-fn required(arguments: &ArgMatches, name: &str) -> Result<String, String> {
+fn required(arguments: &ArgMatches, name: &str) -> Result<Vec<String>, String> {
     arguments
-        .get_one::<String>(name)
-        .cloned()
+        .get_many::<String>(name)
+        .map(|values| values.cloned().collect())
         .ok_or_else(|| format!("module command requires <{name}>"))
 }
 
@@ -637,7 +685,7 @@ mod tests {
         for part in [
             "installed module process is at v0.45.0",
             commit.as_str(),
-            "`quoin module remove process && quoin module ensure-defaults`",
+            &format!("`quoin module install github:o/r@{commit}`"),
         ] {
             assert!(diagnostic.message.contains(part), "{}", diagnostic.message);
         }
