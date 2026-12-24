@@ -370,6 +370,7 @@ impl Corpus {
                 verbs: &verbs,
                 declared: &declared,
                 names: &names,
+                outgoing: &outgoing,
             };
             (
                 find_faults(&records, judge),

@@ -279,6 +279,10 @@ the target looks like, so the answer is incomplete. This holds for a query from 
 principal, for a query from an asset, for the role holders of FR-279 and for field
 lineage.
 
+Quire can resolve a reference that is not the full address of a record, such as
+`ix://example/VENDOR` in the repository that holds `VENDOR`. The query applies such
+a relation, so it is not a missing record.
+
 A grant to a removed principal therefore leaves every answer incomplete whose search
 looks over it, also an answer about another principal, and also when the dates of
 the grant have ended. To make those answers complete again, remove the relation or
@@ -429,8 +433,8 @@ producer-supplied evidence carried by a witness.
 | FR-268-AC-25 | In the published wind farm example, the records of the open window, asked for 10:45 or 11:05, allow nothing and exclude nothing. The gap names the snapshot `ACCESS-T7-OPEN`, both times of its observation and the time asked. | Test |
 | FR-268-AC-26 | Approved records without an observation, or with one that does not cover the point, give unknown approved decisions in `quoin entitlement-snapshots` and `quoin policy-analysis access`, and the row of a policy question has `decision_unknown`. The configured answer takes the observation of each export. Where an approved record gives a group or an asset its tenant, an approved member without an observation, with one that does not cover the point, or with a stated coverage `stale`, makes the configured decisions and `absence` unknown too, with a gap that names the member. | Test |
 | FR-268-AC-27 | A grant to `VENDRO` gives the query from `VENDOR` status partial, `absence` unknown and a `dangling_target` gap with the target, and `not_applied` names the file, the relation and the target. So does a grant to a misspelled id of a group of which the queried principal is a member. | Test |
-| FR-268-AC-28 | In a query from a principal, a grant to a removed principal, ended or not, a grant to `P-71` or `P-1` in a query from `P-17`, and a grant to the asked id in another form, such as `[[VENDOR]]` or `ix://example/VENDOR`, give status partial and a `dangling_target` gap, and `not_applied` names each target. | Test |
-| FR-268-AC-29 | `suspended: true` on the queried principal, an undeclared key of the queried asset and the id of a record in a list in a body are listed in `not_applied`, and the answer stays complete. | Test |
+| FR-268-AC-28 | In a query from a principal, a grant to a removed principal, ended or not, a grant to `P-71` or `P-1` in a query from `P-17`, and a grant to the asked id in another form, such as `[[VENDOR]]` or `ix://example/VENDOR`, in a repository that does not hold the record, give status partial and a `dangling_target` gap, and `not_applied` names each target. | Test |
+| FR-268-AC-29 | `suspended: true` on the queried principal, an undeclared key of the queried asset and the id of a record in a list in a body are listed in `not_applied`, and the answer stays complete. A reference that Quire resolves to a record is not listed. | Test |
 | FR-268-AC-30 | A query from an asset that comes to a grant with a missing permission, or to an assignment with a missing role, is partial, with a `dangling_target` gap, and `not_applied` names the relation. | Test |
 
 ## Dependencies

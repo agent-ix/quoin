@@ -2571,7 +2571,8 @@ fn a_relation_to_a_record_that_is_not_there_keeps_the_answer_partial() {
             "principal_kind: person\naffiliation: external",
             &[],
         );
-        grant_to(&mut sources, "OLD", recipient, interval);
+        // The grant stands in a member that holds no principal.
+        grant_to(sources.split_at_mut(1).1, "OLD", recipient, interval);
         let query = request(
             AccessQuery::FromPrincipal {
                 principal: addr(ID, asked),
@@ -2582,13 +2583,28 @@ fn a_relation_to_a_record_that_is_not_there_keeps_the_answer_partial() {
         assert_eq!(report.absence, Decision::Unknown, "{recipient}");
         assert_eq!(report.status, ReportStatus::Partial, "{recipient}");
         assert!(
-            references(&report, GapCode::DanglingTarget, ID).contains(&recipient),
+            references(&report, GapCode::DanglingTarget, PLANT).contains(&recipient),
             "{recipient}: {:#?}",
             report.gaps
         );
         let place = format!("spec/OLD.md: granted_to: {recipient}");
-        assert!(named(&report, "unknown_target", ID, &place), "{recipient}");
+        assert!(
+            named(&report, "unknown_target", PLANT, &place),
+            "{recipient}"
+        );
     }
+}
+
+#[test]
+#[trace("FR-268-AC-29")]
+fn a_reference_that_quire_resolves_is_not_named_as_not_applied() {
+    let recipient = "ix://example/VENDOR";
+    let mut sources = fixture(Coverage::Complete, &Facts::default());
+    grant_to(&mut sources, "SHORT", recipient, INTERVAL);
+    let report = evaluate(&load(sources), &vendor(AT)).expect("resolved reference");
+    assert!(is_complete(&report), "{:#?}", report.gaps);
+    let place = format!("spec/SHORT.md: granted_to: {recipient}");
+    assert!(!named(&report, "unknown_target", ID, &place));
 }
 
 #[test]
