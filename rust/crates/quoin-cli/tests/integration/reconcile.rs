@@ -109,8 +109,10 @@ fn merger() -> (TempDir, Value) {
                 {"name": "a", "files": ["a.jsonl"], "key": ["id"],
                  "drop": {"fax": "no fax in the new system"}},
                 {"name": "b", "files": ["b.jsonl"], "key": ["no"], "crosswalk": "b-map.jsonl",
-                 "fields": {"full_name": "name", "limit": "limit"}},
-                {"name": "c", "files": ["c.jsonl"], "key": ["id"], "crosswalk": "c-map.jsonl"}
+                 "fields": {"full_name": "name", "limit": "limit"},
+                 "drop": {"no": "replaced by cid"}},
+                {"name": "c", "files": ["c.jsonl"], "key": ["id"], "crosswalk": "c-map.jsonl",
+                 "drop": {"id": "replaced by cid"}}
             ],
             "target": {"files": ["target.jsonl"], "key": ["cid"]}
         }
@@ -148,7 +150,10 @@ fn equal_data_passes_with_equal_digests_and_coverage() {
         (json!(2), json!(2))
     );
     assert_eq!(a["mapped_fields"], json!(["id", "limit", "name"]));
-    assert_eq!(a["dropped_fields"], json!(["fax"]));
+    assert_eq!(
+        a["dropped_fields"],
+        json!({"fax": "no fax in the new system"})
+    );
 }
 
 #[trace("FR-301-AC-1", "FR-301-AC-2")]
@@ -194,8 +199,13 @@ fn a_merger_names_planted_faults_until_each_is_explained() {
     let selector = json!({"kind": "changed", "source": "c", "count": 2,
         "reason": "same customer in two systems", "recorded_by": "owner"});
     write(path, "explanations.jsonl", std::slice::from_ref(&selector));
+    let uncovered = reconcile(path, &request);
+    assert_eq!(uncovered.report["unexplained"], 6);
+    let mut covering = selector.clone();
+    covering["covers"] = uncovered.report["unused_explanations"][0]["covers"].clone();
+    write(path, "explanations.jsonl", std::slice::from_ref(&covering));
     assert_eq!(reconcile(path, &request).report["unexplained"], 4);
-    let mut miscounted = selector;
+    let mut miscounted = covering;
     miscounted["count"] = json!(1);
     write(path, "explanations.jsonl", &[miscounted]);
     let run = reconcile(path, &request);
@@ -317,6 +327,217 @@ fn inputs_that_cannot_be_read_in_full_are_refused() {
     assert_eq!(reconcile(path, &unknown).exit, 3);
 }
 
+/// One old and one new record set of one source.
+fn pair(old: &str, new: &str, source: Value, target: Value) -> (TempDir, Value) {
+    let directory = TempDir::new().expect("temp dir");
+    fs::write(directory.path().join("old.jsonl"), old).expect("write");
+    fs::write(directory.path().join("new.jsonl"), new).expect("write");
+    let mut source = source;
+    source["name"] = json!("old");
+    source["files"] = json!(["old.jsonl"]);
+    let mut target = target;
+    target["files"] = json!(["new.jsonl"]);
+    let request = json!({"stage": "s", "data": {"sources": [source], "target": target}});
+    (directory, request)
+}
+
+#[trace("FR-301-AC-7")]
+#[test]
+fn a_target_drop_cannot_hide_a_mapped_value() {
+    for (reason, fields) in [
+        ("", Value::Null),
+        ("gone", Value::Null),
+        ("gone", json!({"limit": "limit"})),
+    ] {
+        let (directory, request) = pair(
+            r#"{"id":"1","limit":10}"#,
+            r#"{"id":"1","limit":999}"#,
+            json!({"key": ["id"], "fields": fields}),
+            json!({"key": ["id"], "drop": {"limit": reason}}),
+        );
+        let run = reconcile(directory.path(), &request);
+        assert_eq!(run.exit, 3, "{reason} {fields}: {}", run.stderr);
+    }
+}
+
+#[trace("FR-301-AC-8")]
+#[test]
+fn a_key_field_that_is_mapped_or_crosswalked_is_compared() {
+    let source = json!({"key": ["email"], "fields": {"email": "email"}, "crosswalk": "map.jsonl"});
+    for (new, exit) in [
+        (r#"{"cid":"7","email":"a@x"}"#, 0),
+        (r#"{"cid":"7"}"#, 1),
+        (r#"{"cid":"7","email":"b@x"}"#, 1),
+    ] {
+        let (directory, request) = pair(
+            r#"{"email":"a@x"}"#,
+            new,
+            source.clone(),
+            json!({"key": ["cid"]}),
+        );
+        write(
+            directory.path(),
+            "map.jsonl",
+            &[json!({"from": "a@x", "to": "7"})],
+        );
+        let run = reconcile(directory.path(), &request);
+        assert_eq!(run.exit, exit, "{new}: {}", run.stderr);
+        if exit == 1 {
+            assert_eq!(named(&run), ["changed old 7 email"]);
+        }
+    }
+}
+
+#[trace("FR-301-AC-9")]
+#[test]
+fn a_side_without_a_record_is_refused() {
+    for (old, new) in [("", ""), ("", r#"{"id":"1"}"#), (r#"{"id":"1"}"#, "\n")] {
+        let (directory, request) = pair(old, new, json!({"key": ["id"]}), json!({"key": ["id"]}));
+        let run = reconcile(directory.path(), &request);
+        assert_eq!(run.exit, 2, "{old} {new}: {}", run.stderr);
+        assert!(run.stderr.contains("no record"), "{}", run.stderr);
+    }
+}
+
+#[trace("FR-301-AC-4", "FR-301-AC-1")]
+#[test]
+fn a_repeated_key_without_a_crosswalk_line_is_named_and_not_explained_away() {
+    let record = r#"{"id":"5"}"#;
+    let (directory, mut request) = pair(
+        record,
+        r#"{"id":"1"}"#,
+        json!({"key": ["id"], "crosswalk": "map.jsonl", "drop": {"id": "new ids"}}),
+        json!({"key": ["id"]}),
+    );
+    let path = directory.path();
+    write(path, "map.jsonl", &[]);
+    explain_all(path, &reconcile(path, &request));
+    request["explanations"] = json!(["explanations.jsonl"]);
+    assert_eq!(reconcile(path, &request).exit, 0);
+    fs::write(path.join("old.jsonl"), [record; 3].join("\n")).expect("write");
+    let run = reconcile(path, &request);
+    assert_eq!(run.exit, 1, "{}", run.stderr);
+    assert!(named(&run).contains(&"duplicate old 5 -".to_owned()));
+    assert!(named(&run).contains(&"unmapped old 5 -".to_owned()));
+}
+
+#[trace("FR-301-AC-2")]
+#[test]
+fn a_kind_explanation_does_not_cover_a_later_value_or_another_stage() {
+    let (directory, mut request) = pair(
+        r#"{"id":"1","name":"Ada"}"#,
+        r#"{"id":"1","name":"ADA"}"#,
+        json!({"key": ["id"]}),
+        json!({"key": ["id"]}),
+    );
+    let path = directory.path();
+    let mut selector = json!({"kind": "changed", "field": "name", "count": 1,
+        "reason": "upper case", "recorded_by": "owner"});
+    write(path, "explanations.jsonl", std::slice::from_ref(&selector));
+    request["explanations"] = json!(["explanations.jsonl"]);
+    let run = reconcile(path, &request);
+    selector["covers"] = run.report["unused_explanations"][0]["covers"].clone();
+    write(path, "explanations.jsonl", std::slice::from_ref(&selector));
+    assert_eq!(reconcile(path, &request).exit, 0);
+
+    let mut other_stage = request.clone();
+    other_stage["stage"] = json!("cut-over");
+    assert_eq!(reconcile(path, &other_stage).exit, 1);
+    fs::write(path.join("new.jsonl"), r#"{"id":"1","name":"Mallory"}"#).expect("write");
+    assert_eq!(reconcile(path, &request).exit, 1);
+}
+
+#[trace("FR-301-AC-4")]
+#[test]
+fn a_later_value_of_an_unmapped_field_is_another_difference() {
+    for (old, new, later_old, later_new) in [
+        (
+            r#"{"id":"1","v":1}"#,
+            r#"{"id":"1"}"#,
+            r#"{"id":"1","v":2}"#,
+            r#"{"id":"1"}"#,
+        ),
+        (
+            r#"{"id":"1"}"#,
+            r#"{"id":"1","w":1}"#,
+            r#"{"id":"1"}"#,
+            r#"{"id":"1","w":2}"#,
+        ),
+    ] {
+        let (directory, mut request) = pair(
+            old,
+            new,
+            json!({"key": ["id"], "fields": {}}),
+            json!({"key": ["id"]}),
+        );
+        let path = directory.path();
+        explain_all(path, &reconcile(path, &request));
+        request["explanations"] = json!(["explanations.jsonl"]);
+        assert_eq!(reconcile(path, &request).exit, 0);
+        fs::write(path.join("old.jsonl"), later_old).expect("write");
+        fs::write(path.join("new.jsonl"), later_new).expect("write");
+        assert_eq!(reconcile(path, &request).exit, 1);
+    }
+}
+
+#[trace("FR-301-AC-10")]
+#[test]
+fn a_report_states_what_was_compared() {
+    let (directory, request) = pair(
+        r#"{"id":"1","fax":"x"}"#,
+        r#"{"id":"1","score":2}"#,
+        json!({"key": ["id"], "drop": {"fax": "no fax"}}),
+        json!({"key": ["id"], "drop": {"score": "computed"}}),
+    );
+    let run = reconcile(directory.path(), &request);
+    assert_eq!(run.exit, 0, "{}", run.stderr);
+    let summary = &run.report["summary"];
+    assert_eq!(summary["target_dropped"], json!({"score": "computed"}));
+    assert_eq!(
+        summary["sources"][0]["dropped_fields"],
+        json!({"fax": "no fax"})
+    );
+    assert_eq!(run.report["inputs"][0]["path"], "request.json");
+}
+
+#[trace("FR-301-AC-1")]
+#[test]
+fn a_key_repeated_in_the_target_and_a_composite_key_are_named() {
+    let (directory, request) = pair(
+        r#"{"a":"x","b":1,"n":1}"#,
+        "{\"a\":\"x\",\"b\":1,\"n\":1}\n{\"a\":\"x\",\"b\":1,\"n\":1}",
+        json!({"key": ["a", "b"]}),
+        json!({"key": ["a", "b"]}),
+    );
+    let run = reconcile(directory.path(), &request);
+    assert_eq!(run.exit, 1, "{}", run.stderr);
+    assert_eq!(named(&run), [r#"duplicate - ["x",1] -"#]);
+}
+
+#[trace("FR-301-AC-5")]
+#[test]
+fn an_explanation_that_cannot_be_read_is_refused() {
+    let (directory, mut request) = pair(
+        r#"{"id":"1"}"#,
+        r#"{"id":"1"}"#,
+        json!({"key": ["id"]}),
+        json!({"key": ["id"]}),
+    );
+    request["explanations"] = json!(["explanations.jsonl"]);
+    for line in [
+        r#"{"difference":"x","reason":"","recorded_by":"o"}"#,
+        r#"{"difference":"x","reason":"r","recorded_by":" "}"#,
+        r#"{"difference":"x","reason":"r"}"#,
+        r#"{"difference":"x","kind":"lost","reason":"r","recorded_by":"o"}"#,
+        r#"{"kind":"lost","reason":"r","recorded_by":"o"}"#,
+        r#"["x",null,null,null,null,null,null,"r","o"]"#,
+    ] {
+        fs::write(directory.path().join("explanations.jsonl"), line).expect("write");
+        let run = reconcile(directory.path(), &request);
+        assert_eq!(run.exit, 2, "{line}: {}", run.stderr);
+    }
+}
+
 #[cfg(unix)]
 mod replay {
     use super::*;
@@ -424,6 +645,102 @@ mod replay {
         refused(&[slow], &hung, 2, "old program reached the time limit");
     }
 
+    /// One case that runs `program` with `args` and expects `expect`.
+    fn one(path: &Path, program: &str, args: &Value, files: &Value, expect: &Value) -> Run {
+        write(
+            path,
+            "corpus.jsonl",
+            &[json!({"id": "one", "args": args, "files": files, "expect": expect})],
+        );
+        reconcile(path, &request(&json!({"program": program})))
+    }
+
+    #[trace("FR-302-AC-1")]
+    #[test]
+    fn standard_error_alone_and_json_output_are_compared() {
+        let directory = TempDir::new().expect("temp dir");
+        let path = directory.path();
+        let expect = json!({"exit": 1, "stdout": "", "stderr": "other"});
+        let run = one(path, "cat", &json!(["absent"]), &json!({}), &expect);
+        assert_eq!(named(&run), ["changed - one stderr"], "{}", run.stderr);
+
+        let files = json!({"out.json": "{\"b\":2,\"a\":1}"});
+        for (expected, exit) in [(r#"{"a":1,"b":2}"#, 0), (r#"{"a":1,"b":3}"#, 1)] {
+            write(
+                path,
+                "corpus.jsonl",
+                &[json!({"id": "one", "args": ["out.json"], "files": files,
+                    "expect": {"exit": 0, "stdout": expected}})],
+            );
+            let mut json_request = request(&json!({"program": "cat"}));
+            assert_eq!(reconcile(path, &json_request).exit, 1);
+            json_request["replay"]["json_stdout"] = json!(true);
+            let run = reconcile(path, &json_request);
+            assert_eq!(run.exit, exit, "{expected}: {}", run.stderr);
+        }
+    }
+
+    #[trace("FR-302-AC-3")]
+    #[test]
+    fn a_path_out_of_the_directory_a_link_and_too_much_output_are_refused() {
+        let directory = TempDir::new().expect("temp dir");
+        let path = directory.path();
+        let expect = json!({"exit": 0, "stdout": ""});
+        for (program, args, files, expected) in [
+            ("true", json!([]), json!({"../out": "x"}), "outside"),
+            ("ln", json!(["-s", "x", "link"]), json!({}), "link"),
+            (
+                "head",
+                json!(["-c", "9000000", "/dev/zero"]),
+                json!({}),
+                "exceeds",
+            ),
+        ] {
+            let run = one(path, program, &args, &files, &expect);
+            assert_eq!(run.exit, 2, "{program}: {}", run.stderr);
+            assert!(run.stderr.contains(expected), "{}", run.stderr);
+        }
+    }
+
+    #[trace("FR-302-AC-5")]
+    #[test]
+    fn the_case_directory_in_output_is_the_same_for_every_run() {
+        let directory = TempDir::new().expect("temp dir");
+        let path = directory.path();
+        write(path, "corpus.jsonl", &[json!({"id": "one"})]);
+        let mut both = request(&json!({"program": "pwd"}));
+        both["replay"]["old"] = json!({"program": "pwd"});
+        let run = reconcile(path, &both);
+        assert_eq!(run.exit, 0, "{}", run.stderr);
+
+        let expect = json!({"exit": 0, "stdout": "{case-dir}\n"});
+        let run = one(path, "pwd", &json!([]), &json!({}), &expect);
+        assert_eq!(run.exit, 0, "{:?}", run.report);
+    }
+
+    #[trace("FR-302-AC-6")]
+    #[test]
+    fn a_replay_report_states_the_programs_and_options() {
+        let directory = TempDir::new().expect("temp dir");
+        let path = directory.path();
+        write(path, "corpus.jsonl", &[json!({"id": "one"})]);
+        let mut both = request(&json!({"program": "true", "args": ["new"]}));
+        both["replay"]["old"] = json!({"program": "true"});
+        let run = reconcile(path, &both);
+        assert_eq!(run.exit, 0, "{}", run.stderr);
+        let summary = &run.report["summary"];
+        assert_eq!(summary["new"]["program"], "true");
+        assert_eq!(summary["new"]["args"], json!(["new"]));
+        assert_eq!(summary["old"]["program"], "true");
+        assert!(
+            summary["new"]["sha256"]
+                .as_str()
+                .is_some_and(|digest| digest.starts_with("sha256:"))
+        );
+        assert_eq!(summary["timeout_seconds"], 60);
+        assert_eq!(summary["json_stdout"], false);
+    }
+
     #[trace("FR-302-AC-4")]
     #[test]
     fn a_run_over_the_time_limit_is_named() {
@@ -521,14 +838,15 @@ fn moved_traces_pass_and_a_retired_requirement_can_be_explained() {
         )],
     );
     let path = directory.path();
-    write(
-        path,
-        "explanations.jsonl",
-        &[json!({"kind": "lost", "key": "FR-002", "count": 1,
-            "reason": "retired", "recorded_by": "owner"})],
-    );
+    let mut retired = json!({"kind": "lost", "key": "FR-002", "count": 1,
+        "reason": "retired", "recorded_by": "owner"});
+    write(path, "explanations.jsonl", std::slice::from_ref(&retired));
     assert_eq!(reconcile(path, &request).exit, 1);
     request["explanations"] = json!(["explanations.jsonl"]);
+    let uncovered = reconcile(path, &request);
+    assert_eq!(uncovered.exit, 1, "{}", uncovered.stderr);
+    retired["covers"] = uncovered.report["unused_explanations"][0]["covers"].clone();
+    write(path, "explanations.jsonl", std::slice::from_ref(&retired));
     let run = reconcile(path, &request);
     assert_eq!(run.exit, 0, "{}", run.stderr);
     assert_eq!(
@@ -540,10 +858,11 @@ fn moved_traces_pass_and_a_retired_requirement_can_be_explained() {
 #[trace("FR-303-AC-3")]
 #[test]
 fn a_matrix_that_is_not_read_in_full_is_refused() {
-    let one = requirement("FR-001", None, &[]);
+    let one = requirement("FR-001", Some("run"), &[]);
     for (old, expected) in [
         (vec![one.clone(), one.clone()], "given twice"),
         (vec![], "no requirement"),
+        (vec![requirement("FR-001", None, &[])], "no trace"),
         (
             vec![json!({"id": "FR-001", "criteria": [], "more": 1})],
             "more",

@@ -171,6 +171,13 @@ the rule file. Quoin then runs the monitor that decides this rule over the event
 system. That is no conformance suite of the consumer. No other part of quoin starts `fsl`, and the
 check accepts it only from the source file of that command.
 
+A replay of `quoin reconcile` ([FR-302](./FR-302-replay-recorded-behaviour.md)) is
+the second exception to ADR-0011 invariant 1, beside `quoin evidence monitor`. A
+person writes the request that names the programs and the recorded cases, and Quoin
+runs them to compare the behaviour of an old and a new system. It judges no conformance
+rule over the consumer's repository, discharges no obligation and records no evidence
+of a suite run, so it is no conformance suite of the consumer.
+
 The set is asserted **whole and sorted**, not as membership. A new binary fails by default rather than
 passing until someone remembers to extend a list — the failure mode of every denylist, and the one
 `quire-rs`'s `# extend as needed` comment demonstrates.
@@ -201,7 +208,7 @@ behind a dynamic expression.
 
 | ID | Constraint | Type | Validation |
 |----|-----------|------|------------|
-| FR-036-CON-1 | quoin SHALL NOT execute a conformance tool. The adapter reads captured output; the consumer's CI runs the check (ADR-0011 invariant 1). The `fsl monitor` runs of `quoin evidence monitor` (FR-280) judge the events of a running system, not the consumer's repository, and are no conformance tool. | Design | Test |
+| FR-036-CON-1 | quoin SHALL NOT execute a conformance tool. The adapter reads captured output; the consumer's CI runs the check (ADR-0011 invariant 1). The `fsl monitor` runs of `quoin evidence monitor` (FR-280) judge the events of a running system, not the consumer's repository, and are no conformance tool. A replay of `quoin reconcile` (FR-302) compares the behaviour of the programs its request names and is no conformance tool. | Design | Test |
 | FR-036-CON-2 | quoin SHALL NOT ship a conformance engine. The method rides per-language tooling and the audit-script pattern. | Design | Inspection |
 | FR-036-CON-3 | `module-boundary` and `layering` SHALL NOT match the same phrase. Two characteristics sharing a trigger are one characteristic with two names. | Design | Test |
 | FR-036-CON-4 | The author of a conformance check SHALL observe it fail against an injected violation before relying on it. A check never seen to fail is not a check. | Process | Inspection |

@@ -31,19 +31,21 @@ Lines, one object per line), `key` (the fields that identify a record), optional
 `fields` (source field name to target field name; without it each field keeps its
 name), `drop` (field name to the reason why the target does not have it) and
 `crosswalk` (a JSON Lines file of `{"from": <key>, "to": <key>}`). The target has
-`files`, `key` and optionally `drop`.
+`files`, `key` and optionally `drop` (field name to the reason why no source has it).
 
 A key is the value of the one key field, a string as its own text and any other
 value as its JSON text, or the JSON array of the values of several key fields.
 
 An explanation is one line with `reason` and `recorded_by`, both not empty, and
 either `difference` (the id of one difference) or `kind` and `count`, optionally
-with `source`, `key` and `field`.
+with `source`, `key`, `field` and `covers` (a digest of the ids of the covered
+differences).
 
 ## Outputs
 
 A report with the stage, the mode, the verdict `pass` or `fail`, the SHA-256 and
-size of each input file, the counts and the mapping coverage, each difference with
+size of each input file, the request included, the counts and the mapping coverage,
+the dropped fields of each source and of the target with their reasons, each difference with
 its id, kind, source, key, field, values and explanation, and the explanations that
 covered nothing. Markdown is the default; `--json` writes the report as JSON.
 
@@ -56,8 +58,10 @@ covered nothing. Markdown is the default; `--json` writes the report as JSON.
   difference.
 - An explanation with `difference` SHALL cover the difference with that id. An
   explanation with `kind` SHALL cover the differences of that kind that match each of
-  `source`, `key` and `field` it states, but only if their number is `count`.
-  Otherwise it SHALL cover none, and the report SHALL name it with the number found.
+  `source`, `key` and `field` it states, but only if their number is `count` and
+  `covers` is the digest of their ids. Otherwise it SHALL cover none, and the report
+  SHALL name it with the number and the digest found, so that a later other value,
+  another record or another stage is not covered.
 - The stage SHALL pass only if each difference is covered. The command SHALL exit 0
   for `pass` and 1 for `fail`.
 - The report SHALL name each explanation that covers no difference.
@@ -66,11 +70,13 @@ covered nothing. Markdown is the default; `--json` writes the report as JSON.
 
 - Quoin SHALL read each input in full or refuse the run with exit 2, naming the file
   and the line: a missing or unreadable file, a line that is not one JSON object,
-  an object member given twice, a record without a value for a key field, and inputs
-  over the size limit of 256 MiB.
+  an object member given twice, a record without a value for a key field, a source or
+  target without a record, and inputs over the size limit of 256 MiB.
 - A crosswalk that gives one `from` key twice SHALL be refused, naming the key.
 - A request with an unknown member, without exactly one mode, or with an empty list of
   sources SHALL be refused with exit 3.
+- A target `drop` without a reason, or of a field that a source maps a value to, SHALL
+  be refused with exit 3.
 
 ### Comparison
 
@@ -82,11 +88,18 @@ covered nothing. Markdown is the default; `--json` writes the report as JSON.
   record that no source record maps to SHALL be `added`.
 - For each matched pair, each target field whose value differs from that of the
   mapped source field, also one that only one side has, SHALL be a `changed`
-  difference. Key fields and dropped fields are not compared.
+  difference. Dropped fields are not compared.
+- The record key carries a source key field that is mapped to a target key field and,
+  without a crosswalk, one that is not mapped elsewhere. Quoin SHALL map and compare
+  every other source field, key fields included.
 - Quoin SHALL compare a field with the value `null` as an absent field.
 - A field of a source record that is not in `fields`, `drop` or `key`, when the source
   states `fields`, and a field of the target that no source maps to and that is not in
-  its `drop` or `key`, SHALL be an `unmapped` difference that names the field.
+  its `drop` or `key`, SHALL be an `unmapped` difference that names the field. Its id
+  SHALL depend on the keys and values of the field.
+- Source records without a crosswalk line that share a key SHALL also be a `duplicate`
+  difference of that source, and the id of each of these differences SHALL depend on
+  the number and content of the records.
 - Two or more source records with one target key, also from two sources, and two or
   more target records with one key, SHALL be a `duplicate` difference that names the
   key. Each of these records is still compared.
@@ -97,8 +110,8 @@ covered nothing. Markdown is the default; `--json` writes the report as JSON.
   unmapped and the fields mapped, dropped and unmapped, and for the target the records
   read and added.
 - The report SHALL state a digest of the mapped source records and a digest of the
-  compared target records, each independent of record order. They are equal when no
-  record was lost, added or changed.
+  compared target records, each independent of record order and without the target key
+  fields. They are equal when no record was lost, added or changed.
 
 ## Acceptance Criteria
 
@@ -110,6 +123,10 @@ covered nothing. Markdown is the default; `--json` writes the report as JSON.
 | FR-301-AC-4 | A source record without a crosswalk line, a source field outside the mapping and a target field that no source maps to are each named `unmapped`. | Test |
 | FR-301-AC-5 | A missing file, a broken line, a member given twice, a record without its key and a repeated crosswalk key are each refused with exit 2, naming the file and line or the key. A request with two modes or an unknown member exits 3. | Test |
 | FR-301-AC-6 | Two numbers that differ only beyond the precision of a double, and `1.5` against `1.50`, are `changed`. | Test |
+| FR-301-AC-7 | A target drop without a reason, and one of a field that a source maps to, are refused with exit 3, also when the values differ. | Test |
+| FR-301-AC-8 | A source key field that a mapping sends to a target column, under a crosswalk, is compared: an equal value passes, a lost and a changed one are named. | Test |
+| FR-301-AC-9 | A source or target without a record is refused with exit 2. | Test |
+| FR-301-AC-10 | The report states the request digest and the dropped fields of each side with their reasons. | Test |
 
 ## Dependencies
 

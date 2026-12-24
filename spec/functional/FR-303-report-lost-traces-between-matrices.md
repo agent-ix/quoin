@@ -38,7 +38,8 @@ FR-301, and the verdict is that of FR-301.
 - Quoin SHALL state in the report the number of traced requirements and criteria of each
   matrix.
 - Quoin SHALL refuse with exit 2 a file that is not a matrix in full, a requirement or
-  criterion id given twice and an old matrix without a requirement.
+  criterion id given twice and an old matrix without a requirement or without a
+  trace.
 
 ## Acceptance Criteria
 

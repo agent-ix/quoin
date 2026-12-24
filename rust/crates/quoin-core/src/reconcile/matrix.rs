@@ -127,6 +127,9 @@ pub fn compare(
             "{old_name}: the old matrix has no requirement"
         )));
     }
+    if old.code.is_empty() && old.tests.is_empty() {
+        return Err(refused(format!("{old_name}: the old matrix has no trace")));
+    }
     let lost = |key: &str, field: &str, symbols: &BTreeSet<String>| {
         Found {
             key: Some(key),

@@ -80,8 +80,8 @@ pub struct SourceSummary {
     pub unmapped: usize,
     /// Fields that map to a target field, key fields included.
     pub mapped_fields: Vec<String>,
-    /// Fields the request drops.
-    pub dropped_fields: Vec<String>,
+    /// Fields the request drops, each with its reason.
+    pub dropped_fields: BTreeMap<String, String>,
     /// Fields outside the mapping.
     pub unmapped_fields: Vec<String>,
 }
@@ -93,6 +93,8 @@ pub struct DataSummary {
     pub sources: Vec<SourceSummary>,
     /// Records read from the target.
     pub target_records: usize,
+    /// Target fields the request leaves out, each with its reason.
+    pub target_dropped: BTreeMap<String, String>,
     /// Target records that no source record maps to.
     pub added: usize,
     /// Matched pairs with a changed field.
@@ -172,6 +174,14 @@ fn check(request: &DataRequest) -> Result<(), CoreError> {
     if request.target.key.is_empty() {
         return Err(invalid("the target states no key field"));
     }
+    if request
+        .target
+        .drop
+        .values()
+        .any(|reason| reason.trim().is_empty())
+    {
+        return Err(invalid("the target drops a field without a reason"));
+    }
     let mut names = BTreeSet::new();
     for source in &request.sources {
         let name = &source.name;
@@ -188,6 +198,9 @@ fn check(request: &DataRequest) -> Result<(), CoreError> {
         }
         let mut targets = BTreeSet::new();
         for (from, to) in source.fields.iter().flatten() {
+            if request.target.drop.contains_key(to) {
+                return Err(invalid(dropped_but_mapped(to, name)));
+            }
             if source.drop.contains_key(from) || !targets.insert(to) {
                 return Err(invalid(format!(
                     "source `{name}` maps `{from}` and also drops it, or maps two fields to `{to}`"
@@ -196,6 +209,10 @@ fn check(request: &DataRequest) -> Result<(), CoreError> {
         }
     }
     Ok(())
+}
+
+fn dropped_but_mapped(field: &str, source: &str) -> String {
+    format!("the target drops `{field}`, which source `{source}` maps to it; drop it in the source")
 }
 
 /// The order-independent digest of keyed records.
@@ -207,21 +224,38 @@ fn dataset_digest(mut lines: Vec<String>) -> String {
 /// The mapped source records by target key.
 type MappedRecords<'a> = BTreeMap<String, Vec<Mapped<'a>>>;
 
+/// What the sources give together.
+#[derive(Default)]
+struct Merged<'a> {
+    records: MappedRecords<'a>,
+    produced: BTreeSet<String>,
+    differences: Vec<Difference>,
+}
+
 /// Map the records of one source into the shape of the target, and name what
 /// the mapping does not cover.
 #[implements("FR-301-AC-3", "FR-301-AC-4")]
 fn map_source<'a>(
     stage: &str,
     spec: &'a SourceSpec,
+    target: &TargetSpec,
     files: &SourceFiles,
-    mapped: &mut MappedRecords<'a>,
-    produced: &mut BTreeSet<String>,
-    differences: &mut Vec<Difference>,
+    merged: &mut Merged<'a>,
 ) -> Result<SourceSummary, CoreError> {
+    let Merged {
+        records: mapped,
+        produced,
+        differences,
+    } = merged;
     let records = read(&files.records, &spec.key)?;
     let crosswalk = files.crosswalk.as_ref().map(crosswalk).transpose()?;
     produced.extend(spec.fields.iter().flatten().map(|(_, to)| to.clone()));
-    let (mut mapped_fields, mut unmapped_fields) = (BTreeSet::new(), BTreeSet::new());
+    if records.is_empty() {
+        return Err(refused(format!("source `{}` has no record", spec.name)));
+    }
+    let mut mapped_fields = BTreeSet::new();
+    let mut unmapped_fields: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut unmapped_records: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut summary = SourceSummary {
         name: spec.name.clone(),
         records: records.len(),
@@ -229,16 +263,12 @@ fn map_source<'a>(
         lost: 0,
         unmapped: 0,
         mapped_fields: Vec::new(),
-        dropped_fields: spec.drop.keys().cloned().collect(),
+        dropped_fields: spec.drop.clone(),
         unmapped_fields: Vec::new(),
     };
     for (key, record) in records {
         let mut projected = Record::new();
         for (field, value) in &record {
-            if spec.key.contains(field) {
-                mapped_fields.insert(field.clone());
-                continue;
-            }
             if spec.drop.contains_key(field) {
                 continue;
             }
@@ -246,7 +276,18 @@ fn map_source<'a>(
                 Some(fields) => fields.get(field),
                 None => Some(field),
             };
-            if let Some(to) = to {
+            // The record key carries a key field that the request maps to a
+            // target key field, and, without a crosswalk, one that it does not
+            // map elsewhere. Every other field is compared.
+            let carried = spec.key.contains(field)
+                && (to.is_some_and(|to| target.key.contains(to))
+                    || (crosswalk.is_none() && (spec.fields.is_none() || to.is_none())));
+            if carried {
+                mapped_fields.insert(field.clone());
+            } else if let Some(to) = to {
+                if target.drop.contains_key(to) {
+                    return Err(invalid(dropped_but_mapped(to, &spec.name)));
+                }
                 mapped_fields.insert(field.clone());
                 produced.insert(to.clone());
                 // A null and an absent field are the same: a merged table has
@@ -255,7 +296,10 @@ fn map_source<'a>(
                     projected.insert(to.clone(), value.clone());
                 }
             } else {
-                unmapped_fields.insert(field.clone());
+                unmapped_fields
+                    .entry(field.clone())
+                    .or_default()
+                    .push(format!("{}={value}", value::quoted(&key)));
             }
         }
         let raw = value::encode(&record);
@@ -271,30 +315,66 @@ fn map_source<'a>(
             });
         } else {
             summary.unmapped += 1;
-            differences.push(
-                Found {
-                    source: Some(&spec.name),
-                    key: Some(&key),
-                    old: Some(&raw),
-                    ..Found::of(Kind::Unmapped)
-                }
-                .difference(stage),
-            );
+            unmapped_records.entry(key).or_default().push(raw);
         }
     }
-    for field in &unmapped_fields {
+    name_unmapped(
+        stage,
+        &spec.name,
+        unmapped_records,
+        &unmapped_fields,
+        differences,
+    );
+    summary.mapped_fields = mapped_fields.into_iter().collect();
+    summary.unmapped_fields = unmapped_fields.into_keys().collect();
+    Ok(summary)
+}
+
+/// The count and content of `values`, so that another value or one more record
+/// is another difference.
+fn counted(values: &[String]) -> String {
+    let mut sorted: Vec<&str> = values.iter().map(String::as_str).collect();
+    sorted.sort_unstable();
+    format!("{} records {}", values.len(), sorted.join(" "))
+}
+
+/// Name the records of a source without a crosswalk line, the keys that repeat
+/// among them, and its fields outside the mapping.
+#[implements("FR-301-AC-4")]
+fn name_unmapped(
+    stage: &str,
+    source: &str,
+    records: BTreeMap<String, Vec<String>>,
+    fields: &BTreeMap<String, Vec<String>>,
+    differences: &mut Vec<Difference>,
+) {
+    for (key, content) in records {
+        let old = counted(&content);
+        let found = |kind| {
+            Found {
+                source: Some(source),
+                key: Some(&key),
+                old: Some(&old),
+                ..Found::of(kind)
+            }
+            .difference(stage)
+        };
+        differences.push(found(Kind::Unmapped));
+        if content.len() > 1 {
+            differences.push(found(Kind::Duplicate));
+        }
+    }
+    for (field, values) in fields {
         differences.push(
             Found {
-                source: Some(&spec.name),
+                source: Some(source),
                 field: Some(field),
+                old: Some(&counted(values)),
                 ..Found::of(Kind::Unmapped)
             }
             .difference(stage),
         );
     }
-    summary.mapped_fields = mapped_fields.into_iter().collect();
-    summary.unmapped_fields = unmapped_fields.into_iter().collect();
-    Ok(summary)
 }
 
 /// The compared part of the target records by key.
@@ -313,23 +393,34 @@ fn read_target(
     differences: &mut Vec<Difference>,
 ) -> Result<Target, CoreError> {
     let mut by_key: BTreeMap<String, Vec<Record>> = BTreeMap::new();
-    let mut unmapped = BTreeSet::new();
+    let mut unmapped: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let records = read(files, &spec.key)?;
+    if records.is_empty() {
+        return Err(refused("the target has no record"));
+    }
     let count = records.len();
     for (key, mut record) in records {
-        record.retain(|field, _| !spec.key.contains(field) && !spec.drop.contains_key(field));
-        unmapped.extend(
-            record
-                .keys()
-                .filter(|field| !produced.contains(*field))
-                .cloned(),
-        );
+        // A key field stays only when a source maps a value to it that the
+        // record key does not carry.
+        record.retain(|field, _| {
+            !spec.drop.contains_key(field)
+                && (!spec.key.contains(field) || produced.contains(field))
+        });
+        for (field, value) in &record {
+            if !produced.contains(field) {
+                unmapped
+                    .entry(field.clone())
+                    .or_default()
+                    .push(format!("{}={value}", value::quoted(&key)));
+            }
+        }
         by_key.entry(key).or_default().push(record);
     }
-    for field in &unmapped {
+    for (field, values) in &unmapped {
         differences.push(
             Found {
                 field: Some(field),
+                new: Some(&counted(values)),
                 ..Found::of(Kind::Unmapped)
             }
             .difference(stage),
@@ -337,7 +428,7 @@ fn read_target(
     }
     for records in by_key.values_mut() {
         for record in records {
-            record.retain(|field, value| !unmapped.contains(field) && value != "null");
+            record.retain(|field, value| !unmapped.contains_key(field) && value != "null");
         }
     }
     Ok(Target {
@@ -346,8 +437,11 @@ fn read_target(
     })
 }
 
-fn line(key: &str, record: &Record) -> String {
-    format!("{}{}", value::quoted(key), value::encode(record))
+/// One record in a digest: its key and its fields outside the target key.
+fn line(key: &str, record: &Record, target_key: &[String]) -> String {
+    let mut compared = record.clone();
+    compared.retain(|field, _| !target_key.contains(field));
+    format!("{}{}", value::quoted(key), value::encode(&compared))
 }
 
 /// Name a target key that more than one source record maps to.
@@ -371,10 +465,17 @@ fn duplicate_sources(stage: &str, key: &str, records: &[Mapped<'_>]) -> Option<D
 }
 
 /// Name each field of one matched pair whose value differs.
-fn changed_fields(stage: &str, key: &str, record: &Mapped<'_>, other: &Record) -> Vec<Difference> {
+fn changed_fields(
+    stage: &str,
+    key: &str,
+    record: &Mapped<'_>,
+    other: &Record,
+    target_key: &[String],
+) -> Vec<Difference> {
     let fields: BTreeSet<&String> = record.projected.keys().chain(other.keys()).collect();
     fields
         .into_iter()
+        .filter(|field| !target_key.contains(*field) || record.projected.contains_key(*field))
         .filter_map(|field| {
             let (old, new) = (record.projected.get(field), other.get(field));
             (old != new).then(|| {
@@ -445,33 +546,30 @@ pub fn compare(
     target: &[File],
 ) -> Result<(Vec<Difference>, DataSummary), CoreError> {
     check(request)?;
-    let mut differences = Vec::new();
-    let mut mapped = MappedRecords::new();
-    let mut produced = BTreeSet::new();
+    let mut merged = Merged::default();
     let mut summaries = Vec::new();
     for (spec, files) in request.sources.iter().zip(sources) {
         summaries.push(map_source(
             stage,
             spec,
+            &request.target,
             files,
-            &mut mapped,
-            &mut produced,
-            &mut differences,
+            &mut merged,
         )?);
     }
+    let Merged {
+        records: mapped,
+        produced,
+        mut differences,
+    } = merged;
     let target = read_target(stage, &request.target, target, &produced, &mut differences)?;
 
     let mut mapped_lines = Vec::new();
     let mut changed_records = 0;
-    for (key, records) in &mut mapped {
-        for record in records.iter_mut() {
-            record.projected.retain(|field, _| {
-                !request.target.key.contains(field) && !request.target.drop.contains_key(field)
-            });
-        }
+    for (key, records) in &mapped {
         differences.extend(duplicate_sources(stage, key, records));
-        for record in records.iter() {
-            mapped_lines.push(line(key, &record.projected));
+        for record in records {
+            mapped_lines.push(line(key, &record.projected, &request.target.key));
             let found = target.by_key.get(key);
             if let Some(summary) = summaries
                 .iter_mut()
@@ -497,7 +595,7 @@ pub fn compare(
             };
             let changed: Vec<Difference> = found
                 .iter()
-                .flat_map(|other| changed_fields(stage, key, record, other))
+                .flat_map(|other| changed_fields(stage, key, record, other, &request.target.key))
                 .collect();
             changed_records += usize::from(!changed.is_empty());
             differences.extend(changed);
@@ -508,11 +606,17 @@ pub fn compare(
     let target_lines = target
         .by_key
         .iter()
-        .flat_map(|(key, records)| records.iter().map(move |record| line(key, record)))
+        .flat_map(|(key, records)| {
+            records
+                .iter()
+                .map(|record| line(key, record, &request.target.key))
+                .collect::<Vec<_>>()
+        })
         .collect();
     let summary = DataSummary {
         sources: summaries,
         target_records: target.records,
+        target_dropped: request.target.drop.clone(),
         added,
         changed_records,
         mapped_digest: dataset_digest(mapped_lines),

@@ -59,7 +59,8 @@ pub(crate) fn command() -> Command {
             "  stage: name of the migration stage\n",
             "  explanations?: [JSON Lines file]\n",
             "    { difference, reason, recorded_by }\n",
-            "    { kind, source?, key?, field?, count, reason, recorded_by }\n",
+            "    { kind, source?, key?, field?, count, covers, reason, recorded_by }\n",
+            "    Run once without `covers`: the report names the digest to state.\n",
             "  and exactly one of\n",
             "  data: { sources: [{ name, files, key: [field], fields?: { from: to },\n",
             "          drop?: { field: reason }, crosswalk? }],\n",
@@ -67,6 +68,7 @@ pub(crate) fn command() -> Command {
             "    Record files are JSON Lines. A crosswalk line is { from, to }.\n",
             "  replay: { corpus, new: { program, args? }, old?: { program, args? },\n",
             "            timeout_seconds?, json_stdout? }\n",
+            "    In outputs the case directory reads as {case-dir}.\n",
             "    A case is { id, args?, stdin?, files?, expect?: { exit, stdout, stderr?, files? } }.\n",
             "    Without `old`, each case states `expect`. The programs run with your rights.\n",
             "  matrix: { old, new }, two files written by `quoin matrix --json`\n",
@@ -124,17 +126,19 @@ fn answer(path: &Path, json: bool) -> Result<Response, CoreError> {
     let path = path
         .canonicalize()
         .map_err(|error| invalid(format!("{}: {error}", path.display())))?;
-    let bytes = payload::read_bounded(&path, PayloadLimit::DEFAULT).map_err(invalid)?;
-    let request: Request =
-        value::document(std::str::from_utf8(&bytes).map_err(invalid)?).map_err(invalid)?;
-    if request.stage.trim().is_empty() {
-        return Err(invalid("`stage` is empty"));
-    }
     let mut reader = Reader {
         directory: path.parent().unwrap_or(&path).to_path_buf(),
         remaining: MAX_INPUT_BYTES,
         inputs: Vec::new(),
     };
+    // The request is an input too: it decides what is compared.
+    let file = path.file_name().map_or_else(PathBuf::new, PathBuf::from);
+    let (_, bytes) = reader.read(&file)?;
+    let request: Request =
+        value::document(std::str::from_utf8(&bytes).map_err(invalid)?).map_err(invalid)?;
+    if request.stage.trim().is_empty() {
+        return Err(invalid("`stage` is empty"));
+    }
     let mut explanations = Vec::new();
     for (name, bytes) in reader.all(&request.explanations)? {
         explanations.extend(Explanation::read(&name, &bytes)?);

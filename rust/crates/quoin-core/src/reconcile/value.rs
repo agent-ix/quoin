@@ -113,7 +113,9 @@ pub fn canonical(text: &str, depth: usize) -> Result<String, String> {
 ///
 /// Returns why the text cannot be read in full as `T`.
 pub fn document<T: DeserializeOwned>(text: &str) -> Result<T, String> {
-    canonical(text, 0)?;
+    if !canonical(text, 0)?.starts_with('{') {
+        return Err("not one object".to_owned());
+    }
     serde_json::from_str(text).map_err(|error| error.to_string())
 }
 

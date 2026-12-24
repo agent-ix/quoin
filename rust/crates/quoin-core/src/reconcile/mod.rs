@@ -11,7 +11,7 @@ pub mod replay;
 mod report;
 pub mod value;
 
-pub use report::{Input, Report, Summary};
+pub use report::{Input, Ran, Report, Summary};
 
 use ix_trace_rs::implements;
 use serde::{Deserialize, Serialize};
@@ -165,6 +165,7 @@ pub struct Explanation {
     key: Option<String>,
     field: Option<String>,
     count: Option<usize>,
+    covers: Option<String>,
     reason: String,
     recorded_by: String,
 }
@@ -183,6 +184,7 @@ impl Explanation {
                 let by_id = explanation.difference.is_some()
                     && explanation.kind.is_none()
                     && explanation.count.is_none()
+                    && explanation.covers.is_none()
                     && explanation.source.is_none()
                     && explanation.key.is_none()
                     && explanation.field.is_none();
@@ -203,7 +205,7 @@ impl Explanation {
             .collect()
     }
 
-    fn covers(&self, difference: &Difference) -> bool {
+    fn matches(&self, difference: &Difference) -> bool {
         let same =
             |wanted: &Option<String>, found: &Option<String>| wanted.is_none() || wanted == found;
         match &self.difference {
@@ -244,6 +246,9 @@ pub struct Unused {
     pub expected: Option<usize>,
     /// The differences its selector matches.
     pub found: usize,
+    /// The digest of their ids, to state as `covers`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub covers: Option<String>,
     /// Its reason.
     pub reason: String,
 }
@@ -253,21 +258,29 @@ pub struct Unused {
 fn explain(differences: &mut [Difference], explanations: &[Explanation]) -> Vec<Unused> {
     let mut unused = Vec::new();
     for explanation in explanations {
-        let found = differences
+        let mut ids: Vec<&str> = differences
             .iter()
-            .filter(|difference| explanation.covers(difference))
-            .count();
-        if found == 0 || explanation.count.is_some_and(|count| count != found) {
+            .filter(|difference| explanation.matches(difference))
+            .map(|difference| difference.id.as_str())
+            .collect();
+        ids.sort_unstable();
+        let found = ids.len();
+        let covered = digest(ids.join("\n").as_bytes());
+        // A kind covers the differences it was written for and no other.
+        let holds = explanation.difference.is_some()
+            || (explanation.count == Some(found) && explanation.covers.as_ref() == Some(&covered));
+        if found == 0 || !holds {
             unused.push(Unused {
                 selector: explanation.selector(),
                 expected: explanation.count,
                 found,
+                covers: explanation.difference.is_none().then_some(covered),
                 reason: explanation.reason.clone(),
             });
             continue;
         }
         for difference in differences.iter_mut() {
-            if difference.explanation.is_none() && explanation.covers(difference) {
+            if difference.explanation.is_none() && explanation.matches(difference) {
                 difference.explanation = Some(Recorded {
                     reason: explanation.reason.clone(),
                     recorded_by: explanation.recorded_by.clone(),

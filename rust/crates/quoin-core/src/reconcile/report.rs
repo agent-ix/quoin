@@ -25,9 +25,40 @@ pub enum Summary {
         cases: usize,
         /// Cases whose recorded outputs have no standard error.
         stderr_not_compared: usize,
+        /// The program under test.
+        new: Ran,
+        /// The old program, when it was run.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        old: Option<Ran>,
+        /// The time limit of one run.
+        timeout_seconds: u64,
+        /// Whether standard output was compared as JSON values.
+        json_stdout: bool,
     },
     /// FR-303.
     Matrix(MatrixSummary),
+}
+
+/// A program as a replay started it.
+#[derive(Debug, Serialize)]
+pub struct Ran {
+    /// As the request names it.
+    pub program: String,
+    /// Its leading arguments.
+    pub args: Vec<String>,
+    /// The SHA-256 of the program file.
+    pub sha256: String,
+}
+
+impl Ran {
+    fn line(&self) -> String {
+        format!(
+            "{} {} {}",
+            cell(&self.program),
+            cell(&self.args.join(" ")),
+            self.sha256
+        )
+    }
 }
 
 /// One input file.
@@ -58,6 +89,14 @@ pub struct Report {
     pub differences: Vec<Difference>,
     /// Explanations that covered nothing.
     pub unused_explanations: Vec<Unused>,
+}
+
+fn reasons(dropped: &std::collections::BTreeMap<String, String>) -> String {
+    let each: Vec<String> = dropped
+        .iter()
+        .map(|(field, reason)| format!("{field} ({reason})"))
+        .collect();
+    each.join(", ")
 }
 
 fn cell(text: &str) -> String {
@@ -149,7 +188,7 @@ impl Report {
                         source.lost,
                         source.unmapped,
                         cell(&source.mapped_fields.join(", ")),
-                        cell(&source.dropped_fields.join(", ")),
+                        cell(&reasons(&source.dropped_fields)),
                         cell(&source.unmapped_fields.join(", ")),
                     );
                 }
@@ -162,15 +201,30 @@ impl Report {
                     data.mapped_digest,
                     data.target_digest
                 );
+                if !data.target_dropped.is_empty() {
+                    let _ = writeln!(
+                        out,
+                        "Target fields left out: {}",
+                        cell(&reasons(&data.target_dropped))
+                    );
+                }
             }
             Summary::Replay {
                 cases,
                 stderr_not_compared,
+                new,
+                old,
+                timeout_seconds,
+                json_stdout,
             } => {
                 let _ = write!(
                     out,
-                    "\nCases run: {cases}, standard error not compared: {stderr_not_compared}\n"
+                    "\nCases run: {cases}, standard error not compared: {stderr_not_compared}\nTime limit: {timeout_seconds} seconds, standard output as JSON: {json_stdout}\nNew program: {}\n",
+                    new.line()
                 );
+                if let Some(old) = old {
+                    let _ = writeln!(out, "Old program: {}", old.line());
+                }
             }
             Summary::Matrix(matrix) => {
                 let _ = write!(
@@ -214,8 +268,14 @@ impl Report {
                     .map_or_else(String::new, |count| format!(", states {count}"));
                 let _ = writeln!(
                     out,
-                    "- {}: matches {}{expected}: {}",
-                    unused.selector, unused.found, unused.reason
+                    "- {}: matches {}{expected}{}: {}",
+                    unused.selector,
+                    unused.found,
+                    unused
+                        .covers
+                        .as_ref()
+                        .map_or_else(String::new, |covers| format!(", covers {covers}")),
+                    unused.reason
                 );
             }
         }

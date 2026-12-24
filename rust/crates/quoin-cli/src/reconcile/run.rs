@@ -14,13 +14,16 @@ use std::time::{Duration, Instant};
 use ix_trace_rs::implements;
 use quoin_core::error::CoreError;
 use quoin_core::reconcile::replay::{Case, Outcome, Program, ReplayRequest, compare};
-use quoin_core::reconcile::{Difference, Summary, refused};
+use quoin_core::reconcile::{Difference, Ran, Summary, digest, refused};
 
 /// The bytes of one stream, and of all files of one run.
 const MAX_OUTPUT_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_FILES: usize = 4096;
 const POLL: Duration = Duration::from_millis(5);
 const TIMEOUT: &str = "timeout";
+/// What outputs say instead of the path of the case directory, which is new
+/// for every run.
+const CASE_DIR: &str = "{case-dir}";
 
 #[implements("FR-302-AC-1", "FR-302-AC-2")]
 pub(super) fn replay(
@@ -70,6 +73,14 @@ pub(super) fn replay(
     let summary = Summary::Replay {
         cases: cases.len(),
         stderr_not_compared,
+        new: ran(directory, &request.new)?,
+        old: request
+            .old
+            .as_ref()
+            .map(|old| ran(directory, old))
+            .transpose()?,
+        timeout_seconds: timeout.as_secs(),
+        json_stdout: request.json_stdout,
     };
     Ok((differences, summary))
 }
@@ -82,6 +93,50 @@ fn program_path(directory: &Path, program: &str) -> PathBuf {
     } else {
         PathBuf::from(program)
     }
+}
+
+/// The program as the report states it, with the digest of its file.
+#[implements("FR-302-AC-1")]
+fn ran(directory: &Path, program: &Program) -> Result<Ran, CoreError> {
+    let mut path = program_path(directory, &program.program);
+    if path.components().count() == 1 {
+        path = std::env::var_os("PATH")
+            .and_then(|paths| {
+                std::env::split_paths(&paths)
+                    .map(|entry| entry.join(&path))
+                    .find(|candidate| candidate.is_file())
+            })
+            .ok_or_else(|| refused(format!("`{}` is not on PATH", program.program)))?;
+    }
+    let bytes = fs::read(&path).map_err(|error| {
+        refused(format!(
+            "cannot read the program `{}`: {error}",
+            program.program
+        ))
+    })?;
+    Ok(Ran {
+        program: program.program.clone(),
+        args: program.args.clone(),
+        sha256: digest(&bytes),
+    })
+}
+
+/// `bytes` with each spelling of the case directory replaced.
+fn anywhere(bytes: Vec<u8>, directories: &[String]) -> Vec<u8> {
+    directories.iter().fold(bytes, |bytes, directory| {
+        let mut out = Vec::with_capacity(bytes.len());
+        let mut rest = bytes.as_slice();
+        while let Some(at) = rest
+            .windows(directory.len())
+            .position(|window| window == directory.as_bytes())
+        {
+            out.extend_from_slice(rest.get(..at).unwrap_or_default());
+            out.extend_from_slice(CASE_DIR.as_bytes());
+            rest = rest.get(at + directory.len()..).unwrap_or_default();
+        }
+        out.extend_from_slice(rest);
+        out
+    })
 }
 
 fn execute(
@@ -123,10 +178,18 @@ fn execute(
     let mut files = BTreeMap::new();
     let mut remaining = MAX_OUTPUT_BYTES;
     collect(&work, "", &mut files, &mut remaining)?;
+    // The resolved spelling first: it can contain the other one.
+    let spellings: Vec<String> = [fs::canonicalize(&work).map_err(io)?, work]
+        .iter()
+        .filter_map(|path| path.to_str().map(str::to_owned))
+        .collect();
+    for content in files.values_mut() {
+        *content = anywhere(std::mem::take(content), &spellings);
+    }
     Ok(Outcome {
         exit: status.map_or_else(|| TIMEOUT.to_owned(), exit_text),
-        stdout: bounded(&stdout, MAX_OUTPUT_BYTES)?,
-        stderr: bounded(&stderr, MAX_OUTPUT_BYTES)?,
+        stdout: anywhere(bounded(&stdout, MAX_OUTPUT_BYTES)?, &spellings),
+        stderr: anywhere(bounded(&stderr, MAX_OUTPUT_BYTES)?, &spellings),
         files,
     })
 }

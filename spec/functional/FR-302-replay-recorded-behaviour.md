@@ -37,6 +37,11 @@ unchanged.
   separator is relative to the directory of the request.
 - Without `old`, each case SHALL have `expect`. With `old`, each case SHALL have none. Else
   the request is refused with exit 3.
+- Quoin SHALL write the path of the case directory in standard output, standard error
+  and written files as `{case-dir}` before it compares them, so a corpus states that
+  token where the old program printed its directory.
+- The report SHALL state each program with its arguments and the SHA-256 of its file,
+  the time limit, whether `json_stdout` was set and the number of cases.
 - A difference in the exit status, standard output, standard error or a file SHALL be
   `changed` with the case id as key and `exit`, `stdout`, `stderr` or `file:<path>` as
   field. A file that only one side has is `changed` with the other value absent.
@@ -59,6 +64,8 @@ unchanged.
 | FR-302-AC-2 | With `old` and `new`, both get the same arguments, standard input and files, and a difference between them is named. An explanation with its id makes the run pass. | Test |
 | FR-302-AC-3 | A duplicate case id, an empty corpus, a program that does not exist and a case with `expect` beside `old` are refused, naming the case where there is one. | Test |
 | FR-302-AC-4 | A case that runs longer than the time limit is named with the exit `timeout`. | Test |
+| FR-302-AC-5 | Old and new runs that print their directory pass, and a recorded `{case-dir}` matches it. | Test |
+| FR-302-AC-6 | The report of a replay states the old and new program, arguments and file digests, the time limit and `json_stdout`. | Test |
 
 ## Dependencies
 
