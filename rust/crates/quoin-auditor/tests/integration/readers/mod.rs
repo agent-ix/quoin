@@ -170,13 +170,7 @@ fn the_reports_of_real_tools_hold_against_the_scan() {
 }
 
 /// The same reports, judged by the scan as the fuzz target judges any text.
-#[trace(
-    "FR-033-AC-16",
-    "FR-033-AC-18",
-    "FR-033-AC-19",
-    "FR-033-AC-20",
-    "FR-033-AC-21"
-)]
+#[trace("FR-033-AC-18", "FR-033-AC-19", "FR-033-AC-20")]
 #[test]
 fn a_junit_report_holds_against_the_scan_of_its_text() {
     let check: Check = |bytes| {
@@ -200,7 +194,7 @@ shapes! {
     #[trace("FR-033-AC-20")]
     a_case_that_did_not_run_or_failed_again_is_no_pass: junit::check, "did not run or failed again";
 
-    #[trace("FR-034-AC-3")]
+    #[trace("FR-034-AC-28")]
     a_run_that_states_no_results_is_refused: sarif::check, "no results stated";
 
     #[trace("FR-034-AC-4")]
@@ -209,7 +203,7 @@ shapes! {
     #[trace("FR-034-AC-4")]
     a_result_that_names_no_rule_is_a_finding: sarif::check, "no rule named";
 
-    #[trace("FR-034-AC-3")]
+    #[trace("FR-034-AC-28")]
     a_scan_that_says_it_failed_is_refused: sarif::check, "failed run";
 
     #[trace("FR-041-AC-1")]
@@ -221,14 +215,14 @@ shapes! {
     #[trace("FR-278-AC-2")]
     a_campaign_whose_end_is_missing_is_not_clean: fuzz_log::check, "log without an end";
 
-    #[trace("FR-030-AC-13")]
+    #[trace("FR-030-AC-70")]
     a_graph_of_another_version_is_refused: own_json::check_bindings, "another version";
 
-    #[trace("FR-030-AC-13")]
+    #[trace("FR-030-AC-70")]
     a_member_that_is_not_known_is_not_dropped: own_json::check_bindings, "unknown member";
 }
 
-#[trace("FR-034-AC-1", "FR-034-AC-3", "FR-034-AC-4")]
+#[trace("FR-034-AC-1", "FR-034-AC-3", "FR-034-AC-4", "FR-034-AC-28")]
 #[test]
 fn a_sarif_report_is_read_whole_or_refused() {
     let reached = [
@@ -244,7 +238,12 @@ fn a_sarif_report_is_read_whole_or_refused() {
 #[trace("FR-041-AC-1", "FR-041-AC-5", "FR-041-AC-10")]
 #[test]
 fn an_inventory_is_read_whole() {
-    let reached = ["empty inventory", "nested component", "unreadable licence"];
+    let reached = [
+        "empty inventory",
+        "nested component",
+        "unreadable licence",
+        "component without an identity",
+    ];
     holds(sbom::check, &reached);
 }
 
@@ -281,7 +280,7 @@ fn normalized_entries_are_read_whole_or_refused() {
     holds(own_json::check_entries, &["sound", "to refuse"]);
 }
 
-#[trace("FR-030-AC-13", "FR-030-AC-47")]
+#[trace("FR-030-AC-13", "FR-030-AC-47", "FR-030-AC-70")]
 #[test]
 fn a_binding_graph_is_read_whole_or_refused() {
     let reached = [

@@ -8,8 +8,14 @@ use serde_json::{Value, json};
 
 use super::choices::{Checked, Choices};
 
-/// Rule, message and line of each finding, and the rules evaluated.
-type Read = (Vec<(Option<String>, String, Option<u64>)>, Option<u64>);
+/// The file that every result is about.
+const FILE: &str = "src/a.rs";
+
+/// Rule, message, level, file and line of a finding.
+type Found = (String, String, Option<String>, Option<String>, Option<u64>);
+
+/// The findings, and the rules evaluated.
+type Read = (Vec<Found>, Option<u64>);
 
 pub(crate) fn check(bytes: &[u8]) -> Checked {
     let mut choices = Choices::new(bytes);
@@ -35,13 +41,15 @@ pub(crate) fn check(bytes: &[u8]) -> Checked {
             let line = choices.one_in(2).then_some(7);
             let mut result = result;
             result["message"] = json!({ "text": message });
-            result["level"] = json!(choices.pick(&["error", "warning", "note"]));
+            let level = choices.pick(&["error", "warning", "note"]);
+            result["level"] = json!(level);
             result["locations"] = json!([{ "physicalLocation": {
-                "artifactLocation": { "uri": "src/a.rs" },
+                "artifactLocation": { "uri": FILE },
                 "region": line.map(|line| json!({ "startLine": line })),
             }}]);
             results.push(result);
-            findings.push((rule, message, line));
+            let level = Some(level.to_owned());
+            findings.push((rule, message, level, Some(FILE.to_owned()), line));
         }
         let mut object = json!({ "tool": { "driver": driver } });
         match choices.below(12) {
@@ -74,12 +82,15 @@ pub(crate) fn check(bytes: &[u8]) -> Checked {
     let want: Read = (findings, evaluated);
     let read = parse_sarif(&text).map_err(|error| error.to_string());
     let read = read.map(|result| {
-        let known: Vec<_> = want.0.iter().map(|(rule, ..)| rule.is_some()).collect();
-        let found = result.findings.into_iter().enumerate().map(|(at, found)| {
-            // Where the report names no rule, any name will do.
-            let is_known = known.get(at).copied().unwrap_or(true);
-            let rule = is_known.then_some(found.rule_id);
-            (rule, found.message.unwrap_or_default(), found.line)
+        let found = result.findings.into_iter().map(|found| {
+            let message = found.message.unwrap_or_default();
+            (
+                found.rule_id,
+                message,
+                found.severity,
+                found.path,
+                found.line,
+            )
         });
         (found.collect(), result.rules_evaluated)
     });
@@ -93,24 +104,24 @@ fn result(
     checked: &mut Checked,
     rules: &[String],
     number: usize,
-) -> (Value, Option<String>) {
+) -> (Value, String) {
     let own = format!("own.{number}");
     let index = choices.below(4);
     let listed = rules.get(index).cloned();
     match (choices.below(8), listed) {
-        (4, _) => (json!({ "rule": { "id": own } }), Some(own)),
+        (4, _) => (json!({ "rule": { "id": own } }), own),
         (5, Some(listed)) => {
             checked.has("rule by its index");
-            (json!({ "ruleIndex": index }), Some(listed))
+            (json!({ "ruleIndex": index }), listed)
         }
         (6, Some(listed)) => {
             checked.has("rule by its index");
-            (json!({ "rule": { "index": index } }), Some(listed))
+            (json!({ "rule": { "index": index } }), listed)
         }
         (7, _) => {
             checked.has("no rule named");
-            (json!({}), None)
+            (json!({}), "unclassified".to_owned())
         }
-        _ => (json!({ "ruleId": own }), Some(own)),
+        _ => (json!({ "ruleId": own }), own),
     }
 }
