@@ -357,6 +357,11 @@ has no `path`, and a name that several files hold gives the ambiguity report of 
 file of the Go trace runner ([FR-120](./FR-120-trace-marks-in-test-result-output.md)) already holds the
 symbol and the file, and is not recorded under this tool name.
 
+gotestsum writes no trace id. The case still joins the Go test of its symbol, so the recording binds
+the criteria that the source tags of that test name. Because no entry carries a trace id,
+`quoin evidence record` then exits 1 with the line of FR-030-AC-33, although the run is stored and
+those criteria are bound.
+
 ### A nextest report names tests, not criteria (interim)
 
 **Interim.** [ADR-100](../adrs/ADR-100-execution-evidence-is-emitted-by-the-run.md) supersedes this annotator: ids are emitted by the run ([FR-120](./FR-120-trace-marks-in-test-result-output.md)), not derived afterward. It is removed when the PLAT-333 Rust emitter lands.

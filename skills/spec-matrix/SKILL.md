@@ -170,8 +170,9 @@ func TestStops(t *testing.T) {
 }
 ```
 
-- Write each id of `ixtrace.Verifies` as a string literal. A constant or a variable binds nothing
-  and gives a `marker-id-not-literal` warning. An import under another name is not read.
+- Write each id of `ixtrace.Verifies` as a string literal. A constant or a variable binds nothing,
+  and `quoin matrix` shows only `untagged`. The `marker-id-not-literal` warning comes from
+  `quire coverage --scope .`, of a Quire that reads Go. An import under another name is not read.
 - The `//ix:implements` line has no space after `//` and sits directly above the function or type.
 - The default `spec-artifacts-process` declares the C, C++, C# and Java forms; its v0.45.0 does not.
   A Go mark counts only under a module that declares the Go forms.

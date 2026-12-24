@@ -477,13 +477,20 @@ fn a_record_of_the_go_runner_file_joins_each_case_to_its_test() {
     );
 }
 
-#[trace("FR-033-AC-39")]
+#[trace("FR-033-AC-39", "FR-030-AC-18")]
 #[test]
 fn a_record_of_a_gotestsum_file_names_the_test_functions() {
     let fixture = go_fixture();
-    let output = fixture.record("SUITE-1", 1, "gotestsum 1.13.0", go!("gotestsum.xml"), &[]);
-    // gotestsum writes no trace id, so the run is stored and binds nothing.
+    let results = go!("gotestsum.xml");
+    let output = fixture.record("SUITE-1", 1, "gotestsum 1.13.0", results, &["--json"]);
+    // gotestsum writes no trace id, so the recording exits 1, after it has
+    // bound the criteria of the source tags of the tests that passed.
     assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    let payload: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        payload["bound"],
+        json!(["FR-001-AC-1", "FR-001-AC-2", "FR-001-AC-3"])
+    );
     assert!(
         stderr(&output).contains("no entry carries a trace id"),
         "{}",
@@ -511,4 +518,21 @@ fn a_record_of_a_gotestsum_file_names_the_test_functions() {
             "TestTurn"
         ]
     );
+
+    // A second `TestSet` in the other module: the report names no file.
+    let fixture = go_fixture();
+    fixture.write(
+        "meter/tools/scale/more_test.go",
+        "package scale\n\nimport \"testing\"\n\nfunc TestSet(t *testing.T) {}\n",
+    );
+    let output = fixture.record("SUITE-1", 1, "gotestsum 1.13.0", results, &["--json"]);
+    assert!(
+        stderr(&output).contains(
+            "ambiguous run symbols: TestSet (meter/meter_test.go, meter/tools/scale/more_test.go)"
+        ),
+        "{}",
+        stderr(&output)
+    );
+    let payload: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(payload["bound"], json!(["FR-001-AC-3"]));
 }
