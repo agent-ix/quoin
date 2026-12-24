@@ -604,7 +604,14 @@ impl Sight<'_> {
         }
         if !left.is_empty() {
             let count: usize = self.held.values().map(BTreeSet::len).sum();
-            let is_old = self.is_old_file_of_several(&left);
+            // A test that carries the criterion now is the one that moved, unless two
+            // files that hold the name have no result.
+            let without = self.held.keys().filter(|it| !self.paths.contains(*it));
+            let is_old = if self.carriers.is_empty() {
+                self.is_old_file_of_several(&left)
+            } else {
+                without.count() > 1
+            };
             // Another way to write the path of a file that holds the name now.
             let is_spelling = |path: &String| {
                 let mut held = self.held.keys();

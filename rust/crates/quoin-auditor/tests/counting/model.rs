@@ -741,6 +741,10 @@ impl Model {
         // result names and that holds the name.
         let is_other_stored = |path: &String| holders.contains(path) && !chosen.contains(path);
         let is_left = chosen.iter().all(|path| !holders.contains(path)) && !tagged.is_empty();
+        // "When the test of line 2 or 3 moved, the one that carries the criterion now
+        // is the one that moved"; for line 3 while at most one holder has no result.
+        let is_moved =
+            is_left && (line == 2 || (line == 3 && holders.difference(&named).count() <= 1));
         let fits_more =
             chosen.len() > 1 || (line == 2 && !is_left && stored.iter().any(is_other_stored));
 
@@ -790,8 +794,7 @@ impl Model {
                         let is_old_file_of_several =
                             !self.is_held_by(test, path) && holders.len() > 1;
                         let is_read = self.file(path).is_some_and(File::read);
-                        (line != 1
-                            && (fits_more || (is_old_file_of_several && !(line == 2 && is_left))))
+                        (line != 1 && (fits_more || (is_old_file_of_several && !is_moved)))
                             || (line == 3
                                 && (!stored.is_empty() || (is_read && !holders.is_empty())))
                             || (stating.contains(path)

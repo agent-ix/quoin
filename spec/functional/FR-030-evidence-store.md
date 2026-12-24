@@ -668,8 +668,9 @@ criterion and one of these holds:
   in which no test of the name was read, an unread file included, can be the old file of
   the test in every file that holds the name now, also when that file has a result of
   its own beside it.
-  When the test of line 2 moved, the one that carries the criterion now is the one that
-  moved;
+  When the test of line 2 or 3 moved, the one that carries the criterion now is the one
+  that moved; for line 3 this holds while at most one file that holds the name has no
+  result;
 - its file comes from line 3, and the store holds files for the test, or the file is one
   of the repository that was read while another file holds the name. A name that no file
   holds, such as a generated one, stays with the file that its result names;
