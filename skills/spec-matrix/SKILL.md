@@ -120,7 +120,22 @@ public void Stop() { }
 public void Stops() { }
 ```
 
+In Go a test calls `ixtrace.Verifies`, and other code takes a directive comment:
+
+```go
+//ix:implements FR-012-AC-3
+func Stop() {}
+
+func TestStops(t *testing.T) {
+	ixtrace.Verifies(t, "FR-012-AC-3")
+}
+```
+
+- Write each id of `ixtrace.Verifies` as a string literal. A constant or a variable binds nothing
+  and gives a `marker-id-not-literal` warning. An import under another name is not read.
+- The `//ix:implements` line has no space after `//` and sits directly above the function or type.
 - The default `spec-artifacts-process` declares the C, C++ and C# forms; its v0.45.0 does not.
+  A Go mark counts only under a module that declares the Go forms.
 - Put the mark directly above the definition. A mark above a declaration without a body, such as
   `void start();` or a prototype in a header, names no code.
 - The mark takes plain string literals. In C and C++ it ends in a semicolon. A comment that

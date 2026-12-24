@@ -32,7 +32,10 @@ struct Report {
 }
 
 #[derive(Deserialize)]
-#[allow(clippy::struct_field_names, reason = "the names are those of the report")]
+#[allow(
+    clippy::struct_field_names,
+    reason = "the names are those of the report"
+)]
 struct Totals {
     mutants_total: Option<u64>,
     mutants_killed: Option<u64>,

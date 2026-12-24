@@ -42,8 +42,8 @@ use quoin_evidence::store::{
 };
 use quoin_evidence::trust::assess_trust;
 use quoin_evidence::types::{
-    Binding, Count, CoverageRecord, FindingRecord, MockInspectionRecord, NotKnownReason, RunSource,
-    STORE_SCHEMA_VERSION, StatedTotals, TrustDecision, UnstatedReason,
+    Binding, Count, CoverageRecord, FindingRecord, MockInspectionRecord, NotKnownReason, RunEntry,
+    RunSource, STORE_SCHEMA_VERSION, StatedTotals, TrustDecision, UnstatedReason,
 };
 use quoin_evidence::{EvidenceError, ObligationId, SuiteId};
 use quoin_finding_types::first_files;
@@ -917,6 +917,21 @@ fn by_declaration(
         .partition(|id| declared_ids.contains(id))
 }
 
+/// Puts each id of `known` on every entry that does not carry it.
+fn add_trace_ids(entries: &mut [RunEntry], known: &[String]) {
+    if known.is_empty() {
+        return;
+    }
+    for entry in entries {
+        let trace_ids = entry.trace_ids.get_or_insert_with(Vec::new);
+        for id in known {
+            if !trace_ids.contains(id) {
+                trace_ids.push(id.clone());
+            }
+        }
+    }
+}
+
 /// The run-shaped half of [`record`]: transcribe the entries and let
 /// `quoin_evidence::record::record_run` update the binding graph.
 #[implements("FR-030-AC-18", "FR-277-AC-6")]
@@ -952,16 +967,7 @@ fn record_entries(
         join_go_module(adapter.name, &mut entries, module, Path::new(&request.repo))
             .map_err(|e| map_error(&e, op))?;
     }
-    for entry in &mut entries {
-        if !known.is_empty() {
-            let trace_ids = entry.trace_ids.get_or_insert_with(Vec::new);
-            for id in &known {
-                if !trace_ids.contains(id) {
-                    trace_ids.push(id.clone());
-                }
-            }
-        }
-    }
+    add_trace_ids(&mut entries, &known);
     let state = source_state(request);
     let join = ObligationJoin::new(&request.obligations, &request.coverage_matrix, &state);
     // The names that the store and each warning use.

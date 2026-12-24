@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! Go coverage and mutation evidence (FR-033, FR-290), against the real binary
-//! and the reports of a tree with two modules.
+//! Go sources, test results, coverage and mutation evidence (FR-029, FR-033,
+//! FR-290), against the real binary and the reports of a tree with two modules.
 
 #![allow(
     clippy::unwrap_used,
@@ -353,5 +353,162 @@ fn go_coverage_of_two_modules_has_repository_paths_and_no_branch_figure() {
             .path()
             .join("spec/evidence/coverage/SUITE-6")
             .exists()
+    );
+}
+
+/// The tagged tests of the same tree, which the result files were made from.
+const GO_TESTS: [(&str, &str); 3] = [
+    ("meter/meter_test.go", go!("tagged-meter_test.go.txt")),
+    ("meter/dial/dial_test.go", go!("tagged-dial_test.go.txt")),
+    (
+        "meter/tools/scale/scale_test.go",
+        go!("tagged-scale_test.go.txt"),
+    ),
+];
+
+const GO_MARKERS: &str = r#"      - name: go-trace-call
+        language: go
+        syntax: go_call
+        pattern: '\Aixtrace\.Verifies\([\p{L}_][\p{L}\p{N}_]*, ((?:"[A-Z0-9-]+")(?:, "[A-Z0-9-]+")*)\)\z'
+        template: 'ixtrace.Verifies(t, {ids})'
+"#;
+
+const MORE_CRITERIA: &str = "| FR-001-AC-2 | It works. |  |
+| FR-001-AC-3 | It works. |  |
+| FR-001-AC-4 | It works. |  |
+| FR-001-AC-5 | It works. |  |
+| FR-001-AC-6 | It works. |  |
+";
+
+/// The tree with its tagged Go tests, and criteria 1 to 6 of which no test
+/// names the last.
+fn go_fixture() -> Fixture {
+    let fixture = Fixture::new();
+    fixture.write("manifest.yaml", &format!("{MODULE}{GO_MARKERS}"));
+    fixture.write("spec/FR-001.md", &format!("{SPEC}{MORE_CRITERIA}"));
+    fs::remove_file(fixture.repo.path().join("tests/unit.rs")).unwrap();
+    for (path, text) in GO_TESTS {
+        fixture.write(path, text);
+    }
+    fixture
+}
+
+/// The criteria of `quoin matrix`, in order.
+fn matrix(fixture: &Fixture) -> Vec<Value> {
+    let output = fixture.quoin(&["matrix", "--module", ".", "--json"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let matrix: Value = serde_json::from_slice(&output.stdout).unwrap();
+    matrix["requirements"][0]["criteria"]
+        .as_array()
+        .unwrap()
+        .clone()
+}
+
+#[trace("FR-029-AC-35")]
+#[test]
+fn a_go_test_that_names_a_criterion_counts_as_tagged() {
+    let statuses: Vec<Value> = matrix(&go_fixture())
+        .iter()
+        .map(|criterion| criterion["static_status"].clone())
+        .collect();
+    assert_eq!(
+        statuses,
+        ["tagged", "tagged", "tagged", "tagged", "tagged", "untagged"]
+    );
+}
+
+#[trace("FR-029-AC-35", "FR-033-AC-18")]
+#[test]
+fn a_record_of_the_go_runner_file_joins_each_case_to_its_test() {
+    let fixture = go_fixture();
+    fixture.recorded(
+        "SUITE-1",
+        1,
+        "ix-trace-go 0.1.0",
+        go!("runner.xml"),
+        &["--adapter", "junit"],
+    );
+    let run = fixture.stored("runs", "SUITE-1");
+    let joined: Vec<(&str, &str)> = run["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| {
+            (
+                entry["symbol"].as_str().unwrap(),
+                entry["path"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    let set = ("TestSet", "meter/meter_test.go");
+    let turn = ("TestTurn", "meter/dial/dial_test.go");
+    assert_eq!(
+        joined,
+        [
+            set,
+            set,
+            ("TestSum", "meter/meter_test.go"),
+            turn,
+            turn,
+            turn,
+            ("TestLater", "meter/dial/dial_test.go"),
+            ("TestDouble", "meter/tools/scale/scale_test.go"),
+        ]
+    );
+    // Passed and skipped cases of the test that each criterion is bound to.
+    // AC-4 is that of the skipped test, and no test names AC-6.
+    let ran: Vec<Value> = matrix(&fixture)
+        .iter()
+        .map(|criterion| {
+            let outcomes = &criterion["evidence_detail"]["bindings"][0]["run"]["outcomes"];
+            json!([outcomes["pass"], outcomes["skip"]])
+        })
+        .collect();
+    assert_eq!(
+        ran,
+        [
+            json!([2, 0]),
+            json!([2, 0]),
+            json!([3, 0]),
+            json!([0, 1]),
+            json!([1, 0]),
+            json!([null, null]),
+        ]
+    );
+}
+
+#[trace("FR-033-AC-39")]
+#[test]
+fn a_record_of_a_gotestsum_file_names_the_test_functions() {
+    let fixture = go_fixture();
+    let output = fixture.record("SUITE-1", 1, "gotestsum 1.13.0", go!("gotestsum.xml"), &[]);
+    // gotestsum writes no trace id, so the run is stored and binds nothing.
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    assert!(
+        stderr(&output).contains("no entry carries a trace id"),
+        "{}",
+        stderr(&output)
+    );
+    let run = fixture.stored("runs", "SUITE-1");
+    let symbols: Vec<&str> = run["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| {
+            assert_eq!(entry.get("path"), None, "{entry}");
+            entry["symbol"].as_str().unwrap()
+        })
+        .collect();
+    assert_eq!(
+        symbols,
+        [
+            "TestSet",
+            "TestSet",
+            "TestSum",
+            "TestLater",
+            "TestTurn",
+            "TestTurn",
+            "TestTurn"
+        ]
     );
 }
