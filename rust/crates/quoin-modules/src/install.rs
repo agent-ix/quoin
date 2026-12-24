@@ -24,7 +24,7 @@ use crate::git::{GitResolver, Revision};
 use crate::ids::ModuleName;
 use crate::manifest::MarketplaceEntry;
 use crate::module_name::{locate_manifest, read_module_name};
-use crate::pack::{PackProbe, enclosing_work_tree};
+use crate::pack::{PackProbe, RestrictedSet, enclosing_work_tree};
 use crate::paths::InstallPaths;
 use crate::registry::{InstalledModule, ModuleRegistry};
 use crate::semantic::SemanticGate;
@@ -289,7 +289,8 @@ impl<'a> ModuleInstaller<'a> {
         let manifest = locate_manifest(&content_root)?;
         // No other module stands beside the source, so sets that need one do not
         // load here either.
-        self.refuse_unplaceable_pack(source, origin, &name, &content_root, &manifest, &[])?;
+        let restricted = self.restricted_sets(&content_root, &manifest, &[]);
+        refuse_unplaceable_pack(source, origin, &name, &content_root, restricted)?;
         Ok(Candidate {
             source,
             resolved,
@@ -451,14 +452,9 @@ impl<'a> ModuleInstaller<'a> {
                     }
                     Err(error) => Some(error.to_string()),
                 };
-                let load_error = self.refuse_unplaceable_pack(
-                    source,
-                    origin,
-                    name,
-                    content_root,
-                    &copied,
-                    &beside,
-                )?;
+                let restricted = self.restricted_sets(content_root, &copied, &beside);
+                let load_error =
+                    refuse_unplaceable_pack(source, origin, name, content_root, restricted)?;
                 problem.or(load_error)
             }
             Err(_) if staged.is_link(manifest) => {
@@ -499,52 +495,17 @@ impl<'a> ModuleInstaller<'a> {
         }
     }
 
-    /// Refuse a pack that may not be installed from here (FR-137, FR-138).
-    ///
-    /// `manifest` is the one of the source or of its staged copy, and `beside` has
-    /// the copies of the modules that the copy names files of. A module whose
-    /// clause sets do not load is never taken for a non-pack: the load error is
-    /// returned for the caller to fail with once the semantic gate has had its
-    /// say.
-    fn refuse_unplaceable_pack(
+    /// What the probe answers for the module with this `manifest`, the one of the
+    /// source or of its staged copy. `beside` has the copies of the modules that
+    /// the copy names files of.
+    fn restricted_sets(
         &self,
-        source: &Source,
-        origin: Origin,
-        name: &ModuleName,
         content_root: &Path,
         manifest: &Path,
         beside: &[PathBuf],
-    ) -> Result<Option<String>, ModulesError> {
+    ) -> Result<Vec<RestrictedSet>, String> {
         let module_dir = manifest.parent().unwrap_or(content_root);
-        let restricted = match self.packs.restricted_sets(module_dir, beside) {
-            Ok(restricted) => restricted,
-            Err(load_error) => return Ok(Some(load_error)),
-        };
-        if restricted.is_empty() {
-            return Ok(None);
-        }
-        let sets = render_sets(&restricted);
-        match (origin, source) {
-            (Origin::Default, _) => Err(ModulesError::PackSourceRefused {
-                name: name.clone(),
-                origin: "the default module set",
-                sets,
-            }),
-            (Origin::AdHoc, Source::Path { .. }) => match enclosing_work_tree(content_root) {
-                Some(work_tree) => Err(ModulesError::PackInsideWorkTree {
-                    name: name.clone(),
-                    path: content_root.to_path_buf(),
-                    work_tree,
-                    sets,
-                }),
-                None => Ok(None),
-            },
-            (Origin::AdHoc, hosted) => Err(ModulesError::PackSourceRefused {
-                name: name.clone(),
-                origin: hosted.type_name(),
-                sets,
-            }),
-        }
+        self.packs.restricted_sets(module_dir, beside)
     }
 
     /// Resolve a source to a content directory.
@@ -578,6 +539,49 @@ impl<'a> ModuleInstaller<'a> {
                 })
             }
         }
+    }
+}
+
+/// Refuse a pack that may not be installed from here (FR-137, FR-138).
+///
+/// A module whose clause sets do not load is never taken for a non-pack: the load
+/// error is returned for the caller to fail with once the semantic gate has had its
+/// say.
+fn refuse_unplaceable_pack(
+    source: &Source,
+    origin: Origin,
+    name: &ModuleName,
+    content_root: &Path,
+    restricted: Result<Vec<RestrictedSet>, String>,
+) -> Result<Option<String>, ModulesError> {
+    let restricted = match restricted {
+        Ok(restricted) => restricted,
+        Err(load_error) => return Ok(Some(load_error)),
+    };
+    if restricted.is_empty() {
+        return Ok(None);
+    }
+    let sets = render_sets(&restricted);
+    match (origin, source) {
+        (Origin::Default, _) => Err(ModulesError::PackSourceRefused {
+            name: name.clone(),
+            origin: "the default module set",
+            sets,
+        }),
+        (Origin::AdHoc, Source::Path { .. }) => match enclosing_work_tree(content_root) {
+            Some(work_tree) => Err(ModulesError::PackInsideWorkTree {
+                name: name.clone(),
+                path: content_root.to_path_buf(),
+                work_tree,
+                sets,
+            }),
+            None => Ok(None),
+        },
+        (Origin::AdHoc, hosted) => Err(ModulesError::PackSourceRefused {
+            name: name.clone(),
+            origin: hosted.type_name(),
+            sets,
+        }),
     }
 }
 
