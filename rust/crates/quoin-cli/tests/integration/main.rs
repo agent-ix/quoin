@@ -20,6 +20,7 @@ mod monitoring_ward;
 #[path = "../pack_support/mod.rs"]
 mod pack_support;
 mod policy_analysis;
+mod reconcile;
 #[path = "../signed_observation_support/mod.rs"]
 mod signed_observation_support;
 mod tc_020_workflow_launcher;
