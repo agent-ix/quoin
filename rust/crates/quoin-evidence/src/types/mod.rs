@@ -15,6 +15,7 @@
 
 mod assurance;
 mod binding;
+mod coverage;
 mod independence;
 mod mock;
 mod run;
@@ -29,6 +30,7 @@ pub use assurance::{
     StoredAssuranceRecord,
 };
 pub use binding::{Binding, BindingsFile, EvidenceLineage, SymbolOrigin};
+pub use coverage::{Branches, Count, CoverageRecord, FileCoverage, StatedTotals};
 pub use independence::{
     IndependenceAssessment, IndependenceDimension, IndependenceDimensionAssessment,
     IndependencePolicy, IndependenceRequirement, IndependenceStatus,
@@ -71,3 +73,8 @@ pub const SESSION_RUN_VERSION: u32 = 2;
 /// does not know the member refuses the record instead of dropping it
 /// (FR-296-AC-11).
 pub const SOURCE_RUN_VERSION: u32 = 3;
+
+/// The `schemaVersion` of a mutation run that names the suite it measured. A
+/// Quoin that does not know the member refuses the record instead of dropping
+/// it (FR-030-AC-72).
+pub const MEASURED_RUN_VERSION: u32 = 4;

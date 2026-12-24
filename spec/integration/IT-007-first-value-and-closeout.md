@@ -20,10 +20,13 @@ The customer journey suite of [IT-004](./IT-004-customer-journey-acceptance.md)
 runs both cases on its stated stack. The approvals of
 [IT-005](./IT-005-onboarding-handoff-rehearsal.md) come before any use of the
 stand-in for the client repository. Quire reports the trace link, Quoin records
-the test run and Dossier generates the report. The client reviews two files: the
-trace output of Quire, which names the test and its place, and the report of
-Dossier, which names the requirement and its gaps. The report alone names no test
-and no repository, so equal requirements give equal reports.
+the test run and Dossier generates the report. The client reviews three files: the
+trace output of Quire, which names the test and its place, the report of Dossier,
+which names the requirement and its gaps, and the source file that was traced. The
+report alone names no test and no repository, so equal requirements give equal
+reports. The source file is reviewed because a Quire release need not put its
+content into the trace output. A release that does gives it as `sha256` on the
+claim, and that value is the digest of the source file.
 
 ## Preconditions
 
@@ -35,9 +38,10 @@ can be made on another date.
 ## Inputs
 
 An attempt to record first value states what it rests on: the installation, or a
-report with the repository it was made from and the SHA-256 of the trace output and
-of the report. A client review states the reviewer, the date, the criterion, the
-SHA-256 of both files that the reviewer read, and whether the reviewer accepts them.
+report with the repository it was made from and the SHA-256 of the trace output, of
+the report and of the traced source file. A client review states the reviewer, the
+date, the criterion, the SHA-256 of the three files that the reviewer read, and
+whether the reviewer accepts them.
 
 An evaluation decision states the date, the criterion, the reviewer and the
 support owner. The decisions are:
@@ -67,18 +71,22 @@ date, or not applicable with a reason. It lists every open item with its state.
      of it comes before the last approval.
 2. Present reviews of the stand-in report that lack one thing each: the name of
    the reviewer, a valid date, the criterion, the right criterion, the right
-   report, the right trace output, or the acceptance. Also present the review of
-   our own sample for the stand-in.
+   report, the right trace output, the right source file, or the acceptance. Also
+   present the review of our own sample for the stand-in. Then change only the body
+   of the stand-in test in a later copy, trace that copy, and present the review of
+   the earlier content for it. The stand-in itself is not queried again.
    - IT-007-SC-02: each is refused with its own reason: `reviewer_not_named`,
      `review_not_dated`, `criterion_not_named`, `other_criterion`,
      `other_report` and `rejected_by_reviewer`. A name or a date of blanks
      counts as missing. Another trace output or another report gives
      `other_report`. So does the review of our own sample: its trace output names
-     another test, although both reports can be the same.
+     another test, although both reports can be the same. Another source file gives
+     `other_report` too, with or without a digest in the trace output.
 3. Present a review with a name, a date, the agreed criterion and the SHA-256 of
-   the trace output and of the report that Quire and Dossier wrote in this case.
+   the trace output and of the report that Quire and Dossier wrote in this case, and
+   of the traced source file.
    - IT-007-SC-03: first value is recorded with exactly this reviewer, date,
-     criterion and both digests. The report says that the reviewer is made up, and
+     criterion and the three digests. The report says that the reviewer is made up, and
      states client acceptance as not requested.
 4. In `REG11-CLOSEOUT-01`, make each decision of the table above, on Day 7 or on
    Day 30. Leave out the date, the criterion, the reviewer, the support owner
@@ -116,8 +124,10 @@ of the sample.
 
 The automated cases show the rules. They do not show that a second person can
 work from the handoff, that a quality reviewer accepts the result, or what
-support costs. Those steps need people and are recorded separately with the
+support costs. Those steps are recorded separately with the
 [session sheets](../../rust/crates/quoin-workflow-check/fixtures/customer-journey/README.md#sessions-with-people).
+A person takes each role in them, or an independent agent that did not build the
+suite stands in. The record names which of the two it was.
 
 ## Metadata
 

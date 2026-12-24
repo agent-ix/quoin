@@ -128,7 +128,7 @@ fn store_facts_serves_the_constants_the_command_layer_would_otherwise_restate() 
     assert_eq!(payload["suites_path"], "suites.md");
     assert_eq!(payload["inspections_path"], "inspections.md");
     let families = payload["collected_families"].as_array().unwrap();
-    assert_eq!(families.len(), 2, "{families:?}");
+    assert_eq!(families.len(), 3, "{families:?}");
     let adapters = payload["adapter_names"].as_array().unwrap();
     assert!(adapters.iter().any(|name| name == "junit"), "{adapters:?}");
     assert!(payload["required_triggers"].is_array());

@@ -56,8 +56,13 @@ without checking out the source repository.
   implementation crates. Tests that link and exercise those libraries remain
   internal normal-suite evidence and SHALL NOT be shipped as customer
   self-test runners.
-- Customer self-test execution SHALL require only the installed command and
-  its matching release runner. It SHALL NOT require a checkout of
+- A selected test MAY be a fault check of
+  [FR-297](./FR-297-tool-evidence-kit.md): it invokes the installed command
+  through a wrapper script that alters one thing, and runs a named test of its
+  own runner file against the command and against the wrapper.
+- Customer self-test execution SHALL require only the installed command, its
+  matching release runner and, for a fault check, `/bin/sh` with the system's
+  `cat`, `chmod`, `sed`, `cp`, `mv` and `head`. It SHALL NOT require a checkout of
   `spec-objects-safety`, `spec-objects-security`, or any other source
   repository.
 - Each selected test SHALL invoke the installed command through its executable

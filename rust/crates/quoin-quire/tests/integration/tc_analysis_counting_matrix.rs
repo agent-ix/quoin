@@ -219,6 +219,7 @@ impl Recorded {
                 timestamp: timestamp.to_owned(),
                 entries: result.entries,
                 source: None,
+                measured_suite: None,
             },
             &obligations(),
             &quoin_evidence::origin::SourceState::default(),

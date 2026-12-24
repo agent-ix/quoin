@@ -20,21 +20,28 @@ mod audit_script;
 mod cargo_deny;
 mod cargo_mutants;
 mod cedar_analysis;
+mod cobertura;
 mod contract_conformance;
+mod coverage;
 mod differential_report;
 mod entries;
 mod fsl_monitor;
 mod junit;
 mod junit_xml;
+mod lcov;
 mod licence_policy;
 mod lockfile;
+mod mutation;
+mod mutmut;
 mod osv_scanner;
 mod registry;
 mod sarif;
 mod sbom;
 mod security_testing;
 mod shape;
+mod stryker;
 mod tool_identity;
+mod xml;
 
 pub use agent_eval::parse_agent_eval;
 pub use audit_script::parse_audit_script;
@@ -44,7 +51,9 @@ pub use cedar_analysis::{
     CEDAR_ANALYSIS, HOLDS_MEANING, HOLDS_SCOPE, check_cedar_selection, parse_cedar_analysis,
 };
 pub(crate) use cedar_analysis::{open_entries, policy_entries, read_result};
+pub use cobertura::parse_cobertura;
 pub use contract_conformance::{PROTOCOL, parse_contract_conformance};
+pub use coverage::CoverageResult;
 pub use differential_report::{
     build_approved_claim_selection, build_approved_formal_rule_selection,
     parse_differential_report, parse_differential_report_for_run,
@@ -56,12 +65,15 @@ pub use fsl_monitor::{
     read_window_summary, validate_monitor_log,
 };
 pub use junit::{parse_junit, parse_junit_for_tool, qualified_name};
+pub use lcov::parse_lcov;
 pub use licence_policy::parse_licence_policy;
+pub use mutmut::parse_mutmut;
 pub use osv_scanner::{AdvisoryReportArtifact, osv_advisory_artifact, parse_osv_scanner};
 pub use registry::{
-    ADAPTERS, AdapterSelection, FINDING_ADAPTERS, FindingAdapter, FindingInputs, FindingParser,
-    RunAdapter, adapter_names, matches_declared_tool, refuse_artifact, refuse_lockfile,
-    refuse_policy, reports_tests, select_adapter, select_finding_adapter,
+    ADAPTERS, AdapterSelection, COVERAGE_ADAPTERS, CoverageAdapter, FINDING_ADAPTERS,
+    FindingAdapter, FindingInputs, FindingParser, RunAdapter, adapter_names, matches_declared_tool,
+    refuse_artifact, refuse_lockfile, refuse_policy, reports_tests, select_adapter,
+    select_coverage_adapter, select_finding_adapter,
 };
 pub use sarif::{parse_cargo_audit, parse_sarif};
 pub use sbom::{
@@ -71,6 +83,7 @@ pub(crate) use security_testing::AFL_HANGS;
 pub use security_testing::{
     parse_afl_plus_plus, parse_cargo_fuzz, parse_libfuzzer, parse_pen_test,
 };
+pub use stryker::parse_stryker;
 pub use tool_identity::is_canonical_semver;
 
 use ix_trace_rs::implements;
@@ -127,6 +140,10 @@ pub struct AdapterResult {
     pub warnings: Vec<String>,
     /// The file of an entry as a `JUnit` report names it, by the index of the entry.
     pub modules: std::collections::BTreeMap<usize, ReportModule>,
+    /// The `container.member` name of an entry of a `JUnit` report, by the index of the
+    /// entry. It is the entry's name where the source holds it as a C# or C++ test
+    /// ([`SourceState::with_dotted_names`](crate::origin::SourceState::with_dotted_names)).
+    pub dotted: std::collections::BTreeMap<usize, String>,
 }
 
 /// A file that a report names relative to the folder in which the tool ran.
@@ -161,6 +178,7 @@ impl AdapterResult {
             evidence_kind: None,
             analysis_projection: None,
             modules: std::collections::BTreeMap::new(),
+            dotted: std::collections::BTreeMap::new(),
             warnings: Vec::new(),
         }
     }

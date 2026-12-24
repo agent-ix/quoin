@@ -222,7 +222,7 @@ pub fn failure_history(runs: &[RunRecord]) -> Vec<RunRecord> {
         let has_source = run.source.is_some();
         Some(RunRecord {
             // Without its source it has the form of a run that states none.
-            schema_version: if has_source {
+            schema_version: if has_source && run.measured_suite.is_none() {
                 STORE_SCHEMA_VERSION
             } else {
                 run.schema_version
@@ -230,6 +230,7 @@ pub fn failure_history(runs: &[RunRecord]) -> Vec<RunRecord> {
             suite: run.suite.clone(),
             tool: run.tool.clone(),
             evidence_kind: None,
+            measured_suite: run.measured_suite.clone(),
             timestamp: run.timestamp.clone(),
             entries: kept.remove(&index)?,
             source: None,

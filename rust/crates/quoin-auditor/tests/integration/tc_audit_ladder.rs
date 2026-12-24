@@ -77,6 +77,7 @@ fn run_of(suite: &str, kind: Option<&str>, entries: Vec<RunEntry>) -> RunRecord 
         timestamp: "2026-09-27T00:00:00Z".to_owned(),
         entries,
         source: None,
+        measured_suite: None,
     }
 }
 
@@ -1181,6 +1182,7 @@ fn a_skipped_or_unbound_result_reaches_no_combination() {
 
 fn with_survivors(symbol: &str, score: f64, count: usize) -> RunEntry {
     RunEntry {
+        path: symbol.split_once("::").map(|(file, _)| file.to_owned()),
         survivors: Some(
             (0..count)
                 .map(|n| Survivor::new(Some(10 + n as u64), &format!("replace {symbol} body {n}")))

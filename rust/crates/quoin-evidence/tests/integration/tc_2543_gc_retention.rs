@@ -32,6 +32,7 @@ fn record(store: &mut MemoryEvidence, at: usize, entries: Vec<RunEntry>) -> Stri
         timestamp: format!("2026-12-22T00:{:02}:{:02}Z", at / 60, at % 60),
         entries,
         source: None,
+        measured_suite: None,
     };
     write_run(store, &run).unwrap()
 }
@@ -214,6 +215,7 @@ fn runs_of_one_instant_are_kept() {
             timestamp: timestamp.to_owned(),
             entries: vec![RunEntry::new("t::a", outcome)],
             source: None,
+            measured_suite: None,
         };
         let path = record_path(RUNS_DIR, &run.suite, timestamp);
         let bytes = serde_json::to_vec(&run).unwrap();

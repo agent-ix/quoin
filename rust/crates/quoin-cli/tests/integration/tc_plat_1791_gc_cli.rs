@@ -26,6 +26,7 @@ fn run(timestamp: &str) -> RunRecord {
         timestamp: timestamp.to_owned(),
         entries: Vec::new(),
         source: None,
+        measured_suite: None,
     }
 }
 

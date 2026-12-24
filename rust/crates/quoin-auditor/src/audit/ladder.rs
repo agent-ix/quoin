@@ -156,7 +156,9 @@ pub(super) fn run(
         return Ok(pass);
     }
     let run_bindings: Vec<&Binding> = paired.iter().map(|(binding, _)| *binding).collect();
-    let runs: Vec<&RunRecord> = paired.iter().map(|(_, run)| *run).collect();
+    // Every newest run: a mutation run that measured a bound suite is in none
+    // of the bindings.
+    let runs: Vec<&RunRecord> = indexed.runs_by_suite.values().copied().collect();
     let class_floor = indexed
         .class
         .as_ref()

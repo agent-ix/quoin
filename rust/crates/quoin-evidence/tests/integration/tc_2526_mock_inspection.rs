@@ -40,6 +40,7 @@ fn run(tool: &str, kind: Option<&str>, entries: Vec<RunEntry>) -> RunRecord {
         timestamp: AT.to_owned(),
         entries,
         source: None,
+        measured_suite: None,
     }
 }
 

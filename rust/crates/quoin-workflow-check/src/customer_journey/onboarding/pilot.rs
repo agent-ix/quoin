@@ -10,7 +10,7 @@ mod first_value;
 use super::account::{Account, Kind};
 use super::gate::{Denial, Gate};
 use super::{ACCOUNT, MANIFEST, REQUIREMENT, Repository, SAMPLE_SRC, STAND_IN_SRC};
-use super::{attempt, receipt, trace};
+use super::{attempt, query, receipt, trace};
 use crate::customer_journey::sample::Journey;
 use crate::customer_journey::{Case, CaseResult, Failure, Outcome, Product, Tools, sha256};
 use evaluation::{Cancellation, Closeout, Decision, Entry, Evaluation, Phase, Settlement};
@@ -127,20 +127,21 @@ impl Pilot {
 /// what a client reviews.
 #[implements("IT-007-SC-01")]
 fn produce(case: &mut Case<'_>, tools: &Tools, repository: Repository) -> CaseResult<Files> {
-    let trace_sha256 = trace(case, &tools.quire, repository)?;
+    let traced = trace(case, &tools.quire, repository)?;
     let journey = journey(repository);
     case.record_run(&tools.quoin, journey)?;
     case.generate_dossier(&tools.dossier, journey)?;
     let report = fs::read(case.repo(journey.document));
     let report = report.map_err(|_| failure("pilot_report", "document_unreadable"))?;
     let files = Files {
-        trace_sha256,
+        trace_sha256: traced.output_sha256,
         report_sha256: sha256(&report),
+        source_sha256: traced.source_sha256,
     };
     case.note(
         Product::Suite,
         "review_files",
-        "the trace output and the report that a client reviews",
+        "the trace output, the report and the traced source that a client reviews",
         json!({"repository": journey.directory, "files": files}),
         true,
     );
@@ -161,7 +162,7 @@ fn try_first_value(
     case.note(
         Product::Suite,
         "first_value_decision",
-        "first value only from a named and dated client review of both files",
+        "first value only from a named and dated client review of the produced files",
         json!({
             "basis": basis.label(),
             "review": review.map(|_| "made up for this test"),
@@ -194,6 +195,39 @@ fn produce_after_approvals(case: &mut Case<'_>, tools: &Tools) -> CaseResult<Fil
         .map_err(|_| failure("access_decision", "approval_missing"))?
 }
 
+/// Change the body of the stand-in test in a later copy and trace that copy. The
+/// report is the one already made, so only what was traced differs. The copy is
+/// removed again; the stand-in itself is not queried a second time.
+#[implements("IT-007-SC-02")]
+fn produce_later(case: &mut Case<'_>, tools: &Tools, made: &Files) -> CaseResult<Files> {
+    const STEP: &str = "later_trace";
+    let io = |_| failure(STEP, "fixture_io");
+    let body = STAND_IN_SRC.replace(
+        "fn stand_in_link() {}",
+        "fn stand_in_link() { assert_eq!(1, 2); }",
+    );
+    case.check(
+        Product::Suite,
+        "later_body",
+        "the body of the test changed",
+        body != STAND_IN_SRC,
+    )?;
+    for (path, content) in [
+        ("later/manifest.yaml", MANIFEST),
+        ("later/spec/FR-001.md", REQUIREMENT),
+        ("later/src/check.rs", body.as_str()),
+    ] {
+        quoin_test_support::write_file(&case.repo(path), content.as_bytes()).map_err(io)?;
+    }
+    let traced = query(case, &tools.quire, "later", "stand_in_link", STEP)?;
+    fs::remove_dir_all(case.repo("later")).map_err(io)?;
+    Ok(Files {
+        trace_sha256: traced.output_sha256,
+        report_sha256: made.report_sha256.clone(),
+        source_sha256: traced.source_sha256,
+    })
+}
+
 /// Refuse every attempt that is no first value, then record the reviewed one.
 #[implements("IT-007-SC-01", "IT-007-SC-02", "IT-007-SC-03")]
 fn establish(case: &mut Case<'_>, tools: &Tools, pilot: &Pilot) -> CaseResult<FirstValue> {
@@ -205,6 +239,7 @@ fn establish(case: &mut Case<'_>, tools: &Tools, pilot: &Pilot) -> CaseResult<Fi
     let unrelated = Files {
         trace_sha256: sha256(b"another trace"),
         report_sha256: sha256(b"another report"),
+        source_sha256: sha256(b"another source"),
     };
     let review = pilot.review(&unrelated);
     let refusal = Some(Refusal::InstallationOnly);
@@ -255,7 +290,15 @@ fn establish(case: &mut Case<'_>, tools: &Tools, pilot: &Pilot) -> CaseResult<Fi
         change(&mut review);
         try_first_value(case, criterion, basis, Some(&review), Some(refusal))?;
     }
-    try_first_value(case, criterion, basis, Some(&pilot.review(&made)), None)?
+    let later = produce_later(case, tools, &made)?;
+    let later = Basis::Report {
+        repository: Repository::StandIn,
+        files: &later,
+    };
+    let earlier = pilot.review(&made);
+    let refusal = Some(Refusal::OtherReport);
+    try_first_value(case, criterion, later, Some(&earlier), refusal)?;
+    try_first_value(case, criterion, basis, Some(&earlier), None)?
         .ok_or_else(|| failure("first_value_decision", "assertion_failed"))
 }
 

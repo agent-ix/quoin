@@ -3,25 +3,14 @@
 
 //! Reading a `JUnit` report as XML, all or nothing (FR-033-AC-18 to AC-21).
 //!
-//! The parser is `quick-xml`, which leaves several well-formedness rules to its
-//! caller: the single root, elements left open at the end, names, `<` in an
-//! attribute value, `]]>` in text, entity references and the characters XML
-//! allows are all checked here. No DTD is read and no entity is expanded beyond
-//! the five XML predefines and character references.
+//! The XML rules themselves are in [`xml`](super::xml).
 
 use ix_trace_rs::implements;
-use quick_xml::XmlVersion;
-use quick_xml::escape::resolve_predefined_entity;
-use quick_xml::events::{BytesDecl, BytesRef, BytesStart, Event};
-use quick_xml::reader::Reader;
 
 use super::junit::qualified_name;
+use super::xml::{self, Attributes, Refusal, Tag, position, refuse};
 use crate::types::Outcome;
 
-/// The largest report that is read.
-const MAX_REPORT_BYTES: usize = 64 * 1024 * 1024;
-/// The deepest nesting of elements that is read.
-const MAX_DEPTH: usize = 64;
 /// The most warnings of one kind that are listed one by one.
 const MAX_WARNINGS: usize = 10;
 /// The most characters of a report's own text that a message repeats.
@@ -253,8 +242,8 @@ impl OpenCase {
             }
         }
         let mut unclear = None;
-        for (name, value) in &attributes.0 {
-            if matches!(*name, "status" | "result") {
+        for (name, value) in attributes.iter() {
+            if matches!(name, "status" | "result") {
                 continue;
             }
             match mark(name, value) {
@@ -302,54 +291,8 @@ enum Frame {
         value: Option<String>,
         text: String,
     },
-    /// Any other element, by the offset of its start tag.
-    Other(usize),
-}
-
-impl Frame {
-    /// The name of the element, as the report writes it if it is none of ours.
-    fn element<'a>(&self, raw: &'a str) -> &'a str {
-        match self {
-            Self::Suite(suite) => suite.element,
-            Self::Case => "testcase",
-            Self::Properties => "properties",
-            Self::Property { .. } => "property",
-            Self::Other(offset) => raw
-                .get(offset.saturating_add(1)..)
-                .and_then(|tag| {
-                    tag.split(|c: char| c.is_whitespace() || "/>".contains(c))
-                        .next()
-                })
-                .unwrap_or_default(),
-        }
-    }
-}
-
-/// Why the report is refused, and the byte offset it was found at.
-struct Refusal {
-    offset: usize,
-    reason: String,
-}
-
-fn refuse<T>(offset: usize, reason: impl Into<String>) -> Result<T, Refusal> {
-    Err(Refusal {
-        offset,
-        reason: reason.into(),
-    })
-}
-
-/// `line L, column C` of a byte offset, both counted from one.
-fn position(text: &str, offset: usize) -> String {
-    let (mut line, mut column) = (1_u64, 1_u64);
-    for (_, c) in text.char_indices().take_while(|(at, _)| *at < offset) {
-        if c == '\n' {
-            line = line.saturating_add(1);
-            column = 1;
-        } else {
-            column = column.saturating_add(1);
-        }
-    }
-    format!("line {line}, column {column}")
+    /// Any other element.
+    Other,
 }
 
 /// Text of the report as a message repeats it, shortened.
@@ -360,127 +303,14 @@ fn quoted(text: &str) -> String {
     }
 }
 
-/// The XML 1.0 `Char` production.
-const fn is_xml_char(c: char) -> bool {
-    matches!(c, '\t' | '\n' | '\r' | ' '..='\u{d7ff}' | '\u{e000}'..='\u{fffd}' | '\u{10000}'..)
-}
-
-fn check_chars(text: &str, offset: usize) -> Result<(), Refusal> {
-    let Some((at, c)) = text.char_indices().find(|(_, c)| !is_xml_char(*c)) else {
-        return Ok(());
-    };
-    refuse(
-        offset.saturating_add(at),
-        format!(
-            "U+{:04X} is not a character XML allows. The report holds a raw control character, \
-             such as a terminal colour code. For Node's junit reporter, run the tests with \
-             NO_COLOR=1 and FORCE_COLOR unset; remove one that a test title or message holds",
-            u32::from(c)
-        ),
-    )
-}
-
-fn check_name(name: &str, offset: usize) -> Result<(), Refusal> {
-    let start = |c: char| c.is_alphabetic() || c == '_' || c == ':' || !c.is_ascii();
-    let rest = |c: char| start(c) || c.is_ascii_digit() || c == '-' || c == '.';
-    let mut chars = name.chars();
-    if chars.next().is_some_and(start) && chars.all(rest) {
-        return Ok(());
+/// A declared count; absent or empty is no declaration.
+fn declared_count(attributes: &Attributes<'_>, key: &str) -> Count {
+    match attributes.get(key).map(str::trim) {
+        None | Some("") => Count::Absent,
+        Some(value) => value
+            .parse::<u64>()
+            .map_or_else(|_| Count::Unreadable(value.to_owned()), Count::Number),
     }
-    refuse(offset, format!("not well-formed XML: {name:?} is no name"))
-}
-
-/// The attributes of one start tag, decoded.
-struct Attributes<'a>(Vec<(&'a str, String)>);
-
-impl<'a> Attributes<'a> {
-    /// Every attribute is checked, whether it is read or not.
-    fn read(start: &'a BytesStart<'_>, offset: usize) -> Result<Self, Refusal> {
-        let mut out = Vec::new();
-        for attribute in start.attributes() {
-            let attribute = attribute.or_else(|error| {
-                refuse(offset, format!("not well-formed XML: attribute: {error}"))
-            })?;
-            let key: &'a str = attribute.key.0;
-            check_name(key, offset)?;
-            if attribute.value.contains('<') {
-                return refuse(
-                    offset,
-                    format!("not well-formed XML: `<` in the value of attribute {key}"),
-                );
-            }
-            let value = attribute
-                .normalized_value(XmlVersion::Implicit1_0)
-                .or_else(|error| {
-                    refuse(
-                        offset,
-                        format!("not well-formed XML: attribute {key}: {error}"),
-                    )
-                })?
-                .into_owned();
-            check_chars(&value, offset)?;
-            out.push((key, value));
-        }
-        Ok(Self(out))
-    }
-
-    fn get(&self, key: &str) -> Option<&str> {
-        self.0
-            .iter()
-            .find(|(name, _)| *name == key)
-            .map(|(_, value)| value.as_str())
-    }
-
-    /// A declared count; absent or empty is no declaration.
-    fn count(&self, key: &str) -> Count {
-        match self.get(key).map(str::trim) {
-            None | Some("") => Count::Absent,
-            Some(value) => value
-                .parse::<u64>()
-                .map_or_else(|_| Count::Unreadable(value.to_owned()), Count::Number),
-        }
-    }
-}
-
-/// The text a reference in character data stands for.
-fn reference(reference: &BytesRef<'_>, offset: usize) -> Result<String, Refusal> {
-    let name: &str = reference;
-    let character = reference
-        .resolve_char_ref()
-        .or_else(|error| refuse(offset, format!("not well-formed XML: &{name};: {error}")))?;
-    if let Some(c) = character {
-        let text = c.to_string();
-        check_chars(&text, offset)?;
-        return Ok(text);
-    }
-    match resolve_predefined_entity(name) {
-        Some(text) => Ok(text.to_owned()),
-        None => refuse(
-            offset,
-            format!("not well-formed XML: &{name}; names an entity XML does not predefine"),
-        ),
-    }
-}
-
-/// Only an encoding in which the bytes read are the characters written.
-fn check_encoding(declaration: &BytesDecl<'_>, raw: &str, offset: usize) -> Result<(), Refusal> {
-    let Some(label) = declaration.encoding() else {
-        return Ok(());
-    };
-    let label = label
-        .or_else(|error| refuse(offset, format!("not well-formed XML: declaration: {error}")))?;
-    let lower = label.to_ascii_lowercase();
-    let same_as_ascii = lower == "us-ascii"
-        || lower == "ascii"
-        || lower.starts_with("iso-8859-")
-        || lower.starts_with("windows-125");
-    if lower == "utf-8" || lower == "utf8" || (same_as_ascii && raw.is_ascii()) {
-        return Ok(());
-    }
-    refuse(
-        offset,
-        format!("the encoding {label} cannot be read; write the report as UTF-8"),
-    )
 }
 
 /// What a warning is about. Each kind has a limit of its own, so that routine
@@ -517,7 +347,6 @@ struct State {
     symbol_of: SymbolOf,
     stack: Vec<Frame>,
     case: Option<OpenCase>,
-    root_seen: bool,
     suites: usize,
     cases: Vec<Case>,
     doubtful_passes: Warnings,
@@ -531,7 +360,6 @@ impl State {
             symbol_of,
             stack: Vec::new(),
             case: None,
-            root_seen: false,
             suites: 0,
             cases: Vec::new(),
             doubtful_passes: Warnings::default(),
@@ -557,24 +385,15 @@ impl State {
         }
     }
 
-    fn open(&mut self, start: &BytesStart<'_>, offset: usize) -> Result<(), Refusal> {
-        check_name(start.name().0, offset)?;
-        if self.stack.is_empty() {
-            if self.root_seen {
-                return refuse(offset, "not well-formed XML: a second root element");
-            }
-            self.root_seen = true;
-        }
-        if self.stack.len() >= MAX_DEPTH {
-            return refuse(offset, format!("elements nest more than {MAX_DEPTH} deep"));
-        }
-        let attributes = Attributes::read(start, offset)?;
-        let frame = match start.local_name().as_ref() {
+    fn element(&mut self, tag: &Tag<'_>) -> Result<(), Refusal> {
+        let offset = tag.offset;
+        let attributes = &tag.attributes;
+        let frame = match tag.local_name {
             "testcase" => {
                 if self.case.is_some() {
                     return refuse(offset, "a <testcase> inside another <testcase>");
                 }
-                self.case = Some(OpenCase::new(&attributes, offset, self.suites));
+                self.case = Some(OpenCase::new(attributes, offset, self.suites));
                 Frame::Case
             }
             element @ ("error" | "failure" | "skipped") if self.case.is_none() => {
@@ -598,7 +417,7 @@ impl State {
                     };
                     *count = count.saturating_add(1);
                 }
-                Frame::Other(offset)
+                Frame::Other
             }
             element @ ("testsuite" | "testsuites") => Frame::Suite(Box::new(Suite {
                 element: if element == "testsuite" {
@@ -609,12 +428,12 @@ impl State {
                 },
                 offset,
                 declared: Declared {
-                    tests: attributes.count("tests"),
-                    failures: attributes.count("failures"),
-                    errors: attributes.count("errors"),
-                    skipped: attributes.count("skipped"),
-                    disabled: attributes.count("disabled"),
-                    warnings: attributes.count("warnings"),
+                    tests: declared_count(attributes, "tests"),
+                    failures: declared_count(attributes, "failures"),
+                    errors: declared_count(attributes, "errors"),
+                    skipped: declared_count(attributes, "skipped"),
+                    disabled: declared_count(attributes, "disabled"),
+                    warnings: declared_count(attributes, "warnings"),
                 },
                 all: Tally::default(),
                 direct: Tally::default(),
@@ -633,16 +452,16 @@ impl State {
                     && !matches!(element, "system-out" | "system-err")
                 {
                     open.unclear
-                        .get_or_insert_with(|| format!("<{}>", start.name().0));
+                        .get_or_insert_with(|| format!("<{}>", tag.name));
                 }
-                Frame::Other(offset)
+                Frame::Other
             }
         };
         self.stack.push(frame);
         Ok(())
     }
 
-    fn close(&mut self, raw: &str) -> Result<(), Refusal> {
+    fn end(&mut self, raw: &str) -> Result<(), Refusal> {
         match self.stack.pop() {
             Some(Frame::Case) => self.close_case(raw)?,
             Some(Frame::Suite(suite)) => self.close_suite(*suite, raw)?,
@@ -925,126 +744,28 @@ impl State {
             }
         }
     }
-
-    /// Character data: kept for a property, refused outside the root.
-    fn text(&mut self, content: &str, offset: usize) -> Result<(), Refusal> {
-        match self.stack.last_mut() {
-            Some(Frame::Property { text, .. }) => text.push_str(content),
-            Some(_) => {}
-            None if content
-                .chars()
-                .all(|c| matches!(c, ' ' | '\t' | '\n' | '\r')) => {}
-            None => {
-                return refuse(
-                    offset,
-                    "not well-formed XML: text outside the root element (is this JUnit XML?)",
-                );
-            }
-        }
-        Ok(())
-    }
-
-    /// Take one event. Every kind is named: none is skipped by default.
-    fn event(&mut self, event: Event<'_>, raw: &str, offset: usize) -> Result<(), Refusal> {
-        let outside_root = self.stack.is_empty();
-        match event {
-            Event::Start(start) => self.open(&start, offset)?,
-            Event::Empty(start) => {
-                self.open(&start, offset)?;
-                self.close(raw)?;
-            }
-            Event::End(_) => self.close(raw)?,
-            Event::Text(text) => {
-                if text.contains("]]>") {
-                    return refuse(offset, "not well-formed XML: `]]>` in text");
-                }
-                self.text(&text.xml_content(XmlVersion::Implicit1_0), offset)?;
-            }
-            Event::CData(data) => {
-                if outside_root {
-                    return refuse(
-                        offset,
-                        "not well-formed XML: CDATA outside the root element",
-                    );
-                }
-                self.text(&data.xml_content(XmlVersion::Implicit1_0), offset)?;
-            }
-            Event::GeneralRef(named) => {
-                if outside_root {
-                    return refuse(
-                        offset,
-                        "not well-formed XML: a reference outside the root element",
-                    );
-                }
-                let resolved = reference(&named, offset)?;
-                self.text(&resolved, offset)?;
-            }
-            Event::Decl(declaration) => {
-                if offset != 0 {
-                    return refuse(
-                        offset,
-                        "not well-formed XML: an XML declaration that is not at the start",
-                    );
-                }
-                check_encoding(&declaration, raw, offset)?;
-            }
-            Event::DocType(doctype) => {
-                if self.root_seen {
-                    return refuse(offset, "not well-formed XML: a DOCTYPE after the root");
-                }
-                if doctype.contains('[') {
-                    return refuse(
-                        offset,
-                        "a DOCTYPE with an internal subset, which can define entities, is not read",
-                    );
-                }
-            }
-            // None carries a case or a result; the caller ends the walk on `Eof`.
-            Event::Comment(_) | Event::PI(_) | Event::Eof => {}
-        }
-        Ok(())
-    }
 }
 
-fn offset_of(position: u64) -> usize {
-    usize::try_from(position).unwrap_or(usize::MAX)
+impl xml::Handler for State {
+    fn open(&mut self, tag: &Tag<'_>) -> Result<(), Refusal> {
+        self.element(tag)
+    }
+
+    fn close(&mut self, raw: &str) -> Result<(), Refusal> {
+        self.end(raw)
+    }
+
+    /// Character data is kept for a property.
+    fn text(&mut self, content: &str) {
+        if let Some(Frame::Property { text, .. }) = self.stack.last_mut() {
+            text.push_str(content);
+        }
+    }
 }
 
 fn walk(raw: &str, symbol_of: SymbolOf) -> Result<State, Refusal> {
-    if raw.len() > MAX_REPORT_BYTES {
-        return refuse(
-            0,
-            format!(
-                "the report is larger than {} MiB",
-                MAX_REPORT_BYTES / (1024 * 1024)
-            ),
-        );
-    }
-    check_chars(raw, 0)?;
-    let mut reader = Reader::from_str(raw);
     let mut state = State::new(symbol_of);
-    loop {
-        let offset = offset_of(reader.buffer_position());
-        let event = reader.read_event().or_else(|error| {
-            refuse(
-                offset_of(reader.error_position()),
-                format!("not well-formed XML: {error}"),
-            )
-        })?;
-        if matches!(event, Event::Eof) {
-            break;
-        }
-        state.event(event, raw, offset)?;
-    }
-    if let Some(open) = state.stack.last() {
-        return refuse(
-            raw.len(),
-            format!(
-                "not well-formed XML: the report ends before <{}> is closed",
-                open.element(raw)
-            ),
-        );
-    }
+    xml::walk(raw, "JUnit XML", &mut state)?;
     Ok(state)
 }
 

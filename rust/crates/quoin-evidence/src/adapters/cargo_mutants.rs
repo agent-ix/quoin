@@ -16,14 +16,13 @@
 //! requirements, but only a few are annotated, and survivor attribution
 //! (FR-039) works at suite level and does not read it.
 
-use std::collections::BTreeMap;
-
 use ix_trace_rs::implements;
 use serde::Deserialize;
 
+use super::mutation::{MutantStatus, Tally, Unit};
 use super::{AdapterResult, UnrepresentedResult};
 use crate::error::EvidenceError;
-use crate::types::{MUTATION_SCORE_METRIC, Outcome, RunEntry, Survivor};
+use crate::types::Survivor;
 
 #[derive(Deserialize)]
 struct MutantScenario {
@@ -139,13 +138,13 @@ fn survivor_of(mutant: &MutantScenario, summary: &str) -> Survivor {
     )
 }
 
-/// What the outcomes of a report say, by function.
-#[derive(Default)]
-struct Tally {
-    caught: BTreeMap<String, u64>,
+/// What the outcomes of a report say.
+struct Outcomes {
+    /// The mutants in the ratio, by function.
+    scored: Tally,
+    caught: u64,
     /// Missed and timed-out mutants.
-    missed: BTreeMap<String, u64>,
-    survivors: BTreeMap<String, Vec<Survivor>>,
+    missed: u64,
     timeouts: u64,
     /// `Unviable` mutants do not compile, so they exercised no test and belong
     /// in no denominator. Including them would depress every score by an amount
@@ -154,7 +153,18 @@ struct Tally {
     built_only: u64,
 }
 
-impl Tally {
+impl Outcomes {
+    fn new() -> Self {
+        Self {
+            scored: Tally::new("cargo-mutants"),
+            caught: 0,
+            missed: 0,
+            timeouts: 0,
+            unviable: 0,
+            built_only: 0,
+        }
+    }
+
     /// Add one outcome, or refuse one that is no result of a mutant.
     fn add(&mut self, number: usize, outcome: MutantOutcome) -> Result<(), EvidenceError> {
         let summary = outcome.summary.as_str();
@@ -169,34 +179,49 @@ impl Tally {
         };
         let symbol =
             symbol_of(&mutant).ok_or_else(|| refuse(format!("outcome {number} names no file")))?;
-        match summary {
-            "CaughtMutant" => *self.caught.entry(symbol).or_default() += 1,
+        let status = match summary {
+            "CaughtMutant" => {
+                self.caught += 1;
+                MutantStatus::Killed
+            }
             // A `Timeout` is a mutant the suite did not kill. Counting it as
             // caught would report a gap as coverage.
             "MissedMutant" | "Timeout" => {
                 self.timeouts += u64::from(summary == "Timeout");
-                self.survivors
-                    .entry(symbol.clone())
-                    .or_default()
-                    .push(survivor_of(&mutant, summary));
-                *self.missed.entry(symbol).or_default() += 1;
+                self.missed += 1;
+                MutantStatus::Survived
             }
-            "Unviable" => self.unviable += 1,
-            "Success" => self.built_only += 1,
+            "Unviable" => {
+                self.unviable += 1;
+                MutantStatus::Outside
+            }
+            "Success" => {
+                self.built_only += 1;
+                return Ok(());
+            }
             _ => {
                 return Err(refuse(format!(
                     "outcome {number} ended with {summary:?}, which is no result of a mutant"
                 )));
             }
-        }
-        Ok(())
+        };
+        let unit = Unit {
+            symbol: &symbol,
+            path: mutant.file.as_deref().map(str::trim),
+        };
+        self.scored.add(
+            unit,
+            summary,
+            Some(status),
+            || format!("outcome {number}"),
+            || survivor_of(&mutant, summary),
+        )
     }
 
     /// Refuse a report that counts more mutants than its outcomes list.
     #[implements("FR-033-AC-23", "FR-033-AC-24")]
     fn check_complete(&self, report: &Report) -> Result<(), EvidenceError> {
-        let caught: u64 = self.caught.values().sum();
-        let survived: u64 = self.missed.values().sum();
+        let (caught, survived) = (self.caught, self.missed);
         for (name, counted, listed) in [
             ("caught", report.caught, caught),
             (
@@ -287,7 +312,7 @@ pub fn parse_cargo_mutants(raw: &str) -> Result<AdapterResult, EvidenceError> {
         )
     })?;
 
-    let mut tally = Tally::default();
+    let mut tally = Outcomes::new();
     for (index, mut value) in outcomes.into_iter().enumerate() {
         let number = index.saturating_add(1);
         quoin_store::drop_zero_sign(&mut value);
@@ -297,57 +322,13 @@ pub fn parse_cargo_mutants(raw: &str) -> Result<AdapterResult, EvidenceError> {
     }
     tally.check_complete(&report)?;
     let left_out = tally.left_out(report.end_time.is_some());
-    let Tally {
-        caught,
-        missed,
-        mut survivors,
-        ..
-    } = tally;
-
-    // `BTreeMap` keys are already in byte order, which is the sort the retained
-    // `[...new Set(...)].sort()` produces for the ASCII paths cargo-mutants
-    // emits.
-    let mut symbols: Vec<&String> = caught.keys().chain(missed.keys()).collect();
-    symbols.sort_unstable();
-    symbols.dedup();
-    if symbols.is_empty() {
-        return Err(EvidenceError::adapter(
-            "cargo-mutants",
+    if tally.caught + tally.missed == 0 {
+        return Err(refuse(
             "no viable mutants in the report — nothing was measured",
         ));
     }
 
-    let entries: Vec<RunEntry> = symbols
-        .into_iter()
-        .map(|symbol| {
-            let hit = caught.get(symbol).copied().unwrap_or(0);
-            let survived = missed.get(symbol).copied().unwrap_or(0);
-            let viable = hit + survived;
-            let mut entry = RunEntry::new(
-                symbol.clone(),
-                // The TOOL's own classification, not a threshold. A surviving
-                // mutant is a demonstrated gap in the suite; calling it "fail"
-                // reports what cargo-mutants found. Deciding whether a score is
-                // ACCEPTABLE is the auditor's job, never this adapter's.
-                if survived == 0 { Outcome::Pass } else { Outcome::Fail },
-            );
-            // `viable` is never 0: `symbols` is the union of the caught and
-            // missed keys, so every symbol here has at least one mutant on one
-            // side. A zero-guard would be a branch no input can reach.
-            #[allow(
-                clippy::cast_precision_loss,
-                reason = "a mutant count large enough to lose f64 precision (2^53) is not a report cargo-mutants can produce; the retained TypeScript divides two doubles here and the store holds the same double"
-            )]
-            let score = hit as f64 / viable as f64;
-            entry.score = Some(score);
-            // The measurement is named where it is recorded (quoin#138).
-            entry.metric = Some(MUTATION_SCORE_METRIC.to_owned());
-            entry.survivors = survivors.remove(symbol).filter(|kept| !kept.is_empty());
-            entry
-        })
-        .collect();
-
-    let mut result = AdapterResult::from_entries(entries);
+    let mut result = tally.scored.into_result()?;
     if !left_out.is_empty() {
         result
             .unrepresented

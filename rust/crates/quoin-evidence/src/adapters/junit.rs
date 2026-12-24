@@ -47,6 +47,28 @@ pub fn qualified_name(classname: &str, name: &str) -> String {
     format!("{}::{member}", container.replace('.', "::"))
 }
 
+/// The name the C#, Java and C++ extractors emit for the case: `container.member`, or `None`
+/// for a case that names only one of the two.
+///
+/// A .NET runner writes a nested class as `Outer+Inner`, a Java runner as `Outer$Inner`, and one case of a parameterized
+/// test as `Member(arguments)`.
+#[implements("FR-033-AC-38")]
+fn dotted_name(classname: &str, name: &str) -> Option<String> {
+    let container = classname.trim().replace(['+', '$'], ".");
+    let member = name.split('(').next().unwrap_or_default().trim();
+    if container.is_empty() || member.is_empty() {
+        return None;
+    }
+    let is_whole = member == container || member.starts_with(&format!("{container}."));
+    if is_whole {
+        return Some(member.to_owned());
+    }
+    if container.ends_with(&format!(".{member}")) {
+        return Some(container);
+    }
+    Some(format!("{container}.{member}"))
+}
+
 /// Whether the declared tool selects the pytest symbol mapping: the same
 /// lower-cased substring claim adapter selection makes.
 fn is_pytest(tool: &str) -> bool {
@@ -149,6 +171,7 @@ pub fn parse_junit_for_tool(raw: &str, tool: &str) -> Result<AdapterResult, Evid
         .map_err(|reason| EvidenceError::adapter("junit", reason))?;
     let mut entries: Vec<RunEntry> = Vec::new();
     let mut modules = BTreeMap::new();
+    let mut dotted = BTreeMap::new();
     for case in report.cases {
         let file = match case.file.as_deref() {
             Some(path) => relative_file(path),
@@ -160,6 +183,8 @@ pub fn parse_junit_for_tool(raw: &str, tool: &str) -> Result<AdapterResult, Evid
         let run = if pytest { case.suites } else { 0 };
         let module = file.map(|file| ReportModule { file, run });
         modules.extend(module.map(|module| (entries.len(), module)));
+        let other = dotted_name(&case.classname, &case.name).filter(|_| !pytest);
+        dotted.extend(other.map(|name| (entries.len(), name)));
         let mut entry = RunEntry::new(case.symbol, case.outcome);
         entry.path = case.file;
         entry.trace_ids = trace_ids(&case.properties);
@@ -175,6 +200,7 @@ pub fn parse_junit_for_tool(raw: &str, tool: &str) -> Result<AdapterResult, Evid
     // format does not say which this was. The suite registry does.
     Ok(AdapterResult {
         modules,
+        dotted,
         warnings: report.warnings,
         ..AdapterResult::from_entries(entries)
     })
@@ -187,6 +213,8 @@ pub fn parse_junit_for_tool(raw: &str, tool: &str) -> Result<AdapterResult, Evid
     reason = "in a test, a panic IS the failure report; the production lints stand"
 )]
 mod tests {
+    use ix_trace_rs::trace;
+
     use super::{parse_junit, qualified_name};
     use crate::types::Outcome;
 
@@ -200,6 +228,29 @@ mod tests {
         assert_eq!(qualified_name("a::tc001", "tc001"), "a::tc001");
         assert_eq!(qualified_name("a.b", "tc001"), "a::b::tc001");
         assert_eq!(qualified_name("a.b", ""), "a::b");
+    }
+
+    #[trace("FR-033-AC-38")]
+    #[test]
+    fn joins_classname_and_name_the_dotted_way() {
+        for (classname, name, dotted) in [
+            ("Plant.PumpTests", "Stops", Some("Plant.PumpTests.Stops")),
+            ("PumpTest", "Stops", Some("PumpTest.Stops")),
+            ("Ns.Outer+Inner", "Stops", Some("Ns.Outer.Inner.Stops")),
+            (
+                "plant.Outer$Inner",
+                "stops",
+                Some("plant.Outer.Inner.stops"),
+            ),
+            ("Ns.T", "Cases(n: 2, s: \"a.(b)\")", Some("Ns.T.Cases")),
+            ("Ns.T", "Cases (1)", Some("Ns.T.Cases")),
+            ("Ns.T", "Ns.T.Stops", Some("Ns.T.Stops")),
+            ("Ns.T.Stops", "Stops", Some("Ns.T.Stops")),
+            ("", "Stops", None),
+            ("Ns.T", "", None),
+        ] {
+            assert_eq!(super::dotted_name(classname, name).as_deref(), dotted);
+        }
     }
 
     #[test]

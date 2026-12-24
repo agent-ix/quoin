@@ -48,7 +48,7 @@ Do **not** pass `--strict`. Whether a gap blocks is this skill's verdict rule (s
 
 | Field | Source | Values |
 | --- | --- | --- |
-| `static_status` (`status` under `quire matrix`) | trace tags | `qualified-record` · `retired` · `tagged` · `untagged` · `tagged-by-ignored-test` · `method-without-symbol` |
+| `static_status` (`status` under `quire matrix`) | trace tags | `qualified-record` · `retired` · `tagged` · `untagged` · `tagged-by-ignored-test` · `method-without-symbol` · `inspection-record` |
 | `binders` | trace tags | one `{path, line, column, qualified_name, kind}` per test bound to the criterion |
 | `method` | the criterion's Verification cell | omitted when the criterion names none |
 | `evidence_status` (`quoin matrix` only) | evidence store + auditor | `bound` · `stale` · `suspect` · `undischarged` · `no run evidence` |
@@ -58,6 +58,10 @@ Do **not** pass `--strict`. Whether a gap blocks is this skill's verdict rule (s
 declares mints no source symbol (`Inspection`, `Analysis`, `Manual`, `Eval` under
 `spec-artifacts-process`), so no test tag is expected. It is neither a
 gap nor coverage — count it separately.
+
+`inspection-record` is an untagged criterion that a `Pass` row of an `Inspections` document
+names and no `Fail` row does. It is a kept record: no test backs it, so count it separately and
+not as coverage.
 
 `qualified-record` means the engine accepted retained evidence for that exact criterion;
 report it separately from source-test tagging. `retired` is historical identity,
@@ -122,8 +126,8 @@ error to swallow.
 
 Only after verifying that no active module declares a usable traceability model,
 fall back to a grep index of trace tags
-across the test tree (`.py` / `.ts` / `.rs` / `.c` / `.cpp`: `#[trace("FR-001-AC-2")]`,
-`@pytest.mark.trace("FR-001-AC-2")`, `trace("FR-001-AC-2")`, `// trace: FR-001-AC-2`, criterion ids in test docstrings), reconcile it against
+across the test tree (`.py` / `.ts` / `.rs` / `.c` / `.cpp` / `.cs` / `.java`: `#[trace("FR-001-AC-2")]`,
+`@pytest.mark.trace("FR-001-AC-2")`, `trace("FR-001-AC-2")`, `// trace: FR-001-AC-2` (not for C or C++), in C and C++ `IX_TRACE("FR-001-AC-2")`, in C# `[Trace("FR-001-AC-2")]`, in Java `@Trace("FR-001-AC-2")`, criterion ids in test docstrings), reconcile it against
 the criteria ids in `spec/` by hand, and **say which path ran** in `## Coverage`:
 
 ```
@@ -147,7 +151,7 @@ Grep results are provisional and cannot establish an engine-backed PASS.
 ## Rollup
 
 For `## Coverage`, count criteria by static status (`tagged` / `untagged` /
-`tagged-by-ignored-test` / `method-without-symbol` / `qualified-record` / `retired`) and, when `quoin matrix` ran, by evidence
+`tagged-by-ignored-test` / `method-without-symbol` / `inspection-record` / `qualified-record` / `retired`) and, when `quoin matrix` ran, by evidence
 status. Report the numbers the tool produced — do not recompute them, and do not quote a
 figure from an earlier run whose provenance you cannot state.
 

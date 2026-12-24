@@ -323,7 +323,9 @@ fn a_list_that_drops_tests_fails_the_self_test_check() {
     seeded_fault::require_failure(
         "tc_selftest_runner_cli_lists_configured_test_ids",
         "the listed ids differ",
-        r#"if [ "$1" = selftest ] && [ "$2" = --list ]; then "$REAL" "$@" | head -2; exit 0; fi
+        r#"if [ "$1" = selftest ] && [ "$2" = --list ]; then
+  cut=$("$REAL" "$@" | head -2) && [ -n "$cut" ] && { printf '%s\n' "$cut"; exit 0; }
+fi
 exec "$REAL" "$@""#,
     );
 }

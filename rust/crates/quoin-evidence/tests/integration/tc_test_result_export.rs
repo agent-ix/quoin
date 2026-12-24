@@ -104,6 +104,7 @@ fn run(suite: &str, entries: Vec<RunEntry>) -> RunRecord {
         timestamp: "2026-11-13T12:00:00Z".to_owned(),
         entries,
         source: None,
+        measured_suite: None,
     }
 }
 
