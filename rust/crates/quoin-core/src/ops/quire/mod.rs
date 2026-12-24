@@ -149,6 +149,7 @@ pub fn coverage(
     ok_with_source_warnings(
         &coverage_payload(&outcome, request.include_formalization_identities),
         &outcome.notices,
+        &outcome.report.unread_documents,
     )
 }
 
@@ -176,6 +177,7 @@ pub fn advise_inputs(
             properties: properties_payload(&inputs.properties),
         },
         &inputs.coverage.notices,
+        &inputs.coverage.report.unread_documents,
     )
 }
 
@@ -321,6 +323,7 @@ pub fn design_matrix(
             carried_vocabulary: outcome.report.carried_vocabulary,
         },
         &outcome.notices,
+        &outcome.report.unread_documents,
     )
 }
 
@@ -567,10 +570,40 @@ const MAX_WARNINGS_PER_KIND: usize = 10;
 fn ok_with_source_warnings<T: Serialize>(
     payload: &T,
     notices: &[quoin_quire::Notice],
+    unread: &[quoin_quire::model::UnreadInput],
 ) -> Result<Response, CoreError> {
     let mut response = ok(payload)?;
     response.diagnostics = source_warnings(notices);
+    response.diagnostics.extend(document_warnings(unread));
     Ok(response)
+}
+
+/// The documents that the engine did not read, so their criteria and test cases
+/// are not in the payload: the first ten with their reasons, then the number left.
+#[implements("FR-029-AC-36")]
+fn document_warnings(unread: &[quoin_quire::model::UnreadInput]) -> Vec<Diagnostic> {
+    let named = |message: String, key: &str, value: String| Diagnostic {
+        code: "document-unreadable".to_owned(),
+        message,
+        context: BTreeMap::from([(key.to_owned(), value)]),
+    };
+    let mut diagnostics: Vec<Diagnostic> = unread
+        .iter()
+        .take(MAX_WARNINGS_PER_KIND)
+        .map(|input| {
+            let message = format!(
+                "a document was not read, so what it states is unknown: {} ({})",
+                input.path, input.message
+            );
+            named(message, "path", input.path.clone())
+        })
+        .collect();
+    let left = unread.len().saturating_sub(MAX_WARNINGS_PER_KIND);
+    if left > 0 {
+        let message = format!("{left} more documents that were not read are not listed");
+        diagnostics.push(named(message, "left", left.to_string()));
+    }
+    diagnostics
 }
 
 /// The warnings of the source walk up to the limit of their kind, then one line

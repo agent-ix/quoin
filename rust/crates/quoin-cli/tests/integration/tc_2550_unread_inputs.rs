@@ -1,0 +1,126 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Agent-IX
+
+//! A document or source file that was not read, through the real binary: it is
+//! named, and a strict audit does not pass (FR-029).
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    reason = "integration-test bodies: a panic here is a failing test, which is the intended signal"
+)]
+
+use std::fs;
+use std::process::Output;
+
+use ix_trace_rs::trace;
+use serde_json::Value;
+
+use crate::tc_2512_recorded_failures::Fixture;
+
+const TAGGED: &str = "#[trace(\"FR-001-AC-1\")]\n#[test]\nfn works() {}\n";
+const RESULTS: &str =
+    r#"{"entries":[{"symbol":"works","outcome":"pass","traceIds":["FR-001-AC-1"]}]}"#;
+
+/// Each input that cannot be read, with the code that names it.
+const UNREAD: [(&str, &[u8], &str); 4] = [
+    (
+        "spec/FR-002.md",
+        b"---\nid: FR-002\ntype: FR\ntitle: Caf\xe9\n---\n",
+        "document-unreadable",
+    ),
+    (
+        "spec/FR-003.md",
+        b"---\nid: FR-003\ntype: FR\ntitle: Open\n\n## Acceptance Criteria\n",
+        "document-unreadable",
+    ),
+    ("tests/broken.rs", b"fn broken( {{{\n", "source-unreadable"),
+    ("src/app.min.js", b"var a=1;\n", "source-warning"),
+];
+
+/// A tree whose strict audit is clean.
+fn clean() -> Fixture {
+    let tree = Fixture::new();
+    fs::write(tree.repo.path().join("tests/a.rs"), TAGGED).unwrap();
+    tree.record("SUITE-1", 1, ["entries", "cargo 1.0.0"], RESULTS, &[]);
+    tree
+}
+
+fn put(tree: &Fixture, path: &str, bytes: &[u8]) {
+    let path = tree.repo.path().join(path);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, bytes).unwrap();
+}
+
+/// The diagnostics of `code`, as their text.
+fn named(output: &Output, code: &str) -> Vec<String> {
+    let all: Vec<Value> = serde_json::from_slice(&output.stderr).unwrap_or_default();
+    all.iter()
+        .filter(|one| one["code"] == code)
+        .map(ToString::to_string)
+        .collect()
+}
+
+fn assert_named(tree: &Fixture, command: &[&str], path: &str, code: &str) {
+    let output = tree.quoin(command);
+    let found = named(&output, code);
+    assert!(
+        found.iter().any(|one| one.contains(path)),
+        "{command:?} does not name {path} under {code}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+const COMMANDS: [&[&str]; 3] = [
+    &["matrix", "--module", "."],
+    &["advise", "--module", "."],
+    &["evidence", "audit", "--module", "."],
+];
+const STRICT: &[&str] = &["evidence", "audit", "--module", ".", "--strict"];
+
+#[trace("FR-029-AC-36", "FR-029-AC-37")]
+#[test]
+fn an_input_that_was_not_read_is_named_and_fails_a_strict_audit() {
+    let tree = clean();
+    let output = tree.quoin(STRICT);
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(named(&output, "document-unreadable"), Vec::<String>::new());
+    for (path, bytes, code) in UNREAD {
+        let tree = clean();
+        put(&tree, path, bytes);
+        for command in COMMANDS {
+            assert_named(&tree, command, path, code);
+        }
+        assert_ne!(tree.quoin(STRICT).status.code(), Some(0), "{path}");
+        let plain = tree.quoin(COMMANDS[2]);
+        assert_eq!(plain.status.code(), Some(0), "{path}");
+    }
+}
+
+/// A link in the document tree is not followed, and is named.
+#[cfg(unix)]
+#[trace("FR-029-AC-36", "FR-029-AC-37")]
+#[test]
+fn a_linked_document_is_named_and_fails_a_strict_audit() {
+    let tree = clean();
+    put(
+        &tree,
+        "elsewhere/FR-004.md",
+        b"---\nid: FR-004\ntype: FR\n---\n",
+    );
+    std::os::unix::fs::symlink(
+        tree.repo.path().join("elsewhere/FR-004.md"),
+        tree.repo.path().join("spec/FR-004.md"),
+    )
+    .unwrap();
+    for command in COMMANDS {
+        assert_named(&tree, command, "spec/FR-004.md", "document-unreadable");
+    }
+    assert_ne!(tree.quoin(STRICT).status.code(), Some(0));
+}

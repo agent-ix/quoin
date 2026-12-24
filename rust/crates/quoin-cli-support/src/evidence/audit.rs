@@ -878,6 +878,17 @@ fn source_state(coverage: &serde_json::Value, repo: &str) -> Result<SourceState,
     Ok(state)
 }
 
+/// Does the diagnostic name a document or a source file that was not read?
+#[implements("FR-029-AC-37")]
+fn names_unread_input(diagnostic: &Diagnostic) -> bool {
+    match diagnostic.code.as_str() {
+        "document-unreadable" | "source-unreadable" => true,
+        // The engine refuses strict results over a minified file, which it only warns about.
+        "source-warning" => diagnostic.message.starts_with("source-kind-not-read:"),
+        _ => false,
+    }
+}
+
 /// What a coverage run says about the source that it could not count or read.
 #[implements("FR-029-AC-25")]
 #[must_use]
@@ -1031,7 +1042,10 @@ pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
         payload: serde_json::json!({ "rendered": rendered }),
         diagnostics: audited.diagnostics,
         outcome: if (arguments.get_flag("strict")
-            && (findings > 0 || unevaluated > 0 || !not_seen.is_empty()))
+            && (findings > 0
+                || unevaluated > 0
+                || !not_seen.is_empty()
+                || audited.diagnostics.iter().any(names_unread_input)))
             || (class_gate && class_findings(reported) > 0)
         {
             Outcome::Partial

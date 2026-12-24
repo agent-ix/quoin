@@ -108,7 +108,7 @@ pub mod model {
     pub use quire_rs::corpus::{
         DesignBlock, DesignElement, DesignElementRef, DesignMatrixCriterion, DesignMatrixEntry,
         FlowDenial, FlowDenialRemediation, FlowDocumentRef, FlowFact, FlowFactEdge,
-        FlowRemediationChange, FlowReport, FlowRuleSummary, FlowSubjectRef,
+        FlowRemediationChange, FlowReport, FlowRuleSummary, FlowSubjectRef, UnreadInput,
     };
     pub use quire_rs::coverage::{
         CoverageDiagnostic, CoverageMatrixBinder, CoverageMatrixClaimReason,
