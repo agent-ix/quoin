@@ -20,13 +20,13 @@ The customer journey suite of [IT-004](./IT-004-customer-journey-acceptance.md)
 runs both cases on its stated stack. The approvals of
 [IT-005](./IT-005-onboarding-handoff-rehearsal.md) come before any use of the
 stand-in for the client repository. Quire reports the trace link, Quoin records
-the test run and Dossier generates the report. The client reviews two files: the
-trace output of Quire, which names the test and its place, and the report of
-Dossier, which names the requirement and its gaps. The report alone names no test
-and no repository, so equal requirements give equal reports. The review also names
-the source file that was traced, because a Quire release need not put its content
-into the trace output. A release that does gives it as `sha256` on the claim, and
-that value is the digest of the source file.
+the test run and Dossier generates the report. The client reviews three files: the
+trace output of Quire, which names the test and its place, the report of Dossier,
+which names the requirement and its gaps, and the source file that was traced. The
+report alone names no test and no repository, so equal requirements give equal
+reports. The source file is reviewed because a Quire release need not put its
+content into the trace output. A release that does gives it as `sha256` on the
+claim, and that value is the digest of the source file.
 
 ## Preconditions
 

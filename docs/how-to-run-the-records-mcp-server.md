@@ -14,6 +14,9 @@ The record you open is made up. Use a server and a folder that hold nothing else
   name.
 - On the host: Git, a Rust toolchain with `rustup`,
   [Caddy](https://caddyserver.com/docs/install), `curl`, `jq` and `openssl`.
+- To build the server: a C compiler, `pkg-config` and the OpenSSL development
+  files. On Debian and Ubuntu these are `build-essential`, `pkg-config` and
+  `libssl-dev`.
 - A browser on your own computer with a passkey: a security key, a phone or the
   passkey store of the system.
 - A GitHub account that can read every Git dependency of this workspace.
@@ -80,6 +83,14 @@ In one terminal:
 cd ~/records
 set -a; . ./server.env; set +a
 ./quoin/rust/target/release/quoin-records-mcp
+```
+
+The Debian and Ubuntu package of Caddy also starts Caddy as a systemd service,
+and `caddy run` then fails with `address already in use`. If you installed that
+package, stop the service first:
+
+```sh
+sudo systemctl stop caddy
 ```
 
 In a second terminal:
@@ -208,10 +219,12 @@ The server cannot approve, sign or close a record.
 
 Give the client the address `https://records.example.com/mcp` and add its
 redirect address to `QUOIN_RECORDS_OAUTH_REDIRECT_URIS`. Then restart the
-server. The client must use dynamic registration, PKCE with `S256`, and must send
-`resource` with exactly that address. A client that leaves `resource` out is
-refused with `exact resource parameter required`. The server registers at most 64
-clients.
+server. The client can register itself with dynamic registration, or it can use
+the fixed client of `server.env`: give it the values of
+`QUOIN_RECORDS_OAUTH_CLIENT_ID` and `QUOIN_RECORDS_OAUTH_CLIENT_SECRET`. Either
+way it must use PKCE with `S256` and must send `resource` with exactly that
+address. A client that leaves `resource` out is refused with
+`exact resource parameter required`. The server registers at most 64 clients.
 
 The API key in `server.env` reads records but cannot open one. It is not needed
 for the steps above.
@@ -223,5 +236,8 @@ Stop the server and Caddy with `Ctrl-C`, then remove the folder:
 ```sh
 rm -rf ~/records
 ```
+
+If you stopped the Caddy service in step 3 and use it for something else, start
+it again with `sudo systemctl start caddy`.
 
 Delete the passkey for your host name from your browser or security key.
