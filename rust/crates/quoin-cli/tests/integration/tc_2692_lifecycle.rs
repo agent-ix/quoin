@@ -296,10 +296,10 @@ const DAMAGES: [Damage; 10] = [
         fs::write(file, &whole[..brace]).unwrap();
     }),
     ("not JSON", |file, _| {
-        fs::write(file, b"<<<<<<< HEAD\n").unwrap()
+        fs::write(file, b"<<<<<<< HEAD\n").unwrap();
     }),
     ("not UTF-8", |file, _| {
-        fs::write(file, [0xff, 0xfe, 0x7b]).unwrap()
+        fs::write(file, [0xff, 0xfe, 0x7b]).unwrap();
     }),
     ("an empty object", |file, _| fs::write(file, b"{}").unwrap()),
     ("an empty list", |file, _| fs::write(file, b"[]").unwrap()),
