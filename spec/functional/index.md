@@ -180,3 +180,4 @@ description: "Index of functional requirements (FR) for quoin."
 - [FR-296: State the source of a recorded run](./FR-296-state-the-source-of-a-recorded-run.md)
 - [FR-297: Write a tool evidence kit for the installed release](./FR-297-tool-evidence-kit.md)
 - [FR-298: MC/DC evidence read from llvm-cov](./FR-298-mcdc-evidence.md)
+- [FR-300: Record results of a built image](./FR-300-record-results-of-a-built-image.md)

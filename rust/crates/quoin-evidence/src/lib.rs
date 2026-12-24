@@ -23,7 +23,8 @@
 //! of `TrustAssessment` and `IndependenceAssessment`. This crate owns the full
 //! shapes those are a projection of; the two are deliberately not merged,
 //! because a field nothing renders cannot be covered by a byte comparison and
-//! declaring it there would add unobservable surface.
+//! declaring it there would add unobservable surface. It also declares the run
+//! entry that a producer writes (FR-300), which this crate re-exports.
 //!
 //! # The adapter contract
 //!
