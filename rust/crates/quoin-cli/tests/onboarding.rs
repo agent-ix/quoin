@@ -19,6 +19,7 @@
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::indexing_slicing,
+    clippy::panic,
     reason = "integration-test bodies: a panic here is a failing test, which is the intended signal"
 )]
 #![cfg(unix)]
