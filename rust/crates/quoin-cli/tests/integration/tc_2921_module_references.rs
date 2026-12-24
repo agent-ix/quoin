@@ -310,6 +310,139 @@ fn a_reference_whose_file_is_gone_is_named_by_module_list_and_catalog_list() {
     }
 }
 
+/// The words of the one install that `doctor` printed, as a shell reads them,
+/// and what the diagnostic says after it. Each of the `count` diagnostics of a
+/// module that cannot be read names the same command.
+#[cfg(unix)]
+fn printed_install(output: &Output, count: usize) -> (Vec<String>, String) {
+    let said = text(output);
+    let diagnostics: Vec<serde_json::Value> =
+        serde_json::from_slice(&output.stderr).expect(&said);
+    let after: Vec<&str> = diagnostics
+        .iter()
+        .filter_map(|diagnostic| diagnostic["message"].as_str())
+        .filter(|message| message.contains("cannot be read as a module"))
+        .map(|message| message.split_once("; run `quoin ").expect(message).1)
+        .collect();
+    assert_eq!(after.len(), count, "{said}");
+    assert!(after.iter().all(|rest| rest == &after[0]), "{said}");
+    let (command, rest) = after[0].split_once('`').expect("end of the command");
+    let words = std::process::Command::new("sh")
+        .arg("-c")
+        .arg(format!("printf '%s\\n' {command}"))
+        .output()
+        .expect("a shell");
+    assert!(words.status.success(), "{command}");
+    let words = String::from_utf8(words.stdout).expect("UTF-8");
+    (words.lines().map(str::to_owned).collect(), rest.to_owned())
+}
+
+#[cfg(unix)]
+impl Site {
+    /// Run `doctor` and then the install that it prints, both from a folder that
+    /// is not the one of the installs, and check that no module is left damaged.
+    fn repair(&self, unreadable: usize) {
+        let elsewhere = self.scratch.path().join("elsewhere");
+        fs::create_dir_all(&elsewhere).expect("directory");
+        let doctor = || quoin(&self.home(), &elsewhere, &["module", "doctor"], &[]);
+        let (words, _) = printed_install(&doctor(), unreadable);
+        let words: Vec<&str> = words.iter().map(String::as_str).collect();
+        let output = quoin(&self.home(), &elsewhere, &words, &[]);
+        assert!(output.status.success(), "{words:?}: {}", text(&output));
+        let after = text(&doctor());
+        assert!(!after.contains("cannot be read as a module"), "{after}");
+        assert!(!after.contains("holds no manifest.yaml"), "{after}");
+    }
+
+    fn damage(&self, module: &str) {
+        let manifest = self
+            .store()
+            .join("modules")
+            .join(module)
+            .join("manifest.yaml");
+        fs::write(manifest, "name: [\n").expect("damaged");
+    }
+}
+
+#[cfg(unix)]
+#[trace("FR-212-AC-13")]
+#[test]
+fn one_printed_install_repairs_every_damaged_semantic_module_from_any_folder() {
+    let site = Site::new();
+    site.package("src", "alpha", "alpha", "0.1.0", &[]);
+    let quoted = site.package("it's here", "beta", "beta", "0.1.0", &[]);
+    let gone = site.package("src", "gamma", "gamma", "0.1.0", &[]);
+    site.ok(&["module", "install", "path:src/alpha", &quoted, &gone]);
+    site.damage("alpha");
+    site.damage("beta");
+    fs::remove_dir_all(site.store().join("modules/gamma")).expect("removed");
+
+    site.repair(2);
+    assert!(site.installed("gamma"));
+}
+
+#[cfg(unix)]
+#[trace("FR-212-AC-13")]
+#[test]
+fn one_printed_install_repairs_two_modules_that_refer_to_each_other() {
+    let site = Site::new();
+    let left = site.source("src", "left", &["own"], &["right/own"]);
+    let right = site.source("src", "right", &["own"], &["left/own"]);
+    site.ok(&["module", "install", &left, &right]);
+    site.damage("left");
+    site.damage("right");
+
+    site.repair(2);
+}
+
+#[cfg(unix)]
+#[trace("FR-212-AC-13")]
+#[test]
+fn the_printed_install_has_the_pinned_source_of_a_default_module_beside_the_others() {
+    let site = Site::new();
+    let default = "spec-artifacts-process";
+    let own = site.source("my own", "own", &[], &[]);
+    for source in [
+        site.source("src", default, &[], &[]),
+        own.clone(),
+        site.source("lost", "lost", &[], &[]),
+    ] {
+        site.ok(&["module", "install", &source]);
+    }
+    fs::remove_dir_all(site.scratch.path().join("lost")).expect("removed");
+    for module in [default, "own", "lost"] {
+        site.damage(module);
+    }
+
+    let output = site.run(&["module", "doctor"]);
+    let said = text(&output);
+    let (words, rest) = printed_install(&output, 3);
+    let manifest = include_str!("../../../../../default-modules.yaml");
+    let manifest = quoin_modules::MarketplaceManifest::from_yaml(manifest).expect("manifest");
+    let pinned = manifest
+        .enabled_entries()
+        .find(|entry| entry.name.as_str() == default)
+        .and_then(|entry| entry.source.install_arg())
+        .expect("a pinned source");
+    let home = site.home().display().to_string();
+    assert_eq!(
+        words,
+        [
+            "module",
+            "install",
+            &pinned,
+            &own,
+            "--config-root",
+            &home
+        ]
+    );
+    assert!(
+        rest.starts_with(" with the source of lost added to it"),
+        "{rest}"
+    );
+    assert!(!said.contains("quoin module remove"), "{said}");
+}
+
 fn copy_tree(from: &Path, to: &Path) {
     fs::create_dir_all(to).expect("directory");
     for entry in fs::read_dir(from).expect("fixture directory") {

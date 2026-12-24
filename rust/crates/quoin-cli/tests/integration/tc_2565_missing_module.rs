@@ -712,7 +712,7 @@ fn a_module_that_cannot_be_read_fails_the_audit_and_the_doctor() {
         "manifest.yaml",
         "name: own-extra\nversion: 1.0.0\ndescription: Fixture\n",
     );
-    let argument = format!("path:{}", source.path().display());
+    let argument = format!("path:{}", source.path().canonicalize().unwrap().display());
     let installed = site.quoin(&["module", "install", &argument]);
     assert_eq!(installed.status.code(), Some(0), "{}", stderr(&installed));
     write(&site.folder("own-extra"), "manifest.yaml", "name: [\n");
