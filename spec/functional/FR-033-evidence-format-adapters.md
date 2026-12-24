@@ -54,7 +54,7 @@ may legitimately know.
 ### Three formats, three corners of the contract
 
 - **JUnit XML** — the common case. The real work is `classname` + `name` → the qualified name the
-  symbol extractor emits (`tests::corpus::tc001`, or `Plant.PumpTests.Stops` for C# and C++). A tool's own test name is **not** a symbol
+  symbol extractor emits (`tests::corpus::tc001`, or `Plant.PumpTests.Stops` for C#, Java and C++). A tool's own test name is **not** a symbol
   identity; an adapter that skipped this would write a store whose entries match no declared symbol,
   and every obligation would read as unmatched while looking recorded.
 - **cargo-mutants** — a format with a native `score`, the proof that the contract carries more than
