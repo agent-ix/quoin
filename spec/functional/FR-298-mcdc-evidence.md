@@ -61,7 +61,9 @@ Each of these SHALL refuse the recording, and nothing is written:
   as its `#define` in the file of those conditions says; a use whose definition is not found there is refused. The
   branch of a system macro, for which the export states an empty span, stands at the macro name and its arguments. llvm-cov can count such a use as one
   branch with no MC/DC for what the macro joins inside its own header, so a system macro with no record whose
-  arguments hold `&&`, `||`, `and` or `or` is refused, however the file was built. The two are separate decisions only when a gap region
+  arguments hold `&&`, `||`, `and` or `or` is refused, however the file was built. A macro of the program can
+  hide such a use in its arguments, so any macro use whose arguments hold one of the four, with no MC/DC record
+  anywhere in what it writes or in its arguments, is refused too. The two are separate decisions only when a gap region
   of the export starts between them, or when `;`, `{`, `}` or one of `if`, `else`, `for`, `while`, `do`, `switch`,
   `case`, `return`, `goto` stands there, or `?`, `:` or `,` outside a pair of parentheses with no `&&`, `||`, `and`
   or `or` beside it. Comments, quoted text, preprocessor lines and skipped regions count for nothing. Code that
@@ -125,14 +127,14 @@ The command exits 0 only when the scan is current, each listed requirement is `c
 | ID | Criteria | Verification |
 |----|----------|--------------|
 | FR-298-AC-1 | A real `llvm-cov export` with MC/DC is read into one decision per record with the covered flag of each condition, and recorded as a scan with the test run and the Git object of each source file. | Test |
-| FR-298-AC-2 | An export without MC/DC records, a `--summary-only` export, an export of a program of which one file was built without `-fcoverage-mcdc` (also with a comment, a function-like or object-like macro that holds or ends in the operator, macro operands, a nested `?:`, preprocessor lines or a system macro in the compound condition, two compound arguments that a system macro joins, `assert(a && b)`, or a compound condition given to a macro as one argument), and an input that is no llvm-cov export are refused, and nothing is written. | Test |
+| FR-298-AC-2 | An export without MC/DC records, a `--summary-only` export, an export of a program of which one file was built without `-fcoverage-mcdc` (also with a comment, a function-like or object-like macro that holds or ends in the operator, macro operands, a nested `?:`, preprocessor lines or a system macro in the compound condition, two compound arguments that a system macro joins, also inside a macro of the program, `assert(a && b)`, or a compound condition given to a macro as one argument), and an input that is no llvm-cov export are refused, and nothing is written. | Test |
 | FR-298-AC-3 | A recording is refused without `--test-run`, with a run that does not exist, with a run of another version of a source file, and after a source file changed since the export was written. | Test |
 | FR-298-AC-4 | Each uncovered condition is an open finding, and an excepted one a closed finding. An exception without a name, a reason or a date is refused. One for another object of the file, or for a covered condition, does not apply and is named in the notes. | Test |
 | FR-298-AC-5 | The report shows each decision with its covered, uncovered and excepted conditions and links it to the requirement that marks its function; an excepted condition shows name, reason and date. | Test |
 | FR-298-AC-6 | The report states `missing-data` for a marked file that is not in the export and for marked code without a reported decision, and after a source file of the export or of the test run changed or was added it shows no condition as covered. It exits 1 in each of these cases. | Test |
 | FR-298-AC-7 | A one-condition decision is reported beside the compound ones, uncovered unless it was true and false; a constant and a `case` are not reported. | Test |
 | FR-298-AC-8 | Real exports of LLVM 18, 19 and 20 (format 2) are read as those of format 3, with a decision that a macro writes and one whose conditions macros write. | Test |
-| FR-298-AC-9 | A build without MC/DC whose decisions have one condition each, written close together, is accepted, and so is an `assert(a && b)` built with MC/DC. | Test |
+| FR-298-AC-9 | A build without MC/DC whose decisions have one condition each, written close together, is accepted, and so are an `assert(a && b)` and a macro of the program given a compound condition, built with MC/DC. | Test |
 
 ## Dependencies
 
