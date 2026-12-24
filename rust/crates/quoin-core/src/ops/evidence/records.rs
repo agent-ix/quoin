@@ -183,11 +183,15 @@ const TEST_CASE_ADAPTERS: [&str; 4] = ["entries", "junit", "agent-eval", "contra
 fn recording_warning(
     adapter: &str,
     entries: &[quoin_evidence::types::RunEntry],
-    names_criterion: bool,
+    join: &ObligationJoin<'_>,
     unmatched: &[String],
     ambiguous: &[String],
-    untagged: &str,
 ) -> Option<String> {
+    // A pass can bind by the tag of its test in the source, with no trace id.
+    let names_criterion = entries
+        .iter()
+        .any(|entry| !join.obligations_of(entry).is_empty());
+    let untagged = untagged_cases(entries, join);
     let warnings: Vec<String> = [
         unbound_warning(
             adapter,
@@ -195,7 +199,7 @@ fn recording_warning(
             names_criterion,
             unmatched,
             ambiguous,
-            untagged,
+            &untagged,
         ),
         unobserved_warning(adapter, entries),
     ]
@@ -982,11 +986,6 @@ fn record_entries(
     let join = ObligationJoin::new(&request.obligations, &request.coverage_matrix, &state);
     // The names that the store and each warning use.
     let named = state.with_dotted_names(entries.clone(), &dotted);
-    let untagged = untagged_cases(&named, &join);
-    // A pass can bind by the tag of its test in the source, with no trace id.
-    let names_criterion = named
-        .iter()
-        .any(|entry| !join.obligations_of(entry).is_empty());
     let root = host.store_root(Path::new(&request.repo));
     host.with_store(Path::new(&request.repo), &mut |source| {
         let suite = SuiteId::new(&request.suite);
@@ -1046,16 +1045,7 @@ fn record_entries(
             warning: request
                 .measured_suite
                 .is_none()
-                .then(|| {
-                    recording_warning(
-                        adapter.name,
-                        &named,
-                        names_criterion,
-                        &unmatched,
-                        &candidates,
-                        &untagged,
-                    )
-                })
+                .then(|| recording_warning(adapter.name, &named, &join, &unmatched, &candidates))
                 .flatten(),
             unmatched,
             declared,
