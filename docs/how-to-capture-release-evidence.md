@@ -81,8 +81,8 @@ before you change one of these files. Add `--imported` when the results come fro
 another checkout.
 
 If you mark a test as skipped later, for example with `#[ignore]`, its earlier pass no
-longer counts. Quoin 0.53.0 and earlier still count it; with those versions, check for
-newly skipped tests yourself. Quoin cannot see a skip that only the run decides, such as pytest
+longer counts. Quoin 0.53.0 and earlier still count it; with those versions, run the suite
+again and record it after you skip a test. Quoin cannot see a skip that only the run decides, such as pytest
 `skipif` or Rust `cfg_attr(..., ignore)`. After you add one, run the suite again and
 record it.
 
