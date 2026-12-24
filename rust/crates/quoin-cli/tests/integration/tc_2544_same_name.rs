@@ -11,6 +11,7 @@
 )]
 
 use std::fs;
+use std::process::Output;
 
 use ix_trace_rs::trace;
 use serde_json::{Value, json};
@@ -537,21 +538,26 @@ fn a_recording_without_a_result_of_the_bound_test_removes_nothing() {
     }
 }
 
-/// The text that `quoin evidence record` gives for one passing `works`, which binds
-/// nothing.
-fn recorded(fixture: &Fixture) -> String {
+/// Run `quoin evidence record` on one passing `works` that states no criterion.
+fn record_pass(fixture: &Fixture, path: Option<&str>) -> Output {
     let results = fixture.repo.path().join("results.json");
-    fs::write(
-        &results,
-        r#"{"entries":[{"symbol":"works","outcome":"pass"}]}"#,
-    )
-    .unwrap();
+    let mut entry = json!({"symbol": "works", "outcome": "pass"});
+    if let Some(path) = path {
+        entry["path"] = json!(path);
+    }
+    fs::write(&results, json!({ "entries": [entry] }).to_string()).unwrap();
     let mut record = "evidence record --module . --suite SUITE-1 --adapter entries"
         .split(' ')
         .collect::<Vec<_>>();
     record.extend(["--tool", "t 1.0.0"]);
     record.extend(["--results", results.to_str().unwrap()]);
-    let output = fixture.quoin(&record);
+    fixture.quoin(&record)
+}
+
+/// The text that `quoin evidence record` gives for one passing `works`, which binds
+/// nothing.
+fn recorded(fixture: &Fixture) -> String {
+    let output = record_pass(fixture, None);
     assert_eq!(output.status.code(), Some(1));
     let bindings = fixture.repo.path().join("spec/evidence/bindings.json");
     let stored: Value = serde_json::from_slice(&fs::read(bindings).unwrap()).unwrap();
@@ -1584,5 +1590,9 @@ fn a_namesake_of_the_tagged_test_with_a_test_case_id_binds_nothing() {
         let expected = if is_healthy { json!([ID]) } else { json!([]) };
         assert_eq!(audit["healthy"], expected, "{path:?}: {criterion}");
         assert_eq!(strict == Some(0), is_healthy, "{path:?}: {criterion}");
+        let said = String::from_utf8(record_pass(&fixture, path).stderr).unwrap();
+        let needs_tag =
+            "works carries only a test case id of FR-001-AC-1: give the test the criterion's tag";
+        assert_eq!(said.contains(needs_tag), !is_healthy, "{path:?}: {said}");
     }
 }

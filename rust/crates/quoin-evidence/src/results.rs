@@ -489,7 +489,8 @@ struct Place {
     files: BTreeSet<String>,
     /// Whether a result of these files can be that of another test.
     is_open: bool,
-    /// Whether a result states the criterion, or a file holds the tagged test.
+    /// Whether these are files that the results name, in which the test carries the tag
+    /// or a result states the criterion.
     is_stated: bool,
     /// The files that still hold the test when the run has no result of it.
     kept: BTreeSet<String>,
