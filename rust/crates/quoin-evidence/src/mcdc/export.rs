@@ -494,13 +494,17 @@ fn directive(rest: &[u8]) -> usize {
     at
 }
 
+fn has_operator(tokens: &[&[u8]]) -> bool {
+    tokens
+        .iter()
+        .any(|token| matches!(*token, b"&&" | b"||" | b"and" | b"or"))
+}
+
 /// Whether what stands between two conditions shows that they belong to two
 /// decisions. Whatever does not show it joins them.
 fn separates(between: &[u8]) -> bool {
     let tokens = tokens(between);
-    let has_operator = tokens
-        .iter()
-        .any(|token| matches!(*token, b"&&" | b"||" | b"and" | b"or"));
+    let has_operator = has_operator(&tokens);
     let mut open = Vec::new();
     let mut inside = vec![false; tokens.len()];
     for (at, token) in tokens.iter().enumerate() {
@@ -608,6 +612,8 @@ struct Item {
     is_plain: bool,
     /// A macro use, not a branch.
     is_use: bool,
+    /// A system macro given an operator, which may join its arguments unseen.
+    joins: bool,
 }
 
 impl Item {
@@ -642,11 +648,16 @@ impl Written<'_> {
             };
             let lines = Lines::of(source);
             if let Some((start, end)) = lines.offset(branch.start).zip(lines.offset(branch.end)) {
-                // The branch of a system macro has an empty span at its name.
+                // The branch of a system macro has an empty span at its name,
+                // and stands for it with its arguments.
+                let mut joins = false;
                 let end = if start == end {
                     let name = source.get(start..).unwrap_or_default();
                     let is_word = |byte: &&u8| byte.is_ascii_alphanumeric() || **byte == b'_';
-                    use_end(source, start + name.iter().take_while(is_word).count())
+                    let name_end = start + name.iter().take_while(is_word).count();
+                    let end = use_end(source, name_end);
+                    joins = has_operator(&tokens(source.get(name_end..end).unwrap_or_default()));
+                    end
                 } else {
                     end
                 };
@@ -656,6 +667,7 @@ impl Written<'_> {
                     line: branch.start.0,
                     is_plain: branch.is_plain,
                     is_use: false,
+                    joins,
                 });
             }
         }
@@ -691,6 +703,7 @@ impl Written<'_> {
                     line: used.start.0,
                     is_plain: written.iter().any(|it| it.is_plain),
                     is_use: true,
+                    joins: false,
                 });
             }
         }
@@ -713,15 +726,19 @@ impl Written<'_> {
         let Some((file, source)) = file.and_then(|file| self.sources.get_key_value(file)) else {
             return (items, file);
         };
-        // Branches that share a span are so many conditions, with nothing
-        // between them; a macro use and what shares its span are one.
+        // Branches that share a span are so many conditions with nothing
+        // between them; a macro use and what shares its span are one. Two of
+        // them without a record are a compound condition, and so is one of a
+        // system macro given an operator.
         let items = items
             .chunk_by(|left, right| (left.start, left.end) == (right.start, right.end))
             .filter_map(|same| {
                 let mut one = *same.first()?;
                 one.is_plain = same.iter().any(|it| it.is_plain);
-                let branches = same.iter().filter(|it| !it.is_use).count();
-                if branches > 1 && one.is_plain && found.is_none() {
+                let branches = same.iter().filter(|it| !it.is_use);
+                let plain = branches.clone().filter(|it| it.is_plain).count();
+                let unseen = same.iter().any(|it| it.joins) && plain == branches.count();
+                if (plain > 1 || unseen) && found.is_none() {
                     *found = Some(((*file).to_owned(), one.line));
                 }
                 Some(one)
