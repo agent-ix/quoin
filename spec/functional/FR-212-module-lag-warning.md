@@ -80,11 +80,16 @@ are gone, and fail.
   folder that the install registry records for it, when the engine cannot read the
   module there, or, for an enabled default module, when the registry does not record
   it. A module of that name that the engine loads from its search path is not missing.
-- The repair command is `quoin module ensure-defaults` for a default module and
-  `quoin module install` for another one. For a recorded module whose files are
-  gone, the diagnostic SHALL also name `quoin module remove <name>`, for a person
-  who does not want the module. For a module that cannot be read, the repair starts with
-  `quoin module remove <name>`, because an install leaves files that are there as they are.
+- For a module whose files are gone or that is not recorded, the repair command is
+  `quoin module ensure-defaults` for a default module and `quoin module install` for
+  another one. For a recorded module whose files are gone, the diagnostic SHALL also
+  name `quoin module remove <name>`, for a person who does not want the module.
+- For a module that cannot be read, the repair command is `quoin module install <source>`,
+  with the pinned source for a default module and the recorded source for another one.
+  It replaces the damaged files, so no removal comes first: a removal is refused when
+  another module refers to a file of the module
+  ([FR-019](./FR-019-manage-plugin-registry.md)). When no install argument can express
+  the source, the diagnostic SHALL name `quoin module install` with its source.
 - A default module that a person removed on purpose is still reported, because the
   command compares the install with the whole default set. For a default module that is
   not recorded, the diagnostic SHALL say that exit status 1 is then expected, and that
@@ -115,7 +120,7 @@ are gone, and fail.
 | FR-212-AC-10 | When an enabled default module is not recorded, `quoin module doctor` exits 1 and its diagnostic says that the module is not installed and names `quoin module ensure-defaults`. It also says that exit code 1 is expected when the module was removed on purpose, and that other modules can depend on it. It makes no promise about other commands. | Test |
 | FR-212-AC-11 | A recorded module that is not a default one and whose folder is gone is reported in the same way, with `quoin module install` as the repair. | Test |
 | FR-212-AC-12 | A default module that the engine finds in `IX_FILAMENT_MODULES_PATH` is not missing. | Test |
-| FR-212-AC-13 | A recorded module whose `manifest.yaml` cannot be read makes `quoin module doctor` exit 1, and its diagnostic names the module, the folder and `quoin module remove` as the first step of the repair. | Test |
+| FR-212-AC-13 | A recorded module whose `manifest.yaml` cannot be read makes `quoin module doctor` exit 1, and its diagnostic names the module, the folder and `quoin module install` with the module's source, which is the pinned one for a default module. It names no removal, and that command repairs the module. | Test |
 | FR-212-AC-14 | With `--config-root`, `quoin module doctor` checks the modules of that root, and the repair commands of the missing-module and the lag diagnostics name it. | Test |
 | FR-212-AC-15 | When the pin is a commit id and the installed module has another ref or none, `quoin module ensure-defaults` resolves nothing for it, leaves it installed, exits zero and prints one warning. The warning names the module, the installed ref, the pinned commit and `quoin module install` with the pinned source, which needs no removal first. `quoin module doctor` prints the same warning. After that command the module is at the pinned commit and there is no warning. | Test |
 
