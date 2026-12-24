@@ -264,7 +264,8 @@ impl Report {
         if self.sources.len() > 1 {
             return Err(refusal(format!(
                 "the report has {} different sources, and a filename could belong to any of them; \
-                 record the output of `coverage lcov`, whose paths are relative to the project",
+                 record the output of `coverage lcov`, whose paths are relative to the project. For Go, \
+                 convert with `gcov2lcov`, or record one report for each module",
                 self.sources.len()
             )));
         }

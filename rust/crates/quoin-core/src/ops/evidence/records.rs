@@ -22,6 +22,7 @@ use quoin_evidence::assurance_records::{
 };
 use quoin_evidence::customer_artifact::write_customer_artifact;
 use quoin_evidence::footprints::declared_paths;
+use quoin_evidence::go_modules::join_go_module;
 use quoin_evidence::join::ObligationJoin;
 use quoin_evidence::mcdc::{MCDC_ADAPTER, McdcEvidence};
 use quoin_evidence::mock_inspection::{MockInspection, inspect_mocks as inspect_suite};
@@ -933,6 +934,10 @@ fn record_entries(
         .partition(|id| request.obligations.iter().any(|o| &o.id == id));
     let report_warnings = result.warnings;
     let mut entries = result.entries;
+    if let Some(module) = &result.go_module {
+        join_go_module(adapter.name, &mut entries, module, Path::new(&request.repo))
+            .map_err(|e| map_error(&e, op))?;
+    }
     for entry in &mut entries {
         if !known.is_empty() {
             let trace_ids = entry.trace_ids.get_or_insert_with(Vec::new);

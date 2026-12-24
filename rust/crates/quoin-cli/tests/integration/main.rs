@@ -82,6 +82,7 @@ mod tc_fr099_validator_parity;
 mod tc_fr112_npm_update;
 mod tc_fr278_security_testing;
 mod tc_fr290_coverage;
+mod tc_go_evidence;
 mod tc_graph_command;
 mod tc_ix_config_root;
 mod tc_live_help_contracts;

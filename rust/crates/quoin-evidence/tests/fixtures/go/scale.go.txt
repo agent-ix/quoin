@@ -1,0 +1,10 @@
+// Package scale is the second module of the fixtures.
+package scale
+
+// Double doubles a value that is not zero.
+func Double(v int) int {
+	if v == 0 {
+		return 0
+	}
+	return v * 2
+}

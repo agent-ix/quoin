@@ -41,6 +41,7 @@ pub mod customer_artifact;
 pub mod error;
 pub mod export;
 pub mod footprints;
+pub mod go_modules;
 pub mod ids;
 pub mod independence;
 pub mod join;

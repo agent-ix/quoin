@@ -26,6 +26,7 @@ mod coverage;
 mod differential_report;
 mod entries;
 mod fsl_monitor;
+mod gremlins;
 mod junit;
 mod junit_xml;
 mod lcov;
@@ -64,6 +65,7 @@ pub use fsl_monitor::{
     parse_session_without_store, parse_summary_without_log, read_monitor_summary,
     read_window_summary, validate_monitor_log,
 };
+pub use gremlins::parse_gremlins;
 pub use junit::{parse_junit, parse_junit_for_tool, qualified_name};
 pub use lcov::parse_lcov;
 pub use licence_policy::parse_licence_policy;
@@ -140,6 +142,9 @@ pub struct AdapterResult {
     pub warnings: Vec<String>,
     /// The file of an entry as a `JUnit` report names it, by the index of the entry.
     pub modules: std::collections::BTreeMap<usize, ReportModule>,
+    /// The Go module that the files of the entries are relative to, when the report
+    /// names one instead of repository paths.
+    pub go_module: Option<String>,
 }
 
 /// A file that a report names relative to the folder in which the tool ran.
@@ -174,6 +179,7 @@ impl AdapterResult {
             evidence_kind: None,
             analysis_projection: None,
             modules: std::collections::BTreeMap::new(),
+            go_module: None,
             warnings: Vec::new(),
         }
     }

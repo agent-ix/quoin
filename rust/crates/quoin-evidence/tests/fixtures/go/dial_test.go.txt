@@ -1,0 +1,17 @@
+package dial
+
+import "testing"
+
+func TestTurn(t *testing.T) {
+	for name, at := range map[string]int{"low": 1, "top": 9} {
+		t.Run(name, func(t *testing.T) {
+			if got := Turn(at); got < at {
+				t.Errorf("turned down to %d", got)
+			}
+		})
+	}
+}
+
+func TestLater(t *testing.T) {
+	t.Skip("not yet")
+}
