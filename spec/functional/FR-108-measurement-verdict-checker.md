@@ -95,7 +95,11 @@ compute:
   (`definition_changed_without_version_bump`, engineering-assurance's
   `definition_change_without_version_bump`). A committed revision that names the
   plan and cannot be read as a plan is not skipped: it is named, and the question
-  stays open (`definition_history_unreadable`, FR-108-AC-26).
+  stays open (`definition_history_unreadable`, FR-108-AC-26). The revisions of
+  the plan's own path are all compared, across a commit that deleted the
+  document and one that added it again (FR-108-AC-28). A deleted or edited
+  collection that yields no plan id is named, and leaves the question open
+  (`collection_unattributed`, FR-108-AC-29).
 
 A deleted or edited collection is attributed to a plan when that plan's id
 appears among its observations' `planId`s in the content intake first added
@@ -151,6 +155,7 @@ exits 1 with the complete document and a `CORE_INCONCLUSIVE` diagnostic.
 | `no_prior` | inconclusive | a baseline rule has no earlier usable run |
 | `order_unattested` | inconclusive | the order source is `git-shallow`; or the candidate, or a `prior-collection` rule's prior, shares its intake position with another run, or a run on one side of it states a timestamp on the other side |
 | `definition_history_unreadable` | inconclusive | a committed revision of the plan's document names the plan and cannot be read as a plan, so a change of its definition there is not known (FR-108-AC-26) |
+| `collection_unattributed` | inconclusive | a deleted or edited collection yields no plan id in either its first-added or last-seen content, so no plan can be ruled out (FR-108-AC-29) |
 | `constant_predictor_rows_absent` | inconclusive | a `constant-predictor` baseline needs per-item answers by answer family, and the run being decided carries no per-item observations for its metric (PLAT-1016) |
 | `constant_predictor_rows_malformed` | inconclusive | one of the run's constant-predictor item observations lacks a non-empty string `item_id`, `family` or `expected`, states a `contested` that is not an array of strings, or repeats another's `item_id` (PLAT-1016) |
 | `constant_predictor_rows_mismatch` | inconclusive | the run's constant-predictor item observations do not number the governed observation's own `population.examined` (PLAT-1016) |
@@ -212,6 +217,8 @@ exits 1 with the complete document and a `CORE_INCONCLUSIVE` diagnostic.
 | FR-108-AC-25 | A plan whose `statistical_design.decision_rule.baseline` is `constant-predictor` and which states no `statistical_design.answer_families` is refused at load as `QM-PLAN-INVALID` naming `statistical_design.answer_families`; a plan that states the list loads. Only the current plan is held to this: an earlier revision without the list still parses when read as history, so the definition-change tamper findings between such revisions are kept. | Test |
 | FR-108-AC-26 | A committed revision of the plan's document that cannot be read as a plan (git cannot give its content, it does not parse, it states an invalid plan, or it holds no `MeasurementPlan`) is never passed over. `quoin measurement verify` names its file, commit and reason on stderr, and the verdict carries the plan-level reason `definition_history_unreadable`, which is `inconclusive`. The readable revisions around it are still compared with each other, and a change found there is a `reject`. Not a revision of the plan, and so neither named nor open: a commit that removed the document, and a readable text that does not hold the plan's id, such as the template that git follows a copied document into. | Test |
 | FR-108-AC-27 | A committed revision of the plan's document that is not UTF-8 text, or that holds a zero byte, is a revision that cannot be read (FR-108-AC-26), because it does not show whether it holds the plan's id. | Test |
+| FR-108-AC-28 | Every committed revision of the plan document's own path is compared, together with those of the paths it was renamed from, including revisions before a commit that deleted the document, also when git's `--follow` continues in a similar file instead. A revision that states a plan with another id is not compared. | Test |
+| FR-108-AC-29 | A deleted or edited collection for which no plan id can be read, from the content intake first added or the content last seen, is not passed over: `quoin measurement verify` carries the reason `collection_unattributed`, which is `inconclusive`, with the collection's id in the finding. A collection file that is present and cannot be read is refused as before, naming the file. | Test |
 
 > **CR note (2026-09-29, agent-ix/quoin#654):** FR-108-AC-13 is withdrawn. It
 > required the engineering-assurance crate `version` to move to a stated value
