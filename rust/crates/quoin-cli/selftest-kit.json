@@ -3,7 +3,7 @@
     "name": "Self-test",
     "use": "State the version of the installed release and list every test it ships.",
     "wrongResult": "Evidence is attributed to a release it did not come from, or a test is left off the list so that nobody sees it did not run.",
-    "noticed": "Compare `quoin --version` with the release that was installed. Compare `expectedTests` in the run record with the ids in `results`.",
+    "noticed": "Compare `quoin --version` with the release that was installed. Compare `expectedTests` in the run record with `selftest-tests.txt` at the release tag.",
     "tests": [
       {
         "name": "tc_selftest_runner_cli_reports_exact_installed_version",

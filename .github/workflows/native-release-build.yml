@@ -190,12 +190,29 @@ jobs:
               if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
                 sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
               fi
+              # FR-297: the kit names the file name given to `--out`, so the
+              # run writes the record under its release name.
+              RECORD="$RUNNER_TEMP/quoin-selftest-record-v${VERSION}-${TARGET}.json"
+              set +e
               QUOIN_SELFTEST_CACHE_DIR="$CACHE_ROOT" HOME="$RUNNER_TEMP/customer-home" \
-                unshare -rn -- "$BINARY" selftest --run --out "$RUNNER_TEMP/quoin-selftest-$TARGET.json" \
+                unshare -rn -- "$BINARY" selftest --run --out "$RECORD" \
+                  --kit "$RUNNER_TEMP/quoin-evidence-kit-$TARGET.md" \
                   > "$RUNNER_TEMP/quoin-selftest-$TARGET.log" 2>&1
+              RUN_STATUS=$?
+              set -e
               cat "$RUNNER_TEMP/quoin-selftest-$TARGET.log"
+              # The platform evidence step reads the record of a failed run too.
+              if [ -f "$RECORD" ]; then cp -- "$RECORD" "$RUNNER_TEMP/quoin-selftest-$TARGET.json"; fi
+              test "$RUN_STATUS" -eq 0
               jq -e --argjson cases "$CASES" '.results | length == $cases and all(.[]; .status == "pass")' \
                 "$RUNNER_TEMP/quoin-selftest-$TARGET.json"
+              # FR-297: the kit of this passing run and its record, under their
+              # release names.
+              mkdir -p "$GITHUB_WORKSPACE/kit"
+              cp "$RUNNER_TEMP/quoin-evidence-kit-$TARGET.md" \
+                "$GITHUB_WORKSPACE/kit/quoin-evidence-kit-v${VERSION}-${TARGET}.md"
+              cp "$RECORD" \
+                "$GITHUB_WORKSPACE/kit/quoin-selftest-record-v${VERSION}-${TARGET}.json"
               cat > "$RUNNER_TEMP/quoin-version-fault" <<'WRAPPER'
           #!/usr/bin/env bash
           set -euo pipefail
@@ -318,6 +335,13 @@ jobs:
           name: platform-evidence-${{ matrix.target }}
           path: platform-evidence/
           if-no-files-found: warn
+      - name: Hand over the tool evidence kit
+        if: ${{ endsWith(matrix.target, '-linux-gnu') && steps.selftest.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: evidence-kit-${{ matrix.target }}
+          path: kit/
+          if-no-files-found: error
       - name: Fail the target if smoke or self-test failed
         if: always()
         shell: bash

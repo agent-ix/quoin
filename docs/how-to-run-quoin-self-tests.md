@@ -15,9 +15,10 @@ the exact Quoin version and Linux target before running the tests.
 The tests are a configured subset of the normal test suite, and one fault check
 for each feature below. A fault check runs one of those tests against the
 installed program and against a wrapper script that alters one thing, and passes
-only when the test passes on the first and fails on the second. Each one makes its
-own inputs, or carries them in the runner, so no source checkout, installed
-module, Git repository or other tool is needed.
+only when the test passes on the first and fails on the second. Each test makes
+its own inputs, or carries them in the runner, so no source checkout, installed
+module or Git repository is needed. Only the fault checks need other tools, the
+shell tools listed under [Before you start](#before-you-start).
 
 | Feature | What is exercised |
 | --- | --- |

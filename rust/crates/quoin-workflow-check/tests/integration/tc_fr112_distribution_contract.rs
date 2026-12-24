@@ -1226,6 +1226,67 @@ fn tc_fr112_selftest_gates_linux_assets_and_marks_other_targets_not_run() {
     );
 }
 
+#[trace("FR-297-AC-11")]
+#[test]
+fn tc_fr297_release_attaches_the_kit_of_each_linux_self_test() {
+    let native = workflow("native-release-build.yml");
+    let script = run(step(
+        &native,
+        "package",
+        "Run the Linux self-test or record not run",
+    ));
+    let run_at = script
+        .find("--kit \"$RUNNER_TEMP/quoin-evidence-kit-$TARGET.md\"")
+        .expect("the release self-test writes the kit");
+    // The kit names the `--out` file, which must be the attached record.
+    assert!(
+        script.contains("RECORD=\"$RUNNER_TEMP/quoin-selftest-record-v${VERSION}-${TARGET}.json\"")
+    );
+    assert!(script.contains("selftest --run --out \"$RECORD\""));
+    assert!(script.contains("test \"$RUN_STATUS\" -eq 0"));
+    let passed_at = script
+        .find("all(.[]; .status == \"pass\")")
+        .expect("the run is required to pass");
+    for name in [
+        "$GITHUB_WORKSPACE/kit/quoin-evidence-kit-v${VERSION}-${TARGET}.md",
+        "$GITHUB_WORKSPACE/kit/quoin-selftest-record-v${VERSION}-${TARGET}.json",
+    ] {
+        let copied_at = script.find(name).expect("release name");
+        assert!(run_at < passed_at && passed_at < copied_at, "{name}");
+    }
+    let upload = step(&native, "package", "Hand over the tool evidence kit");
+    assert_eq!(
+        upload["with"]["name"].as_str(),
+        Some("evidence-kit-${{ matrix.target }}")
+    );
+    assert_eq!(upload["with"]["path"].as_str(), Some("kit/"));
+    assert_eq!(upload["with"]["if-no-files-found"].as_str(), Some("error"));
+
+    let release = workflow("native-release.yml");
+    let download = step(
+        &release,
+        "prepare-release",
+        "Download the tool evidence kits built from the tag",
+    );
+    assert_eq!(download["with"]["pattern"].as_str(), Some("evidence-kit-*"));
+    let staged = run(step(
+        &release,
+        "prepare-release",
+        "Validate release archives and update manifest",
+    ));
+    for target in ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"] {
+        for name in [
+            format!("quoin-evidence-kit-v${{VERSION}}-{target}.md"),
+            format!("quoin-selftest-record-v${{VERSION}}-{target}.json"),
+        ] {
+            assert!(staged.contains(&name), "{name}");
+        }
+    }
+    assert!(staged.contains(
+        "install -m 0644 -- \"$RUNNER_TEMP/release-evidence-kits/$asset\" \"$DIST/$asset\""
+    ));
+}
+
 #[trace("FR-112-AC-11")]
 #[test]
 #[allow(
