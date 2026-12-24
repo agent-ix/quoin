@@ -13,7 +13,8 @@
 )]
 
 use ix_trace_rs::trace;
-use std::process::Command;
+use std::path::Path;
+use std::process::{Command, Output};
 
 use serde_json::Value;
 
@@ -104,43 +105,54 @@ const UNREAD: &str = r#"class BrokenTest {
 }
 "#;
 
-#[trace("FR-029-AC-34", "FR-033-AC-38")]
+/// A repository that holds the fixture module, its requirement and `files`.
+fn repository(files: &[(&str, &str)]) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    for (path, text) in [("manifest.yaml", MODULE), ("spec/FR-001-lamp.md", SPEC)]
+        .iter()
+        .chain(files)
+    {
+        let path = dir.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    dir
+}
+
+fn quoin(dir: &Path, home: &Path, arguments: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_quoin"))
+        .current_dir(dir)
+        .env("IX_HOME", home)
+        .env("GIT_CEILING_DIRECTORIES", dir.parent().unwrap())
+        .args(arguments)
+        .output()
+        .expect("the native quoin binary runs")
+}
+
+/// Stdout and stderr of `quoin matrix`, which must succeed.
+fn matrix(dir: &Path, home: &Path, arguments: &[&str]) -> (String, String) {
+    let arguments = [&["matrix", "--module", "."], arguments].concat();
+    let output = quoin(dir, home, &arguments);
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert_eq!(output.status.code(), Some(0), "{stderr}");
+    (String::from_utf8_lossy(&output.stdout).into_owned(), stderr)
+}
+
+#[trace("FR-029-AC-34")]
 #[test]
 fn marked_java_code_and_tests_are_named_and_an_unread_java_file_is_named() {
-    let dir = tempfile::tempdir().unwrap();
-    let home = tempfile::tempdir().unwrap();
-    std::fs::create_dir_all(dir.path().join("spec")).unwrap();
-    std::fs::create_dir_all(dir.path().join("src")).unwrap();
-    std::fs::create_dir_all(dir.path().join("tests")).unwrap();
-    for (path, text) in [
-        ("manifest.yaml", MODULE),
-        ("spec/FR-001-lamp.md", SPEC),
+    let dir = repository(&[
         ("src/Lamp.java", CODE),
         ("tests/LampTest.java", TESTS),
         ("tests/BrokenTest.java", UNREAD),
-    ] {
-        std::fs::write(dir.path().join(path), text).unwrap();
-    }
+    ]);
+    let home = tempfile::tempdir().unwrap();
 
-    let matrix = |arguments: &[&str]| {
-        let output = Command::new(env!("CARGO_BIN_EXE_quoin"))
-            .current_dir(dir.path())
-            .env("IX_HOME", home.path())
-            .env("GIT_CEILING_DIRECTORIES", dir.path().parent().unwrap())
-            .args(["matrix", "--module", "."])
-            .args(arguments)
-            .output()
-            .expect("the native quoin binary runs");
-        let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
-        assert_eq!(output.status.code(), Some(0), "{stderr}");
-        (String::from_utf8_lossy(&output.stdout).into_owned(), stderr)
-    };
-
-    let (shown, _) = matrix(&[]);
+    let (shown, _) = matrix(dir.path(), home.path(), &[]);
     let code = "\nCode:\n\n- FR-001-AC-1: src/Lamp.java (plant.Lamp, plant.Lamp.off)\n\n";
     assert!(shown.contains(code), "{shown}");
 
-    let (json, stderr) = matrix(&["--json"]);
+    let (json, stderr) = matrix(dir.path(), home.path(), &["--json"]);
     let report: Value = serde_json::from_str(&json).unwrap();
     let statuses: Vec<(&str, &str)> = report["requirements"][0]["criteria"]
         .as_array()
@@ -167,31 +179,48 @@ fn marked_java_code_and_tests_are_named_and_an_unread_java_file_is_named() {
         ),
         "{stderr}"
     );
+}
 
-    // Surefire writes the class and the method apart, and the run binds all the same.
+/// Surefire writes the class and the method apart, and the run binds all the same.
+#[trace("FR-033-AC-38")]
+#[test]
+fn a_surefire_result_of_a_marked_java_test_binds() {
+    let dir = repository(&[("tests/LampTest.java", TESTS)]);
+    let home = tempfile::tempdir().unwrap();
     let results = home.path().join("surefire.xml");
     std::fs::write(
         &results,
         r#"<testsuite><testcase classname="plant.LampTest" name="startsOff"/></testsuite>"#,
     )
     .unwrap();
-    let recorded = Command::new(env!("CARGO_BIN_EXE_quoin"))
-        .current_dir(dir.path())
-        .env("IX_HOME", home.path())
-        .env("GIT_CEILING_DIRECTORIES", dir.path().parent().unwrap())
-        .args(["evidence", "record", "--module", "."])
-        .args(["--suite", "SUITE-1", "--adapter", "junit"])
-        .args(["--tool", "maven-surefire 3.5.2", "--results"])
-        .arg(&results)
-        .output()
-        .expect("the native quoin binary runs");
+    let results = results.to_str().unwrap();
+
+    let recorded = quoin(
+        dir.path(),
+        home.path(),
+        &[
+            "evidence",
+            "record",
+            "--module",
+            ".",
+            "--suite",
+            "SUITE-1",
+            "--adapter",
+            "junit",
+            "--tool",
+            "maven-surefire 3.5.2",
+            "--results",
+            results,
+        ],
+    );
+
     // No case of a Surefire report carries a trace id, so the command warns and exits 1
     // (FR-030-AC-33); the tag in the source binds.
     let stderr = String::from_utf8_lossy(&recorded.stderr);
     assert_eq!(recorded.status.code(), Some(1), "{stderr}");
     assert!(stderr.contains("no entry carries a trace id"), "{stderr}");
-    let (json, _) = matrix(&["--json"]);
+    let (json, _) = matrix(dir.path(), home.path(), &["--json"]);
     let report: Value = serde_json::from_str(&json).unwrap();
-    let evidence = &report["requirements"][0]["criteria"][0]["evidence_status"];
-    assert_eq!(evidence, "bound", "{json}");
+    let run = &report["requirements"][0]["criteria"][0]["evidence_detail"]["bindings"][0];
+    assert_eq!(run["run"]["outcomes"]["pass"], 1, "{json}");
 }
