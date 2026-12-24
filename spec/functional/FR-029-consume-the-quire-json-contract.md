@@ -116,7 +116,13 @@ schema, reads none from the network, and hashes none.
   output on stdout or the exit status, except where FR-030-AC-49 leaves a test not
   evaluated: the file holds the id of its criterion or of a test case in the
   criterion's row, or the stored test was last found in the file. A file with a NUL
-  byte (UTF-16, for example) counts as holding every id.
+  byte (UTF-16, for example) counts as holding every id. `quoin evidence audit
+  --strict` is the one exception on the exit status (below).
+- When the engine reports a document that it did not read, those commands
+  **SHALL** name the first ten on stderr with their reasons, under the code
+  `document-unreadable`, and the number left.
+- When a document or a source file was not read, `quoin evidence audit --strict`
+  **SHALL** exit as for a finding.
 
 ### Links of a record
 
@@ -172,6 +178,8 @@ AC-10).
 | FR-029-AC-33 | The assurance export of the library refuses a tree that holds a minified JavaScript file and names the file, while the coverage computation over the same tree answers. | Test |
 | FR-029-AC-34 | Under a module that declares Java annotation forms (`syntax: java_annotation`), the module loads, `quoin matrix` counts a test method that carries a test mark as tagged and names the file of a marked type and method as the code of the criterion. The same id in a comment counts as neither. A `.java` file that the engine cannot read whole tags nothing and is named on stderr under `source-unreadable`. | Test |
 | FR-029-AC-35 | Under a module that declares the Go tag forms, a `Test` function in a `_test.go` file that calls `ixtrace.Verifies` with a criterion id counts as tagged in `quoin matrix`, and an untagged one does not. | Test |
+| FR-029-AC-36 | For each command named for source warnings, a tree with a spec document that the engine cannot read (not UTF-8, a frontmatter block that is not closed, a symbolic link) names that file and the reason on stderr under `document-unreadable`; the same tree without it writes no such line. | Test |
+| FR-029-AC-37 | `quoin evidence audit --strict` over a tree whose audit is otherwise clean exits 0, and exits nonzero once a spec document or a source file is not read, naming it; without `--strict` the exit status is unchanged. | Test |
 
 ## Dependencies
 
