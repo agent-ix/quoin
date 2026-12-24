@@ -19,7 +19,8 @@ The record you open is made up. Use a server and a folder that hold nothing else
   `libssl-dev`.
 - A browser on your own computer with a passkey: a security key, a phone or the
   passkey store of the system.
-- A GitHub account that can read every Git dependency of this workspace.
+- Access from the host to `github.com` and `crates.io`. This repository and its
+  Git dependencies are public, so no GitHub account is needed.
 
 ## 1. Build the server
 
@@ -30,8 +31,7 @@ git clone https://github.com/agent-ix/quoin
 git -C quoin rev-parse HEAD
 ```
 
-Write down the commit. If Cargo is refused a repository, your account cannot read
-it. Stop and write that down.
+Write down the commit.
 
 ## 2. Write the settings
 
@@ -122,16 +122,20 @@ Open `https://records.example.com/passkey/register` in your browser, paste the
 token and select **Register Passkey**. The page says
 `Passkey registered successfully!`.
 
-The server holds one passkey. After the first one, registration is closed. To
+The server holds one passkey. After the first one, registration is closed and the
+page says that passkey registration is locked. To
 start again, stop the server, delete the `resource-*` folder in `oauth`, and
 start it again. That also removes every client and token.
 
 ## 5. Sign a client in
 
-Do this in one shell on the computer that has `curl`, `jq` and `openssl`.
-Register the client:
+Do this in one shell on the computer that has `curl`, `jq` and `openssl`. The
+shell works in a new folder, and the files it writes there are readable by you
+only. Register the client:
 
 ```sh
+mkdir -m 700 ~/records-client && cd ~/records-client
+umask 077
 HOST=records.example.com
 BASE=https://$HOST
 REDIRECT=http://127.0.0.1:8765/callback
@@ -152,7 +156,7 @@ echo "$BASE/authorize?response_type=code&client_id=$CLIENT_ID&redirect_uri=http%
 Open the printed address in your browser and select **Authenticate with
 Passkey**. The browser then goes to `127.0.0.1:8765`. Nothing listens there, so
 it shows a connection error. That is expected. Copy the value of `code` from the
-address bar. It is valid for five minutes.
+address bar, up to the next `&`. It is valid for five minutes.
 
 ```sh
 CODE=paste-the-code-here
@@ -165,7 +169,9 @@ curl -s $BASE/token \
 TOKEN=$(jq -r .access_token token.json)
 ```
 
-`client.json` and `token.json` hold secrets. The token is valid for one day.
+`~/records-client/client.json` holds the client secret.
+`~/records-client/token.json` holds the access token, which is valid for one day,
+and a refresh token that gets new ones. Both files have mode `0600`.
 
 ## 6. Call the three tools
 
@@ -226,16 +232,49 @@ way it must use PKCE with `S256` and must send `resource` with exactly that
 address. A client that leaves `resource` out is refused with
 `exact resource parameter required`. The server registers at most 64 clients.
 
+### n8n
+
+Add the redirect address `<n8n address>/rest/oauth2-credential/callback` to
+`QUOIN_RECORDS_OAUTH_REDIRECT_URIS`, for example
+`https://n8n.example.com/rest/oauth2-credential/callback`, and restart the
+server. In n8n:
+
+1. Create a credential of the type **MCP OAuth2 API**. Set **Server URL** to
+   `https://records.example.com/mcp` and leave **Register Client Automatically**
+   on.
+2. Connect the credential. In the window that opens, select **Authenticate with
+   Passkey**. Do this in the browser that is signed in to n8n, or n8n answers
+   `Unauthorized`.
+3. Add one **MCP Client** node for each tool. Set **Server Transport** to
+   **HTTP Streamable**, **MCP Endpoint URL** to the address above,
+   **Authentication** to **MCP OAuth2**, and choose the tool. Give the arguments
+   as JSON, the same ones as in step 6.
+
+Use another `record_id` if the record of step 6 is already open and you want to
+see `opened` again.
+
+### API key
+
 The API key in `server.env` reads records but cannot open one. It is not needed
 for the steps above.
 
 ## Clean up
 
-Stop the server and Caddy with `Ctrl-C`, then remove the folder:
+Stop the server and Caddy with `Ctrl-C`. Remove the client folder on the computer
+of step 5:
+
+```sh
+rm -rf ~/records-client
+```
+
+Remove the server folder on the host. This also removes every client and token
+that the server knows:
 
 ```sh
 rm -rf ~/records
 ```
+
+If you connected n8n, delete its credential and the workflow.
 
 If you stopped the Caddy service in step 3 and use it for something else, start
 it again with `sudo systemctl start caddy`.

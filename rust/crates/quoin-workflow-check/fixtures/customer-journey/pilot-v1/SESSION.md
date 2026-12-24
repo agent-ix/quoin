@@ -81,7 +81,7 @@ output changes when the body of the test changes. With `quire 0.59.0` and earlie
 releases it does not, and only the third value shows the change. The report does not
 change in either case.
 
-## 2. The quality reviewer reads both files
+## 2. The quality reviewer reads the files
 
 Send `stand-in-trace.json`, `stand-in-report/DOS-SRS.md`, `stand-in/src/check.rs`
 and the three SHA-256 values to the reviewer. The trace output names the test, its file and its line. The report
@@ -160,7 +160,7 @@ Try to leave out the support owner once. Would you have noticed?
 
 ## 5. The support owner accepts
 
-After an accepted decision, the support owner reads this page, both files and the
+After an accepted decision, the support owner reads this page, the files of step 2 and the
 list of open points, and then writes: "I accept the support of this workflow", with
 name and date. Nobody else can write this. If the support owner cannot accept, write
 down what is missing.
