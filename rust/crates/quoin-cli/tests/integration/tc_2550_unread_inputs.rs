@@ -38,9 +38,15 @@ const UNREAD: [(&str, &[u8], &str); 4] = [
     ("src/app.min.js", b"var a=1;\n", "source-warning"),
 ];
 
+/// What `quoin advise` needs of a module beside the fixture's own.
+const CATALOG: &str = "verification_catalog:\n  unit-testing:\n    name: Unit testing\n    class: Test\n    definition: Exercise the behavior under test.\n";
+
 /// A tree whose strict audit is clean.
 fn clean() -> Fixture {
     let tree = Fixture::new();
+    let manifest = tree.repo.path().join("manifest.yaml");
+    let module = fs::read_to_string(&manifest).unwrap();
+    fs::write(manifest, module + CATALOG).unwrap();
     fs::write(tree.repo.path().join("tests/a.rs"), TAGGED).unwrap();
     tree.record("SUITE-1", 1, ["entries", "cargo 1.0.0"], RESULTS, &[]);
     tree.quoin(&["evidence", "inspect-mocks", "--suite", "SUITE-1"]);
