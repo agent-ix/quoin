@@ -10,6 +10,7 @@ use std::path::{Component, Path, PathBuf};
 use ix_trace_rs::implements;
 use serde::Deserialize;
 
+use super::mask::{self, Mask, Side};
 use super::{Difference, Found, Kind, digest, invalid, refused, value};
 use crate::error::CoreError;
 
@@ -42,6 +43,9 @@ pub struct ReplayRequest {
     /// Compare standard output as JSON values.
     #[serde(default)]
     pub json_stdout: bool,
+    /// Where the programs write generated values.
+    #[serde(default, deserialize_with = "mask::objects")]
+    pub masks: Vec<Mask>,
 }
 
 impl ReplayRequest {
@@ -94,7 +98,7 @@ pub struct Case {
 }
 
 /// What one run did.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Outcome {
     /// The exit status, `timeout` or `signal <n>`.
     pub exit: String,
@@ -191,17 +195,72 @@ fn json(bytes: &[u8]) -> Option<String> {
     value::canonical(std::str::from_utf8(bytes).ok()?, 0).ok()
 }
 
+/// Both outcomes as they are compared under the masks of the request.
+fn masked(
+    case: &Case,
+    old: &Outcome,
+    new: &Outcome,
+    compare_stderr: bool,
+    request: &ReplayRequest,
+) -> (Outcome, Outcome) {
+    let mut given: Vec<&str> = case.args.iter().map(String::as_str).collect();
+    given.push(&case.stdin);
+    for (path, content) in &case.files {
+        given.extend([path.as_str(), content.as_str()]);
+    }
+    let given = given.join("\n");
+    let (mut old, mut new) = (old.clone(), new.clone());
+    // Member order is not compared then, so it must not decide the numbers.
+    if request.json_stdout
+        && let (Some(before), Some(after)) = (json(&old.stdout), json(&new.stdout))
+    {
+        old.stdout = before.into_bytes();
+        new.stdout = after.into_bytes();
+    }
+    // Outputs on both sides are numbered first, so that one more file does
+    // not renumber the others.
+    let both: BTreeSet<String> = old
+        .files
+        .keys()
+        .filter(|path| new.files.contains_key(*path))
+        .cloned()
+        .collect();
+    for outcome in [&mut old, &mut new] {
+        let mut side = Side::new(&request.masks, &given);
+        outcome.stdout = side.apply("stdout", &outcome.stdout);
+        if compare_stderr {
+            outcome.stderr = side.apply("stderr", &outcome.stderr);
+        }
+        for shared in [true, false] {
+            for (path, content) in &mut outcome.files {
+                if both.contains(path) == shared {
+                    *content = side.apply(&format!("file:{path}"), content);
+                }
+            }
+        }
+    }
+    (old, new)
+}
+
 /// Every difference between the outcomes of one case.
 #[implements("FR-302-AC-1", "FR-302-AC-2", "FR-302-AC-4")]
 #[must_use]
 pub fn compare(
     stage: &str,
-    id: &str,
+    case: &Case,
     old: &Outcome,
     new: &Outcome,
     compare_stderr: bool,
-    json_stdout: bool,
+    request: &ReplayRequest,
 ) -> Vec<Difference> {
+    let id = &case.id;
+    let masks;
+    let (old, new) = if request.masks.is_empty() {
+        (old, new)
+    } else {
+        masks = masked(case, old, new, compare_stderr, request);
+        (&masks.0, &masks.1)
+    };
     let mut differences = Vec::new();
     let mut changed = |field: &str, before: Option<String>, after: Option<String>| {
         differences.push(
@@ -218,8 +277,8 @@ pub fn compare(
     if old.exit != new.exit {
         changed("exit", Some(old.exit.clone()), Some(new.exit.clone()));
     }
-    let same_json =
-        json_stdout && json(&old.stdout).is_some_and(|before| json(&new.stdout) == Some(before));
+    let same_json = request.json_stdout
+        && json(&old.stdout).is_some_and(|before| json(&new.stdout) == Some(before));
     if old.stdout != new.stdout && !same_json {
         changed("stdout", Some(shown(&old.stdout)), Some(shown(&new.stdout)));
     }
