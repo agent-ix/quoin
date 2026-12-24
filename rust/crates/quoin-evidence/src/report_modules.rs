@@ -53,11 +53,11 @@ struct Run<'a> {
 }
 
 /// The file name endings of the languages that name a test `container.member`.
-const DOTTED_SOURCES: [&str; 7] = [".cs", ".cpp", ".cc", ".cxx", ".hpp", ".hh", ".hxx"];
+const DOTTED_SOURCES: [&str; 8] = [".cs", ".java", ".cpp", ".cc", ".cxx", ".hpp", ".hh", ".hxx"];
 
 impl SourceState {
     /// `entries`, each under its name in `dotted` where the source holds that name in a
-    /// C# or C++ file and holds no test of the entry's own name.
+    /// C#, Java or C++ file and holds no test of the entry's own name.
     #[implements("FR-033-AC-38")]
     #[must_use]
     pub fn with_dotted_names(
@@ -206,16 +206,18 @@ mod tests {
 
     #[trace("FR-033-AC-38")]
     #[test]
-    fn takes_the_dotted_name_only_where_a_csharp_or_cpp_file_holds_it() {
+    fn takes_the_dotted_name_only_where_a_csharp_java_or_cpp_file_holds_it() {
         let mut state = SourceState::default();
         state.add_test("tests/T.cs", "Ns.T.Stops");
         state.add_test("tests/t.cpp", "Suite.Stops");
+        state.add_test("tests/T.java", "plant.T.stops");
         state.add_test("tests/test_a.py", "TestPump.stops");
         state.add_test("tests/Both.cs", "Ns.Both.Stops");
         state.add_test("tests/both.rs", "Ns::Both::Stops");
         let cases = [
             ("Ns::T::Stops", "Ns.T.Stops", "Ns.T.Stops"),
             ("Suite::Stops", "Suite.Stops", "Suite.Stops"),
+            ("plant::T::stops", "plant.T.stops", "plant.T.stops"),
             ("TestPump::stops", "TestPump.stops", "TestPump::stops"),
             ("Ns::Both::Stops", "Ns.Both.Stops", "Ns::Both::Stops"),
             ("Ns::Gone::Stops", "Ns.Gone.Stops", "Ns::Gone::Stops"),

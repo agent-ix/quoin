@@ -47,14 +47,14 @@ pub fn qualified_name(classname: &str, name: &str) -> String {
     format!("{}::{member}", container.replace('.', "::"))
 }
 
-/// The name the C# and C++ extractors emit for the case: `container.member`, or `None`
+/// The name the C#, Java and C++ extractors emit for the case: `container.member`, or `None`
 /// for a case that names only one of the two.
 ///
-/// A .NET runner writes a nested class as `Outer+Inner` and one case of a parameterized
+/// A .NET runner writes a nested class as `Outer+Inner`, a Java runner as `Outer$Inner`, and one case of a parameterized
 /// test as `Member(arguments)`.
 #[implements("FR-033-AC-38")]
 fn dotted_name(classname: &str, name: &str) -> Option<String> {
-    let container = classname.trim().replace('+', ".");
+    let container = classname.trim().replace(['+', '$'], ".");
     let member = name.split('(').next().unwrap_or_default().trim();
     if container.is_empty() || member.is_empty() {
         return None;
@@ -257,6 +257,11 @@ mod tests {
             ("Plant.PumpTests", "Stops", Some("Plant.PumpTests.Stops")),
             ("PumpTest", "Stops", Some("PumpTest.Stops")),
             ("Ns.Outer+Inner", "Stops", Some("Ns.Outer.Inner.Stops")),
+            (
+                "plant.Outer$Inner",
+                "stops",
+                Some("plant.Outer.Inner.stops"),
+            ),
             ("Ns.T", "Cases(n: 2, s: \"a.(b)\")", Some("Ns.T.Cases")),
             ("Ns.T", "Cases (1)", Some("Ns.T.Cases")),
             ("Ns.T", "Ns.T.Stops", Some("Ns.T.Stops")),

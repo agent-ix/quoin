@@ -120,6 +120,45 @@ public void Stop() { }
 public void Stops() { }
 ```
 
+In Java the marks are annotations of the `io.github.agentix.trace` library. A test method takes
+`Trace`, a type, constructor or method takes `Implements`. Several ids are an array:
+
+```java
+@Implements("FR-012-AC-3")
+public void stop() { }
+
+@Test
+@Trace({"FR-012-AC-3", "FR-012-AC-4"})
+void stops() { }
+```
+
+The library has an annotation processor that fails the build on a mark with no id or a malformed
+id. The library is not published. A project can define the two
+annotations itself, each in its own file of its own package, without that build check:
+
+```java
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
+
+@Retention(RetentionPolicy.SOURCE)
+public @interface Trace {
+    String[] value();
+}
+```
+
+```java
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
+
+@Retention(RetentionPolicy.SOURCE)
+public @interface Implements {
+    String[] value();
+}
+```
+
+Without the check, the build accepts a mark whose id is empty or malformed, and such a mark counts
+for nothing.
+
 In Go a test calls `ixtrace.Verifies`, and other code takes a directive comment:
 
 ```go
@@ -134,10 +173,10 @@ func TestStops(t *testing.T) {
 - Write each id of `ixtrace.Verifies` as a string literal. A constant or a variable binds nothing
   and gives a `marker-id-not-literal` warning. An import under another name is not read.
 - The `//ix:implements` line has no space after `//` and sits directly above the function or type.
-- The default `spec-artifacts-process` declares the C, C++ and C# forms; its v0.45.0 does not.
+- The default `spec-artifacts-process` declares the C, C++, C# and Java forms; its v0.45.0 does not.
   A Go mark counts only under a module that declares the Go forms.
-- Put the mark directly above the definition. A mark above a declaration without a body, such as
-  `void start();` or a prototype in a header, names no code.
+- Put the mark directly above the definition. In C and C++, a mark above a declaration without a
+  body, such as `void start();` or a prototype in a header, names no code.
 - The mark takes plain string literals. In C and C++ it ends in a semicolon. A comment that
   mentions the id does not count.
 - After marking, run `quoin matrix --repo .` and check that the file is listed. A comment that

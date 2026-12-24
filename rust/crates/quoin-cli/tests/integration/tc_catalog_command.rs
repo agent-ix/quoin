@@ -498,6 +498,84 @@ fn the_default_modules_name_marked_csharp_code_and_tests() {
     );
 }
 
+/// What the guide shows for Java works on a default install: a marked type and
+/// method are the code of the criterion, a marked test is its test, and a
+/// comment that names an id is neither.
+#[trace("FR-115-AC-41", "FR-033-AC-38")]
+#[test]
+fn the_default_modules_name_marked_java_code_and_tests() {
+    let scratch = tempfile::tempdir().expect("clean-home fixture is created");
+    let ix_home = install_defaults(&scratch.path().join("home"));
+    let repo = scratch.path().join("repo");
+    write_tree(
+        &repo,
+        &[
+            (
+                "spec/functional/FR-001-pump.md",
+                "---\nid: FR-001\ntitle: Pump\ntype: FR\n---\n\n# FR-001: Pump\n\n\
+             ## Acceptance Criteria\n\n\
+             | ID | Criteria | Verification |\n| --- | --- | --- |\n\
+             | FR-001-AC-1 | The pump stops. | Test |\n\
+             | FR-001-AC-2 | The pump starts. | Test |\n",
+            ),
+            (
+                "src/main/java/plant/Pump.java",
+                "package plant;\n\n\
+             import io.github.agentix.trace.Implements;\n\n\
+             @Implements(\"FR-001-AC-1\")\n\
+             public final class Pump {\n    \
+             @Implements({\"FR-001-AC-1\"})\n    public void stop() { }\n\n    \
+             // @Implements(\"FR-001-AC-2\")\n    public void start() { }\n}\n",
+            ),
+            (
+                "src/test/java/plant/PumpTest.java",
+                "package plant;\n\n\
+             import io.github.agentix.trace.Trace;\n\
+             import org.junit.jupiter.api.Test;\n\n\
+             class PumpTest {\n    \
+             @Test\n    @Trace({\"FR-001-AC-1\", \"TC-1\"})\n    void stops() { }\n\n    \
+             // @Trace(\"FR-001-AC-2\")\n    @Test\n    void starts() { }\n}\n",
+            ),
+        ],
+    );
+    let matrix = |arguments: &[&str]| shown(scratch.path(), &ix_home, arguments);
+    let shown = matrix(&["matrix"]);
+    let code = "\nCode:\n\n\
+        - FR-001-AC-1: src/main/java/plant/Pump.java (plant.Pump, plant.Pump.stop)\n\n";
+    assert!(shown.contains(code), "{shown}");
+
+    let report: serde_json::Value =
+        serde_json::from_str(&matrix(&["matrix", "--json"])).expect("the matrix is JSON");
+    let tests: Vec<(&str, Vec<&str>)> = report
+        .pointer("/requirements/0/criteria")
+        .and_then(|criteria| criteria.as_array())
+        .expect("criteria")
+        .iter()
+        .map(|criterion| {
+            let paths: Vec<&str> = criterion["binders"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|binder| binder["path"].as_str())
+                .collect();
+            (criterion["id"].as_str().expect("id"), paths)
+        })
+        .collect();
+    assert_eq!(
+        tests,
+        [
+            ("FR-001-AC-1", vec!["src/test/java/plant/PumpTest.java"]),
+            ("FR-001-AC-2", vec![]),
+        ]
+    );
+    assert_junit_binds(
+        scratch.path(),
+        &ix_home,
+        "surefire 3.5.3",
+        r#"<testsuite><testcase classname="plant.PumpTest" name="stops"/></testsuite>"#,
+    );
+}
+
 /// Bare `quoin catalog` (and `quoin catalog --json`) defaults to `list` and
 /// must not panic on the group-level `--json` flag (PLAT-1167).
 #[trace("FR-099", "FR-102")]
