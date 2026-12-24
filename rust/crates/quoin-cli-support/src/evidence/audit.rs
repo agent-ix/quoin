@@ -25,8 +25,9 @@ use quoin_quire_types::{
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::Path;
+use time::OffsetDateTime;
 
-use super::{json_arg, repo_arg, required};
+use super::{canonical_timestamp, json_arg, repo_arg, required};
 use crate::analysis_evidence::HostInputs;
 use crate::core_runtime::invoke;
 use crate::installed_modules::{self, InstalledModules, defaults_not_loaded, module_command};
@@ -281,6 +282,9 @@ fn assemble_with_operation(
     if let (Some(report), Some(input)) = (monitoring, input.as_object_mut()) {
         input.insert("monitoring".to_owned(), report);
     }
+    if let Some(maximum_days) = store.payload.get("maximum_ages") {
+        add_evidence_age(&mut input, maximum_days)?;
+    }
     if let Some(path) = options.class_policy.as_deref() {
         add_class_inputs(&mut input, path, &coverage.payload)?;
     }
@@ -314,6 +318,22 @@ fn assemble_with_operation(
         criteria_not_audited: sight.unrecognized,
         criteria_note: sight.note,
     })))
+}
+
+/// Name the declared maximum ages and the time they are measured against, now.
+#[implements("FR-304-AC-1", "FR-304-AC-3")]
+fn add_evidence_age(
+    input: &mut serde_json::Value,
+    maximum_days: &serde_json::Value,
+) -> Result<(), String> {
+    let as_of = canonical_timestamp(OffsetDateTime::now_utc())?;
+    if let Some(input) = input.as_object_mut() {
+        input.insert(
+            "evidenceAge".to_owned(),
+            serde_json::json!({ "asOf": as_of, "maximumDays": maximum_days }),
+        );
+    }
+    Ok(())
 }
 
 /// What an audit saw of the modules and requirements it depends on.

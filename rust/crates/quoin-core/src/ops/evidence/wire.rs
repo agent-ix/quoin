@@ -26,7 +26,7 @@
 //! may be read off stdin at all, and [`super`] applies each one **before the
 //! evidence host is consulted**. stdin is untrusted (rust-style §11).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -709,6 +709,10 @@ pub struct AuditInputsPayload {
     pub independence: Vec<IndependenceAssessment>,
     /// Store paths that would not parse, named rather than counted.
     pub skipped: Vec<String>,
+    /// Suite → the days its evidence may be old, as the suite registry declares
+    /// it (FR-304). Absent when no suite declares a maximum.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub maximum_ages: BTreeMap<SuiteId, u32>,
     /// Every monitoring session, with what is wrong with one that is not
     /// accepted (FR-280). Absent for a store without a session.
     #[serde(skip_serializing_if = "Option::is_none")]
