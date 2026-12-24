@@ -858,13 +858,33 @@ fn a_namesake_result_without_a_path_leaves_the_recorded_file_known() {
     let mut second = request(2, &[("works", Outcome::Pass), ("works", Outcome::Pass)]);
     second.suite = SuiteId::new("SUITE-2");
     second.entries[0].path = Some(HERE.to_owned());
-    second.entries[1].trace_ids = vec!["TC-001".to_owned()];
+    second.entries[1].trace_ids = Some(vec!["TC-001".to_owned()]);
     record_run_with_coverage_matrix(&mut store, &second, &[obligation()], &[], &state)
         .expect("the run is recorded");
     let bindings = read_bindings(&store).expect("the store reads").bindings;
     let own = bindings.iter().find(|it| it.suite.as_str() == "SUITE-2");
     let origin = own.and_then(|it| it.origins.get(&SymbolId::new("works")).copied());
     assert_eq!(origin, Some(SymbolOrigin::Untagged));
+}
+
+/// A newer run that does not report a test leaves it while one of its stored files
+/// is unread, also when that file holds no id and another one lost the tag.
+#[trace("FR-030-AC-46")]
+#[test]
+fn a_test_with_an_unread_stored_file_stays_when_another_one_lost_the_tag() {
+    const THERE: &str = "tests/c.rs";
+    let mut both = SourceState::default();
+    both.add_carrier(ID, HERE, "works");
+    both.add_carrier(ID, THERE, "works");
+    both.set_scanned(&[]);
+    let mut store = MemoryEvidence::new();
+    record(&mut store, 1, &["works"], &both);
+
+    let mut now = SourceState::default();
+    now.add_test(HERE, "works");
+    now.set_scanned(&[unread(THERE, Some(&[]))]);
+    record(&mut store, 2, &[], &now);
+    assert!(stored(&store).contains_key("works"));
 }
 
 /// An unread file matters for the criteria whose id it holds, or for all when its
