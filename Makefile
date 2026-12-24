@@ -196,3 +196,23 @@ skill-behavior-test:
 .PHONY: acceptance-suite
 acceptance-suite:
 	cd $(RUST_DIR) && cargo run --locked -j 4 $(CARGO_TARGET_FLAG) -p quoin-workflow-check -- customer-journey "$(ACCEPTANCE_STACK)" "$(ACCEPTANCE_OUT)"
+
+# Break each rule that decides "healthy", run only the tests named for it, and
+# fail on a break none of them notices (rust/crates/quoin-workflow-check/src/breaks).
+# BREAKS selects some by name; BREAKS=--check only verifies they still apply.
+.PHONY: break-run
+break-run: build-inputs
+	cd $(RUST_DIR) && cargo run --locked -j 4 $(CARGO_TARGET_FLAG) -p quoin-workflow-check -- breaks "$(CURDIR)" $(BREAKS)
+
+# Behavioral mutation of the NFR-042 kernels (needs cargo-mutants). The full run
+# is long; MUTANTS_ARGS narrows it, e.g. MUTANTS_ARGS='--shard 0/40'.
+.PHONY: mutation-test
+mutation-test: build-inputs
+	cd $(RUST_DIR) && cargo run --locked -j 4 $(CARGO_TARGET_FLAG) -p quoin-workflow-check -- mutation "$(CURDIR)" "$(CARGO_TARGET)/mutation/$$(date -u +%Y%m%dT%H%M%SZ)" $(MUTANTS_ARGS)
+
+# The signed-approval chain against a real engineering-assurance, git and
+# ssh-keygen. A missing one fails; it is not a skip.
+.PHONY: e2e-signing
+e2e-signing: build-inputs
+	@: "$${QUOIN_TEST_ENGINEERING_ASSURANCE:?set it to the absolute path of engineering-assurance 0.20.0 or later}"
+	cd $(RUST_DIR) && cargo test --locked -j 4 $(CARGO_TARGET_FLAG) -p quoin-cli --test integration tc_plat_1789_signed_approval_chain -- --ignored --test-threads=4
