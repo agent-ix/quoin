@@ -22,8 +22,8 @@ use std::cell::RefCell;
 use std::path::Path;
 
 use quoin_modules::{
-    InstallOutcome, InstalledModule, MarketplaceManifest, ModuleName, ModulesError,
-    ModulesErrorCode, ReconcileMode, ReconcileReport, RollbackOutcome, Source,
+    InstallOutcome, InstalledModule, MarketplaceManifest, ModuleName, ModuleReference,
+    ModulesError, ModulesErrorCode, ReconcileMode, ReconcileReport, RollbackOutcome, Source,
     error::SourceFieldRule,
 };
 
@@ -53,6 +53,8 @@ pub(crate) struct FakeHost {
     pub(crate) tampered: Option<&'static str>,
     /// What `is_pack` answers per module name; a name not listed is not a pack.
     pub(crate) packs: Vec<(&'static str, Result<bool, &'static str>)>,
+    /// What `missing_references` answers.
+    pub(crate) missing: Vec<ModuleReference>,
     /// When set, `evaluate_clause_sets` fails with this load error.
     pub(crate) evaluation_error: Option<&'static str>,
     /// What `evaluate_clause_sets` answers for every module.
@@ -137,25 +139,34 @@ impl ModuleHost for FakeHost {
         )
     }
 
+    fn missing_references(
+        &self,
+        _home: Option<&Path>,
+    ) -> Result<Vec<ModuleReference>, ModulesError> {
+        Ok(self.missing.clone())
+    }
+
     fn install(
         &self,
         home: Option<&Path>,
-        source: &Source,
-    ) -> Result<InstallOutcome, ModulesError> {
-        self.record(format!("install({home:?},{})", source.type_name()));
+        sources: &[Source],
+    ) -> Result<Vec<InstallOutcome>, ModulesError> {
+        let types: Vec<_> = sources.iter().map(Source::type_name).collect();
+        self.record(format!("install({home:?},{})", types.join(",")));
         self.fail().map_or_else(
             || {
-                Ok(InstallOutcome {
+                Ok(vec![InstallOutcome {
                     module: module("installed"),
                     replaced_previous: true,
-                })
+                }])
             },
             Err,
         )
     }
 
-    fn remove(&self, home: Option<&Path>, name: &ModuleName) -> Result<(), ModulesError> {
-        self.record(format!("remove({home:?},{})", name.as_str()));
+    fn remove(&self, home: Option<&Path>, names: &[ModuleName]) -> Result<(), ModulesError> {
+        let names: Vec<_> = names.iter().map(ModuleName::as_str).collect();
+        self.record(format!("remove({home:?},{})", names.join(",")));
         self.fail().map_or(Ok(()), Err)
     }
 

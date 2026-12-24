@@ -194,7 +194,7 @@ fn tc_2546_041_an_install_stops_when_another_process_keeps_the_lock() {
     }
     let name = ModuleName::new("first").expect("legal name");
     let error = ModuleInstaller::new(paths(scratch.path()), &NoGit, &PermissiveGate, &NoPacks)
-        .remove(&name)
+        .remove(std::slice::from_ref(&name))
         .expect_err("a removal needs the lock too");
     assert_eq!(error.code(), ModulesErrorCode::StoreBusy);
 

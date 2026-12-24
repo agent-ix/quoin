@@ -185,11 +185,16 @@ fn tc_381_280_install_lists_and_removes_a_path_module() {
     );
 
     let name = ModuleName::new("spec-objects-business").expect("legal name");
-    installer.remove(&name).expect("remove succeeds");
+    installer
+        .remove(std::slice::from_ref(&name))
+        .expect("remove succeeds");
     assert_eq!(installer.list().expect("list").len(), 0);
     assert!(!target.exists());
     assert_eq!(
-        installer.remove(&name).expect_err("already removed").code(),
+        installer
+            .remove(std::slice::from_ref(&name))
+            .expect_err("already removed")
+            .code(),
         ModulesErrorCode::ModuleNotInstalled
     );
 }
@@ -667,7 +672,9 @@ fn ensure_defaults_leaves_an_install_that_a_commit_pin_cannot_be_compared_with()
     assert_eq!(resolver.calls(), 1, "the commit is not resolved");
     assert_eq!(marker().expect("module artifact is present"), "release");
 
-    installer.remove(&name).expect("the module is removed");
+    installer
+        .remove(std::slice::from_ref(&name))
+        .expect("the module is removed");
     let moved = ensure_defaults(&git_manifest("mod", &commit), &installer)
         .expect("a missing module is installed at the commit");
     assert_eq!(moved.installed, vec![name]);

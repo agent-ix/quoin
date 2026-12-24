@@ -65,7 +65,8 @@ const fn core_code(code: ModulesErrorCode) -> Option<CoreErrorCode> {
         | ModulesErrorCode::UnparsableSourceArg
         | ModulesErrorCode::InvalidManifest
         | ModulesErrorCode::InvalidModuleName
-        | ModulesErrorCode::NpmRegistryUnsupported => CoreErrorCode::BadRequest,
+        | ModulesErrorCode::NpmRegistryUnsupported
+        | ModulesErrorCode::RepeatedModule => CoreErrorCode::BadRequest,
 
         ModulesErrorCode::PathSourceNotFound
         | ModulesErrorCode::ManifestNotFound
@@ -86,7 +87,9 @@ const fn core_code(code: ModulesErrorCode) -> Option<CoreErrorCode> {
         | ModulesErrorCode::ModuleLagsPin
         | ModulesErrorCode::StoreBusy
         | ModulesErrorCode::InstallLeftover
-        | ModulesErrorCode::ModuleMissing => CoreErrorCode::Refused,
+        | ModulesErrorCode::ModuleMissing
+        | ModulesErrorCode::ModuleReferenced
+        | ModulesErrorCode::ModuleReferenceMissing => CoreErrorCode::Refused,
 
         ModulesErrorCode::RegistryUnreadable
         | ModulesErrorCode::RegistryUnwritable
@@ -136,6 +139,7 @@ mod tests {
             ModulesErrorCode::InvalidManifest,
             ModulesErrorCode::InvalidModuleName,
             ModulesErrorCode::NpmRegistryUnsupported,
+            ModulesErrorCode::RepeatedModule,
         ];
         let refused = [
             ModulesErrorCode::PathSourceNotFound,
@@ -158,6 +162,8 @@ mod tests {
             ModulesErrorCode::StoreBusy,
             ModulesErrorCode::InstallLeftover,
             ModulesErrorCode::ModuleMissing,
+            ModulesErrorCode::ModuleReferenced,
+            ModulesErrorCode::ModuleReferenceMissing,
         ];
         let internal = [
             ModulesErrorCode::RegistryUnreadable,

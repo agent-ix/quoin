@@ -141,6 +141,24 @@ impl Source {
         }
     }
 
+    /// The `quoin module install` argument that [`parse_source_arg`] reads back
+    /// as this source, or `None` when there is none.
+    #[must_use]
+    pub fn install_arg(&self) -> Option<String> {
+        let at = |r#ref: &Option<String>| {
+            r#ref
+                .as_ref()
+                .map_or_else(String::new, |r#ref| format!("@{ref}"))
+        };
+        let argument = match self {
+            Self::Github { repo, r#ref } => format!("github:{repo}{}", at(r#ref)),
+            Self::GitSubdir { url, path, r#ref } => format!("github:{url}//{path}{}", at(r#ref)),
+            Self::Path { path } => format!("path:{path}"),
+            Self::Git { .. } | Self::Url { .. } | Self::Npm { .. } => return None,
+        };
+        (parse_source_arg(&argument).ok().as_ref() == Some(self)).then_some(argument)
+    }
+
     /// The git subdirectory this source selects, if any.
     #[must_use]
     pub fn subdir(&self) -> Option<&str> {
