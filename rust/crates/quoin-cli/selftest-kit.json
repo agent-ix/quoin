@@ -26,6 +26,18 @@
             "notChecked": "That a run without `--case` runs every test, that repeated `--case` options run only those tests once each in order, and that no test starts before the refusal."
           }
         ]
+      },
+      {
+        "name": "a_list_that_drops_tests_fails_the_self_test_check",
+        "checks": "`tc_selftest_runner_cli_lists_configured_test_ids` fails against this fault.",
+        "fault": "`quoin selftest --list` states only its first two ids.",
+        "criteria": [
+          {
+            "id": "FR-297-AC-5",
+            "checked": "For this one fault, the named test passes on the installed program and fails on the altered one.",
+            "notChecked": "Other faults. That a failing test makes the command exit non-zero and the kit report `fail`."
+          }
+        ]
       }
     ]
   },
@@ -65,6 +77,18 @@
             "id": "FR-031-AC-1",
             "checked": "The first declaration wins with its applicability rules, and the colliding id is reported.",
             "notChecked": "That an undeclared catalog is treated as empty."
+          }
+        ]
+      },
+      {
+        "name": "a_tool_that_reports_no_finding_fails_the_validate_check",
+        "checks": "`tc_521_validate_keeps_findings_advisory_until_strict` fails against this fault.",
+        "fault": "`quoin validate` reports no finding and exits zero.",
+        "criteria": [
+          {
+            "id": "FR-297-AC-5",
+            "checked": "For this one fault, the named test passes on the installed program and fails on the altered one.",
+            "notChecked": "Other faults. That a failing test makes the command exit non-zero and the kit report `fail`."
           }
         ]
       }
@@ -108,6 +132,18 @@
             "notChecked": "That the file is canonical, holds no other members and is read back unchanged."
           }
         ]
+      },
+      {
+        "name": "a_tool_that_stores_a_failed_case_as_passed_fails_the_junit_check",
+        "checks": "`tc_1915_junit_record_keeps_the_extracted_symbol_and_trace_id` fails against this fault.",
+        "fault": "The failure marks are removed from the JUnit file before it is recorded.",
+        "criteria": [
+          {
+            "id": "FR-297-AC-5",
+            "checked": "For this one fault, the named test passes on the installed program and fails on the altered one.",
+            "notChecked": "Other faults. That a failing test makes the command exit non-zero and the kit report `fail`."
+          }
+        ]
       }
     ]
   },
@@ -148,6 +184,18 @@
             "notChecked": "The audit's output, which the test before checks."
           }
         ]
+      },
+      {
+        "name": "a_matrix_that_shows_coverage_without_evidence_fails_the_matrix_check",
+        "checks": "`tc_160_302_the_matrix_shows_the_class_column_in_both_formats` fails against this fault.",
+        "fault": "`quoin matrix` shows `passed` where there is no run evidence.",
+        "criteria": [
+          {
+            "id": "FR-297-AC-5",
+            "checked": "For this one fault, the named test passes on the installed program and fails on the altered one.",
+            "notChecked": "Other faults. That a failing test makes the command exit non-zero and the kit report `fail`."
+          }
+        ]
       }
     ]
   },
@@ -183,6 +231,18 @@
             "notChecked": "Several vulnerabilities or packages, and the severity string."
           }
         ]
+      },
+      {
+        "name": "a_tool_that_ignores_refused_licenses_fails_the_license_check",
+        "checks": "`tc_1671_040_the_command_records_a_scan_from_the_syft_capture` fails against this fault.",
+        "fault": "The refused licenses are removed from the policy before the scan is recorded.",
+        "criteria": [
+          {
+            "id": "FR-297-AC-5",
+            "checked": "For this one fault, the named test passes on the installed program and fails on the altered one.",
+            "notChecked": "Other faults. That a failing test makes the command exit non-zero and the kit report `fail`."
+          }
+        ]
       }
     ]
   },
@@ -205,6 +265,18 @@
             "id": "FR-044-AC-2",
             "checked": "Writing the same bytes again changes nothing, and a refused invocation leaves no collection.",
             "notChecked": "That the write is one atomic rename."
+          }
+        ]
+      },
+      {
+        "name": "a_tool_that_records_a_value_twice_fails_the_measurement_check",
+        "checks": "`tc_1049_a_plan_governed_collection_lands_once_and_an_unplanned_one_is_refused` fails against this fault.",
+        "fault": "Each stored measurement is also written a second time.",
+        "criteria": [
+          {
+            "id": "FR-297-AC-5",
+            "checked": "For this one fault, the named test passes on the installed program and fails on the altered one.",
+            "notChecked": "Other faults. That a failing test makes the command exit non-zero and the kit report `fail`."
           }
         ]
       }

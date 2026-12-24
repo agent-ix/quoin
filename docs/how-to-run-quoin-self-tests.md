@@ -12,7 +12,10 @@ the exact Quoin version and Linux target before running the tests.
 
 ## What the tests cover
 
-The tests are a configured subset of the normal test suite. Each one makes its
+The tests are a configured subset of the normal test suite, and one fault check
+for each feature below. A fault check runs one of those tests against the
+installed program and against a wrapper script that alters one thing, and passes
+only when the test passes on the first and fails on the second. Each one makes its
 own inputs, or carries them in the runner, so no source checkout, installed
 module, Git repository or other tool is needed.
 
@@ -35,7 +38,8 @@ acceptance criteria each test traces.
 ## Before you start
 
 Install Quoin on Linux x86_64 or Linux aarch64 and make sure `quoin` is on
-`PATH`. You also need `curl`, `tar`, and `jq` for the steps below. Other
+`PATH`. You also need `curl`, `tar`, and `jq` for the steps below. The fault
+checks need `/bin/sh`, `cat`, `chmod`, `sed`, `cp`, `mv` and `head`. Other
 platforms can list the tests but cannot run this Linux-only runner.
 
 ## Install the matching runner
@@ -112,6 +116,8 @@ The kit is built from that run and states:
   would be noticed;
 - each test with what it checks and its result, and for each requirement
   criterion the part that is checked and the part that is not;
+- each fault check with what is altered, and the fault as `noticed`,
+  `not noticed` or `not run`;
 - the known-defect records the release embeds, which are not a complete list:
   ask the supplier for the defects open at your version;
 - how to repeat the run and check that the tests fail against a faulted tool;
