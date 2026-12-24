@@ -64,14 +64,16 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
             RunSource::NotKnown { .. } => BTreeMap::new(),
         }
     });
-    let report = report(
+    let (marked, not_read) = marked_code(arguments, repo)?;
+    let mut report = report(
         evidence.as_ref(),
         &current,
-        &marked_code(arguments, repo)?,
+        &marked,
         arguments
             .get_one::<String>("requirement")
             .map(String::as_str),
     );
+    report.not_read = not_read;
     let complete = report.is_complete();
     let rendered = if arguments.get_flag("json") {
         serde_json::to_string_pretty(&report).map_err(|error| error.to_string())?
@@ -92,7 +94,11 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
     })
 }
 
-fn marked_code(arguments: &ArgMatches, repo: &Path) -> Result<Vec<MarkedCode>, String> {
+/// The marked code and the files that could not be read for it.
+fn marked_code(
+    arguments: &ArgMatches,
+    repo: &Path,
+) -> Result<(Vec<MarkedCode>, Vec<String>), String> {
     let modules = arguments
         .get_many::<String>("module")
         .into_iter()

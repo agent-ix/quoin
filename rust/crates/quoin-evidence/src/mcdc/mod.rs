@@ -48,8 +48,11 @@ pub struct McdcEvidence {
     pub objects: BTreeMap<String, SourceObject>,
     /// The Git object of each file and folder that the test run states.
     pub test_objects: BTreeMap<String, SourceObject>,
-    /// Each compiled function of the export.
+    /// Each function of the export that was measured.
     pub functions: Vec<McdcFunction>,
+    /// Each function that was not: see [`export::ExportFunction::not_run`].
+    #[serde(default)]
+    pub not_measured: Vec<McdcFunction>,
     /// Each decision that llvm-cov measured.
     pub decisions: Vec<McdcDecision>,
 }

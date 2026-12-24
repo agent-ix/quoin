@@ -287,13 +287,21 @@ pub(crate) fn walk_with_dropped_relation_policy_and_spec_loader(
 
 pub use quoin_evidence::mcdc::report::MarkedCode;
 
-/// Each marked piece of code of the scope with its lines.
+/// Each marked piece of code of the scope with its lines, and each source file
+/// that could not be read for its marks.
 ///
 /// # Errors
 /// As [`compute`].
 #[implements("FR-298-AC-5")]
-pub fn marked(request: &Request) -> Result<Vec<MarkedCode>> {
-    Ok(walk(request)?.marked)
+pub fn marked(request: &Request) -> Result<(Vec<MarkedCode>, Vec<String>)> {
+    let walked = walk(request)?;
+    let not_read = walked
+        .notices
+        .into_iter()
+        .filter(|notice| notice.kind == NoticeKind::SourceUnreadable)
+        .map(|notice| notice.path.unwrap_or(notice.message))
+        .collect();
+    Ok((walked.marked, not_read))
 }
 
 fn marked_code(

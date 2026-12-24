@@ -81,6 +81,9 @@ pub struct ExportFunction {
     pub line: u64,
     /// The last line of the body.
     pub end_line: u64,
+    /// Whether llvm-cov states no count for it: one region with a count of 0
+    /// and no branch or record, as for a function that was never run.
+    pub not_run: bool,
 }
 
 /// A decision of the export.
@@ -382,6 +385,10 @@ fn read_data(data: &Data, export: &mut Export) -> Result<(), EvidenceError> {
             file: name_at(&function.filenames, body, 5)?.to_owned(),
             line: number(body, 0)?,
             end_line: number(body, 2)?,
+            not_run: function.regions.len() == 1
+                && number(body, 4)? == 0
+                && function.branches.is_empty()
+                && function.mcdc_records.is_empty(),
         });
         let mut branches = Vec::new();
         for row in &function.branches {

@@ -395,13 +395,33 @@ fn evidence_of(
         })
         .collect();
     decisions.sort();
-    let mut functions = functions;
+    // A header function has a record in each file that includes it; one that
+    // was run stands for it.
+    let ran: BTreeSet<(&String, u64)> = export
+        .functions
+        .iter()
+        .filter(|it| !it.not_run)
+        .map(|it| (&it.file, it.line))
+        .collect();
+    let (measured, unrun): (Vec<_>, Vec<_>) = functions
+        .into_iter()
+        .zip(&export.functions)
+        .partition(|(_, it)| !it.not_run);
+    let mut functions: Vec<McdcFunction> = measured.into_iter().map(|(it, _)| it).collect();
     functions.sort();
+    let mut not_measured: Vec<McdcFunction> = unrun
+        .into_iter()
+        .filter(|(_, it)| !ran.contains(&(&it.file, it.line)))
+        .map(|(it, _)| it)
+        .collect();
+    not_measured.sort();
+    not_measured.dedup();
     McdcEvidence {
         test_run,
         objects,
         test_objects,
         functions,
+        not_measured,
         decisions,
     }
 }

@@ -9,7 +9,7 @@ use std::fmt::Write as _;
 use ix_trace_rs::implements;
 use serde::Serialize;
 
-use super::{Condition, McdcDecision, McdcEvidence, TestRun};
+use super::{Condition, McdcDecision, McdcEvidence, McdcFunction, TestRun};
 use crate::types::SourceObject;
 
 /// Code that a mark names a requirement or criterion on.
@@ -107,6 +107,11 @@ pub struct Report {
     pub requirements: Vec<Requirement>,
     /// The decisions of a current scan; of no other.
     pub decisions: Vec<ReportDecision>,
+    /// The functions of a current scan that were not measured.
+    pub not_measured: Vec<McdcFunction>,
+    /// The source files that could not be read for their marks; the caller,
+    /// who reads the marks, names them.
+    pub not_read: Vec<String>,
 }
 
 /// Build the report. `current` holds the Git object of each file of the scan as
@@ -169,6 +174,18 @@ pub fn report(
             missing: vec!["no code is marked with this id".to_owned()],
         });
     }
+    let not_measured = valid
+        .into_iter()
+        .flat_map(|evidence| &evidence.not_measured)
+        .filter(|function| {
+            only.is_none_or(|only| {
+                marked.iter().any(|mark| {
+                    mark.requirement == only && mark.holds(&function.path, function.line)
+                })
+            })
+        })
+        .cloned()
+        .collect();
     Report {
         scan,
         test_run: evidence.map(|evidence| evidence.test_run.clone()),
@@ -177,6 +194,8 @@ pub fn report(
             .into_iter()
             .filter(|it| only.is_none_or(|only| it.requirements.iter().any(|id| id == only)))
             .collect(),
+        not_measured,
+        not_read: Vec::new(),
     }
 }
 
@@ -190,6 +209,11 @@ fn requirement<'a>(
     if let Some(evidence) = evidence {
         for mark in code {
             let place = format!("{} {}", mark.path, mark.symbol);
+            for function in &evidence.not_measured {
+                if mark.holds(&function.path, function.line) {
+                    missing.push(format!("{place}: {} was not measured", function.name));
+                }
+            }
             if !evidence.objects.contains_key(&mark.path) {
                 missing.push(format!("{place}: the file is not in the export"));
             } else if !evidence
@@ -236,6 +260,8 @@ impl Report {
     #[must_use]
     pub fn is_complete(&self) -> bool {
         self.scan == ScanState::Current
+            && self.not_measured.is_empty()
+            && self.not_read.is_empty()
             && self
                 .requirements
                 .iter()
@@ -270,6 +296,16 @@ impl Report {
             for line in &requirement.missing {
                 let _ = write!(out, "\n  missing: {line}");
             }
+        }
+        for function in &self.not_measured {
+            let _ = write!(
+                out,
+                "\nnot measured: {}:{} {}, which llvm-cov states no count for",
+                function.path, function.line, function.name
+            );
+        }
+        for path in &self.not_read {
+            let _ = write!(out, "\nnot read for marks: {path}");
         }
         for item in &self.decisions {
             let decision = &item.decision;
