@@ -82,8 +82,8 @@ base64 = "=0.22.1"
 # rmcp is Apache-2.0. Their transitive version requirements are recorded in deny.toml.
 mcp-oauth = "=0.3.1"
 rmcp = { version = "=3.16.0", default-features = false, features = ["macros", "transport-streamable-http-server"] }
-# An unreleased quire-rs commit: the Ada adapter and the C macro marks after 0.73.1 are in no tag yet; the next quire-rs tag replaces it.
-quire-fixtures = { git = "https://github.com/agent-ix/quire-rs", rev = "fab1ef4355ee70b49867b693025e98f3d42cac86" }
+# An unreleased quire-rs commit: the declared ids, the Ada, C# and Java adapters and the C macro marks after 0.73.1 are in no tag yet; the next quire-rs tag replaces it.
+quire-fixtures = { git = "https://github.com/agent-ix/quire-rs", rev = "b08c210ef8449d98314c7d74bfa94b1bfe3e7460" }
 agent-ix-semantic-schema = { version = "=0.3.1", git = "https://github.com/agent-ix/filament-core-data", rev = "81fedf14861388990cfd06c917c6d026ffb42a26" }
 # Exact bytes of npm semantic-core 0.4.3 and semantic-schema 0.5.0's common
 # and package manifest schemas. The engine pin supplies the module manifest.
