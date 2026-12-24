@@ -130,6 +130,13 @@ fn is_name_word(word: &str) -> bool {
         && chars.all(char::is_lowercase)
 }
 
+/// The forms of a job that a page can show, in lower case: the part before a comma, and all of it.
+fn job_forms(job: &str) -> [String; 2] {
+    let job = job.to_lowercase();
+    let title = job.split_once(',').map_or(job.as_str(), |(title, _)| title);
+    [title.to_owned(), job]
+}
+
 /// What is wrong with the people of one page.
 fn page_problems(page: &str, people: &[Person]) -> BTreeSet<String> {
     let mut problems = BTreeSet::new();
@@ -151,7 +158,10 @@ fn page_problems(page: &str, people: &[Person]) -> BTreeSet<String> {
                 problems.insert(format!("{code}: shown as {name}"));
             }
             for other in people.iter().filter(|other| other.code != code) {
-                if before.ends_with(&other.name) || before.ends_with(&other.job) {
+                let lower = before.to_lowercase();
+                if before.ends_with(&other.name)
+                    || job_forms(&other.job).iter().any(|job| lower.ends_with(job))
+                {
                     problems.insert(format!("{code}: shown as {}", other.name));
                 }
             }
@@ -186,9 +196,12 @@ fn row_problems(line: &str, people: &[Person], problems: &mut BTreeSet<String>) 
         return;
     };
     for cell in &cells {
-        let other = people
-            .iter()
-            .any(|other| other.code != person.code && (other.name == *cell || other.job == *cell));
+        let lower = cell.to_lowercase();
+        let job = lower.strip_prefix("the ").unwrap_or(&lower);
+        let other = people.iter().any(|other| {
+            other.code != person.code
+                && (other.name == *cell || job_forms(&other.job).iter().any(|form| form == job))
+        });
         let unknown = ending_name(cell).is_some_and(|name| name == *cell)
             && *cell != person.name
             && !people.iter().any(|known| known.company == *cell);
@@ -302,6 +315,22 @@ fn a_page_with_a_wrong_or_missing_name_is_reported() {
         (
             "Ilan Roque\n\n| Access administrator | `VENDOR` |",
             "VENDOR: shown as Access administrator",
+        ),
+        (
+            "Ilan Roque reads. The access administrator (`VENDOR`)",
+            "VENDOR: shown as Jorun Askeland",
+        ),
+        (
+            "Ilan Roque reads. North site manager (`VENDOR`)",
+            "VENDOR: shown as Noor Halvard",
+        ),
+        (
+            "Ilan Roque\n\n| The access administrator | `VENDOR` |",
+            "VENDOR: shown as The access administrator",
+        ),
+        (
+            "Ilan Roque\n\n| North site manager | `VENDOR` |",
+            "VENDOR: shown as North site manager",
         ),
     ];
     for (page, problem) in cases {
