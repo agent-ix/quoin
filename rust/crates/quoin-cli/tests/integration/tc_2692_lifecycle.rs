@@ -171,11 +171,11 @@ fn a_failure_stands_through_gc_until_its_test_passes_again() {
     assert_eq!(project.gc(&[]), 0);
     assert_eq!(project.state(), failed(&[1, 2]));
 
+    // A newer run without the test is no pass of it: the failure still stands.
     project.record(3, &[("unrelated", "pass")]);
-    let absent = |runs: &[u32]| unhealthy(&["vacuous-evidence"], &["unit_case"], runs);
-    assert_eq!(project.state(), absent(&[1, 2, 3]));
+    assert_eq!(project.state(), failed(&[1, 2, 3]));
     assert_eq!(project.gc(&[]), 0);
-    assert_eq!(project.state(), absent(&[1, 2, 3]));
+    assert_eq!(project.state(), failed(&[1, 2, 3]));
 
     project.record(4, &[("unit_case", "pass")]);
     assert_eq!(project.state(), healthy(&[1, 2, 3, 4]));
@@ -235,11 +235,32 @@ fn a_cut_run_keeps_the_suite_unhealthy_until_it_is_removed() {
     assert_eq!(project.gc(&[]), 0);
     assert_eq!(project.state(), cut);
 
-    project.record(3, &[("unit_case", "pass")]);
-    let again = project.state();
-    assert!(!again.healthy && again.exit == Some(1), "{again:?}");
+    // The suite takes no new run beside a file it cannot read.
+    let results = json!({ "entries": [{ "symbol": "unit_case", "outcome": "pass" }] });
+    fs::write(project.path("results.json"), results.to_string()).unwrap();
+    let record = || {
+        project.0.quoin(&[
+            "evidence",
+            "record",
+            "--module",
+            ".",
+            "--suite",
+            "SUITE-1",
+            "--tool",
+            RUNNER[1],
+            "--timestamp",
+            "2026-12-22T00:00:03Z",
+            "--results",
+            "results.json",
+        ])
+    };
+    let refused = record();
+    assert_ne!(refused.status.code(), Some(0), "{refused:?}");
+    assert_eq!(project.state(), cut);
 
     fs::remove_file(&file).unwrap();
+    let recorded = record();
+    assert_eq!(recorded.status.code(), Some(0), "{recorded:?}");
     project.inspect();
     assert_eq!(project.state(), healthy(&[1, 3]));
 
@@ -305,6 +326,10 @@ fn no_damaged_store_reads_healthy() {
         store_files(&evidence, &mut files);
         // Two runs, the inspections of both and the bindings.
         assert_eq!(files.len(), 5, "{files:?}");
+        let older = files
+            .iter()
+            .find(|file| file.starts_with(evidence.join("mock-inspections")))
+            .unwrap();
         for file in &files {
             let whole = fs::read(file).unwrap();
             for (name, damage) in DAMAGES {
@@ -313,7 +338,7 @@ fn no_damaged_store_reads_healthy() {
                 let case = format!("{second}: {} {name}: {state:?}", file.display());
                 let lost = removable.iter().any(|&at| *file == project.run_file(at));
                 // A lost inspection of the run that is no longer the newest one is not read.
-                let unread = file.ends_with("2026-12-22T00~3A00~3A01Z.json.inspection");
+                let unread = file == older;
                 if (name == "deleted" && lost) || unread {
                     assert!(state.healthy, "{case}");
                 } else {
