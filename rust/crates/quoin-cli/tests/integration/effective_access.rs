@@ -2595,8 +2595,16 @@ fn a_relation_to_a_record_that_is_not_there_keeps_the_answer_partial() {
 #[trace("FR-268-AC-30")]
 fn a_query_from_an_asset_keeps_a_relation_to_a_record_that_is_not_there() {
     for (kind, verb, missing) in [
-        ("grant", "confers_permission", "ix://example/facility/PERM-gone"),
-        ("role_assignment", "assigned_role", "ix://example/facility/ROLE-gone"),
+        (
+            "grant",
+            "confers_permission",
+            "ix://example/facility/PERM-gone",
+        ),
+        (
+            "role_assignment",
+            "assigned_role",
+            "ix://example/facility/ROLE-gone",
+        ),
     ] {
         let mut sources = fixture(Coverage::Complete, &Facts::default());
         let to = if kind == "grant" {

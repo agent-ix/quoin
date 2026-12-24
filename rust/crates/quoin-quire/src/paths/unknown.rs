@@ -5,7 +5,6 @@
 //! an answer does not apply (FR-268).
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
 
 use ix_trace_rs::implements;
 use serde::Serialize;
@@ -14,10 +13,7 @@ use serde_json::Value;
 use super::declared::Declared;
 use super::names::{Names, address};
 use super::unread::Text;
-use super::{
-    Address, Corpus, Direction, GapCode, PathGap, PathQueryReport, Record, ReportStatus, Search,
-    Step, gap, outside,
-};
+use super::{Address, Corpus, Record, Search, outside};
 
 /// Something that the sources say and the answer does not use.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -48,8 +44,6 @@ struct Missing {
     verb: String,
     /// The target as the author wrote it.
     target: String,
-    /// The id in the target.
-    id: String,
 }
 
 /// What the records say and no path follows.
@@ -133,10 +127,6 @@ fn missing(
             let verb = relation.get("type")?.as_str()?;
             let target = relation.get("target")?.as_str()?;
             let named = outside::repo(target);
-            let id = match named {
-                Some(_) => target.rsplit('/').next()?,
-                None => target,
-            };
             let repo = named.as_deref().unwrap_or(address.repo());
             let is_missing = loaded.verbs.contains(verb)
                 && is_available(repo)
@@ -145,7 +135,6 @@ fn missing(
             is_missing.then(|| Missing {
                 verb: verb.to_owned(),
                 target: target.to_owned(),
-                id: id.to_owned(),
             })
         })
         .collect()
@@ -155,169 +144,12 @@ fn id(address: &Address) -> Option<&str> {
     Some(address.as_str().rsplit_once('/')?.1)
 }
 
-/// Whether a target without a record can be a misspelling of the record with
-/// this id and title.
-fn could_be(missing: &Missing, id: &str, title: Option<&str>) -> bool {
-    let written = missing.id.trim().to_lowercase();
-    let id = id.to_lowercase();
-    written == id
-        || (!(is_numbered(&written) && is_numbered(&id)) && is_one_apart(&written, &id))
-        || title.is_some_and(|title| {
-            title.trim().to_lowercase() == missing.target.trim().to_lowercase()
-        })
-}
-
-/// Letters, a hyphen and digits, such as `p-17`. Two of these that differ name
-/// two records.
-fn is_numbered(id: &str) -> bool {
-    id.rsplit_once('-').is_some_and(|(stem, number)| {
-        !number.is_empty()
-            && number.chars().all(|c| c.is_ascii_digit())
-            && stem
-                .split('-')
-                .all(|part| !part.is_empty() && part.chars().all(char::is_alphabetic))
-    })
-}
-
-/// Whether one inserted, deleted, replaced or swapped adjacent character turns
-/// one text into the other.
-fn is_one_apart(left: &str, right: &str) -> bool {
-    let left: Vec<char> = left.chars().collect();
-    let right: Vec<char> = right.chars().collect();
-    let same = left.iter().zip(&right).take_while(|(a, b)| a == b).count();
-    let (Some(left), Some(right)) = (left.get(same..), right.get(same..)) else {
-        return false;
-    };
-    match (left, right) {
-        ([], [_]) | ([_], []) => true,
-        ([a, rest @ ..], [b, other @ ..]) => {
-            rest == other
-                || left.get(1..) == Some(right)
-                || right.get(1..) == Some(left)
-                || matches!((rest, other), ([c, tail @ ..], [d, end @ ..])
-                    if a == d && b == c && tail == end)
-        }
-        _ => false,
-    }
-}
-
 impl Corpus {
-    /// Take out of a report the gaps for records that are not there that a
-    /// reverse step found. Such a step looks over every declaration, so the gap
-    /// says nothing about the asked record. [`Corpus::lookalike_gaps`] gives
-    /// those that can matter. A gap that a forward step found stays.
-    #[implements("FR-268-AC-28")]
-    pub(super) fn set_aside_swept(&self, search: &Search<'_>, report: &mut PathQueryReport) {
-        let reverse: BTreeSet<&str> = search
-            .steps
-            .iter()
-            .filter(|step| step.direction == Direction::Reverse)
-            .map(|step| step.name)
-            .collect();
-        report.gaps.retain(|gap| {
-            gap.code != GapCode::DanglingTarget
-                || !gap
-                    .step
-                    .as_deref()
-                    .is_some_and(|step| reverse.contains(step))
-                || !self.is_missing_target(gap)
-        });
-        if report.gaps.is_empty() && report.truncation.is_empty() {
-            report.status = ReportStatus::Complete;
-        }
-    }
-
-    /// Whether a gap names a declaration whose target has no record in an
-    /// available member.
-    fn is_missing_target(&self, gap: &PathGap) -> bool {
-        let (Some(at), Some(reference)) = (&gap.occurrence, &gap.reference) else {
-            return false;
-        };
-        self.unapplied.targets.iter().any(|(address, missing)| {
-            address.repo() == at.repo
-                && self
-                    .record(address)
-                    .is_some_and(|record| record.path == Path::new(&at.path))
-                && missing.iter().any(|missing| missing.target == *reference)
-        })
-    }
-
-    /// The relations to a record that is not there and that can be a misspelling
-    /// of one that the search looks for, by a step that no path can take.
-    ///
-    /// A forward step needs no such look: Quire reports the target of each
-    /// relation that it follows.
-    #[implements("FR-268-AC-27", "FR-268-AC-28")]
-    pub(super) fn lookalike_gaps(&self, search: &Search<'_>) -> Vec<PathGap> {
-        if self.unapplied.targets.is_empty() {
-            return Vec::new();
-        }
-        let reached = self.reached(search);
-        let mut gaps = Vec::new();
-        for (position, step) in search.steps.iter().enumerate() {
-            if step.direction != Direction::Reverse {
-                continue;
-            }
-            let sought = self.sought(search, &reached, position, step);
-            for (source, missing) in &self.unapplied.targets {
-                let Some(record) = self.record(source) else {
-                    continue;
-                };
-                if !self.is_one_of(source, step.to_types) || !(search.admits)(source, record) {
-                    continue;
-                }
-                let verb = self.verb(step);
-                gaps.extend(
-                    missing
-                        .iter()
-                        .filter(|missing| missing.verb == verb)
-                        .filter(|missing| {
-                            sought
-                                .iter()
-                                .any(|(id, title)| could_be(missing, id, *title))
-                        })
-                        .map(|missing| {
-                            let reference = reference(record, missing);
-                            gap(GapCode::DanglingTarget, source.repo(), reference)
-                        }),
-                );
-            }
-        }
-        gaps
-    }
-
-    /// The ids and titles of the records that a reverse step starts from.
-    fn sought<'a>(
-        &'a self,
-        search: &'a Search<'_>,
-        reached: &BTreeSet<outside::State<'a>>,
-        position: usize,
-        step: &Step,
-    ) -> Vec<(&'a str, Option<&'a str>)> {
-        let asked = search
-            .seeds
-            .iter()
-            .filter(|seed| self.record(seed).is_none() || self.is_one_of(seed, step.from_types));
-        let standing = reached
-            .iter()
-            .filter(|(address, at)| *at == position && self.is_one_of(address, step.from_types))
-            .map(|(address, _)| *address);
-        asked
-            .chain(standing)
-            .filter_map(|address| {
-                let title = self
-                    .record(address)
-                    .and_then(|record| record.fields.get("title")?.as_str());
-                Some((id(address)?, title))
-            })
-            .collect()
-    }
-
     /// What the sources say and an answer from this search does not use: every
     /// relation to a record that is not there, and what stands unread at the
     /// records that the search reaches.
     #[must_use]
-    #[implements("FR-268-AC-29")]
+    #[implements("FR-268-AC-27", "FR-268-AC-28", "FR-268-AC-29")]
     pub fn not_applied(&self, search: &Search<'_>) -> BTreeSet<NotApplied> {
         let entry = |kind, address: &Address, reference| NotApplied {
             kind,
@@ -371,48 +203,4 @@ impl Corpus {
 fn reference(record: &Record, missing: &Missing) -> String {
     let path = record.path.display();
     format!("{path}: {}: {}", missing.verb, missing.target)
-}
-
-#[cfg(test)]
-mod tests {
-    use ix_trace_rs::trace;
-
-    use super::{Missing, could_be};
-
-    #[trace("FR-268-AC-27", "FR-268-AC-28")]
-    #[test]
-    fn a_target_is_taken_for_a_record_only_if_it_looks_like_a_misspelling() {
-        let like = |target: &str, id: &str, title: Option<&str>| {
-            let missing = Missing {
-                verb: "granted_to".to_owned(),
-                target: target.to_owned(),
-                id: target.to_owned(),
-            };
-            could_be(&missing, id, title)
-        };
-        for (target, id) in [
-            ("vendor", "VENDOR"),
-            ("VENDRO", "VENDOR"),
-            ("VENDRS", "VENDORS"),
-            ("VENDORSS", "VENDORS"),
-            ("VENDIR", "VENDOR"),
-            ("EVNDOR", "VENDOR"),
-            ("p-17", "P-17"),
-            ("P17", "P-17"),
-        ] {
-            assert!(like(target, id, None), "{target} {id}");
-        }
-        for (target, id) in [
-            ("GONE", "VENDOR"),
-            ("VEDNRO", "VENDOR"),
-            ("P-18", "P-17"),
-            ("P-71", "P-17"),
-            ("P-1", "P-17"),
-            ("G-17", "P-17"),
-        ] {
-            assert!(!like(target, id, None), "{target} {id}");
-        }
-        assert!(like("Turbine vendor", "P-17", Some("turbine Vendor")));
-        assert!(!like("P-18", "P-17", Some("Vendor")));
-    }
 }

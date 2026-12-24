@@ -570,9 +570,7 @@ impl Corpus {
     /// Two more things are gaps here: a declaration that the search needs and
     /// that names a record of a repository outside the members, as if that
     /// repository were unavailable, and each fault of a record that the search
-    /// reaches or could have reached. A relation to a record that is not there,
-    /// met by looking backwards over every declaration, is a gap only if it
-    /// looks like a record that the search looks for.
+    /// reaches or could have reached.
     ///
     /// # Errors
     /// Returns the native Quire request or policy error.
@@ -580,9 +578,7 @@ impl Corpus {
     pub fn search(&self, search: &Search<'_>) -> Result<PathQueryReport, PathQueryError> {
         let request = search.request(&self.members, search.seeds, search.steps, search.limits)?;
         let mut report = self.query(&request)?;
-        self.set_aside_swept(search, &mut report);
         add_gaps(&mut report, self.fault_gaps(search));
-        add_gaps(&mut report, self.lookalike_gaps(search));
         for (position, sources) in self.needed(search) {
             if let Some(step) = search.steps.get(position) {
                 self.locate_outside(search, step, sources, &mut report)?;
