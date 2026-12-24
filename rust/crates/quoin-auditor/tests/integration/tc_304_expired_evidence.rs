@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! Which finding an old run yields (FR-304).
+//! Which finding an old run or scan yields (FR-304).
 
 #![allow(
     clippy::unwrap_used,
@@ -13,7 +13,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use ix_trace_rs::trace;
 use quoin_auditor::{AuditInput, audit};
 use quoin_evidence::evidence_age::EvidenceAge;
-use quoin_evidence::types::{Binding, Outcome, RunEntry, RunRecord, STORE_SCHEMA_VERSION};
+use quoin_evidence::types::{
+    Binding, FindingRecord, Outcome, RunEntry, RunRecord, STORE_SCHEMA_VERSION,
+};
 use quoin_evidence::{ObligationId, SuiteId, SymbolId};
 
 const ID: &str = "FR-001-AC-1";
@@ -60,6 +62,39 @@ fn input(runs: Vec<RunRecord>, suite: &str) -> AuditInput {
 fn kinds(input: &AuditInput) -> Vec<String> {
     let report = audit(input).unwrap();
     report.findings.into_iter().map(|it| it.kind).collect()
+}
+
+#[trace("FR-304-AC-6")]
+#[test]
+fn an_old_clean_scan_is_too_old_beside_a_fresh_run() {
+    let fresh = run("unit", "2026-03-30T00:00:00Z", Outcome::Pass, None);
+    let mut input = input(vec![fresh], "sast");
+    let mut sast = input.bindings.clone();
+    for binding in &mut sast {
+        binding.suite = SuiteId::new("sast");
+        binding.symbols = Vec::new();
+    }
+    input.bindings.extend(sast);
+    let scan = |timestamp: &str| -> FindingRecord {
+        serde_json::from_value(serde_json::json!({
+            "schemaVersion": STORE_SCHEMA_VERSION,
+            "suite": "sast",
+            "tool": "semgrep",
+            "timestamp": timestamp,
+            "findings": [],
+        }))
+        .unwrap()
+    };
+
+    input.scans = Some(vec![scan("2026-03-30T00:00:00Z")]);
+    assert_eq!(audit(&input).unwrap().healthy, [ID]);
+
+    input.scans = Some(vec![scan("2024-03-31T00:00:00Z")]);
+    let report = audit(&input).unwrap();
+    assert_eq!(report.healthy, Vec::<String>::new());
+    assert_eq!(kinds(&input), ["expired-evidence"]);
+    let summary = &report.findings.first().unwrap().summary;
+    assert!(summary.contains("newest scan of sast"), "{summary}");
 }
 
 #[trace("FR-304-AC-2")]

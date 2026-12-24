@@ -39,19 +39,22 @@ A maximum age is a positive whole number followed by `day` or `days`. A day is
 
 ## Behavior
 
-- The age of a run SHALL be the time from its recorded timestamp to the time at
-  which the command runs. Neither command takes another reference time.
-- A run SHALL be too old when its age is greater than the maximum. A run whose
-  age equals the maximum, or whose timestamp is later than the reference time,
-  is within it. A run whose timestamp cannot be read SHALL be too old, because
-  it cannot be shown to be within the maximum.
-- The age SHALL be that of the suite's newest recorded run, the run that the
-  auditor judges (FR-032). For a criterion with a mutation floor, the newest run
-  of a suite that measured a bound suite is judged by its own maximum age too.
-- When a run that a bound criterion rests on is too old, the auditor SHALL emit
-  one finding of kind `expired-evidence` and high severity for the criterion, for
-  the first such suite in bytewise order. The finding SHALL name the suite, the
-  timestamp of the run and the maximum age. The criterion SHALL NOT be healthy.
+- The age of a run or a scan SHALL be the time from its recorded timestamp to the
+  time at which the command runs. Neither command takes another reference time.
+- A run or a scan SHALL be too old when its age is greater than the maximum. One
+  whose age equals the maximum, or whose timestamp is later than the reference
+  time, is within it. One whose timestamp cannot be read SHALL be too old,
+  because it cannot be shown to be within the maximum.
+- The age SHALL be that of the suite's newest recorded run and newest recorded
+  scan, those that the auditor judges (FR-032). A scan of a bound suite is judged
+  also when a run of another bound suite is within its maximum. For a criterion
+  with a mutation floor, the newest run of a suite that measured a bound suite is
+  judged by its own maximum age too.
+- When a run or a scan that a bound criterion rests on is too old, the auditor
+  SHALL emit one finding of kind `expired-evidence` and high severity for the
+  criterion, for the first such suite in bytewise order. The finding SHALL name
+  the suite, whether a run or a scan is too old, its timestamp and the maximum
+  age. The criterion SHALL NOT be healthy.
 - The auditor SHALL report a failed or missing run as `stale-evidence` (FR-032),
   and not as `expired-evidence`.
 - `quoin matrix` SHALL give the criterion the evidence status `stale`, unless a
@@ -70,9 +73,10 @@ A maximum age is a positive whole number followed by `day` or `days`. A day is
 |----|----------|--------------|
 | FR-304-AC-1 | For a suite with a maximum age, a passing run whose age is at most the maximum leaves the criterion healthy in `quoin evidence audit` and `bound` in `quoin matrix`. | Test |
 | FR-304-AC-2 | A passing run older than the maximum yields one `expired-evidence` finding that names the suite, the run timestamp and the maximum, the criterion is not healthy, and `quoin matrix` gives it the status `stale`. | Test |
-| FR-304-AC-3 | With no `## Evidence Age` section, or for a suite that the section does not list, a run of any age is judged as before, and the request to the auditor carries no age member. | Test |
+| FR-304-AC-3 | With no `## Evidence Age` section, or for a suite that the section does not list, a run of any age is judged as before. | Test |
 | FR-304-AC-4 | A section with no table, other columns, a value that is not a positive number of days, a suite named twice or a suite that `## Suites` does not list stops the audit with an error that names the fault. | Test |
 | FR-304-AC-5 | For a criterion with a mutation floor, a mutation run older than the maximum age of its suite yields `expired-evidence`. | Test |
+| FR-304-AC-6 | For a criterion with a fresh passing run and a clean scan older than the maximum age of the scan's suite, the audit yields `expired-evidence` that names the scan, and the criterion is not healthy. | Test |
 
 ## Dependencies
 

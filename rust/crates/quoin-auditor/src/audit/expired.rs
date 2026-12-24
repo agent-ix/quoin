@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! Expired evidence: a run older than the maximum age of its suite (FR-304).
+//! Expired evidence: a run or a scan older than the maximum age of its suite
+//! (FR-304).
 
 use ix_trace_rs::implements;
 use quoin_evidence::types::{Binding, RunRecord};
@@ -12,10 +13,10 @@ use super::Indexed;
 use super::input::AuditInput;
 use super::scores::floor_for;
 
-/// The finding for the first suite, in bytewise order, whose newest run is too
-/// old. A criterion with a mutation floor rests on the runs that measured its
-/// bound suites too.
-#[implements("FR-304-AC-2", "FR-304-AC-5")]
+/// The finding for the first suite, in bytewise order, whose newest run or scan
+/// is too old. A criterion with a mutation floor rests on the runs that measured
+/// its bound suites too.
+#[implements("FR-304-AC-2", "FR-304-AC-5", "FR-304-AC-6")]
 pub(super) fn expired_evidence(
     input: &AuditInput,
     indexed: &Indexed<'_>,
@@ -33,19 +34,24 @@ pub(super) fn expired_evidence(
         None => is_bound(run.suite.as_str()),
         Some(measured) => has_floor && is_bound(measured.as_str()),
     };
-    // Keyed by suite name, so the order is bytewise.
-    let (run, days) = indexed
-        .runs_by_suite
-        .values()
-        .filter(rests_on)
-        .find_map(|run| Some((run, age.exceeded(&run.suite, &run.timestamp)?)))?;
+    let runs = indexed.runs_by_suite.values().filter(rests_on);
+    let runs = runs.map(|run| (&run.suite, "run", &run.timestamp));
+    let scans = indexed.scans_by_suite.values();
+    let scans = scans.filter(|scan| is_bound(scan.suite.as_str()));
+    let scans = scans.map(|scan| (&scan.suite, "scan", &scan.timestamp));
+    let (suite, record, timestamp, days) = runs
+        .chain(scans)
+        .filter_map(|(suite, record, timestamp)| {
+            let days = age.exceeded(suite, timestamp)?;
+            Some((suite, record, timestamp, days))
+        })
+        // On a tie the suite has both, and the run, which comes first, is named.
+        .min_by_key(|(suite, ..)| suite.as_str())?;
     let summary = format!(
-        "{id} has evidence that is too old: the newest run of {suite} is from {timestamp}, past \
-         the maximum evidence age of {days} days that the suite declares. Run the suite again \
-         and record it.",
+        "{id} has evidence that is too old: the newest {record} of {suite} is from {timestamp}, \
+         past the maximum evidence age of {days} days that the suite declares. Run the suite \
+         again and record it.",
         id = obligation.id,
-        suite = run.suite,
-        timestamp = run.timestamp,
     );
     Some(Finding::new(
         FindingKind::EXPIRED_EVIDENCE,
