@@ -47,6 +47,8 @@ rights rule.
 - `quoin-quire` SHALL expose one function returning the restricted clause sets of a module directory, computed by `check_publishable` alone.
 - `quoin-quire` SHALL list the `publish_check` capability token with a witness that fails to compile when `check_publishable` is absent.
 - Quoin SHALL decide pack status by that function's result alone.
+- `quoin module list` SHALL load each module together with the installed modules that its manifest names a file of, directly or through one of them, and with no other module. A fault of one of those is shown on its own row alone.
+- Each function of `quoin-quire` that reads the clause sets of one module SHALL take the modules that it stands beside from its caller, SHALL NOT look for them itself, and SHALL answer with the clause sets of that one module alone.
 - Quoin SHALL declare no pack field, flag or directory convention.
 - `quoin module install path:<dir>` SHALL resolve `<dir>` to its canonical path, following symlinks, before judging it.
 - `quoin module install path:<dir>` SHALL refuse a pack when the canonical path or any ancestor contains a `.git` entry, directory or file.
@@ -83,6 +85,8 @@ rights rule.
 | FR-137-AC-10 | A pack under a gitignored path of its enclosing work tree is refused. With `GIT_DIR` and `GIT_WORK_TREE` set to a different location, the verdict is unchanged. | Test |
 | FR-137-AC-11 | With one installed module's clause-set file made unreadable, `list` exits zero, shows `"pack": null` and the load error on that row, and lists every other module with its verdict. | Test |
 | FR-137-AC-12 | The `quoin-quire` function returns exactly what `check_publishable` returns on the same loaded fixture, and removing the `publish_check` witness's target fails compilation. A scan of the new non-test quoin source finds none of `TextRights`, `Licensed`, `clearance_ref`; fixtures and tests are out of scope. | Test, Inspection |
+| FR-137-AC-13 | A pack whose `frontmatter_schema_ref` names a file of another installed module installs from outside any work tree, and `list` reports `"pack": true`, also when another declaration of the other module does not load. The same pack inside a work tree is refused as in AC-2. When the folder of the other module is gone, the row of the pack shows `"pack": null` and the load error, and the other rows show their verdict. | Test |
+| FR-137-AC-14 | For a module whose `frontmatter_schema_ref` names a file of another module, the functions of `quoin-quire` that evaluate, list, compare and return the policies or the restricted sets of its clause sets answer when they are given the other module, and the answers hold no clause set of the other module. Without the other module they fail with the reference in the error. | Test |
 
 ## Constraints
 

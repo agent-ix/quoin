@@ -48,6 +48,11 @@ directory and drop its registry entry.
   `../<module>/schemas/shared.json`, from the place where the module will stand, and not
   from the source or the staging folder. It is accepted when it ends in a regular file of
   another module that the registry lists.
+- `plugin install` SHALL load the copy together with each module that such a reference
+  leads into, and with no other module. That is the installed module, or its new version
+  when the same command installs it, with all its files, because a schema can have a
+  `$ref` to another file of its module. Only a fault of the copied module itself refuses
+  the install: another declaration of the other module that does not load does not.
 - When no installed module has that file, `plugin install` SHALL refuse the module, give
   the reference as the manifest writes it and name the module to install first.
 - `plugin install` SHALL refuse a reference that leaves the modules directory, also when
@@ -141,6 +146,7 @@ directory and drop its registry entry.
 | FR-019-AC-14 | Two modules that refer to each other install for the first time in one `plugin install` command. When one of the two is refused, neither is installed | Test |
 | FR-019-AC-15 | When a file that an installed module refers to in another module is gone, `plugin list` and `catalog list` give `QM038_MODULE_REFERENCE_MISSING` with the module and the reference | Test |
 | FR-019-AC-16 | When `plugin remove` of several modules cannot remove one of them, it exits non-zero and leaves the registry file and every module folder as they were | Test |
+| FR-019-AC-17 | A module whose `frontmatter_schema_ref` names a schema of another installed module installs when that schema has a `$ref` to a second file of its module, and when another declaration of that module does not load, with and without clause sets of its own | Test |
 
 ## Dependencies
 
