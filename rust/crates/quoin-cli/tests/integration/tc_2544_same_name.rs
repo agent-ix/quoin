@@ -1538,7 +1538,10 @@ fn matrix_and_audit_agree_on_a_pass_beside_a_skip_that_states_the_criterion() {
 fn a_test_added_later_is_not_given_an_open_pass() {
     let other = TAGGED.replace("works", "other");
     let cases: [(&str, &[Said<'_>]); 2] = [
-        ("passes in two files", BOTH),
+        (
+            "passed and skipped in one file",
+            &[("pass", A, false), ("skip", A, false)],
+        ),
         (
             "a pass with a file beside a stated skip without one",
             &[("pass", A, false), ("skip", None, true)],
@@ -1552,6 +1555,8 @@ fn a_test_added_later_is_not_given_an_open_pass() {
         record(&fixture, 1, &[("pass", None, true)]);
         record(&fixture, 2, second);
         fs::write(tests.join("a.rs"), format!("{other}{TAGGED}")).unwrap();
+        // The mock inspection of the test that is there now.
+        fixture.quoin(&["evidence", "inspect-mocks", "--suite", "SUITE-1"]);
         let (audit, strict, criterion, _) = read(&fixture);
         if (&audit["healthy"], strict) != (&json!([]), Some(1)) {
             wrong.push(format!("{name}: {criterion}"));
