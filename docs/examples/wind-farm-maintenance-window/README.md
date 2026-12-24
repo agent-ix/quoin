@@ -1,12 +1,20 @@
 # T7 wind farm maintenance window
 
+**North Reach Wind** runs a made-up wind farm, and **Mere Turbine Works** supplies its
+turbines. On 2026-02-10 Mere may read the vibration data of turbine T7 from 09:00 to
+11:00 UTC, and nothing else. The approval ends at 11:00. Mere can still read the data at
+11:00, through a second group that no approval names. By 11:15 that access is gone.
+
+T7 is one turbine of the farm. The same wind reference also holds the turbines T-01 to
+T-04, and their firmware update on 2026-12-21 is a separate story with separate access.
+
 This offline walkthrough joins two evidence sets:
 
 - The immutable wind reference revision 1 at `tests/fixtures/wind-reference/v1`, which owns case identities, UTC times, declared approval, source observations, and the authored expected decision objects.
 - The small local corpus under `inputs/`, which projects those access and flow records into Quoin's merged effective-access and field-lineage query interfaces. The query commands use complete, pinned local distributions of the upstream Architecture, Security, Governance, ISO artifact, Process artifact, Business and Safety modules. Governance supplies the canonical `regulated-assurance` policy.
 
 Every identity and input is synthetic. The walkthrough does not query live
-services or equipment. Setup downloads the pinned, read-only module sources;
+services or equipment. Setup downloads the build dependencies and the pinned module packages;
 the queries then run locally against committed inputs. The query corpus is a
 deterministic translation of the T7 scenario, not an extra runtime
 observation. Its results below come from the merged `quoin` binary; they are
@@ -22,16 +30,26 @@ in `records.json`.
 
 ## Build and run the engine
 
-From the repository root, build the current CLI once. Cargo stays inside the
-shared build scheduler, and the target directory is explicit:
+You need:
+
+- a checkout of this repository (`git clone https://github.com/agent-ix/quoin.git`);
+- [rustup](https://rustup.rs) and a C compiler; rustup installs the toolchain that
+  `rust-toolchain.toml` names;
+- Node.js with `npm`, which downloads the modules from the public npm registry;
+- `jq`.
+
+Run the commands on this page in `bash`. From the repository root, build the CLI once:
 
 ```sh
 cd rust
-ix-build run --class point --units 2 --memory 6GB --ticket PLAT-2451 -- cargo build -j 4 --locked --target-dir target -p quoin-cli --bin quoin
+cargo build --locked -p quoin-cli --bin quoin
 cd ..
 ```
 
-Install the pinned upstream module roots once using the commands in
+Build from source: this walkthrough uses `access-comparison` and request fields
+that are newer than the `@agent-ix/quoin` 0.53.0 npm package.
+
+Install the pinned module packages once using the commands in
 [`modules/SOURCES.md`](modules/SOURCES.md). The local installed copies are
 ignored by Git; the example queries use those exact roots without following
 moving tags or relying on the user's global module catalog.
