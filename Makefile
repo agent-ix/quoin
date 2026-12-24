@@ -196,3 +196,17 @@ skill-behavior-test:
 .PHONY: acceptance-suite
 acceptance-suite:
 	cd $(RUST_DIR) && cargo run --locked -j 4 $(CARGO_TARGET_FLAG) -p quoin-workflow-check -- customer-journey "$(ACCEPTANCE_STACK)" "$(ACCEPTANCE_OUT)"
+
+# The README's install and first-evidence commands as a new user runs them
+# (FR-112-AC-12). `ONBOARDING_BINARY=` walks the released quoin.
+ONBOARDING_BINARY ?= $(CARGO_TARGET)/debug/quoin
+
+.PHONY: onboarding-test onboarding-test-container
+
+onboarding-test: build-inputs
+	cd $(RUST_DIR) && cargo build --locked -p quoin-cli --bin quoin $(CARGO_TARGET_FLAG)
+	cd $(RUST_DIR) && QUOIN_ONBOARDING_BINARY=$(ONBOARDING_BINARY) cargo test --locked -p quoin-cli --test onboarding $(CARGO_TARGET_FLAG) -- --ignored
+
+onboarding-test-container:
+	docker build -f Dockerfile.onboarding -t quoin-onboarding .
+	docker run --rm quoin-onboarding
