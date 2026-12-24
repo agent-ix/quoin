@@ -176,6 +176,16 @@ Every input is synthetic, including inputs to a real local tool.
 | Fleet change | `REQ-BRAKE-VIEW` changes read-only brake diagnostics in `FW-2`. Its tested condition excludes supplier `change_settings` and `dispatch` grants. `FW-3` retains this requirement with a corrective component release. |
 | Fleet advisory and monitor example | `ADV-FW-2` affects only `FW-2`. `BRAKE-SAMPLE` revision `1` is the optional Filament sample rule. |
 
+### Names of the people
+
+The records of revision 1 give each person only an actor code. The file
+`tests/fixtures/wind-reference/names.json` stands beside `v1`, not inside it,
+and gives each actor code of the revision exactly one name, job and company.
+It states the digest of the revision that it names: the SHA-256 of one line
+`<SHA-256 of the file>  <path in v1>` for each file, in path order. A page of
+the walkthrough `docs/examples/wind-farm-maintenance-window` shows a person by
+name and job, and by code only where it quotes a record.
+
 ## Schema
 
 `WindScenarioV1` defines the manifest, with the normalized record file at
@@ -998,6 +1008,8 @@ uses the corresponding partial snapshot and omits the rejected join.
 | FR-266-AC-4 | Withdrawn: Quoin no longer states this. The statement belongs to the program that writes the page (id not reused). | Withdrawn |
 | FR-266-AC-5 | Withdrawn: Quoin no longer states this. The statement belongs to the program that writes the page (id not reused). | Withdrawn |
 | FR-266-AC-6 | The schema accepts an approval for the role `supplier_diagnostician` and for each role that an actor of the operator has: `group_admin`, `approver`, `operator_reviewer` and `independent_reviewer`. It refuses the role `issuer`, an unknown role and a value that is no text. | Test |
+| FR-266-AC-7 | `names.json` gives each actor code of revision 1, and no other code, exactly one name, job and company, the company being the label of the actor's organisation. No two codes share a name. The files of `v1` have the digest that `names.json` states. | Test |
+| FR-266-AC-8 | For each walkthrough page, a check reports a person code that `names.json` does not name, a code whose name the page does not show, and a code that stands beside another name or another person's job: before it with a comma or an opening parenthesis, also through Markdown or HTML markup, or in a cell of the same table row. | Test |
 
 > **CR note (2026-12-22, PLAT-2744):** FR-266-AC-3, FR-266-AC-4 and
 > FR-266-AC-5 are withdrawn, with the rules that only they stated. They said
