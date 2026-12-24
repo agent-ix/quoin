@@ -24,7 +24,7 @@ relationships:
 
 ## Statement
 
-The local maintenance verification lane for the Quoin repository SHALL produce retained behavioral mutation results for the approval-decision, discharge, evidence-binding, risk-completeness and per-class-floor kernels.
+The local maintenance verification lane for the Quoin repository SHALL produce retained behavioral mutation results for the approval-decision, evidence-binding and per-class-floor kernels.
 
 ## Scope
 

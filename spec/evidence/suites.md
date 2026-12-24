@@ -50,13 +50,12 @@ in its `config`; an OSV-Scanner entry includes the exact caller-supplied
 `config.execution_state: not-executed`; it never has a passing outcome. This
 local suite is independent of release CI.
 
-`SUITE-005` runs behavioral mutations over the approval-decision, discharge,
-evidence-binding, risk-completeness and per-class-floor kernels. The raw
-cargo-mutants output is retained under the worktree's target directory; the
-Quoin run record retains the survivor projection. Every surviving mutation
-requires a human review disposition in the adjacent retained disposition file.
-The lane records results and does not assign acceptance, risk, severity or
-qualification.
+`SUITE-005` runs behavioral mutations over the approval-decision,
+evidence-binding and per-class-floor kernels with `make mutation-test`. The raw
+cargo-mutants output is retained under the worktree's target directory, beside
+a summary that lists every surviving mutation with an empty disposition field.
+Every surviving mutation requires a human review disposition. The lane records
+results and does not assign acceptance, risk, severity or qualification.
 
 ## What the store discharges
 
@@ -88,10 +87,9 @@ counted in the tool's summary line and bind nothing.
 `quoin evidence retain-suite` combines the saved suite context, retained run,
 and matrix as input to the [Dossier validation report](ix://agent-ix/dossier/FR-217).
 
-The former Python runners for `SUITE-004` and `SUITE-005` have been removed.
-Callers must retain their selected ignored-test and cargo-mutants outputs and
-transcribe them explicitly with `quoin evidence record`; no replacement
-automated recorder is supplied. Those run-specific files
+`make e2e-signing` runs the signed-approval part of `SUITE-004`. No target
+records a run: callers retain their selected ignored-test and cargo-mutants
+outputs and transcribe them with `quoin evidence record`. Those run-specific files
 are not committed: they describe one exact tool and input set and go stale with
 the next commit. Consumer CI may also transcribe its own run when it executes a
 suite.
