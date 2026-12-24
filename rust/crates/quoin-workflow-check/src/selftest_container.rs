@@ -239,11 +239,11 @@ fn executable(messages: &str, kind: &str, name: &str) -> Result<PathBuf> {
         .lines()
         .filter_map(|line| serde_json::from_str::<Value>(line).ok())
         .filter(|message| {
-            message["reason"] == "compiler-artifact"
-                && message["target"]["name"] == name
-                && message["target"]["kind"][0] == kind
+            message.pointer("/reason").and_then(Value::as_str) == Some("compiler-artifact")
+                && message.pointer("/target/name").and_then(Value::as_str) == Some(name)
+                && message.pointer("/target/kind/0").and_then(Value::as_str) == Some(kind)
         })
-        .find_map(|message| message["executable"].as_str().map(PathBuf::from))
+        .find_map(|message| message.pointer("/executable")?.as_str().map(PathBuf::from))
         .ok_or_else(|| format!("Cargo reported no {kind} executable {name}"))
 }
 
