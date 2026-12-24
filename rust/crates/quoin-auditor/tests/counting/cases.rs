@@ -753,6 +753,38 @@ fn source_changes() -> Vec<Case> {
             ],
             vec![want(C1, Undischarged).failure(S1, T, Fail, 1)],
         ),
+        case(
+            "a test moves with its tag, fails in the new file and is deleted",
+            "row 2, FR-032-AC-34: a name that no file holds keeps its failure",
+            vec![
+                source(vec![file(A, &[(T, &[C1]), (U, &[C1])])]),
+                run(S1, 1, vec![pass(T).at(A)]),
+                source(vec![file(A, &[(U, &[C1])]), file(B, &[(T, &[C1])])]),
+                run(S1, 2, vec![fail(T).at(B)]),
+                run(S2, 3, vec![pass(U).at(A)]),
+                source(vec![file(A, &[(U, &[C1])])]),
+            ],
+            vec![
+                want(C1, Stale(Cause::FailedRun))
+                    .kept(S1, T, TestRemoved)
+                    .counts(S2, U),
+            ],
+        ),
+        case(
+            "the tag moves to a namesake and the run has a result of a third one",
+            "line 4: 'the stored files that still hold the test'",
+            vec![
+                source(vec![file(A, &[(T, &[C1])])]),
+                run(S1, 1, vec![pass(T).at(A)]),
+                source(vec![
+                    file(A, &[(T, &[])]),
+                    file(B, &[(T, &[C1])]),
+                    file("tests/c.rs", &[(T, &[])]),
+                ]),
+                run(S1, 2, vec![pass(T).at("tests/c.rs")]),
+            ],
+            vec![want(C1, Undischarged)],
+        ),
     ]
 }
 
@@ -1393,6 +1425,19 @@ fn unbound_failures() -> Vec<Case> {
                     .counts(S1, T)
                     .failure(S1, "elsewhere", Fail, 1),
             ],
+        ),
+        case(
+            "a failure that a pass had ended does not stand again after gc",
+            "FR-030-AC-54",
+            vec![
+                source(vec![file(A, &[]), file(B, &[])]),
+                run(S1, 2, vec![fail(T).names(C1)]),
+                run(S1, 4, vec![skip(T).names(C1)]),
+                run(S1, 6, vec![pass(T).at(B)]),
+                Step::Gc,
+                run(S1, 8, vec![pass(T).at(A)]),
+            ],
+            vec![want(C1, Undischarged)],
         ),
     ]
 }

@@ -25,6 +25,8 @@ pub(crate) struct Own<'r> {
     results: Vec<(&'r RunEntry, bool)>,
     /// The files whose results are the test's.
     files: BTreeSet<String>,
+    /// The stored files that still hold the test when the run has no result of it.
+    kept: BTreeSet<String>,
     /// The files of the test in which it failed.
     failing: BTreeSet<String>,
     /// Whether a result that is clearly the test's names no file.
@@ -61,7 +63,12 @@ const fn is_failure(outcome: Outcome) -> bool {
 impl Own<'_> {
     /// The files that say where the test is now, or `None` when only the name does.
     pub(crate) fn named_files(&self) -> Option<&BTreeSet<String>> {
-        (!self.has_nameless && !self.files.is_empty()).then_some(&self.files)
+        let files = if self.files.is_empty() {
+            &self.kept
+        } else {
+            &self.files
+        };
+        (!self.has_nameless && !files.is_empty()).then_some(files)
     }
 
     /// Those of the files in `held`, which hold a test of the name now, to store for the
@@ -417,9 +424,7 @@ impl SourceState {
         for (entry, file, states) in &named {
             let is_failure = is_failure(entry.outcome);
             let is_stored = file.as_ref().is_some_and(|file| stored.contains(file));
-            // A name that no file holds has no other test that gave a result without a file.
-            let is_nowhere = file.is_none() && held.is_empty();
-            if own.is_gone && !states && !is_stored && !is_nowhere {
+            if own.is_gone && !states && !is_stored {
                 own.has_other = true;
                 continue;
             }
@@ -454,6 +459,7 @@ impl SourceState {
             own.results.push((entry, is_open));
         }
         own.files = place.files;
+        own.kept = place.kept;
         if own.is_gone {
             own.files.retain(|file| stored.contains(file));
         }
@@ -515,6 +521,8 @@ struct Place {
     /// Whether these are files that the results name, in which the test carries the tag
     /// or a result states the criterion.
     is_stated: bool,
+    /// The files that still hold the test when the run has no result of it.
+    kept: BTreeSet<String>,
 }
 
 impl Sight<'_> {
@@ -526,11 +534,11 @@ impl Sight<'_> {
 
     /// Whether no stored file holds the test any more and it did not move: no result is
     /// known to be its own, or each file that holds the name now has a result of its own
-    /// test beside it.
+    /// test beside it. A name that no file holds has no other test.
     #[implements("FR-030-AC-64")]
     fn is_gone(&self, named: &[Named<'_>]) -> bool {
         let is_left = self.stored.iter().any(|file| self.held.contains_key(file));
-        if self.stored.is_empty() || is_left || !self.carriers.is_empty() {
+        if self.stored.is_empty() || is_left || self.held.is_empty() || !self.carriers.is_empty() {
             return false;
         }
         let is_stored = |file: Option<&String>| file.is_some_and(|it| self.stored.contains(it));
@@ -594,6 +602,13 @@ impl Sight<'_> {
             return Place {
                 files: left,
                 is_open: is_unsure || (count > 1 && is_open),
+                ..Place::default()
+            };
+        }
+        let kept: BTreeSet<String> = self.stored.iter().filter(is_held).cloned().collect();
+        if !kept.is_empty() {
+            return Place {
+                kept,
                 ..Place::default()
             };
         }

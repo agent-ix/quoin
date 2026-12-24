@@ -9,7 +9,7 @@ use ix_trace_rs::trace;
 use proptest::prelude::*;
 use proptest::test_runner::{FileFailurePersistence, TestRunner};
 
-use crate::cases::{A, B, C1, Case, S1, T, cases, criteria, file, ruled_cases};
+use crate::cases::{A, B, C1, C2, C12, Case, S1, T, TC, U, cases, criteria, file, ruled_cases};
 use crate::histories::{histories, namesakes};
 use crate::model::{Bytes, Entry, Model, Outcome, Recorded, Run, Step, Verdict};
 use crate::model_agrees_with_the_text::{differences, row_number};
@@ -215,7 +215,7 @@ fn assert_reached(tally: &BTreeMap<String, usize>, once_in: &[(&str, usize)]) {
     "FR-032-AC-33",
     "FR-032-AC-34"
 )]
-#[ignore = "PLAT-3068: the criterion reads healthy although a stored file is unread"]
+#[ignore = "PLAT-3068, PLAT-3071: a criterion reads healthy where the text asks for not evaluated"]
 #[test]
 fn any_history_gives_the_answer_of_the_model() {
     let tally = check(1_500, &histories());
@@ -282,4 +282,38 @@ fn a_result_of_a_file_without_the_test_waits_for_the_unread_stored_file() {
     let report = product.report().unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(report.verdicts.get(C1), Some(&Verdict::NotEvaluated));
     assert!(report.counted.is_empty(), "{:?}", report.counted);
+}
+
+/// FR-030: a pass of a file that no longer holds the test is ambiguous when two
+/// files can have taken the test.
+#[ignore = "PLAT-3071: the pass counts although two files can have taken the test"]
+#[trace("FR-030-AC-57")]
+#[test]
+fn a_pass_of_an_old_file_of_two_tests_is_not_evaluated() {
+    let pass = |path: Option<&str>, id: &str, at: u32| {
+        Step::Record(Run {
+            suite: S1.to_owned(),
+            at,
+            millis: false,
+            entries: vec![Entry {
+                test: U.to_owned(),
+                path: path.map(str::to_owned),
+                traces: [id.to_owned()].into_iter().collect(),
+                outcome: Outcome::Pass,
+            }],
+        })
+    };
+    let untagged: &[(&str, &[&str])] = &[(U, &[])];
+    let mut product = Product::new(criteria());
+    product.step(&Step::Source(vec![file(B, untagged)]));
+    product.step(&pass(None, TC, 2));
+    product.step(&pass(Some(B), C1, 4));
+    product.step(&Step::Source(vec![
+        file(A, untagged),
+        file(B, &[]),
+        file("tests/c.rs", untagged),
+    ]));
+    let report = product.report().unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(report.verdicts.get(C2), Some(&Verdict::NotEvaluated));
+    assert_eq!(report.verdicts.get(C12), Some(&Verdict::NotEvaluated));
 }

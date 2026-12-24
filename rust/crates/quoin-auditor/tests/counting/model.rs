@@ -355,6 +355,9 @@ pub(crate) struct Model {
     /// They stay in `runs`, because the audit "prints the same before and after
     /// `gc`" (FR-030-AC-56).
     collected: BTreeSet<(String, u32)>,
+    /// The failed entries, by suite, instant and number, that a later run had passed
+    /// at a `gc`: they "do not stand again after `gc`" (FR-030-AC-54).
+    ended: BTreeSet<(String, u32, usize)>,
     /// By criterion and suite.
     pub(crate) bindings: BTreeMap<(String, String), Tests>,
 }
@@ -397,6 +400,7 @@ impl Model {
             source: Vec::new(),
             runs: Vec::new(),
             collected: BTreeSet::new(),
+            ended: BTreeSet::new(),
             bindings: BTreeMap::new(),
         }
     }
@@ -414,8 +418,21 @@ impl Model {
             Step::DropRuns(suite) => {
                 self.runs.retain(|run| run.suite != *suite);
                 self.collected.retain(|(other, _)| other != suite);
+                self.ended.retain(|(other, ..)| other != suite);
             }
             Step::Gc => {
+                let mut ended = Vec::new();
+                for run in &self.runs {
+                    for (number, entry) in run.entries.iter().enumerate() {
+                        let file = self.file_of(entry);
+                        if entry.outcome.failed()
+                            && self.is_ended(&run.suite, run.at, &entry.test, file.as_ref())
+                        {
+                            ended.push((run.suite.clone(), run.at, number));
+                        }
+                    }
+                }
+                self.ended.extend(ended);
                 let older = self.runs.iter().filter(|run| {
                     self.newest(&run.suite)
                         .is_some_and(|newest| newest.at > run.at)
@@ -704,8 +721,11 @@ impl Model {
         let was_read = |path: &String| !self.is_unread(path) && !holders.contains(path);
         let did_not_move =
             (!is_stated && named.is_disjoint(&stored)) || holders.is_subset(&paths(Some(false)));
-        let gone =
-            !stored.is_empty() && stored.iter().all(was_read) && tagged.is_empty() && did_not_move;
+        let gone = !stored.is_empty()
+            && !holders.is_empty()
+            && stored.iter().all(was_read)
+            && tagged.is_empty()
+            && did_not_move;
 
         let mut candidates = Vec::new();
         let mut results = Results {
@@ -715,7 +735,7 @@ impl Model {
         for (entry, place, states) in &entries {
             let (entry, states) = (*entry, *states);
             let belongs = match place {
-                Place::Unnamed | Place::Unclear => !gone || holders.is_empty(),
+                Place::Unnamed | Place::Unclear => !gone,
                 Place::File(path) if gone => stored.contains(path),
                 Place::File(path) => chosen.contains(path),
             };
@@ -768,6 +788,9 @@ impl Model {
             BTreeSet::new()
         } else if gone {
             named.intersection(&stored).cloned().collect()
+        } else if line == 4 {
+            // "The stored files that still hold the test".
+            stored.intersection(&holders).cloned().collect()
         } else {
             chosen
         };
@@ -1440,9 +1463,14 @@ impl Model {
     fn failures(&self) -> BTreeSet<Failure> {
         let mut latest: BTreeMap<Triple, (u32, Outcome)> = BTreeMap::new();
         for run in &self.runs {
-            for entry in run.entries.iter().filter(|entry| entry.outcome.failed()) {
+            for (number, entry) in run.entries.iter().enumerate() {
+                if !entry.outcome.failed() {
+                    continue;
+                }
                 let file = self.file_of(entry);
-                if self.is_ended(&run.suite, run.at, &entry.test, file.as_ref()) {
+                if self.ended.contains(&(run.suite.clone(), run.at, number))
+                    || self.is_ended(&run.suite, run.at, &entry.test, file.as_ref())
+                {
                     continue;
                 }
                 for criterion in self.join(entry).0 {

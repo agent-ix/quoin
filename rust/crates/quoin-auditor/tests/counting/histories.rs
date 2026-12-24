@@ -169,13 +169,39 @@ fn act() -> impl Strategy<Value = Act> {
     ]
 }
 
+/// One act, or a test that is deleted and then passes once more, which random acts
+/// seldom put together.
+fn acts() -> impl Strategy<Value = Vec<Act>> {
+    let deleted = (any::<Index>(), any::<bool>()).prop_map(|(test, is_named)| {
+        let passed = Result {
+            test,
+            place: if is_named {
+                Place::Home
+            } else {
+                Place::Unnamed
+            },
+            traces: &[C1],
+            outcome: Outcome::Pass,
+            again: None,
+        };
+        vec![
+            Act::MoveTest(test, Vec::new()),
+            Act::Record(S1, When::Next, vec![passed]),
+        ]
+    });
+    prop_oneof![
+        9 => act().prop_map(|act| vec![act]),
+        2 => deleted,
+    ]
+}
+
 /// Histories over the whole state space.
 pub(crate) fn histories() -> impl Strategy<Value = Vec<Step>> {
     // A first run on a first tree, so that most histories bind something.
     let first = vec(result(), 1..4).prop_map(|results| Act::Record(S1, When::Next, results));
-    (tree(), first, vec(act(), 1..10)).prop_map(|(tree, first, acts)| {
+    (tree(), first, vec(acts(), 1..10)).prop_map(|(tree, first, acts)| {
         let mut all = vec![Act::Tree(tree), first];
-        all.extend(acts);
+        all.extend(acts.into_iter().flatten());
         steps(&all)
     })
 }

@@ -578,10 +578,12 @@ When a result that is the bound test's, and not ambiguous, names no file, the na
 decides where the test is now, whatever file another result names.
 
 The bound test is **gone** when the store holds files for it, all of them were read and
-none holds the test any more, no test of the name carries the criterion, and one of
-these holds: no result states the criterion or names a stored file, or every file that
+none holds the test any more, no test of the name carries the criterion, a file still
+holds the name, and one of these holds: no result states the criterion or names a stored file, or every file that
 holds the name now is named by a result that does not state the criterion, so the test
-did not move there. This is so whether or not the test once carried the tag. The source
+did not move there. While no file holds the name there is no other test of it, so no
+result is taken from the bound test: its failure stays when the file that it named is
+deleted (FR-032-AC-34). This is so whether or not the test once carried the tag. The source
 withdraws a test that is gone, and a result of a namesake, with or without a path, is
 not blamed on it.
 
@@ -774,6 +776,12 @@ undischarged with the evidence sitting right there.
 | FR-030-AC-68 | A result of a run that states its source is stored with `foundInSource` when the source holds a test of its name, in the file that it names when it names one: the criteria whose tag that test carries. Recording a stored run again keeps what the record says. The release handoff leaves the member out of the report input. | Test |
 | FR-030-AC-69 | When `bindings.json` holds no origin for a test that an earlier run of its suite passed with `foundInSource`, a recording takes the origin from that run: a test that carried the tag and lost it does not count, also after an older version rewrote the file. `gc` keeps the run that the origin is taken from. | Test |
 | FR-030-AC-70 | A `bindings.json` with another `schemaVersion` than 1, or with a member, also inside `lineage`, that this version does not know, is refused by name and left as it is. The members that older versions wrote are read. | Test |
+
+> **CR note (PLAT-2539, PLAT-3031, 2026-12-23):** A recording stores the files that its
+> own results name, not every file of the name. A second stored file that holds the test
+> leaves a pass of line 2 ambiguous, and a test that moved is the one with the tag now. A
+> result of line 3 for a name that no file holds stays with its file, and an unbound
+> ambiguous pass is listed also beside a clear one.
 
 > **CR note (PLAT-2544, 2026-12-22):** A reader took the first result of a name, so a
 > passing test in another file stood in for a skipped, failed or missing bound test.
