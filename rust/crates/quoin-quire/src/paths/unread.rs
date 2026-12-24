@@ -201,8 +201,12 @@ pub(crate) fn files(
             | Diagnostic::SearchPathMissing { path }
             | Diagnostic::SearchPathNotADirectory { path }
             | Diagnostic::SearchPathUnreadable { path, .. } => Some(path),
-            Diagnostic::DocumentWithoutFrontmatter { path, malformed } => {
-                (*malformed || may_be_record(path)).then_some(path)
+            Diagnostic::DocumentWithoutFrontmatter {
+                path,
+                malformed,
+                stated_id,
+            } => {
+                (*malformed || stated_id.is_some() || may_be_record(path)).then_some(path)
             }
             _ => None,
         });

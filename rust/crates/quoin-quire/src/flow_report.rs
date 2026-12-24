@@ -30,7 +30,9 @@ pub fn compute(request: &Request) -> Result<(Option<quire_rs::corpus::FlowReport
         &registry,
         &[quire_rs::RelationReportMember {
             root: request.scope.as_path(),
+            // No coverage run here, so no source file is read.
             matrix: &[],
+            unread_sources: &[],
         }],
         &[],
     )

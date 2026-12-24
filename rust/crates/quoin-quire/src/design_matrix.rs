@@ -87,6 +87,7 @@ pub(crate) fn for_coverage(
         &[quire_rs::RelationReportMember {
             root,
             matrix: &report.coverage_matrix,
+            unread_sources: &report.unread_sources,
         }],
     )
     .map_err(|error| match error {

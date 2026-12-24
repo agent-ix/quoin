@@ -26,6 +26,7 @@ pub fn compute(request: &Request) -> Result<quire_rs::RelationReport> {
         &[quire_rs::RelationReportMember {
             root: request.scope.as_path(),
             matrix: &coverage.coverage_matrix,
+            unread_sources: &coverage.unread_sources,
         }],
     )
     .map_err(relation_error)

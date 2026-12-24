@@ -332,8 +332,12 @@ fn read_below(
         .diagnostics
         .iter()
         .filter_map(|diagnostic| match diagnostic {
-            Diagnostic::DocumentWithoutFrontmatter { path, malformed } => {
-                (*malformed || may_hold_record(path)).then(|| path.clone())
+            Diagnostic::DocumentWithoutFrontmatter {
+                path,
+                malformed,
+                stated_id,
+            } => {
+                (*malformed || stated_id.is_some() || may_hold_record(path)).then(|| path.clone())
             }
             _ => None,
         })
