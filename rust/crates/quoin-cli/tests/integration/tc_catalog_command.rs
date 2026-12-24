@@ -332,8 +332,9 @@ fn the_default_modules_name_marked_c_and_cpp_code_and_tests() {
 
     let report: serde_json::Value =
         serde_json::from_str(&matrix(&["matrix", "--json"])).expect("the matrix is JSON");
-    let tests: Vec<(&str, Vec<&str>)> = report["requirements"][0]["criteria"]
-        .as_array()
+    let tests: Vec<(&str, Vec<&str>)> = report
+        .pointer("/requirements/0/criteria")
+        .and_then(|criteria| criteria.as_array())
         .expect("criteria")
         .iter()
         .map(|criterion| {
