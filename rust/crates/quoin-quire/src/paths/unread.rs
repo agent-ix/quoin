@@ -58,6 +58,9 @@ pub(super) struct Text {
     /// The keys of the frontmatter, and of an entry in `relationships`, that
     /// stand more than once, as places.
     pub(super) repeated: BTreeSet<String>,
+    /// The words of the body outside code blocks and the relation table, which
+    /// can be ids of records.
+    pub(super) words: BTreeSet<String>,
 }
 
 impl Text {
@@ -65,16 +68,18 @@ impl Text {
         Self {
             rows: relation_rows(raw),
             repeated: repeated_keys(raw),
+            words: body_words(raw),
         }
     }
 
     pub(super) fn is_empty(&self) -> bool {
-        self.rows.is_empty() && self.repeated.is_empty()
+        self.rows.is_empty() && self.repeated.is_empty() && self.words.is_empty()
     }
 
     pub(super) fn extend(&mut self, other: Self) {
         self.rows.extend(other.rows);
         self.repeated.extend(other.repeated);
+        self.words.extend(other.words);
     }
 }
 
@@ -119,10 +124,7 @@ pub(super) fn relation_rows(text: &str) -> BTreeSet<(String, String)> {
     let mut columns: Option<(usize, Option<usize>)> = None;
     for line in prose(text) {
         if let Some(heading) = line.strip_prefix("## ") {
-            is_section = heading
-                .trim_end_matches(['#', ' '])
-                .trim()
-                .eq_ignore_ascii_case("relationships");
+            is_section = is_relationships(heading);
             columns = None;
         } else if !is_section || !line.contains('|') {
             columns = None;
@@ -143,6 +145,36 @@ pub(super) fn relation_rows(text: &str) -> BTreeSet<(String, String)> {
     rows
 }
 
+fn body_words(raw: &str) -> BTreeSet<String> {
+    let body = frontmatter(raw)
+        .and_then(|yaml| raw.split_once(yaml))
+        .map_or(raw, |(_, body)| body);
+    let mut is_section = false;
+    let mut words = BTreeSet::new();
+    for line in prose(body) {
+        if let Some(heading) = line.strip_prefix("## ") {
+            is_section = is_relationships(heading);
+        }
+        if is_section && line.contains('|') {
+            continue;
+        }
+        words.extend(
+            line.split(|c: char| !c.is_alphanumeric() && !matches!(c, '-' | '_' | '.'))
+                .map(|word| word.trim_matches('.'))
+                .filter(|word| !word.is_empty())
+                .map(str::to_owned),
+        );
+    }
+    words
+}
+
+fn is_relationships(heading: &str) -> bool {
+    heading
+        .trim_end_matches(['#', ' '])
+        .trim()
+        .eq_ignore_ascii_case("relationships")
+}
+
 /// The cells of one table line.
 fn cells(line: &str) -> impl Iterator<Item = &str> {
     let line = line.trim();
@@ -156,7 +188,7 @@ fn cells(line: &str) -> impl Iterator<Item = &str> {
 /// The files that the load left out or could not place, below `root`.
 /// `may_be_record` answers for a file that has no frontmatter block.
 #[implements("FR-268-AC-12")]
-pub(super) fn files(
+pub(crate) fn files(
     load: &RepoLoad,
     root: &Path,
     may_be_record: impl Fn(&Path) -> bool,
@@ -197,7 +229,7 @@ pub(super) fn files(
 /// to a file that `load` has is harmless. An ignored or hidden file is none of them,
 /// as Quire leaves it out on purpose.
 #[implements("FR-268-AC-13")]
-pub(super) fn passed_over(root: &Path, load: &RepoLoad) -> BTreeSet<PathBuf> {
+pub(crate) fn passed_over(root: &Path, load: &RepoLoad) -> BTreeSet<PathBuf> {
     let real_root = root.canonicalize().ok();
     let loaded = LazyCell::new(|| -> BTreeSet<PathBuf> {
         load.documents

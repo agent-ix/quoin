@@ -373,6 +373,7 @@ fn a_scan_that_another_record_names_is_kept() {
             notes: Vec::new(),
             evaluated: None,
             security_test: None,
+            structural_coverage: None,
         };
         write_scan(&mut store, &scan).unwrap()
     };

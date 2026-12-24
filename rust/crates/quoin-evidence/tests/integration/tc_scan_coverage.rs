@@ -340,6 +340,7 @@ fn notes_are_kept_and_their_absence_leaves_no_field() {
         evaluated: None,
         notes,
         security_test: None,
+        structural_coverage: None,
     };
     let mut store = MemoryEvidence::new();
     let with = record("SUITE-1", vec!["what was checked is not stated".to_owned()]);

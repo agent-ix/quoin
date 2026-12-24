@@ -19,16 +19,19 @@ mod age;
 mod declared;
 mod names;
 mod outside;
-mod unread;
+mod unknown;
+pub(crate) mod unread;
 
 use self::declared::{Declared, Fault, Meeting};
 use self::names::Names;
 use self::outside::Outside;
+use self::unknown::Unapplied;
 use self::unread::Text;
 pub(crate) use self::unread::may_hold_record;
 use crate::{ModuleSelection, Notice, NoticeKind, ScopeRoot};
 
 pub use self::age::{Dating, Observation, read_time};
+pub use self::unknown::{NotApplied, NotAppliedKind};
 
 pub use quire_rs::path_query::{
     Address, Coverage, Direction, GapCode, JoinedEvidence, Occurrence, PathGap, PathHop,
@@ -145,6 +148,7 @@ pub struct Corpus {
     /// The age of the records, by available member.
     dating: BTreeMap<String, Dating>,
     outside: Outside,
+    unapplied: Unapplied,
     /// Where a record departs from its type.
     faults: BTreeMap<Address, BTreeSet<Fault>>,
     /// What can hide a relation of a record that shares its address.
@@ -313,12 +317,18 @@ impl Corpus {
         } = contents;
         let mut incoming = Relations::new();
         let mut outgoing = Relations::new();
+        let mut resolved = unknown::Resolved::new();
         let index = if corpus.is_empty() {
             None
         } else {
             let spec = Spec::from_members(corpus)
                 .map_err(|error| LoadError::InvalidCorpus(error.to_string()))?;
-            for (from, verb, to) in resolved_edges(&spec, &records) {
+            for (from, verb, to, references) in resolved_edges(&spec, &records) {
+                resolved.extend(
+                    references
+                        .iter()
+                        .map(|reference| (from.clone(), verb.clone(), reference.clone())),
+                );
                 incoming
                     .entry(to.clone())
                     .or_default()
@@ -348,7 +358,7 @@ impl Corpus {
             members.iter().any(|member| member.repo == repo)
         });
         let families = path_families(registry);
-        let (faults, doubled) = {
+        let (faults, doubled, unapplied) = {
             let declared = Declared::read(registry, &families);
             let names = Names::read(&records);
             let none = Text::default();
@@ -356,7 +366,23 @@ impl Corpus {
                 let text = texts.get(address).unwrap_or(&none);
                 declared.faults(address.repo(), record, text, &names)
             };
-            (find_faults(&records, judge), doubled_gaps(&doubled, judge))
+            let verbs = families
+                .values()
+                .filter_map(|family| family.get("verb")?.as_str())
+                .collect();
+            let loaded = unknown::Loaded {
+                records: &records,
+                texts: &texts,
+                verbs: &verbs,
+                declared: &declared,
+                names: &names,
+                resolved: &resolved,
+            };
+            (
+                find_faults(&records, judge),
+                doubled_gaps(&doubled, judge),
+                Unapplied::read(&loaded, |repo| dating.contains_key(repo)),
+            )
         };
         Ok(Self {
             modules: PathQueryModules::from_registry(registry),
@@ -368,6 +394,7 @@ impl Corpus {
             unread,
             dating,
             outside,
+            unapplied,
             faults,
             doubled,
             verbs: families
@@ -772,7 +799,7 @@ fn doubled_gaps(
 fn resolved_edges(
     spec: &Spec,
     records: &BTreeMap<Address, Option<Record>>,
-) -> Vec<(Address, String, Address)> {
+) -> Vec<(Address, String, Address, Vec<String>)> {
     let known = |repo: Option<&str>, id: &str| {
         Address::new(repo?, id).filter(|address| records.get(address).is_some_and(Option::is_some))
     };
@@ -781,7 +808,7 @@ fn resolved_edges(
         .filter_map(|edge| {
             let from = known(edge.source_repo.as_deref(), &edge.source)?;
             let to = known(edge.target_repo.as_deref(), &edge.target)?;
-            Some((from, edge.edge_type.clone(), to))
+            Some((from, edge.edge_type.clone(), to, edge.references.clone()))
         })
         .collect()
 }

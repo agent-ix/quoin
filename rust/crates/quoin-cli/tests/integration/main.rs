@@ -20,6 +20,7 @@ mod monitoring_ward;
 #[path = "../pack_support/mod.rs"]
 mod pack_support;
 mod policy_analysis;
+mod reconcile;
 #[path = "../signed_observation_support/mod.rs"]
 mod signed_observation_support;
 mod tc_020_workflow_launcher;
@@ -111,6 +112,8 @@ mod tc_plat_1791_gc_cli;
 mod tc_plat_2658_import_baseline;
 mod tc_release_artifact;
 mod tc_release_provenance_command;
+mod tc_released_stores;
+mod tc_role_independence;
 mod tc_selftest_command;
 mod tc_semantic_sweep_command;
 mod tc_shell_contract;

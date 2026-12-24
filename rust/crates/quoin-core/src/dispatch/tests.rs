@@ -109,6 +109,11 @@ const OPS_SOURCES: &[(&str, &str, &str)] = &[
     ),
     (
         "evidence",
+        "evidence/mcdc.rs",
+        include_str!("../ops/evidence/mcdc.rs"),
+    ),
+    (
+        "evidence",
         "evidence/records.rs",
         include_str!("../ops/evidence/records.rs"),
     ),

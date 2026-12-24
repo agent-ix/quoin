@@ -202,6 +202,7 @@ index; the files are authoritative.
 - [FR-032](./functional/FR-032-evidence-auditor.md) — audit freshness, suspicion, and vacuous evidence.
 - [FR-033](./functional/FR-033-evidence-format-adapters.md) — transcribe supported evidence formats.
 - [FR-034](./functional/FR-034-finding-shaped-evidence.md) — retain finding-shaped evidence.
+- [FR-298](./functional/FR-298-mcdc-evidence.md) — retain MC/DC coverage read from llvm-cov and report it per decision.
 - [FR-035](./functional/FR-035-combinatorial-coverage.md) — compute declared combinatorial coverage.
 - [FR-036](./functional/FR-036-architecture-conformance.md) — verify architecture conformance.
 - [FR-037](./functional/FR-037-declared-vocabulary-completeness.md) — verify declared-vocabulary completeness.
@@ -215,6 +216,7 @@ index; the files are authoritative.
 - [FR-210](./functional/FR-210-retained-proof-integrity-statement.md) — retain signed proof integrity statements in independent storage.
 - [FR-212](./functional/FR-212-module-lag-warning.md) — warn when an installed default module is not at the CLI pin, and fail when one is missing.
 - [FR-283](./functional/FR-283-refuse-a-strict-audit-that-cannot-see-the-requirements.md) — refuse a strict audit that cannot see the requirements.
+- [FR-299](./functional/FR-299-role-independence-report-command.md) — report the role independence of a release from a project's records.
 - [FR-221](./functional/FR-221-quoin-vulnerability-reporting-policy.md) — document the private vulnerability reporting route for quoin.
 
 **Authorization policy analysis**
@@ -224,6 +226,12 @@ index; the files are authoritative.
 - [FR-279](./functional/FR-279-policy-questions-beside-configured-access.md) — report policy questions beside configured access.
 - [FR-300](./functional/FR-300-record-results-of-a-built-image.md) — record results of a built image and show the image in the matrix.
 - [FR-293](./functional/FR-293-compare-reported-actions-with-approved-access.md) — compare reported actions with approved access.
+
+**Migration reconciliation**
+
+- [FR-301](./functional/FR-301-reconcile-source-and-target-data.md) — reconcile source and target data of a stage; a difference without a recorded explanation fails it.
+- [FR-302](./functional/FR-302-replay-recorded-behaviour.md) — replay a behaviour corpus, or run old and new on the same inputs.
+- [FR-303](./functional/FR-303-report-lost-traces-between-matrices.md) — report code and test traces lost between two matrices.
 **Tool verification evidence**
 
 - [FR-235](./functional/FR-235-quoin-selftest.md) — run self-tests against the installed binary.

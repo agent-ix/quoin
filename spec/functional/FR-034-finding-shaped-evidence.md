@@ -86,7 +86,7 @@ What each adapter does with an empty but well-formed result:
 | `osv-scanner` | no source, or a source without a package | refused |
 | `audit-script` | no line that states a result | refused |
 | `licence-policy` | an SBOM without a component | a scan of 0 components, which is vacuous and binds nothing |
-| `pen-test` | no finding | refused; it needs at least one entry |
+| `pen-test` | `findings: []`, with a scope and a tester | a clean scan without a finding; an empty scope or a blank tester is refused |
 | `libfuzzer`, `cargo-fuzz`, `afl++` | 0 executions | refused |
 | `sbom` | no component | a run without an entry, which binds nothing |
 | `entries` | `entries: []` | a run without an entry, which binds nothing |

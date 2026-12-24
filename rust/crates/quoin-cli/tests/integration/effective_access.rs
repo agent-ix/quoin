@@ -2496,3 +2496,213 @@ fn an_observation_without_a_duration_or_with_one_time_is_refused() {
         assert!(error.contains(reason), "{observation}: {error}");
     }
 }
+
+/// One more grant to read the turbine, with its own recipient.
+fn grant_to(sources: &mut [SnapshotDocuments], id: &str, recipient: &str, interval: &str) {
+    let identity = sources.first_mut().expect("identity export");
+    record(
+        identity,
+        "grant",
+        id,
+        &format!("tenant: cedar\ndecision: allow\n{interval}"),
+        &[
+            ("granted_to", recipient),
+            ("confers_permission", "ix://example/facility/PERM-read"),
+            ("applies_to_scope", "ix://example/facility/TURBINE"),
+        ],
+    );
+}
+
+fn named(report: &AccessReport, kind: &str, repo: &str, reference: &str) -> bool {
+    let report = serde_json::to_value(report).expect("report as JSON");
+    let entry = json!({ "kind": kind, "repo": repo, "reference": reference });
+    report
+        .get("not_applied")
+        .and_then(serde_json::Value::as_array)
+        .is_some_and(|entries| entries.contains(&entry))
+}
+
+#[test]
+#[trace("FR-268-AC-27")]
+fn effective_access_from_a_principal_names_a_grant_to_an_unknown_id() {
+    // The principal in question, and a group of which it is a member.
+    for recipient in ["VENDRO", "VENDRS"] {
+        let mut sources = fixture(Coverage::Complete, &Facts::default());
+        grant_to(&mut sources, "TYPO", recipient, INTERVAL);
+        let report = evaluate(&load(sources), &vendor(AT)).expect("misspelled recipient");
+        assert_eq!(report.absence, Decision::Unknown, "{recipient}");
+        assert_eq!(report.status, ReportStatus::Partial, "{recipient}");
+        let place = format!("spec/TYPO.md: granted_to: {recipient}");
+        assert_eq!(
+            references(&report, GapCode::DanglingTarget, ID),
+            [recipient]
+        );
+        assert!(named(&report, "unknown_target", ID, &place), "{recipient}");
+    }
+}
+
+#[test]
+#[trace("FR-268-AC-28")]
+fn a_relation_to_a_record_that_is_not_there_keeps_the_answer_partial() {
+    let ended = "validity_interval: {start: '2026-12-21T01:00:00Z', end: '2026-12-21T02:00:00Z'}";
+    for (recipient, interval, asked) in [
+        // A removed principal, also in a grant that has ended.
+        ("GONE", INTERVAL, "VENDOR"),
+        ("GONE", ended, "VENDOR"),
+        // A mistyped number.
+        ("P-71", INTERVAL, "P-17"),
+        ("P-1", INTERVAL, "P-17"),
+        // The asked id in another form.
+        ("ix://example/VENDOR", INTERVAL, "VENDOR"),
+        ("identity/VENDOR", INTERVAL, "VENDOR"),
+        ("example/identity/VENDOR", INTERVAL, "VENDOR"),
+        ("ix://example/identity/VENDOR/", INTERVAL, "VENDOR"),
+        ("ix://example/identity/VENDOR.md", INTERVAL, "VENDOR"),
+        ("ix://example/identity/VENDOR#1", INTERVAL, "VENDOR"),
+        ("ix:/example/identity/VENDOR", INTERVAL, "VENDOR"),
+        ("IX://example/identity/VENDOR", INTERVAL, "VENDOR"),
+        ("[[VENDOR]]", INTERVAL, "VENDOR"),
+    ] {
+        let mut sources = fixture(Coverage::Complete, &Facts::default());
+        record(
+            sources.first_mut().expect("identity export"),
+            "principal",
+            "P-17",
+            "principal_kind: person\naffiliation: external",
+            &[],
+        );
+        // The grant stands in a member that holds no principal.
+        grant_to(sources.split_at_mut(1).1, "OLD", recipient, interval);
+        let query = request(
+            AccessQuery::FromPrincipal {
+                principal: addr(ID, asked),
+            },
+            AT,
+        );
+        let report = evaluate(&load(sources), &query).expect("recipient without a record");
+        assert_eq!(report.absence, Decision::Unknown, "{recipient}");
+        assert_eq!(report.status, ReportStatus::Partial, "{recipient}");
+        assert!(
+            references(&report, GapCode::DanglingTarget, PLANT).contains(&recipient),
+            "{recipient}: {:#?}",
+            report.gaps
+        );
+        let place = format!("spec/OLD.md: granted_to: {recipient}");
+        assert!(
+            named(&report, "unknown_target", PLANT, &place),
+            "{recipient}"
+        );
+    }
+}
+
+#[test]
+#[trace("FR-268-AC-28")]
+fn a_missing_record_is_named_beside_a_loaded_record_of_the_same_id() {
+    let loaded = "ix://example/identity/VENDOR";
+    let missing = "ix://example/facility/VENDOR";
+    let mut sources = fixture(Coverage::Complete, &Facts::default());
+    record(
+        sources.first_mut().expect("identity export"),
+        "access_group",
+        "BOTH",
+        "tenant: cedar",
+        &[
+            ("owned_by_principal", "OWNER"),
+            ("has_member", loaded),
+            ("has_member", missing),
+        ],
+    );
+    let report = evaluate(&load(sources), &vendor(AT)).expect("one member without a record");
+    assert_eq!(report.status, ReportStatus::Partial);
+    assert!(references(&report, GapCode::DanglingTarget, ID).contains(&missing));
+    let place = format!("spec/BOTH.md: has_member: {missing}");
+    assert!(named(&report, "unknown_target", ID, &place));
+    let place = format!("spec/BOTH.md: has_member: {loaded}");
+    assert!(!named(&report, "unknown_target", ID, &place));
+}
+
+#[test]
+#[trace("FR-268-AC-29")]
+fn a_reference_that_quire_resolves_is_not_named_as_not_applied() {
+    let recipient = "ix://example/VENDOR";
+    let mut sources = fixture(Coverage::Complete, &Facts::default());
+    grant_to(&mut sources, "SHORT", recipient, INTERVAL);
+    let report = evaluate(&load(sources), &vendor(AT)).expect("resolved reference");
+    assert!(is_complete(&report), "{:#?}", report.gaps);
+    let place = format!("spec/SHORT.md: granted_to: {recipient}");
+    assert!(!named(&report, "unknown_target", ID, &place));
+}
+
+#[test]
+#[trace("FR-268-AC-30")]
+fn a_query_from_an_asset_keeps_a_relation_to_a_record_that_is_not_there() {
+    for (kind, verb, missing) in [
+        (
+            "grant",
+            "confers_permission",
+            "ix://example/facility/PERM-gone",
+        ),
+        (
+            "role_assignment",
+            "assigned_role",
+            "ix://example/facility/ROLE-gone",
+        ),
+    ] {
+        let mut sources = fixture(Coverage::Complete, &Facts::default());
+        let to = if kind == "grant" {
+            "granted_to"
+        } else {
+            "assigned_principal"
+        };
+        record(
+            sources.first_mut().expect("identity export"),
+            kind,
+            "LOST",
+            &format!("tenant: cedar\ndecision: allow\n{INTERVAL}"),
+            &[
+                (to, "VENDOR"),
+                (verb, missing),
+                ("applies_to_scope", "ix://example/facility/TURBINE"),
+            ],
+        );
+        let report = evaluate(&load(sources), &turbine(AT)).expect("missing target");
+        assert_eq!(report.status, ReportStatus::Partial, "{verb}");
+        assert_eq!(report.absence, Decision::Unknown, "{verb}");
+        assert!(
+            references(&report, GapCode::DanglingTarget, ID).contains(&missing),
+            "{verb}: {:#?}",
+            report.gaps
+        );
+        let place = format!("spec/LOST.md: {verb}: {missing}");
+        assert!(named(&report, "unknown_target", ID, &place), "{verb}");
+    }
+}
+
+#[test]
+#[trace("FR-268-AC-29")]
+fn what_the_answer_does_not_apply_is_named_and_changes_nothing() {
+    let mut sources = fixture(Coverage::Complete, &Facts::default());
+    let last = "affiliation: external";
+    let suspended = format!("{last}\nsuspended: true");
+    edit(&mut sources, ID, "VENDOR", last, &suspended);
+    let kind = "asset_type: hardware";
+    let retired = format!("{kind}\ndecommissioned: true");
+    edit(&mut sources, PLANT, "TURBINE", kind, &retired);
+    let identity = sources.first_mut().expect("identity export");
+    let (_, text) = identity
+        .documents
+        .iter_mut()
+        .find(|(path, _)| path.ends_with("VENDOR.md"))
+        .expect("vendor record");
+    text.push_str("\n## Memberships\n\n- DUTY\n\n```\nUNIT\n```\n");
+    let report = evaluate(&load_with(sources, true), &vendor(AT)).expect("unapplied text");
+    assert!(is_complete(&report), "{:#?}", report.gaps);
+    for (kind, repo, reference) in [
+        ("unread_key", ID, "spec/VENDOR.md: suspended"),
+        ("unread_key", PLANT, "spec/TURBINE.md: decommissioned"),
+        ("unread_body", ID, "spec/VENDOR.md: DUTY"),
+    ] {
+        assert!(named(&report, kind, repo, reference), "{reference}");
+    }
+    assert!(!named(&report, "unread_body", ID, "spec/VENDOR.md: UNIT"));
+}

@@ -93,6 +93,7 @@ quoin-completeness = { workspace = true }
 quoin-store = { workspace = true }
 quoin-validators = { workspace = true }
 serde = { workspace = true }
+sha2 = { workspace = true }
 # `raw_value` keeps the exact number text of an outside system's export.
 serde_json = { workspace = true, features = ["raw_value"] }
 thiserror = { workspace = true }

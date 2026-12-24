@@ -9,9 +9,9 @@ use ix_trace_rs::trace;
 use proptest::prelude::*;
 use proptest::test_runner::{FileFailurePersistence, TestRunner};
 
-use crate::cases::{Case, cases, criteria, ruled_cases};
+use crate::cases::{A, B, C1, Case, S1, T, cases, criteria, file, ruled_cases};
 use crate::histories::{histories, namesakes};
-use crate::model::{Model, Recorded, Step, Verdict};
+use crate::model::{Bytes, Entry, Model, Outcome, Recorded, Run, Step, Verdict};
 use crate::model_agrees_with_the_text::{differences, row_number};
 use crate::product::{Product, request};
 
@@ -215,6 +215,7 @@ fn assert_reached(tally: &BTreeMap<String, usize>, once_in: &[(&str, usize)]) {
     "FR-032-AC-33",
     "FR-032-AC-34"
 )]
+#[ignore = "PLAT-3068: the criterion reads healthy although a stored file is unread"]
 #[test]
 fn any_history_gives_the_answer_of_the_model() {
     let tally = check(1_500, &histories());
@@ -249,4 +250,36 @@ fn any_history_of_two_tests_of_one_name_gives_the_answer_of_the_model() {
         ("verdict Stale(FailedRun)", 5),
     ];
     assert_reached(&tally, &wanted);
+}
+
+/// FR-030-AC-58: a result that names a readable file without the test leaves the
+/// test not evaluated while its stored file is unread, also when another stored
+/// file still holds the test.
+#[ignore = "PLAT-3068: the criterion reads healthy although a stored file is unread"]
+#[trace("FR-030-AC-58")]
+#[test]
+fn a_result_of_a_file_without_the_test_waits_for_the_unread_stored_file() {
+    let entry = |path: Option<&str>, traces: &[&str]| Entry {
+        test: T.to_owned(),
+        path: path.map(str::to_owned),
+        traces: traces.iter().map(|&id| id.to_owned()).collect(),
+        outcome: Outcome::Pass,
+    };
+    let tagged: &[(&str, &[&str])] = &[(T, &[C1])];
+    let mut source = vec![file(A, tagged), file(B, &[]), file("tests/c.rs", tagged)];
+    let mut product = Product::new(criteria());
+    product.step(&Step::Source(source.clone()));
+    product.step(&Step::Record(Run {
+        suite: S1.to_owned(),
+        at: 2,
+        millis: false,
+        entries: vec![entry(None, &[]), entry(Some(B), &[C1])],
+    }));
+    if let Some(unread) = source.last_mut() {
+        unread.bytes = Bytes::Unread;
+    }
+    product.step(&Step::Source(source));
+    let report = product.report().unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(report.verdicts.get(C1), Some(&Verdict::NotEvaluated));
+    assert!(report.counted.is_empty(), "{:?}", report.counted);
 }

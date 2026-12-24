@@ -35,7 +35,9 @@ mod observe;
 mod plugin;
 mod policy_access;
 mod policy_analysis;
+mod reconcile;
 mod reqif_import;
+mod role_independence;
 mod selftest;
 mod selftest_kit;
 mod semantic;
@@ -266,6 +268,8 @@ fn run(args: impl IntoIterator<Item = OsString>) -> Result<Response, ShellError>
             flow::run(name, arguments)
         } else if let Some(("formal-rules", arguments)) = matches.subcommand() {
             formal_rules::run(arguments)
+        } else if let Some(("role-independence", arguments)) = matches.subcommand() {
+            role_independence::run(arguments)
         } else {
             dispatch(&matches).map_err(failure)
         }
@@ -380,6 +384,9 @@ fn dispatch(matches: &ArgMatches) -> Result<Response, String> {
 }
 
 fn dispatch_primary(matches: &ArgMatches) -> Option<Result<Response, String>> {
+    if let Some(("reconcile", reconcile)) = matches.subcommand() {
+        return Some(reconcile::run(reconcile));
+    }
     if let Some(("access-comparison", comparison)) = matches.subcommand() {
         return Some(access_comparison::run(comparison));
     }
@@ -460,6 +467,7 @@ fn command() -> Command {
         .subcommand(catalog::command())
         .subcommand(advise::command())
         .subcommand(effective_access::command())
+        .subcommand(role_independence::command())
         .subcommand(entitlement_snapshots::command())
         .subcommand(reqif_import::command())
         .subcommand(config::command())
@@ -473,6 +481,7 @@ fn command() -> Command {
         .subcommand(measurement::command())
         .subcommand(plugin::command())
         .subcommand(policy_analysis::command())
+        .subcommand(reconcile::command())
         .subcommand(formal_rules::command())
         .subcommand(semantic::command())
         .subcommand(selftest::command())

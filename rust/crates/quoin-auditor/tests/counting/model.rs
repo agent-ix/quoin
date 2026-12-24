@@ -728,11 +728,8 @@ impl Model {
                 candidates.push((entry, place));
             }
         }
-        let has = |outcome| {
-            let own = results.own.iter().copied();
-            let mut all = own.chain(candidates.iter().map(|(entry, _)| *entry));
-            all.any(|entry| entry.outcome == outcome)
-        };
+        // "The run both passed and skipped it": the run, so every result of the name.
+        let has = |outcome| entries.iter().any(|(entry, _, _)| entry.outcome == outcome);
         let is_mixed = has(Outcome::Pass) && has(Outcome::Skip);
         let is_nowhere_and_unclear = holders.is_empty() && (is_stated || is_mixed);
         for (entry, place) in candidates {
@@ -1086,6 +1083,11 @@ impl Model {
         let was_tagged = matches!(before, Some(Origin::Tagged | Origin::LostTagged));
         let was_found = matches!(before, Some(Origin::Untagged | Origin::Lost));
         let results = self.results_of(run, criterion, test, &stored.files);
+        // A recording that cannot read what it needs does not find the test, so it
+        // keeps the files.
+        if results.unread && matches!(stored.origin, Some(Origin::Tagged | Origin::Untagged)) {
+            return Ok(stored);
+        }
         let now = if results.gone {
             Now::Gone
         } else {
@@ -1319,7 +1321,10 @@ impl Model {
                             && matches!(self.place(entry.path.as_ref(), test),
                                 Place::File(path) if !self.is_held_by(test, &path))
                     };
-                    if passes.peek().is_none() && run.entries.iter().any(|it| is_elsewhere(&it)) {
+                    if passes.peek().is_none()
+                        && self.holders(test).len() > 1
+                        && run.entries.iter().any(|it| is_elsewhere(&it))
+                    {
                         return Err(Open::UnboundInAnotherFile);
                     }
                     if passes.peek().is_some() {

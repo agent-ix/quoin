@@ -288,6 +288,7 @@ pub fn gc<S: EvidenceSource + ?Sized>(
     let mut deleted = Vec::new();
     let mut retired = Vec::new();
     let references = references(source, skipped)?;
+    let mut collectable = Vec::new();
     for suite in list_recorded_suites(source)? {
         let sessions = sessions_of(source, &suite)?.sessions;
         if !sessions.is_empty() {
@@ -297,14 +298,31 @@ pub fn gc<S: EvidenceSource + ?Sized>(
             skipped.extend(damaged.map(|session| session.run));
             continue;
         }
-        let Some(references) = &references else {
-            continue;
-        };
+        collectable.push(suite);
+    }
+    let Some(mut references) = references else {
+        return finish(source, dry_run, deleted, &retired);
+    };
+    // Scans first: a run that a kept scan names is kept, whatever its suite.
+    for suite in &collectable {
+        collect::<S, FindingRecord>(
+            source,
+            suite,
+            &references,
+            skipped,
+            &mut deleted,
+            &mut retired,
+        )?;
+    }
+    references
+        .named
+        .extend(runs_named_by_scans(source, &deleted)?);
+    for suite in &collectable {
         let before_runs = deleted.len();
         collect::<S, RunRecord>(
             source,
-            &suite,
-            references,
+            suite,
+            &references,
             skipped,
             &mut deleted,
             &mut retired,
@@ -318,23 +336,54 @@ pub fn gc<S: EvidenceSource + ?Sized>(
                 }
             }
         }
-        collect::<S, FindingRecord>(
-            source,
-            &suite,
-            references,
-            skipped,
-            &mut deleted,
-            &mut retired,
-        )?;
     }
+    finish(source, dry_run, deleted, &retired)
+}
+
+fn finish<S: EvidenceSource + ?Sized>(
+    source: &mut S,
+    dry_run: bool,
+    mut deleted: Vec<String>,
+    retired: &[(String, Value)],
+) -> Result<Vec<String>, EvidenceError> {
     if !dry_run {
-        publish_retirement_log(source, &mut deleted, &retired)?;
+        publish_retirement_log(source, &mut deleted, retired)?;
         for path in &deleted {
             source.remove(path)?;
         }
     }
     deleted.sort();
     Ok(deleted)
+}
+
+/// The test run that each scan outside `deleted` names (FR-298). A scan that
+/// cannot be read names none; its report refuses it.
+#[implements("FR-298-AC-12")]
+fn runs_named_by_scans<S: EvidenceSource + ?Sized>(
+    source: &S,
+    deleted: &[String],
+) -> Result<BTreeSet<String>, EvidenceError> {
+    let mut named = BTreeSet::new();
+    for suite in list_recorded_suites(source)? {
+        let directory = suite_dir(SCANS_DIR, &suite);
+        for name in list::<S, FindingRecord>(source, &suite)? {
+            let path = format!("{directory}/{name}");
+            if deleted.contains(&path) {
+                continue;
+            }
+            let text = match source.read(&path) {
+                Ok(Some(text)) => text,
+                Ok(None) | Err(EvidenceError::StoreRead { .. }) => continue,
+                Err(other) => return Err(other),
+            };
+            let scan = decode::<FindingRecord>(&path, &text).ok();
+            if let Some(coverage) = scan.and_then(|scan| scan.structural_coverage) {
+                let run = coverage.test_run;
+                named.insert(record_path(RUNS_DIR, &run.suite, &run.timestamp));
+            }
+        }
+    }
+    Ok(named)
 }
 
 /// What the other records of the store say about runs and scans, or `None` when one
