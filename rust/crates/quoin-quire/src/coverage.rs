@@ -147,6 +147,23 @@ pub fn document_snapshot(scope: &ScopeRoot) -> Result<Vec<DocumentRead>> {
     Ok(snapshot_from_spec(&spec))
 }
 
+/// The documents and directories below `root` that the engine does not read, each
+/// with its reason. The paths are relative to `root`.
+#[implements("FR-037-AC-16")]
+#[must_use]
+pub fn unread_documents(root: &std::path::Path) -> Vec<DocumentRead> {
+    let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    quire_rs::Spec::from_path(&root)
+        .unread_documents(None, &[&root])
+        .into_iter()
+        .map(|input| DocumentRead {
+            path: std::path::PathBuf::from(input.path),
+            content: None,
+            error: Some(input.message),
+        })
+        .collect()
+}
+
 #[implements("NFR-011-M-2")]
 fn snapshot_from_spec(spec: &quire_rs::Spec) -> Vec<DocumentRead> {
     let mut reads = spec

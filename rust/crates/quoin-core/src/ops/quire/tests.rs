@@ -95,6 +95,10 @@ impl QuireHost for FakeEngine {
         Ok(self.snapshot.clone())
     }
 
+    fn unread_documents(&self, _root: &Path) -> Vec<quoin_quire::coverage::DocumentRead> {
+        Vec::new()
+    }
+
     fn coverage(
         &self,
         scope: &Path,

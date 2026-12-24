@@ -71,7 +71,8 @@ pub fn read(
     let root = ScopeRoot::open(scope)?;
     let document_root = root.document_root()?;
     let registry = selection.resolve(&root, &mut Vec::new())?;
-    let loaded = load_repo_with(&document_root, &WalkOptions::default());
+    let mut loaded = load_repo_with(&document_root, &WalkOptions::default());
+    unread::drop_linked_prose(&mut loaded);
     let wanted = document
         .canonicalize()
         .map_err(|error| refused(format!("{}: {error}", document.display())))?;

@@ -259,3 +259,50 @@ fn tc_2808_a_module_with_a_repeated_key_is_read_or_named() {
         "{report}"
     );
 }
+
+#[trace("FR-037-AC-16")]
+#[test]
+fn a_document_that_was_not_read_is_named_and_fails_strict_completeness() {
+    let (repo, home, module) = setup();
+    for (name, value) in [("NFR-001", "security"), ("NFR-002", "reliability")] {
+        fs::write(
+            repo.path().join(format!("spec/{name}.md")),
+            format!("---\nid: {name}\ntype: NFR\nquality_attribute: {value}\n---\nbody\n"),
+        )
+        .expect("bundle document");
+    }
+    let clean = run(&repo, &home, &module, true);
+    let stdout = String::from_utf8_lossy(&clean.stdout);
+    assert_eq!(clean.status.code(), Some(0), "{stdout}");
+
+    let unread = |path: &str| {
+        let output = run(&repo, &home, &module, true);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert_eq!(output.status.code(), Some(1), "{path}: {stdout}");
+        let report: Value = serde_json::from_slice(&output.stdout).expect("a report");
+        assert_eq!(json_at(&report, "/verdict"), "UNCHECKED", "{stdout}");
+        assert_eq!(json_at(&report, "/unreadable/0/path"), path, "{stdout}");
+    };
+    for (bytes, path) in [
+        (&b"---\nid: NFR-003\ntype: NFR\nbody\n"[..], "NFR-003.md"),
+        (&b"---\nid: [\n---\nbody\n"[..], "NFR-003.md"),
+        (&b"---\nid: NFR-003\ntitle: \xe9\n---\n"[..], "NFR-003.md"),
+    ] {
+        fs::write(repo.path().join("spec").join(path), bytes).expect("bad document");
+        unread(path);
+    }
+    fs::remove_file(repo.path().join("spec/NFR-003.md")).expect("remove");
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let locked = repo.path().join("spec/locked");
+        fs::create_dir(&locked).expect("folder");
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).expect("lock");
+        // A privileged user lists it all the same.
+        if fs::read_dir(&locked).is_err() {
+            unread("locked");
+        }
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).expect("unlock");
+    }
+}

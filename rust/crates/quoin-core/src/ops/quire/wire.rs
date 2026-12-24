@@ -78,6 +78,9 @@ pub struct AdviseInputsRequest {
 pub struct DocumentSnapshotRequest {
     /// The repository whose canonical `spec/` document set is loaded.
     pub scope: String,
+    /// A document folder to list the unread documents of.
+    #[serde(default)]
+    pub bundle: Option<String>,
 }
 
 /// One selected document and its single full-content read result.
@@ -102,6 +105,10 @@ pub struct DocumentSnapshotEntry {
 pub struct DocumentSnapshotPayload {
     /// Every document selected by Quire's canonical repository walker.
     pub documents: Vec<DocumentSnapshotEntry>,
+    /// The documents and directories of the requested bundle that Quire does not
+    /// read, with paths relative to the bundle.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unread: Vec<DocumentSnapshotEntry>,
 }
 
 /// The strict request accepted by `quire.design_matrix`.

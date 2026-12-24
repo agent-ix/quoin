@@ -185,6 +185,41 @@ fn cells(line: &str) -> impl Iterator<Item = &str> {
         .map(|cell| cell.trim().trim_matches('`'))
 }
 
+/// Take the links to prose out of what `load` did not read: Quire names each link
+/// to a file that it has no document of.
+#[implements("FR-268-AC-13")]
+pub(crate) fn drop_linked_prose(load: &mut RepoLoad) {
+    load.diagnostics.retain(|diagnostic| {
+        !matches!(
+            diagnostic,
+            Diagnostic::DocumentUnreadable { path, .. }
+                if path.is_symlink() && !may_hold_record(path)
+        )
+    });
+}
+
+/// Write the paths of `load` from `root`, the snapshot root. Quire writes an
+/// absolute path from the Git repository that it is in, which can be one around
+/// the snapshot, and would name a file by another path than Quoin does.
+#[implements("FR-268-AC-12", "FR-268-AC-13")]
+pub(super) fn place_below(load: &mut RepoLoad, root: &Path) {
+    let documents = load.documents.iter_mut().map(|document| &mut document.path);
+    let unread = load
+        .diagnostics
+        .iter_mut()
+        .filter_map(|diagnostic| match diagnostic {
+            Diagnostic::DocumentUnreadable { path, .. }
+            | Diagnostic::SearchPathMissing { path }
+            | Diagnostic::SearchPathNotADirectory { path }
+            | Diagnostic::SearchPathUnreadable { path, .. }
+            | Diagnostic::DocumentWithoutFrontmatter { path, .. } => Some(path),
+            _ => None,
+        });
+    for path in documents.chain(unread) {
+        *path = below(root, path);
+    }
+}
+
 /// The files that the load left out or could not place, below `root`.
 /// `may_be_record` answers for a file that has no frontmatter block.
 #[implements("FR-268-AC-12")]

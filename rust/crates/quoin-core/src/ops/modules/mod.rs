@@ -86,15 +86,15 @@ pub fn list(
     // A module that does not load costs its own row a `null` verdict and
     // nothing else: the listing never fails as a whole.
     let modules = records
-        .into_iter()
-        .map(|module| match host.is_pack(&module) {
+        .iter()
+        .map(|module| match host.is_pack(module, &records) {
             Ok(pack) => ListedModule {
-                module,
+                module: module.clone(),
                 pack: Some(pack),
                 load_error: None,
             },
             Err(load_error) => ListedModule {
-                module,
+                module: module.clone(),
                 pack: None,
                 load_error: Some(load_error),
             },

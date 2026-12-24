@@ -562,8 +562,8 @@ fn each_source_walking_command_writes_the_source_warnings_to_stderr() {
         }
         assert_eq!(without.status.code(), with.status.code(), "{command:?}");
         assert_eq!(
-            stdout_of(&without, &clean),
-            stdout_of(&with, &warned),
+            judged(&without, &clean),
+            judged(&with, &warned),
             "{command:?}"
         );
         let warnings = diagnostics(&with, "source-warning");
@@ -580,6 +580,16 @@ fn each_source_walking_command_writes_the_source_warnings_to_stderr() {
         assert_eq!(unread.len(), 1, "{command:?}: {unread:?}");
         assert_eq!(unread[0].1["files"], UNREAD.0, "{command:?}");
     }
+}
+
+/// The report without the list of the inputs that an audit did not read, which
+/// only a tree with such an input has (FR-029-AC-37).
+fn judged(output: &Output, tree: &Tree) -> String {
+    let text = stdout_of(output, tree);
+    let report = text
+        .split("\n\nInputs that this audit did not read:")
+        .next();
+    report.unwrap_or_default().trim_end().to_owned()
 }
 
 /// A file that cannot be read leaves a test that the source does not name open for
@@ -608,8 +618,8 @@ fn an_unread_file_decides_only_the_criteria_whose_ids_it_holds() {
             assert_eq!(named[0].1["files"], UNREAD.0, "{command:?}");
         }
         assert_eq!(same.0.status.code(), plain.0.status.code(), "{command:?}");
-        assert_eq!(stdout_of(&same.0, same.1), stdout_of(&plain.0, plain.1));
-        assert_ne!(stdout_of(&other.0, other.1), stdout_of(&plain.0, plain.1));
+        assert_eq!(judged(&same.0, same.1), judged(&plain.0, plain.1));
+        assert_ne!(judged(&other.0, other.1), judged(&plain.0, plain.1));
     }
     let (details, unbacked) = with_id.evidence();
     assert_eq!(unbacked, ["lamp_turns_on: source-unreadable"]);

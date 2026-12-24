@@ -67,7 +67,7 @@ impl Place<'_> {
     /// another installed module. Any other text of the manifest counts only when
     /// it leads to a symbolic link of this module: whether such a text is meant
     /// as a file is not known otherwise.
-    #[implements("FR-019-AC-10", "FR-019-AC-11")]
+    #[implements("FR-019-AC-10", "FR-019-AC-11", "FR-019-AC-18")]
     pub(super) fn judge(&self, manifest: &Path) -> Result<NamedFiles, ModulesError> {
         let document = read_manifest(manifest)?;
         let folder = manifest.parent().unwrap_or(self.copy);
@@ -76,10 +76,19 @@ impl Place<'_> {
             |nested| self.target.join(nested),
         );
         let mut named = NamedFiles::default();
-        let read: BTreeSet<&str> = read_files(&document).into_iter().collect();
-        for text in &read {
-            self.judge_read_file(&start, text, &mut named);
+        let files: BTreeSet<(&str, bool)> = read_files(&document).into_iter().collect();
+        for &(text, may_leave) in &files {
+            let parent = Component::ParentDir;
+            if !may_leave && Path::new(text).components().any(|part| part == parent) {
+                named.problems.push(format!(
+                    "the manifest names `{text}`, but the file must be in the module: only a \
+                     `frontmatter_schema_ref` can use `..`"
+                ));
+            } else {
+                self.judge_read_file(&start, text, &mut named);
+            }
         }
+        let read: BTreeSet<&str> = files.into_iter().map(|(text, _)| text).collect();
         let mut texts = Vec::new();
         collect_texts(&document, &mut texts);
         let others: BTreeSet<&str> = texts.into_iter().filter(|t| !read.contains(t)).collect();
@@ -201,8 +210,9 @@ impl NamedFiles {
     }
 }
 
-/// The files under the keys that a reader of the module opens.
-pub(super) fn read_files(document: &Value) -> Vec<&str> {
+/// The files under the keys that a reader of the module opens, each with whether
+/// its key can name a file of another module.
+pub(super) fn read_files(document: &Value) -> Vec<(&str, bool)> {
     let list = |key: &str| {
         document
             .get(key)
@@ -210,11 +220,14 @@ pub(super) fn read_files(document: &Value) -> Vec<&str> {
             .into_iter()
             .flatten()
     };
-    let clause_sets = list("clause_sets").filter_map(Value::as_str);
+    let clause_sets = list("clause_sets")
+        .filter_map(Value::as_str)
+        .map(|file| (file, false));
     let schemas = TYPE_SECTIONS.into_iter().flat_map(list).flat_map(|entry| {
-        let schema_of = |key: &str| entry.get(key)?.get("schema")?.as_str();
+        let schema_of = |key: &str| Some((entry.get(key)?.get("schema")?.as_str()?, false));
+        let reference = entry.get("frontmatter_schema_ref").and_then(Value::as_str);
         [
-            entry.get("frontmatter_schema_ref").and_then(Value::as_str),
+            reference.map(|file| (file, true)),
             schema_of("data_schema"),
             schema_of("record_validation"),
         ]
@@ -295,7 +308,7 @@ mod tests {
              object_types:\n\
              \x20 - {name: o, data_schema: {schema: schemas/o.json}}\n\
              \x20 - {name: inline, data_schema: {type: object}}\n\
-             \x20 - {name: own, data_schema: {schema: ../mod/present.yaml}}\n\
+             \x20 - {name: own, data_schema: {schema: ./present.yaml}}\n\
              archetypes:\n\
              \x20 - {name: t, frontmatter_schema_ref: linked/deep/../t.json}\n",
             &["examples/linked.md", "linked", "unnamed.md"],
@@ -315,6 +328,47 @@ mod tests {
         }
         assert!(named.through_link);
         assert_eq!(named.neighbours, [] as [PathBuf; 0]);
+    }
+
+    /// A manifest that names `file` under one key is refused, although the file
+    /// is there.
+    fn assert_stays_in_module(manifest_of: impl Fn(&str) -> String) {
+        let scratch = tempfile::tempdir().expect("scratch directory");
+        for file in ["../other/shared.json", "../mod/present.yaml"] {
+            let manifest = format!("name: mod\n{}\n", manifest_of(file));
+            let refused = judge(scratch.path(), &manifest, &[]);
+            assert_eq!(refused.neighbours, [] as [PathBuf; 0], "{file}");
+            assert_eq!(refused.problems.len(), 1, "{file}: {refused:?}");
+            let problem = refused.problems.concat();
+            for part in [
+                format!("names `{file}`"),
+                "must be in the module".to_owned(),
+            ] {
+                assert!(problem.contains(&part), "no {part}: {problem}");
+            }
+        }
+    }
+
+    #[trace("FR-019-AC-18")]
+    #[test]
+    fn tc_2546_023_a_data_schema_has_to_be_in_the_module() {
+        assert_stays_in_module(|file| {
+            format!("object_types:\n  - {{name: o, data_schema: {{schema: {file}}}}}")
+        });
+    }
+
+    #[trace("FR-019-AC-18")]
+    #[test]
+    fn tc_2546_024_a_record_validation_schema_has_to_be_in_the_module() {
+        assert_stays_in_module(|file| {
+            format!("artifact_types:\n  - {{name: a, record_validation: {{schema: {file}}}}}")
+        });
+    }
+
+    #[trace("FR-019-AC-18")]
+    #[test]
+    fn tc_2546_025_a_clause_set_has_to_be_in_the_module() {
+        assert_stays_in_module(|file| format!("clause_sets: [{file}]"));
     }
 
     #[trace("FR-019-AC-11")]
