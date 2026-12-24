@@ -330,13 +330,7 @@ impl<'a> ModuleInstaller<'a> {
             staged.0.push(copy);
         }
         for (candidate, copy) in candidates.iter().zip(&staged.0) {
-            let peers: Vec<_> = staged
-                .0
-                .iter()
-                .filter(|other| other.name() != &candidate.name)
-                .map(|other| other.as_peer(modules_dir))
-                .collect();
-            self.judge(candidate, copy, origin, &registry, &peers, &staged.0)?;
+            self.judge(candidate, copy, origin, &registry, &staged.0)?;
         }
         self.refuse_broken_references(&registry, &staged.0)?;
 
@@ -413,7 +407,6 @@ impl<'a> ModuleInstaller<'a> {
         staged: &StagedModule,
         origin: Origin,
         registry: &ModuleRegistry,
-        peers: &[named_files::Peer],
         together: &[StagedModule],
     ) -> Result<(), ModulesError> {
         let Candidate {
@@ -423,6 +416,11 @@ impl<'a> ModuleInstaller<'a> {
             manifest,
             ..
         } = candidate;
+        let peers: Vec<_> = together
+            .iter()
+            .filter(|other| other.name() != name)
+            .map(|other| other.as_peer(&self.paths.target_root))
+            .collect();
         // A copy creates no module folder, so this is what was there before.
         let rollback = if name.dir_under(&self.paths.target_root).is_dir() {
             RollbackOutcome::NotAttempted
@@ -437,7 +435,7 @@ impl<'a> ModuleInstaller<'a> {
         let unloaded = match locate_manifest(&staged.root()) {
             Ok(copied) => {
                 let modules_dir = &self.paths.target_root;
-                let named = staged.named_files(&copied, modules_dir, registry, peers);
+                let named = staged.named_files(&copied, modules_dir, registry, &peers);
                 let problem = match named {
                     // The gate would only say that the file is absent, and its
                     // place in the source holds a link.
@@ -469,9 +467,7 @@ impl<'a> ModuleInstaller<'a> {
             .iter()
             .map(|copy| (copy.name().clone(), copy.root()))
             .collect();
-        let verdict = self
-            .gate
-            .inspect_among(name, &staged.root(), &new_versions);
+        let verdict = self.gate.inspect_among(name, &staged.root(), &new_versions);
         if verdict.has_errors() {
             return Err(ModulesError::SemanticContractViolation {
                 name: name.clone(),
