@@ -76,10 +76,10 @@ impl InstalledModules {
                     && is_unreadable(Path::new(&module.target_path))
             })
             .collect();
-        let repair = if unread.is_empty() {
-            String::new()
+        let (repair, imported) = if unread.is_empty() {
+            (String::new(), String::new())
         } else {
-            self.repair_command()
+            (self.repair_command(), self.absent_imports())
         };
         // These come first: their command also installs each module whose files
         // are gone, and another command for such a module can fail before it.
@@ -92,7 +92,7 @@ impl InstalledModules {
                     name,
                     Some(folder),
                     format!(
-                        "{}module {name} is recorded as installed, but {folder} cannot be read as a module, so nothing that it defines is checked; run {repair} to replace the damaged files",
+                        "{}module {name} is recorded as installed, but {folder} cannot be read as a module, so nothing that it defines is checked; run {repair} to replace the damaged files{imported}",
                         kind(is_default),
                     ),
                 )
@@ -141,6 +141,26 @@ impl InstalledModules {
         } else {
             format!("{command} with the source of {without} added to it")
         }
+    }
+
+    /// What to add to the repair when a damaged module imports one that is not
+    /// recorded. The damaged files do not say which one that is.
+    fn absent_imports(&self) -> String {
+        let advice = "; add to that command the source of each module that is not installed and that a damaged one imports";
+        let defaults: Vec<String> = self
+            .manifest
+            .enabled_entries()
+            .filter(|entry| self.registry.find(&entry.name).is_none())
+            .filter_map(|entry| entry.source.install_arg())
+            .map(|argument| shell_word(&argument))
+            .collect();
+        if defaults.is_empty() {
+            return advice.to_owned();
+        }
+        format!(
+            "{advice}; the default modules that are not installed have these sources: {}",
+            defaults.join(" ")
+        )
     }
 
     /// One diagnostic for each enabled default module that is not installed and not
