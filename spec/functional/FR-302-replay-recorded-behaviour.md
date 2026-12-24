@@ -81,14 +81,18 @@ unchanged.
 - A value of another shape, a missing value and an extra value in a masked place SHALL
   stay a difference, as SHALL a change anywhere else in the same text.
 - A value that the case gives in `args`, `stdin` or `files` is not generated and SHALL be
-  compared as written, as SHALL a UUID or digest of zeros only.
+  compared as written, as SHALL a UUID or digest of zeros only. It is the same value in
+  another spelling: a UUID or digest in either case, a timestamp of the same instant in
+  another offset or number of decimals (cut to the decimals written). A form that is not
+  of a shape, such as a date and time without offset, a number of seconds or a UUID without
+  hyphens, and a timestamp rounded up, are not recognised as given.
 - With `identity`, Quoin SHALL write each distinct value as a placeholder numbered in the
   order of first appearance on its side: standard output, standard error, then files
   present on both sides, then the others, each in path order. Equal values SHALL get one
   number across all masks of the shape, and distinct values distinct numbers. Without
   `identity` the placeholder has no number.
-- A timestamp placeholder SHALL keep the layout of the value, so that another precision or
-  offset notation stays a difference.
+- A timestamp placeholder SHALL keep the layout of the value and its offset as written, so
+  that another precision or another offset stays a difference.
 - The id of a difference SHALL cover the values as masked, so that it is the same in the
   next run.
 - The report SHALL state each mask. An unknown shape or member, an `in` of another form,
@@ -108,9 +112,9 @@ unchanged.
 | FR-302-AC-6 | The report of a replay states the old and new program, arguments and file digests, the time limit and `json_stdout`. | Test |
 | FR-302-AC-7 | An empty directory and an executable file that the recorded run did not leave are each named, and the report states what is not compared. | Test |
 | FR-302-AC-8 | Two runs that differ only in masked UUIDs, timestamps and digests, in standard output, a JSON file and a JSON Lines file, pass with `old` and `new` and against a recorded `expect`. | Test |
-| FR-302-AC-9 | With those masks, a change of another field, a value of another shape, a missing and an extra value in a masked place are each named. | Test |
+| FR-302-AC-9 | With those masks, a change of another field, a value of another shape, another UTC offset, a missing and an extra value in a masked place are each named. | Test |
 | FR-302-AC-10 | A value used twice on one side and two distinct values on the other is named, in both directions. With `identity` false it passes. | Test |
-| FR-302-AC-11 | A value the case gives that one side replaces with another is named, and so is a digest of zeros that one side replaces. | Test |
+| FR-302-AC-11 | A value the case gives that one side replaces with another is named, and so is a digest of zeros that one side replaces. So is a given instant or UUID that one side writes in another spelling and the other side replaces. | Test |
 | FR-302-AC-12 | The report states the masks. A malformed or unknown mask is refused with exit 3. | Test |
 
 ## Dependencies

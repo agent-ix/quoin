@@ -1140,6 +1140,26 @@ mod masks {
         assert_eq!(edited(1, &uuid('c'), "c"), file);
         assert_eq!(edited(1, "evt_", "run_"), file);
         assert_eq!(edited(1, ".000Z", "Z"), file);
+        assert_eq!(edited(1, ".000Z", ".000+05:00"), file);
+        // The same layout with another offset.
+        let at = |offset: &str| {
+            let directory = TempDir::new().expect("temp dir");
+            let path = directory.path();
+            let line = format!("2026-12-23T10:00:00{offset}\n");
+            write(
+                path,
+                "corpus.jsonl",
+                &[
+                    json!({"id": "one", "args": ["-c", "cat \"$0\"", path.join("new")],
+                    "expect": {"exit": 0, "stdout": "2026-12-23T10:00:00+00:00\n"}}),
+                ],
+            );
+            fs::write(path.join("new"), line).expect("write");
+            let request = json!({"stage": "port", "replay": {"corpus": "corpus.jsonl",
+                "new": {"program": "sh"}, "masks": [{"in": "stdout", "shape": "timestamp"}]}});
+            reconcile(path, &request).exit
+        };
+        assert_eq!((at("+00:00"), at("+05:00"), at("-00:30")), (0, 1, 1));
         assert_eq!(edited(1, &format!("\"{}\"", time("02")), "2"), file);
         // A missing and an extra value.
         let id = format!("\"id\": \"evt_{}\",", uuid('c'));
@@ -1219,6 +1239,46 @@ mod masks {
                 "masks": [{"in": "stdout", "shape": "uuid"}]}}),
         );
         assert_eq!(named(&run), ["changed - one stdout"], "{}", run.stderr);
+
+        // The old run echoes a given value in another spelling; the new one
+        // writes a fresh value.
+        let lower = uuid('a');
+        for (given, echo, fresh, shape) in [
+            (
+                "2020-01-01T00:00:00Z",
+                "2020-01-01T00:00:00.000Z",
+                "2026-12-23T10:11:12.345Z".to_owned(),
+                "timestamp",
+            ),
+            (
+                "2020-01-01t05:00:00.123456+05:00",
+                "2020-01-01T00:00:00.123Z",
+                "2026-12-23T10:11:12.345Z".to_owned(),
+                "timestamp",
+            ),
+            (&*lower.to_uppercase(), &*lower, uuid('b'), "uuid"),
+        ] {
+            write(
+                path,
+                "corpus.jsonl",
+                &[
+                    json!({"id": "one", "args": ["-c", "cat \"$0\"", path.join("new"), given],
+                    "expect": {"exit": 0, "stdout": format!("{echo}\n")}}),
+                ],
+            );
+            fs::write(path.join("new"), format!("{fresh}\n")).expect("write");
+            let run = reconcile(
+                path,
+                &json!({"stage": "port", "replay": {"corpus": "corpus.jsonl",
+                    "new": {"program": "sh"}, "masks": [{"in": "stdout", "shape": shape}]}}),
+            );
+            assert_eq!(
+                named(&run),
+                ["changed - one stdout"],
+                "{given}: {}",
+                run.stderr
+            );
+        }
     }
 
     #[trace("FR-302-AC-12")]

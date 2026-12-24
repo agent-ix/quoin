@@ -92,6 +92,25 @@ fn timestamp(text: &[u8]) -> Option<usize> {
     OffsetDateTime::parse(value, &Rfc3339).ok().map(|_| length)
 }
 
+fn instant(value: &str) -> Option<i128> {
+    OffsetDateTime::parse(value, &Rfc3339)
+        .ok()
+        .map(OffsetDateTime::unix_timestamp_nanos)
+}
+
+/// The instant of each timestamp anywhere in `text`, `t` and `z` in either
+/// case.
+fn instants(text: &str) -> Vec<i128> {
+    let text = text.to_ascii_uppercase();
+    let bytes = text.as_bytes();
+    (0..bytes.len())
+        .filter_map(|start| {
+            let length = timestamp(bytes.get(start..)?)?;
+            instant(text.get(start..start + length)?)
+        })
+        .collect()
+}
+
 /// Where a mask applies: `stdout`, `stderr` or `file:<path>`.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(try_from = "String", into = "String")]
@@ -356,6 +375,11 @@ pub(super) struct Side<'a> {
     masks: &'a [Mask],
     /// What the case gives the program; a value in here is not generated.
     given: &'a str,
+    /// The same in lower case, where a UUID or digest given in upper case is
+    /// found.
+    given_lower: String,
+    /// The instants the case gives, in nanoseconds.
+    instants: Vec<i128>,
     numbers: BTreeMap<(Shape, String), usize>,
     counts: BTreeMap<Shape, usize>,
     literal: BTreeSet<String>,
@@ -366,6 +390,8 @@ impl<'a> Side<'a> {
         Self {
             masks,
             given,
+            given_lower: given.to_ascii_lowercase(),
+            instants: instants(given),
             numbers: BTreeMap::new(),
             counts: BTreeMap::new(),
             literal: BTreeSet::new(),
@@ -401,7 +427,7 @@ impl<'a> Side<'a> {
             let Some(value) = text.get(at..at + length) else {
                 continue;
             };
-            if at < copied || self.is_given(value) {
+            if at < copied || self.is_given(shape, value) {
                 continue;
             }
             out.push_str(text.get(copied..at).unwrap_or_default());
@@ -412,28 +438,56 @@ impl<'a> Side<'a> {
         out.into_bytes()
     }
 
-    fn is_given(&mut self, value: &str) -> bool {
+    /// Whether the case gives `value`, in this spelling or another of the same
+    /// meaning.
+    fn is_given(&mut self, shape: Shape, value: &str) -> bool {
         if self.literal.contains(value) {
             return true;
         }
         if self.numbers.keys().any(|(_, known)| known == value) {
             return false;
         }
-        let given = self.given.contains(value);
+        let given = self.given.contains(value)
+            || match shape {
+                Shape::Uuid | Shape::Sha256 => self.given_lower.contains(value),
+                Shape::Timestamp => self.gives_instant(value),
+            };
         if given {
             self.literal.insert(value.to_owned());
         }
         given
     }
 
+    /// Whether a given instant, cut to the precision of `value`, is the
+    /// instant of `value`: another offset or number of decimals names it too.
+    fn gives_instant(&self, value: &str) -> bool {
+        let Some(wanted) = instant(value) else {
+            return false;
+        };
+        let decimals = value.split_once('.').map_or(0, |(_, rest)| {
+            rest.bytes().take_while(u8::is_ascii_digit).count()
+        });
+        let step = 10_i128.pow(9_u32.saturating_sub(u32::try_from(decimals).unwrap_or(9)));
+        self.instants
+            .iter()
+            .any(|given| given - given.rem_euclid(step) == wanted)
+    }
+
     fn placeholder(&mut self, shape: Shape, value: &str, identity: bool) -> String {
         let mut name = shape.as_str().to_owned();
         if shape == Shape::Timestamp {
-            let layout: String = value
+            // The offset stays as written: it is not part of the clock
+            // reading.
+            let offset = value
+                .len()
+                .checked_sub(if value.ends_with('Z') { 1 } else { 6 })
+                .unwrap_or_default();
+            let (reading, offset) = value.split_at_checked(offset).unwrap_or((value, ""));
+            let layout: String = reading
                 .chars()
                 .map(|c| if c.is_ascii_digit() { '0' } else { c })
                 .collect();
-            name = format!("{name} {layout}");
+            name = format!("{name} {layout}{offset}");
         }
         if identity {
             let count = self.counts.entry(shape).or_default();
