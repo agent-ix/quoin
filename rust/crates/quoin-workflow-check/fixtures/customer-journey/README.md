@@ -163,4 +163,6 @@ them. Each sheet holds everything that its session needs:
 | [Decide as the client, from the handoff alone](onboarding-v1/SESSION.md) | One person who did not build it | PLAT-2856 |
 | [Repeat the pilot, decide, hand over and close](pilot-v1/SESSION.md) | A second operator, a quality reviewer, a support owner and a stop authority | PLAT-2464 |
 
-An agent cannot take the place of any of these people.
+Where no person is available, an independent agent that did not build the suite
+stands in, works from the sheet alone, and the record says that it was an agent. An
+agent's decision is not a client acceptance.
