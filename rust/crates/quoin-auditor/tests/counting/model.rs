@@ -607,6 +607,7 @@ impl Model {
         stored: &BTreeSet<String>,
         named: &BTreeSet<String>,
         stating: &BTreeSet<String>,
+        is_stated: bool,
     ) -> (u8, BTreeSet<String>) {
         let holders = self.holders(test);
         let tagged = self.tagged_holders(criterion, test);
@@ -636,7 +637,7 @@ impl Model {
         if !third.is_empty() {
             return (3, third);
         }
-        if !stored.is_disjoint(&holders) || !stored.is_empty() {
+        if !stored.is_empty() || is_stated {
             return (4, BTreeSet::new());
         }
         (5, named.clone())
@@ -677,7 +678,14 @@ impl Model {
         let named = paths(None);
         let stating = paths(Some(true));
         let is_stated = entries.iter().any(|(_, _, states)| *states);
-        let (line, chosen) = self.files_of_the_test(criterion, test, &stored, &named, &stating);
+        let (line, chosen) =
+            self.files_of_the_test(criterion, test, &stored, &named, &stating, is_stated);
+        // "It is not the only one that fits": for line 2 also a stored file that no
+        // result names and that holds the name.
+        let is_other_stored = |path: &String| holders.contains(path) && !chosen.contains(path);
+        let is_left = chosen.iter().all(|path| !holders.contains(path)) && !tagged.is_empty();
+        let fits_more =
+            chosen.len() > 1 || (line == 2 && !is_left && stored.iter().any(is_other_stored));
 
         let was_read = |path: &String| !self.is_unread(path) && !holders.contains(path);
         let did_not_move =
@@ -725,7 +733,7 @@ impl Model {
                         let is_old_file_of_several =
                             !self.may_hold(test, path) && holders.len() > 1;
                         let is_read = self.file(path).is_some_and(File::read);
-                        (line != 1 && (chosen.len() > 1 || is_old_file_of_several))
+                        (line != 1 && (fits_more || is_old_file_of_several))
                             || (line == 3 && (!stored.is_empty() || is_read))
                             || (stating.contains(path)
                                 && !holders.contains(path)
@@ -738,7 +746,14 @@ impl Model {
                 results.own.push(entry);
             }
         }
-        results.named = if gone {
+        // A result of the test that names no file: the name alone decides.
+        let is_nameless = entries.iter().any(|(entry, place, _)| {
+            !matches!(place, Place::File(_))
+                && results.own.iter().any(|own| std::ptr::eq(*own, *entry))
+        });
+        results.named = if is_nameless {
+            BTreeSet::new()
+        } else if gone {
             named.intersection(&stored).cloned().collect()
         } else {
             chosen
@@ -1058,13 +1073,15 @@ impl Model {
         let now = if results.gone {
             Now::Gone
         } else {
-            self.test_now(criterion, test, named, &stored.files)?
+            self.test_now(criterion, test, &results.named, &stored.files)?
         };
         let found = match now {
             Now::Tagged => Origin::Tagged,
             Now::Untagged if was_tagged => Origin::Tagged,
             Now::Untagged => Origin::Untagged,
-            Now::Gone if self.unread_matters(criterion, &stored, named) => return Ok(stored),
+            Now::Gone if self.unread_matters(criterion, &stored, &results.named) => {
+                return Ok(stored);
+            }
             Now::Gone => {
                 let origin = if was_tagged {
                     Origin::LostTagged
@@ -1081,18 +1098,25 @@ impl Model {
                 });
             }
         };
-        // "The file that its result names, if that file holds the test, and
-        // otherwise every file that holds a test of that name."
-        // Taken for each result by itself.
-        let mut files = BTreeSet::new();
-        for entry in &results.own {
-            let held = entry.path.iter().filter(|path| self.is_held_by(test, path));
-            let held: BTreeSet<_> = held.cloned().collect();
-            if !held.is_empty() {
-                files.extend(held);
-            } else if entry.outcome == Outcome::Pass {
-                files.extend(self.holders(test));
-            }
+        // "The files that its results name and that hold the test. When there is none,
+        // and for a result without a path, also every file in which a test of the name
+        // carries the criterion, or that holds the name when none carries it."
+        let own = results.own.iter();
+        let places: Vec<_> = own
+            .map(|entry| self.place(entry.path.as_ref(), test))
+            .collect();
+        let held = places.iter().filter_map(|place| match place {
+            Place::File(path) if self.is_held_by(test, path) => Some(path.clone()),
+            _ => None,
+        });
+        let mut files: BTreeSet<_> = held.collect();
+        if files.is_empty() || !places.iter().all(|it| matches!(it, Place::File(_))) {
+            let tagged = self.tagged_holders(criterion, test);
+            files.extend(if tagged.is_empty() {
+                self.holders(test)
+            } else {
+                tagged
+            });
         }
         Ok(Stored {
             origin: Some(found),
@@ -1268,8 +1292,11 @@ impl Model {
                         continue;
                     }
                     let results = self.results_of(run, criterion, test, &BTreeSet::new());
-                    if results.is_undecided() {
-                        let mut passes = results.ambiguous.iter();
+                    let passes = results.ambiguous.iter();
+                    let mut passes = passes
+                        .filter(|entry| entry.outcome == Outcome::Pass)
+                        .peekable();
+                    if passes.peek().is_some() {
                         if passes.all(|entry| {
                             matches!(self.place(entry.path.as_ref(), test), Place::File(_))
                         }) {

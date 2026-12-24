@@ -51,6 +51,7 @@ fn the_product_gives_the_hand_worked_answers() {
     "FR-030-AC-58",
     "FR-030-AC-62",
     "FR-030-AC-63",
+    "FR-030-AC-64",
     "FR-030-AC-65",
     "FR-032-AC-4",
     "FR-032-AC-17"

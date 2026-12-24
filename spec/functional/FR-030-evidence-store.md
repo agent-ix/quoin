@@ -478,9 +478,12 @@ longer holds the test, the two count as one test.
 Recording a stored run again looks at the suite's own origin only.
 
 The files are stored in `files` beside `origins`, for each test, as paths relative to
-the project root. A recording that finds the test stores the file that its result
-names, if that file holds the test, and otherwise every file that holds a test of that
-name. A recording that does not find it keeps the files if the origin stays `tagged` or
+the project root. A recording that finds the test stores the files that its own results
+name and that hold the test. For a result that names no file, and when no named file
+holds the test, it also stores every file in which a test of that name carries the
+criterion, or every file that holds the name when none does: a namesake without the tag
+is not stored beside the tagged test, because its failures would be blamed on it. A
+recording that does not find it keeps the files if the origin stays `tagged` or
 `untagged`, and stores none otherwise. "Stored before" is then the files of every suite
 whose origin applies. Recording a stored run again changes no files.
 
@@ -568,8 +571,11 @@ of its row. The files of the bound test are those of the first line that names o
    another file holds the name and the store holds files for the test: that file is
    another test's, for example one of a kind that Quire does not list;
 4. the stored files that still hold the test: the run has no result of it;
-5. every file that a result names, unless the store holds files for the test. None of
-   them holds the test any more then, and the results are another test's.
+5. every file that a result names, unless the store holds files for the test or a result
+   states the criterion. The results are another test's then.
+
+When a result that is the bound test's, and not ambiguous, names no file, the name alone
+decides where the test is now, whatever file another result names.
 
 The bound test is **gone** when the store holds files for it, all of them were read and
 none holds the test any more, no test of the name carries the criterion, and one of
@@ -609,7 +615,8 @@ criterion and one of these holds:
   it: the bytes of the file contain the name, or cannot be had;
 - its file holds several tests of the name, and not each of them carries the criterion;
 - its file comes from line 2, 3 or 5 and is not the only one that fits, or it can be
-  the old file of more than one test;
+  the old file of more than one test. For line 2 every stored file that still holds a
+  test of the name fits, because the bound test can be the one in each of them;
 - its file comes from line 3, and the store holds files for the test or the file is one
   of the repository that was read;
 - its file is one of the test only because another result with this path states the
@@ -645,12 +652,14 @@ A run of another suite that names no file carries the criterion for none of seve
 tagged tests of the name. A recording keeps a test with the reason
 `several-tests` in the store, and stores as the files of a test only those of its own
 results, with each file in which it failed. A later run whose results name their files
-decides it.
+decides it. A pass that no recording bound is listed when it is ambiguous, also beside a
+failure or a clear pass of the same name.
 
 A run stays ambiguous when the source changes: that the second test of the name is
 deleted later does not say which of them had passed. So the recording also stores, in
 the member `files` of the test, `?` and the path of each of its passing or skipped
-results that were ambiguous, or `?` alone for one without a path. The next recording of
+results that were ambiguous, or `?` alone for one without a path, also when the source
+holds no test of the name. The next recording of
 the suite writes this anew. A recording of an older run writes it for the newest run of
 the suite, which decides, and for a test that only the older run binds it writes `?` for
 each pass or skip of the newest run that does not state the criterion: that run did not

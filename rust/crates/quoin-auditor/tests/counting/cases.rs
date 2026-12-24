@@ -1677,6 +1677,28 @@ fn results_without_a_file() -> Vec<Case> {
             several(),
         ),
         case(
+            "the same where the pass names the file that later holds the test",
+            "FR-030-AC-57: 'the recording stores ? and the path'",
+            vec![
+                source(vec![file(A, &[(U, &[C1])])]),
+                run(S1, 1, vec![pass(T).names(C1)]),
+                run(S1, 2, vec![pass(T).at(A), skip(T).names(C1)]),
+                source(vec![file(A, &[(U, &[C1]), (T, &[C1])])]),
+            ],
+            several(),
+        ),
+        case(
+            "a test without the tag is deleted, and the run has no result of its namesake",
+            "FR-030-AC-64: gone when 'no result states the criterion or names a stored file'",
+            vec![
+                source(vec![file(A, &[(T, &[])])]),
+                run(S1, 1, vec![pass(T).names(C1)]),
+                source(vec![file(B, &[(T, &[])])]),
+                run(S1, 2, vec![]),
+            ],
+            vec![want(C1, Undischarged)],
+        ),
+        case(
             "a name that is nowhere passes and is skipped",
             "'a mix of pass and skip is ambiguous'",
             vec![
