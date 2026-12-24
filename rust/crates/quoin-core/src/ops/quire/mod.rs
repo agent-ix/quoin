@@ -103,18 +103,25 @@ pub fn document_snapshot(
     const OP: &str = "quire.document_snapshot";
     let request: DocumentSnapshotRequest = read(request, OP)?;
     check_bound(OP, "scope", &request.scope)?;
-    let reads = host(capabilities, OP)?
+    let host = host(capabilities, OP)?;
+    let unread = match &request.bundle {
+        Some(bundle) => {
+            check_bound(OP, "bundle", bundle)?;
+            host.unread_documents(Path::new(bundle))
+        }
+        None => Vec::new(),
+    };
+    let reads = host
         .document_snapshot(Path::new(&request.scope))
         .map_err(|error| map_error(&error, OP))?;
+    let entry = |read: quoin_quire::coverage::DocumentRead| DocumentSnapshotEntry {
+        path: read.path.display().to_string(),
+        content: read.content,
+        error: read.error,
+    };
     ok(&DocumentSnapshotPayload {
-        documents: reads
-            .into_iter()
-            .map(|read| DocumentSnapshotEntry {
-                path: read.path.display().to_string(),
-                content: read.content,
-                error: read.error,
-            })
-            .collect(),
+        documents: reads.into_iter().map(entry).collect(),
+        unread: unread.into_iter().map(entry).collect(),
     })
 }
 

@@ -1002,6 +1002,12 @@ pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
         .map(|diagnostic| diagnostic.message.as_str())
         .collect();
     let not_audited = &assembled.criteria_not_audited;
+    let unread: Vec<&str> = audited
+        .diagnostics
+        .iter()
+        .filter(|diagnostic| names_unread_input(diagnostic))
+        .map(|diagnostic| diagnostic.message.as_str())
+        .collect();
     let rendered = if arguments.get_flag("json") {
         let mut output = json_report(
             report,
@@ -1021,9 +1027,12 @@ pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
                 serde_json::json!(not_audited),
             );
         }
+        if let (Some(output), false) = (output.as_object_mut(), unread.is_empty()) {
+            output.insert("unreadInputs".to_owned(), unread.clone().into());
+        }
         serde_json::to_string_pretty(&output).map_err(|error| error.to_string())?
     } else {
-        let saw_all = not_seen.is_empty() && not_audited.is_empty();
+        let saw_all = not_seen.is_empty() && not_audited.is_empty() && unread.is_empty();
         let mut rendered = render_text(report, reported, saw_all)?;
         if !not_seen.is_empty() {
             rendered.push_str("\n\nRequirements that this audit did not see:\n- ");
@@ -1033,12 +1042,16 @@ pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
             rendered.push_str("\n\nCriteria that this audit did not judge:\n- ");
             rendered.push_str(&note.message);
         }
+        if !unread.is_empty() {
+            rendered.push_str("\n\nInputs that this audit did not read:\n- ");
+            rendered.push_str(&unread.join("\n- "));
+        }
         rendered.push_str(&render_security_tests(&security_test_records(
             &assembled.store_inputs,
         )));
         rendered
     };
-    let unread_input = audited.diagnostics.iter().any(names_unread_input);
+    let unread_input = !unread.is_empty();
     Ok(Response {
         payload: serde_json::json!({ "rendered": rendered }),
         diagnostics: audited.diagnostics,

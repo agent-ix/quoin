@@ -394,6 +394,9 @@ pub trait QuireHost {
         scope: &Path,
     ) -> Result<Vec<quoin_quire::coverage::DocumentRead>, quoin_quire::Error>;
 
+    /// The documents and directories below `root` that the engine does not read.
+    fn unread_documents(&self, root: &Path) -> Vec<quoin_quire::coverage::DocumentRead>;
+
     /// The coverage report for one scope, under a closed or ambient module set.
     ///
     /// `modules` empty means ambient discovery — the resolution order

@@ -860,6 +860,14 @@ impl QuireHost for HostQuire {
         quoin_quire::coverage::document_snapshot(&ScopeRoot::open(scope)?)
     }
 
+    #[implements("FR-037-AC-16")]
+    fn unread_documents(&self, root: &Path) -> Vec<quoin_quire::coverage::DocumentRead> {
+        if !root.is_dir() {
+            return Vec::new();
+        }
+        quoin_quire::coverage::unread_documents(root)
+    }
+
     fn coverage(
         &self,
         scope: &Path,

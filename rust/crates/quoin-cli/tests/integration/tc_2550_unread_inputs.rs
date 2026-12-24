@@ -11,7 +11,7 @@
 )]
 
 use std::fs;
-use std::process::Output;
+use std::process::{Command, Output};
 
 use ix_trace_rs::trace;
 use serde_json::Value;
@@ -71,8 +71,11 @@ fn named(output: &Output, code: &str) -> Vec<String> {
 }
 
 fn assert_named(tree: &Fixture, command: &[&str], path: &str, code: &str) {
-    let output = tree.quoin(command);
-    let found = named(&output, code);
+    assert_names(&tree.quoin(command), command, path, code);
+}
+
+fn assert_names(output: &Output, command: &[&str], path: &str, code: &str) {
+    let found = named(output, code);
     assert!(
         found.iter().any(|one| one.contains(path)),
         "{command:?} does not name {path} under {code}: {}",
@@ -86,6 +89,56 @@ const COMMANDS: [&[&str]; 3] = [
     &["evidence", "audit", "--module", "."],
 ];
 const STRICT: &[&str] = &["evidence", "audit", "--module", ".", "--strict"];
+const JSON: &[&str] = &["evidence", "audit", "--module", ".", "--json"];
+
+/// `quoin evidence record` of a further run.
+const RECORD: &[&str] = &[
+    "evidence",
+    "record",
+    "--module",
+    ".",
+    "--suite",
+    "SUITE-2",
+    "--adapter",
+    "entries",
+    "--tool",
+    "cargo 1.0.0",
+    "--timestamp",
+    "2026-12-22T00:00:02Z",
+    "--results",
+    "results.json",
+];
+
+/// Commit the tree and run `quoin formal-rules coverage`, which asks for a
+/// verifier that identifies itself and a signer file.
+fn formal_rules_coverage(tree: &Fixture) -> Output {
+    let tools = tempfile::tempdir().unwrap();
+    let tool = tools.path().join("engineering-assurance");
+    quoin_test_support::write_script(&tool, b"#!/bin/sh\necho 'engineering-assurance 0.0.0'\n")
+        .unwrap();
+    let signers = tools.path().join("allowed-signers");
+    fs::write(&signers, "").unwrap();
+    let commit = "-c user.name=test -c user.email=test@example.invalid \
+                  -c commit.gpgsign=false commit -qm fixture";
+    for arguments in ["init -q", "add -A", commit] {
+        let status = Command::new("git")
+            .current_dir(tree.repo.path())
+            .args(arguments.split_whitespace())
+            .status()
+            .unwrap();
+        assert!(status.success(), "git {arguments}");
+    }
+    tree.quoin(&[
+        "formal-rules",
+        "coverage",
+        "--module",
+        ".",
+        "--engineering-assurance",
+        tool.to_str().unwrap(),
+        "--allowed-signers",
+        signers.to_str().unwrap(),
+    ])
+}
 
 #[trace("FR-029-AC-36", "FR-029-AC-37")]
 #[test]
@@ -106,10 +159,43 @@ fn an_input_that_was_not_read_is_named_and_fails_a_strict_audit() {
         for command in COMMANDS {
             assert_named(&tree, command, path, code);
         }
-        assert_ne!(tree.quoin(STRICT).status.code(), Some(0), "{path}");
+        let strict = tree.quoin(STRICT);
+        assert_ne!(strict.status.code(), Some(0), "{path}");
+        let text = String::from_utf8_lossy(&strict.stdout);
+        assert!(
+            text.contains("Inputs that this audit did not read:"),
+            "{text}"
+        );
+        assert!(text.contains(path), "{path}: {text}");
+        assert!(!text.contains("nothing to report"), "{text}");
+        let report: Value = serde_json::from_slice(&tree.quoin(JSON).stdout).unwrap();
+        let unread = report["unreadInputs"].to_string();
+        assert!(unread.contains(path), "{path}: {report}");
         let plain = tree.quoin(COMMANDS[2]);
         assert_eq!(plain.status.code(), Some(0), "{path}");
+        put(&tree, "results.json", RESULTS.as_bytes());
+        assert_named(&tree, RECORD, path, code);
+        let coverage = formal_rules_coverage(&tree);
+        assert_names(&coverage, &["formal-rules", "coverage"], path, code);
     }
+}
+
+/// Ten unread documents are named, then the number of the others.
+#[trace("FR-029-AC-36")]
+#[test]
+fn no_more_than_ten_unread_documents_are_named() {
+    let tree = clean();
+    for number in 10..22 {
+        let path = format!("spec/BAD-{number}.md");
+        put(&tree, &path, b"---\nid: BAD\ntitle: Caf\xe9\n---\n");
+    }
+    let found = named(&tree.quoin(COMMANDS[0]), "document-unreadable");
+    assert_eq!(found.len(), 11, "{found:?}");
+    assert!(
+        found[..10].iter().all(|one| one.contains("spec/BAD-")),
+        "{found:?}"
+    );
+    assert!(found[10].contains("2 more documents"), "{found:?}");
 }
 
 /// A link in the document tree is not followed, and is named.
