@@ -10,7 +10,7 @@ roles, write that too. An agent's decision is not a client acceptance.
 The automated cases of
 [IT-007](../../../../../../spec/integration/IT-007-first-value-and-closeout.md) show
 the rules with made-up people. This session shows whether real people can work with
-them.
+them. A session in which an agent stands in does not show that.
 
 Use only this page. Do not ask the people who built it: a question that you would
 have asked is a finding, so write it down. Publication, paid terms and access to
@@ -24,7 +24,8 @@ That is the support effort that this session measures.
 The operator needs Linux, Git, Node.js, `jq`, a clone of this repository, and a test
 repository with GitHub Actions that no release uses. `quire`, `quoin` and `dossier`
 must be on the `PATH`. Dossier is not public: if you have no access to it, stop and
-write that down.
+write that down. If you build one of the three tools from source, first run
+`git submodule update --init` in its clone.
 
 ```sh
 quire --version
@@ -34,8 +35,8 @@ git -C <clone of quoin> rev-parse HEAD
 ```
 
 Copy the four lines into the ticket, PLAT-2464. The outputs on this page are from
-`quire 0.59.0 (engine 0.73.1)`, Quoin at commit `14dc7d1c3` and Dossier at commit
-`a5c3f68d`. If yours differ, go on and write that down.
+`quire 0.59.0 (engine 0.73.1)` and Quoin at commit `14dc7d1c3`. If yours differ, go
+on and write that down.
 
 ## 1. The operator repeats the agreed case
 
@@ -73,10 +74,9 @@ You should see:
 | `quoin evidence record` | `FR-001-AC-1` under `bound`, nothing under `unmatched` |
 | `dossier generate` | `DOS-SRS` with the status `incomplete` and two gaps: `criticality_unassigned` and `safety_class_unassigned` |
 
-The two gaps are expected. The report must show them. `dossier generate` exits with
-1 because the document is incomplete. The third SHA-256 identifies the input that
-was traced: neither of the other two files changes when only the body of the test
-changes.
+The two gaps are expected. The report must show them. The third SHA-256 identifies
+the input that was traced: neither of the other two files changes when only the body
+of the test changes.
 
 ## 2. The quality reviewer reads both files
 
@@ -210,17 +210,18 @@ rm -r ~/pilot-session/stand-in
 test ! -e ~/pilot-session/stand-in && echo "no copy left"
 ```
 
-Remove the folder, the branch and the workflow from the test repository. Another
-person than the operator then looks for access that is left: the folder, the
-branch, the workflow artifact, and permissions given for this session. Close only
-when nothing is left and every line above has an entry.
+Remove the folder, the branch and the workflow from the test repository. Someone
+other than the operator, a person or a stand-in agent, then looks for access that is
+left: the folder, the branch, the workflow artifact, and permissions given for this
+session. If one agent holds all roles, this check stays open until a second person or
+agent has made it. Close only when nothing is left and every line above has an entry.
 
 Write down the end time.
 
 ## Stop when
 
 - only a person who built this could explain the next step;
-- a role has no person;
+- a role has neither a person nor a stand-in agent;
 - a step would need production access or data of a client.
 
 Copy the command and its whole output. A session that stops is a result too.
@@ -249,5 +250,6 @@ your notes to this repository.
 
 If there was no problem, write that there was none. The session is done when the
 operator repeated the case from this page alone, the reviewer dated a decision, the
-support owner accepted or said what is missing, and another person found no access
-that is left. Every problem gets its own ticket.
+support owner accepted or said what is missing, and someone other than the operator
+found no access that is left. Until then the session is not done. Every problem gets
+its own ticket.
