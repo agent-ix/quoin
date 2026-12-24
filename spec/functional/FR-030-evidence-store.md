@@ -511,8 +511,10 @@ of the same name. That is so only when the source still holds both tests, in
 different files:
 
 - The file of the test being recorded is the one that its result names.
-- The file of the stored test is the one that the newest run of its suite names. If
-  that run names none, it is a file whose test of that name carries the criterion.
+- The file of the stored test is the one that its own results in the newest run of its
+  suite name, by "Which result belongs to a bound test". When that run has no result of
+  it, it is the stored file that still holds it. If neither names one, it is a file
+  whose test of that name carries the criterion.
 
 An unread file counts as still holding the test here. When a file is not known, or no
 longer holds the test, the two count as one test.
