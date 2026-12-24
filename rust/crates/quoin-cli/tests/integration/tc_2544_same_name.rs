@@ -11,6 +11,7 @@
 )]
 
 use std::fs;
+use std::process::Output;
 
 use ix_trace_rs::trace;
 use serde_json::{Value, json};
@@ -537,21 +538,26 @@ fn a_recording_without_a_result_of_the_bound_test_removes_nothing() {
     }
 }
 
-/// The text that `quoin evidence record` gives for one passing `works`, which binds
-/// nothing.
-fn recorded(fixture: &Fixture) -> String {
+/// Run `quoin evidence record` on one passing `works` that states no criterion.
+fn record_pass(fixture: &Fixture, path: Option<&str>) -> Output {
     let results = fixture.repo.path().join("results.json");
-    fs::write(
-        &results,
-        r#"{"entries":[{"symbol":"works","outcome":"pass"}]}"#,
-    )
-    .unwrap();
+    let mut entry = json!({"symbol": "works", "outcome": "pass"});
+    if let Some(path) = path {
+        entry["path"] = json!(path);
+    }
+    fs::write(&results, json!({ "entries": [entry] }).to_string()).unwrap();
     let mut record = "evidence record --module . --suite SUITE-1 --adapter entries"
         .split(' ')
         .collect::<Vec<_>>();
     record.extend(["--tool", "t 1.0.0"]);
     record.extend(["--results", results.to_str().unwrap()]);
-    let output = fixture.quoin(&record);
+    fixture.quoin(&record)
+}
+
+/// The text that `quoin evidence record` gives for one passing `works`, which binds
+/// nothing.
+fn recorded(fixture: &Fixture, path: Option<&str>) -> String {
+    let output = record_pass(fixture, path);
     assert_eq!(output.status.code(), Some(1));
     let bindings = fixture.repo.path().join("spec/evidence/bindings.json");
     let stored: Value = serde_json::from_slice(&fs::read(bindings).unwrap()).unwrap();
@@ -578,7 +584,7 @@ fn a_recording_names_the_candidates_of_an_ambiguous_result() {
         let tests = fixture.repo.path().join("tests");
         fs::write(tests.join("a.rs"), TAGGED).unwrap();
         fs::write(tests.join("b.rs"), twin).unwrap();
-        let said = recorded(&fixture);
+        let said = recorded(&fixture, None);
         assert!(said.contains(expected), "{said}");
     }
 }
@@ -595,10 +601,13 @@ fn a_test_with_only_a_test_case_id_needs_the_tag_of_the_criterion() {
     assert_ne!(row, spec);
     fs::write(repo.join("spec/FR-001.md"), row).unwrap();
     fs::write(repo.join("tests/a.rs"), TAGGED.replace(ID, "TC-001")).unwrap();
-    let said = recorded(&fixture);
     let expected =
         "works carries only a test case id of FR-001-AC-1: give the test the criterion's tag";
-    assert!(said.contains(expected), "{said}");
+    // A path that fits no file of the test leaves the file unknown.
+    for path in [None, A, Some("**/a.rs"), Some("/ci/other/a.rs")] {
+        let said = recorded(&fixture, path);
+        assert!(said.contains(expected), "{path:?}: {said}");
+    }
     let (audit, strict, ..) = read(&fixture);
     assert_eq!((&audit["healthy"], strict), (&json!([]), Some(1)));
 }
@@ -1527,5 +1536,66 @@ fn matrix_and_audit_agree_on_a_pass_beside_a_skip_that_states_the_criterion() {
         assert_eq!(criterion["evidence_status"], status, "{criterion}");
         assert_eq!(audit["healthy"] == json!([ID]), is_bound, "{audit}");
         assert_eq!(strict == Some(0), is_bound, "{audit}");
+    }
+}
+
+/// A pass that does not say which test ran stays open when the source does not hold the
+/// name at the recording, also beside a result without a file that states the criterion.
+/// Adding the tagged test later does not give it that pass.
+#[trace("FR-030-AC-57")]
+#[test]
+fn a_test_added_later_is_not_given_an_open_pass() {
+    let other = TAGGED.replace("works", "other");
+    let cases: [(&str, &[Said<'_>]); 2] = [
+        (
+            "passed and skipped in one file",
+            &[("pass", A, false), ("skip", A, false)],
+        ),
+        (
+            "a pass with a file beside a stated skip without one",
+            &[("pass", A, false), ("skip", None, true)],
+        ),
+    ];
+    let mut wrong = Vec::new();
+    for (name, second) in cases {
+        let fixture = Fixture::new();
+        let tests = fixture.repo.path().join("tests");
+        fs::write(tests.join("a.rs"), &other).unwrap();
+        record(&fixture, 1, &[("pass", None, true)]);
+        record(&fixture, 2, second);
+        fs::write(tests.join("a.rs"), format!("{other}{TAGGED}")).unwrap();
+        // The mock inspection of the test that is there now.
+        fixture.quoin(&["evidence", "inspect-mocks", "--suite", "SUITE-1"]);
+        let (audit, strict, criterion, _) = read(&fixture);
+        if (&audit["healthy"], strict) != (&json!([]), Some(1)) {
+            wrong.push(format!("{name}: {criterion}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// A test that carries only the id of a test case of the row does not discharge the
+/// criterion by its name, although a test of the same name carries the criterion's tag.
+#[trace("FR-030-AC-60")]
+#[test]
+fn a_namesake_of_the_tagged_test_with_a_test_case_id_binds_nothing() {
+    for (path, is_healthy) in [(B, false), (A, true)] {
+        let fixture = Fixture::new();
+        let repo = fixture.repo.path();
+        let spec = fs::read_to_string(repo.join("spec/FR-001.md")).unwrap();
+        let row = spec.replace("| It works. |  |", "| It works. | (TC-001) |");
+        assert_ne!(row, spec);
+        fs::write(repo.join("spec/FR-001.md"), row).unwrap();
+        fs::write(repo.join("tests/a.rs"), TAGGED).unwrap();
+        fs::write(repo.join("tests/b.rs"), TAGGED.replace(ID, "TC-001")).unwrap();
+        record(&fixture, 1, &[("pass", path, false)]);
+        let (audit, strict, criterion, _) = read(&fixture);
+        let expected = if is_healthy { json!([ID]) } else { json!([]) };
+        assert_eq!(audit["healthy"], expected, "{path:?}: {criterion}");
+        assert_eq!(strict == Some(0), is_healthy, "{path:?}: {criterion}");
+        let said = String::from_utf8(record_pass(&fixture, path).stderr).unwrap();
+        let needs_tag =
+            "works carries only a test case id of FR-001-AC-1: give the test the criterion's tag";
+        assert_eq!(said.contains(needs_tag), !is_healthy, "{path:?}: {said}");
     }
 }
