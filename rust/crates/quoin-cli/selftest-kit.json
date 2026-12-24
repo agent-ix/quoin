@@ -29,7 +29,7 @@
       },
       {
         "name": "a_list_that_drops_tests_fails_the_self_test_check",
-        "checks": "`tc_selftest_runner_cli_lists_configured_test_ids` fails against this fault.",
+        "checks": "`tc_selftest_runner_cli_lists_configured_test_ids` must pass on the installed program and fail on this fault; `not noticed` means one of the two did not hold.",
         "fault": "`quoin selftest --list` states only its first two ids.",
         "criteria": [
           {
@@ -82,7 +82,7 @@
       },
       {
         "name": "a_tool_that_reports_no_finding_fails_the_validate_check",
-        "checks": "`tc_521_validate_keeps_findings_advisory_until_strict` fails against this fault.",
+        "checks": "`tc_521_validate_keeps_findings_advisory_until_strict` must pass on the installed program and fail on this fault; `not noticed` means one of the two did not hold.",
         "fault": "`quoin validate` reports no finding and exits zero.",
         "criteria": [
           {
@@ -135,7 +135,7 @@
       },
       {
         "name": "a_tool_that_stores_a_failed_case_as_passed_fails_the_junit_check",
-        "checks": "`tc_1915_junit_record_keeps_the_extracted_symbol_and_trace_id` fails against this fault.",
+        "checks": "`tc_1915_junit_record_keeps_the_extracted_symbol_and_trace_id` must pass on the installed program and fail on this fault; `not noticed` means one of the two did not hold.",
         "fault": "The failure marks are removed from the JUnit file before it is recorded.",
         "criteria": [
           {
@@ -187,7 +187,7 @@
       },
       {
         "name": "a_matrix_that_shows_coverage_without_evidence_fails_the_matrix_check",
-        "checks": "`tc_160_302_the_matrix_shows_the_class_column_in_both_formats` fails against this fault.",
+        "checks": "`tc_160_302_the_matrix_shows_the_class_column_in_both_formats` must pass on the installed program and fail on this fault; `not noticed` means one of the two did not hold.",
         "fault": "`quoin matrix` shows `passed` where there is no run evidence.",
         "criteria": [
           {
@@ -234,7 +234,7 @@
       },
       {
         "name": "a_tool_that_ignores_refused_licenses_fails_the_license_check",
-        "checks": "`tc_1671_040_the_command_records_a_scan_from_the_syft_capture` fails against this fault.",
+        "checks": "`tc_1671_040_the_command_records_a_scan_from_the_syft_capture` must pass on the installed program and fail on this fault; `not noticed` means one of the two did not hold.",
         "fault": "The refused licenses are removed from the policy before the scan is recorded.",
         "criteria": [
           {
@@ -270,7 +270,7 @@
       },
       {
         "name": "a_tool_that_records_a_value_twice_fails_the_measurement_check",
-        "checks": "`tc_1049_a_plan_governed_collection_lands_once_and_an_unplanned_one_is_refused` fails against this fault.",
+        "checks": "`tc_1049_a_plan_governed_collection_lands_once_and_an_unplanned_one_is_refused` must pass on the installed program and fail on this fault; `not noticed` means one of the two did not hold.",
         "fault": "Each stored measurement is also written a second time.",
         "criteria": [
           {

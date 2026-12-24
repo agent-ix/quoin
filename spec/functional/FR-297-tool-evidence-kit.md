@@ -98,7 +98,7 @@ and its limits.
 | FR-297-AC-7 | Given `--kit` naming an existing file, the command refuses before any test starts and leaves the file unchanged. | Test |
 | FR-297-AC-8 | Given the shipped tests and their trace tags, the function list states for every traced criterion the part checked or not checked, and the kit shows no result beside a criterion of which the test checks nothing. | Test |
 | FR-297-AC-9 | Given the kit of any run, it contains neither the word `certified` nor the word `qualified`, cites no clause, table or annex number, and leaves every classification entry blank. | Test |
-| FR-297-AC-10 | Given the results of a run, the kit shows each fault check with what is altered and the fault as `noticed` for a passed check, `not noticed` for a failed one and `not run` for one with an error or no result. | Test |
+| FR-297-AC-10 | Given the results of a run, the kit shows each fault check with what is altered and the fault as `noticed` for a passed check, `not noticed` for a failed one and `not run` for one with an error or no result. A fault check passes only when the named test passes on the installed program and fails on the fault; `not noticed` means one of the two did not hold. | Test |
 
 ## Dependencies
 
