@@ -21,10 +21,19 @@ observation. Its results below come from the merged `quoin` binary; they are
 kept separate from the wind fixture's authored expected objects.
 
 The operator and asset owner is **North Reach Wind** (`NORTH-OP`). The
-supplier is **Mere Turbine Works** (`MERE-SUP`), whose diagnostician is
-`VENDOR`. **`OP-APPROVER`** issues approval `A-T7`; **`OP-GROUP-ADMIN`** is the
-membership administrator and the corrective-action owner on the residual
-path. The wind fixture records those identities in
+supplier is **Mere Turbine Works** (`MERE-SUP`), whose visiting engineer
+**Ilan Roque** diagnoses the turbine. **Noor Halvard**, North site manager, issues
+approval `A-T7`; **Jorun Askeland**, access administrator, administers the
+membership and owns the corrective action on the residual path. The records and the
+command output below quote these people by code:
+
+| In the records | Name | Job | Company |
+| --- | --- | --- | --- |
+| `VENDOR` | Ilan Roque | Visiting engineer | Mere Turbine Works |
+| `OP-APPROVER` | Noor Halvard | North site manager, approves changes | North Reach Wind |
+| `OP-GROUP-ADMIN` | Jorun Askeland | Access administrator | North Reach Wind |
+
+The wind fixture records those identities in
 `tests/fixtures/wind-reference/v1/artifacts/identities.json` and the approval
 in `records.json`.
 
