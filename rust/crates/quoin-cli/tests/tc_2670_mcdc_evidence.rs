@@ -756,6 +756,16 @@ fn tc_2670_a_compound_condition_of_any_shape_without_mcdc_data_is_refused() {
             include_str!("fixtures/mcdc/src/forward.c"),
             include_str!("fixtures/mcdc/forward.json"),
         ),
+        (
+            "src/assertand.c",
+            include_str!("fixtures/mcdc/src/assertand.c"),
+            include_str!("fixtures/mcdc/assertand.json"),
+        ),
+        (
+            "src/sysboth.c",
+            include_str!("fixtures/mcdc/src/sysboth.c"),
+            include_str!("fixtures/mcdc/sysboth.json"),
+        ),
     ] {
         let tree = half_measured(name, source);
         let output = tree.record(export, "2026-12-02T00:00:00Z");
@@ -787,6 +797,18 @@ fn tc_2670_decisions_of_one_condition_that_stand_close_together_are_accepted() {
 fn tc_2670_a_compound_macro_argument_built_with_mcdc_is_recorded() {
     let tree = half_measured("src/check.c", include_str!("fixtures/mcdc/src/check.c"));
     let export = include_str!("fixtures/mcdc/check-measured.json");
+    let output = tree.record(export, "2026-12-02T00:00:00Z");
+    assert!(output.status.success(), "{output:?}");
+}
+
+#[trace("FR-298-AC-9")]
+#[test]
+fn tc_2670_a_compound_assert_built_with_mcdc_is_recorded() {
+    let tree = half_measured(
+        "src/assertand.c",
+        include_str!("fixtures/mcdc/src/assertand.c"),
+    );
+    let export = include_str!("fixtures/mcdc/assertand-measured.json");
     let output = tree.record(export, "2026-12-02T00:00:00Z");
     assert!(output.status.success(), "{output:?}");
 }
