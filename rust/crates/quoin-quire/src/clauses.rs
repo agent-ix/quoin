@@ -494,14 +494,32 @@ fn load_own(module: &ModuleRoot, beside: &[ModuleRoot]) -> Result<quire_rs::load
             reason: reason.clone(),
         });
     }
-    outcome
+    let loaded = outcome
         .modules
         .into_iter()
         .find(|loaded| loaded.root == root)
         .ok_or_else(|| Error::ModuleLoad {
             path: root.to_path_buf(),
             reason: "no module loaded at this root".to_owned(),
-        })
+        })?;
+    // Quire notes a `$ref` that leads nowhere on the declaration and lists no
+    // failure for it.
+    let unresolved = loaded.archetypes.iter().find_map(|declared| {
+        let error = declared.frontmatter_schema_ref_error.as_ref()?;
+        let schema = declared.frontmatter_schema_path.as_deref();
+        Some(format!(
+            "the frontmatter schema {} of {}: {error}",
+            schema.unwrap_or_default(),
+            declared.name
+        ))
+    });
+    match unresolved {
+        Some(reason) => Err(Error::ModuleLoad {
+            path: root.join("manifest.yaml"),
+            reason,
+        }),
+        None => Ok(loaded),
+    }
 }
 
 fn with_beside<'a>(module: &'a ModuleRoot, beside: &'a [ModuleRoot]) -> Vec<&'a std::path::Path> {
