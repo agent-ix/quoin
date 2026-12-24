@@ -602,6 +602,16 @@ fn is_function_like(source: &[u8], name: &[u8], before: usize) -> Option<bool> {
     })
 }
 
+/// What an [`Item`] stands for.
+#[derive(Clone, Copy)]
+enum Origin {
+    Branch,
+    /// A macro use, and whether MC/DC was recorded in what it writes.
+    Use {
+        recorded: bool,
+    },
+}
+
 /// A condition as it stands in one file: written there, or a macro use that
 /// writes conditions.
 #[derive(Clone, Copy)]
@@ -610,15 +620,22 @@ struct Item {
     end: usize,
     line: u64,
     is_plain: bool,
-    /// A macro use, not a branch.
-    is_use: bool,
-    /// A system macro given an operator, which may join its arguments unseen.
+    origin: Origin,
+    /// A system macro or a macro use given an operator, which a system macro may
+    /// join unseen.
     joins: bool,
 }
 
 impl Item {
     fn holds(&self, other: &Self) -> bool {
         self.start <= other.start && other.end <= self.end
+    }
+
+    fn is_recorded(&self) -> bool {
+        match self.origin {
+            Origin::Branch => !self.is_plain,
+            Origin::Use { recorded } => recorded,
+        }
     }
 }
 
@@ -666,7 +683,7 @@ impl Written<'_> {
                     end,
                     line: branch.start.0,
                     is_plain: branch.is_plain,
-                    is_use: false,
+                    origin: Origin::Branch,
                     joins,
                 });
             }
@@ -693,6 +710,7 @@ impl Written<'_> {
                 if defined.is_none() && found.is_none() {
                     *found = Some((used.file.clone(), used.start.0));
                 }
+                let arguments = source.get(name_end..use_end(source, name_end));
                 items.push(Item {
                     start,
                     end: if defined == Some(true) {
@@ -702,12 +720,29 @@ impl Written<'_> {
                     },
                     line: used.start.0,
                     is_plain: written.iter().any(|it| it.is_plain),
-                    is_use: true,
-                    joins: false,
+                    origin: Origin::Use {
+                        recorded: self.recorded(used.expanded, depth + 1),
+                    },
+                    joins: has_operator(&tokens(arguments.unwrap_or_default())),
                 });
             }
         }
         (items, file)
+    }
+
+    /// Whether MC/DC was recorded for a condition that the file `file_id` or a
+    /// macro used in it writes.
+    fn recorded(&self, file_id: u64, depth: usize) -> bool {
+        depth <= self.expansions.len()
+            && (self
+                .branches
+                .iter()
+                .any(|it| it.file_id == file_id && !it.is_plain)
+                || self
+                    .expansions
+                    .iter()
+                    .filter(|it| it.file_id == file_id)
+                    .any(|it| self.recorded(it.expanded, depth + 1)))
     }
 
     /// The outermost conditions of the file `file_id`. `found` takes the file
@@ -726,6 +761,18 @@ impl Written<'_> {
         let Some((file, source)) = file.and_then(|file| self.sources.get_key_value(file)) else {
             return (items, file);
         };
+        // A system macro inside a macro of the program stands in that macro's
+        // body, so a use given an operator needs a record of its own or within.
+        let unseen = items.iter().find(|used| {
+            matches!(used.origin, Origin::Use { .. })
+                && used.joins
+                && !items.iter().any(|it| used.holds(it) && it.is_recorded())
+        });
+        if let Some(used) = unseen
+            && found.is_none()
+        {
+            *found = Some(((*file).to_owned(), used.line));
+        }
         // Branches that share a span are so many conditions with nothing
         // between them; a macro use and what shares its span are one. Two of
         // them without a record are a compound condition, and so is one of a
@@ -735,9 +782,12 @@ impl Written<'_> {
             .filter_map(|same| {
                 let mut one = *same.first()?;
                 one.is_plain = same.iter().any(|it| it.is_plain);
-                let branches = same.iter().filter(|it| !it.is_use);
+                let branches = same.iter().filter(|it| matches!(it.origin, Origin::Branch));
                 let plain = branches.clone().filter(|it| it.is_plain).count();
-                let unseen = same.iter().any(|it| it.joins) && plain == branches.count();
+                let unseen = same
+                    .iter()
+                    .any(|it| it.joins && matches!(it.origin, Origin::Branch))
+                    && plain == branches.count();
                 if (plain > 1 || unseen) && found.is_none() {
                     *found = Some(((*file).to_owned(), one.line));
                 }
