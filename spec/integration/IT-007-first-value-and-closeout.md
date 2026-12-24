@@ -116,8 +116,10 @@ of the sample.
 
 The automated cases show the rules. They do not show that a second person can
 work from the handoff, that a quality reviewer accepts the result, or what
-support costs. Those steps need people and are recorded separately with the
+support costs. Those steps are recorded separately with the
 [session sheets](../../rust/crates/quoin-workflow-check/fixtures/customer-journey/README.md#sessions-with-people).
+A person takes each role in them, or an independent agent that did not build the
+suite stands in. The record names which of the two it was.
 
 ## Metadata
 
