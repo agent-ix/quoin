@@ -1,0 +1,38 @@
+// Package meter is the source of the Go report fixtures.
+package meter
+
+// Limit is the highest reading that is accepted.
+var Limit = 90 + 10
+
+// Gauge holds the last reading.
+type Gauge struct{ level int }
+
+// Set stores a reading below the limit.
+func (g *Gauge) Set(level int) bool {
+	if level < 0 || level >= Limit {
+		return false
+	}
+	g.level = level
+	return true
+}
+
+// Level returns the stored reading.
+func (g Gauge) Level() int {
+	return g.level
+}
+
+// Sum adds the positive values.
+func Sum(values []int) int {
+	total := 0
+	for i := 0; i < len(values); i++ {
+		if values[i] > 0 {
+			total += values[i]
+		}
+	}
+	return total
+}
+
+// Unused is never called by a test.
+func Unused(a, b int) int {
+	return a * b
+}

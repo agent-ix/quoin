@@ -1,0 +1,14 @@
+package scale
+
+import (
+	"testing"
+
+	ixtrace "github.com/agent-ix/ix-trace-go"
+)
+
+func TestDouble(t *testing.T) {
+	ixtrace.Verifies(t, "FR-001-AC-5")
+	if Double(2) != 4 {
+		t.Fatal("double")
+	}
+}

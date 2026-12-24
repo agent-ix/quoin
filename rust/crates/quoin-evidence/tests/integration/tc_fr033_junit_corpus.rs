@@ -209,12 +209,29 @@ fn nextest() {
     );
 }
 
-#[trace("FR-033-AC-18")]
+#[trace("FR-033-AC-18", "FR-033-AC-39")]
 #[test]
 fn gotestsum() {
     check(
         include_str!("../fixtures/junit/gotestsum.xml"),
         "gotestsum 1.13.0",
+        &[
+            ("TestStops", Pass),
+            ("TestSpeed", Fail),
+            ("TestSpeed", Pass),
+            ("TestSpeed", Fail),
+            ("TestRig", Skip),
+        ],
+    );
+}
+
+#[trace("FR-033-AC-39", "FR-033-AC-16")]
+#[test]
+fn another_tool_keeps_the_import_path_and_subtest_of_a_go_case() {
+    let report = include_str!("../fixtures/junit/gotestsum.xml");
+    check(
+        report,
+        "junit",
         &[
             ("example::com/panel::TestStops", Pass),
             ("example::com/panel::TestSpeed", Fail),
@@ -223,6 +240,9 @@ fn gotestsum() {
             ("example::com/panel::TestRig", Skip),
         ],
     );
+    let result = quoin_evidence::adapters::parse_junit_for_tool(report, "GoTestSum 1.13.0")
+        .expect("the report is read");
+    assert!(result.entries.iter().all(|entry| entry.path.is_none()));
 }
 
 /// gotestsum counts what `go` writes to stderr as errors of the root.
@@ -232,17 +252,17 @@ fn gotestsum_counts_messages_of_go_as_errors() {
     check_with_warnings(
         include_str!("../fixtures/junit/gotestsum-no-packages.xml"),
         "gotestsum 1.13.0",
-        &[("example::com/p::TestA", Pass)],
+        &[("TestA", Pass)],
         &["<testsuites> declares 1 error and failures=\"0\", but no suite below it declares one"],
     );
     check_with_warnings(
         include_str!("../fixtures/junit/gotestsum-compiler-warning.xml"),
         "gotestsum 1.13.0",
         &[
-            ("example::com/panel::TestSpeed/rig", Skip),
-            ("example::com/panel::TestTwo", Pass),
-            ("example::com/panel::TestSpeed/above_>_3", Pass),
-            ("example::com/panel::TestSpeed", Pass),
+            ("TestSpeed", Skip),
+            ("TestTwo", Pass),
+            ("TestSpeed", Pass),
+            ("TestSpeed", Pass),
         ],
         &["<testsuites> declares 3 errors and failures=\"0\", but no suite below it declares one"],
     );

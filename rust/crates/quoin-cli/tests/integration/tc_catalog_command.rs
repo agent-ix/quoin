@@ -576,6 +576,80 @@ fn the_default_modules_name_marked_java_code_and_tests() {
     );
 }
 
+/// What the guide shows for Go works on a default install: a marked type and
+/// method are the code of the criterion, a test that names it is its test, and a
+/// comment that names an id is neither.
+#[trace("FR-115-AC-42", "FR-033-AC-39")]
+#[test]
+fn the_default_modules_name_marked_go_code_and_tests() {
+    let scratch = tempfile::tempdir().expect("clean-home fixture is created");
+    let ix_home = install_defaults(&scratch.path().join("home"));
+    let repo = scratch.path().join("repo");
+    write_tree(
+        &repo,
+        &[
+            (
+                "spec/functional/FR-001-pump.md",
+                "---\nid: FR-001\ntitle: Pump\ntype: FR\n---\n\n# FR-001: Pump\n\n\
+             ## Acceptance Criteria\n\n\
+             | ID | Criteria | Verification |\n| --- | --- | --- |\n\
+             | FR-001-AC-1 | The pump stops. | Test |\n\
+             | FR-001-AC-2 | The pump starts. | Test |\n",
+            ),
+            (
+                "pump/pump.go",
+                "package pump\n\n\
+             //ix:implements FR-001-AC-1\ntype Pump struct{}\n\n\
+             //ix:implements FR-001-AC-1\nfunc (p *Pump) Stop() {}\n\n\
+             // FR-001-AC-2\nfunc (p *Pump) Start() {}\n",
+            ),
+            (
+                "pump/pump_test.go",
+                "package pump\n\n\
+             import (\n\t\"testing\"\n\n\tixtrace \"github.com/agent-ix/ix-trace-go\"\n)\n\n\
+             func TestStops(t *testing.T) {\n\tixtrace.Verifies(t, \"FR-001-AC-1\")\n}\n\n\
+             // ixtrace.Verifies(t, \"FR-001-AC-2\")\nfunc TestStarts(t *testing.T) {}\n",
+            ),
+        ],
+    );
+    let matrix = |arguments: &[&str]| shown(scratch.path(), &ix_home, arguments);
+    let shown = matrix(&["matrix"]);
+    let code = "\nCode:\n\n\
+        - FR-001-AC-1: pump/pump.go (Pump, Pump.Stop)\n\n";
+    assert!(shown.contains(code), "{shown}");
+
+    let report: serde_json::Value =
+        serde_json::from_str(&matrix(&["matrix", "--json"])).expect("the matrix is JSON");
+    let tests: Vec<(&str, Vec<&str>)> = report
+        .pointer("/requirements/0/criteria")
+        .and_then(|criteria| criteria.as_array())
+        .expect("criteria")
+        .iter()
+        .map(|criterion| {
+            let paths: Vec<&str> = criterion["binders"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|binder| binder["path"].as_str())
+                .collect();
+            (criterion["id"].as_str().expect("id"), paths)
+        })
+        .collect();
+    assert_eq!(
+        tests,
+        [
+            ("FR-001-AC-1", vec!["pump/pump_test.go"]),
+            ("FR-001-AC-2", vec![]),
+        ]
+    );
+    assert_junit_binds(
+        scratch.path(),
+        &ix_home,
+        "gotestsum 1.13.0",
+        r#"<testsuite><testcase classname="example.com/pump" name="TestStops"/></testsuite>"#,
+    );
+}
+
 /// Bare `quoin catalog` (and `quoin catalog --json`) defaults to `list` and
 /// must not panic on the group-level `--json` flag (PLAT-1167).
 #[trace("FR-099", "FR-102")]

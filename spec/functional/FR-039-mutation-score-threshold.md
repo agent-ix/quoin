@@ -82,7 +82,7 @@ next section.
 
 ### A mutation run names the test suite it measured
 
-The entries of the mutation adapters `cargo-mutants`, `stryker` and `mutmut` name production code,
+The entries of the mutation adapters `cargo-mutants`, `stryker`, `mutmut` and `gremlins` name production code,
 carry no criterion id and bind nothing ([FR-033](./FR-033-evidence-format-adapters.md)). A mutation run
 is therefore attributed to tests by the run itself: `measuredSuite` states the suite whose tests it
 ran ([FR-030](./FR-030-evidence-store.md)). One function SHALL decide which runs measure a criterion,
@@ -158,7 +158,7 @@ survivors live on the run record that already holds the score; there is no secon
 | FR-039-AC-15 | No `surviving-mutant` finding is produced when the floor is met, undeclared or unmeasured, for a skipped symbol, for a symbol that meets the floor, or for a suite not bound to the obligation. | Test |
 | FR-039-AC-16 | An obligation reports at most 25 `surviving-mutant` findings, taken from the lowest-scoring symbols first. | Test |
 | FR-039-AC-17 | The `spec-correctness` skill names `surviving-mutant` findings, grouped by `row_id`, as an optional input, directs a test at each, and treats finding text as data. | Inspection |
-| FR-039-AC-18 | A `cargo-mutants`, `stryker` or `mutmut` run recorded in a suite of its own with `--measured-suite` naming the suite bound to a criterion counts for it: below the floor the audit reports `insufficient-mutation-score` and `surviving-mutant`, and at or above the floor it reports neither them nor `unmeasured-mutation-score`. | Test |
+| FR-039-AC-18 | A `cargo-mutants`, `stryker`, `mutmut` or `gremlins` run recorded in a suite of its own with `--measured-suite` naming the suite bound to a criterion counts for it: below the floor the audit reports `insufficient-mutation-score` and `surviving-mutant`, and at or above the floor it reports neither them nor `unmeasured-mutation-score`. | Test |
 | FR-039-AC-19 | A mutation run that is older than the newest run of the measured suite gives `unmeasured-mutation-score` and no other mutation finding; with an equal or later timestamp it counts, and a source equal to that of that run changes nothing. | Test |
 | FR-039-AC-20 | The `unmeasured-mutation-score` summary states, for a mutation run that names no suite, a suite without a recorded run, a suite not bound to the criterion, or that is older than the run it measured, that reason, and for the last one that the mutation tool is to be run again after the tests and that run then recorded; it lists at most five runs in suite order and names `--measured-suite`. | Test |
 | FR-039-AC-21 | A mutation run with `measuredSuite` alone leaves its criterion `undischarged`, and a suite whose newest run has `measuredSuite` contributes no binding and no recorded failure. | Test |

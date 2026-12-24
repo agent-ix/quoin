@@ -282,7 +282,7 @@ fn every_run_adapter_names_a_failure_that_carries_the_criterion() {
     let (_, violation) = violation.unwrap();
     // The document names the criterion that its run is recorded for (FR-280-AC-69).
     let violation = violation.replace("FR-7-AC-1", "FR-001-AC-1");
-    let cases: [AdapterCase<'_>; 13] = [
+    let cases: [AdapterCase<'_>; 14] = [
         (
             "entries",
             "runner 1.0.0",
@@ -322,6 +322,13 @@ fn every_run_adapter_names_a_failure_that_carries_the_criterion() {
             "mutmut",
             "mutmut 3.10.0",
             "    s.x_f__mutmut_1: survived\n    s.x_f__mutmut_2: killed\n",
+            &[],
+            Err("a surviving mutant is not a failed criterion, and carries no id"),
+        ),
+        (
+            "gremlins",
+            "gremlins 0.10.1",
+            r#"{"schema_version":1,"go_module":"example.com/s","baseline_verified":true,"files":[{"file_name":"s.go","mutations":[{"id":"s.go:s:ARITHMETIC_BASE#1","function":"s","type":"ARITHMETIC_BASE","status":"LIVED","line":1}]}]}"#,
             &[],
             Err("a surviving mutant is not a failed criterion, and carries no id"),
         ),
@@ -369,6 +376,11 @@ fn every_run_adapter_names_a_failure_that_carries_the_criterion() {
 
     for (adapter, tool, results, extra, named) in cases {
         let fixture = Fixture::new();
+        if adapter == "gremlins" {
+            // The recorder places the files of this report by their module.
+            fs::write(fixture.repo.path().join("go.mod"), "module example.com/s\n").unwrap();
+            fs::write(fixture.repo.path().join("s.go"), "package s\n").unwrap();
+        }
         if adapter == "fsl-monitor" {
             fixture.monitor("SUITE-1", 1, &[("s", "violation")]);
         } else {

@@ -13,8 +13,8 @@ use ix_trace_rs::implements;
 use super::{
     AdapterResult, CoverageResult, FindingResult, agent_eval, audit_script, cargo_deny,
     cargo_mutants, cedar_analysis, cobertura, contract_conformance, differential_report, entries,
-    fsl_monitor, junit, lcov, licence_policy, mutmut, osv_scanner, sarif, sbom, security_testing,
-    stryker,
+    fsl_monitor, gremlins, junit, lcov, licence_policy, mutmut, osv_scanner, sarif, sbom,
+    security_testing, stryker,
 };
 use crate::error::EvidenceError;
 use crate::mcdc::MCDC_ADAPTER;
@@ -211,6 +211,13 @@ pub static ADAPTERS: &[RunAdapter] = &[
         tools: &["mutmut"],
         reports_tests: false,
         parse: mutmut::parse_mutmut,
+    },
+    RunAdapter {
+        name: gremlins::ADAPTER,
+        summary: "Gremlins JSON report (schema 1) — mutation score per Go function.",
+        tools: &["gremlins"],
+        reports_tests: false,
+        parse: gremlins::parse_gremlins,
     },
     RunAdapter {
         name: "sbom",
@@ -598,6 +605,7 @@ mod tests {
                 "cargo-mutants",
                 "stryker",
                 "mutmut",
+                "gremlins",
                 "sbom",
                 "agent-eval",
                 "contract-conformance",

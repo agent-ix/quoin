@@ -33,8 +33,25 @@ run.
 | cargo-mutants | `mutants.out/outcomes.json` | function |
 | StrykerJS | `reports/mutation/mutation.json` | file |
 | mutmut 3 | output of `mutmut results --all true` | function |
+| Gremlins | `gremlins unleash -o gremlins.json` | function |
 
 A timeout counts as a survivor, so Quoin's score can be lower than the one the tool prints.
+
+## Go with Gremlins
+
+Run Gremlins in the module, or on a package of it, and record the report. `--adapter gremlins`, or a
+`--tool` that contains `gremlins`, reads it.
+
+```
+quoin evidence record --suite SUITE-2 --tool "gremlins 0.10.1" \
+  --results gremlins.json --measured-suite SUITE-1
+```
+
+Quoin finds the module by the `go.mod` whose `module` line is the report's `go_module`, and stores each
+file as a repository path. It refuses the report when no `go.mod` or more than one declares that module,
+and when the baseline run of Gremlins did not pass. `NOT COVERED`, `TIMED OUT` and `FLAKY` mutants count
+as survivors; `NOT VIABLE` and `SKIPPED` mutants count on neither side. A report with an `ERRORED`,
+`RUN TIMED OUT` or `RUNNABLE` mutant is refused.
 
 ## Limits of the mutmut text
 

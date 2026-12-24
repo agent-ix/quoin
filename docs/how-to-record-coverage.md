@@ -25,6 +25,18 @@ repository root. Quoin stores what the report says.
 A coverage.py project with more than one source directory cannot be recorded from `coverage xml`,
 because a filename could belong to any of the sources. Record the output of `coverage lcov`.
 
+## Go
+
+```
+go test -coverprofile=cover.out ./...
+gcov2lcov -infile=cover.out -outfile=cover.info
+quoin evidence record --suite SUITE-5 --tool "go 1.25.0" --adapter lcov --results cover.info
+```
+
+`gocover-cobertura` works too. Neither converter measures branches. One profile over a `go.work`
+workspace gives a Cobertura report with several `source` values, which is refused: convert it with
+`gcov2lcov`, or record one report for each module.
+
 ## What Quoin cannot notice
 
 Quoin refuses a report whose stated totals disagree with its records. Two losses leave no sign:

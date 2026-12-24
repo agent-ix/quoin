@@ -1,0 +1,3 @@
+module example.com/meter/tools/scale
+
+go 1.25

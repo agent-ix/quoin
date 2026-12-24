@@ -200,8 +200,9 @@ another kind.
 
 ### Mutation reports
 
-Three adapters read a mutation report: `cargo-mutants`, `stryker` and `mutmut`. Each sorts the mutants
-of its tool into the same three classes, and one rule makes the entries from the classes.
+Four adapters read a mutation report: `cargo-mutants`, `stryker`, `mutmut` and `gremlins`. Each sorts
+the mutants of its tool into the same three classes, and one rule makes the entries from the classes.
+The table below gives the first three; the `gremlins` statuses follow it.
 
 | Class | Meaning | cargo-mutants | Stryker | mutmut |
 | --- | --- | --- | --- | --- |
@@ -220,8 +221,8 @@ of its tool into the same three classes, and one rule makes the entries from the
 - An entry SHALL carry no trace id and no evidence kind, like a cargo-mutants entry. The survivors of
   an entry follow the bounds of [FR-039](./FR-039-mutation-score-threshold.md).
 
-**How a score reaches the floor.** An entry of these three adapters binds nothing, and `--discharges`
-is refused for them. The mutation run is recorded in a suite of its own with `--measured-suite`, which
+**How a score reaches the floor.** An entry of a mutation adapter (these three and `gremlins`) binds
+nothing, and `--discharges` is refused for them. The mutation run is recorded in a suite of its own with `--measured-suite`, which
 names the suite whose tests it ran ([FR-030](./FR-030-evidence-store.md)); the floor then reads its
 scores for the criteria bound to that suite ([FR-039](./FR-039-mutation-score-threshold.md)). Without
 the option the scores are kept and reach no floor. Recording the mutation run in the suite of the
@@ -240,6 +241,34 @@ report writes it, relative to the project root. A survivor keeps the start line,
 replacement; `NoCoverage` and `Timeout` are named in its text. An absolute path, a path with a `..`
 segment, a file listed twice, a mutant id repeated in one file and a mutant without a status or a start
 line are refused.
+
+**Gremlins.** The `gremlins` adapter reads the JSON report of `gremlins unleash -o`, `schema_version`
+1. It sorts the mutants by the classes above:
+
+| Status | Counts as |
+| --- | --- |
+| `KILLED` | killed |
+| `LIVED`, `TIMED OUT`, `NOT COVERED`, `FLAKY` | survived; `NOT COVERED` is a mutant that no test reaches, as Stryker's `NoCoverage` |
+| `NOT VIABLE`, `SKIPPED` | outside the ratio: the mutant did not compile or was not run |
+| `ERRORED`, `RUN TIMED OUT`, `RUNNABLE`, any other word | the report is refused |
+
+The unit is one function of one file: the `function` that the report writes (`Pump.Start` for a method,
+and the name of the variable for a mutant in a package-level `var`). The entry's symbol is
+`<file>::<function>` and its `path` is the file. A survivor keeps the line, the mutator type and the
+status when it is not `LIVED`. A report is refused when it is empty or no JSON, has a `schema_version`
+other than 1 or none, has no `go_module`, has a `baseline_verified` that is not `true`, lists no file,
+has a mutant without a `function`, `id`, status or line, repeats a mutant id, has no mutant in the
+ratio, or states a `mutants_*` total that differs from the mutants it lists. A failed coverage run of
+Gremlins exits 1 and writes no report.
+
+**Gremlins paths.** Gremlins writes `file_name` relative to the module or to the argument of the run, so
+it is not used. The file of a mutant is the part of its `id` before the first `:`, relative to the
+module. The adapter reads no source. `quoin evidence record` SHALL join that file to the folder of the
+`go.mod` below the repository root whose `module` line is the report's `go_module`; `vendor`,
+`testdata` and folders that start with `.` or `_` are not searched. The entry's symbol and `path` use
+the joined repository path. The report is refused, with the module or the path named, when no such
+`go.mod` or more than one exists, when an `id` names a path outside the module, or when a joined path
+is no file in the repository.
 
 **mutmut.** mutmut 3 writes no report file with a result for each mutant: `mutmut export-cicd-stats`
 writes run totals only. The adapter reads the text of `mutmut results --all true`, one
@@ -317,6 +346,22 @@ The store therefore detects an unbound run from the entries alone: a case id
 that the specification does not declare is unmatched, and a run in which no case has
 an id binds nothing and is an error (FR-030-AC-32, FR-030-AC-33).
 
+### A gotestsum case maps to the Go test name
+
+gotestsum writes the import path of the package as `classname` and `TestX/sub` as the `name` of a
+subtest. The extractor names a Go test by its function alone. When the declared `--tool` contains
+`gotestsum`, compared without case, the symbol of a case SHALL be the part of `name` before the first
+`/`, and `classname` is dropped. The mapping is chosen by the tool, never by a property of the report,
+as for pytest. A case with an empty `name` keeps the `::` rule. The report names no file, so the case
+has no `path`, and a name that several files hold gives the ambiguity report of FR-030-AC-18. A result
+file of the Go trace runner ([FR-120](./FR-120-trace-marks-in-test-result-output.md)) already holds the
+symbol and the file, and is not recorded under this tool name.
+
+gotestsum writes no trace id. The case still joins the Go test of its symbol, so the recording binds
+the criteria that the source tags of that test name. Because no entry carries a trace id,
+`quoin evidence record` then exits 1 with the line of FR-030-AC-33, although the run is stored and
+those criteria are bound.
+
 ### A nextest report names tests, not criteria (interim)
 
 **Interim.** [ADR-100](../adrs/ADR-100-execution-evidence-is-emitted-by-the-run.md) supersedes this annotator: ids are emitted by the run ([FR-120](./FR-120-trace-marks-in-test-result-output.md)), not derived afterward. It is removed when the PLAT-333 Rust emitter lands.
@@ -349,7 +394,7 @@ record every run as bound to nothing.
 | FR-033-AC-13 | `quoin evidence record` selects the adapter from `--tool` when none is named. | Test |
 | FR-033-AC-14 | `quoin evidence record` still accepts the normalized shape with no adapter at all. | Test |
 | FR-033-AC-15 | Interim, removed when the PLAT-333 Rust emitter lands (ADR-100): a cargo-nextest JUnit report annotated by `quoin-suite-trace` carries, on each tagged test case, a `trace` property naming that test's acceptance criteria, so `quoin evidence record --adapter junit` binds the run to them. | Test |
-| FR-033-AC-16 | A case recorded with a `--tool` containing `pytest` (case-insensitive, for example `pytest 8.3.2`) is stored under the symbol the Python extractor emits. `classname="tests.test_bolus" name="test_basic"` is `test_basic`; `classname="tests.test_bolus.TestDose" name="test_a[1]"` is `TestDose.test_a`; `classname="tests.TestA.Inner" name="test_b"` is `TestA.Inner.test_b`; `classname="test_basic" name="test_basic"` is `test_basic`, not `test_basic.test_basic`; an empty `classname` gives the name alone. The same case recorded under another tool is stored by the `::` rule. | Test |
+| FR-033-AC-16 | A case recorded with a `--tool` containing `pytest` (case-insensitive, for example `pytest 8.3.2`) is stored under the symbol the Python extractor emits. `classname="tests.test_bolus" name="test_basic"` is `test_basic`; `classname="tests.test_bolus.TestDose" name="test_a[1]"` is `TestDose.test_a`; `classname="tests.TestA.Inner" name="test_b"` is `TestA.Inner.test_b`; `classname="test_basic" name="test_basic"` is `test_basic`, not `test_basic.test_basic`; an empty `classname` gives the name alone. The same case recorded under another tool, other than `gotestsum` (FR-033-AC-39), is stored by the `::` rule. | Test |
 | FR-033-AC-17 | A pytest case that carries no `trace` property is recorded with its outcome and no `traceIds`. The run it belongs to is an error under FR-030-AC-33 when no case carries one, and a case id that the specification does not declare is listed as unmatched under FR-030-AC-32. | Test |
 | FR-033-AC-18 | A JUnit report is parsed as XML. A `>` in an attribute value, single quotes, character and entity references, CDATA, comments, `system-out` text, nested suites, self-closing cases, namespace prefixes, a byte order mark and CRLF line ends are read by the rules of XML: the stored entries are the cases of the report, each with its own name and outcome. | Test |
 | FR-033-AC-19 | A report that cannot be read completely (not well-formed, cut off, unreadable encoding, DOCTYPE with an internal subset, over the size or depth limit) is refused with the results file, line, column and reason, and nothing of it is stored. | Test |
@@ -366,9 +411,13 @@ record every run as bound to nothing.
 | FR-033-AC-33 | A Stryker report is refused when it is empty, cut off or no JSON, has no `files`, has a `schemaVersion` other than 1 or 2, lists a file twice, repeats a mutant id in one file, has a mutant without a status or start line, or names an absolute path or one with a `..` segment. | Test |
 | FR-033-AC-34 | A mutmut text is refused when it is empty, has no final line end, has a line of another form, lists a mutant twice, or when the mutant numbers of a function do not start at 1 or have a gap. A text without a killed mutant is refused with a message that names `--all true` and a run that killed nothing; the output of `mutmut results` without `--all true` is such a text. | Test |
 | FR-033-AC-35 | `quoin evidence record` with `--tool "stryker 10.2.0"` or `--tool "mutmut 3.10.0"` selects the adapter and stores the score, the metric and the survivors of a real report; the entries carry no trace id, `--discharges` is refused, and a refused report leaves the store unchanged. | Test |
-| FR-033-AC-36 | Each entry of a Stryker or mutmut report carries its score with `metric: mutation-score`, and recording the report leaves the bindings of the store unchanged. Recorded with `--measured-suite` naming the suite bound to a criterion, a report of `cargo-mutants`, `stryker` or `mutmut` gives its scores to the mutation floor of that criterion (FR-039-AC-18). | Test |
+| FR-033-AC-36 | Each entry of a Stryker or mutmut report carries its score with `metric: mutation-score`, and recording the report leaves the bindings of the store unchanged. Recorded with `--measured-suite` naming the suite bound to a criterion, a report of `cargo-mutants`, `stryker`, `mutmut` or `gremlins` gives its scores to the mutation floor of that criterion (FR-039-AC-18). | Test |
 | FR-033-AC-37 | `quoin evidence record --help` and the how-to page state that a mutmut text cut at the end of a line is accepted, that a survivor can be lost by it, and how to compare the number of mutants. | Test |
 | FR-033-AC-38 | A `JUnit` case of a C#, Java or C++ test, whose `classname` and `name` the report writes apart, is recorded under the dotted name that the engine emits, such as `Plant.PumpTests.Stops`, `plant.LampTest.startsOff` or `PumpTest.Stops`, when the source holds that name in a C#, Java or C++ file and not the `::` one. A nested C# class written `Outer+Inner`, or a nested Java class written `Outer$Inner`, reads as `Outer.Inner`, and the arguments of one case of a parameterized test are no part of the name. So the case binds the criterion that its test is tagged with. | Test |
+| FR-033-AC-39 | A case recorded with a `--tool` containing `gotestsum` is stored under the part of its `name` before the first `/`: `classname="example.com/p" name="TestSpeed/above"` is `TestSpeed`, and its outcome stays its own. The entry has no `path`. The same case under another tool keeps the `::` rule. | Test |
+| FR-033-AC-40 | The `gremlins` adapter, selected by `--adapter gremlins` or a `--tool` containing `gremlins`, gives one entry for each file and function with a mutant in the ratio, with `metric: mutation-score`. `LIVED`, `TIMED OUT`, `NOT COVERED` and `FLAKY` count as survived; `NOT VIABLE` and `SKIPPED` change no score. A method is `Type.Method` and a mutant of a package-level `var` is under the variable's name. | Test |
+| FR-033-AC-41 | A Gremlins report is refused when a status is `ERRORED`, `RUN TIMED OUT`, `RUNNABLE` or unknown, when it is empty or no JSON, has no `schema_version` or one other than 1, has `baseline_verified` not `true`, no `go_module`, no file or no mutant in the ratio, a mutant without a `function`, a repeated mutant id, or a total that differs from its list. A refused report leaves the store unchanged. | Test |
+| FR-033-AC-42 | `quoin evidence record` stores each Gremlins file as the repository path that the `go.mod` with the module line `go_module` gives it, in a repository with two modules and for a run on a package argument. No such `go.mod`, two of them, an `id` that leaves the module and a joined path that is no file are refused. With `--measured-suite` the scores reach the mutation floor. | Test |
 
 ## Constraints
 

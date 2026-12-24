@@ -156,6 +156,14 @@ An lcov tracefile that was cut exactly between two files cannot be told from a c
 states no number of files. For llvm-cov, lost line records cannot be told from its own way of counting
 either. `quoin evidence record --help` and the how-to page SHALL state both.
 
+### Go reports
+
+Go has no adapter of its own. `gocover-cobertura` writes an absolute `source` and `gcov2lcov` writes
+repository paths, and both resolve by the rules above. Neither measures branches, so they are not
+measured. One profile over several modules (`go.work`) gives a Cobertura report with several `source`
+values, which is refused; the message and the how-to page SHALL name the Go way out too: convert with
+`gcov2lcov`, or record one report for each module.
+
 ### Reading the figures back
 
 - `quoin evidence coverage` SHALL print the newest coverage record of each suite, or of the suite named
@@ -191,13 +199,14 @@ either. `quoin evidence record --help` and the how-to page SHALL state both.
 | FR-290-AC-9 | Refused in the same way: a missing file, an empty file, a report with no file, a report with no line, a repeated `SF`, a repeated line in one file, and a report above 64 MiB. | Test |
 | FR-290-AC-10 | Refused in the same way for lcov, with the line number: an unknown record, a file without `end_of_record` at the end of the input or before the next `SF`, a `DA` outside a file, and a count that is negative or no whole number. | Test |
 | FR-290-AC-11 | Refused in the same way for Cobertura: a document cut off inside an element, another root element, a DOCTYPE with an internal subset, a reference to an entity XML does not predefine, 65 nested elements, an unreadable `condition-coverage`, `branch="true"` without one, and a `branch` value that is neither `true` nor `false`. Both are read in any letter case, so `branch="True"` with 1 of 2 conditions counts as 1 of 2. A DOCTYPE that names an external DTD is accepted, and nothing is opened or fetched for it. | Test |
-| FR-290-AC-12 | An absolute path below the repository root is stored relative to it, and a `filename` is joined to the single `source`. An empty `source` is the root. An absolute path outside the root and a `..` segment are refused, and so is a second distinct `source`, with a message that names `coverage lcov`. | Test |
+| FR-290-AC-12 | An absolute path below the repository root is stored relative to it, and a `filename` is joined to the single `source`. An empty `source` is the root. An absolute path outside the root and a `..` segment are refused, and so is a second distinct `source`, with a message that names `coverage lcov`, `gcov2lcov` and one report for each module. | Test |
 | FR-290-AC-13 | `quoin evidence coverage --json` returns the newest record of each suite as it is stored, `--suite` returns that suite's alone, the human view prints `not measured` for branches that were not measured and, for a record with `statedTotals`, the stated beside the counted total, and a suite without a coverage record is an error that names it. | Test |
 | FR-290-AC-14 | Adding coverage records to a store, for a suite with a binding and for one without, leaves the `quoin evidence audit --json` output unchanged; a criterion under a mutation floor with nothing but full coverage recorded stays `unmeasured-mutation-score`. | Test |
 | FR-290-AC-15 | `quoin evidence record --discharges <id>` with a coverage adapter is refused and stores nothing. | Test |
 | FR-290-AC-16 | `gc` keeps the newest coverage record of a suite and deletes an older one after it has named it in the retirement log; `--dry-run` deletes nothing. | Test |
 | FR-290-AC-17 | A coverage record for a suite that holds a monitoring session is refused, and so is a session for a suite that holds a coverage record; the store is unchanged. | Test |
 | FR-290-AC-18 | `quoin evidence record --help` and the how-to page state that an lcov tracefile cut between two files is accepted, that lost line records of llvm-cov cannot be noticed, and that `coverage lcov` is the way to record a coverage.py project with more than one source directory. | Test |
+| FR-290-AC-19 | Reports of a Go tree with two modules are recorded with repository paths and line counts, with branches not measured: the Cobertura reports of `gocover-cobertura`, one for each module, and the tracefiles of `gcov2lcov`, one for each module or one over a `go.work` workspace. The Cobertura report over the workspace is refused. | Test |
 
 ## Constraints
 

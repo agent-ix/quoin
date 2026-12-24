@@ -1,0 +1,27 @@
+package meter
+
+import (
+	"testing"
+
+	ixtrace "github.com/agent-ix/ix-trace-go"
+)
+
+func TestSet(t *testing.T) {
+	ixtrace.Verifies(t, "FR-001-AC-1")
+	var g Gauge
+	if !g.Set(5) || g.Level() != 5 {
+		t.Fatal("5 is accepted")
+	}
+	t.Run("negative", func(t *testing.T) {
+		ixtrace.Verifies(t, "FR-001-AC-2")
+		if g.Set(-1) {
+			t.Error("a negative reading is refused")
+		}
+	})
+}
+
+func TestSum(t *testing.T) {
+	if Sum([]int{1, -2, 3}) != 4 {
+		t.Fatal("sum")
+	}
+}
