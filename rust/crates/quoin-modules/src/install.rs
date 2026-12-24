@@ -323,30 +323,19 @@ impl<'a> ModuleInstaller<'a> {
         let _lock = StoreLock::acquire(&self.paths.lock_path, LOCK_WAIT)?;
         let mut registry = ModuleRegistry::read(&self.paths.registry_path)?;
         let modules_dir = &self.paths.target_root;
-        // Read before the copies create a folder.
-        let rollbacks: Vec<RollbackOutcome> = candidates
-            .iter()
-            .map(|candidate| {
-                if candidate.name.dir_under(modules_dir).is_dir() {
-                    RollbackOutcome::NotAttempted
-                } else {
-                    RollbackOutcome::NothingInstalled
-                }
-            })
-            .collect();
         let mut staged = Staged(Vec::with_capacity(candidates.len()));
         for candidate in &candidates {
             let copy = StagedModule::copy(&candidate.content_root, &candidate.name, modules_dir)?;
             staged.0.push(copy);
         }
-        for ((candidate, copy), rollback) in candidates.iter().zip(&staged.0).zip(&rollbacks) {
+        for (candidate, copy) in candidates.iter().zip(&staged.0) {
             let peers: Vec<_> = staged
                 .0
                 .iter()
                 .filter(|other| other.name() != &candidate.name)
                 .map(|other| other.as_peer(modules_dir))
                 .collect();
-            self.judge(candidate, copy, origin, rollback, &registry, &peers)?;
+            self.judge(candidate, copy, origin, &registry, &peers)?;
         }
         self.refuse_broken_references(&registry, &staged.0)?;
 
@@ -422,7 +411,6 @@ impl<'a> ModuleInstaller<'a> {
         candidate: &Candidate<'_>,
         staged: &StagedModule,
         origin: Origin,
-        rollback: &RollbackOutcome,
         registry: &ModuleRegistry,
         peers: &[named_files::Peer],
     ) -> Result<(), ModulesError> {
@@ -433,6 +421,12 @@ impl<'a> ModuleInstaller<'a> {
             manifest,
             ..
         } = candidate;
+        // A copy creates no module folder, so this is what was there before.
+        let rollback = if name.dir_under(&self.paths.target_root).is_dir() {
+            RollbackOutcome::NotAttempted
+        } else {
+            RollbackOutcome::NothingInstalled
+        };
         let not_loaded = |detail: &str| ModulesError::PackLoadFailed {
             path: content_root.clone(),
             detail: staged.in_source_terms(detail),
