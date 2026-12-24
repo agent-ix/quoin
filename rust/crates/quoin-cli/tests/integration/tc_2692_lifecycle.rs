@@ -311,13 +311,14 @@ const DAMAGES: [Damage; 10] = [
 ];
 
 /// Every damage of every file of a healthy and of a failing store. The only
-/// damaged stores that are healthy lost one whole file that nothing else names: a
-/// run beside another that passed, or the mock inspection of an older run.
-#[trace("FR-030-AC-13", "FR-030-AC-29")]
+/// damaged stores that are healthy are passing ones that lost the whole of a
+/// record that nothing reads: the older run, or the mock inspection of it. A lost
+/// newest run leaves a run that the newest mock inspection does not speak for.
+#[trace("FR-030-AC-13", "FR-030-AC-16", "FR-030-AC-29")]
 #[test]
 fn no_damaged_store_reads_healthy() {
-    // The second run, and the run whose removal leaves a passing run.
-    for (second, removable) in [("pass", &[1, 2][..]), ("fail", &[2][..])] {
+    // The outcome of the newest of the two runs.
+    for second in ["pass", "fail"] {
         let project = Project::new();
         project.record(1, &[("unit_case", "pass")]);
         project.record(2, &[("unit_case", second)]);
@@ -336,11 +337,10 @@ fn no_damaged_store_reads_healthy() {
                 damage(file, &whole);
                 let state = project.state();
                 let case = format!("{second}: {} {name}: {state:?}", file.display());
-                let lost = removable.iter().any(|&at| *file == project.run_file(at));
-                // A lost inspection of the run that is no longer the newest one is not read.
-                let unread = file == older;
                 // A folder in the place of a record file is no record, as a deletion.
-                if (name == "deleted" || name == "a folder") && (lost || unread) {
+                let gone = name == "deleted" || name == "a folder";
+                let unread = *file == project.run_file(1) || file == older;
+                if second == "pass" && gone && unread {
                     assert!(state.healthy, "{case}");
                 } else {
                     assert!(!state.healthy && state.exit != Some(0), "{case}");
