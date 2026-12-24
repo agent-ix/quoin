@@ -41,7 +41,7 @@ entries:
       url: agent-ix/spec-artifacts-process
       path: spec_artifacts_process
       # A commit: no release has the C and C++ macro marks or the added document schema values yet.
-      ref: "e08461baec6c664732d0df0a8ccf6b067d4e23b6"
+      ref: "feccf9b3ebd38e770e77c197c26f666b88b3e70b"
 
   - name: spec-objects-business
     defaultEnabled: true
