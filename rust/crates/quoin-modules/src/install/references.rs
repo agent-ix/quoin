@@ -46,6 +46,7 @@ pub(super) fn of_module(record: &InstalledModule, modules_dir: &Path) -> Vec<Mod
     let start = manifest.parent().unwrap_or(&own);
     read_files(&document)
         .into_iter()
+        .map(|(text, _)| text)
         .collect::<BTreeSet<_>>()
         .into_iter()
         .filter_map(|text| {
