@@ -19,6 +19,8 @@ jobs:
         with:
           repository: agent-ix/spec-objects-safety
           ref: main
+          # The tests read the module at its pin, which can be behind main.
+          fetch-depth: 0
           path: .ci-deps/spec-objects-safety
           persist-credentials: false
       - name: Check out artifact process fixtures used by Rust integration tests

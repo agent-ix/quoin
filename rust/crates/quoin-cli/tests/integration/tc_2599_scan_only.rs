@@ -38,7 +38,7 @@ fn record_scan(fixture: &Fixture, adapter: &str, tool: &str, results: &Value) {
 
 /// A scan that found an error, a clean one and a penetration test with an open finding
 /// each leave the criterion named and not evaluated, and `--strict` fails.
-#[trace("FR-032-AC-59", "FR-032-AC-58", "FR-034-AC-9")]
+#[trace("FR-032-AC-59", "FR-032-AC-58", "FR-034-AC-9", "FR-278-AC-13")]
 #[test]
 fn strict_audit_names_a_criterion_with_scan_evidence_only() {
     let error = json!([{"ruleId": "S001", "level": "error", "message": {"text": "sql injection"}}]);
@@ -50,6 +50,12 @@ fn strict_audit_names_a_criterion_with_scan_evidence_only() {
             "pen-test 1.0.0",
             pen_test("open"),
             "1 finding (high)",
+        ),
+        (
+            "pen-test",
+            "pen-test 1.0.0",
+            clean_pen_test(),
+            "no findings",
         ),
     ] {
         let fixture = Fixture::new();
@@ -107,9 +113,15 @@ fn pen_test(retest: &str) -> Value {
     })
 }
 
+fn clean_pen_test() -> Value {
+    let mut report = pen_test("closed");
+    report["findings"] = json!([]);
+    report
+}
+
 /// A passing test beside a clean scan decides. An open finding of the scan stays
 /// beside it, whatever its severity word, until a retest closes it.
-#[trace("FR-032-AC-59", "FR-032-AC-58", "FR-034-AC-44")]
+#[trace("FR-032-AC-59", "FR-032-AC-58", "FR-034-AC-44", "FR-278-AC-13")]
 #[test]
 fn an_open_finding_of_a_scan_stays_beside_a_passing_test() {
     let found = |level: &str| {
@@ -147,6 +159,7 @@ fn an_open_finding_of_a_scan_stays_beside_a_passing_test() {
             Some("1 open finding (high)"),
         ),
         ("pen-test", "pen-test 1.0.0", pen_test("closed"), None),
+        ("pen-test", "pen-test 1.0.0", clean_pen_test(), None),
         // What a SARIF result says about itself.
         (
             "sarif",
