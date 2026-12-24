@@ -9,7 +9,7 @@ use ix_trace_rs::implements;
 
 use crate::jsvalue::number_text;
 use quoin_evidence::parse_timestamp;
-use quoin_evidence::types::{Binding, Outcome, RunEntry, RunRecord, RunSource};
+use quoin_evidence::types::{Binding, Outcome, RunEntry, RunRecord};
 use quoin_finding_types::{Finding, FindingKind, Severity};
 use quoin_quire_types::Obligation;
 
@@ -43,7 +43,7 @@ pub enum NotCounted<'a> {
     NoRun(&'a str),
     /// The measured suite is not bound to the obligation.
     NotBound(&'a str),
-    /// The measured suite ran again, on other source or unknown, since.
+    /// The measured suite ran again since.
     Older(&'a str),
 }
 
@@ -54,28 +54,6 @@ pub struct MutationRuns<'a> {
     pub counted: Vec<&'a RunRecord>,
     /// The suites whose mutation scores are not, in suite order.
     pub uncounted: Vec<(&'a str, NotCounted<'a>)>,
-}
-
-/// Whether both runs read the same, fully stated source (FR-296).
-fn is_same_source(left: &RunRecord, right: &RunRecord) -> bool {
-    match (&left.source, &right.source) {
-        (
-            Some(RunSource::Read {
-                objects, unstated, ..
-            }),
-            Some(RunSource::Read {
-                objects: other,
-                unstated: other_unstated,
-                ..
-            }),
-        ) => {
-            !objects.is_empty()
-                && objects == other
-                && unstated.is_empty()
-                && other_unstated.is_empty()
-        }
-        _ => false,
-    }
 }
 
 /// The one place that decides which runs measure an obligation (FR-039): the
@@ -108,8 +86,7 @@ pub fn mutation_runs<'a>(bindings: &[&Binding], runs: &[&'a RunRecord]) -> Mutat
                     None => Some(NotCounted::NoRun(measured)),
                     Some(_) if !bound.contains(measured) => Some(NotCounted::NotBound(measured)),
                     Some(tests)
-                        if parse_timestamp(&run.timestamp) < parse_timestamp(&tests.timestamp)
-                            && !is_same_source(run, tests) =>
+                        if parse_timestamp(&run.timestamp) < parse_timestamp(&tests.timestamp) =>
                     {
                         Some(NotCounted::Older(measured))
                     }
@@ -165,7 +142,10 @@ fn why_not_counted(uncounted: &[(&str, NotCounted<'_>)]) -> String {
                 format!("{suite} measured {measured}, which is not bound to this criterion")
             }
             NotCounted::Older(measured) => {
-                format!("{suite} is older than the newest run of {measured}, which it measured")
+                format!(
+                    "{suite} is older than the newest run of {measured}, which it measured, so \
+                     run or record the mutation run again after the tests"
+                )
             }
         })
         .collect();
@@ -486,7 +466,7 @@ mod measured_tests {
     use quoin_evidence::types::{Binding, RunRecord};
     use serde_json::json;
 
-    use super::{is_same_source, mutation_runs, scores_for};
+    use super::{mutation_runs, scores_for, why_not_counted};
 
     fn run(suite: &str, second: u32, measured: Option<&str>, object: Option<&str>) -> RunRecord {
         let mut value = json!({
@@ -510,12 +490,11 @@ mod measured_tests {
 
     #[test]
     #[trace("FR-039-AC-19")]
-    fn an_older_mutation_run_counts_only_on_the_same_source() {
+    fn an_older_mutation_run_does_not_count_even_on_the_same_source() {
         let binding = binding();
         let tests = run("T", 2, None, Some("aa"));
         for (second, object, counts) in [
-            (1, Some("aa"), true),
-            (1, Some("bb"), false),
+            (1, Some("aa"), false),
             (1, None, false),
             (2, Some("bb"), true),
             (3, None, true),
@@ -528,8 +507,23 @@ mod measured_tests {
                 "second {second}, object {object:?}"
             );
         }
-        let none = run("T", 2, None, None);
-        assert!(!is_same_source(&none, &none));
+    }
+
+    #[test]
+    #[trace("FR-039-AC-20")]
+    fn the_unmeasured_summary_lists_at_most_five_runs_in_suite_order() {
+        let binding = binding();
+        let runs: Vec<RunRecord> = ["M7", "M2", "M5", "M1", "M6", "M3", "M4"]
+            .iter()
+            .map(|suite| run(suite, 1, None, None))
+            .collect();
+        let runs: Vec<&RunRecord> = runs.iter().collect();
+        let summary = why_not_counted(&mutation_runs(&[&binding], &runs).uncounted);
+        let named: Vec<&str> = summary
+            .split_whitespace()
+            .filter(|word| word.len() == 2 && word.starts_with('M'))
+            .collect();
+        assert_eq!(named, ["M1", "M2", "M3", "M4", "M5"], "{summary}");
     }
 
     #[test]

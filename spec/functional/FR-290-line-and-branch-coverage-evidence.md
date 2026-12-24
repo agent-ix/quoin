@@ -82,7 +82,8 @@ below accept the difference. For lcov the count is the sum of the totals of its 
   repeats under `methods` SHALL NOT be counted.
 - A line is covered when its hit count is above zero. A `BRDA` record is covered when its count is a
   number above zero; `-` means that the line never ran. A Cobertura line with `branch="true"` gives
-  the two numbers in the parentheses of its `condition-coverage`.
+  the two numbers in the parentheses of its `condition-coverage`. The `branch` value SHALL be read as
+  `true` or `false` in any letter case, because some writers emit `True`; another value is refused.
 - Several Cobertura classes with one `filename` SHALL be one file. Converters write a class for each
   type of a source file.
 
@@ -149,7 +150,7 @@ names the results file, the reason, and the line where there is one. A report is
   or nests elements more than 64 deep. Quoin SHALL NOT fetch or read a DTD or any other external
   entity; a DOCTYPE that only names one is accepted;
 - has a line without a number or a hit count, or a line with `branch="true"` and no readable
-  `condition-coverage`.
+  `condition-coverage`, or a `branch` value that is neither `true` nor `false`.
 
 An lcov tracefile that was cut exactly between two files cannot be told from a complete one: the format
 states no number of files. For llvm-cov, lost line records cannot be told from its own way of counting
@@ -189,7 +190,7 @@ either. `quoin evidence record --help` and the how-to page SHALL state both.
 | FR-290-AC-8 | Refused, with the results file and the reason, and with an unchanged store: a coverage.py tracefile from which three `DA` records were removed; any other lcov file whose `LF`, `LH`, `BRF` or `BRH` differs from its records, the reports of AC-7 under another `--tool` and `BRF:4` without a `BRDA` record among them; one total of a pair without the other; with llvm-cov, a differing `BRF` or `BRH`, `LH` above `LF`, `LF:0` for a file with lines and `LF:3` for a file without one; Cobertura line totals that differ from the listed lines, and Cobertura branch totals below the listed branches. | Test |
 | FR-290-AC-9 | Refused in the same way: a missing file, an empty file, a report with no file, a report with no line, a repeated `SF`, a repeated line in one file, and a report above 64 MiB. | Test |
 | FR-290-AC-10 | Refused in the same way for lcov, with the line number: an unknown record, a file without `end_of_record` at the end of the input or before the next `SF`, a `DA` outside a file, and a count that is negative or no whole number. | Test |
-| FR-290-AC-11 | Refused in the same way for Cobertura: a document cut off inside an element, another root element, a DOCTYPE with an internal subset, a reference to an entity XML does not predefine, 65 nested elements, an unreadable `condition-coverage`, and `branch="true"` without one. A DOCTYPE that names an external DTD is accepted, and nothing is opened or fetched for it. | Test |
+| FR-290-AC-11 | Refused in the same way for Cobertura: a document cut off inside an element, another root element, a DOCTYPE with an internal subset, a reference to an entity XML does not predefine, 65 nested elements, an unreadable `condition-coverage`, `branch="true"` without one, and a `branch` value that is neither `true` nor `false`. Both are read in any letter case, so `branch="True"` with 1 of 2 conditions counts as 1 of 2. A DOCTYPE that names an external DTD is accepted, and nothing is opened or fetched for it. | Test |
 | FR-290-AC-12 | An absolute path below the repository root is stored relative to it, and a `filename` is joined to the single `source`. An empty `source` is the root. An absolute path outside the root and a `..` segment are refused, and so is a second distinct `source`, with a message that names `coverage lcov`. | Test |
 | FR-290-AC-13 | `quoin evidence coverage --json` returns the newest record of each suite as it is stored, `--suite` returns that suite's alone, the human view prints `not measured` for branches that were not measured and, for a record with `statedTotals`, the stated beside the counted total, and a suite without a coverage record is an error that names it. | Test |
 | FR-290-AC-14 | Adding coverage records to a store, for a suite with a binding and for one without, leaves the `quoin evidence audit --json` output unchanged; a criterion under a mutation floor with nothing but full coverage recorded stays `unmeasured-mutation-score`. | Test |

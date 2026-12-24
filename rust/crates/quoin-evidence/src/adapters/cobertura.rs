@@ -168,7 +168,19 @@ impl Report {
         }
         file.lines.valid += 1;
         file.lines.covered += u64::from(hits > 0);
-        if attributes.get("branch") == Some("true") {
+        // Some writers emit `True`.
+        let branch = match attributes.get("branch") {
+            None => false,
+            Some(value) if value.eq_ignore_ascii_case("true") => true,
+            Some(value) if value.eq_ignore_ascii_case("false") => false,
+            Some(value) => {
+                return refuse(
+                    offset,
+                    format!("line {line} of {name} has branch={value:?}, not true or false"),
+                );
+            }
+        };
+        if branch {
             self.states_branches = true;
             let Some(sum) = attributes
                 .get("condition-coverage")
@@ -549,6 +561,32 @@ mod tests {
             r#"<!DOCTYPE coverage SYSTEM "file:///nonexistent/coverage.dtd">"#,
         );
         assert!(parse_cobertura(&external).is_ok());
+    }
+
+    #[trace("FR-290-AC-11")]
+    #[test]
+    fn a_branch_value_is_read_in_any_letter_case() {
+        let report = |attributes: &str| {
+            format!(
+                r#"<coverage><class filename="a.py"><lines><line number="1" hits="1" {attributes}/></lines></class></coverage>"#
+            )
+        };
+        for value in ["true", "True", "TRUE"] {
+            let raw = report(&format!(
+                r#"branch="{value}" condition-coverage="50% (1/2)""#
+            ));
+            assert_eq!(files(&raw)[0].2, measured(1, 2), "{value}");
+            let message = refusal(&report(&format!(r#"branch="{value}""#)));
+            assert!(message.contains("condition-coverage"), "{message}");
+        }
+        for value in ["false", "False"] {
+            let raw = report(&format!(r#"branch="{value}""#));
+            assert_eq!(files(&raw)[0].2, Branches::NotMeasured, "{value}");
+        }
+        for value in ["yes", "1", ""] {
+            let message = refusal(&report(&format!(r#"branch="{value}""#)));
+            assert!(message.contains("not true or false"), "{value}: {message}");
+        }
     }
 
     #[trace("FR-290-AC-12")]
