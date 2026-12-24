@@ -76,19 +76,23 @@ impl InstalledModules {
                 && is_unreadable(Path::new(&module.target_path))
         });
         found.extend(unread.map(|module| {
-            let is_default = self
+            let pinned = self
                 .manifest
                 .enabled_entries()
-                .any(|entry| entry.name == module.name);
+                .find(|entry| entry.name == module.name);
+            let is_default = pinned.is_some();
+            let source = pinned.map_or(&module.source, |entry| &entry.source);
+            let repair = source.install_arg().map_or_else(
+                || format!("{} with its source", module_command("install")),
+                |argument| module_command(&format!("install {}", shell_word(&argument))),
+            );
             let (name, folder) = (module.name.as_str(), &module.target_path);
             module_missing(
                 name,
                 Some(folder),
                 format!(
-                    "{}module {name} is recorded as installed, but {folder} cannot be read as a module, so nothing that it defines is checked; run {} first, because an install keeps the files that are there, and then {} to install it again",
+                    "{}module {name} is recorded as installed, but {folder} cannot be read as a module, so nothing that it defines is checked; run {repair} to replace the damaged files",
                     kind(is_default),
-                    module_command(&format!("remove {name}")),
-                    install_command(is_default),
                 ),
             )
         }));
@@ -141,14 +145,18 @@ pub fn module_command(arguments: &str) -> String {
     let Some(root) = config_root() else {
         return format!("`quoin module {arguments}`");
     };
-    let root = root.display().to_string();
-    let is_plain = |c: char| c.is_alphanumeric() || "/._-+:@%=,".contains(c);
-    let root = if !root.is_empty() && root.chars().all(is_plain) {
-        root
-    } else {
-        format!("'{}'", root.replace('\'', r"'\''"))
-    };
+    let root = shell_word(&root.display().to_string());
     format!("`quoin module {arguments} --config-root {root}`")
+}
+
+/// `word` as one argument of a shell command line.
+fn shell_word(word: &str) -> String {
+    let is_plain = |c: char| c.is_alphanumeric() || "/._-+:@%=,".contains(c);
+    if !word.is_empty() && word.chars().all(is_plain) {
+        word.to_owned()
+    } else {
+        format!("'{}'", word.replace('\'', r"'\''"))
+    }
 }
 
 /// What is wrong with the installed modules, for a command that stops because the
