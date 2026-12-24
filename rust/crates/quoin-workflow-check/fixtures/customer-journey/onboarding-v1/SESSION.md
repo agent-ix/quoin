@@ -90,8 +90,10 @@ table of findings: the handoff may be unclear, or the rule may be wrong.
 
 If the ticket has the folder of the counted run, open
 `first/REG11-ONBOARDING-01.json` and look for the
-`access_decision` entries. Write down each one that surprises you. The path of the folder
-and the versions of the tools: to be filled from the slot run.
+`access_decision` entries. Write down each one that surprises you. The counted run
+ran on Linux on products built from their main branches: Quire 0.59.0 (engine 0.73.1),
+Quoin 0.53.0-67-gd359fc915, Engineering Assurance 0.20.0. Its folder is attached to the
+ticket.
 
 ## What to write down
 
