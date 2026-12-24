@@ -89,6 +89,35 @@ impl Site {
         format!("path:{}", root.display())
     }
 
+    /// Write the source of module `name` that declares the semantic package
+    /// `agent-ix/<package>` and imports each `agent-ix/<package>` of `imports`,
+    /// and return its install argument.
+    fn package(
+        &self,
+        dir: &str,
+        name: &str,
+        package: &str,
+        version: &str,
+        imports: &[(&str, &str)],
+    ) -> String {
+        let root = self.scratch.path().join(dir).join(name);
+        fs::create_dir_all(&root).expect("module source");
+        let mut manifest = format!(
+            "manifest_version: 1.0.0\nname: {name}\nversion: {version}\nobject_types:\n\
+             - name: entity\n  data_schema:\n    type: object\nsemantic:\n  \
+             contract_version: 1.0.0\n  package: agent-ix/{package}\n  exports: [entity]\n  \
+             targets: [json-schema]\n"
+        );
+        if !imports.is_empty() {
+            manifest.push_str("  imports:\n");
+        }
+        for (package, version) in imports {
+            writeln!(manifest, "    agent-ix/{package}: {version}").expect("manifest text");
+        }
+        fs::write(root.join("manifest.yaml"), manifest).expect("manifest");
+        format!("path:{}", root.display())
+    }
+
     fn installed(&self, module: &str) -> bool {
         self.store().join("modules").join(module).is_dir()
     }
@@ -176,6 +205,83 @@ fn two_modules_that_refer_to_each_other_install_in_one_command() {
 
     site.refused(&["module", "remove", "left"], &["`right`"]);
     site.ok(&["module", "remove", "left", "right"]);
+}
+
+#[trace("FR-070-AC-6", "FR-019-AC-14")]
+#[test]
+fn two_modules_of_one_command_may_not_declare_one_package() {
+    let site = Site::new();
+    let alpha = site.package("src", "alpha", "shared", "0.1.0", &[]);
+    let beta = site.package("src", "beta", "shared", "0.1.0", &[]);
+    let parts = ["semantic.duplicate-package", "alpha", "beta"];
+    site.refused(&["module", "install", &alpha, &beta], &parts);
+    site.refused(&["module", "install", &beta, &alpha], &parts);
+    assert!(!site.installed("alpha") && !site.installed("beta"));
+}
+
+#[trace("FR-075-AC-3", "FR-019-AC-14")]
+#[test]
+fn a_provider_and_its_importer_install_and_update_in_one_command() {
+    for importer_first in [false, true] {
+        let site = Site::new();
+        let pair = |dir: &str, version: &str, imported: &str| {
+            let provider = site.package(dir, "provider", "provider", version, &[]);
+            let imports = [("provider", imported)];
+            let importer = site.package(dir, "importer", "importer", version, &imports);
+            if importer_first {
+                [importer, provider]
+            } else {
+                [provider, importer]
+            }
+        };
+        let install = |sources: &[String; 2]| {
+            site.ok(&["module", "install", &sources[0], &sources[1]]);
+        };
+        install(&pair("v1", "0.1.0", "0.1.0"));
+        install(&pair("v2", "0.2.0", "0.2.0"));
+        // The installed provider does not count for one that the command replaces.
+        let stale = pair("v3", "0.3.0", "0.2.0");
+        site.refused(
+            &["module", "install", &stale[0], &stale[1]],
+            &["semantic.import-unresolved"],
+        );
+    }
+}
+
+#[trace("FR-075-AC-3", "FR-019-AC-14")]
+#[test]
+fn an_import_cycle_between_the_modules_of_one_command_is_refused() {
+    let site = Site::new();
+    let left = site.package("src", "left", "left", "0.1.0", &[("right", "0.1.0")]);
+    let right = site.package("src", "right", "right", "0.1.0", &[("left", "0.1.0")]);
+    site.refused(
+        &["module", "install", &left, &right],
+        &["semantic.import-cycle"],
+    );
+}
+
+#[cfg(unix)]
+#[trace("FR-019-AC-16")]
+#[test]
+fn a_removal_that_fails_on_one_module_keeps_every_module() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let site = Site::new();
+    let first = site.source("src", "first", &["own"], &[]);
+    let second = site.source("src", "second", &["own"], &[]);
+    site.ok(&["module", "install", &first, &second]);
+    let locked = site.store().join("modules/second");
+    let mode = |mode| {
+        fs::set_permissions(&locked, fs::Permissions::from_mode(mode)).expect("permissions");
+    };
+    mode(0o500);
+    site.refused(
+        &["module", "remove", "first", "second"],
+        &["QM018_MATERIALIZE_FAILED", "second"],
+    );
+    mode(0o700);
+    site.ok(&["module", "remove", "first", "second"]);
+    assert!(!site.installed("first") && !site.installed("second"));
 }
 
 #[trace("FR-019-AC-15")]
