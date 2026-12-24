@@ -83,6 +83,7 @@ covered nothing. Markdown is the default; `--json` writes the report as JSON.
 - For each matched pair, each target field whose value differs from that of the
   mapped source field, also one that only one side has, SHALL be a `changed`
   difference. Key fields and dropped fields are not compared.
+- Quoin SHALL compare a field with the value `null` as an absent field.
 - A field of a source record that is not in `fields`, `drop` or `key`, when the source
   states `fields`, and a field of the target that no source maps to and that is not in
   its `drop` or `key`, SHALL be an `unmapped` difference that names the field.

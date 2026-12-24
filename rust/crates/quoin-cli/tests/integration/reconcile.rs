@@ -231,6 +231,30 @@ fn records_and_fields_outside_the_mapping_are_named() {
     );
 }
 
+#[trace("FR-301-AC-3")]
+#[test]
+fn a_null_is_the_same_as_an_absent_field() {
+    let (directory, request) = merger();
+    let path = directory.path();
+    write(
+        path,
+        "c.jsonl",
+        &[json!({"id": "9", "name": "Di", "limit": null})],
+    );
+    write(
+        path,
+        "target.jsonl",
+        &[
+            json!({"cid": "1", "name": "Ada", "limit": 10}),
+            json!({"cid": "2", "name": "Bo", "limit": 20}),
+            json!({"cid": "3", "name": "Cy", "limit": 30}),
+            json!({"cid": "4", "name": "Di"}),
+        ],
+    );
+    let run = reconcile(path, &request);
+    assert_eq!(run.exit, 0, "{}", run.stderr);
+}
+
 #[trace("FR-301-AC-6")]
 #[test]
 fn numbers_are_compared_as_written() {
@@ -393,6 +417,11 @@ mod replay {
         let mut both = request(&tee);
         both["replay"]["old"] = tee.clone();
         refused(&[one], &both, 3, "case `one`");
+        let mut hung = request(&tee);
+        hung["replay"]["old"] = json!({"program": "sleep"});
+        hung["replay"]["timeout_seconds"] = json!(1);
+        let slow = json!({"id": "slow", "args": ["30"]});
+        refused(&[slow], &hung, 2, "old program reached the time limit");
     }
 
     #[trace("FR-302-AC-4")]

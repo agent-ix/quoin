@@ -249,7 +249,11 @@ fn map_source<'a>(
             if let Some(to) = to {
                 mapped_fields.insert(field.clone());
                 produced.insert(to.clone());
-                projected.insert(to.clone(), value.clone());
+                // A null and an absent field are the same: a merged table has
+                // the columns of every source.
+                if value != "null" {
+                    projected.insert(to.clone(), value.clone());
+                }
             } else {
                 unmapped_fields.insert(field.clone());
             }
@@ -333,7 +337,7 @@ fn read_target(
     }
     for records in by_key.values_mut() {
         for record in records {
-            record.retain(|field, _| !unmapped.contains(field));
+            record.retain(|field, value| !unmapped.contains(field) && value != "null");
         }
     }
     Ok(Target {

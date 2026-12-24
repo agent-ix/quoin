@@ -40,6 +40,8 @@ unchanged.
 - A difference in the exit status, standard output, standard error or a file SHALL be
   `changed` with the case id as key and `exit`, `stdout`, `stderr` or `file:<path>` as
   field. A file that only one side has is `changed` with the other value absent.
+- A run of the `old` program that reaches the time limit SHALL refuse the run with exit
+  2, because its outputs are not known.
 - The exit status of a program that was stopped for its time limit SHALL be `timeout`,
   and of one ended by a signal `signal <n>`.
 - A corpus without cases, a case id given twice (named), an unknown case member, a

@@ -20,6 +20,7 @@ use quoin_core::reconcile::{Difference, Summary, refused};
 const MAX_OUTPUT_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_FILES: usize = 4096;
 const POLL: Duration = Duration::from_millis(5);
+const TIMEOUT: &str = "timeout";
 
 #[implements("FR-302-AC-1", "FR-302-AC-2")]
 pub(super) fn replay(
@@ -37,7 +38,16 @@ pub(super) fn replay(
                 .map_err(|error| refused(format!("case `{}`: {error}", case.id)))
         };
         let (old, compare_stderr) = match (&request.old, case.recorded()) {
-            (Some(old), _) => (run(old)?, true),
+            (Some(old), _) => {
+                let old = run(old)?;
+                if old.exit == TIMEOUT {
+                    return Err(refused(format!(
+                        "case `{}`: the old program reached the time limit",
+                        case.id
+                    )));
+                }
+                (old, true)
+            }
             (None, Some(recorded)) => recorded,
             (None, None) => {
                 return Err(refused(format!(
@@ -114,7 +124,7 @@ fn execute(
     let mut remaining = MAX_OUTPUT_BYTES;
     collect(&work, "", &mut files, &mut remaining)?;
     Ok(Outcome {
-        exit: status.map_or_else(|| "timeout".to_owned(), exit_text),
+        exit: status.map_or_else(|| TIMEOUT.to_owned(), exit_text),
         stdout: bounded(&stdout, MAX_OUTPUT_BYTES)?,
         stderr: bounded(&stderr, MAX_OUTPUT_BYTES)?,
         files,
