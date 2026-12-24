@@ -32,7 +32,9 @@ pub(super) fn standing(input: &AuditInput) -> Vec<RecordedFailure> {
     let entries = || {
         // No later pass ends a violation of a monitoring session. It is listed
         // from the state of the sessions instead.
-        let runs = history.iter().filter(|run| !is_session_run(run));
+        let runs = history
+            .iter()
+            .filter(|run| !is_session_run(run) && run.measured_suite.is_none());
         runs.flat_map(|run| {
             let at = parse_timestamp(&run.timestamp);
             run.entries.iter().map(move |entry| (run, at, entry))

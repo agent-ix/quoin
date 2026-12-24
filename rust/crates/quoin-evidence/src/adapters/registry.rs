@@ -13,7 +13,7 @@ use ix_trace_rs::implements;
 use super::{
     AdapterResult, FindingResult, agent_eval, audit_script, cargo_deny, cargo_mutants,
     cedar_analysis, contract_conformance, differential_report, entries, fsl_monitor, junit,
-    licence_policy, osv_scanner, sarif, sbom, security_testing,
+    licence_policy, mutmut, osv_scanner, sarif, sbom, security_testing, stryker,
 };
 use crate::error::EvidenceError;
 use crate::mcdc::MCDC_ADAPTER;
@@ -196,6 +196,20 @@ pub static ADAPTERS: &[RunAdapter] = &[
         tools: &["cargo-mutants", "cargo mutants"],
         reports_tests: false,
         parse: cargo_mutants::parse_cargo_mutants,
+    },
+    RunAdapter {
+        name: "stryker",
+        summary: "StrykerJS mutation.json (schema 1 or 2) — mutation score per file.",
+        tools: &["stryker"],
+        reports_tests: false,
+        parse: stryker::parse_stryker,
+    },
+    RunAdapter {
+        name: "mutmut",
+        summary: "Text of `mutmut results --all true` — mutation score per function.",
+        tools: &["mutmut"],
+        reports_tests: false,
+        parse: mutmut::parse_mutmut,
     },
     RunAdapter {
         name: "sbom",
@@ -534,6 +548,8 @@ mod tests {
                 "entries",
                 "junit",
                 "cargo-mutants",
+                "stryker",
+                "mutmut",
                 "sbom",
                 "agent-eval",
                 "contract-conformance",

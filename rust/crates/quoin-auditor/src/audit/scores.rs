@@ -3,29 +3,137 @@
 
 //! Multiplicity and mutation score — the two checks keyed on criticality.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ix_trace_rs::implements;
 
 use crate::jsvalue::number_text;
-use quoin_evidence::types::{Binding, Outcome, RunEntry, RunRecord};
+use quoin_evidence::parse_timestamp;
+use quoin_evidence::types::{Binding, Outcome, RunEntry, RunRecord, RunSource};
 use quoin_finding_types::{Finding, FindingKind, Severity};
 use quoin_quire_types::Obligation;
 
 use super::class::with_class;
 use super::input::AuditInput;
 
-/// Fault-detection scores among the runs bound to this obligation.
+/// The mutation score an entry records, if it records one.
 ///
 /// **Filtered on the entry's own `metric`, never on the tool name.**
 /// `RunEntry::score` is deliberately generic — its own contract says "a
 /// mutation score, a coverage percentage, a measured latency" — so reading
 /// every scored entry would compare a p95 latency in milliseconds against a
-/// floor of `0.8` and report the obligation as failing. The first draft did
-/// exactly that; the first fix scoped by tool name was a tool allowlist by
-/// another name. The adapter now names what it measured at the point of
-/// recording (agent-ix/quoin#138), and an entry without a `metric` is not a
-/// mutation score — no fallback read of the tool string.
+/// floor of `0.8` and report the obligation as failing. The adapter names what
+/// it measured at the point of recording (agent-ix/quoin#138), and an entry
+/// without a `metric` is not a mutation score — no fallback read of the tool
+/// string. `skip` carries no measurement: a skipped symbol's absent score is
+/// not a zero.
+fn mutation_score(entry: &RunEntry) -> Option<f64> {
+    (entry.metric.as_deref() == Some(quoin_evidence::types::MUTATION_SCORE_METRIC)
+        && entry.outcome != Outcome::Skip)
+        .then_some(entry.score)
+        .flatten()
+}
+
+/// Why a run with mutation scores measures nothing for an obligation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotCounted<'a> {
+    /// It names no measured suite, and its own suite is not bound.
+    NamesNoSuite,
+    /// The measured suite has no recorded run.
+    NoRun(&'a str),
+    /// The measured suite is not bound to the obligation.
+    NotBound(&'a str),
+    /// The measured suite ran again, on other source or unknown, since.
+    Older(&'a str),
+}
+
+/// Which runs measure an obligation.
+#[derive(Debug, Default)]
+pub struct MutationRuns<'a> {
+    /// The runs whose mutation scores are the obligation's.
+    pub counted: Vec<&'a RunRecord>,
+    /// The suites whose mutation scores are not, in suite order.
+    pub uncounted: Vec<(&'a str, NotCounted<'a>)>,
+}
+
+/// Whether both runs read the same, fully stated source (FR-296).
+fn is_same_source(left: &RunRecord, right: &RunRecord) -> bool {
+    match (&left.source, &right.source) {
+        (
+            Some(RunSource::Read {
+                objects, unstated, ..
+            }),
+            Some(RunSource::Read {
+                objects: other,
+                unstated: other_unstated,
+                ..
+            }),
+        ) => {
+            !objects.is_empty()
+                && objects == other
+                && unstated.is_empty()
+                && other_unstated.is_empty()
+        }
+        _ => false,
+    }
+}
+
+/// The one place that decides which runs measure an obligation (FR-039): the
+/// floor, the surviving mutants and the advisor all read it.
+///
+/// `runs` holds the newest run of each suite. `bindings` are those of the
+/// obligation; one of a suite whose newest run is a mutation run binds nothing.
+#[implements("FR-039-AC-18", "FR-039-AC-19", "FR-039-AC-21", "FR-039-AC-23")]
+#[must_use]
+pub fn mutation_runs<'a>(bindings: &[&Binding], runs: &[&'a RunRecord]) -> MutationRuns<'a> {
+    let newest: BTreeMap<&str, &RunRecord> =
+        runs.iter().map(|run| (run.suite.as_str(), *run)).collect();
+    let bound: BTreeSet<&str> = bindings
+        .iter()
+        .map(|binding| binding.suite.as_str())
+        .filter(|suite| {
+            newest
+                .get(suite)
+                .is_some_and(|run| run.measured_suite.is_none())
+        })
+        .collect();
+    let mut found = MutationRuns::default();
+    for (&suite, &run) in &newest {
+        let not_counted = match &run.measured_suite {
+            None if bound.contains(suite) => None,
+            None => Some(NotCounted::NamesNoSuite),
+            Some(measured) => {
+                let measured = measured.as_str();
+                match newest.get(measured) {
+                    None => Some(NotCounted::NoRun(measured)),
+                    Some(_) if !bound.contains(measured) => Some(NotCounted::NotBound(measured)),
+                    Some(tests)
+                        if parse_timestamp(&run.timestamp) < parse_timestamp(&tests.timestamp)
+                            && !is_same_source(run, tests) =>
+                    {
+                        Some(NotCounted::Older(measured))
+                    }
+                    Some(_) => None,
+                }
+            }
+        };
+        match not_counted {
+            None => found.counted.push(run),
+            Some(why) => {
+                if run
+                    .entries
+                    .iter()
+                    .any(|entry| mutation_score(entry).is_some())
+                {
+                    found.uncounted.push((suite, why));
+                }
+            }
+        }
+    }
+    found
+}
+
+/// Fault-detection scores of the runs that measure this obligation.
 ///
 /// Public for the advisor (agent-ix/quoin#158), which needs the same answer to
 /// decide whether anything has measured that the tests discriminate. One
@@ -33,31 +141,43 @@ use super::input::AuditInput;
 /// cannot disagree about what a score is.
 #[must_use]
 pub fn scores_for(bindings: &[&Binding], runs: &[&RunRecord]) -> Vec<f64> {
-    let bound: BTreeSet<&str> = bindings
+    mutation_runs(bindings, runs)
+        .counted
         .iter()
-        .map(|binding| binding.suite.as_str())
+        .flat_map(|run| run.entries.iter().filter_map(mutation_score))
+        .collect()
+}
+
+/// Most uncounted mutation runs one summary names.
+const MAX_UNCOUNTED_NAMED: usize = 5;
+
+/// Why the mutation runs there are measure nothing for the obligation.
+fn why_not_counted(uncounted: &[(&str, NotCounted<'_>)]) -> String {
+    let reasons: Vec<String> = uncounted
+        .iter()
+        .take(MAX_UNCOUNTED_NAMED)
+        .map(|(suite, why)| match why {
+            NotCounted::NamesNoSuite => format!("{suite} names no measured suite"),
+            NotCounted::NoRun(measured) => {
+                format!("{suite} measured {measured}, which has no recorded run")
+            }
+            NotCounted::NotBound(measured) => {
+                format!("{suite} measured {measured}, which is not bound to this criterion")
+            }
+            NotCounted::Older(measured) => {
+                format!("{suite} is older than the newest run of {measured}, which it measured")
+            }
+        })
         .collect();
-    let mut scores = Vec::new();
-    for run in runs {
-        if !bound.contains(run.suite.as_str()) {
-            continue;
-        }
-        for entry in &run.entries {
-            if entry.metric.as_deref() != Some(quoin_evidence::types::MUTATION_SCORE_METRIC) {
-                continue;
-            }
-            // `skip` carries no measurement: a skipped symbol's absent score is
-            // not a zero, and treating it as one would fail an obligation for a
-            // test nobody ran rather than for a test that failed to
-            // discriminate.
-            if let Some(score) = entry.score
-                && entry.outcome != Outcome::Skip
-            {
-                scores.push(score);
-            }
-        }
-    }
-    scores
+    let named = if reasons.is_empty() {
+        String::new()
+    } else {
+        format!(" Not counted: {}.", reasons.join("; "))
+    };
+    format!(
+        "{named} Record the mutation run in a suite of its own with --measured-suite naming the \
+         suite of the tests."
+    )
 }
 
 /// `Math.min(...values)` over a list the caller has already found non-empty.
@@ -167,6 +287,7 @@ pub fn mutation_finding(
     };
     let scores = scores_for(bindings, runs);
     if scores.is_empty() {
+        let why = why_not_counted(&mutation_runs(bindings, runs).uncounted);
         // Distinct from `undischarged`: this obligation may be thoroughly
         // tested and still have nothing saying the tests detect anything. A
         // demanded threshold that cannot be evaluated is not a threshold met.
@@ -176,7 +297,7 @@ pub fn mutation_finding(
             Severity::medium(),
             format!(
                 "{id} is {source}, which demands a mutation score of at \
-                 least {floor}, and no run bound to it records one.",
+                 least {floor}, and no run bound to it records one.{why}",
                 id = obligation.id,
                 floor = number_text(floor)
             ),
@@ -287,19 +408,10 @@ pub fn surviving_mutant_findings(
     runs: &[&RunRecord],
     floor: f64,
 ) -> Vec<Finding> {
-    let bound: BTreeSet<&str> = bindings
-        .iter()
-        .map(|binding| binding.suite.as_str())
-        .collect();
     let mut failing: Vec<(f64, &RunEntry)> = Vec::new();
-    for run in runs.iter().filter(|run| bound.contains(run.suite.as_str())) {
+    for run in mutation_runs(bindings, runs).counted {
         for entry in &run.entries {
-            if entry.metric.as_deref() != Some(quoin_evidence::types::MUTATION_SCORE_METRIC)
-                || entry.outcome == Outcome::Skip
-            {
-                continue;
-            }
-            if let Some(score) = entry.score
+            if let Some(score) = mutation_score(entry)
                 && score < floor
             {
                 failing.push((score, entry));
@@ -315,7 +427,6 @@ pub fn surviving_mutant_findings(
     let mut found = Vec::new();
     for (score, entry) in failing {
         let symbol = entry.symbol.as_str();
-        let path = symbol.split_once("::").map_or(symbol, |(file, _)| file);
         for survivor in entry.survivors.as_deref().unwrap_or_default() {
             if found.len() >= MAX_SURVIVOR_FINDINGS {
                 return found;
@@ -333,7 +444,7 @@ pub fn surviving_mutant_findings(
                     id = obligation.id
                 ),
             );
-            finding.path = Some(path.to_owned());
+            finding.path.clone_from(&entry.path);
             finding.line = survivor.line;
             finding.symbol = Some(symbol.to_owned());
             finding.remedy = Some(format!(
@@ -362,5 +473,73 @@ mod tests {
     fn the_minimum_propagates_a_nan_rather_than_ignoring_it() {
         assert!(math_min(&[0.9, f64::NAN]).is_nan());
         assert!((math_min(&[0.9, 0.4, 1.0]) - 0.4).abs() < f64::EPSILON);
+    }
+}
+#[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    reason = "in a test, a panic IS the failure report; the production lints stand"
+)]
+mod measured_tests {
+    use ix_trace_rs::trace;
+    use quoin_evidence::types::{Binding, RunRecord};
+    use serde_json::json;
+
+    use super::{is_same_source, mutation_runs, scores_for};
+
+    fn run(suite: &str, second: u32, measured: Option<&str>, object: Option<&str>) -> RunRecord {
+        let mut value = json!({
+            "schemaVersion": 1, "suite": suite, "tool": "t 1.0.0",
+            "timestamp": format!("2026-12-22T00:00:0{second}Z"),
+            "entries": [{"symbol": "s", "outcome": "pass", "score": 0.5, "metric": "mutation-score"}],
+        });
+        if let Some(measured) = measured {
+            value["measuredSuite"] = json!(measured);
+        }
+        if let Some(id) = object {
+            value["source"] = json!({"state": "read", "unstated": {},
+                "objects": {"src": {"mode": "040000", "id": id}}});
+        }
+        serde_json::from_value(value).unwrap()
+    }
+
+    fn binding() -> Binding {
+        serde_json::from_value(json!({"obligation": "O", "suite": "T", "symbols": ["s"]})).unwrap()
+    }
+
+    #[test]
+    #[trace("FR-039-AC-19")]
+    fn an_older_mutation_run_counts_only_on_the_same_source() {
+        let binding = binding();
+        let tests = run("T", 2, None, Some("aa"));
+        for (second, object, counts) in [
+            (1, Some("aa"), true),
+            (1, Some("bb"), false),
+            (1, None, false),
+            (2, Some("bb"), true),
+            (3, None, true),
+        ] {
+            let mutation = run("M", second, Some("T"), object);
+            let found = mutation_runs(&[&binding], &[&tests, &mutation]);
+            assert_eq!(
+                found.counted.iter().any(|run| run.suite.as_str() == "M"),
+                counts,
+                "second {second}, object {object:?}"
+            );
+        }
+        let none = run("T", 2, None, None);
+        assert!(!is_same_source(&none, &none));
+    }
+
+    #[test]
+    #[trace("FR-039-AC-21", "FR-039-AC-23")]
+    fn a_suite_whose_newest_run_is_a_mutation_run_binds_nothing() {
+        let binding = binding();
+        let turned = run("T", 2, Some("X"), None);
+        let other = run("M", 3, Some("T"), None);
+        assert_eq!(scores_for(&[&binding], &[&turned, &other]), [] as [f64; 0]);
+        let tests = run("T", 2, None, None);
+        assert_eq!(scores_for(&[&binding], &[&tests, &other]), [0.5, 0.5]);
     }
 }

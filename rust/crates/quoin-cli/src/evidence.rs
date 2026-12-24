@@ -115,13 +115,14 @@ pub(crate) fn command() -> Command {
         .subcommand(
             Command::new("record")
                 .about("Transcribe one suite run into the evidence store")
-                .long_about("Transcribe one suite run into the evidence store.\n\nRecords one run of one suite, then binds every obligation that run discharged. This command runs no test and judges no result. The record states the Git object ids of the files that the run covered: what spec/evidence/footprints.yaml declares for the suite, the tests, and their requirements. Record the results before you change these files. --results takes normalized entries:\n\n{\"entries\": [{\"symbol\": \"tests::tc001\", \"outcome\": \"pass\", \"traceIds\": [\"FR-001-AC-1\"]}]}")
+                .long_about("Transcribe one suite run into the evidence store.\n\nRecords one run of one suite, then binds every obligation that run discharged. This command runs no test and judges no result. The record states the Git object ids of the files that the run covered: what spec/evidence/footprints.yaml declares for the suite, the tests, and their requirements. Record the results before you change these files. --results takes normalized entries:\n\n{\"entries\": [{\"symbol\": \"tests::tc001\", \"outcome\": \"pass\", \"traceIds\": [\"FR-001-AC-1\"]}]}\n\nMutation reports (cargo-mutants, stryker, mutmut): record each in a suite of its own with --measured-suite naming the suite of the tests it ran, one mutation suite for each test suite. `mutmut results --all true` states no total, so a text cut at the end of a line is accepted, and a survivor lost by it raises the score. Write the output to a file directly and compare its number of lines with the `total` of `mutmut export-cicd-stats`.")
                 .arg(Arg::new("suite").long("suite").required(true).help("Suite id from spec/evidence/suites.md."))
                 .arg(Arg::new("tool").long("tool").required(true).help("Tool name followed by its exact semantic version."))
                 .arg(Arg::new("kind").long("kind").help("Evidence kind this run produced (Unit, Property, Static, Manual, ...)."))
                 .arg(Arg::new("lineage").long("lineage").help("JSON file naming profile-relevant evidence lineage."))
                 .arg(Arg::new("discharges").long("discharges").help("Obligation ids this recording discharges, comma-separated, for finding-shaped, sbom, differential-report, fsl-monitor and fsl-monitor-session recordings."))
                 .arg(Arg::new("adapter").long("adapter").help(adapter_help()))
+                .arg(Arg::new("measured-suite").long("measured-suite").value_name("SUITE").help("Suite whose tests this mutation run measured. Records the mutation run in its own suite so its scores reach the mutation floor of the criteria bound to SUITE. Every entry must be a mutation score without a trace id; refused with --discharges and when SUITE is the run's own suite."))
                 .arg(
                     Arg::new("run-kind")
                         .long("run-kind")
@@ -253,6 +254,7 @@ fn record_run(arguments: &ArgMatches) -> Result<Response, String> {
             "results_written": results_written, "imported": arguments.get_flag("imported"),
             "run_kind": arguments.get_one::<String>("run-kind"), "formal_rule_selection": formal_rule_selection,
             "test_run": arguments.get_one::<String>("test-run"),
+            "measured_suite": arguments.get_one::<String>("measured-suite"),
             "coverage_matrix": audit::list::<serde_json::Value>(&coverage.payload, "coverage_matrix")?, "source_symbols": audit::list::<serde_json::Value>(&coverage.payload, "source_symbols")?, "unreadable_sources": audit::list::<serde_json::Value>(&coverage.payload, "unreadable_sources")?,
         }),
     )

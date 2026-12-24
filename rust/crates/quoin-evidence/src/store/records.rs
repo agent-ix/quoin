@@ -28,9 +28,9 @@ use crate::store::monitoring::refuse_session_suite;
 use crate::store::policy_analysis::{check_pair, is_policy_analysis};
 use crate::timestamp::{TimestampKey, parse_timestamp};
 use crate::types::{
-    FindingRecord, FuzzCrashEvidence, FuzzMetric, InspectedTests, MockInspectionRecord, RunRecord,
-    RunSource, SESSION_RUN_VERSION, SOURCE_RUN_VERSION, STORE_SCHEMA_VERSION, SecurityTestEvidence,
-    UninspectedReason, qualified_spec_reference,
+    FindingRecord, FuzzCrashEvidence, FuzzMetric, InspectedTests, MEASURED_RUN_VERSION,
+    MockInspectionRecord, RunRecord, RunSource, SESSION_RUN_VERSION, SOURCE_RUN_VERSION,
+    STORE_SCHEMA_VERSION, SecurityTestEvidence, UninspectedReason, qualified_spec_reference,
 };
 
 /// What the store orders records by: the caller's timestamp, then the file name.
@@ -87,6 +87,8 @@ impl StoredRecord for RunRecord {
             self.schema_version,
             if is_session_run(self) {
                 SESSION_RUN_VERSION
+            } else if self.measured_suite.is_some() {
+                MEASURED_RUN_VERSION
             } else if self.source.is_some() {
                 SOURCE_RUN_VERSION
             } else {
@@ -98,6 +100,18 @@ impl StoredRecord for RunRecord {
         }
         if is_session_run(self) && self.source.is_some() {
             return Err(invalid(Self::LABEL, "source: a session has none"));
+        }
+        if let Some(measured) = &self.measured_suite {
+            identity(Self::LABEL, "measuredSuite", measured.as_str())?;
+            if is_session_run(self) {
+                return Err(invalid(Self::LABEL, "measuredSuite: a session has none"));
+            }
+            if *measured == self.suite {
+                return Err(invalid(
+                    Self::LABEL,
+                    "measuredSuite: a run cannot measure itself",
+                ));
+            }
         }
         validate_identity(Self::LABEL, &self.suite, &self.tool, &self.timestamp)?;
         optional_text(Self::LABEL, "evidenceKind", self.evidence_kind.as_deref())?;

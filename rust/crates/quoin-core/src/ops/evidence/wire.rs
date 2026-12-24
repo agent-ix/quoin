@@ -378,6 +378,10 @@ pub struct RecordRequest {
     /// refuses it.
     #[serde(default)]
     pub discharges: Vec<String>,
+    /// The suite whose tests this mutation run measured (FR-030-AC-72). Every
+    /// entry must then be a mutation score without a trace id.
+    #[serde(default)]
+    pub measured_suite: Option<String>,
     /// The text of the person-authored policy file the `licence-policy`
     /// adapter evaluates the results against (FR-150). Any other adapter
     /// refuses it.

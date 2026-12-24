@@ -28,12 +28,15 @@ mod junit;
 mod junit_xml;
 mod licence_policy;
 mod lockfile;
+mod mutation;
+mod mutmut;
 mod osv_scanner;
 mod registry;
 mod sarif;
 mod sbom;
 mod security_testing;
 mod shape;
+mod stryker;
 mod tool_identity;
 
 pub use agent_eval::parse_agent_eval;
@@ -57,6 +60,7 @@ pub use fsl_monitor::{
 };
 pub use junit::{parse_junit, parse_junit_for_tool, qualified_name};
 pub use licence_policy::parse_licence_policy;
+pub use mutmut::parse_mutmut;
 pub use osv_scanner::{AdvisoryReportArtifact, osv_advisory_artifact, parse_osv_scanner};
 pub use registry::{
     ADAPTERS, AdapterSelection, FINDING_ADAPTERS, FindingAdapter, FindingInputs, FindingParser,
@@ -71,6 +75,7 @@ pub(crate) use security_testing::AFL_HANGS;
 pub use security_testing::{
     parse_afl_plus_plus, parse_cargo_fuzz, parse_libfuzzer, parse_pen_test,
 };
+pub use stryker::parse_stryker;
 pub use tool_identity::is_canonical_semver;
 
 use ix_trace_rs::implements;

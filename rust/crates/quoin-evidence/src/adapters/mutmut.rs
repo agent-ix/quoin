@@ -50,23 +50,19 @@ fn function_of(name: &str) -> Option<(String, u64)> {
     let is_number = !number.starts_with('0') && number.bytes().all(|byte| byte.is_ascii_digit());
     let number: u64 = number.parse().ok().filter(|_| is_number)?;
 
-    let (module, qualified) = match mangled.split_once(CLASS_MARK) {
-        Some((before, method)) => {
-            let (class, method) = method.split_once(CLASS_MARK)?;
-            let parts = [class, method];
-            if parts.iter().any(|part| !is_identifier(part)) {
-                return None;
-            }
-            (before.strip_suffix(".x")?, format!("{class}.{method}"))
+    let (module, qualified) = if let Some((before, method)) = mangled.split_once(CLASS_MARK) {
+        let (class, method) = method.split_once(CLASS_MARK)?;
+        if [class, method].iter().any(|part| !is_identifier(part)) {
+            return None;
         }
-        None => {
-            let (module, function) = mangled.rsplit_once('.')?;
-            let function = function.strip_prefix("x_")?;
-            if !is_identifier(function) {
-                return None;
-            }
-            (module, function.to_owned())
+        (before.strip_suffix(".x")?, format!("{class}.{method}"))
+    } else {
+        let (module, function) = mangled.rsplit_once('.')?;
+        let function = function.strip_prefix("x_")?;
+        if !is_identifier(function) {
+            return None;
         }
+        (module, function.to_owned())
     };
     // A module is named after its file, so its parts need not be identifiers.
     module

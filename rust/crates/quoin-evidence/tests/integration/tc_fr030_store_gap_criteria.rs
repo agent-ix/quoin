@@ -43,6 +43,7 @@ fn request(suite: &str, timestamp: &str, entries: Vec<RunEntry>) -> RecordReques
         timestamp: timestamp.to_owned(),
         entries,
         source: None,
+        measured_suite: None,
     }
 }
 

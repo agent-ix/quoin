@@ -35,7 +35,8 @@ pub struct GoneTest {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[implements("FR-100-CON-1")]
 pub struct RunRecord {
-    /// [`SOURCE_RUN_VERSION`](super::SOURCE_RUN_VERSION) with a `source`,
+    /// [`MEASURED_RUN_VERSION`](super::MEASURED_RUN_VERSION) with a
+    /// `measuredSuite`, else [`SOURCE_RUN_VERSION`](super::SOURCE_RUN_VERSION) with a `source`,
     /// [`SESSION_RUN_VERSION`](super::SESSION_RUN_VERSION) for a monitoring session,
     /// else [`STORE_SCHEMA_VERSION`](super::STORE_SCHEMA_VERSION).
     pub schema_version: u32,
@@ -57,6 +58,10 @@ pub struct RunRecord {
     /// The source that the run covered. Without it nobody knows (FR-296).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<RunSource>,
+    /// The suite whose tests a mutation run measured. Such a run is never test
+    /// evidence (FR-039).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub measured_suite: Option<SuiteId>,
 }
 
 #[cfg(test)]
@@ -83,6 +88,24 @@ mod tests {
             serde_json::to_string(&entry).unwrap(),
             r#"{"symbol":"tests::tc001","outcome":"pass"}"#
         );
+    }
+
+    #[test]
+    #[ix_trace_rs::trace("FR-030-AC-72")]
+    fn a_record_without_a_measured_suite_is_written_back_as_it_was() {
+        let old = r#"{"schemaVersion":1,"suite":"SUITE-001","tool":"runner 1","timestamp":"2026-08-17T00:00:00Z","entries":[]}"#;
+        let run: RunRecord = serde_json::from_str(old).unwrap();
+        assert_eq!(serde_json::to_string(&run).unwrap(), old);
+        assert!(crate::store::validate_run_record(&run).is_ok());
+        // Version 4 says that the member is there.
+        let mut wrong = run.clone();
+        wrong.schema_version = super::super::MEASURED_RUN_VERSION;
+        assert!(crate::store::validate_run_record(&wrong).is_err());
+        let mut measured = wrong;
+        measured.measured_suite = Some(crate::ids::SuiteId::new("SUITE-002"));
+        assert!(crate::store::validate_run_record(&measured).is_ok());
+        measured.schema_version = 1;
+        assert!(crate::store::validate_run_record(&measured).is_err());
     }
 
     #[test]

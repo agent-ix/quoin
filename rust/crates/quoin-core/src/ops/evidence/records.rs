@@ -95,6 +95,10 @@ pub fn record(
         ("adapter", request.adapter.as_deref().unwrap_or("")),
         ("kind", request.kind.as_deref().unwrap_or("")),
         ("run_kind", request.run_kind.as_deref().unwrap_or("")),
+        (
+            "measured_suite",
+            request.measured_suite.as_deref().unwrap_or(""),
+        ),
     ] {
         check_scalar(op, field, text)?;
     }
@@ -113,6 +117,15 @@ pub fn record(
             "--imported applies only to a suite run; a scan or a session states no source",
         )
         .with_context("op", op));
+    }
+    let is_scan = select_finding_adapter(selection).is_some();
+    if request.measured_suite.is_some()
+        && (is_session || is_scan || request.adapter.as_deref() == Some(MCDC_ADAPTER))
+    {
+        return Err(refuse_measured(
+            "it applies only to a run of mutation scores",
+            op,
+        ));
     }
     if is_session {
         return Ok(Response::ok(record_session(&request, host, op)?));
@@ -728,6 +741,51 @@ fn refuse_run_flags(
     Ok(())
 }
 
+fn refuse_measured(why: &str, op: &'static str) -> CoreError {
+    CoreError::new(
+        CoreErrorCode::BadRequest,
+        format!("--measured-suite refused: {why}; nothing was recorded"),
+    )
+    .with_context("op", op)
+}
+
+/// What `--measured-suite` takes: mutation scores alone, of another suite.
+#[implements("FR-030-AC-73")]
+fn refuse_measured_run(
+    request: &RecordRequest,
+    entries: &[quoin_evidence::types::RunEntry],
+    op: &'static str,
+) -> Result<(), CoreError> {
+    let Some(measured) = request.measured_suite.as_deref() else {
+        return Ok(());
+    };
+    if measured.trim().is_empty() {
+        return Err(refuse_measured("the suite id is empty", op));
+    }
+    if measured == request.suite {
+        return Err(refuse_measured("a run cannot measure its own suite", op));
+    }
+    if !request.discharges.is_empty() {
+        return Err(refuse_measured("a mutation run takes no --discharges", op));
+    }
+    for entry in entries {
+        let symbol = entry.symbol.as_str();
+        if entry.metric.as_deref() != Some(quoin_evidence::types::MUTATION_SCORE_METRIC) {
+            return Err(refuse_measured(
+                &format!("entry {symbol} is not labelled metric: mutation-score"),
+                op,
+            ));
+        }
+        if entry.trace_ids.as_ref().is_some_and(|ids| !ids.is_empty()) {
+            return Err(refuse_measured(
+                &format!("entry {symbol} carries a trace id"),
+                op,
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// The run-shaped half of [`record`]: transcribe the entries and let
 /// `quoin_evidence::record::record_run` update the binding graph.
 #[implements("FR-030-AC-18", "FR-277-AC-6")]
@@ -752,6 +810,7 @@ fn record_entries(
     // discharge a stated obligation.
     let stated = stated_obligations(&request.discharges);
     refuse_run_flags(request, adapter.name, !stated.is_empty(), op)?;
+    refuse_measured_run(request, &result.entries, op)?;
     let (known, unknown): (Vec<String>, Vec<String>) = stated
         .into_iter()
         .partition(|id| request.obligations.iter().any(|o| &o.id == id));
@@ -794,6 +853,7 @@ fn record_entries(
             timestamp: request.timestamp.clone(),
             entries: entries.clone(),
             source: Some(stated),
+            measured_suite: request.measured_suite.as_deref().map(SuiteId::new),
         };
         let outcome = if let Some(projection) = analysis_projection.as_ref() {
             quoin_evidence::record::record_run_with_analysis_projection(
@@ -823,7 +883,14 @@ fn record_entries(
             run_path: absolute(&root, &outcome.run_path),
             document_path: None,
             bound: outcome.bound,
-            warning: recording_warning(adapter.name, &entries, &unmatched, &candidates, &untagged),
+            // A mutation run binds nothing by design, so it warns of nothing.
+            warning: request
+                .measured_suite
+                .is_none()
+                .then(|| {
+                    recording_warning(adapter.name, &entries, &unmatched, &candidates, &untagged)
+                })
+                .flatten(),
             unmatched,
             ambiguous,
             unrepresented: unrepresented.clone(),

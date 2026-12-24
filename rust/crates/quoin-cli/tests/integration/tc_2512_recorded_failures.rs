@@ -271,6 +271,7 @@ type AdapterCase<'a> = (
 /// One failing result per adapter.
 #[trace("FR-032-AC-30")]
 #[test]
+#[allow(clippy::too_many_lines, reason = "one row for each registered adapter")]
 fn every_run_adapter_names_a_failure_that_carries_the_criterion() {
     let discharges: &[&str] = &["--discharges", "FR-001-AC-1"];
     let conformance = r#"{"protocol":"filament.contract.conformance-jsonl/v1","corpus_id":"c","operation":"o","fixture_id":"f","status":"mismatch","trace_ids":["FR-001-AC-1"]}"#;
@@ -281,7 +282,7 @@ fn every_run_adapter_names_a_failure_that_carries_the_criterion() {
     let (_, violation) = violation.unwrap();
     // The document names the criterion that its run is recorded for (FR-280-AC-69).
     let violation = violation.replace("FR-7-AC-1", "FR-001-AC-1");
-    let cases: [AdapterCase<'_>; 11] = [
+    let cases: [AdapterCase<'_>; 13] = [
         (
             "entries",
             "runner 1.0.0",
@@ -307,6 +308,20 @@ fn every_run_adapter_names_a_failure_that_carries_the_criterion() {
             "cargo-mutants",
             "cargo-mutants 25.1.0",
             r#"{"outcomes":[{"scenario":{"Mutant":{"file":"src/lib.rs","function":{"function_name":"s"}}},"summary":"MissedMutant"}]}"#,
+            &[],
+            Err("a surviving mutant is not a failed criterion, and carries no id"),
+        ),
+        (
+            "stryker",
+            "stryker 10.2.0",
+            r#"{"schemaVersion":"1.0","files":{"src/s.js":{"mutants":[{"id":"1","mutatorName":"m","status":"Survived","location":{"start":{"line":1,"column":1},"end":{"line":1,"column":2}}}]}}}"#,
+            &[],
+            Err("a surviving mutant is not a failed criterion, and carries no id"),
+        ),
+        (
+            "mutmut",
+            "mutmut 3.10.0",
+            "    s.x_f__mutmut_1: survived\n    s.x_f__mutmut_2: killed\n",
             &[],
             Err("a surviving mutant is not a failed criterion, and carries no id"),
         ),

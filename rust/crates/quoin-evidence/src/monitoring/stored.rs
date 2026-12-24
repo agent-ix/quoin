@@ -110,6 +110,7 @@ pub fn session_run(key: &SessionKey, result: &SessionResult, digest: &str) -> Ru
         (DIGEST.to_owned(), digest.to_owned()),
     ]);
     RunRecord {
+        measured_suite: None,
         schema_version: SESSION_RUN_VERSION,
         suite: key.suite.clone(),
         tool: session_tool(&result.fsl_version),

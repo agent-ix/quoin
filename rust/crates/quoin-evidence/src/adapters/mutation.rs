@@ -13,7 +13,7 @@ use ix_trace_rs::implements;
 
 use super::AdapterResult;
 use crate::error::EvidenceError;
-use crate::types::{MAX_SURVIVORS_PER_ENTRY, MUTATION_SCORE_METRIC, Outcome, RunEntry, Survivor};
+use crate::types::{MUTATION_SCORE_METRIC, Outcome, RunEntry, Survivor};
 
 /// What a status word of a mutation tool means.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -97,9 +97,9 @@ impl Tally {
             MutantStatus::Survived => {
                 let mutants = self.unit(unit);
                 mutants.survived += 1;
-                if mutants.survivors.len() < MAX_SURVIVORS_PER_ENTRY {
-                    mutants.survivors.push(survivor());
-                }
+                // All of them: `AdapterResult::from_entries` bounds the list and
+                // counts what it leaves out.
+                mutants.survivors.push(survivor());
             }
         }
         Ok(())

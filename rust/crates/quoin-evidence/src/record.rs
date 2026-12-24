@@ -29,8 +29,8 @@ use crate::store::{
     write_bindings, write_run,
 };
 use crate::types::{
-    Binding, EvidenceLineage, Outcome, RunEntry, RunRecord, RunSource, SOURCE_RUN_VERSION,
-    STORE_SCHEMA_VERSION, SymbolOrigin, is_source_path,
+    Binding, EvidenceLineage, MEASURED_RUN_VERSION, Outcome, RunEntry, RunRecord, RunSource,
+    SOURCE_RUN_VERSION, STORE_SCHEMA_VERSION, SymbolOrigin, is_source_path,
 };
 
 /// What a caller supplies to record one run.
@@ -51,6 +51,9 @@ pub struct RecordRequest {
     pub entries: Vec<RunEntry>,
     /// The source that the run covered, when the caller looked (FR-296).
     pub source: Option<RunSource>,
+    /// The suite whose tests this mutation run measured. With it the run binds
+    /// nothing (FR-039).
+    pub measured_suite: Option<SuiteId>,
 }
 
 /// What recording a run changed.
@@ -182,7 +185,9 @@ fn run_to_store<S: EvidenceSource + ?Sized>(
     state: &SourceState,
 ) -> Result<(RunRecord, bool), EvidenceError> {
     let mut run = RunRecord {
-        schema_version: if request.source.is_some() {
+        schema_version: if request.measured_suite.is_some() {
+            MEASURED_RUN_VERSION
+        } else if request.source.is_some() {
             SOURCE_RUN_VERSION
         } else {
             STORE_SCHEMA_VERSION
@@ -193,6 +198,7 @@ fn run_to_store<S: EvidenceSource + ?Sized>(
         timestamp: request.timestamp.clone(),
         entries: request.entries.clone(),
         source: request.source.clone(),
+        measured_suite: request.measured_suite.clone(),
     };
     if run.source.is_some() {
         state.mark_found(&mut run.entries);
@@ -229,7 +235,13 @@ fn record_run_inner<S: EvidenceSource + ?Sized>(
         unmatched,
         ambiguous,
     } = discharge_answered(
-        &request.entries,
+        // A mutation run is never test evidence, also where the coverage matrix
+        // would join the mutated symbol to a criterion (FR-030-AC-74).
+        if request.measured_suite.is_some() {
+            &[]
+        } else {
+            &request.entries
+        },
         obligations,
         coverage_matrix,
         projection,
