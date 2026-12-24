@@ -984,3 +984,266 @@ fn a_matrix_that_is_not_read_in_full_is_refused() {
         assert!(run.stderr.contains(expected), "{}", run.stderr);
     }
 }
+
+#[cfg(unix)]
+mod masks {
+    use super::*;
+
+    const ZEROS: &str = "0000000000000000000000000000000000000000000000000000000000000000";
+
+    /// The generated values of one run.
+    #[derive(Clone, Copy)]
+    struct Values {
+        id: char,
+        second: char,
+        clock: &'static str,
+    }
+
+    const OLD: Values = Values {
+        id: 'a',
+        second: 'b',
+        clock: "01",
+    };
+    const NEW: Values = Values {
+        id: 'c',
+        second: 'd',
+        clock: "02",
+    };
+
+    fn uuid(fill: char) -> String {
+        [8, 4, 4, 4, 12]
+            .map(|length| fill.to_string().repeat(length))
+            .join("-")
+    }
+
+    fn time(second: &str) -> String {
+        format!("2026-12-23T10:00:{second}.000Z")
+    }
+
+    /// What a program writes: standard output, a JSON file and a JSON Lines
+    /// file.
+    fn outputs(values: Values) -> [String; 3] {
+        let first = format!("evt_{}", uuid(values.id));
+        let hash = values.id.to_string().repeat(64);
+        let stdout = format!(
+            "gate ack_{} opened {}\n",
+            uuid(values.second),
+            time(values.clock)
+        );
+        let run = json!({"name": "n", "events": [
+            {"id": first, "ts": time(values.clock), "prevHash": ZEROS, "hash": hash},
+            {"id": format!("evt_{}", uuid(values.second)), "ts": time(values.clock),
+             "prevHash": hash, "hash": values.second.to_string().repeat(64)},
+        ], "token": format!("ack_{}", uuid(values.second))});
+        let log = format!(
+            "{}\n{}\n",
+            json!({"event": first, "n": 1}),
+            json!({"event": format!("evt_{}", uuid(values.second)), "n": 2})
+        );
+        [stdout, format!("{run:#}"), log]
+    }
+
+    fn masks() -> Value {
+        let run = "file:*.json";
+        json!([
+            {"in": "stdout", "shape": "uuid", "prefix": "ack_"},
+            {"in": "stdout", "shape": "timestamp", "identity": false},
+            {"in": run, "field": "/events/*/id", "shape": "uuid", "prefix": "evt_"},
+            {"in": run, "field": "/token", "shape": "uuid", "prefix": "ack_"},
+            {"in": run, "field": "/events/*/ts", "shape": "timestamp", "identity": false},
+            {"in": run, "field": "/events/*/hash", "shape": "sha256"},
+            {"in": run, "field": "/events/*/prevHash", "shape": "sha256"},
+            {"in": "file:log.jsonl", "field": "/event", "shape": "uuid", "prefix": "evt_"},
+        ])
+    }
+
+    /// Compare a recorded run of `old` with a program that writes `new`.
+    fn recorded(old: &[String; 3], new: &[String; 3], masks: &Value) -> Run {
+        let directory = TempDir::new().expect("temp dir");
+        let path = directory.path();
+        let [stdout, run, log] = new;
+        // What the case gives is not masked, so the program reads its outputs
+        // from outside the case.
+        for (name, text) in [("o", stdout), ("r", run), ("l", log)] {
+            fs::write(path.join(name), text).expect("write");
+        }
+        let at = path.display();
+        let script = format!("cat {at}/o; cp {at}/r run.json; cp {at}/l log.jsonl");
+        write(
+            path,
+            "corpus.jsonl",
+            &[
+                json!({"id": "one", "args": ["-c", script], "expect": {"exit": 0,
+                "stdout": old[0], "files": {"run.json": old[1], "log.jsonl": old[2]}}}),
+            ],
+        );
+        reconcile(
+            path,
+            &json!({"stage": "port", "replay": {"corpus": "corpus.jsonl",
+                "new": {"program": "sh"}, "masks": masks}}),
+        )
+    }
+
+    /// `recorded` with one text of the new run edited.
+    fn edited(index: usize, from: &str, to: &str) -> Vec<String> {
+        let mut new = outputs(NEW);
+        assert!(new[index].contains(from), "{from}");
+        new[index] = new[index].replacen(from, to, 1);
+        named(&recorded(&outputs(OLD), &new, &masks()))
+    }
+
+    #[trace("FR-302-AC-8")]
+    #[test]
+    fn runs_that_differ_only_in_masked_values_pass() {
+        let run = recorded(&outputs(OLD), &outputs(NEW), &masks());
+        assert_eq!(run.exit, 0, "{} {:#}", run.stderr, run.report);
+        // Without the masks the same runs differ.
+        let bare = recorded(&outputs(OLD), &outputs(NEW), &json!([]));
+        assert_eq!(bare.exit, 1, "{}", bare.stderr);
+
+        // The same with an old program that runs.
+        let directory = TempDir::new().expect("temp dir");
+        let path = directory.path();
+        for (side, values) in [("old", OLD), ("new", NEW)] {
+            let [stdout, run, log] = outputs(values);
+            fs::create_dir(path.join(side)).expect("dir");
+            for (name, text) in [("o", stdout), ("r", run), ("l", log)] {
+                fs::write(path.join(side).join(name), text).expect("write");
+            }
+            let at = path.join(side);
+            let at = at.display();
+            fs::write(
+                path.join(format!("{side}.sh")),
+                format!("cat {at}/o; cp {at}/r run.json; cp {at}/l log.jsonl\n"),
+            )
+            .expect("write");
+        }
+        write(path, "corpus.jsonl", &[json!({"id": "one"})]);
+        let script =
+            |side: &str| json!({"program": "sh", "args": [path.join(format!("{side}.sh"))]});
+        let run = reconcile(
+            path,
+            &json!({"stage": "port", "replay": {"corpus": "corpus.jsonl",
+                "old": script("old"), "new": script("new"), "masks": masks()}}),
+        );
+        assert_eq!(run.exit, 0, "{} {:#}", run.stderr, run.report);
+    }
+
+    #[trace("FR-302-AC-9")]
+    #[test]
+    fn any_other_difference_is_still_named() {
+        let file = ["changed - one file:run.json"];
+        // Another field, beside the masked ones.
+        assert_eq!(edited(1, r#""name": "n""#, r#""name": "m""#), file);
+        // Another shape in a masked place: no UUID, another prefix, another
+        // precision, a number.
+        assert_eq!(edited(1, &uuid('c'), "c"), file);
+        assert_eq!(edited(1, "evt_", "run_"), file);
+        assert_eq!(edited(1, ".000Z", "Z"), file);
+        assert_eq!(edited(1, &format!("\"{}\"", time("02")), "2"), file);
+        // A missing and an extra value.
+        let id = format!("\"id\": \"evt_{}\",", uuid('c'));
+        assert_eq!(edited(1, &id, ""), file);
+        assert_eq!(
+            edited(1, &id, &format!("{id} \"id2\": \"evt_{}\",", uuid('e'))),
+            file
+        );
+        // A value of a declared shape in a place that is not declared.
+        assert_eq!(
+            edited(1, r#""name": "n""#, &format!(r#""name": "{}""#, uuid('e'))),
+            file
+        );
+        assert_eq!(edited(0, "opened", "closed"), ["changed - one stdout"]);
+        assert_eq!(
+            edited(2, "\"n\":2", "\"n\":3"),
+            ["changed - one file:log.jsonl"]
+        );
+    }
+
+    #[trace("FR-302-AC-10")]
+    #[test]
+    fn which_values_are_equal_is_compared() {
+        // The new run's token names another event than the old run's.
+        assert_eq!(
+            edited(
+                1,
+                &format!("ack_{}", uuid('d')),
+                &format!("ack_{}", uuid('c'))
+            ),
+            ["changed - one file:run.json"]
+        );
+        // Two distinct values collapse into one in the log, and one value splits
+        // into two, which shows where the second value is numbered.
+        let file = |index: usize| {
+            format!(
+                "changed - one file:{}",
+                ["", "run.json", "log.jsonl"][index]
+            )
+        };
+        assert_eq!(edited(2, &uuid('d'), &uuid('c')), [file(2)]);
+        assert_eq!(edited(2, &uuid('c'), &uuid('e')), [file(1)]);
+        let chained = format!("\"prevHash\": \"{}\"", "c".repeat(64));
+        let broken = format!("\"prevHash\": \"{}\"", "e".repeat(64));
+        assert_eq!(edited(1, &chained, &broken), [file(1)]);
+        // Timestamps do not keep identity, so two clock readings may differ.
+        assert_eq!(edited(1, &time("02"), &time("09")), Vec::<String>::new());
+        let mut kept = masks();
+        kept[4]["identity"] = json!(true);
+        let mut new = outputs(NEW);
+        new[1] = new[1].replacen(&time("02"), &time("09"), 1);
+        let run = recorded(&outputs(OLD), &new, &kept);
+        assert_eq!(named(&run), [file(1)], "{}", run.stderr);
+    }
+
+    #[trace("FR-302-AC-11")]
+    #[test]
+    fn a_value_the_case_gives_and_zeros_are_compared_as_written() {
+        assert_eq!(
+            edited(1, ZEROS, &"f".repeat(64)),
+            ["changed - one file:run.json"]
+        );
+        let directory = TempDir::new().expect("temp dir");
+        let path = directory.path();
+        // The old run kept the token it was given; the new one makes another.
+        write(
+            path,
+            "corpus.jsonl",
+            &[json!({"id": "one", "args": [uuid('a')],
+                "expect": {"exit": 0, "stdout": format!("{}\n", uuid('a'))}})],
+        );
+        fs::write(path.join("new.sh"), format!("echo {}\n", uuid('b'))).expect("write");
+        let run = reconcile(
+            path,
+            &json!({"stage": "port", "replay": {"corpus": "corpus.jsonl",
+                "new": {"program": "sh", "args": [path.join("new.sh")]},
+                "masks": [{"in": "stdout", "shape": "uuid"}]}}),
+        );
+        assert_eq!(named(&run), ["changed - one stdout"], "{}", run.stderr);
+    }
+
+    #[trace("FR-302-AC-12")]
+    #[test]
+    fn masks_are_stated_and_a_malformed_one_is_refused() {
+        let run = recorded(&outputs(OLD), &outputs(NEW), &masks());
+        let stated = &run.report["summary"]["masks"];
+        assert_eq!(stated.as_array().map(Vec::len), Some(8), "{}", run.stderr);
+        assert_eq!(
+            stated[1],
+            json!({"in": "stdout", "shape": "timestamp", "identity": false})
+        );
+        for mask in [
+            json!({"in": "stdout", "shape": "ulid"}),
+            json!({"in": "stdout"}),
+            json!({"shape": "uuid"}),
+            json!({"in": "exit", "shape": "uuid"}),
+            json!({"in": "file:", "shape": "uuid"}),
+            json!({"in": "stdout", "shape": "uuid", "field": "events"}),
+            json!({"in": "stdout", "shape": "uuid", "prefix": ""}),
+            json!({"in": "stdout", "shape": "uuid", "pattern": ".*"}),
+            json!(["stdout", null, "uuid", null, true]),
+        ] {
+            let run = recorded(&outputs(OLD), &outputs(NEW), &json!([mask.clone()]));
+            assert_eq!(run.exit, 3, "{mask}: {}", run.stderr);
+        }
+    }
+}

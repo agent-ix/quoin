@@ -27,7 +27,7 @@ const CASE_DIR: &str = "{case-dir}";
 const NOT_COMPARED: &str =
     "permission bits other than executable, directory modes, owners and times";
 
-#[implements("FR-302-AC-1", "FR-302-AC-2")]
+#[implements("FR-302-AC-1", "FR-302-AC-2", "FR-302-AC-12")]
 pub(super) fn replay(
     stage: &str,
     directory: &Path,
@@ -63,14 +63,7 @@ pub(super) fn replay(
         };
         stderr_not_compared += usize::from(!compare_stderr);
         let new = run(&request.new)?;
-        differences.extend(compare(
-            stage,
-            &case.id,
-            &old,
-            &new,
-            compare_stderr,
-            request.json_stdout,
-        ));
+        differences.extend(compare(stage, case, &old, &new, compare_stderr, request));
     }
     let summary = Summary::Replay {
         cases: cases.len(),
@@ -83,6 +76,7 @@ pub(super) fn replay(
             .transpose()?,
         timeout_seconds: timeout.as_secs(),
         json_stdout: request.json_stdout,
+        masks: request.masks.clone(),
         not_compared: NOT_COMPARED,
     };
     Ok((differences, summary))
