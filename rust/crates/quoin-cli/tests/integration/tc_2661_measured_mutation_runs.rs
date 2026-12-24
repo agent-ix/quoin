@@ -248,7 +248,7 @@ fn an_unmeasured_criterion_says_why_each_mutation_run_does_not_count() {
         "SUITE-3 measured SUITE-9, which has no recorded run",
         "SUITE-4 measured SUITE-2, which is not bound to this criterion",
         "SUITE-5 is older than the newest run of SUITE-1, which it measured",
-        "run or record the mutation run again after the tests",
+        "run the mutation tool again after the tests, then record that run",
         "--measured-suite",
     ] {
         assert!(summary.contains(reason), "{reason}: {summary}");

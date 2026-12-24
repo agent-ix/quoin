@@ -20,8 +20,9 @@ Use one mutation suite for each test suite. When a later run of a mutation suite
 test suite, the first one is unmeasured again.
 
 A mutation run counts when it is not older than the newest run of the suite it measured. So run the
-mutation tool after the tests, and record both. When the tests are recorded again, run or record the
-mutation run again.
+mutation tool after the tests, and record both. When the tests are recorded again, run the mutation tool
+again after the tests, then record that run. Recording an old report again under a new timestamp
+does not measure the present tests.
 When nothing counts, the audit reports `unmeasured-mutation-score` and says why for each mutation
 run.
 

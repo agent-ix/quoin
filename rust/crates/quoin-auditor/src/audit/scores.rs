@@ -144,7 +144,7 @@ fn why_not_counted(uncounted: &[(&str, NotCounted<'_>)]) -> String {
             NotCounted::Older(measured) => {
                 format!(
                     "{suite} is older than the newest run of {measured}, which it measured, so \
-                     run or record the mutation run again after the tests"
+                     run the mutation tool again after the tests, then record that run"
                 )
             }
         })
