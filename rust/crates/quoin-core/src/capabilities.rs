@@ -343,6 +343,11 @@ pub trait EvidenceHost {
         covered: &BTreeSet<String>,
         results_written: u64,
     ) -> RunSource;
+
+    /// The bytes of one file of `repo`, or `None` when it cannot be read.
+    fn read_file(&self, _repo: &Path, _path: &str) -> Option<Vec<u8>> {
+        None
+    }
 }
 
 /// Running the quire engine over a repository (quoin#502, Stage 7).

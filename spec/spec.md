@@ -202,6 +202,7 @@ index; the files are authoritative.
 - [FR-032](./functional/FR-032-evidence-auditor.md) — audit freshness, suspicion, and vacuous evidence.
 - [FR-033](./functional/FR-033-evidence-format-adapters.md) — transcribe supported evidence formats.
 - [FR-034](./functional/FR-034-finding-shaped-evidence.md) — retain finding-shaped evidence.
+- [FR-298](./functional/FR-298-mcdc-evidence.md) — retain MC/DC coverage read from llvm-cov and report it per decision.
 - [FR-035](./functional/FR-035-combinatorial-coverage.md) — compute declared combinatorial coverage.
 - [FR-036](./functional/FR-036-architecture-conformance.md) — verify architecture conformance.
 - [FR-037](./functional/FR-037-declared-vocabulary-completeness.md) — verify declared-vocabulary completeness.
