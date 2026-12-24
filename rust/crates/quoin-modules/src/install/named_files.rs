@@ -175,7 +175,7 @@ impl Place<'_> {
         }
     }
 
-    fn peer_of<'p>(&self, at: &'p Path) -> Option<(&'a Peer, &'p Path)> {
+    fn peer_of<'p>(&self, at: &'p Path) -> Option<(&Peer, &'p Path)> {
         self.peers
             .iter()
             .find_map(|peer| Some((peer, at.strip_prefix(&peer.target).ok()?)))

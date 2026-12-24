@@ -161,7 +161,10 @@ fn two_modules_that_refer_to_each_other_install_in_one_command() {
 
     site.ok(&["module", "install", &left, &right]);
     let listed = site.ok(&["module", "list"]);
-    assert!(listed.contains("left") && listed.contains("right"), "{listed}");
+    assert!(
+        listed.contains("left") && listed.contains("right"),
+        "{listed}"
+    );
     assert!(!listed.contains("QM038"), "{listed}");
     // An update of both: the second is refused, so the first is not put in place.
     let newer = site.source("newer", "left", &["own", "more"], &["right/own"]);
