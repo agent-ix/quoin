@@ -284,7 +284,8 @@ pub struct CoverageMatrixCriterion {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unbacked_claims: Vec<CoverageMatrixUnbackedClaim>,
     /// The computed static status (`tagged`, `untagged`,
-    /// `tagged-by-ignored-test`, `method-without-symbol`).
+    /// `tagged-by-ignored-test`, `method-without-symbol`, `inspection-record`,
+    /// `qualified-record`, `retired`).
     ///
     /// A `String` rather than an enum for the same reason as
     /// [`CoverageDiagnostic::reason`]: quire owns the vocabulary, and a value

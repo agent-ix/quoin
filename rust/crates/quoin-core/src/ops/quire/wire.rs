@@ -152,6 +152,10 @@ pub struct CoveragePayload {
     /// hold is missing from `source_symbols` (FR-030-AC-49).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unreadable_sources: Vec<UnreadableSource>,
+    /// Every id the specification declares, criterion or not, in byte order
+    /// (FR-120). A test may carry any of them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub declared_ids: Vec<String>,
     /// The loaded modules, and the stated criteria that none of them recognizes
     /// (FR-283).
     #[serde(default)]
