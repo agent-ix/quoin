@@ -436,6 +436,40 @@ fn the_printed_install_has_the_pinned_source_of_a_default_module_beside_the_othe
     assert!(!said.contains("quoin module remove"), "{said}");
 }
 
+#[cfg(unix)]
+#[trace("FR-212-AC-13")]
+#[test]
+fn the_diagnostic_says_to_add_the_sources_of_absent_modules_that_a_damaged_one_imports() {
+    let site = Site::new();
+    let default = "spec-objects-business";
+    let business = site.package("src", default, "business", "0.1.0", &[]);
+    let provider = site.package("src", "provider", "provider", "0.1.0", &[]);
+    let imports = [("business", "0.1.0"), ("provider", "0.1.0")];
+    let own = site.package("src", "own", "own", "0.1.0", &imports);
+    site.ok(&["module", "install", &business, &provider, &own]);
+    site.ok(&["module", "remove", default, "provider"]);
+    site.damage("own");
+
+    let (mut words, rest) = printed_install(&site.run(&["module", "doctor"]), 1);
+    let manifest = include_str!("../../../../../default-modules.yaml");
+    let manifest = quoin_modules::MarketplaceManifest::from_yaml(manifest).expect("manifest");
+    let pinned = manifest
+        .enabled_entries()
+        .find(|entry| entry.name.as_str() == default)
+        .and_then(|entry| entry.source.install_arg())
+        .expect("a pinned source");
+    for part in [
+        "add to that command the source of each module that is not installed",
+        &pinned,
+    ] {
+        assert!(rest.contains(part), "no {part}: {rest}");
+    }
+    // The pinned source needs the network, so the local stand-in is added.
+    words.extend([business, provider]);
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    site.ok(&words);
+}
+
 fn copy_tree(from: &Path, to: &Path) {
     fs::create_dir_all(to).expect("directory");
     for entry in fs::read_dir(from).expect("fixture directory") {
