@@ -586,7 +586,9 @@ fn each_source_walking_command_writes_the_source_warnings_to_stderr() {
 /// only a tree with such an input has (FR-029-AC-37).
 fn judged(output: &Output, tree: &Tree) -> String {
     let text = stdout_of(output, tree);
-    let report = text.split("\n\nInputs that this audit did not read:").next();
+    let report = text
+        .split("\n\nInputs that this audit did not read:")
+        .next();
     report.unwrap_or_default().trim_end().to_owned()
 }
 
