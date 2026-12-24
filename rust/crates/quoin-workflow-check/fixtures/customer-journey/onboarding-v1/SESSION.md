@@ -41,10 +41,10 @@ This is all that you get from the supplier.
 | The agreed change | Left open: no change is named. The check is for the criterion at `fixture-r1` |
 | First success | You read a result from your repository and accept it, with your name and the date. An installation or a result from the supplier's sample does not count |
 | Scope approver | A role of the supplier. Its approval is enough; no person is named |
-| Versions of the check and environment | Not shown here. Engineering confirms them on Day 3, before you give the environment approval |
+| Versions of the check and environment | Not shown here. Engineering confirms them before you give the environment approval |
 | The read-only copy | You make it from the approved input revision, in a folder on the machine that runs the check. Your access approval names that folder. No run happens before you approve access to it |
 | Runs that one access approval covers | Any number, on the approved copy and input revision, until the scope changes or you stop. A run, failed or not, uses nothing up |
-| At a new scope revision | No run may use the `fixture-r1` copy after the change. A result that you have not accepted is not a first success. Left open: whether that copy is removed or kept, and by whom. Left open: whether you can still accept the Day 5 result as first success |
+| At a new scope revision | No run may use the `fixture-r1` copy after the change. A result that you have not accepted is not a first success. Left open: whether that copy is removed or kept, and by whom. Left open: whether you can still accept a result from before the change as first success |
 | If you stop | No further run, and the copy is removed. The delivery role of the supplier owns the closeout, with the day you stop as its next date. The closeout is not complete while the copy is still there. Left open: who removes the copy, by when, and what proof you get. Left open: how long the results are kept, and who keeps them. The closeout is not complete until each has a date or a reason it does not apply |
 
 The supplier may use your repository only after three approvals. Each one belongs to
