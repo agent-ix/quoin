@@ -358,6 +358,30 @@ fn a_pass_of_an_unread_old_file_of_two_tests_is_not_evaluated() {
     }
 }
 
+/// FR-030-AC-57: two files that results name both fit, also for a name that no file
+/// holds.
+#[trace("FR-030-AC-57")]
+#[test]
+fn a_pass_of_two_files_of_a_name_that_no_file_holds_is_not_evaluated() {
+    let run = |at, entries| {
+        Step::Record(Run {
+            suite: S1.to_owned(),
+            at,
+            millis: false,
+            entries,
+        })
+    };
+    let mut product = Product::new(criteria());
+    product.step(&Step::Source(vec![file(A, &[]), file(B, &[])]));
+    product.step(&run(2, vec![passed(U, None, &[C1])]));
+    product.step(&run(
+        4,
+        vec![passed(U, Some(A), &[]), passed(U, Some(B), &[])],
+    ));
+    let report = product.report().unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(report.verdicts.get(C1), Some(&Verdict::NotEvaluated));
+}
+
 /// FR-030-AC-58: the readable stored file holds the test without the tag that it once
 /// carried, so the test is withdrawn, whatever a tagged test in a third file says.
 #[trace("FR-030-AC-58")]

@@ -610,12 +610,12 @@ impl Sight<'_> {
                 let mut held = self.held.keys();
                 climbs(path) || held.any(|it| ends_with_path(it, path) || ends_with_path(path, it))
             };
-            let is_open = left.len() > 1 || is_old || left.iter().any(is_spelling);
+            let is_open = is_old || left.iter().any(is_spelling);
             // The store has the file of each result that a recording found.
             let is_unsure = !self.stored.is_empty() || !left.is_disjoint(&self.of_another);
             return Place {
                 files: left,
-                is_open: is_unsure || (count > 1 && is_open),
+                is_open: is_unsure || left.len() > 1 || (count > 1 && is_open),
                 ..Place::default()
             };
         }
