@@ -432,6 +432,24 @@ fn tc_002_audit_reports_the_obligation_undischarged_until_it_is_stated() {
     assert!(!undischarged(&after, "FR-001-AC-1"), "{after}");
 }
 
+/// A lowering budget that no fixture reaches.
+fn unbounded_lowering() -> (filament_exact::Bounds, filament_exact::StorageBudget) {
+    let limits = filament_exact::ValueLimits {
+        integer_bits: u64::MAX,
+        decimal_digits: u64::MAX,
+        scale_expansion: u64::MAX,
+        text_input_bytes: u64::MAX,
+        text_scalars: u64::MAX,
+        normalized_scalars: u64::MAX,
+        unit_edges: u64::MAX,
+        value_occurrences: u64::MAX,
+    };
+    (
+        filament_exact::Bounds::new(limits, filament_exact::Cancel::new()),
+        filament_exact::StorageBudget::new(filament_exact::StorageClass::Workspace, u64::MAX),
+    )
+}
+
 #[trace("FR-184-AC-26")]
 #[test]
 #[ignore = "needs the FILAMENT_ANALYZE_BIN and QUOIN_TEST_ENGINEERING_ASSURANCE executables, which nothing here provides"]
@@ -470,21 +488,7 @@ fn a_real_run_package_report_is_recorded_and_reaches_the_qualified_record_consum
         "ordinal": 0
     }))
     .unwrap();
-    let bounds = filament_exact::Bounds::new(
-        filament_exact::ValueLimits {
-            integer_bits: u64::MAX,
-            decimal_digits: u64::MAX,
-            scale_expansion: u64::MAX,
-            text_input_bytes: u64::MAX,
-            text_scalars: u64::MAX,
-            normalized_scalars: u64::MAX,
-            unit_edges: u64::MAX,
-            value_occurrences: u64::MAX,
-        },
-        filament_exact::Cancel::new(),
-    );
-    let storage =
-        filament_exact::StorageBudget::new(filament_exact::StorageClass::Workspace, u64::MAX);
+    let (bounds, storage) = unbounded_lowering();
     let lowered = checked
         .lower(
             &[selected_claim],
@@ -500,7 +504,7 @@ fn a_real_run_package_report_is_recorded_and_reaches_the_qualified_record_consum
             &bounds,
             &storage,
         )
-        .expect("claim lowers");
+        .unwrap();
     let package = lowered.package.canonical_bytes().unwrap();
 
     let fixture = fixture();

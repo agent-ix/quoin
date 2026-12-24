@@ -1972,6 +1972,24 @@ mod tests {
         assert!(!parent.exists());
     }
 
+    /// A lowering budget that no fixture reaches.
+    fn unbounded_lowering() -> (filament_exact::Bounds, filament_exact::StorageBudget) {
+        let limits = filament_exact::ValueLimits {
+            integer_bits: u64::MAX,
+            decimal_digits: u64::MAX,
+            scale_expansion: u64::MAX,
+            text_input_bytes: u64::MAX,
+            text_scalars: u64::MAX,
+            normalized_scalars: u64::MAX,
+            unit_edges: u64::MAX,
+            value_occurrences: u64::MAX,
+        };
+        (
+            filament_exact::Bounds::new(limits, filament_exact::Cancel::new()),
+            filament_exact::StorageBudget::new(filament_exact::StorageClass::Workspace, u64::MAX),
+        )
+    }
+
     /// The pinned consumer fixture has the same semantic graph. Bind its selected claim and
     /// reached expression to the exact source span Quoin just emitted, and write the
     /// lowered package to `package_path`.
@@ -2036,21 +2054,7 @@ mod tests {
                 "ordinal": 0
             }))
             .expect("selected claim id");
-        let bounds = filament_exact::Bounds::new(
-            filament_exact::ValueLimits {
-                integer_bits: u64::MAX,
-                decimal_digits: u64::MAX,
-                scale_expansion: u64::MAX,
-                text_input_bytes: u64::MAX,
-                text_scalars: u64::MAX,
-                normalized_scalars: u64::MAX,
-                unit_edges: u64::MAX,
-                value_occurrences: u64::MAX,
-            },
-            filament_exact::Cancel::new(),
-        );
-        let storage =
-            filament_exact::StorageBudget::new(filament_exact::StorageClass::Workspace, u64::MAX);
+        let (bounds, storage) = unbounded_lowering();
         let lowered = checked
             .lower(
                 &[selected_claim],
@@ -2069,7 +2073,7 @@ mod tests {
                 &bounds,
                 &storage,
             )
-            .expect("claim lowers");
+            .unwrap();
         fs::write(
             package_path,
             lowered
