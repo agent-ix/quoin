@@ -132,7 +132,7 @@ fn tc_2993_012_a_pin_that_only_a_remote_branch_holds_is_installed() {
     assert!(module.join("manifest.yaml").is_file());
 }
 
-/// The section that the module's skeleton ends with.
+/// The section that the module's template ends with.
 const PROPERTIES: &str = "\n## Properties\n\n| Field | Type | Multiplicity | Constraints |\n| --- | --- | --- | --- |\n| record_id | UUID | 1..1 | identity |\n";
 
 /// `(person, identity, organisation, unit, reports to)`.

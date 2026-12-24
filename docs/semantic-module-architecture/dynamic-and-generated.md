@@ -73,7 +73,7 @@ PostgreSQL columns, Protobuf field numbers, or Arrow loss rules.
 ## Current-state protection
 
 This model adds no required manifest field, removes no module, and requires no generated package
-today. Existing skeletons, schemas, direct typed-Markdown authoring, Quoin discovery/installation,
+today. Existing templates, schemas, direct typed-Markdown authoring, Quoin discovery/installation,
 and Quire validation/extraction remain valid. Compiler and package work begins only in separately
 activated tickets with its own compatibility and publication gates.
 

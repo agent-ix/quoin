@@ -79,13 +79,13 @@ Run only the steps the request needs; stop after the requested artifact set.
    [references/assurance-artifacts.md](references/assurance-artifacts.md). Do not read or
    apply that reference for an ordinary request with no assurance need.
 2. Run `quoin write <repo_dir> --types <type[,type...]>` **once** for the full
-   set. Use the returned skeletons, schemas, module roots, and examples as the
+   set. Use the returned templates, schemas, module roots, and examples as the
    authoring contract — the per-type rules live in the template, not your memory.
    The pack also reports the repo's `Org:`; use that value for the `org:` field
    and for the `ix://<org>/<repo>/…` targets you write. If it reports
    `Org: unresolved`, ask the user which organization owns the repo — never
    invent one, never leave a literal `<your-org>` in a file, and never copy the
-   org out of a skeleton's example values.
+   org out of a template's example values.
 3. Author each artifact as its own file (table above), in this logical order,
    skipping any type not requested:
    - `spec.md` — **REQUIRED when starting a new spec**: the
@@ -112,7 +112,7 @@ Run only the steps the request needs; stop after the requested artifact set.
 ## Functional requirements
 
 FRs are normative (`SHALL` / `SHALL NOT`), atomic, and independently verifiable,
-each with an Acceptance Criteria table (the `fr.md` skeleton enforces the shape).
+each with an Acceptance Criteria table (the `fr.md` template enforces the shape).
 
 The `Verification` cell names a **method only** — `Test`, `Inspection`, `Analysis`,
 `Demonstration` — never a `TC-` id; `spec-artifacts-process` lints for one. A test binds
@@ -143,7 +143,7 @@ stays in the individual service specs. Otherwise use `assets/spec-template.md`.
 
 - Let frontmatter identify each file. The discriminator is `type` (e.g.
   `type: FR`, `type: master-requirements`) — it names the archetype.
-- Use catalog skeletons and schemas rather than memory.
+- Use catalog templates and schemas rather than memory.
 - If an assurance type is not installed, report that boundary; do not invent its
   frontmatter or silently substitute a generic document.
 - Keep workflow definitions out of artifact/object type vocabularies.

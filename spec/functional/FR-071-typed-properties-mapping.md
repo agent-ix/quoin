@@ -20,7 +20,7 @@ extract to identical declarations and an artifact never carries both.
 
 ## Rationale
 
-Ticket #293 mapping (a) and (b): the typed table is the skeleton default; the
+Ticket #293 mapping (a) and (b): the typed table is the template default; the
 SysML v2 textual subset is the alternate representation of the same field
 declarations. The subset is deliberately limited to constructs that have a
 table equivalent, so the two forms are interchangeable. Quire recognises the

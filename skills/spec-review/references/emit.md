@@ -16,7 +16,7 @@ quoin write <repo> --types SpecReview --json
 ```
 
 It returns an authoring pack, not rendered Markdown. Read the returned
-`skeletonPath` and `schemaPath` and author against them; the installed schema, not
+`templatePath` and `schemaPath` and author against them; the installed schema, not
 this page, decides which `analysis` values are allowed. The pack's `validation`
 block names the default `spec/**/*.md` glob; do not use that glob to validate a
 review (see step 3).

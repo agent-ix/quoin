@@ -16,7 +16,7 @@ use quoin_auditor::catalog::load_method_catalog_from;
 use quoin_auditor::{
     DiskModuleCatalogSource, ModuleCatalogSource, ModuleRoot as AuditorModuleRoot,
 };
-use quoin_catalog::ModuleDocument;
+use quoin_catalog::{ModuleDocument, TEMPLATE_FOLDERS};
 use quoin_change_assurance::{EvidenceStore, intake::disk::DiskEvidenceStore};
 use quoin_evidence::types::RunSource;
 use quoin_evidence::{DiskEvidence, EvidenceSource};
@@ -243,20 +243,21 @@ impl CatalogHost for HostCatalog {
                     format!("{}: {error}", manifest_path.display()),
                 )
             })?;
-            let skeletons = root.join("skeletons");
-            let skeleton_names = std::fs::read_dir(skeletons).map_or_else(
-                |_| Vec::new(),
-                |entries| {
-                    entries
+            let template_files = TEMPLATE_FOLDERS
+                .iter()
+                .flat_map(|folder| {
+                    std::fs::read_dir(root.join(folder))
+                        .into_iter()
+                        .flatten()
                         .filter_map(Result::ok)
                         .filter_map(|entry| entry.file_name().into_string().ok())
-                        .collect()
-                },
-            );
+                        .map(move |name| format!("{folder}/{name}"))
+                })
+                .collect();
             documents.push(ModuleDocument {
                 root: root.to_string_lossy().into_owned(),
                 manifest,
-                skeleton_names,
+                template_files,
             });
         }
         Ok(documents)

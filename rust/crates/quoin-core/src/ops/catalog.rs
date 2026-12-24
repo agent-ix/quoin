@@ -228,7 +228,7 @@ mod tests {
             Ok(vec![ModuleDocument {
                 root: "/modules/example".to_owned(),
                 manifest: "name: example\nartifact_types: [{name: FR}]\n".to_owned(),
-                skeleton_names: vec!["FR.md".to_owned()],
+                template_files: vec!["templates/FR.md".to_owned()],
             }])
         }
 
@@ -266,12 +266,12 @@ mod tests {
                 ModuleDocument {
                     root: "/modules/kept".to_owned(),
                     manifest: "name: shared\nartifact_types: [{name: FR}]\n".to_owned(),
-                    skeleton_names: Vec::new(),
+                    template_files: Vec::new(),
                 },
                 ModuleDocument {
                     root: "/modules/ignored".to_owned(),
                     manifest: "name: shared\nartifact_types: [{name: Invalid}]\n".to_owned(),
-                    skeleton_names: Vec::new(),
+                    template_files: Vec::new(),
                 },
             ])
         }
@@ -374,8 +374,8 @@ mod tests {
             Some(&json!("example"))
         );
         assert_eq!(
-            response.payload.pointer("/entries/0/skeletonPath"),
-            Some(&json!("/modules/example/skeletons/FR.md"))
+            response.payload.pointer("/entries/0/templatePath"),
+            Some(&json!("/modules/example/templates/FR.md"))
         );
     }
 

@@ -24,7 +24,7 @@ relationships:
 Once a user installs community modules alongside the default set, two modules can
 declare the same type name (for example, two object modules each defining
 `domain`). Authoring against such a catalog is ambiguous: the agent cannot know
-which module's skeleton and schema apply.
+which module's template and schema apply.
 
 The expected command shape is:
 

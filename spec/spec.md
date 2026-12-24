@@ -47,7 +47,7 @@ This specification governs:
   launchers; the `matrix` evidence-backed matrix render; verification evidence
   retention and audit; ReqIF requirements import; and the `update` self-update command.
 - Assembly of a Filament catalog from module roots (`QUOIN_MODULE_PATHS` and the
-  installed module store) and the authoring contract it exposes — skeletons,
+  installed module store) and the authoring contract it exposes — templates,
   schemas, and module roots.
 - The committed default module set (`default-modules.yaml`) and its lazy,
   idempotent installation into `~/.ix/filament/modules`, plus user and community
@@ -92,7 +92,7 @@ a config root, configures the shared runtime context, and dispatches to the
 catalog, authoring, plugin, workflow, or self-update surface.
 
 It assembles a Filament catalog from module roots and returns the local
-skeletons, schemas, and a scoped `quire validate` command that the calling agent
+templates, schemas, and a scoped `quire validate` command that the calling agent
 uses as its authoring contract. It installs user and community modules through
 `@agent-ix/ts-plugin-kit`, and it launches review/planning workflows and
 hands their lifecycle to `ix-flow`.
