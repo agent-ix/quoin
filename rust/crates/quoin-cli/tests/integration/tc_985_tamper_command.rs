@@ -756,3 +756,92 @@ fn tc_2808_a_removal_and_a_copied_template_leave_nothing_open() {
         assert!(!stderr.contains("plan revision not read"), "{stderr}");
     }
 }
+
+/// A plan deleted and added again, loosened, beside a similar file: git's
+/// `--follow` goes on in that file, and the revisions of the plan before the
+/// deletion are still compared, also after a later rename.
+///
+/// Provenance: PLAT-2896
+#[trace("FR-108-AC-28")]
+#[test]
+fn plat_2896_a_plan_added_again_beside_a_similar_file_is_compared_across_the_deletion() {
+    for (similar_path, similar_id, renamed) in [
+        ("spec/plan-template.txt", "MP-NNN", false),
+        ("spec/assurance/MP-962-gate.md", "MP-962", false),
+        ("spec/plan-template.txt", "MP-NNN", true),
+    ] {
+        let repo = tempfile::tempdir().unwrap();
+        init_with_plan(repo.path(), "MP-961-gate.md");
+        record(repo.path(), "2.json", "2026-09-01T00:00:00Z");
+        commit_all(repo.path(), "record the pass");
+        let path = repo.path().join(PLAN);
+        let honest = std::fs::read_to_string(&path).unwrap();
+        let loosened = honest.replace("threshold: 0.8", "threshold: 0.1");
+        assert_ne!(loosened, honest);
+
+        git(repo.path(), &["rm", "--quiet", PLAN]);
+        git(repo.path(), &["commit", "--quiet", "-m", "remove the plan"]);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(
+            repo.path().join(similar_path),
+            loosened.replace("MP-961", similar_id),
+        )
+        .unwrap();
+        commit_all(repo.path(), "add a similar file");
+        std::fs::write(&path, loosened).unwrap();
+        commit_all(repo.path(), "add the plan again, loosened");
+        if renamed {
+            git(repo.path(), &["mv", PLAN, "spec/assurance/MP-961-moved.md"]);
+            commit_all(repo.path(), "rename it");
+        }
+
+        let (status, payload, stderr) = verdict(repo.path(), "MP-961");
+        assert_eq!(status, Some(1), "{similar_path}: {payload} {stderr}");
+        assert!(
+            reasons(&payload).contains(&"definition_changed_without_version_bump".to_owned()),
+            "{similar_path} renamed {renamed}: {payload} {stderr}"
+        );
+    }
+}
+
+/// A deleted collection that never held a readable plan id cannot be ruled out
+/// for any plan: it is named and the verdict stays open.
+///
+/// Provenance: PLAT-2896
+#[trace("FR-108-AC-29")]
+#[test]
+fn plat_2896_a_deleted_collection_with_no_plan_id_is_named_and_leaves_the_question_open() {
+    for committed in [true, false] {
+        let repo = tempfile::tempdir().unwrap();
+        init_with_plan(repo.path(), "MP-961-gate.md");
+        record(repo.path(), "2.json", "2026-09-01T00:00:00Z");
+        std::fs::write(stored(repo.path(), "broken"), "not json").unwrap();
+        commit_all(repo.path(), "a run and a broken one");
+        std::fs::write(stored(repo.path(), "broken"), "still not json").unwrap();
+        commit_all(repo.path(), "edit the broken one");
+
+        // While the file is there, the read of the store refuses and names it.
+        let refused = quoin(repo.path(), &["measurement", "verify", "--plan", "MP-961"]);
+        let stderr = String::from_utf8_lossy(&refused.stderr);
+        assert!(!refused.status.success());
+        assert!(stderr.contains("broken.json"), "{stderr}");
+
+        std::fs::remove_file(stored(repo.path(), "broken")).unwrap();
+        if committed {
+            commit_all(repo.path(), "delete it");
+        }
+
+        let (status, payload, _) = verdict(repo.path(), "MP-961");
+        assert_eq!(status, Some(1), "committed {committed}: {payload}");
+        assert_eq!(payload["verdict"], "inconclusive", "{payload}");
+        assert!(
+            payload["findings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|finding| finding["reason"] == "collection_unattributed"
+                    && finding["collectionId"] == "broken"),
+            "committed {committed}: {payload}"
+        );
+    }
+}

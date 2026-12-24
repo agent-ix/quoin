@@ -81,6 +81,9 @@ pub enum Reason {
     /// so nobody can say whether the definition changed there without a
     /// `definition_version` bump (FR-108-AC-26).
     DefinitionHistoryUnreadable,
+    /// A deleted or edited collection yields no plan id, so no plan can be ruled
+    /// out (FR-108-AC-29).
+    CollectionUnattributed,
     /// A `constant-predictor` baseline needs per-item answers by answer
     /// family, which no collection carries.
     ConstantPredictorRowsAbsent,
@@ -202,6 +205,7 @@ impl Reason {
         NoPrior,
         OrderUnattested,
         DefinitionHistoryUnreadable,
+        CollectionUnattributed,
         ConstantPredictorRowsAbsent,
         ConstantPredictorRowsMalformed,
         ConstantPredictorRowsMismatch,
@@ -252,6 +256,7 @@ impl Reason {
             Self::NoPrior => "no_prior",
             Self::OrderUnattested => "order_unattested",
             Self::DefinitionHistoryUnreadable => "definition_history_unreadable",
+            Self::CollectionUnattributed => "collection_unattributed",
             Self::ConstantPredictorRowsAbsent => "constant_predictor_rows_absent",
             Self::RuleNotEvaluable => "rule_not_evaluable",
             Self::UnitUnsupported => "unit_unsupported",
@@ -320,6 +325,7 @@ impl Reason {
             | Self::NoPrior
             | Self::OrderUnattested
             | Self::DefinitionHistoryUnreadable
+            | Self::CollectionUnattributed
             | Self::ConstantPredictorRowsAbsent
             | Self::ConstantPredictorRowsMalformed
             | Self::ConstantPredictorRowsMismatch

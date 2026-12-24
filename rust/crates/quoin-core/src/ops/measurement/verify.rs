@@ -91,11 +91,19 @@ pub fn verify(request: &serde_json::Value) -> Result<Response, CoreError> {
     };
     let deleted_collections = naming_plan(&request.deleted);
     let edited_collections = naming_plan(&request.edited_collections);
+    let unattributed_collections: Vec<String> = request
+        .deleted
+        .iter()
+        .chain(&request.edited_collections)
+        .filter(|entry| entry.plan_ids.is_empty())
+        .map(|entry| entry.id.clone())
+        .collect();
     let tamper = TamperFacts {
         deleted_collections: &deleted_collections,
         edited_collections: &edited_collections,
         definition_changed_without_version_bump: request.definition_changed_without_version_bump,
         unreadable_plan_revisions: &request.unreadable_plan_revisions,
+        unattributed_collections: &unattributed_collections,
     };
     let verdict = check(plan, &ranked, tamper, order, claimed);
     let payload = verdict_json(&verdict).map_err(|error| map_measurement(&error, OP))?;

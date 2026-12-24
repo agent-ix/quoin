@@ -17,7 +17,7 @@ use super::{Finding, Reason, TamperFacts, plan_level};
 /// Deleted and edited collections come attributed to the plan by the caller,
 /// not read off the runs, since tampering can remove a run from this plan's
 /// runs entirely.
-#[implements("FR-108-AC-26")]
+#[implements("FR-108-AC-26", "FR-108-AC-29")]
 pub(super) fn findings(tamper: TamperFacts<'_>) -> Vec<Finding> {
     let mut findings = Vec::new();
     for id in tamper.deleted_collections {
@@ -39,6 +39,13 @@ pub(super) fn findings(tamper: TamperFacts<'_>) -> Vec<Finding> {
     }
     if !tamper.unreadable_plan_revisions.is_empty() {
         findings.push(plan_level(Reason::DefinitionHistoryUnreadable));
+    }
+    for id in tamper.unattributed_collections {
+        findings.push(Finding {
+            reason: Reason::CollectionUnattributed,
+            collection_id: Some(id.clone()),
+            dimensions: None,
+        });
     }
     findings
 }
