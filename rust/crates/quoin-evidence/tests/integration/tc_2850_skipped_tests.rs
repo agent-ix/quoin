@@ -233,7 +233,7 @@ fn a_new_recording_removes_a_marked_test_unless_it_ran() {
     ] {
         let mut store = MemoryEvidence::new();
         record(&mut store, 1, &passed(None), TAGGED);
-        assert!(read(&store, TAGGED).unbacked.is_empty());
+        assert_eq!(reasons(&read(&store, TAGGED)), Vec::<UnbackedReason>::new());
 
         let own = result.map(|outcome| ("works", outcome, None));
         let results: Vec<_> = std::iter::once(other).chain(own).collect();
@@ -288,7 +288,7 @@ fn one_unmarked_declaration_in_the_file_keeps_the_test_counting() {
     let mut store = MemoryEvidence::new();
     record(&mut store, 1, &passed(None), TAGGED);
     let twice = [(A, "works", true, true), (A, "works", true, false)];
-    assert!(read(&store, &twice).unbacked.is_empty());
+    assert_eq!(reasons(&read(&store, &twice)), Vec::<UnbackedReason>::new());
 }
 
 /// A reason that the first table gives stays the reason.

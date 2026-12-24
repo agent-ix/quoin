@@ -43,6 +43,10 @@ pub(in crate::customer_journey) const FIXTURE: &[(&str, &str)] = &[
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+#[expect(
+    clippy::struct_field_names,
+    reason = "the fields are the members of pilot.json"
+)]
 struct Pilot {
     people_are_made_up: bool,
     criterion: String,
@@ -234,7 +238,10 @@ fn establish(case: &mut Case<'_>, tools: &Tools, pilot: &Pilot) -> CaseResult<Fi
     let incomplete: [(Change, Refusal); 7] = [
         (|it| it.reviewer.clear(), Refusal::ReviewerNotNamed),
         (|it| it.date.clear(), Refusal::ReviewNotDated),
-        (|it| it.date = "Day 7".to_owned(), Refusal::ReviewNotDated),
+        (
+            |it| "Day 7".clone_into(&mut it.date),
+            Refusal::ReviewNotDated,
+        ),
         (|it| it.criterion.clear(), Refusal::CriterionNotNamed),
         (|it| it.criterion.push('2'), Refusal::OtherCriterion),
         (

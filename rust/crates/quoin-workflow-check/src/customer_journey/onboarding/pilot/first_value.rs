@@ -126,8 +126,8 @@ pub(super) fn record(
     let review = review.ok_or(Refusal::NoClientReview)?;
     let reviewer = stated(&review.reviewer).ok_or(Refusal::ReviewerNotNamed)?;
     let date = calendar_date(&review.date).ok_or(Refusal::ReviewNotDated)?;
-    let reviewed = stated(&review.criterion).ok_or(Refusal::CriterionNotNamed)?;
-    if reviewed != criterion {
+    let stated_criterion = stated(&review.criterion).ok_or(Refusal::CriterionNotNamed)?;
+    if stated_criterion != criterion {
         return Err(Refusal::OtherCriterion);
     }
     if review.files != *made {
@@ -139,7 +139,7 @@ pub(super) fn record(
     Ok(FirstValue {
         reviewer: reviewer.to_owned(),
         date: date.to_owned(),
-        criterion: reviewed.to_owned(),
+        criterion: stated_criterion.to_owned(),
         files: made.clone(),
     })
 }

@@ -122,6 +122,10 @@ pub(super) enum Refusal {
 /// What keeps an evaluation from being closed.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
+#[expect(
+    clippy::enum_variant_names,
+    reason = "the variants are the retained report values, such as access_unresolved"
+)]
 pub(super) enum Unresolved {
     AccessUnresolved,
     RetentionUnresolved,

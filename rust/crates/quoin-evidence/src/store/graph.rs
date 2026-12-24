@@ -40,12 +40,13 @@ pub fn read_bindings<S: EvidenceSource + ?Sized>(
 fn refuse_unknown_form(path: &str, text: &str) -> Result<(), EvidenceError> {
     // Older versions wrote `statementHashAtBinding`, `commit` and `affirmations`. They are
     // read and dropped.
-    const BINDING: [&str; 9] = [
+    const BINDING: [&str; 10] = [
         "obligation",
         "suite",
         "symbols",
         "origins",
         "files",
+        "skipMarked",
         "lineage",
         "statementHashAtBinding",
         "commit",
