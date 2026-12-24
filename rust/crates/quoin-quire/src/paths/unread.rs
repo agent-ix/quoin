@@ -156,7 +156,7 @@ fn cells(line: &str) -> impl Iterator<Item = &str> {
 /// The files that the load left out or could not place, below `root`.
 /// `may_be_record` answers for a file that has no frontmatter block.
 #[implements("FR-268-AC-12")]
-pub(super) fn files(
+pub(crate) fn files(
     load: &RepoLoad,
     root: &Path,
     may_be_record: impl Fn(&Path) -> bool,
@@ -197,7 +197,7 @@ pub(super) fn files(
 /// to a file that `load` has is harmless. An ignored or hidden file is none of them,
 /// as Quire leaves it out on purpose.
 #[implements("FR-268-AC-13")]
-pub(super) fn passed_over(root: &Path, load: &RepoLoad) -> BTreeSet<PathBuf> {
+pub(crate) fn passed_over(root: &Path, load: &RepoLoad) -> BTreeSet<PathBuf> {
     let real_root = root.canonicalize().ok();
     let loaded = LazyCell::new(|| -> BTreeSet<PathBuf> {
         load.documents

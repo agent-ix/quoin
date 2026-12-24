@@ -271,13 +271,16 @@ fn build_with_limit(
     let bindings: Vec<quoin_evidence::types::Binding> =
         serde_json::from_value(audited.bindings.clone())
             .map_err(|error| format!("the binding graph is malformed: {error}"))?;
+    let retained = with_session_runs(analysis.runs.clone(), &audited.store_inputs)?;
+    request.insert(
+        "images".to_owned(),
+        serde_json::to_value(quoin_assurance::matrix::image_results(&retained))
+            .map_err(|error| format!("the image results are malformed: {error}"))?,
+    );
     request.insert(
         "runs".to_owned(),
-        serde_json::to_value(quoin_assurance::matrix::bounded_runs(
-            &bindings,
-            &with_session_runs(analysis.runs.clone(), &audited.store_inputs)?,
-        ))
-        .map_err(|error| format!("the retained runs are malformed: {error}"))?,
+        serde_json::to_value(quoin_assurance::matrix::bounded_runs(&bindings, &retained))
+            .map_err(|error| format!("the retained runs are malformed: {error}"))?,
     );
     keep_spec_documents(&mut request);
     let request = serde_json::Value::Object(request);

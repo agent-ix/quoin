@@ -884,3 +884,54 @@ fn tc_fr278_a_libfuzzer_run_without_an_execution_is_refused() {
     );
     assert_eq!(response["findings"], json!([]));
 }
+
+/// A penetration test that found nothing is stored and binds what it discharges; one
+/// that does not say what was tested, or by whom, is still refused.
+#[trace("FR-278-AC-13")]
+#[test]
+fn tc_fr278_pen_test_without_findings_is_recorded_and_bound() {
+    let dir = repo();
+    let clean = json!({
+        "schemaVersion": "pen-test-evidence-v1",
+        "scope": ["api://payments"],
+        "tester": "independent-assessor",
+        "independent": true,
+        "startedAt": "2026-12-20T10:00:00Z",
+        "endedAt": "2026-12-20T11:00:00Z",
+        "findings": [],
+    });
+    for (field, value) in [("scope", json!([])), ("tester", json!(" "))] {
+        let mut blank = clean.clone();
+        blank[field] = value;
+        let error = rejected(&dir, "SUITE-PEN", "pen-test", "pen-test 1.0.0", &blank);
+        assert!(
+            error.contains("scope and tester are required"),
+            "{field}: {error}"
+        );
+        assert!(!dir.path().join("spec/evidence/scans").exists());
+    }
+    let response = dispatch(
+        "evidence.record",
+        &json!({
+            "repo": dir.path(),
+            "suite": "SUITE-PEN",
+            "tool": "pen-test 1.0.0",
+            "timestamp": "2026-12-21T00:00:00Z",
+            "adapter": "pen-test",
+            "results": clean.to_string(),
+            "discharges": ["FR-001-AC-1"],
+            "obligations": [{"id": "FR-001-AC-1", "statement": "It works."}],
+        }),
+        &RuntimeSettings::default(),
+    )
+    .unwrap()
+    .payload;
+    assert_eq!(response["findings"], json!([]), "{response}");
+    assert_eq!(response["bound"], json!(["FR-001-AC-1"]), "{response}");
+    assert_eq!(response["vacuous"], false, "{response}");
+    assert_eq!(response["security_test"]["findings"], json!([]));
+    let stored: Value =
+        serde_json::from_str(&fs::read_to_string(response["scan_path"].as_str().unwrap()).unwrap())
+            .unwrap();
+    assert_eq!(stored["securityTest"], response["security_test"]);
+}

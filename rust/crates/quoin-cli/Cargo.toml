@@ -46,6 +46,7 @@ quoin-evidence = { workspace = true }
 # The rules that `quoin evidence monitor-rule` writes (FR-281).
 agent-ix-flow-monitor = { workspace = true }
 quoin-config = { workspace = true }
+agent-ix-role-independence = { workspace = true }
 quoin-delivery = { workspace = true }
 quoin-graph-analysis = { workspace = true }
 # `quoin measurement verify` (PLAT-985) reads a plan's document and its
@@ -77,6 +78,7 @@ tempfile = { workspace = true }
 rustix = { workspace = true }
 
 [dev-dependencies]
+quoin-evidence-types = { workspace = true }
 agent-ix-monitoring-contracts = { workspace = true, features = ["examples"] }
 filament-exact = { git = "https://github.com/agent-ix/filament-exact", rev = "e6b18d79c25923c6453c49bfc79759257de009e2" }
 quoin-test-support = { path = "../quoin-test-support" }

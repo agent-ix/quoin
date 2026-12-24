@@ -36,6 +36,7 @@ mod plugin;
 mod policy_access;
 mod policy_analysis;
 mod reqif_import;
+mod role_independence;
 mod selftest;
 mod selftest_kit;
 mod semantic;
@@ -266,6 +267,8 @@ fn run(args: impl IntoIterator<Item = OsString>) -> Result<Response, ShellError>
             flow::run(name, arguments)
         } else if let Some(("formal-rules", arguments)) = matches.subcommand() {
             formal_rules::run(arguments)
+        } else if let Some(("role-independence", arguments)) = matches.subcommand() {
+            role_independence::run(arguments)
         } else {
             dispatch(&matches).map_err(failure)
         }
@@ -460,6 +463,7 @@ fn command() -> Command {
         .subcommand(catalog::command())
         .subcommand(advise::command())
         .subcommand(effective_access::command())
+        .subcommand(role_independence::command())
         .subcommand(entitlement_snapshots::command())
         .subcommand(reqif_import::command())
         .subcommand(config::command())
