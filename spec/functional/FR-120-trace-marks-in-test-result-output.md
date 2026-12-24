@@ -54,6 +54,9 @@ In JUnit XML the mark is a `<property>` child of `<testcase>`:
 **A test may carry any id that the specification of its repository declares.** This is the
 one rule for a source tag and for the mark in a result. Quire applies it to the tags and
 Quoin to the marks, over the same set of declared ids (quire-rs FR-050, "Declared ids").
+The two report one case differently. An id that a reference cell cites and that the
+specification does not declare is left out of Quire's `untracked_symbols`, and Quoin lists
+it as unmatched.
 
 An id is declared when the specification states it as its own: the id of an acceptance
 criterion, a constraint or a metric, of a test case, of a validation criterion of a
@@ -65,7 +68,7 @@ a trace target. An id that a table cell only cites is not declared by the citati
 | A criterion, constraint or metric | Binds it. | 0 |
 | A test case that the Verification cell of a criterion names | Binds that criterion (FR-030-AC-15). | 0 |
 | Declared, and none of the above | Binds nothing and lists the id as declared (FR-030-AC-75). Quire counts a test case or validation row as backed by it. | 0 |
-| Not declared | Lists the id as unmatched and warns (FR-030-AC-32). Quire lists the tag in `untracked_symbols`. | 1 |
+| Not declared | Lists the id as unmatched and warns (FR-030-AC-32). Quire lists the tag in `untracked_symbols`, unless a reference cell cites the id. | 1 |
 
 So `FR-001-AC-1,TC-041` binds `FR-001-AC-1`. `TC-041` backs its own row in Quire, and it
 binds a criterion only when a Verification cell names it. If no row or document declares
