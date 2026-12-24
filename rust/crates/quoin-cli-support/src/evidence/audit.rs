@@ -1043,10 +1043,7 @@ pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
         payload: serde_json::json!({ "rendered": rendered }),
         diagnostics: audited.diagnostics,
         outcome: if (arguments.get_flag("strict")
-            && (findings > 0
-                || unevaluated > 0
-                || !not_seen.is_empty()
-                || unread_input))
+            && (findings > 0 || unevaluated > 0 || !not_seen.is_empty() || unread_input))
             || (class_gate && class_findings(reported) > 0)
         {
             Outcome::Partial
