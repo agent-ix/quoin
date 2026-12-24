@@ -3,6 +3,7 @@
 
 //! Filesystem and registry helpers shared by module installation.
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -176,9 +177,6 @@ impl StagedModule {
 
     /// Judge the files that the copied `manifest` names, for a module that will
     /// stand in `modules_dir`, beside those of `registry` and `peers`.
-    ///
-    /// A file that the module reads from another module is copied to the same
-    /// place beside this copy, so the copy loads as the module will.
     pub(super) fn named_files(
         &self,
         manifest: &Path,
@@ -200,22 +198,45 @@ impl StagedModule {
                 .map(|module| module.name.dir_under(modules_dir))
                 .collect(),
         };
-        let named = place.judge(manifest)?;
-        for file in &named.neighbours {
-            if let Ok(neighbour) = file.strip_prefix(modules_dir) {
-                let beside = self.staging.path().join("new").join(neighbour);
+        place.judge(manifest)
+    }
+
+    /// Copy the modules that have the files `named` to the same place beside this
+    /// copy, so the copy loads as the module will, and return their folders.
+    ///
+    /// The whole module is copied: a file of it can refer to another one. Its
+    /// symbolic links are left out, as those of every copy.
+    #[implements("FR-019-AC-11", "FR-019-AC-17")]
+    pub(super) fn copy_neighbours(
+        &self,
+        named: &NamedFiles,
+        modules_dir: &Path,
+        peers: &[Peer],
+    ) -> Result<Vec<PathBuf>, ModulesError> {
+        let folders: BTreeSet<&Path> = named
+            .neighbours
+            .iter()
+            .filter_map(|file| {
+                let own = file.strip_prefix(modules_dir).ok()?;
+                Some(Path::new(own.components().next()?.as_os_str()))
+            })
+            .collect();
+        folders
+            .into_iter()
+            .map(|folder| {
+                let installed = modules_dir.join(folder);
                 // A module of the same install is read as its new version.
-                let now = peers
-                    .iter()
-                    .find_map(|peer| Some(peer.copy.join(file.strip_prefix(&peer.target).ok()?)));
-                beside
-                    .parent()
-                    .map_or(Ok(()), fs::create_dir_all)
-                    .and_then(|()| fs::copy(now.as_ref().unwrap_or(file), &beside))
-                    .map_err(|source| failed(target, source))?;
-            }
-        }
-        Ok(named)
+                let peer = peers.iter().find(|peer| peer.target == installed);
+                let beside = self.staging.path().join("new").join(folder);
+                copy_dir(
+                    peer.map_or(&installed, |peer| &peer.copy),
+                    &beside,
+                    &mut Vec::new(),
+                )
+                .map_err(|source| failed(&self.name.dir_under(modules_dir), source))?;
+                Ok(beside)
+            })
+            .collect()
     }
 
     /// Whether `file` of the source is a symbolic link or is below one.

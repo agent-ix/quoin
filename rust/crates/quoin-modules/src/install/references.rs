@@ -7,6 +7,8 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::path::{Component, Path, PathBuf};
 
+use ix_trace_rs::implements;
+
 use super::named_files::read_files;
 use crate::ids::ModuleName;
 use crate::module_name::{locate_manifest, read_manifest};
@@ -55,6 +57,36 @@ pub(super) fn of_module(record: &InstalledModule, modules_dir: &Path) -> Vec<Mod
             })
         })
         .collect()
+}
+
+/// The modules of `installed` that `module` names files of, directly or through
+/// one of them.
+#[must_use]
+#[implements("FR-137-AC-13")]
+pub fn referenced_modules<'a>(
+    module: &'a InstalledModule,
+    installed: &'a [InstalledModule],
+) -> Vec<&'a InstalledModule> {
+    let mut found: Vec<&InstalledModule> = Vec::new();
+    let mut pending = vec![module];
+    while let Some(from) = pending.pop() {
+        let Some(modules_dir) = Path::new(&from.target_path).parent() else {
+            continue;
+        };
+        for reference in of_module(from, modules_dir) {
+            let owner = installed
+                .iter()
+                .find(|other| reference.file.starts_with(&other.target_path));
+            if let Some(owner) = owner
+                && owner.name != module.name
+                && found.iter().all(|other| other.name != owner.name)
+            {
+                found.push(owner);
+                pending.push(owner);
+            }
+        }
+    }
+    found
 }
 
 /// Where `text` leads from `start`, when it stays below `modules_dir`.

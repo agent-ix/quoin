@@ -107,7 +107,11 @@ impl ModuleHost for FakeHost {
         Ok(self.leftovers.clone())
     }
 
-    fn is_pack(&self, module: &InstalledModule) -> Result<bool, String> {
+    fn is_pack(
+        &self,
+        module: &InstalledModule,
+        _installed_modules: &[InstalledModule],
+    ) -> Result<bool, String> {
         self.packs
             .iter()
             .find(|(name, _)| *name == module.name.as_str())
@@ -119,6 +123,7 @@ impl ModuleHost for FakeHost {
     fn evaluate_clause_sets(
         &self,
         _module: &InstalledModule,
+        _installed_modules: &[InstalledModule],
         _context: &quoin_quire::clauses::Context,
     ) -> Result<Vec<quoin_quire_types::ClauseBindingReport>, String> {
         self.evaluation_error

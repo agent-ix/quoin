@@ -102,12 +102,17 @@ pub trait ModuleHost {
     fn install_leftovers(&self, home: Option<&Path>) -> Result<Vec<PathBuf>, ModulesError>;
 
     /// Whether an installed module is a licensed pack, derived from its clause
-    /// sets on this call and never stored (FR-137).
+    /// sets on this call and never stored (FR-137). It is loaded with those of
+    /// `installed_modules` that it names files of.
     ///
     /// # Errors
     /// The module's load error. The caller shows it on that module's row and
     /// lists every other module regardless.
-    fn is_pack(&self, module: &InstalledModule) -> Result<bool, String>;
+    fn is_pack(
+        &self,
+        module: &InstalledModule,
+        installed_modules: &[InstalledModule],
+    ) -> Result<bool, String>;
 
     /// Evaluate every clause set the installed module declares against
     /// `context`, through the engine (FR-140).
@@ -117,6 +122,7 @@ pub trait ModuleHost {
     fn evaluate_clause_sets(
         &self,
         module: &InstalledModule,
+        installed_modules: &[InstalledModule],
         context: &quoin_quire::clauses::Context,
     ) -> Result<Vec<quoin_quire_types::ClauseBindingReport>, String>;
 

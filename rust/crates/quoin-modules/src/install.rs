@@ -34,7 +34,7 @@ use crate::source::Source;
 pub(crate) const MATERIALIZED_MARKER: &str = ".quoin-materialize-complete";
 pub use lock::is_install_leftover;
 use lock::{LOCK_WAIT, StoreLock};
-pub use references::ModuleReference;
+pub use references::{ModuleReference, referenced_modules};
 #[cfg(test)]
 use support::civil_from_days;
 use support::{
@@ -287,7 +287,9 @@ impl<'a> ModuleInstaller<'a> {
         // Licensed text that may not be installed from here is not copied
         // either. Sets that do not load are reported for the copy.
         let manifest = locate_manifest(&content_root)?;
-        self.refuse_unplaceable_pack(source, origin, &name, &content_root, &manifest)?;
+        // No other module stands beside the source, so sets that need one do not
+        // load here either.
+        self.refuse_unplaceable_pack(source, origin, &name, &content_root, &manifest, &[])?;
         Ok(Candidate {
             source,
             resolved,
@@ -436,18 +438,27 @@ impl<'a> ModuleInstaller<'a> {
             Ok(copied) => {
                 let modules_dir = &self.paths.target_root;
                 let named = staged.named_files(&copied, modules_dir, registry, &peers);
+                let mut beside = Vec::new();
                 let problem = match named {
                     // The gate would only say that the file is absent, and its
                     // place in the source holds a link.
                     Ok(named) if named.through_link => {
                         return Err(not_loaded(&named.problems.join("\n")));
                     }
-                    Ok(named) if named.problems.is_empty() => None,
-                    Ok(named) => Some(named.problems.join("\n")),
+                    Ok(named) => {
+                        beside = staged.copy_neighbours(&named, modules_dir, &peers)?;
+                        (!named.problems.is_empty()).then(|| named.problems.join("\n"))
+                    }
                     Err(error) => Some(error.to_string()),
                 };
-                let load_error =
-                    self.refuse_unplaceable_pack(source, origin, name, content_root, &copied)?;
+                let load_error = self.refuse_unplaceable_pack(
+                    source,
+                    origin,
+                    name,
+                    content_root,
+                    &copied,
+                    &beside,
+                )?;
                 problem.or(load_error)
             }
             Err(_) if staged.is_link(manifest) => {
@@ -490,7 +501,8 @@ impl<'a> ModuleInstaller<'a> {
 
     /// Refuse a pack that may not be installed from here (FR-137, FR-138).
     ///
-    /// `manifest` is the one of the source or of its staged copy. A module whose
+    /// `manifest` is the one of the source or of its staged copy, and `beside` has
+    /// the copies of the modules that the copy names files of. A module whose
     /// clause sets do not load is never taken for a non-pack: the load error is
     /// returned for the caller to fail with once the semantic gate has had its
     /// say.
@@ -501,9 +513,10 @@ impl<'a> ModuleInstaller<'a> {
         name: &ModuleName,
         content_root: &Path,
         manifest: &Path,
+        beside: &[PathBuf],
     ) -> Result<Option<String>, ModulesError> {
         let module_dir = manifest.parent().unwrap_or(content_root);
-        let restricted = match self.packs.restricted_sets(module_dir) {
+        let restricted = match self.packs.restricted_sets(module_dir, beside) {
             Ok(restricted) => restricted,
             Err(load_error) => return Ok(Some(load_error)),
         };

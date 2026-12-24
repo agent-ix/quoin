@@ -10,8 +10,14 @@
 //!
 //! The engine owns the model, validation, applicability semantics and diff.
 //! This module owns exact-version resolution and the context premise.
+//!
+//! A module can name a schema file of another module, which the engine reads only
+//! when one load has both. The functions that read one module take the modules
+//! `beside` it for that: the caller knows which modules are installed, and nothing
+//! here looks for them. The answers are about the one module alone.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use ix_trace_rs::implements;
 use quoin_quire_types::{ClausePolicy, OutputPolicy, SetPolicy};
@@ -95,12 +101,13 @@ impl Context {
 /// version" are the two things a caller needs to tell apart.
 pub fn evaluate(
     module: &ModuleRoot,
+    beside: &[ModuleRoot],
     set: &ClauseSetRef,
     context: &Context,
     notices: &mut Vec<Notice>,
 ) -> Result<quire_rs::ClauseBindingReport> {
-    let registry = load_strict(module, notices)?;
-    let loaded = exact(&registry, set)?;
+    let sets = load_strict(module, beside, notices)?;
+    let loaded = exact(sets.iter().map(Arc::as_ref), set)?;
     Ok(loaded.evaluate(context.as_map()))
 }
 
@@ -108,25 +115,18 @@ pub fn evaluate(
 /// `context`, from one load of the module, in the engine's key order.
 ///
 /// # Errors
-/// [`Error::ModuleLoad`] when the module does not load strictly, and
-/// [`Error::ContextEntryMalformed`] when a loaded set has an empty identity
-/// field.
+/// [`Error::ModuleLoad`] when the module or one `beside` it does not load
+/// strictly, and [`Error::ContextEntryMalformed`] when a loaded set has an empty
+/// identity field.
 pub fn evaluate_all(
     module: &ModuleRoot,
+    beside: &[ModuleRoot],
     context: &Context,
     notices: &mut Vec<Notice>,
 ) -> Result<Vec<(ClauseSetRef, quire_rs::ClauseBindingReport)>> {
-    let registry = load_strict(module, notices)?;
-    registry
-        .clause_sets()
-        .map(|set| {
-            let reference = ClauseSetRef {
-                authority: ClauseSetAuthority::new(set.authority.as_str())?,
-                id: ClauseSetId::new(set.id.as_str())?,
-                version: ClauseSetVersion::new(set.version.as_str())?,
-            };
-            Ok((reference, set.evaluate(context.as_map())))
-        })
+    load_strict(module, beside, notices)?
+        .iter()
+        .map(|set| Ok((set_ref(set)?, set.evaluate(context.as_map()))))
         .collect()
 }
 
@@ -137,15 +137,17 @@ pub fn evaluate_all(
 /// the output catalog.
 ///
 /// # Errors
-/// [`Error::ModuleLoad`] when the module's clause sets do not load strictly,
-/// or [`Error::ContextEntryMalformed`] when a set identity is malformed.
-pub fn clause_policies(module: &ModuleRoot) -> Result<BTreeMap<ClauseSetRef, SetPolicy>> {
+/// [`Error::ModuleLoad`] when the module or one `beside` it does not load
+/// strictly, or [`Error::ContextEntryMalformed`] when a set identity is malformed.
+pub fn clause_policies(
+    module: &ModuleRoot,
+    beside: &[ModuleRoot],
+) -> Result<BTreeMap<ClauseSetRef, SetPolicy>> {
     if !declares_clause_sets(module.as_path())? {
         return Ok(BTreeMap::new());
     }
-    let registry = load_strict(module, &mut Vec::new())?;
-    registry
-        .clause_sets()
+    load_strict(module, beside, &mut Vec::new())?
+        .iter()
         .map(|set| Ok((set_ref(set)?, set_policy(set))))
         .collect()
 }
@@ -227,25 +229,19 @@ pub fn clause_policies_in_module_set(
 /// engine's key order; empty for a module whose manifest lists no clause sets.
 ///
 /// # Errors
-/// [`Error::ModuleLoad`] when a module that lists clause sets does not load
-/// strictly, and when the manifest cannot be read to tell.
+/// [`Error::ModuleLoad`] when a module that lists clause sets, or one `beside`
+/// it, does not load strictly, and when the manifest cannot be read to tell.
 pub fn declared_clause_sets(
     module: &ModuleRoot,
+    beside: &[ModuleRoot],
     notices: &mut Vec<Notice>,
 ) -> Result<Vec<ClauseSetRef>> {
     if !declares_clause_sets(module.as_path())? {
         return Ok(Vec::new());
     }
-    let registry = load_strict(module, notices)?;
-    registry
-        .clause_sets()
-        .map(|set| {
-            Ok(ClauseSetRef {
-                authority: ClauseSetAuthority::new(set.authority.as_str())?,
-                id: ClauseSetId::new(set.id.as_str())?,
-                version: ClauseSetVersion::new(set.version.as_str())?,
-            })
-        })
+    load_strict(module, beside, notices)?
+        .iter()
+        .map(|set| set_ref(set))
         .collect()
 }
 
@@ -324,7 +320,7 @@ pub fn evaluate_in_module_set(
             reason: failure.reason.clone(),
         });
     }
-    let loaded = exact(&registry, set)?;
+    let loaded = exact(registry.clause_sets(), set)?;
     Ok(loaded.evaluate(context.as_map()))
 }
 
@@ -397,8 +393,8 @@ fn refuse_repeated_clause_sets(module: &quire_rs::loader::LoadedModule) -> Resul
 
 /// Load the complete module set under Quire's strict vocabulary rules while
 /// leaving a key that two modules declare to the caller, which can report both
-/// module names as the profile contract requires. The caller has already loaded
-/// the same roots with [`load_modules`].
+/// module names as the profile contract requires. The caller has already refused
+/// a key that one of these modules declares more than once.
 fn load_profile_registry(
     roots: &[&std::path::Path],
     error_path: &std::path::Path,
@@ -437,6 +433,7 @@ fn load_profile_registry(
 
 /// The licence-restricted clause sets of the module rooted at `module`, as the
 /// engine's `check_publishable` reports them; empty means no restricted set.
+/// A fault of a module `beside` it is not one of `module`.
 ///
 /// Quoin restates no rights rule: the verdict is the engine's alone. A module
 /// that declares clause sets and does not load is an error here and never an
@@ -450,41 +447,68 @@ fn load_profile_registry(
 /// [`Error::ModuleLoad`] when a module that declares clause sets does not load,
 /// naming the failing file where the engine names one, and when the manifest
 /// cannot be read to tell.
-pub fn restricted_clause_sets(module: &ModuleRoot) -> Result<Vec<quire_rs::RestrictedClauseSet>> {
+#[implements("FR-137-AC-13", "FR-137-AC-14")]
+pub fn restricted_clause_sets(
+    module: &ModuleRoot,
+    beside: &[ModuleRoot],
+) -> Result<Vec<quire_rs::RestrictedClauseSet>> {
+    match load_own(module, beside) {
+        Ok(loaded) => {
+            refuse_repeated_clause_sets(&loaded)?;
+            Ok(quire_rs::check_publishable(&loaded))
+        }
+        Err(error) if declares_clause_sets(module.as_path())? => Err(error),
+        Err(_) => Ok(Vec::new()),
+    }
+}
+
+/// `module` as it loads together with the modules `beside` it.
+///
+/// Only the modules named here are read. A failure counts as one of `module`
+/// unless its path is below the root of one `beside` alone, so none of `module` is
+/// passed over.
+///
+/// # Errors
+/// [`Error::ModuleLoad`] with the first failure of `module`.
+#[implements("FR-137-AC-13", "FR-137-AC-14")]
+fn load_own(module: &ModuleRoot, beside: &[ModuleRoot]) -> Result<quire_rs::loader::LoadedModule> {
     let root = module.as_path();
-    let load_error = |path: &std::path::Path, reason: String| Error::ModuleLoad {
-        path: path.to_path_buf(),
-        reason,
+    let outcome = quire_rs::loader::load_module_set(&with_beside(module, beside));
+    let of_another = |path: &std::path::Path| {
+        !path.starts_with(root) && beside.iter().any(|other| path.starts_with(other.as_path()))
     };
-    let outcome = quire_rs::loader::load_single_module(root);
     let failure = outcome
         .manifest_errors
-        .first()
-        .map(|failure| (failure.path.clone(), failure.message.clone()))
-        .or_else(|| {
+        .iter()
+        .map(|failure| (&failure.path, &failure.message))
+        .chain(
             outcome
                 .failures
-                .first()
-                .map(|failure| (failure.path.clone(), failure.reason.clone()))
-        });
+                .iter()
+                .map(|failure| (&failure.path, &failure.reason)),
+        )
+        .find(|(path, _)| !of_another(path));
     if let Some((path, reason)) = failure {
-        return if declares_clause_sets(root)? {
-            Err(load_error(&path, reason))
-        } else {
-            Ok(Vec::new())
-        };
+        return Err(Error::ModuleLoad {
+            path: path.clone(),
+            reason: reason.clone(),
+        });
     }
-    let mut modules = outcome.modules.iter();
-    match (modules.next(), modules.next()) {
-        (Some(loaded), None) => {
-            refuse_repeated_clause_sets(loaded)?;
-            Ok(quire_rs::check_publishable(loaded))
-        }
-        _ => Err(load_error(
-            root,
-            "expected exactly one module at this root".to_owned(),
-        )),
-    }
+    outcome
+        .modules
+        .into_iter()
+        .find(|loaded| loaded.root == root)
+        .ok_or_else(|| Error::ModuleLoad {
+            path: root.to_path_buf(),
+            reason: "no module loaded at this root".to_owned(),
+        })
+}
+
+fn with_beside<'a>(module: &'a ModuleRoot, beside: &'a [ModuleRoot]) -> Vec<&'a std::path::Path> {
+    std::iter::once(module)
+        .chain(beside)
+        .map(ModuleRoot::as_path)
+        .collect()
 }
 
 /// The licence-restricted clause sets declared by `module`, resolving its
@@ -530,53 +554,52 @@ fn declares_clause_sets(root: &std::path::Path) -> Result<bool> {
 /// refuses the comparison.
 pub fn diff(
     module: &ModuleRoot,
+    beside: &[ModuleRoot],
     before: &ClauseSetRef,
     after: &ClauseSetRef,
     notices: &mut Vec<Notice>,
 ) -> Result<quire_rs::ClauseSetDiff> {
-    let registry = load_strict(module, notices)?;
-    let before = exact(&registry, before)?;
-    let after = exact(&registry, after)?;
+    let sets = load_strict(module, beside, notices)?;
+    let before = exact(sets.iter().map(Arc::as_ref), before)?;
+    let after = exact(sets.iter().map(Arc::as_ref), after)?;
     quire_rs::diff_clause_sets(before, after).map_err(|error| Error::ClauseSetNotComparable {
         reason: error.to_string(),
     })
 }
 
+/// The clause sets of `module`, in the engine's key order, from a load together
+/// with the modules `beside` it.
+///
 /// Clause sets load **strictly**: a second declaration of one
 /// authority/id/version key is a refusal, not a first-wins warning.
 /// A rights-bearing clause set resolved by luck of load order is not a
 /// contract anybody can rely on.
-fn load_strict(module: &ModuleRoot, notices: &mut Vec<Notice>) -> Result<quire_rs::Registry> {
-    load_modules(&[module.as_path()])?;
-    let registry = quire_rs::Registry::load_module_strict(module.as_path()).map_err(|error| {
-        Error::ModuleLoad {
-            path: module.as_path().to_path_buf(),
-            reason: error.to_string(),
-        }
-    })?;
+#[implements("FR-137-AC-14")]
+fn load_strict(
+    module: &ModuleRoot,
+    beside: &[ModuleRoot],
+    notices: &mut Vec<Notice>,
+) -> Result<Vec<Arc<quire_rs::ClauseSet>>> {
+    let mut loaded = load_own(module, beside)?;
+    refuse_repeated_clause_sets(&loaded)?;
+    let registry = load_profile_registry(&with_beside(module, beside), module.as_path())?;
     crate::modules::collect(NoticeKind::ModuleLoad, registry.diagnostics(), notices);
-    if let Some(failure) = registry.failures().first() {
-        return Err(Error::ModuleLoad {
-            path: failure.path.clone(),
-            reason: failure.reason.clone(),
-        });
-    }
-    Ok(registry)
+    loaded.clause_sets.sort_by_key(|set| set.key());
+    Ok(loaded.clause_sets)
 }
 
 fn exact<'a>(
-    registry: &'a quire_rs::Registry,
+    sets: impl Iterator<Item = &'a quire_rs::ClauseSet> + Clone,
     wanted: &ClauseSetRef,
 ) -> Result<&'a quire_rs::ClauseSet> {
-    registry
-        .clause_set(
-            wanted.authority.as_str(),
-            wanted.id.as_str(),
-            wanted.version.as_str(),
-        )
+    sets.clone()
+        .find(|set| {
+            set.authority == wanted.authority.as_str()
+                && set.id == wanted.id.as_str()
+                && set.version == wanted.version.as_str()
+        })
         .ok_or_else(|| {
-            let available: Vec<String> = registry
-                .clause_sets()
+            let available: Vec<String> = sets
                 .map(|set| format!("{}/{}/{}", set.authority, set.id, set.version))
                 .collect();
             Error::ClauseSetNotLoaded {
@@ -652,7 +675,7 @@ mod tests {
         std::fs::write(path, yaml).expect("approval role is written");
 
         let policies =
-            clause_policies(&module).expect("approval roles are read from loaded module data");
+            clause_policies(&module, &[]).expect("approval roles are read from loaded module data");
         assert_eq!(policies.len(), 2);
         let policy = |id: &str| {
             policies
@@ -680,7 +703,7 @@ mod tests {
                 ("open", "none"),
             ],
         );
-        let reported = restricted_clause_sets(&root).expect("loads");
+        let reported = restricted_clause_sets(&root, &[]).expect("loads");
 
         let outcome = quire_rs::loader::load_single_module(root.as_path());
         let expected = quire_rs::check_publishable(&outcome.modules[0]);
@@ -695,7 +718,7 @@ mod tests {
         let scratch = Scratch::new("tc-1492-002");
         let root = write_module(&scratch, &[("a", "none"), ("b", "original")]);
         assert_eq!(
-            restricted_clause_sets(&root).expect("loads"),
+            restricted_clause_sets(&root, &[]).expect("loads"),
             [] as [quire_rs::RestrictedClauseSet; 0]
         );
     }
@@ -717,7 +740,7 @@ mod tests {
         .expect("clause set");
         let root = ModuleRoot::open(scratch.path()).expect("root");
         let error =
-            restricted_clause_sets(&root).expect_err("a missing rights object is no verdict");
+            restricted_clause_sets(&root, &[]).expect_err("a missing rights object is no verdict");
         assert_eq!(error.code(), crate::ErrorCode::ModuleLoad);
         assert!(error.to_string().contains("bare.yaml"), "{error}");
     }
@@ -733,7 +756,7 @@ mod tests {
         .expect("manifest");
         let root = ModuleRoot::open(scratch.path()).expect("root");
         assert_eq!(
-            restricted_clause_sets(&root).expect("no clause sets declared"),
+            restricted_clause_sets(&root, &[]).expect("no clause sets declared"),
             [] as [quire_rs::RestrictedClauseSet; 0]
         );
     }
@@ -769,15 +792,18 @@ mod tests {
         let (key, context) = (alpha_ref(), Context::new());
         let notices = &mut Vec::new();
         let outcomes = [
-            ("evaluate", evaluate(module, &key, &context, notices).err()),
+            (
+                "evaluate",
+                evaluate(module, &[], &key, &context, notices).err(),
+            ),
             (
                 "evaluate_all",
-                evaluate_all(module, &context, notices).err(),
+                evaluate_all(module, &[], &context, notices).err(),
             ),
-            ("clause_policies", clause_policies(module).err()),
-            ("declared", declared_clause_sets(module, notices).err()),
-            ("diff", diff(module, &key, &key, notices).err()),
-            ("restricted", restricted_clause_sets(module).err()),
+            ("clause_policies", clause_policies(module, &[]).err()),
+            ("declared", declared_clause_sets(module, &[], notices).err()),
+            ("diff", diff(module, &[], &key, &key, notices).err()),
+            ("restricted", restricted_clause_sets(module, &[]).err()),
         ];
         outcomes
             .into_iter()
@@ -872,6 +898,87 @@ mod tests {
         let expected = repeated(&broken, "broken", &["a.yaml", "b.yaml"]);
         for (reader, error) in installed_refusals(&asked, &[asked.clone(), broken]) {
             assert_eq!(error, expected, "{reader}");
+        }
+    }
+
+    /// The outcome of every function that reads the clause sets of `module` alone,
+    /// each as the keys of the sets that it answers with.
+    fn answers(
+        module: &ModuleRoot,
+        beside: &[ModuleRoot],
+    ) -> [(&'static str, Result<Vec<ClauseSetRef>>); 6] {
+        let (key, context) = (alpha_ref(), Context::new());
+        let notices = &mut Vec::new();
+        [
+            (
+                "evaluate",
+                evaluate(module, beside, &key, &context, notices).map(|_| vec![key.clone()]),
+            ),
+            (
+                "evaluate_all",
+                evaluate_all(module, beside, &context, notices)
+                    .map(|sets| sets.into_iter().map(|(key, _)| key).collect()),
+            ),
+            (
+                "clause_policies",
+                clause_policies(module, beside).map(|sets| sets.into_keys().collect()),
+            ),
+            ("declared", declared_clause_sets(module, beside, notices)),
+            (
+                "diff",
+                diff(module, beside, &key, &key, notices).map(|_| vec![key.clone()]),
+            ),
+            (
+                "restricted",
+                restricted_clause_sets(module, beside).and_then(|sets| {
+                    sets.iter()
+                        .map(|set| {
+                            Ok(ClauseSetRef {
+                                authority: ClauseSetAuthority::new(set.authority.as_str())?,
+                                id: ClauseSetId::new(set.id.as_str())?,
+                                version: ClauseSetVersion::new(set.version.as_str())?,
+                            })
+                        })
+                        .collect()
+                }),
+            ),
+        ]
+    }
+
+    #[trace("FR-137-AC-14")]
+    #[test]
+    fn tc_2550_101_a_module_is_read_with_the_modules_beside_it_and_answers_for_itself() {
+        let scratch = Scratch::new("tc-2550-101");
+        let licensed = |id: &str| clause_set(id, "licensed");
+        let asked = module_of(&scratch, "asked", &[("own.yaml", licensed("alpha"))]);
+        let other = module_of(&scratch, "other", &[("own.yaml", licensed("beta"))]);
+        let reference = "../other/shared.json";
+        let append = |module: &ModuleRoot, types: &str| {
+            let manifest = module.as_path().join("manifest.yaml");
+            let own = std::fs::read_to_string(&manifest).expect("manifest");
+            std::fs::write(&manifest, format!("{own}artifact_types:\n  - {types}\n"))
+                .expect("manifest written");
+        };
+        std::fs::write(other.as_path().join("shared.json"), r#"{"type":"object"}"#)
+            .expect("schema");
+        append(
+            &asked,
+            &format!("{{name: widget, frontmatter_schema_ref: {reference}}}"),
+        );
+
+        for (reader, answer) in answers(&asked, &[]) {
+            let error = answer.expect_err(reader).to_string();
+            assert!(error.contains(reference), "{reader}: {error}");
+        }
+        for (reader, answer) in answers(&asked, std::slice::from_ref(&other)) {
+            assert_eq!(answer.expect(reader), [alpha_ref()], "{reader}");
+        }
+
+        // A declaration of the other module that does not load has no part in
+        // what the asked module restricts; a strict reader refuses.
+        append(&other, "{name: old, template_ref: old.md}");
+        for (reader, answer) in answers(&asked, std::slice::from_ref(&other)) {
+            assert_eq!(answer.is_ok(), reader == "restricted", "{reader}");
         }
     }
 
