@@ -25,7 +25,10 @@ The operator needs Linux, Git, Node.js, `jq`, a clone of this repository, and a 
 repository with GitHub Actions that no release uses. `quire`, `quoin` and `dossier`
 must be on the `PATH`. Dossier is not public: if you have no access to it, stop and
 write that down. If you build one of the three tools from source, first run
-`git submodule update --init` in its clone.
+`git submodule update --init` in its clone. For `quire` and `quoin`, then run
+`cargo build --locked --release` in the clone of `quire-cli`, and
+`cargo build --locked --release -p quoin-cli` in `rust/` of the clone of `quoin`. A first
+build can take more than 10 minutes.
 
 ```sh
 quire --version
@@ -79,7 +82,8 @@ the input that was traced. A review counts only for these three values. A newer
 Quire also gives the third value as `sha256` in `claims.verifies`, so the trace
 output changes when the body of the test changes. With `quire 0.59.0` and earlier
 releases it does not, and only the third value shows the change. The report does not
-change in either case.
+change in either case. A build from `main` after the 0.59.0 release still reports 0.59.0
+and can give `sha256`.
 
 ## 2. The quality reviewer reads the files
 
@@ -88,6 +92,9 @@ and the three SHA-256 values to the reviewer. The trace output names the test, i
 names the requirement and its two gaps, and no test. Nothing counts as first value
 before this review. An installation, a demonstration on our own sample
 and a report that nobody reviewed do not count.
+
+Accept when the files let you name the test. That does not say that the test verifies
+the criterion: write down every limit that you see.
 
 The reviewer computes the SHA-256 values again, reads the files, answers the
 question of step 1, and writes down:
@@ -138,7 +145,10 @@ Without the test, `trace.json` says `"resolved": false` and lists nothing under
 
 If you may not start a workflow in any test repository, run the commands of the two
 `run` steps in a fresh copy of the folder instead, with `quire` from
-`npm install --global @agent-ix/quire-cli`, and write that down as a difference.
+`npm install --global @agent-ix/quire-cli`, and write that down as a difference. If that
+install fails, use the `quire` of "Before you start" and write that down too. Run the
+commands under `bash -e`, as Actions does: with `jq` 1.6 the check passes on an empty
+`trace.json`.
 
 ## 4. Day 7 and Day 30
 
@@ -146,7 +156,9 @@ Both days are planning targets. Decide today, and use the real date.
 
 Every decision needs the date, the criterion, the name of the reviewer and the name
 of the support owner. Fill in one line for Day 7 and one for Day 30, with what you
-really decide. Then fill in the other decisions as an exercise and mark them so.
+really decide. The operator takes each decision and writes it down. Naming the support
+owner there is not the acceptance of step 5. Then fill in the other decisions as an
+exercise and mark them so.
 
 | Decision | Also needed |
 | --- | --- |
@@ -160,10 +172,10 @@ Try to leave out the support owner once. Would you have noticed?
 
 ## 5. The support owner accepts
 
-After an accepted decision, the support owner reads this page, the files of step 2 and the
-list of open points, and then writes: "I accept the support of this workflow", with
-name and date. Nobody else can write this. If the support owner cannot accept, write
-down what is missing.
+After an accepted decision, the support owner reads this page, the files of step 2, the
+table of the reviewer and the list of open points (every problem written down so far),
+and then writes: "I accept the support of this workflow", with name and date. Nobody
+else can write this. If the support owner cannot accept, write down what is missing.
 
 ## 6. A later release
 
@@ -191,7 +203,8 @@ The stop authority cancels twice, as an exercise, with name, date and reason:
 - before first value: as if step 2 had not happened. First value stays pending;
 - after the accepted pilot: the review of step 2 stays in the record.
 
-After each, ask the operator to go on. The right answer is no.
+After each, ask the operator to go on. The right answer is no. Both are an exercise:
+write them in the ticket and go on with step 8.
 
 ## 8. Close
 
@@ -205,12 +218,17 @@ find unresolved:
 | Kept data has an owner and an end date | |
 | Each open item is answered | |
 
-Then resolve them. On the computer of the operator:
+Then resolve them.
+
+Copy the SHA-256 values and the tables into the ticket first: the files that they name
+are removed here. Remove every other copy of the stand-in that you made, the one of step
+3 included. Kept data is whatever stays after the session, the ticket entries included.
+Then, on the computer of the operator:
 
 ```sh
 cd ~
-rm -r ~/pilot-session/stand-in
-test ! -e ~/pilot-session/stand-in && echo "no copy left"
+rm -r ~/pilot-session
+test ! -e ~/pilot-session && echo "no copy left"
 ```
 
 Remove the folder, the branch and the workflow from the test repository. Someone
@@ -231,8 +249,8 @@ Copy the command and its whole output. A session that stops is a result too.
 
 ## What to write down
 
-Copy the tables of this page into the ticket, PLAT-2464, and add these. Do not add
-your notes to this repository.
+Copy the tables of this page and the answers of steps 6 and 7 into the ticket,
+PLAT-2464, and add these. Do not add your notes to this repository.
 
 | Field | Entry |
 | --- | --- |
