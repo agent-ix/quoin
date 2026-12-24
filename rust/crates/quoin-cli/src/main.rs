@@ -35,6 +35,7 @@ mod observe;
 mod plugin;
 mod policy_access;
 mod policy_analysis;
+mod reconcile;
 mod reqif_import;
 mod role_independence;
 mod selftest;
@@ -383,6 +384,9 @@ fn dispatch(matches: &ArgMatches) -> Result<Response, String> {
 }
 
 fn dispatch_primary(matches: &ArgMatches) -> Option<Result<Response, String>> {
+    if let Some(("reconcile", reconcile)) = matches.subcommand() {
+        return Some(reconcile::run(reconcile));
+    }
     if let Some(("access-comparison", comparison)) = matches.subcommand() {
         return Some(access_comparison::run(comparison));
     }
@@ -477,6 +481,7 @@ fn command() -> Command {
         .subcommand(measurement::command())
         .subcommand(plugin::command())
         .subcommand(policy_analysis::command())
+        .subcommand(reconcile::command())
         .subcommand(formal_rules::command())
         .subcommand(semantic::command())
         .subcommand(selftest::command())
