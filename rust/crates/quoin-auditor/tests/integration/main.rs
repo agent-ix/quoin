@@ -9,6 +9,7 @@ mod tc_160_class_floors;
 mod tc_1760_stale_cause;
 mod tc_1963_failed_run_stale_evidence;
 mod tc_2512_recorded_failures;
+mod tc_304_expired_evidence;
 mod tc_383_inert;
 mod tc_383_module_sizes;
 mod tc_501_advisor_vocabulary;

@@ -39,6 +39,7 @@ pub mod adapters;
 pub mod assurance_records;
 pub mod customer_artifact;
 pub mod error;
+pub mod evidence_age;
 pub mod export;
 pub mod footprints;
 pub mod go_modules;

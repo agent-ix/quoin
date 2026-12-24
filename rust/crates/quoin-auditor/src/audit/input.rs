@@ -9,6 +9,7 @@
 
 use std::collections::BTreeMap;
 
+use quoin_evidence::evidence_age::EvidenceAge;
 use quoin_evidence::monitoring::MonitoringReport;
 use quoin_evidence::types::{
     Binding, FindingRecord, GoneTest, IndependenceAssessment, IndependencePolicy, MockInjection,
@@ -130,4 +131,8 @@ pub struct AuditInput {
     /// (FR-280). Absent when the store holds none.
     #[serde(default)]
     pub monitoring: Option<MonitoringReport>,
+    /// The maximum ages that suites declare for their evidence (FR-304).
+    /// Absent when none declares one.
+    #[serde(default)]
+    pub evidence_age: Option<EvidenceAge>,
 }

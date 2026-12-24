@@ -18,6 +18,7 @@
 //! invariant stops being a comment and becomes something rustc checks.
 
 pub mod class;
+mod expired;
 pub mod input;
 pub mod method;
 pub mod mocks;

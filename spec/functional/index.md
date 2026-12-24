@@ -186,3 +186,4 @@ description: "Index of functional requirements (FR) for quoin."
 - [FR-301: Reconcile source and target data of a stage](./FR-301-reconcile-source-and-target-data.md)
 - [FR-302: Replay a behaviour corpus against a new program](./FR-302-replay-recorded-behaviour.md)
 - [FR-303: Report traces lost between two matrices](./FR-303-report-lost-traces-between-matrices.md)
+- [FR-304: Refuse evidence older than the maximum age of its suite](./FR-304-maximum-evidence-age.md)
