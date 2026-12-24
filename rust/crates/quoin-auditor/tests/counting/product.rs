@@ -81,6 +81,7 @@ pub(crate) fn request(run: &Run) -> RecordRequest {
         timestamp: stamp(run.at, run.millis),
         entries: entries.collect(),
         source: None,
+        measured_suite: None,
     }
 }
 
