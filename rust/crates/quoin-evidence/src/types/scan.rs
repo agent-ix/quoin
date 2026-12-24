@@ -13,6 +13,7 @@ use ix_trace_rs::implements;
 use serde::{Deserialize, Serialize};
 
 use crate::ids::SuiteId;
+use crate::mcdc::McdcEvidence;
 
 /// Whether a reference is a fully qualified authored specification identity.
 ///
@@ -247,6 +248,9 @@ pub struct FindingRecord {
     /// Penetration-test or fuzzing campaign context, when applicable.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub security_test: Option<SecurityTestEvidence>,
+    /// Decisions and conditions, when the scan is an MC/DC measurement (FR-298).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub structural_coverage: Option<McdcEvidence>,
 }
 
 #[cfg(test)]

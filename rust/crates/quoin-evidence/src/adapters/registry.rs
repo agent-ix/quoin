@@ -16,6 +16,7 @@ use super::{
     licence_policy, osv_scanner, sarif, sbom, security_testing,
 };
 use crate::error::EvidenceError;
+use crate::mcdc::MCDC_ADAPTER;
 use crate::monitoring::SESSION_ADAPTER;
 
 /// One run-shaped adapter: a name, a `--help` line, the tool strings it claims,
@@ -255,6 +256,15 @@ pub static ADAPTERS: &[RunAdapter] = &[
     },
 ];
 
+/// The MC/DC reader needs the test run and the source files, so the recorder
+/// calls it by its name (FR-298).
+fn refuse_mcdc_without_run(_: &str) -> Result<FindingResult, EvidenceError> {
+    Err(EvidenceError::adapter(
+        MCDC_ADAPTER,
+        "an MC/DC export is recorded with --test-run",
+    ))
+}
+
 /// Every finding-shaped adapter quoin ships.
 pub static FINDING_ADAPTERS: &[FindingAdapter] = &[
     FindingAdapter {
@@ -262,6 +272,12 @@ pub static FINDING_ADAPTERS: &[FindingAdapter] = &[
         summary: "SARIF 2.1.0 — semgrep --sarif, CodeQL, ESLint, ZAP via converter.",
         tools: &["sarif", "semgrep", "codeql"],
         parse: FindingParser::Results(sarif::parse_sarif),
+    },
+    FindingAdapter {
+        name: MCDC_ADAPTER,
+        summary: "llvm-cov export JSON of a program built with clang -fcoverage-mcdc; needs --test-run (FR-298).",
+        tools: &[],
+        parse: FindingParser::Results(refuse_mcdc_without_run),
     },
     FindingAdapter {
         name: "audit-script",
@@ -526,6 +542,7 @@ mod tests {
                 "fsl-monitor",
                 "fsl-monitor-session",
                 "sarif",
+                "llvm-cov-mcdc",
                 "audit-script",
                 "cargo-audit",
                 "pen-test",

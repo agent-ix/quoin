@@ -95,6 +95,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ("module", crate::module::ABOUT),
     ("observe", crate::observe::ABOUT),
     ("policy-analysis", crate::policy_analysis::ABOUT),
+    ("reconcile", crate::reconcile::ABOUT),
     ("review", "Run a composite spec review workflow."),
     ("role-independence", crate::role_independence::ABOUT),
     ("selftest", crate::selftest::ABOUT),
