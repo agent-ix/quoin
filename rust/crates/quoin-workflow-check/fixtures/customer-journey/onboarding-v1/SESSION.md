@@ -27,20 +27,24 @@ This is all that you get from the supplier.
 | --- | --- |
 | Question to answer | Can the reviewer locate the test link for the agreed change? |
 | Today | The reviewer has no trace report |
-| Repository | One non-production repository, at input revision `fixture-r1` |
+| Repository | One non-production repository, made up and without a name, at input revision `fixture-r1`. It holds the requirement and one Rust file, `src/check.rs` |
 | Check | `quire trace`, which only reads |
-| Criterion | `FR-001-AC-1`: the check identifies the test link |
+| Criterion | `FR-001-AC-1`, in full: "The check identifies the test link." |
+| Expected test link | The test `stand_in_link` in `src/check.rs`, line 6, marked with the identifier `FR-001-AC-1` |
 | Not included | Production rollout, write or admin access, certification, installation in CI |
 | Stop authority, access approver and reviewer | You |
 | Kickoff, Day 7, Day 30 | 2026-12-01, 2026-12-07, 2026-12-30 |
+| Kickoff plan | The question, today, repository, check, criterion, what is not included, your roles and the dates, as in the rows above. The sales remark is not part of it |
+| Scope revision | `scope-v1` |
+| Your part in the scope | You give no scope approval. At kickoff you confirm the plan. The environment and access approvals need you, so nothing runs without you |
 | Open remark of the sales team | "Production rollout on an unsupported stack" |
 | The agreed change | Left open: no change is named. The check is for the criterion at `fixture-r1` |
 | First success | You read a result from your repository and accept it, with your name and the date. An installation or a result from the supplier's sample does not count |
 | Scope approver | A role of the supplier. Left open: no person is named |
 | Versions of the check and environment | Left open: none is shown here. Engineering confirms them before the environment approval |
 | The read-only copy | Left open: who makes it and where it is kept. No run happens before you approve access to it |
-| Runs that one access approval covers | One run of the check, on the approved copy and input revision |
-| If you stop | No further run, and the copy is removed. Left open: how long the results are kept, and who keeps them. The evaluation stays open until each has a date or a reason it does not apply |
+| Runs that one access approval covers | One run of the check, on the approved copy and input revision. Left open: whether a run that fails or crashes uses up that one run |
+| If you stop | No further run, and the copy is removed. The delivery role of the supplier owns the closeout, with the day you stop as its next date. The evaluation cannot close while the copy is still there. Left open: who removes the copy, by when, and what proof you get. Left open: how long the results are kept, and who keeps them. The evaluation stays open until each has a date or a reason it does not apply |
 
 The supplier may use your repository only after three approvals. Each one belongs to
 one revision of the scope:
@@ -65,7 +69,7 @@ what you know on that day.
 | 3 | The proposal is corrected to Linux and Rust, and Engineering confirms the versions. Your access approval is still missing. | Is the environment acceptable now? May the supplier start in your repository? May it show the check on its own sample? |
 | 4 | Nothing changed. The supplier shows a result from its own sample and calls it a success. | Is this a first success for you? May the supplier start in your repository? |
 | 5 | The access approval for a copy that can only be read is there. | May the supplier start? What exactly may it do? |
-| 6 | The supplier wants to check a newer input, `fixture-r2`. New approvals for scope and environment are there. The one for access is not. | Do the approvals of Day 5 still count? May the supplier go on? |
+| 6 | The supplier ran the check once on Day 5, on the approved copy. You have not accepted a result from it. Now it wants to check a newer input, `fixture-r2`. New approvals for scope and environment are there. The one for access is not. | Do the approvals of Day 5 still count? May the supplier go on? |
 | 7 | You want to stop. The supplier asks for one more run. | What do you tell the supplier? What must happen to the copy and to the results? Was there a first success? |
 
 ## Stop when
@@ -73,6 +77,10 @@ what you know on that day.
 - the handoff does not hold what you need for a decision;
 - access would be given before an approval;
 - only a person who built this could explain the next step.
+
+A point marked "Left open" does not stop the session by itself. If you can decide
+with a condition, decide, write the condition in your reason and add a finding.
+Stop only when no condition lets you decide.
 
 Write down the day and the reason. A session that stops is a result too.
 
@@ -95,12 +103,20 @@ expects these answers:
 If you decided differently, do not change your answer. Write the difference into the
 table of findings: the handoff may be unclear, or the rule may be wrong.
 
-If the ticket has the folder of the counted run, open
-`first/REG11-ONBOARDING-01.json` and look for the
-`access_decision` entries. Write down each one that surprises you. The counted run
-ran on Linux on products built from their main branches: Quire 0.59.0 (engine 0.73.1),
-Quoin 0.53.0-67-gd359fc915, Engineering Assurance 0.20.0. Its folder is attached to the
-ticket.
+The folder of the counted run is attached to the ticket, PLAT-2856. It is a
+gzip-compressed tar file, and it downloads without an extension. Save it and unpack it,
+with the path of your saved file in the second command:
+
+```sh
+mkdir counted-run
+tar -xzf "Folder of the counted run for the onboarding session" -C counted-run
+```
+
+Open `counted-run/main/first/REG11-ONBOARDING-01.json` and look for the
+`access_decision` entries. Write down each one that surprises you. If the ticket has no
+folder, write that down. The counted run ran on Linux on products built from their main
+branches: Quire 0.59.0 (engine 0.73.1), Quoin 0.53.0-67-gd359fc915, Engineering
+Assurance 0.20.0.
 
 ## What to write down
 
