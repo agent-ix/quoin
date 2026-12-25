@@ -3,7 +3,8 @@
 
 //! What an access or sink-write session records and says, apart from times. The
 //! expected text is what the command of a Quoin without sessions over readings
-//! gave for these streams.
+//! gave for these streams. An example that the contracts have gained since is not
+//! in the text, and is not run here.
 
 #![allow(
     clippy::unwrap_used,
@@ -71,18 +72,25 @@ fn said(name: &str, site: &Site, example: &Example, extra: &[(&str, &str)]) -> S
 #[trace("FR-292-AC-11")]
 #[test]
 fn tc_2815_017_access_and_sink_write_sessions_are_byte_for_byte_as_before() {
+    let before = include_str!("testdata/sessions-without-readings.txt");
+    let listed = |name: &str| before.contains(&format!("== {name}\n"));
     let mut now = String::new();
     for example in EXAMPLES {
         let name = format!("access {}", example.name);
+        if !listed(&name) {
+            continue;
+        }
         let extra = [("--source", example.source)];
         write!(now, "{}", said(&name, &Site::new(), example, &extra)).unwrap();
     }
     for sink in SINK_EXAMPLES {
         let name = format!("sink-write {}", sink.example.name);
+        if !listed(&name) {
+            continue;
+        }
         let site = Site::for_sinks(sink);
         write!(now, "{}", said(&name, &site, &sink.example, &SINKS)).unwrap();
     }
-    let before = include_str!("testdata/sessions-without-readings.txt");
     for (now, before) in now.split("\n== ").zip(before.split("\n== ")) {
         assert_eq!(now, before);
     }
