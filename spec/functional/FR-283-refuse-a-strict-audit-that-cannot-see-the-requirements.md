@@ -76,6 +76,9 @@ what was not audited.
   `linux/wasm`, is named "Configuration Dimensions table". A table with one row only,
   whose dimension has two or more values, states nothing: one dimension has no
   combinations to cover.
+- A requirement of the type `FR` without a readable `Acceptance Criteria` table is
+  a document that was not read, whatever its other tables hold, and a strict audit
+  fails for it ([FR-029](./FR-029-consume-the-quire-json-contract.md), AC-37).
 - In any other section, and in a document of any other type, a table row states a
   criterion when its first cell or its cell `ID` starts with the `id` of the document,
   followed by `-AC-` or `-CON-` and a number.
