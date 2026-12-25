@@ -29,5 +29,6 @@ pub mod policy_questions;
 pub mod protocol;
 /// Old against new: data, behaviour and traces (FR-301 to FR-303).
 pub mod reconcile;
+pub mod recovery;
 /// Production capability construction for the native CLI.
 pub mod runtime;

@@ -390,9 +390,9 @@ jobs:
           path: dist/
           if-no-files-found: error
 
-  # FR-305: the `ix quoin` module, from the binaries of the assembled archives.
+  # FR-307: the `ix quoin` module, from the binaries of the assembled archives.
   ix-module:
-    name: Build the ix module archives
+    name: Build the ix module packages
     needs: assemble
     runs-on: ubuntu-24.04
     permissions:
@@ -406,7 +406,7 @@ jobs:
         with:
           name: release-artifacts
           path: dist
-      - name: Write the module archives and the catalog entry
+      - name: Write the module packages and their index
         shell: bash
         env:
           TAG: ${{ inputs.tag }}
@@ -427,8 +427,11 @@ jobs:
             tar -xzf "dist/quoin-v${VERSION}-${target}.tar.gz" -C "$RUNNER_TEMP/bin/$target" quoin
             BINARIES+=("${pair#*=}=$RUNNER_TEMP/bin/$target/quoin")
           done
-          (cd rust && cargo build --locked -p quoin-delivery --example ix_module)
-          rust/target/debug/examples/ix_module "$VERSION" ix-module "${BINARIES[@]}"
+          # From `rust/`, so that its toolchain file selects the compiler.
+          (cd rust && cargo install --locked --git https://github.com/agent-ix/quire-cli \
+            --rev 5c79b6a56bb8c4dff0e7d14feeddd41423e1445a --root "$RUNNER_TEMP/tools" ix-module-release)
+          "$RUNNER_TEMP/tools/bin/ix-module-release" package \
+            --version "$VERSION" --out ix-module "${BINARIES[@]}"
       - uses: actions/upload-artifact@v7
         with:
           name: ix-module
@@ -496,6 +499,13 @@ jobs:
           repository: agent-ix/spec-artifacts-process
           ref: ad78219ba8fdcc9182e41a1cb77f4c92f12dc702
           path: .ci-deps/spec-artifacts-process
+          persist-credentials: false
+      - name: Check out the recovery record types that a Rust integration test reads
+        uses: actions/checkout@v7
+        with:
+          repository: agent-ix/spec-objects-operational
+          ref: 805611e75b7296c66b9a6fb64ec7fe78acf12992
+          path: .ci-deps/spec-objects-operational
           persist-credentials: false
       - name: Check out security object types used by Rust integration tests
         uses: actions/checkout@v7
@@ -597,6 +607,7 @@ jobs:
           npm_config_registry: https://registry.npmjs.org
           SPEC_OBJECTS_SAFETY_DIR: ${{ github.workspace }}/.ci-deps/spec-objects-safety
           SPEC_OBJECTS_SECURITY_DIR: ${{ github.workspace }}/.ci-deps/spec-objects-security
+          SPEC_OBJECTS_OPERATIONAL_DIR: ${{ github.workspace }}/.ci-deps/spec-objects-operational
           SPEC_ARTIFACTS_PROCESS_DIR: ${{ github.workspace }}/.ci-deps/spec-artifacts-process
           OPENVEX_SCHEMA_PATH: ${{ runner.temp }}/openvex_json_schema_0.2.0.json
           CYCLONEDX_SCHEMA_PATH: ${{ runner.temp }}/cyclonedx_bom_1.7.schema.json

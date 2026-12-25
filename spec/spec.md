@@ -233,6 +233,8 @@ index; the files are authoritative.
 - [FR-302](./functional/FR-302-replay-recorded-behaviour.md) — replay a behaviour corpus, or run old and new on the same inputs.
 - [FR-303](./functional/FR-303-report-lost-traces-between-matrices.md) — report code and test traces lost between two matrices.
 - [FR-304](./functional/FR-304-maximum-evidence-age.md) — show evidence older than the maximum age of its suite, and do not count it as healthy.
+- [FR-305](./functional/FR-305-recovery-query.md) — answer what is needed to recover a system and every system that needs it.
+- [FR-307](./functional/FR-307-ix-module.md) — ship quoin as the `ix quoin` module, beside its own install.
 **Tool verification evidence**
 
 - [FR-235](./functional/FR-235-quoin-selftest.md) — run self-tests against the installed binary.

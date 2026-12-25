@@ -503,6 +503,13 @@ mod tests {
     use super::{DEFAULT_MODULES, command, lag_diagnostics_or_warning, modules_json};
     use ix_trace_rs::trace;
 
+    #[trace("FR-307-AC-3")]
+    #[test]
+    fn module_help_points_to_the_command_modules_of_ix() {
+        let help = command().render_long_help().to_string();
+        assert!(help.contains("`ix modules`"), "{help}");
+    }
+
     #[trace("FR-017")]
     #[test]
     fn tc_373_module_defaults_to_list_and_requires_mutation_arguments() {

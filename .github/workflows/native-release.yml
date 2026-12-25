@@ -155,12 +155,12 @@ jobs:
     permissions:
       contents: write
     steps:
-      # FR-305: added after the draft comparison, which covers the native assets.
+      # FR-307: added after the draft comparison, which covers the native assets.
       - uses: actions/download-artifact@v7
         with:
           name: ix-module
           path: ${{ runner.temp }}/ix-module
-      - name: Attach the ix module archives
+      - name: Attach the ix module packages
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}

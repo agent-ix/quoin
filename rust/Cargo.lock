@@ -429,7 +429,7 @@ dependencies = [
 [[package]]
 name = "build-npm-fetch"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/quire-rs?rev=47ea7625831da0179918f05c06f21b004c639646#47ea7625831da0179918f05c06f21b004c639646"
+source = "git+https://github.com/agent-ix/quire-rs?rev=d913744ed5b046954d043c8d7f9da51cb790e0d5#d913744ed5b046954d043c8d7f9da51cb790e0d5"
 
 [[package]]
 name = "bumpalo"
@@ -2789,7 +2789,7 @@ checksum = "8f42a60cbdf9a97f5d2305f08a87dc4e09308d1276d28c869c684d7777685682"
 [[package]]
 name = "ix-cli-kit"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/ix-cli-kit?branch=main#2e07d5b05b35552cd3c291cf65b74d1bea7cc798"
+source = "git+https://github.com/agent-ix/ix-cli-kit?branch=main#61d9c5949f07ecff5dddc92e9ecaa8abd6217868"
 dependencies = [
  "ix-trace-rs",
  "serde",
@@ -3824,7 +3824,7 @@ dependencies = [
 [[package]]
 name = "quire-code-extraction"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/quire-rs?rev=47ea7625831da0179918f05c06f21b004c639646#47ea7625831da0179918f05c06f21b004c639646"
+source = "git+https://github.com/agent-ix/quire-rs?rev=d913744ed5b046954d043c8d7f9da51cb790e0d5#d913744ed5b046954d043c8d7f9da51cb790e0d5"
 dependencies = [
  "quire-code-parse",
 ]
@@ -3852,7 +3852,7 @@ dependencies = [
 [[package]]
 name = "quire-fixtures"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/quire-rs?rev=47ea7625831da0179918f05c06f21b004c639646#47ea7625831da0179918f05c06f21b004c639646"
+source = "git+https://github.com/agent-ix/quire-rs?rev=d913744ed5b046954d043c8d7f9da51cb790e0d5#d913744ed5b046954d043c8d7f9da51cb790e0d5"
 dependencies = [
  "serde_json",
  "spec-objects-safety-fixture",
@@ -3861,7 +3861,7 @@ dependencies = [
 [[package]]
 name = "quire-rs"
 version = "0.73.1"
-source = "git+https://github.com/agent-ix/quire-rs?rev=47ea7625831da0179918f05c06f21b004c639646#47ea7625831da0179918f05c06f21b004c639646"
+source = "git+https://github.com/agent-ix/quire-rs?rev=d913744ed5b046954d043c8d7f9da51cb790e0d5#d913744ed5b046954d043c8d7f9da51cb790e0d5"
 dependencies = [
  "agent-ix-semantic-schema 0.3.1 (git+https://github.com/agent-ix/filament-core-data?rev=0c557b802b2eac3448c275d1c6f6fd903f6da75f)",
  "cap-std",
@@ -4420,6 +4420,7 @@ dependencies = [
  "tar",
  "tempfile",
  "time",
+ "toml 1.2.3+spec-1.1.0",
  "yaml_serde",
 ]
 
@@ -5352,7 +5353,7 @@ dependencies = [
 [[package]]
 name = "spec-objects-safety-fixture"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/quire-rs?rev=47ea7625831da0179918f05c06f21b004c639646#47ea7625831da0179918f05c06f21b004c639646"
+source = "git+https://github.com/agent-ix/quire-rs?rev=d913744ed5b046954d043c8d7f9da51cb790e0d5#d913744ed5b046954d043c8d7f9da51cb790e0d5"
 dependencies = [
  "build-npm-fetch",
 ]

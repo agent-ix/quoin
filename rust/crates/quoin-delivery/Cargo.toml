@@ -28,5 +28,4 @@ url = { workspace = true }
 zip = { workspace = true }
 
 [dev-dependencies]
-ix-cli-kit = { workspace = true, features = ["module-archive"] }
 tempfile = { workspace = true }

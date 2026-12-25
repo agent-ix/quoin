@@ -70,6 +70,25 @@ packages without publishing; `publish: true` publishes to public npm and
 smokes the published packages. See
 [FR-112](../spec/functional/FR-112-npm-distribution-from-release-assets.md).
 
+## Propose the ix quoin module
+
+Each native release also carries `quoin-{version}-{os}-{arch}.tar`, the `ix` module
+package for Linux and Apple silicon, and `ix-index.json`, which lists them. In a
+`quire-cli` checkout next to an `agent-plugins` checkout, record the release on a
+new `agent-plugins` branch:
+
+```bash
+gh release download v<version> -R agent-ix/quoin \
+  --pattern ix-index.json --pattern 'quoin-<version>-*.tar' --dir /tmp/quoin-module
+cargo run --manifest-path tools/ix-module-release/Cargo.toml -- propose \
+  --index /tmp/quoin-module/ix-index.json \
+  --source-list ../agent-plugins/catalog.json
+```
+
+Run `ix module validate` and `ix module test` on the package of your platform.
+Then generate the index as the `agent-plugins` contributing guide says and open
+the pull request. See [FR-307](../spec/functional/FR-307-ix-module.md).
+
 ## Compare the default modules
 
 Before you prepare a release, compare `default-modules.yaml` with the newest

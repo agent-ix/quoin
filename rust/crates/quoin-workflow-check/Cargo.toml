@@ -36,3 +36,4 @@ rustix = { workspace = true }
 [dev-dependencies]
 ix-trace-rs = { workspace = true }
 serde_yaml_ng = { package = "yaml_serde", version = "=0.10.7" }
+toml = { workspace = true }

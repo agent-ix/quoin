@@ -411,8 +411,6 @@ allow-git = [
     # Compile-checked trace binders: a dev-dependency for `#[trace]` tests, and a
     # normal dependency of the crates that carry `#[implements]` on production items.
     "https://github.com/agent-ix/ix-trace-rs",
-    # The module manifest type the release packages against (FR-305).
-    "https://github.com/agent-ix/ix-module",
     # The schemas of a monitoring session (FR-280) and the rules over sink writes (FR-281).
     "https://github.com/agent-ix/spec-objects-security",
     # The records and the report of the role independence command (FR-299).
