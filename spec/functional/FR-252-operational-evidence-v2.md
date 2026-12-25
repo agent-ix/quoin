@@ -95,7 +95,7 @@ It is a content digest of the evidence and records no revision, pin or manifest.
 | FR-252-AC-5 | Version-2 records written through intake read back byte for byte, rewriting the same record keeps the same path and bytes, and a version-2 exercise read from intake discharges the same clocked obligation as its version-1 form. | Test |
 | FR-252-AC-6 | A version-3 record with a digest on each raw-evidence entry validates, and its typed record keeps each digest. A version-3 entry without a digest, a digest of the wrong length, a version-3 `source.digest`, and a raw-evidence digest in a version-1 or version-2 record are refused. | Test |
 | FR-252-AC-7 | Intake refuses a version-3 record that names one path twice with `invalid_record`, and one of whose files has another digest than its entry with `raw_evidence_mismatch` naming that entry; neither writes a record. An empty file with the digest of no bytes is admitted. | Test |
-| FR-252-AC-8 | The GitHub release producer and the agent evaluation producer write version-3 operational and version-2 intervention records with the digest of each file. Producing again from unchanged files writes the same bytes. | Test |
+| FR-252-AC-8 | The GitHub release producer and the agent evaluation producer write version-3 operational and version-2 intervention records with the digest of each file, computed from the same bytes that the producer parsed. Producing again from unchanged files writes the same bytes. | Test |
 
 ## Schema
 
