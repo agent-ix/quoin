@@ -818,6 +818,14 @@ fn an_exclusion_hides_only_the_rows_that_it_is_about() {
     );
 }
 
+/// The `Acceptance Criteria` table that a requirement of the type `FR` has, so that
+/// the engine does not name its criteria as not read.
+fn acceptance(id: &str) -> String {
+    format!(
+        "\n## Acceptance Criteria\n\n| ID | Criteria |\n|----|----------|\n| {id}-AC-1 | It works. |\n"
+    )
+}
+
 /// A module reads each of these sections, and gives no obligation for the row. The
 /// legend beside the table of `FR-002` states nothing.
 #[trace("FR-283-AC-15")]
@@ -827,7 +835,9 @@ fn a_table_that_the_module_cannot_read_is_named() {
     let without_an_id = REQUIREMENT
         .replace("FR-001-AC-1", " ")
         .replace("FR-001", "FR-002");
-    let dimensions = "---\nid: FR-003\ntype: FR\ntitle: Fixture\n---\n\n## Configuration Dimensions\n\n| Dimension | Options |\n|-----------|---------|\n| target | linux, wasm |\n| features | default, full |\n";
+    let dimensions = String::from(
+        "---\nid: FR-003\ntype: FR\ntitle: Fixture\n---\n\n## Configuration Dimensions\n\n| Dimension | Options |\n|-----------|---------|\n| target | linux, wasm |\n| features | default, full |\n",
+    ) + &acceptance("FR-003");
     let measured = MEASURED.replace("| Metric |", "| Measure |");
     for (case, site) in [
         ("fixture modules", Site::complete()),
@@ -841,8 +851,9 @@ fn a_table_that_the_module_cannot_read_is_named() {
                     "{without_an_id}\n| Term | Meaning |\n|------|---------|\n| It | The pump. |\n"
                 ),
             )
-            .with("spec/FR-003.md", dimensions)
-            .with("spec/NFR-001.md", &measured);
+            .with("spec/FR-003.md", &dimensions)
+            .with("spec/NFR-001.md", &measured)
+            .discharging("FR-003-AC-1");
         let output = site.strict_audit();
         let errors = stderr(&output);
         assert_eq!(output.status.code(), Some(0), "{case}: {errors}");
@@ -985,7 +996,10 @@ fn a_table_of_dimensions_without_a_pair_is_named() {
     let single = "| target | linux, wasm |\n";
     for rows in [slash, empty] {
         for (modules, site) in [("fixture", Site::complete()), ("pinned", Site::pinned())] {
-            let site = site.with("spec/FR-001.md", &dimensions(rows));
+            let text = dimensions(rows) + &acceptance("FR-001");
+            let site = site
+                .with("spec/FR-001.md", &text)
+                .discharging("FR-001-AC-1");
             let output = site.strict_audit();
             let errors = stderr(&output);
             assert_eq!(output.status.code(), Some(0), "{modules}: {errors}");
@@ -1009,4 +1023,34 @@ fn a_table_of_dimensions_without_a_pair_is_named() {
         report["criteriaNotAudited"],
         json!([{ "id": "FR-001-CFG-1", "document": "spec/FR-001.md" }])
     );
+}
+
+/// A requirement without an `Acceptance Criteria` table: the engine reports that it
+/// did not read its criteria, and a strict audit does not pass over that.
+#[trace("FR-029-AC-37")]
+#[test]
+fn a_requirement_without_acceptance_criteria_does_not_pass_a_strict_audit() {
+    for (modules, site) in [("fixture", Site::complete()), ("pinned", Site::pinned())] {
+        let site = site.with("spec/FR-001.md", &dimensions("| target | linux, wasm |\n"));
+        let output = site.strict_audit();
+        let errors = stderr(&output);
+        assert_eq!(output.status.code(), Some(1), "{modules}: {errors}");
+        for part in ["document-unreadable", "FR-001.md", "criteria were not read"] {
+            assert!(errors.contains(part), "{modules}: {errors}");
+        }
+    }
+}
+
+/// An `NFR` can state its requirement in `Measurement and Evaluation` alone: the
+/// absence of an `Acceptance Criteria` section does not make it unread.
+#[trace("FR-029-AC-37")]
+#[test]
+fn a_requirement_with_only_a_measurement_table_passes_a_strict_audit() {
+    let site = Site::pinned()
+        .with("spec/NFR-001.md", MEASURED)
+        .discharging("NFR-001-M-1");
+    let output = site.strict_audit();
+    let errors = stderr(&output);
+    assert_eq!(output.status.code(), Some(0), "{errors}");
+    assert!(!errors.contains("document-unreadable"), "{errors}");
 }
