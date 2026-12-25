@@ -26,6 +26,11 @@ so that `ix quoin <arguments>` runs that binary.
 - `module/ix-module.toml` SHALL claim the `quoin` root with one passthrough
   route, so that `ix` passes every argument, stream and the exit code through.
   The one exception is the host's own: `ix quoin --help` shows the module's help.
+- `ix` starts the module with a fixed list of environment variables, which includes
+  the ones that quoin reads
+  ([ix-cli FR-201](ix://agent-ix/ix-cli/FR-201)). `ix quoin observe -- <command>`
+  therefore runs the command with the filtered environment of the host, not with the
+  whole environment of the caller.
 - The platforms are `linux/x86_64`, `linux/aarch64` and `macos/aarch64`. The lowest
   host is `ix` 0.1.0, the first version of the Rust host.
 - The release job SHALL write the packages and their `ix-index.json` with the
@@ -35,6 +40,12 @@ so that `ix quoin <arguments>` runs that binary.
 - Each package holds the manifest at the release version, `bin/quoin`, and
   `ix-module-test.toml` with one case for the route. The native release archive
   holds only the binary, so no other released file goes beside it.
+- The release SHALL add the packages and the index to its draft and restore and
+  compare them with the other assets, as
+  [FR-112](./FR-112-npm-distribution-from-release-assets.md) describes.
+- When the module job fails, the release workflow SHALL publish the native release
+  without the module and warn about it in the run. The tag attestation builds no
+  module.
 - `module/dependencies.json` SHALL name the `agent-ix/quire` and `agent-ix/flow`
   module versions that `ix` installs with quoin, and the index of the release
   carries them. The lowest Quire is 0.59.0, the first that shows a change in the
@@ -53,8 +64,11 @@ so that `ix quoin <arguments>` runs that binary.
 | ID | Criteria | Verification |
 |----|----------|--------------|
 | FR-307-AC-1 | The checked-in manifest claims `quoin` with one passthrough route to `bin/quoin` at the root, and the test cases cover that route. | Test |
-| FR-307-AC-2 | The release job packages every platform of the manifest with `ix-module-release` at a full commit, and `module/dependencies.json` names `agent-ix/quire` and `agent-ix/flow`, each with a lowest version. | Test |
+| FR-307-AC-2 | The release job packages every platform of the manifest with `ix-module-release` at a full commit, and `module/dependencies.json` names `agent-ix/quire` and `agent-ix/flow`, each with a lowest version. Each platform gets the binary of its own release archive. | Test |
 | FR-307-AC-3 | The help of `quoin module` names `ix modules`. | Test |
+| FR-307-AC-4 | After a successful module job, the draft release holds one package per platform of the manifest and `ix-index.json`, and the comparison before publication covers them. A missing package stops the release. | Test |
+| FR-307-AC-5 | When the module job fails, the native release is still compared and published, without any module file and with a warning. The tag attestation does not depend on the module job. | Test |
+| FR-307-AC-6 | On the command test cases of Quoin, `ix quoin <arguments>` and `quoin <arguments>` give the same output, streams and exit code, except that a help flag before any subcommand shows the module's help. | Demonstration |
 
 ## Dependencies
 
