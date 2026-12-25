@@ -17,6 +17,8 @@ use std::process::Output;
 use ix_trace_rs::trace;
 use serde_json::{Value, json};
 
+#[cfg(unix)]
+use super::monitoring_support::Site;
 use super::tc_2692_lifecycle::{ID, Project, RUNNER, healthy, unhealthy};
 
 /// `quoin evidence record` of these results at this time.
@@ -394,32 +396,24 @@ fn only_a_tool_named_node_binds_by_the_title() {
     assert_eq!(state.failures, ["unit_case"], "{state:?}");
 }
 
-/// Without `fsl` a monitoring session records nothing.
-#[trace("FR-280-AC-1")]
+/// Without `fsl` an otherwise valid monitoring session is refused, names what is
+/// missing and records nothing.
+#[cfg(unix)]
+#[trace("FR-280-AC-13")]
 #[test]
 fn a_monitoring_session_without_fsl_records_nothing() {
-    let project = Project::new();
-    fs::write(project.path("request.json"), "{}").unwrap();
-    fs::write(project.path("events.jsonl"), "").unwrap();
-    let output = project.0.quoin(&[
-        "evidence",
-        "monitor",
-        "--module",
-        ".",
-        "--suite",
-        "SUITE-1",
-        "--source",
-        "pump",
-        "--request",
-        "request.json",
-        "--discharges",
-        ID,
-        "--input",
-        "events.jsonl",
-        "--fsl",
-        "no-such-fsl",
-    ]);
+    let site = Site::new();
+    let (events, absent) = (site.tool("events.jsonl"), site.tool("fsl-absent"));
+    fs::write(&events, "").unwrap();
+    let absent = absent.to_str().unwrap();
+    let output = site
+        .monitor(&[("--input", events.to_str().unwrap()), ("--fsl", absent)])
+        .output()
+        .unwrap();
     assert_ne!(code(&output), Some(0), "{output:?}");
-    assert_eq!(store(&project), [], "{output:?}");
-    assert_eq!(project.state(), unhealthy(&["undischarged"], &[], &[]));
+    assert!(stderr(&output).contains(absent), "{output:?}");
+    assert!(
+        !site.repo.path().join("spec/evidence").exists(),
+        "{output:?}"
+    );
 }

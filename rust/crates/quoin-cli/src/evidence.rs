@@ -798,11 +798,24 @@ fn refuse_time_ahead(timestamp: &str, now: OffsetDateTime) -> Result<(), String>
     reason = "test fixtures may panic"
 )]
 mod tests {
-    use super::{DESCRIPTION, canonical_timestamp, command, run};
+    use super::{DESCRIPTION, canonical_timestamp, command, refuse_time_ahead, run};
     use ix_trace_rs::trace;
     use time::OffsetDateTime;
 
     #[trace("FR-030", "FR-062", "FR-102")]
+    #[test]
+    #[ix_trace_rs::trace("FR-030-AC-76")]
+    fn a_time_is_refused_only_past_five_minutes_ahead() {
+        let now = OffsetDateTime::from_unix_timestamp(1_800_000_000).expect("fixed time");
+        let at = |seconds: i64| {
+            let time = now + time::Duration::seconds(seconds);
+            refuse_time_ahead(&canonical_timestamp(time).expect("timestamp formats"), now)
+        };
+        assert_eq!(at(300), Ok(()));
+        assert_eq!(at(-400_000_000), Ok(()));
+        assert!(at(301).is_err_and(|error| error.contains("ahead of")));
+    }
+
     #[test]
     fn tc_373_evidence_without_a_subcommand_keeps_the_retained_description() {
         let matches = command()
