@@ -89,5 +89,5 @@ entries:
       type: git-subdir
       url: agent-ix/spec-objects-safety
       path: spec_objects_safety
-      # A commit: no release has the role records yet.
-      ref: a8fec5e4042562cdb5ce65704e2a55ca2bb8ef76
+      # A commit: no release has the role records yet, nor counts only a control in force.
+      ref: 340ac499ec69cc55a5598ec2e6d20ae4d7b2c6ec
