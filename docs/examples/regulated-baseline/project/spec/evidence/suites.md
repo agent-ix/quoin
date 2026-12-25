@@ -10,4 +10,4 @@ title: "Desk sensor suite registry"
 
 | ID | Name | Command | Tool | Evidence Kind |
 |----|------|---------|------|---------------|
-| example-checks | Synthetic sensor checks | `sample-runner` | sample-runner | Unit |
+| SUITE-001 | Synthetic sensor checks | `sample-runner` | sample-runner | Unit |
