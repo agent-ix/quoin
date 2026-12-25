@@ -83,9 +83,17 @@ fn check(root: &Path) -> Result<(), String> {
         }
     }
     let expected = record_of(root);
-    for (field, value) in expected.as_object().expect("a record") {
-        if record[field] != *value {
-            return Err(field.clone());
+    for field in [
+        "engineering_assurance",
+        "cedar",
+        "cvc5",
+        "policy_before",
+        "policy_after",
+        "schema",
+        "results",
+    ] {
+        if record[field] != expected[field] {
+            return Err(field.to_owned());
         }
     }
     Ok(())
