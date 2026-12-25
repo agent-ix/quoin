@@ -225,9 +225,10 @@ fn a_time_holds_one_run() {
 fn recorders_and_gc_that_run_at_once_lose_nothing() {
     const TESTS: u32 = 8;
     let project = Project::new();
-    let source: String = (1..=TESTS)
+    let source = (1..=TESTS)
         .map(|i| format!("#[trace(\"{ID}\")]\n#[test]\nfn case_{i}() {{}}\n"))
-        .collect();
+        .collect::<Vec<_>>()
+        .concat();
     fs::write(project.path("tests/a.rs"), source).unwrap();
     std::thread::scope(|scope| {
         for i in 1..=TESTS {
