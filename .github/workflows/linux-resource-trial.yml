@@ -66,7 +66,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: agent-ix/spec-objects-operational
-          ref: 805611e
+          ref: 805611e75b7296c66b9a6fb64ec7fe78acf12992
           path: .ci-deps/spec-objects-operational
           persist-credentials: false
       - name: Check out security object types used by Rust integration tests
