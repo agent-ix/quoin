@@ -1,0 +1,110 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Agent-IX
+
+//! CLI entry point for the recovery query (FR-305).
+
+use std::path::PathBuf;
+
+use clap::{Arg, ArgAction, ArgMatches, Command, value_parser};
+use ix_trace_rs::implements;
+use quoin_core::protocol::Response;
+use quoin_core::recovery::recover;
+use quoin_quire::paths::{Corpus, Coverage, QueryMember, SnapshotRoot};
+use quoin_quire::{ModuleRoot, ModuleSelection, PayloadLimit, ScopeRoot, payload};
+use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+
+pub(crate) const ABOUT: &str = "Report what is needed to recover a system, in restore order.";
+
+pub(crate) fn command() -> Command {
+    Command::new("recovery")
+        .about(ABOUT)
+        .arg(
+            Arg::new("system")
+                .value_name("SYSTEM")
+                .required(true)
+                .help("The system: an ix:// address, or an id that one record has"),
+        )
+        .arg(
+            Arg::new("repo")
+                .long("repo")
+                .value_name("ORG/NAME=DIR")
+                .action(ArgAction::Append)
+                .required(true)
+                .help("A repository of records. Repeat for each one"),
+        )
+        .arg(
+            Arg::new("module")
+                .long("module")
+                .value_name("DIR")
+                .value_parser(value_parser!(PathBuf))
+                .action(ArgAction::Append)
+                .help("Exact module root. Repeat. Without it the installed modules are used"),
+        )
+        .arg(
+            Arg::new("as-of")
+                .long("as-of")
+                .value_name("TIME")
+                .help("A date or a date-time with an offset. Without it, now"),
+        )
+        .after_long_help(concat!(
+            "RESULT\n",
+            "  JSON: restore_order holds the system and every system it depends on, each after its\n",
+            "  dependencies, with its owners, recovery_targets, last_good_backup, runbooks and\n",
+            "  last_drill. What is missing or cannot be trusted is in the gaps of the system, or of\n",
+            "  the answer. complete is true only without any gap.",
+        ))
+}
+
+#[implements("FR-305-AC-1", "FR-305-AC-7")]
+pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
+    let system = arguments
+        .get_one::<String>("system")
+        .ok_or("missing system")?;
+    let as_of = match arguments.get_one::<String>("as-of") {
+        Some(time) => time.clone(),
+        None => OffsetDateTime::now_utc()
+            .format(&Rfc3339)
+            .map_err(|error| error.to_string())?,
+    };
+    let members = arguments
+        .get_many::<String>("repo")
+        .ok_or("missing --repo")?
+        .map(|value| member(value))
+        .collect::<Result<Vec<_>, _>>()?;
+    let modules = match arguments.get_many::<PathBuf>("module") {
+        Some(roots) => ModuleSelection::Closed(
+            roots
+                .map(ModuleRoot::open)
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|error| error.to_string())?,
+        ),
+        None => ModuleSelection::Ambient(
+            arguments
+                .get_one::<String>("config_root")
+                .map(PathBuf::from),
+        ),
+    };
+    let here = std::env::current_dir().map_err(|error| error.to_string())?;
+    let scope = ScopeRoot::open(&here).map_err(|error| error.to_string())?;
+    let corpus = Corpus::open(&modules, &scope, members).map_err(|error| error.to_string())?;
+    let report = recover(&corpus, system, &as_of).map_err(|error| error.to_string())?;
+    let rendered = payload::encode("recovery report", &report, PayloadLimit::DEFAULT)
+        .map_err(|error| error.to_string())?;
+    Ok(Response::ok(serde_json::json!({ "rendered": rendered })))
+}
+
+fn member(value: &str) -> Result<SnapshotRoot, String> {
+    let (repo, directory) = value
+        .split_once('=')
+        .filter(|(repo, directory)| !repo.is_empty() && !directory.is_empty())
+        .ok_or_else(|| format!("--repo `{value}` is not ORG/NAME=DIR"))?;
+    Ok(SnapshotRoot {
+        snapshot: QueryMember {
+            repo: repo.to_owned(),
+            revision: "working-tree".to_owned(),
+            coverage: Coverage::Complete,
+        },
+        observation: None,
+        root: Some(PathBuf::from(directory)),
+    })
+}

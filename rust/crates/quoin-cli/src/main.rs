@@ -36,6 +36,7 @@ mod plugin;
 mod policy_access;
 mod policy_analysis;
 mod reconcile;
+mod recovery;
 mod reqif_import;
 mod role_independence;
 mod selftest;
@@ -390,6 +391,9 @@ fn dispatch_primary(matches: &ArgMatches) -> Option<Result<Response, String>> {
     if let Some(("access-comparison", comparison)) = matches.subcommand() {
         return Some(access_comparison::run(comparison));
     }
+    if let Some(("recovery", recovery)) = matches.subcommand() {
+        return Some(recovery::run(recovery));
+    }
     if let Some(("field-lineage", lineage)) = matches.subcommand() {
         return Some(field_lineage::run(lineage));
     }
@@ -482,6 +486,7 @@ fn command() -> Command {
         .subcommand(plugin::command())
         .subcommand(policy_analysis::command())
         .subcommand(reconcile::command())
+        .subcommand(recovery::command())
         .subcommand(formal_rules::command())
         .subcommand(semantic::command())
         .subcommand(selftest::command())
