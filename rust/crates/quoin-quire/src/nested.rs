@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! Which source belongs to a project nested below the scope (FR-030-AC-79).
+//! Which source belongs to a project nested below the scope (FR-030-AC-81).
 //!
 //! Trace ids are unique within one specification only, so a test of a nested
 //! project that carries `FR-001-AC-1` says nothing about the outer `FR-001-AC-1`.
@@ -17,7 +17,7 @@ use crate::ids::DOCUMENT_ROOT_DIR;
 
 /// Take the symbols and files of nested projects out of `extraction`, and
 /// return the tests among them.
-#[implements("FR-030-AC-79")]
+#[implements("FR-030-AC-81")]
 pub(crate) fn split_off(
     root: &Path,
     extraction: &mut SymbolExtraction,

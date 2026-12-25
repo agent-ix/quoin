@@ -173,7 +173,8 @@ people to click through it.
 - A test below the repository root in a folder that has its own `spec/` folder, with at least
   one document that declares an `id`, belongs to that nested project. It SHALL give the outer
   project's criteria no binder, and a result entry of such a test, whose name no test of the
-  outer project has, SHALL bind nothing by its trace ids (FR-030-AC-79).
+  outer project has, SHALL bind nothing by its trace ids. A QSL declaration in a nested project SHALL not be a formal
+  rule of the outer project, at the working tree or at a revision (FR-030-AC-81).
 - The `record` verb SHALL refuse a `--timestamp` more than 5 minutes ahead of the current
   clock (FR-030-AC-78), and a `--suite` that the suite registry of the store does not declare
   (FR-030-AC-80).
@@ -205,6 +206,11 @@ people to click through it.
   results name, also when they name one file only, and for each file that stood beside
   another one in a run the latest such run (FR-030-AC-53, FR-030-AC-54). [Which failures stand](#a-run-that-holds-a-standing-failure-stays)
   is the rule of FR-032.
+- When `gc` deletes runs of a suite, it SHALL first write to `test-files/<suite>.json`,
+  for each test, at most two of the files that those runs and the earlier file name for
+  it (FR-030-AC-79). The audit and `gc` SHALL count these files among the files of the
+  test. IF that file cannot be read, THEN `gc` SHALL delete no run of the suite and the
+  audit SHALL treat it as an unreadable run record.
 - `gc` SHALL also retain each run and scan whose path, or the path of its companion
   document, [another record of the store names](#a-record-that-another-record-names-stays)
   (FR-030-AC-55).
@@ -293,8 +299,26 @@ would be the only one that names a file, and would end a failure that no pass en
 
 A run that is recorded after `gc` is judged on the runs that are left, also when its
 instant is earlier than theirs. A pass that `gc` deleted ends no failure that is
-recorded later, and a file that only a deleted run named is not one of the files of the
-test.
+recorded later.
+
+The files of a test outlive the runs that named them. A test passes at one file, then
+passes without a path, then `gc` runs, then it fails without a path and passes at a
+second file: the last pass names a second file, so it does not end the failure, as
+without `gc`. Before `gc` deletes runs, it writes to `test-files/<suite>.json`, for each
+test, the files that the deleted runs named, at most two of them. Past one file a pass or
+a failure without a path matches no other result, however many more there are, so two
+are enough. Of more than two, `gc` keeps two relative paths that differ once `.` and `..`
+are resolved, or two with different file names, when the runs name such two, because the
+audit resolves no two of those to one file. Otherwise it keeps the two that share the
+fewest trailing parts. The file
+grows with the tests of the suite, not with its runs. It is written before any run is
+deleted, so a `gc` that stops in between leaves names of runs that are still there, and a
+repeated `gc` writes the same names again. A store without the file is read as before.
+`gc` writes no file that it cannot read back: a test without files, with more than two,
+with a file twice or named twice, a member this version does not know, another suite or
+version. Such a file, written by hand or by another tool, stops `gc` for the runs of the
+suite and the audit for its failures, as an unreadable run record does. A test whose runs
+are all deleted by hand keeps its files there until the file is deleted too.
 
 `gc` reads no source and no requirement. So it keeps the failure of a test that
 names no criterion too: the source can still join it to one. The one exception is
@@ -307,7 +331,8 @@ stay. `gc` cannot see that the test is gone, because it reads no source.
 The store does not grow with the number of runs. For one test at one path that
 names one set of trace ids, at most one failing run stays for its failure. For one such
 test at one path at most one passing run, the latest run, the latest failing run and the
-latest run beside another path stay as well.
+latest run beside another path stay as well. Of every test, at most two file names stay
+in `test-files/<suite>.json`.
 
 A run that Quoin v0.53.0 or older collected is gone. Its retirement log gives the
 number of failed and errored results, not the tests. Only the history of the
@@ -352,6 +377,7 @@ These references keep nothing:
 - A mock inspection names its run by timestamp and speaks for that run only while it
   is the newest one (FR-032-AC-40).
 - A retirement log names what is gone.
+- `test-files/<suite>.json` names files of the repository, not records.
 - A file outside the store, such as a run observation, is not read.
 
 ### Customer artifacts
@@ -600,10 +626,12 @@ What this cannot tell:
 - **A test that carries only the id of a test case is joined by that id alone.** A result
   without a trace id does not bind such a test by its name: the criterion stays without
   evidence, and the recording says so and asks for the criterion's own tag.
-- **`gc` keeps files only for a test that has a failure in a kept run.** A test passes
-  at one file, then passes without a path, then `gc` runs, then it fails without a path
-  and passes at a second file. `gc` deleted the run that named the first file, so that
-  last pass ends the failure and the criterion reads healthy.
+- **`gc` reads no source, so it may keep two spellings of one file of a test.** It can
+  only when the runs that it deletes name more than two paths for the test, and no two
+  of them are different relative paths or have different file names: each pair then has
+  an absolute path or is one relative path twice. When the two that it keeps are one file
+  of the repository, it has forgotten another, and a later pass without a path then ends
+  a failure without a path where all the runs would not.
 
 Every reader of the stored bindings that states whether evidence counts uses this rule,
 and the one of "Which result belongs to a bound test" below: `quoin matrix`, `quoin
@@ -870,12 +898,19 @@ undischarged with the evidence sitting right there.
 | FR-030-AC-76 | A write of a record that is cut short, by a kill or a full disk, can leave its temporary file (`.tmp-<process>-<number>-<name>`) in the folder of the record. No listing of the store takes that file for a record: a later recording of the suite succeeds, and the audit and `gc` behave as without it. | Test |
 | FR-030-AC-77 | A record dated more than 5 minutes ahead of the current clock, written by any version, never makes a criterion healthy and never stands for the newest record: with such a run of a passing test stored and a real failure recorded after it, the audit lists the failure, `--strict` fails, and the audit and the recording each name the future-dated record. `gc` deletes nothing on its account. Once the record is deleted the audit judges the real runs alone. A record dated within 5 minutes ahead counts like any other. | Test |
 | FR-030-AC-78 | `quoin evidence record` refuses a `--timestamp` more than 5 minutes ahead of the clock of the recording host, with a message that says it is ahead, and writes nothing. FR-030-AC-77 then applies only to a record that is already stored: one that an older version wrote, or a machine whose own clock is ahead, or a hand. A past time of any age is accepted. | Test |
-| FR-030-AC-79 | With a nested project below the repository root whose test carries an id that the outer spec also uses, `quoin matrix` of the outer project lists no binder from the nested folder, and recording a passing result of that test, with or without that trace id, leaves the outer criterion unbound; with the trace id the recording names the test and exits 1. With `--repo` set to the nested project, its own criterion takes the test as its binder. | Test |
+| FR-030-AC-79 | A test passes at one file, then passes without a path, then `gc` runs, then it fails without a path and passes at a second file: the audit lists the failure and the criterion is not healthy, as without `gc`. Before deleting runs, `gc` writes `test-files/<suite>.json` with, for each test, at most two of the files that those runs and the earlier file named, two relative paths that differ once `.` and `..` are resolved or two with different file names when there are such two, else the two that share the fewest trailing parts; a failure of the test at one file and then a pass there end as before, and a test whose runs name one file or none does not become stale. The file does not grow with the number of runs. A second `gc` changes nothing, and a `gc` stopped after the file is written and before the runs are deleted loses nothing when repeated. A store without the file reads as before. A file with a test without files, with more than two, with one twice, a test named twice, an unknown member, or of another suite or version, is skipped by `gc`, which then deletes no run of the suite, and named by the audit as an unreadable record of the runs. | Test |
 | FR-030-AC-80 | A suite is declared only when its id is in the first column of a row of the `## Suites` table of `suites.md`, the header and rule rows not counting. `quoin evidence record` with a `--suite` that is not declared, a store without `suites.md` included, is refused, exits 1 and writes no run, scan or binding. A stored run or binding of a suite that is not declared discharges nothing in `quoin evidence audit` and `quoin matrix`. A declared suite is recorded. | Test |
+| FR-030-AC-81 | With a nested project below the repository root whose test carries an id that the outer spec also uses, `quoin matrix` of the outer project lists no binder from the nested folder, and recording a passing result of that test, with or without that trace id, leaves the outer criterion unbound; with the trace id the recording names the test and exits 1. With `--repo` set to the nested project, its own criterion takes the test as its binder. A QSL declaration of the nested folder is not extracted as a formal rule of the outer project, from the working tree or from a revision. | Test |
 
 > **CR note (PLAT-3196, PLAT-3197, PLAT-3198, PLAT-3200, 2026-12-24):** A test of a nested
 > example project bound the outer criterion of the same id, and a run of an undeclared suite
-> was stored. FR-030-AC-79 and AC-80 are new.
+> was stored. FR-030-AC-80 and AC-81 are new.
+
+> **CR note (PLAT-3189, 2026-12-25):** `gc` deleted the only run that named the first
+> file of a test that had never failed, so a later pass in a second file ended a failure
+> without a path, and the criterion read healthy where all the runs said stale.
+> FR-030-AC-79 is new; "What this cannot tell" keeps only the case where no two
+> of more than two names are certainly two files.
 
 > **CR note (PLAT-2690, 2026-12-25):** A run recorded with a clock set ahead stayed the
 > newest of its suite and hid a later failure. FR-030-AC-77 is new.

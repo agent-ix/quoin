@@ -132,6 +132,59 @@ fn a_run_record_that_cannot_be_read_leaves_nothing_healthy_and_is_named() {
     assert!(report["unevaluated"].to_string().contains(name), "{report}");
 }
 
+#[trace("FR-030-AC-79", "FR-032-AC-62")]
+#[test]
+fn a_damaged_file_of_the_tests_of_a_suite_leaves_nothing_healthy_and_is_named() {
+    let fixture = Fixture::new();
+    source(&fixture, WORKS);
+    record(&fixture, "SUITE-1", 1, &[("works", "pass")]);
+    assert_healthy(&fixture);
+    let name = "test-files/SUITE-1.json";
+    fs::create_dir_all(fixture.repo.path().join("spec/evidence/test-files")).unwrap();
+    write(&fixture, &format!("spec/evidence/{name}"), "<<<<<<< ours\n");
+
+    assert_not_healthy(&fixture);
+    let output = fixture.quoin(&["evidence", "audit", "--module", "."]);
+    let diagnostics = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        diagnostics.contains("run-record-unreadable") && diagnostics.contains(name),
+        "{diagnostics}"
+    );
+}
+
+/// Three paths that name two files with one file name, two of them one file: after
+/// `gc` the failure without a path stands through a later pass, as without `gc`.
+#[trace("FR-030-AC-79", "FR-032-AC-25")]
+#[test]
+fn gc_does_not_keep_two_spellings_of_one_file_and_forget_the_other() {
+    let spellings = ["./tests/a/mod.rs", "tests/a/mod.rs", "tests/b/mod.rs"];
+    let [collected, all] = [true, false].map(|is_collected| {
+        let fixture = Fixture::new();
+        source(&fixture, WORKS);
+        for folder in ["tests/a", "tests/b"] {
+            fs::create_dir_all(fixture.repo.path().join(folder)).unwrap();
+            write(&fixture, &format!("{folder}/mod.rs"), OTHER);
+        }
+        for (second, path) in (1..).zip(spellings) {
+            run(
+                &fixture,
+                second,
+                &[WORKS_PASSED, ("other", "pass", Some(path))],
+            );
+        }
+        run(&fixture, 4, &[WORKS_PASSED, ("other", "pass", None)]);
+        if is_collected {
+            gc(&fixture);
+        }
+        run(&fixture, 5, &[WORKS_PASSED, ("other", "fail", None)]);
+        run(&fixture, 6, &[WORKS_PASSED, ("other", "pass", None)]);
+        assert_not_healthy(&fixture);
+        fixture.json()["recordedFailures"].clone()
+    });
+    assert_eq!(collected, all);
+    assert_eq!(collected.as_array().map(Vec::len), Some(1), "{collected}");
+}
+
 /// `gc` keeps the pass that ends the failure of a test which moved to another file.
 #[trace("FR-030-AC-56")]
 #[test]

@@ -241,7 +241,7 @@ fn refuse_unrecordable(
 
 /// Take the trace ids off each entry whose test only a nested project has, and
 /// return the line that names them.
-#[implements("FR-030-AC-79")]
+#[implements("FR-030-AC-81")]
 fn unbind_nested_tests(entries: &mut [RunEntry], request: &RecordRequest) -> Option<String> {
     let outer = request.source_symbols.as_deref().unwrap_or_default();
     let has = |tests: &[CoverageMatrixBinder], symbol: &str| {

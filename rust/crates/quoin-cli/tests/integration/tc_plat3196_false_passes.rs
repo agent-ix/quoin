@@ -143,7 +143,7 @@ fn bindings(repo: &Path) -> Vec<Value> {
 
 const AT: &str = "2026-11-13T00:00:00Z";
 
-#[trace("FR-030-AC-79")]
+#[trace("FR-030-AC-81")]
 #[test]
 fn a_test_of_a_nested_project_binds_only_that_project() {
     let repo = project();

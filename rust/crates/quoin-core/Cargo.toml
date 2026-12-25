@@ -121,6 +121,10 @@ schema = [
     "quoin-validators/schema",
 ]
 
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true }
+signal-hook = { workspace = true }
+
 [dev-dependencies]
 quoin-test-support = { path = "../quoin-test-support" }
 quire-fixtures = { workspace = true }

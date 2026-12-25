@@ -13,6 +13,7 @@ use quoin_evidence::independence::assess_independence;
 use quoin_evidence::join::ObligationJoin;
 use quoin_evidence::monitoring::{SeriesReport, SessionReport, is_session_run};
 use quoin_evidence::origin::{FailedTest, SourceState, count};
+use quoin_evidence::paths::{RUNS_DIR, TEST_FILES_DIR};
 use quoin_evidence::types::{
     Binding, GoneTest, IndependencePolicy, Outcome as RunOutcome, RunEntry, RunRecord,
 };
@@ -255,9 +256,11 @@ fn assemble_with_operation(
     let (history, listed, gone) = resolved_history(&mut store.payload, &coverage.payload, repo)?;
     let scans = field(&store.payload, "scans")?;
     let skipped: Vec<String> = list(&store.payload, "skipped")?;
+    // The files that `gc` kept of a suite's tests decide which of its failures stand.
+    let of_runs = [RUNS_DIR, TEST_FILES_DIR].map(|family| format!("{family}/"));
     let unreadable: Vec<String> = skipped
         .into_iter()
-        .filter(|path| path.starts_with("runs/"))
+        .filter(|path| of_runs.iter().any(|family| path.starts_with(family)))
         .collect();
     let ahead: Vec<String> = list(&store.payload, "dated_ahead")?;
     // A record that cannot be ordered can hide a failure, as an unreadable one can.
@@ -837,7 +840,7 @@ fn unreadable_run_records(records: &[String]) -> Option<Diagnostic> {
     (!records.is_empty()).then(|| Diagnostic {
         code: "run-record-unreadable".to_owned(),
         message: format!(
-            "a run record cannot be read, so this audit calls no criterion healthy: {}",
+            "a run record, or the files that gc kept of the tests of a suite, cannot be read, so this audit calls no criterion healthy: {}",
             records.join(", ")
         ),
         context: BTreeMap::from([("records".to_owned(), records.join(", "))]),

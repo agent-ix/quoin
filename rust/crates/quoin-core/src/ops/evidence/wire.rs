@@ -417,7 +417,7 @@ pub struct RecordRequest {
     #[serde(default)]
     pub source_symbols: Option<Vec<quoin_quire_types::CoverageMatrixBinder>>,
     /// The tests of projects nested below `repo`, as the same coverage run found
-    /// them. Their results bind nothing by trace id (FR-030-AC-79).
+    /// them. Their results bind nothing by trace id (FR-030-AC-81).
     #[serde(default)]
     pub nested_tests: Vec<quoin_quire_types::CoverageMatrixBinder>,
     /// The source files that coverage run could not read.

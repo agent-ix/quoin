@@ -543,3 +543,131 @@ fn audit_and_matrix_say_the_same_of_every_small_store_after_gc() {
         "{collecting} stores had a run to collect"
     );
 }
+
+/// A step of a history: a run of a suite, or a `gc`.
+enum Act<'a> {
+    Run(&'a str, Vec<RunEntry>),
+    Gc,
+}
+
+/// The failures that the auditor lists after `acts`, and after them without a `gc`.
+fn listed_with_gc_and_without(acts: &[Act<'_>]) -> [Value; 2] {
+    [true, false].map(|is_collected| {
+        let mut store = MemoryEvidence::new();
+        let mut at = 0;
+        for act in acts {
+            match act {
+                Act::Run(suite, entries) => {
+                    at += 1;
+                    let run = RunRecord {
+                        schema_version: STORE_SCHEMA_VERSION,
+                        suite: SuiteId::new(*suite),
+                        tool: "some-tool 1.0.0".to_owned(),
+                        evidence_kind: None,
+                        timestamp: format!("2026-12-22T00:00:{at:02}Z"),
+                        entries: entries.clone(),
+                        source: None,
+                        measured_suite: None,
+                    };
+                    write_run(&mut store, &run).unwrap();
+                }
+                Act::Gc if is_collected => {
+                    gc(&mut store, false, &mut Vec::new()).unwrap();
+                }
+                Act::Gc => {}
+            }
+        }
+        listed(&store)
+    })
+}
+
+/// The test of the criterion, at `path` or without one.
+fn first(outcome: Outcome, path: Option<&str>) -> RunEntry {
+    RunEntry {
+        path: path.map(str::to_owned),
+        trace_ids: Some(vec![ID.to_owned()]),
+        ..RunEntry::new("first", outcome)
+    }
+}
+
+/// A test passes at one file, then without a path, then `gc` runs, then it fails
+/// without a path and passes at a second file: the failure stands, as without `gc`.
+/// So it does when `gc` runs after each run, when the test failed at a file before
+/// `gc`, and when it moved to the second file before `gc`.
+#[trace("FR-030-AC-79", "FR-030-AC-53", "FR-032-AC-25")]
+#[test]
+fn a_pass_in_a_second_file_ends_no_failure_without_a_path_after_gc() {
+    let run = |entry| Act::Run("SUITE-1", vec![entry]);
+    let tail = || {
+        [
+            run(first(Outcome::Fail, None)),
+            run(first(Outcome::Pass, Some("b"))),
+        ]
+    };
+    let mut ticket = vec![
+        run(first(Outcome::Pass, Some("a"))),
+        run(first(Outcome::Pass, None)),
+        Act::Gc,
+    ];
+    ticket.extend(tail());
+    let mut repeated = vec![
+        run(first(Outcome::Pass, Some("a"))),
+        Act::Gc,
+        run(first(Outcome::Pass, None)),
+        Act::Gc,
+        run(first(Outcome::Fail, None)),
+        Act::Gc,
+        run(first(Outcome::Pass, Some("b"))),
+        Act::Gc,
+    ];
+    repeated.push(Act::Gc);
+    let mut failed_before = vec![
+        run(first(Outcome::Fail, Some("a"))),
+        run(first(Outcome::Pass, Some("a"))),
+        run(first(Outcome::Pass, None)),
+        Act::Gc,
+    ];
+    failed_before.extend(tail());
+    let mut moved = vec![
+        run(first(Outcome::Pass, Some("a"))),
+        run(first(Outcome::Pass, Some("b"))),
+        run(first(Outcome::Pass, None)),
+        Act::Gc,
+    ];
+    moved.extend(tail());
+    for acts in [ticket, repeated, failed_before, moved] {
+        let [collected, all] = listed_with_gc_and_without(&acts);
+        assert_eq!(collected, all);
+        assert_eq!(collected.as_array().map(Vec::len), Some(1), "{collected}");
+    }
+}
+
+/// A test whose runs name one file, or none, does not become stale through `gc`: its
+/// failure ends with a later pass as without `gc`. Another suite with a test of the same
+/// name at another file does not give the test that file.
+#[trace("FR-030-AC-79", "FR-032-AC-25")]
+#[test]
+fn a_test_of_one_file_ends_its_failure_after_gc_as_without_it() {
+    let run = |suite, entry| Act::Run(suite, vec![entry]);
+    let histories = [
+        [None, None, Some("a")],
+        [Some("a"), None, Some("a")],
+        [Some("a"), Some("a"), Some("a")],
+        [Some("a"), Some("a"), None],
+        [None, None, None],
+    ];
+    for [before, failed, passed] in histories {
+        let acts = [
+            run("SUITE-1", first(Outcome::Pass, before)),
+            run("SUITE-2", first(Outcome::Pass, Some("b"))),
+            run("SUITE-1", first(Outcome::Pass, None)),
+            run("SUITE-2", first(Outcome::Pass, None)),
+            Act::Gc,
+            run("SUITE-1", first(Outcome::Fail, failed)),
+            run("SUITE-1", first(Outcome::Pass, passed)),
+        ];
+        let [collected, all] = listed_with_gc_and_without(&acts);
+        assert_eq!(collected, all, "{before:?} {failed:?} {passed:?}");
+        assert_eq!(collected, json!([]), "{before:?} {failed:?} {passed:?}");
+    }
+}
