@@ -13,6 +13,7 @@
 )]
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 
 use ix_trace_rs::trace;
 use quoin_evidence::mock_inspection::{MockInspection, inspect_mocks, mock_inspection_input};
@@ -731,7 +732,7 @@ fn python_injections(source: &str, names: &[&str]) -> (BTreeMap<String, Vec<Stri
 fn each_python_stand_in_form_is_recorded_for_its_test() {
     let mut source = String::from("from unittest.mock import MagicMock, patch\n");
     for (name, body, _) in PYTHON_FORMS {
-        source.push_str(&format!("\n\ndef {name}(mocker, monkeypatch):\n{body}"));
+        write!(source, "\n\ndef {name}(mocker, monkeypatch):\n{body}").unwrap();
     }
     source.push_str("\n\n@patch(\"press.stop\")\ndef test_decorated(stop):\n    pass\n");
     let mut expected: BTreeMap<String, Vec<String>> = PYTHON_FORMS
