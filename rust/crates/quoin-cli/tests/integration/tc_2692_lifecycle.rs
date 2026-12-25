@@ -22,28 +22,28 @@ use super::tc_2512_recorded_failures::Fixture;
 #[cfg(unix)]
 use super::tc_2543_gc_open_failures::{VERIFIER, rely_on_hand_written};
 
-const ID: &str = "FR-001-AC-1";
-const RUNNER: [&str; 2] = ["entries", "cargo test 1.90.0"];
-const SOURCE: &str =
+pub(super) const ID: &str = "FR-001-AC-1";
+pub(super) const RUNNER: [&str; 2] = ["entries", "cargo test 1.90.0"];
+pub(super) const SOURCE: &str =
     "#[trace(\"FR-001-AC-1\")]\n#[test]\nfn unit_case() {}\n\n#[test]\nfn unrelated() {}\n";
 
 /// What `quoin evidence audit --strict` says of the store, and the runs in it.
 #[derive(Debug, PartialEq, Eq)]
-struct State {
-    exit: Option<i32>,
-    healthy: bool,
+pub(super) struct State {
+    pub(super) exit: Option<i32>,
+    pub(super) healthy: bool,
     /// The kind of each finding.
-    findings: Vec<String>,
+    pub(super) findings: Vec<String>,
     /// The check of each criterion that was not evaluated.
-    unevaluated: Vec<String>,
+    pub(super) unevaluated: Vec<String>,
     /// The tests of the standing failures.
-    failures: Vec<String>,
+    pub(super) failures: Vec<String>,
     /// The second of each run file of the suite.
-    runs: Vec<u32>,
+    pub(super) runs: Vec<u32>,
 }
 
 /// The healthy criterion, with these runs.
-fn healthy(runs: &[u32]) -> State {
+pub(super) fn healthy(runs: &[u32]) -> State {
     State {
         exit: Some(0),
         healthy: true,
@@ -55,7 +55,7 @@ fn healthy(runs: &[u32]) -> State {
 }
 
 /// A criterion with these findings and standing failures: `--strict` fails.
-fn unhealthy(findings: &[&str], failures: &[&str], runs: &[u32]) -> State {
+pub(super) fn unhealthy(findings: &[&str], failures: &[&str], runs: &[u32]) -> State {
     State {
         exit: Some(1),
         healthy: false,
@@ -72,27 +72,27 @@ fn strings(items: &Value, member: &str) -> Vec<String> {
         .collect()
 }
 
-struct Project(Fixture);
+pub(super) struct Project(pub(super) Fixture);
 
 impl Project {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let fixture = Fixture::new();
         fs::write(fixture.repo.path().join("tests/a.rs"), SOURCE).unwrap();
         Self(fixture)
     }
 
-    fn path(&self, relative: &str) -> PathBuf {
+    pub(super) fn path(&self, relative: &str) -> PathBuf {
         self.0.repo.path().join(relative)
     }
 
-    fn run_file(&self, at: u32) -> PathBuf {
+    pub(super) fn run_file(&self, at: u32) -> PathBuf {
         self.path(&format!(
             "spec/evidence/runs/SUITE-1/2026-12-22T00~3A00~3A0{at}Z.json"
         ))
     }
 
     /// Record a run of these tests at second `at`, and inspect its mocks.
-    fn record(&self, at: u32, tests: &[(&str, &str)]) {
+    pub(super) fn record(&self, at: u32, tests: &[(&str, &str)]) {
         let entries: Vec<Value> = tests
             .iter()
             .map(|(symbol, outcome)| {
@@ -104,18 +104,18 @@ impl Project {
         self.inspect();
     }
 
-    fn inspect(&self) {
+    pub(super) fn inspect(&self) {
         self.0
             .quoin(&["evidence", "inspect-mocks", "--suite", "SUITE-1"]);
     }
 
-    fn audit(&self) -> Output {
+    pub(super) fn audit(&self) -> Output {
         self.0
             .quoin(&["evidence", "audit", "--module", ".", "--strict", "--json"])
     }
 
     /// The `member` of each entry of the list `list` of the audit report.
-    fn audited(&self, list: &str, member: &str) -> Vec<String> {
+    pub(super) fn audited(&self, list: &str, member: &str) -> Vec<String> {
         let report: Value = serde_json::from_slice(&self.audit().stdout).unwrap();
         strings(&report[list], member)
     }
@@ -128,7 +128,7 @@ impl Project {
         assert_eq!(self.audited("findings", "cause"), ["missing-run"]);
     }
 
-    fn state(&self) -> State {
+    pub(super) fn state(&self) -> State {
         let output = self.audit();
         let report: Value = serde_json::from_slice(&output.stdout).unwrap_or(Value::Null);
         let mut runs: Vec<u32> = fs::read_dir(self.path("spec/evidence/runs/SUITE-1"))
@@ -155,7 +155,7 @@ impl Project {
     }
 
     /// The runs that `gc` names, after it ran.
-    fn gc(&self, extra: &[&str]) -> usize {
+    pub(super) fn gc(&self, extra: &[&str]) -> usize {
         let mut arguments = vec!["evidence", "gc", "--json"];
         arguments.extend(extra);
         let output = self.0.quoin(&arguments);

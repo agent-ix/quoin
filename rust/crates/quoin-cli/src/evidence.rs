@@ -16,6 +16,7 @@ use quoin_evidence::adapters::{
 use quoin_evidence::types::InspectedTests;
 use quoin_evidence::work_tree::last_written;
 use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 
 use crate::core_runtime::invoke;
 
@@ -239,6 +240,7 @@ fn record_run(arguments: &ArgMatches) -> Result<Response, String> {
         .get_one::<String>("timestamp")
         .cloned()
         .map_or_else(|| canonical_timestamp(OffsetDateTime::now_utc()), Ok)?;
+    refuse_time_ahead(&timestamp, OffsetDateTime::now_utc())?;
     let discharges = arguments
         .get_one::<String>("discharges")
         .map_or_else(Vec::new, |value| {
@@ -773,6 +775,20 @@ fn render(
         diagnostics: response.diagnostics,
         outcome: response.outcome,
     })
+}
+
+/// A run dated ahead of the clock would stay the newest of its suite and hide
+/// every failure recorded after it. A text that is no time is left to the store,
+/// which refuses it.
+#[implements("FR-030-AC-76")]
+fn refuse_time_ahead(timestamp: &str, now: OffsetDateTime) -> Result<(), String> {
+    match OffsetDateTime::parse(timestamp, &Rfc3339) {
+        Ok(stated) if stated > now + time::Duration::minutes(5) => Err(format!(
+            "--timestamp {timestamp} is more than 5 minutes ahead of this machine's clock; \
+             correct the clock or the timestamp"
+        )),
+        _ => Ok(()),
+    }
 }
 
 #[cfg(test)]

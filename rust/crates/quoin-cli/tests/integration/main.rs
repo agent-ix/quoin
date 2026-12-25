@@ -62,6 +62,7 @@ mod tc_2599_scan_only;
 mod tc_2661_measured_mutation_runs;
 mod tc_2672_ada_sources;
 mod tc_2692_lifecycle;
+mod tc_2692_stress;
 mod tc_2726_java_sources;
 mod tc_2920_run_source;
 mod tc_2921_module_references;
