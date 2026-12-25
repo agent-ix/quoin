@@ -3966,6 +3966,7 @@ dependencies = [
  "filament-exact",
  "ix-cli-kit",
  "ix-trace-rs",
+ "proptest",
  "prost",
  "prost-types",
  "protox-parse",

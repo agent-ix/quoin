@@ -23,6 +23,8 @@ members = ["crates/*"]
 unsafe_code = "forbid"
 missing_docs = "warn"
 unreachable_pub = "warn"
+# `rust/fuzz` builds with this; `quoin-cli` has a library only under it.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
