@@ -163,10 +163,8 @@ pub struct Corpus {
     doubled: Vec<PathGap>,
     /// The relation verb of each path family.
     verbs: BTreeMap<String, String>,
-    /// What the clause sets ask records to show.
-    needs: Vec<ClauseNeed>,
-    /// What the records whose sections a query reads show.
-    shown: evidence::Shown,
+    /// What clause sets ask records to show, and what records show.
+    evidence: evidence::Evidence,
 }
 
 impl Corpus {
@@ -399,11 +397,8 @@ impl Corpus {
                 Unapplied::read(&loaded, |repo| dating.contains_key(repo)),
             )
         };
-        let needs = evidence::needs(registry);
-        let shown = evidence::shown(registry, &records, &sources);
         Ok(Self {
-            needs,
-            shown,
+            evidence: evidence::Evidence::read(registry, &records, &sources),
             modules: PathQueryModules::from_registry(registry),
             index,
             members,

@@ -27,9 +27,28 @@ pub struct ClauseNeed {
 }
 
 /// The facts that each record shows, by kind.
-pub(super) type Shown = BTreeMap<Address, BTreeMap<String, BTreeSet<String>>>;
+type Shown = BTreeMap<Address, BTreeMap<String, BTreeSet<String>>>;
 
-pub(super) fn needs(registry: &Registry) -> Vec<ClauseNeed> {
+/// What the clause sets ask records to show, and what the records show.
+pub(super) struct Evidence {
+    needs: Vec<ClauseNeed>,
+    shown: Shown,
+}
+
+impl Evidence {
+    pub(super) fn read(
+        registry: &Registry,
+        records: &BTreeMap<Address, Option<Record>>,
+        sources: &BTreeMap<Address, String>,
+    ) -> Self {
+        Self {
+            needs: needs(registry),
+            shown: shown(registry, records, sources),
+        }
+    }
+}
+
+fn needs(registry: &Registry) -> Vec<ClauseNeed> {
     let mut found: Vec<_> = registry
         .clause_sets()
         .flat_map(|set| {
@@ -53,7 +72,7 @@ pub(super) fn needs(registry: &Registry) -> Vec<ClauseNeed> {
     found
 }
 
-pub(super) fn shown(
+fn shown(
     registry: &Registry,
     records: &BTreeMap<Address, Option<Record>>,
     sources: &BTreeMap<Address, String>,
@@ -73,13 +92,16 @@ impl Corpus {
     /// What the loaded clause sets ask for of one evidence kind.
     #[implements("FR-306-AC-6")]
     pub fn clause_needs<'a>(&'a self, kind: &'a str) -> impl Iterator<Item = &'a ClauseNeed> {
-        self.needs.iter().filter(move |need| need.kind == kind)
+        self.evidence
+            .needs
+            .iter()
+            .filter(move |need| need.kind == kind)
     }
 
     /// The facts of one kind that a record shows, as its type places them.
     #[must_use]
     #[implements("FR-306-AC-6")]
     pub fn shown_facts(&self, address: &Address, kind: &str) -> Option<&BTreeSet<String>> {
-        self.shown.get(address)?.get(kind)
+        self.evidence.shown.get(address)?.get(kind)
     }
 }
