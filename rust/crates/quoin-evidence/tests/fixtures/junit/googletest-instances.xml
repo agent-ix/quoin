@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites tests="18" failures="2" disabled="1" errors="0" time="0." timestamp="2026-12-24T20:35:45.875" name="AllTests">
+  <testsuite name="Panel" tests="1" failures="0" disabled="0" skipped="0" errors="0" time="0." timestamp="2026-12-24T20:35:45.875">
+    <testcase name="Stops" file="googletest_instances.cc" line="4" status="run" result="completed" time="0." timestamp="2026-12-24T20:35:45.875" classname="Panel" />
+  </testsuite>
+  <testsuite name="Press" tests="2" failures="0" disabled="1" skipped="0" errors="0" time="0." timestamp="2026-12-24T20:35:45.875">
+    <testcase name="Holds" file="googletest_instances.cc" line="8" status="run" result="completed" time="0." timestamp="2026-12-24T20:35:45.875" classname="Press" />
+    <testcase name="DISABLED_Brakes" file="googletest_instances.cc" line="9" status="notrun" result="suppressed" time="0." timestamp="1969-12-31T16:00:00.000" classname="Press" />
+  </testsuite>
+  <testsuite name="Meter/0" tests="2" failures="0" disabled="0" skipped="0" errors="0" time="0." timestamp="2026-12-24T20:35:45.875">
+    <testcase name="Reads" type_param="int" file="googletest_instances.cc" line="25" status="run" result="completed" time="0." timestamp="2026-12-24T20:35:45.875" classname="Meter/0" />
+    <testcase name="Zeroes" type_param="int" file="googletest_instances.cc" line="27" status="run" result="completed" time="0." timestamp="2026-12-24T20:35:45.875" classname="Meter/0" />
+  </testsuite>
+  <testsuite name="Meter/1" tests="2" failures="0" disabled="0" skipped="1" errors="0" time="0." timestamp="2026-12-24T20:35:45.875">
+    <testcase name="Reads" type_param="long" file="googletest_instances.cc" line="25" status="run" result="completed" time="0." timestamp="2026-12-24T20:35:45.875" classname="Meter/1" />
+    <testcase name="Zeroes" type_param="long" file="googletest_instances.cc" line="27" status="run" result="skipped" time="0." timestamp="2026-12-24T20:35:45.875" classname="Meter/1">
+      <skipped message="googletest_instances.cc:27&#x0A;&#x0A;"><![CDATA[googletest_instances.cc:27
+
+]]></skipped>
+    </testcase>
+  </testsuite>
+  <testsuite name="Big/Valve/0" tests="1" failures="0" disabled="0" skipped="0" errors="0" time="0." timestamp="2026-12-24T20:35:45.875">
+    <testcase name="Opens" type_param="int" file="googletest_instances.cc" line="32" status="run" result="completed" time="0." timestamp="2026-12-24T20:35:45.875" classname="Big/Valve/0" />
+  </testsuite>
+  <testsuite name="Big/Valve/1" tests="1" failures="0" disabled="0" skipped="0" errors="0" time="0." timestamp="2026-12-24T20:35:45.875">
+    <testcase name="Opens" type_param="long" file="googletest_instances.cc" line="32" status="run" result="completed" time="0." timestamp="2026-12-24T20:35:45.875" classname="Big/Valve/1" />
+  </testsuite>
+  <testsuite name="All/Lamp" tests="6" failures="1" disabled="0" skipped="1" errors="0" time="0." timestamp="2026-12-24T20:35:45.875">
+    <testcase name="IsOn/0" value_param="0" file="googletest_instances.cc" line="13" status="run" result="completed" time="0." timestamp="2026-12-24T20:35:45.875" classname="All/Lamp" />
+    <testcase name="IsOn/1" value_param="1" file="googletest_instances.cc" line="13" status="run" result="completed" time="0." timestamp="2026-12-24T20:35:45.875" classname="All/Lamp" />
+    <testcase name="IsDim/0" value_param="0" file="googletest_instances.cc" line="15" status="run" result="completed" time="0." timestamp="2026-12-24T20:35:45.875" classname="All/Lamp" />
+    <testcase name="IsDim/1" value_param="1" file="googletest_instances.cc" line="15" status="run" result="skipped" time="0." timestamp="2026-12-24T20:35:45.875" classname="All/Lamp">
+      <skipped message="googletest_instances.cc:15&#x0A;no dimmer&#x0A;"><![CDATA[googletest_instances.cc:15
+no dimmer
+]]></skipped>
+    </testcase>
+    <testcase name="IsRed/0" value_param="0" file="googletest_instances.cc" line="17" status="run" result="completed" time="0." timestamp="2026-12-24T20:35:45.875" classname="All/Lamp" />
+    <testcase name="IsRed/1" value_param="1" file="googletest_instances.cc" line="17" status="run" result="completed" time="0." timestamp="2026-12-24T20:35:45.875" classname="All/Lamp">
+      <failure message="googletest_instances.cc:17&#x0A;Expected equality of these values:&#x0A;  GetParam()&#x0A;    Which is: 1&#x0A;  0&#x0A;" type=""><![CDATA[googletest_instances.cc:17
+Expected equality of these values:
+  GetParam()
+    Which is: 1
+  0
+]]></failure>
+    </testcase>
+  </testsuite>
+  <testsuite name="Lamp" tests="3" failures="1" disabled="0" skipped="0" errors="0" time="0." timestamp="2026-12-24T20:35:45.875">
+    <testcase name="IsOn/0" value_param="2" file="googletest_instances.cc" line="13" status="run" result="completed" time="0." timestamp="2026-12-24T20:35:45.875" classname="Lamp" />
+    <testcase name="IsDim/0" value_param="2" file="googletest_instances.cc" line="15" status="run" result="completed" time="0." timestamp="2026-12-24T20:35:45.875" classname="Lamp" />
+    <testcase name="IsRed/0" value_param="2" file="googletest_instances.cc" line="17" status="run" result="completed" time="0." timestamp="2026-12-24T20:35:45.875" classname="Lamp">
+      <failure message="googletest_instances.cc:17&#x0A;Expected equality of these values:&#x0A;  GetParam()&#x0A;    Which is: 2&#x0A;  0&#x0A;" type=""><![CDATA[googletest_instances.cc:17
+Expected equality of these values:
+  GetParam()
+    Which is: 2
+  0
+]]></failure>
+    </testcase>
+  </testsuite>
+</testsuites>

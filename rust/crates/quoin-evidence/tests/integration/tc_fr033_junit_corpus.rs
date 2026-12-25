@@ -334,6 +334,38 @@ fn googletest() {
     );
 }
 
+/// The forms of `TEST_F`, `TEST_P` and typed tests. A passed instance of a test with a
+/// skipped or failed instance is not recorded as passed.
+#[trace("FR-033-AC-18", "FR-033-AC-43")]
+#[test]
+fn googletest_instances() {
+    check_with_warnings(
+        include_str!("../fixtures/junit/googletest-instances.xml"),
+        "googletest 1.17.0",
+        &[
+            ("Panel::Stops", Pass),
+            ("Press::Holds", Pass),
+            ("Press::DISABLED_Brakes", Skip),
+            ("Meter/0::Reads", Pass),
+            ("Meter/0::Zeroes", Skip),
+            ("Meter/1::Reads", Pass),
+            ("Meter/1::Zeroes", Skip),
+            ("Big/Valve/0::Opens", Pass),
+            ("Big/Valve/1::Opens", Pass),
+            ("All/Lamp::IsOn/0", Pass),
+            ("All/Lamp::IsOn/1", Pass),
+            ("All/Lamp::IsDim/0", Skip),
+            ("All/Lamp::IsDim/1", Skip),
+            ("All/Lamp::IsRed/0", Fail),
+            ("All/Lamp::IsRed/1", Fail),
+            ("Lamp::IsOn/0", Pass),
+            ("Lamp::IsDim/0", Skip),
+            ("Lamp::IsRed/0", Fail),
+        ],
+        &["passed cases recorded as skipped, because another case of the same test did not run: 3"],
+    );
+}
+
 /// `GoogleTest` writes a failure in a global environment as a case with no name.
 #[trace("FR-033-AC-20")]
 #[test]

@@ -683,6 +683,47 @@ fn an_untagged_c_or_cpp_test_recorded_with_c_support_counts() {
     );
 }
 
+/// The report of a run of GoogleTest 1.17.0, and its source.
+const GTEST_REPORT: &str =
+    include_str!("../../../quoin-evidence/tests/fixtures/junit/googletest-instances.xml");
+const GTEST_SOURCE: &str =
+    include_str!("../../../quoin-evidence/tests/fixtures/junit/googletest-instances.cc.txt");
+
+/// `TEST`, `TEST_F`, `TEST_P` and typed tests bind the criteria of their tags. One with a
+/// skipped or failed instance binds nothing.
+#[trace("FR-033-AC-38", "FR-033-AC-43")]
+#[test]
+fn a_googletest_report_binds_its_tagged_tests() {
+    let tree = Tree::new(&with_forms(), C_TEST, CPP_TEST);
+    let rows: String = (1..=8)
+        .map(|at| format!("| FR-001-AC-{at} | The lamp shall do {at}. | Test |\n"))
+        .collect();
+    let head = SPEC.split("| FR-001-AC-1").next().unwrap();
+    tree.write("spec/FR-001-lamp.md", &format!("{head}{rows}"));
+    std::fs::remove_file(tree.dir.path().join("tests/panel_test.cpp")).unwrap();
+    tree.write("tests/googletest_instances.cc", GTEST_SOURCE);
+    tree.write("results.xml", GTEST_REPORT);
+    let mut arguments = vec!["evidence", "record", "--module", ".", "--suite", "SUITE-1"];
+    arguments.extend(["--adapter", "junit", "--tool", "googletest 1.17.0"]);
+    arguments.extend(["--results", "results.xml"]);
+    arguments.extend(["--timestamp", "2026-12-22T00:00:01Z"]);
+    let output = tree.quoin(&arguments);
+    // The report carries no trace id (FR-030-AC-33).
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+
+    let (details, _) = tree.evidence();
+    let bound: Vec<bool> = details
+        .iter()
+        .map(|detail| detail.starts_with("bound by SUITE-1 "))
+        .collect();
+    // AC-4 and AC-7 have a skipped instance, AC-5 a failed one.
+    assert_eq!(
+        bound,
+        [true, true, true, false, false, true, false, true],
+        "{details:?}"
+    );
+}
+
 #[trace("FR-030-AC-46")]
 #[test]
 fn a_c_or_cpp_test_recorded_without_c_support_counts() {

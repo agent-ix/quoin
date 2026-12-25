@@ -12,7 +12,7 @@ use std::path::Path;
 
 use ix_trace_rs::implements;
 
-use crate::adapters::ReportModule;
+use crate::adapters::{DottedName, ReportModule};
 use crate::ids::SymbolId;
 use crate::origin::SourceState;
 use crate::results::{ANY_FOLDER, ends_with_path};
@@ -52,29 +52,36 @@ struct Run<'a> {
     roots: Vec<Root>,
 }
 
-/// The file name endings of the languages that name a test `container.member`.
-const DOTTED_SOURCES: [&str; 8] = [".cs", ".java", ".cpp", ".cc", ".cxx", ".hpp", ".hh", ".hxx"];
+/// The file name endings of C++, whose tests are named `container.member`.
+const CPP_SOURCES: [&str; 7] = [".cpp", ".cc", ".cxx", ".hpp", ".hh", ".hxx", ".h"];
+/// Those of the other languages that name a test so.
+const OTHER_DOTTED_SOURCES: [&str; 2] = [".cs", ".java"];
 
 impl SourceState {
     /// `entries`, each under its name in `dotted` where the source holds that name in a
-    /// C#, Java or C++ file and holds no test of the entry's own name.
+    /// C#, Java or C++ file, a C++ file alone for a C++ case, and holds no test of the
+    /// entry's own name.
     #[implements("FR-033-AC-38")]
     #[must_use]
     pub fn with_dotted_names(
         &self,
         mut entries: Vec<RunEntry>,
-        dotted: &BTreeMap<usize, String>,
+        dotted: &BTreeMap<usize, DottedName>,
     ) -> Vec<RunEntry> {
-        let is_dotted_source = |file: &String| DOTTED_SOURCES.iter().any(|it| file.ends_with(it));
-        for (index, name) in dotted {
+        let ends_in = |file: &String, ends: &[&str]| ends.iter().any(|it| file.ends_with(it));
+        for (index, dotted) in dotted {
             let Some(entry) = entries.get_mut(*index) else {
                 continue;
             };
-            let files = self.tests.get(name.as_str());
+            let is_dotted_source = |file: &String| {
+                ends_in(file, &CPP_SOURCES)
+                    || (!dotted.is_cpp && ends_in(file, &OTHER_DOTTED_SOURCES))
+            };
+            let files = self.tests.get(dotted.name.as_str());
             if !self.tests.contains_key(entry.symbol.as_str())
                 && files.is_some_and(|files| files.keys().any(is_dotted_source))
             {
-                entry.symbol = SymbolId::new(name.as_str());
+                entry.symbol = SymbolId::new(dotted.name.as_str());
             }
         }
         entries
@@ -201,6 +208,7 @@ mod tests {
 
     use ix_trace_rs::trace;
 
+    use crate::adapters::DottedName;
     use crate::origin::SourceState;
     use crate::types::{Outcome, RunEntry};
 
@@ -224,7 +232,30 @@ mod tests {
         ];
         for (joined, dotted, expected) in cases {
             let entries = vec![RunEntry::new(joined, Outcome::Pass)];
-            let named = state.with_dotted_names(entries, &BTreeMap::from([(0, dotted.into())]));
+            let dotted = DottedName {
+                name: dotted.into(),
+                is_cpp: false,
+            };
+            let named = state.with_dotted_names(entries, &BTreeMap::from([(0, dotted)]));
+            let found: Vec<&str> = named.iter().map(|entry| entry.symbol.as_str()).collect();
+            assert_eq!(found, [expected]);
+        }
+    }
+
+    /// A case that only C++ writes takes no name from a file of another language.
+    #[trace("FR-033-AC-38")]
+    #[test]
+    fn gives_a_cpp_case_the_name_of_a_cpp_file_alone() {
+        let mut state = SourceState::default();
+        state.add_test("tests/Lamp.java", "Lamp.isOn");
+        state.add_test("tests/lamp.h", "Lamp.IsDim");
+        for (name, expected) in [("Lamp.isOn", "joined"), ("Lamp.IsDim", "Lamp.IsDim")] {
+            let dotted = DottedName {
+                name: name.into(),
+                is_cpp: true,
+            };
+            let entries = vec![RunEntry::new("joined", Outcome::Pass)];
+            let named = state.with_dotted_names(entries, &BTreeMap::from([(0, dotted)]));
             let found: Vec<&str> = named.iter().map(|entry| entry.symbol.as_str()).collect();
             assert_eq!(found, [expected]);
         }
