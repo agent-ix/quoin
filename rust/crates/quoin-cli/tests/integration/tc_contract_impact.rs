@@ -2957,12 +2957,12 @@ const NO_MARKS: [(&str, &str); 14] = [
     ),
     (
         "src/Text.java",
-        "class Text {\n    @Implements(\"FR-900-AC-1\")\n    String get() {\n        \
+        "@Implements(\"FR-900-AC-1\")\nclass Text {\n    @Implements(\"FR-900-AC-1\")\n    String get() {\n        \
          int n = VALUE;\n        return \"@Trace(FR-901-AC-1)\" + n;\n    }\n}\n",
     ),
     (
         "src/Text.cs",
-        "class Text {\n    [Implements(\"FR-900-AC-1\")]\n    string Get() {\n        \
+        "[Implements(\"FR-900-AC-1\")]\nclass Text {\n    [Implements(\"FR-900-AC-1\")]\n    string Get() {\n        \
          int n = VALUE;\n        return \"[Trace(FR-901-AC-1)]\" + n;\n    }\n}\n",
     ),
     (
