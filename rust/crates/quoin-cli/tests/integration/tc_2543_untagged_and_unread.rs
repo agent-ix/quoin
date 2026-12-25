@@ -132,6 +132,26 @@ fn a_run_record_that_cannot_be_read_leaves_nothing_healthy_and_is_named() {
     assert!(report["unevaluated"].to_string().contains(name), "{report}");
 }
 
+#[trace("FR-030-AC-78", "FR-032-AC-62")]
+#[test]
+fn a_damaged_file_of_the_tests_of_a_suite_leaves_nothing_healthy_and_is_named() {
+    let fixture = Fixture::new();
+    source(&fixture, WORKS);
+    record(&fixture, "SUITE-1", 1, &[("works", "pass")]);
+    assert_healthy(&fixture);
+    let name = "test-files/SUITE-1.json";
+    fs::create_dir_all(fixture.repo.path().join("spec/evidence/test-files")).unwrap();
+    write(&fixture, &format!("spec/evidence/{name}"), "<<<<<<< ours\n");
+
+    assert_not_healthy(&fixture);
+    let output = fixture.quoin(&["evidence", "audit", "--module", "."]);
+    let diagnostics = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        diagnostics.contains("run-record-unreadable") && diagnostics.contains(name),
+        "{diagnostics}"
+    );
+}
+
 /// `gc` keeps the pass that ends the failure of a test which moved to another file.
 #[trace("FR-030-AC-56")]
 #[test]
