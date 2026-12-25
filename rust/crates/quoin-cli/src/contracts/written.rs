@@ -685,8 +685,9 @@ fn traced_code<'a>(
     };
     let marks = [(RevisionSide::Base, &base), (RevisionSide::Head, &head)]
         .map(|(side, snapshot)| marks_of(&report, side, snapshot, model, &known_ids));
-    let mut answered = seed_changed_symbols(input, &report, &marks, seeds);
-    answered.extend(seed_shared_tests(input, &report, &marks, seeds));
+    let mut answered = Answered::default();
+    seed_changed_symbols(input, &report, &marks, seeds, &mut answered);
+    seed_shared_tests(input, &report, &marks, seeds, &mut answered);
     let mut is_outside = |side, path: &str| {
         let (entries, scope) = match side {
             RevisionSide::Base => (&input.base.entries, &mut base_scope),
@@ -705,7 +706,33 @@ fn traced_code<'a>(
 }
 
 /// The side, path and id of each mark that was followed or is a gap.
-type Answered = BTreeSet<(RevisionSide, String, String)>;
+#[derive(Default)]
+struct Answered(BTreeSet<(RevisionSide, String, String)>);
+
+impl Answered {
+    /// Quire's findings name the ID at the end of an address without the address,
+    /// so a mark written as one answers for both spellings.
+    fn insert(&mut self, side: RevisionSide, path: &str, id: &str) {
+        let last = id.rsplit('/').next().unwrap_or(id);
+        for id in [id, last] {
+            self.0.insert((side, path.to_owned(), id.to_owned()));
+        }
+    }
+
+    /// Whether the finding is about such a mark. Quire knows only the ids of
+    /// requirements and criteria, and it accepts one of either revision.
+    fn holds(&self, finding: &ImpactFinding) -> bool {
+        match finding {
+            ImpactFinding::UnresolvedId {
+                path,
+                trace_id,
+                side,
+                ..
+            } => self.0.contains(&(*side, path.clone(), trace_id.clone())),
+            _ => false,
+        }
+    }
+}
 
 /// Seed the records to which the marks on each changed symbol lead. A mark of either
 /// kind that leads nowhere is a gap (FR-272-AC-14).
@@ -715,8 +742,8 @@ fn seed_changed_symbols(
     report: &ImpactReport,
     [base_marks, head_marks]: &[TraceMarks; 2],
     seeds: &mut Seeds,
-) -> Answered {
-    let mut answered = Answered::new();
+    answered: &mut Answered,
+) {
     for symbol in &report.changed_symbols {
         let marks = match symbol.side {
             RevisionSide::Base => base_marks,
@@ -733,7 +760,7 @@ fn seed_changed_symbols(
             found.insert((MarkKind::Implements, id), true);
         }
         for ((kind, id), binds) in found {
-            answered.insert((symbol.side, symbol.path.clone(), id.to_owned()));
+            answered.insert(symbol.side, &symbol.path, id);
             let place = Place {
                 side: symbol.side,
                 path: &symbol.path,
@@ -743,7 +770,6 @@ fn seed_changed_symbols(
             seed_mark(input, report, &place, &Mark { kind, id, binds }, seeds);
         }
     }
-    answered
 }
 
 /// Seed what the tests verify that run a changed fixture, suite or hook, on each
@@ -754,8 +780,8 @@ fn seed_shared_tests(
     report: &ImpactReport,
     [base_marks, head_marks]: &[TraceMarks; 2],
     seeds: &mut Seeds,
-) -> Answered {
-    let mut answered = Answered::new();
+    answered: &mut Answered,
+) {
     let runs = shared_tests::runs(report);
     let shared: BTreeSet<_> = report
         .changed_symbols
@@ -770,7 +796,7 @@ fn seed_shared_tests(
         let because = format!(", and it runs the changed {code} of {code_path}");
         for (path, name) in runs.get(&(code_path, code)).into_iter().flatten() {
             for ((_, _, line), mark) in marks.of_test(path, name) {
-                answered.insert((side, (*path).to_owned(), mark.id.to_owned()));
+                answered.insert(side, path, mark.id);
                 let place = Place {
                     side,
                     path,
@@ -781,7 +807,6 @@ fn seed_shared_tests(
             }
         }
     }
-    answered
 }
 
 /// Where a mark stands, for the reason or the gap that it gives.
@@ -875,7 +900,7 @@ fn collect_trace_gaps(
     answered: &Answered,
 ) {
     for finding in &report.findings {
-        if concerns_test_selection(finding) || is_answered(finding, answered) {
+        if concerns_test_selection(finding) || answered.holds(finding) {
             continue;
         }
         let detail = quoin_core::protocol::canonical_json(finding)
@@ -910,21 +935,6 @@ fn collect_trace_gaps(
                 change.lines.start, change.lines.end
             ),
         ));
-    }
-}
-
-/// Whether the finding is about an id that was already followed or reported here.
-/// Quire knows only the ids of requirements and criteria, and it accepts one of
-/// either revision.
-fn is_answered(finding: &ImpactFinding, answered: &Answered) -> bool {
-    match finding {
-        ImpactFinding::UnresolvedId {
-            path,
-            trace_id,
-            side,
-            ..
-        } => answered.contains(&(*side, path.clone(), trace_id.clone())),
-        _ => false,
     }
 }
 
