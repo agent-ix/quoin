@@ -216,6 +216,13 @@ fn is_json(name: &str) -> bool {
         .is_some_and(|extension| extension == "json")
 }
 
+/// Whether a listed file is a record: a `.json` file that is not the temporary file
+/// of a write that was cut short, which ends in the name of its record.
+#[implements("FR-030-AC-76")]
+fn is_record(name: &str) -> bool {
+    is_json(name) && !name.starts_with(".tmp-")
+}
+
 /// Source extensions the mock inspection walks. It reads test functions in the
 /// first two lines; in the others it looks up the name of a result whose tool
 /// and file say nothing. For such a result, a test in a language that is missing
@@ -425,7 +432,7 @@ impl DiskEvidence {
                 continue;
             }
             let name = entry.file_name().to_string_lossy().into_owned();
-            if want_directory || is_json(&name) {
+            if want_directory || is_record(&name) {
                 names.push(name);
             }
         }

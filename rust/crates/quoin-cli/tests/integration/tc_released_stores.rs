@@ -438,6 +438,7 @@ fn late_repeated_and_left_over_input_changes_no_verdict() {
     for name in [
         ".bindings.json.tmp-999-0",
         "runs/UNIT/.2026-12-20T00~3A00~3A09Z.json.tmp-999-1",
+        "runs/UNIT/.tmp-999-2-2026-12-20T00~3A00~3A09Z.json",
     ] {
         fs::write(store(&fixture).join(name), "{\"half").unwrap();
     }
@@ -534,7 +535,7 @@ fn commands_that_write_a_released_store_at_once_lose_no_binding() {
 /// `prlimit` ends the process at the first byte past the file size limit, as a
 /// full disk or a kill in the middle of a write does.
 #[cfg(target_os = "linux")]
-#[trace("FR-030-AC-21")]
+#[trace("FR-030-AC-21", "FR-030-AC-76")]
 #[test]
 fn a_write_cut_short_keeps_the_released_store_and_can_be_run_again() {
     let fixture = repository("v0.53.0");
