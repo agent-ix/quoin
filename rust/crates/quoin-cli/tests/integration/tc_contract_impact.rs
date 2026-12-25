@@ -2594,6 +2594,89 @@ fn a_marked_file_outside_the_matrix_scope_reports_no_requirement() {
     assert!(!gaps.iter().any(|gap| gap["path"] == IN_SCOPE), "{data}");
 }
 
+#[trace("FR-272-AC-14")]
+#[test]
+fn a_changed_test_reports_the_requirement_that_it_verifies() {
+    let scratch = tempdir().expect("scratch folder");
+    let ix_home = crate::tc_catalog_command::install_defaults(&scratch.path().join("home"));
+    let repo = repository();
+    let path = repo.path();
+    for (file, id, criterion) in [
+        ("spec/functional/FR-001.md", "FR-001", "FR-001-AC-1"),
+        ("spec/functional/FR-002.md", "FR-002", "FR-002-AC-1"),
+        ("spec/functional/FR-003.md", "FR-003", "FR-003-AC-1"),
+    ] {
+        let requirement = format!(
+            "---\nid: {id}\ntitle: Brake\ntype: FR\n---\n\n# {id}: Brake\n\n\
+             ## Acceptance Criteria\n\n\
+             | ID | Criteria | Verification |\n| --- | --- | --- |\n\
+             | {criterion} | The brake closes. | Test |\n"
+        );
+        write(path, file, &requirement);
+    }
+    let member = |limit: u8| {
+        format!(
+            "class Brake {{\npublic:\n    IX_IMPLEMENTS(\"FR-001-AC-1\");\n    \
+             bool closes(int rpm) const {{ return rpm >= {limit}; }}\n}};\n"
+        )
+    };
+    let cpp_test = |rpm: u8| {
+        format!(
+            "#include <gtest/gtest.h>\n\nIX_TRACE(\"FR-002-AC-1\");\n\
+             TEST(Brake, ClosesAboveTheLimit) {{\n  EXPECT_TRUE(Brake().closes({rpm}));\n}}\n"
+        )
+    };
+    let rust_test = |rpm: u8| {
+        format!(
+            "#[trace(\"FR-003-AC-1\")]\n#[test]\nfn closes_the_brake() {{\n    \
+             assert!(closes({rpm}));\n}}\n"
+        )
+    };
+    let write_sources = |value: u8| {
+        write(path, "src/brake.hpp", &member(value));
+        write(path, "tests/brake_test.cpp", &cpp_test(value));
+        write(path, "tests/brake.rs", &rust_test(value));
+    };
+    write_sources(19);
+    let base = commit(path);
+    write_sources(18);
+    let head = commit(path);
+
+    let args = [
+        "--namespace",
+        "example/shop",
+        "--base",
+        &base,
+        "--head",
+        &head,
+    ];
+    let output = run_with_home(&ix_home, path, "impact", &args);
+    let data: Value = serde_json::from_slice(&output.stdout).expect("a report");
+    for (requirement, path, verb) in [
+        ("FR-001", "src/brake.hpp", "implements FR-001-AC-1"),
+        ("FR-002", "tests/brake_test.cpp", "verifies FR-002-AC-1"),
+        ("FR-003", "tests/brake.rs", "verifies FR-003-AC-1"),
+    ] {
+        let sides: BTreeSet<&str> = data["written"]
+            .as_array()
+            .expect("written impact")
+            .iter()
+            .filter(|hit| {
+                hit["id"] == format!("ix://example/shop/{requirement}")
+                    && hit["reason"]
+                        .as_str()
+                        .is_some_and(|reason| reason.starts_with(path) && reason.ends_with(verb))
+            })
+            .filter_map(|hit| hit["site"]["side"].as_str())
+            .collect();
+        assert_eq!(
+            sides,
+            BTreeSet::from(["base", "head"]),
+            "{requirement}: {data}"
+        );
+    }
+}
+
 #[trace("FR-272-AC-13")]
 #[test]
 fn a_changed_source_without_a_traceability_model_is_a_gap() {

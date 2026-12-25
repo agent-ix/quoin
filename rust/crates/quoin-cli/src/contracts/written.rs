@@ -9,8 +9,8 @@ use std::path::Path;
 use ix_trace_rs::implements;
 use quoin_quire::contract_impact::{
     FileChange, ImpactFinding, ImpactInput, ImpactReport, LineRange, QuireSection, RevisionSide,
-    SourceSnapshot, TagRelation, TraceScope, TraceabilityModel, analyze, declared_model,
-    opens_with_an_id, parse_document, parse_tables,
+    SourceSnapshot, TagRelation, TraceScope, TraceabilityModel, VerifiedIds, analyze,
+    declared_model, opens_with_an_id, parse_document, parse_tables,
 };
 use quoin_quire::ids::ScopeRoot;
 use serde::Serialize;
@@ -570,28 +570,53 @@ fn traced_code<'a>(
             return;
         }
     };
+    seed_changed_symbols(input, &report, [&base, &head], model, seeds);
+    collect_trace_gaps(seeds, &report, &changes);
+}
+
+/// Seed the requirement of each id that a changed symbol implements, and of
+/// each id that a changed test verifies.
+#[implements("FR-272-AC-3", "FR-272-AC-14")]
+fn seed_changed_symbols(
+    input: &Input<'_>,
+    report: &ImpactReport,
+    [base, head]: [&SourceSnapshot; 2],
+    model: &TraceabilityModel,
+    seeds: &mut Seeds,
+) {
+    let base_verified = VerifiedIds::read(base, model);
+    let head_verified = VerifiedIds::read(head, model);
     for symbol in &report.changed_symbols {
-        let (target, catalog) = match symbol.side {
-            RevisionSide::Base => (&mut seeds.base, input.base_catalog),
-            RevisionSide::Head => (&mut seeds.head, input.head_catalog),
+        let (target, catalog, verified) = match symbol.side {
+            RevisionSide::Base => (&mut seeds.base, input.base_catalog, &base_verified),
+            RevisionSide::Head => (&mut seeds.head, input.head_catalog, &head_verified),
         };
+        let at = format!("{}:{} {}", symbol.path, symbol.lines.start, symbol.name);
         for id in &symbol.implemented_ids {
             if let Some(owner) = catalog.owners.get(id) {
-                target.entry(owner.clone()).or_default().insert(format!(
-                    "{}:{} {} implements {id}",
-                    symbol.path, symbol.lines.start, symbol.name
-                ));
+                target
+                    .entry(owner.clone())
+                    .or_default()
+                    .insert(format!("{at} implements {id}"));
             } else {
                 seeds.gaps.push(trace_gap(
-                    &report,
+                    report,
                     symbol.side,
                     &symbol.path,
                     format!("unresolved trace id {id}"),
                 ));
             }
         }
+        // Quire itself reports a verified id that no specification holds.
+        for id in verified.of(&symbol.path, &symbol.id, symbol.lines.start) {
+            if let Some(owner) = catalog.owners.get(id) {
+                target
+                    .entry(owner.clone())
+                    .or_default()
+                    .insert(format!("{at} verifies {id}"));
+            }
+        }
     }
-    collect_trace_gaps(seeds, &report, &changes);
 }
 
 #[implements("FR-272-AC-4")]

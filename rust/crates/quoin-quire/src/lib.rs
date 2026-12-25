@@ -73,6 +73,7 @@ pub mod schema;
 pub mod systems;
 mod trace_scope;
 pub mod validate;
+mod verified;
 
 #[cfg(test)]
 mod testing;
@@ -144,6 +145,7 @@ pub mod contract_impact {
 
     pub use crate::nested::opens_with_an_id;
     pub use crate::trace_scope::{Outside, TraceScope};
+    pub use crate::verified::VerifiedIds;
 
     use crate::ids::ScopeRoot;
     use crate::modules::{ModuleSelection, require_design_matrix_compatible_model};
