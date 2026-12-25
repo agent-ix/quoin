@@ -34,7 +34,7 @@ workspace = true
 [dependencies]
 quoin-completeness = { workspace = true }
 ix-trace-rs = { workspace = true }
-ix-cli-kit = { workspace = true, features = ["evidence-kit"] }
+ix-cli-kit = { workspace = true, features = ["evidence-kit", "self-update"] }
 clap = { workspace = true }
 quoin-core = { workspace = true }
 quoin-cli-support = { workspace = true }
@@ -80,7 +80,7 @@ rustix = { workspace = true }
 
 [build-dependencies]
 # Reads the criterion statements the tool evidence kit prints (FR-297).
-ix-cli-kit = { workspace = true, features = ["evidence-kit"] }
+ix-cli-kit = { workspace = true, features = ["evidence-kit", "self-update"] }
 
 [dev-dependencies]
 proptest = { workspace = true }
