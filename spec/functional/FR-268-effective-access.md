@@ -141,6 +141,8 @@ repository and, in `reference`, the file. This applies to:
   record: it is empty, it has a NUL byte, it starts with a frontmatter fence or a
   part of one, or a line outside a code block starts with `id:`, `type:`,
   `object:` or `relationships:`
+- a `.md` file of prose without a frontmatter block that stands in a record folder
+  and is not called `README.md`, because it can be a record that lost its block
 - a record with `relationships`, in the frontmatter or in a body table, that has no
   `id`, and one whose `relationships` are no list
 - a folder that cannot be listed, and a link to a folder outside the snapshot
@@ -155,9 +157,17 @@ repository and, in `reference`, the file. This applies to:
 A file of the last two items counts only when it has frontmatter, can be a damaged
 record by the rule above, or cannot be read.
 
-Any other Markdown file without frontmatter, such as a `README.md` or a
-`CHANGELOG.MD`, is no record. It is not a gap. Neither is a file that an ignore
-file excludes, nor a hidden one.
+The record folders of a member are its `spec` directory, each folder that holds a
+loaded record, and the folders below these. A loaded record is a document whose
+`object` or `type` names a type of a loaded module. The snapshot root counts only
+for the files that stand in it. A snapshot root that is the `spec` directory, or
+stands below the `spec` directory of its repository, is a record folder with all
+below it.
+
+Unless the rules above make it a possible damaged record, prose is no record and
+no gap in a `README.md` with text, in a file outside the record folders, and in a
+file of the last two items of the list, such as a `CHANGELOG.MD`. A file that an
+ignore file excludes is no gap either, nor is a hidden one.
 
 A snapshot folder that does not exist is refused. An empty one is a source
 without records: its coverage stays as the request states it.
@@ -438,7 +448,7 @@ producer-supplied evidence carried by a witness.
 | FR-268-AC-28 | In a query from a principal, a grant to a removed principal, ended or not, a grant to `P-71` or `P-1` in a query from `P-17`, and a grant to the asked id in another form, such as `[[VENDOR]]` or `ix://example/VENDOR`, in a repository that does not hold the record, give status partial and a `dangling_target` gap, and `not_applied` names each target. | Test |
 | FR-268-AC-29 | `suspended: true` on the queried principal, an undeclared key of the queried asset and the id of a record in a list in a body are listed in `not_applied`, and the answer stays complete. A reference that Quire resolves to a record is not listed. | Test |
 | FR-268-AC-30 | A query from an asset that comes to a grant with a missing permission, or to an assignment with a missing role, is partial, with a `dangling_target` gap, and `not_applied` names the relation. | Test |
-| FR-268-AC-31 | A record file that keeps only prose without frontmatter, an empty one and one of white space, in the `spec` directory of a member, give `absence` unknown and a `partial_source` gap that names the file. Prose outside the record folders changes nothing (quire-rs FR-103-AC-13). | Test |
+| FR-268-AC-31 | A record file that keeps only prose without frontmatter, an empty one and one of white space, in the `spec` directory of a member, also when that directory is the snapshot root, give `absence` unknown and a `partial_source` gap that names the file. Prose outside the record folders changes nothing (quire-rs FR-103-AC-13). | Test |
 
 ## Dependencies
 

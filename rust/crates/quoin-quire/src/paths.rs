@@ -181,7 +181,8 @@ impl Corpus {
                     (_, Some(root)) if root.is_dir() => {
                         let mut load = load_repo(&root);
                         unread::drop_linked_prose(&mut load);
-                        let mut unread = unread::files(&load, &root, may_hold_record);
+                        let may_be_record = unread::may_be_record_below(&root);
+                        let mut unread = unread::files(&load, &root, may_be_record);
                         unread.extend(unread::passed_over(&root, &load));
                         Some(Loaded { load, root, unread })
                     }

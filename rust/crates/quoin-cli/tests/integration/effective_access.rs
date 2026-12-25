@@ -812,6 +812,7 @@ fn cli_uses_the_same_evaluator_on_named_local_roots() {
     let output = run_cli(
         scratch.path(),
         fixture(Coverage::Complete, &Facts::default()),
+        "",
     );
     assert!(
         output.status.success(),
@@ -831,7 +832,8 @@ fn cli_uses_the_same_evaluator_on_named_local_roots() {
 }
 
 /// Write `sources` as local snapshots and run `quoin effective-access` on them.
-fn run_cli(scratch: &Path, sources: Vec<SnapshotDocuments>) -> std::process::Output {
+/// The root of each snapshot is `below` in its repository.
+fn run_cli(scratch: &Path, sources: Vec<SnapshotDocuments>, below: &str) -> std::process::Output {
     let members: Vec<_> = sources
         .into_iter()
         .enumerate()
@@ -845,7 +847,7 @@ fn run_cli(scratch: &Path, sources: Vec<SnapshotDocuments>) -> std::process::Out
             json!({
                 "snapshot": source.snapshot,
                 "observation": source.dating.observation(),
-                "root": root,
+                "root": format!("{root}/{below}"),
             })
         })
         .collect();
@@ -874,7 +876,7 @@ fn a_record_that_lost_its_frontmatter_is_named_and_prose_elsewhere_is_none() {
         assert_unread(&report, "spec/DIRECT.md");
 
         let scratch = tempfile::tempdir().expect("snapshot directory");
-        let output = run_cli(scratch.path(), sources);
+        let output = run_cli(scratch.path(), sources, "");
         let actual: Value = serde_json::from_slice(&output.stdout).expect("JSON report");
         assert_eq!(actual.get("status"), Some(&json!("partial")), "{lost:?}");
         let gaps = actual
@@ -891,6 +893,36 @@ fn a_record_that_lost_its_frontmatter_is_named_and_prose_elsewhere_is_none() {
         .push((PathBuf::from("docs/notes.md"), prose.to_owned()));
     let report = evaluate(&load(sources), &vendor(AT)).expect("prose outside the records");
     assert!(is_complete(&report), "{:#?}", report.gaps);
+}
+
+#[test]
+#[trace("FR-268-AC-31")]
+fn a_lost_record_is_named_when_the_snapshot_root_is_spec() {
+    let mut sources = fixture(Coverage::Complete, &Facts::default());
+    let prose = "# Grant\n\nThe vendor reads the telemetry.\n";
+    edit_whole(&mut sources, "DIRECT", prose);
+    for source in &mut sources {
+        for (path, contents) in &mut source.documents {
+            if contents == prose {
+                *path = PathBuf::from("spec/grants/DIRECT.md");
+            }
+        }
+    }
+    let identity = sources.first_mut().expect("identity export");
+    identity
+        .documents
+        .push((PathBuf::from("spec/README.md"), "# Access\n".to_owned()));
+
+    let scratch = tempfile::tempdir().expect("snapshot directory");
+    let output = run_cli(scratch.path(), sources, "spec");
+    let actual: Value = serde_json::from_slice(&output.stdout).expect("JSON report");
+    assert_eq!(actual.get("status"), Some(&json!("partial")));
+    let gaps = actual
+        .get("gaps")
+        .map_or_else(String::new, Value::to_string);
+    assert!(gaps.contains("partial_source"), "{gaps}");
+    assert!(gaps.contains("grants/DIRECT.md"), "{gaps}");
+    assert!(!gaps.contains("README.md"), "{gaps}");
 }
 
 /// Replace the whole text of the record `id`.
