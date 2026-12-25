@@ -982,6 +982,9 @@ fn the_example_records_of_the_operational_module_are_answered() {
         String::from_utf8_lossy(&output.stderr)
     );
     let answer: Value = serde_json::from_slice(&output.stdout).expect("JSON");
-    assert_eq!(codes(&answer), Vec::<String>::new(), "{answer:#}");
+    // AST-002 depends on the system asked about and has no records of its own.
+    assert_eq!(answer["restore_order"][1]["title"], "ReportService");
+    assert_eq!(app(&answer)["gaps"], json!([]), "{answer:#}");
+    assert_eq!(answer["gaps"], json!([]), "{answer:#}");
     assert_eq!(app(&answer)["last_drill"]["in_effect"], true);
 }

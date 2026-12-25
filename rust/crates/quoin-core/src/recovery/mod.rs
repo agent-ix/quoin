@@ -64,79 +64,14 @@ pub fn recover(
         needs: BTreeMap::new(),
     };
 
-    // What every system needs, and what of that names no system.
-    let mut broken: BTreeMap<Address, Vec<Gap>> = BTreeMap::new();
-    for (address, _) in corpus.of_kind(SYSTEM) {
-        let mut needs = Needs::default();
-        let mut faults = Vec::new();
-        for verb in NEEDS {
-            let (found, unresolved) = query.links(address, verb, &[SYSTEM]);
-            faults.extend(unresolved);
-            if verb == "depends_on" {
-                needs.depends_on = found;
-            } else {
-                needs.runs_on = found;
-            }
-        }
-        query.needs.insert(address.clone(), needs);
-        broken.insert(address.clone(), faults);
-    }
+    let mut broken = query.read_needs();
+    let Scope {
+        restored,
+        prerequisites,
+        order,
+    } = query.scope(&requested, &mut broken, &mut gaps);
 
-    // `requested` and every system that needs it, directly or through others.
-    let mut needed_by: BTreeMap<&Address, Vec<&Address>> = BTreeMap::new();
-    for (system, needs) in &query.needs {
-        for need in needs.all() {
-            needed_by.entry(need).or_default().push(system);
-        }
-    }
-    let restored = closure([&requested], |system| {
-        needed_by.get(system).cloned().unwrap_or_default()
-    });
-    // What those need, and what that needs, stands before the restore.
-    let needed = closure(restored.iter().copied(), |system| {
-        query
-            .needs
-            .get(system)
-            .into_iter()
-            .flat_map(Needs::all)
-            .collect()
-    });
-    let graph = |systems: &BTreeSet<&Address>| {
-        systems
-            .iter()
-            .map(|&system| {
-                let needs = query.needs.get(system).into_iter().flat_map(Needs::all);
-                let within = needs.filter(|need| systems.contains(need)).cloned();
-                (system.clone(), within.collect())
-            })
-            .collect::<BTreeMap<Address, BTreeSet<Address>>>()
-    };
-    let (everything, within) = (graph(&needed), graph(&restored));
-    let all_levels = levels(&everything);
-    let order = levels(&within);
-    let mut prerequisites: Vec<Address> = needed
-        .difference(&restored)
-        .map(|&system| system.clone())
-        .collect();
-    prerequisites.sort_by_key(|system| {
-        (
-            all_levels.get(system).copied().unwrap_or(usize::MAX),
-            system.clone(),
-        )
-    });
-    // A system outside the answer whose need cannot be read can belong to it.
-    for (system, faults) in &mut broken {
-        if !restored.contains(system) {
-            gaps.extend(faults.drain(..));
-        }
-    }
-    for system in &prerequisites {
-        if !all_levels.contains_key(system) {
-            gaps.insert(cycle(system));
-        }
-    }
-
-    let mut systems: Vec<_> = restored.iter().copied().collect();
+    let mut systems: Vec<_> = restored.iter().collect();
     systems.sort_by_key(|&address| (order.get(address).copied().unwrap_or(usize::MAX), address));
     let mut plans = Vec::new();
     for address in systems {
@@ -463,7 +398,103 @@ struct Query<'a> {
     needs: BTreeMap<Address, Needs>,
 }
 
+/// The systems of an answer.
+struct Scope {
+    restored: BTreeSet<Address>,
+    prerequisites: Vec<Address>,
+    /// The place of each restored system that has one.
+    order: BTreeMap<Address, usize>,
+}
+
 impl Query<'_> {
+    /// Read what every system needs, and return what of that names no system.
+    fn read_needs(&mut self) -> BTreeMap<Address, Vec<Gap>> {
+        let mut broken = BTreeMap::new();
+        for (address, _) in self.corpus.of_kind(SYSTEM) {
+            let (depends_on, mut faults) = self.links(address, "depends_on", &[SYSTEM]);
+            let (runs_on, more) = self.links(address, "runs_on", &[SYSTEM]);
+            faults.extend(more);
+            self.needs.insert(
+                address.clone(),
+                Needs {
+                    depends_on,
+                    runs_on,
+                },
+            );
+            broken.insert(address.clone(), faults);
+        }
+        broken
+    }
+
+    /// `requested` with every system that needs it, and what those need.
+    #[implements("FR-305-AC-2")]
+    fn scope(
+        &self,
+        requested: &Address,
+        broken: &mut BTreeMap<Address, Vec<Gap>>,
+        gaps: &mut BTreeSet<Gap>,
+    ) -> Scope {
+        let mut needed_by: BTreeMap<&Address, Vec<&Address>> = BTreeMap::new();
+        for (system, needs) in &self.needs {
+            for need in needs.all() {
+                needed_by.entry(need).or_default().push(system);
+            }
+        }
+        let restored = closure([requested], |system| {
+            needed_by.get(system).cloned().unwrap_or_default()
+        });
+        // What those need, and what that needs, stands before the restore.
+        let needed = closure(restored.iter().copied(), |system| {
+            self.needs
+                .get(system)
+                .into_iter()
+                .flat_map(Needs::all)
+                .collect()
+        });
+        let graph = |systems: &BTreeSet<&Address>| {
+            systems
+                .iter()
+                .map(|&system| {
+                    let needs = self.needs.get(system).into_iter().flat_map(Needs::all);
+                    let within = needs.filter(|need| systems.contains(need)).cloned();
+                    (system.clone(), within.collect())
+                })
+                .collect::<BTreeMap<Address, BTreeSet<Address>>>()
+        };
+        let (everything, within) = (graph(&needed), graph(&restored));
+        let all_levels = levels(&everything);
+        let order = levels(&within)
+            .into_iter()
+            .map(|(system, level)| (system.clone(), level))
+            .collect();
+        let mut prerequisites: Vec<Address> = needed
+            .difference(&restored)
+            .map(|&system| system.clone())
+            .collect();
+        prerequisites.sort_by_key(|system| {
+            (
+                all_levels.get(system).copied().unwrap_or(usize::MAX),
+                system.clone(),
+            )
+        });
+        // A system outside the answer whose need cannot be read can belong to it.
+        for (system, faults) in broken {
+            if !restored.contains(system) {
+                gaps.append(&mut faults.drain(..).collect());
+            }
+        }
+        for system in &prerequisites {
+            if !all_levels.contains_key(system) {
+                gaps.insert(cycle(system));
+            }
+        }
+        Scope {
+            restored: restored.into_iter().cloned().collect(),
+            prerequisites,
+            order,
+        }
+    }
+
     /// The records of one of `kinds` that `source` names with `verb`, and a gap
     /// for each target that is none.
     fn links(&self, source: &Address, verb: &str, kinds: &[&str]) -> (BTreeSet<Address>, Vec<Gap>) {

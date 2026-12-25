@@ -53,19 +53,16 @@ fn visible(source: &str) -> (String, bool) {
     let mut kept = String::new();
     for line in without_comments(body).lines() {
         let start = line.trim_start();
-        match fence {
-            Some(open) => {
-                if start.starts_with(open) {
-                    fence = None;
-                }
+        if let Some(open) = fence {
+            if start.starts_with(open) {
+                fence = None;
             }
-            None => match ["```", "~~~"].into_iter().find(|f| start.starts_with(f)) {
-                Some(open) => fence = Some(open),
-                None => {
-                    kept.push_str(line);
-                    kept.push('\n');
-                }
-            },
+            continue;
+        }
+        fence = ["```", "~~~"].into_iter().find(|f| start.starts_with(f));
+        if fence.is_none() {
+            kept.push_str(line);
+            kept.push('\n');
         }
     }
     unclosed |= fence.is_some();
