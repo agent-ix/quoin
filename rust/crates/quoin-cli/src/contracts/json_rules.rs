@@ -9,7 +9,7 @@
     reason = "a test fails by a panic"
 )]
 
-use serde_json::{Map, json};
+use serde_json::{Map, Value, json};
 
 use super::{Refusal, format_hint, parse};
 use crate::reader_choices::{Checked, Choices};
@@ -21,29 +21,67 @@ pub(crate) fn raw(text: &str) {
     drop(parse("openapi.yaml", text, format_hint("openapi.yaml")));
 }
 
+/// The fixed methods of a Path Item Object, as `OpenAPI` 3.2 lists them.
+/// `query` is the last one, which the versions before 3.2 do not have.
+const PATH_ITEM_METHODS: [&str; 9] = [
+    "get", "put", "post", "delete", "options", "head", "patch", "trace", "query",
+];
+
+/// A Path Item Object at `pointer`, with the records that it must give.
+fn path_item(
+    choices: &mut Choices<'_>,
+    checked: &mut Checked,
+    (pointer, is_3_2): (&str, bool),
+    want: &mut Vec<String>,
+) -> Value {
+    let mut item = Map::new();
+    for method in &PATH_ITEM_METHODS[..if is_3_2 { 9 } else { 8 }] {
+        if choices.one_in(5) {
+            checked.has(method);
+            item.insert((*method).to_owned(), json!({ "responses": {} }));
+            want.push(format!("{pointer}/{method}"));
+        }
+    }
+    if is_3_2 {
+        // The method as the document writes it, and as a JSON pointer does.
+        for (method, segment) in [("COPY", "COPY"), ("M~SEARCH", "M~0SEARCH")] {
+            if choices.one_in(4) {
+                checked.has("additional operation");
+                item.entry("additionalOperations")
+                    .or_insert_with(|| json!({}))[method] = json!({ "responses": {} });
+                want.push(format!("{pointer}/additionalOperations/{segment}"));
+            }
+        }
+    }
+    item.into()
+}
+
 #[allow(clippy::too_many_lines, reason = "one document and what it says")]
 pub(crate) fn check(bytes: &[u8]) -> Checked {
     let mut choices = Choices::new(bytes);
     let mut checked = Checked::default();
     let version = choices.pick(&["3.1.0", "3.0.3", "3.2.0"]);
+    let is_3_2 = version == "3.2.0";
     let mut want = Vec::new();
     let mut paths = Map::new();
     for number in 0..choices.below(4) {
-        let mut item = Map::new();
-        for method in ["get", "put", "post", "delete", "patch"] {
-            if choices.one_in(3) {
-                checked.has("operation");
-                item.insert(method.to_owned(), json!({ "responses": {} }));
-                want.push(format!("#/paths/~1r{number}~1{{id}}/{method}"));
-            }
-        }
-        paths.insert(format!("/r{number}/{{id}}"), item.into());
+        let pointer = format!("#/paths/~1r{number}~1{{id}}");
+        let item = path_item(&mut choices, &mut checked, (&pointer, is_3_2), &mut want);
+        paths.insert(format!("/r{number}/{{id}}"), item);
     }
     let mut document = json!({
         "openapi": version,
         "info": { "title": "T", "version": "1" },
         "paths": paths,
     });
+    if version != "3.0.3" {
+        for number in 0..choices.below(3) {
+            checked.has("webhook");
+            let pointer = format!("#/webhooks/hook~1{number}");
+            let item = path_item(&mut choices, &mut checked, (&pointer, is_3_2), &mut want);
+            document["webhooks"][format!("hook/{number}")] = item;
+        }
+    }
     for number in 0..choices.below(3) {
         checked.has("component");
         let name = format!("S{number}");
@@ -52,7 +90,7 @@ pub(crate) fn check(bytes: &[u8]) -> Checked {
     }
     want.sort();
     let mut must_refuse = false;
-    match choices.below(12) {
+    match choices.below(16) {
         7 => {
             checked.has("another version");
             document["openapi"] = json!(choices.pick(&["2.0", "3.3.0", "4.0.0", "three"]));
@@ -70,7 +108,26 @@ pub(crate) fn check(bytes: &[u8]) -> Checked {
         }
         10 => {
             checked.has("operation that is no object");
-            document["paths"]["/bad"] = json!({ "get": "soon" });
+            let method = choices.pick(&PATH_ITEM_METHODS);
+            document["paths"]["/bad"][method] = json!("soon");
+            must_refuse = true;
+        }
+        11 => {
+            checked.has("webhook that is no object");
+            document["openapi"] = json!("3.1.0");
+            document["webhooks"]["bad"] = json!([1]);
+            must_refuse = true;
+        }
+        12 => {
+            checked.has("additional operations that are no object");
+            document["openapi"] = json!("3.2.0");
+            document["paths"]["/bad"]["additionalOperations"] = json!([1]);
+            must_refuse = true;
+        }
+        13 => {
+            checked.has("additional operation that is no object");
+            document["openapi"] = json!("3.2.0");
+            document["paths"]["/bad"]["additionalOperations"]["COPY"] = json!("soon");
             must_refuse = true;
         }
         _ => {}
@@ -114,12 +171,25 @@ mod tests {
         crate::reader_choices_tests::holds(
             super::check,
             &[
-                "operation",
+                "get",
+                "put",
+                "post",
+                "delete",
+                "options",
+                "head",
+                "patch",
+                "trace",
+                "query",
+                "additional operation",
+                "webhook",
                 "component",
                 "another version",
                 "no title",
                 "path that is no object",
                 "operation that is no object",
+                "webhook that is no object",
+                "additional operations that are no object",
+                "additional operation that is no object",
                 "cut off",
                 "sound",
             ],
