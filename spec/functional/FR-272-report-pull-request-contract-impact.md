@@ -94,6 +94,20 @@ arguments SHALL yield an error.
   Quoin SHALL identify the comparison as the source.
 - A Quire finding that only qualifies which tests to run, because Quire
   FR-099 also selects tests, SHALL NOT be a gap.
+- A relationship target of the form `ix://<namespace>/<path>#<locator>`, with
+  the namespace of the comparison and a `<path>` that ends in `.proto`,
+  `.json`, `.yaml` or `.yml`, addresses an FR-271 contract record of this
+  repository. On each revision where such a target resolves to no record,
+  Quoin SHALL report a coverage gap with the path of the written record and
+  the declared verb and target, also when the change does not reach that
+  written record. A target of another namespace, or of another form, adds no
+  gap by this rule.
+- Quoin SHALL bind the trace marks of changed source with the traceability
+  model of the active modules, selected as `quoin matrix` selects it, and
+  SHALL NOT keep trace forms of its own. When no such model can be read,
+  Quoin SHALL report each changed source file as a coverage gap. C and C++
+  source includes the files `.c`, `.cc`, `.cpp`, `.cxx`, `.h`, `.hh`, `.hpp`
+  and `.hxx`.
 - Quoin SHALL account for every changed file. Each is one of these:
   - **analysed:** a written artifact, a contract source of FR-271, or source code
     that the Quire engine compares;
@@ -143,8 +157,10 @@ form.
 | FR-272-AC-4 | An optional accepted FR-062 input expands the requirement results; unavailable and unlinked evidence remains visible and an unbound artifact with the same name supplies no relationship. A trace gap for a deleted symbol names the base revision and source path, and a changed unsupported Architecture kind produces a coverage gap. | Test |
 | FR-272-AC-5 | The documented GitHub check displays the report as a job summary from the trusted native command and supplies the base, head and author data via GitHub's pull request event. | Inspection |
 | FR-272-AC-6 | A commit that changes only a record of a type outside the analysis, such as a control, reports incomplete coverage and names the record's path, type and side in the JSON report and the Markdown summary. Adding, removing and renaming such a record, and changing a record's type to or from it, name the matching side. An unchanged record of such a type and Markdown without a `type` add no gap. A changed symbolic link or submodule under `spec/` is named too. | Test |
-| FR-272-AC-7 | A change of a file with the extension `.cc`, `.h`, `.hpp`, `.jsx`, `.mjs`, `.kt`, `.rb` or `.swift`, one with an unknown extension, one with none, a changed symbolic link outside `spec/`, and a changed JSON or YAML file that cannot be read each give incomplete coverage and a gap with the path, as `.cpp` and `.ts` do. | Test |
+| FR-272-AC-7 | A change of a file with the extension `.jsx`, `.mjs`, `.kt`, `.rb` or `.swift`, one with an unknown extension, one with none, a changed symbolic link outside `spec/`, and a changed JSON or YAML file that cannot be read each give incomplete coverage and a gap with the path, as `.cpp` and `.ts` do. | Test |
 | FR-272-AC-8 | A change of only an image, a lock file, a README and a settings file gives complete coverage; the JSON report names the four paths in `set_aside` and the Markdown summary gives their number. Without such a file the summary has no line about it and `set_aside` is empty. | Test |
 | FR-272-AC-9 | An operation whose `default` response uses a changed schema is reported as affected. | Test |
 | FR-272-AC-10 | A changed contract in a format or dialect that Quoin does not support gives incomplete coverage and a gap with its path, and is not set aside. A changed symbol that implements a criterion reports its requirement also when the criteria table has another heading than `ID` over the ids. | Test |
 | FR-272-AC-11 | A changed Rust test, under a model that declares no test tag form, gives no trace gap. | Test |
+| FR-272-AC-12 | A requirement link to a contract address of this repository that names no record gives incomplete coverage and a gap with the written record's path and the target, on each revision where it names none: on both sides, at the head alone when the change removes the endpoint, and at the base alone when the change adds it. A link that names a record, a link of another namespace and a link that is not a contract address add no such gap. | Test |
+| FR-272-AC-13 | A change of a C++ function that carries the `IX_IMPLEMENTS` mark of the active modules reports the requirement that `quoin matrix` binds it to, in a source file, in a header with an export macro and as a class member in a namespace. A mark that does not bind keeps its trace gap. Without a readable traceability model, a changed source file is a coverage gap. | Test |
