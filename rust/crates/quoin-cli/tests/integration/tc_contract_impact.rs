@@ -2288,6 +2288,55 @@ fn a_misspelled_own_target_is_a_gap_and_a_record_that_is_not_analysed_is_none() 
     }
 }
 
+#[trace("FR-272-AC-12")]
+#[test]
+fn an_address_resolves_by_its_last_segment() {
+    const CORRECT: &str = "ix://example/shop/spec/usecase/US-001";
+    const MISSPELLED: &str = "ix://example/shop/spec/usecase/US-01";
+    let repo = repository();
+    let path = repo.path();
+    let story = |title: &str| record("US", "US-001", title);
+    write(path, "spec/usecase/US-001.md", &story("# Read orders\n"));
+    write(
+        path,
+        "spec/functional/FR-001.md",
+        &linked_requirement("FR-001", &[CORRECT]),
+    );
+    write(
+        path,
+        "spec/functional/FR-002.md",
+        &linked_requirement("FR-002", &[MISSPELLED]),
+    );
+    let base = commit(path);
+    write(path, "spec/usecase/US-001.md", &story("# List orders\n"));
+    let head = commit(path);
+
+    let args = [
+        "--namespace",
+        "example/shop",
+        "--base",
+        &base,
+        "--head",
+        &head,
+    ];
+    let data = report(&run(path, "impact", &args), 1);
+    let reached = data["written"]
+        .as_array()
+        .expect("written impact")
+        .iter()
+        .any(|hit| hit["id"] == "ix://example/shop/FR-001");
+    assert!(reached, "{data}");
+    assert_eq!(broken_links(&data, CORRECT), [], "{data}");
+    assert_eq!(
+        broken_links(&data, MISSPELLED),
+        [
+            ("base".to_owned(), "spec/functional/FR-002.md".to_owned()),
+            ("head".to_owned(), "spec/functional/FR-002.md".to_owned())
+        ],
+        "{data}"
+    );
+}
+
 /// A requirement, three C++ marks that bind and one inside a body that does not,
 /// with a commit that changes every marked function.
 fn marked_cpp_change(path: &Path) -> (String, String) {
@@ -2418,6 +2467,20 @@ fn a_marked_file_outside_the_matrix_scope_reports_no_requirement() {
     const IN_SCOPE: &str = "src/pump.cpp";
     const EXCLUDED: &str = "tests/fixtures/pump.cpp";
     const NESTED: &str = "sub/src/pump.cpp";
+    const HIDDEN: &str = ".tools/pump.cpp";
+    const IGNORED: &str = "build/pump.cpp";
+    const IGNORED_BELOW: &str = "src/gen/pump.cpp";
+    // Ignored from the head revision on.
+    const IGNORED_LATER: &str = "lib/pump.cpp";
+    const FILES: [&str; 7] = [
+        IN_SCOPE,
+        EXCLUDED,
+        NESTED,
+        HIDDEN,
+        IGNORED,
+        IGNORED_BELOW,
+        IGNORED_LATER,
+    ];
     let scratch = tempdir().expect("scratch folder");
     let ix_home = crate::tc_catalog_command::install_defaults(&scratch.path().join("home"));
     let repo = repository();
@@ -2431,13 +2494,18 @@ fn a_marked_file_outside_the_matrix_scope_reports_no_requirement() {
     let marked = |value: u8| {
         format!("IX_IMPLEMENTS(\"FR-001-AC-1\");\nint pump_stop() {{\n  return {value};\n}}\n")
     };
-    for file in [IN_SCOPE, EXCLUDED, NESTED] {
+    for file in FILES {
         write(path, file, &marked(1));
     }
+    // Git tracks the files that the ignore files name.
+    git(path, &["add", "--all"]);
+    write(path, ".gitignore", "build/\n");
+    write(path, "src/gen/.gitignore", "pump.cpp\n");
     let base = commit(path);
-    for file in [IN_SCOPE, EXCLUDED, NESTED] {
+    for file in FILES {
         write(path, file, &marked(2));
     }
+    write(path, "lib/.gitignore", "pump.cpp\n");
     let head = commit(path);
 
     let matrix = Command::new(env!("CARGO_BIN_EXE_quoin"))
@@ -2452,7 +2520,9 @@ fn a_marked_file_outside_the_matrix_scope_reports_no_requirement() {
         matrix.contains(&format!("- FR-001-AC-1: {IN_SCOPE} (")),
         "{matrix}"
     );
-    assert!(!matrix.contains(EXCLUDED), "{matrix}");
+    for file in [EXCLUDED, HIDDEN, IGNORED, IGNORED_BELOW, IGNORED_LATER] {
+        assert!(!matrix.contains(file), "{file}: {matrix}");
+    }
     assert!(
         !matrix.contains(&format!("FR-001-AC-1: {NESTED}")),
         "{matrix}"
@@ -2467,19 +2537,26 @@ fn a_marked_file_outside_the_matrix_scope_reports_no_requirement() {
         &head,
     ];
     let data = report(&run_with_home(&ix_home, path, "impact", &args), 1);
-    let implementing: BTreeSet<&str> = data["written"]
+    let implementing: BTreeSet<(&str, &str)> = data["written"]
         .as_array()
         .expect("written impact")
         .iter()
-        .filter_map(|hit| hit["reason"].as_str())
-        .filter(|reason| reason.ends_with("implements FR-001-AC-1"))
-        .filter_map(|reason| reason.split(':').next())
+        .filter_map(|hit| Some((hit["site"]["side"].as_str()?, hit["reason"].as_str()?)))
+        .filter(|(_, reason)| reason.ends_with("implements FR-001-AC-1"))
+        .filter_map(|(side, reason)| Some((side, reason.split(':').next()?)))
         .collect();
-    assert_eq!(implementing, BTreeSet::from([IN_SCOPE]), "{data}");
+    assert_eq!(
+        implementing,
+        BTreeSet::from([
+            ("base", IN_SCOPE),
+            ("head", IN_SCOPE),
+            ("base", IGNORED_LATER)
+        ]),
+        "{data}"
+    );
     let gaps = data["gaps"].as_array().expect("gaps");
-    for (file, why) in [(EXCLUDED, "source_exclude"), (NESTED, "nested project")] {
-        let sides: BTreeSet<&str> = gaps
-            .iter()
+    let gap_sides = |file: &str, why: &str| -> BTreeSet<&str> {
+        gaps.iter()
             .filter(|gap| {
                 gap["code"] == "trace_incomplete"
                     && gap["path"] == file
@@ -2488,9 +2565,23 @@ fn a_marked_file_outside_the_matrix_scope_reports_no_requirement() {
                         .is_some_and(|detail| detail.contains(why))
             })
             .filter_map(|gap| gap["side"].as_str())
-            .collect();
-        assert_eq!(sides, BTreeSet::from(["base", "head"]), "{file}: {data}");
+            .collect()
+    };
+    let both = BTreeSet::from(["base", "head"]);
+    for (file, why) in [
+        (EXCLUDED, "source_exclude"),
+        (NESTED, "nested project"),
+        (HIDDEN, "hidden path"),
+        (IGNORED, "ignore file"),
+        (IGNORED_BELOW, "ignore file"),
+    ] {
+        assert_eq!(gap_sides(file, why), both, "{file}: {data}");
     }
+    assert_eq!(
+        gap_sides(IGNORED_LATER, "ignore file"),
+        BTreeSet::from(["head"]),
+        "{data}"
+    );
     assert!(!gaps.iter().any(|gap| gap["path"] == IN_SCOPE), "{data}");
 }
 

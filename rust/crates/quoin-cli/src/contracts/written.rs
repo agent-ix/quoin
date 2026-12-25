@@ -828,7 +828,21 @@ fn outside_trace_scope(
                 git::blob(repo, entry, &mut budget).is_ok_and(|text| opens_with_an_id(&text))
             })
     };
-    match scope.outside(path, declares_a_document) {
+    let mut ignore_budget = git::MAX_INPUT_BYTES;
+    let ignore_file = |name: &str| {
+        let Some(entry) = entries.get(name) else {
+            return Ok(None);
+        };
+        if !entry.is_regular() {
+            return Err(std::io::Error::other(format!(
+                "{name} is not a regular file"
+            )));
+        }
+        git::blob(repo, entry, &mut ignore_budget)
+            .map(Some)
+            .map_err(|error| std::io::Error::other(format!("{name}: {error}")))
+    };
+    match scope.outside(path, declares_a_document, ignore_file) {
         Ok(why) => why.map(|why| format!("not bound: {why}")),
         Err(error) => Some(format!("not bound: the trace scope is unknown: {error}")),
     }
@@ -974,26 +988,48 @@ fn broken_own_links(input: &Join<'_>, unresolved: &Unresolved<'_>, gaps: &mut Ve
             links
                 .iter()
                 .filter(|link| {
-                    own_name(input.namespace, &link.target)
-                        .is_some_and(|name| !names_part_of_a_record(&input.catalog, name))
+                    own_record(&input.catalog, input.namespace, &link.target)
+                        .is_some_and(|own| !input.catalog.names(own.record))
                 })
                 .map(|link| unresolved_gap(&artifact.path, link)),
         );
     }
 }
 
-/// The id or path a target of this repository states.
-fn own_name<'a>(namespace: &str, target: &'a str) -> Option<&'a str> {
-    unqualify(namespace, target).or_else(|| valid_id(target).then_some(target))
+/// What a target of this repository states.
+struct OwnRecord<'a> {
+    /// An id or a path, without the fragment.
+    record: &'a str,
+    fragment: bool,
 }
 
-/// Whether `name` is a criterion of a requirement, or an analysed record
-/// followed by a fragment. Neither is a graph edge, and neither is broken.
-fn names_part_of_a_record(catalog: &Catalog, name: &str) -> bool {
-    let record = name.split_once('#').map_or(name, |(record, _)| record);
-    catalog.owners.contains_key(name)
-        || catalog.artifacts.contains_key(record)
-        || catalog.path_ids.contains_key(record)
+/// The one reading of a target of this repository, for an edge and for a gap.
+/// An address that states no record as written names one by the last segment of
+/// its path, as Quire resolves `ix://<org>/<repo>/spec/<class>/<ID>` (Quire
+/// FR-026, which Quire does not expose as a function).
+#[implements("FR-272-AC-12")]
+fn own_record<'a>(catalog: &Catalog, namespace: &str, target: &'a str) -> Option<OwnRecord<'a>> {
+    let address = unqualify(namespace, target);
+    let name = address.or_else(|| valid_id(target).then_some(target))?;
+    let (stated, fragment) = name
+        .split_once('#')
+        .map_or((name, false), |(stated, _)| (stated, true));
+    let record = match stated.rsplit_once('/') {
+        Some((_, last)) if address.is_some() && !catalog.names(stated) => last,
+        _ => stated,
+    };
+    Some(OwnRecord { record, fragment })
+}
+
+impl Catalog {
+    /// Whether `record` is the id or path of a typed record, or a criterion of
+    /// a requirement.
+    fn names(&self, record: &str) -> bool {
+        self.artifacts.contains_key(record)
+            || self.path_ids.contains_key(record)
+            || self.owners.contains_key(record)
+            || self.not_analysed_names.contains(record)
+    }
 }
 
 type NativeEdges<'a> = BTreeMap<&'a str, Vec<(&'a Id, &'a Link)>>;
@@ -1032,23 +1068,21 @@ fn edges<'a>(
             ));
             break;
         }
-        let local = own_name(input.namespace, &relation.target);
-        if let Some(target) = local.and_then(|local| {
+        let own = own_record(&input.catalog, input.namespace, &relation.target);
+        // A criterion or a fragment is no record to lead to.
+        if let Some(target) = own.as_ref().filter(|own| !own.fragment).and_then(|own| {
             input
                 .catalog
                 .artifacts
-                .get_key_value(local)
+                .get_key_value(own.record)
                 .map(|(id, _)| id)
-                .or_else(|| input.catalog.path_ids.get(local))
+                .or_else(|| input.catalog.path_ids.get(own.record))
         }) {
             edges.entry(id).or_default().push((target, relation));
             edges.entry(target).or_default().push((id, relation));
         } else if let Some(key) = native.get(&relation.target) {
             native_edges.entry(id).or_default().push((key, relation));
-        } else if !local.is_some_and(|local| {
-            let record = local.split_once('#').map_or(local, |(record, _)| record);
-            input.catalog.not_analysed_names.contains(record)
-        }) {
+        } else if !own.is_some_and(|own| input.catalog.not_analysed_names.contains(own.record)) {
             unresolved.entry(id).or_default().push(relation);
         }
     }
