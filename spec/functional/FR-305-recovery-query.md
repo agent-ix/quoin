@@ -70,6 +70,10 @@ entry or a row of the `## Relationships` table.
   a table, a table without the columns, a relationship without a verb, a verb
   written another way and a comment or code block that is never closed are
   gaps.
+- `depends_on` or `runs_on` written as a frontmatter key of a system, or in a
+  list item under its `## Relationships`, is not a link and is a gap.
+- A drill measured against a target that gives one of its limits twice is not
+  in effect.
 - `complete` is true only when the answer has no gap.
 - A system that no record names, an id that several records have, and a record
   that is no `governed_asset` are refused with an error and no answer.
