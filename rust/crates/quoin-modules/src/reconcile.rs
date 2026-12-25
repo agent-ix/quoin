@@ -10,7 +10,7 @@
 use crate::error::ModulesError;
 use crate::ids::ModuleName;
 use crate::install::{MATERIALIZED_MARKER, ModuleInstaller};
-use crate::lag::{LagKind, lagging_modules};
+use crate::lag::lagging_modules;
 use crate::manifest::MarketplaceManifest;
 use crate::registry::ModuleRegistry;
 use ix_trace_rs::implements;
@@ -52,11 +52,13 @@ impl ReconcileReport {
 /// Reconcile `manifest` into the installer's home.
 ///
 /// # Errors
-/// The first entry's failure stops the reconcile and is returned; entries
-/// already processed keep their effect, matching the oracle's fail-fast loop.
+/// The entries to install or update are installed together. The first failure
+/// is returned, and then none of them is installed.
+#[implements("FR-017-AC-4")]
 #[implements("FR-099-AC-11")]
 #[implements("FR-212-AC-8")]
 #[implements("FR-212-AC-15")]
+#[implements("FR-212-AC-17", "FR-212-AC-18")]
 #[implements("NFR-001-M-2")]
 pub fn reconcile(
     manifest: &MarketplaceManifest,
@@ -69,13 +71,16 @@ pub fn reconcile(
     let lagging: std::collections::HashSet<_> = if mode == ReconcileMode::Pinned {
         lagging_modules(manifest, &registry)
             .into_iter()
-            .filter(|lag| lag.kind != LagKind::CommitPin)
+            .filter(|lag| lag.kind.is_replaced())
             .map(|lag| lag.name)
             .collect()
     } else {
         std::collections::HashSet::new()
     };
 
+    // One install for all of them: the gate judges each beside the recorded
+    // modules that the install does not replace, and refuses one without files.
+    let mut wanted = Vec::new();
     for entry in &manifest.entries {
         if !entry.is_enabled() {
             report.skipped.push(entry.name.clone());
@@ -84,8 +89,11 @@ pub fn reconcile(
         let existing = registry.find(&entry.name);
         let target = entry.name.dir_under(&installer.paths().target_root);
         let materialized = existing.is_some_and(|installed| {
-            let source_complete =
-                installed.source.git_url().is_none() || target.join(MATERIALIZED_MARKER).is_file();
+            // A person installed a module from another source, so it is not
+            // replaced by the default one for want of the marker.
+            let source_complete = installed.source.git_url().is_none()
+                || target.join(MATERIALIZED_MARKER).is_file()
+                || !installed.source.is_same_place(&entry.source);
             target.is_dir()
                 && target.join("manifest.yaml").is_file()
                 && source_complete
@@ -100,11 +108,13 @@ pub fn reconcile(
             continue;
         }
 
-        let outcome = installer.install(entry)?;
+        wanted.push(entry);
+    }
+    for outcome in installer.install_defaults(&wanted)? {
         if outcome.replaced_previous {
-            report.updated.push(entry.name.clone());
+            report.updated.push(outcome.module.name);
         } else {
-            report.installed.push(entry.name.clone());
+            report.installed.push(outcome.module.name);
         }
     }
     Ok(report)
@@ -114,11 +124,12 @@ pub fn reconcile(
 ///
 /// Idempotent and, once installed at the pins, does no git. Installed modules
 /// whose refs are older than or incomparable with their semantic-version pins
-/// are updated. A module at another ref than its commit pin stays as it is.
+/// are updated, and so are releases that a commit pin contains. A module at another
+/// ref than its commit pin, or from another source, stays as it is.
 ///
 /// # Errors
 /// As [`reconcile`].
-#[implements("FR-212-AC-8")]
+#[implements("FR-212-AC-8", "FR-212-AC-17")]
 pub fn ensure_defaults(
     manifest: &MarketplaceManifest,
     installer: &ModuleInstaller<'_>,

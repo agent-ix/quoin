@@ -237,6 +237,30 @@ impl<'a> ModuleInstaller<'a> {
         one(self.install_requests(&[request], Origin::Default)?)
     }
 
+    /// Install these entries of the default set together: all of them, or none.
+    ///
+    /// Nothing is read or written for no entry.
+    ///
+    /// # Errors
+    /// As [`ModuleInstaller::install_ad_hoc_all`].
+    pub(crate) fn install_defaults(
+        &self,
+        entries: &[&MarketplaceEntry],
+    ) -> Result<Vec<InstallOutcome>, ModulesError> {
+        if entries.is_empty() {
+            return Ok(Vec::new());
+        }
+        let requests: Vec<Request<'_>> = entries
+            .iter()
+            .map(|entry| Request {
+                source: &entry.source,
+                declared_name: Some(&entry.name),
+                entry_subpath: entry.path.as_deref(),
+            })
+            .collect();
+        self.install_requests(&requests, Origin::Default)
+    }
+
     /// Install an ad-hoc source, deriving the module name from its manifest.
     ///
     /// # Errors

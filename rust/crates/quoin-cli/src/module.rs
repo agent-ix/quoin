@@ -11,7 +11,7 @@ use clap::{Arg, ArgMatches, Command};
 use ix_cli_kit::exit::Outcome;
 use ix_trace_rs::implements;
 use quoin_cli_support::installed_modules::{
-    DEFAULT_MODULES, InstalledModules, engine_modules, module_command, unchecked,
+    DEFAULT_MODULES, InstalledModules, engine_modules, unchecked,
 };
 use quoin_core::protocol::Response;
 
@@ -92,8 +92,7 @@ pub(crate) fn run(matches: &ArgMatches) -> Result<Response, String> {
 /// Warnings for every installed default module not at this CLI's pin
 /// (FR-212), read from the registry via `modules.list`.
 pub(crate) fn lag_diagnostics() -> Result<Vec<quoin_core::protocol::Diagnostic>, String> {
-    let installed = InstalledModules::read(invoke)?;
-    Ok(lag_warnings(&installed.manifest, &installed.registry))
+    Ok(InstalledModules::read(invoke)?.lagging())
 }
 
 /// The lag check as a command that must not fail on its account: a failed
@@ -102,85 +101,6 @@ pub(crate) fn lag_diagnostics_or_warning(
     check: Result<Vec<quoin_core::protocol::Diagnostic>, String>,
 ) -> Vec<quoin_core::protocol::Diagnostic> {
     check.unwrap_or_else(|detail| vec![unchecked(&detail)])
-}
-
-#[implements("FR-212-AC-1", "FR-212-AC-14", "FR-212-AC-15")]
-fn lag_warnings(
-    manifest: &quoin_modules::MarketplaceManifest,
-    registry: &quoin_modules::ModuleRegistry,
-) -> Vec<quoin_core::protocol::Diagnostic> {
-    quoin_modules::lagging_modules(manifest, registry)
-        .into_iter()
-        .map(|lag| {
-            let installed = lag
-                .installed_ref
-                .as_deref()
-                .map_or_else(|| "no recorded ref".to_owned(), str::to_owned);
-            let state = match lag.kind {
-                quoin_modules::LagKind::Older => {
-                    format!(
-                        "is at {installed}, older than the pinned {}",
-                        lag.pinned_ref
-                    )
-                }
-                quoin_modules::LagKind::Incomparable => format!(
-                    "is at {installed}, not at the pinned release {}",
-                    lag.pinned_ref
-                ),
-                quoin_modules::LagKind::CommitPin => format!(
-                    "is at {installed}, and this CLI's default is the unreleased commit {}",
-                    lag.pinned_ref
-                ),
-            };
-            let repair = match lag.kind {
-                quoin_modules::LagKind::Older | quoin_modules::LagKind::Incomparable => {
-                    format!(
-                        "run {} to install the pinned release",
-                        module_command("ensure-defaults")
-                    )
-                }
-                quoin_modules::LagKind::CommitPin => format!(
-                    "Quoin cannot tell whether you chose this install, so it stays; run {} to move it to the default",
-                    move_to_pin(manifest, &lag.name)
-                ),
-            };
-            quoin_core::protocol::Diagnostic {
-                code: quoin_modules::ModulesErrorCode::ModuleLagsPin
-                    .as_str()
-                    .to_owned(),
-                message: format!("installed module {} {state}; {repair}", lag.name),
-                context: std::collections::BTreeMap::from([
-                    ("module".to_owned(), lag.name.to_string()),
-                    ("installed".to_owned(), installed),
-                    ("pinned".to_owned(), lag.pinned_ref),
-                ]),
-            }
-        })
-        .collect()
-}
-
-/// The command that replaces the installed module `name` by the pinned one.
-///
-/// An install over it, because a removal is refused when another module refers
-/// to a file of it. A source that no install argument expresses is removed first.
-fn move_to_pin(
-    manifest: &quoin_modules::MarketplaceManifest,
-    name: &quoin_modules::ModuleName,
-) -> String {
-    let argument = manifest
-        .enabled_entries()
-        .find(|entry| &entry.name == name)
-        .and_then(|entry| entry.source.install_arg());
-    argument.map_or_else(
-        || {
-            format!(
-                "`{} && {}`",
-                module_command(&format!("remove {name}")).trim_matches('`'),
-                module_command("ensure-defaults").trim_matches('`')
-            )
-        },
-        |argument| module_command(&format!("install {argument}")),
-    )
 }
 
 /// `quoin module doctor` (FR-212): the missing modules, the lag warnings and a
@@ -201,7 +121,7 @@ fn doctor() -> Result<Response, String> {
     };
     let mut missing = installed.not_there(&loaded);
     missing.extend(installed.uninstalled(&loaded));
-    let lagging = lag_warnings(&installed.manifest, &installed.registry);
+    let lagging = installed.lagging();
     let mut problems = Vec::new();
     if !missing.is_empty() {
         problems.push(format!("{} module(s) missing", missing.len()));
@@ -642,7 +562,7 @@ mod tests {
         );
     }
 
-    #[trace("FR-016-AC-1", "FR-016-AC-5", "FR-016-AC-6")]
+    #[trace("FR-016-AC-1", "FR-016-AC-5", "FR-016-AC-6", "FR-016-AC-8")]
     #[test]
     fn the_shipped_default_module_manifest_is_valid() {
         let manifest = quoin_modules::MarketplaceManifest::from_yaml(DEFAULT_MODULES)
@@ -655,6 +575,12 @@ mod tests {
             assert!(
                 explicit_ref.is_some_and(|reference| !reference.is_empty()),
                 "{} must be a Git source with a non-empty explicit ref",
+                entry.name
+            );
+            assert_eq!(
+                entry.follows_release.is_some(),
+                explicit_ref.is_some_and(|pin| quoin_modules::CommitSha::new(pin).is_ok()),
+                "{} at a commit must state the release that the commit follows",
                 entry.name
             );
         }
@@ -677,7 +603,7 @@ mod tests {
             }],
         }))
         .unwrap();
-        let diagnostics = super::lag_warnings(&manifest, &registry);
+        let diagnostics = super::InstalledModules { manifest, registry }.lagging();
         let [diagnostic] = diagnostics.as_slice() else {
             panic!("expected one diagnostic, got {diagnostics:?}");
         };

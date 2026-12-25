@@ -21,6 +21,7 @@ mod files;
 mod lexer;
 mod markers;
 mod proof;
+mod python_mocks;
 mod rust_path;
 mod title;
 mod tools;
@@ -273,7 +274,7 @@ fn sources_of<S: EvidenceSource + ?Sized>(
     let mut uses = BTreeMap::new();
     for ((path, language, _), lexed) in sources.iter().zip(&lexed) {
         let markers = test_markers(lexed, *language, &known);
-        let (held, in_code) = stand_ins(lexed, &markers, tests.len());
+        let (held, in_code) = stand_ins(lexed, *language, &markers, tests.len());
         uses.insert((*path).clone(), in_code);
         tests.extend(
             markers
@@ -385,12 +386,24 @@ fn stated(run: Option<&RunRecord>, verdicts: &[Verdict<'_>]) -> InspectedTests {
 #[implements("FR-032-AC-50")]
 fn stand_ins(
     source: &Lexed<'_>,
+    language: Language,
     markers: &[TestMarker],
     first: usize,
 ) -> (Vec<Vec<StandIn>>, Vec<Use>) {
     let mut held = vec![Vec::new(); markers.len()];
     let mut uses = Vec::new();
-    let names: Vec<(usize, &str)> = stand_in_names(source.text).collect();
+    // Each with its offset, its name and whether it is in code.
+    let mut names: Vec<(usize, String, bool)> = stand_in_names(source.text)
+        .map(|(at, name)| {
+            let is_code = source.code_from(at).starts_with(name);
+            (at, name.to_owned(), is_code)
+        })
+        .collect();
+    if language == Language::Python {
+        let found = python_mocks::stand_ins(source).into_iter();
+        names.extend(found.map(|(at, name)| (at, name, true)));
+        names.sort();
+    }
     let numbered = markers.iter().enumerate();
     let spans = numbered.filter(|(_, marker)| marker.end.is_some());
     let spans = spans.map(|(name, marker)| Scope {
@@ -398,26 +411,23 @@ fn stand_ins(
         end: marker.end,
         name,
     });
-    let around = enclosing(spans.collect(), names.iter().map(|(at, _)| *at));
+    let around = enclosing(spans.collect(), names.iter().map(|(at, ..)| *at));
     let mut line = 1;
     let mut counted = 0;
-    for ((at, name), around) in names.into_iter().zip(around) {
+    for ((at, name, is_code), around) in names.into_iter().zip(around) {
         let between = source.text.get(counted..at).unwrap_or("");
         line += between
             .bytes()
             .map(|byte| u64::from(byte == b'\n'))
             .sum::<u64>();
         counted = at;
-        let stand_in = StandIn {
-            name: name.to_owned(),
-            line,
-        };
+        let stand_in = StandIn { name, line };
         for test in &around {
             if let Some(held) = held.get_mut(*test) {
                 held.push(stand_in.clone());
             }
         }
-        if source.code_from(at).starts_with(name) {
+        if is_code {
             let around = around.into_iter().map(|test| first + test).collect();
             uses.push(Use { line, around });
         }

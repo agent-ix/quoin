@@ -205,7 +205,7 @@ fn the_readme_takes_a_new_user_to_one_healthy_criterion() {
 
 /// A user who reads the specification before installing any module is told the
 /// command that installs them.
-#[trace("FR-017-AC-4")]
+#[trace("FR-017-AC-5")]
 #[test]
 fn a_machine_without_modules_is_told_how_to_install_them() {
     let (repo, home) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
