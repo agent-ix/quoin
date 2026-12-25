@@ -428,7 +428,7 @@ dependencies = [
 [[package]]
 name = "build-npm-fetch"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/quire-rs?rev=c013f2b97ff23055fb0cd7395b9408cb717324c9#c013f2b97ff23055fb0cd7395b9408cb717324c9"
+source = "git+https://github.com/agent-ix/quire-rs?rev=ce82a9376251923ee46bdb36e4ad88245500becf#ce82a9376251923ee46bdb36e4ad88245500becf"
 
 [[package]]
 name = "bumpalo"
@@ -1185,7 +1185,7 @@ checksum = "7faf4684e58845f735514afb09ff7404ab7c26faf9f4d84dbc783a691256ee07"
 dependencies = [
  "io-lifetimes 2.0.4",
  "rustix",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2740,7 +2740,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "174362052ac8354d7e0c8be593872c476f204f83e6c4987d9ba760a3d801de26"
 dependencies = [
  "io-lifetimes 3.0.2",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3823,7 +3823,7 @@ dependencies = [
 [[package]]
 name = "quire-code-extraction"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/quire-rs?rev=c013f2b97ff23055fb0cd7395b9408cb717324c9#c013f2b97ff23055fb0cd7395b9408cb717324c9"
+source = "git+https://github.com/agent-ix/quire-rs?rev=ce82a9376251923ee46bdb36e4ad88245500becf#ce82a9376251923ee46bdb36e4ad88245500becf"
 dependencies = [
  "quire-code-parse",
 ]
@@ -3851,7 +3851,7 @@ dependencies = [
 [[package]]
 name = "quire-fixtures"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/quire-rs?rev=c013f2b97ff23055fb0cd7395b9408cb717324c9#c013f2b97ff23055fb0cd7395b9408cb717324c9"
+source = "git+https://github.com/agent-ix/quire-rs?rev=ce82a9376251923ee46bdb36e4ad88245500becf#ce82a9376251923ee46bdb36e4ad88245500becf"
 dependencies = [
  "serde_json",
  "spec-objects-safety-fixture",
@@ -3860,7 +3860,7 @@ dependencies = [
 [[package]]
 name = "quire-rs"
 version = "0.73.1"
-source = "git+https://github.com/agent-ix/quire-rs?rev=c013f2b97ff23055fb0cd7395b9408cb717324c9#c013f2b97ff23055fb0cd7395b9408cb717324c9"
+source = "git+https://github.com/agent-ix/quire-rs?rev=ce82a9376251923ee46bdb36e4ad88245500becf#ce82a9376251923ee46bdb36e4ad88245500becf"
 dependencies = [
  "agent-ix-semantic-schema 0.3.1 (git+https://github.com/agent-ix/filament-core-data?rev=0c557b802b2eac3448c275d1c6f6fd903f6da75f)",
  "cap-std",
@@ -5338,7 +5338,7 @@ dependencies = [
 [[package]]
 name = "spec-objects-safety-fixture"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/quire-rs?rev=c013f2b97ff23055fb0cd7395b9408cb717324c9#c013f2b97ff23055fb0cd7395b9408cb717324c9"
+source = "git+https://github.com/agent-ix/quire-rs?rev=ce82a9376251923ee46bdb36e4ad88245500becf#ce82a9376251923ee46bdb36e4ad88245500becf"
 dependencies = [
  "build-npm-fetch",
 ]
@@ -6614,7 +6614,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "18e241e21bf0690cf99541caedf959c02c24f36f0bafec8f142ed4e6505ba774"
 dependencies = [
  "bitflags 2.13.2",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

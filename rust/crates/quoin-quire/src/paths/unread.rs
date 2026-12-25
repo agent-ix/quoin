@@ -400,10 +400,8 @@ mod tests {
         let load = quire_rs::load_repo_with(root.path(), &quire_rs::WalkOptions::default());
         assert!(load.diagnostics.iter().any(|diagnostic| matches!(
             diagnostic,
-            quire_rs::Diagnostic::DocumentWithoutFrontmatter {
-                stated_id: Some(_),
-                ..
-            }
+            quire_rs::Diagnostic::DocumentWithoutFrontmatter { stated_ids, .. }
+                if !stated_ids.is_empty()
         )));
         assert!(files(&load, root.path(), may_hold_record).is_empty());
     }
