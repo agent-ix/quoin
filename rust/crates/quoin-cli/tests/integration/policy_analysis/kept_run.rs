@@ -168,7 +168,7 @@ fn exchange(root: &Path, one: &str, other: &str) {
 #[trace("FR-275-AC-25")]
 #[test]
 fn a_kept_run_of_other_files_or_tools_is_refused() {
-    let cases: [(&str, Change); 10] = [
+    let cases: [(&str, Change); 11] = [
         ("policy_before", |root| append(root, BEFORE)),
         ("policy_after", |root| append(root, AFTER)),
         ("schema", |root| append(root, SCHEMA)),
@@ -182,13 +182,14 @@ fn a_kept_run_of_other_files_or_tools_is_refused() {
             });
         }),
         // The result of another policy text in the place of the widened one.
-        ("results", |root| {
+        ("widened.json verdicts", |root| {
             fs::copy(
                 root.join("results/read-only.json"),
                 root.join("results/widened.json"),
             )
             .expect("another result");
         }),
+        ("results", |root| append(root, "results/widened.json")),
         ("engineering_assurance", |root| {
             edit_record(root, |record| {
                 record
