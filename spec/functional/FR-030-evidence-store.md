@@ -523,7 +523,8 @@ origin. The origin of another suite does not apply when it belongs to another te
 of the same name. That is so only when the source still holds both tests, in
 different files:
 
-- The file of the test being recorded is the one that its result names.
+- The file of the test being recorded is the one that its result names. It is not known
+  when one of its own results names no file.
 - The file of the stored test is the one that its own results in the newest run of its
   suite name, by "Which result belongs to a bound test". When that run has no result of
   it, it is the stored file that still holds it. If neither names one, it is a file
