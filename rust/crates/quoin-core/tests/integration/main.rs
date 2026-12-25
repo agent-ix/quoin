@@ -29,7 +29,6 @@ mod tc_fr117_semantic_module_architecture;
 mod tc_fr188_verifier_stdin_broken_pipe;
 mod tc_fr278_security_testing;
 mod tc_library_containment;
-mod tc_native_suites_placeholder;
 mod tc_native_suites_spawn_no_retained_implementation;
 mod tc_nfr013_architecture_metrics;
 mod tc_nfr046_verifier_limits;
