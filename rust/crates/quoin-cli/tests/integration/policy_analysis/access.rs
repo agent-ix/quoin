@@ -160,6 +160,13 @@ impl Wind {
                 "SUITE-COMPARISON",
             ],
         );
+        // The registry is a corpus document: without frontmatter it is a lost record.
+        let registry = "facility/spec/evidence/suites.md";
+        let table = fs::read_to_string(wind.path(registry)).expect("suite registry");
+        wind.write(
+            registry,
+            &format!("---\nid: SR-001\ntype: SuiteRegistry\ntitle: Suites\n---\n\n{table}"),
+        );
         wind.write(
             "facility/.git/config",
             "[remote \"origin\"]\n\turl = https://github.com/example/wind-facility.git\n",
