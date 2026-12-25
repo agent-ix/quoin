@@ -61,6 +61,10 @@ pub struct OutputPolicy {
     /// The retained evidence kinds that satisfy the output; empty when the
     /// catalog entry names none.
     pub producers: Vec<String>,
+    /// What a typed record has to show to satisfy the output, whatever its
+    /// type: each kind of evidence with its facts, as the clause names them in
+    /// `needs` (quire-rs FR-105). Empty when the clause names none.
+    pub needs: BTreeMap<String, Vec<String>>,
 }
 
 impl ClausePolicy {
