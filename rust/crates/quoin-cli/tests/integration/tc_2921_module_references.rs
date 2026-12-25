@@ -16,7 +16,7 @@ use std::process::Output;
 
 use ix_trace_rs::trace;
 
-use crate::pack_support::{quoin, scratch, snapshot, text};
+use crate::pack_support::{quoin, scratch, snapshot, text, write_module};
 
 /// A scratch directory with an IX home and module sources.
 struct Site {
@@ -205,6 +205,54 @@ fn two_modules_that_refer_to_each_other_install_in_one_command() {
 
     site.refused(&["module", "remove", "left"], &["`right`"]);
     site.ok(&["module", "remove", "left", "right"]);
+}
+
+/// The other module is there whole while the copy is judged, and its own faults
+/// are not those of the copy.
+#[trace("FR-019-AC-17", "FR-019-AC-14")]
+#[test]
+fn a_referenced_schema_is_read_with_the_other_files_of_its_module() {
+    let site = Site::new();
+    let base = site.source("src", "base", &["shared"], &[]);
+    let root = site.scratch.path().join("src/base");
+    let id = "https://example.invalid/base/schemas";
+    fs::write(root.join("schemas/row.json"), r#"{"type":"string"}"#).expect("second file");
+    let shared = format!(
+        r#"{{"$id":"{id}/shared.json","type":"object","properties":{{"row":{{"$ref":"{id}/row.json"}}}}}}"#
+    );
+    fs::write(root.join("schemas/shared.json"), shared).expect("schema");
+    fs::write(
+        root.join("manifest.yaml"),
+        "name: base\nversion: 0.1.0\nartifact_types:\n  - {name: old, template_ref: old.md}\n",
+    )
+    .expect("manifest");
+    let plain = site.source("src", "plain", &[], &["base/shared"]);
+    let clauses = site.source("src", "clauses", &[], &["base/shared"]);
+    let with_sets = write_module(&site.scratch.path().join("sets"), "clauses", "original");
+    let root = site.scratch.path().join("src/clauses");
+    fs::copy(with_sets.join("rules.yaml"), root.join("rules.yaml")).expect("clause set");
+    let manifest = fs::read_to_string(root.join("manifest.yaml")).expect("manifest");
+    fs::write(
+        root.join("manifest.yaml"),
+        format!("{manifest}clause_sets: [rules.yaml]\n"),
+    )
+    .expect("manifest");
+
+    // The other module is the new version of the same command, then the installed one.
+    site.ok(&["module", "install", &clauses, &base]);
+    for module in [&plain, &clauses] {
+        site.ok(&["module", "install", module]);
+    }
+    let listed = site.ok(&["module", "list"]);
+    assert_eq!(listed.matches("\"pack\": false").count(), 3, "{listed}");
+
+    // Without the second file the schema does not load, and the message is about
+    // the source.
+    fs::remove_file(site.store().join("modules/base/schemas/row.json")).expect("removed");
+    site.refused(
+        &["module", "install", &clauses],
+        &["QM026_PACK_LOAD_FAILED", "row.json"],
+    );
 }
 
 #[trace("FR-070-AC-6", "FR-019-AC-14")]

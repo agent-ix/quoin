@@ -41,15 +41,23 @@ pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
         .unwrap_or_else(|| format!("{repo}/spec"));
     let snapshot = invoke(
         "quire.document_snapshot",
-        &serde_json::json!({ "scope": repo }),
+        &serde_json::json!({ "scope": repo, "bundle": bundle }),
     )?;
     if !snapshot.outcome.carries_payload() {
         return Ok(snapshot);
     }
     let snapshot: DocumentSnapshotPayload = serde_json::from_value(snapshot.payload)
         .map_err(|error| format!("quire.document_snapshot returned an invalid payload: {error}"))?;
-    let (documents, unreadable) =
+    let (documents, mut unreadable) =
         bundle_snapshot_with_selected(Path::new(&bundle), &snapshot.documents)?;
+    // A document that the engine does not read, such as one whose frontmatter is
+    // not closed, would otherwise read here as one that declares nothing.
+    unreadable.extend(
+        snapshot
+            .unread
+            .iter()
+            .map(|entry| serde_json::json!({"path":entry.path,"reason":entry.error})),
+    );
     let roots = arguments
         .get_one::<String>("module")
         .map_or_else(default_roots, |root| vec![root.clone()]);
@@ -136,10 +144,7 @@ pub fn read_frontmatter(root: &Path) -> Result<Response, String> {
 fn bundle_snapshot(
     root: &Path,
 ) -> Result<(Vec<serde_json::Value>, Vec<serde_json::Value>), String> {
-    let mut files = Vec::new();
-    walk(root, &mut files);
-    files.sort();
-    bundle_sources(root, files, &[], |path| std::fs::read_to_string(path))
+    bundle_snapshot_with_selected(root, &[])
 }
 
 #[implements("NFR-011-M-2")]
@@ -148,9 +153,23 @@ fn bundle_snapshot_with_selected(
     selected: &[quoin_core::ops::quire::DocumentSnapshotEntry],
 ) -> Result<(Vec<serde_json::Value>, Vec<serde_json::Value>), String> {
     let mut files = Vec::new();
-    walk(root, &mut files);
+    let mut unlisted = Vec::new();
+    walk(root, &mut files, &mut unlisted);
     files.sort();
-    bundle_sources(root, files, selected, |path| std::fs::read_to_string(path))
+    unlisted.sort();
+    let (documents, mut unreadable) =
+        bundle_sources(root, files, selected, |path| std::fs::read_to_string(path))?;
+    unreadable.extend(unlisted.into_iter().map(|(path, reason)| {
+        let relative = path.strip_prefix(root).unwrap_or(&path);
+        let relative = relative.to_string_lossy().replace('\\', "/");
+        let path = if relative.is_empty() {
+            ".".to_owned()
+        } else {
+            relative
+        };
+        serde_json::json!({"path":path,"reason":reason})
+    }));
+    Ok((documents, unreadable))
 }
 
 #[implements("NFR-011-M-2")]
@@ -210,9 +229,18 @@ fn index_snapshot(
     Ok(indexed)
 }
 
-fn walk(path: &Path, files: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(path) else {
-        return;
+/// The markdown files below `path`, and each folder there that cannot be listed.
+/// A folder that is not there holds nothing.
+#[implements("FR-037-AC-16")]
+fn walk(path: &Path, files: &mut Vec<PathBuf>, unlisted: &mut Vec<(PathBuf, String)>) {
+    let entries = match std::fs::read_dir(path) {
+        Ok(entries) => entries,
+        Err(error) => {
+            if error.kind() != std::io::ErrorKind::NotFound {
+                unlisted.push((path.to_path_buf(), error.to_string()));
+            }
+            return;
+        }
     };
     for entry in entries.flatten() {
         let entry_path = entry.path();
@@ -220,7 +248,7 @@ fn walk(path: &Path, files: &mut Vec<PathBuf>) {
             continue;
         };
         if kind.is_dir() {
-            walk(&entry_path, files);
+            walk(&entry_path, files, unlisted);
         } else if entry_path
             .extension()
             .is_some_and(|extension| extension == "md")

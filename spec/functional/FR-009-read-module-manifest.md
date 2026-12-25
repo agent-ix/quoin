@@ -17,18 +17,18 @@ For each module the loader SHALL read the module `name` (defaulting to the
 directory basename), the optional `version`, and the `artifact_types` and
 `object_types` entries, ignoring malformed entries; for each artifact type it
 SHALL resolve a `frontmatter_schema_ref` to a schema path, and for every type it
-SHALL resolve a skeleton from `skeletons/<Type>.md`, falling back to a
-lowercase-filename variant.
+SHALL resolve a template from `templates/<Type>.md`, falling back to a
+lowercase-filename variant, then to the same two names under `skeletons/`.
 
 ## Inputs
 
-- A module root containing `manifest.yaml`, its `skeletons/`, and its `schemas/`.
+- A module root containing `manifest.yaml`, its `templates/`, and its `schemas/`.
 
 ## Outputs
 
 - A module record (name, version, type names) and one catalog entry per resolved
   artifact and object type, each carrying its module, root, and resolved
-  skeleton/schema paths.
+  template/schema paths.
 
 ## Behavior
 
@@ -38,9 +38,12 @@ lowercase-filename variant.
   are objects carrying a `name`, ignoring non-array and malformed entries.
 - For an artifact type, the loader SHALL resolve `frontmatter_schema_ref` against
   the module root into a schema path when present.
-- For every type, the loader SHALL resolve a skeleton at `skeletons/<Type>.md`,
-  then at the lowercase-filename variant, leaving it unset when neither exists.
-- The loader SHALL match those two filenames against the directory's actual
+- For every type, the loader SHALL resolve a template at `templates/<Type>.md`,
+  then at the lowercase-filename variant.
+- Where neither exists, the loader SHALL look for the same two names under
+  `skeletons/`, the folder name of module releases before the rename (PLAT-3108),
+  and leave the template unset when that has neither.
+- The loader SHALL match those filenames against each directory's actual
   entries, so a resolved path always names a file as it exists on disk and no
   other casing resolves, whether or not the filesystem is case-sensitive.
 
@@ -51,8 +54,14 @@ lowercase-filename variant.
 | FR-009-AC-1 | A manifest without a `name` falls back to the directory basename                                   | Test |
 | FR-009-AC-2 | Modules with and without `version`, and artifacts with and without a schema ref, resolve correctly | Test |
 | FR-009-AC-3 | Non-array and malformed type entries are ignored                                                   | Test |
-| FR-009-AC-4 | A skeleton resolves via the lowercase-filename fallback                                            | Test |
-| FR-009-AC-5 | A skeleton named with the type's own casing resolves, and a filename in any other casing does not — on a case-insensitive filesystem as on a case-sensitive one | Test |
+| FR-009-AC-4 | A template resolves via the lowercase-filename fallback                                            | Test |
+| FR-009-AC-5 | A template named with the type's own casing resolves, and a filename in any other casing does not — on a case-insensitive filesystem as on a case-sensitive one | Test |
+| FR-009-AC-6 | A type's file under `templates/` is chosen over its file under `skeletons/`, and a type with a file only under `skeletons/` resolves to that file | Test |
+
+> **CR note (2026-12-24, PLAT-3108):** The authoring file was called a skeleton
+> and stood under `skeletons/`. It is now a template under `templates/`, and the
+> catalog field `skeletonPath` is `templatePath`. FR-009-AC-6 keeps installed
+> module releases that still ship `skeletons/` working.
 
 ## Dependencies
 

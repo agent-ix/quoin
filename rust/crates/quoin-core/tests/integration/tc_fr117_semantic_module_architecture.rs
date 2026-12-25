@@ -180,7 +180,7 @@ fn tc_fr118_ac3_assigns_shared_kernel_to_filament_and_vocabulary_to_modules() {
     assert!(ownership.contains(
         "`filament-core-data` | semantic kernel, IR, compatibility rules, compiler, and emitters"
     ));
-    assert!(ownership.contains("Module repositories | vocabulary, constraints, archetypes, skeletons, mappings, examples, and semantic versions"));
+    assert!(ownership.contains("Module repositories | vocabulary, constraints, archetypes, templates, mappings, examples, and semantic versions"));
 }
 
 #[trace("FR-118-AC-4")]

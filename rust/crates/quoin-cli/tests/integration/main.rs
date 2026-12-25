@@ -55,6 +55,7 @@ mod tc_2543_failed_last;
 mod tc_2543_gc_open_failures;
 mod tc_2543_untagged_and_unread;
 mod tc_2544_same_name;
+mod tc_2550_unread_inputs;
 mod tc_2565_missing_module;
 mod tc_2568_older_writer;
 mod tc_2599_scan_only;

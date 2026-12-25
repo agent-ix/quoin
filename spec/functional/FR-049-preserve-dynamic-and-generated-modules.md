@@ -39,7 +39,7 @@ profiles, not mutually exclusive architectures.
 ## Constraints
 
 - Existing manifest and catalog behavior remains valid; this record adds no required manifest field.
-- Generated packages do not replace module skeletons, schemas, or direct typed-Markdown authoring.
+- Generated packages do not replace module templates, schemas, or direct typed-Markdown authoring.
 
 ## Dependencies
 

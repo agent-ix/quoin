@@ -1507,6 +1507,8 @@ fn a_link_to_a_record_that_was_not_loaded_is_a_gap() {
     };
     for (id, facts) in [("DIRECT", Facts::default()), ("DENIAL", denied)] {
         let scratch = tempfile::tempdir().expect("snapshot directory");
+        // An export can stand in the work tree of a repository.
+        fs::create_dir(scratch.path().join(".git")).expect("repository around the snapshot");
         let report = local(scratch.path(), &facts);
         let root = scratch.path().join("member-0");
         let (file, hidden) = (format!("spec/{id}.md"), root.join("..data"));

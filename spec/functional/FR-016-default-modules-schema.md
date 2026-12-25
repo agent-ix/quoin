@@ -33,7 +33,7 @@ behavioral installation is specified by
 [FR-017](./FR-017-reconcile-default-modules.md).
 
 The entries SHALL name releases that work together with the Quire engine that
-Quoin uses. The examples that the modules ship are the measure: skeletons,
+Quoin uses. The examples that the modules ship are the measure: templates,
 example documents and example records.
 
 ## Properties
@@ -96,7 +96,7 @@ schema below, which is the full contract. `schemaVersion` is the constant `1`.
 | FR-016-AC-1 | `default-modules.yaml` validates as a `ts-plugin-kit` marketplace manifest. | Test |
 | FR-016-AC-5 | A declared `source.ref` is a string. | Test |
 | FR-016-AC-6 | Every default module entry is a Git source with a non-empty explicit `source.ref`. | Test |
-| FR-016-AC-7 | After a clean install of the default set, each document under `skeletons/` and `examples/` of each default module validates without an error, with all default modules loaded. Each `<Type>.record.json` under `examples/` satisfies that type's data schema. The check names each example that is refused and each module that ships no example document. | Test |
+| FR-016-AC-7 | After a clean install of the default set, each document under `templates/` (or `skeletons/`) and `examples/` of each default module validates without an error, with all default modules loaded. Each `<Type>.record.json` under `examples/` satisfies that type's data schema. The check names each example that is refused and each module that ships no example document. | Test |
 
 > **CR note (2026-09-29, agent-ix/quoin#654):** FR-016-AC-3 is withdrawn. It
 > required every committed copy of a module's pin to agree and the manifest's

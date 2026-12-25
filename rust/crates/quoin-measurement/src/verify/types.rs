@@ -163,6 +163,9 @@ pub struct TamperFacts<'a> {
     /// read as a plan, each with its place and reason (FR-108-AC-26). While
     /// there is one, `false` above does not mean "not changed".
     pub unreadable_plan_revisions: &'a [String],
+    /// Ids of deleted or edited collections that yield no plan id in either
+    /// content (FR-108-AC-29). Any plan may have been the one they measured.
+    pub unattributed_collections: &'a [String],
 }
 
 /// One reason, and where it was found.

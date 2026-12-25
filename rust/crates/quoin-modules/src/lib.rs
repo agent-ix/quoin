@@ -53,7 +53,9 @@ pub use contract_gate::ContractGate;
 pub use error::{ModulesError, ModulesErrorCode, RollbackOutcome};
 pub use git::{GitLimits, GitResolver, GixResolver, ResolvedGitSource, Revision};
 pub use ids::{CommitSha, ModuleName};
-pub use install::{InstallOutcome, ModuleInstaller, ModuleReference, is_install_leftover};
+pub use install::{
+    InstallOutcome, ModuleInstaller, ModuleReference, is_install_leftover, referenced_modules,
+};
 pub use lag::{LagKind, ModuleLag, lagging_modules};
 pub use manifest::{MarketplaceEntry, MarketplaceManifest};
 pub use missing::{MissingModule, gone_modules, uninstalled_defaults};

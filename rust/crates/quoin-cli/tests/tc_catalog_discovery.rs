@@ -61,13 +61,13 @@ fn tc_521_catalog_list_discovers_a_nested_module_through_the_shipped_binary() {
     let candidates = scratch.path().join("candidates");
     fs::create_dir_all(candidates.join("00-not-a-module")).expect("empty sibling");
     let module = candidates.join("01-catalog-fixture");
-    fs::create_dir_all(module.join("skeletons")).expect("module skeletons");
+    fs::create_dir_all(module.join("templates")).expect("module templates");
     fs::write(
         module.join("manifest.yaml"),
         "name: catalog-fixture\nversion: 1.0.0\nartifact_types:\n  - name: FR\n    frontmatter_schema_ref: schemas/fr.json\nobject_types:\n  - name: entity\n    data_schema: {type: object}\n",
     )
     .expect("manifest writes");
-    fs::write(module.join("skeletons/FR.md"), "# FR\n").expect("skeleton writes");
+    fs::write(module.join("templates/FR.md"), "# FR\n").expect("template writes");
 
     let output = invoke_with_modules(&home, &candidates, &["catalog", "list", "--json"]);
     assert!(output.status.success(), "stderr: {}", text(&output.stderr));
@@ -82,9 +82,9 @@ fn tc_521_catalog_list_discovers_a_nested_module_through_the_shipped_binary() {
         Some(&serde_json::json!("FR"))
     );
     assert_eq!(
-        catalog.pointer("/entries/0/skeletonPath"),
+        catalog.pointer("/entries/0/templatePath"),
         Some(&serde_json::json!(
-            module.join("skeletons/FR.md").to_string_lossy()
+            module.join("templates/FR.md").to_string_lossy()
         ))
     );
 }

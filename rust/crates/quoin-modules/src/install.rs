@@ -24,7 +24,7 @@ use crate::git::{GitResolver, Revision};
 use crate::ids::ModuleName;
 use crate::manifest::MarketplaceEntry;
 use crate::module_name::{locate_manifest, read_module_name};
-use crate::pack::{PackProbe, enclosing_work_tree};
+use crate::pack::{PackProbe, RestrictedSet, enclosing_work_tree};
 use crate::paths::InstallPaths;
 use crate::registry::{InstalledModule, ModuleRegistry};
 use crate::semantic::SemanticGate;
@@ -34,7 +34,7 @@ use crate::source::Source;
 pub(crate) const MATERIALIZED_MARKER: &str = ".quoin-materialize-complete";
 pub use lock::is_install_leftover;
 use lock::{LOCK_WAIT, StoreLock};
-pub use references::ModuleReference;
+pub use references::{ModuleReference, referenced_modules};
 #[cfg(test)]
 use support::civil_from_days;
 use support::{
@@ -287,7 +287,10 @@ impl<'a> ModuleInstaller<'a> {
         // Licensed text that may not be installed from here is not copied
         // either. Sets that do not load are reported for the copy.
         let manifest = locate_manifest(&content_root)?;
-        self.refuse_unplaceable_pack(source, origin, &name, &content_root, &manifest)?;
+        // No other module stands beside the source, so sets that need one do not
+        // load here either.
+        let restricted = self.restricted_sets(&content_root, &manifest, &[]);
+        refuse_unplaceable_pack(source, origin, &name, &content_root, restricted)?;
         Ok(Candidate {
             source,
             resolved,
@@ -436,18 +439,22 @@ impl<'a> ModuleInstaller<'a> {
             Ok(copied) => {
                 let modules_dir = &self.paths.target_root;
                 let named = staged.named_files(&copied, modules_dir, registry, &peers);
+                let mut beside = Vec::new();
                 let problem = match named {
                     // The gate would only say that the file is absent, and its
                     // place in the source holds a link.
                     Ok(named) if named.through_link => {
                         return Err(not_loaded(&named.problems.join("\n")));
                     }
-                    Ok(named) if named.problems.is_empty() => None,
-                    Ok(named) => Some(named.problems.join("\n")),
+                    Ok(named) => {
+                        beside = staged.copy_neighbours(&named, modules_dir, &peers)?;
+                        (!named.problems.is_empty()).then(|| named.problems.join("\n"))
+                    }
                     Err(error) => Some(error.to_string()),
                 };
+                let restricted = self.restricted_sets(content_root, &copied, &beside);
                 let load_error =
-                    self.refuse_unplaceable_pack(source, origin, name, content_root, &copied)?;
+                    refuse_unplaceable_pack(source, origin, name, content_root, restricted)?;
                 problem.or(load_error)
             }
             Err(_) if staged.is_link(manifest) => {
@@ -488,50 +495,17 @@ impl<'a> ModuleInstaller<'a> {
         }
     }
 
-    /// Refuse a pack that may not be installed from here (FR-137, FR-138).
-    ///
-    /// `manifest` is the one of the source or of its staged copy. A module whose
-    /// clause sets do not load is never taken for a non-pack: the load error is
-    /// returned for the caller to fail with once the semantic gate has had its
-    /// say.
-    fn refuse_unplaceable_pack(
+    /// What the probe answers for the module with this `manifest`, the one of the
+    /// source or of its staged copy. `beside` has the copies of the modules that
+    /// the copy names files of.
+    fn restricted_sets(
         &self,
-        source: &Source,
-        origin: Origin,
-        name: &ModuleName,
         content_root: &Path,
         manifest: &Path,
-    ) -> Result<Option<String>, ModulesError> {
+        beside: &[PathBuf],
+    ) -> Result<Vec<RestrictedSet>, String> {
         let module_dir = manifest.parent().unwrap_or(content_root);
-        let restricted = match self.packs.restricted_sets(module_dir) {
-            Ok(restricted) => restricted,
-            Err(load_error) => return Ok(Some(load_error)),
-        };
-        if restricted.is_empty() {
-            return Ok(None);
-        }
-        let sets = render_sets(&restricted);
-        match (origin, source) {
-            (Origin::Default, _) => Err(ModulesError::PackSourceRefused {
-                name: name.clone(),
-                origin: "the default module set",
-                sets,
-            }),
-            (Origin::AdHoc, Source::Path { .. }) => match enclosing_work_tree(content_root) {
-                Some(work_tree) => Err(ModulesError::PackInsideWorkTree {
-                    name: name.clone(),
-                    path: content_root.to_path_buf(),
-                    work_tree,
-                    sets,
-                }),
-                None => Ok(None),
-            },
-            (Origin::AdHoc, hosted) => Err(ModulesError::PackSourceRefused {
-                name: name.clone(),
-                origin: hosted.type_name(),
-                sets,
-            }),
-        }
+        self.packs.restricted_sets(module_dir, beside)
     }
 
     /// Resolve a source to a content directory.
@@ -565,6 +539,49 @@ impl<'a> ModuleInstaller<'a> {
                 })
             }
         }
+    }
+}
+
+/// Refuse a pack that may not be installed from here (FR-137, FR-138).
+///
+/// A module whose clause sets do not load is never taken for a non-pack: the load
+/// error is returned for the caller to fail with once the semantic gate has had its
+/// say.
+fn refuse_unplaceable_pack(
+    source: &Source,
+    origin: Origin,
+    name: &ModuleName,
+    content_root: &Path,
+    restricted: Result<Vec<RestrictedSet>, String>,
+) -> Result<Option<String>, ModulesError> {
+    let restricted = match restricted {
+        Ok(restricted) => restricted,
+        Err(load_error) => return Ok(Some(load_error)),
+    };
+    if restricted.is_empty() {
+        return Ok(None);
+    }
+    let sets = render_sets(&restricted);
+    match (origin, source) {
+        (Origin::Default, _) => Err(ModulesError::PackSourceRefused {
+            name: name.clone(),
+            origin: "the default module set",
+            sets,
+        }),
+        (Origin::AdHoc, Source::Path { .. }) => match enclosing_work_tree(content_root) {
+            Some(work_tree) => Err(ModulesError::PackInsideWorkTree {
+                name: name.clone(),
+                path: content_root.to_path_buf(),
+                work_tree,
+                sets,
+            }),
+            None => Ok(None),
+        },
+        (Origin::AdHoc, hosted) => Err(ModulesError::PackSourceRefused {
+            name: name.clone(),
+            origin: hosted.type_name(),
+            sets,
+        }),
     }
 }
 

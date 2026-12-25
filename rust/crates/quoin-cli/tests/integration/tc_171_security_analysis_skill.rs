@@ -59,7 +59,7 @@ fn skill() -> String {
     read(&skill_dir().join("SKILL.md"))
 }
 
-fn module(var: &str, sibling: &str, probe: &str) -> PathBuf {
+fn module(var: &str, sibling: &str, template: &str) -> PathBuf {
     let root = std::env::var_os(var).map_or_else(
         || {
             Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -83,8 +83,10 @@ fn module(var: &str, sibling: &str, probe: &str) -> PathBuf {
         )
     });
     assert!(
-        root.join(probe).is_file(),
-        "{sibling} lacks {probe} at {}",
+        ["templates", "skeletons"]
+            .iter()
+            .any(|folder| root.join(folder).join(template).is_file()),
+        "{sibling} lacks the template {template} at {}",
         root.display()
     );
     root
@@ -95,7 +97,7 @@ fn security_module() -> PathBuf {
     module(
         "SPEC_OBJECTS_SECURITY_DIR",
         "spec-objects-security/spec_objects_security",
-        "skeletons/scope_exclusion.md",
+        "scope_exclusion.md",
     )
 }
 

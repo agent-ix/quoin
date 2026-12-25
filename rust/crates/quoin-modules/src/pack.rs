@@ -35,10 +35,17 @@ pub trait PackProbe {
     /// The restricted sets of the module whose `manifest.yaml` is directly in
     /// `module_dir`; empty means the module is not a pack.
     ///
+    /// `beside` has the folders of the modules that this one names files of. They
+    /// are the only other modules that may be read.
+    ///
     /// # Errors
     /// The load error, when the module's clause sets do not load. A module that
     /// cannot be read is never reported as one without restricted sets.
-    fn restricted_sets(&self, module_dir: &Path) -> Result<Vec<RestrictedSet>, String>;
+    fn restricted_sets(
+        &self,
+        module_dir: &Path,
+        beside: &[PathBuf],
+    ) -> Result<Vec<RestrictedSet>, String>;
 }
 
 /// A probe that reports no pack, for callers that install no licensed content.
@@ -46,7 +53,11 @@ pub trait PackProbe {
 pub struct NoPacks;
 
 impl PackProbe for NoPacks {
-    fn restricted_sets(&self, _module_dir: &Path) -> Result<Vec<RestrictedSet>, String> {
+    fn restricted_sets(
+        &self,
+        _module_dir: &Path,
+        _beside: &[PathBuf],
+    ) -> Result<Vec<RestrictedSet>, String> {
         Ok(Vec::new())
     }
 }

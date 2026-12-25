@@ -878,6 +878,17 @@ fn source_state(coverage: &serde_json::Value, repo: &str) -> Result<SourceState,
     Ok(state)
 }
 
+/// Does the diagnostic name a document or a source file that was not read?
+#[implements("FR-029-AC-37")]
+fn names_unread_input(diagnostic: &Diagnostic) -> bool {
+    match diagnostic.code.as_str() {
+        "document-unreadable" | "source-unreadable" => true,
+        // The engine refuses strict results over a minified file, which it only warns about.
+        "source-warning" => diagnostic.message.starts_with("source-kind-not-read:"),
+        _ => false,
+    }
+}
+
 /// What a coverage run says about the source that it could not count or read.
 #[implements("FR-029-AC-25")]
 #[must_use]
@@ -997,6 +1008,12 @@ pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
         .map(|diagnostic| diagnostic.message.as_str())
         .collect();
     let not_audited = &assembled.criteria_not_audited;
+    let unread: Vec<&str> = audited
+        .diagnostics
+        .iter()
+        .filter(|diagnostic| names_unread_input(diagnostic))
+        .map(|diagnostic| diagnostic.message.as_str())
+        .collect();
     let rendered = if arguments.get_flag("json") {
         let mut output = json_report(
             report,
@@ -1016,9 +1033,12 @@ pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
                 serde_json::json!(not_audited),
             );
         }
+        if let (Some(output), false) = (output.as_object_mut(), unread.is_empty()) {
+            output.insert("unreadInputs".to_owned(), unread.clone().into());
+        }
         serde_json::to_string_pretty(&output).map_err(|error| error.to_string())?
     } else {
-        let saw_all = not_seen.is_empty() && not_audited.is_empty();
+        let saw_all = not_seen.is_empty() && not_audited.is_empty() && unread.is_empty();
         let mut rendered = render_text(report, reported, saw_all)?;
         if !not_seen.is_empty() {
             rendered.push_str("\n\nRequirements that this audit did not see:\n- ");
@@ -1028,17 +1048,22 @@ pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
             rendered.push_str("\n\nCriteria that this audit did not judge:\n- ");
             rendered.push_str(&note.message);
         }
+        if !unread.is_empty() {
+            rendered.push_str("\n\nInputs that this audit did not read:\n- ");
+            rendered.push_str(&unread.join("\n- "));
+        }
         rendered.push_str(&render_security_tests(&security_test_records(
             &assembled.store_inputs,
         )));
         let _ = write!(rendered, "\n\n{HEALTHY_LIMITS}");
         rendered
     };
+    let unread_input = !unread.is_empty();
     Ok(Response {
         payload: serde_json::json!({ "rendered": rendered }),
         diagnostics: audited.diagnostics,
         outcome: if (arguments.get_flag("strict")
-            && (findings > 0 || unevaluated > 0 || !not_seen.is_empty()))
+            && (findings > 0 || unevaluated > 0 || !not_seen.is_empty() || unread_input))
             || (class_gate && class_findings(reported) > 0)
         {
             Outcome::Partial

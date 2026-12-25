@@ -31,7 +31,7 @@ value into frontmatter by hand.
 
 That leaves the value to guesswork, and the material quoin hands an author points
 two different ways at once. Its own root-spec template leaves a fill-in-the-blank
-placeholder, while the catalog skeleton the `write` command points at carries a
+placeholder, while the catalog template the `write` command points at carries a
 real organization name that happens to be the one quoin's own authors work in. An
 adopter outside that organization gets whichever of the two the agent copied —
 either a placeholder left in a finished document, or, worse, another
