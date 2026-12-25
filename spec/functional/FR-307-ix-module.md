@@ -25,6 +25,7 @@ so that `ix quoin <arguments>` runs that binary.
 
 - `module/ix-module.toml` SHALL claim the `quoin` root with one passthrough
   route, so that `ix` passes every argument, stream and the exit code through.
+  The one exception is the host's own: `ix quoin --help` shows the module's help.
 - The platforms are `linux/x86_64`, `linux/aarch64` and `macos/aarch64`. The lowest
   host is `ix` 0.1.0, the first version of the Rust host.
 - The release job SHALL write the packages and their `ix-index.json` with the
