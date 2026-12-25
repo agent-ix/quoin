@@ -85,12 +85,16 @@ for use by the [Dossier operational-evidence report](ix://agent-ix/dossier/FR-06
   under the 5-minute rule below SHALL NOT discharge an obligation, and the reason SHALL name
   the exercise and both times.
 - Each time Quoin builds a report, it SHALL compare every raw-evidence file that a record
-  names with the record's `source.digest` ([FR-252](./FR-252-operational-evidence-v2.md)).
-  It SHALL compute the digest of the file's bytes with the algorithm that the record names,
-  and SHALL NOT store it.
+  names with its digest in the record ([FR-252](./FR-252-operational-evidence-v2.md)): the
+  digest of its own entry in a version-3 record, and the record's `source.digest` in a
+  version-2 record. It SHALL compute the digest of the file's bytes with the algorithm that
+  the record names, and SHALL NOT store it.
 - Quoin SHALL make an affirmative claim from a record only when every raw-evidence file
-  that the record names has that digest. In every other case the entry SHALL carry no claim
+  that the record names has its digest. In every other case the entry SHALL carry no claim
   and no evidence line that states the control's availability or its completed exercise.
+- A version-3 record that names one path twice is refused by intake. If a record in the store
+  names one path twice anyway, each entry is compared with its own digest, and an entry whose
+  digest the file does not have gets its gap.
 - A claim SHALL be a dated observation of one subject. It SHALL name the control, the
   time, the subject, the service and the environment of the record. The time is the
   `observed_at` of a standing capability, and the `completed_at` of an exercise.
@@ -184,9 +188,11 @@ for use by the [Dossier operational-evidence report](ix://agent-ix/dossier/FR-06
   `spec/evidence/operational`. The file of a pair holds two records, so both are imported again
   before it is removed.
 - Quoin cannot see a wrong time if `source.pulled_at` is wrong in the same way, or if the
-  record has no `source`. A record without `source` makes no claim and ends no warning, but
-  with a wrong later time it still stops older claims, and with a wrong completion it can
-  discharge an obligation. The user replaces and removes it in the same way.
+  record has no `source`. A version-1 or version-2 record without `source` holds no digest, so
+  it makes no claim and ends no warning, but with a wrong later time it still stops older
+  claims, and with a wrong completion it can discharge an obligation. A version-3 record
+  without `source` makes its claim when its files have their digests, and its times are not
+  checked against a pull. The user replaces and removes such a record in the same way.
 - If the record would make a claim with confirmed raw evidence, a gap SHALL say that no claim
   is made about the control, with the time, the subject, the service and the environment. A
   record that makes no claim in any case, such as one with the status `unknown` or
@@ -203,14 +209,19 @@ for use by the [Dossier operational-evidence report](ix://agent-ix/dossier/FR-06
     on the host.
   - The record holds no digest, so the evidence cannot be compared. This is every
     version-1 record, and a version-2 record without `source`.
-  - The record names several files, and one digest cannot cover files that differ. Each file
-    without the digest gets its own gap, which SHALL give this reason, so that it does not
-    read as if the file were damaged.
+  - A version-2 record names several files, and one digest cannot cover files that differ.
+    Each file without the digest gets its own gap, which SHALL give this reason, so that it
+    does not read as if the file were damaged.
 - No gap SHALL advise the user to record the digest of a file that is already kept, or to
   write a new record for such a file. That would turn a changed file into confirmed evidence.
   For each of the last two reasons, the gap SHALL give only the advice to import the
-  evidence again from its source system, as a version-2 record with one raw-evidence file,
-  and SHALL NOT state the digest that the kept file has now.
+  evidence again from its source system, as a version-3 record, and SHALL NOT state the
+  digest that the kept file has now.
+- The user gets a claim back by importing the evidence again from its source system, so that
+  the producer reads the files again and writes a version-3 record with their digests. Intake
+  keeps one content for each record id, so the new record has another id, or the old record
+  is removed from `spec/evidence/operational` first. Importing again from unchanged files
+  writes the same bytes, and is idempotent.
 - A claim shows that the file has the digest in the record. Quoin cannot tell whether the
   file was changed before its digest was recorded.
 - If a record names no raw evidence, a gap SHALL say so.
@@ -242,7 +253,7 @@ for use by the [Dossier operational-evidence report](ix://agent-ix/dossier/FR-06
 | FR-060-AC-14 | A record without a digest, a record with several raw-evidence files of which one lacks the digest, a file outside the evidence store, a file that exists and cannot be read, a directory at the path of the file, and a record that names no raw evidence give no claim, and a gap states the reason. The report is still built, and no gap contains the path of the repository on the host. | Test |
 | FR-060-AC-15 | Unconfirmed raw evidence removes no counterevidence, declared gap or unknown state, and the records of other subjects keep their claims. | Test |
 | FR-060-AC-16 | A record that names several raw-evidence files keeps its claim when every file has the record's digest: the same path twice, or a file and its exact copy. If one file differs, the record gives no claim, and only that file gets a gap. | Test |
-| FR-060-AC-17 | For a readable file of a record without a digest, and for a file that differs in a record with several files, the gap advises only to import the evidence again from its source system, as a version-2 record with one raw-evidence file. The operational entry does not contain the digest that the kept file has now. | Test |
+| FR-060-AC-17 | For a readable file of a record without a digest, and for a file that differs in a record with several files, the gap advises only to import the evidence again from its source system, as a version-3 record. The operational entry does not contain the digest that the kept file has now. | Test |
 | FR-060-AC-18 | A claim names the control, the time, the subject, the service and the environment. An observation of 2021 that no later record follows keeps its claim with that date. No claim, evidence, counterevidence or gap that Quoin derives says that a control is available, unavailable or unknown now. | Test |
 | FR-060-AC-19 | Of two sensors that share the control and the service, one stopped: the other keeps its claim, and the claim and the counterevidence name their sensor. A record of another service has no effect either. | Test |
 | FR-060-AC-20 | A capability that was observed available makes no claim after a later record says `unavailable`, `unknown` or `not_applicable`, also if the raw evidence of the later record is changed or deleted, and after a later `available` record whose raw evidence is not confirmed. A gap names both records and both times, and says so if the raw evidence of the later record is not confirmed. | Test |
@@ -260,6 +271,9 @@ for use by the [Dossier operational-evidence report](ix://agent-ix/dossier/FR-06
 | FR-060-AC-32 | A record whose `observed_at` is more than 5 minutes after its `source.pulled_at` makes no claim, and a gap names the record and both times. It replaces no other record. Beside an available record of 2062 that was pulled in 2026, a later outage of 2026 is current and an attention item, and a claim of 2026 stays. A record with such a time that says `unavailable`, `unknown` or `not_applicable`, or that reports a failed exercise, stops the older claims, also if its pull time is the wrong one, and the gap says that one of its times is wrong. While an `unavailable` record of 2062 is stored, a new record of the same control makes no claim. After the wrong record is removed, as the gap says, the new one makes its claim and there is no attention item. Exactly 5 minutes, also in another time offset, give no gap. The same holds for an exercise, also if only the completion of its clock is too late. A `source.pulled_at` that cannot be read gives no claim. | Test |
 | FR-060-AC-33 | An exercise that was completed within the clock of an obligation, but more than 5 minutes after its own `source.pulled_at`, does not discharge the obligation, and the reason names the exercise and both times. The same holds if only its `observed_at` or only the completion of its clock is too late. If its times are at most 5 minutes after the pull, the exercise discharges the obligation. | Test |
 | FR-060-AC-34 | An outage, an unknown state and an exercise that did not succeed within its clock (`failed`, `partial`, `aborted`, or with a `missed` or `open` clock) stay current, and attention items, beside a newer record that says `available` or reports a success, if the raw evidence of the newer record is changed, or if the newer record has no `source` and says 2062. The outage still stops the claim of an older exercise. A newer record with confirmed raw evidence replaces them, and the report then says "No factual attention items." | Test |
+| FR-060-AC-35 | A GitHub release import with its three unchanged raw-evidence files gives its claims, and the report adds no raw-evidence gap. After one of the three files is changed and another deleted, neither record makes a claim, and each of the two files gets a gap that names the record, the file, the digest in the record and the digest of the file, or `none` for the deleted one. The unchanged file gets no gap. | Test |
+| FR-060-AC-36 | For a version-3 record, a hand-edited digest, an emptied file, a symbolic link at the path of a file, and a file that cannot be read give no claim and a gap that names the record and the file; an empty file with its digest keeps the claim. A store record that names one path twice with two digests gets a gap only for the entry whose digest the file does not have. | Test |
+| FR-060-AC-37 | Importing the GitHub release evidence again from unchanged files writes the same bytes and keeps the claims. After a file changed, importing again under a new record prefix gives the new records their claims, and the old records stay without one. | Test |
 
 ## Constraints
 
@@ -272,7 +286,7 @@ for use by the [Dossier operational-evidence report](ix://agent-ix/dossier/FR-06
 
 - [FR-059](./FR-059-operational-evidence-records.md) defines both accepted JSON
   shapes.
-- [FR-252](./FR-252-operational-evidence-v2.md) defines `source.digest`, which a claim needs.
+- [FR-252](./FR-252-operational-evidence-v2.md) defines the digests of raw evidence, which a claim needs.
 - [FR-030](./FR-030-evidence-store.md) defines evidence-store integrity and the
   no-producer-execution boundary.
 - [FR-044](./FR-044-plan-governed-measurements.md) defines plan resolution,

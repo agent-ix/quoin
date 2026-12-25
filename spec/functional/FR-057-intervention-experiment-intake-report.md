@@ -73,6 +73,24 @@ render the record under claims, evidence, counterevidence, gaps, owner, and acti
   quality score from intervention-experiment records.
 - Human and canonical JSON output SHALL derive from the same deterministically
   ordered report object.
+- If a version-2 record ([FR-056](./FR-056-intervention-experiment-record.md)) names a file
+  that does not have the digest of its entry, then intake SHALL refuse it with
+  `raw_evidence_mismatch`, identify the entry, and write no record.
+- Each time Quoin builds a report, it SHALL compare every raw-evidence file that a record
+  names with the digest of its entry, with the algorithm of that digest, and SHALL NOT
+  store the digest it computes. The report SHALL carry the record's conclusion as a claim
+  only when every file has its digest.
+- In every other case the entry SHALL have no claim, and a gap for each file that names the
+  record and the file, gives the reason in plain words, and says what the user can do. The
+  reasons are those of the operational report ([FR-060](./FR-060-operational-evidence-intake-report.md)):
+  the file has another digest (the gap also states both digests), the file is absent, is no
+  file, cannot be read or leaves the evidence store (the digest of the file is `none`), or
+  the record holds no digest, which is every version-1 record. These gaps SHALL NOT remove
+  measured effects, counterevidence or declared gaps, and SHALL NOT refuse the report.
+- A version-1 record stays readable and is not rewritten. The user gets the claim back by
+  producing the record again from its source files, so that the producer writes a version-2
+  record with their digests, under another record id or after removing the old record from
+  `spec/evidence/interventions`.
 
 ## Acceptance Criteria
 
@@ -89,6 +107,8 @@ render the record under claims, evidence, counterevidence, gaps, owner, and acti
 | FR-057-AC-9 | Neither human nor JSON output contains an aggregate trust, confidence, or quality score derived from experiment records. | Test |
 | FR-057-AC-10 | Re-rendering an unchanged store is byte-identical, and human and JSON views expose the same claims, evidence, counterevidence, gaps, owners, and actions. | Test |
 | FR-057-AC-11 | Unsafe or missing raw evidence returns `raw_evidence_mismatch`, identifies each mismatch, and writes no record. | Test |
+| FR-057-AC-12 | A version-2 record whose files have their digests carries its conclusion as a claim. After its raw-evidence file is deleted, and after it is changed, the report carries no claim, and a gap names the record and the file, with both digests for the changed file and `none` for the deleted one. A version-1 record carries no claim, and a gap says that it holds no digest. The measured effects and the other gaps stay. | Test |
+| FR-057-AC-13 | Intake refuses a version-2 record of which a file has another digest than its entry with `raw_evidence_mismatch`, and writes nothing. | Test |
 
 ## Constraints
 
