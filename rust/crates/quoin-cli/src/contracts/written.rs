@@ -9,9 +9,9 @@ use std::path::Path;
 use ix_trace_rs::implements;
 use quoin_quire::contract_impact::{
     FileChange, ImpactFinding, ImpactInput, ImpactReport, LineRange, QuireSection, RevisionSide,
-    SourceLanguage, SourceSnapshot, TagRelation, TraceMarkerForm, TraceMarkerSyntax,
-    TraceTagGrammar, TraceabilityModel, analyze, parse_document, parse_tables,
+    SourceSnapshot, TagRelation, analyze, declared_model, parse_document, parse_tables,
 };
+use quoin_quire::ids::ScopeRoot;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -401,7 +401,8 @@ fn criterion_ids(owner: &str, sections: &[QuireSection], ids: &mut BTreeSet<Stri
 pub(super) fn code_path(path: &str) -> bool {
     !path.starts_with("spec/")
         && [
-            ".rs", ".ts", ".tsx", ".js", ".py", ".go", ".java", ".cs", ".c", ".cpp", ".sh",
+            ".rs", ".ts", ".tsx", ".js", ".py", ".go", ".java", ".cs", ".sh", ".c", ".cc", ".cpp",
+            ".cxx", ".h", ".hh", ".hpp", ".hxx",
         ]
         .iter()
         .any(|ext| path.ends_with(ext))
@@ -476,11 +477,25 @@ pub(super) fn seeds(input: &Input<'_>) -> Seeds {
     seeds
 }
 
+#[implements("FR-272-AC-13")]
 fn traced_code<'a>(
     input: &Input<'_>,
     touched_paths: impl Iterator<Item = &'a String>,
     seeds: &mut Seeds,
 ) {
+    let model = match module_model(input.repo) {
+        Ok(model) => model,
+        Err(error) => {
+            seeds.gaps.extend(touched_paths.map(|path| {
+                LocatedGap::comparison(inventory::gap(
+                    GapCode::TraceIncomplete,
+                    path,
+                    error.clone(),
+                ))
+            }));
+            return;
+        }
+    };
     let mut base = SourceSnapshot {
         revision: input.base.revision.clone(),
         files: BTreeMap::new(),
@@ -516,12 +531,11 @@ fn traced_code<'a>(
         .chain(input.head_catalog.owners.keys())
         .cloned()
         .collect();
-    let traceability = traceability();
     let report = analyze(ImpactInput {
         base: Some(&base),
         head: Some(&head),
         changes: &changes,
-        traceability: &traceability,
+        traceability: &model,
         available_spec_ids: &available_spec_ids,
         unavailable_spec_ids: &BTreeSet::new(),
         caller_search_depth: None,
@@ -704,21 +718,11 @@ fn finding_locations<'a>(
     }
 }
 
-fn traceability() -> TraceabilityModel {
-    TraceabilityModel {
-        trace_tags: TraceTagGrammar {
-            implements: vec![TraceMarkerForm {
-                syntax: Some(TraceMarkerSyntax::RustAttribute),
-                name: "implements".to_owned(),
-                language: SourceLanguage::Rust,
-                pattern: r"#\[implements\(([^)]*)\)\]".to_owned(),
-                template: Some("#[implements({ids})]".to_owned()),
-                entry_paths: None,
-            }],
-            ..TraceTagGrammar::default()
-        },
-        ..TraceabilityModel::default()
-    }
+/// The traceability model of the active modules, the one `quoin matrix` binds with.
+fn module_model(repo: &Path) -> Result<TraceabilityModel, String> {
+    let selection = crate::analysis_evidence::module_selection(&[])?;
+    let scope = ScopeRoot::open(repo).map_err(|error| error.to_string())?;
+    declared_model(&selection, &scope).map_err(|error| error.to_string())
 }
 
 fn load_code(
@@ -813,6 +817,7 @@ pub(super) fn join(
     let mut pending = VecDeque::new();
     let mut local_gaps = std::mem::take(&mut input.catalog.gaps);
     let (edges, native_edges, unresolved) = edges(&input, &mut local_gaps);
+    broken_contract_links(&input, &unresolved, &mut local_gaps);
     for (id, reasons) in seeds {
         if input.catalog.artifacts.contains_key(id) {
             reach.insert(id.as_str(), reasons.clone());
@@ -842,11 +847,7 @@ pub(super) fn join(
             });
         }
         for target in unresolved.get(id).into_iter().flatten() {
-            local_gaps.push(inventory::gap(
-                GapCode::WrittenLinkUnresolved,
-                &artifact.path,
-                format!("{} {}", target.verb, target.target),
-            ));
+            local_gaps.push(unresolved_gap(&artifact.path, target));
         }
         let mut connected = false;
         for (other, relation) in edges.get(id).into_iter().flatten() {
@@ -887,6 +888,35 @@ pub(super) fn join(
             .into_iter()
             .map(|gap| super::LocatedGap::new(input.side, input.revision, gap)),
     );
+}
+
+fn unresolved_gap(path: &str, link: &Link) -> Gap {
+    inventory::gap(
+        GapCode::WrittenLinkUnresolved,
+        path,
+        format!("{} {}", link.verb, link.target),
+    )
+}
+
+/// A contract address names an FR-271 record of this repository, so one that
+/// names none is a gap even when no change reaches the record that declares it.
+#[implements("FR-272-AC-12")]
+fn broken_contract_links(input: &Join<'_>, unresolved: &Unresolved<'_>, gaps: &mut Vec<Gap>) {
+    for (id, links) in unresolved {
+        let Some(artifact) = input.catalog.artifacts.get(*id) else {
+            continue;
+        };
+        gaps.extend(
+            links
+                .iter()
+                .filter(|link| {
+                    unqualify(input.namespace, &link.target)
+                        .and_then(|local| local.split_once('#'))
+                        .is_some_and(|(path, _)| inventory::candidate(path))
+                })
+                .map(|link| unresolved_gap(&artifact.path, link)),
+        );
+    }
 }
 
 type NativeEdges<'a> = BTreeMap<&'a str, Vec<(&'a Id, &'a Link)>>;

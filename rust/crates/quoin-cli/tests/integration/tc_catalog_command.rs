@@ -106,7 +106,7 @@ fn tc_1650_catalog_list_replays_the_retained_fixture_in_json_and_human_forms() {
 
 /// Install the default set into the empty `home`, as a user does, and return
 /// its `.ix`. Network: the modules come from their repositories.
-fn install_defaults(home: &Path) -> PathBuf {
+pub(crate) fn install_defaults(home: &Path) -> PathBuf {
     fs::create_dir_all(home).expect("clean home is created");
     let ix_home = home.join(".ix");
     let installed = Command::new(env!("CARGO_BIN_EXE_quoin"))

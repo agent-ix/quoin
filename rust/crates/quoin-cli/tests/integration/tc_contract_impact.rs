@@ -86,9 +86,41 @@ fn write(repo: &Path, path: &str, data: &str) {
     fs::write(path, data).expect("write fixture data");
 }
 
+/// A module that declares the Rust `#[implements]` mark and no test tag form.
+const TRACE_MODULE: &str = r#"name: impact-trace-fixture
+version: 0.1.0
+description: Fixture
+artifact_types:
+  - name: FR
+    grammar_ref: iso-spec-core
+    defaults:
+      id_pattern: FR-{next:03d}
+traceability:
+  trace_tags:
+    implements:
+      - name: rust-implements-attribute
+        language: rust
+        syntax: rust_attribute
+        pattern: '#\[implements\(([^)]*)\)\]'
+"#;
+
 fn run(repo: &Path, command: &str, args: &[&str]) -> Output {
+    let home = tempdir().expect("module home");
+    write(
+        home.path(),
+        "filament/modules/impact-trace-fixture/manifest.yaml",
+        TRACE_MODULE,
+    );
+    run_with_home(home.path(), repo, command, args)
+}
+
+fn run_with_home(ix_home: &Path, repo: &Path, command: &str, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_quoin"))
         .current_dir(repo)
+        .env("IX_HOME", ix_home)
+        .env_remove("IX_FILAMENT_MODULES_PATH")
+        .env_remove("IX_SCHEMA_PATH")
+        .env_remove("QUOIN_MODULE_PATHS")
         .args(["--no-project-config", "import", command])
         .args(args)
         .output()
@@ -1948,9 +1980,6 @@ fn gaps_of(data: &Value, code: &str) -> Vec<(String, String)> {
 #[test]
 fn every_changed_file_that_is_not_analysed_is_named() {
     for name in [
-        "src/press.cc",
-        "src/press.h",
-        "src/press.hpp",
         "src/view.jsx",
         "src/view.mjs",
         "src/Press.kt",
@@ -1977,8 +2006,14 @@ fn every_changed_file_that_is_not_analysed_is_named() {
             "{data}"
         );
     }
-    // The Quire engine names these two itself.
-    for name in ["src/press.cpp", "src/press.ts"] {
+    // The Quire engine names these itself.
+    for name in [
+        "src/press.cpp",
+        "src/press.cc",
+        "src/press.h",
+        "src/press.hpp",
+        "src/press.ts",
+    ] {
         let repo = repository();
         let path = repo.path();
         write(path, name, "one\n");
@@ -2047,4 +2082,243 @@ fn files_that_carry_no_contract_and_no_trace_are_set_aside_and_counted() {
     assert!(with.contains("a trace marker: 4"), "{with}");
     let without = summary(&["--base", &head, "--head", &head]);
     assert!(!without.contains("set aside"), "{without}");
+}
+
+fn linked_requirement(id: &str, targets: &[&str]) -> String {
+    let links: String = targets
+        .iter()
+        .map(|target| format!("  - {{target: '{target}', type: depends_on}}\n"))
+        .collect();
+    format!("---\nid: {id}\ntype: FR\nrelationships:\n{links}---\n# {id}\n")
+}
+
+/// The side and written path of each unresolved-link gap that names `target`.
+fn broken_links(data: &Value, target: &str) -> Vec<(String, String)> {
+    data["gaps"]
+        .as_array()
+        .expect("gaps")
+        .iter()
+        .filter(|gap| {
+            gap["code"] == "written_link_unresolved"
+                && gap["detail"] == format!("depends_on {target}")
+        })
+        .map(|gap| {
+            (
+                gap["side"].as_str().expect("side").to_owned(),
+                gap["path"].as_str().expect("path").to_owned(),
+            )
+        })
+        .collect()
+}
+
+#[trace("FR-272-AC-12")]
+#[test]
+fn a_link_to_an_endpoint_that_does_not_exist_is_a_gap_on_that_side() {
+    const LISTED: &str = "ix://example/shop/openapi.yaml#/paths/~1orders/get";
+    const MISSPELLED: &str = "ix://example/shop/openapi.yaml#/paths/~1order/get";
+    let elsewhere = [
+        "ix://example/other/openapi.yaml#/paths/~1gone/get",
+        "ix://example/shop/spec/notes.md#scope",
+        "ix://example/shop/retention-control",
+    ];
+    let repo = repository();
+    let path = repo.path();
+    write(path, "openapi.yaml", &openapi("Read orders"));
+    write(
+        path,
+        "spec/listed.md",
+        &linked_requirement("FR-001", &[LISTED]),
+    );
+    write(
+        path,
+        "spec/unrelated.md",
+        &linked_requirement("FR-003", &elsewhere),
+    );
+    let valid = commit(path);
+    write(path, "logo.png", "one");
+    let still_valid = commit(path);
+    write(
+        path,
+        "spec/misspelled.md",
+        &linked_requirement("FR-002", &[MISSPELLED]),
+    );
+    let misspelled = commit(path);
+    write(path, "openapi.yaml", &openapi("List orders"));
+    let edited = commit(path);
+    write(
+        path,
+        "openapi.yaml",
+        &openapi("List orders").replace("  /orders:", "  /purchases:"),
+    );
+    let removed = commit(path);
+    let compare = |base: &str, head: &str, code: i32| {
+        let args = [
+            "--namespace",
+            "example/shop",
+            "--base",
+            base,
+            "--head",
+            head,
+        ];
+        let data = report(&run(path, "impact", &args), code);
+        for target in elsewhere {
+            assert_eq!(broken_links(&data, target), [], "{data}");
+        }
+        data
+    };
+    let on = |side: &str, file: &str| (side.to_owned(), file.to_owned());
+
+    let data = compare(&valid, &still_valid, 0);
+    assert_eq!(data["gaps"], json!([]), "{data}");
+
+    // The change edits the endpoint that the misspelled link does not reach.
+    let data = compare(&misspelled, &edited, 1);
+    assert_eq!(data["complete"], false, "{data}");
+    assert_eq!(
+        broken_links(&data, MISSPELLED),
+        [
+            on("base", "spec/misspelled.md"),
+            on("head", "spec/misspelled.md")
+        ],
+        "{data}"
+    );
+    assert_eq!(broken_links(&data, LISTED), [], "{data}");
+
+    let data = compare(&edited, &removed, 1);
+    assert_eq!(
+        broken_links(&data, LISTED),
+        [on("head", "spec/listed.md")],
+        "{data}"
+    );
+
+    let data = compare(&removed, &edited, 1);
+    assert_eq!(
+        broken_links(&data, LISTED),
+        [on("base", "spec/listed.md")],
+        "{data}"
+    );
+}
+
+#[trace("FR-272-AC-13")]
+#[test]
+fn a_changed_cpp_function_reports_the_requirement_that_the_matrix_binds() {
+    let scratch = tempdir().expect("scratch folder");
+    let ix_home = crate::tc_catalog_command::install_defaults(&scratch.path().join("home"));
+    let repo = repository();
+    let path = repo.path();
+    write(
+        path,
+        "spec/functional/FR-001-pump.md",
+        "---\nid: FR-001\ntitle: Pump\ntype: FR\n---\n\n# FR-001: Pump\n\n\
+         ## Acceptance Criteria\n\n\
+         | ID | Criteria | Verification |\n| --- | --- | --- |\n\
+         | FR-001-AC-1 | The pump stops. | Test |\n\
+         | FR-001-AC-2 | The pump starts. | Test |\n\
+         | FR-001-AC-3 | The pump drains. | Test |\n\
+         | FR-001-AC-4 | The pump primes. | Test |\n",
+    );
+    let sources = [
+        (
+            "src/pump.cpp",
+            "IX_IMPLEMENTS(\"FR-001-AC-1\");\nint pump_stop(int rpm) {\n  return rpm >= 1;\n}\n",
+        ),
+        (
+            "include/pump.hpp",
+            "#pragma once\nnamespace plant {\nclass PUMP_API Pump {\n public:\n  \
+             IX_IMPLEMENTS(\"FR-001-AC-2\");\n  int start(int rpm) {\n    return rpm >= 2;\n  }\n\
+             };\n}  // namespace plant\n",
+        ),
+        (
+            "include/drain.h",
+            "#pragma once\nIX_IMPLEMENTS(\"FR-001-AC-3\");\n\
+             static inline int pump_drain(int rpm) {\n  return rpm >= 3;\n}\n",
+        ),
+        (
+            "src/prime.cpp",
+            "// IX_IMPLEMENTS(\"FR-001-AC-4\");\nint pump_prime(int rpm) {\n  return rpm >= 4;\n}\n",
+        ),
+    ];
+    for (file, source) in sources {
+        write(path, file, source);
+    }
+    let base = commit(path);
+    for (file, source) in sources {
+        write(path, file, &source.replace(">=", ">"));
+    }
+    let head = commit(path);
+
+    let matrix = Command::new(env!("CARGO_BIN_EXE_quoin"))
+        .current_dir(path)
+        .env("IX_HOME", &ix_home)
+        .env_remove("QUOIN_MODULE_PATHS")
+        .arg("matrix")
+        .output()
+        .expect("run the matrix");
+    let matrix = String::from_utf8(matrix.stdout).expect("UTF-8 matrix");
+
+    let args = [
+        "--namespace",
+        "example/shop",
+        "--base",
+        &base,
+        "--head",
+        &head,
+    ];
+    let data = report(&run_with_home(&ix_home, path, "impact", &args), 1);
+    let reasons: Vec<&str> = data["written"]
+        .as_array()
+        .expect("written impact")
+        .iter()
+        .filter(|hit| hit["id"] == "ix://example/shop/FR-001")
+        .filter_map(|hit| hit["reason"].as_str())
+        .collect();
+    for (criterion, file) in [
+        ("FR-001-AC-1", "src/pump.cpp"),
+        ("FR-001-AC-2", "include/pump.hpp"),
+        ("FR-001-AC-3", "include/drain.h"),
+    ] {
+        assert!(
+            matrix.contains(&format!("- {criterion}: {file} (")),
+            "{matrix}"
+        );
+        assert!(
+            reasons.iter().any(|reason| reason.starts_with(file)
+                && reason.ends_with(&format!("implements {criterion}"))),
+            "{data}"
+        );
+    }
+    assert!(!matrix.contains("- FR-001-AC-4: src/prime.cpp"), "{matrix}");
+    let traced = gaps_of(&data, "trace_incomplete");
+    assert!(
+        !traced.is_empty() && traced.iter().all(|(_, file)| file == "src/prime.cpp"),
+        "{data}"
+    );
+    let findings = data["gaps"].to_string();
+    for finding in ["unlinked_symbol", "non_binding_marker"] {
+        assert!(findings.contains(finding), "{data}");
+    }
+}
+
+#[trace("FR-272-AC-13")]
+#[test]
+fn a_changed_source_without_a_traceability_model_is_a_gap() {
+    let home = tempdir().expect("empty module home");
+    let repo = repository();
+    let path = repo.path();
+    write(path, "src/lib.rs", "fn read_order() -> u8 { 1 }\n");
+    let base = commit(path);
+    write(path, "src/lib.rs", "fn read_order() -> u8 { 2 }\n");
+    let head = commit(path);
+    let args = ["--base", base.as_str(), "--head", head.as_str()];
+    let data = report(&run_with_home(home.path(), path, "impact", &args), 1);
+    assert!(
+        data["gaps"].as_array().expect("gaps").iter().any(|gap| {
+            gap["code"] == "trace_incomplete"
+                && gap["path"] == "src/lib.rs"
+                && gap["detail"]
+                    .as_str()
+                    .is_some_and(|detail| detail.contains("traceability"))
+        }),
+        "{data}"
+    );
 }

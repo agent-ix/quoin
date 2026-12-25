@@ -59,9 +59,15 @@ can also use a `Relationships` table with `Name`, `Verb`, `Target` and
 `part` with `service`. Reference a native record by its path
 and locator. For example, use
 `ix://example/shop/openapi.yaml#/paths/~1orders/get` for `GET /orders`.
-For protobuf, put the qualified symbol after the hash. Rust `#[implements]`
-tags can link changed source symbols to a requirement or one of its declared
-criteria. The report identifies which revision supplied each relationship.
+For protobuf, put the qualified symbol after the hash. A link of this form
+with your own namespace that names no record is a coverage gap, whether or not
+the pull request touches it.
+
+The trace marks of the installed modules, such as Rust `#[implements]` and
+C++ `IX_IMPLEMENTS`, link changed source symbols to a requirement or one of its
+declared criteria, as `quoin matrix` does. Install the modules with
+`quoin module ensure-defaults`; without them each changed source file is a
+coverage gap. The report identifies which revision supplied each relationship.
 
 To include the FR-062 dependency graph, pass `--graph-export`,
 `--graph-premises`, `--graph-audit`, and `--graph-revision` together. The

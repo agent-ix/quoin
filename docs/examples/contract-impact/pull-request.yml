@@ -23,6 +23,10 @@ jobs:
           QUOIN_VERSION: ${{ vars.QUOIN_CONTRACT_IMPACT_VERSION }}
         run: npm install --prefix "$RUNNER_TEMP/quoin-tools" --ignore-scripts --registry=https://registry.npmjs.org "@agent-ix/quoin@${QUOIN_VERSION:?Set QUOIN_CONTRACT_IMPACT_VERSION to an exact release}"
 
+      - name: Install the default modules
+        working-directory: ${{ runner.temp }}
+        run: '"$RUNNER_TEMP/quoin-tools/node_modules/.bin/quoin" module ensure-defaults'
+
       - name: Report contract impact
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
