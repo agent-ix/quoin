@@ -3,6 +3,12 @@
 
 //! `quoin recovery` over a repository of records (FR-305).
 
+#![allow(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    reason = "fixture and result assertions"
+)]
+
 use std::fs;
 use std::process::{Command, Output};
 
