@@ -97,6 +97,7 @@ fn has_id(path: &Path) -> bool {
 }
 
 /// Whether Markdown opens with frontmatter that has an `id`.
+#[must_use]
 pub fn opens_with_an_id(text: &str) -> bool {
     let mut lines = text.lines();
     lines.next() == Some("---")
