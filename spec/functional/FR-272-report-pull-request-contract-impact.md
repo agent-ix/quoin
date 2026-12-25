@@ -98,7 +98,12 @@ arguments SHALL yield an error.
   artifact ID or an `ix://<namespace>/` address with the namespace of the
   comparison. Such a target names a typed record under `spec/`, of any type, by
   its ID or its path, with or without a fragment; a criterion of a requirement
-  by its ID; or an FR-271 contract record by its path and locator. On each
+  by its ID; or an FR-271 contract record by its path and locator. Quoin SHALL
+  resolve an `ix://<namespace>/` address that states none of these as written
+  as Quire [FR-026](ix://agent-ix/quire-rs/FR-026) resolves it: the last
+  segment of its path is the ID, as in
+  `ix://<org>/<repo>/spec/<class>/<ID>`, and a fragment stays with it. An
+  address that resolves this way leads to its record as a bare ID does. On each
   revision where it names none of these, Quoin SHALL report a coverage gap with
   the path of the written record and the declared verb and target, also when
   the change does not reach that written record. A target that names a record
@@ -124,7 +129,9 @@ arguments SHALL yield an error.
     `source_exclude` glob of the trace model, or one of a project nested below
     the repository root (FR-030-AC-81). On the revision where a file is
     outside, Quoin SHALL NOT bind its marks to a requirement of this
-    repository, and the gap SHALL state why the file is outside;
+    repository, and the gap SHALL state why the file is outside. The walk leaves
+    out hidden paths and the paths that an ignore file of that revision, at the
+    repository root or in a folder above the file, ignores;
   - **set aside:** a file that can carry neither a contract nor a trace marker.
     These are images, fonts, audio and video, style sheets, lock files, Markdown,
     reStructuredText and AsciiDoc text, licence and ignore files, TOML, INI and
@@ -173,5 +180,5 @@ form.
 | FR-272-AC-9 | An operation whose `default` response uses a changed schema is reported as affected. | Test |
 | FR-272-AC-10 | A changed contract in a format or dialect that Quoin does not support gives incomplete coverage and a gap with its path, and is not set aside. A changed symbol that implements a criterion reports its requirement also when the criteria table has another heading than `ID` over the ids. | Test |
 | FR-272-AC-11 | A changed Rust test, under a model that declares no test tag form, gives no trace gap. | Test |
-| FR-272-AC-12 | A requirement link in this repository's namespace that names no record and no contract gives incomplete coverage and a gap with the written record's path and the target, on each revision where it names none: on both sides, at the head alone when the change removes the endpoint, and at the base alone when the change adds it. This holds for a misspelled contract address, a misspelled ID of a written record, a contract path with another letter case in its extension and a contract path without a `#`. A link that names a record, one of a type outside the analysis included, and a link of another namespace add no such gap. | Test |
-| FR-272-AC-13 | A change of a C++ function that carries the `IX_IMPLEMENTS` mark of the active modules reports the requirement that `quoin matrix` binds it to, in a source file, in a header with an export macro and as a class member in a namespace. A mark that does not bind keeps its trace gap. Without a readable traceability model, a changed source file is a coverage gap. A changed, marked file that a `source_exclude` glob of the trace model leaves out, or one of a nested project, reports no requirement of this repository and is a coverage gap that states why, while a marked file in scope still reports its requirement. | Test |
+| FR-272-AC-12 | A requirement link in this repository's namespace that names no record and no contract gives incomplete coverage and a gap with the written record's path and the target, on each revision where it names none: on both sides, at the head alone when the change removes the endpoint, and at the base alone when the change adds it. This holds for a misspelled contract address, a misspelled ID of a written record, a contract path with another letter case in its extension and a contract path without a `#`. A link that names a record, one of a type outside the analysis included, and a link of another namespace add no such gap. A link of the form `ix://<org>/<repo>/spec/<class>/<ID>` resolves by its last segment: it reaches the requirement from a change of the record it names and adds no gap, and with a misspelled ID it is a gap. | Test |
+| FR-272-AC-13 | A change of a C++ function that carries the `IX_IMPLEMENTS` mark of the active modules reports the requirement that `quoin matrix` binds it to, in a source file, in a header with an export macro and as a class member in a namespace. A mark that does not bind keeps its trace gap. Without a readable traceability model, a changed source file is a coverage gap. A changed, marked file that a `source_exclude` glob of the trace model leaves out, one in a hidden folder, one that a `.gitignore` of the revision ignores although Git tracks it, or one of a nested project, reports no requirement of this repository and is a coverage gap that states why, while a marked file in scope still reports its requirement. | Test |
