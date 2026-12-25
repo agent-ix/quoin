@@ -18,7 +18,9 @@ RUN cd rust \
     && cargo test --locked -j 4 -p quoin-cli --test onboarding --no-run \
     && mkdir /out \
     && cp target/debug/quoin /out/quoin \
-    && find target/debug/deps -name 'onboarding-*' -type f -executable -exec cp {} /out/onboarding \;
+    && bins="$(find target/debug -name 'onboarding-*' -type f -executable)" \
+    && test "$(printf '%s\n' "$bins" | grep -c .)" -eq 1 \
+    && cp "$bins" /out/onboarding
 
 FROM node:24-bookworm
 RUN useradd --create-home newuser
