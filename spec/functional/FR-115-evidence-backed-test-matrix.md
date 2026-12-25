@@ -140,8 +140,10 @@ a winner silently.
 through **the same code path `quoin evidence audit` already uses** — not a
 second, parallel assembly. The mock-inspection, catalog, and independence
 inputs are the identical values `quoin evidence audit` would supply for the
-same working tree. Both commands read the persisted binding graph only and count
-it by the rule of FR-030-AC-46 (AC-26). No commit is resolved or supplied.
+same working tree. Before invoking the auditor, `quoin matrix` adds the
+in-memory trace associations defined by AC-26, and both commands then count the
+associations by the rule of FR-030-AC-46. `quoin evidence audit` continues
+to use only the persisted binding graph. No commit is resolved or supplied.
 
 ### Grouping diverges deliberately from quire's own grouping
 
@@ -183,8 +185,10 @@ does not change quire-rs FR-078 or its `CoverageReport` schema.
   is omitted entirely (FR-050-AC-51). Absent is the only zero-criteria form
   the engine emits (CR-003).
 - `bindings`: the `BindingsFile` assembled by `quoin matrix` from the
-  evidence store's persisted graph (`{schema_version, bindings: Vec<Binding>}`),
-  not a bare array.
+  evidence store's persisted graph plus the in-memory trace associations in
+  AC-26 (`{schema_version, bindings: Vec<Binding>}`), not a bare array. The
+  persisted graph remains unchanged; `matrix.build` receives the complete
+  per-invocation view.
 - `audit`: the `quoin-auditor` `AuditReport` (`findings`, `healthy`,
   `unevaluated`, [FR-032](./FR-032-evidence-auditor.md)) computed over the
   same `bindings` and the same obligations.
@@ -389,7 +393,7 @@ does not change quire-rs FR-078 or its `CoverageReport` schema.
 | FR-115-AC-23 | An `audit` finding of a kind other than `stale-evidence` that carries a `cause` is refused with `Refused` and `context.reason` `invalid-stale-cause` naming the obligation id. | Test |
 | FR-115-AC-24 | An obligation with a `missing-run` and a `failed-run` `stale-evidence` finding lists both in `evidence_detail.findings`, `failed-run` first, whatever order `audit.findings` supplies them, and is `stale`. | Test |
 | FR-115-AC-25 | Two `matrix.build` calls over one fixture that differ only in whether the `stale-evidence` findings carry `cause` produce identical `evidence_status` values, `summary` text, `bindings` lists and `unevaluated` lists. | Test |
-| FR-115-AC-26 | `quoin matrix` and `quoin evidence audit` read the persisted binding graph only: a `traceId` of a stored run entry adds no binding. A run record edited from `fail` to `pass` leaves its criterion unbound in both. | Test |
+| FR-115-AC-26 | `quoin matrix` adds an in-memory binding for each `traceId` on the results of the latest retained run that did not pass and that names an id in the selected coverage population, merging symbols into an existing `(obligation, suite)` binding while preserving its lineage. A binding that names no test, such as one of a clean scan, takes no symbols and stands beside the added one. An added entry has no stored origin, so FR-030-AC-46 counts it only while its test carries the tag, keeps it when it failed, and otherwise lists it as not evaluated; an entry whose test is already in the binding follows the stored origin. Unknown trace ids are ignored; no binding or run record is written or changed. A passing result adds none, and neither does a monitoring session: a pass binds through the persisted graph, the only one `quoin evidence audit` reads, so a run record edited from `fail` to `pass` leaves its criterion unbound in both. | Test |
 | FR-115-AC-27 | `matrix.build` accepts requests up to its documented hard ceiling below the core transport ceiling. `quoin matrix` defaults to 64 MiB, checks the serialized request before invoking the core, and accepts a positive `--max-request-bytes` override (which takes precedence over `quoin.matrix_max_request_bytes`); matrix-backed Dossier sources use the same configured limit. An over-limit refusal names the observed size and selected limit, gives the config key and repeatable `--module` scoped alternative, and mentions `--max-request-bytes` only when the invoking command provides that flag. Help documents the default, hard ceiling, override and config key. Hand-written sizes immediately below and above a limit respectively pass and refuse; an override raises the selected limit. | Test |
 | FR-115-AC-28 | Before matrix assembly, `quoin matrix` writes one concise progress line to stderr so a long run is distinguishable from a hang; the matrix payload remains on stdout unchanged. | Test |
 | FR-115-AC-29 | Over a repository holding requirement-typed documents under `skills/`, `docs/` and `tests/fixtures/` as well as under `spec/`, `quoin matrix --json` lists only the requirements of the documents under `spec/`. | Test |
@@ -451,9 +455,9 @@ does not change quire-rs FR-078 or its `CoverageReport` schema.
 > tests that carry the id of a test case. FR-115-AC-3 and FR-115-AC-26 follow the
 > shared rule of FR-030-AC-46. FR-115-AC-30 and FR-115-AC-31 are new.
 
-> **CR note (PLAT-3200, 2026-12-24):** `quoin matrix` added bindings from the trace ids of
-> stored runs, so it read covered where `evidence audit` did not. FR-115-AC-26 now says that
-> neither does.
+> **CR note (PLAT-3200, 2026-12-24):** `quoin matrix` added a binding for a passing result of a
+> stored run, so it read covered where `evidence audit` did not. FR-115-AC-26 now adds one only
+> for a result that did not pass.
 
 > **CR-001 (2026-09-27, PLAT-1080):** quoin depends on quire-rs by git revision in `Cargo.toml`
 > — not a vendored copy — whose

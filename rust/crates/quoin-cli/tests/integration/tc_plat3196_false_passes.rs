@@ -8,6 +8,7 @@
 #![allow(
     clippy::unwrap_used,
     clippy::indexing_slicing,
+    clippy::panic,
     reason = "integration-test assertions use panics as the failure report"
 )]
 
@@ -190,7 +191,7 @@ fn a_run_dated_ahead_of_the_clock_is_refused() {
     let repo = project();
     let entry: (&str, &str, &[&str]) = ("works", "pass", &["FR-001-AC-1"]);
     let refused = record(repo.path(), "SUITE-1", "2099-01-01T00:00:00Z", entry);
-    assert_eq!(refused.status.code(), Some(2), "{}", stderr(&refused));
+    assert_eq!(refused.status.code(), Some(1), "{}", stderr(&refused));
     assert!(!repo.path().join("spec/evidence/runs").exists());
     assert_eq!(bindings(repo.path()), Vec::<Value>::new());
 
@@ -211,7 +212,7 @@ fn a_run_of_a_suite_the_registry_does_not_declare_is_refused() {
     );
     let entry: (&str, &str, &[&str]) = ("works", "pass", &["FR-001-AC-1"]);
     let refused = record(repo.path(), "SUITE-999", AT, entry);
-    assert_eq!(refused.status.code(), Some(2), "{}", stderr(&refused));
+    assert_eq!(refused.status.code(), Some(1), "{}", stderr(&refused));
     assert!(stderr(&refused).contains("SUITE-999 is not declared"));
     assert!(!repo.path().join("spec/evidence/runs").exists());
     assert_eq!(bindings(repo.path()), Vec::<Value>::new());

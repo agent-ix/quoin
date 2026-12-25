@@ -258,7 +258,7 @@ fn record_run(arguments: &ArgMatches) -> Result<Response, String> {
             "run_kind": arguments.get_one::<String>("run-kind"), "formal_rule_selection": formal_rule_selection,
             "test_run": arguments.get_one::<String>("test-run"),
             "measured_suite": arguments.get_one::<String>("measured-suite"),
-            "coverage_matrix": audit::list::<serde_json::Value>(&coverage.payload, "coverage_matrix")?, "source_symbols": audit::list::<serde_json::Value>(&coverage.payload, "source_symbols")?, "unreadable_sources": audit::list::<serde_json::Value>(&coverage.payload, "unreadable_sources")?,
+            "coverage_matrix": audit::list::<serde_json::Value>(&coverage.payload, "coverage_matrix")?, "nested_tests": audit::list::<serde_json::Value>(&coverage.payload, "nested_tests")?, "source_symbols": audit::list::<serde_json::Value>(&coverage.payload, "source_symbols")?, "unreadable_sources": audit::list::<serde_json::Value>(&coverage.payload, "unreadable_sources")?,
             "declared_ids": audit::list::<String>(&coverage.payload, "declared_ids")?,
         }),
     )

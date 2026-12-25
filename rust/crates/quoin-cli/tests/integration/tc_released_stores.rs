@@ -799,5 +799,6 @@ fn a_run_within_the_clock_skew_counts_like_any_other() {
 
     let output = record_of(&fixture, true, Some(&minutes_ahead(8)));
     assert!(said(&output).contains("ahead"), "{output:?}");
-    assert_eq!(state(&fixture).healthy, json!([]));
+    assert_ne!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(state(&fixture).healthy, json!(["FR-001-AC-1"]));
 }

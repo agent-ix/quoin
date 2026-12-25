@@ -254,7 +254,9 @@ fn unbind_nested_tests(entries: &mut [RunEntry], request: &RecordRequest) -> Opt
     };
     let unbound: Vec<String> = entries
         .iter_mut()
-        .filter(|entry| has(&request.nested_tests, &entry.symbol) && !has(outer, &entry.symbol))
+        .filter(|entry| {
+            has(&request.nested_tests, entry.symbol.as_str()) && !has(outer, entry.symbol.as_str())
+        })
         .filter_map(|entry| {
             let ids = entry.trace_ids.take().filter(|ids| !ids.is_empty())?;
             Some(format!("{} ({})", entry.symbol, ids.join(", ")))
@@ -270,6 +272,32 @@ fn unbind_nested_tests(entries: &mut [RunEntry], request: &RecordRequest) -> Opt
 
 /// Adapters whose entries are test cases, each of which can carry a trace id.
 const TEST_CASE_ADAPTERS: [&str; 4] = ["entries", "junit", "agent-eval", "contract-conformance"];
+
+/// The stderr lines that make a recording of test entries exit 1, if any: the
+/// line of the nested project tests, then those of [`recording_warning`]. A
+/// mutation run binds nothing by design, so it has no line of its own.
+fn run_warning(
+    request: &RecordRequest,
+    adapter: &str,
+    entries: &[quoin_evidence::types::RunEntry],
+    (unmatched, ambiguous): (&[String], &[String]),
+    join: &ObligationJoin<'_>,
+    nested: Option<String>,
+) -> Option<String> {
+    let connects = entries
+        .iter()
+        .any(|entry| !join.obligations_of(entry).is_empty());
+    let own = request
+        .measured_suite
+        .is_none()
+        .then(|| {
+            let untagged = untagged_cases(entries, join);
+            recording_warning(adapter, entries, unmatched, ambiguous, &untagged, connects)
+        })
+        .flatten();
+    let lines: Vec<String> = [nested, own].into_iter().flatten().collect();
+    (!lines.is_empty()).then(|| lines.join("\n"))
+}
 
 /// The stderr lines that make a recording exit 1, if any.
 fn recording_warning(
@@ -1071,10 +1099,6 @@ fn record_entries(
     let join = ObligationJoin::new(&request.obligations, &request.coverage_matrix, &state);
     // The names that the store and each warning use.
     let named = state.with_dotted_names(entries.clone(), &dotted);
-    let untagged = untagged_cases(&named, &join);
-    let connects = named
-        .iter()
-        .any(|entry| !join.obligations_of(entry).is_empty());
     let root = host.store_root(Path::new(&request.repo));
     host.with_store(Path::new(&request.repo), &mut |source| {
         let suite = SuiteId::new(&request.suite);
@@ -1131,23 +1155,14 @@ fn record_entries(
             document_path: None,
             bound: outcome.bound,
             // A mutation run binds nothing by design, so it warns of nothing.
-            warning: joined([
+            warning: run_warning(
+                request,
+                adapter.name,
+                &named,
+                (&unmatched, &candidates),
+                &join,
                 nested.clone(),
-                request
-                    .measured_suite
-                    .is_none()
-                    .then(|| {
-                        recording_warning(
-                            adapter.name,
-                            &named,
-                            &unmatched,
-                            &candidates,
-                            &untagged,
-                            connects,
-                        )
-                    })
-                    .flatten(),
-            ]),
+            ),
             unmatched,
             declared,
             ambiguous,
@@ -1444,10 +1459,4 @@ fn assurance_record(
         })
     })?;
     Ok(Response::ok(payload))
-}
-
-/// The lines that are present, one below the other.
-fn joined(lines: [Option<String>; 2]) -> Option<String> {
-    let lines: Vec<String> = lines.into_iter().flatten().collect();
-    (!lines.is_empty()).then(|| lines.join("\n"))
 }

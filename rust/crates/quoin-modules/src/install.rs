@@ -588,10 +588,11 @@ fn refuse_unknown_version(
     else {
         return Ok(());
     };
-    let found = serde_yaml_ng::to_string(version).map_or_else(
-        |_| "of an unreadable form".to_owned(),
-        |text| text.trim().to_owned(),
-    );
+    let found = match version {
+        serde_yaml_ng::Value::String(text) => text.clone(),
+        serde_yaml_ng::Value::Number(number) => number.to_string(),
+        _ => "that is not a string".to_owned(),
+    };
     Err(ModulesError::ManifestVersionUnsupported {
         name: name.clone(),
         found,
