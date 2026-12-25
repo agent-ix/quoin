@@ -46,6 +46,14 @@ pub(crate) struct Own<'r> {
 /// In front of a path: the folder of the file is not known (FR-033-AC-22).
 pub(crate) const ANY_FOLDER: &str = "**/";
 
+/// Whether the text of `path` can name files of several folders: a module whose folder
+/// the report does not tell, or an absolute path that resolved to no file.
+#[implements("FR-032-AC-25")]
+#[must_use]
+pub fn is_unclear_path(path: &str) -> bool {
+    path.starts_with(ANY_FOLDER) || is_absolute(path)
+}
+
 /// A result, the file that it names, unless that is unclear, and whether it states the
 /// criterion.
 type Named<'r> = (&'r RunEntry, Option<String>, bool);
@@ -229,12 +237,12 @@ impl SourceState {
     }
 
     /// State on each result whose test this source holds, in the file that it names,
-    /// the criteria whose tag the test carries.
+    /// the criteria whose tag the test carries. An unclear path names no file.
     #[implements("FR-030-AC-68")]
     pub(crate) fn mark_found(&self, entries: &mut [RunEntry]) {
         for entry in entries {
             let test = entry.symbol.as_str();
-            let path = self.path_of(entry);
+            let path = self.path_of(entry).filter(|path| !self.is_unclear(path));
             let holds = |files: &Files| {
                 path.as_ref()
                     .is_none_or(|path| files.contains_key(path.as_str()))
@@ -251,7 +259,8 @@ impl SourceState {
     }
 
     /// Where the test of a failure is now, `path` being its file in the repository.
-    /// While a file cannot be read, the test counts as held.
+    /// While a file cannot be read, the test counts as held. An unclear path names no
+    /// file, so no test has left it.
     #[implements("FR-032-AC-61")]
     #[must_use]
     pub fn failed_test(&self, test: &str, path: Option<&str>) -> FailedTest {
@@ -259,7 +268,7 @@ impl SourceState {
             return FailedTest::Held;
         }
         let files = self.tests.get(test);
-        match path {
+        match path.filter(|path| !self.is_unclear(path)) {
             _ if files.is_none() => FailedTest::Gone,
             Some(path) if !files.is_some_and(|files| files.contains_key(path)) => FailedTest::Left,
             _ => FailedTest::Held,
