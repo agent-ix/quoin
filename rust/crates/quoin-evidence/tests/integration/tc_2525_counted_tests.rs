@@ -25,7 +25,9 @@ use quoin_evidence::store::{
 use quoin_evidence::types::{Binding, Outcome, RunEntry, RunRecord, SymbolOrigin};
 use quoin_evidence::{MemoryEvidence, ObligationId, SuiteId, SymbolId};
 use quoin_finding_types::UnbackedReason;
-use quoin_quire_types::{Obligation, UnreadableSource};
+use quoin_quire_types::{
+    CoverageMatrixBinder, CoverageMatrixRequirement, Obligation, UnreadableSource,
+};
 use serde_json::json;
 
 use crate::monitoring_support::{about, document};
@@ -281,6 +283,71 @@ fn a_moved_test_counts_and_a_namesake_does_not_stand_in() {
     namesake.add_test(HERE, "works");
     let withdrawn = (false, Some("withdrawn: tag-removed".to_owned()));
     assert_eq!(verdict(bound(tagged), &runs, &namesake), withdrawn);
+}
+
+/// A file that lost the test is the old file of the one test that has the name now, and
+/// of neither of two, in two files or twice in one.
+#[trace("FR-030-AC-57")]
+#[test]
+fn a_pass_of_an_old_file_counts_for_one_test_and_not_for_two_in_one_file() {
+    let at = |path: &str, line: u64| CoverageMatrixBinder {
+        path: path.to_owned(),
+        line,
+        column: 1,
+        qualified_name: "works".to_owned(),
+        kind: "function".to_owned(),
+        ignored: false,
+    };
+    let mut entry = RunEntry::new("works", Outcome::Pass);
+    entry.path = Some("tests/b.rs".to_owned());
+    let runs = [run(vec![entry])];
+    let several = (false, Some("not evaluated: several-tests".to_owned()));
+    let cases = [
+        (vec![at(HERE, 1)], (true, None)),
+        (vec![at(HERE, 1), at("tests/c.rs", 1)], several.clone()),
+        (vec![at(HERE, 1), at(HERE, 9)], several),
+    ];
+    for (tests, expected) in cases {
+        let state = SourceState::scanned(&[], &tests, &[]);
+        let binding = found_in(bound(Some(SymbolOrigin::Untagged)), &["tests/b.rs"]);
+        assert_eq!(verdict(binding, &runs, &state), expected, "{tests:?}");
+    }
+}
+
+/// A tagged test takes the pass of a deleted file, unless a file without a result
+/// holds two tests of the name of which one has no tag.
+#[trace("FR-030-AC-57")]
+#[test]
+fn a_tagged_test_takes_no_pass_beside_an_untagged_one_of_its_file() {
+    let at = |line: u64| CoverageMatrixBinder {
+        path: HERE.to_owned(),
+        line,
+        column: 1,
+        qualified_name: "works".to_owned(),
+        kind: "function".to_owned(),
+        ignored: false,
+    };
+    let mut entry = RunEntry::new("works", Outcome::Pass);
+    entry.path = Some("tests/old.rs".to_owned());
+    let runs = [run(vec![entry])];
+    let several = (false, Some("not evaluated: several-tests".to_owned()));
+    for (lines, tagged, expected) in [
+        (vec![1], vec![1], (true, None)),
+        (vec![1, 9], vec![1, 9], (true, None)),
+        (vec![1, 9], vec![1], several),
+    ] {
+        let binders: Vec<_> = tagged.iter().map(|&line| at(line)).collect();
+        let matrix: Vec<CoverageMatrixRequirement> = serde_json::from_value(json!([{
+            "document": "spec.md",
+            "criteria": [{"id": ID, "binders": binders, "status": "tagged"}],
+        }]))
+        .expect("a matrix");
+        let tests: Vec<_> = lines.iter().map(|&line| at(line)).collect();
+        let state = SourceState::scanned(&matrix, &tests, &[]);
+        let binding = bound(Some(SymbolOrigin::Tagged));
+        let found = verdict(binding, &runs, &state);
+        assert_eq!(found, expected, "{tagged:?} of {lines:?}");
+    }
 }
 
 /// Two suites and two tests of one suite are judged one by one, in order.
@@ -837,6 +904,54 @@ fn the_stored_origin_of_a_namesake_in_another_file_does_not_apply() {
         let origin = record_in(&mut store, ("SUITE-2", 2), second, &now);
         assert_eq!(origin, Some(expected), "{label}");
     }
+}
+
+/// A result of the recorded name that belongs to no bound test, and names no file,
+/// does not hide which file the test being recorded is in.
+#[trace("FR-030-AC-47")]
+#[test]
+fn a_namesake_result_without_a_path_leaves_the_recorded_file_known() {
+    const THERE: &str = "tests/b.rs";
+    let mut state = SourceState::default();
+    state.add_test(HERE, "works");
+    state.add_carrier(ID, THERE, "works");
+    state.set_scanned(&[]);
+    let mut store = MemoryEvidence::new();
+    assert_eq!(
+        record_in(&mut store, (SUITE, 1), None, &state),
+        Some(SymbolOrigin::Tagged)
+    );
+
+    let mut second = request(2, &[("works", Outcome::Pass), ("works", Outcome::Pass)]);
+    second.suite = SuiteId::new("SUITE-2");
+    second.entries[0].path = Some(HERE.to_owned());
+    second.entries[1].trace_ids = Some(vec!["TC-001".to_owned()]);
+    record_run_with_coverage_matrix(&mut store, &second, &[obligation()], &[], &state)
+        .expect("the run is recorded");
+    let bindings = read_bindings(&store).expect("the store reads").bindings;
+    let own = bindings.iter().find(|it| it.suite.as_str() == "SUITE-2");
+    let origin = own.and_then(|it| it.origins.get(&SymbolId::new("works")).copied());
+    assert_eq!(origin, Some(SymbolOrigin::Untagged));
+}
+
+/// A newer run that does not report a test leaves it while one of its stored files
+/// is unread, also when that file holds no id and another one lost the tag.
+#[trace("FR-030-AC-46")]
+#[test]
+fn a_test_with_an_unread_stored_file_stays_when_another_one_lost_the_tag() {
+    const THERE: &str = "tests/c.rs";
+    let mut both = SourceState::default();
+    both.add_carrier(ID, HERE, "works");
+    both.add_carrier(ID, THERE, "works");
+    both.set_scanned(&[]);
+    let mut store = MemoryEvidence::new();
+    record(&mut store, 1, &["works"], &both);
+
+    let mut now = SourceState::default();
+    now.add_test(HERE, "works");
+    now.set_scanned(&[unread(THERE, Some(&[]))]);
+    record(&mut store, 2, &[], &now);
+    assert!(stored(&store).contains_key("works"));
 }
 
 /// An unread file matters for the criteria whose id it holds, or for all when its

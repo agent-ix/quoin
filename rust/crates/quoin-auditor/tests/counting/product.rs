@@ -113,6 +113,9 @@ impl Product {
                     let path = format!("{folder}/{file}");
                     self.store.remove(&path).expect("the run is removed");
                 }
+                // What `gc` kept of the deleted runs of the suite goes with them.
+                let kept = format!("test-files/{suite}.json");
+                self.store.remove(&kept).expect("the files are removed");
             }
             Step::Gc => {
                 let mut unread = Vec::new();

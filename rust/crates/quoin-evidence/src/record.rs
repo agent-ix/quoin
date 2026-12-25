@@ -283,11 +283,26 @@ fn record_run_inner<S: EvidenceSource + ?Sized>(
     // A criterion whose tag may be in an unread file keeps every test, and a test
     // whose own file is unread stays too.
     if is_newest {
+        let is_stored_unread = |test: &UnbackedTest| {
+            let own = known.iter().filter(|binding| {
+                binding.suite == run.suite && binding.obligation.as_str() == test.obligation
+            });
+            let files = own.filter_map(|binding| {
+                binding
+                    .files
+                    .iter()
+                    .find(|(symbol, _)| symbol.as_str() == test.symbol)
+            });
+            files
+                .flat_map(|(_, files)| files)
+                .any(|file| state.unread.contains(file))
+        };
         let is_undecided = |test: &UnbackedTest| {
             matches!(
                 test.reason,
                 UnbackedReason::SourceUnreadable | UnbackedReason::SeveralTests
             ) || !state.is_complete(&test.obligation)
+                || is_stored_unread(test)
         };
         let newest = std::slice::from_ref(&run);
         bindings = count_keeping(bindings, newest, state, is_undecided);

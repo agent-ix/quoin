@@ -590,7 +590,7 @@ fn judged(output: &Output, tree: &Tree) -> String {
     let report = text
         .split("\n\nInputs that this audit did not read:")
         .next()
-        .and_then(|text| text.split("\n\nHealthy describes evidence present").next());
+        .and_then(|listed| listed.split("\n\nHealthy describes").next());
     report.unwrap_or_default().trim_end().to_owned()
 }
 
@@ -693,7 +693,7 @@ const GTEST_SOURCE: &str =
 
 /// `TEST`, `TEST_F`, `TEST_P` and typed tests bind the criteria of their tags. One with a
 /// skipped or failed instance binds nothing.
-#[trace("FR-033-AC-38", "FR-033-AC-43")]
+#[trace("FR-033-AC-38", "FR-033-AC-44")]
 #[test]
 fn a_googletest_report_binds_its_tagged_tests() {
     let tree = Tree::new(&with_forms(), C_TEST, CPP_TEST);
@@ -704,18 +704,15 @@ fn a_googletest_report_binds_its_tagged_tests() {
     let rows = rows.concat();
     tree.write("spec/FR-001-lamp.md", &format!("{head}{rows}"));
     std::fs::remove_file(tree.dir.path().join("tests/panel_test.cpp")).unwrap();
-    // The engine cannot read a file with an instantiation that has no prefix, so the
-    // source goes without that line. It declares no test.
-    let source = GTEST_SOURCE.replace("INSTANTIATE_TEST_SUITE_P(, ", "// ");
-    tree.write("tests/googletest_instances.cc", &source);
+    tree.write("tests/googletest_instances.cc", GTEST_SOURCE);
     tree.write("results.xml", GTEST_REPORT);
     let mut arguments = vec!["evidence", "record", "--module", ".", "--suite", "SUITE-1"];
     arguments.extend(["--adapter", "junit", "--tool", "googletest 1.17.0"]);
     arguments.extend(["--results", "results.xml"]);
     arguments.extend(["--timestamp", "2026-12-22T00:00:01Z"]);
     let output = tree.quoin(&arguments);
-    // The report carries no trace id (FR-030-AC-33).
-    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    // No entry carries a trace id, but their tests carry tags (FR-030-AC-33).
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
 
     let (details, _) = tree.evidence();
     let bound: Vec<bool> = details

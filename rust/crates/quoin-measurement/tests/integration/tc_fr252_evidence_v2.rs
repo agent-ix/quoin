@@ -77,7 +77,10 @@ fn evidence_pair_v1() -> (Value, Value) {
         .find(|record| record["record_shape"] == json!("exercise"))
         .expect("an exercise")
         .clone();
-    (capability, exercise)
+    (
+        release_evidence::as_version_1(capability),
+        release_evidence::as_version_1(exercise),
+    )
 }
 
 fn source() -> Value {
@@ -148,7 +151,10 @@ fn a_version_2_record_keeps_its_source_and_what_it_supports() {
     assert_eq!(source.system, "example document control system");
     assert_eq!(source.item_id, "DOC-0042");
     assert_eq!(source.item_revision.as_deref(), Some("7"));
-    assert_eq!(source.digest.value, SHA256);
+    assert_eq!(
+        source.digest.as_ref().map(|digest| digest.value.as_str()),
+        Some(SHA256)
+    );
     let supports: Vec<&str> = base
         .supports
         .as_ref()
@@ -200,7 +206,7 @@ fn every_version_2_kind_validates_and_version_1_refuses_them_and_the_new_members
         "version 1 with supports",
     );
     refused_naming(
-        &with(&v2, "schema_version", json!(3)),
+        &with(&v2, "schema_version", json!(4)),
         "/schema_version",
         "an unknown schema version",
     );

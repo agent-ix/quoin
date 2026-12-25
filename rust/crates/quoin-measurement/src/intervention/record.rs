@@ -205,7 +205,8 @@ pub struct InterventionConclusion {
 /// A recorded intervention experiment. `intervention-types.ts:19-80`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct InterventionExperimentRecord {
-    /// The record schema's version — always `1` today.
+    /// The record schema's version: `1`, or `2` with a digest on each
+    /// raw-evidence entry (FR-056).
     pub schema_version: u32,
     /// The record family — always `"intervention_experiment"`.
     pub record_type: InterventionRecordType,

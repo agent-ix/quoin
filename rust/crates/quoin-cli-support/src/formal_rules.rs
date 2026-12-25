@@ -6,7 +6,6 @@ use std::ffi::OsStr;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
-use std::process::Command as ProcessCommand;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
@@ -644,10 +643,7 @@ fn capture_trust_bytes(source: &Path) -> Result<(tempfile::TempDir, PathBuf, Str
 /// The version engineering-assurance reports for itself: the verifier whose
 /// verdicts the report relies on (21 CFR 11.50, 11.70).
 fn tool_version(ea: &Path) -> Result<String, StatusError> {
-    let output = ProcessCommand::new(ea)
-        .arg("--version")
-        .output()
-        .map_err(|error| format!("engineering-assurance is unavailable: {error}"))?;
+    let output = quoin_core::runtime::engineering_assurance_version(ea)?;
     let text = String::from_utf8_lossy(&output.stdout);
     // Exactly one line, `engineering-assurance <version>`: anything else is
     // not a verifier that identifies itself.
@@ -997,6 +993,21 @@ mod tests {
         fs::write(&allowed, "fixture\n").expect("allowed signers");
         let ea = executable(repo.path(), "engineering-assurance", "exit 99");
         (repo, ea, allowed)
+    }
+
+    #[cfg(unix)]
+    #[trace("NFR-046-AC-6")]
+    #[test]
+    fn a_flooding_version_call_refuses_the_status_report() {
+        let (repo, ea, allowed) = command_fixture();
+        quoin_test_support::write_script(&ea, b"#!/bin/sh\nexec cat /dev/zero\n")
+            .expect("publish flooding verifier");
+        let refusal = run(&status_matches(repo.path(), &ea, &allowed)).expect_err("flooded status");
+        assert!(
+            matches!(&refusal, super::StatusError::Unavailable(message)
+                if message.contains("stdout exceeded the output limit")),
+            "{refusal}"
+        );
     }
 
     #[cfg(unix)]

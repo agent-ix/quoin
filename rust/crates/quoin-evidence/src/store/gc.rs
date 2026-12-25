@@ -10,10 +10,10 @@ use ix_trace_rs::implements;
 use serde_json::{Value, json};
 
 use crate::error::EvidenceError;
-use crate::ids::SymbolId;
+use crate::ids::{SuiteId, SymbolId};
 use crate::paths::{
-    ANALYSIS_REPORTS_DIR, COVERAGE_DIR, RUNS_DIR, SCANS_DIR, bindings_path, inspections_path,
-    record_path, suite_dir,
+    ANALYSIS_REPORTS_DIR, COVERAGE_DIR, RUNS_DIR, SCANS_DIR, TEST_FILES_DIR, bindings_path,
+    inspections_path, record_path, suite_dir, test_files_path,
 };
 use crate::source::EvidenceSource;
 use crate::store::codec::{canonical_bytes_of, decode};
@@ -22,6 +22,7 @@ use crate::store::history::Endings;
 use crate::store::monitoring::sessions_of;
 use crate::store::policy_analysis::read_policy_analyses;
 use crate::store::records::{StoredRecord, list, list_recorded_suites};
+use crate::store::test_files::{TestFiles, read_test_files, write_test_files};
 use crate::timestamp::{TimestampKey, is_ahead_of_clock, parse_timestamp};
 use crate::types::{
     Binding, CoverageRecord, FindingRecord, MUTATION_SCORE_METRIC, Outcome, RunEntry, RunRecord,
@@ -55,10 +56,12 @@ trait Retire: StoredRecord + Sized {
 
     /// Add to `kept` what the readers of the store still need, and what the records
     /// in it need. `kept` holds positions in `records`, which is ordered from the
-    /// oldest to the newest. `bindings` are those of the suite.
+    /// oldest to the newest. `bindings` are those of the suite, and `files` what an
+    /// earlier `gc` kept of the files of its tests.
     fn keep_needed(
         _records: &[Readable<Self>],
         _bindings: &[&Binding],
+        _files: &TestFiles,
         _kept: &mut BTreeSet<usize>,
     ) {
     }
@@ -81,24 +84,30 @@ impl Retire for RunRecord {
         })
     }
 
-    /// The latest run of each failure that stands, the passes that the audit may end
-    /// it with, and the runs that say a bound test carried its tag.
+    /// The latest run of each failure that stands, what every failure of a kept run is
+    /// judged with, and the runs that say a bound test carried its tag.
     ///
     /// A failure ends here by the rule of the audit on the paths as stored
     /// ([`Endings`]). The audit resolves those paths and drops a file that the test
-    /// has left, so it can end more: for a failure that stands here, the latest later
-    /// pass of each path stays. A symbol with several files and a standing failure
-    /// keeps the latest run, the latest failing run and the latest run beside another
-    /// file of each file, or the audit could not tell which file it has left. A failure without a trace id is kept as
-    /// well, because only the source can say which criterion it belongs to.
+    /// has left, and a later run can name another file. Both change which passes end a
+    /// failure, so [`judged_with`] does not depend on whether it stands now. A failure
+    /// without a trace id is kept as well, because only the source can say which
+    /// criterion it belongs to.
     #[implements("FR-030-AC-53", "FR-030-AC-54", "FR-030-AC-56", "FR-030-AC-69")]
-    fn keep_needed(records: &[Readable<Self>], bindings: &[&Binding], kept: &mut BTreeSet<usize>) {
-        let endings = Endings::of(records.iter().map(|run| (run.at, &run.record)));
+    fn keep_needed(
+        records: &[Readable<Self>],
+        bindings: &[&Binding],
+        files: &TestFiles,
+        kept: &mut BTreeSet<usize>,
+    ) {
+        let runs = records.iter().map(|run| (run.at, &run.record));
+        let endings = Endings::of(runs, files);
         let mut standing = BTreeMap::new();
-        let mut last_failed = BTreeMap::new();
+        let mut last_failed = BTreeMap::<_, BTreeMap<_, _>>::new();
         for (index, run) in records.iter().enumerate() {
             for entry in failures(&run.record) {
-                last_failed.insert((&entry.symbol, &entry.path), index);
+                let paths = last_failed.entry(&entry.symbol).or_default();
+                paths.insert(entry.path.as_deref(), index);
                 if endings.ending(run.at, entry).is_some() {
                     continue;
                 }
@@ -113,22 +122,6 @@ impl Retire for RunRecord {
                 }
             }
         }
-        let several: BTreeMap<_, _> = standing
-            .keys()
-            .filter_map(|(symbol, ..)| Some((*symbol, endings.files.get(symbol)?)))
-            .filter(|(_, named)| named.len() > 1)
-            .collect();
-        kept.extend(several.values().flat_map(|named| named.values().copied()));
-        let shared = several
-            .keys()
-            .filter_map(|symbol| endings.shared.get(symbol));
-        kept.extend(shared.flat_map(|files| files.values().copied()));
-        let failed = last_failed.into_iter();
-        kept.extend(
-            failed
-                .filter(|((symbol, _), _)| several.contains_key(symbol))
-                .map(|(_, index)| index),
-        );
         kept.extend(standing.into_values().map(|(.., index)| index));
         kept.extend(named_by_the_matrix(records));
         for binding in bindings {
@@ -139,18 +132,30 @@ impl Retire for RunRecord {
         let mut unread: Vec<usize> = kept.iter().copied().collect();
         while let Some(run) = unread.pop().and_then(|index| records.get(index)) {
             for entry in failures(&run.record) {
-                let ended = endings.ending(run.at, entry);
-                let others = ended
-                    .is_none()
-                    .then(|| endings.passes_after(run.at, &entry.symbol));
-                for pass in ended.into_iter().chain(others.into_iter().flatten()) {
-                    if kept.insert(pass) {
-                        unread.push(pass);
+                let failed = last_failed.get(&entry.symbol).into_iter().flatten();
+                let needed = judged_with(&endings, run.at, &entry.symbol);
+                for index in needed.chain(failed.map(|(_, index)| *index)) {
+                    if kept.insert(index) {
+                        unread.push(index);
                     }
                 }
             }
         }
     }
+}
+
+/// The runs that decide whether a failure of `symbol` at the instant `at` stands, now
+/// or after a later run: the latest later pass of each path, the latest run that names
+/// each file, and the latest run in which each file stood beside another one.
+#[implements("FR-030-AC-53", "FR-030-AC-54")]
+fn judged_with(
+    endings: &Endings<'_, TimestampKey>,
+    at: TimestampKey,
+    symbol: &SymbolId,
+) -> impl Iterator<Item = usize> {
+    let files = [&endings.files, &endings.shared].map(|runs| runs.get(symbol));
+    let files = files.into_iter().flatten().flat_map(BTreeMap::values);
+    endings.passes_after(at, symbol).chain(files.copied())
 }
 
 /// The run that a recording takes the origin of `symbol` from when `binding` holds
@@ -253,7 +258,12 @@ impl Retire for CoverageRecord {
 ///
 /// An older run stays while the audit needs it: `gc` never changes which recorded
 /// failures stand (FR-030-AC-53). A failure stands until a later run of its suite
-/// passes its test, so deleting its last run would end it without a pass. The same
+/// passes its test, so deleting its last run would end it without a pass, and so would
+/// deleting the run that names its file (FR-030-AC-54). Of every test, the runs it
+/// deletes leave at most two of the files that they name in `test-files/<suite>.json`,
+/// written before anything is deleted: a later failure without a path is judged as
+/// beside those runs (FR-030-AC-79). A suite whose file of them cannot be read has no
+/// run collected. The same
 /// holds for what `quoin matrix` says of a criterion (FR-030-AC-56). A record also
 /// stays while another record of the store names its path (FR-030-AC-55). When a
 /// file that could name one cannot be read, nothing is deleted.
@@ -309,40 +319,47 @@ pub fn gc<S: EvidenceSource + ?Sized>(
         collectable.push(suite);
     }
     let Some(mut references) = references else {
-        return finish(source, dry_run, deleted, &retired);
+        return finish(source, dry_run, deleted, &retired, &[]);
     };
+    let none = TestFiles::default();
     // Scans first: a run that a kept scan names is kept, whatever its suite.
     for suite in &collectable {
-        collect::<S, FindingRecord>(
-            source,
-            suite,
-            &references,
-            skipped,
-            &mut deleted,
-            &mut retired,
-        )?;
-        collect::<S, CoverageRecord>(
-            source,
-            suite,
-            &references,
-            skipped,
-            &mut deleted,
-            &mut retired,
-        )?;
+        let mut collecting = Collecting {
+            references: &references,
+            files: &none,
+            skipped: &mut *skipped,
+            deleted: &mut deleted,
+            retired: &mut retired,
+        };
+        collect::<S, FindingRecord>(source, suite, &mut collecting)?;
+        collect::<S, CoverageRecord>(source, suite, &mut collecting)?;
     }
     references
         .named
         .extend(runs_named_by_scans(source, &deleted)?);
+    let mut test_files = Vec::new();
     for suite in &collectable {
+        let files = match read_test_files(source, suite) {
+            Ok(files) => files,
+            Err(EvidenceError::StoreRead { .. }) => {
+                skipped.push(test_files_path(suite));
+                continue;
+            }
+            Err(other) => return Err(other),
+        };
         let before_runs = deleted.len();
-        collect::<S, RunRecord>(
-            source,
-            suite,
-            &references,
-            skipped,
-            &mut deleted,
-            &mut retired,
-        )?;
+        let mut collecting = Collecting {
+            references: &references,
+            files: &files,
+            skipped: &mut *skipped,
+            deleted: &mut deleted,
+            retired: &mut retired,
+        };
+        let removed = collect::<S, RunRecord>(source, suite, &mut collecting)?;
+        let kept = files.with(removed.iter());
+        if kept != files {
+            test_files.push((suite.clone(), kept));
+        }
         let removed_runs = deleted.get(before_runs..).unwrap_or_default().to_vec();
         for run in &removed_runs {
             if let Some(suffix) = run.strip_prefix("runs/") {
@@ -353,17 +370,26 @@ pub fn gc<S: EvidenceSource + ?Sized>(
             }
         }
     }
-    finish(source, dry_run, deleted, &retired)
+    finish(source, dry_run, deleted, &retired, &test_files)
 }
 
+/// Write what `gc` keeps of the records it deletes, then delete them. A `gc` that
+/// stops between two of these steps loses nothing: a log and the files of tests that
+/// name runs which are still there say only what those runs say, and a repeated `gc`
+/// writes the same again.
+#[implements("FR-030-AC-79")]
 fn finish<S: EvidenceSource + ?Sized>(
     source: &mut S,
     dry_run: bool,
     mut deleted: Vec<String>,
     retired: &[(String, Value)],
+    test_files: &[(SuiteId, TestFiles)],
 ) -> Result<Vec<String>, EvidenceError> {
     if !dry_run {
         publish_retirement_log(source, &mut deleted, retired)?;
+        for (suite, files) in test_files {
+            write_test_files(source, suite, files)?;
+        }
         for path in &deleted {
             source.remove(path)?;
         }
@@ -405,7 +431,8 @@ fn runs_named_by_scans<S: EvidenceSource + ?Sized>(
 /// What the other records of the store say about runs and scans, or `None` when one
 /// of those records cannot be read: nobody can say what it names.
 ///
-/// A retirement log names what is gone, so it keeps nothing.
+/// A retirement log names what is gone, so it keeps nothing, and the files that `gc`
+/// kept of the tests are files of the repository.
 #[implements("FR-030-AC-55")]
 fn references<S: EvidenceSource + ?Sized>(
     source: &S,
@@ -429,6 +456,7 @@ fn references<S: EvidenceSource + ?Sized>(
                 COVERAGE_DIR,
                 ANALYSIS_REPORTS_DIR,
                 RETIRED_DIR,
+                TEST_FILES_DIR,
             ]
             .contains(&path.as_str())
         }));
@@ -580,18 +608,32 @@ fn publish_retirement_log<S: EvidenceSource + ?Sized>(
     })
 }
 
+/// What one family of a suite is collected with, and what it adds to.
+struct Collecting<'a> {
+    references: &'a References,
+    files: &'a TestFiles,
+    skipped: &'a mut Vec<String>,
+    deleted: &'a mut Vec<String>,
+    retired: &'a mut Vec<(String, Value)>,
+}
+
+/// Collect one family of a suite, and return the records it deletes.
 fn collect<S, T>(
     source: &S,
-    suite: &crate::ids::SuiteId,
-    references: &References,
-    skipped: &mut Vec<String>,
-    deleted: &mut Vec<String>,
-    retired: &mut Vec<(String, Value)>,
-) -> Result<(), EvidenceError>
+    suite: &SuiteId,
+    collecting: &mut Collecting<'_>,
+) -> Result<Vec<T>, EvidenceError>
 where
     S: EvidenceSource + ?Sized,
     T: Retire + serde::de::DeserializeOwned,
 {
+    let Collecting {
+        references,
+        files,
+        skipped,
+        deleted,
+        retired,
+    } = collecting;
     let names = list::<S, T>(source, suite)?;
     // The newest record is chosen by the timestamp read from each file, never
     // by its name, so a file under any older naming scheme is still weighed.
@@ -629,7 +671,7 @@ where
         }
     }
     if skipped.len() > skipped_before {
-        return Ok(());
+        return Ok(Vec::new());
     }
     readable.sort_by(|left, right| (left.at, &left.name).cmp(&(right.at, &right.name)));
     let companions = suite_dir(ANALYSIS_REPORTS_DIR, suite);
@@ -647,16 +689,18 @@ where
     }));
     let bindings = references.bindings.iter();
     let bindings: Vec<_> = bindings.filter(|binding| binding.suite == *suite).collect();
-    T::keep_needed(&readable, &bindings, &mut kept);
-    for (index, Readable { name, record, .. }) in readable.iter().enumerate() {
+    T::keep_needed(&readable, &bindings, files, &mut kept);
+    let mut removed = Vec::new();
+    for (index, Readable { name, record, .. }) in readable.into_iter().enumerate() {
         if kept.contains(&index) {
             continue;
         }
         let path = format!("{directory}/{name}");
-        retired.push((path.clone(), facts_of(record, &path)));
+        retired.push((path.clone(), facts_of(&record, &path)));
         deleted.push(path);
+        removed.push(record);
     }
-    Ok(())
+    Ok(removed)
 }
 
 /// The families `gc` collects, named so a test can assert the population is

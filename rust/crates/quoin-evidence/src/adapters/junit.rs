@@ -139,7 +139,7 @@ fn test_of(case: &Case, pytest: bool, gotestsum: bool) -> Option<TestKey> {
 
 /// Record as skipped each passed case of a test of which a case did not pass, and count
 /// them. `tests` holds the test of each entry, in the order of `entries`.
-#[implements("FR-033-AC-43")]
+#[implements("FR-033-AC-44")]
 fn join_cases(entries: &mut [RunEntry], tests: &[Option<TestKey>]) -> usize {
     let not_passed: BTreeSet<&TestKey> = entries
         .iter()
@@ -215,6 +215,23 @@ fn relative_file(path: &str) -> Option<String> {
     normal(&path).filter(|path| !path.is_empty())
 }
 
+/// Whether the declared tool is the Node.js test runner: its name is exactly
+/// `node`.
+fn is_node(tool: &str) -> bool {
+    let name = tool.split_whitespace().next().unwrap_or_default();
+    name.eq_ignore_ascii_case("node")
+}
+
+/// A Node.js case's symbol: the title of the test, as the TypeScript extractor
+/// emits it. The reporter writes `classname="test"` on every case, which names
+/// nothing in the source.
+fn node_symbol(classname: &str, name: &str) -> String {
+    if classname.trim() == "test" {
+        return name.trim().to_owned();
+    }
+    qualified_name(classname, name)
+}
+
 /// Whether the declared tool selects the gotestsum mapping.
 fn is_gotestsum(tool: &str) -> bool {
     tool.to_lowercase().contains("gotestsum")
@@ -254,8 +271,9 @@ pub fn parse_junit(raw: &str) -> Result<AdapterResult, EvidenceError> {
 /// Parse `JUnit` XML recorded under the declared `--tool`.
 ///
 /// A tool that claims `pytest` stores each case under the Python extractor's
-/// symbol, and one that claims `gotestsum` under the Go test function; any
-/// other tool uses the `::` rule of [`qualified_name`].
+/// symbol, one that claims `gotestsum` under the Go test function, and `node`
+/// under the test's title; any other tool uses the `::` rule of
+/// [`qualified_name`].
 ///
 /// # Errors
 ///
@@ -265,6 +283,7 @@ pub fn parse_junit(raw: &str) -> Result<AdapterResult, EvidenceError> {
     "FR-030-AC-18",
     "FR-033-AC-22",
     "FR-033-AC-39",
+    "FR-033-AC-43",
     "FR-120-AC-3",
     "FR-120-AC-6",
     "NFR-029-M-1"
@@ -276,6 +295,8 @@ pub fn parse_junit_for_tool(raw: &str, tool: &str) -> Result<AdapterResult, Evid
         pytest_symbol
     } else if gotestsum {
         gotestsum_symbol
+    } else if is_node(tool) {
+        node_symbol
     } else {
         qualified_name
     };
@@ -370,7 +391,7 @@ mod tests {
 
     /// A case that passed is recorded as skipped where another case of its test did not
     /// pass, and no case of another test of that name is.
-    #[trace("FR-033-AC-43")]
+    #[trace("FR-033-AC-44")]
     #[test]
     fn records_no_pass_for_a_test_with_a_case_that_did_not_pass() {
         use Outcome::{Error, Fail, Pass, Skip};

@@ -115,3 +115,33 @@ fn tc_fr030_entry_path_joins_only_the_symbol_at_that_path() {
         [quoin_evidence::ObligationId::new("FR-001-AC-2")]
     );
 }
+
+/// The second test of the name carries no tag, so only a walk of the source
+/// knows of it. FR-030-AC-18: tagged or not, the pathless result joins neither.
+#[trace("FR-030-AC-18")]
+#[test]
+fn tc_fr030_an_untagged_namesake_in_another_file_makes_the_result_ambiguous() {
+    let coverage = vec![CoverageMatrixRequirement {
+        document: "spec/FR-001.md".to_owned(),
+        carried: None,
+        criteria: vec![criterion("FR-001-AC-1", "tests/one.rs")],
+    }];
+    let mut untagged = criterion("FR-001-AC-1", "tests/two.rs").binders;
+    let mut walked = criterion("FR-001-AC-1", "tests/one.rs").binders;
+    walked.append(&mut untagged);
+    let mut source = MemoryEvidence::new();
+    let result = record_run_with_coverage_matrix(
+        &mut source,
+        &request(
+            "SUITE-NAMESAKE",
+            RunEntry::new("tests::duplicated", Outcome::Pass),
+        ),
+        &[obligation("FR-001-AC-1")],
+        &coverage,
+        &quoin_evidence::origin::SourceState::scanned(&coverage, &walked, &[]),
+    )
+    .expect("an ambiguous result is retained and reported");
+
+    assert_eq!(result.ambiguous, ["tests::duplicated"]);
+    assert_eq!(result.bound, []);
+}

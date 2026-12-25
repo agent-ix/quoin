@@ -236,7 +236,7 @@ fn test_of(case: &Seen, tool: &str) -> Option<(Option<String>, String, String)> 
 }
 
 /// The outcome that each case is recorded with: a pass of a test with a case that did not
-/// pass is no pass (FR-033-AC-43).
+/// pass is no pass (FR-033-AC-44).
 fn recorded(cases: &[Seen], tool: &str) -> Vec<Option<Outcome>> {
     let not_passed: Vec<_> = cases
         .iter()

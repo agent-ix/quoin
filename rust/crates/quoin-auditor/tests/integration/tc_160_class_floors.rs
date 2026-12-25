@@ -884,6 +884,33 @@ fn a_bound_symbol_that_did_not_pass_does_not_satisfy_a_required_method() {
     }
 }
 
+/// One bound symbol that passed does not make up for another that failed.
+#[trace("FR-160-AC-14")]
+#[test]
+fn a_passing_bound_symbol_does_not_hide_a_failed_one() {
+    let classes =
+        json!({ "class-2": { "required_methods": ["unit-testing"], "rationale": RATIONALE } });
+    let mut binding = bind(OBLIGATION, "unit", None);
+    binding.symbols.push(SymbolId::new("unit::other0"));
+    let out = report(&scene(
+        Some("class-2"),
+        policy(&classes),
+        vec![binding],
+        vec![run_with(
+            "unit",
+            "test-run",
+            Some(Outcome::Fail),
+            &[Outcome::Pass],
+        )],
+    ));
+    assert_eq!(
+        of_kind(&out, "class-method-missing").len(),
+        1,
+        "{:?}",
+        out.findings
+    );
+}
+
 /// An unrelated failing test elsewhere in the suite does not raise the finding.
 #[trace("FR-160-AC-14")]
 #[test]

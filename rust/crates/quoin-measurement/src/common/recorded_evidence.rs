@@ -17,6 +17,56 @@
 use serde::{Deserialize, Serialize};
 
 use crate::common::identity::{EvidencePath, MediaType};
+use crate::common::wire_enum::wire_enum;
+
+wire_enum! {
+    /// The algorithm of the digest of a raw-evidence file (FR-252, FR-056).
+    pub enum DigestAlgorithm {
+        /// SHA-256, 64 lowercase hex digits.
+        Sha256 => "sha256",
+        /// SHA-512, 128 lowercase hex digits.
+        Sha512 => "sha512",
+    }
+}
+
+/// The digest of the exact bytes of a raw-evidence file, as the producer
+/// computed it (FR-252). It is not the digest of another form of the item, such
+/// as the response of the source system before an export.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EvidenceDigest {
+    /// Which algorithm.
+    pub algorithm: DigestAlgorithm,
+    /// The lowercase hex digest.
+    pub value: String,
+}
+
+/// A finding for each raw-evidence entry of `record` that names the path of an
+/// earlier entry. A record with a digest on each entry names each file once, so
+/// that a file cannot carry two digests (FR-252-AC-7, FR-056-AC-11).
+pub(crate) fn repeated_path_findings(
+    record: &serde_json::Map<String, serde_json::Value>,
+) -> Vec<String> {
+    let Some(entries) = record
+        .get("raw_evidence")
+        .and_then(serde_json::Value::as_array)
+    else {
+        return Vec::new();
+    };
+    let mut seen = std::collections::BTreeMap::new();
+    let mut findings = Vec::new();
+    for (index, entry) in entries.iter().enumerate() {
+        let Some(path) = entry.get("path").and_then(serde_json::Value::as_str) else {
+            continue;
+        };
+        if let Some(first) = seen.insert(path, index) {
+            seen.insert(path, first);
+            findings.push(format!(
+                "/raw_evidence/{index}/path: names the same file as /raw_evidence/{first}/path"
+            ));
+        }
+    }
+    findings
+}
 
 /// A retained file a record claims to rest on, as the record spells it.
 ///
@@ -33,4 +83,8 @@ pub struct RecordedEvidenceReference {
     pub path: EvidencePath,
     /// The file's media type as recorded.
     pub media_type: MediaType,
+    /// The digest of the file's bytes, in a version-3 operational or a
+    /// version-2 intervention record. Older versions hold none here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub digest: Option<EvidenceDigest>,
 }
