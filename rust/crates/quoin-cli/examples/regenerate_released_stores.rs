@@ -22,6 +22,8 @@
     reason = "a developer command: a panic names the step that failed"
 )]
 
+#[path = "../tests/suite_registry/mod.rs"]
+mod suite_registry;
 #[path = "../tests/released_store_support/mod.rs"]
 mod support;
 
@@ -205,6 +207,8 @@ fn alone(release: &str, quoin: &Path, to: &Path) {
 
 fn mixed(current: &Path, quoin: &Path, collect: bool, to: &Path) {
     let repository = Repository::new();
+    // This version records only declared suites (FR-030-AC-80).
+    suite_registry::declare_suites(&repository.root(), &["SUITE-1", "SUITE-2"]);
     let nextest = ["entries", "cargo-nextest 0.9.100"];
     let works = results(&[("works", "FR-001-AC-1")], &[]);
     repository.record(current, ("SUITE-1", 1), nextest, &works, &[]);

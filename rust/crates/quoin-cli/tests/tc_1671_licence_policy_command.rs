@@ -16,6 +16,8 @@
 mod installed_binary;
 #[cfg(unix)]
 mod seeded_fault;
+#[path = "suite_registry/mod.rs"]
+mod suite_registry;
 
 use ix_trace_rs::trace;
 use std::path::{Path, PathBuf};
@@ -66,6 +68,7 @@ impl Fixture {
         std::fs::write(fixture.dir.path().join("manifest.yaml"), MODULE).unwrap();
         std::fs::create_dir_all(fixture.dir.path().join("spec")).unwrap();
         std::fs::write(fixture.dir.path().join("spec/FR-001-example.md"), SPEC).unwrap();
+        suite_registry::declare_suites(fixture.dir.path(), &["SUITE-LIC", "SUITE-X"]);
         fixture
     }
 

@@ -18,6 +18,8 @@
 )]
 
 mod installed_binary;
+#[path = "suite_registry/mod.rs"]
+mod suite_registry;
 
 use std::fmt::Write as _;
 use std::fs;
@@ -161,6 +163,7 @@ impl Workflow {
         fs::write(repo.path().join("manifest.yaml"), MODULE).unwrap();
         fs::create_dir(repo.path().join("spec")).unwrap();
         fs::write(repo.path().join("spec/FR-001.md"), SPEC).unwrap();
+        suite_registry::declare_suites(repo.path(), &["access-log"]);
         let scratch = tempfile::tempdir().unwrap();
         Self { repo, scratch }
     }

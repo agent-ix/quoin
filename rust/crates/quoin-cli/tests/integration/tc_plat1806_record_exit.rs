@@ -54,6 +54,7 @@ fn tc_1806_cli_unmatched_id_exits_1_with_a_warning_line() {
     std::fs::write(repo.path().join("manifest.yaml"), MODULE).unwrap();
     std::fs::create_dir_all(repo.path().join("spec")).unwrap();
     std::fs::write(repo.path().join("spec/FR-001-example.md"), SPEC).unwrap();
+    crate::suite_registry::declare_suites(repo.path(), &["SUITE-1"]);
     let results = home.path().join("results.json");
     std::fs::write(&results, RESULTS).unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_quoin"))
@@ -180,6 +181,7 @@ fn record_junit(ids: &str, options: &[&str]) -> std::process::Output {
     for (path, text) in files {
         std::fs::write(repo.path().join(path), text).unwrap();
     }
+    crate::suite_registry::declare_suites(repo.path(), &["SUITE-1"]);
     let results = home.path().join("junit.xml");
     let case = format!(
         r#"<testsuite name="s" tests="1"><testcase classname="tests::coverage" name="tests::coverage" file="tests/coverage.rs"><property name="trace" value="{ids}"/></testcase></testsuite>"#

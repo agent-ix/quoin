@@ -13,6 +13,8 @@
 )]
 
 mod installed_binary;
+#[path = "suite_registry/mod.rs"]
+mod suite_registry;
 
 use ix_trace_rs::trace;
 use serde_json::{Value, json};
@@ -106,6 +108,7 @@ impl Tree {
         );
         tree.write("spec/FR-001-dose.md", SPEC);
         tree.write("src/dose.c", DOSE_C);
+        suite_registry::declare_suites(tree.repo.path(), &["SUITE-1", "SUITE-2", "SUITE-MCDC"]);
         tree.write(
             "spec/evidence/footprints.yaml",
             "protocol: quoin.evidence-footprint/v1\nsuites:\n  SUITE-1: [src]\n",

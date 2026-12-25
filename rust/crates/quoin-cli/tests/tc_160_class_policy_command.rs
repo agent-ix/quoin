@@ -18,6 +18,8 @@
 mod installed_binary;
 #[cfg(unix)]
 mod seeded_fault;
+#[path = "suite_registry/mod.rs"]
+mod suite_registry;
 
 use ix_trace_rs::trace;
 use std::path::{Path, PathBuf};
@@ -365,6 +367,7 @@ fn run_record(outcome: &str) -> String {
 }
 
 fn with_evidence(fixture: &Fixture, outcome: &str) {
+    suite_registry::declare_suites(fixture.repo(), &["SUITE-1"]);
     fixture.write("spec/evidence/bindings.json", BINDINGS);
     fixture.write(
         "spec/evidence/runs/SUITE-1/2026-11-13T00~3A00~3A00Z.json",

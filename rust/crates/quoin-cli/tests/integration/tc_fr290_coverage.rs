@@ -79,6 +79,8 @@ impl Fixture {
         fs::write(repo.path().join("manifest.yaml"), MODULE).unwrap();
         fs::write(repo.path().join("spec/FR-001.md"), SPEC).unwrap();
         fs::write(repo.path().join("tests/unit.rs"), TAGGED).unwrap();
+        let suites: [String; 10] = std::array::from_fn(|i| format!("SUITE-{i}"));
+        crate::suite_registry::declare_suites(repo.path(), &suites);
         Self { repo, home }
     }
 

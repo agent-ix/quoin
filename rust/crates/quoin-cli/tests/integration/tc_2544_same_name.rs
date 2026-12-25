@@ -655,6 +655,7 @@ fn an_absolute_path_names_the_file_that_it_ends_with() {
                 assert_eq!(audit["healthy"], expected, "{label}");
                 assert_eq!(strict == Some(0), is_healthy, "{label}");
                 fs::remove_dir_all(repo.join("spec/evidence")).unwrap();
+                crate::suite_registry::declare_suites(repo, &["SUITE-1"]);
             }
         }
     }

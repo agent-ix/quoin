@@ -19,6 +19,34 @@ use serde_json::{Value, json};
 fn repo() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     fs::create_dir_all(dir.path().join("spec/evidence")).unwrap();
+    crate::suite_registry::declare_suites(
+        dir.path(),
+        &[
+            "SUITE-AFL",
+            "SUITE-AFL-METRIC-MISSING",
+            "SUITE-BAD-AFL-ALIAS",
+            "SUITE-BAD-AFL-COUNT",
+            "SUITE-BAD-AFL-WRAPPER",
+            "SUITE-BAD-PEN",
+            "SUITE-FUZZ",
+            "SUITE-FUZZ-BAD-STATUS",
+            "SUITE-FUZZ-LINK-MISSING",
+            "SUITE-FUZZ-MALFORMED-UNIT",
+            "SUITE-FUZZ-MISSING",
+            "SUITE-FUZZ-NO-PROGRESS",
+            "SUITE-FUZZ-TRUNCATED-UNIT",
+            "SUITE-LIBFUZZER",
+            "SUITE-LIBFUZZER-WRAPPER",
+            "SUITE-PEN",
+            "SUITE-PEN-BAD-LINK",
+            "SUITE-PEN-FINDING-MISSING",
+            "SUITE-PEN-MISSING",
+            "SUITE-REFUSAL",
+            "SUITE-SLOW",
+            "SUITE-SLOW-PREFIX-CRASH",
+            "SUITE-ZERO",
+        ],
+    );
     dir
 }
 

@@ -187,9 +187,9 @@ fn semantic_host<'a>(
 
 fn map_catalog_error(error: &CatalogError) -> CoreError {
     let root = match error {
-        CatalogError::ManifestYaml { root, .. } | CatalogError::ManifestNotMapping { root, .. } => {
-            root.clone()
-        }
+        CatalogError::ManifestYaml { root, .. }
+        | CatalogError::ManifestNotMapping { root, .. }
+        | CatalogError::ManifestVersion { root, .. } => root.clone(),
     };
     CoreError::new(CoreErrorCode::Refused, error.to_string())
         .with_context("op", "catalog.load")

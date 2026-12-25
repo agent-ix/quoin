@@ -68,7 +68,7 @@ fn store(project: &Project) -> Vec<(String, Vec<u8>)> {
             let path = entry.unwrap().path();
             if path.is_dir() {
                 folders.push(path);
-            } else {
+            } else if !path.ends_with("suites.md") {
                 let name = path.display().to_string();
                 files.push((name, fs::read(path).unwrap()));
             }
@@ -414,7 +414,7 @@ fn a_monitoring_session_without_fsl_records_nothing() {
     assert_ne!(code(&output), Some(0), "{output:?}");
     assert!(stderr(&output).contains(absent), "{output:?}");
     assert!(
-        !site.repo.path().join("spec/evidence").exists(),
+        crate::suite_registry::holds_only_the_registry(site.repo.path()),
         "{output:?}"
     );
 }

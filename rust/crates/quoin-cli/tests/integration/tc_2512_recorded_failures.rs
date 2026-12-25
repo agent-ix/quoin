@@ -33,6 +33,12 @@ const VERDICTS: &str = include_str!(
     "../../../../../tests/fixtures/evidence/policy-analysis-result-v1/six-verdicts.json"
 );
 
+/// The suites that the tests over [`Fixture`] record.
+const SUITES: [&str; 18] = [
+    "SUITE-1", "SUITE-2", "SUITE-3", "SUITE-9", "UNIT", "UNIT-2", "DIFF", "MON", "SCAN", "REAL",
+    "PY", "OLD", "ONE", "TWO", "THREE", "FOUR", "FIVE", "SIX",
+];
+
 /// A repository with one criterion, and the real command over it.
 pub(super) struct Fixture {
     pub(super) repo: tempfile::TempDir,
@@ -46,6 +52,7 @@ impl Fixture {
         fs::create_dir_all(repo.path().join("tests")).unwrap();
         fs::write(repo.path().join("manifest.yaml"), MODULE).unwrap();
         fs::write(repo.path().join("spec/FR-001.md"), SPEC).unwrap();
+        crate::suite_registry::declare_suites(repo.path(), &SUITES);
         Self { repo, home }
     }
 
