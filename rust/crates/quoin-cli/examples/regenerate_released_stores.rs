@@ -12,8 +12,8 @@
 //! `v<release>` holds what that release alone wrote. `mixed/v<release>` and
 //! `mixed/v<release>-gc` hold what a team gets that uses this version and that
 //! release on one store: this version records two suites, the tag of a test is
-//! removed, `-gc` records both again and collects, and the release records the
-//! second suite.
+//! removed, `-gc` records both again and collects, and the release records a third
+//! one. A release refuses to record a suite that holds a run of this version.
 
 #![allow(
     clippy::expect_used,
@@ -143,6 +143,20 @@ fn install(release: &str, into: &Path) -> PathBuf {
     into.join(format!("node_modules/@agent-ix/quoin-{platform}/bin/quoin"))
 }
 
+/// 0.40.1 reads the report as its analyzer wrote it, with `pgm01Envelope`.
+fn refuted(release: &str) -> String {
+    if release != "0.40.1" {
+        return REFUTED.to_owned();
+    }
+    let mut report: serde_json::Value = serde_json::from_str(REFUTED).expect("the report");
+    report["pgm01Envelope"] = serde_json::json!({
+        "dependency": "agent-ix/filament-contract-ir#20",
+        "status": "unavailable",
+    });
+    report["producer"]["version"] = "0.1.0".into();
+    report.to_string()
+}
+
 fn alone(release: &str, quoin: &Path, to: &Path) {
     let repository = Repository::new();
     let nextest = ["entries", "cargo-nextest 0.9.100"];
@@ -153,7 +167,7 @@ fn alone(release: &str, quoin: &Path, to: &Path) {
         "DIFF",
         3,
         ["differential-report", "filament-analyze 0.1.0"],
-        REFUTED,
+        &refuted(release),
         &["--discharges", "FR-001-AC-5", "--run-kind", "analysis"],
     );
     repository.record(quoin, "SCAN", 4, ["sarif", "scanner 1.0.0"], SARIF, &[]);
@@ -195,7 +209,7 @@ fn mixed(current: &Path, quoin: &Path, collect: bool, to: &Path) {
         repository.record(current, "SUITE-2", 4, nextest, &works, &[]);
         assert!(repository.quoin(current, &["evidence", "gc"]), "gc");
     }
-    repository.record(quoin, "SUITE-2", 5, nextest, &works, &[]);
+    repository.record(quoin, "OLD", 5, nextest, &works, &[]);
     repository.save(to);
 }
 

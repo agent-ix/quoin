@@ -3,11 +3,10 @@
 
 //! Stores that released versions of Quoin wrote, read by this one.
 //!
-//! `fixtures/released-stores` holds what the released `quoin` 0.40.1 and 0.53.0
-//! wrote for the repository below: `works` and `holds` pass at second 1,
-//! `holds` fails at second 2, mocks are inspected, and a scan reports one
-//! finding. Never write them anew with this version: they stand for the stores
-//! that customers have.
+//! `fixtures/released-stores` holds what the released packages of 0.40.1, 0.46.0
+//! and 0.53.0 wrote; `cargo run -p quoin-cli --example
+//! regenerate_released_stores` writes it anew. The expected states here come
+//! from the requirements, not from what a run of this version printed.
 
 #![allow(
     clippy::unwrap_used,
@@ -16,20 +15,25 @@
     reason = "integration-test bodies: a panic here is a failing test, which is the intended signal"
 )]
 
+#[path = "../released_store_support/mod.rs"]
+mod support;
+
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
 
 use ix_trace_rs::trace;
 use serde_json::{Value, json};
 
 use crate::tc_2512_recorded_failures::Fixture;
+use support::{MONITOR_RELEASE, RECORDED_SOURCE, RELEASES, SOURCE_TODAY, SPEC, TESTS, results};
 
-const VERSIONS: [&str; 2] = ["v0.40.1", "v0.53.0"];
-const SPEC: &str = "---\nid: FR-001\ntype: FR\ntitle: Fixture\n---\n\n## Acceptance Criteria\n\n| ID | Criteria | Verification |\n|----|----------|--------------|\n| FR-001-AC-1 | It works. |  |\n| FR-001-AC-2 | It holds. |  |\n";
-const TESTS: &str = "#[trace(\"FR-001-AC-1\")]\n#[test]\nfn works() {}\n#[trace(\"FR-001-AC-2\")]\n#[test]\nfn holds() {}\n";
+const NEXTEST: [&str; 2] = ["entries", "cargo-nextest 0.9.100"];
 
-fn files(root: &Path) -> BTreeMap<String, Vec<u8>> {
+type Files = BTreeMap<String, Vec<u8>>;
+
+fn files(root: &Path) -> Files {
     let mut found = BTreeMap::new();
     let mut folders = vec![root.to_owned()];
     while let Some(folder) = folders.pop() {
@@ -46,138 +50,571 @@ fn files(root: &Path) -> BTreeMap<String, Vec<u8>> {
     found
 }
 
-/// A repository with the store of that release, and the files of the store.
-fn repository(version: &str) -> (Fixture, BTreeMap<String, Vec<u8>>) {
+/// A repository with the source of today and the store `name`.
+fn repository(name: &str) -> Fixture {
     let fixture = Fixture::new();
     let root = fixture.repo.path();
     fs::write(root.join("spec/FR-001.md"), SPEC).unwrap();
-    fs::write(root.join("tests/t.rs"), TESTS).unwrap();
+    fs::write(root.join("tests/t.rs"), SOURCE_TODAY).unwrap();
     let released = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/released-stores")
-        .join(version);
-    let before = files(&released);
-    assert_eq!(before.len(), 5, "{version}");
-    for (name, bytes) in &before {
-        let path = root.join("spec/evidence").join(name);
+        .join(name);
+    let stored = files(&released);
+    assert!(stored.contains_key("bindings.json"), "{name}");
+    for (file, bytes) in &stored {
+        let path = store(&fixture).join(file);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, bytes).unwrap();
     }
-    (fixture, before)
+    fixture
 }
 
-fn failed(at: u32) -> Value {
-    json!([{
-        "obligation": "FR-001-AC-2",
-        "suite": "UNIT",
-        "symbol": "holds",
-        "outcome": "fail",
-        "timestamp": format!("2026-12-20T00:00:0{at}Z"),
-    }])
+fn store(fixture: &Fixture) -> PathBuf {
+    fixture.repo.path().join("spec/evidence")
 }
 
-#[trace("FR-032-AC-1", "FR-032-AC-39", "FR-030-AC-47")]
+fn rows(report: &Value, list: &str, members: &[&str]) -> Vec<String> {
+    let mut found: Vec<String> = report[list]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|row| {
+            let values: Vec<_> = members
+                .iter()
+                .map(|member| row[*member].as_str().unwrap_or("-"))
+                .collect();
+            values.join(" ").replace("FR-001-", "")
+        })
+        .collect();
+    found.sort();
+    found.dedup();
+    found
+}
+
+/// What the audit says of every criterion.
+#[derive(Debug, PartialEq, Eq)]
+struct State {
+    healthy: Value,
+    findings: Vec<String>,
+    unevaluated: Vec<String>,
+    unbacked: Vec<String>,
+    failures: Vec<String>,
+}
+
+fn state(fixture: &Fixture) -> State {
+    let report = fixture.json();
+    assert!(report["healthy"].is_array(), "{report}");
+    State {
+        healthy: report["healthy"].clone(),
+        findings: rows(&report, "findings", &["obligation", "kind"]),
+        unevaluated: rows(&report, "unevaluated", &["obligation", "check"]),
+        unbacked: rows(
+            &report,
+            "unbackedTests",
+            &["obligation", "symbol", "reason"],
+        ),
+        failures: rows(&report, "recordedFailures", &["obligation", "suite"]),
+    }
+}
+
+/// What the requirements give for the store of `release` with the source of
+/// today, before any command of this version wrote in it.
+fn expected(release: &str) -> State {
+    let mut failures = vec!["AC-2 UNIT".to_owned(), "AC-5 DIFF".to_owned()];
+    if release == MONITOR_RELEASE {
+        failures.push("AC-6 MON".to_owned());
+    }
+    State {
+        // These releases did not say which tests they inspected (FR-032-AC-39).
+        healthy: json!([]),
+        findings: [
+            // Failed in the newest run of its suite (FR-032-AC-34).
+            "AC-2 stale-evidence",
+            // Every recorded run failed, or none was recorded (FR-032-AC-22, AC-23).
+            "AC-5 undischarged",
+            "AC-6 undischarged",
+        ]
+        .map(str::to_owned)
+        .to_vec(),
+        unevaluated: [
+            "AC-1 mocked-confirmation",
+            "AC-3 test-origin",
+            "AC-4 test-origin",
+            "AC-7 test-origin",
+        ]
+        .map(str::to_owned)
+        .to_vec(),
+        // The release stored no origin, so this version cannot know whether the
+        // tag, the test or the skip mark was there (FR-030-AC-47, AC-71).
+        unbacked: [
+            "AC-3 kept origin-not-recorded",
+            "AC-4 gone origin-not-recorded",
+            "AC-7 runs skip-not-recorded",
+        ]
+        .map(str::to_owned)
+        .to_vec(),
+        failures,
+    }
+}
+
+fn run(fixture: &Fixture, arguments: &[&str]) -> Output {
+    fixture.quoin(arguments)
+}
+
+fn inspect(fixture: &Fixture, suite: &str) {
+    let output = run(fixture, &["evidence", "inspect-mocks", "--suite", suite]);
+    assert!(output.status.success(), "{output:?}");
+}
+
+/// The `record` arguments of one run of `works`, for a command built by hand.
+fn record_works(fixture: &Fixture, suite: &str, timestamp: &str) -> Vec<String> {
+    let input = fixture.repo.path().join(format!("{suite}.results"));
+    fs::write(&input, results(&TESTS[..1], &[])).unwrap();
+    [
+        "evidence",
+        "record",
+        "--module",
+        ".",
+        "--suite",
+        suite,
+        "--adapter",
+        NEXTEST[0],
+        "--tool",
+        NEXTEST[1],
+        "--timestamp",
+        timestamp,
+        "--results",
+        input.to_str().unwrap(),
+    ]
+    .map(str::to_owned)
+    .to_vec()
+}
+
+fn command(fixture: &Fixture, program: &str, arguments: &[String]) -> Command {
+    let mut command = Command::new(program);
+    command
+        .args(arguments)
+        .current_dir(fixture.repo.path())
+        .env("IX_HOME", fixture.home.path())
+        .env(
+            "GIT_CEILING_DIRECTORIES",
+            fixture.repo.path().parent().unwrap(),
+        );
+    command
+}
+
+fn bound(fixture: &Fixture) -> Vec<String> {
+    let text = fs::read(store(fixture).join("bindings.json")).unwrap();
+    let graph: Value = serde_json::from_slice(&text).unwrap();
+    let mut found = Vec::new();
+    for binding in graph["bindings"].as_array().unwrap() {
+        for symbol in binding["symbols"].as_array().into_iter().flatten() {
+            found.push(format!(
+                "{} {} {}",
+                binding["obligation"].as_str().unwrap(),
+                binding["suite"].as_str().unwrap(),
+                symbol.as_str().unwrap()
+            ));
+        }
+    }
+    found.sort();
+    found
+}
+
+#[trace(
+    "FR-032-AC-1",
+    "FR-032-AC-23",
+    "FR-032-AC-34",
+    "FR-032-AC-39",
+    "FR-030-AC-47",
+    "FR-030-AC-71"
+)]
 #[test]
-fn a_released_store_keeps_its_verdicts() {
-    for version in VERSIONS {
-        let (fixture, before) = repository(version);
-        let audit = fixture.json();
-        assert_eq!(audit["recordedFailures"], failed(2), "{version}");
-        let findings = audit["findings"].as_array().unwrap();
-        let found: Vec<_> = findings
-            .iter()
-            .map(|it| {
-                (
-                    it["obligation"].as_str(),
-                    it["kind"].as_str(),
-                    it["cause"].as_str(),
-                )
-            })
-            .collect();
-        let expected = (
-            Some("FR-001-AC-2"),
-            Some("stale-evidence"),
-            Some("failed-run"),
-        );
-        assert_eq!(found, [expected], "{version}");
-        // These releases did not say which tests they inspected for mocks.
-        assert_eq!(audit["healthy"], json!([]), "{version}");
-        let open = &audit["unevaluated"];
-        assert_eq!(open.as_array().unwrap().len(), 1, "{version}");
-        assert_eq!(open[0]["obligation"], "FR-001-AC-1", "{version}");
-        assert_eq!(open[0]["check"], "mocked-confirmation", "{version}");
-        assert_eq!(
-            files(&fixture.repo.path().join("spec/evidence")),
-            before,
-            "{version}"
-        );
+fn a_released_store_reads_as_what_its_release_could_know() {
+    for release in RELEASES {
+        let fixture = repository(&format!("v{release}"));
+        let before = files(&store(&fixture));
+        assert_eq!(state(&fixture), expected(release), "{release}");
+        let (text, strict) = fixture.text();
+        assert_eq!(strict, Some(1), "{release}: {text}");
+        assert_eq!(files(&store(&fixture)), before, "{release}");
 
-        // This version's inspection closes that, and changes nothing else.
-        assert!(
-            fixture
-                .quoin(&["evidence", "inspect-mocks", "--suite", "UNIT"])
-                .status
-                .success()
-        );
-        let audit = fixture.json();
-        assert_eq!(audit["healthy"], json!(["FR-001-AC-1"]), "{version}");
-        assert_eq!(audit["recordedFailures"], failed(2), "{version}");
-        assert_eq!(audit["findings"].as_array().unwrap().len(), 1, "{version}");
+        // This version's inspection makes AC-1 healthy and changes nothing else.
+        inspect(&fixture, "UNIT");
+        let mut inspected = expected(release);
+        inspected.healthy = json!(["FR-001-AC-1"]);
+        inspected.unevaluated.remove(0);
+        assert_eq!(state(&fixture), inspected, "{release}");
     }
 }
 
 #[trace("FR-030-AC-8", "FR-030-AC-12", "FR-030-AC-56")]
 #[test]
 fn nothing_in_a_released_store_is_lost_by_recording_and_collecting() {
-    for version in VERSIONS {
-        let (fixture, before) = repository(version);
-        let store = fixture.repo.path().join("spec/evidence");
-        let entries = json!({ "entries": [
-            { "symbol": "works", "outcome": "pass", "path": "tests/t.rs", "traceIds": ["FR-001-AC-1"] },
-        ]});
-        fixture.record(
-            "UNIT-2",
-            1,
-            ["entries", "cargo-nextest 0.9.100"],
-            &entries.to_string(),
-            &[],
-        );
-        let mut after = files(&store);
-        let graph: Value = serde_json::from_slice(&after["bindings.json"]).unwrap();
-        let bound: Vec<_> = graph["bindings"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|it| {
-                (
-                    it["obligation"].as_str(),
-                    it["suite"].as_str(),
-                    &it["symbols"],
-                )
-            })
-            .collect();
-        let (works, holds) = (json!(["works"]), json!(["holds"]));
-        for expected in [
-            (Some("FR-001-AC-1"), Some("UNIT"), &works),
-            (Some("FR-001-AC-2"), Some("UNIT"), &holds),
-            (Some("FR-001-AC-1"), Some("UNIT-2"), &works),
-        ] {
-            assert!(
-                bound.contains(&expected),
-                "{version}: {expected:?} in {bound:?}"
-            );
-        }
-        assert_eq!(bound.len(), 3, "{version}");
+    for release in RELEASES {
+        let fixture = repository(&format!("v{release}"));
+        let before = files(&store(&fixture));
+        let released = bound(&fixture);
+        let runs = results(&TESTS[..1], &[]);
+        fixture.record("UNIT-2", 1, NEXTEST, &runs, &[]);
+        let mut recorded = released.clone();
+        recorded.push("FR-001-AC-1 UNIT-2 works".to_owned());
+        recorded.sort();
+        assert_eq!(bound(&fixture), recorded, "{release}");
+        let after = files(&store(&fixture));
         for (name, bytes) in before.iter().filter(|(name, _)| *name != "bindings.json") {
-            assert_eq!(after.get(name), Some(bytes), "{version}: {name}");
+            assert_eq!(after.get(name), Some(bytes), "{release}: {name}");
         }
 
-        assert!(fixture.quoin(&["evidence", "gc"]).status.success());
-        after = files(&store);
-        assert!(after.contains_key("scans/SCAN/2026-12-20T00~3A00~3A03Z.json"));
-        assert!(after.contains_key("runs/UNIT/2026-12-20T00~3A00~3A02Z.json"));
-        // The latest pass of `holds`, which fails in the newest run: the matrix
-        // names it, so it stays too.
-        assert!(after.contains_key("runs/UNIT/2026-12-20T00~3A00~3A01Z.json"));
-        assert_eq!(fixture.json()["recordedFailures"], failed(2), "{version}");
+        let output = run(&fixture, &["evidence", "gc"]);
+        assert!(output.status.success(), "{release}: {output:?}");
+        let collected = files(&store(&fixture));
+        // The failing run, the run that last passed `holds` and the scan stay.
+        for name in before
+            .keys()
+            .filter(|name| name.starts_with("runs/") || name.starts_with("scans/"))
+        {
+            assert!(collected.contains_key(name), "{release}: {name}");
+        }
+        assert_eq!(state(&fixture), expected(release), "{release}");
     }
+}
+
+/// A team that runs this version and an older one on one store (PLAT-2568).
+#[trace("FR-030-AC-69", "FR-032-AC-33")]
+#[test]
+fn a_withdrawn_test_stays_withdrawn_after_a_released_version_writes() {
+    for release in RELEASES {
+        for collected in ["", "-gc"] {
+            let name = format!("mixed/v{release}{collected}");
+            let fixture = repository(&name);
+            let source = fixture.repo.path().join("tests/t.rs");
+            let untagged = RECORDED_SOURCE.replacen("#[trace(\"FR-001-AC-1\")]\n", "", 1);
+            fs::write(&source, &untagged).unwrap();
+            assert_eq!(state(&fixture).healthy, json!([]), "{name}");
+            let works = results(&TESTS[..1], &[]);
+
+            // First the suite that only the older version wrote, then the others.
+            for (second, suite) in (6..).zip(["OLD", "SUITE-2", "SUITE-1"]) {
+                fixture.record(suite, second, NEXTEST, &works, &[]);
+                for inspected in ["OLD", "SUITE-1", "SUITE-2"] {
+                    inspect(&fixture, inspected);
+                }
+                let read = state(&fixture);
+                assert_eq!(read.healthy, json!([]), "{name} after {suite}: {read:?}");
+                let (text, strict) = fixture.text();
+                assert_eq!(strict, Some(1), "{name} after {suite}: {text}");
+            }
+
+            // The control: with its tag the same test counts.
+            fs::write(&source, RECORDED_SOURCE).unwrap();
+            fixture.record("SUITE-1", 9, NEXTEST, &works, &[]);
+            fixture.record("SUITE-2", 10, NEXTEST, &works, &[]);
+            inspect(&fixture, "SUITE-1");
+            inspect(&fixture, "SUITE-2");
+            let read = state(&fixture);
+            assert_eq!(read.healthy, json!(["FR-001-AC-1"]), "{name}: {read:?}");
+        }
+    }
+}
+
+/// `bindings.json` of a released store, changed by hand, by a later version or by
+/// a write that did not finish.
+fn damaged(stored: &str) -> Vec<(&'static str, String)> {
+    let parsed: Value = serde_json::from_str(stored).unwrap();
+    let change = |edit: &dyn Fn(&mut Value)| {
+        let mut changed = parsed.clone();
+        edit(&mut changed);
+        serde_json::to_string_pretty(&changed).unwrap()
+    };
+    vec![
+        ("version 0", change(&|it| it["schemaVersion"] = json!(0))),
+        ("version 2", change(&|it| it["schemaVersion"] = json!(2))),
+        ("version 99", change(&|it| it["schemaVersion"] = json!(99))),
+        (
+            "version text",
+            change(&|it| it["schemaVersion"] = json!("1")),
+        ),
+        (
+            "no version",
+            change(&|it| {
+                it.as_object_mut().unwrap().remove("schemaVersion");
+            }),
+        ),
+        ("top member", change(&|it| it["signed"] = json!(true))),
+        (
+            "binding member",
+            change(&|it| it["bindings"][0]["provenance"] = json!("x")),
+        ),
+        (
+            "lineage member",
+            change(&|it| it["bindings"][0]["lineage"] = json!({"zzz": 1})),
+        ),
+        ("empty file", String::new()),
+        ("half a file", stored[..stored.len() / 2].to_owned()),
+        (
+            "merge conflict",
+            format!("<<<<<<< ours\n{stored}\n=======\n{stored}\n>>>>>>> theirs\n"),
+        ),
+        (
+            "member twice",
+            stored.replacen('{', "{\"bindings\": [],", 1),
+        ),
+        (
+            "version twice",
+            stored.replacen('{', "{\"schemaVersion\": 2,", 1),
+        ),
+    ]
+}
+
+#[trace("FR-030-AC-70")]
+#[test]
+fn a_damaged_or_later_bindings_file_is_refused_and_kept() {
+    let fixture = repository("v0.53.0");
+    let path = store(&fixture).join("bindings.json");
+    let stored = fs::read_to_string(&path).unwrap();
+    for (case, text) in damaged(&stored) {
+        fs::write(&path, text).unwrap();
+        let before = files(&store(&fixture));
+        let audit = run(
+            &fixture,
+            &["evidence", "audit", "--module", ".", "--strict"],
+        );
+        let record = record_works(&fixture, "UNIT-2", "2026-12-22T00:00:01Z");
+        let record = command(&fixture, env!("CARGO_BIN_EXE_quoin"), &record)
+            .output()
+            .unwrap();
+        let gc = run(&fixture, &["evidence", "gc"]);
+        for output in [audit, gc] {
+            assert!(!output.status.success(), "{case}: {output:?}");
+        }
+        assert!(!record.status.success(), "{case}: {record:?}");
+        assert_eq!(fs::read(&path).unwrap(), before["bindings.json"], "{case}");
+        let after = files(&store(&fixture));
+        for (name, bytes) in &before {
+            assert_eq!(after.get(name), Some(bytes), "{case}: {name}");
+        }
+    }
+}
+
+/// The newest run, half written or changed to a form that this version does not
+/// know, does not let the older pass stand for it.
+#[trace("FR-030-AC-29", "FR-030-AC-31")]
+#[test]
+fn a_damaged_newest_run_never_reads_healthy() {
+    let newest = "runs/UNIT/2026-12-20T00~3A00~3A02Z.json";
+    for release in RELEASES {
+        let fixture = repository(&format!("v{release}"));
+        inspect(&fixture, "UNIT");
+        let path = store(&fixture).join(newest);
+        let stored = fs::read_to_string(&path).unwrap();
+        let later = stored.replace("\"schemaVersion\": 1", "\"schemaVersion\": 99");
+        assert_ne!(later, stored, "{release}: {stored}");
+        for text in [stored[..stored.len() / 2].to_owned(), String::new(), later] {
+            fs::write(&path, &text).unwrap();
+            let read = state(&fixture);
+            assert_eq!(read.healthy, json!([]), "{release}: {read:?}");
+            let (report, strict) = fixture.text();
+            assert_eq!(strict, Some(1), "{release}: {report}");
+            let output = run(&fixture, &["evidence", "gc"]);
+            assert_eq!(fs::read_to_string(&path).unwrap(), text, "{output:?}");
+            assert!(
+                store(&fixture)
+                    .join("runs/UNIT/2026-12-20T00~3A00~3A01Z.json")
+                    .is_file()
+            );
+        }
+    }
+}
+
+/// Wrong clock, repeated input and what a killed writer leaves behind.
+#[trace("FR-032-AC-25", "FR-030-AC-44", "FR-030-AC-67")]
+#[test]
+fn late_repeated_and_left_over_input_changes_no_verdict() {
+    let fixture = repository("v0.53.0");
+    let read = state(&fixture);
+    for name in [
+        ".bindings.json.tmp-999-0",
+        "runs/UNIT/.2026-12-20T00~3A00~3A09Z.json.tmp-999-1",
+    ] {
+        fs::write(store(&fixture).join(name), "{\"half").unwrap();
+    }
+    assert_eq!(state(&fixture), read);
+
+    // A pass of `holds` from a clock that runs behind ends no later failure.
+    let late = results(&TESTS[1..2], &[]);
+    let input = fixture.repo.path().join("late.results");
+    fs::write(&input, late).unwrap();
+    let arguments = [
+        "evidence",
+        "record",
+        "--module",
+        ".",
+        "--suite",
+        "UNIT",
+        "--adapter",
+        NEXTEST[0],
+        "--tool",
+        NEXTEST[1],
+        "--timestamp",
+        "1999-01-01T00:00:00Z",
+        "--results",
+        input.to_str().unwrap(),
+    ];
+    run(&fixture, &arguments);
+    assert_eq!(state(&fixture), read);
+
+    let once = files(&store(&fixture));
+    let output = run(&fixture, &arguments);
+    assert_eq!(files(&store(&fixture)), once, "{output:?}");
+    assert_eq!(state(&fixture), read);
+}
+
+#[trace("FR-030-AC-12")]
+#[test]
+fn hand_edits_and_size_change_no_verdict() {
+    let fixture = repository("v0.53.0");
+    let read = state(&fixture);
+    let path = store(&fixture).join("bindings.json");
+    let stored: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+
+    // The same entry twice, as a merge can leave it, and thousands of others.
+    let mut edited = stored.clone();
+    let bindings = edited["bindings"].as_array_mut().unwrap();
+    bindings.push(bindings[0].clone());
+    for number in 0..5000 {
+        bindings.push(json!({
+            "obligation": format!("FR-900-AC-{number}"), "suite": "UNIT", "symbols": ["works"],
+        }));
+    }
+    fs::write(&path, serde_json::to_vec(&edited).unwrap()).unwrap();
+    assert_eq!(state(&fixture), read);
+
+    // An emptied graph leaves no criterion healthy and hides no failure.
+    fs::write(&path, r#"{"bindings":[],"schemaVersion":1}"#).unwrap();
+    inspect(&fixture, "UNIT");
+    let emptied = state(&fixture);
+    assert_eq!(emptied.healthy, json!([]), "{emptied:?}");
+    assert_eq!(emptied.failures, read.failures, "{emptied:?}");
+}
+
+#[trace("FR-030-AC-6", "FR-030-AC-11")]
+#[test]
+fn commands_that_write_a_released_store_at_once_lose_no_binding() {
+    let fixture = repository("v0.53.0");
+    let mut expected = bound(&fixture);
+    let suites = ["ONE", "TWO", "THREE", "FOUR", "FIVE", "SIX"];
+    let children: Vec<_> = suites
+        .iter()
+        .map(|suite| {
+            let arguments = record_works(&fixture, suite, "2026-12-22T00:00:01Z");
+            command(&fixture, env!("CARGO_BIN_EXE_quoin"), &arguments)
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap()
+        })
+        .collect();
+    for child in children {
+        let output = child.wait_with_output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+    }
+    expected.extend(suites.map(|suite| format!("FR-001-AC-1 {suite} works")));
+    expected.sort();
+    assert_eq!(bound(&fixture), expected);
+}
+
+/// `prlimit` ends the process at the first byte past the file size limit, as a
+/// full disk or a kill in the middle of a write does.
+#[cfg(target_os = "linux")]
+#[trace("FR-030-AC-44")]
+#[test]
+fn a_write_cut_short_keeps_the_released_store_and_can_be_run_again() {
+    let fixture = repository("v0.53.0");
+    let before = files(&store(&fixture));
+    let released = bound(&fixture);
+    let record = record_works(&fixture, "UNIT-2", "2026-12-22T00:00:01Z");
+    // Nothing fits, then the run record fits and the longer graph does not.
+    for limit in [0, 450] {
+        let mut limited = vec![
+            format!("--fsize={limit}"),
+            "--core=0".to_owned(),
+            env!("CARGO_BIN_EXE_quoin").to_owned(),
+        ];
+        limited.extend(record.clone());
+        let output = command(&fixture, "prlimit", &limited).output().unwrap();
+        assert!(!output.status.success(), "{limit}: {output:?}");
+        let after = files(&store(&fixture));
+        for (name, bytes) in &before {
+            assert_eq!(after.get(name), Some(bytes), "{limit}: {name}");
+        }
+        assert_eq!(state(&fixture).healthy, json!([]), "{limit}");
+    }
+    assert!(
+        store(&fixture)
+            .join("runs/UNIT-2/2026-12-22T00~3A00~3A01Z.json")
+            .is_file()
+    );
+
+    let output = command(&fixture, env!("CARGO_BIN_EXE_quoin"), &record)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let mut resumed = released;
+    resumed.push("FR-001-AC-1 UNIT-2 works".to_owned());
+    resumed.sort();
+    assert_eq!(bound(&fixture), resumed);
+}
+
+/// No permission to read or write, and no tool on `PATH`.
+#[cfg(unix)]
+#[trace("FR-030-AC-70", "FR-032-AC-1")]
+#[test]
+fn a_store_without_permission_is_refused_and_no_tool_is_needed_to_read_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let fixture = repository("v0.53.0");
+    let read = state(&fixture);
+    let audit = ["evidence", "audit", "--module", ".", "--json"].map(str::to_owned);
+    let output = command(&fixture, env!("CARGO_BIN_EXE_quoin"), &audit)
+        .env("PATH", "")
+        .output()
+        .unwrap();
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        rows(&report, "findings", &["obligation", "kind"]),
+        read.findings
+    );
+    assert_eq!(report["healthy"], read.healthy);
+
+    let path = store(&fixture).join("bindings.json");
+    let mode = |mode| fs::set_permissions(&path, fs::Permissions::from_mode(mode)).unwrap();
+    mode(0o000);
+    // A privileged user reads the file anyway, and then nothing is refused.
+    if fs::read(&path).is_err() {
+        let output = run(
+            &fixture,
+            &["evidence", "audit", "--module", ".", "--strict"],
+        );
+        assert!(!output.status.success(), "{output:?}");
+    }
+    mode(0o644);
+
+    let folder = |mode| {
+        fs::set_permissions(store(&fixture), fs::Permissions::from_mode(mode)).unwrap();
+    };
+    let before = files(&store(&fixture));
+    folder(0o555);
+    if fs::write(store(&fixture).join("probe"), "").is_err() {
+        let record = record_works(&fixture, "UNIT", "2026-12-22T00:00:01Z");
+        let output = command(&fixture, env!("CARGO_BIN_EXE_quoin"), &record)
+            .output()
+            .unwrap();
+        folder(0o755);
+        assert!(!output.status.success(), "{output:?}");
+        assert_eq!(
+            files(&store(&fixture))["bindings.json"],
+            before["bindings.json"]
+        );
+    }
+    folder(0o755);
 }

@@ -36,7 +36,7 @@ const VERDICTS: &str = include_str!(
 /// A repository with one criterion, and the real command over it.
 pub(super) struct Fixture {
     pub(super) repo: tempfile::TempDir,
-    home: tempfile::TempDir,
+    pub(super) home: tempfile::TempDir,
 }
 
 impl Fixture {
@@ -75,7 +75,7 @@ impl Fixture {
         let path = self.home.path().join("results");
         fs::write(&path, results).unwrap();
         fs::write(self.home.path().join("log"), ACCESS_LOG).unwrap();
-        let timestamp = format!("2026-12-22T00:00:0{at}Z");
+        let timestamp = format!("2026-12-22T00:00:{at:02}Z");
         let mut arguments = vec!["evidence", "record", "--module", ".", "--suite", suite];
         arguments.extend(["--adapter", adapter[0], "--tool", adapter[1]]);
         arguments.extend([

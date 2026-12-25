@@ -1,0 +1,21 @@
+{
+  "entries": [
+    {
+      "foundInSource": [],
+      "outcome": "pass",
+      "path": "tests/t.rs",
+      "symbol": "works",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 3,
+  "source": {
+    "reason": "not-a-git-repository",
+    "state": "not-known"
+  },
+  "suite": "SUITE-1",
+  "timestamp": "2026-12-20T00:00:03Z",
+  "tool": "cargo-nextest 0.9.100"
+}
