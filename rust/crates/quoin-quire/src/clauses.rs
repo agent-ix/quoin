@@ -178,6 +178,7 @@ fn set_policy(set: &quire_rs::clauses::ClauseSet) -> SetPolicy {
                         .get(name)
                         .and_then(|entry| entry.producers.clone())
                         .unwrap_or_default(),
+                    needs: clause.needs.get(name).cloned().unwrap_or_default(),
                 })
                 .collect();
             (
@@ -710,6 +711,40 @@ mod tests {
             ["risk-approver".to_owned()]
         );
         assert!(!policy("without-roles").approval_class());
+    }
+
+    #[trace("FR-211-AC-59")]
+    #[test]
+    fn what_a_clause_needs_reaches_the_policy_of_its_output_alone() {
+        let scratch = Scratch::new("clause-needs");
+        let module = write_module(&scratch, &[("with-needs", "none")]);
+        let path = scratch.path().join("with-needs.yaml");
+        let yaml = std::fs::read_to_string(&path)
+            .expect("the declared clause set is readable")
+            .replace(
+                "clauses:\n  - id: C-1\n    force: mandatory",
+                "outputCatalog:\n  procedure: {kind: procedure, description: A procedure.}\n  \
+                 run: {kind: record, description: A run., producers: [run]}\nclauses:\n  - id: C-1\n    \
+                 force: mandatory\n    expectedOutputs: [run, procedure]\n    needs:\n      procedure:\n        \
+                 approved-procedure: [approval, original]",
+            );
+        std::fs::write(path, yaml).expect("the needs are written");
+
+        let policies = clause_policies(&module, &[]).expect("a module without the kinds loads");
+        let set = policies.values().next().expect("the set is present");
+        let [run, procedure] = set["C-1"].outputs.as_slice() else {
+            panic!("{set:?}");
+        };
+        assert!(run.needs.is_empty());
+        assert_eq!(run.producers, ["run"]);
+        assert!(procedure.procedure && procedure.producers.is_empty());
+        assert_eq!(
+            procedure.needs,
+            BTreeMap::from([(
+                "approved-procedure".to_owned(),
+                vec!["approval".to_owned(), "original".to_owned()]
+            )])
+        );
     }
 
     #[trace("FR-137-AC-12")]
