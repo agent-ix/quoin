@@ -2291,12 +2291,12 @@ fn a_misspelled_own_target_is_a_gap_and_a_record_that_is_not_analysed_is_none() 
 #[trace("FR-272-AC-12")]
 #[test]
 fn an_address_resolves_by_its_last_segment() {
-    const CORRECT: &str = "ix://example/shop/spec/usecase/US-001";
-    const MISSPELLED: &str = "ix://example/shop/spec/usecase/US-01";
+    const CORRECT: &str = "ix://example/shop/spec/api/orders-endpoint";
+    const MISSPELLED: &str = "ix://example/shop/spec/api/order-endpoint";
     let repo = repository();
     let path = repo.path();
-    let story = |title: &str| record("US", "US-001", title);
-    write(path, "spec/usecase/US-001.md", &story("# Read orders\n"));
+    let endpoint = |title: &str| record("api_endpoint", "orders-endpoint", title);
+    write(path, "spec/api/endpoint.md", &endpoint("# Read orders\n"));
     write(
         path,
         "spec/functional/FR-001.md",
@@ -2308,7 +2308,7 @@ fn an_address_resolves_by_its_last_segment() {
         &linked_requirement("FR-002", &[MISSPELLED]),
     );
     let base = commit(path);
-    write(path, "spec/usecase/US-001.md", &story("# List orders\n"));
+    write(path, "spec/api/endpoint.md", &endpoint("# List orders\n"));
     let head = commit(path);
 
     let args = [
