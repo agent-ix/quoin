@@ -169,6 +169,20 @@ fn tc_fr186_uploaded_artifact_contains_maintained_and_fresh_evidence_without_com
     fs::write(evidence.join("bindings.json"), maintained_bindings)
         .expect("write maintained binding registry");
 
+    fs::write(
+        repo.join("spec/FR-186-fixture.md"),
+        "---\nid: FR-186\ntype: FR\ntitle: Fixture\n---\n\n## Acceptance Criteria\n\n| ID | Criteria | Verification |\n|----|----------|--------------|\n| FR-186-AC-4 | It works. | Test |\n",
+    )
+    .expect("write the tagged requirement");
+    // The module that the step's release-provenance reads the requirement with.
+    let module = temp.path().join("module");
+    fs::create_dir_all(&module).expect("create fixture module");
+    fs::write(
+        module.join("manifest.yaml"),
+        "name: release-fixture\nversion: 0.1.0\nartifact_types:\n  - name: FR\n    grammar_ref: iso-spec-core\n    defaults:\n      id_pattern: FR-{next:03d}\ntraceability:\n  trace_targets:\n    - name: acceptance-criterion\n      archetype: FR\n      section: Acceptance Criteria\n      id_column: ID\n  obligations:\n    - name: acceptance-criterion\n      target: acceptance-criterion\n      statement_column: Criteria\n      method_column: Verification\n",
+    )
+    .expect("write fixture module");
+
     assert!(git(&repo, &["init", "-q", "-b", "main"]).status.success());
     assert!(
         git(&repo, &["config", "user.name", "Workflow Test"])
@@ -186,7 +200,8 @@ fn tc_fr186_uploaded_artifact_contains_maintained_and_fresh_evidence_without_com
             &[
                 "add",
                 "spec/evidence/suites.md",
-                "spec/evidence/bindings.json"
+                "spec/evidence/bindings.json",
+                "spec/FR-186-fixture.md"
             ]
         )
         .status
@@ -213,7 +228,7 @@ fn tc_fr186_uploaded_artifact_contains_maintained_and_fresh_evidence_without_com
     );
     write_script(
         &bin.join("quoin"),
-        "#!/bin/sh\nset -eu\nif [ \"${1-}\" = evidence ]; then exec \"$REAL_QUOIN\" \"$@\"; fi\ntest \"${1-}\" = matrix\nprintf '%s\\n' '{\"requirements\":[{\"id\":\"FR-186\",\"criteria\":[{\"id\":\"FR-186-AC-4\",\"static_status\":\"tagged\",\"method\":\"Test\"}]}]}'\n",
+        "#!/bin/sh\nset -eu\nif [ \"${1-}\" = evidence ]; then exec \"$REAL_QUOIN\" \"$@\" --module \"$FIXTURE_MODULE\"; fi\ntest \"${1-}\" = matrix\nprintf '%s\\n' '{\"requirements\":[{\"id\":\"FR-186\",\"criteria\":[{\"id\":\"FR-186-AC-4\",\"static_status\":\"tagged\",\"method\":\"Test\"}]}]}'\n",
     );
     let runner_temp = temp.path().join("runner-temp");
     fs::create_dir_all(&runner_temp).expect("create runner temp directory");
@@ -232,7 +247,8 @@ fn tc_fr186_uploaded_artifact_contains_maintained_and_fresh_evidence_without_com
         .env("WORKFLOW_RUN_ID", "1234")
         .env("WORKFLOW_RUN_ATTEMPT", "1")
         .env("WORKFLOW_NAME", "native-release-build")
-        .env("REAL_QUOIN", real_quoin());
+        .env("REAL_QUOIN", real_quoin())
+        .env("FIXTURE_MODULE", &module);
     let passing_outputs = runner_temp.join("passing-outputs");
     let output = run_evidence
         .env("GITHUB_OUTPUT", &passing_outputs)

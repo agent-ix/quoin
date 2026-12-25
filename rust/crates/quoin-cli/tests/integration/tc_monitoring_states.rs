@@ -1033,6 +1033,7 @@ fn tc_2466_031_other_lines_of_a_session_with_a_window_give_the_same_state_matrix
             let matrix = store.json(&["matrix"]);
             let bindings = fs::read_to_string(evidence.join("bindings.json")).unwrap();
             fs::remove_dir_all(&evidence).unwrap();
+            crate::suite_registry::declare_suites(store.site.repo.path(), &[WARD]);
             (lines, (audit, matrix, bindings))
         };
         let (lines, rest) = shown(unchanged);

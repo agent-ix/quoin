@@ -204,6 +204,7 @@ fn coverage_payload(
             .map(|entry| matrix_requirement(entry, &named))
             .collect(),
         source_symbols: outcome.source_symbols.clone(),
+        nested_tests: outcome.nested_tests.clone(),
         unreadable_sources: outcome.unread.clone(),
         declared_ids: outcome.declared_ids.iter().cloned().collect(),
         recognition: outcome.recognition.clone(),

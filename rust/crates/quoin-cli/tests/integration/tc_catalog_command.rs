@@ -293,6 +293,7 @@ fn shown(scratch: &Path, ix_home: &Path, arguments: &[&str]) -> String {
 fn assert_junit_binds(scratch: &Path, ix_home: &Path, tool: &str, report: &str) {
     let results = scratch.join("junit.xml");
     fs::write(&results, report).expect("report is written");
+    crate::suite_registry::declare_suites(&scratch.join("repo"), &["SUITE-1"]);
     let results = results.to_str().expect("a UTF-8 path");
     let recorded = invoke_in(
         scratch,

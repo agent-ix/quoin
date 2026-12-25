@@ -66,6 +66,16 @@ impl Fixture {
         std::fs::write(repo.path().join("manifest.yaml"), MODULE).unwrap();
         std::fs::create_dir_all(repo.path().join("spec")).unwrap();
         std::fs::write(repo.path().join("spec/FR-001-example.md"), SPEC).unwrap();
+        crate::suite_registry::declare_suites(
+            repo.path(),
+            &[
+                "SCAN",
+                "SUITE-CLEAN",
+                "SUITE-SARIF",
+                "SUITE-UNKNOWN",
+                "SUITE-VACUOUS",
+            ],
+        );
         let results = home.path().join("clean.sarif");
         std::fs::write(&results, CLEAN_SARIF).unwrap();
         Self {

@@ -234,6 +234,7 @@ impl Site {
         fs::create_dir(site.home.path().join("tmp")).unwrap();
         fs::write(site.repo.path().join("manifest.yaml"), MODULE).unwrap();
         fs::write(site.repo.path().join("spec/FR-001.md"), SPEC).unwrap();
+        crate::suite_registry::declare_suites(site.repo.path(), &[WARD, "TESTS", "LAB", "SUITE-9"]);
         fs::write(site.tool(rule_file), rule).unwrap();
         fs::write(site.tool("request.json"), request).unwrap();
         fs::write(site.tool("version"), "0.3.1\n").unwrap();

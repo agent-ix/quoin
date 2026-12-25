@@ -103,6 +103,7 @@ fn scope(dropped: bool) -> Scope {
     write(scope.dir.path(), "manifest.yaml", &module);
     write(scope.dir.path(), "schemas/fr.schema.json", SCHEMA);
     write(scope.dir.path(), "spec/FR-001-classed.md", SPEC);
+    crate::suite_registry::declare_suites(scope.dir.path(), &["SUITE-1"]);
     write(scope.home.path(), "results.json", RESULTS);
     scope
 }
@@ -228,7 +229,9 @@ fn evidence_record_refuses_a_dropped_declaration_and_writes_nothing() {
     let args = record_args(&scope);
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     assert_refused(&scope, &args);
-    assert!(!scope.dir.path().join("spec/evidence").exists());
+    assert!(crate::suite_registry::holds_only_the_registry(
+        scope.dir.path()
+    ));
 }
 
 #[trace("FR-029-AC-23")]

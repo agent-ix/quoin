@@ -67,6 +67,7 @@ impl Fixture {
         fixture.write("manifest.yaml", MODULE);
         fixture.write("spec/FR-001.md", SPEC);
         fixture.write("tests/press.rs", SOURCE);
+        crate::suite_registry::declare_suites(fixture.repo.path(), &["SUITE-001", "SUITE-002"]);
         let results = fixture.home.path().join("junit.xml");
         fs::write(&results, RESULTS).unwrap();
         fixture.ok(&[

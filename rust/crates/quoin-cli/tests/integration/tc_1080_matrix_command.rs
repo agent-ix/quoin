@@ -354,6 +354,7 @@ fn repository(module: &str) -> Fixture {
     };
     fixture.write("manifest.yaml", module);
     fixture.write("spec/FR-001-example.md", SPEC);
+    crate::suite_registry::declare_suites(fixture.repo(), &["unit", "legacy", "import"]);
     fixture
 }
 

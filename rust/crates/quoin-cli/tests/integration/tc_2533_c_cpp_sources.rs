@@ -134,6 +134,7 @@ impl Tree {
         tree.write("spec/FR-001-lamp.md", SPEC);
         tree.write("tests/test_lamp.c", c_test);
         tree.write("tests/panel_test.cpp", cpp_test);
+        crate::suite_registry::declare_suites(tree.dir.path(), &["SUITE-1"]);
         tree
     }
 

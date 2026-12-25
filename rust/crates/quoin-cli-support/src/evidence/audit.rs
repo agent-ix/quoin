@@ -550,21 +550,22 @@ pub fn count_stored(
     Ok(())
 }
 
-/// Add in-memory matrix bindings for criterion ids carried by retained runs. An
-/// added test has no stored origin; one that is already bound keeps its own.
+/// Add in-memory matrix bindings for criterion ids carried by the results of retained
+/// runs that did not pass. An added test has no stored origin; one that is already bound
+/// keeps its own.
+///
+/// A pass adds nothing: it binds through the stored graph alone, which is what the
+/// audit reads, so a run record edited from `fail` to `pass` is covered in neither. A
+/// session supports only by a pass.
+#[implements("FR-115-AC-26")]
 fn trace_bindings(
     mut bindings: Vec<Binding>,
     runs: &[RunRecord],
     known: &BTreeSet<String>,
 ) -> Vec<Binding> {
-    for run in runs {
-        // A session binds only when it passed: a closed violation or an
-        // incomplete session is no evidence that has gone stale.
-        let is_session = is_session_run(run);
-        for entry in &run.entries {
-            if is_session && entry.outcome != RunOutcome::Pass {
-                continue;
-            }
+    for run in runs.iter().filter(|run| !is_session_run(run)) {
+        let unpassed = run.entries.iter();
+        for entry in unpassed.filter(|entry| entry.outcome != RunOutcome::Pass) {
             for obligation in entry.trace_ids.iter().flatten() {
                 if !known.contains(obligation.as_str()) {
                     continue;
@@ -1731,7 +1732,7 @@ mod tests {
     fn matrix_bindings_are_derived_in_memory_from_known_run_trace_ids() {
         let none = serde_json::json!([]);
         let entries = serde_json::json!([{
-            "symbol": "works", "outcome": "pass", "traceIds": ["FR-001-AC-1", "FR-999-AC-1"]
+            "symbol": "works", "outcome": "skip", "traceIds": ["FR-001-AC-1", "FR-999-AC-1"]
         }]);
         let tagged = coverage(&[("works", true)]);
         let bound = serde_json::json!([
@@ -1749,6 +1750,15 @@ mod tests {
         let (bindings, listed) = counted(&none, &entries, &coverage(&[("works", false)]), true);
         assert_eq!(bindings, none);
         assert_eq!(listed[0]["reason"], "origin-not-recorded");
+
+        let passed = serde_json::json!([{
+            "symbol": "works", "outcome": "pass", "traceIds": ["FR-001-AC-1"]
+        }]);
+        assert_eq!(
+            counted(&none, &passed, &tagged, true),
+            (none.clone(), none.clone()),
+            "a pass binds through the stored graph alone"
+        );
     }
 
     #[trace("FR-115-AC-26")]
@@ -1759,8 +1769,8 @@ mod tests {
             "origins": {"generated": "absent"}, "lineage": {"actor": "recorded"}
         }]);
         let entries = serde_json::json!([
-            {"symbol": "generated", "outcome": "pass", "traceIds": ["FR-001-AC-1"]},
-            {"symbol": "works", "outcome": "pass", "traceIds": ["FR-001-AC-1"]}
+            {"symbol": "generated", "outcome": "skip", "traceIds": ["FR-001-AC-1"]},
+            {"symbol": "works", "outcome": "skip", "traceIds": ["FR-001-AC-1"]}
         ]);
         let (bindings, listed) = counted(&stored, &entries, &coverage(&[("works", true)]), true);
         assert_eq!(
@@ -1779,7 +1789,7 @@ mod tests {
     #[test]
     fn the_qualification_gets_the_counted_tests_of_the_store_only() {
         let entries = serde_json::json!([
-            {"symbol": "works", "outcome": "pass", "traceIds": ["FR-001-AC-1"]}
+            {"symbol": "works", "outcome": "skip", "traceIds": ["FR-001-AC-1"]}
         ]);
         let bound = serde_json::json!([{
             "obligation": "FR-001-AC-1", "suite": "unit", "symbols": ["works"],
@@ -1810,7 +1820,7 @@ mod tests {
             "obligation": "FR-001-AC-1", "suite": "unit", "symbols": []
         });
         let entries = serde_json::json!([
-            {"symbol": "works", "outcome": "pass", "traceIds": ["FR-001-AC-1"]}
+            {"symbol": "works", "outcome": "skip", "traceIds": ["FR-001-AC-1"]}
         ]);
         let stored = serde_json::json!([scan]);
         let (bindings, _) = counted(&stored, &entries, &coverage(&[("works", true)]), true);

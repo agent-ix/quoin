@@ -53,6 +53,7 @@ fn a_recorded_conformance_run_binds_through_criterion_targets() {
     fs::write(repo.path().join("manifest.yaml"), MODULE).expect("module manifest");
     fs::create_dir_all(repo.path().join("spec")).expect("spec directory");
     fs::write(repo.path().join("spec/FR-001.md"), SPEC).expect("spec document");
+    crate::suite_registry::declare_suites(repo.path(), &["SUITE-CONFORMANCE"]);
     let failing = r#"{"protocol":"filament.contract.conformance-jsonl/v1","corpus_id":"c","operation":"o","fixture_id":"broken","status":"mismatch","trace_ids":["TC-FAILING"]}"#;
     let results = home.path().join("results.jsonl");
     let rows = format!("{}\n{failing}\n", REAL_ROWS.trim_end());

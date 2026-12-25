@@ -1,4 +1,4 @@
-<testsuite name="example-checks">
+<testsuite name="SUITE-001">
   <testcase name="matrix_shows_coverage">
     <properties>
       <property name="trace" value="FR-001-AC-1"/>

@@ -48,6 +48,14 @@ was pulled. None is a claim that a control works.
 | FR-295-AC-2 | The same kind in version 1, another coverage or state value, an approval without `state` or without a non-empty `stated_value`, an `effective_on` that is no date, and an undeclared approval member are refused. A source without coverage or approval, and an approval without `effective_on` or with a date-time, are admitted. | Test |
 | FR-295-AC-3 | The report lists the coverage and the approval on separate lines, escapes control characters and line separators in `stated_value`, and omits each when absent. | Test |
 
+## Schema
+
+```json
+{
+  "$ref": "https://raw.githubusercontent.com/agent-ix/quoin/df94468496392b11ee0759dcf37df9147c25f4b8/rust/crates/quoin-jsonschema/schemas/operational-evidence-v2.schema.json"
+}
+```
+
 ## Dependencies
 
 - **Upstream**: [FR-252](./FR-252-operational-evidence-v2.md).
