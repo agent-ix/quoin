@@ -155,6 +155,17 @@ jobs:
     permissions:
       contents: write
     steps:
+      # FR-305: added after the draft comparison, which covers the native assets.
+      - uses: actions/download-artifact@v7
+        with:
+          name: ix-module
+          path: ${{ runner.temp }}/ix-module
+      - name: Attach the ix module archives
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: gh release upload "$TAG" "$RUNNER_TEMP"/ix-module/* --repo "$GITHUB_REPOSITORY" --clobber
       - name: Publish the compared release draft
         shell: bash
         env:
