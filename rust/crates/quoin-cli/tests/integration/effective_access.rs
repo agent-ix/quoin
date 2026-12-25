@@ -877,7 +877,9 @@ fn a_record_that_lost_its_frontmatter_is_named_and_prose_elsewhere_is_none() {
         let output = run_cli(scratch.path(), sources);
         let actual: Value = serde_json::from_slice(&output.stdout).expect("JSON report");
         assert_eq!(actual.get("status"), Some(&json!("partial")), "{lost:?}");
-        let gaps = actual.get("gaps").map(Value::to_string).unwrap_or_default();
+        let gaps = actual
+            .get("gaps")
+            .map_or_else(String::new, Value::to_string);
         assert!(gaps.contains("partial_source"), "{lost:?}: {gaps}");
         assert!(gaps.contains("spec/DIRECT.md"), "{lost:?}: {gaps}");
     }
