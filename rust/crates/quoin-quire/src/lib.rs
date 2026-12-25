@@ -71,6 +71,7 @@ pub mod records;
 pub mod role_records;
 pub mod schema;
 pub mod systems;
+mod trace_scope;
 pub mod validate;
 
 #[cfg(test)]
@@ -140,6 +141,9 @@ pub mod contract_impact {
     };
     pub use quire_rs::traceability::TraceabilityModel;
     pub use quire_rs::{QuireDocument, QuireSection, parse_document, parse_tables};
+
+    pub use crate::nested::opens_with_an_id;
+    pub use crate::trace_scope::{Outside, TraceScope};
 
     use crate::ids::ScopeRoot;
     use crate::modules::{ModuleSelection, require_design_matrix_compatible_model};

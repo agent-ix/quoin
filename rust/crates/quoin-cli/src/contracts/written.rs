@@ -9,8 +9,8 @@ use std::path::Path;
 use ix_trace_rs::implements;
 use quoin_quire::contract_impact::{
     FileChange, ImpactFinding, ImpactInput, ImpactReport, LineRange, QuireSection, RevisionSide,
-    SourceSnapshot, TagRelation, TraceabilityModel, analyze, declared_model, parse_document,
-    parse_tables,
+    SourceSnapshot, TagRelation, TraceScope, TraceabilityModel, analyze, declared_model,
+    opens_with_an_id, parse_document, parse_tables,
 };
 use quoin_quire::ids::ScopeRoot;
 use serde::Serialize;
@@ -56,7 +56,7 @@ struct Link {
 
 enum Document {
     Artifact(Artifact),
-    NotAnalysed(String),
+    NotAnalysed { kind: String, id: Option<String> },
     Other,
 }
 
@@ -66,6 +66,8 @@ pub(super) struct Catalog {
     owners: BTreeMap<String, String>,
     pub(super) path_ids: BTreeMap<String, String>,
     pub(super) not_analysed: BTreeMap<String, String>,
+    /// The ids and paths of records of a type that is not analysed.
+    not_analysed_names: BTreeSet<String>,
     /// Markdown under `spec/` without a type, which is no record.
     pub(super) untyped: BTreeSet<String>,
     pub(super) gaps: Vec<Gap>,
@@ -114,7 +116,9 @@ pub(super) fn catalog(repo: &Path, tree: &git::Tree) -> Catalog {
         };
         let artifact = match artifact(path, &text) {
             Ok(Document::Artifact(artifact)) => artifact,
-            Ok(Document::NotAnalysed(kind)) => {
+            Ok(Document::NotAnalysed { kind, id }) => {
+                catalog.not_analysed_names.extend(id);
+                catalog.not_analysed_names.insert(path.clone());
                 catalog.not_analysed.insert(path.clone(), kind);
                 continue;
             }
@@ -180,8 +184,15 @@ fn artifact(path: &str, text: &str) -> Result<Document, &'static str> {
     let Some(declared) = frontmatter.get("type").filter(|value| !value.is_null()) else {
         return Ok(Document::Other);
     };
+    let not_analysed = |kind: String| Document::NotAnalysed {
+        kind,
+        id: frontmatter
+            .get("id")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+    };
     let Some(kind) = declared.as_str() else {
-        return Ok(Document::NotAnalysed(declared.to_string()));
+        return Ok(not_analysed(declared.to_string()));
     };
     let kind = match kind {
         "FR" | "NFR" | "StR" | "US" => Kind::Requirement,
@@ -199,7 +210,7 @@ fn artifact(path: &str, text: &str) -> Result<Document, &'static str> {
         "component" if frontmatter.get("object").and_then(Value::as_str) == Some("service") => {
             Kind::Service
         }
-        _ => return Ok(Document::NotAnalysed(kind.to_owned())),
+        _ => return Ok(not_analysed(kind.to_owned())),
     };
     let id = frontmatter
         .get("id")
@@ -500,6 +511,8 @@ fn traced_code<'a>(
     };
     let mut changes = Vec::new();
     let mut budget = git::MAX_INPUT_BYTES;
+    let mut base_scope = TraceScope::new(&model.source_exclude);
+    let mut head_scope = TraceScope::new(&model.source_exclude);
     for (index, path) in touched_paths.enumerate() {
         if index >= MAX_CODE_FILES || budget == 0 {
             seeds.gaps.push(LocatedGap::comparison(inventory::gap(
@@ -512,7 +525,7 @@ fn traced_code<'a>(
         load_code(
             input,
             path,
-            (&mut base, &mut head),
+            [(&mut base, &mut base_scope), (&mut head, &mut head_scope)],
             &mut changes,
             &mut budget,
             &mut seeds.gaps,
@@ -723,20 +736,40 @@ fn module_model(repo: &Path) -> Result<TraceabilityModel, String> {
 fn load_code(
     input: &Input<'_>,
     path: &str,
-    snapshots: (&mut SourceSnapshot, &mut SourceSnapshot),
+    sides: [(&mut SourceSnapshot, &mut TraceScope<'_>); 2],
     changes: &mut Vec<FileChange>,
     budget: &mut usize,
     gaps: &mut Vec<LocatedGap>,
 ) {
-    let (base, head) = snapshots;
+    let [(base, base_scope), (head, head_scope)] = sides;
     let (Ok(base_entries), Ok(head_entries)) = (&input.base.entries, &input.head.entries) else {
         return;
     };
-    for (entries, files, side, revision) in [
-        (base_entries, &mut base.files, Side::Base, &base.revision),
-        (head_entries, &mut head.files, Side::Head, &head.revision),
+    for (entries, files, scope, side, revision) in [
+        (
+            base_entries,
+            &mut base.files,
+            base_scope,
+            Side::Base,
+            &base.revision,
+        ),
+        (
+            head_entries,
+            &mut head.files,
+            head_scope,
+            Side::Head,
+            &head.revision,
+        ),
     ] {
         if let Some(entry) = entries.get(path) {
+            if let Some(why) = outside_trace_scope(input.repo, entries, scope, path) {
+                gaps.push(LocatedGap::new(
+                    side,
+                    revision,
+                    inventory::gap(GapCode::TraceIncomplete, path, why),
+                ));
+                continue;
+            }
             match git::blob(input.repo, entry, budget) {
                 Ok(text) => {
                     files.insert(path.to_owned(), text);
@@ -752,16 +785,52 @@ fn load_code(
             }
         }
     }
+    // A side that was not loaded takes no part in the comparison.
+    let (in_base, in_head) = (base.files.contains_key(path), head.files.contains_key(path));
+    if !(in_base || in_head) {
+        return;
+    }
     match git::diff(input.repo, &input.base.revision, &input.head.revision, path) {
         Ok(diff) => {
             let hunks = diff.lines().filter_map(|line| hunk(path, line));
-            changes.extend(hunks);
+            changes.extend(hunks.filter_map(|mut change| {
+                change.base = change.base.filter(|_| in_base);
+                change.head = change.head.filter(|_| in_head);
+                (change.base.is_some() || change.head.is_some()).then_some(change)
+            }));
         }
         Err(error) => gaps.push(LocatedGap::comparison(inventory::gap(
             GapCode::TraceIncomplete,
             path,
             error.to_string(),
         ))),
+    }
+}
+
+/// Why the trace marks of `path` do not count in the revision of `entries`.
+#[implements("FR-272-AC-13")]
+fn outside_trace_scope(
+    repo: &Path,
+    entries: &git::Entries,
+    scope: &mut TraceScope<'_>,
+    path: &str,
+) -> Option<String> {
+    let mut budget = git::MAX_INPUT_BYTES;
+    let declares_a_document = |root: &str| {
+        let below = format!("{root}/");
+        entries
+            .range(below.clone()..)
+            .take_while(|(file, _)| file.starts_with(&below))
+            .filter(|(file, entry)| {
+                entry.is_regular() && Path::new(file).extension().is_some_and(|ext| ext == "md")
+            })
+            .any(|(_, entry)| {
+                git::blob(repo, entry, &mut budget).is_ok_and(|text| opens_with_an_id(&text))
+            })
+    };
+    match scope.outside(path, declares_a_document) {
+        Ok(why) => why.map(|why| format!("not bound: {why}")),
+        Err(error) => Some(format!("not bound: the trace scope is unknown: {error}")),
     }
 }
 
@@ -812,7 +881,7 @@ pub(super) fn join(
     let mut pending = VecDeque::new();
     let mut local_gaps = std::mem::take(&mut input.catalog.gaps);
     let (edges, native_edges, unresolved) = edges(&input, &mut local_gaps);
-    broken_contract_links(&input, &unresolved, &mut local_gaps);
+    broken_own_links(&input, &unresolved, &mut local_gaps);
     for (id, reasons) in seeds {
         if input.catalog.artifacts.contains_key(id) {
             reach.insert(id.as_str(), reasons.clone());
@@ -893,10 +962,10 @@ fn unresolved_gap(path: &str, link: &Link) -> Gap {
     )
 }
 
-/// A contract address names an FR-271 record of this repository, so one that
-/// names none is a gap even when no change reaches the record that declares it.
+/// A target in this repository's namespace that names nothing is a gap even
+/// when no change reaches the record that declares it.
 #[implements("FR-272-AC-12")]
-fn broken_contract_links(input: &Join<'_>, unresolved: &Unresolved<'_>, gaps: &mut Vec<Gap>) {
+fn broken_own_links(input: &Join<'_>, unresolved: &Unresolved<'_>, gaps: &mut Vec<Gap>) {
     for (id, links) in unresolved {
         let Some(artifact) = input.catalog.artifacts.get(*id) else {
             continue;
@@ -905,13 +974,26 @@ fn broken_contract_links(input: &Join<'_>, unresolved: &Unresolved<'_>, gaps: &m
             links
                 .iter()
                 .filter(|link| {
-                    unqualify(input.namespace, &link.target)
-                        .and_then(|local| local.split_once('#'))
-                        .is_some_and(|(path, _)| inventory::candidate(path))
+                    own_name(input.namespace, &link.target)
+                        .is_some_and(|name| !names_part_of_a_record(&input.catalog, name))
                 })
                 .map(|link| unresolved_gap(&artifact.path, link)),
         );
     }
+}
+
+/// The id or path a target of this repository states.
+fn own_name<'a>(namespace: &str, target: &'a str) -> Option<&'a str> {
+    unqualify(namespace, target).or_else(|| valid_id(target).then_some(target))
+}
+
+/// Whether `name` is a criterion of a requirement, or an analysed record
+/// followed by a fragment. Neither is a graph edge, and neither is broken.
+fn names_part_of_a_record(catalog: &Catalog, name: &str) -> bool {
+    let record = name.split_once('#').map_or(name, |(record, _)| record);
+    catalog.owners.contains_key(name)
+        || catalog.artifacts.contains_key(record)
+        || catalog.path_ids.contains_key(record)
 }
 
 type NativeEdges<'a> = BTreeMap<&'a str, Vec<(&'a Id, &'a Link)>>;
@@ -950,8 +1032,7 @@ fn edges<'a>(
             ));
             break;
         }
-        let local = unqualify(input.namespace, &relation.target)
-            .or_else(|| valid_id(&relation.target).then_some(relation.target.as_str()));
+        let local = own_name(input.namespace, &relation.target);
         if let Some(target) = local.and_then(|local| {
             input
                 .catalog
@@ -964,7 +1045,10 @@ fn edges<'a>(
             edges.entry(target).or_default().push((id, relation));
         } else if let Some(key) = native.get(&relation.target) {
             native_edges.entry(id).or_default().push((key, relation));
-        } else {
+        } else if !local.is_some_and(|local| {
+            let record = local.split_once('#').map_or(local, |(record, _)| record);
+            input.catalog.not_analysed_names.contains(record)
+        }) {
             unresolved.entry(id).or_default().push(relation);
         }
     }

@@ -51,8 +51,8 @@ quire-rs = { version = "=0.73.1", git = "https://github.com/agent-ix/quire-rs", 
 ] }
 serde = { workspace = true }
 serde_json = { workspace = true }
+tempfile = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
 quire-fixtures = { workspace = true }
-tempfile = { workspace = true }

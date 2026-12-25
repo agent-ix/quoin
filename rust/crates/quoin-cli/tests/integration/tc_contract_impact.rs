@@ -2127,6 +2127,11 @@ fn a_link_to_an_endpoint_that_does_not_exist_is_a_gap_on_that_side() {
     write(path, "openapi.yaml", &openapi("Read orders"));
     write(
         path,
+        "spec/notes.md",
+        &record("control", "retention-control", "# Notes\n"),
+    );
+    write(
+        path,
         "spec/listed.md",
         &linked_requirement("FR-001", &[LISTED]),
     );
@@ -2198,6 +2203,84 @@ fn a_link_to_an_endpoint_that_does_not_exist_is_a_gap_on_that_side() {
         [on("base", "spec/listed.md")],
         "{data}"
     );
+}
+
+#[trace("FR-272-AC-12")]
+#[test]
+fn a_misspelled_own_target_is_a_gap_and_a_record_that_is_not_analysed_is_none() {
+    const NAMED: [&str; 4] = [
+        "ix://example/shop/orders-endpoint",
+        "ix://example/shop/retention-control",
+        "FR-001-AC-1",
+        "ix://example/other/order-endpoint",
+    ];
+    const BROKEN: [&str; 4] = [
+        "ix://example/shop/order-endpoint",
+        "order-endpoint",
+        "ix://example/shop/openapi.YAML#/paths/~1orders/get",
+        "ix://example/shop/openapi.yaml/paths/~1orders/get",
+    ];
+    let repo = repository();
+    let path = repo.path();
+    let endpoint = |title: &str| record("api_endpoint", "orders-endpoint", title);
+    write(path, "openapi.yaml", &openapi("Read orders"));
+    write(path, "spec/endpoint.md", &endpoint("# Orders\n"));
+    write(
+        path,
+        "spec/control.md",
+        &record("control", "retention-control", "# Retention\n"),
+    );
+    write(
+        path,
+        "spec/named.md",
+        &format!(
+            "{}\n## Acceptance Criteria\n\n| ID | Criteria |\n| --- | --- |\n\
+             | FR-001-AC-1 | Orders are read. |\n",
+            linked_requirement("FR-001", &NAMED)
+        ),
+    );
+    let base = commit(path);
+    write(path, "spec/endpoint.md", &endpoint("# Order list\n"));
+    let named = commit(path);
+    write(
+        path,
+        "spec/broken.md",
+        &linked_requirement("FR-002", &BROKEN),
+    );
+    let broken = commit(path);
+    write(path, "spec/endpoint.md", &endpoint("# All orders\n"));
+    let edited = commit(path);
+    let compare = |base: &str, head: &str, code: i32| {
+        let args = [
+            "--namespace",
+            "example/shop",
+            "--base",
+            base,
+            "--head",
+            head,
+        ];
+        report(&run(path, "impact", &args), code)
+    };
+
+    let data = compare(&base, &named, 0);
+    assert_eq!(data["complete"], true, "{data}");
+    assert_eq!(data["gaps"], json!([]), "{data}");
+
+    let data = compare(&broken, &edited, 1);
+    assert_eq!(data["complete"], false, "{data}");
+    for target in BROKEN {
+        assert_eq!(
+            broken_links(&data, target),
+            [
+                ("base".to_owned(), "spec/broken.md".to_owned()),
+                ("head".to_owned(), "spec/broken.md".to_owned())
+            ],
+            "{target}: {data}"
+        );
+    }
+    for target in NAMED {
+        assert_eq!(broken_links(&data, target), [], "{target}: {data}");
+    }
 }
 
 /// A requirement, three C++ marks that bind and one inside a body that does not,
@@ -2322,6 +2405,88 @@ fn a_changed_cpp_function_reports_the_requirement_that_the_matrix_binds() {
         assert!(!found(file, &format!("\"{symbol}\"")), "{data}");
         assert!(!found(file, "non_binding_marker"), "{data}");
     }
+}
+
+#[trace("FR-272-AC-13")]
+#[test]
+fn a_marked_file_outside_the_matrix_scope_reports_no_requirement() {
+    const IN_SCOPE: &str = "src/pump.cpp";
+    const EXCLUDED: &str = "tests/fixtures/pump.cpp";
+    const NESTED: &str = "sub/src/pump.cpp";
+    let scratch = tempdir().expect("scratch folder");
+    let ix_home = crate::tc_catalog_command::install_defaults(&scratch.path().join("home"));
+    let repo = repository();
+    let path = repo.path();
+    let requirement = "---\nid: FR-001\ntitle: Pump\ntype: FR\n---\n\n# FR-001: Pump\n\n\
+         ## Acceptance Criteria\n\n\
+         | ID | Criteria | Verification |\n| --- | --- | --- |\n\
+         | FR-001-AC-1 | The pump stops. | Test |\n";
+    write(path, "spec/functional/FR-001-pump.md", requirement);
+    write(path, "sub/spec/functional/FR-001-pump.md", requirement);
+    let marked = |value: u8| {
+        format!("IX_IMPLEMENTS(\"FR-001-AC-1\")\nint pump_stop() {{\n  return {value};\n}}\n")
+    };
+    for file in [IN_SCOPE, EXCLUDED, NESTED] {
+        write(path, file, &marked(1));
+    }
+    let base = commit(path);
+    for file in [IN_SCOPE, EXCLUDED, NESTED] {
+        write(path, file, &marked(2));
+    }
+    let head = commit(path);
+
+    let matrix = Command::new(env!("CARGO_BIN_EXE_quoin"))
+        .current_dir(path)
+        .env("IX_HOME", &ix_home)
+        .env_remove("QUOIN_MODULE_PATHS")
+        .arg("matrix")
+        .output()
+        .expect("run the matrix");
+    let matrix = String::from_utf8(matrix.stdout).expect("UTF-8 matrix");
+    assert!(
+        matrix.contains(&format!("- FR-001-AC-1: {IN_SCOPE} (")),
+        "{matrix}"
+    );
+    assert!(!matrix.contains(EXCLUDED), "{matrix}");
+    assert!(
+        !matrix.contains(&format!("FR-001-AC-1: {NESTED}")),
+        "{matrix}"
+    );
+
+    let args = [
+        "--namespace",
+        "example/shop",
+        "--base",
+        &base,
+        "--head",
+        &head,
+    ];
+    let data = report(&run_with_home(&ix_home, path, "impact", &args), 1);
+    let implementing: BTreeSet<&str> = data["written"]
+        .as_array()
+        .expect("written impact")
+        .iter()
+        .filter_map(|hit| hit["reason"].as_str())
+        .filter(|reason| reason.ends_with("implements FR-001-AC-1"))
+        .filter_map(|reason| reason.split(':').next())
+        .collect();
+    assert_eq!(implementing, BTreeSet::from([IN_SCOPE]), "{data}");
+    let gaps = data["gaps"].as_array().expect("gaps");
+    for (file, why) in [(EXCLUDED, "source_exclude"), (NESTED, "nested project")] {
+        let sides: BTreeSet<&str> = gaps
+            .iter()
+            .filter(|gap| {
+                gap["code"] == "trace_incomplete"
+                    && gap["path"] == file
+                    && gap["detail"]
+                        .as_str()
+                        .is_some_and(|detail| detail.contains(why))
+            })
+            .filter_map(|gap| gap["side"].as_str())
+            .collect();
+        assert_eq!(sides, BTreeSet::from(["base", "head"]), "{file}: {data}");
+    }
+    assert!(!gaps.iter().any(|gap| gap["path"] == IN_SCOPE), "{data}");
 }
 
 #[trace("FR-272-AC-13")]
