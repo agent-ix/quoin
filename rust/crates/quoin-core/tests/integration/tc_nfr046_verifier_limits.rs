@@ -17,7 +17,9 @@ use std::process::Output;
 use std::time::{Duration, Instant};
 
 use ix_trace_rs::trace;
-use quoin_core::runtime::{VerifierLimits, engineering_assurance_call_offline_within};
+use quoin_core::runtime::{
+    VerifierLimits, engineering_assurance_call_offline_within, engineering_assurance_version_within,
+};
 use serde_json::json;
 
 const TIME_REFUSAL: &str = "engineering-assurance exceeded the time limit of 300 ms";
@@ -156,4 +158,187 @@ fn a_missing_verifier_is_unavailable() {
         refusal.starts_with("engineering-assurance is unavailable: "),
         "{refusal}"
     );
+}
+
+#[trace("NFR-046-AC-6")]
+#[test]
+fn a_hanging_or_flooding_version_call_is_refused() {
+    let directory = tempfile::tempdir().expect("temporary verifier directory");
+    let verifier = directory.path().join("verifier");
+    for (body, limits, expected) in [
+        ("exec sleep 30", short(), TIME_REFUSAL),
+        (
+            "exec cat /dev/zero",
+            capped(),
+            "engineering-assurance stdout exceeded the output limit of 4096 bytes",
+        ),
+        (
+            "exec cat /dev/zero >&2",
+            capped(),
+            "engineering-assurance stderr exceeded the output limit of 4096 bytes",
+        ),
+    ] {
+        quoin_test_support::write_script(&verifier, format!("#!/bin/sh\n{body}\n").as_bytes())
+            .expect("publish verifier script fixture");
+        let started = Instant::now();
+        let refusal = engineering_assurance_version_within(&verifier, limits).unwrap_err();
+        assert!(started.elapsed() < Duration::from_secs(20), "{body}");
+        assert_eq!(refusal, expected, "{body}");
+    }
+}
+
+/// A process standing in for quoin, to be signalled.
+mod signals {
+    use std::os::unix::process::ExitStatusExt as _;
+    use std::path::{Path, PathBuf};
+    use std::process::{Child, Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    use ix_trace_rs::trace;
+    use quoin_core::runtime::engineering_assurance_call_offline;
+    use rustix::process::{Pid, Signal, kill_process};
+    use serde_json::json;
+
+    const ROLE: &str = "QUOIN_SIGNALLED_DIRECTORY";
+    const ROLE_TEST: &str = "tc_nfr046_verifier_limits::signals::stand_in_quoin";
+
+    fn script(directory: &Path, name: &str, body: &str) -> PathBuf {
+        let path = directory.join(name);
+        quoin_test_support::write_script(&path, format!("#!/bin/sh\n{body}\n").as_bytes())
+            .expect("publish verifier script fixture");
+        path
+    }
+
+    fn wait_for(path: &Path) {
+        let started = Instant::now();
+        while !path.exists() {
+            assert!(started.elapsed() < Duration::from_secs(30), "{path:?}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// Not a test by itself: the process the tests below signal. It completes
+    /// one call, then either holds two hanging calls at once or idles.
+    #[test]
+    #[ignore = "run as a child process by the signal tests"]
+    fn stand_in_quoin() {
+        let Some(directory) = std::env::var_os(ROLE).map(PathBuf::from) else {
+            return;
+        };
+        let quick = script(&directory, "quick", "exit 0");
+        engineering_assurance_call_offline(&quick, "probe", &json!({})).expect("quick call");
+        if directory.join("idle").exists() {
+            std::fs::write(directory.join("ready-0"), "").expect("ready");
+            std::thread::sleep(Duration::from_secs(30));
+            return;
+        }
+        let calls: Vec<_> = (0..2)
+            .map(|call| {
+                // The verifier's own child leaves a mark unless it is ended.
+                let body = format!(
+                    "(sleep 2; : >'{0}/survived-{call}') & : >'{0}/ready-{call}'; wait",
+                    directory.display()
+                );
+                let verifier = script(&directory, &format!("hang-{call}"), &body);
+                std::thread::spawn(move || {
+                    engineering_assurance_call_offline(&verifier, "probe", &json!({}))
+                })
+            })
+            .collect();
+        for call in calls {
+            let _ = call.join();
+        }
+    }
+
+    /// Start the stand-in, optionally under a shell that first ignores SIGHUP.
+    fn stand_in(directory: &Path, ignore_hangup: bool) -> Child {
+        let test = std::env::current_exe().expect("test binary path");
+        let mut command = if ignore_hangup {
+            let mut shell = Command::new("/bin/sh");
+            shell
+                .args(["-c", "trap '' HUP; exec \"$0\" \"$@\""])
+                .arg(test);
+            shell
+        } else {
+            Command::new(test)
+        };
+        command
+            .args(["--exact", ROLE_TEST, "--ignored"])
+            .env(ROLE, directory)
+            .stdout(Stdio::null())
+            .spawn()
+            .expect("start the stand-in")
+    }
+
+    fn send(child: &Child, signal: Signal) {
+        let pid = i32::try_from(child.id()).ok().and_then(Pid::from_raw);
+        kill_process(pid.expect("child pid"), signal).expect("signal the stand-in");
+    }
+
+    /// The signal that ended the child; a child that outlives it is killed.
+    fn ending_signal(child: &mut Child) -> Option<i32> {
+        let started = Instant::now();
+        loop {
+            if let Some(status) = child.try_wait().expect("wait for the stand-in") {
+                return status.signal();
+            }
+            if started.elapsed() > Duration::from_secs(10) {
+                child.kill().expect("kill the stand-in");
+                child.wait().expect("reap the stand-in");
+                return None;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[trace("NFR-046-AC-7")]
+    #[test]
+    fn a_signal_ends_every_running_verifier_and_then_quoin() {
+        for signal in [Signal::INT, Signal::TERM, Signal::HUP] {
+            let directory = tempfile::tempdir().expect("temporary verifier directory");
+            let mut child = stand_in(directory.path(), false);
+            wait_for(&directory.path().join("ready-0"));
+            wait_for(&directory.path().join("ready-1"));
+            send(&child, signal);
+            assert_eq!(
+                ending_signal(&mut child),
+                Some(signal.as_raw()),
+                "{signal:?}"
+            );
+            std::thread::sleep(Duration::from_secs(3));
+            for call in 0..2 {
+                let survived = directory.path().join(format!("survived-{call}"));
+                assert!(
+                    !survived.exists(),
+                    "{signal:?} left verifier {call} running"
+                );
+            }
+        }
+    }
+
+    #[trace("NFR-046-AC-7")]
+    #[test]
+    fn a_signal_after_the_calls_still_ends_quoin() {
+        let directory = tempfile::tempdir().expect("temporary verifier directory");
+        std::fs::write(directory.path().join("idle"), "").expect("role");
+        let mut child = stand_in(directory.path(), false);
+        wait_for(&directory.path().join("ready-0"));
+        send(&child, Signal::TERM);
+        assert_eq!(ending_signal(&mut child), Some(Signal::TERM.as_raw()));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[trace("NFR-046-AC-7")]
+    #[test]
+    fn a_signal_quoin_was_started_to_ignore_stays_ignored() {
+        let directory = tempfile::tempdir().expect("temporary verifier directory");
+        std::fs::write(directory.path().join("idle"), "").expect("role");
+        let mut child = stand_in(directory.path(), true);
+        wait_for(&directory.path().join("ready-0"));
+        send(&child, Signal::HUP);
+        std::thread::sleep(Duration::from_secs(1));
+        assert!(child.try_wait().expect("poll the stand-in").is_none());
+        send(&child, Signal::TERM);
+        assert_eq!(ending_signal(&mut child), Some(Signal::TERM.as_raw()));
+    }
 }

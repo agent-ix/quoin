@@ -45,6 +45,8 @@ use crate::dispatch::{
 use crate::error::CoreError;
 use crate::protocol::Response;
 
+mod verifier_process;
+
 /// Explicit host settings for one in-process command invocation.
 #[derive(Clone, Debug, Default)]
 pub struct RuntimeSettings {
@@ -762,29 +764,59 @@ pub fn engineering_assurance_call_offline_within(
     call_engineering_assurance(&mut command, subcommand, request, limits)
 }
 
-#[implements("FR-188-AC-20", "NFR-046-AC-5")]
 fn call_engineering_assurance(
     command: &mut std::process::Command,
     subcommand: &str,
     request: &serde_json::Value,
     limits: VerifierLimits,
 ) -> Result<std::process::Output, String> {
+    command.args([subcommand, "--request", "-"]);
+    run_verifier(command, request.to_string().into_bytes(), limits)
+}
+
+/// Run `engineering-assurance --version` under the default [`VerifierLimits`].
+///
+/// # Errors
+/// As [`engineering_assurance_call`].
+pub fn engineering_assurance_version(executable: &Path) -> Result<std::process::Output, String> {
+    engineering_assurance_version_within(executable, VerifierLimits::default())
+}
+
+/// [`engineering_assurance_version`] under the caller's own limits.
+///
+/// # Errors
+/// As [`engineering_assurance_call`], against `limits`.
+#[implements("NFR-046-AC-6")]
+pub fn engineering_assurance_version_within(
+    executable: &Path,
+    limits: VerifierLimits,
+) -> Result<std::process::Output, String> {
+    let mut command = std::process::Command::new(executable);
+    command.arg("--version");
+    run_verifier(&mut command, Vec::new(), limits)
+}
+
+/// The one place a verifier is spawned: `input` on stdin, both streams and
+/// the run time bounded by `limits`.
+#[implements("FR-188-AC-20", "NFR-046-AC-5", "NFR-046-AC-7")]
+fn run_verifier(
+    command: &mut std::process::Command,
+    input: Vec<u8>,
+    limits: VerifierLimits,
+) -> Result<std::process::Output, String> {
     use std::process::Stdio;
 
     command
-        .args([subcommand, "--request", "-"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    // Its own group, so that a refusal also ends what the verifier started.
-    #[cfg(unix)]
-    std::os::unix::process::CommandExt::process_group(command, 0);
-    let mut child = command
-        .spawn()
+    // Its own group, so that a refusal or a signal also ends what the verifier
+    // started. `_running` lasts until the child has been reaped.
+    let (mut child, _running) = verifier_process::spawn(command)
         .map_err(|error| format!("engineering-assurance is unavailable: {error}"))?;
-    let result = exchange(&mut child, request.to_string().into_bytes(), limits);
+    let result = exchange(&mut child, input, limits);
     if result.is_err() {
-        stop_verifier(&mut child);
+        verifier_process::stop(&mut child);
     }
     result
 }
@@ -897,20 +929,6 @@ fn read_capped(stream: impl std::io::Read, max: usize) -> std::io::Result<Vec<u8
         .take(u64::try_from(max).map_or(u64::MAX, |max| max.saturating_add(1)))
         .read_to_end(&mut bytes)?;
     Ok(bytes)
-}
-
-/// End a refused verifier and, on Unix, its process group.
-fn stop_verifier(child: &mut std::process::Child) {
-    #[cfg(unix)]
-    if let Some(group) = i32::try_from(child.id())
-        .ok()
-        .and_then(rustix::process::Pid::from_raw)
-    {
-        // The group is already gone when nothing is left to end.
-        let _ = rustix::process::kill_process_group(group, rustix::process::Signal::KILL);
-    }
-    let _ = child.kill();
-    let _ = child.wait();
 }
 
 struct ProcessApprovalVerifier<'a> {
