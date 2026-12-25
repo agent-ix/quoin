@@ -1,0 +1,2 @@
+# SAMPLE: a test key. Its private half was discarded after signing the sample.
+sample-signer@example.invalid namespaces="quoin-recovery-drill:*" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMs/6PjmWiCl7YEB2Cjd0V3OYX1qFzyQ5UTstw+M5wVl

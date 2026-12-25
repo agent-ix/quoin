@@ -151,6 +151,8 @@ serde_json = "=1.0.157"
 subtle = "=2.6.1"
 serde_json_canonicalizer = "=0.3.2"
 sha2 = "=0.10.9"
+# FR-306: verify the SSH signature of a recovery drill, in the process.
+ssh-key = { version = "=0.6.7", default-features = false, features = ["ed25519", "std"] }
 quick-xml = "=0.42.0"
 prost = "=0.14.6"
 prost-types = "=0.14.6"

@@ -23,9 +23,9 @@ const AT: &str = "2026-12-10T00:00:00Z";
 const APP: &str = "ix://example/plant/APP";
 
 /// The files of one member, by name.
-type Files = Vec<(String, String)>;
+pub(super) type Files = Vec<(String, String)>;
 
-fn record(
+pub(super) fn record(
     id: &str,
     kind: &str,
     fields: &str,
@@ -44,7 +44,7 @@ fn record(
     (format!("{id}.md"), text)
 }
 
-fn rows(entries: &[(&str, &str)]) -> String {
+pub(super) fn rows(entries: &[(&str, &str)]) -> String {
     let mut body = "## Relationships\n\n| Name | Verb | Target |\n|---|---|---|\n".to_owned();
     for (verb, target) in entries {
         writeln!(body, "| n | {verb} | {target} |").expect("write");
@@ -53,7 +53,7 @@ fn rows(entries: &[(&str, &str)]) -> String {
 }
 
 /// A system with an owner, a target, a checked backup and a passed drill.
-fn system(id: &str, needs: &[&str]) -> Files {
+pub(super) fn system(id: &str, needs: &[&str]) -> Files {
     let mut links = vec![("owned_by_unit", "UNIT")];
     links.extend(needs.iter().map(|need| ("depends_on", *need)));
     let subject = |verb: &'static str| (verb, id);
@@ -103,7 +103,7 @@ fn system(id: &str, needs: &[&str]) -> Files {
     ]
 }
 
-fn shared(order: &[(u32, &str)]) -> Files {
+pub(super) fn shared(order: &[(u32, &str)]) -> Files {
     let mut body = "## Restore Order\n\n| Order | System |\n|---|---|\n".to_owned();
     for (number, system) in order {
         writeln!(body, "| {number} | {system} |").expect("write");
@@ -116,7 +116,7 @@ fn shared(order: &[(u32, &str)]) -> Files {
 }
 
 /// APP depends on API, which depends on DB.
-fn plant() -> Files {
+pub(super) fn plant() -> Files {
     let mut files = shared(&[(1, "DB"), (2, "API"), (3, "APP")]);
     files.extend(system("APP", &["API"]));
     files.extend(system("API", &["DB"]));
@@ -124,14 +124,14 @@ fn plant() -> Files {
     files
 }
 
-fn single() -> Files {
+pub(super) fn single() -> Files {
     let mut files = shared(&[(1, "APP")]);
     files.extend(system("APP", &[]));
     files
 }
 
 /// Replace `from`, which must be present, so that no case passes unchanged.
-fn replace(files: &mut Files, name: &str, from: &str, to: &str) {
+pub(super) fn replace(files: &mut Files, name: &str, from: &str, to: &str) {
     let (_, text) = files
         .iter_mut()
         .find(|(file, _)| file == name)
@@ -140,14 +140,14 @@ fn replace(files: &mut Files, name: &str, from: &str, to: &str) {
     *text = text.replacen(from, to, 1);
 }
 
-fn remove(files: &mut Files, name: &str) {
+pub(super) fn remove(files: &mut Files, name: &str) {
     let before = files.len();
     files.retain(|(file, _)| file != name);
     assert_eq!(files.len() + 1, before, "no {name}");
 }
 
 /// A copy of the record `name` under another id.
-fn copy(files: &mut Files, name: &str, id: &str, changes: &[(&str, &str)]) {
+pub(super) fn copy(files: &mut Files, name: &str, id: &str, changes: &[(&str, &str)]) {
     let old = name.trim_end_matches(".md");
     let (_, text) = files
         .iter()
