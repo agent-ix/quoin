@@ -685,7 +685,7 @@ fn an_untagged_c_or_cpp_test_recorded_with_c_support_counts() {
     );
 }
 
-/// The report of a run of GoogleTest 1.17.0, and its source.
+/// The report of a run of `GoogleTest` 1.17.0, and its source.
 const GTEST_REPORT: &str =
     include_str!("../../../quoin-evidence/tests/fixtures/junit/googletest-instances.xml");
 const GTEST_SOURCE: &str =
@@ -697,10 +697,11 @@ const GTEST_SOURCE: &str =
 #[test]
 fn a_googletest_report_binds_its_tagged_tests() {
     let tree = Tree::new(&with_forms(), C_TEST, CPP_TEST);
-    let rows: String = (1..=8)
+    let rows: Vec<String> = (1..=8)
         .map(|at| format!("| FR-001-AC-{at} | The lamp shall do {at}. | Test |\n"))
         .collect();
     let head = SPEC.split("| FR-001-AC-1").next().unwrap();
+    let rows = rows.concat();
     tree.write("spec/FR-001-lamp.md", &format!("{head}{rows}"));
     std::fs::remove_file(tree.dir.path().join("tests/panel_test.cpp")).unwrap();
     // The engine cannot read a file with an instantiation that has no prefix, so the
