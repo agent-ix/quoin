@@ -146,6 +146,41 @@ mod tests {
         assert!(format!("{:?}", list.content).contains("decision_status"));
         assert!(format!("{:?}", list.content).contains("pending"));
     }
+
+    #[tokio::test]
+    #[trace("FR-274-AC-8")]
+    async fn plat_2748_a_pending_or_rejected_review_is_listed_without_a_signed_approval() {
+        let temp = tempfile::tempdir().expect("temp dir");
+        let server = RecordMcpServer::new(Arc::new(RecordStorage::new(
+            temp.path().to_path_buf(),
+            temp.path().to_path_buf(),
+        )));
+        let opened = server
+            .open_record(Parameters(OpenInput {
+                record_json: RECORD.to_owned(),
+            }))
+            .await;
+        assert_eq!(opened.is_error, Some(false));
+        let listed = || async {
+            let list = server
+                .list_needing_person(Parameters(ListInput { limit: Some(10) }))
+                .await;
+            assert_eq!(list.is_error, Some(false));
+            format!("{:?}", list.content)
+        };
+        let pending = listed().await;
+        assert!(pending.contains("tool-record"), "{pending}");
+        assert!(pending.contains("pending"), "{pending}");
+
+        std::fs::write(
+            temp.path().join("run-1.json"),
+            r#"{"run_id":"run-1","events":[{"id":"event-1","ts":"2026-08-31T00:00:00.000Z","sequence":1,"actor":{"id":"reviewer-1","kind":"human"},"kind":"change_assurance.review_decided","payload":{"schema_version":2,"record_id":"tool-record","revision":1,"decision":"rejected"}}]}"#,
+        )
+        .expect("write rejected decision history");
+        let rejected = listed().await;
+        assert!(rejected.contains("tool-record"), "{rejected}");
+        assert!(rejected.contains("rejected"), "{rejected}");
+    }
 }
 
 #[tool_router]

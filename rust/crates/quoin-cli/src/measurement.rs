@@ -154,8 +154,9 @@ fn verify(arguments: &ArgMatches) -> Result<Response, String> {
     let repo = required(arguments, "repo")?;
     let plan = required(arguments, "plan")?;
     let order = intake_order(&repo)?;
-    let (deleted, edited) = tamper::deleted_and_edited(&repo)?;
+    let (mut deleted, edited) = tamper::deleted_and_edited(&repo)?;
     let definition = tamper::definition_changed(&repo, &plan)?;
+    let unattributed = tamper::drop_removed_before_the_plan(&repo, &mut deleted, &definition);
     let request = serde_json::json!({
         "repo": repo,
         "plan": plan,
@@ -176,6 +177,12 @@ fn verify(arguments: &ArgMatches) -> Result<Response, String> {
             .into_iter()
             .chain(definition.unreadable.iter().map(|revision| {
                 format!("plan revision not read, so a change in it is not known: {revision}")
+            }))
+            .chain(unattributed.iter().map(|id| {
+                format!(
+                    "removed collection {id} names no plan, so it leaves every plan committed \
+                     before its removal open; register the plan under a new plan id"
+                )
             }))
             .collect();
         response.payload = serde_json::json!({

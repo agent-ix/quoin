@@ -28,6 +28,7 @@ genesis-record intake operations. It SHALL NOT approve, sign, or close a record.
 | FR-274-AC-5 | The human-work query derives status from matching decision evidence and workflow state, returns status with each result, and reports scan bounds or truncation. | Query tests |
 | FR-274-AC-6 | Opening a record validates change-assurance integrity, accepts only genesis, and does not mutate decision, approval, signature, or closure evidence. | Storage and HTTP tests |
 | FR-274-AC-7 | Reading an exact revision returns the digest computed from the exact retained bytes, without newline or end-of-line normalization. | Digest test |
+| FR-274-AC-8 | The human-work query lists the latest revision of every record that has an unresolved definition unknown or whose review decision is not `approved` (`pending`, `rejected`, `revise` or an unusable decision history), whether or not the record requires a signed approval. | Server and query tests |
 
 ## Boundary and ownership
 

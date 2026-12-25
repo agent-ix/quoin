@@ -62,8 +62,9 @@ impl RecordStorage {
         RecordView::new(record, digest, status).map(Some)
     }
 
-    /// Return latest revisions with an explicit human-work signal, bounded to a fixed scan.
-    #[implements("FR-274-AC-5")]
+    /// Return latest revisions with an unresolved unknown or a review decision
+    /// other than approved, bounded to a fixed scan.
+    #[implements("FR-274-AC-5", "FR-274-AC-8")]
     #[allow(
         clippy::too_many_lines,
         reason = "the bounded traversal, status check, and truncation report form one query"
@@ -164,8 +165,7 @@ impl RecordStorage {
                 && (view.model.definition.unknowns.iter().any(|unknown| {
                     unknown.disposition
                         != quoin_change_assurance::model::record::Disposition::Resolved
-                }) || (view.model.review_workflow.signed_approval.required
-                    && view.decision_status != "approved"))
+                }) || view.decision_status != "approved")
             {
                 if output.len() >= limit {
                     truncated = true;
