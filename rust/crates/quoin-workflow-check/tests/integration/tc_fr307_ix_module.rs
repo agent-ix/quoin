@@ -37,7 +37,7 @@ fn tc_fr307_the_manifest_claims_quoin_and_its_cases_cover_the_route() {
     assert_eq!(commands[0]["root"].as_str(), Some("quoin"));
     let routes = commands[0]["routes"].as_array().expect("routes");
     assert_eq!(routes.len(), 1);
-    assert!(routes[0]["path"].as_array().expect("path").is_empty());
+    assert_eq!(routes[0]["path"].as_array().map(Vec::len), Some(0));
     let executable = &routes[0]["executable"];
     assert_eq!(executable["entrypoint"].as_str(), Some("bin/quoin"));
     assert_eq!(executable["mode"].as_str(), Some("passthrough"));
