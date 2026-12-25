@@ -9,6 +9,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ix_trace_rs::implements;
+use quoin_evidence::is_unclear_path;
 use quoin_evidence::join::ObligationJoin;
 use quoin_evidence::monitoring::is_session_run;
 use quoin_evidence::origin::SourceState;
@@ -23,7 +24,8 @@ use super::AuditInput;
 ///
 /// Two tests of one name in two files are told apart by the paths of their entries. An
 /// entry without a path matches every other one while the history names one file at most
-/// for the name. Failures are ordered by instant and then outcome, so neither the order
+/// for the name, and a pass at the same unclear path ends a failure only while the history
+/// names no other file. Failures are ordered by instant and then outcome, so neither the order
 /// of the input nor two spellings of one instant changes the answer.
 #[implements("FR-032-AC-24", "FR-032-AC-25", "FR-032-AC-26", "FR-032-AC-61")]
 pub(super) fn standing(input: &AuditInput) -> Vec<RecordedFailure> {
@@ -58,13 +60,16 @@ pub(super) fn standing(input: &AuditInput) -> Vec<RecordedFailure> {
         }
         let (symbol, own) = ((&run.suite, &entry.symbol), entry.path.as_ref());
         let is_one_file = files.get(&symbol).is_none_or(|files| files.len() < 2);
+        let is_same_ends = is_one_file || !own.is_some_and(|path| is_unclear_path(path));
         let superseded = passes
             .get(&symbol)
             .into_iter()
             .flatten()
             .any(|(path, pass)| {
                 let is_nameless = path.is_none() || own.is_none();
-                *pass > at && ((is_nameless && is_one_file) || *path == own && !is_nameless)
+                *pass > at
+                    && ((is_nameless && is_one_file)
+                        || *path == own && !is_nameless && is_same_ends)
             });
         if superseded {
             continue;

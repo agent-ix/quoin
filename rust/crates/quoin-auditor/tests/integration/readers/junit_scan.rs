@@ -89,6 +89,10 @@ fn of_word(word: &str) -> Option<Outcome> {
 #[derive(Debug, Default)]
 pub(crate) struct Seen {
     pub(crate) name: String,
+    classname: String,
+    file: Option<String>,
+    /// The attribute by which `GoogleTest` marks an instance of a test.
+    parameter: Option<&'static str>,
     /// The outcomes that its elements and words state.
     stated: Vec<Outcome>,
     has_unknown_word: bool,
@@ -108,6 +112,11 @@ impl Seen {
 
     fn new(attributes: &[(&str, String)]) -> Self {
         let mut seen = Self::default();
+        let of = |key: &str| attributes.iter().find(|(name, _)| *name == key);
+        seen.classname = of("classname").map_or_else(String::new, |(_, value)| value.clone());
+        seen.file = of("file").map(|(_, value)| value.clone());
+        let parameters = ["value_param", "type_param"];
+        seen.parameter = parameters.into_iter().find(|key| of(key).is_some());
         for (name, value) in attributes {
             match *name {
                 "name" => seen.name.clone_from(value),
@@ -178,6 +187,68 @@ fn is_strange(name: &str, value: &str) -> bool {
 fn worst(stated: &[Outcome]) -> Outcome {
     let worst = stated.iter().copied().max_by_key(|&it| severity(it));
     worst.unwrap_or(Outcome::Pass)
+}
+
+/// The file, class and name of the test of which this is a case, by the table in FR-033;
+/// `None` for a case without a name.
+fn test_of(case: &Seen, tool: &str) -> Option<(Option<String>, String, String)> {
+    let (classname, name) = (case.classname.trim(), case.name.trim());
+    let classes: Vec<&str> = classname.split('/').collect();
+    let instance = match (case.parameter, classes.as_slice()) {
+        (Some("value_param"), [suite] | [_, suite]) => name
+            .split_once('/')
+            .filter(|(_, instance)| !instance.is_empty())
+            .map(|(test, _)| (*suite, test)),
+        (Some("type_param"), [suite, _] | [_, suite, _]) => Some((*suite, name)),
+        _ => None,
+    };
+    let instance = instance
+        .filter(|(suite, test)| !suite.is_empty() && !test.is_empty() && !test.contains('/'));
+    let tool = tool.to_ascii_lowercase();
+    let (classname, name) = if let Some((suite, test)) = instance {
+        ("", format!("{suite}.{test}"))
+    } else if tool.contains("pytest") {
+        let open = name.strip_suffix(']').and_then(|head| head.split_once('['));
+        (
+            classname,
+            open.map_or(name, |(function, _)| function).to_owned(),
+        )
+    } else if tool.contains("gotestsum") {
+        (classname, name.split('/').next().unwrap_or(name).to_owned())
+    } else {
+        let member = name.find('(').map_or(name, |at| name[..at].trim_end());
+        let container = classname.replace(['+', '$'], ".");
+        if container.is_empty() || member.is_empty() {
+            let member = if member.is_empty() { name } else { member };
+            (classname, member.to_owned())
+        } else if member == container || member.starts_with(&format!("{container}.")) {
+            ("", member.to_owned())
+        } else if container.ends_with(&format!(".{member}")) {
+            ("", container)
+        } else {
+            ("", format!("{container}.{member}"))
+        }
+    };
+    (!name.is_empty()).then(|| (case.file.clone(), classname.to_owned(), name))
+}
+
+/// The outcome that each case is recorded with: a pass of a test with a case that did not
+/// pass is no pass (FR-033-AC-44).
+fn recorded(cases: &[Seen], tool: &str) -> Vec<Option<Outcome>> {
+    let not_passed: Vec<_> = cases
+        .iter()
+        .filter(|case| case.outcome() != Some(Outcome::Pass))
+        .filter_map(|case| test_of(case, tool))
+        .collect();
+    let outcome = |case: &Seen| match case.outcome() {
+        Some(Outcome::Pass)
+            if test_of(case, tool).is_some_and(|test| not_passed.contains(&test)) =>
+        {
+            Some(Outcome::Skip)
+        }
+        stated => stated,
+    };
+    cases.iter().map(outcome).collect()
 }
 
 /// Every `<testcase>` start tag of a text that is taken to be sound XML.
@@ -311,7 +382,7 @@ pub(crate) fn check(text: &str, tool: &str, cut: usize) -> Checked {
     checked.has("accepted");
     let seen = scan(text);
     let outcomes: Vec<_> = entries.iter().map(|(_, outcome)| Some(*outcome)).collect();
-    let stated: Vec<_> = seen.iter().map(Seen::outcome).collect();
+    let stated = recorded(&seen, tool);
     let is_word =
         |name: &str| !name.is_empty() && name.chars().all(|it| it.is_ascii_alphanumeric());
     let misnamed = entries

@@ -78,8 +78,9 @@ entries:
       type: git-subdir
       url: agent-ix/spec-objects-security
       path: spec_objects_security
-      # A commit: no release has the `watches` rule or the `not_applicable` exclusion yet.
-      ref: 7eb7f51938979d5f29a22aec9d87ea437981e9ea
+      # A commit: no release has the `require` flow rule yet, nor the `watches` rule
+      # or the `not_applicable` exclusion.
+      ref: 47e777f4e6f19c1a0dd9fead0f0ad84c5ca5db83
 
   - name: spec-objects-safety
     defaultEnabled: true
@@ -88,5 +89,5 @@ entries:
       type: git-subdir
       url: agent-ix/spec-objects-safety
       path: spec_objects_safety
-      # A commit: no release has the role records yet.
-      ref: a8fec5e4042562cdb5ce65704e2a55ca2bb8ef76
+      # A commit: no release has the role records yet, nor counts only a control in force.
+      ref: 340ac499ec69cc55a5598ec2e6d20ae4d7b2c6ec

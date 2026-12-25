@@ -24,6 +24,7 @@ report, one for one, and which count warnings it gives.
 | `gotestsum.xml` | gotestsum 1.13.0 with Go 1.27.5, `--junitfile` | `gotestsum.panel_test.go.txt` |
 | `googletest.xml` | GoogleTest 1.17.0, `--gtest_output=xml` | `googletest.panel.cc.txt` |
 | `googletest-outside-a-test.xml` | GoogleTest 1.17.0, `--gtest_output=xml` | `googletest-outside-a-test.panel.cc.txt` |
+| `googletest-instances.xml` | GoogleTest 1.17.0, `--gtest_output=xml` | `googletest-instances.cc.txt`, built as `googletest_instances.cc` |
 | `surefire.xml` | Maven Surefire 3.5.6 with JUnit 5.14.5 and Java 21, `mvn test` with `rerunFailingTestsCount` 1 | `surefire.pom.xml.txt`, `surefire.PanelTest.java.txt` |
 
 The working directory is replaced by `/work`, the folder of an installed tool by

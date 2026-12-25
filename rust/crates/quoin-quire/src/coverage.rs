@@ -296,6 +296,7 @@ pub(crate) fn walk_with_dropped_relation_policy_and_spec_loader(
                 qualified_name: claim.symbol.clone(),
                 kind: claim.kind.as_str().to_owned(),
                 ignored: claim.ignored,
+                gated: claim.gated,
             };
             (claim.trace_id.clone(), test)
         })

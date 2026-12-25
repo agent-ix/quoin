@@ -14,6 +14,7 @@ use crate::error::EvidenceError;
 use crate::ids::SymbolId;
 use crate::monitoring::is_session_run;
 use crate::paths::test_files_path;
+use crate::results::is_unclear_path;
 use crate::source::EvidenceSource;
 use crate::timestamp::parse_timestamp;
 use crate::types::{Outcome, RunEntry, RunRecord, STORE_SCHEMA_VERSION};
@@ -69,19 +70,23 @@ impl<'a, At: Ord + Copy> Endings<'a, At> {
     /// The position of the run of the latest pass that ends `failure` of the instant
     /// `at`: a strictly later pass of the symbol, at the same path when both entries
     /// carry one, and without a path while the runs, those that `gc` deleted
-    /// included, name at most one file for it.
-    #[implements("FR-030-AC-79")]
+    /// included, name at most one file for it. A pass at the same unclear path ends it
+    /// only while they name no other file.
+    #[implements("FR-030-AC-79", "FR-032-AC-25")]
     pub(super) fn ending(&self, at: At, failure: &RunEntry) -> Option<usize> {
         let own = failure.path.as_deref();
         let named = self.files.get(&failure.symbol).into_iter();
         let mut files: BTreeSet<&str> = named.flat_map(BTreeMap::keys).copied().collect();
         files.extend(self.kept.of(&failure.symbol));
         let is_one_file = files.len() < 2;
+        let is_same_ends = is_one_file || !own.is_some_and(is_unclear_path);
         let paths = self.passes.get(&failure.symbol).into_iter().flatten();
         paths
             .filter(|(path, (pass, _))| {
                 let is_nameless = path.is_none() || own.is_none();
-                *pass > at && ((is_nameless && is_one_file) || **path == own && !is_nameless)
+                *pass > at
+                    && ((is_nameless && is_one_file)
+                        || **path == own && !is_nameless && is_same_ends)
             })
             .map(|(_, last)| *last)
             .max()

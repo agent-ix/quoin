@@ -48,6 +48,11 @@ This writes `rule.fsl` and `request.json`. A rule that an older version wrote ha
 line `// watches …`, and a session refuses it: write it again. The files hold the sinks, processors and
 controls of your model, so commit them and do not edit them.
 
+A control counts only when it is in force on the evaluation date: a rejected, expired or
+not-yet-valid one gives no safeguard. The date is the current day in UTC, or the one of
+`--evaluation-date <YYYY-MM-DD>`. The flow report has to come from a Quire that states
+what a control has to pass (quire-rs FR-105).
+
 A rule that cannot be checked on writes is refused with the cause. An example is a
 rule about connections: a write does not say which connection the data used.
 
@@ -137,7 +142,8 @@ quoin evidence monitor-rule --check --flow-report flow.json \
   --out monitors/health-in-llm-prompt-or-tool-call
 ```
 
-It writes nothing. Exit code 1 means that a file is missing or differs. Write the
+It writes nothing. Exit code 1 means that a file is missing or differs, also when a control
+has ended since the rule was written. Write the
 rule again, try it once, commit it, and take it to where the sessions run. Go on in
 the same suite, also when the kinds of sink changed and with them the name of the
 clause, and

@@ -95,6 +95,11 @@ traversed FR-103 relation and the source location of each reported record.
   trace. A proposed or rejected reclassification changes no class, so its
   references are no gap. A connection that scopes a field in such a repository
   counts as explicitly scoped.
+- Quoin SHALL list a control only when it is in force on the UTC day of `as_of`.
+  A control whose `status` is `rejected` is not in force, and neither is one whose
+  `validity_interval` has ended or not started. A control that states neither field
+  is in force. Both fields are read as in quire-rs
+  [FR-105](ix://agent-ix/quire-rs/FR-105).
 - Quoin SHALL apply the rule of [FR-268](./FR-268-effective-access.md) for the age
   of a snapshot. When a member has no observation, or one that does not cover the
   instant of the request, the gap is in `path_gaps` and no destination is declared
@@ -139,6 +144,7 @@ unavailable or incomplete snapshots SHALL produce a partial report.
 | FR-269-AC-11 | In the published wind farm example, the open window declares the historian and the supplier analytics, and the report is complete. With the supplier mapping cut off inside its frontmatter, or with a misspelled relation in it, the report is partial and the supplier analytics are unknown. | Test |
 | FR-269-AC-12 | A flow repository without an observation, or with one that ended before the instant of the request, makes the report partial, with a gap in `path_gaps` that names it. A destination that the trace reaches and one that it does not reach are both unknown, no access is allowed at either, and the paths stay listed. In the published wind farm example, the records of the open window declare no destination for 11:05. | Test |
 | FR-269-AC-13 | A control whose `protects` relation or entry key is misspelled, or a record of another type that protects a traced record, makes the report partial with a gap in `path_gaps` that names it, and the destinations keep their declarations. A readable control that protects a record outside the trace is no gap. | Test |
+| FR-269-AC-14 | A control that protects a traced record is not listed, in `controls` or in `records`, when its `status` is `rejected` or its `validity_interval` does not cover the whole UTC day of `as_of`. A control that states neither field is listed, as is one whose interval covers that day. A value that cannot be read lists nothing. | Test |
 
 ## Dependencies
 

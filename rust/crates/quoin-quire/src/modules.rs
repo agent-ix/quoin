@@ -476,6 +476,7 @@ mod tests {
             qualified_name: name.to_owned(),
             kind: "function".to_owned(),
             ignored: false,
+            gated: false,
         };
         let tests = ["works", "tests::runs", "Pump.stops", "opens the valve"].map(test);
         let scope = ScopeRoot::open(&root).expect("directory exists");

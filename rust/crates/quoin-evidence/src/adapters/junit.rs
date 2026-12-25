@@ -6,16 +6,16 @@
 //! [`junit_xml`](super::junit_xml) reads the report as XML and refuses one it
 //! cannot read completely; this module maps its cases to store entries.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ix_trace_rs::implements;
 
-use super::junit_xml::{self, SymbolOf};
-use super::{AdapterResult, ReportModule};
+use super::junit_xml::{self, Case, Parameter, SymbolOf};
+use super::{AdapterResult, DottedName, ReportModule};
 use crate::error::EvidenceError;
 use crate::results::climbs;
 use crate::source::{is_absolute, normal};
-use crate::types::RunEntry;
+use crate::types::{Outcome, RunEntry};
 
 /// `classname` + `name` → the qualified name the symbol extractor produces.
 ///
@@ -55,7 +55,7 @@ pub fn qualified_name(classname: &str, name: &str) -> String {
 #[implements("FR-033-AC-38")]
 fn dotted_name(classname: &str, name: &str) -> Option<String> {
     let container = classname.trim().replace(['+', '$'], ".");
-    let member = name.split('(').next().unwrap_or_default().trim();
+    let member = member_of(name);
     if container.is_empty() || member.is_empty() {
         return None;
     }
@@ -69,10 +69,105 @@ fn dotted_name(classname: &str, name: &str) -> Option<String> {
     Some(format!("{container}.{member}"))
 }
 
+/// `Suite` and `Test` of the `TEST_P`, `TYPED_TEST` or `TYPED_TEST_P` of which a
+/// `GoogleTest` case is one instance. `classname` is `[Instantiation/]Suite` of a value
+/// parameter, whose number or name ends `name`, and `[Instantiation/]Suite/Type` of a type.
+#[implements("FR-033-AC-38")]
+fn gtest_instance<'a>(
+    parameter: Parameter,
+    classname: &'a str,
+    name: &'a str,
+) -> Option<(&'a str, &'a str)> {
+    let classes: Vec<&str> = classname.trim().split('/').collect();
+    let (suite, test) = match (parameter, classes.as_slice()) {
+        (Parameter::Value, [suite] | [_, suite]) => {
+            let (test, instance) = name.trim().split_once('/')?;
+            (!instance.is_empty()).then_some((*suite, test))?
+        }
+        (Parameter::Type, [suite, _] | [_, suite, _]) => (*suite, name.trim()),
+        _ => return None,
+    };
+    (!suite.is_empty() && !test.is_empty() && !test.contains('/')).then_some((suite, test))
+}
+
+/// `name` without what follows its first `(`: the arguments of one case, such as
+/// `Stops(1)`, `Stops (1)` or `test_off (lamp=1)`.
+fn member_of(name: &str) -> &str {
+    name.split('(').next().unwrap_or_default().trim()
+}
+
+/// The dotted name under which `case` can bind: `Suite.Test` of a `GoogleTest` instance,
+/// else [`dotted_name`].
+fn bound_name(case: &Case) -> Option<DottedName> {
+    let instance = case
+        .parameter
+        .and_then(|parameter| gtest_instance(parameter, &case.classname, &case.name));
+    match instance {
+        Some((suite, test)) => Some(DottedName {
+            name: format!("{suite}.{test}"),
+            is_cpp: true,
+        }),
+        None => dotted_name(&case.classname, &case.name).map(|name| DottedName {
+            name,
+            is_cpp: false,
+        }),
+    }
+}
+
+/// The test of which a case is a case: its file, class and name, without the part that
+/// marks an instance. The class is empty where the name is the one that the case binds under.
+type TestKey = (Option<String>, String, String);
+
+/// The [`TestKey`] of `case`, or `None` for a case without a name.
+fn test_of(case: &Case, pytest: bool, gotestsum: bool) -> Option<TestKey> {
+    let (classname, name) = (case.classname.trim(), case.name.trim());
+    let (classname, name) = match bound_name(case) {
+        Some(bound) if bound.is_cpp || !(pytest || gotestsum) => ("", bound.name),
+        _ if pytest => (classname, pytest_function(name).to_owned()),
+        _ if gotestsum => (classname, name.split('/').next().unwrap_or(name).to_owned()),
+        _ => {
+            let member = member_of(name);
+            let member = if member.is_empty() { name } else { member };
+            (classname, member.to_owned())
+        }
+    };
+    (!name.is_empty()).then(|| (case.file.clone(), classname.to_owned(), name))
+}
+
+/// Record as skipped each passed case of a test of which a case did not pass, and count
+/// them. `tests` holds the test of each entry, in the order of `entries`.
+#[implements("FR-033-AC-44")]
+fn join_cases(entries: &mut [RunEntry], tests: &[Option<TestKey>]) -> usize {
+    let not_passed: BTreeSet<&TestKey> = entries
+        .iter()
+        .zip(tests)
+        .filter(|(entry, _)| entry.outcome != Outcome::Pass)
+        .filter_map(|(_, test)| test.as_ref())
+        .collect();
+    let mut skipped = 0;
+    for (entry, test) in entries.iter_mut().zip(tests) {
+        let is_of_one = test.as_ref().is_some_and(|test| not_passed.contains(test));
+        if is_of_one && entry.outcome == Outcome::Pass {
+            entry.outcome = Outcome::Skip;
+            skipped += 1;
+        }
+    }
+    skipped
+}
+
 /// Whether the declared tool selects the pytest symbol mapping: the same
 /// lower-cased substring claim adapter selection makes.
 fn is_pytest(tool: &str) -> bool {
     tool.to_lowercase().contains("pytest")
+}
+
+/// `name` without its parametrize id. An id may itself contain brackets, so the parameter
+/// list starts at the first `[`.
+fn pytest_function(name: &str) -> &str {
+    match name.strip_suffix(']').and_then(|head| head.split_once('[')) {
+        Some((function, _)) => function,
+        None => name,
+    }
 }
 
 /// A pytest case's symbol as the Python extractor emits it: `Class.method`
@@ -86,12 +181,7 @@ fn pytest_symbol(classname: &str, name: &str) -> String {
     if classname == name {
         return name.to_owned();
     }
-    // A parametrize id may itself contain brackets, so the parameter list
-    // starts at the first `[`.
-    let function = match name.strip_suffix(']').and_then(|head| head.split_once('[')) {
-        Some((function, _)) => function,
-        None => name,
-    };
+    let function = pytest_function(name);
     let mut classes = classname
         .split('.')
         .skip_while(|segment| !segment.starts_with("Test"))
@@ -212,7 +302,9 @@ pub fn parse_junit_for_tool(raw: &str, tool: &str) -> Result<AdapterResult, Evid
     let mut entries: Vec<RunEntry> = Vec::new();
     let mut modules = BTreeMap::new();
     let mut dotted = BTreeMap::new();
+    let mut tests = Vec::new();
     for case in report.cases {
+        tests.push(test_of(&case, pytest, gotestsum));
         let file = match case.file.as_deref() {
             Some(path) => relative_file(path),
             None if pytest => pytest_module(&case.classname, &case.name),
@@ -223,7 +315,7 @@ pub fn parse_junit_for_tool(raw: &str, tool: &str) -> Result<AdapterResult, Evid
         let run = if pytest { case.suites } else { 0 };
         let module = file.map(|file| ReportModule { file, run });
         modules.extend(module.map(|module| (entries.len(), module)));
-        let other = dotted_name(&case.classname, &case.name).filter(|_| !pytest);
+        let other = bound_name(&case).filter(|_| !pytest);
         dotted.extend(other.map(|name| (entries.len(), name)));
         let mut entry = RunEntry::new(case.symbol, case.outcome);
         // gotestsum names no file of the test.
@@ -237,12 +329,20 @@ pub fn parse_junit_for_tool(raw: &str, tool: &str) -> Result<AdapterResult, Evid
             "no <testcase> elements found — is this JUnit XML?",
         ));
     }
+    let mut warnings = report.warnings;
+    let skipped = join_cases(&mut entries, &tests);
+    if skipped > 0 {
+        warnings.push(format!(
+            "junit: passed cases recorded as skipped, because another case of the same test did \
+             not pass: {skipped}"
+        ));
+    }
     // No evidenceKind: unit, integration and e2e suites all emit JUnit, so the
     // format does not say which this was. The suite registry does.
     Ok(AdapterResult {
+        warnings,
         modules,
         dotted,
-        warnings: report.warnings,
         ..AdapterResult::from_entries(entries)
     })
 }
@@ -256,8 +356,132 @@ pub fn parse_junit_for_tool(raw: &str, tool: &str) -> Result<AdapterResult, Evid
 mod tests {
     use ix_trace_rs::trace;
 
-    use super::{parse_junit, qualified_name};
+    use super::{Parameter, gtest_instance, parse_junit, parse_junit_for_tool, qualified_name};
     use crate::types::Outcome;
+
+    #[trace("FR-033-AC-38")]
+    #[test]
+    fn reads_the_test_of_a_googletest_instance() {
+        let value = Parameter::Value;
+        let typed = Parameter::Type;
+        for (parameter, classname, name, test) in [
+            (value, "All/Lamp", "IsOn/0", Some(("Lamp", "IsOn"))),
+            (value, "Lamp", "IsOn/Low", Some(("Lamp", "IsOn"))),
+            (typed, "Meter/0", "Reads", Some(("Meter", "Reads"))),
+            (typed, "Big/Valve/1", "Opens", Some(("Valve", "Opens"))),
+            (value, "All/Lamp", "IsOn", None),
+            (value, "A/B/Lamp", "IsOn/0", None),
+            (value, "All/", "IsOn/0", None),
+            (value, "Lamp", "IsOn/", None),
+            (value, "Lamp", "/0", None),
+            (typed, "Meter", "Reads", None),
+            (typed, "Meter/0", "Reads/0", None),
+            (typed, "Meter/0", "", None),
+        ] {
+            assert_eq!(
+                gtest_instance(parameter, classname, name),
+                test,
+                "{classname} {name}"
+            );
+        }
+    }
+
+    /// A case that passed is recorded as skipped where another case of its test did not
+    /// pass, and no case of another test of that name is.
+    #[trace("FR-033-AC-44")]
+    #[test]
+    fn records_no_pass_for_a_test_with_a_case_that_did_not_pass() {
+        use Outcome::{Error, Fail, Pass, Skip};
+        let case =
+            |attributes: &str, child: &str| format!("<testcase {attributes}>{child}</testcase>");
+        let (skipped, failed, error) = ("<skipped/>", "<failure/>", "<error/>");
+        for (tool, cases, expected) in [
+            // One test listed twice.
+            (
+                "",
+                vec![
+                    case("classname='S' name='t'", ""),
+                    case("classname='S' name='t'", skipped),
+                    case("classname='S' name='t'", ""),
+                ],
+                vec![Skip, Skip, Skip],
+            ),
+            // The same name in another class or file.
+            (
+                "",
+                vec![
+                    case("classname='a.S' name='t' file='a.cc'", ""),
+                    case("classname='b.S' name='t' file='a.cc'", skipped),
+                    case("classname='a.S' name='t' file='b.cc'", failed),
+                ],
+                vec![Pass, Skip, Fail],
+            ),
+            // A case that did not pass keeps its own outcome.
+            (
+                "",
+                vec![
+                    case("classname='Ns.T' name='Stops(1)'", ""),
+                    case("classname='Ns.T' name='Stops(2)'", failed),
+                    case("classname='Ns.T' name='Stops(3)'", skipped),
+                    case("classname='Ns.T' name='Stops(4)'", error),
+                ],
+                vec![Skip, Fail, Skip, Error],
+            ),
+            // A space before the arguments: an MSTest or JUnit display name.
+            (
+                "",
+                vec![
+                    case("classname='Ns.T' name='Stops (1)'", ""),
+                    case("classname='Ns.T' name='Stops (2)'", skipped),
+                ],
+                vec![Skip, Skip],
+            ),
+            // A unittest-xml-reporting subtest that was skipped, beside its passing test.
+            (
+                "",
+                vec![
+                    case("classname='test_a.T' name='test_two_off'", ""),
+                    case("classname='test_a.T' name='test_two_off (lamp=1)'", skipped),
+                ],
+                vec![Skip, Skip],
+            ),
+            // Cases that bind under one name, written apart in different ways.
+            (
+                "",
+                vec![
+                    case("classname='Ns.Outer+Inner' name='Stops'", ""),
+                    case("classname='Ns.Outer' name='Ns.Outer.Inner.Stops'", skipped),
+                    case("classname='Ns.Outer.Inner' name='Stops'", ""),
+                ],
+                vec![Skip, Skip, Skip],
+            ),
+            (
+                "pytest",
+                vec![
+                    case("classname='tests.test_a' name='test_t[1]'", ""),
+                    case("classname='tests.test_a' name='test_t[2]'", skipped),
+                    case("classname='tests.test_b' name='test_t[1]'", ""),
+                ],
+                vec![Skip, Skip, Pass],
+            ),
+            (
+                "gotestsum",
+                vec![
+                    case("classname='p' name='TestT'", ""),
+                    case("classname='p' name='TestT/above'", skipped),
+                    case("classname='q' name='TestT'", ""),
+                ],
+                vec![Skip, Skip, Pass],
+            ),
+            // Cases without a name are of no test.
+            ("", vec![case("", ""), case("", skipped)], vec![Pass, Skip]),
+        ] {
+            let xml = format!("<testsuite>{}</testsuite>", cases.concat());
+            let entries = parse_junit_for_tool(&xml, tool).unwrap().entries;
+            let found: Vec<Outcome> = entries.iter().map(|entry| entry.outcome).collect();
+            assert_eq!(found, expected, "{xml}");
+        }
+    }
 
     #[test]
     fn joins_classname_and_name_the_way_the_symbol_extractor_does() {

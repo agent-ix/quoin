@@ -15,6 +15,7 @@ use crate::paths::{
     ANALYSIS_REPORTS_DIR, COVERAGE_DIR, RUNS_DIR, SCANS_DIR, TEST_FILES_DIR, bindings_path,
     inspections_path, record_path, suite_dir, test_files_path,
 };
+use crate::results::is_unclear_path;
 use crate::source::EvidenceSource;
 use crate::store::codec::{canonical_bytes_of, decode};
 use crate::store::graph::read_bindings;
@@ -108,7 +109,10 @@ impl Retire for RunRecord {
             for entry in failures(&run.record) {
                 let paths = last_failed.entry(&entry.symbol).or_default();
                 paths.insert(entry.path.as_deref(), index);
-                if endings.ending(run.at, entry).is_some() {
+                // A later run can name another file, and then a pass at the same
+                // unclear path has not ended the failure.
+                let is_unclear = entry.path.as_deref().is_some_and(is_unclear_path);
+                if !is_unclear && endings.ending(run.at, entry).is_some() {
                     continue;
                 }
                 let ids: BTreeSet<&String> = entry.trace_ids.iter().flatten().collect();

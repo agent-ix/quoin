@@ -41,6 +41,7 @@ fn criterion(id: &str, path: &str) -> CoverageMatrixCriterion {
             qualified_name: "tests::duplicated".to_owned(),
             kind: "test_function".to_owned(),
             ignored: false,
+            gated: false,
         }],
         identity: None,
         unbacked_claims: Vec::new(),

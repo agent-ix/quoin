@@ -1094,8 +1094,6 @@ fn record_entries(
     add_trace_ids(&mut entries, &known);
     let state = source_state(request);
     let join = ObligationJoin::new(&request.obligations, &request.coverage_matrix, &state);
-    // The names that the store and each warning use.
-    let named = state.with_dotted_names(entries.clone(), &dotted);
     let root = host.store_root(Path::new(&request.repo));
     host.with_store(Path::new(&request.repo), &mut |source| {
         let suite = SuiteId::new(&request.suite);
@@ -1155,7 +1153,8 @@ fn record_entries(
             warning: run_warning(
                 request,
                 adapter.name,
-                &named,
+                // As stored: the source's names and files, not the report's.
+                &entries,
                 (&unmatched, &candidates),
                 &join,
                 nested.clone(),

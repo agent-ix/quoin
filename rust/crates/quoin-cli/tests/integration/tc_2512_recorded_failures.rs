@@ -469,3 +469,36 @@ fn a_pass_of_the_same_name_in_another_file_leaves_the_failure() {
     fixture.record("SUITE-1", 2, runner, &alone, &[]);
     assert_eq!(listed(&fixture.json()), ["SUITE-1:works"]);
 }
+
+/// A test that runs only under an undecided `cfg` still backs its criterion: a
+/// passing run joins it through that binder, and the matrix says both.
+#[trace("FR-115-AC-45")]
+#[test]
+fn a_passing_run_binds_a_criterion_whose_only_binder_is_gated() {
+    let fixture = Fixture::new();
+    fs::write(
+        fixture.repo.path().join("tests/gated.rs"),
+        "#[cfg(feature = \"extra\")]\n#[trace(\"FR-001-AC-1\")]\n#[test]\nfn gated_case() {}\n",
+    )
+    .unwrap();
+    fixture.record(
+        "SUITE-1",
+        1,
+        ["junit", "junit 1.0.0"],
+        r#"<testsuite><testcase classname="" name="gated_case"/></testsuite>"#,
+        &[],
+    );
+    fixture.quoin(&["evidence", "inspect-mocks", "--suite", "SUITE-1"]);
+
+    let output = fixture.quoin(&["matrix", "--module", ".", "--json"]);
+    let matrix: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let criterion = &matrix["requirements"][0]["criteria"][0];
+    assert_eq!(criterion["static_status"], "gated", "{matrix}");
+    assert_eq!(
+        criterion["binders"].as_array().unwrap().len(),
+        1,
+        "{matrix}"
+    );
+    assert_eq!(criterion["binders"][0]["gated"], true, "{matrix}");
+    assert_eq!(criterion["evidence_status"], "bound", "{matrix}");
+}
