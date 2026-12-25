@@ -9,6 +9,7 @@
     reason = "fixture and result assertions"
 )]
 
+use std::fmt::Write as _;
 use std::fs;
 use std::process::{Command, Output};
 
@@ -35,17 +36,17 @@ fn record(
     if !links.is_empty() {
         text.push_str("relationships:\n");
         for (verb, target) in links {
-            text.push_str(&format!("  - {{type: {verb}, target: \"{target}\"}}\n"));
+            write!(text, "  - {{type: {verb}, target: \"{target}\"}}\n").expect("write");
         }
     }
-    text.push_str(&format!("---\n# {id}\n\n{body}"));
+    write!(text, "---\n# {id}\n\n{body}").expect("write");
     (format!("{id}.md"), text)
 }
 
 fn rows(entries: &[(&str, &str)]) -> String {
     let mut body = "## Relationships\n\n| Name | Verb | Target |\n|---|---|---|\n".to_owned();
     for (verb, target) in entries {
-        body.push_str(&format!("| n | {verb} | {target} |\n"));
+        write!(body, "| n | {verb} | {target} |\n").expect("write");
     }
     body
 }
@@ -104,7 +105,7 @@ fn system(id: &str, needs: &[&str]) -> Files {
 fn shared(order: &[(u32, &str)]) -> Files {
     let mut body = "## Restore Order\n\n| Order | System |\n|---|---|\n".to_owned();
     for (number, system) in order {
-        body.push_str(&format!("| {number} | {system} |\n"));
+        write!(body, "| {number} | {system} |\n").expect("write");
     }
     vec![
         record("UNIT", "organizational_unit", "", &[], ""),
@@ -403,7 +404,7 @@ fn only_a_passed_check_is_a_good_backup() {
     });
     assert!(app(&answer)["last_good_backup"].is_null());
     let answer = gap_after("tied_backups", |files| {
-        copy(files, "BKP-APP.md", "BKP-Z", &[])
+        copy(files, "BKP-APP.md", "BKP-Z", &[]);
     });
     assert_eq!(
         app(&answer)["last_good_backup"]["record"],
@@ -440,7 +441,7 @@ fn the_latest_drill_of_this_system_is_taken() {
         ("result: passed", "result: failed"),
     ];
     let answer = gap_after("last_drill_failed", |files| {
-        copy(files, "DRL-APP.md", "DRL-NEW", later)
+        copy(files, "DRL-APP.md", "DRL-NEW", later);
     });
     assert_eq!(
         app(&answer)["last_drill"]["record"],
