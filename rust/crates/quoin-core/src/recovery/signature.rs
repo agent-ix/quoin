@@ -134,14 +134,11 @@ fn split(record: &str) -> Result<(String, String), Refusal> {
     };
     // The blank lines that set the heading apart are not signed.
     let mut signed = before;
-    loop {
-        let Some(shorter) = signed.strip_suffix('\n') else {
-            break;
-        };
-        let shorter = shorter.strip_suffix('\r').unwrap_or(shorter);
-        if !shorter.ends_with('\n') {
-            break;
-        }
+    while let Some(shorter) = signed
+        .strip_suffix('\n')
+        .map(|line| line.strip_suffix('\r').unwrap_or(line))
+        .filter(|line| line.ends_with('\n'))
+    {
         signed = shorter;
     }
     let mut lines = after

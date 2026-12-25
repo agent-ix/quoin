@@ -127,6 +127,64 @@ struct Judged {
     reasons: BTreeSet<Gap>,
 }
 
+/// The latest drill of the system that has run is the only one that can count:
+/// an older pass does not outlive a later failure.
+#[implements("FR-306-AC-5")]
+fn only_the_latest(
+    judged: &mut [Judged],
+    requested: &Address,
+    now: OffsetDateTime,
+    hidden: &[String],
+) {
+    let ran = |found: &Judged| {
+        (found.entry.system.as_ref() == Some(requested))
+            .then_some(found.ended)
+            .flatten()
+            .filter(|ended| *ended <= now)
+    };
+    let latest = judged.iter().filter_map(ran).max();
+    let at_latest = judged
+        .iter()
+        .filter(|found| ran(found).is_some() && ran(found) == latest)
+        .count();
+    let undated = judged
+        .iter()
+        .any(|found| found.entry.system.as_ref() == Some(requested) && found.ended.is_none());
+    for found in judged {
+        if found.entry.system.as_ref() != Some(requested) {
+            continue;
+        }
+        let address = found.entry.record.clone();
+        let mut add = |code, detail: String| {
+            found.reasons.insert(gap(code, Some(&address), detail));
+        };
+        if ran_before(found.ended, latest) {
+            add(
+                "superseded",
+                "a later drill of this system has run".to_owned(),
+            );
+        } else if at_latest > 1 && found.ended == latest {
+            add(
+                "tied_drills",
+                "more than one drill ended at the same time".to_owned(),
+            );
+        }
+        if undated && found.ended.is_some() {
+            add(
+                "later_drill_unknown",
+                "a drill of this system has no readable end, and it can be the later one"
+                    .to_owned(),
+            );
+        }
+        if !hidden.is_empty() {
+            add(
+                "records_hidden",
+                format!("a later drill can be hidden: {}", hidden.join("; ")),
+            );
+        }
+    }
+}
+
 /// Say which drill of `system` counts as evidence at `as_of`, signed by one of
 /// `signers`, and which clauses it can be shown for.
 ///
@@ -168,55 +226,7 @@ pub fn drill_evidence(
         })
         .collect();
 
-    // The latest drill of the system that has run is the only one that can
-    // count: an older pass does not outlive a later failure.
-    let ran = |found: &Judged| {
-        (found.entry.system.as_ref() == Some(&requested))
-            .then_some(found.ended)
-            .flatten()
-            .filter(|ended| *ended <= now)
-    };
-    let latest = judged.iter().filter_map(ran).max();
-    let at_latest = judged
-        .iter()
-        .filter(|found| ran(found).is_some() && ran(found) == latest)
-        .count();
-    let undated = judged
-        .iter()
-        .any(|found| found.entry.system.as_ref() == Some(&requested) && found.ended.is_none());
-    for found in &mut judged {
-        if found.entry.system.as_ref() != Some(&requested) {
-            continue;
-        }
-        let address = found.entry.record.clone();
-        let mut add = |code, detail: String| {
-            found.reasons.insert(gap(code, Some(&address), detail));
-        };
-        if ran_before(found.ended, latest) {
-            add(
-                "superseded",
-                "a later drill of this system has run".to_owned(),
-            );
-        } else if at_latest > 1 && found.ended == latest {
-            add(
-                "tied_drills",
-                "more than one drill ended at the same time".to_owned(),
-            );
-        }
-        if undated && found.ended.is_some() {
-            add(
-                "later_drill_unknown",
-                "a drill of this system has no readable end, and it can be the later one"
-                    .to_owned(),
-            );
-        }
-        if !hidden.is_empty() {
-            add(
-                "records_hidden",
-                format!("a later drill can be hidden: {}", hidden.join("; ")),
-            );
-        }
-    }
+    only_the_latest(&mut judged, &requested, now, &hidden);
 
     let counted = judged.iter_mut().find_map(|found| {
         let counts = found.entry.system.as_ref() == Some(&requested) && found.reasons.is_empty();
