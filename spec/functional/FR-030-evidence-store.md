@@ -825,6 +825,11 @@ undischarged with the evidence sitting right there.
 | FR-030-AC-73 | With `--measured-suite`, `quoin evidence record` refuses, and leaves the store unchanged, a run with an entry without `metric: mutation-score`, a run with an entry that carries a trace id, `--discharges`, the run's own suite as the named suite, and a finding-shaped recording. | Test |
 | FR-030-AC-74 | A run recorded with `--measured-suite` that names a suite without a recorded run is stored, exits 0 without the AC-33 line, and leaves the bindings of the store unchanged, also when the entry's symbol is one that the coverage matrix joins to a criterion. | Test |
 | FR-030-AC-75 | A trace id of a run entry that no obligation states, directly or as a declared test case, and that the specification declares ([FR-120](./FR-120-trace-marks-in-test-result-output.md), "Which ids a test may carry"), binds nothing and is not unmatched. The recording lists it in the `declared` member of the `--json` payload, sorted, and as a line `  declared, binds no criterion: <id>` in the plain-text answer. It writes no warning, so a run whose other ids are all matched or declared exits 0. The member is absent when it would be empty. The outcome of the entry does not matter. An id given with `--discharges` that no obligation states stays unmatched, because the recorder states there what the run discharges. | Test |
+| FR-030-AC-76 | A write of a record that is cut short, by a kill or a full disk, can leave its temporary file (`.tmp-<process>-<number>-<name>`) in the folder of the record. No listing of the store takes that file for a record: a later recording of the suite succeeds, and the audit and `gc` behave as without it. | Test |
+> **CR note (PLAT-2690, 2026-12-24):** A recording killed while it wrote its run record left
+> a temporary file that every later recording of the suite refused as an unreadable
+> record. FR-030-AC-76 is new.
+
 > **CR note (PLAT-2726, 2026-12-24):** An id that the specification declares and that
 > is no criterion, such as the id of a test case row, no longer makes a recording exit 1.
 > FR-030-AC-75 is new; FR-030-AC-7 and FR-030-AC-15 say `declared` apart from
