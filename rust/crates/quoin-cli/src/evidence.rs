@@ -802,7 +802,6 @@ mod tests {
     use ix_trace_rs::trace;
     use time::OffsetDateTime;
 
-    #[trace("FR-030", "FR-062", "FR-102")]
     #[test]
     #[ix_trace_rs::trace("FR-030-AC-78")]
     fn a_time_is_refused_only_past_five_minutes_ahead() {
@@ -816,6 +815,7 @@ mod tests {
         assert!(at(301).is_err_and(|error| error.contains("ahead of")));
     }
 
+    #[trace("FR-030", "FR-062", "FR-102")]
     #[test]
     fn tc_373_evidence_without_a_subcommand_keeps_the_retained_description() {
         let matches = command()
