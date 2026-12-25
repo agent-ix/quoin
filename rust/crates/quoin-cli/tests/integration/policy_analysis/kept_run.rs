@@ -38,7 +38,7 @@ fn kept() -> PathBuf {
 }
 
 fn read(path: &Path) -> Vec<u8> {
-    fs::read(path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+    fs::read(path).expect("a file of the kept run")
 }
 
 fn json_file(path: &Path) -> Value {
