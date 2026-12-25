@@ -52,6 +52,7 @@ coverage is then incomplete. Review those records yourself.
 ## Link written specifications
 
 Pass `--namespace OWNER/REPO` to match the repository in Quire addresses.
+Letter case in the owner and repository makes no difference.
 Use `relationships` in `spec/` artifacts to link to a requirement, interface,
 endpoint, contract, service, or a native record. Architecture declarations
 can also use a `Relationships` table with `Name`, `Verb`, `Target` and
@@ -61,11 +62,14 @@ and locator. For example, use
 `ix://example/shop/openapi.yaml#/paths/~1orders/get` for `GET /orders`.
 For protobuf, put the qualified symbol after the hash. A link with your own
 namespace, or a local ID, that names no record and no contract is a coverage
-gap, whether or not the pull request touches it.
+gap, whether or not the pull request touches it. A link with a fragment leads to
+the record before the `#`, and one to a criterion, constraint or measure leads to
+the record that declares it.
 
 The trace marks of the installed modules, such as Rust `#[implements]` and
-C++ `IX_IMPLEMENTS`, link changed source symbols to a requirement or one of its
-declared criteria, as `quoin matrix` does. Install the modules with
+C++ `IX_IMPLEMENTS`, link changed source symbols to a requirement or an id that it
+declares, as `quoin matrix` does. A mark with the id of a test case leads to what
+the test case verifies. Install the modules with
 `quoin module ensure-defaults`; without them each changed source file is a
 coverage gap. Modules installed before the C++ marks were added need an update
 with the same command. A source file that `quoin matrix` leaves out, such as a
