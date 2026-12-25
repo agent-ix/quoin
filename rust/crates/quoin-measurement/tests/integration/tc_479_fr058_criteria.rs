@@ -591,3 +591,34 @@ fn tc_479_254_the_producer_spawns_nothing_and_persists_through_the_intake() {
         "nothing was written"
     );
 }
+
+/// The producer writes a version-2 record with the digest of each retained
+/// report, and producing again from unchanged reports writes the same bytes.
+#[trace("FR-252-AC-8")]
+#[test]
+fn producing_again_from_unchanged_reports_writes_the_same_version_2_record() {
+    let (temporary, _) = producing_repo();
+    let repo = temporary.path();
+
+    let first = produce(repo, &definition_json(repo)).expect("the retained runs produce");
+    let bytes = std::fs::read(&first.path).expect("the produced record is readable");
+    let record: Value = serde_json::from_slice(&bytes).expect("the record is JSON");
+    assert_eq!(record["schema_version"], json!(2));
+    let entries = record["raw_evidence"].as_array().expect("raw evidence");
+    assert_eq!(entries.len(), 2, "one entry for each report");
+    for entry in entries {
+        let path = entry["path"].as_str().expect("a path");
+        assert_eq!(
+            entry["digest"],
+            json!({ "algorithm": "sha256", "value": evidence_sha256(repo, path) })
+        );
+    }
+
+    let again = produce(repo, &definition_json(repo)).expect("producing again is admitted");
+    assert_eq!(again.path, first.path);
+    assert_eq!(
+        std::fs::read(&again.path).expect("the record is readable"),
+        bytes,
+        "the same bytes"
+    );
+}

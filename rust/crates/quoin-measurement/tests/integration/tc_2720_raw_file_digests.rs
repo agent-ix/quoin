@@ -233,8 +233,8 @@ fn a_linked_or_unreadable_file_of_a_version_3_record_makes_no_claim() {
     assert_eq!(raw_gaps(entry), [unchecked("the file cannot be read")]);
 }
 
-/// A record in the store that names one path twice with two digests: only the
-/// entry whose digest the file does not have gets a gap, and there is no claim.
+/// A version-3 record in the store that names one path twice is unreadable: the
+/// report is refused with an error that names the record file and both entries.
 #[trace("FR-060-AC-36")]
 #[test]
 fn a_stored_record_that_names_a_path_twice_is_unreadable() {
