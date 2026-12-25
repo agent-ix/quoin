@@ -14,9 +14,11 @@ use super::markers::pattern;
 
 // A dotted name followed by `(`.
 pattern!(PYTHON_CALL, r"[A-Za-z_]\w*(?:\s*\.\s*[A-Za-z_]\w*)*\s*\(");
+// The imported names are on one line, continued by a backslash, or in
+// parentheses over several lines.
 pattern!(
     PATCH_IMPORT,
-    r"(?m)^[ \t]*from[ \t]+(?:unittest\.)?mock[ \t]+import\b[^\n]*\bpatch\b"
+    r"(?m)^[ \t]*from[ \t]+(?:unittest\.)?mock[ \t]+import\b(?:[ \t]*\([^)]*|(?:[^\n]|\\\r?\n)*)\bpatch\b"
 );
 pattern!(
     PATCH_CONTEXT,

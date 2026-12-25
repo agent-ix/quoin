@@ -178,7 +178,9 @@ to look for these:
   `Policy.allow()` or `Check::success()`, and in Python the forms listed under
   [Python stand-ins](#python-stand-ins). It does not know `BrakeMock::new()`,
   whose type name does not start with one of these words, nor `MockPress(1)`,
-  `jest.fn()`, `jest.mock("./press")` or `vi.mock("./press")`.
+  `jest.fn()`, `jest.mock("./press")` or `vi.mock("./press")`. In Python it does
+  not know `mocker.async_stub`, a name from `pytest.MonkeyPatch.context()`, or a
+  name that an import renames, such as `from unittest.mock import patch as fake`.
 - **Code in other files.** Set-up code, fixtures and helpers that a test uses from
   another file, such as `conftest.py` or `tests/common/mod.rs`, are not followed.
   A stand-in that moves from the test's file to such a file takes the message away
