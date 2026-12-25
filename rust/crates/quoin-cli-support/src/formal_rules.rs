@@ -828,7 +828,9 @@ fn revision_rules(
         .collect();
     for path in &paths {
         // The documents of such a folder say whether it is a nested project.
-        let document = path.ends_with(".md")
+        let document = Path::new(path)
+            .extension()
+            .is_some_and(|extension| extension == "md")
             && Path::new(path).ancestors().any(|folder| {
                 folder.ends_with("spec")
                     && folder
