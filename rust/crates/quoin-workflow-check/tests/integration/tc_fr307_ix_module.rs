@@ -205,8 +205,18 @@ fn tc_fr307_the_compared_draft_holds_the_module_files() {
     assert!(create.contains("\"$RUNNER_TEMP/release-assets\"/*"));
     let compare = script(prepare, "Restore and byte-compare the draft assets");
     assert!(compare.contains("--pattern 'quoin-*' --pattern ix-index.json"));
-    let publish = serde_yaml_ng::to_string(&release["jobs"]["publish"]).expect("publish job");
-    assert!(!publish.contains("gh release upload"), "{publish}");
+    let publish = release["jobs"]["publish"]["steps"]
+        .as_sequence()
+        .expect("steps");
+    let uploads = |step: &Value| {
+        step["run"]
+            .as_str()
+            .is_some_and(|run| run.contains("upload"))
+    };
+    assert!(
+        !publish.iter().any(uploads),
+        "nothing is added after the comparison"
+    );
 
     let incomplete = tempfile::tempdir().expect("runner directory");
     built(incomplete.path());
