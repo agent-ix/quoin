@@ -160,6 +160,13 @@ impl Wind {
                 "SUITE-COMPARISON",
             ],
         );
+        // The registry is a corpus document: without frontmatter it is a lost record.
+        let registry = "facility/spec/evidence/suites.md";
+        let table = fs::read_to_string(wind.path(registry)).expect("suite registry");
+        wind.write(
+            registry,
+            &format!("---\nid: SR-001\ntype: SuiteRegistry\ntitle: Suites\n---\n\n{table}"),
+        );
         wind.write(
             "facility/.git/config",
             "[remote \"origin\"]\n\turl = https://github.com/example/wind-facility.git\n",
@@ -1257,4 +1264,32 @@ fn approved_records_of_unknown_or_past_age_leave_the_holders_undecided() {
             "{name}"
         );
     }
+}
+
+#[trace("FR-279-AC-14")]
+#[test]
+fn an_assignment_that_lost_its_frontmatter_is_named_and_prose_elsewhere_is_none() {
+    let complete = Wind::new();
+    let prose = "# Supplier\n\nDiagnostics holds the role.\n";
+    for lost in ["", " \n\t\n", prose] {
+        let wind = complete.copy();
+        wind.write(ASSIGNMENT, lost);
+        let report = wind.report();
+        let found = names(&report["rows"][0]["gaps"]);
+        assert!(
+            found.contains("role_holders_incomplete"),
+            "{lost:?}: {found:?}"
+        );
+        assert!(!found.contains("no_role_holder"), "{lost:?}: {found:?}");
+        let approved = &report["access"][T7]["current"]["approved"];
+        assert_eq!(approved["status"], "partial", "{lost:?}");
+        let gaps = approved["gaps"].to_string();
+        assert!(gaps.contains("partial_source"), "{lost:?}: {gaps}");
+        assert!(gaps.contains("spec/ASSIGN-supplier.md"), "{lost:?}: {gaps}");
+    }
+
+    let wind = complete.copy();
+    fs::create_dir(wind.path("access/docs")).expect("docs folder");
+    wind.write("access/docs/notes.md", prose);
+    assert_eq!(wind.report()["rows"][0]["gaps"], json!([]));
 }

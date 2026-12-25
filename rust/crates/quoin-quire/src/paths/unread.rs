@@ -38,6 +38,35 @@ pub(crate) fn may_hold_record(path: &Path) -> bool {
     !path.is_file() || fs::read_to_string(path).map_or(true, |text| may_be_record(&text))
 }
 
+/// Which files without frontmatter below the snapshot `root` can be records. In
+/// the `spec` directory every file but a `README.md` can be one. Quire is given
+/// paths from the root, so it cannot tell that the root is in `spec`.
+#[implements("FR-268-AC-31")]
+pub(super) fn may_be_record_below(root: &Path) -> impl Fn(&Path) -> bool {
+    let in_spec = is_in_spec(root);
+    move |path| {
+        let is_readme = path
+            .file_name()
+            .is_some_and(|name| name.eq_ignore_ascii_case("README.md"));
+        (in_spec && !is_readme) || may_hold_record(path)
+    }
+}
+
+/// Whether `root`, as given or as resolved, is a directory called `spec`, or
+/// stands below the `spec` directory of its Git repository.
+fn is_in_spec(root: &Path) -> bool {
+    let is_spec = |path: &Path| path.file_name().is_some_and(|name| name == "spec");
+    let resolved = root.canonicalize();
+    let resolved = resolved.as_deref().unwrap_or(root);
+    is_spec(root)
+        || is_spec(resolved)
+        || resolved
+            .ancestors()
+            .find(|above| above.join(".git").exists())
+            .and_then(|repository| resolved.strip_prefix(repository).ok())
+            .is_some_and(|inner| inner.starts_with("spec"))
+}
+
 /// The lines outside code blocks.
 fn prose(text: &str) -> impl Iterator<Item = &str> {
     let mut in_code = false;
@@ -363,7 +392,7 @@ fn below(root: &Path, path: &Path) -> PathBuf {
 mod tests {
     use ix_trace_rs::trace;
 
-    use super::{files, may_be_record, may_hold_record, relation_rows, repeated_keys};
+    use super::{files, is_in_spec, may_be_record, may_hold_record, relation_rows, repeated_keys};
 
     #[trace("FR-268-AC-12")]
     #[test]
@@ -404,6 +433,22 @@ mod tests {
                 if !stated_ids.is_empty()
         )));
         assert!(files(&load, root.path(), may_hold_record).is_empty());
+    }
+
+    #[trace("FR-268-AC-31")]
+    #[test]
+    #[allow(clippy::unwrap_used, reason = "a panic here is a failing test")]
+    fn a_root_below_the_spec_of_its_repository_is_in_spec() {
+        let repository = tempfile::tempdir().unwrap();
+        for folder in [".git", "spec/access", "docs/spec", "docs/access"] {
+            std::fs::create_dir_all(repository.path().join(folder)).unwrap();
+        }
+        for inside in ["spec", "spec/access", "docs/spec"] {
+            assert!(is_in_spec(&repository.path().join(inside)), "{inside}");
+        }
+        for outside in ["", "docs/access"] {
+            assert!(!is_in_spec(&repository.path().join(outside)), "{outside}");
+        }
     }
 
     #[trace("FR-268-AC-20")]
