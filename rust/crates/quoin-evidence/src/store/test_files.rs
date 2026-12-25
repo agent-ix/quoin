@@ -100,8 +100,9 @@ fn two_of(files: &BTreeSet<String>) -> BTreeSet<String> {
     });
     distinct
         .or(fallback)
-        .map(|(first, second)| BTreeSet::from([first.clone(), second.clone()]))
-        .unwrap_or_default()
+        .map_or_else(BTreeSet::new, |(first, second)| {
+            BTreeSet::from([first.clone(), second.clone()])
+        })
 }
 
 /// The last part of the path of a result, as the audit reads it, when it has one.

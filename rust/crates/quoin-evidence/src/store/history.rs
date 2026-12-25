@@ -218,34 +218,7 @@ pub fn failure_history(runs: &[RunRecord], collected: &TestFiles) -> Vec<RunReco
             });
         }
     }
-    let mut names: [Vec<RunEntry>; 2] = [Vec::new(), Vec::new()];
-    for (symbol, files) in collected
-        .iter()
-        .filter(|(symbol, _)| failed.contains(symbol))
-    {
-        for (file, names) in files.iter().zip(&mut names) {
-            names.push(RunEntry {
-                path: Some(file.clone()),
-                ..RunEntry::new(symbol.as_str(), Outcome::Pass)
-            });
-        }
-    }
-    let first = runs.first();
-    let names = names.into_iter().filter(|it| !it.is_empty());
-    let names = names.filter_map(|entries| {
-        let run = first?;
-        Some(RunRecord {
-            schema_version: STORE_SCHEMA_VERSION,
-            suite: run.suite.clone(),
-            tool: run.tool.clone(),
-            evidence_kind: None,
-            measured_suite: None,
-            timestamp: EARLIEST.to_owned(),
-            entries,
-            source: None,
-        })
-    });
-    let names: Vec<RunRecord> = names.collect();
+    let names = kept_file_runs(runs.first(), collected, &failed);
     for symbol in failed {
         let shared = endings.shared.get(symbol).into_iter().flatten();
         for index in shared.map(|(_, index)| *index).collect::<BTreeSet<_>>() {
@@ -289,4 +262,40 @@ pub fn failure_history(runs: &[RunRecord], collected: &TestFiles) -> Vec<RunReco
         })
     });
     names.into_iter().chain(reduced).collect()
+}
+
+/// The files that `gc` kept of the symbols in `failed`, as passes of the earliest
+/// instant in runs of the suite of `first`, one file of a symbol to a run.
+fn kept_file_runs(
+    first: Option<&RunRecord>,
+    collected: &TestFiles,
+    failed: &BTreeSet<&SymbolId>,
+) -> Vec<RunRecord> {
+    let Some(first) = first else {
+        return Vec::new();
+    };
+    let mut names: [Vec<RunEntry>; 2] = [Vec::new(), Vec::new()];
+    let kept = collected
+        .iter()
+        .filter(|(symbol, _)| failed.contains(symbol));
+    for (symbol, files) in kept {
+        for (file, names) in files.iter().zip(&mut names) {
+            names.push(RunEntry {
+                path: Some(file.clone()),
+                ..RunEntry::new(symbol.as_str(), Outcome::Pass)
+            });
+        }
+    }
+    let names = names.into_iter().filter(|it| !it.is_empty());
+    let names = names.map(|entries| RunRecord {
+        schema_version: STORE_SCHEMA_VERSION,
+        suite: first.suite.clone(),
+        tool: first.tool.clone(),
+        evidence_kind: None,
+        measured_suite: None,
+        timestamp: EARLIEST.to_owned(),
+        entries,
+        source: None,
+    });
+    names.collect()
 }
