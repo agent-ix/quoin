@@ -35,6 +35,11 @@ mod observe;
 mod plugin;
 mod policy_access;
 mod policy_analysis;
+#[cfg(test)]
+#[path = "../../quoin-auditor/tests/integration/readers/choices.rs"]
+mod reader_choices;
+#[cfg(test)]
+mod reader_choices_tests;
 mod reconcile;
 mod reqif_import;
 mod role_independence;

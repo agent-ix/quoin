@@ -8,6 +8,9 @@
 //! identities in a small versioned repository state file.
 
 mod absence;
+#[cfg(any(test, fuzzing))]
+#[path = "reqif_import/rules.rs"]
+pub(crate) mod rules;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use ix_cli_kit::exit::Outcome;

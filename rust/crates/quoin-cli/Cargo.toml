@@ -83,6 +83,7 @@ rustix = { workspace = true }
 ix-cli-kit = { workspace = true, features = ["evidence-kit"] }
 
 [dev-dependencies]
+proptest = { workspace = true }
 quoin-evidence-types = { workspace = true }
 agent-ix-monitoring-contracts = { workspace = true, features = ["examples"] }
 quoin-test-support = { path = "../quoin-test-support" }

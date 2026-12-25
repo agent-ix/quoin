@@ -62,6 +62,14 @@ pub(crate) fn check(bytes: &[u8]) -> Checked {
                 }));
                 findings.push(format!("libfuzzer-crash:{artifact}"));
             }
+            if choices.one_in(4) {
+                checked.has("link without a crash");
+                links.push(json!({
+                    "artifact": "./crash-0c",
+                    "anomalyRef": "ix://agent-ix/quoin/spec/anomalies/ANOM-2",
+                }));
+                must_refuse = true;
+            }
         }
         4 => {
             checked.has("crash without an input");

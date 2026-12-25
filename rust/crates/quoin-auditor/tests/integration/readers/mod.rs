@@ -15,15 +15,18 @@
     reason = "a test fails by a panic"
 )]
 
+mod afl;
 mod choices;
 mod fsl_log;
 mod fuzz_log;
 mod junit;
 mod junit_scan;
 mod own_json;
+mod records;
 mod sarif;
 mod sbom;
 mod session_files;
+mod spdx;
 
 use std::collections::BTreeSet;
 
@@ -215,6 +218,15 @@ shapes! {
     #[trace("FR-278-AC-2")]
     a_campaign_whose_end_is_missing_is_not_clean: fuzz_log::check, "log without an end";
 
+    #[trace("FR-278-AC-2")]
+    a_link_without_a_crash_is_refused: fuzz_log::check, "link without a crash";
+
+    #[trace("FR-278-AC-3")]
+    an_afl_link_without_a_crash_is_refused: afl::check, "link without a crash";
+
+    #[trace("FR-278-AC-3")]
+    an_afl_crash_without_a_link_is_refused: afl::check, "crash without a link";
+
     #[trace("FR-030-AC-70")]
     a_graph_of_another_version_is_refused: own_json::check_bindings, "another version";
 
@@ -256,6 +268,7 @@ fn a_fuzz_campaign_that_crashed_is_never_clean() {
         "crash with its input",
         "crash without a link",
         "crash without an input",
+        "link without a crash",
         "log without an end",
     ];
     holds(fuzz_log::check, &reached);
@@ -300,4 +313,50 @@ fn a_stored_session_with_a_changed_byte_is_not_accepted() {
         session_files::check,
         &["the run", "the document", "changed", "unchanged"],
     );
+}
+
+#[trace("FR-041-AC-2", "FR-041-AC-10")]
+#[test]
+fn an_spdx_inventory_is_read_whole_or_refused() {
+    let reached = [
+        "SPDX 2.3",
+        "SPDX 3",
+        "further purl",
+        "package without an identity",
+        "names another document",
+        "not a list",
+        "to refuse",
+    ];
+    holds(spdx::check, &reached);
+}
+
+#[trace("FR-278-AC-3", "FR-278-AC-10")]
+#[test]
+fn an_afl_campaign_is_read_whole_or_refused() {
+    let reached = [
+        "hang",
+        "link without a crash",
+        "crash without a link",
+        "missing count",
+        "repeated key",
+        "no execution",
+        "no key and value",
+        "sound",
+    ];
+    holds(afl::check, &reached);
+}
+
+#[test]
+fn a_stored_run_or_scan_is_read_whole_or_named_as_skipped() {
+    let reached = [
+        "run",
+        "scan",
+        "another version",
+        "unknown member",
+        "another suite",
+        "another time",
+        "member missing",
+        "sound",
+    ];
+    holds(records::check, &reached);
 }

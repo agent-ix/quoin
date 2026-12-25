@@ -607,3 +607,15 @@ fn response(rendered: String, complete: bool) -> Response {
         },
     }
 }
+
+/// How the `OpenAPI` reader broke its rule on a document made from `bytes`.
+#[cfg(fuzzing)]
+pub(crate) fn openapi_rules(bytes: &[u8]) -> Option<String> {
+    json::rules::check(bytes).broken
+}
+
+/// Give the `OpenAPI` reader the text itself.
+#[cfg(fuzzing)]
+pub(crate) fn openapi_raw(text: &str) {
+    json::rules::raw(text);
+}

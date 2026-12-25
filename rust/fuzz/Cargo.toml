@@ -22,6 +22,7 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "=0.4.13"
+quoin-cli = { path = "../crates/quoin-cli" }
 quoin-evidence = { path = "../crates/quoin-evidence" }
 quoin-store = { path = "../crates/quoin-store" }
 serde_json = "1"
@@ -88,6 +89,41 @@ bench = false
 [[bin]]
 name = "raw"
 path = "fuzz_targets/raw.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "reqif"
+path = "fuzz_targets/reqif.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "openapi"
+path = "fuzz_targets/openapi.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "spdx"
+path = "fuzz_targets/spdx.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "afl"
+path = "fuzz_targets/afl.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "records"
+path = "fuzz_targets/records.rs"
 test = false
 doc = false
 bench = false
