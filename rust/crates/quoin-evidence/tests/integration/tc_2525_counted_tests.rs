@@ -339,7 +339,7 @@ fn a_tagged_test_takes_no_pass_beside_an_untagged_one_of_its_file() {
         let binders: Vec<_> = tagged.iter().map(|&line| at(line)).collect();
         let matrix: Vec<CoverageMatrixRequirement> = serde_json::from_value(json!([{
             "document": "spec.md",
-            "criteria": [{"id": ID, "binders": binders}],
+            "criteria": [{"id": ID, "binders": binders, "status": "tagged"}],
         }]))
         .expect("a matrix");
         let tests: Vec<_> = lines.iter().map(|&line| at(line)).collect();
