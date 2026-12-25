@@ -16,7 +16,7 @@ use ix_trace_rs::trace;
 use proptest::prelude::*;
 use quoin_auditor::audit::{AuditInput, audit};
 use quoin_evidence::monitoring::{Fault, MonitoringReport, SessionFault};
-use quoin_evidence::store::failure_history;
+use quoin_evidence::store::{TestFiles, failure_history};
 use quoin_evidence::types::{
     Binding, GoneTest, Outcome, RunEntry, RunRecord, STORE_SCHEMA_VERSION,
 };
@@ -454,7 +454,7 @@ proptest! {
         let mut audited = input(vec![], [smoke.clone(), unit.clone()].concat());
         audited.obligations = vec![ob(ID, &[]), ob(SECOND, &["TC-1"])];
         let full = report(&audited);
-        audited.run_history = Some([failure_history(&smoke), failure_history(&unit)].concat());
+        audited.run_history = Some([failure_history(&smoke, &TestFiles::default()), failure_history(&unit, &TestFiles::default())].concat());
         prop_assert_eq!(report(&audited), full);
     }
 }
@@ -473,7 +473,7 @@ fn the_reduced_history_does_not_grow_with_the_number_of_runs() {
                 &[("t::a", Outcome::Pass), ("t::b", Outcome::Pass)],
             )
         }));
-        let reduced = failure_history(&runs);
+        let reduced = failure_history(&runs, &TestFiles::default());
         assert_eq!(listed(&report(&input(vec![], reduced.clone()))).len(), 0);
         serde_json::to_string(&reduced).unwrap().len()
     };

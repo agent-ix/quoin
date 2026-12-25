@@ -575,6 +575,46 @@ fn a_pass_that_gc_deleted_ends_no_failure_recorded_later() {
     assert_eq!(report.verdicts.get(C1), Some(&cause));
 }
 
+/// FR-030-AC-78: `gc` deleted the only run that named the first file of a test that had
+/// not failed. A later pass in a second file ends no failure without a path, as without
+/// `gc`, whether the source tags the test or not.
+#[trace("FR-030-AC-78", "FR-032-AC-25")]
+#[test]
+fn a_failure_without_a_file_stands_after_gc_deleted_the_run_of_the_first_file() {
+    let tagged: &[(&str, &[&str])] = &[(T, &[C1])];
+    let untagged: &[(&str, &[&str])] = &[(T, &[])];
+    let run = |at, entry| {
+        Step::Record(Run {
+            suite: S1.to_owned(),
+            at,
+            millis: false,
+            entries: vec![entry],
+        })
+    };
+    for tests in [tagged, untagged, &[]] {
+        let failed = Entry {
+            outcome: Outcome::Fail,
+            ..passed(T, None, &[C1])
+        };
+        let mut steps = vec![
+            Step::Source(vec![file(A, tests), file(B, tests)]),
+            run(2, passed(T, Some(A), &[C1])),
+            run(4, passed(T, None, &[C1])),
+            Step::Gc,
+            run(6, failed),
+            run(8, passed(T, Some(B), &[C1])),
+        ];
+        let collected = agreed(&steps);
+        steps.retain(|step| !matches!(step, Step::Gc));
+        for report in [collected, agreed(&steps)] {
+            let cause = Verdict::Stale(Cause::FailedRun);
+            assert_eq!(report.verdicts.get(C1), Some(&cause), "{tests:?}");
+            let failures: Vec<_> = report.failures.iter().map(|it| it.at).collect();
+            assert_eq!(failures, [6], "{tests:?}");
+        }
+    }
+}
+
 /// FR-030-AC-47: the newest run of the other suite holds only a namesake of its stored
 /// test, so the origin of that test does not apply to the namesake.
 #[trace("FR-030-AC-47")]

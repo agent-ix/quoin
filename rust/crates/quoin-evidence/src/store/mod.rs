@@ -23,7 +23,10 @@ mod policy_analysis;
 mod records;
 mod running;
 pub(crate) use records::write_analysis_pair;
+mod test_files;
 mod trust_store;
+
+pub use test_files::TestFiles;
 
 pub use gc::{COLLECTED_FAMILIES, gc};
 pub use graph::{BindOutcome, bind, read_bindings, write_bindings};

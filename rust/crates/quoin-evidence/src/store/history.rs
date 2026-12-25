@@ -8,13 +8,18 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use ix_trace_rs::implements;
 
+use super::test_files::{TestFiles, read_test_files};
 use super::{list_recorded_suites, read_runs};
 use crate::error::EvidenceError;
 use crate::ids::SymbolId;
 use crate::monitoring::is_session_run;
+use crate::paths::test_files_path;
 use crate::source::EvidenceSource;
 use crate::timestamp::parse_timestamp;
 use crate::types::{Outcome, RunEntry, RunRecord, STORE_SCHEMA_VERSION};
+
+/// The instant of the passes that stand for the files `gc` kept: before every run.
+const EARLIEST: &str = "0001-01-01T00:00:00Z";
 
 /// The passes and files of one suite's runs, for the rule that ends a failure
 /// (FR-032-AC-25) on the paths as the runs store them.
@@ -25,15 +30,19 @@ pub(super) struct Endings<'a, At> {
     pub(super) files: BTreeMap<&'a SymbolId, BTreeMap<&'a str, usize>>,
     /// The latest run in which each file of a symbol stood beside another one.
     pub(super) shared: BTreeMap<&'a SymbolId, BTreeMap<&'a str, usize>>,
+    /// The files that the runs `gc` deleted named for each symbol.
+    kept: &'a TestFiles,
 }
 
 impl<'a, At: Ord + Copy> Endings<'a, At> {
-    /// Over `runs`, each with its instant, the oldest first.
-    pub(super) fn of(runs: impl Iterator<Item = (At, &'a RunRecord)>) -> Self {
+    /// Over `runs`, each with its instant, the oldest first, and the files that `gc`
+    /// kept of the runs it deleted.
+    pub(super) fn of(runs: impl Iterator<Item = (At, &'a RunRecord)>, kept: &'a TestFiles) -> Self {
         let mut found = Self {
             passes: BTreeMap::new(),
             files: BTreeMap::new(),
             shared: BTreeMap::new(),
+            kept,
         };
         for (index, (at, run)) in runs.enumerate() {
             let mut beside = BTreeMap::<&SymbolId, BTreeSet<&str>>::new();
@@ -59,13 +68,15 @@ impl<'a, At: Ord + Copy> Endings<'a, At> {
 
     /// The position of the run of the latest pass that ends `failure` of the instant
     /// `at`: a strictly later pass of the symbol, at the same path when both entries
-    /// carry one, and without a path while the runs name at most one file for it.
+    /// carry one, and without a path while the runs, those that `gc` deleted
+    /// included, name at most one file for it.
+    #[implements("FR-030-AC-78")]
     pub(super) fn ending(&self, at: At, failure: &RunEntry) -> Option<usize> {
         let own = failure.path.as_deref();
-        let is_one_file = self
-            .files
-            .get(&failure.symbol)
-            .is_none_or(|it| it.len() < 2);
+        let named = self.files.get(&failure.symbol).into_iter();
+        let mut files: BTreeSet<&str> = named.flat_map(BTreeMap::keys).copied().collect();
+        files.extend(self.kept.of(&failure.symbol));
+        let is_one_file = files.len() < 2;
         let paths = self.passes.get(&failure.symbol).into_iter().flatten();
         paths
             .filter(|(path, (pass, _))| {
@@ -116,9 +127,18 @@ pub fn audit_runs<S: EvidenceSource + ?Sized>(
         if skipped.len() != skipped_before {
             continue;
         }
+        // Without them nobody can say how many files the deleted runs named.
+        let kept = match read_test_files(source, &suite) {
+            Ok(kept) => kept,
+            Err(EvidenceError::StoreRead { .. }) => {
+                skipped.push(test_files_path(&suite));
+                continue;
+            }
+            Err(other) => return Err(other),
+        };
         // A violation of a monitoring session is not ended by a later pass, and
         // the audit is told about it with the sessions (FR-032-AC-52).
-        let mut history = failure_history(&runs);
+        let mut history = failure_history(&runs, &kept);
         history.retain(|run| !is_session_run(run));
         found.failure_history.extend(history);
         // A suite of sessions speaks through its newest session, also when
@@ -138,13 +158,17 @@ pub fn audit_runs<S: EvidenceSource + ?Sized>(
 ///
 /// An older failure stands only if the kept one does, and an older pass ends no
 /// failure the kept one does not, so the rule answers as over all the runs.
-#[implements("FR-032-AC-28")]
+///
+/// The files that `gc` kept of such a symbol, `collected`, come first as passes of the
+/// earliest instant, one file to a run: a pass there ends no failure, and two of the
+/// files are not said to have stood in one run (FR-030-AC-78).
+#[implements("FR-032-AC-28", "FR-030-AC-78")]
 #[must_use]
-pub fn failure_history(runs: &[RunRecord]) -> Vec<RunRecord> {
+pub fn failure_history(runs: &[RunRecord], collected: &TestFiles) -> Vec<RunRecord> {
     let instants = runs
         .iter()
         .map(|run| (parse_timestamp(&run.timestamp), run));
-    let endings = Endings::of(instants);
+    let endings = Endings::of(instants, collected);
     let mut latest = BTreeMap::new();
     // The criteria whose tag the test of each pass carried, and of each failure that
     // no pass has ended.
@@ -194,6 +218,34 @@ pub fn failure_history(runs: &[RunRecord]) -> Vec<RunRecord> {
             });
         }
     }
+    let mut names: [Vec<RunEntry>; 2] = [Vec::new(), Vec::new()];
+    for (symbol, files) in collected
+        .iter()
+        .filter(|(symbol, _)| failed.contains(symbol))
+    {
+        for (file, names) in files.iter().zip(&mut names) {
+            names.push(RunEntry {
+                path: Some(file.clone()),
+                ..RunEntry::new(symbol.as_str(), Outcome::Pass)
+            });
+        }
+    }
+    let first = runs.first();
+    let names = names.into_iter().filter(|it| !it.is_empty());
+    let names = names.filter_map(|entries| {
+        let run = first?;
+        Some(RunRecord {
+            schema_version: STORE_SCHEMA_VERSION,
+            suite: run.suite.clone(),
+            tool: run.tool.clone(),
+            evidence_kind: None,
+            measured_suite: None,
+            timestamp: EARLIEST.to_owned(),
+            entries,
+            source: None,
+        })
+    });
+    let names: Vec<RunRecord> = names.collect();
     for symbol in failed {
         let shared = endings.shared.get(symbol).into_iter().flatten();
         for index in shared.map(|(_, index)| *index).collect::<BTreeSet<_>>() {
@@ -218,7 +270,7 @@ pub fn failure_history(runs: &[RunRecord]) -> Vec<RunRecord> {
         }
     }
     let runs = runs.iter().enumerate();
-    runs.filter_map(|(index, run)| {
+    let reduced = runs.filter_map(|(index, run)| {
         let has_source = run.source.is_some();
         Some(RunRecord {
             // Without its source it has the form of a run that states none.
@@ -235,6 +287,6 @@ pub fn failure_history(runs: &[RunRecord]) -> Vec<RunRecord> {
             entries: kept.remove(&index)?,
             source: None,
         })
-    })
-    .collect()
+    });
+    names.into_iter().chain(reduced).collect()
 }
