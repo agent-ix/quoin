@@ -180,13 +180,13 @@ fn fill(key: &str, value: &mut serde_json::Value) {
     use serde_json::Value;
     match value {
         Value::String(text) => {
-            *text = match key {
+            let filled = match key {
                 _ if key.ends_with("_on") || key.ends_with("_as_of") => "2026-01-01",
                 "applicability" => "applicable",
                 "action" => "undecided",
                 _ => "ix://agent-ix/quoin/FILL-001",
-            }
-            .to_owned();
+            };
+            filled.clone_into(text);
         }
         Value::Array(items) => items.iter_mut().for_each(|item| fill(key, item)),
         Value::Object(map) => map.iter_mut().for_each(|(key, item)| fill(key, item)),
@@ -262,12 +262,12 @@ fn a_form_is_blank_only_when_every_value_is_empty() {
         .frontmatter
         .expect("frontmatter");
     assert_eq!(
-        filled["assets"],
-        serde_json::json!(["ix://agent-ix/quoin/FILL-001"])
+        filled.get("assets"),
+        Some(&serde_json::json!(["ix://agent-ix/quoin/FILL-001"]))
     );
     assert_eq!(
-        filled["actions"],
-        serde_json::json!([{ "due_on": "2026-01-01" }])
+        filled.get("actions"),
+        Some(&serde_json::json!([{ "due_on": "2026-01-01" }]))
     );
     assert_eq!(form(""), None, "no value to fill in");
     assert_eq!(form("unit: U-1\npatch: \"\"\n"), None);
