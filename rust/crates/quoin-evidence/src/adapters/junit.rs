@@ -404,14 +404,36 @@ mod tests {
                 ],
                 vec![Skip, Fail, Skip, Error],
             ),
-            // A title in brackets is no call.
+            // A space before the arguments: an MSTest or JUnit display name.
             (
-                "jest",
+                "",
                 vec![
-                    case("classname='S' name='stops (cold)'", ""),
-                    case("classname='S' name='stops (warm)'", skipped),
+                    case("classname='Ns.T' name='Stops (1)'", ""),
+                    case("classname='Ns.T' name='Stops (2)'", skipped),
                 ],
-                vec![Pass, Skip],
+                vec![Skip, Skip],
+            ),
+            // A unittest-xml-reporting subtest that was skipped, beside its passing test.
+            (
+                "",
+                vec![
+                    case("classname='test_a.T' name='test_two_off'", ""),
+                    case(
+                        "classname='test_a.T' name='test_two_off (lamp=1)'",
+                        skipped,
+                    ),
+                ],
+                vec![Skip, Skip],
+            ),
+            // Cases that bind under one name, written apart in different ways.
+            (
+                "",
+                vec![
+                    case("classname='Ns.Outer+Inner' name='Stops'", ""),
+                    case("classname='Ns.Outer' name='Ns.Outer.Inner.Stops'", skipped),
+                    case("classname='Ns.Outer.Inner' name='Stops'", ""),
+                ],
+                vec![Skip, Skip, Skip],
             ),
             (
                 "pytest",
