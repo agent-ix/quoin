@@ -1002,7 +1002,7 @@ mod tests {
         let (repo, ea, allowed) = command_fixture();
         quoin_test_support::write_script(&ea, b"#!/bin/sh\nexec cat /dev/zero\n")
             .expect("publish flooding verifier");
-        let refusal = run(&status_matches(repo.path(), &ea, &allowed)).unwrap_err();
+        let refusal = run(&status_matches(repo.path(), &ea, &allowed)).expect_err("flooded status");
         assert!(
             matches!(&refusal, super::StatusError::Unavailable(message)
                 if message.contains("stdout exceeded the output limit")),
