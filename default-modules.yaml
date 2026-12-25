@@ -78,7 +78,8 @@ entries:
       type: git-subdir
       url: agent-ix/spec-objects-security
       path: spec_objects_security
-      # A commit: no release has the `watches` rule or the `not_applicable` exclusion yet.
+      # A commit: no release has the `require` flow rule yet, nor the `watches` rule
+      # or the `not_applicable` exclusion.
       ref: 47e777f4e6f19c1a0dd9fead0f0ad84c5ca5db83
 
   - name: spec-objects-safety
