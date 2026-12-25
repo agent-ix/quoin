@@ -838,7 +838,8 @@ fn a_table_that_the_module_cannot_read_is_named() {
     let dimensions = String::from(
         "---\nid: FR-003\ntype: FR\ntitle: Fixture\n---\n\n## Configuration Dimensions\n\n| Dimension | Options |\n|-----------|---------|\n| target | linux, wasm |\n| features | default, full |\n",
     ) + &acceptance("FR-003");
-    let measured = MEASURED.replace("| Metric |", "| Measure |");
+    // The pinned modules also read the criteria of an `NFR` from that table.
+    let measured = MEASURED.replace("| Metric |", "| Measure |") + &acceptance("NFR-001");
     for (case, site) in [
         ("fixture modules", Site::complete()),
         ("pinned modules", Site::pinned()),
@@ -853,7 +854,8 @@ fn a_table_that_the_module_cannot_read_is_named() {
             )
             .with("spec/FR-003.md", &dimensions)
             .with("spec/NFR-001.md", &measured)
-            .discharging("FR-003-AC-1");
+            .discharging("FR-003-AC-1")
+            .discharging("NFR-001-AC-1");
         let output = site.strict_audit();
         let errors = stderr(&output);
         assert_eq!(output.status.code(), Some(0), "{case}: {errors}");
