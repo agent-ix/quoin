@@ -3,8 +3,37 @@
 
 //! Strict parser for the evidence store's canonical UTC timestamp subset.
 
+use ix_trace_rs::implements;
+use time::{Duration, OffsetDateTime};
+
 /// Parsed timestamp components in chronological tuple order.
 pub type TimestampKey = (u16, u8, u8, u8, u8, u8, u16);
+
+/// How far ahead of this clock a record may be dated, for the clock skew between
+/// the machines that write one store.
+pub const CLOCK_SKEW_MINUTES: i64 = 5;
+
+/// Whether `value` is a timestamp more than [`CLOCK_SKEW_MINUTES`] ahead of the
+/// current clock. A record so dated would stay the newest and hide every later one.
+#[implements("FR-030-AC-77")]
+#[must_use]
+pub fn is_ahead_of_clock(value: &str) -> bool {
+    let limit = OffsetDateTime::now_utc().saturating_add(Duration::minutes(CLOCK_SKEW_MINUTES));
+    let limit = u16::try_from(limit.year()).ok().map(|year| {
+        (
+            year,
+            u8::from(limit.month()),
+            limit.day(),
+            limit.hour(),
+            limit.minute(),
+            limit.second(),
+            limit.millisecond(),
+        )
+    });
+    parse_timestamp(value)
+        .zip(limit)
+        .is_some_and(|(at, limit)| at > limit)
+}
 
 /// Parse `YYYY-MM-DDTHH:MM:SS[.mmm]Z` without repairing caller input.
 ///

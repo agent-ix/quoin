@@ -37,15 +37,15 @@ use quoin_evidence::record::{
 use quoin_evidence::scenario::{INTAKE_CONTRACT, INTAKE_OWNER, write_scenario_evidence};
 use quoin_evidence::source::EvidenceSource;
 use quoin_evidence::store::{
-    bind, read_bindings, write_bindings, write_coverage, write_mock_inspection, write_scan,
-    write_session, write_trust_decision,
+    bind, dated_ahead, read_bindings, write_bindings, write_coverage, write_mock_inspection,
+    write_scan, write_session, write_trust_decision,
 };
 use quoin_evidence::trust::assess_trust;
 use quoin_evidence::types::{
     Binding, Count, CoverageRecord, FindingRecord, MockInspectionRecord, NotKnownReason, RunEntry,
     RunSource, STORE_SCHEMA_VERSION, StatedTotals, TrustDecision, UnstatedReason,
 };
-use quoin_evidence::{EvidenceError, ObligationId, SuiteId};
+use quoin_evidence::{CLOCK_SKEW_MINUTES, EvidenceError, ObligationId, SuiteId};
 use quoin_finding_types::first_files;
 use quoin_quire_types::UnreadableSource;
 
@@ -53,7 +53,7 @@ use crate::capabilities::{Capabilities, EvidenceHost};
 use crate::error::{CoreError, CoreErrorCode};
 use ix_cli_kit::exit::Outcome;
 
-use crate::protocol::Response;
+use crate::protocol::{Diagnostic, Response};
 
 use super::documents::{tool_name, unrepresented_views};
 use super::taxonomy::map_error;
@@ -83,6 +83,41 @@ use super::{absolute, bound, check_scalar, host, parse, value};
 ///   producer document does not read.
 /// - [`CoreErrorCode::Io`] when no evidence host was granted.
 pub fn record(
+    request: &serde_json::Value,
+    capabilities: &Capabilities<'_>,
+) -> Result<Response, CoreError> {
+    let mut response = record_request(request, capabilities)?;
+    response
+        .diagnostics
+        .extend(dated_ahead_warning(request, capabilities)?);
+    Ok(response)
+}
+
+/// A warning that names the stored records dated ahead of the clock. No reader
+/// orders them, so whoever records next hears of them.
+#[implements("FR-030-AC-77")]
+fn dated_ahead_warning(
+    request: &serde_json::Value,
+    capabilities: &Capabilities<'_>,
+) -> Result<Option<Diagnostic>, CoreError> {
+    let op = "evidence.record";
+    let request: RecordRequest = parse(request, op)?;
+    let mut found = Vec::new();
+    host(capabilities, op)?.with_store(Path::new(&request.repo), &mut |source| {
+        found = dated_ahead(source).map_err(|e| map_error(&e, op))?;
+        Ok(serde_json::Value::Null)
+    })?;
+    Ok((!found.is_empty()).then(|| Diagnostic {
+        code: "record-dated-ahead".to_owned(),
+        message: format!(
+            "warning: dated more than {CLOCK_SKEW_MINUTES} minutes ahead of this clock, so no audit calls a criterion healthy until it is deleted: {}",
+            found.join(", ")
+        ),
+        context: BTreeMap::from([("records".to_owned(), found.join(", "))]),
+    }))
+}
+
+fn record_request(
     request: &serde_json::Value,
     capabilities: &Capabilities<'_>,
 ) -> Result<Response, CoreError> {

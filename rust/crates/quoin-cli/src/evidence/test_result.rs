@@ -18,7 +18,9 @@ use quoin_evidence::export::test_result::{
 };
 use quoin_evidence::monitoring::{MonitoringReport, SeriesReport, SessionFault, judge_sessions};
 use quoin_evidence::source::DiskEvidence;
-use quoin_evidence::store::{attested_files, latest_runs, read_bindings, read_sessions};
+use quoin_evidence::store::{
+    attested_files, dated_ahead, latest_runs, read_bindings, read_sessions,
+};
 use quoin_evidence::types::{Binding, RunRecord};
 use quoin_store::store::{Content, StorePath, publish};
 use serde_json::Value;
@@ -163,6 +165,13 @@ fn read_monitoring(
     // are the ones the provenance binds by digest.
     latest_runs(source, &mut skipped)
         .map_err(|error| format!("{}: {error}", evidence.display()))?;
+    let ahead = dated_ahead(source).map_err(|error| error.to_string())?;
+    if let Some(path) = ahead.first() {
+        return Err(format!(
+            "{}: the record is dated ahead of this clock",
+            evidence.join(path).display()
+        ));
+    }
     let sessions = read_sessions(source).map_err(|error| error.to_string())?;
     // A session that cannot be read fails its obligation and not the export.
     skipped.retain(|path| !sessions.sessions.iter().any(|session| session.run == *path));

@@ -22,7 +22,7 @@ use crate::store::history::Endings;
 use crate::store::monitoring::sessions_of;
 use crate::store::policy_analysis::read_policy_analyses;
 use crate::store::records::{StoredRecord, list, list_recorded_suites};
-use crate::timestamp::{TimestampKey, parse_timestamp};
+use crate::timestamp::{TimestampKey, is_ahead_of_clock, parse_timestamp};
 use crate::types::{
     Binding, CoverageRecord, FindingRecord, MUTATION_SCORE_METRIC, Outcome, RunEntry, RunRecord,
     STORE_SCHEMA_VERSION,
@@ -615,7 +615,9 @@ where
                     && crate::paths::record_path(T::FAMILY, record.suite(), record.timestamp())
                         == path =>
             {
-                if let Some(at) = parse_timestamp(record.timestamp()) {
+                if is_ahead_of_clock(record.timestamp()) {
+                    // No reader orders it, so it stays, and nothing is newer for it.
+                } else if let Some(at) = parse_timestamp(record.timestamp()) {
                     let name = name.clone();
                     readable.push(Readable { name, at, record });
                 } else {

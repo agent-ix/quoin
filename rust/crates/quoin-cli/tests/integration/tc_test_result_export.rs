@@ -740,6 +740,23 @@ fn tc_185_invalid_store_names_path_and_leaves_no_output() {
     assert!(!output.exists());
 }
 
+/// A run dated ahead of the clock would stand for the newest of its suite.
+#[trace("FR-030-AC-77")]
+#[test]
+fn tc_185_a_run_dated_ahead_of_the_clock_refuses_the_export() {
+    let (root, subject, evidence) = fixture();
+    let runs = evidence.join("runs/suite-pass");
+    let stored = fs::read_to_string(runs.join("2026-11-13T12~3A00~3A00Z.json")).expect("run");
+    let ahead = stored.replace("2026-11-13T12:00:00Z", "2099-01-01T00:00:00Z");
+    fs::write(runs.join("2099-01-01T00~3A00~3A00Z.json"), ahead).expect("run written");
+    let output = root.path().join("statement.json");
+    let result = invoke(&subject, &output, &evidence);
+    assert_eq!(result.status.code(), Some(3));
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(stderr.contains("2099-01-01T00~3A00~3A00Z.json"), "{stderr}");
+    assert!(!output.exists());
+}
+
 #[cfg(unix)]
 #[trace("FR-185-AC-6")]
 #[test]

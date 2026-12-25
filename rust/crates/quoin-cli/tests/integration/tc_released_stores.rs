@@ -634,3 +634,166 @@ fn a_store_without_permission_is_refused_and_no_tool_is_needed_to_read_it() {
     }
     folder(0o755);
 }
+
+/// Where a run of a clock that is set years ahead lands.
+const AHEAD: &str = "2099-01-01T00~3A00~3A00Z.json";
+
+/// Store the released record `folder/name` once more, dated 2099, as any version
+/// writes it on a machine with that clock.
+fn date_ahead(fixture: &Fixture, folder: &str, name: &str) -> PathBuf {
+    let folder = store(fixture).join(folder);
+    let stored = fs::read_to_string(folder.join(name)).unwrap();
+    let mut record: Value = serde_json::from_str(&stored).unwrap();
+    record["timestamp"] = json!("2099-01-01T00:00:00Z");
+    let path = folder.join(AHEAD);
+    fs::write(&path, serde_json::to_string_pretty(&record).unwrap()).unwrap();
+    path
+}
+
+/// The `record` command of one result of `works` for `suite`, without or with a
+/// timestamp.
+fn record_of(fixture: &Fixture, outcome_failed: bool, timestamp: Option<&str>) -> Output {
+    let input = fixture.repo.path().join("now.results");
+    let failed: &[&str] = if outcome_failed { &["works"] } else { &[] };
+    fs::write(&input, results(&TESTS[..1], failed)).unwrap();
+    let mut arguments = vec!["evidence", "record", "--module", ".", "--suite", "UNIT"];
+    arguments.extend(["--adapter", NEXTEST[0], "--tool", NEXTEST[1]]);
+    arguments.extend(["--results", input.to_str().unwrap()]);
+    if let Some(timestamp) = timestamp {
+        arguments.extend(["--timestamp", timestamp]);
+    }
+    run(fixture, &arguments)
+}
+
+fn said(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+fn audit_said(fixture: &Fixture) -> String {
+    said(&run(fixture, &["evidence", "audit", "--module", "."]))
+}
+
+fn minutes_ahead(minutes: i64) -> String {
+    let at = time::OffsetDateTime::now_utc() + time::Duration::minutes(minutes);
+    quoin_cli_support::evidence::canonical_timestamp(at).unwrap()
+}
+
+#[trace("FR-030-AC-77")]
+#[test]
+fn a_pass_dated_ahead_hides_no_later_failure_and_makes_nothing_healthy() {
+    for release in RELEASES {
+        let fixture = repository(&format!("v{release}"));
+        inspect(&fixture, "UNIT");
+        assert_eq!(state(&fixture).healthy, json!(["FR-001-AC-1"]), "{release}");
+        let released = state(&fixture);
+        // The pass of second 1, from a clock that is ahead. The failure of second 2
+        // is the later run.
+        let ahead = date_ahead(&fixture, "runs/UNIT", "2026-12-20T00~3A00~3A01Z.json");
+
+        let read = state(&fixture);
+        assert_eq!(read.healthy, json!([]), "{release}: {read:?}");
+        assert_eq!(read.findings, released.findings, "{release}");
+        assert_eq!(read.failures, released.failures, "{release}");
+        assert!(audit_said(&fixture).contains(AHEAD), "{release}");
+
+        let output = record_of(&fixture, true, None);
+        assert!(said(&output).contains(AHEAD), "{release}: {output:?}");
+        let failed = state(&fixture);
+        assert!(
+            failed.failures.contains(&"AC-1 UNIT".to_owned()),
+            "{release}: {failed:?}"
+        );
+        assert_eq!(failed.healthy, json!([]), "{release}: {failed:?}");
+        let (text, strict) = fixture.text();
+        assert_eq!(strict, Some(1), "{release}: {text}");
+
+        let before = files(&store(&fixture));
+        let output = run(&fixture, &["evidence", "gc"]);
+        assert!(output.status.success(), "{release}: {output:?}");
+        let collected = files(&store(&fixture));
+        for name in before.keys().filter(|name| name.starts_with("runs/UNIT/")) {
+            assert!(collected.contains_key(name), "{release}: {name}");
+        }
+        assert_eq!(state(&fixture), failed, "{release}");
+
+        fs::remove_file(ahead).unwrap();
+        assert!(!audit_said(&fixture).contains("ahead"), "{release}");
+        assert!(
+            state(&fixture).failures.contains(&"AC-1 UNIT".to_owned()),
+            "{release}"
+        );
+    }
+}
+
+/// The newest record of the other families decides too: a clean scan or inspection
+/// dated ahead would answer for every later one.
+#[trace("FR-030-AC-77")]
+#[test]
+fn a_scan_or_inspection_dated_ahead_is_named_and_nothing_reads_healthy() {
+    for folder in ["scans/SCAN", "mock-inspections/UNIT"] {
+        let fixture = repository("v0.53.0");
+        inspect(&fixture, "UNIT");
+        let stored = files(&store(&fixture).join(folder));
+        date_ahead(&fixture, folder, stored.keys().next_back().unwrap());
+        let read = state(&fixture);
+        assert_eq!(read.healthy, json!([]), "{folder}: {read:?}");
+        let text = audit_said(&fixture);
+        assert!(text.contains(&format!("{folder}/{AHEAD}")), "{text}");
+    }
+}
+
+/// The only criterion that is bound is healthy, so nothing but the record dated
+/// ahead can fail `--strict`.
+#[trace("FR-030-AC-77")]
+#[test]
+fn a_pass_recorded_ahead_does_not_keep_strict_green_over_a_failure() {
+    let fixture = Fixture::new();
+    let root = fixture.repo.path();
+    let spec = SPEC.split("| FR-001-AC-2 ").next().unwrap();
+    fs::write(root.join("spec/FR-001.md"), spec).unwrap();
+    fs::write(root.join("tests/t.rs"), RECORDED_SOURCE).unwrap();
+    record_of(&fixture, false, Some("2026-12-20T00:00:01Z"));
+    inspect(&fixture, "UNIT");
+    let (text, strict) = fixture.text();
+    assert_eq!(strict, Some(0), "{text}");
+
+    let output = record_of(&fixture, false, Some("2099-01-01T00:00:00Z"));
+    assert!(said(&output).contains(AHEAD), "{output:?}");
+    assert_eq!(state(&fixture).healthy, json!([]));
+    assert_eq!(fixture.text().1, Some(1));
+
+    let output = record_of(&fixture, true, None);
+    assert!(said(&output).contains(AHEAD), "{output:?}");
+    let read = state(&fixture);
+    assert_eq!(read.healthy, json!([]), "{read:?}");
+    assert_eq!(read.failures, ["AC-1 UNIT"], "{read:?}");
+    assert_eq!(fixture.text().1, Some(1));
+    let matrix = run(&fixture, &["matrix", "--module", ".", "--json"]);
+    let matrix_text = String::from_utf8_lossy(&matrix.stdout);
+    assert!(matrix_text.contains("AC-1"), "{matrix:?}");
+    assert!(!matrix_text.contains("2099-01-01"), "{matrix_text}");
+}
+
+#[trace("FR-030-AC-77")]
+#[test]
+fn a_run_within_the_clock_skew_counts_like_any_other() {
+    let fixture = repository("v0.53.0");
+    inspect(&fixture, "UNIT");
+    let output = record_of(&fixture, true, Some(&minutes_ahead(3)));
+    assert!(!said(&output).contains("ahead"), "{output:?}");
+    let failed = state(&fixture);
+    assert!(
+        failed.failures.contains(&"AC-1 UNIT".to_owned()),
+        "{failed:?}"
+    );
+
+    record_of(&fixture, false, Some(&minutes_ahead(4)));
+    inspect(&fixture, "UNIT");
+    let passed = state(&fixture);
+    assert_eq!(passed.healthy, json!(["FR-001-AC-1"]), "{passed:?}");
+    assert!(!audit_said(&fixture).contains("ahead"));
+
+    let output = record_of(&fixture, true, Some(&minutes_ahead(8)));
+    assert!(said(&output).contains("ahead"), "{output:?}");
+    assert_eq!(state(&fixture).healthy, json!([]));
+}
