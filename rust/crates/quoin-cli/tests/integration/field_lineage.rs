@@ -434,6 +434,56 @@ fn wind(conflict: bool) -> SnapshotDocuments {
 }
 
 #[test]
+#[trace("FR-269-AC-14")]
+fn only_a_control_in_force_on_the_day_of_the_request_is_listed() {
+    // The day of the request is 2026-12-21.
+    for (stated, listed) in [
+        ("", true),
+        ("status: approved", true),
+        ("status: ' REJECTED '", false),
+        ("status: [approved, rejected]", false),
+        ("status: ''", false),
+        ("validity_interval: {start: '2026-12-21'}", true),
+        ("validity_interval: {start: '2026-12-22'}", false),
+        ("validity_interval: {start: '2026-12-21T09:00:00Z'}", false),
+        (
+            "validity_interval: {start: '2026-01-01', end: '2026-12-22'}",
+            true,
+        ),
+        (
+            "validity_interval: {start: '2026-01-01', end: '2026-12-21'}",
+            false,
+        ),
+        ("validity_interval: {end: '2027-01-01'}", false),
+        ("validity_interval: {start: '2026-01-01 00:00:00Z'}", false),
+    ] {
+        let mut source = clinical(Coverage::Complete);
+        replace(
+            &mut source,
+            "MODEL-CONTROL",
+            "safeguards: [encrypt-in-transit]",
+            &format!("safeguards: [encrypt-in-transit]\n{stated}"),
+        );
+        let report = lineage(
+            &corpus(source),
+            &request("DIAGNOSIS", LineageDirection::Downstream),
+        )
+        .expect("clinical trace");
+        let expected = listed.then(|| vec![addr("MODEL-CONTROL")]);
+        assert_eq!(
+            report.controls.get(&addr("MODEL-LINK")),
+            expected.as_ref(),
+            "{stated}"
+        );
+        assert_eq!(
+            report.records.contains_key(&addr("MODEL-CONTROL")),
+            listed,
+            "{stated}"
+        );
+    }
+}
+
+#[test]
 #[trace("FR-269-AC-2")]
 fn supplier_recipient_traces_both_turbines_with_branch_local_reclassification() {
     for conflict in [false, true] {
