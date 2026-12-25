@@ -23,7 +23,7 @@ mod support;
 use crate::git::{GitResolver, Revision};
 use crate::ids::ModuleName;
 use crate::manifest::MarketplaceEntry;
-use crate::module_name::{locate_manifest, read_module_name};
+use crate::module_name::{locate_manifest, read_manifest, read_module_name};
 use crate::pack::{PackProbe, RestrictedSet, enclosing_work_tree};
 use crate::paths::InstallPaths;
 use crate::registry::{InstalledModule, ModuleRegistry};
@@ -454,6 +454,7 @@ impl<'a> ModuleInstaller<'a> {
         } else {
             RollbackOutcome::NothingInstalled
         };
+        refuse_unknown_version(&staged.root(), name, &rollback)?;
         let not_loaded = |detail: &str| ModulesError::PackLoadFailed {
             path: content_root.clone(),
             detail: staged.in_source_terms(detail),
@@ -564,6 +565,38 @@ impl<'a> ModuleInstaller<'a> {
             }
         }
     }
+}
+
+/// Refuse a module whose manifest states a `manifest_version` that this build
+/// does not know. A manifest that cannot be read is left to the checks that name
+/// why.
+#[implements("FR-009-AC-7")]
+fn refuse_unknown_version(
+    root: &std::path::Path,
+    name: &ModuleName,
+    rollback: &RollbackOutcome,
+) -> Result<(), ModulesError> {
+    let Some(manifest) = locate_manifest(root)
+        .ok()
+        .and_then(|path| read_manifest(&path).ok())
+    else {
+        return Ok(());
+    };
+    let Some(version) = manifest
+        .get("manifest_version")
+        .filter(|version| version.as_str() != Some(quoin_catalog::MANIFEST_VERSION))
+    else {
+        return Ok(());
+    };
+    let found = serde_yaml_ng::to_string(version).map_or_else(
+        |_| "of an unreadable form".to_owned(),
+        |text| text.trim().to_owned(),
+    );
+    Err(ModulesError::ManifestVersionUnsupported {
+        name: name.clone(),
+        found,
+        rollback: rollback.clone(),
+    })
 }
 
 /// Refuse a pack that may not be installed from here (FR-137, FR-138).

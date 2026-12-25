@@ -762,8 +762,7 @@ fn a_pass_recorded_ahead_does_not_keep_strict_green_over_a_failure() {
     let (text, strict) = fixture.text();
     assert_eq!(strict, Some(0), "{text}");
 
-    let output = record_of(&fixture, false, Some("2099-01-01T00:00:00Z"));
-    assert!(said(&output).contains(AHEAD), "{output:?}");
+    date_ahead(&fixture, "runs/UNIT", "2026-12-20T00~3A00~3A01Z.json");
     assert_eq!(state(&fixture).healthy, json!([]));
     assert_eq!(fixture.text().1, Some(1));
 

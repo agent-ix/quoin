@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{Outcome, RunEntry, RunRecord};
 use crate::ids::{ObligationId, SuiteId, SymbolId};
-use crate::marks::{id_mark, open_mark, silent_marks};
+use crate::marks::{id_mark, open_mark};
 
 /// Separation facts carried by one evidence relationship.
 ///
@@ -147,21 +147,6 @@ impl Binding {
             let ids = it.trace_ids.as_deref();
             self.holds(it.symbol.as_str(), it.path.as_deref(), it.outcome, ids)
         })
-    }
-
-    /// Bind `symbol` by what `run` states, for this reading only: the store does not have
-    /// it, so a pass or a skip that states nothing does not count.
-    #[implements("FR-115-AC-33")]
-    pub fn add_stated(&mut self, symbol: &SymbolId, run: &RunRecord) {
-        if self.symbols.contains(symbol) {
-            return;
-        }
-        let marks = silent_marks(self.obligation.as_str(), symbol, run);
-        if !marks.is_empty() {
-            self.files.insert(symbol.clone(), marks);
-        }
-        self.symbols.push(symbol.clone());
-        self.symbols.sort();
     }
 
     /// Whether a bound test passed in `run`, so the suite says something about the

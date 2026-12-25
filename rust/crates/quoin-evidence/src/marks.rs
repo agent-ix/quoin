@@ -39,17 +39,6 @@ pub(crate) fn is_stored(
     of_suite.any(|it| it.obligation.as_str() == criterion && it.symbols.contains(symbol))
 }
 
-/// The marks of each result of `symbol` that does not have the criterion's id.
-pub(crate) fn silent_marks(
-    criterion: &str,
-    symbol: &SymbolId,
-    run: &RunRecord,
-) -> BTreeSet<String> {
-    let results = run.entries.iter().filter(|it| it.symbol == *symbol);
-    let silent = results.filter(|it| !it.trace_ids.iter().flatten().any(|id| id == criterion));
-    silent.map(|it| open_mark(it.path.as_deref())).collect()
-}
-
 /// Forget what the run of `suite` that was the newest one left open.
 pub(crate) fn clear_open(bindings: &mut [Binding], suite: &SuiteId) {
     for binding in bindings.iter_mut().filter(|it| it.suite == *suite) {

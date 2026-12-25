@@ -183,9 +183,6 @@ pub fn assemble_with(
 
 /// Assemble a matrix audit using quire-rs `design_matrix` for its coverage input.
 ///
-/// The inventory includes in-memory bindings derived from retained run trace
-/// IDs within the selected coverage population.
-///
 /// # Errors
 ///
 /// Returns an error if any audit operation or input fails.
@@ -242,8 +239,7 @@ fn assemble_with_operation(
         return Ok(Assembly::Declined(catalog));
     }
     let sight = sight(&coverage.payload, &store.payload, &mut operation)?;
-    let with_trace_ids = coverage_operation == "quire.design_matrix";
-    count_stored(&mut store.payload, &coverage.payload, repo, with_trace_ids)?;
+    count_stored(&mut store.payload, &coverage.payload, repo)?;
     let bindings = field(&store.payload, "bindings")?;
     let runs = field(&store.payload, "runs")?;
     let independence = independence_assessments(&policy, &bindings, &runs)?;
@@ -506,9 +502,8 @@ fn monitoring_report(
 /// backs beside them as `unbacked_tests`. `stored_bindings` holds the counted tests
 /// that the store itself binds.
 ///
-/// `coverage` is the Quire payload that names the source's tests. With
-/// `with_trace_ids` the newest runs' trace ids count as bindings too, which only
-/// the matrix does. The evidence store is not changed.
+/// `coverage` is the Quire payload that names the source's tests. The evidence
+/// store is not changed.
 ///
 /// # Errors
 ///
@@ -518,11 +513,10 @@ pub fn count_stored(
     store: &mut serde_json::Value,
     coverage: &serde_json::Value,
     repo: &str,
-    with_trace_ids: bool,
 ) -> Result<(), String> {
     let malformed =
         |error| format!("evidence.audit_inputs bindings or runs are malformed: {error}");
-    let mut bindings: Vec<Binding> =
+    let bindings: Vec<Binding> =
         serde_json::from_value(field(store, "bindings")?).map_err(malformed)?;
     let runs: Vec<RunRecord> = serde_json::from_value(field(store, "runs")?).map_err(malformed)?;
     let source = source_state(coverage, repo)?;
@@ -531,9 +525,6 @@ pub fn count_stored(
     let stored = count(bindings.clone(), &runs, &source).bindings;
     let mut known = BTreeSet::new();
     collect_ids(&field(coverage, "obligations")?, &mut known);
-    if with_trace_ids {
-        bindings = trace_bindings(bindings, &runs, &known);
-    }
     let open = open_tests(&bindings, &runs, &source, &known);
     let mut counted = count(bindings, &runs, &source);
     counted.unbacked.extend(open);
@@ -545,57 +536,6 @@ pub fn count_stored(
         store.insert("unbacked_tests".to_owned(), unbacked);
     }
     Ok(())
-}
-
-/// Add in-memory matrix bindings for criterion ids carried by retained runs. An
-/// added test has no stored origin; one that is already bound keeps its own.
-fn trace_bindings(
-    mut bindings: Vec<Binding>,
-    runs: &[RunRecord],
-    known: &BTreeSet<String>,
-) -> Vec<Binding> {
-    for run in runs {
-        // A session binds only when it passed: a closed violation or an
-        // incomplete session is no evidence that has gone stale.
-        let is_session = is_session_run(run);
-        for entry in &run.entries {
-            if is_session && entry.outcome != RunOutcome::Pass {
-                continue;
-            }
-            for obligation in entry.trace_ids.iter().flatten() {
-                if !known.contains(obligation.as_str()) {
-                    continue;
-                }
-                // A clean scan's binding names no test and stands without one.
-                let binding = bindings.iter_mut().find(|binding| {
-                    binding.obligation.as_str() == obligation
-                        && binding.suite == run.suite
-                        && !binding.symbols.is_empty()
-                });
-                if let Some(binding) = binding {
-                    binding.add_stated(&entry.symbol, run);
-                } else {
-                    let mut binding = Binding {
-                        obligation: ObligationId::new(obligation),
-                        suite: run.suite.clone(),
-                        symbols: Vec::new(),
-                        origins: BTreeMap::new(),
-                        files: BTreeMap::new(),
-                        skip_marked: BTreeSet::new(),
-                        lineage: None,
-                    };
-                    binding.add_stated(&entry.symbol, run);
-                    bindings.push(binding);
-                }
-            }
-        }
-    }
-    bindings.sort_by(|left, right| {
-        left.obligation
-            .cmp(&right.obligation)
-            .then_with(|| left.suite.cmp(&right.suite))
-    });
-    bindings
 }
 
 /// The tests that no binding holds because their passing result does not say which test
@@ -1686,7 +1626,6 @@ mod tests {
         bindings: &serde_json::Value,
         entries: &serde_json::Value,
         coverage: &serde_json::Value,
-        with_trace_ids: bool,
     ) -> (serde_json::Value, serde_json::Value) {
         let mut store = serde_json::json!({
             "bindings": bindings,
@@ -1695,7 +1634,7 @@ mod tests {
                 "timestamp": "2026-01-01T00:00:00Z", "entries": entries
             }]
         });
-        count_stored(&mut store, coverage, ".", with_trace_ids).expect("the bindings are counted");
+        count_stored(&mut store, coverage, ".").expect("the bindings are counted");
         (store["bindings"].take(), store["unbacked_tests"].take())
     }
 
@@ -1721,57 +1660,22 @@ mod tests {
         })
     }
 
-    /// Only the matrix reads the trace ids of a run, and only known ones. A test
-    /// that the store does not hold counts by its tag.
+    /// A trace id of a stored run adds no binding, so a run record edited from
+    /// `fail` to `pass` binds nothing.
     #[trace("FR-115-AC-26")]
     #[test]
-    fn matrix_bindings_are_derived_in_memory_from_known_run_trace_ids() {
+    fn a_trace_id_of_a_stored_run_adds_no_binding() {
         let none = serde_json::json!([]);
         let entries = serde_json::json!([{
-            "symbol": "works", "outcome": "pass", "traceIds": ["FR-001-AC-1", "FR-999-AC-1"]
+            "symbol": "works", "outcome": "pass", "traceIds": ["FR-001-AC-1"]
         }]);
-        let tagged = coverage(&[("works", true)]);
-        let bound = serde_json::json!([
-            {"obligation": "FR-001-AC-1", "suite": "unit", "symbols": ["works"]}
-        ]);
         assert_eq!(
-            counted(&none, &entries, &tagged, true),
-            (bound, none.clone())
-        );
-        assert_eq!(
-            counted(&none, &entries, &tagged, false),
+            counted(&none, &entries, &coverage(&[("works", true)])),
             (none.clone(), none.clone())
         );
-
-        let (bindings, listed) = counted(&none, &entries, &coverage(&[("works", false)]), true);
-        assert_eq!(bindings, none);
-        assert_eq!(listed[0]["reason"], "origin-not-recorded");
     }
 
-    #[trace("FR-115-AC-26")]
-    #[test]
-    fn matrix_trace_bindings_merge_symbols_and_preserve_lineage_and_origins() {
-        let stored = serde_json::json!([{
-            "obligation": "FR-001-AC-1", "suite": "unit", "symbols": ["generated"],
-            "origins": {"generated": "absent"}, "lineage": {"actor": "recorded"}
-        }]);
-        let entries = serde_json::json!([
-            {"symbol": "generated", "outcome": "pass", "traceIds": ["FR-001-AC-1"]},
-            {"symbol": "works", "outcome": "pass", "traceIds": ["FR-001-AC-1"]}
-        ]);
-        let (bindings, listed) = counted(&stored, &entries, &coverage(&[("works", true)]), true);
-        assert_eq!(
-            bindings,
-            serde_json::json!([{
-                "obligation": "FR-001-AC-1", "suite": "unit", "symbols": ["generated", "works"],
-                "origins": {"generated": "absent"}, "lineage": {"actor": "recorded"}
-            }])
-        );
-        assert_eq!(listed, serde_json::json!([]));
-    }
-
-    /// The matrix adds the tests that a run names; the qualification does not see
-    /// them, and it sees a stored test only while that test counts.
+    /// The qualification sees a stored test only while that test counts.
     #[trace("FR-204-AC-10", "FR-276-AC-20")]
     #[test]
     fn the_qualification_gets_the_counted_tests_of_the_store_only() {
@@ -1792,32 +1696,10 @@ mod tests {
                 "runs": [{"schemaVersion": 1, "suite": "unit", "tool": "t 1.0.0",
                     "timestamp": "2026-12-22T00:00:00Z", "entries": entries}]
             });
-            count_stored(&mut store, &coverage(tests), ".", true).expect("the store is counted");
+            count_stored(&mut store, &coverage(tests), ".").expect("the store is counted");
             let read = store["stored_bindings"].as_array().map(Vec::len);
             assert_eq!(read, Some(expected), "{store}");
         }
-    }
-
-    /// A clean scan's binding names no test, so a run entry of the same suite
-    /// does not turn it into a binding that stands or falls with that test.
-    #[trace("FR-115-AC-26")]
-    #[test]
-    fn a_binding_that_names_no_test_takes_no_trace_id_symbols() {
-        let scan = serde_json::json!({
-            "obligation": "FR-001-AC-1", "suite": "unit", "symbols": []
-        });
-        let entries = serde_json::json!([
-            {"symbol": "works", "outcome": "pass", "traceIds": ["FR-001-AC-1"]}
-        ]);
-        let stored = serde_json::json!([scan]);
-        let (bindings, _) = counted(&stored, &entries, &coverage(&[("works", true)]), true);
-        let added = serde_json::json!({
-            "obligation": "FR-001-AC-1", "suite": "unit", "symbols": ["works"]
-        });
-        assert_eq!(bindings, serde_json::json!([scan, added]));
-        let (bindings, listed) = counted(&stored, &entries, &coverage(&[]), true);
-        assert_eq!(bindings, serde_json::json!([scan]));
-        assert_eq!(listed[0]["symbol"], "works");
     }
 
     /// A payload names the unreadable files, at most ten, and a test is not evaluated
@@ -1832,7 +1714,7 @@ mod tests {
         let entries = serde_json::json!([{"symbol": "works", "outcome": "pass"}]);
         let mut source = coverage(&[]);
         assert!(unreadable_sources(&source).is_none());
-        let (_, listed) = counted(&stored, &entries, &source, false);
+        let (_, listed) = counted(&stored, &entries, &source);
         assert_eq!(listed[0]["reason"], "test-removed");
 
         for (file, reason) in [
@@ -1853,7 +1735,7 @@ mod tests {
             let notice = unreadable_sources(&source).expect("a diagnostic");
             assert_eq!(notice.code, "source-unreadable");
             assert!(notice.message.ends_with(": tests/a.rs"));
-            let (_, listed) = counted(&stored, &entries, &source, false);
+            let (_, listed) = counted(&stored, &entries, &source);
             assert_eq!(listed[0]["reason"], reason, "{file}");
         }
 

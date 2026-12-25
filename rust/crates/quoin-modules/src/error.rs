@@ -100,6 +100,8 @@ pub enum ModulesErrorCode {
     ModuleReferenceMissing,
     /// One install names one module twice.
     RepeatedModule,
+    /// A `manifest.yaml` states a `manifest_version` that this build does not know.
+    ManifestVersionUnsupported,
 }
 
 impl ModulesErrorCode {
@@ -146,6 +148,7 @@ impl ModulesErrorCode {
             Self::ModuleReferenced => "QM037_MODULE_REFERENCED",
             Self::ModuleReferenceMissing => "QM038_MODULE_REFERENCE_MISSING",
             Self::RepeatedModule => "QM039_MODULE_REPEATED",
+            Self::ManifestVersionUnsupported => "QM040_MANIFEST_VERSION_UNSUPPORTED",
         }
     }
 
@@ -192,6 +195,7 @@ impl ModulesErrorCode {
             Self::ModuleReferenced,
             Self::ModuleReferenceMissing,
             Self::RepeatedModule,
+            Self::ManifestVersionUnsupported,
         ]
     }
 
@@ -503,6 +507,21 @@ pub enum ModulesError {
         rollback: RollbackOutcome,
     },
 
+    /// A module states a `manifest_version` that this build does not know.
+    #[error(
+        "{code}: cannot install module `{name}`: manifest_version {found} is not supported; this quoin reads {supported} ({rollback})",
+        code = ModulesErrorCode::ManifestVersionUnsupported,
+        supported = quoin_catalog::MANIFEST_VERSION
+    )]
+    ManifestVersionUnsupported {
+        /// The module.
+        name: ModuleName,
+        /// What the manifest states.
+        found: String,
+        /// Whether a version of the module is still installed.
+        rollback: RollbackOutcome,
+    },
+
     /// A removal or an update would take a file away that an installed module
     /// refers to.
     #[error("{code}: {detail}", code = ModulesErrorCode::ModuleReferenced)]
@@ -620,6 +639,7 @@ impl ModulesError {
             Self::NpmRegistryUnsupported => ModulesErrorCode::NpmRegistryUnsupported,
             Self::ModuleReferenced { .. } => ModulesErrorCode::ModuleReferenced,
             Self::RepeatedModule { .. } => ModulesErrorCode::RepeatedModule,
+            Self::ManifestVersionUnsupported { .. } => ModulesErrorCode::ManifestVersionUnsupported,
         }
     }
 }

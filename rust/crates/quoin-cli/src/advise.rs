@@ -68,7 +68,7 @@ fn run_with_operations(
     if !store.outcome.carries_payload() {
         return Ok(store);
     }
-    crate::evidence::audit::count_stored(&mut store.payload, &coverage, &repo, false)?;
+    crate::evidence::audit::count_stored(&mut store.payload, &coverage, &repo)?;
     let advised = operation(
         "auditor.advise",
         &serde_json::json!({

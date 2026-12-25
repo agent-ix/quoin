@@ -10,6 +10,7 @@ use serde::Deserialize;
 
 use crate::error::EvidenceError;
 use crate::ids::SuiteId;
+use crate::paths::suites_path;
 use crate::source::EvidenceSource;
 use crate::types::is_source_path;
 
@@ -71,4 +72,28 @@ pub fn declared_paths<S: EvidenceSource + ?Sized>(
         Ok(path.to_owned())
     });
     paths.collect()
+}
+
+/// Whether the suite registry of the store lets `suite` record a run: a table row
+/// of `suites.md` has the id as its first cell, or the store has no registry.
+///
+/// # Errors
+///
+/// [`EvidenceError::StoreIo`] or [`EvidenceError::StoreRead`] when the registry
+/// cannot be read.
+#[implements("FR-030-AC-80")]
+pub fn is_declared_suite<S: EvidenceSource + ?Sized>(
+    source: &S,
+    suite: &SuiteId,
+) -> Result<bool, EvidenceError> {
+    let Some(text) = source.read(&suites_path())? else {
+        return Ok(true);
+    };
+    Ok(text.lines().any(|line| {
+        let cell = line
+            .trim_start()
+            .strip_prefix('|')
+            .and_then(|row| row.split('|').next());
+        cell.is_some_and(|cell| cell.trim() == suite.as_str())
+    }))
 }

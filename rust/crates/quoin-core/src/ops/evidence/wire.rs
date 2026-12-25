@@ -416,6 +416,10 @@ pub struct RecordRequest {
     /// caller did not look: no origin but `tagged` is stored then.
     #[serde(default)]
     pub source_symbols: Option<Vec<quoin_quire_types::CoverageMatrixBinder>>,
+    /// The tests of projects nested below `repo`, as the same coverage run found
+    /// them. Their results bind nothing by trace id (FR-030-AC-78).
+    #[serde(default)]
+    pub nested_tests: Vec<quoin_quire_types::CoverageMatrixBinder>,
     /// The source files that coverage run could not read.
     #[serde(default)]
     pub unreadable_sources: Vec<quoin_quire_types::UnreadableSource>,

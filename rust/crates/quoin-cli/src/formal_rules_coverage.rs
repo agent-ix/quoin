@@ -230,7 +230,7 @@ fn counted_store(repo: &str, coverage: &Value) -> Result<Response, String> {
         &json!({"repo": repo, "independence_policy": Value::Null}),
     )?;
     if store.outcome.carries_payload() {
-        crate::evidence::audit::count_stored(&mut store.payload, coverage, repo, false)?;
+        crate::evidence::audit::count_stored(&mut store.payload, coverage, repo)?;
     }
     Ok(store)
 }
