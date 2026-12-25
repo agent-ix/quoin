@@ -72,5 +72,7 @@ pub mod work_tree;
 pub use error::{EvidenceError, EvidenceErrorCode};
 pub use ids::{ObligationId, ProfileId, SuiteId, SymbolId, TrustDecisionId};
 pub use source::{DiskEvidence, EvidenceSource, MemoryEvidence, StoreLock};
-pub use timestamp::{CLOCK_SKEW_MINUTES, TimestampKey, is_ahead_of_clock, parse_timestamp};
+pub use timestamp::{
+    CLOCK_SKEW_MINUTES, TimestampKey, is_ahead_of, is_ahead_of_clock, parse_timestamp,
+};
 pub use types::{Finding, MUTATION_SCORE_METRIC, Outcome, RunEntry, STORE_SCHEMA_VERSION};

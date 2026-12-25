@@ -288,7 +288,8 @@ fn shown(scratch: &Path, ix_home: &Path, arguments: &[&str]) -> String {
 }
 
 /// Record a `JUnit` report that writes the class and the method apart: the run binds the
-/// first criterion by the test's tag, so the record exits 0 (FR-030-AC-33).
+/// first criterion by the test's tag, so the record exits 0 without a warning, although no
+/// entry states a trace id itself (FR-030-AC-33).
 fn assert_junit_binds(scratch: &Path, ix_home: &Path, tool: &str, report: &str) {
     let results = scratch.join("junit.xml");
     fs::write(&results, report).expect("report is written");

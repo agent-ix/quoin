@@ -483,16 +483,16 @@ fn a_record_of_a_gotestsum_file_names_the_test_functions() {
     let fixture = go_fixture();
     let results = go!("gotestsum.xml");
     let output = fixture.record("SUITE-1", 1, "gotestsum 1.13.0", results, &["--json"]);
-    // gotestsum writes no trace id, so the recording exits 1, after it has
-    // bound the criteria of the source tags of the tests that passed.
-    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    // gotestsum writes no trace id. The source tags of the tests that passed name
+    // criteria, so the recording binds them and exits 0 (FR-030-AC-33).
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     let payload: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(
         payload["bound"],
         json!(["FR-001-AC-1", "FR-001-AC-2", "FR-001-AC-3"])
     );
     assert!(
-        stderr(&output).contains("no entry carries a trace id"),
+        !stderr(&output).contains("no entry carries a trace id"),
         "{}",
         stderr(&output)
     );

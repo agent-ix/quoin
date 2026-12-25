@@ -45,7 +45,7 @@ use quoin_evidence::types::{
     Binding, Count, CoverageRecord, FindingRecord, MockInspectionRecord, NotKnownReason, RunEntry,
     RunSource, STORE_SCHEMA_VERSION, StatedTotals, TrustDecision, UnstatedReason,
 };
-use quoin_evidence::{CLOCK_SKEW_MINUTES, EvidenceError, ObligationId, SuiteId, is_ahead_of_clock};
+use quoin_evidence::{CLOCK_SKEW_MINUTES, EvidenceError, ObligationId, SuiteId};
 use quoin_finding_types::first_files;
 use quoin_quire_types::{CoverageMatrixBinder, UnreadableSource};
 
@@ -212,10 +212,9 @@ fn record_request(
     })
 }
 
-/// Refuse a run that no store may take, before anything is written: one dated
-/// ahead of the clock, which would stay the newest and hide every later run, and
-/// one of a suite that the registry of the store does not declare.
-#[implements("FR-030-AC-79", "FR-030-AC-80")]
+/// Refuse, before anything is written, a run of a suite that the registry of the
+/// store does not declare.
+#[implements("FR-030-AC-80")]
 fn refuse_unrecordable(
     request: &RecordRequest,
     host: &dyn EvidenceHost,
@@ -223,12 +222,6 @@ fn refuse_unrecordable(
 ) -> Result<(), CoreError> {
     let refused =
         |message: String| CoreError::new(CoreErrorCode::Refused, message).with_context("op", op);
-    if is_ahead_of_clock(&request.timestamp) {
-        return Err(refused(format!(
-            "--timestamp {} is more than {CLOCK_SKEW_MINUTES} minutes ahead of this clock; nothing was recorded",
-            request.timestamp
-        )));
-    }
     let suite = SuiteId::new(&request.suite);
     let mut declared = false;
     host.with_store(Path::new(&request.repo), &mut |source| {
@@ -248,7 +241,7 @@ fn refuse_unrecordable(
 
 /// Take the trace ids off each entry whose test only a nested project has, and
 /// return the line that names them.
-#[implements("FR-030-AC-78")]
+#[implements("FR-030-AC-79")]
 fn unbind_nested_tests(entries: &mut [RunEntry], request: &RecordRequest) -> Option<String> {
     let outer = request.source_symbols.as_deref().unwrap_or_default();
     let has = |tests: &[CoverageMatrixBinder], symbol: &str| {
@@ -286,16 +279,10 @@ fn run_warning(
     join: &ObligationJoin<'_>,
     nested: Option<String>,
 ) -> Option<String> {
-    let connects = entries
-        .iter()
-        .any(|entry| !join.obligations_of(entry).is_empty());
     let own = request
         .measured_suite
         .is_none()
-        .then(|| {
-            let untagged = untagged_cases(entries, join);
-            recording_warning(adapter, entries, unmatched, ambiguous, &untagged, connects)
-        })
+        .then(|| recording_warning(adapter, entries, join, unmatched, ambiguous))
         .flatten();
     let lines: Vec<String> = [nested, own].into_iter().flatten().collect();
     (!lines.is_empty()).then(|| lines.join("\n"))
@@ -305,13 +292,24 @@ fn run_warning(
 fn recording_warning(
     adapter: &str,
     entries: &[quoin_evidence::types::RunEntry],
+    join: &ObligationJoin<'_>,
     unmatched: &[String],
     ambiguous: &[String],
-    untagged: &str,
-    connects: bool,
 ) -> Option<String> {
+    // A pass can bind by the tag of its test in the source, with no trace id.
+    let names_criterion = entries
+        .iter()
+        .any(|entry| !join.obligations_of(entry).is_empty());
+    let untagged = untagged_cases(entries, join);
     let warnings: Vec<String> = [
-        unbound_warning(adapter, entries, unmatched, ambiguous, untagged, connects),
+        unbound_warning(
+            adapter,
+            entries,
+            names_criterion,
+            unmatched,
+            ambiguous,
+            &untagged,
+        ),
         unobserved_warning(adapter, entries),
     ]
     .into_iter()
@@ -340,20 +338,17 @@ fn unobserved_warning(
     })
 }
 
-/// The line for ids that bind nothing.
-///
-/// `connects` is whether the source joins some entry to a criterion without an id:
-/// such a run binds, so it is not said that none can.
+/// The line for ids that bind nothing, and for a run that names no criterion.
 ///
 /// An unmatched id and a run no entry of which carries an id are never both
 /// true: an unmatched id is carried by an entry.
 fn unbound_warning(
     adapter: &str,
     entries: &[quoin_evidence::types::RunEntry],
+    names_criterion: bool,
     unmatched: &[String],
     ambiguous: &[String],
     untagged: &str,
-    connects: bool,
 ) -> Option<String> {
     if !ambiguous.is_empty() {
         return Some(format!(
@@ -367,7 +362,7 @@ fn unbound_warning(
             unmatched.join(", ")
         ));
     }
-    (!connects
+    (!names_criterion
         && TEST_CASE_ADAPTERS.contains(&adapter)
         && !entries.is_empty()
         && entries

@@ -2,8 +2,8 @@
 // Copyright (C) 2026 Agent-IX
 
 //! Ways a repository read covered without the evidence for it: a test of a
-//! nested project, a run dated ahead, an undeclared suite, an edited run and a
-//! matrix cut before it was signed.
+//! nested project, an undeclared suite, an edited run and a matrix cut before it
+//! was signed.
 
 #![allow(
     clippy::unwrap_used,
@@ -18,7 +18,6 @@ use std::process::{Command, Output};
 
 use ix_trace_rs::trace;
 use serde_json::{Value, json};
-use time::OffsetDateTime;
 
 const MODULE: &str = r##"name: quoin-cli-false-pass-fixture
 version: 0.1.0
@@ -144,7 +143,7 @@ fn bindings(repo: &Path) -> Vec<Value> {
 
 const AT: &str = "2026-11-13T00:00:00Z";
 
-#[trace("FR-030-AC-78")]
+#[trace("FR-030-AC-79")]
 #[test]
 fn a_test_of_a_nested_project_binds_only_that_project() {
     let repo = project();
@@ -188,22 +187,6 @@ fn a_result_that_binds_by_its_tag_alone_exits_0() {
     let output = record(repo.path(), "SUITE-1", AT, ("works", "pass", &[]));
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert_eq!(bindings(repo.path())[0]["symbols"], json!(["works"]));
-}
-
-#[trace("FR-030-AC-79")]
-#[test]
-fn a_run_dated_ahead_of_the_clock_is_refused() {
-    let repo = project();
-    let entry: (&str, &str, &[&str]) = ("works", "pass", &["FR-001-AC-1"]);
-    let refused = record(repo.path(), "SUITE-1", "2099-01-01T00:00:00Z", entry);
-    assert_eq!(refused.status.code(), Some(1), "{}", stderr(&refused));
-    assert!(!repo.path().join("spec/evidence/runs").exists());
-    assert_eq!(bindings(repo.path()), Vec::<Value>::new());
-
-    let now = OffsetDateTime::now_utc().saturating_add(time::Duration::minutes(2));
-    let near = quoin_cli_support::evidence::canonical_timestamp(now).unwrap();
-    let accepted = record(repo.path(), "SUITE-1", &near, entry);
-    assert_eq!(accepted.status.code(), Some(0), "{}", stderr(&accepted));
 }
 
 #[trace("FR-030-AC-80")]

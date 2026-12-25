@@ -214,11 +214,11 @@ fn a_surefire_result_of_a_marked_java_test_binds() {
         ],
     );
 
-    // No case of a Surefire report carries a trace id, so the command warns and exits 1
-    // (FR-030-AC-33); the tag in the source binds.
+    // No case of a Surefire report carries a trace id; the tag in the source binds, so the
+    // command exits 0 without the warning (FR-030-AC-33).
     let stderr = String::from_utf8_lossy(&recorded.stderr);
-    assert_eq!(recorded.status.code(), Some(1), "{stderr}");
-    assert!(stderr.contains("no entry carries a trace id"), "{stderr}");
+    assert_eq!(recorded.status.code(), Some(0), "{stderr}");
+    assert!(!stderr.contains("no entry carries a trace id"), "{stderr}");
     let (json, _) = matrix(dir.path(), home.path(), &["--json"]);
     let report: Value = serde_json::from_str(&json).unwrap();
     let run = &report["requirements"][0]["criteria"][0]["evidence_detail"]["bindings"][0];

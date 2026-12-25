@@ -18,7 +18,13 @@ pub const CLOCK_SKEW_MINUTES: i64 = 5;
 #[implements("FR-030-AC-77")]
 #[must_use]
 pub fn is_ahead_of_clock(value: &str) -> bool {
-    let limit = OffsetDateTime::now_utc().saturating_add(Duration::minutes(CLOCK_SKEW_MINUTES));
+    is_ahead_of(value, OffsetDateTime::now_utc())
+}
+
+/// [`is_ahead_of_clock`] with the clock reading `now`.
+#[must_use]
+pub fn is_ahead_of(value: &str, now: OffsetDateTime) -> bool {
+    let limit = now.saturating_add(Duration::minutes(CLOCK_SKEW_MINUTES));
     let limit = u16::try_from(limit.year()).ok().map(|year| {
         (
             year,
