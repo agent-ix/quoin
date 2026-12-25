@@ -590,8 +590,7 @@ fn judged(output: &Output, tree: &Tree) -> String {
     let report = text
         .split("\n\nInputs that this audit did not read:")
         .next()
-        .and_then(|text| text.split("\n\nHealthy describes evidence present").next())
-        .next();
+        .and_then(|text| text.split("\n\nHealthy describes evidence present").next());
     report.unwrap_or_default().trim_end().to_owned()
 }
 

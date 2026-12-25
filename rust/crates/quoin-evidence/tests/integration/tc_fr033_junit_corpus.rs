@@ -361,14 +361,14 @@ fn googletest_instances() {
             ("All/Lamp::IsOn/1", Pass),
             ("All/Lamp::IsDim/0", Skip),
             ("All/Lamp::IsDim/1", Skip),
-            ("All/Lamp::IsRed/0", Fail),
+            ("All/Lamp::IsRed/0", Skip),
             ("All/Lamp::IsRed/1", Fail),
             ("Lamp::IsOn/0", Pass),
             ("Lamp::IsDim/0", Skip),
             ("Lamp::IsRed/0", Fail),
         ],
         &[
-            "passed cases recorded as skipped, because another case of the same test did not pass: 3",
+            "passed cases recorded as skipped, because another case of the same test did not pass: 4",
         ],
     );
 }

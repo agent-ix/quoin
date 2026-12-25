@@ -91,7 +91,7 @@ pub(crate) struct Seen {
     pub(crate) name: String,
     classname: String,
     file: Option<String>,
-    /// The attribute by which GoogleTest marks an instance of a test.
+    /// The attribute by which `GoogleTest` marks an instance of a test.
     parameter: Option<&'static str>,
     /// The outcomes that its elements and words state.
     stated: Vec<Outcome>,
@@ -113,9 +113,7 @@ impl Seen {
     fn new(attributes: &[(&str, String)]) -> Self {
         let mut seen = Self::default();
         let of = |key: &str| attributes.iter().find(|(name, _)| *name == key);
-        seen.classname = of("classname")
-            .map(|(_, value)| value.clone())
-            .unwrap_or_default();
+        seen.classname = of("classname").map_or_else(String::new, |(_, value)| value.clone());
         seen.file = of("file").map(|(_, value)| value.clone());
         let parameters = ["value_param", "type_param"];
         seen.parameter = parameters.into_iter().find(|key| of(key).is_some());
