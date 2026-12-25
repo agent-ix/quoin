@@ -2208,12 +2208,12 @@ fn a_link_to_an_endpoint_that_does_not_exist_is_a_gap_on_that_side() {
 #[trace("FR-272-AC-12")]
 #[test]
 fn a_misspelled_own_target_is_a_gap_and_a_record_that_is_not_analysed_is_none() {
-    const NAMED: [&str; 4] = [
+    const FOLLOWED: [&str; 2] = [
         "ix://example/shop/orders-endpoint",
         "ix://example/shop/retention-control",
-        "FR-001-AC-1",
-        "ix://example/other/order-endpoint",
     ];
+    // Not followed, so these stand in a requirement that no change reaches.
+    const NOT_FOLLOWED: [&str; 2] = ["FR-001-AC-1", "ix://example/other/order-endpoint"];
     const BROKEN: [&str; 4] = [
         "ix://example/shop/order-endpoint",
         "order-endpoint",
@@ -2236,8 +2236,13 @@ fn a_misspelled_own_target_is_a_gap_and_a_record_that_is_not_analysed_is_none() 
         &format!(
             "{}\n## Acceptance Criteria\n\n| ID | Criteria |\n| --- | --- |\n\
              | FR-001-AC-1 | Orders are read. |\n",
-            linked_requirement("FR-001", &NAMED)
+            linked_requirement("FR-001", &FOLLOWED)
         ),
+    );
+    write(
+        path,
+        "spec/aside.md",
+        &linked_requirement("FR-003", &NOT_FOLLOWED),
     );
     let base = commit(path);
     write(path, "spec/endpoint.md", &endpoint("# Order list\n"));
@@ -2278,7 +2283,7 @@ fn a_misspelled_own_target_is_a_gap_and_a_record_that_is_not_analysed_is_none() 
             "{target}: {data}"
         );
     }
-    for target in NAMED {
+    for target in FOLLOWED.into_iter().chain(NOT_FOLLOWED) {
         assert_eq!(broken_links(&data, target), [], "{target}: {data}");
     }
 }
@@ -2424,7 +2429,7 @@ fn a_marked_file_outside_the_matrix_scope_reports_no_requirement() {
     write(path, "spec/functional/FR-001-pump.md", requirement);
     write(path, "sub/spec/functional/FR-001-pump.md", requirement);
     let marked = |value: u8| {
-        format!("IX_IMPLEMENTS(\"FR-001-AC-1\")\nint pump_stop() {{\n  return {value};\n}}\n")
+        format!("IX_IMPLEMENTS(\"FR-001-AC-1\");\nint pump_stop() {{\n  return {value};\n}}\n")
     };
     for file in [IN_SCOPE, EXCLUDED, NESTED] {
         write(path, file, &marked(1));
