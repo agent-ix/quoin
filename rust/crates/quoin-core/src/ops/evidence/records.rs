@@ -21,7 +21,7 @@ use quoin_evidence::assurance_records::{
     write_experiment_record, write_operational_evidence_record,
 };
 use quoin_evidence::customer_artifact::write_customer_artifact;
-use quoin_evidence::footprints::{declared_paths, is_declared_suite};
+use quoin_evidence::footprints::{declared_paths, declared_suites};
 use quoin_evidence::go_modules::join_go_module;
 use quoin_evidence::join::ObligationJoin;
 use quoin_evidence::mcdc::{MCDC_ADAPTER, McdcEvidence};
@@ -230,9 +230,11 @@ fn refuse_unrecordable(
         )));
     }
     let suite = SuiteId::new(&request.suite);
-    let mut declared = true;
+    let mut declared = false;
     host.with_store(Path::new(&request.repo), &mut |source| {
-        declared = is_declared_suite(source, &suite).map_err(|e| map_error(&e, op))?;
+        declared = declared_suites(source)
+            .map_err(|e| map_error(&e, op))?
+            .contains(&suite);
         Ok(serde_json::Value::Null)
     })?;
     if declared {

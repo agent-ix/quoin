@@ -64,6 +64,11 @@ fn project() -> tempfile::TempDir {
     let repo = tempfile::tempdir().unwrap();
     write(repo.path(), "manifest.yaml", MODULE);
     write(repo.path(), "spec/FR-001-one.md", SPEC);
+    write(
+        repo.path(),
+        "spec/evidence/suites.md",
+        "## Suites\n\n| ID | Name |\n|----|------|\n| SUITE-1 | unit |\n",
+    );
     write(repo.path(), "tests/real.rs", &test_source("works"));
     write(repo.path(), "example/spec/FR-001-one.md", SPEC);
     write(repo.path(), "example/tests/demo.rs", &test_source("demo"));
@@ -205,20 +210,39 @@ fn a_run_dated_ahead_of_the_clock_is_refused() {
 #[test]
 fn a_run_of_a_suite_the_registry_does_not_declare_is_refused() {
     let repo = project();
-    write(
-        repo.path(),
-        "spec/evidence/suites.md",
-        "## Suites\n\n| ID | Name |\n|----|------|\n| SUITE-1 | unit |\n",
-    );
+    let registry = repo.path().join("spec/evidence/suites.md");
+    let declared = fs::read_to_string(&registry).unwrap();
     let entry: (&str, &str, &[&str]) = ("works", "pass", &["FR-001-AC-1"]);
-    let refused = record(repo.path(), "SUITE-999", AT, entry);
-    assert_eq!(refused.status.code(), Some(1), "{}", stderr(&refused));
-    assert!(stderr(&refused).contains("SUITE-999 is not declared"));
-    assert!(!repo.path().join("spec/evidence/runs").exists());
-    assert_eq!(bindings(repo.path()), Vec::<Value>::new());
+    let assert_nothing_recorded = |suite: &str| {
+        let refused = record(repo.path(), suite, AT, entry);
+        assert_eq!(refused.status.code(), Some(1), "{}", stderr(&refused));
+        assert!(stderr(&refused).contains(&format!("{suite} is not declared")));
+        assert!(!repo.path().join("spec/evidence/runs").exists());
+        assert_eq!(bindings(repo.path()), Vec::<Value>::new());
+    };
+    assert_nothing_recorded("SUITE-999");
+    assert_nothing_recorded("ID");
+    fs::remove_file(&registry).unwrap();
+    assert_nothing_recorded("SUITE-1");
 
+    fs::write(&registry, &declared).unwrap();
     let accepted = record(repo.path(), "SUITE-1", AT, entry);
     assert_eq!(accepted.status.code(), Some(0), "{}", stderr(&accepted));
+    assert_eq!(
+        first_criterion(repo.path(), ".")["evidence_status"],
+        "bound"
+    );
+
+    fs::remove_file(&registry).unwrap();
+    let criterion = first_criterion(repo.path(), ".");
+    assert_eq!(criterion["evidence_detail"]["bindings"], json!([]));
+    assert_ne!(criterion["evidence_status"], "bound");
+    let audit = quoin(repo.path(), &["evidence", "audit"]);
+    let text = String::from_utf8_lossy(&audit.stdout);
+    assert!(
+        text.contains("no evidence is bound to FR-001-AC-1"),
+        "{text}"
+    );
 }
 
 #[trace("FR-115-AC-26")]
@@ -308,7 +332,6 @@ fn assert_refused(repo: &Path, output: &Output, naming: &str) {
 fn release_provenance_signs_only_the_whole_matrix_of_the_tagged_commit() {
     let repo = project();
     let root = repo.path();
-    write(root, "spec/evidence/suites.md", "# suites\n");
     git(root, &["init", "-q"]);
     let revision = commit(root);
     let output = quoin(root, &["matrix", "--json"]);
@@ -321,6 +344,16 @@ fn release_provenance_signs_only_the_whole_matrix_of_the_tagged_commit() {
         .truncate(1);
     let refused = release_provenance(root, &cut, &revision);
     assert_refused(root, &refused, "FR-001-AC-2");
+
+    let mut relabelled = whole.clone();
+    relabelled["requirements"][0]["criteria"][0]["method"] = json!("Inspection");
+    let refused = release_provenance(root, &relabelled, &revision);
+    assert_refused(root, &refused, "FR-001-AC-1");
+
+    let mut retired = whole.clone();
+    retired["requirements"][0]["criteria"][0]["static_status"] = json!("retired");
+    let refused = release_provenance(root, &retired, &revision);
+    assert_refused(root, &refused, "FR-001-AC-1");
 
     let other = "0123456789abcdef0123456789abcdef01234567";
     let refused = release_provenance(root, &whole, other);
@@ -339,4 +372,19 @@ fn release_provenance_signs_only_the_whole_matrix_of_the_tagged_commit() {
     let revision = commit(root);
     let refused = release_provenance(root, &whole, &revision);
     assert_refused(root, &refused, "FR-002");
+}
+
+#[trace("FR-186-AC-11")]
+#[test]
+fn release_provenance_refuses_a_spec_with_an_unread_document() {
+    let repo = project();
+    let root = repo.path();
+    fs::write(root.join("spec/FR-002-unread.md"), [0xff, 0xfe, 0x00]).unwrap();
+    git(root, &["init", "-q"]);
+    let revision = commit(root);
+    let output = quoin(root, &["matrix", "--json"]);
+    let matrix: Value = serde_json::from_slice(&output.stdout).unwrap();
+
+    let refused = release_provenance(root, &matrix, &revision);
+    assert_refused(root, &refused, "FR-002-unread.md");
 }
