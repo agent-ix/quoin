@@ -84,7 +84,7 @@ arguments SHALL yield an error.
 - Quoin SHALL use changed Git paths to select Quire-parsed written artifacts.
   Quoin SHALL use changed line ranges and the Quire FR-099 impact engine to
   collect bound trace ids for changed source symbols. Quoin SHALL resolve
-  criterion ids to their declared owner on the matching revision. The bound ids
+  each id on the matching revision. The bound ids
   of a changed symbol are those that it implements and, for a changed test,
   those that its test tag verifies; each seeds its requirement on the side that
   holds the change. The ids of a
@@ -96,25 +96,71 @@ arguments SHALL yield an error.
   declared by a trace gap. For a gap without a specific source revision,
   Quoin SHALL identify the comparison as the source.
 - A Quire finding that only qualifies which tests to run, because Quire
-  FR-099 also selects tests, SHALL NOT be a gap.
-- A relationship target is in the repository's own namespace when it is a local
-  artifact ID or an `ix://<namespace>/` address with the namespace of the
-  comparison. Such a target names a typed record under `spec/`, of any type, by
-  its ID or its path, with or without a fragment; a criterion of a requirement
-  by its ID; or an FR-271 contract record by its path and locator. Quoin SHALL
-  resolve an `ix://<namespace>/` address that states none of these as written
-  as Quire [FR-026](ix://agent-ix/quire-rs/FR-026) resolves it: the last
-  segment of its path is the ID, as in
-  `ix://<org>/<repo>/spec/<class>/<ID>`, and a fragment stays with it. An
-  address that resolves this way leads to its record as a bare ID does. On each
-  revision where it names none of these, Quoin SHALL report a coverage gap with
-  the path of the written record and the declared verb and target, also when
-  the change does not reach that written record. A target that names a record
-  of a type outside the analysis SHALL NOT be a gap. A record that Quoin
-  could not read, or whose ID another record repeats, resolves no target. A
-  target of another namespace adds no gap by this rule. A change that reaches
-  a record whose link Quoin does not follow, such as one to a criterion or to
-  another namespace, still reports that link as a coverage gap.
+  FR-099 also selects tests, SHALL NOT be a gap. Changed shared test code has its
+  own rule below.
+- Quoin SHALL follow every link and every trace mark that can lead from the change
+  to a requirement, or SHALL report a coverage gap that names it. Quoin SHALL NOT
+  report a correct link or mark as a gap.
+- Quoin SHALL read each relationship target, each id of a trace mark and each
+  FR-062 requirement in one way, on the revision that holds it:
+  - A target is in the repository's own namespace when it is a local artifact ID
+    or an `ix://<namespace>/` address with the namespace of the comparison.
+    Quoin SHALL compare the owner and the repository without regard to ASCII
+    letter case, as Quire [FR-085](ix://agent-ix/quire-rs/FR-085) does. IDs,
+    paths and locators keep their case.
+  - Such a target names an FR-271 contract record by its path and locator; a
+    typed record under `spec/`, of any type, by its ID or its path; or, by an ID
+    that a record declares, such as that of a criterion, a constraint or a
+    measure, the record that declares it.
+  - An address that is no FR-271 record can carry a fragment. Quoin SHALL follow
+    it to the record that the address names without the fragment, and does not
+    check the fragment.
+  - Quoin SHALL resolve an `ix://<namespace>/` address that states none of these
+    as written as Quire [FR-026](ix://agent-ix/quire-rs/FR-026) resolves it: the
+    last segment of its path is the ID, as in
+    `ix://<org>/<repo>/spec/<class>/<ID>`.
+  - An ID that two records hold, or that two records declare, names neither. The
+    gap for a link or mark with such an ID SHALL name the files.
+- The IDs that a record declares are those that Quire declares for the revision
+  with the traceability model of the active modules, by the coverage computation
+  that `quoin matrix` uses. Quoin SHALL NOT keep a second list of them. Without a
+  readable model, only the ids of criteria tables count.
+- On each revision where a relationship target of the own namespace names none of
+  these, Quoin SHALL report a coverage gap with the path of the written record
+  and the declared verb and target, also when the change does not reach that
+  written record. A target that names a record of a type outside the analysis, or
+  an ID that such a record declares, SHALL NOT be a gap. A record that Quoin
+  could not read resolves no target. A target of another namespace adds no gap by
+  this rule; a change that reaches the record that declares it still reports it
+  as a coverage gap, because Quoin does not follow it.
+- A link joins a requirement to a contract or a service, or two of the latter, in
+  both directions. A link between two requirements states no impact and SHALL NOT
+  be a gap; requirement reach comes from FR-062 input.
+- A trace mark whose ID names an analysed record, or an ID that such a record
+  declares, seeds that record. A mark whose ID names a test case seeds what the
+  test case verifies. That is the sum of:
+  - the targets of the relationships `verifies`, `verifies_implementation` and
+    `verifies_effectiveness` of the record with that ID;
+  - the ids that Quire reads in the row of that ID in a Test Matrix, such as those
+    under `Traces To`;
+  - the requirement of each criterion or constraint whose verification cell names
+    the ID. `quoin matrix` counts a test of that ID for the criterion too, so the
+    cell is enough without a record of the test case.
+
+  Quoin SHALL resolve each of these as above, for one step. A target that resolves
+  to nothing is a gap with the test case and the target. A test case for which none
+  of the three exists, and one that verifies only records outside the analysis, is
+  a gap.
+- Some modules use ids that they do not declare to Quire. With the default modules
+  these are the steps of an integration test, such as `IT-002-SC-01`, and an example
+  of a user story that is a heading, such as `US-033-EX-1`. A mark with such an ID
+  is a gap. The mark can name the integration test or the user story instead.
+- When the change edits code that tests share, such as a GoogleTest fixture class, a
+  CppUTest group, a class with tests or a hook of a Unity program, Quoin SHALL read
+  the marks of each test that Quire finds to run it as the marks of a changed test.
+  Quoin SHALL report a gap with the shared code when Quire finds no such test, when
+  Quire cannot tell all tests of a TypeScript or JavaScript suite, and when a source
+  file in the trace scope that is not in the change names the shared class.
 - Quoin SHALL bind the trace marks of changed source with the traceability
   model of the active modules, selected as `quoin matrix` selects it, and
   SHALL NOT keep trace forms of its own. When no such model can be read,
@@ -186,3 +232,6 @@ form.
 | FR-272-AC-12 | A requirement link in this repository's namespace that names no record and no contract gives incomplete coverage and a gap with the written record's path and the target, on each revision where it names none: on both sides, at the head alone when the change removes the endpoint, and at the base alone when the change adds it. This holds for a misspelled contract address, a misspelled ID of a written record, a contract path with another letter case in its extension and a contract path without a `#`. A link that names a record, one of a type outside the analysis included, and a link of another namespace add no such gap. A link of the form `ix://<org>/<repo>/spec/<class>/<ID>` resolves by its last segment: it reaches the requirement from a change of the record it names and adds no gap, and with a misspelled ID it is a gap. | Test |
 | FR-272-AC-13 | A change of a C++ function that carries the `IX_IMPLEMENTS` mark of the active modules reports the requirement that `quoin matrix` binds it to, in a source file, in a header with an export macro and as a class member in a namespace. A mark that does not bind keeps its trace gap. Without a readable traceability model, a changed source file is a coverage gap. A changed, marked file that a `source_exclude` glob of the trace model leaves out, one in a hidden folder, one that a `.gitignore` of the revision ignores although Git tracks it, or one of a nested project, reports no requirement of this repository and is a coverage gap that states why, while a marked file in scope still reports its requirement. | Test |
 | FR-272-AC-14 | A change inside the body of a test that the test tag form of the active modules binds to a criterion, a C++ `TEST` with `IX_TRACE` or a Rust test with `#[trace]`, reports that criterion's requirement with the test and the id it verifies, beside the requirement that a changed class member implements. Every mark on a changed symbol either names its requirement or is a trace gap with the mark and the reason: the revision of that side does not hold the id as written (a requirement or criterion that the head removes, another spelling, an id of another repository), or the mark binds nothing on that symbol (an implements mark on a test, a test tag on code that the changed files do not make a test). What Quire binds is a mark. Anything else that an `implements` or a test tag form of the active modules reads is a mark only if both hold. (1) It stands where a mark stands: in an attribute, decorator, annotation, macro or tag call that Quire lists for the symbol, or in a comment attached to it. Text in the body, a string literal or a comment of another item is no mark. (2) Its argument is an id: it holds a kind that starts with a capital and its number after a hyphen (`FR-001-AC-1`, `CODE-R11`, `FSpec-FR-001`), it is an `interface_<number>` ID, or it differs from an ID of either revision only in letter case, separators and numbers (`fr_7_ac_2`). The name of a tracing span, as in `#[trace(name = "load page")]`, is no mark. A Unity test that another changed file registers with `RUN_TEST` is a test. No mark leaves a report complete with nothing said about it. | Test |
+| FR-272-AC-15 | Each form of a link in this repository (a bare ID, an address with the ID, one with a `spec/<class>/` path, one with the path of the file, each address with a fragment, the ID and the address of a criterion, a constraint or a measure, and a contract address) from a contract or service reaches the requirement when the record that it names changes, and is no gap. The same form misspelled, with the target removed at the head, or with an ID that two records hold is a gap with the written record and the target on each revision where it holds; a form of another repository is a gap only when the change reaches its record. The namespace of the comparison in capitals gives the same requirements, contracts and gaps. | Test |
+| FR-272-AC-16 | A mark on a changed symbol with the ID of a constraint or a measure reports the requirement that declares it. A mark with the ID of a test case reports the requirements that its record, its Test Matrix row and the criteria that name it state. Each of these ids misspelled, removed at the head, held by two records or of another repository is a gap with the mark. So is a test case that verifies nothing, and one of its targets that names nothing. | Test |
+| FR-272-AC-17 | A change of only a GoogleTest fixture class reports the requirement that each test of the fixture verifies. It is no gap when no other source file names the class, and a gap that names the class and the file when another file does. | Test |
