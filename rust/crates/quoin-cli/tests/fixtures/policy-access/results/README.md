@@ -3,7 +3,8 @@
 The four result files are unchanged output of Engineering Assurance 0.20.0 with
 Cedar 4.14.1 and cvc5 1.3.1. `run.json` names those versions and the SHA-256 of
 both policy texts, of the schema and of each result. A test compares it with the
-files here and needs no solver. To make the files again, run at the repository
+files here and needs no solver. The results name the policies by path and hold
+no digest, so `run.json` alone binds them to the files. To make the files again, run at the repository
 root, with the absolute paths of the programs:
 
 ```sh

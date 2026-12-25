@@ -403,6 +403,9 @@ fn a_widened_command_permission_has_an_explained_counterexample() {
     wind.answer("comparison", &result("change"));
     let report = wind.report();
     let row = &report["rows"][0];
+    assert_eq!(row["role"], "ix://example/wind-facility/ROLE-supplier");
+    assert_eq!(row["asset"], T7);
+    assert_eq!(row["verb"], "dispatch");
     assert_eq!(row["analysis"]["verdict"], "does_not_hold");
     let recorded = &result("widened")["questions"][0]["steps"][0];
     let witness = &recorded["counterexample"];

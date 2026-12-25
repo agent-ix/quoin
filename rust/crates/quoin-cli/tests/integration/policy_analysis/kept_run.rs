@@ -16,7 +16,7 @@ use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
 use super::access::Wind;
-use super::{copy_tree, fixtures, stderr};
+use super::{copy_tree, fixtures, stderr, tree};
 
 const ENGINEERING_ASSURANCE: &str = "0.20.0";
 const CEDAR: &str = "4.14.1";
@@ -26,11 +26,13 @@ const RECORD: &str = "results/run.json";
 const BEFORE: &str = "facility/policies/turbine.cedar";
 const AFTER: &str = "facility/policies/widened.cedar";
 const SCHEMA: &str = "facility/policies/turbine.cedarschema";
-const RESULTS: [&str; 4] = [
-    "read-only.json",
-    "widened.json",
-    "unchanged.json",
-    "change.json",
+/// Each result file and the verdicts of its questions, in order. A result of a
+/// run that the solver did not answer says `unavailable` and is not kept.
+const RESULTS: [(&str, &[&str]); 4] = [
+    ("read-only.json", &["holds"]),
+    ("widened.json", &["does_not_hold"]),
+    ("unchanged.json", &["holds", "holds"]),
+    ("change.json", &["does_not_hold", "holds"]),
 ];
 
 fn kept() -> PathBuf {
@@ -54,7 +56,7 @@ fn record_of(root: &Path) -> Value {
     let file = |path| json!({ "path": path, "sha256": sha256(&root.join(path)) });
     let results: Map<String, Value> = RESULTS
         .iter()
-        .map(|name| {
+        .map(|(name, _)| {
             let digest = sha256(&root.join("results").join(name));
             ((*name).to_owned(), Value::String(digest))
         })
@@ -74,12 +76,21 @@ fn record_of(root: &Path) -> Value {
 /// named programs. The error names what differs.
 fn check(root: &Path) -> Result<(), String> {
     let record = json_file(&root.join(RECORD));
-    for name in RESULTS {
+    for (name, verdicts) in RESULTS {
         let result = json_file(&root.join("results").join(name));
         for (field, version) in [("cedar_version", CEDAR), ("cvc5_version", CVC5)] {
             if result[field] != version {
                 return Err(format!("{name} {field}"));
             }
+        }
+        let answered: Vec<&Value> = result["questions"]
+            .as_array()
+            .expect("questions")
+            .iter()
+            .map(|question| &question["verdict"])
+            .collect();
+        if answered != verdicts {
+            return Err(format!("{name} verdicts"));
         }
     }
     let expected = record_of(root);
@@ -97,6 +108,35 @@ fn check(root: &Path) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Keep the results in `from` as the run below `root`. They are checked in a
+/// copy first, so a refused run leaves `root` as it was.
+fn keep(root: &Path, from: &Path) -> Result<(), String> {
+    let scratch = tempfile::tempdir().expect("scratch directory");
+    let candidate = scratch.path();
+    copy_tree(root, candidate);
+    for (name, _) in RESULTS {
+        fs::copy(from.join(name), candidate.join("results").join(name)).expect("a result");
+    }
+    let record = serde_json::to_string_pretty(&record_of(candidate)).expect("the record");
+    fs::write(candidate.join(RECORD), format!("{record}\n")).expect("the record");
+    check(candidate)?;
+    for name in RESULTS.map(|(name, _)| Path::new("results").join(name)) {
+        fs::copy(candidate.join(&name), root.join(&name)).expect("a result");
+    }
+    fs::copy(candidate.join(RECORD), root.join(RECORD)).expect("the record");
+    Ok(())
+}
+
+/// Turn every verdict of a result into `unavailable`, as a run without a
+/// solver writes it.
+fn unanswered(path: &Path) {
+    let mut result = json_file(path);
+    for question in result["questions"].as_array_mut().expect("questions") {
+        question["verdict"] = json!("unavailable");
+    }
+    fs::write(path, result.to_string()).expect("a result");
 }
 
 #[trace("FR-275-AC-25")]
@@ -128,7 +168,7 @@ fn exchange(root: &Path, one: &str, other: &str) {
 #[trace("FR-275-AC-25")]
 #[test]
 fn a_kept_run_of_other_files_or_tools_is_refused() {
-    let cases: [(&str, Change); 9] = [
+    let cases: [(&str, Change); 10] = [
         ("policy_before", |root| append(root, BEFORE)),
         ("policy_after", |root| append(root, AFTER)),
         ("schema", |root| append(root, SCHEMA)),
@@ -166,6 +206,9 @@ fn a_kept_run_of_other_files_or_tools_is_refused() {
             result["cedar_version"] = json!("4.16.0");
             fs::write(path, result.to_string()).expect("a result");
         }),
+        ("widened.json verdicts", |root| {
+            unanswered(&root.join("results/widened.json"));
+        }),
     ];
     for (differs, change) in cases {
         let scratch = tempfile::tempdir().expect("scratch directory");
@@ -200,6 +243,22 @@ fn release(repository: &Path, tag: &str) {
     git(repository, &["add", "--all"]);
     git(repository, &["commit", "--quiet", "--message", tag]);
     git(repository, &["tag", tag]);
+}
+
+#[trace("FR-275-AC-25")]
+#[test]
+fn an_unanswered_run_leaves_the_kept_run_as_it_was() {
+    let scratch = tempfile::tempdir().expect("scratch directory");
+    let (root, from) = (scratch.path().join("kept"), scratch.path().join("run"));
+    copy_tree(&kept(), &root);
+    copy_tree(&kept().join("results"), &from);
+    unanswered(&from.join("read-only.json"));
+    let before = tree(&root);
+    assert_eq!(
+        keep(&root, &from),
+        Err("read-only.json verdicts".to_owned())
+    );
+    assert_eq!(tree(&root), before);
 }
 
 #[trace("FR-275-AC-25")]
@@ -262,13 +321,15 @@ fn record_the_wind_run() {
         ("questions", impact("release-1", "release-2")),
         ("questions", impact("release-2", "release-3")),
     ];
-    for (name, (set, extra)) in RESULTS.iter().zip(runs) {
+    let results = scratch.path().join("run");
+    fs::create_dir(&results).expect("result directory");
+    for ((name, _), (set, extra)) in RESULTS.into_iter().zip(runs) {
         let output = Command::new(&analyzer)
             .current_dir(&repository)
             .args(["cedar-analysis", "--questions"])
             .arg(format!("{set}/question-set.json"))
             .arg("--result")
-            .arg(scratch.path().join(name))
+            .arg(results.join(name))
             .args(["--cedar", &program("QUOIN_TEST_CEDAR")])
             .args(["--cedar-version", CEDAR])
             .args(["--cvc5", &program("QUOIN_TEST_CVC5")])
@@ -276,18 +337,8 @@ fn record_the_wind_run() {
             .args(extra)
             .output()
             .expect("the analyzer runs");
-        assert!(
-            scratch.path().join(name).is_file(),
-            "{name}: {}",
-            stderr(&output)
-        );
+        assert!(results.join(name).is_file(), "{name}: {}", stderr(&output));
     }
 
-    // The fixture changes only after all four runs have answered.
-    for name in RESULTS {
-        fs::copy(scratch.path().join(name), kept.join("results").join(name)).expect("a result");
-    }
-    let record = serde_json::to_string_pretty(&record_of(&kept)).expect("the record");
-    fs::write(kept.join(RECORD), format!("{record}\n")).expect("the record");
-    assert_eq!(check(&kept), Ok(()));
+    assert_eq!(keep(&kept, &results), Ok(()));
 }
