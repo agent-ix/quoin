@@ -4099,6 +4099,7 @@ dependencies = [
  "quoin-store",
  "quoin-test-support",
  "quoin-validators",
+ "rustix",
  "schemars 1.2.2",
  "serde",
  "serde_json",
