@@ -289,6 +289,9 @@ does not change quire-rs FR-078 or its `CoverageReport` schema.
   then those of each criterion in the order of `criteria`, and for one id by path
   and symbol. The member is omitted when there is no mark. A mark is not evidence:
   it changes no `static_status`, `binders` or `evidence_status`.
+- `inspection_records`: the number of criteria whose `static_status` is `inspection-record`
+  (FR-115-AC-43). It is omitted when there is none. The text ends with the same number and
+  says that these criteria are not counted as backed.
 - `reason`: present, and `requirements` empty, when the supplied `coverage`
   is absent or carries no criteria at all (mirrors `AssuranceCase.reason`,
   [FR-040](./FR-040-assurance-case-view.md)).
@@ -407,6 +410,8 @@ does not change quire-rs FR-078 or its `CoverageReport` schema.
 | FR-115-AC-40 | On the default modules, `quoin matrix` names a C# type and method marked `[Implements("<id>")]` as the code of the criterion, and a C# test method marked `[Trace("<id>")]` as its test. The same id in a comment counts as neither. | Test |
 | FR-115-AC-41 | On the default modules, `quoin matrix` names a Java type and method marked `@Implements("<id>")` as the code of the criterion, and a Java test method marked `@Trace("<id>")` as its test. The same id in a comment counts as neither. | Test |
 | FR-115-AC-42 | On the default modules, `quoin matrix` names a Go type and method marked `//ix:implements <id>` as the code of the criterion, and a Go test that calls `ixtrace.Verifies` with the id as its test. A comment that only names an id counts as neither. | Test |
+| FR-115-AC-43 | When the matrix has criteria whose `static_status` is `inspection-record`, `matrix.build` gives their number in the member `inspection_records`, and the text of `quoin matrix` states that number and that a record is not backing. Without one, the JSON has no `inspection_records` member and the text has no such line. A record changes no `evidence_status`: the criterion is never `bound` because of it. | Test |
+| FR-115-AC-44 | Over a module that declares a metric-row obligation source, `quoin matrix` shows the criterion of an `NFR` and a metric row `NFR-nnn-M-n`, each named by a passing row of an `Inspections` document, as `inspection-record`, and reports no dangling reference. | Test |
 
 ## Dependencies
 
