@@ -92,9 +92,9 @@ for use by the [Dossier operational-evidence report](ix://agent-ix/dossier/FR-06
 - Quoin SHALL make an affirmative claim from a record only when every raw-evidence file
   that the record names has its digest. In every other case the entry SHALL carry no claim
   and no evidence line that states the control's availability or its completed exercise.
-- A version-3 record that names one path twice is refused by intake. If a record in the store
-  names one path twice anyway, each entry is compared with its own digest, and an entry whose
-  digest the file does not have gets its gap.
+- A version-3 record that names one path twice is refused by intake. A record in the store
+  that names one path twice anyway is unreadable, like any other stored record that does not
+  validate.
 - A claim SHALL be a dated observation of one subject. It SHALL name the control, the
   time, the subject, the service and the environment of the record. The time is the
   `observed_at` of a standing capability, and the `completed_at` of an exercise.
@@ -272,7 +272,7 @@ for use by the [Dossier operational-evidence report](ix://agent-ix/dossier/FR-06
 | FR-060-AC-33 | An exercise that was completed within the clock of an obligation, but more than 5 minutes after its own `source.pulled_at`, does not discharge the obligation, and the reason names the exercise and both times. The same holds if only its `observed_at` or only the completion of its clock is too late. If its times are at most 5 minutes after the pull, the exercise discharges the obligation. | Test |
 | FR-060-AC-34 | An outage, an unknown state and an exercise that did not succeed within its clock (`failed`, `partial`, `aborted`, or with a `missed` or `open` clock) stay current, and attention items, beside a newer record that says `available` or reports a success, if the raw evidence of the newer record is changed, or if the newer record has no `source` and says 2062. The outage still stops the claim of an older exercise. A newer record with confirmed raw evidence replaces them, and the report then says "No factual attention items." | Test |
 | FR-060-AC-35 | A GitHub release import with its three unchanged raw-evidence files gives its claims, and the report adds no raw-evidence gap. After one of the three files is changed and another deleted, neither record makes a claim, and each of the two files gets a gap that names the record, the file, the digest in the record and the digest of the file, or `none` for the deleted one. The unchanged file gets no gap. | Test |
-| FR-060-AC-36 | For a version-3 record, a hand-edited digest, an emptied file, a symbolic link at the path of a file, and a file that cannot be read give no claim and a gap that names the record and the file; an empty file with its digest keeps the claim. A store record that names one path twice with two digests gets a gap only for the entry whose digest the file does not have. | Test |
+| FR-060-AC-36 | For a version-3 record, a hand-edited digest, an emptied file, a symbolic link at the path of a file, and a file that cannot be read give no claim and a gap that names the record and the file; an empty file with its digest keeps the claim. A store record that names one path twice is unreadable, and the report is refused with an error that names the record file and the two entries. | Test |
 | FR-060-AC-37 | Importing the GitHub release evidence again from unchanged files writes the same bytes and keeps the claims. After a file changed, importing again under a new record prefix gives the new records their claims, and the old records stay without one. | Test |
 
 ## Constraints

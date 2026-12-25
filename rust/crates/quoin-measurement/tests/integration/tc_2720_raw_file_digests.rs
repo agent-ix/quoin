@@ -237,7 +237,7 @@ fn a_linked_or_unreadable_file_of_a_version_3_record_makes_no_claim() {
 /// entry whose digest the file does not have gets a gap, and there is no claim.
 #[trace("FR-060-AC-36")]
 #[test]
-fn a_path_named_twice_with_two_digests_gets_one_gap() {
+fn a_stored_record_that_names_a_path_twice_is_unreadable() {
     let workspace = tempfile::tempdir().unwrap();
     write(workspace.path(), PATH, RAW);
     store(
@@ -247,15 +247,17 @@ fn a_path_named_twice_with_two_digests_gets_one_gap() {
             &[RAW_SHA256, ZEROS],
         ),
     );
-    let entry = &entries(workspace.path())[0];
-    assert_eq!(entry.claims, Vec::<String>::new());
-    assert_eq!(
-        raw_gaps(entry),
-        [format!(
-            "record watch: raw evidence file {PATH} does not have the digest in the record; \
-             digest in the record: sha256 {ZEROS}; digest of the file: sha256 {RAW_SHA256}; \
-             what to do: {TO_DO_CHANGED}"
-        )]
+    let error = build_measurement_report(
+        &DiskMeasurement::new(workspace.path()),
+        workspace.path(),
+        &IntakeOrder::none(),
+    )
+    .expect_err("a stored record that names a path twice is refused");
+    let message = format!("{error:?}");
+    assert!(message.contains("watch.json"), "{message}");
+    assert!(
+        message.contains("/raw_evidence/1/path: names the same file as /raw_evidence/0/path"),
+        "{message}"
     );
 }
 
@@ -316,7 +318,7 @@ fn intake_refuses_a_repeated_path_and_a_file_without_its_digest() {
     let root = workspace.path();
     let pair: Value = serde_json::from_str(
         &std::fs::read_to_string(
-            root.join("spec/evidence/operational")
+            root.join("spec/evidence/operational/pairs")
                 .join(release_evidence::PAIR),
         )
         .unwrap(),
@@ -370,7 +372,7 @@ fn version_1_records_of_the_github_release_producer_still_make_no_claim() {
     let (workspace, _) = released();
     let root = workspace.path();
     let path = root
-        .join("spec/evidence/operational")
+        .join("spec/evidence/operational/pairs")
         .join(release_evidence::PAIR);
     let mut pair: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
     for record in pair["records"].as_array_mut().unwrap() {
@@ -495,7 +497,7 @@ fn importing_again_gets_the_claim_back() {
     let (workspace, definition) = released();
     let root = workspace.path();
     let pair = root
-        .join("spec/evidence/operational")
+        .join("spec/evidence/operational/pairs")
         .join(release_evidence::PAIR);
     let first = std::fs::read(&pair).unwrap();
     let again = produce_github_release_operational(root, &SystemClock, &definition)

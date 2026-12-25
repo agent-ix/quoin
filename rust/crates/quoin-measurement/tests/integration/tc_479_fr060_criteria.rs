@@ -99,7 +99,10 @@ fn pair_records() -> (Value, Value) {
         .as_array()
         .expect("the envelope carries records");
     assert_eq!(records.len(), 2, "a pair carries two records");
-    (records[0].clone(), records[1].clone())
+    (
+        release_evidence::as_version_1(records[0].clone()),
+        release_evidence::as_version_1(records[1].clone()),
+    )
 }
 
 /// Every `.json` file directly inside a directory, sorted.

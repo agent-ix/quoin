@@ -77,7 +77,10 @@ fn evidence_pair_v1() -> (Value, Value) {
         .find(|record| record["record_shape"] == json!("exercise"))
         .expect("an exercise")
         .clone();
-    (capability, exercise)
+    (
+        release_evidence::as_version_1(capability),
+        release_evidence::as_version_1(exercise),
+    )
 }
 
 fn source() -> Value {

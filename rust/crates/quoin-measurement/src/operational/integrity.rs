@@ -128,8 +128,8 @@ fn operational_gaps<S: MeasurementSource + ?Sized>(
 /// One gap for each raw-evidence file of record `record_id` that does not have
 /// its digest, ordered by path; empty when every file has it.
 ///
-/// With a digest on each entry, an entry is one comparison, and two entries of
-/// one path with the same digest are one. With a shared digest, a path that the
+/// With a digest on each entry, an entry is one comparison; a valid record with
+/// such digests names each path once. With a shared digest, a path that the
 /// record names twice is one file.
 pub(crate) fn raw_evidence_gaps<S: MeasurementSource + ?Sized>(
     source: &S,
@@ -152,12 +152,7 @@ pub(crate) fn raw_evidence_gaps<S: MeasurementSource + ?Sized>(
                 .iter()
                 .map(|reference| (reference.path.as_str(), reference.digest.as_ref()))
                 .collect();
-            entries.sort_unstable_by(|left, right| {
-                left.0
-                    .cmp(right.0)
-                    .then_with(|| digest_key(left.1).cmp(&digest_key(right.1)))
-            });
-            entries.dedup();
+            entries.sort_unstable_by(|left, right| left.0.cmp(right.0));
             entries
                 .into_iter()
                 .filter_map(|(path, digest)| {
@@ -183,12 +178,6 @@ pub(crate) fn raw_evidence_gaps<S: MeasurementSource + ?Sized>(
                 .collect()
         }
     }
-}
-
-fn digest_key(digest: Option<&EvidenceDigest>) -> (&str, &str) {
-    digest.map_or(("", ""), |digest| {
-        (digest.algorithm.as_str(), digest.value.as_str())
-    })
 }
 
 /// What keeps one file from being confirmed, and what the user can do. `None`
