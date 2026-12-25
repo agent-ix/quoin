@@ -260,7 +260,7 @@ fn an_interrupted_recording_is_completed_by_repeating_it() {
     record_at(&project, &second(1), &passed);
     fs::remove_file(project.path("spec/evidence/bindings.json")).unwrap();
     // What a killed writer leaves beside the file it was writing.
-    let left = project.path("spec/evidence/runs/SUITE-1/.tmpA1b2C3");
+    let left = project.path("spec/evidence/runs/SUITE-1/.tmp-1-0-run.json");
     fs::write(left, "{\"entries\":[").unwrap();
     let state = project.state();
     assert!(!state.healthy && state.exit == Some(1), "{state:?}");
