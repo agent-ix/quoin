@@ -37,6 +37,21 @@ The text output lists at most 20 of these tests. `--json` lists all of them unde
 `tests.notInspected`. The command still exits 0; `quoin evidence audit --strict`
 is the check that fails.
 
+### Python stand-ins
+
+In a Python test, its decorators included, the search knows:
+
+- `Mock`, `MagicMock`, `AsyncMock`, `PropertyMock`, `NonCallableMock`,
+  `NonCallableMagicMock` and `create_autospec`;
+- `patch`, `patch.object`, `patch.dict` and `patch.multiple`, imported from
+  `unittest.mock` or `mock`, or called on `mock` or a `mocker` fixture;
+- `mocker.stub`;
+- `monkeypatch.setattr`, `setitem`, `delattr` and `delitem`, also on a name from
+  `monkeypatch.context()`.
+
+`monkeypatch.setenv`, `delenv`, `chdir` and `syspath_prepend` set up the test and
+are not stand-ins.
+
 ## Record results that can be inspected
 
 Quoin inspects a test only when the recorded result leads to one test function.
@@ -159,11 +174,11 @@ after each recorded run.
 to look for these:
 
 - **Other forms of a mock.** The search knows a call on a type whose name starts
-  with `Mock`, `Fake`, `Stub` or `Spy`, such as `MockClock::new()`, and a call such
-  as `Policy.allow()` or `Check::success()`. It does not know `BrakeMock::new()`,
-  whose type name does not start with one of these words, nor `MagicMock()`,
-  `patch("press.stop")`, `MockPress(1)`, `jest.fn()`, `jest.mock("./press")` or
-  `vi.mock("./press")`.
+  with `Mock`, `Fake`, `Stub` or `Spy`, such as `MockClock::new()`, a call such as
+  `Policy.allow()` or `Check::success()`, and in Python the forms listed under
+  [Python stand-ins](#python-stand-ins). It does not know `BrakeMock::new()`,
+  whose type name does not start with one of these words, nor `MockPress(1)`,
+  `jest.fn()`, `jest.mock("./press")` or `vi.mock("./press")`.
 - **Code in other files.** Set-up code, fixtures and helpers that a test uses from
   another file, such as `conftest.py` or `tests/common/mod.rs`, are not followed.
   A stand-in that moves from the test's file to such a file takes the message away

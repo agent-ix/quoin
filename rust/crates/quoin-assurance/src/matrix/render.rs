@@ -106,6 +106,12 @@ pub fn render_markdown(matrix: &MatrixOutput, unbacked: &[UnbackedTest]) -> Stri
         }
     }
     add_monitoring(&mut out, matrix);
+    if let Some(count) = matrix.inspection_records {
+        let _ = write!(
+            out,
+            "\n{count} criterion(s) have only an inspection record, which is not backing.\n"
+        );
+    }
     if let Some(count) = matrix.unclassified {
         let _ = write!(
             out,

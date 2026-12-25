@@ -302,6 +302,10 @@ pub struct MatrixOutput {
     /// criterion carries its class column; absent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unclassified: Option<usize>,
+    /// How many criteria have only an inspection record, which is not backing
+    /// (FR-115-AC-43). Omitted when there is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inspection_records: Option<usize>,
 }
 
 /// What the monitoring sessions of one criterion lost in one suite (FR-280).
@@ -622,6 +626,9 @@ impl From<InvalidStaleCause> for MatrixRefusal {
 /// no class (FR-160-AC-6). JSON omits the key instead.
 pub const UNASSIGNED: &str = "unassigned";
 
+/// The static status of a criterion that only a passing inspection names.
+const INSPECTION_RECORD: &str = "inspection-record";
+
 /// The reason an empty population renders.
 pub const EMPTY_REASON: &str = "no coverage_matrix criteria: the module declares no `obligations:` source, so there is no criterion to report evidence for";
 
@@ -821,6 +828,11 @@ pub fn build(input: &MatrixInput) -> Result<MatrixOutput, MatrixRefusal> {
             .filter(|criterion| criterion.class.is_none())
             .count()
     });
+    let inspected = grouped
+        .values()
+        .flatten()
+        .filter(|criterion| criterion.static_status == INSPECTION_RECORD)
+        .count();
     let mut marks: BTreeMap<&str, BTreeSet<&ImplementsRecord>> = BTreeMap::new();
     for mark in &input.implements {
         marks.entry(&mark.trace_id).or_default().insert(mark);
@@ -858,6 +870,7 @@ pub fn build(input: &MatrixInput) -> Result<MatrixOutput, MatrixRefusal> {
         monitoring_lost: lost.unwrap_or_default(),
         monitoring_rules: rules.unwrap_or_default(),
         unclassified,
+        inspection_records: (inspected > 0).then_some(inspected),
     })
 }
 

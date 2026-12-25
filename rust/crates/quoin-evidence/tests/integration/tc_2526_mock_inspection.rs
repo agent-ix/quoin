@@ -613,3 +613,160 @@ fn a_record_with_a_malformed_statement_is_refused() {
     let absolute = with(|tests| tests.not_inspected[0].path = Some("/etc/a.c".to_owned()));
     assert!(absolute.contains("repository-relative"), "{absolute}");
 }
+
+/// One test for each form of a Python stand-in, and what each records.
+const PYTHON_FORMS: &[(&str, &str, &str)] = &[
+    ("test_mock", "    press = Mock()\n", "Mock"),
+    ("test_magic", "    press = MagicMock()\n", "MagicMock"),
+    ("test_async", "    press = AsyncMock()\n", "AsyncMock"),
+    (
+        "test_property",
+        "    press = PropertyMock()\n",
+        "PropertyMock",
+    ),
+    (
+        "test_plain",
+        "    press = NonCallableMock()\n",
+        "NonCallableMock",
+    ),
+    (
+        "test_plain_magic",
+        "    press = NonCallableMagicMock()\n",
+        "NonCallableMagicMock",
+    ),
+    (
+        "test_spec",
+        "    press = mock.MagicMock(spec=Press)\n",
+        "MagicMock.Press",
+    ),
+    (
+        "test_module",
+        "    press = unittest.mock.Mock(\n        spec_set=press.Press)\n",
+        "Mock.press.Press",
+    ),
+    (
+        "test_autospec",
+        "    press = create_autospec(Press)\n",
+        "create_autospec.Press",
+    ),
+    (
+        "test_patch",
+        "    with patch(\"press.stop\"):\n        pass\n",
+        "press.stop",
+    ),
+    (
+        "test_object",
+        "    with patch.object(Press, 'stop'):\n        pass\n",
+        "Press.stop",
+    ),
+    (
+        "test_dict",
+        "    with mock.patch.dict(\"os.environ\", {}):\n        pass\n",
+        "os.environ",
+    ),
+    (
+        "test_multiple",
+        "    with patch.multiple(\n        \"press.guard\", open=1):\n        pass\n",
+        "press.guard",
+    ),
+    (
+        "test_mocker",
+        "    mocker.patch(\"press.run\")\n",
+        "press.run",
+    ),
+    (
+        "test_mocker_object",
+        "    mocker.patch.object(press, \"run\")\n",
+        "press.run",
+    ),
+    ("test_mocker_mock", "    mocker.MagicMock()\n", "MagicMock"),
+    (
+        "test_stub",
+        "    mocker.stub(name=\"done\")\n",
+        "mocker.stub",
+    ),
+    (
+        "test_setattr",
+        "    monkeypatch.setattr(press, \"stop\", None)\n",
+        "press.stop",
+    ),
+    (
+        "test_setattr_text",
+        "    monkeypatch.setattr(\"press.run\", None)\n",
+        "press.run",
+    ),
+    (
+        "test_setitem",
+        "    monkeypatch.setitem(press.LIMITS, \"speed\", 1)\n",
+        "press.LIMITS",
+    ),
+    (
+        "test_delattr",
+        "    monkeypatch.delattr(press, \"guard\")\n",
+        "press.guard",
+    ),
+    (
+        "test_delitem",
+        "    monkeypatch.delitem(press.LIMITS, \"speed\")\n",
+        "press.LIMITS",
+    ),
+    (
+        "test_context",
+        "    with monkeypatch.context() as patched:\n        patched.setattr(press, \"run\", None)\n",
+        "press.run",
+    ),
+];
+
+/// What the record of one Python test file holds: `(symbol, injects)`.
+fn python_injections(source: &str, names: &[&str]) -> (BTreeMap<String, Vec<String>>, usize) {
+    let sources = [("tests/test_press.py", source)];
+    let inspection = inspect(&sources, &run("pytest 8.3.2", None, passed(names)));
+    let found = inspection.injections.into_iter();
+    let found = found.map(|one| (one.symbol.as_str().to_owned(), one.injects));
+    (found.collect(), inspection.tests.inspected.len())
+}
+
+#[trace("FR-032-AC-64")]
+#[test]
+fn each_python_stand_in_form_is_recorded_for_its_test() {
+    let mut source = String::from("from unittest.mock import MagicMock, patch\n");
+    for (name, body, _) in PYTHON_FORMS {
+        source.push_str(&format!("\n\ndef {name}(mocker, monkeypatch):\n{body}"));
+    }
+    source.push_str("\n\n@patch(\"press.stop\")\ndef test_decorated(stop):\n    pass\n");
+    let mut expected: BTreeMap<String, Vec<String>> = PYTHON_FORMS
+        .iter()
+        .map(|(name, _, injects)| ((*name).to_owned(), vec![(*injects).to_owned()]))
+        .collect();
+    expected.insert("test_decorated".to_owned(), vec!["press.stop".to_owned()]);
+    let names: Vec<&str> = expected.keys().map(String::as_str).collect();
+    let (found, inspected) = python_injections(&source, &names);
+    assert_eq!(found, expected);
+    assert_eq!(inspected, names.len());
+}
+
+#[trace("FR-032-AC-64")]
+#[test]
+fn a_python_file_without_a_stand_in_form_records_none() {
+    let source = r#"
+import press
+
+
+def patch(url):
+    return url
+
+
+def test_clean(client, monkeypatch):
+    # MagicMock() and mocker.patch("press.stop") are not called here.
+    note = "Mock() patch('press.stop')"
+    client.patch("/press")
+    client().patch("/press")
+    patch("/press")
+    monkeypatch.setenv("PRESS", "1")
+    mocker_like = press.Mocked()
+    assert press.stop(note)
+"#;
+    let (found, inspected) = python_injections(source, &["test_clean"]);
+    assert_eq!(found, BTreeMap::new());
+    assert_eq!(inspected, 1);
+}
