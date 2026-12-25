@@ -999,7 +999,7 @@ mod tests {
     #[trace("NFR-046-AC-6")]
     #[test]
     fn a_flooding_version_call_refuses_the_status_report() {
-        let (repo, ea, allowed) = status_fixture();
+        let (repo, ea, allowed) = command_fixture();
         quoin_test_support::write_script(&ea, b"#!/bin/sh\nexec cat /dev/zero\n")
             .expect("publish flooding verifier");
         let refusal = run(&status_matches(repo.path(), &ea, &allowed)).unwrap_err();
