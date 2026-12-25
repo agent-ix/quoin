@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Agent-IX
+
 //! Release tooling for the `ix quoin` module (FR-305). Not part of the shipped
 //! binary.
 //!

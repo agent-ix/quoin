@@ -1,4 +1,13 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Agent-IX
+
 //! The checked-in `ix quoin` module declaration.
+
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    reason = "in a test, a panic IS the failure report; the production lints stand"
+)]
 
 use ix_cli_kit::module_archive::{ModuleManifest, PlatformArtifact, catalog_entry};
 use ix_trace_rs::trace;
