@@ -1,5 +1,6 @@
 .idea
 .git
 .pnpm-store
+.worktrees
 node_modules
 rust/target

@@ -310,7 +310,7 @@ pub(super) const BREAKS: &[Break] = &[
     ),
     broke!(
         "ca-intake-path",
-        "FR-063",
+        "FR-064",
         INTAKE_RS,
         "if &attestation.attestation_id != attestation_id {",
         "if false && &attestation.attestation_id != attestation_id {",
@@ -431,7 +431,7 @@ pub(super) const BREAKS: &[Break] = &[
     ),
     broke!(
         "gc-attested",
-        "FR-030-AC-51",
+        "FR-030-AC-55",
         GC_RS,
         ".any(|at| references.named.contains(&format!(\"{at}/{name}\")))",
         ".any(|at| false && references.named.contains(&format!(\"{at}/{name}\")))",

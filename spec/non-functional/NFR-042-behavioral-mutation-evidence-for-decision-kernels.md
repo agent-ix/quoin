@@ -14,10 +14,6 @@ relationships:
     type: "constrains"
   - target: "ix://agent-ix/quoin/FR-184"
     type: "constrains"
-  - target: "ix://agent-ix/dossier/FR-208"
-    type: "constrains"
-  - target: "ix://agent-ix/dossier/FR-211"
-    type: "constrains"
 ---
 
 # NFR-042: Behavioral mutation evidence for decision and binding kernels
@@ -50,5 +46,5 @@ The repository-maintenance lane changes the targeted implementation, runs the re
 
 ## Dependencies
 
-- **Upstream**: [FR-039](../functional/FR-039-mutation-score-threshold.md) defines the recorded mutation-score and survivor semantics; [FR-115](../functional/FR-115-evidence-backed-test-matrix.md) consumes mutation findings; [FR-160](../functional/FR-160-per-class-evidence-floors.md) defines configurable class floors; [FR-184](../functional/FR-184-analysis-act-producer-definition.md), [FR-208](ix://agent-ix/dossier/FR-208), and [FR-211](ix://agent-ix/dossier/FR-211) define approval and discharge behavior.
+- **Upstream**: [FR-039](../functional/FR-039-mutation-score-threshold.md) defines the recorded mutation-score and survivor semantics; [FR-115](../functional/FR-115-evidence-backed-test-matrix.md) consumes mutation findings; [FR-160](../functional/FR-160-per-class-evidence-floors.md) defines configurable class floors; [FR-184](../functional/FR-184-analysis-act-producer-definition.md) defines the approval act.
 - **Downstream**: none.

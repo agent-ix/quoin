@@ -24,7 +24,7 @@ FR-006).
 | SUITE-002 | Spec validation gate | `make validate` | quire-cli | Static |
 | SUITE-003 | Agent evals | `make evals` | cli-agent-evals | Eval |
 | SUITE-004 | Real-tool integration checks | Caller-selected ignored Rust tests | real-tool-test lane | Integration |
-| SUITE-005 | Behavioral mutation checks | Caller-selected `cargo mutants` kernels | cargo-mutants | Integration |
+| SUITE-005 | Behavioral mutation checks | `make mutation-test` | cargo-mutants | Integration |
 | SUITE-006 | Documentation examples of a tag run | `cargo test --doc` observed by `quoin observe` | cargo | Unit |
 
 For the Quoin tag-attestation release-verification result, `SUITE-001` is the
@@ -88,7 +88,7 @@ counted in the tool's summary line and bind nothing.
 and matrix as input to the [Dossier validation report](ix://agent-ix/dossier/FR-217).
 
 `make e2e-signing` runs the signed-approval part of `SUITE-004`. No target
-records a run: callers retain their selected ignored-test and cargo-mutants
+records a run of `SUITE-004` or `SUITE-005`: callers retain their selected ignored-test and cargo-mutants
 outputs and transcribe them with `quoin evidence record`. Those run-specific files
 are not committed: they describe one exact tool and input set and go stale with
 the next commit. Consumer CI may also transcribe its own run when it executes a

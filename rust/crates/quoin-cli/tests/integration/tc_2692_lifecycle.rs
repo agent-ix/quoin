@@ -13,6 +13,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::Output;
 
 use ix_trace_rs::trace;
 use serde_json::{Value, json};
@@ -108,10 +109,27 @@ impl Project {
             .quoin(&["evidence", "inspect-mocks", "--suite", "SUITE-1"]);
     }
 
+    fn audit(&self) -> Output {
+        self.0
+            .quoin(&["evidence", "audit", "--module", ".", "--strict", "--json"])
+    }
+
+    /// The `member` of each entry of the list `list` of the audit report.
+    fn audited(&self, list: &str, member: &str) -> Vec<String> {
+        let report: Value = serde_json::from_slice(&self.audit().stdout).unwrap();
+        strings(&report[list], member)
+    }
+
+    /// The one finding is high-severity `stale-evidence` for a suite without a
+    /// recorded run (FR-032-AC-3, AC-18).
+    fn assert_missing_run(&self, runs: &[u32]) {
+        assert_eq!(self.state(), unhealthy(&["stale-evidence"], &[], runs));
+        assert_eq!(self.audited("findings", "severity"), ["high"]);
+        assert_eq!(self.audited("findings", "cause"), ["missing-run"]);
+    }
+
     fn state(&self) -> State {
-        let output = self
-            .0
-            .quoin(&["evidence", "audit", "--module", ".", "--strict", "--json"]);
+        let output = self.audit();
         let report: Value = serde_json::from_slice(&output.stdout).unwrap_or(Value::Null);
         let mut runs: Vec<u32> = fs::read_dir(self.path("spec/evidence/runs/SUITE-1"))
             .into_iter()
@@ -188,29 +206,40 @@ fn a_failure_stands_through_gc_until_its_test_passes_again() {
 
 /// Evidence does not improve because its test, or the tag of the test, is gone,
 /// and it counts again when the source holds them again.
-#[trace("FR-030-AC-46")]
+#[trace("FR-030-AC-46", "FR-032-AC-33")]
 #[test]
 fn a_deleted_or_edited_test_withdraws_the_evidence_until_it_is_back() {
     let project = Project::new();
     project.record(1, &[("unit_case", "pass")]);
     assert_eq!(project.state(), healthy(&[1]));
     let edits = [
-        ("deleted", None),
+        ("deleted", "test-removed", None),
         (
             "tag removed",
+            "tag-removed",
             Some(SOURCE.replace("#[trace(\"FR-001-AC-1\")]\n", "")),
         ),
-        ("renamed", Some(SOURCE.replace("unit_case", "renamed_case"))),
+        (
+            "renamed",
+            "test-removed",
+            Some(SOURCE.replace("unit_case", "renamed_case")),
+        ),
     ];
-    for (case, edit) in edits {
+    for (case, reason, edit) in edits {
         match edit {
             Some(source) => fs::write(project.path("tests/a.rs"), source).unwrap(),
             None => fs::remove_file(project.path("tests/a.rs")).unwrap(),
         }
-        let state = project.state();
-        assert!(!state.healthy && state.exit == Some(1), "{case}: {state:?}");
+        // The only stored test is withdrawn, so the criterion is undischarged.
+        let withdrawn = unhealthy(&["undischarged"], &[], &[1]);
+        assert_eq!(project.state(), withdrawn, "{case}");
+        assert_eq!(
+            project.audited("unbackedTests", "reason"),
+            [reason],
+            "{case}"
+        );
         assert_eq!(project.gc(&[]), 0, "{case}");
-        assert_eq!(project.state(), state, "{case}: after gc");
+        assert_eq!(project.state(), withdrawn, "{case}: after gc");
         fs::write(project.path("tests/a.rs"), SOURCE).unwrap();
         assert_eq!(project.state(), healthy(&[1]), "{case}: restored");
     }
@@ -219,7 +248,7 @@ fn a_deleted_or_edited_test_withdraws_the_evidence_until_it_is_back() {
 /// A run file that was cut leaves its suite without a newest run, also beside an
 /// older pass and after a new record; removing the cut file recovers. Removing
 /// every run leaves the binding without evidence.
-#[trace("FR-030-AC-13", "FR-030-AC-29", "FR-032-AC-3")]
+#[trace("FR-030-AC-13", "FR-030-AC-29", "FR-032-AC-3", "FR-032-AC-18")]
 #[test]
 fn a_cut_run_keeps_the_suite_unhealthy_until_it_is_removed() {
     let project = Project::new();
@@ -230,10 +259,10 @@ fn a_cut_run_keeps_the_suite_unhealthy_until_it_is_removed() {
     let file = project.run_file(2);
     let whole = fs::read(&file).unwrap();
     fs::write(&file, &whole[..whole.len() / 2]).unwrap();
-    let cut = project.state();
-    assert!(!cut.healthy && cut.exit == Some(1), "{cut:?}");
+    // The suite has no newest run, not the older pass (FR-030-AC-13).
+    project.assert_missing_run(&[1, 2]);
     assert_eq!(project.gc(&[]), 0);
-    assert_eq!(project.state(), cut);
+    project.assert_missing_run(&[1, 2]);
 
     // The suite takes no new run beside a file it cannot read.
     let results = json!({ "entries": [{ "symbol": "unit_case", "outcome": "pass" }] });
@@ -256,7 +285,7 @@ fn a_cut_run_keeps_the_suite_unhealthy_until_it_is_removed() {
     };
     let refused = record();
     assert_ne!(refused.status.code(), Some(0), "{refused:?}");
-    assert_eq!(project.state(), cut);
+    project.assert_missing_run(&[1, 2]);
 
     fs::remove_file(&file).unwrap();
     let recorded = record();
@@ -267,8 +296,7 @@ fn a_cut_run_keeps_the_suite_unhealthy_until_it_is_removed() {
     for at in [1, 3] {
         fs::remove_file(project.run_file(at)).unwrap();
     }
-    let gone = project.state();
-    assert!(!gone.healthy && gone.exit == Some(1), "{gone:?}");
+    project.assert_missing_run(&[]);
 }
 
 /// The store files under `spec/evidence`.

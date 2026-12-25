@@ -245,6 +245,20 @@ fn another_tool_keeps_the_import_path_and_subtest_of_a_go_case() {
     assert!(result.entries.iter().all(|entry| entry.path.is_none()));
 }
 
+/// Under `node`, only the `classname` `test` of its reporter is dropped.
+#[trace("FR-033-AC-43")]
+#[test]
+fn a_node_case_of_another_class_keeps_its_class() {
+    check(
+        r#"<testsuites>
+<testcase name="stops" classname="test"/>
+<testcase name="stops" classname="Pump"/>
+</testsuites>"#,
+        "node 24.15.0",
+        &[("stops", Pass), ("Pump::stops", Pass)],
+    );
+}
+
 /// gotestsum counts what `go` writes to stderr as errors of the root.
 #[trace("FR-033-AC-18", "FR-033-AC-21")]
 #[test]
