@@ -142,20 +142,89 @@ fn files_below(directory: &Path, suffix: &str) -> Vec<PathBuf> {
     found
 }
 
-/// What Quire refuses in an example document, as `quire validate` does.
-fn document_errors(registry: &quire_rs::Registry, path: &Path) -> Vec<String> {
-    let document = fs::read_to_string(path).expect("example document is read");
-    let parsed = quire_rs::parse_document(&document);
+/// What Quire refuses in the document at `path`, as `quire validate` does.
+pub(crate) fn document_errors(registry: &quire_rs::Registry, path: &Path) -> Vec<String> {
+    let document = fs::read_to_string(path).expect("document is read");
+    text_errors(registry, &document)
+}
+
+fn text_errors(registry: &quire_rs::Registry, document: &str) -> Vec<String> {
+    let parsed = quire_rs::parse_document(document);
     let Some(name) = quire_rs::concept_type(&parsed) else {
         return vec!["it has no `type`".to_owned()];
     };
     let Some(archetype) = registry.archetype(name) else {
         return vec![format!("unknown type {name}")];
     };
-    quire_rs::validate_document_in_registry(registry, archetype, &document)
+    quire_rs::validate_document_in_registry(registry, archetype, document)
         .errors
         .into_iter()
         .map(|error| error.message)
+        .collect()
+}
+
+/// Whether a frontmatter value states nothing: an empty string, or a list or
+/// map that holds only such values.
+fn is_blank(value: &serde_json::Value) -> bool {
+    use serde_json::Value;
+    match value {
+        Value::String(text) => text.is_empty(),
+        Value::Array(items) => !items.is_empty() && items.iter().all(is_blank),
+        Value::Object(map) => !map.is_empty() && map.values().all(is_blank),
+        Value::Null | Value::Bool(_) | Value::Number(_) => false,
+    }
+}
+
+/// Put a value in each empty string below `value`, which stands at `key`.
+fn fill(key: &str, value: &mut serde_json::Value) {
+    use serde_json::Value;
+    match value {
+        Value::String(text) => {
+            let filled = match key {
+                _ if key.ends_with("_on") || key.ends_with("_as_of") => "2026-01-01",
+                "applicability" => "applicable",
+                "action" => "undecided",
+                _ => "ix://agent-ix/quoin/FILL-001",
+            };
+            filled.clone_into(text);
+        }
+        Value::Array(items) => items.iter_mut().for_each(|item| fill(key, item)),
+        Value::Object(map) => map.iter_mut().for_each(|(key, item)| fill(key, item)),
+        Value::Null | Value::Bool(_) | Value::Number(_) => {}
+    }
+}
+
+/// `document` with its values filled in, when it is a blank form (FR-016-AC-7).
+fn filled_blank_form(document: &str) -> Option<String> {
+    let mut frontmatter = quire_rs::parse_document(document).frontmatter?;
+    let mut values: Vec<_> = frontmatter
+        .iter_mut()
+        .filter(|(key, _)| !["id", "title", "type", "object"].contains(&key.as_str()))
+        .collect();
+    if values.is_empty() || !values.iter().all(|(_, value)| is_blank(value)) {
+        return None;
+    }
+    for (key, value) in &mut values {
+        fill(key, value);
+    }
+    let (_, body) = document.split_once("\n---\n")?;
+    let frontmatter = serde_json::to_string_pretty(&frontmatter).expect("frontmatter is JSON");
+    Some(format!("---\n{frontmatter}\n---\n{body}"))
+}
+
+/// What is wrong with a template or skeleton: a blank form is refused as it
+/// ships and accepted once filled in; any other is accepted as it ships.
+fn form_errors(registry: &quire_rs::Registry, path: &Path) -> Vec<String> {
+    let document = fs::read_to_string(path).expect("form is read");
+    let Some(filled) = filled_blank_form(&document) else {
+        return text_errors(registry, &document);
+    };
+    if text_errors(registry, &document).is_empty() {
+        return vec!["a blank form is accepted".to_owned()];
+    }
+    text_errors(registry, &filled)
+        .into_iter()
+        .map(|error| format!("filled in: {error}"))
         .collect()
 }
 
@@ -177,8 +246,37 @@ fn record_errors(registry: &quire_rs::Registry, path: &Path) -> Vec<String> {
         .collect()
 }
 
+/// Only a form whose every value is empty is a blank form; one value filled in
+/// makes it a document that has to validate.
+#[trace("FR-016-AC-7")]
+#[test]
+fn a_form_is_blank_only_when_every_value_is_empty() {
+    let form = |values: &str| {
+        filled_blank_form(&format!(
+            "---\nid: X-1\ntitle: T\ntype: t\nobject: t\n{values}---\n# T\n"
+        ))
+    };
+    let filled = form("on_hold: \"\"\nassets:\n  - \"\"\nactions:\n  - due_on: \"\"\n")
+        .expect("a blank form");
+    let filled = quire_rs::parse_document(&filled)
+        .frontmatter
+        .expect("frontmatter");
+    assert_eq!(
+        filled.get("assets"),
+        Some(&serde_json::json!(["ix://agent-ix/quoin/FILL-001"]))
+    );
+    assert_eq!(
+        filled.get("actions"),
+        Some(&serde_json::json!([{ "due_on": "2026-01-01" }]))
+    );
+    assert_eq!(form(""), None, "no value to fill in");
+    assert_eq!(form("unit: U-1\npatch: \"\"\n"), None);
+    assert_eq!(form("assets:\n  - A-1\n  - \"\"\n"), None);
+    assert_eq!(form("assets: []\n"), None);
+}
+
 /// The defaults must work together: every example that a default module ships
-/// is valid beside the other installed defaults.
+/// is valid beside the other installed defaults, and every blank form is not.
 #[trace("FR-016-AC-7")]
 #[test]
 fn every_default_module_accepts_its_own_examples() {
@@ -209,9 +307,14 @@ fn every_default_module_accepts_its_own_examples() {
         if documents.is_empty() {
             refused.push(format!("{module}: it ships no example document"));
         }
-        let documents = documents
-            .iter()
-            .map(|path| (path, document_errors(&registry, path)));
+        let documents = documents.iter().map(|path| {
+            let errors = if path.starts_with(root.join("examples")) {
+                document_errors(&registry, path)
+            } else {
+                form_errors(&registry, path)
+            };
+            (path, errors)
+        });
         let records = records
             .iter()
             .map(|path| (path, record_errors(&registry, path)));
