@@ -342,7 +342,7 @@ const VERIFIES: [&str; 3] = [
 ];
 
 #[implements("FR-272-AC-16")]
-fn verified_targets(frontmatter: &Value) -> BTreeSet<String> {
+fn verified_targets(frontmatter: &serde_json::Map<String, Value>) -> BTreeSet<String> {
     let relations = frontmatter.get("relationships").and_then(Value::as_array);
     relations
         .into_iter()

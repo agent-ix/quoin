@@ -659,13 +659,13 @@ fn accepted_graph_expands_the_head_requirement_and_refuses_a_stale_revision() {
     // The graph also reaches a requirement that the head does not hold.
     let text = std::fs::read_to_string(path.join("export.json")).expect("export");
     let mut export: Value = serde_json::from_str(&text).expect("export JSON");
-    let mut gone = |list: &str, member: &str| {
-        let mut item = export[list][if list == "artifacts" { 1 } else { 0 }].clone();
+    let mut gone = |list: &str, at: usize, member: &str| {
+        let mut item = export[list][at].clone();
         item[member] = json!("FR-003");
         export[list].as_array_mut().expect("a list").push(item);
     };
-    gone("artifacts", "id");
-    gone("relations", "source");
+    gone("artifacts", 1, "id");
+    gone("relations", 0, "source");
     write(path, "export.json", &export.to_string());
     let reached = report(
         &run(path, "impact", &[opts.as_slice(), &[&head]].concat()),
