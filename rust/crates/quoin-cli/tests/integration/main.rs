@@ -69,6 +69,7 @@ mod tc_3002_image_results;
 mod tc_3003_nfr_populations;
 mod tc_3054_repair_gone;
 mod tc_304_evidence_age;
+mod tc_3160_upgrade_defaults;
 mod tc_3513_paired_verify_command;
 mod tc_961_verify_command;
 mod tc_985_tamper_command;
