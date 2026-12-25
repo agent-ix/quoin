@@ -53,6 +53,8 @@ pub(crate) fn command() -> Command {
             "  end of the time for which its records count. Without one, or for a time outside it, every\n",
             "  destination is unknown.\n",
             "  Use qualified ix:// addresses and YYYY-MM-DDTHH:MM:SSZ for as_of.\n",
+            "  A control is listed only when it is not rejected and its validity_interval, if it\n",
+            "  states one, covers the UTC day of as_of.\n",
             "  Omit root for unavailable snapshots. Relative roots are resolved from the request file.",
         ))
 }

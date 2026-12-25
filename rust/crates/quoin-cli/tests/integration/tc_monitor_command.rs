@@ -46,6 +46,9 @@ fn moment(value: &Value) -> Moment {
     Moment::parse(value.as_str().expect("a time")).expect("a real time")
 }
 
+/// The examples that pass and whose stream has nothing of what the rule watches.
+const NOTHING_WATCHED: [&str; 2] = ["prompt-without-health", "screen-without-health"];
+
 /// Hold a session and the store against what an example has to report.
 pub(crate) fn assert_recorded(site: &Site, example: &Example, session: &Session) {
     let name = example.name;
@@ -95,16 +98,17 @@ pub(crate) fn assert_recorded(site: &Site, example: &Example, session: &Session)
         .map(|(window, event)| format!("violation: window close {window}, event {event}"))
         .collect();
     assert_eq!(violations(session), said, "{name}");
-    let is_pass = expected.outcome == "pass";
-    assert_eq!(session.status, Some(i32::from(!is_pass)), "{name}");
+    // A pass with nothing to check supports no criterion (FR-280-AC-49).
+    let supports = expected.outcome == "pass" && !NOTHING_WATCHED.contains(&name);
+    assert_eq!(session.status, Some(i32::from(!supports)), "{name}");
     assert_eq!(
         site.evidence().join("bindings.json").exists(),
-        is_pass,
+        supports,
         "{name}"
     );
     let entry = &session.run()["entries"][0];
     let recorded = match expected.outcome {
-        "pass" => "pass",
+        "pass" if supports => "pass",
         "violation" => "fail",
         _ => "skip",
     };

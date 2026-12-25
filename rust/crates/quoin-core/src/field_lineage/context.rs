@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use ix_trace_rs::implements;
 use quoin_quire::paths::{Address, Direction::Reverse, PathGap, Record};
 
+use super::in_force::is_in_force;
 use super::types::{Declaration, LineageError, LineageGapCode};
 use super::walk::{
     APPROVED_CHANGE, Branch, CLASSIFICATION, CROSSES, DELIVERS, LOCATION_OF, RECLASSIFIES_FROM,
@@ -169,9 +170,10 @@ pub(super) fn kind<'a>(walk: &'a Walk<'_>, address: &Address) -> Option<&'a str>
     walk.corpus.record(address).and_then(Record::kind)
 }
 
-/// The controls that protect what the trace reached, and what can hide one.
+/// The controls in force that protect what the trace reached, and what can hide
+/// a control.
 /// A control adds no flow, so its gaps change no destination.
-#[implements("FR-269-AC-13")]
+#[implements("FR-269-AC-13", "FR-269-AC-14")]
 pub(super) fn controls(
     walk: &Walk<'_>,
     destinations: &BTreeSet<Address>,
@@ -195,7 +197,12 @@ pub(super) fn controls(
             let controls: Vec<_> = walk
                 .corpus
                 .related_sources(target, PROTECTS)
-                .filter(|address| kind(walk, address) == Some("control"))
+                .filter(|address| {
+                    walk.corpus.record(address).is_some_and(|record| {
+                        record.kind() == Some("control")
+                            && is_in_force(&record.fields, walk.request.as_of.as_str())
+                    })
+                })
                 .cloned()
                 .collect();
             (!controls.is_empty()).then(|| (target.clone(), controls))
