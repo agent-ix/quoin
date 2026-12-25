@@ -201,6 +201,7 @@ The schema is closed. An invalid request returns an error and no report.
 | FR-279-AC-11 | An export of another tenant, and an export that is not of one of the `sources`, are refused with the FR-270 error, also when the question set has no question. | Test |
 | FR-279-AC-12 | The direct grant of a person ends, and another grant is active through a group that is of another tenant in the current approved members. Without `previous.approved_members`, the change in the FR-270 report is `removal_unproven`, and stderr names the access and says to give these members. | Test |
 | FR-279-AC-13 | The only grant of a person goes through a group that is of another tenant in the current approved members, and is revoked between the points. Without `previous.approved_members`, the FR-270 report has no change, and stderr names the access and says to give these members. If the grant was revoked before the earlier point, stderr does not name the access. | Test |
+| FR-279-AC-14 | A role assignment that keeps only prose without frontmatter, or is empty or white space, gives `role_holders_incomplete` and not `no_role_holder`. The FR-270 report beside the rows is partial and has a `partial_source` gap that names the file. Prose outside the record folders adds no gap. | Test |
 
 ## Dependencies
 
