@@ -80,8 +80,7 @@ pub(super) fn table(source: &str, heading: &str, columns: &[&str]) -> Option<Vec
                         .iter()
                         .map(|&place| {
                             row.get(place)
-                                .map(|cell| cell.trim().trim_matches('`').to_owned())
-                                .unwrap_or_default()
+                                .map_or_default(|cell| cell.trim().trim_matches('`').to_owned())
                         })
                         .collect()
                 })

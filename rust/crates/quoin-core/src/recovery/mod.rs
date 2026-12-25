@@ -617,56 +617,10 @@ impl Query<'_> {
         };
         let fields = &record.fields;
         let mut found = BTreeSet::new();
-        self.hand_edits(address, &mut found);
-        let runbook = self.one(address, "follows", "runbook", &mut found);
-        let backup = self.one(address, "restores_from", "backup", &mut found);
-        let target = self.one(address, "measured_against", "recovery_target", &mut found);
-        let (ran_by, broken) = self.links(address, "performed_by", &PEOPLE_AND_UNITS);
-        found.extend(broken);
-        if ran_by.is_empty() {
-            found.insert(gap("missing_link", Some(address), "no performed_by"));
-        }
-        if let Some(backup) = backup
-            && !self
-                .backups
-                .get(system)
-                .is_some_and(|of| of.contains(&backup))
-        {
-            found.insert(gap(
-                "drill_of_other_backup",
-                Some(address),
-                format!("{} is no backup of this system", backup.as_str()),
-            ));
-        }
-
+        let (runbook, target) = self.drill_links(system, address, &mut found);
         let result = text(fields, "result");
         let passed = result.as_deref() == Some("passed");
-        match result.as_deref() {
-            Some("passed") => {
-                let steps = self
-                    .corpus
-                    .source_text(address)
-                    .and_then(|source| table(source, "Steps", &["Result"]))
-                    .unwrap_or_default();
-                if steps.is_empty()
-                    || steps
-                        .iter()
-                        .any(|cells| cells.first().is_none_or(|cell| cell != "passed"))
-                {
-                    found.insert(gap(
-                        "passed_drill_with_unpassed_step",
-                        Some(address),
-                        "it reads as passed, and not every step is recorded as passed",
-                    ));
-                }
-            }
-            Some("failed") => {
-                found.insert(gap("last_drill_failed", Some(address), "it failed"));
-            }
-            _ => {
-                found.insert(unreadable(address, "result"));
-            }
-        }
+        self.result_gaps(address, result.as_deref(), &mut found);
 
         let downtime = amount(fields, "measured_downtime_minutes");
         let data_loss = amount(fields, "measured_data_loss_minutes");
@@ -733,6 +687,68 @@ impl Query<'_> {
             in_effect,
         };
         (Some(drill), runbook)
+    }
+
+    /// The links of a drill: the runbook it followed and the target it was
+    /// measured against.
+    fn drill_links(
+        &self,
+        system: &Address,
+        address: &Address,
+        found: &mut BTreeSet<Gap>,
+    ) -> (Option<Address>, Option<Address>) {
+        self.hand_edits(address, found);
+        let runbook = self.one(address, "follows", "runbook", found);
+        let backup = self.one(address, "restores_from", "backup", found);
+        let target = self.one(address, "measured_against", "recovery_target", found);
+        let (ran_by, broken) = self.links(address, "performed_by", &PEOPLE_AND_UNITS);
+        found.extend(broken);
+        if ran_by.is_empty() {
+            found.insert(gap("missing_link", Some(address), "no performed_by"));
+        }
+        if let Some(backup) = backup
+            && !self
+                .backups
+                .get(system)
+                .is_some_and(|of| of.contains(&backup))
+        {
+            found.insert(gap(
+                "drill_of_other_backup",
+                Some(address),
+                format!("{} is no backup of this system", backup.as_str()),
+            ));
+        }
+        (runbook, target)
+    }
+
+    /// What the result of a drill and its steps say against it.
+    fn result_gaps(&self, address: &Address, result: Option<&str>, found: &mut BTreeSet<Gap>) {
+        match result {
+            Some("passed") => {
+                let steps = self
+                    .corpus
+                    .source_text(address)
+                    .and_then(|source| table(source, "Steps", &["Result"]))
+                    .unwrap_or_default();
+                if steps.is_empty()
+                    || steps
+                        .iter()
+                        .any(|cells| cells.first().is_none_or(|cell| cell != "passed"))
+                {
+                    found.insert(gap(
+                        "passed_drill_with_unpassed_step",
+                        Some(address),
+                        "it reads as passed, and not every step is recorded as passed",
+                    ));
+                }
+            }
+            Some("failed") => {
+                found.insert(gap("last_drill_failed", Some(address), "it failed"));
+            }
+            _ => {
+                found.insert(unreadable(address, "result"));
+            }
+        }
     }
 
     /// The checks of a drill against the target that it names.
