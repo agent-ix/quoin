@@ -1775,3 +1775,92 @@ fn tc_1080_211_matrix_keeps_valid_rows_when_a_required_relation_drops() {
         String::from_utf8_lossy(&refused.stderr)
     );
 }
+
+/// A module with criteria, a metric-row obligation source and an
+/// `Inspections` document that names both.
+const INSPECTED_MODULE: &str = r"name: quoin-cli-inspected-matrix-fixture
+version: 0.1.0
+description: Fixture module for inspection records in the matrix
+artifact_types:
+  - name: NFR
+  - name: Inspections
+traceability:
+  trace_targets:
+    - name: acceptance-criterion
+      archetype: NFR
+      section: Acceptance Criteria
+      id_column: ID
+  document_references:
+    - name: inspection-obligation
+      archetype: Inspections
+      section: Inspections
+      column: Obligation
+      row_id_column: ID
+      pattern: '((?:NFR)-\d+(?:-[A-Z]+-\d+)?)'
+      targets: [acceptance-criterion]
+  obligations:
+    - name: acceptance-criterion
+      target: acceptance-criterion
+      statement_column: Criteria
+      method_column: Verification
+    - name: nfr-metric
+      archetype: NFR
+      section: Measurement and Evaluation
+      id_format: '{document}-M-{row}'
+      statement_column: Metric
+      method_column: Method
+";
+
+const INSPECTED_NFR: &str = "---\nid: NFR-012\ntype: NFR\ntitle: Press\n---\n\n## Acceptance Criteria\n\n| ID | Criteria | Verification |\n|----|----------|--------------|\n| NFR-012-AC-1 | The press stops. | Demonstration |\n| NFR-012-AC-2 | The press runs. | Demonstration |\n\n## Measurement and Evaluation\n\n| Metric | Method |\n|--------|--------|\n| The press stops in time. | Demonstration |\n";
+
+const INSPECTIONS: &str = "---\nid: INS-001\ntype: Inspections\ntitle: Record\n---\n\n## Inspections\n\n| ID | Obligation | Who | Commit | Verdict |\n|----|----|----|----|----|\n| INSP-1 | NFR-012-AC-1 | a | abc | Pass |\n| INSP-2 | NFR-012-M-1 | a | abc | Pass |\n";
+
+#[trace("FR-115-AC-43", "FR-115-AC-44")]
+#[test]
+fn inspection_records_are_shown_and_counted_and_are_not_backing() {
+    let fixture = Fixture {
+        dir: tempfile::tempdir().unwrap(),
+        home: tempfile::tempdir().unwrap(),
+    };
+    fixture.write("manifest.yaml", INSPECTED_MODULE);
+    fixture.write("spec/NFR-012.md", INSPECTED_NFR);
+    fixture.write("spec/inspections.md", INSPECTIONS);
+
+    let output = fixture.quoin(&["matrix", "--module", ".", "--json"]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stderr}");
+    assert!(!stderr.contains("dangling"), "{stderr}");
+    let matrix: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(matrix["inspection_records"], 2, "{matrix}");
+    let criteria = matrix["requirements"][0]["criteria"].as_array().unwrap();
+    let rows: BTreeMap<&str, (&str, &str)> = criteria
+        .iter()
+        .map(|row| {
+            let text = |key: &str| row[key].as_str().unwrap();
+            (text("id"), (text("static_status"), text("evidence_status")))
+        })
+        .collect();
+    let record = ("inspection-record", "no run evidence");
+    assert_eq!(
+        rows,
+        BTreeMap::from([
+            ("NFR-012-AC-1", record),
+            ("NFR-012-AC-2", ("untagged", "no run evidence")),
+            ("NFR-012-M-1", record),
+        ])
+    );
+
+    let text = fixture.ok(&["matrix", "--module", "."]);
+    assert!(
+        text.contains("2 criterion(s) have only an inspection record, which is not backing."),
+        "{text}"
+    );
+
+    fixture.write(
+        "spec/inspections.md",
+        &INSPECTIONS.replace("| Pass |", "| Fail |"),
+    );
+    let text = fixture.ok(&["matrix", "--module", ".", "--json"]);
+    let matrix: Value = serde_json::from_str(&text).unwrap();
+    assert!(matrix.get("inspection_records").is_none(), "{matrix}");
+}

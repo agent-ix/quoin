@@ -513,3 +513,29 @@ fn a_documentation_example_recorded_as_documented_is_healthy() {
     let report = fixture.audit();
     assert_eq!(report["healthy"], json!(["FR-001-AC-1"]), "{report}");
 }
+
+/// A Python suite that replaces what it tests was reported as inspected with
+/// no injection.
+#[trace("FR-032-AC-64")]
+#[test]
+fn a_python_stand_in_is_counted_and_accuses_its_criterion() {
+    let source = "from unittest.mock import patch\n\n\ndef test_stops():\n    \
+                  with patch(\"press.stops\"):\n        pass\n\n\ndef test_runs():\n    pass\n";
+    let fixture = Fixture::new(&[("tests/test_press.py", source)]);
+    let cases = [
+        ("tests.test_press", "test_stops", "FR-001-AC-1"),
+        ("tests.test_press", "test_runs", "FR-001-AC-2"),
+    ];
+    fixture.record("pytest 8.3.2", 0, &cases);
+    let text = fixture.inspect(&[]);
+    assert!(text.contains("injections: 1"), "{text}");
+    assert!(text.contains("tests inspected: 2 of 2"), "{text}");
+    let report = fixture.audit();
+    assert_eq!(report["healthy"], json!(["FR-001-AC-2"]), "{report}");
+    let findings = report["findings"].as_array().unwrap().iter();
+    let mocked: Vec<&str> = findings
+        .filter(|finding| finding["kind"] == "mocked-confirmation")
+        .map(|finding| finding["obligation"].as_str().unwrap())
+        .collect();
+    assert_eq!(mocked, ["FR-001-AC-1"], "{report}");
+}
