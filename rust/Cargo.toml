@@ -83,7 +83,7 @@ base64 = "=0.22.1"
 mcp-oauth = "=0.3.1"
 rmcp = { version = "=3.16.0", default-features = false, features = ["macros", "transport-streamable-http-server"] }
 # A quire-rs commit that is not on its main yet: what a clause needs is in no tag. The merged commit replaces it before this merges.
-quire-fixtures = { git = "https://github.com/agent-ix/quire-rs", rev = "7515d9e3a2e77630f0c010aa8475a1052810a90a" }
+quire-fixtures = { git = "https://github.com/agent-ix/quire-rs", rev = "0fe7f68530276af20aff1bf62b20706953512464" }
 agent-ix-semantic-schema = { version = "=0.3.1", git = "https://github.com/agent-ix/filament-core-data", rev = "81fedf14861388990cfd06c917c6d026ffb42a26" }
 # Exact bytes of npm semantic-core 0.4.3 and semantic-schema 0.5.0's common
 # and package manifest schemas. The engine pin supplies the module manifest.
