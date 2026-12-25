@@ -399,16 +399,23 @@ fn paths_naming(repo: &str, plan_id: &str) -> Result<BTreeSet<String>, String> {
     .unwrap_or_default();
     Ok(String::from_utf8_lossy(&log)
         .lines()
-        .filter(|line| line.ends_with(".md"))
+        .filter(|line| {
+            Path::new(line)
+                .extension()
+                .is_some_and(|extension| extension == "md")
+        })
         .map(str::to_owned)
         .collect())
 }
 
-/// `revisions`, keyed by commit and path, in the order of the history.
+/// A commit and the path the plan document had in it.
+type Place = (String, String);
+
+/// `revisions` in the order of the history.
 fn oldest_first(
     repo: &str,
-    revisions: BTreeMap<(String, String), Revision>,
-) -> Result<Vec<((String, String), Revision)>, String> {
+    revisions: BTreeMap<Place, Revision>,
+) -> Result<Vec<(Place, Revision)>, String> {
     if revisions.is_empty() {
         return Ok(Vec::new());
     }
