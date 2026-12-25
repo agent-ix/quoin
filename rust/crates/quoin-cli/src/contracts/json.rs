@@ -11,6 +11,10 @@ use serde_json::{Map, Value};
 
 use super::inventory::{Format, Id, Kind, Parsed, Record, Reference, Refusal};
 
+#[cfg(any(test, fuzzing))]
+#[path = "json_rules.rs"]
+pub(super) mod rules;
+
 const METHODS: &[&str] = &[
     "get", "put", "post", "delete", "options", "head", "patch", "trace", "query",
 ];

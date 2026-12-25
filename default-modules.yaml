@@ -45,8 +45,8 @@ entries:
       url: agent-ix/spec-artifacts-process
       path: spec_artifacts_process
       # A commit: no release has the C and C++ macro marks, the C#, Java and Go forms or the added document schema values yet, nor lets an NFR omit its
-      # Acceptance Criteria section.
-      ref: "a884cb3828e43f574a448bc294347189b2e5eda7"
+      # Acceptance Criteria section or has the `control-period` dossier page kind.
+      ref: "12e1d5e83c6534f192f337418657c7df0f6e9b4c"
 
   - name: spec-objects-business
     defaultEnabled: true

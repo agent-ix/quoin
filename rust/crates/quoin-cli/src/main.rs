@@ -35,6 +35,12 @@ mod observe;
 mod plugin;
 mod policy_access;
 mod policy_analysis;
+#[cfg(test)]
+#[allow(clippy::expect_used, reason = "a test fails by a panic")]
+#[path = "../../quoin-auditor/tests/integration/readers/choices.rs"]
+mod reader_choices;
+#[cfg(test)]
+mod reader_choices_tests;
 mod reconcile;
 mod recovery;
 mod recovery_evidence;

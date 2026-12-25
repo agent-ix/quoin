@@ -84,6 +84,7 @@ ix-cli-kit = { workspace = true, features = ["evidence-kit"] }
 
 [dev-dependencies]
 ssh-key = { workspace = true }
+proptest = { workspace = true }
 quoin-evidence-types = { workspace = true }
 agent-ix-monitoring-contracts = { workspace = true, features = ["examples"] }
 quoin-test-support = { path = "../quoin-test-support" }
@@ -93,7 +94,7 @@ quoin-jsonschema = { workspace = true }
 schemars = { workspace = true }
 quire-fixtures = { workspace = true }
 # Same commit as `quire-fixtures` in the workspace manifest, which says why.
-quire-rs = { version = "=0.73.1", git = "https://github.com/agent-ix/quire-rs", rev = "dab1c83347a76fd9d09c95ad637f8cde9949d5da", features = [
+quire-rs = { version = "=0.73.1", git = "https://github.com/agent-ix/quire-rs", rev = "d913744ed5b046954d043c8d7f9da51cb790e0d5", features = [
     "c-symbols",
     "cpp-symbols",
     "ada-symbols",
