@@ -1131,6 +1131,7 @@ fn the_stored_files_work_in_another_checkout() {
     }
 
     let second = play(&[Source(UNTAGGED), Garble]);
+    fs::remove_dir_all(second.repo.path().join("spec/evidence")).unwrap();
     fs::rename(store, second.repo.path().join("spec/evidence")).unwrap();
     let text = matrix(&second).1;
     assert!(text.contains(UNREADABLE), "{text}");

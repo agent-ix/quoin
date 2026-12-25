@@ -193,6 +193,12 @@ fn a_result_that_binds_by_its_tag_alone_exits_0() {
 #[test]
 fn a_run_of_a_suite_the_registry_does_not_declare_is_refused() {
     let repo = project();
+    // No method, so that the matrix can call the criterion `bound`.
+    write(
+        repo.path(),
+        "spec/FR-001-one.md",
+        &SPEC.replace("| Test |", "|  |"),
+    );
     let registry = repo.path().join("spec/evidence/suites.md");
     let declared = fs::read_to_string(&registry).unwrap();
     let entry: (&str, &str, &[&str]) = ("works", "pass", &["FR-001-AC-1"]);
@@ -211,6 +217,21 @@ fn a_run_of_a_suite_the_registry_does_not_declare_is_refused() {
     fs::write(&registry, &declared).unwrap();
     let accepted = record(repo.path(), "SUITE-1", AT, entry);
     assert_eq!(accepted.status.code(), Some(0), "{}", stderr(&accepted));
+    // A criterion is `bound` only once the mocks of its run are inspected.
+    let inspected = Command::new(env!("CARGO_BIN_EXE_quoin"))
+        .args([
+            "evidence",
+            "inspect-mocks",
+            "--suite",
+            "SUITE-1",
+            "--timestamp",
+            AT,
+        ])
+        .current_dir(repo.path())
+        .env("IX_HOME", repo.path().join(".ix"))
+        .output()
+        .unwrap();
+    assert_eq!(inspected.status.code(), Some(0), "{}", stderr(&inspected));
     assert_eq!(
         first_criterion(repo.path(), ".")["evidence_status"],
         "bound"

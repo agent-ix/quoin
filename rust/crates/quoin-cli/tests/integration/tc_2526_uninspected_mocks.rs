@@ -79,6 +79,7 @@ impl Fixture {
         let fixture = Self { repo, home };
         fixture.write("manifest.yaml", MODULE);
         fixture.write("spec/FR-001.md", SPEC);
+        crate::suite_registry::declare_suites(fixture.repo.path(), &["press"]);
         for (path, text) in sources {
             fixture.write(path, text);
         }

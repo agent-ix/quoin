@@ -76,6 +76,7 @@ fn fixture() -> Fixture {
     std::fs::write(fixture.repo.path().join("manifest.yaml"), MODULE).unwrap();
     std::fs::create_dir_all(fixture.repo.path().join("spec")).unwrap();
     std::fs::write(fixture.repo.path().join("spec/FR-001-example.md"), SPEC).unwrap();
+    crate::suite_registry::declare_suites(fixture.repo.path(), &["SUITE-SMT"]);
     fixture
 }
 

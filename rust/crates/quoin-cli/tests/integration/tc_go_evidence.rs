@@ -79,6 +79,12 @@ impl Fixture {
         fixture.write("manifest.yaml", MODULE);
         fixture.write("spec/FR-001.md", SPEC);
         fixture.write("tests/unit.rs", TAGGED);
+        crate::suite_registry::declare_suites(
+            fixture.repo.path(),
+            &[
+                "SUITE-1", "SUITE-2", "SUITE-3", "SUITE-4", "SUITE-5", "SUITE-6",
+            ],
+        );
         for (path, text) in TREE {
             fixture.write(path, text);
         }

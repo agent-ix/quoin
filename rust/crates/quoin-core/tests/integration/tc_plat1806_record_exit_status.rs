@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 
 fn record(adapter: Option<&str>, tool: &str, results: &str) -> (tempfile::TempDir, Response) {
     let dir = tempfile::tempdir().unwrap();
-    fs::create_dir_all(dir.path().join("spec/evidence")).unwrap();
+    crate::suite_registry::declare_suites(dir.path(), &["SUITE-1"]);
     let mut request = json!({
         "repo": dir.path(),
         "suite": "SUITE-1",
@@ -39,7 +39,7 @@ fn record(adapter: Option<&str>, tool: &str, results: &str) -> (tempfile::TempDi
 /// [`record`], with the ids that the specification declares.
 fn record_declared(declared: &[&str], results: &str) -> (tempfile::TempDir, Response) {
     let dir = tempfile::tempdir().unwrap();
-    fs::create_dir_all(dir.path().join("spec/evidence")).unwrap();
+    crate::suite_registry::declare_suites(dir.path(), &["SUITE-1"]);
     let request = json!({
         "repo": dir.path(),
         "suite": "SUITE-1",

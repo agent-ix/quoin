@@ -250,6 +250,7 @@ fn stop_names_the_module(name: &str, reference: &str, state: &str, command: &str
     .unwrap();
     let repo = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(repo.path().join("spec")).unwrap();
+    crate::suite_registry::declare_suites(repo.path(), &["SUITE-1"]);
     let results = home.path().join("results.json");
     std::fs::write(
         &results,

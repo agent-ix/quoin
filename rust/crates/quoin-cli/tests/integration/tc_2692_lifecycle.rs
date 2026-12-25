@@ -353,6 +353,7 @@ fn no_damaged_store_reads_healthy() {
         let evidence = project.path("spec/evidence");
         let mut files = Vec::new();
         store_files(&evidence, &mut files);
+        files.retain(|file| !file.ends_with("suites.md"));
         // Two runs, the inspections of both and the bindings.
         assert_eq!(files.len(), 5, "{files:?}");
         let older = files

@@ -437,7 +437,11 @@ fn a_footprint_that_is_not_valid_is_refused_before_anything_is_written() {
         assert!(message.contains("footprints.yaml"), "{text}: {message}");
         assert!(message.contains(named), "{text}: {message}");
         let store: Vec<_> = fs::read_dir(repo.path("spec/evidence")).unwrap().collect();
-        assert_eq!(store.len(), 1, "{text}: only the footprint file is there");
+        assert_eq!(
+            store.len(),
+            2,
+            "{text}: only the footprints and the registry"
+        );
     }
     let other = "protocol: quoin.evidence-footprint/v1\nsuites:\n  SUITE-2: [src/core]\n";
     let source = Repo::new(other).run(1);
@@ -620,6 +624,7 @@ fn a_folder_above_the_repository_option_that_was_replaced_is_noticed() {
     repo.write("mono/pkg/tests/a.rs", TAGGED);
     repo.write("mono/pkg/src/core/a.rs", "pub fn a() {}\n");
     repo.write("mono/pkg/spec/evidence/footprints.yaml", CORE);
+    crate::suite_registry::declare_suites(&repo.path("mono/pkg"), &["SUITE-1"]);
     repo.git(&["init", "--quiet", "--initial-branch=main"]);
     repo.commit("base");
     repo.write("tried/pkg/src/core/a.rs", "tried\n");

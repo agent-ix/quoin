@@ -23,6 +23,8 @@ mod policy_analysis;
 mod reconcile;
 #[path = "../signed_observation_support/mod.rs"]
 mod signed_observation_support;
+#[path = "../suite_registry/mod.rs"]
+mod suite_registry;
 mod tc_020_workflow_launcher;
 mod tc_063_record_attributes_help;
 mod tc_099_config_commands;

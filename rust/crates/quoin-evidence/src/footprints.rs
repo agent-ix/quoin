@@ -87,5 +87,5 @@ pub fn declared_suites<S: EvidenceSource + ?Sized>(
     source: &S,
 ) -> Result<BTreeSet<SuiteId>, EvidenceError> {
     let registry = source.read(&suites_path())?;
-    Ok(registry.as_deref().map(listed_suites).unwrap_or_default())
+    Ok(registry.as_deref().map_or_default(listed_suites))
 }

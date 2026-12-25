@@ -5,6 +5,8 @@
 
 #[path = "../common/mod.rs"]
 mod common;
+#[path = "../../../quoin-cli/tests/suite_registry/mod.rs"]
+mod suite_registry;
 
 mod tc_1045_spec_integrity;
 mod tc_1080_matrix_boundary;
