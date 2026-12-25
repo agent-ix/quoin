@@ -839,9 +839,6 @@ fn a_table_that_the_module_cannot_read_is_named() {
         "---\nid: FR-003\ntype: FR\ntitle: Fixture\n---\n\n## Configuration Dimensions\n\n| Dimension | Options |\n|-----------|---------|\n| target | linux, wasm |\n| features | default, full |\n",
     ) + &acceptance("FR-003");
     let measured = MEASURED.replace("| Metric |", "| Measure |");
-    // Only the pinned modules read the criteria of an `NFR`, and name one that has no
-    // `Acceptance Criteria` table as not read.
-    let with_criteria = measured.clone() + &acceptance("NFR-001");
     for (case, site) in [
         ("fixture modules", Site::complete()),
         ("pinned modules", Site::pinned()),
@@ -857,12 +854,6 @@ fn a_table_that_the_module_cannot_read_is_named() {
             .with("spec/FR-003.md", &dimensions)
             .with("spec/NFR-001.md", &measured)
             .discharging("FR-003-AC-1");
-        let site = if case == "pinned modules" {
-            site.with("spec/NFR-001.md", &with_criteria)
-                .discharging("NFR-001-AC-1")
-        } else {
-            site
-        };
         let output = site.strict_audit();
         let errors = stderr(&output);
         assert_eq!(output.status.code(), Some(0), "{case}: {errors}");
@@ -1048,4 +1039,18 @@ fn a_requirement_without_acceptance_criteria_does_not_pass_a_strict_audit() {
             assert!(errors.contains(part), "{modules}: {errors}");
         }
     }
+}
+
+/// An `NFR` can state its requirement in `Measurement and Evaluation` alone: the
+/// absence of an `Acceptance Criteria` section does not make it unread.
+#[trace("FR-029-AC-37")]
+#[test]
+fn a_requirement_with_only_a_measurement_table_passes_a_strict_audit() {
+    let site = Site::pinned()
+        .with("spec/NFR-001.md", MEASURED)
+        .discharging("NFR-001-M-1");
+    let output = site.strict_audit();
+    let errors = stderr(&output);
+    assert_eq!(output.status.code(), Some(0), "{errors}");
+    assert!(!errors.contains("document-unreadable"), "{errors}");
 }
