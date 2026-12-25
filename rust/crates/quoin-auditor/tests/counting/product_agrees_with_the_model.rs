@@ -473,6 +473,7 @@ fn agreed(steps: &[Step]) -> Report {
     }
     let report = product.report().unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(model.report().as_ref(), Ok(&report), "{steps:?}");
+    assert_eq!(product.stored(), model.bindings, "{steps:?}");
     report
 }
 
@@ -600,6 +601,57 @@ fn a_result_of_a_namesake_does_not_say_where_the_test_of_another_suite_is() {
     let report = product.report().unwrap_or_else(|error| panic!("{error}"));
     assert!(report.unbacked.is_empty(), "{:?}", report.unbacked);
     assert_eq!(report.verdicts.get(C1), Some(&Verdict::Healthy));
+}
+
+/// FR-030-AC-48: a run that is recorded again takes the files from its own results,
+/// and one of them names no file, so the test gets no origin.
+#[trace("FR-030-AC-48")]
+#[test]
+fn a_run_recorded_again_judges_the_test_by_all_its_results() {
+    const THIRD: &str = "tests/c.rs";
+    let tagged: &[(&str, &[&str])] = &[(T, &[C1])];
+    let mut unread = file(THIRD, tagged);
+    unread.bytes = Bytes::Unread;
+    let mut unread_without_id = file(THIRD, &[]);
+    unread_without_id.bytes = Bytes::Unread;
+    let run = Step::Record(Run {
+        suite: S1.to_owned(),
+        at: 2,
+        millis: false,
+        entries: vec![passed(T, None, &[C1]), passed(T, Some(THIRD), &[C1])],
+    });
+    agreed(&[
+        Step::Source(vec![file(A, &[]), file(B, &[]), unread]),
+        run.clone(),
+        Step::Source(vec![file(A, tagged), file(B, &[]), unread_without_id]),
+        run,
+    ]);
+}
+
+/// FR-030-AC-47: one own result of the test being recorded names no file, so its file
+/// is not known and the origin and the unread file of the other suite apply to it.
+#[trace("FR-030-AC-47")]
+#[test]
+fn a_test_with_an_own_result_without_a_file_is_one_test_with_that_of_another_suite() {
+    const THIRD: &str = "tests/c.rs";
+    let tagged: &[(&str, &[&str])] = &[(U, &[C1])];
+    let mut unread = file(THIRD, tagged);
+    unread.bytes = Bytes::Unread;
+    let run = |suite: &str, at, entries| {
+        Step::Record(Run {
+            suite: suite.to_owned(),
+            at,
+            millis: false,
+            entries,
+        })
+    };
+    let report = agreed(&[
+        Step::Source(vec![file(A, tagged), file(B, &[]), file(THIRD, tagged)]),
+        run(S1, 4, vec![passed(U, Some(THIRD), &[])]),
+        Step::Source(vec![file(A, tagged), file(B, &[]), unread]),
+        run(S2, 6, vec![passed(U, Some(A), &[]), passed(U, None, &[C1])]),
+    ]);
+    assert_eq!(report.verdicts.get(C1), Some(&Verdict::NotEvaluated));
 }
 
 fn passed(test: &str, path: Option<&str>, traces: &[&str]) -> Entry {

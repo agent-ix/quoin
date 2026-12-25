@@ -998,8 +998,8 @@ impl Model {
                 .is_none_or(|newest| newest.at < run.at);
 
         let mut unmatched = BTreeSet::new();
-        // The passes of this run, by criterion and test, with the files named.
-        let mut named: BTreeMap<(String, String), BTreeSet<String>> = BTreeMap::new();
+        // The passes of this run, by criterion and test.
+        let mut passed: BTreeSet<(String, String)> = BTreeSet::new();
         for entry in &run.entries {
             let (criteria, unknown) = self.join(entry);
             unmatched.extend(unknown);
@@ -1018,8 +1018,7 @@ impl Model {
                 if again && entry.path.is_none() && !states && !is_bound {
                     continue;
                 }
-                let paths = named.entry((criterion, entry.test.clone())).or_default();
-                paths.extend(entry.path.clone());
+                passed.insert((criterion, entry.test.clone()));
             }
         }
 
@@ -1040,7 +1039,7 @@ impl Model {
                 let criterion = next.criterion(id);
                 let mut leaving = BTreeSet::new();
                 for (test, stored) in &*tests {
-                    let stays = named.contains_key(&(id.clone(), test.clone()))
+                    let stays = passed.contains(&(id.clone(), test.clone()))
                         || next.unread_matters(criterion, stored, &BTreeSet::new())
                         || !matches!(
                             next.judge(criterion, suite, test, stored)?,
@@ -1054,9 +1053,9 @@ impl Model {
                 tests.retain(|test, _| !leaving.contains(test));
             }
         }
-        for ((id, test), paths) in named {
+        for (id, test) in passed {
             let criterion = next.criterion(&id);
-            let mut stored = next.origin(criterion, run, &test, &paths, again)?;
+            let mut stored = next.origin(criterion, run, &test, again)?;
             let own = bindings.get(&(id.clone(), run.suite.clone()));
             if let Some(own) = own.and_then(|tests| tests.get(&test)) {
                 let marks = own.files.iter().filter(|file| is_mark(file));
@@ -1116,7 +1115,6 @@ impl Model {
         criterion: &Criterion,
         run: &Run,
         test: &str,
-        named: &BTreeSet<String>,
         again: bool,
     ) -> Result<Stored, Open> {
         let suite = run.suite.as_str();
@@ -1126,21 +1124,28 @@ impl Model {
             .and_then(|tests| tests.get(test))
             .cloned()
             .unwrap_or_default();
+        let results = again.then(|| self.results_of(run, criterion, test, &own.files));
         own.files.retain(|file| !is_mark(file));
-        if again {
+        if let Some(results) = results {
             // "Recording a stored run again keeps every stored origin and all
             // stored files, stores an origin for a test that has none only when
             // the test carries the tag now."
-            let now = self.test_now(criterion, test, named, &own.files)?;
+            let is_found = !results.unread && !results.gone;
+            let now = self.test_now(criterion, test, &results.named, &own.files)?;
             let origin = own
                 .origin
-                .or((now == Now::Tagged).then_some(Origin::Tagged));
+                .or((is_found && now == Now::Tagged).then_some(Origin::Tagged));
             return Ok(Stored { origin, ..own });
         }
 
         // "Stored before" looks at every suite that binds this test.
         let mut origins = BTreeSet::from([own.origin]);
         let mut files = own.files.clone();
+        // "The file of the test being recorded is the one that its result names. It is
+        // not known when one of its own results names no file."
+        let here = self
+            .results_of(run, criterion, test, &BTreeSet::new())
+            .named;
         for ((id, other), tests) in &self.bindings {
             let Some(stored) = tests.get(test) else {
                 continue;
@@ -1148,7 +1153,7 @@ impl Model {
             if id != &criterion.id || other == suite {
                 continue;
             }
-            if self.same_test(criterion, test, named, other, stored)? {
+            if self.same_test(criterion, test, &here, other, stored)? {
                 origins.insert(stored.origin);
                 files.extend(stored.files.iter().filter(|file| !is_mark(file)).cloned());
             }
