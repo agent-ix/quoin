@@ -44,7 +44,7 @@ pub struct Gap {
     pub detail: String,
 }
 
-/// What is needed to restore a system and the systems it depends on.
+/// What is needed to restore a system and the systems that need it.
 #[derive(Debug, Clone, Serialize)]
 pub struct RecoveryReport {
     /// Version of this form.
@@ -55,8 +55,12 @@ pub struct RecoveryReport {
     pub as_of: String,
     /// Whether the answer has no gap.
     pub complete: bool,
-    /// The systems, each after the systems it depends on.
+    /// The system asked about and every system that needs it, each after those
+    /// of them that it needs.
     pub restore_order: Vec<SystemPlan>,
+    /// What those systems need and the restore order does not hold, in the order
+    /// in which it must stand.
+    pub prerequisites: Vec<Address>,
     /// Gaps that no single system of the answer owns.
     pub gaps: Vec<Gap>,
 }
@@ -72,13 +76,15 @@ pub struct SystemPlan {
     pub file: String,
     /// The criticality that its owner states.
     pub criticality: Option<String>,
-    /// 1 without dependencies, else after the last of them; none on or behind a
-    /// cycle.
+    /// 1 if it needs none of the restore order, else after the last of them;
+    /// none on or behind a cycle.
     pub order: Option<usize>,
     /// Whether this is the system asked about.
     pub requested: bool,
     /// The systems that it names with `depends_on`.
     pub depends_on: Vec<Address>,
+    /// The systems that it names with `runs_on`.
+    pub runs_on: Vec<Address>,
     /// Who owns it.
     pub owners: Vec<Address>,
     /// Its recovery targets.

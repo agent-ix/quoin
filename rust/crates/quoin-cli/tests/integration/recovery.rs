@@ -11,6 +11,7 @@
 
 use std::fmt::Write as _;
 use std::fs;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use ix_trace_rs::trace;
@@ -185,7 +186,11 @@ fn run(files: &Files, system: &str, at: &str) -> Output {
 }
 
 fn answer(files: &Files) -> Value {
-    let output = run(files, "APP", AT);
+    answer_for(files, "APP")
+}
+
+fn answer_for(files: &Files, system: &str) -> Value {
+    let output = run(files, system, AT);
     assert!(
         output.status.success(),
         "{}",
@@ -263,7 +268,7 @@ fn a_system_with_everything_has_five_answers_and_no_gap() {
 #[test]
 #[trace("FR-305-AC-2")]
 fn dependencies_stand_before_the_systems_that_need_them() {
-    let answer = answer(&plant());
+    let answer = answer_for(&plant(), "DB");
     assert_eq!(codes(&answer), Vec::<String>::new(), "{answer:#}");
     let order: Vec<_> = answer["restore_order"]
         .as_array()
@@ -281,9 +286,9 @@ fn dependencies_stand_before_the_systems_that_need_them() {
     assert_eq!(
         order,
         [
-            (json!("DB title"), json!(1), json!(false)),
+            (json!("DB title"), json!(1), json!(true)),
             (json!("API title"), json!(2), json!(false)),
-            (json!("APP title"), json!(3), json!(true)),
+            (json!("APP title"), json!(3), json!(false)),
         ]
     );
 }
@@ -299,7 +304,7 @@ fn a_dependency_cycle_has_no_order_and_is_a_gap() {
             .find(|(name, _)| name == "DB.md")
             .expect("DB");
         db.push_str(&row);
-        let answer = answer(&files);
+        let answer = answer_for(&files, "DB");
         assert!(
             codes(&answer).contains(&"dependency_cycle".to_owned()),
             "{answer:#}"
@@ -432,7 +437,7 @@ fn the_latest_drill_of_this_system_is_taken() {
         "ended: 2026-12-09T00:00Z",
     );
     remove(&mut files, "DRL-APP.md");
-    let other = answer(&files);
+    let other = answer_for(&files, "DB");
     let requested = &other["restore_order"][2];
     assert!(requested["last_drill"].is_null(), "{other:#}");
 
@@ -538,7 +543,7 @@ fn a_drill_that_contradicts_itself_or_has_run_out_is_not_in_effect() {
             &format!("\"{own}-APP\""),
             &format!("\"{own}-DB\""),
         );
-        let answer = answer(&files);
+        let answer = answer_for(&files, "DB");
         assert!(
             codes(&answer).contains(&code.to_owned()),
             "{code}: {answer:#}"
@@ -649,7 +654,7 @@ fn a_restore_order_that_ignores_a_dependency_is_a_gap() {
     ] {
         let mut files = plant();
         replace(&mut files, "RUN.md", from, to);
-        let answer = answer(&files);
+        let answer = answer_for(&files, "DB");
         assert!(
             codes(&answer).contains(&"restore_order_contradicts_dependencies".to_owned()),
             "{to}: {answer:#}"
@@ -679,4 +684,304 @@ fn a_restore_order_that_ignores_a_dependency_is_a_gap() {
         );
         assert_eq!(answer(&files)["complete"], true, "{cell}");
     }
+}
+
+fn systems(answer: &Value) -> Vec<String> {
+    answer["restore_order"]
+        .as_array()
+        .expect("systems")
+        .iter()
+        .map(|system| {
+            system["title"]
+                .as_str()
+                .expect("title")
+                .replace(" title", "")
+        })
+        .collect()
+}
+
+fn addresses(ids: &[&str]) -> Value {
+    ids.iter()
+        .map(|id| format!("ix://example/plant/{id}"))
+        .collect::<Vec<_>>()
+        .into()
+}
+
+#[test]
+#[trace("FR-305-AC-2")]
+fn what_runs_on_a_system_is_restored_after_it_and_other_needs_are_prerequisites() {
+    let mut files = shared(&[(1, "NET"), (2, "DB"), (3, "HOST"), (4, "APP"), (5, "WEB")]);
+    for (id, needs) in [("NET", vec![]), ("DB", vec!["NET"]), ("HOST", vec![])] {
+        files.extend(system(id, &needs));
+    }
+    files.extend(system("APP", &["DB"]));
+    files.extend(system("WEB", &["APP"]));
+    replace(
+        &mut files,
+        "APP.md",
+        "| n | depends_on | DB |\n",
+        "| n | depends_on | DB |\n| n | runs_on | HOST |\n",
+    );
+    let from_host = answer_for(&files, "HOST");
+    assert_eq!(codes(&from_host), Vec::<String>::new(), "{from_host:#}");
+    assert_eq!(systems(&from_host), ["HOST", "APP", "WEB"]);
+    assert_eq!(from_host["prerequisites"], addresses(&["NET", "DB"]));
+    assert_eq!(
+        from_host["restore_order"][1]["runs_on"],
+        addresses(&["HOST"])
+    );
+    assert_eq!(from_host["restore_order"][1]["order"], 2);
+    // The top of the chain is restored alone, on what it needs.
+    let top = answer_for(&files, "WEB");
+    assert_eq!(systems(&top), ["WEB"]);
+    assert_eq!(
+        top["prerequisites"],
+        addresses(&["HOST", "NET", "DB", "APP"])
+    );
+    // runs_on is a need of the restore order and of a cycle.
+    replace(&mut files, "RUN.md", "| 3 | HOST |\n", "");
+    assert!(
+        codes(&answer_for(&files, "HOST"))
+            .contains(&"restore_order_contradicts_dependencies".to_owned())
+    );
+}
+
+#[test]
+#[trace("FR-305-AC-7")]
+fn a_need_that_cannot_be_read_outside_the_answer_is_a_gap() {
+    // APP means DB and misspells it, so the answer for DB does not hold APP.
+    for (from, to, code) in [
+        (
+            "| n | depends_on | API |",
+            "| n | depends_on | APl |",
+            "unresolved_link",
+        ),
+        (
+            "| n | depends_on | API |",
+            "| n | Depends-On | API |",
+            "unreadable_link",
+        ),
+        (
+            "| n | depends_on | API |",
+            "\n| n | depends_on | API |",
+            "unreadable_link",
+        ),
+        (
+            "| n | depends_on | API |",
+            "<!--\n| n | depends_on | API |",
+            "unread_content",
+        ),
+        (
+            "## Relationships",
+            "```\n## Relationships",
+            "unread_content",
+        ),
+        (
+            "criticality: critical\n",
+            "criticality: critical\nrelationships: []\nrelationships: []\n",
+            "repeated_key",
+        ),
+    ] {
+        let mut files = plant();
+        replace(&mut files, "APP.md", from, to);
+        let answer = answer_for(&files, "DB");
+        assert!(
+            codes(&answer).contains(&code.to_owned()),
+            "{to}: {answer:#}"
+        );
+        assert_eq!(answer["complete"], false, "{to}");
+    }
+}
+
+#[test]
+#[trace("FR-305-AC-6", "FR-305-AC-8")]
+fn rows_outside_the_one_table_of_a_section_are_read_or_reported() {
+    let table = "| Step | Result | Finished At |\n|---|---|---|\n";
+    let failed = "| Late | failed | 2026-12-01T04:30Z |\n";
+    for added in [
+        format!("\n{failed}"),
+        format!("\n{table}{failed}"),
+        format!("\n## Steps\n\n{table}| Late | passed | x |\n"),
+        format!("\n### Phase 2\n\n{table}{failed}"),
+        "\nLate | failed | x\n".to_owned(),
+        "\n| Step | Outcome |\n|---|---|\n| Late | failed |\n".to_owned(),
+        "\n```\nnever closed\n".to_owned(),
+    ] {
+        let mut files = single();
+        let (_, drill) = files
+            .iter_mut()
+            .find(|(name, _)| name == "DRL-APP.md")
+            .expect("drill");
+        drill.push_str(&added);
+        let answer = answer(&files);
+        assert_eq!(app(&answer)["last_drill"]["in_effect"], false, "{added}");
+        assert_eq!(answer["complete"], false, "{added}");
+    }
+    for added in ["\n| 2 | GONE |\n", "\n## Restore Order\n\nsee above\n"] {
+        let mut files = single();
+        let (_, runbook) = files
+            .iter_mut()
+            .find(|(name, _)| name == "RUN.md")
+            .expect("runbook");
+        runbook.push_str(added);
+        let answer = answer(&files);
+        assert!(
+            codes(&answer).contains(&"unread_content".to_owned()),
+            "{added}: {answer:#}"
+        );
+    }
+    gap_after("unread_content", |files| {
+        replace(
+            files,
+            "BKP-APP.md",
+            "## Key\n",
+            "## Location\n\n`elsewhere`\n\n## Key\n",
+        );
+    });
+}
+
+#[test]
+#[trace("FR-305-AC-4", "FR-305-AC-5")]
+fn a_key_given_twice_is_reported_before_a_record_is_passed_over() {
+    let answer = gap_after("repeated_key", |files| {
+        copy(
+            files,
+            "DRL-APP.md",
+            "DRL-NEW",
+            &[(
+                "ended: 2026-12-01T04:30Z\nresult: passed",
+                "ended: 2026-12-09T00:00Z\nended: 2026-11-01T00:00Z\nresult: failed",
+            )],
+        );
+    });
+    assert_eq!(
+        app(&answer)["last_drill"]["record"],
+        "ix://example/plant/DRL-APP"
+    );
+    gap_after("repeated_key", |files| {
+        copy(
+            files,
+            "BKP-APP.md",
+            "BKP-X",
+            &[(
+                "check_result: passed\n",
+                "check_result: failed\nrelationships:\n  - {type: backs_up, target: \"APP\"}\n",
+            )],
+        );
+        replace(
+            files,
+            "BKP-X.md",
+            "target: \"APP\"}\n---",
+            "target: \"UNIT\"}\n---",
+        );
+    });
+}
+
+#[test]
+#[trace("FR-305-AC-6")]
+fn a_drill_of_another_runbook_or_an_unread_limit_is_not_in_effect() {
+    let answer = gap_after("drill_of_other_runbook", |files| {
+        replace(files, "RUN.md", "| 1 | APP |\n", "");
+    });
+    assert_eq!(app(&answer)["runbooks"], json!([]));
+    assert_eq!(app(&answer)["last_drill"]["in_effect"], false);
+    assert!(codes(&answer).contains(&"no_runbook".to_owned()));
+    for limit in [
+        "max_downtime_minutes: 240\n",
+        "max_data_loss_minutes: 15\n",
+        "test_interval_days: 180\n",
+    ] {
+        let answer = gap_after("drill_not_compared", |files| {
+            replace(files, "RTG-APP.md", limit, "");
+        });
+        assert_eq!(app(&answer)["last_drill"]["in_effect"], false, "{limit}");
+    }
+}
+
+#[test]
+#[trace("FR-305-AC-3", "FR-305-AC-7")]
+fn odd_dates_empty_input_and_a_long_chain_are_answered() {
+    // Times that UTC cannot hold are refused, not a crash.
+    for at in ["9999-12-31T23:00:00-05:00", "2026-12-10T00:00", ""] {
+        assert!(
+            refused(&single(), "APP", at).contains("invalid_time"),
+            "{at}"
+        );
+    }
+    for date in ["2026-02-30T00:00Z", "9999-12-31T23:00:00-05:00"] {
+        gap_after("unreadable_value", |files| {
+            replace(files, "DRL-APP.md", "2026-12-01T04:30Z", date);
+        });
+    }
+    assert!(refused(&Vec::new(), "APP", AT).contains("unknown_system"));
+    assert!(refused(&single(), "", AT).contains("unknown_system"));
+    // Line ends of another platform and a link written twice change nothing.
+    let mut files = single();
+    replace(
+        &mut files,
+        "APP.md",
+        "| n | owned_by_unit | UNIT |\n",
+        "| n | owned_by_unit | UNIT |\n| n | owned_by_unit | UNIT |\n",
+    );
+    for (_, text) in &mut files {
+        *text = text.replace('\n', "\r\n");
+    }
+    let windows = answer(&files);
+    assert_eq!(codes(&windows), Vec::<String>::new(), "{windows:#}");
+    // A system that needs itself has no order.
+    let looped = gap_after("dependency_cycle", |files| {
+        replace(
+            files,
+            "APP.md",
+            "| n | owned_by_unit | UNIT |",
+            "| n | runs_on | APP |\n| n | owned_by_unit | UNIT |",
+        );
+    });
+    assert!(app(&looped)["order"].is_null());
+
+    let ids: Vec<String> = (0..300).map(|number| format!("S{number:03}")).collect();
+    let mut files = shared(&[]);
+    for (number, id) in ids.iter().enumerate() {
+        let needs: Vec<&str> = ids[..number]
+            .last()
+            .map(String::as_str)
+            .into_iter()
+            .collect();
+        files.extend(system(id, &needs));
+    }
+    let chain = answer_for(&files, "S000");
+    assert_eq!(systems(&chain), ids);
+    assert_eq!(chain["restore_order"][299]["order"], 300);
+}
+
+/// The record types of the operational module, from its own checkout.
+#[test]
+#[trace("FR-305-AC-1")]
+fn the_example_records_of_the_operational_module_are_answered() {
+    let checkout = std::env::var_os("SPEC_OBJECTS_OPERATIONAL_DIR").map_or_else(
+        || Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../spec-objects-operational"),
+        PathBuf::from,
+    );
+    let records = checkout.join("tests/fixtures/recovery/spec");
+    assert!(
+        records.is_dir(),
+        "spec-objects-operational checkout with recovery records: set SPEC_OBJECTS_OPERATIONAL_DIR"
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_quoin"))
+        .args(["recovery", "AST-001", "--as-of", AT, "--repo"])
+        .arg(format!("example-org/example-kb={}", records.display()))
+        .arg("--module")
+        .arg(checkout.join("spec_objects_operational"))
+        .arg("--module")
+        .arg(checkout.join("tests/fixtures/modules/spec-objects-operational-test-governance"))
+        .output()
+        .expect("run quoin");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let answer: Value = serde_json::from_slice(&output.stdout).expect("JSON");
+    assert_eq!(codes(&answer), Vec::<String>::new(), "{answer:#}");
+    assert_eq!(app(&answer)["last_drill"]["in_effect"], true);
 }

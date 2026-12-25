@@ -48,10 +48,11 @@ pub(crate) fn command() -> Command {
         )
         .after_long_help(concat!(
             "RESULT\n",
-            "  JSON: restore_order holds the system and every system it depends on, each after its\n",
-            "  dependencies, with its owners, recovery_targets, last_good_backup, runbooks and\n",
-            "  last_drill. What is missing or cannot be trusted is in the gaps of the system, or of\n",
-            "  the answer. complete is true only without any gap.",
+            "  JSON: restore_order holds the system and every system that depends_on or runs_on it,\n",
+            "  each after what it needs, with its owners, recovery_targets, last_good_backup,\n",
+            "  runbooks and last_drill. prerequisites holds what they need and is not restored.\n",
+            "  What is missing or cannot be trusted is in the gaps of the system, or of the answer.\n",
+            "  complete is true only without any gap. A date given to --as-of is 00:00 UTC.",
         ))
 }
 

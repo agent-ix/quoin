@@ -429,7 +429,7 @@ dependencies = [
 [[package]]
 name = "build-npm-fetch"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/quire-rs?rev=eab04f870c000057b47a1f9ad2342d46df7952f3#eab04f870c000057b47a1f9ad2342d46df7952f3"
+source = "git+https://github.com/agent-ix/quire-rs?rev=ec3021512afacbcf728a90987f5ffcf00907b0cc#ec3021512afacbcf728a90987f5ffcf00907b0cc"
 
 [[package]]
 name = "bumpalo"
@@ -902,7 +902,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -1186,7 +1186,7 @@ checksum = "7faf4684e58845f735514afb09ff7404ab7c26faf9f4d84dbc783a691256ee07"
 dependencies = [
  "io-lifetimes 2.0.4",
  "rustix",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -2741,7 +2741,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "174362052ac8354d7e0c8be593872c476f204f83e6c4987d9ba760a3d801de26"
 dependencies = [
  "io-lifetimes 3.0.2",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -3818,13 +3818,13 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
 name = "quire-code-extraction"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/quire-rs?rev=eab04f870c000057b47a1f9ad2342d46df7952f3#eab04f870c000057b47a1f9ad2342d46df7952f3"
+source = "git+https://github.com/agent-ix/quire-rs?rev=ec3021512afacbcf728a90987f5ffcf00907b0cc#ec3021512afacbcf728a90987f5ffcf00907b0cc"
 dependencies = [
  "quire-code-parse",
 ]
@@ -3852,7 +3852,7 @@ dependencies = [
 [[package]]
 name = "quire-fixtures"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/quire-rs?rev=eab04f870c000057b47a1f9ad2342d46df7952f3#eab04f870c000057b47a1f9ad2342d46df7952f3"
+source = "git+https://github.com/agent-ix/quire-rs?rev=ec3021512afacbcf728a90987f5ffcf00907b0cc#ec3021512afacbcf728a90987f5ffcf00907b0cc"
 dependencies = [
  "serde_json",
  "spec-objects-safety-fixture",
@@ -3861,7 +3861,7 @@ dependencies = [
 [[package]]
 name = "quire-rs"
 version = "0.73.1"
-source = "git+https://github.com/agent-ix/quire-rs?rev=eab04f870c000057b47a1f9ad2342d46df7952f3#eab04f870c000057b47a1f9ad2342d46df7952f3"
+source = "git+https://github.com/agent-ix/quire-rs?rev=ec3021512afacbcf728a90987f5ffcf00907b0cc#ec3021512afacbcf728a90987f5ffcf00907b0cc"
 dependencies = [
  "agent-ix-semantic-schema 0.3.1 (git+https://github.com/agent-ix/filament-core-data?rev=0c557b802b2eac3448c275d1c6f6fd903f6da75f)",
  "cap-std",
@@ -4827,7 +4827,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -4895,7 +4895,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -5351,7 +5351,7 @@ dependencies = [
 [[package]]
 name = "spec-objects-safety-fixture"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/quire-rs?rev=eab04f870c000057b47a1f9ad2342d46df7952f3#eab04f870c000057b47a1f9ad2342d46df7952f3"
+source = "git+https://github.com/agent-ix/quire-rs?rev=ec3021512afacbcf728a90987f5ffcf00907b0cc#ec3021512afacbcf728a90987f5ffcf00907b0cc"
 dependencies = [
  "build-npm-fetch",
 ]
@@ -5516,7 +5516,7 @@ dependencies = [
  "getrandom 0.4.3",
  "once_cell",
  "rustix",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -6546,7 +6546,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -6677,7 +6677,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "18e241e21bf0690cf99541caedf959c02c24f36f0bafec8f142ed4e6505ba774"
 dependencies = [
  "bitflags 2.13.2",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]

@@ -12,13 +12,23 @@ use ix_trace_rs::implements;
 use quoin_quire::paths::{Address, Corpus, Record};
 use time::{Date, Duration, OffsetDateTime, format_description::well_known::Rfc3339};
 
-use self::read::{amount, instant, line, table, text};
+use self::read::{amount, instant, is_unclosed, line, table, text};
 pub use self::types::{
     Backup, Drill, Gap, RecoveryError, RecoveryReport, Runbook, SystemPlan, Target,
 };
 
 const SYSTEM: &str = "governed_asset";
 const PEOPLE_AND_UNITS: [&str; 4] = ["principal", "position", "team", "organizational_unit"];
+const OWNERS: [&str; 2] = ["team", "organizational_unit"];
+/// The verbs with which a system names what it needs.
+const NEEDS: [&str; 2] = ["depends_on", "runs_on"];
+const RECORD_KINDS: [&str; 5] = [
+    SYSTEM,
+    "recovery_target",
+    "backup",
+    "recovery_drill",
+    "runbook",
+];
 
 fn gap(code: &'static str, record: Option<&Address>, detail: impl Into<String>) -> Gap {
     Gap {
@@ -29,7 +39,7 @@ fn gap(code: &'static str, record: Option<&Address>, detail: impl Into<String>) 
 }
 
 /// Answer what is needed to restore `system`, an `ix://` address or an id, at
-/// `as_of`.
+/// `as_of`: that system and every system that needs it, in restore order.
 ///
 /// # Errors
 /// Refuses a time that cannot be read and a name that is not exactly one system.
@@ -43,55 +53,108 @@ pub fn recover(
     let requested = find(corpus, system)?;
     let mut gaps = BTreeSet::new();
     corpus_gaps(corpus, &mut gaps);
-    let query = Query {
+    record_gaps(corpus, &mut gaps);
+    let mut query = Query {
         corpus,
         now,
         targets: subjects(corpus, "recovery_target", "target_for", &mut gaps),
         backups: subjects(corpus, "backup", "backs_up", &mut gaps),
         drills: subjects(corpus, "recovery_drill", "drills", &mut gaps),
         restore_orders: restore_orders(corpus, &mut gaps),
+        needs: BTreeMap::new(),
     };
 
-    // Every system behind `requested`, with what it depends on.
-    let mut dependencies: BTreeMap<Address, BTreeSet<Address>> = BTreeMap::new();
-    let mut unresolved: BTreeMap<Address, Vec<Gap>> = BTreeMap::new();
-    let mut pending = vec![requested.clone()];
-    while let Some(next) = pending.pop() {
-        if dependencies.contains_key(&next) {
-            continue;
+    // What every system needs, and what of that names no system.
+    let mut broken: BTreeMap<Address, Vec<Gap>> = BTreeMap::new();
+    for (address, _) in corpus.of_kind(SYSTEM) {
+        let mut needs = Needs::default();
+        let mut faults = Vec::new();
+        for verb in NEEDS {
+            let (found, unresolved) = query.links(address, verb, &[SYSTEM]);
+            faults.extend(unresolved);
+            if verb == "depends_on" {
+                needs.depends_on = found;
+            } else {
+                needs.runs_on = found;
+            }
         }
-        let (found, broken) = query.links(&next, "depends_on", &[SYSTEM]);
-        pending.extend(found.iter().cloned());
-        unresolved.insert(next.clone(), broken);
-        dependencies.insert(next, found);
+        query.needs.insert(address.clone(), needs);
+        broken.insert(address.clone(), faults);
     }
 
-    let order = levels(&dependencies);
-    let mut systems: Vec<_> = dependencies.keys().collect();
-    systems.sort_by_key(|address| (order.get(*address).copied().unwrap_or(usize::MAX), *address));
+    // `requested` and every system that needs it, directly or through others.
+    let mut needed_by: BTreeMap<&Address, Vec<&Address>> = BTreeMap::new();
+    for (system, needs) in &query.needs {
+        for need in needs.all() {
+            needed_by.entry(need).or_default().push(system);
+        }
+    }
+    let restored = closure([&requested], |system| {
+        needed_by.get(system).cloned().unwrap_or_default()
+    });
+    // What those need, and what that needs, stands before the restore.
+    let needed = closure(restored.iter().copied(), |system| {
+        query
+            .needs
+            .get(system)
+            .into_iter()
+            .flat_map(Needs::all)
+            .collect()
+    });
+    let graph = |systems: &BTreeSet<&Address>| {
+        systems
+            .iter()
+            .map(|&system| {
+                let needs = query.needs.get(system).into_iter().flat_map(Needs::all);
+                let within = needs.filter(|need| systems.contains(need)).cloned();
+                (system.clone(), within.collect())
+            })
+            .collect::<BTreeMap<Address, BTreeSet<Address>>>()
+    };
+    let (everything, within) = (graph(&needed), graph(&restored));
+    let all_levels = levels(&everything);
+    let order = levels(&within);
+    let mut prerequisites: Vec<Address> = needed
+        .difference(&restored)
+        .map(|&system| system.clone())
+        .collect();
+    prerequisites.sort_by_key(|system| {
+        (
+            all_levels.get(system).copied().unwrap_or(usize::MAX),
+            system.clone(),
+        )
+    });
+    // A system outside the answer whose need cannot be read can belong to it.
+    for (system, faults) in &mut broken {
+        if !restored.contains(system) {
+            gaps.extend(faults.drain(..));
+        }
+    }
+    for system in &prerequisites {
+        if !all_levels.contains_key(system) {
+            gaps.insert(cycle(system));
+        }
+    }
+
+    let mut systems: Vec<_> = restored.iter().copied().collect();
+    systems.sort_by_key(|&address| (order.get(address).copied().unwrap_or(usize::MAX), address));
     let mut plans = Vec::new();
     for address in systems {
         let Some(record) = corpus.record(address) else {
             continue;
         };
-        let mut plan_gaps: BTreeSet<_> = unresolved.remove(address).into_iter().flatten().collect();
+        let mut plan_gaps: BTreeSet<_> = broken.remove(address).into_iter().flatten().collect();
         let level = order.get(address).copied();
         if level.is_none() {
-            plan_gaps.insert(gap(
-                "dependency_cycle",
-                Some(address),
-                "on or behind a cycle of depends_on, so it has no place in the restore order",
-            ));
+            plan_gaps.insert(cycle(address));
         }
         let mut plan = query.system(address, record, &mut plan_gaps);
         plan.order = level;
         plan.requested = *address == requested;
-        plan.depends_on = dependencies
-            .get(address)
-            .into_iter()
-            .flatten()
-            .cloned()
-            .collect();
+        if let Some(needs) = query.needs.get(address) {
+            plan.depends_on = needs.depends_on.iter().cloned().collect();
+            plan.runs_on = needs.runs_on.iter().cloned().collect();
+        }
         plan.gaps = plan_gaps.into_iter().collect();
         plans.push(plan);
     }
@@ -103,6 +166,7 @@ pub fn recover(
         as_of: now.format(&Rfc3339).unwrap_or_else(|_| as_of.to_owned()),
         complete,
         restore_order: plans,
+        prerequisites,
         gaps: gaps.into_iter().collect(),
     })
 }
@@ -177,6 +241,73 @@ fn corpus_gaps(corpus: &Corpus, gaps: &mut BTreeSet<Gap>) {
     }
 }
 
+/// `start` and all that `next` leads to from it.
+fn closure<'a>(
+    start: impl IntoIterator<Item = &'a Address>,
+    next: impl Fn(&'a Address) -> Vec<&'a Address>,
+) -> BTreeSet<&'a Address> {
+    let mut found = BTreeSet::new();
+    let mut pending: Vec<_> = start.into_iter().collect();
+    while let Some(system) = pending.pop() {
+        if found.insert(system) {
+            pending.extend(next(system));
+        }
+    }
+    found
+}
+
+fn cycle(address: &Address) -> Gap {
+    gap(
+        "dependency_cycle",
+        Some(address),
+        "on or behind a cycle of depends_on and runs_on, so it has no place in the restore order",
+    )
+}
+
+/// What can change which record belongs to which system: a key given twice, a
+/// link row without a verb and hidden text.
+#[implements("FR-305-AC-7")]
+fn record_gaps(corpus: &Corpus, gaps: &mut BTreeSet<Gap>) {
+    for kind in RECORD_KINDS {
+        for (address, _) in corpus.of_kind(kind) {
+            for key in corpus.repeated_keys(address) {
+                let detail = if key.is_empty() {
+                    "its keys cannot be checked for repeats".to_owned()
+                } else {
+                    format!("`{key}` is given more than once")
+                };
+                gaps.insert(gap("repeated_key", Some(address), detail));
+            }
+            if corpus
+                .declared_links(address)
+                .iter()
+                .any(|(verb, _)| verb.is_empty())
+            {
+                gaps.insert(gap(
+                    "unreadable_link",
+                    Some(address),
+                    "a relationship has no verb, as a row after a blank line has",
+                ));
+            }
+            if corpus.source_text(address).is_some_and(is_unclosed) {
+                gaps.insert(gap(
+                    "unread_content",
+                    Some(address),
+                    "a comment or code block is never closed, so what follows it is not read",
+                ));
+            }
+        }
+    }
+}
+
+fn stray(address: &Address, heading: &str) -> Gap {
+    gap(
+        "unread_content",
+        Some(address),
+        format!("`## {heading}` is given twice, or has a row or table that is not read"),
+    )
+}
+
 /// The records of `kind` by the one system that each names with `verb`.
 #[implements("FR-305-AC-5", "FR-305-AC-7")]
 fn subjects(
@@ -226,8 +357,12 @@ fn restore_orders(corpus: &Corpus, gaps: &mut BTreeSet<Gap>) -> Vec<RestoreOrder
         let Some(source) = corpus.source_text(address) else {
             continue;
         };
-        let Some(table) = table(source, "Restore Order", &["Order", "System"]) else {
-            if line(source, "Restore Order").is_some() {
+        let read = table(source, "Restore Order", &["Order", "System"]);
+        if read.stray {
+            gaps.insert(stray(address, "Restore Order"));
+        }
+        let Some(table) = read.rows else {
+            if line(source, "Restore Order").0.is_some() {
                 gaps.insert(gap(
                     "unreadable_restore_order",
                     Some(address),
@@ -271,25 +406,50 @@ fn restore_orders(corpus: &Corpus, gaps: &mut BTreeSet<Gap>) -> Vec<RestoreOrder
 }
 
 /// 1 for a system without dependencies, else one more than the last of them.
-/// A system on or behind a cycle gets none.
+/// A system on or behind a cycle gets none. Every need must be a key.
 #[implements("FR-305-AC-2")]
 fn levels(dependencies: &BTreeMap<Address, BTreeSet<Address>>) -> BTreeMap<&Address, usize> {
-    let mut levels: BTreeMap<&Address, usize> = BTreeMap::new();
-    loop {
-        let ready: Vec<_> = dependencies
-            .iter()
-            .filter(|(system, _)| !levels.contains_key(system))
-            .filter_map(|(system, needs)| {
-                let last = needs.iter().try_fold(0, |last, need| {
-                    levels.get(need).map(|&level| last.max(level))
-                })?;
-                Some((system, last + 1))
-            })
-            .collect();
-        if ready.is_empty() {
-            return levels;
+    let mut waiting: BTreeMap<&Address, usize> = BTreeMap::new();
+    let mut dependants: BTreeMap<&Address, Vec<&Address>> = BTreeMap::new();
+    let mut ready = Vec::new();
+    for (system, needs) in dependencies {
+        waiting.insert(system, needs.len());
+        if needs.is_empty() {
+            ready.push((system, 1));
         }
-        levels.extend(ready);
+        for need in needs {
+            dependants.entry(need).or_default().push(system);
+        }
+    }
+    // Each system is taken once, after all of its dependencies.
+    let mut levels = BTreeMap::new();
+    let mut highest: BTreeMap<&Address, usize> = BTreeMap::new();
+    while let Some((system, level)) = ready.pop() {
+        levels.insert(system, level);
+        for &dependant in dependants.get(system).into_iter().flatten() {
+            let last = highest.entry(dependant).or_default();
+            *last = level.max(*last);
+            if let Some(left) = waiting.get_mut(dependant) {
+                *left = left.saturating_sub(1);
+                if *left == 0 {
+                    ready.push((dependant, *last + 1));
+                }
+            }
+        }
+    }
+    levels
+}
+
+/// What one system needs.
+#[derive(Default)]
+struct Needs {
+    depends_on: BTreeSet<Address>,
+    runs_on: BTreeSet<Address>,
+}
+
+impl Needs {
+    fn all(&self) -> impl Iterator<Item = &Address> {
+        self.depends_on.union(&self.runs_on)
     }
 }
 
@@ -300,6 +460,7 @@ struct Query<'a> {
     backups: BTreeMap<Address, Vec<Address>>,
     drills: BTreeMap<Address, Vec<Address>>,
     restore_orders: Vec<RestoreOrder>,
+    needs: BTreeMap<Address, Needs>,
 }
 
 impl Query<'_> {
@@ -310,6 +471,15 @@ impl Query<'_> {
         let mut broken = BTreeSet::new();
         for (name, written) in self.corpus.declared_links(source) {
             if name != verb {
+                // `Depends-On` is meant as the verb and states nothing.
+                let meant = name.trim_matches('`').replace(['-', ' '], "_");
+                if meant.eq_ignore_ascii_case(verb) {
+                    broken.insert(gap(
+                        "unreadable_link",
+                        Some(source),
+                        format!("`{name}` is not the verb {verb}"),
+                    ));
+                }
                 continue;
             }
             let target = self.corpus.resolve_link(source, &written).filter(|target| {
@@ -357,8 +527,7 @@ impl Query<'_> {
 
     #[implements("FR-305-AC-1", "FR-305-AC-3")]
     fn system(&self, address: &Address, record: &Record, gaps: &mut BTreeSet<Gap>) -> SystemPlan {
-        self.hand_edits(address, gaps);
-        let (owners, broken) = self.links(address, "owned_by_unit", &PEOPLE_AND_UNITS);
+        let (owners, broken) = self.links(address, "owned_by_unit", &OWNERS);
         gaps.extend(broken);
         if owners.is_empty() {
             gaps.insert(gap("no_owner", Some(address), "no owned_by_unit"));
@@ -375,23 +544,13 @@ impl Query<'_> {
             order: None,
             requested: false,
             depends_on: Vec::new(),
+            runs_on: Vec::new(),
             owners: owners.into_iter().collect(),
             recovery_targets,
             last_good_backup,
             runbooks,
             last_drill,
             gaps: Vec::new(),
-        }
-    }
-
-    /// A key given twice leaves one of its values unused.
-    fn hand_edits(&self, address: &Address, gaps: &mut BTreeSet<Gap>) {
-        for key in self.corpus.repeated_keys(address) {
-            gaps.insert(gap(
-                "repeated_key",
-                Some(address),
-                format!("`{key}` is given more than once"),
-            ));
         }
     }
 
@@ -418,7 +577,6 @@ impl Query<'_> {
             .iter()
             .filter_map(|address| {
                 let record = self.corpus.record(address)?;
-                self.hand_edits(address, gaps);
                 let target = Target {
                     record: address.clone(),
                     max_downtime_minutes: amount(&record.fields, "max_downtime_minutes"),
@@ -464,7 +622,6 @@ impl Query<'_> {
             let Some(record) = self.corpus.record(address) else {
                 continue;
             };
-            self.hand_edits(address, gaps);
             let written = text(&record.fields, "checked_on");
             let checked = written
                 .as_deref()
@@ -534,7 +691,10 @@ impl Query<'_> {
         }
         let source = self.corpus.source_text(address).unwrap_or_default();
         let mut section = |heading: &str| {
-            let value = line(source, heading);
+            let (value, twice) = line(source, heading);
+            if twice {
+                gaps.insert(stray(address, heading));
+            }
             if value.is_none() {
                 gaps.insert(unreadable(address, heading));
             }
@@ -618,6 +778,9 @@ impl Query<'_> {
         let fields = &record.fields;
         let mut found = BTreeSet::new();
         let (runbook, target) = self.drill_links(system, address, &mut found);
+        // A key given twice leaves one of its values unused.
+        let edited = self.corpus.repeated_keys(address).next().is_some()
+            || self.corpus.source_text(address).is_some_and(is_unclosed);
         let result = text(fields, "result");
         let passed = result.as_deref() == Some("passed");
         self.result_gaps(address, result.as_deref(), &mut found);
@@ -665,7 +828,7 @@ impl Query<'_> {
             ));
         }
         let holds = from.is_some_and(|from| from.date() <= today);
-        let in_effect = passed && holds && !ran_out && found.is_empty();
+        let in_effect = passed && holds && !ran_out && !edited && found.is_empty();
         gaps.extend(found);
         if !in_effect {
             gaps.insert(gap(
@@ -697,8 +860,23 @@ impl Query<'_> {
         address: &Address,
         found: &mut BTreeSet<Gap>,
     ) -> (Option<Address>, Option<Address>) {
-        self.hand_edits(address, found);
-        let runbook = self.one(address, "follows", "runbook", found);
+        let mut runbook = self.one(address, "follows", "runbook", found);
+        if let Some(followed) = &runbook
+            && !self
+                .restore_orders
+                .iter()
+                .any(|order| order.runbook == *followed && order.rows.contains_key(system))
+        {
+            found.insert(gap(
+                "drill_of_other_runbook",
+                Some(address),
+                format!(
+                    "the restore order of {} does not list this system",
+                    followed.as_str()
+                ),
+            ));
+            runbook = None;
+        }
         let backup = self.one(address, "restores_from", "backup", found);
         let target = self.one(address, "measured_against", "recovery_target", found);
         let (ran_by, broken) = self.links(address, "performed_by", &PEOPLE_AND_UNITS);
@@ -725,11 +903,15 @@ impl Query<'_> {
     fn result_gaps(&self, address: &Address, result: Option<&str>, found: &mut BTreeSet<Gap>) {
         match result {
             Some("passed") => {
-                let steps = self
-                    .corpus
-                    .source_text(address)
-                    .and_then(|source| table(source, "Steps", &["Result"]))
-                    .unwrap_or_default();
+                let read = table(
+                    self.corpus.source_text(address).unwrap_or_default(),
+                    "Steps",
+                    &["Result"],
+                );
+                if read.stray {
+                    found.insert(stray(address, "Steps"));
+                }
+                let steps = read.rows.unwrap_or_default();
                 if steps.is_empty()
                     || steps
                         .iter()
@@ -785,6 +967,9 @@ impl Query<'_> {
                 amount(&record.fields, measure),
                 amount(&limits.fields, limit),
             ) else {
+                if amount(&limits.fields, limit).is_none() {
+                    gaps.insert(uncompared(drill, limit));
+                }
                 continue;
             };
             if passed && measured > allowed {
@@ -808,6 +993,9 @@ impl Query<'_> {
         let ended = text(&record.fields, "ended").as_deref().and_then(instant);
         let interval =
             amount(&limits.fields, "test_interval_days").and_then(|days| i64::try_from(days).ok());
+        if interval.is_none() {
+            gaps.insert(uncompared(drill, "test_interval_days"));
+        }
         let (Some(days), Some(until)) = (interval, at("end")) else {
             return;
         };
@@ -853,7 +1041,6 @@ impl Query<'_> {
         via.into_iter()
             .filter_map(|(address, via)| {
                 let record = self.corpus.record(address)?;
-                self.hand_edits(address, gaps);
                 Some(Runbook {
                     record: address.clone(),
                     title: text(&record.fields, "title"),
@@ -870,8 +1057,8 @@ impl Query<'_> {
         let Some(&own) = order.rows.get(system) else {
             return;
         };
-        for need in self.links(system, "depends_on", &[SYSTEM]).0 {
-            let fault = match order.rows.get(&need) {
+        for need in self.needs.get(system).into_iter().flat_map(Needs::all) {
+            let fault = match order.rows.get(need) {
                 None => "does not list",
                 Some(&number) if number >= own => "does not restore first",
                 Some(_) => continue,
@@ -880,13 +1067,21 @@ impl Query<'_> {
                 "restore_order_contradicts_dependencies",
                 Some(&order.runbook),
                 format!(
-                    "it {fault} {}, which {} depends on",
+                    "it {fault} {}, which {} needs",
                     need.as_str(),
                     system.as_str()
                 ),
             ));
         }
     }
+}
+
+fn uncompared(drill: &Address, limit: &str) -> Gap {
+    gap(
+        "drill_not_compared",
+        Some(drill),
+        format!("`{limit}` of its target cannot be read, so it was not compared"),
+    )
 }
 
 fn unreadable(address: &Address, key: &str) -> Gap {
