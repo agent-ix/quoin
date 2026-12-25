@@ -192,10 +192,11 @@ people to click through it.
   filename. Dir-per-suite keeps the policy local, so an expensive suite's
   retention or `.gitignore` decision touches one directory.
 - `gc` SHALL also retain, for each standing failure, the latest run that holds
-  it, and the latest pass that ended a failure of a retained run
-  (FR-030-AC-53, FR-030-AC-54). For a test that has a standing
-  failure and results in several files, `gc` retains the latest run of each file, and for
-  each file that stood beside another one in a run the latest such run. [Which failures stand](#a-run-that-holds-a-standing-failure-stays)
+  it (FR-030-AC-53). For each failure of a retained run, standing or ended, `gc`
+  retains what later runs are judged with: the latest later pass of the test at each
+  path and without one, the latest run and the latest failing run of each file that its
+  results name, also when they name one file only, and for each file that stood beside
+  another one in a run the latest such run (FR-030-AC-53, FR-030-AC-54). [Which failures stand](#a-run-that-holds-a-standing-failure-stays)
   is the rule of FR-032.
 - `gc` SHALL also retain each run and scan whose path, or the path of its companion
   document, [another record of the store names](#a-record-that-another-record-names-stays)
@@ -277,6 +278,17 @@ other tests the suite has. For the same reason `gc` keeps the pass that ended a
 failure when the run of that failure stays for another one. Without the pass the
 ended failure would stand again.
 
+Whether a pass ends a failure also depends on the files that the runs name for the
+test: with two files, a pass or a failure without a path matches no other entry. So
+`gc` keeps the latest run that names each file of a test with a failure in a kept
+run, also when there is one file. Without that run a later pass in a second file
+would be the only one that names a file, and would end a failure that no pass ended.
+
+A run that is recorded after `gc` is judged on the runs that are left, also when its
+instant is earlier than theirs. A pass that `gc` deleted ends no failure that is
+recorded later, and a file that only a deleted run named is not one of the files of the
+test.
+
 `gc` reads no source and no requirement. So it keeps the failure of a test that
 names no criterion too: the source can still join it to one. The one exception is
 an entry of a mutation score without a trace id, because a surviving mutant is no
@@ -286,8 +298,9 @@ A test that was renamed or removed never passes again, so its failure and that r
 stay. `gc` cannot see that the test is gone, because it reads no source.
 
 The store does not grow with the number of runs. For one test at one path that
-names one set of trace ids, at most one failing run stays for its failure, and for one
-test at one path at most one passing run ends it.
+names one set of trace ids, at most one failing run stays for its failure. For one such
+test at one path at most one passing run, the latest run, the latest failing run and the
+latest run beside another path stay as well.
 
 A run that Quoin v0.53.0 or older collected is gone. Its retirement log gives the
 number of failed and errored results, not the tests. Only the history of the
@@ -516,9 +529,12 @@ origin. The origin of another suite does not apply when it belongs to another te
 of the same name. That is so only when the source still holds both tests, in
 different files:
 
-- The file of the test being recorded is the one that its result names.
-- The file of the stored test is the one that the newest run of its suite names. If
-  that run names none, it is a file whose test of that name carries the criterion.
+- The file of the test being recorded is the one that its result names. It is not known
+  when one of its own results names no file.
+- The file of the stored test is the one that its own results in the newest run of its
+  suite name, by "Which result belongs to a bound test". When that run has no result of
+  it, it is the stored file that still holds it. If neither names one, it is a file
+  whose test of that name carries the criterion.
 
 An unread file counts as still holding the test here. When a file is not known, or no
 longer holds the test, the two count as one test.
@@ -577,6 +593,10 @@ What this cannot tell:
 - **A test that carries only the id of a test case is joined by that id alone.** A result
   without a trace id does not bind such a test by its name: the criterion stays without
   evidence, and the recording says so and asks for the criterion's own tag.
+- **`gc` keeps files only for a test that has a failure in a kept run.** A test passes
+  at one file, then passes without a path, then `gc` runs, then it fails without a path
+  and passes at a second file. `gc` deleted the run that named the first file, so that
+  last pass ends the failure and the criterion reads healthy.
 
 Every reader of the stored bindings that states whether evidence counts uses this rule,
 and the one of "Which result belongs to a bound test" below: `quoin matrix`, `quoin
@@ -667,9 +687,15 @@ criterion and one of these holds:
   it: the bytes of the file contain the name, or cannot be had;
 - its file holds several tests of the name, and not each of them carries the criterion;
 - its file comes from line 2, 3 or 5 and is not the only one that fits, or it can be
-  the old file of more than one test. For line 2 every stored file that still holds a
-  test of the name fits, because the bound test can be the one in each of them. When the
-  test moved, the one that carries the criterion now is the one that moved;
+  the old file of more than one test, in two files or twice in one file. For line 2
+  every stored file that still holds a test of the name fits, because the bound test can
+  be the one in each of them. A file in which no test of the name was read, an unread file included, can be the old file of
+  each test of the name that the source holds now, also when the file of that test has a
+  result of its own beside it.
+  When the test of line 2 or 3 moved, the one that carries the criterion now is the one
+  that moved; for line 3 this holds while at most one file that holds the name has no
+  result, and that file does not hold several tests of the name of which not each
+  carries the criterion;
 - its file comes from line 3, and the store holds files for the test, or the file is one
   of the repository that was read while another file holds the name. A name that no file
   holds, such as a generated one, stays with the file that its result names;
@@ -700,7 +726,10 @@ the bound test. What was not read is never taken for absent:
 - A result that names an unread file, while another stored file still holds the test,
   leaves the test not evaluated and names the unread file.
 - A result that names a readable file without the test, while a stored file of the test
-  is unread, leaves the test not evaluated, also when another file holds the name.
+  is unread, leaves the test not evaluated, also when another file holds the name, stored
+  or not. While a stored file is unread and no result names a file that holds the test,
+  the stored files that can be read and hold it say whether it carries the criterion, and
+  a test of the name in any other file does not.
 
 A run of another suite that names no file carries the criterion for none of several
 tagged tests of the name. A recording keeps a test with the reason
@@ -808,12 +837,12 @@ undischarged with the evidence sitting right there.
 | FR-030-AC-50 | A test tagged with the id of a test case that a criterion's row names carries that criterion for FR-030-AC-46 and FR-030-AC-47: removing the tag, or moving it to another test, withdraws the evidence, and a store without origins counts it while the tag is in place. `quire.coverage` and `quire.design_matrix` list such tests per criterion in `test_case_binders`, an empty list when there is none, and change neither `binders` nor `status`. | Test |
 | FR-030-AC-51 | `gc` keeps the run and the document of every monitoring session, whatever its outcome and age. The retirement log names none of them, and `--dry-run` lists none. | Test |
 | FR-030-AC-52 | For a criterion that no source test names, a monitoring session that supports it (FR-280) binds it, and recording a further session of any outcome in that suite, with the current coverage matrix, leaves the binding in place. The binding has the symbol of the last session that supported it and no other. Matrix and audit reads count it, whatever the source says of its tests. | Test |
-| FR-030-AC-53 | `gc` changes nothing in the standing failures that `quoin evidence audit` lists (FR-032-AC-25, FR-032-AC-28), for every combination of failing, passing and absent results of two tests, one of them with and without a path, over three runs and a newest run of neither test. For each symbol, path and set of trace ids with a standing failure, and for each criterion whose tag the failed test carried, it keeps the latest failing run, also when the failure carries no trace id, and with it the companion document. A skipped result is no failure and ends none. A failing entry that carries a mutation score and no trace id keeps no run. | Test |
-| FR-030-AC-54 | A failure that a later run of its suite passed keeps no run by itself, and does not stand again after `gc`: while a retained run still holds it, `gc` also keeps the run of the latest pass that ends it. A second `gc` deletes nothing. | Test |
+| FR-030-AC-53 | `gc` changes nothing in the standing failures that `quoin evidence audit` lists (FR-032-AC-25, FR-032-AC-28), for every combination of failing, passing and absent results of two tests, one of them with and without a path, over three runs and a newest run of neither test. For each symbol, path and set of trace ids with a standing failure, and for each criterion whose tag the failed test carried, it keeps the latest failing run, also when the failure carries no trace id, and with it the companion document. For each test with a failure in a kept run it also keeps the latest run of each file that the results of the test name, also when that is one file: a failure without a path that stands at `gc` still stands after a later pass in a second file, as without `gc`. A skipped result is no failure and ends none. A failing entry that carries a mutation score and no trace id keeps no run. | Test |
+| FR-030-AC-54 | A failure that a later run of its suite passed keeps no run by itself, and does not stand again after `gc`: while a retained run still holds it, `gc` also keeps the run of the latest pass that ends it. When a later run names a second file for the name, such an ended failure is listed again if its run was kept for another reason, as without `gc`, also when only a run that `gc` could delete named the first file; it is not listed if its run was deleted. A run recorded after `gc` is judged on the runs that are left: a pass that `gc` deleted ends no failure recorded later. A second `gc` deletes nothing. | Test |
 | FR-030-AC-55 | `gc` keeps a superseded run or scan while any other JSON record of the store, or `inspections.md`, holds its path or that of its companion document, with or without `.json` and whatever stands before the path in that text. An Inspection attestation, a release provenance file, a discharge fact and an experiment record are examples. Once nothing names it, the next `gc` deletes it. A retirement log keeps nothing. When one of those records, or `bindings.json`, cannot be read, `gc` reports it as skipped and deletes no run and no scan. A signed attestation that qualifies its criterion before `gc` qualifies it after `gc`. | Test |
 | FR-030-AC-56 | `quoin evidence audit`, `quoin matrix` and `quoin advise` print the same before and after `gc`, in text and as JSON. For the matrix `gc` keeps the latest run in which a test passed for a criterion that the same test does not pass in the newest run, the latest run that names a criterion which the newest run does not name, the newest run that holds a test of a binding, every run that shares its instant with another run of the suite, and every run whose companion document cannot be read or does not match it. The last kind is reported as skipped. | Test |
-| FR-030-AC-57 | Matrix and audit reads decide which results of a run belong to a bound test by "Which result belongs to a bound test", and every order of the results gives the same answer. A result of a test of the same name in another file neither supports the bound test nor is blamed on it. Where the results do not say which test ran, the test is not evaluated with the reason `several-tests` and the files that hold the name, or stays as failed when one of them failed. A passing result that is ambiguous for a criterion and that no recording bound is listed in the same way, by the audit too. A store in which no test shares its name reads as before. A recording that holds only the namesake, or that leaves the bound test undecided, removes no evidence of the bound test. With a skip that states the criterion and an unstated pass, both with the same relative path of two crates, the pass counts for no test. A pass, or a pass and a skip, that were ambiguous when they were recorded stay so after the other test of the name is deleted, until the suite is recorded again, also when an older run of the suite was recorded in between. | Test |
-| FR-030-AC-58 | A stored test whose result names an unread file, while another stored file holds the test, is not evaluated and names the unread file. A stored test whose result names a readable file without the test, while its stored file is unread, is not evaluated, also when a tagged test of the name is in another file. | Test |
+| FR-030-AC-57 | Matrix and audit reads decide which results of a run belong to a bound test by "Which result belongs to a bound test", and every order of the results gives the same answer. A result of a test of the same name in another file neither supports the bound test nor is blamed on it. Where the results do not say which test ran, the test is not evaluated with the reason `several-tests` and the files that hold the name, or stays as failed when one of them failed. A passing result that is ambiguous for a criterion and that no recording bound is listed in the same way, by the audit too. A store in which no test shares its name reads as before. A recording that holds only the namesake, or that leaves the bound test undecided, removes no evidence of the bound test. With a skip that states the criterion and an unstated pass, both with the same relative path of two crates, the pass counts for no test. A pass, or a pass and a skip, that were ambiguous when they were recorded stay so after the other test of the name is deleted, until the suite is recorded again, also when an older run of the suite was recorded in between. A pass that does not state the criterion, of a file that no longer holds the test while the source holds two untagged tests of the name, in two other files or twice in one, is not evaluated, also when the named file is unread. | Test |
+| FR-030-AC-58 | A stored test whose result names an unread file, while another stored file holds the test, is not evaluated and names the unread file. A stored test whose result names a readable file without the test, while its stored file is unread, is not evaluated, also when a tagged test of the name is in another file, stored or not. When the readable stored files hold it only without the tag that it once carried, it is withdrawn as `tag-removed`. | Test |
 | FR-030-AC-59 | A result whose absolute path lies below the repository root, or ends at a folder boundary with the full repository path of exactly one file that holds a test of the name, is a result of that file, and a recording stores the repository path. With two such files, or with a relative path from a subfolder, the result is ambiguous when several tests have the name. A file of the repository with a longer path that the result also ends with makes it ambiguous. | Test |
 | FR-030-AC-60 | A passing result without a trace id, whose test carries only the id of a test case in the criterion's row, binds nothing. `quoin evidence record` names the test and says that it needs the criterion's tag. | Test |
 | FR-030-AC-61 | A failure of a test of the name in a file stored with the binding, or in a file that holds the tagged test today, gives `stale-evidence` although another test of the criterion passes: after the test moved with its tag, after its tag was removed, and beside an untagged test of the name in the same file. | Test |
@@ -848,6 +877,15 @@ undischarged with the evidence sitting right there.
 
 > **CR note (PLAT-2850, 2026-12-22):** A test that the source marks as skipped after
 > its pass was recorded no longer counts. FR-030-AC-71 is new.
+
+> **CR note (PLAT-3068, PLAT-3071, 2026-12-24):** FR-030-AC-58 holds also when another
+> stored file holds the test, and FR-030-AC-57 names the old file of two tests for line 2.
+> FR-030-AC-57 counts an unread file among the old files of several tests, and two tests
+> in one file as several. FR-030-AC-53 and FR-030-AC-54 keep the files of each test with a
+> failure in a kept run, and say when an ended failure is listed again.
+> A run recorded after `gc` is judged on the runs that are left, and FR-030-AC-54 says
+> so. Line 3 is open when a file without a result holds several tests of the name, not
+> each with the tag.
 
 > **CR note (PLAT-2539, PLAT-3031, 2026-12-23):** A recording stores the files that its
 > own results name, not every file of the name. A second stored file that holds the test
