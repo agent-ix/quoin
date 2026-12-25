@@ -45,10 +45,11 @@ fn is_rfc3339_date_time(value: &str) -> bool {
 /// A complete, schema-valid fixture for each retained measurement schema.
 fn retained_base(schema: MeasurementSchema) -> Value {
     let strength = match schema {
-        MeasurementSchema::InterventionExperimentV1 => "tested",
-        MeasurementSchema::OperationalEvidenceV1 | MeasurementSchema::OperationalEvidenceV2 => {
-            "observed"
-        }
+        MeasurementSchema::InterventionExperimentV1
+        | MeasurementSchema::InterventionExperimentV2 => "tested",
+        MeasurementSchema::OperationalEvidenceV1
+        | MeasurementSchema::OperationalEvidenceV2
+        | MeasurementSchema::OperationalEvidenceV3 => "observed",
         other => panic!("no retained base recorded for {other}"),
     };
     let store = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -62,31 +63,52 @@ fn retained_base(schema: MeasurementSchema) -> Value {
         )
         .expect("the fixture is JSON")
     };
+    let operational = || -> Value {
+        serde_json::from_str(include_str!(
+            "../../../../../tests/fixtures/operational-date-time-probe.json"
+        ))
+        .expect("operational record fixture is JSON")
+    };
     let mut document = match schema {
         MeasurementSchema::InterventionExperimentV1 => {
             read("interventions/quoin-270-cli-eval-sentinel-contract.json")
         }
-        MeasurementSchema::OperationalEvidenceV1 => serde_json::from_str(include_str!(
-            "../../../../../tests/fixtures/operational-date-time-probe.json"
-        ))
-        .expect("operational record fixture is JSON"),
+        MeasurementSchema::InterventionExperimentV2 => with_file_digests(
+            read("interventions/quoin-270-cli-eval-sentinel-contract.json"),
+            2,
+        ),
+        MeasurementSchema::OperationalEvidenceV1 => operational(),
         MeasurementSchema::OperationalEvidenceV2 => {
-            let mut document: Value = serde_json::from_str(include_str!(
-                "../../../../../tests/fixtures/operational-date-time-probe.json"
-            ))
-            .expect("operational record fixture is JSON");
+            let mut document = operational();
             document
                 .as_object_mut()
                 .expect("a record is an object")
                 .insert("schema_version".to_owned(), json!(2));
             document
         }
+        MeasurementSchema::OperationalEvidenceV3 => with_file_digests(operational(), 3),
         other => panic!("no retained base recorded for {other}"),
     };
     document
         .as_object_mut()
         .expect("a record is an object")
         .insert("strength".to_owned(), json!(strength));
+    document
+}
+
+/// `document` at `version`, with a digest on each raw-evidence entry.
+fn with_file_digests(mut document: Value, version: u64) -> Value {
+    let object = document.as_object_mut().expect("a record is an object");
+    object.insert("schema_version".to_owned(), json!(version));
+    for entry in object["raw_evidence"]
+        .as_array_mut()
+        .expect("raw evidence is a list")
+    {
+        entry.as_object_mut().expect("an entry is an object").insert(
+            "digest".to_owned(),
+            json!({ "algorithm": "sha256", "value": "0".repeat(64) }),
+        );
+    }
     document
 }
 

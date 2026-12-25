@@ -2,9 +2,10 @@
 // Copyright (C) 2026 Agent-IX
 //! The intervention report: a pure projection, and its markdown rendering.
 //!
-//! A port of `src/measurement/intervention-report.ts`. Both functions are total
-//! and read nothing — no clock, no filesystem — which is why they are the whole
-//! of this module and not a seam on one.
+//! A port of `src/measurement/intervention-report.ts`. The projection and the
+//! rendering are total and read nothing — no clock, no filesystem. Only
+//! [`CheckedInterventionRecord::check`] reads, through a [`MeasurementSource`],
+//! to compare the raw evidence of a record with its digests.
 //!
 //! # Ordering
 //!
@@ -21,12 +22,16 @@
 
 use core::fmt::Write as _;
 
+use ix_trace_rs::implements;
 use serde::{Deserialize, Serialize};
 
 use crate::common::identity::{RecordId, WireInstant};
 use crate::common::producer::{Producer, Subject};
 use crate::common::recorded_evidence::RecordedEvidenceReference;
 use crate::common::wire_enum::wire_enum;
+use crate::intervention::intake::{InterventionIntakeError, read_intervention_records};
+use crate::operational::integrity::{ImportAgain, StatedDigests, raw_evidence_gaps};
+use crate::source::MeasurementSource;
 use crate::intervention::record::{
     DispositionedEffect, InterventionDisposition, InterventionExperimentRecord, InterventionStatus,
     MeasuredEffect,
@@ -122,15 +127,81 @@ pub struct InterventionReportEntry {
     pub producer: Producer,
 }
 
+/// An intervention record, and what the comparison with its raw evidence found.
+///
+/// The report once carried the conclusion of a record as its claim without
+/// looking at the files it rests on, so a claim outlived a deleted or changed
+/// file (PLAT-2720). [`build_intervention_report`] takes this type, and only
+/// [`CheckedInterventionRecord::check`] makes one.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CheckedInterventionRecord {
+    record: InterventionExperimentRecord,
+    raw_evidence_gaps: Vec<String>,
+}
+
+impl CheckedInterventionRecord {
+    /// Compare each raw-evidence file that `record` names with the digest of
+    /// its entry. A version-1 record holds none, and is not confirmed.
+    #[implements("FR-057-AC-12")]
+    #[must_use]
+    pub fn check<S: MeasurementSource + ?Sized>(
+        source: &S,
+        record: InterventionExperimentRecord,
+    ) -> Self {
+        let stated = if record.schema_version >= 2 {
+            StatedDigests::PerFile
+        } else {
+            StatedDigests::Shared(None)
+        };
+        let raw_evidence_gaps = raw_evidence_gaps(
+            source,
+            record.record_id.as_str(),
+            &record.raw_evidence,
+            stated,
+            ImportAgain("as a version 2 intervention record"),
+        );
+        Self {
+            record,
+            raw_evidence_gaps,
+        }
+    }
+
+    /// The record.
+    #[must_use]
+    pub fn record(&self) -> &InterventionExperimentRecord {
+        &self.record
+    }
+
+    /// Why the raw evidence is not confirmed: one line for each file, ordered
+    /// by path. Empty when it is confirmed.
+    #[must_use]
+    pub fn raw_evidence_gaps(&self) -> &[String] {
+        &self.raw_evidence_gaps
+    }
+}
+
+/// Every retained intervention record, compared with its raw evidence.
+///
+/// # Errors
+///
+/// As [`read_intervention_records`].
+pub fn read_checked_intervention_records<S: MeasurementSource + ?Sized>(
+    source: &S,
+) -> Result<Vec<CheckedInterventionRecord>, InterventionIntakeError> {
+    Ok(read_intervention_records(source)?
+        .into_iter()
+        .map(|record| CheckedInterventionRecord::check(source, record))
+        .collect())
+}
+
 /// Projects records into report entries, ordered and with their lists sorted.
 ///
 /// `buildInterventionReport` (`intervention-report.ts:25-65`).
 #[must_use]
-pub fn build_intervention_report(
-    records: &[InterventionExperimentRecord],
-) -> Vec<InterventionReportEntry> {
-    let mut ordered: Vec<&InterventionExperimentRecord> = records.iter().collect();
+pub fn build_intervention_report(records: &[CheckedInterventionRecord]) -> Vec<InterventionReportEntry> {
+    let mut ordered: Vec<&CheckedInterventionRecord> = records.iter().collect();
     ordered.sort_by(|left, right| {
+        let (left, right) = (left.record(), right.record());
         left.observed_at
             .as_str()
             .cmp(right.observed_at.as_str())
@@ -139,8 +210,11 @@ pub fn build_intervention_report(
     ordered.into_iter().map(entry_for).collect()
 }
 
-/// One record's entry.
-fn entry_for(record: &InterventionExperimentRecord) -> InterventionReportEntry {
+/// One record's entry. The conclusion is a claim only while every raw-evidence
+/// file has its digest; otherwise the gaps say why there is none (FR-057).
+#[implements("FR-057-AC-12")]
+fn entry_for(checked: &CheckedInterventionRecord) -> InterventionReportEntry {
+    let record = checked.record();
     let mut measured_effects = record.measured_effects.clone();
     measured_effects.sort_by(|left, right| {
         left.treatment_id
@@ -166,18 +240,30 @@ fn entry_for(record: &InterventionExperimentRecord) -> InterventionReportEntry {
             .then_with(|| left.description.cmp(&right.description))
     });
 
+    let mut gaps = record.gaps.clone();
+    let claims = if checked.raw_evidence_gaps().is_empty() {
+        vec![record.conclusion.statement.clone()]
+    } else {
+        gaps.push(format!(
+            "record {} makes no claim: its raw evidence is not confirmed",
+            record.record_id
+        ));
+        gaps.extend(checked.raw_evidence_gaps().iter().cloned());
+        Vec::new()
+    };
+
     InterventionReportEntry {
         record_id: record.record_id.clone(),
         observed_at: record.observed_at.clone(),
         subject: record.subject.clone(),
         status: record.status,
-        claims: vec![record.conclusion.statement.clone()],
+        claims,
         evidence: InterventionEvidence {
             measured_effects,
             raw_evidence,
         },
         counterevidence,
-        gaps: record.gaps.clone(),
+        gaps,
         owner: record.owner.clone(),
         actions: record.actions.clone(),
         producer: record.producer.clone(),

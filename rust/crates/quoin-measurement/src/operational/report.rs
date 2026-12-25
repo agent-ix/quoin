@@ -209,7 +209,8 @@ fn entry_for(
     }
 }
 
-/// Where a version-2 record's evidence was pulled from and what it supports.
+/// Where a version-2 or version-3 record's evidence was pulled from and what it
+/// supports.
 /// These are evidence lines; neither is a claim that a control works (FR-252).
 fn origin_lines(base: &OperationalBase) -> Vec<String> {
     let mut lines = Vec::new();
@@ -220,13 +221,17 @@ fn origin_lines(base: &OperationalBase) -> Vec<String> {
             .map_or_else(String::new, |revision| {
                 format!(" revision {}", single_line_text(revision))
             });
+        let digest = source
+            .digest
+            .as_ref()
+            .map_or_else(String::new, |digest| {
+                format!("; {} {}", digest.algorithm, digest.value)
+            });
         lines.push(format!(
-            "pulled from {} item {}{revision} at {}; {} {}",
+            "pulled from {} item {}{revision} at {}{digest}",
             single_line_text(&source.system),
             single_line_text(&source.item_id),
             source.pulled_at,
-            source.digest.algorithm,
-            source.digest.value
         ));
         if let Some(coverage) = source.coverage {
             lines.push(format!("reading coverage {coverage}"));

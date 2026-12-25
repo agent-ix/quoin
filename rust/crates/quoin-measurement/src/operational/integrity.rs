@@ -6,21 +6,23 @@
 //! raw-evidence file that was changed or deleted (PLAT-2607). The projection
 //! now takes a [`CheckedOperationalRecord`], and only the comparison here can
 //! make one: no caller can project a claim without it (FR-060).
+//!
+//! A version-3 record holds a digest on each raw-evidence entry, and each file
+//! is compared with its own. A version-2 record holds one, `source.digest`, for
+//! all its files, and a version-1 record holds none (PLAT-2720). The
+//! intervention report uses the same comparison (FR-057).
 
-use std::io::Read;
 use std::path::Path;
 
 use ix_trace_rs::implements;
-use quoin_store::reader_digest::{sha256_hex_of, sha512_hex_of};
 
+use crate::common::recorded_evidence::{EvidenceDigest, RecordedEvidenceReference};
 use crate::error::MeasurementErrorCode;
 use crate::intervention::intake::InterventionIntakeError;
 use crate::operational::read::read_operational_records;
-use crate::operational::record::{
-    DigestAlgorithm, EvidenceDigest, OperationalBase, OperationalEvidenceRecord,
-};
+use crate::operational::record::{OperationalBase, OperationalEvidenceRecord};
 use crate::operational::report::single_line_text;
-use crate::raw_evidence::RawEvidencePath;
+use crate::raw_evidence::{RawEvidencePath, file_digest};
 use crate::source::MeasurementSource;
 
 /// A record, and what the comparison with its raw evidence found.
@@ -32,17 +34,17 @@ pub struct CheckedOperationalRecord {
 
 impl CheckedOperationalRecord {
     /// Compare each raw-evidence file that `record` names with the digest that
-    /// the record states for its source.
+    /// the record states for it.
     ///
     /// A file that is absent or differs is a finding about the evidence and not
     /// a failure of the report, so this returns no error.
-    #[implements("FR-060-AC-13", "FR-060-AC-14")]
+    #[implements("FR-060-AC-13", "FR-060-AC-14", "FR-060-AC-35", "FR-060-AC-36")]
     #[must_use]
     pub fn check<S: MeasurementSource + ?Sized>(
         source: &S,
         record: OperationalEvidenceRecord,
     ) -> Self {
-        let raw_evidence_gaps = raw_evidence_gaps(source, record.base());
+        let raw_evidence_gaps = operational_gaps(source, record.base());
         Self {
             record,
             raw_evidence_gaps,
@@ -85,50 +87,126 @@ pub fn read_checked_operational_records<S: MeasurementSource + ?Sized>(
         .collect())
 }
 
-fn raw_evidence_gaps<S: MeasurementSource + ?Sized>(
+/// What a record states about the bytes of its raw-evidence files.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum StatedDigests<'a> {
+    /// A digest on each entry: an operational record of version 3, or an
+    /// intervention record of version 2.
+    PerFile,
+    /// One digest for every file, or none: an operational record of version 1
+    /// or 2, or an intervention record of version 1.
+    Shared(Option<&'a EvidenceDigest>),
+}
+
+/// The record version that holds a digest for each file, as the advice to
+/// import again names it.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ImportAgain(pub(crate) &'static str);
+
+fn operational_gaps<S: MeasurementSource + ?Sized>(
     source: &S,
     base: &OperationalBase,
 ) -> Vec<String> {
-    if base.raw_evidence.is_empty() {
-        return vec![format!("record {} names no raw evidence", base.record_id)];
+    let stated = if base.schema_version >= 3 {
+        StatedDigests::PerFile
+    } else {
+        StatedDigests::Shared(base.source.as_ref().and_then(|source| source.digest.as_ref()))
+    };
+    raw_evidence_gaps(
+        source,
+        base.record_id.as_str(),
+        &base.raw_evidence,
+        stated,
+        ImportAgain("as a version 3 record"),
+    )
+}
+
+/// One gap for each raw-evidence file of record `record_id` that does not have
+/// its digest, ordered by path; empty when every file has it.
+///
+/// With a digest on each entry, an entry is one comparison, and two entries of
+/// one path with the same digest are one. With a shared digest, a path that the
+/// record names twice is one file.
+pub(crate) fn raw_evidence_gaps<S: MeasurementSource + ?Sized>(
+    source: &S,
+    record_id: &str,
+    references: &[RecordedEvidenceReference],
+    stated: StatedDigests<'_>,
+    import_again: ImportAgain,
+) -> Vec<String> {
+    if references.is_empty() {
+        return vec![format!("record {record_id} names no raw evidence")];
     }
-    let stated = base.source.as_ref().map(|source| &source.digest);
-    let mut paths: Vec<&str> = base
-        .raw_evidence
-        .iter()
-        .map(|reference| reference.path.as_str())
-        .collect();
-    paths.sort_unstable();
-    paths.dedup();
-    let names = paths.len();
-    paths
-        .into_iter()
-        .filter_map(|path| {
-            let problem = file_problem(source, path, stated, names)?;
-            Some(single_line_text(&format!(
-                "record {}: raw evidence file {path} {problem}",
-                base.record_id
-            )))
-        })
-        .collect()
+    let gap = |path: &str, problem: String| {
+        single_line_text(&format!(
+            "record {record_id}: raw evidence file {path} {problem}"
+        ))
+    };
+    match stated {
+        StatedDigests::PerFile => {
+            let mut entries: Vec<(&str, Option<&EvidenceDigest>)> = references
+                .iter()
+                .map(|reference| (reference.path.as_str(), reference.digest.as_ref()))
+                .collect();
+            entries.sort_unstable_by(|left, right| {
+                left.0
+                    .cmp(right.0)
+                    .then_with(|| digest_key(left.1).cmp(&digest_key(right.1)))
+            });
+            entries.dedup();
+            entries
+                .into_iter()
+                .filter_map(|(path, digest)| {
+                    file_problem(source, path, digest, 1, import_again)
+                        .map(|problem| gap(path, problem))
+                })
+                .collect()
+        }
+        StatedDigests::Shared(digest) => {
+            let mut paths: Vec<&str> = references
+                .iter()
+                .map(|reference| reference.path.as_str())
+                .collect();
+            paths.sort_unstable();
+            paths.dedup();
+            let names = paths.len();
+            paths
+                .into_iter()
+                .filter_map(|path| {
+                    file_problem(source, path, digest, names, import_again)
+                        .map(|problem| gap(path, problem))
+                })
+                .collect()
+        }
+    }
+}
+
+fn digest_key(digest: Option<&EvidenceDigest>) -> (&str, &str) {
+    digest.map_or(("", ""), |digest| {
+        (digest.algorithm.as_str(), digest.value.as_str())
+    })
 }
 
 /// What keeps one file from being confirmed, and what the user can do. `None`
-/// when the file has the `stated` digest. `names` is the number of files that
-/// the record names.
+/// when the file has the `stated` digest. `covers` is the number of files that
+/// the stated digest has to cover: 1 for a digest of its own.
 ///
-/// Only a changed single file gets its present digest printed. In the other
-/// cases nothing shows which bytes were recorded, and a user who copied that
-/// digest into a new record would confirm a file that may have changed.
+/// Only a changed file with a digest of its own gets its present digest
+/// printed. In the other cases nothing shows which bytes were recorded, and a
+/// user who copied that digest into a new record would confirm a file that may
+/// have changed.
 #[implements("FR-060-AC-17")]
 fn file_problem<S: MeasurementSource + ?Sized>(
     source: &S,
     path: &str,
     stated: Option<&EvidenceDigest>,
-    names: usize,
+    covers: usize,
+    import_again: ImportAgain,
 ) -> Option<String> {
-    const IMPORT_AGAIN: &str = "import the evidence again from its source system, as a version 2 \
-         record with one raw evidence file";
+    let import_again = format!(
+        "import the evidence again from its source system, {}",
+        import_again.0
+    );
     let in_record = stated.map_or_else(
         || "none".to_owned(),
         |digest| format!("{} {}", digest.algorithm, digest.value),
@@ -140,31 +218,31 @@ fn file_problem<S: MeasurementSource + ?Sized>(
              import the evidence again from its source system"
         )
     };
-    let reader = match open(source, path) {
-        Ok(reader) => reader,
-        Err(reason) => return Some(unchecked(&reason)),
+    let path_of = match RawEvidencePath::parse(path) {
+        Ok(parsed) => parsed,
+        Err(error) => return Some(unchecked(&reason(&error))),
     };
+    if let Err(error) = source.raw_evidence_reader(&path_of) {
+        return Some(unchecked(&reason(&error)));
+    }
     let Some(digest) = stated else {
         return Some(format!(
             "cannot be compared, because the record holds no digest; digest in the record: \
-             {in_record}; what to do: {IMPORT_AGAIN}"
+             {in_record}; what to do: {import_again}"
         ));
     };
-    let computed = match digest.algorithm {
-        DigestAlgorithm::Sha256 => sha256_hex_of(reader),
-        DigestAlgorithm::Sha512 => sha512_hex_of(reader),
-    };
-    let Ok(actual) = computed else {
-        return Some(unchecked(UNREADABLE));
+    let actual = match file_digest(source, &path_of, digest.algorithm) {
+        Ok(actual) => actual,
+        Err(error) => return Some(unchecked(&reason(&error))),
     };
     if actual == digest.value {
         return None;
     }
-    Some(if names > 1 {
+    Some(if covers > 1 {
         format!(
             "does not have the digest in the record, and one digest cannot cover several files: \
-             the record names {names}; digest in the record: {in_record}; what to do: \
-             {IMPORT_AGAIN}"
+             the record names {covers}; digest in the record: {in_record}; what to do: \
+             {import_again}"
         )
     } else {
         format!(
@@ -176,20 +254,13 @@ fn file_problem<S: MeasurementSource + ?Sized>(
     })
 }
 
-const UNREADABLE: &str = "the file cannot be read";
-
-/// A reader over one raw-evidence file, or why there is none.
+/// Why a file cannot be checked.
 ///
 /// The reason goes into a report that people share, so it never holds the
 /// path of the repository on this host.
-fn open<'a, S: MeasurementSource + ?Sized>(
-    source: &'a S,
-    path: &str,
-) -> Result<Box<dyn Read + 'a>, String> {
-    RawEvidencePath::parse(path)
-        .and_then(|path| source.raw_evidence_reader(&path))
-        .map_err(|error| match error.code() {
-            MeasurementErrorCode::Io => UNREADABLE.to_owned(),
-            _ => error.subject().to_owned(),
-        })
+fn reason(error: &crate::error::MeasurementError) -> String {
+    match error.code() {
+        MeasurementErrorCode::Io => "the file cannot be read".to_owned(),
+        _ => error.subject().to_owned(),
+    }
 }

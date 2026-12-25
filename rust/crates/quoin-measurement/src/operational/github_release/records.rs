@@ -47,7 +47,9 @@ pub(super) fn producer_for(
     }
 }
 
-/// The three retained exports, as the records reference them.
+/// The three retained exports, as the records reference them, each with the
+/// digest of its bytes.
+#[ix_trace_rs::implements("FR-252-AC-8")]
 pub(super) fn raw_evidence(
     source: &DiskMeasurement,
     definition: &GitHubReleaseProducerDefinition,
@@ -77,7 +79,9 @@ pub(super) fn base_for(
     raw: &[RecordedEvidenceReference],
 ) -> OperationalBase {
     OperationalBase {
-        schema_version: 1,
+        // Version 3 holds the digest of each of the three exports, so the
+        // report can confirm them (FR-252, PLAT-2720).
+        schema_version: 3,
         record_type: OperationalRecordType::OperationalEvidence,
         record_id: record_id.clone(),
         observed_at: WireInstant::from_stored(timing.observed_at.clone()),

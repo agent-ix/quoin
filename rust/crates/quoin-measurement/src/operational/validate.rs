@@ -101,10 +101,11 @@ fn validator(
 ) -> Result<&'static MeasurementValidator, InterventionIntakeError> {
     static V1: OnceLock<Result<MeasurementValidator, String>> = OnceLock::new();
     static V2: OnceLock<Result<MeasurementValidator, String>> = OnceLock::new();
-    let cell = if schema == MeasurementSchema::OperationalEvidenceV2 {
-        &V2
-    } else {
-        &V1
+    static V3: OnceLock<Result<MeasurementValidator, String>> = OnceLock::new();
+    let cell = match schema {
+        MeasurementSchema::OperationalEvidenceV2 => &V2,
+        MeasurementSchema::OperationalEvidenceV3 => &V3,
+        _ => &V1,
     };
     cell.get_or_init(|| {
         schema
@@ -115,17 +116,17 @@ fn validator(
     .map_err(|detail| refusal(vec![detail.clone()]))
 }
 
-/// The schema a candidate is read against: version 2 (FR-252) when it says
-/// `schema_version: 2`, otherwise version 1 (FR-059), whose `const` then
-/// refuses any other version by name.
-#[implements("FR-252-AC-2")]
+/// The schema a candidate is read against: version 2 or 3 (FR-252) when it
+/// says `schema_version: 2` or `3`, otherwise version 1 (FR-059), whose
+/// `const` then refuses any other version by name.
+#[implements("FR-252-AC-2", "FR-252-AC-6")]
 fn schema_for(candidate: &Value) -> MeasurementSchema {
-    if candidate
-        .get("schema_version")
-        .and_then(Value::as_f64)
-        .is_some_and(|version| version.to_bits() == 2.0_f64.to_bits())
-    {
+    let version = candidate.get("schema_version").and_then(Value::as_f64);
+    let is = |wanted: f64| version.is_some_and(|version| version.to_bits() == wanted.to_bits());
+    if is(2.0) {
         MeasurementSchema::OperationalEvidenceV2
+    } else if is(3.0) {
+        MeasurementSchema::OperationalEvidenceV3
     } else {
         MeasurementSchema::OperationalEvidenceV1
     }
@@ -142,6 +143,7 @@ fn schema_for(candidate: &Value) -> MeasurementSchema {
 #[implements("FR-252-AC-2")]
 #[implements("FR-252-AC-3")]
 #[implements("FR-252-AC-5")]
+#[implements("FR-252-AC-7")]
 pub fn validate_operational_record(
     candidate: &Value,
 ) -> Result<ValidOperationalRecord, InterventionIntakeError> {

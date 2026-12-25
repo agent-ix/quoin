@@ -41,14 +41,20 @@ use crate::intervention::intake::{InterventionIntakeError, InterventionRefusalCo
 use crate::intervention::record::InterventionExperimentRecord;
 use crate::intervention::semantics::semantic_findings;
 
-/// The compiled intervention-experiment validator, built once per process.
-fn validator() -> Result<&'static MeasurementValidator, &'static JsonSchemaError> {
-    static COMPILED: OnceLock<Result<MeasurementValidator, JsonSchemaError>> = OnceLock::new();
-    COMPILED
-        .get_or_init(|| {
-            MeasurementSchema::InterventionExperimentV1
-                .compile(|value| Rfc3339DateTime::parse(value).is_ok())
-        })
+/// The compiled intervention-experiment validator for `candidate`, built once
+/// per process: version 2 (FR-056) when it says `schema_version: 2`, otherwise
+/// version 1, whose `const` then refuses any other version by name.
+fn validator(
+    candidate: &Value,
+) -> Result<&'static MeasurementValidator, &'static JsonSchemaError> {
+    static V1: OnceLock<Result<MeasurementValidator, JsonSchemaError>> = OnceLock::new();
+    static V2: OnceLock<Result<MeasurementValidator, JsonSchemaError>> = OnceLock::new();
+    let (cell, schema) = if candidate.get("schema_version").and_then(Value::as_u64) == Some(2) {
+        (&V2, MeasurementSchema::InterventionExperimentV2)
+    } else {
+        (&V1, MeasurementSchema::InterventionExperimentV1)
+    };
+    cell.get_or_init(|| schema.compile(|value| Rfc3339DateTime::parse(value).is_ok()))
         .as_ref()
 }
 
@@ -59,6 +65,7 @@ fn validator() -> Result<&'static MeasurementValidator, &'static JsonSchemaError
 /// [`InterventionRefusalCode::InvalidRecord`], carrying every schema and
 /// semantic finding, deduplicated and sorted, exactly as
 /// `intervention.ts:58-62` assembles them.
+#[ix_trace_rs::implements("FR-056-AC-11")]
 pub fn validate_intervention_record(
     candidate: &Value,
 ) -> Result<InterventionExperimentRecord, InterventionIntakeError> {
@@ -88,7 +95,7 @@ pub fn validate_intervention_record(
 /// library's own and is not contractual, which quoin#470's `DIVERGENCE.md`
 /// already records.
 fn schema_pass(candidate: &Value) -> Result<Vec<String>, InterventionIntakeError> {
-    let validator = validator().map_err(|error| {
+    let validator = validator(candidate).map_err(|error| {
         refusal(vec![format!(
             "/: the vendored intervention schema does not compile: {error}"
         )])

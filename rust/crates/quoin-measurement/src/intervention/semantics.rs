@@ -19,6 +19,7 @@
 
 use serde_json::{Map, Value};
 
+use crate::common::recorded_evidence::repeated_path_findings;
 use crate::common::scalar::js_string;
 use crate::date_time::Rfc3339DateTime;
 
@@ -39,6 +40,9 @@ const OPEN_DISPOSITIONS: [&str; 2] = ["uncontrolled", "unknown"];
 #[must_use]
 pub fn semantic_findings(value: &Map<String, Value>) -> Vec<String> {
     let mut findings = Vec::new();
+    if value.get("schema_version").and_then(Value::as_u64) == Some(2) {
+        findings.extend(repeated_path_findings(value));
+    }
     check_observed_at(value, &mut findings);
     check_design(value, &mut findings);
     let treatments = records(value.get("treatments"));

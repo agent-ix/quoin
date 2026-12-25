@@ -91,7 +91,9 @@ pub fn produce_agent_eval_intervention(
         .iter()
         .any(|effect| is_nonzero(&effect.effect));
     let record = InterventionExperimentRecord {
-        schema_version: 1,
+        // Version 2 holds the digest of each retained report, which
+        // `raw_evidence_for` reads (FR-056, FR-252-AC-8).
+        schema_version: 2,
         record_type: InterventionRecordType::InterventionExperiment,
         record_id: definition.record_id.clone(),
         observed_at: WireInstant::from_stored(treatment.generated_at()),

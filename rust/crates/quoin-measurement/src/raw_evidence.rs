@@ -45,7 +45,9 @@
 //! recorded reference directly — one fewer conversion at every intake, and one
 //! fewer way to spell the same thing.
 
-use crate::common::recorded_evidence::RecordedEvidenceReference;
+use quoin_store::reader_digest::{sha256_hex_of, sha512_hex_of};
+
+use crate::common::recorded_evidence::{DigestAlgorithm, EvidenceDigest, RecordedEvidenceReference};
 use crate::error::{MeasurementError, MeasurementErrorCode};
 use crate::source::MeasurementSource;
 use crate::types::ids::NonEmptyText;
@@ -111,7 +113,7 @@ impl std::fmt::Display for RawEvidencePath {
 ///
 /// | type | who makes it | what holding it proves |
 /// | --- | --- | --- |
-/// | `RawEvidenceReference` | [`raw_evidence_for`], from the file | the path is safe, the media type is non-empty, the file exists |
+/// | `RawEvidenceReference` | [`raw_evidence_for`], from the file | the path is safe, the media type is non-empty, the file exists and had this digest |
 /// | [`RecordedEvidenceReference`] | serde, from a stored record | nothing — it is what the record *claims* |
 ///
 /// quoin#468 landed a third, `RawEvidenceClaim`, holding bare `String`s for the
@@ -126,6 +128,8 @@ pub struct RawEvidenceReference {
     pub path: RawEvidencePath,
     /// The producer's media type for the file.
     pub media_type: NonEmptyText,
+    /// The SHA-256 of the file's bytes, read when the reference was minted.
+    pub digest: EvidenceDigest,
 }
 
 impl From<RawEvidenceReference> for RecordedEvidenceReference {
@@ -138,8 +142,33 @@ impl From<RawEvidenceReference> for RecordedEvidenceReference {
         Self {
             path: crate::common::identity::EvidencePath::from_stored(value.path.as_str()),
             media_type: crate::common::identity::MediaType::from_stored(value.media_type.as_str()),
+            digest: Some(value.digest),
         }
     }
+}
+
+/// The digest of the bytes of one retained file, with `algorithm`.
+///
+/// # Errors
+///
+/// As [`MeasurementSource::raw_evidence_reader`], and
+/// [`MeasurementErrorCode::Io`] when the file cannot be read to its end.
+pub fn file_digest<S: MeasurementSource + ?Sized>(
+    source: &S,
+    path: &RawEvidencePath,
+    algorithm: DigestAlgorithm,
+) -> Result<String, MeasurementError> {
+    let reader = source.raw_evidence_reader(path)?;
+    let computed = match algorithm {
+        DigestAlgorithm::Sha256 => sha256_hex_of(reader),
+        DigestAlgorithm::Sha512 => sha512_hex_of(reader),
+    };
+    computed.map_err(|_| {
+        MeasurementError::new(
+            MeasurementErrorCode::Io,
+            format!("retained evidence file cannot be read: {path}"),
+        )
+    })
 }
 
 /// Mint a raw-evidence reference for a retained file.
@@ -162,7 +191,15 @@ pub fn raw_evidence_for<S: MeasurementSource + ?Sized>(
         "media_type",
     )?;
     source.raw_evidence_file(&path)?;
-    Ok(RawEvidenceReference { path, media_type })
+    let digest = EvidenceDigest {
+        algorithm: DigestAlgorithm::Sha256,
+        value: file_digest(source, &path, DigestAlgorithm::Sha256)?,
+    };
+    Ok(RawEvidenceReference {
+        path,
+        media_type,
+        digest,
+    })
 }
 
 /// Check every claimed reference against the file it names.
@@ -200,11 +237,30 @@ pub fn verify_raw_evidence_references<S: MeasurementSource + ?Sized>(
     }
 }
 
+/// The file exists, and has the digest of its entry when the entry holds one
+/// (FR-252-AC-7, FR-057-AC-13).
 fn check<S: MeasurementSource + ?Sized>(
     source: &S,
     reference: &RecordedEvidenceReference,
 ) -> Result<(), MeasurementError> {
-    source.raw_evidence_file(&RawEvidencePath::parse(reference.path.as_str())?)
+    let path = RawEvidencePath::parse(reference.path.as_str())?;
+    source.raw_evidence_file(&path)?;
+    let Some(digest) = &reference.digest else {
+        return Ok(());
+    };
+    let actual = file_digest(source, &path, digest.algorithm)?;
+    if actual == digest.value {
+        Ok(())
+    } else {
+        Err(MeasurementError::new(
+            MeasurementErrorCode::RawEvidenceMismatch,
+            format!(
+                "retained evidence file {path} does not have the digest of its entry: \
+                 {} {} in the record, {} {actual} in the file",
+                digest.algorithm, digest.value, digest.algorithm
+            ),
+        ))
+    }
 }
 
 /// Refuse a definition version no active plan governs.
