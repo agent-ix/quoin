@@ -87,7 +87,7 @@ fn write(repo: &Path, path: &str, data: &str) {
 }
 
 /// A module that declares the Rust `#[implements]` mark and no test tag form.
-const TRACE_MODULE: &str = r#"name: impact-trace-fixture
+const TRACE_MODULE: &str = r"name: impact-trace-fixture
 version: 0.1.0
 description: Fixture
 artifact_types:
@@ -102,7 +102,7 @@ traceability:
         language: rust
         syntax: rust_attribute
         pattern: '#\[implements\(([^)]*)\)\]'
-"#;
+";
 
 fn run(repo: &Path, command: &str, args: &[&str]) -> Output {
     let home = tempdir().expect("module home");
@@ -2085,10 +2085,11 @@ fn files_that_carry_no_contract_and_no_trace_are_set_aside_and_counted() {
 }
 
 fn linked_requirement(id: &str, targets: &[&str]) -> String {
-    let links: String = targets
+    let links = targets
         .iter()
         .map(|target| format!("  - {{target: '{target}', type: depends_on}}\n"))
-        .collect();
+        .collect::<Vec<_>>()
+        .concat();
     format!("---\nid: {id}\ntype: FR\nrelationships:\n{links}---\n# {id}\n")
 }
 
@@ -2199,13 +2200,9 @@ fn a_link_to_an_endpoint_that_does_not_exist_is_a_gap_on_that_side() {
     );
 }
 
-#[trace("FR-272-AC-13")]
-#[test]
-fn a_changed_cpp_function_reports_the_requirement_that_the_matrix_binds() {
-    let scratch = tempdir().expect("scratch folder");
-    let ix_home = crate::tc_catalog_command::install_defaults(&scratch.path().join("home"));
-    let repo = repository();
-    let path = repo.path();
+/// A requirement, three C++ marks that bind and one inside a body that does not,
+/// with a commit that changes every marked function.
+fn marked_cpp_change(path: &Path) -> (String, String) {
     write(
         path,
         "spec/functional/FR-001-pump.md",
@@ -2245,7 +2242,17 @@ fn a_changed_cpp_function_reports_the_requirement_that_the_matrix_binds() {
     for (file, source) in sources {
         write(path, file, &source.replace(">=", ">"));
     }
-    let head = commit(path);
+    (base, commit(path))
+}
+
+#[trace("FR-272-AC-13")]
+#[test]
+fn a_changed_cpp_function_reports_the_requirement_that_the_matrix_binds() {
+    let scratch = tempdir().expect("scratch folder");
+    let ix_home = crate::tc_catalog_command::install_defaults(&scratch.path().join("home"));
+    let repo = repository();
+    let path = repo.path();
+    let (base, head) = marked_cpp_change(path);
 
     let matrix = Command::new(env!("CARGO_BIN_EXE_quoin"))
         .current_dir(path)

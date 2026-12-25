@@ -469,34 +469,27 @@ pub(super) fn seeds(input: &Input<'_>) -> Seeds {
         }
     }
     if changed.iter().any(|path| code_path(path)) {
-        traced_code(
-            input,
-            changed.into_iter().filter(|path| code_path(path)),
-            &mut seeds,
-        );
-    }
-    seeds
-}
-
-#[implements("FR-272-AC-13")]
-fn traced_code<'a>(
-    input: &Input<'_>,
-    touched_paths: impl Iterator<Item = &'a String>,
-    seeds: &mut Seeds,
-) {
-    let model = match module_model(input.repo) {
-        Ok(model) => model,
-        Err(error) => {
-            seeds.gaps.extend(touched_paths.map(|path| {
+        let touched = changed.into_iter().filter(|path| code_path(path));
+        match module_model(input.repo) {
+            Ok(model) => traced_code(input, &model, touched, &mut seeds),
+            Err(error) => seeds.gaps.extend(touched.map(|path| {
                 LocatedGap::comparison(inventory::gap(
                     GapCode::TraceIncomplete,
                     path,
                     error.clone(),
                 ))
-            }));
-            return;
+            })),
         }
-    };
+    }
+    seeds
+}
+
+fn traced_code<'a>(
+    input: &Input<'_>,
+    model: &TraceabilityModel,
+    touched_paths: impl Iterator<Item = &'a String>,
+    seeds: &mut Seeds,
+) {
     let mut base = SourceSnapshot {
         revision: input.base.revision.clone(),
         files: BTreeMap::new(),
@@ -536,7 +529,7 @@ fn traced_code<'a>(
         base: Some(&base),
         head: Some(&head),
         changes: &changes,
-        traceability: &model,
+        traceability: model,
         available_spec_ids: &available_spec_ids,
         unavailable_spec_ids: &BTreeSet::new(),
         caller_search_depth: None,
@@ -720,6 +713,7 @@ fn finding_locations<'a>(
 }
 
 /// The traceability model of the active modules, the one `quoin matrix` binds with.
+#[implements("FR-272-AC-13")]
 fn module_model(repo: &Path) -> Result<TraceabilityModel, String> {
     let selection = crate::analysis_evidence::module_selection(&[])?;
     let scope = ScopeRoot::open(repo).map_err(|error| error.to_string())?;
