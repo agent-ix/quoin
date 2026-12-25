@@ -119,7 +119,7 @@ mod tests {
 
     #[trace("FR-272-AC-13")]
     #[test]
-    fn a_file_is_in_scope_only_when_the_walk_keeps_it() {
+    fn a_file_is_in_scope_only_when_the_walk_keeps_it() -> std::io::Result<()> {
         let ignore_files = BTreeMap::from([
             (".gitignore", "build/\n"),
             ("src/.gitignore", "generated.*\n"),
@@ -128,13 +128,11 @@ mod tests {
         let excluded = ["fixtures/**".to_owned()];
         let mut scope = TraceScope::new(&excluded);
         let mut outside = |path: &str| {
-            scope
-                .outside(
-                    path,
-                    |_| false,
-                    |name| Ok(ignore_files.get(name).map(|text| (*text).to_owned())),
-                )
-                .expect("a temporary tree")
+            scope.outside(
+                path,
+                |_| false,
+                |name| Ok(ignore_files.get(name).map(|text| (*text).to_owned())),
+            )
         };
         for kept in [
             "src/pump.cpp",
@@ -143,7 +141,7 @@ mod tests {
             "web/app.js",
             "generated.cpp",
         ] {
-            assert_eq!(outside(kept), None, "{kept}");
+            assert_eq!(outside(kept)?, None, "{kept}");
         }
         for left_out in [
             "fixtures/pump.cpp",
@@ -155,7 +153,8 @@ mod tests {
             "vendor/pump.go",
             "../pump.cpp",
         ] {
-            assert_eq!(outside(left_out), Some(Outside::Excluded), "{left_out}");
+            assert_eq!(outside(left_out)?, Some(Outside::Excluded), "{left_out}");
         }
+        Ok(())
     }
 }
