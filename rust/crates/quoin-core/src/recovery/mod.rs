@@ -12,7 +12,7 @@ use ix_trace_rs::implements;
 use quoin_quire::paths::{Address, Corpus, Record};
 use time::{Date, Duration, OffsetDateTime, format_description::well_known::Rfc3339};
 
-use self::read::{amount, instant, is_unclosed, line, table, text};
+use self::read::{amount, instant, is_unclosed, items, line, table, text};
 pub use self::types::{
     Backup, Drill, Gap, RecoveryError, RecoveryReport, Runbook, SystemPlan, Target,
 };
@@ -412,6 +412,7 @@ impl Query<'_> {
             let (depends_on, mut faults) = self.links(address, "depends_on", &[SYSTEM]);
             let (runs_on, more) = self.links(address, "runs_on", &[SYSTEM]);
             faults.extend(more);
+            faults.extend(self.misplaced(address));
             self.needs.insert(
                 address.clone(),
                 Needs {
@@ -422,6 +423,50 @@ impl Query<'_> {
             broken.insert(address.clone(), faults);
         }
         broken
+    }
+
+    /// A gap for each need of `source` that is written where no link is read.
+    #[implements("FR-305-AC-7")]
+    fn misplaced(&self, source: &Address) -> Vec<Gap> {
+        let written = |text: &str| {
+            text.to_ascii_lowercase()
+                .replace(['-', ' '], "_")
+                .trim_matches('`')
+                .to_owned()
+        };
+        let keys: Vec<_> = self
+            .corpus
+            .record(source)
+            .into_iter()
+            .flat_map(|record| record.fields.keys())
+            .map(|key| written(key))
+            .collect();
+        let items: Vec<_> = self
+            .corpus
+            .source_text(source)
+            .into_iter()
+            .flat_map(|text| items(text, "Relationships"))
+            .map(|item| written(&item))
+            .collect();
+        let mut faults = Vec::new();
+        for verb in ["depends_on", "runs_on"] {
+            for (found, place) in [
+                (keys.iter().any(|key| key == verb), "a frontmatter key"),
+                (
+                    items.iter().any(|item| item.contains(verb)),
+                    "a list item under `## Relationships`",
+                ),
+            ] {
+                if found {
+                    faults.push(gap(
+                        "unreadable_link",
+                        Some(source),
+                        format!("{verb} is written as {place}, which is no link"),
+                    ));
+                }
+            }
+        }
+        faults
     }
 
     /// `requested` with every system that needs it, and what those need.
@@ -987,6 +1032,22 @@ impl Query<'_> {
         else {
             return;
         };
+        // Which of two values of a limit is meant cannot be told.
+        for key in self.corpus.repeated_keys(target) {
+            if key.is_empty()
+                || [
+                    "max_downtime_minutes",
+                    "max_data_loss_minutes",
+                    "test_interval_days",
+                ]
+                .contains(&key)
+            {
+                gaps.insert(uncompared(
+                    drill,
+                    if key.is_empty() { "limits" } else { key },
+                ));
+            }
+        }
         let passed = text(&record.fields, "result").as_deref() == Some("passed");
         for (measure, limit) in [
             ("measured_downtime_minutes", "max_downtime_minutes"),

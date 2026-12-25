@@ -98,6 +98,25 @@ fn sections(source: &str, heading: &str) -> Vec<String> {
     found
 }
 
+/// The list items of the sections of a name, without their marker.
+pub(super) fn items(source: &str, heading: &str) -> Vec<String> {
+    sections(source, heading)
+        .iter()
+        .flat_map(|content| content.lines())
+        .filter_map(|line| {
+            let line = line.trim_start();
+            let numbered = line.trim_start_matches(|c: char| c.is_ascii_digit());
+            line.strip_prefix(['-', '*', '+']).or_else(|| {
+                (numbered.len() < line.len())
+                    .then(|| numbered.strip_prefix(['.', ')']))
+                    .flatten()
+            })
+        })
+        .filter(|item| item.starts_with(char::is_whitespace))
+        .map(|item| item.trim().to_owned())
+        .collect()
+}
+
 /// The first line of the sections of a name, without its backticks, and whether
 /// there is more than one such section.
 pub(super) fn line(source: &str, heading: &str) -> (Option<String>, bool) {

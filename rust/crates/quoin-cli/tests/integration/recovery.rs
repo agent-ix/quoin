@@ -988,3 +988,60 @@ fn the_example_records_of_the_operational_module_are_answered() {
     assert_eq!(answer["gaps"], json!([]), "{answer:#}");
     assert_eq!(app(&answer)["last_drill"]["in_effect"], true);
 }
+
+#[test]
+#[trace("FR-305-AC-7")]
+fn a_need_written_as_a_frontmatter_key_is_a_gap() {
+    for key in ["depends_on: API", "runs_on: [API]"] {
+        let mut files = plant();
+        replace(&mut files, "APP.md", "| n | depends_on | API |\n", "");
+        replace(
+            &mut files,
+            "APP.md",
+            "criticality: critical\n",
+            &format!("criticality: critical\n{key}\n"),
+        );
+        let answer = answer_for(&files, "API");
+        assert!(
+            codes(&answer).contains(&"unreadable_link".to_owned()),
+            "{key}: {answer:#}"
+        );
+        assert_eq!(answer["complete"], false, "{key}");
+    }
+}
+
+#[test]
+#[trace("FR-305-AC-7")]
+fn a_need_written_as_a_relationship_list_item_is_a_gap() {
+    for item in ["- depends_on: API", "1. Runs on `API`"] {
+        let mut files = plant();
+        replace(&mut files, "APP.md", "| n | depends_on | API |\n", "");
+        replace(
+            &mut files,
+            "APP.md",
+            "## Relationships\n\n",
+            &format!("## Relationships\n\n{item}\n\n"),
+        );
+        let answer = answer_for(&files, "API");
+        assert!(
+            codes(&answer).contains(&"unreadable_link".to_owned()),
+            "{item}: {answer:#}"
+        );
+        assert_eq!(answer["complete"], false, "{item}");
+    }
+}
+
+#[test]
+#[trace("FR-305-AC-6")]
+fn a_drill_against_a_target_limit_given_twice_is_not_in_effect() {
+    let answer = gap_after("repeated_key", |files| {
+        replace(
+            files,
+            "RTG-APP.md",
+            "max_downtime_minutes: 240\n",
+            "max_downtime_minutes: 60\nmax_downtime_minutes: 240\n",
+        );
+    });
+    assert_eq!(app(&answer)["last_drill"]["in_effect"], false);
+    assert!(codes(&answer).contains(&"drill_not_compared".to_owned()));
+}
