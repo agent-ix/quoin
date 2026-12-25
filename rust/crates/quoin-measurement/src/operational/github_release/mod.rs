@@ -264,12 +264,8 @@ mod tests {
     #[trace("FR-252-AC-8")]
     #[test]
     fn an_export_replaced_after_its_read_keeps_the_digest_of_the_parsed_bytes() {
-        let repo = tempfile::tempdir().unwrap();
-        let store = repo.path().join("spec/evidence");
-        std::fs::create_dir_all(&store).unwrap();
-        std::fs::write(store.join("run.json"), "{\"conclusion\":\"success\"}").unwrap();
-
-        let source = ReplacedAfterRead::new(repo.path());
+        let (_repo, source) =
+            ReplacedAfterRead::holding("run.json", "{\"conclusion\":\"success\"}");
         let (reference, text) =
             retained_text(&source, &EvidencePath::from_stored("run.json")).unwrap();
 

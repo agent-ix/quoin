@@ -433,6 +433,10 @@ mod tests {
 /// A source whose retained files are replaced as soon as they are read, for the
 /// producers' tests that a digest is of the bytes they parsed.
 #[cfg(test)]
+#[allow(
+    clippy::expect_used,
+    reason = "in a test, a panic IS the failure report; the production lints stand"
+)]
 pub(crate) mod replaced_after_read {
     use std::path::{Path, PathBuf};
 
@@ -449,7 +453,16 @@ pub(crate) mod replaced_after_read {
     }
 
     impl ReplacedAfterRead {
-        pub(crate) fn new(repo: &Path) -> Self {
+        /// A repository whose store holds `text` at `path`, and its source.
+        pub(crate) fn holding(path: &str, text: &str) -> (tempfile::TempDir, Self) {
+            let repo = tempfile::tempdir().expect("a writable workspace");
+            let source = Self::new(repo.path());
+            std::fs::create_dir_all(&source.evidence).expect("the store is creatable");
+            std::fs::write(source.evidence.join(path), text).expect("a retained file");
+            (repo, source)
+        }
+
+        fn new(repo: &Path) -> Self {
             Self {
                 disk: DiskMeasurement::new(repo),
                 evidence: repo.join("spec").join("evidence"),

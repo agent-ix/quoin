@@ -306,6 +306,9 @@ fn the_version_3_schema_requires_a_digest_on_each_entry_and_none_elsewhere() {
 
     let mut version_1 = monitoring("watch", "available", &[PATH], RAW_SHA256);
     version_1["schema_version"] = json!(1);
+    // Version 1 has neither monitoring controls nor a `source`.
+    version_1["control_kind"] = json!("release");
+    version_1.as_object_mut().unwrap().remove("source");
     validate_operational_record(&version_1).expect("a version-1 record is admitted");
     version_1["raw_evidence"][0]["digest"] = json!({ "algorithm": "sha256", "value": RAW_SHA256 });
     refused(&version_1, "a raw-evidence digest in version 1");
