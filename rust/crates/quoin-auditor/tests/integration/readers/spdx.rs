@@ -4,7 +4,7 @@
 //! its first purl, and the others are counted (FR-041-AC-2, AC-10).
 
 use quoin_evidence::adapters::{DeclaredLicence, read_inventory};
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::choices::{Checked, Choices};
 

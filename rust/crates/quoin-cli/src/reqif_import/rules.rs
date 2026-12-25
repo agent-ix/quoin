@@ -41,6 +41,7 @@ fn escaped(text: &str) -> String {
 }
 
 /// Give the reader the bytes themselves: it must only return.
+#[cfg(fuzzing)]
 pub(crate) fn raw(bytes: &[u8]) {
     drop(parse_source_items(bytes, &mapping()));
 }

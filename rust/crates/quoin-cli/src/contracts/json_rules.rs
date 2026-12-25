@@ -5,12 +5,13 @@
 
 #![allow(clippy::expect_used, reason = "a test fails by a panic")]
 
-use serde_json::{Map, Value, json};
+use serde_json::{Map, json};
 
 use super::{format_hint, parse};
 use crate::reader_choices::{Checked, Choices};
 
 /// Give the reader the text itself: it must only return.
+#[cfg(fuzzing)]
 pub(crate) fn raw(text: &str) {
     drop(parse("openapi.json", text, format_hint("openapi.json")));
     drop(parse("openapi.yaml", text, format_hint("openapi.yaml")));
