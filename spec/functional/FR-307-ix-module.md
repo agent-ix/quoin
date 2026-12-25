@@ -25,7 +25,8 @@ so that `ix quoin <arguments>` runs that binary.
 
 - `module/ix-module.toml` SHALL claim the `quoin` root with one passthrough
   route, so that `ix` passes every argument, stream and the exit code through.
-  The one exception is the host's own: `ix quoin --help` shows the module's help.
+  Two commands differ. `ix quoin --help` shows the module's help, which is the rule of
+  the host, and `ix quoin update` names `ix update`.
 - `ix` starts the module with a fixed list of environment variables, which includes
   the ones that quoin reads
   ([ix-cli FR-201](ix://agent-ix/ix-cli/FR-201)). `ix quoin observe exec`
@@ -68,7 +69,7 @@ so that `ix quoin <arguments>` runs that binary.
 | FR-307-AC-3 | The help of `quoin module` names `ix modules`. | Test |
 | FR-307-AC-4 | After a successful module job, the draft release holds one package per platform of the manifest and `ix-index.json`, and the comparison before publication covers them. A missing package stops the release. | Test |
 | FR-307-AC-5 | When the module job fails, the native release is still compared and published, without any module file and with a warning. The tag attestation does not depend on the module job. | Test |
-| FR-307-AC-6 | On the command test cases of Quoin, `ix quoin <arguments>` and `quoin <arguments>` give the same output, streams and exit code, except that a help flag before any subcommand shows the module's help. | Demonstration |
+| FR-307-AC-6 | On the command test cases of Quoin, `ix quoin <arguments>` and `quoin <arguments>` give the same output, streams and exit code, except for a help flag before any subcommand, which shows the module's help, and `update` ([FR-022](./FR-022-self-update.md)). | Demonstration |
 
 ## Dependencies
 
