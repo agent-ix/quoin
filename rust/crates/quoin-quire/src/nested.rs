@@ -23,7 +23,11 @@ pub(crate) fn split_off(
     extraction: &mut SymbolExtraction,
 ) -> Vec<CoverageMatrixBinder> {
     let mut known = BTreeMap::new();
-    let mut nested = |path: &str| is_nested(root, path, &mut known);
+    let mut nested = |path: &str| {
+        is_nested(path, &mut known, |documents| {
+            declares_a_document(&root.join(documents))
+        })
+    };
     let (inner, outer): (Vec<_>, Vec<_>) = std::mem::take(&mut extraction.symbols)
         .into_iter()
         .partition(|symbol| nested(&symbol.path));
@@ -51,13 +55,19 @@ pub(crate) fn binder(symbol: &quire_rs::symbols::Symbol) -> CoverageMatrixBinder
 }
 
 /// Whether a folder of `path`, below the root itself, is a project of its own.
-fn is_nested(root: &Path, path: &str, known: &mut BTreeMap<String, bool>) -> bool {
+/// `declares` answers for the document root of one folder, so the rule is the
+/// same over a working tree and over a Git revision.
+pub(crate) fn is_nested(
+    path: &str,
+    known: &mut BTreeMap<String, bool>,
+    mut declares: impl FnMut(&str) -> bool,
+) -> bool {
     path.match_indices('/').any(|(end, _)| {
         let folder = path.get(..end).unwrap_or_default();
         if let Some(found) = known.get(folder) {
             return *found;
         }
-        let found = declares_a_document(&root.join(folder).join(DOCUMENT_ROOT_DIR));
+        let found = declares(&format!("{folder}/{DOCUMENT_ROOT_DIR}"));
         known.insert(folder.to_owned(), found);
         found
     })
@@ -83,9 +93,12 @@ fn declares_a_document(folder: &Path) -> bool {
 }
 
 fn has_id(path: &Path) -> bool {
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return false;
-    };
+    std::fs::read_to_string(path).is_ok_and(|text| opens_with_an_id(&text))
+}
+
+/// Whether Markdown opens with frontmatter that has an `id`.
+#[must_use]
+pub fn opens_with_an_id(text: &str) -> bool {
     let mut lines = text.lines();
     lines.next() == Some("---")
         && lines

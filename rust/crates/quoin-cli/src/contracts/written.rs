@@ -8,10 +8,11 @@ use std::path::Path;
 
 use ix_trace_rs::implements;
 use quoin_quire::contract_impact::{
-    FileChange, ImpactFinding, ImpactInput, ImpactReport, LineRange, QuireSection, RevisionSide,
-    SourceLanguage, SourceSnapshot, TagRelation, TraceMarkerForm, TraceMarkerSyntax,
-    TraceTagGrammar, TraceabilityModel, analyze, parse_document, parse_tables,
+    ChangedSymbol, FileChange, ImpactFinding, ImpactInput, ImpactReport, LineRange, MarkKind,
+    QuireSection, RevisionSide, SourceSnapshot, SymbolSite, TagRelation, TraceMarks, TraceScope,
+    TraceabilityModel, analyze, declared_model, opens_with_an_id, parse_document, parse_tables,
 };
+use quoin_quire::ids::ScopeRoot;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -55,7 +56,7 @@ struct Link {
 
 enum Document {
     Artifact(Artifact),
-    NotAnalysed(String),
+    NotAnalysed { kind: String, id: Option<String> },
     Other,
 }
 
@@ -65,6 +66,8 @@ pub(super) struct Catalog {
     owners: BTreeMap<String, String>,
     pub(super) path_ids: BTreeMap<String, String>,
     pub(super) not_analysed: BTreeMap<String, String>,
+    /// The ids and paths of records of a type that is not analysed.
+    not_analysed_names: BTreeSet<String>,
     /// Markdown under `spec/` without a type, which is no record.
     pub(super) untyped: BTreeSet<String>,
     pub(super) gaps: Vec<Gap>,
@@ -113,7 +116,9 @@ pub(super) fn catalog(repo: &Path, tree: &git::Tree) -> Catalog {
         };
         let artifact = match artifact(path, &text) {
             Ok(Document::Artifact(artifact)) => artifact,
-            Ok(Document::NotAnalysed(kind)) => {
+            Ok(Document::NotAnalysed { kind, id }) => {
+                catalog.not_analysed_names.extend(id);
+                catalog.not_analysed_names.insert(path.clone());
                 catalog.not_analysed.insert(path.clone(), kind);
                 continue;
             }
@@ -179,8 +184,15 @@ fn artifact(path: &str, text: &str) -> Result<Document, &'static str> {
     let Some(declared) = frontmatter.get("type").filter(|value| !value.is_null()) else {
         return Ok(Document::Other);
     };
+    let not_analysed = |kind: String| Document::NotAnalysed {
+        kind,
+        id: frontmatter
+            .get("id")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+    };
     let Some(kind) = declared.as_str() else {
-        return Ok(Document::NotAnalysed(declared.to_string()));
+        return Ok(not_analysed(declared.to_string()));
     };
     let kind = match kind {
         "FR" | "NFR" | "StR" | "US" => Kind::Requirement,
@@ -198,7 +210,7 @@ fn artifact(path: &str, text: &str) -> Result<Document, &'static str> {
         "component" if frontmatter.get("object").and_then(Value::as_str) == Some("service") => {
             Kind::Service
         }
-        _ => return Ok(Document::NotAnalysed(kind.to_owned())),
+        _ => return Ok(not_analysed(kind.to_owned())),
     };
     let id = frontmatter
         .get("id")
@@ -401,7 +413,8 @@ fn criterion_ids(owner: &str, sections: &[QuireSection], ids: &mut BTreeSet<Stri
 pub(super) fn code_path(path: &str) -> bool {
     !path.starts_with("spec/")
         && [
-            ".rs", ".ts", ".tsx", ".js", ".py", ".go", ".java", ".cs", ".c", ".cpp", ".sh",
+            ".rs", ".ts", ".tsx", ".js", ".py", ".go", ".java", ".cs", ".sh", ".c", ".cc", ".cpp",
+            ".cxx", ".h", ".hh", ".hpp", ".hxx",
         ]
         .iter()
         .any(|ext| path.ends_with(ext))
@@ -467,17 +480,24 @@ pub(super) fn seeds(input: &Input<'_>) -> Seeds {
         }
     }
     if changed.iter().any(|path| code_path(path)) {
-        traced_code(
-            input,
-            changed.into_iter().filter(|path| code_path(path)),
-            &mut seeds,
-        );
+        let touched = changed.into_iter().filter(|path| code_path(path));
+        match module_model(input.repo) {
+            Ok(model) => traced_code(input, &model, touched, &mut seeds),
+            Err(error) => seeds.gaps.extend(touched.map(|path| {
+                LocatedGap::comparison(inventory::gap(
+                    GapCode::TraceIncomplete,
+                    path,
+                    error.clone(),
+                ))
+            })),
+        }
     }
     seeds
 }
 
 fn traced_code<'a>(
     input: &Input<'_>,
+    model: &TraceabilityModel,
     touched_paths: impl Iterator<Item = &'a String>,
     seeds: &mut Seeds,
 ) {
@@ -491,6 +511,8 @@ fn traced_code<'a>(
     };
     let mut changes = Vec::new();
     let mut budget = git::MAX_INPUT_BYTES;
+    let mut base_scope = TraceScope::new(&model.source_exclude);
+    let mut head_scope = TraceScope::new(&model.source_exclude);
     for (index, path) in touched_paths.enumerate() {
         if index >= MAX_CODE_FILES || budget == 0 {
             seeds.gaps.push(LocatedGap::comparison(inventory::gap(
@@ -503,7 +525,7 @@ fn traced_code<'a>(
         load_code(
             input,
             path,
-            (&mut base, &mut head),
+            [(&mut base, &mut base_scope), (&mut head, &mut head_scope)],
             &mut changes,
             &mut budget,
             &mut seeds.gaps,
@@ -516,12 +538,11 @@ fn traced_code<'a>(
         .chain(input.head_catalog.owners.keys())
         .cloned()
         .collect();
-    let traceability = traceability();
     let report = analyze(ImpactInput {
         base: Some(&base),
         head: Some(&head),
         changes: &changes,
-        traceability: &traceability,
+        traceability: model,
         available_spec_ids: &available_spec_ids,
         unavailable_spec_ids: &BTreeSet::new(),
         caller_search_depth: None,
@@ -549,28 +570,84 @@ fn traced_code<'a>(
             return;
         }
     };
+    let marks = [(RevisionSide::Base, &base), (RevisionSide::Head, &head)]
+        .map(|(side, snapshot)| marks_of(&report, side, snapshot, model, &available_spec_ids));
+    seed_changed_symbols(input, &report, &marks, seeds);
+    collect_trace_gaps(seeds, &report, &changes);
+}
+
+/// Seed the requirement of each id that a mark on a changed symbol names. A
+/// mark of either kind that reaches no requirement is a gap (FR-272-AC-14).
+#[implements("FR-272-AC-3", "FR-272-AC-14")]
+fn seed_changed_symbols(
+    input: &Input<'_>,
+    report: &ImpactReport,
+    [base_marks, head_marks]: &[TraceMarks; 2],
+    seeds: &mut Seeds,
+) {
     for symbol in &report.changed_symbols {
-        let (target, catalog) = match symbol.side {
-            RevisionSide::Base => (&mut seeds.base, input.base_catalog),
-            RevisionSide::Head => (&mut seeds.head, input.head_catalog),
+        let (target, catalog, marks) = match symbol.side {
+            RevisionSide::Base => (&mut seeds.base, input.base_catalog, base_marks),
+            RevisionSide::Head => (&mut seeds.head, input.head_catalog, head_marks),
         };
+        let at = format!("{}:{} {}", symbol.path, symbol.lines.start, symbol.name);
+        let here = site(symbol);
+        let mut found: BTreeMap<(MarkKind, &str), bool> = marks
+            .of(&here)
+            .map(|mark| ((mark.kind, mark.id), mark.binds))
+            .collect();
+        // What Quire's report itself binds.
         for id in &symbol.implemented_ids {
-            if let Some(owner) = catalog.owners.get(id) {
-                target.entry(owner.clone()).or_default().insert(format!(
-                    "{}:{} {} implements {id}",
-                    symbol.path, symbol.lines.start, symbol.name
-                ));
+            found.insert((MarkKind::Implements, id), true);
+        }
+        for ((kind, id), binds) in found {
+            let (verb, holder) = match kind {
+                MarkKind::Implements => ("implements", "production code"),
+                MarkKind::Verifies => ("verifies", "a test"),
+            };
+            let why = if !binds {
+                format!(
+                    "trace mark {id} binds nothing: {at} {verb} it, a mark of this kind binds on \
+                     {holder} only, and the changed files do not show this symbol to be that"
+                )
+            } else if let Some(owner) = catalog.owners.get(id) {
+                target
+                    .entry(owner.clone())
+                    .or_default()
+                    .insert(format!("{at} {verb} {id}"));
+                continue;
             } else {
-                seeds.gaps.push(trace_gap(
-                    &report,
-                    symbol.side,
-                    &symbol.path,
-                    format!("unresolved trace id {id}"),
-                ));
-            }
+                format!(
+                    "unresolved trace id {id}: {at} {verb} it, and no requirement of this \
+                     revision holds it as written"
+                )
+            };
+            seeds
+                .gaps
+                .push(trace_gap(report, symbol.side, &symbol.path, why));
         }
     }
-    collect_trace_gaps(seeds, &report, &changes);
+}
+
+fn site(symbol: &ChangedSymbol) -> SymbolSite {
+    (symbol.path.clone(), symbol.name.clone(), symbol.lines.start)
+}
+
+/// The marks of one side, with the symbols that Quire's report calls a test.
+fn marks_of(
+    report: &ImpactReport,
+    side: RevisionSide,
+    snapshot: &SourceSnapshot,
+    model: &TraceabilityModel,
+    spec_ids: &BTreeSet<String>,
+) -> TraceMarks {
+    let tests = report
+        .changed_symbols
+        .iter()
+        .filter(|symbol| symbol.side == side && symbol.kind == "test_function")
+        .map(site)
+        .collect();
+    TraceMarks::read(snapshot, model, &tests, spec_ids)
 }
 
 #[implements("FR-272-AC-4")]
@@ -704,40 +781,51 @@ fn finding_locations<'a>(
     }
 }
 
-fn traceability() -> TraceabilityModel {
-    TraceabilityModel {
-        trace_tags: TraceTagGrammar {
-            implements: vec![TraceMarkerForm {
-                syntax: Some(TraceMarkerSyntax::RustAttribute),
-                name: "implements".to_owned(),
-                language: SourceLanguage::Rust,
-                pattern: r"#\[implements\(([^)]*)\)\]".to_owned(),
-                template: Some("#[implements({ids})]".to_owned()),
-                entry_paths: None,
-            }],
-            ..TraceTagGrammar::default()
-        },
-        ..TraceabilityModel::default()
-    }
+/// The traceability model of the active modules, the one `quoin matrix` binds with.
+#[implements("FR-272-AC-13")]
+fn module_model(repo: &Path) -> Result<TraceabilityModel, String> {
+    let selection = crate::analysis_evidence::module_selection(&[])?;
+    let scope = ScopeRoot::open(repo).map_err(|error| error.to_string())?;
+    declared_model(&selection, &scope).map_err(|error| error.to_string())
 }
 
 fn load_code(
     input: &Input<'_>,
     path: &str,
-    snapshots: (&mut SourceSnapshot, &mut SourceSnapshot),
+    sides: [(&mut SourceSnapshot, &mut TraceScope<'_>); 2],
     changes: &mut Vec<FileChange>,
     budget: &mut usize,
     gaps: &mut Vec<LocatedGap>,
 ) {
-    let (base, head) = snapshots;
+    let [(base, base_scope), (head, head_scope)] = sides;
     let (Ok(base_entries), Ok(head_entries)) = (&input.base.entries, &input.head.entries) else {
         return;
     };
-    for (entries, files, side, revision) in [
-        (base_entries, &mut base.files, Side::Base, &base.revision),
-        (head_entries, &mut head.files, Side::Head, &head.revision),
+    for (entries, files, scope, side, revision) in [
+        (
+            base_entries,
+            &mut base.files,
+            base_scope,
+            Side::Base,
+            &base.revision,
+        ),
+        (
+            head_entries,
+            &mut head.files,
+            head_scope,
+            Side::Head,
+            &head.revision,
+        ),
     ] {
         if let Some(entry) = entries.get(path) {
+            if let Some(why) = outside_trace_scope(input.repo, entries, scope, path) {
+                gaps.push(LocatedGap::new(
+                    side,
+                    revision,
+                    inventory::gap(GapCode::TraceIncomplete, path, why),
+                ));
+                continue;
+            }
             match git::blob(input.repo, entry, budget) {
                 Ok(text) => {
                     files.insert(path.to_owned(), text);
@@ -753,16 +841,66 @@ fn load_code(
             }
         }
     }
+    // A side that was not loaded takes no part in the comparison.
+    let (in_base, in_head) = (base.files.contains_key(path), head.files.contains_key(path));
+    if !(in_base || in_head) {
+        return;
+    }
     match git::diff(input.repo, &input.base.revision, &input.head.revision, path) {
         Ok(diff) => {
             let hunks = diff.lines().filter_map(|line| hunk(path, line));
-            changes.extend(hunks);
+            changes.extend(hunks.filter_map(|mut change| {
+                change.base = change.base.filter(|_| in_base);
+                change.head = change.head.filter(|_| in_head);
+                (change.base.is_some() || change.head.is_some()).then_some(change)
+            }));
         }
         Err(error) => gaps.push(LocatedGap::comparison(inventory::gap(
             GapCode::TraceIncomplete,
             path,
             error.to_string(),
         ))),
+    }
+}
+
+/// Why the trace marks of `path` do not count in the revision of `entries`.
+#[implements("FR-272-AC-13")]
+fn outside_trace_scope(
+    repo: &Path,
+    entries: &git::Entries,
+    scope: &mut TraceScope<'_>,
+    path: &str,
+) -> Option<String> {
+    let mut budget = git::MAX_INPUT_BYTES;
+    let declares_a_document = |root: &str| {
+        let below = format!("{root}/");
+        entries
+            .range(below.clone()..)
+            .take_while(|(file, _)| file.starts_with(&below))
+            .filter(|(file, entry)| {
+                entry.is_regular() && Path::new(file).extension().is_some_and(|ext| ext == "md")
+            })
+            .any(|(_, entry)| {
+                git::blob(repo, entry, &mut budget).is_ok_and(|text| opens_with_an_id(&text))
+            })
+    };
+    let mut ignore_budget = git::MAX_INPUT_BYTES;
+    let ignore_file = |name: &str| {
+        let Some(entry) = entries.get(name) else {
+            return Ok(None);
+        };
+        if !entry.is_regular() {
+            return Err(std::io::Error::other(format!(
+                "{name} is not a regular file"
+            )));
+        }
+        git::blob(repo, entry, &mut ignore_budget)
+            .map(Some)
+            .map_err(|error| std::io::Error::other(format!("{name}: {error}")))
+    };
+    match scope.outside(path, declares_a_document, ignore_file) {
+        Ok(why) => why.map(|why| format!("not bound: {why}")),
+        Err(error) => Some(format!("not bound: the trace scope is unknown: {error}")),
     }
 }
 
@@ -813,6 +951,7 @@ pub(super) fn join(
     let mut pending = VecDeque::new();
     let mut local_gaps = std::mem::take(&mut input.catalog.gaps);
     let (edges, native_edges, unresolved) = edges(&input, &mut local_gaps);
+    broken_own_links(&input, &unresolved, &mut local_gaps);
     for (id, reasons) in seeds {
         if input.catalog.artifacts.contains_key(id) {
             reach.insert(id.as_str(), reasons.clone());
@@ -842,11 +981,7 @@ pub(super) fn join(
             });
         }
         for target in unresolved.get(id).into_iter().flatten() {
-            local_gaps.push(inventory::gap(
-                GapCode::WrittenLinkUnresolved,
-                &artifact.path,
-                format!("{} {}", target.verb, target.target),
-            ));
+            local_gaps.push(unresolved_gap(&artifact.path, target));
         }
         let mut connected = false;
         for (other, relation) in edges.get(id).into_iter().flatten() {
@@ -889,6 +1024,70 @@ pub(super) fn join(
     );
 }
 
+fn unresolved_gap(path: &str, link: &Link) -> Gap {
+    inventory::gap(
+        GapCode::WrittenLinkUnresolved,
+        path,
+        format!("{} {}", link.verb, link.target),
+    )
+}
+
+/// A target in this repository's namespace that names nothing is a gap even
+/// when no change reaches the record that declares it.
+#[implements("FR-272-AC-12")]
+fn broken_own_links(input: &Join<'_>, unresolved: &Unresolved<'_>, gaps: &mut Vec<Gap>) {
+    for (id, links) in unresolved {
+        let Some(artifact) = input.catalog.artifacts.get(*id) else {
+            continue;
+        };
+        gaps.extend(
+            links
+                .iter()
+                .filter(|link| {
+                    own_record(&input.catalog, input.namespace, &link.target)
+                        .is_some_and(|own| !input.catalog.names(own.record))
+                })
+                .map(|link| unresolved_gap(&artifact.path, link)),
+        );
+    }
+}
+
+/// What a target of this repository states.
+struct OwnRecord<'a> {
+    /// An id or a path, without the fragment.
+    record: &'a str,
+    fragment: bool,
+}
+
+/// The one reading of a target of this repository, for an edge and for a gap.
+/// An address that states no record as written names one by the last segment of
+/// its path, as Quire resolves `ix://<org>/<repo>/spec/<class>/<ID>` (Quire
+/// FR-026, which Quire does not expose as a function).
+#[implements("FR-272-AC-12")]
+fn own_record<'a>(catalog: &Catalog, namespace: &str, target: &'a str) -> Option<OwnRecord<'a>> {
+    let address = unqualify(namespace, target);
+    let name = address.or_else(|| valid_id(target).then_some(target))?;
+    let (stated, fragment) = name
+        .split_once('#')
+        .map_or((name, false), |(stated, _)| (stated, true));
+    let record = match stated.rsplit_once('/') {
+        Some((_, last)) if address.is_some() && !catalog.names(stated) => last,
+        _ => stated,
+    };
+    Some(OwnRecord { record, fragment })
+}
+
+impl Catalog {
+    /// Whether `record` is the id or path of a typed record, or a criterion of
+    /// a requirement.
+    fn names(&self, record: &str) -> bool {
+        self.artifacts.contains_key(record)
+            || self.path_ids.contains_key(record)
+            || self.owners.contains_key(record)
+            || self.not_analysed_names.contains(record)
+    }
+}
+
 type NativeEdges<'a> = BTreeMap<&'a str, Vec<(&'a Id, &'a Link)>>;
 type Unresolved<'a> = BTreeMap<&'a str, Vec<&'a Link>>;
 
@@ -925,21 +1124,21 @@ fn edges<'a>(
             ));
             break;
         }
-        let local = unqualify(input.namespace, &relation.target)
-            .or_else(|| valid_id(&relation.target).then_some(relation.target.as_str()));
-        if let Some(target) = local.and_then(|local| {
+        let own = own_record(&input.catalog, input.namespace, &relation.target);
+        // A criterion or a fragment is no record to lead to.
+        if let Some(target) = own.as_ref().filter(|own| !own.fragment).and_then(|own| {
             input
                 .catalog
                 .artifacts
-                .get_key_value(local)
+                .get_key_value(own.record)
                 .map(|(id, _)| id)
-                .or_else(|| input.catalog.path_ids.get(local))
+                .or_else(|| input.catalog.path_ids.get(own.record))
         }) {
             edges.entry(id).or_default().push((target, relation));
             edges.entry(target).or_default().push((id, relation));
         } else if let Some(key) = native.get(&relation.target) {
             native_edges.entry(id).or_default().push((key, relation));
-        } else {
+        } else if !own.is_some_and(|own| input.catalog.not_analysed_names.contains(own.record)) {
             unresolved.entry(id).or_default().push(relation);
         }
     }
