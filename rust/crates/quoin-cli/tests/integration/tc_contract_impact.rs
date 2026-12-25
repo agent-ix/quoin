@@ -38,13 +38,13 @@ fn git(repo: &Path, args: &[&str]) -> String {
         .to_owned()
 }
 
-fn repository() -> TempDir {
+pub(crate) fn repository() -> TempDir {
     let dir = tempdir().expect("fixture repository");
     git(dir.path(), &["init", "-q"]);
     dir
 }
 
-fn commit(repo: &Path) -> String {
+pub(crate) fn commit(repo: &Path) -> String {
     git(repo, &["add", "--all"]);
     let tree = git(repo, &["write-tree"]);
     let previous = Command::new("git")
@@ -80,7 +80,7 @@ fn commit(repo: &Path) -> String {
     oid
 }
 
-fn write(repo: &Path, path: &str, data: &str) {
+pub(crate) fn write(repo: &Path, path: &str, data: &str) {
     let path = repo.join(path);
     fs::create_dir_all(path.parent().expect("file parent")).expect("create fixture directory");
     fs::write(path, data).expect("write fixture data");
@@ -114,7 +114,7 @@ fn run(repo: &Path, command: &str, args: &[&str]) -> Output {
     run_with_home(home.path(), repo, command, args)
 }
 
-fn run_with_home(ix_home: &Path, repo: &Path, command: &str, args: &[&str]) -> Output {
+pub(crate) fn run_with_home(ix_home: &Path, repo: &Path, command: &str, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_quoin"))
         .current_dir(repo)
         .env("IX_HOME", ix_home)
@@ -127,7 +127,7 @@ fn run_with_home(ix_home: &Path, repo: &Path, command: &str, args: &[&str]) -> O
         .expect("run native Quoin")
 }
 
-fn report(output: &Output, code: i32) -> Value {
+pub(crate) fn report(output: &Output, code: i32) -> Value {
     assert_eq!(
         output.status.code(),
         Some(code),
@@ -149,7 +149,7 @@ fn by_locator<'a>(doc: &'a Value, locator: &str) -> &'a Value {
         .expect("expected locator")
 }
 
-fn openapi(description: &str) -> String {
+pub(crate) fn openapi(description: &str) -> String {
     format!(
         r"openapi: 3.1.0
 info:
@@ -654,6 +654,31 @@ fn accepted_graph_expands_the_head_requirement_and_refuses_a_stale_revision() {
         dependent["reason"]
             .as_str()
             .is_some_and(|reason| reason.contains("FR-062"))
+    );
+
+    // The graph also reaches a requirement that the head does not hold.
+    let text = std::fs::read_to_string(path.join("export.json")).expect("export");
+    let mut export: Value = serde_json::from_str(&text).expect("export JSON");
+    let mut gone = |list: &str, member: &str| {
+        let mut item = export[list][if list == "artifacts" { 1 } else { 0 }].clone();
+        item[member] = json!("FR-003");
+        export[list].as_array_mut().expect("a list").push(item);
+    };
+    gone("artifacts", "id");
+    gone("relations", "source");
+    write(path, "export.json", &export.to_string());
+    let reached = report(
+        &run(path, "impact", &[opts.as_slice(), &[&head]].concat()),
+        1,
+    );
+    assert!(
+        reached["gaps"].as_array().expect("gaps").iter().any(|gap| {
+            gap["code"] == "graph_unavailable"
+                && gap["detail"]
+                    .as_str()
+                    .is_some_and(|detail| detail.contains("requirement FR-003"))
+        }),
+        "{reached}"
     );
 
     let stale = report(
@@ -1198,7 +1223,7 @@ fn a_zero_that_gains_a_sign_is_not_a_changed_definition() {
     );
 }
 
-fn record(kind: &str, id: &str, body: &str) -> String {
+pub(crate) fn record(kind: &str, id: &str, body: &str) -> String {
     format!("---\nid: {id}\ntitle: {id}\ntype: {kind}\n---\n# {id}\n\n{body}\n")
 }
 

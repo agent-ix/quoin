@@ -1,0 +1,211 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Agent-IX
+
+//! The ids that the documents of a revision declare, and what their table rows
+//! refer to, as Quire's coverage computation reads them (FR-272-AC-16).
+//!
+//! `quoin matrix` takes the ids of criteria, constraints, measures and test cases
+//! from that computation, so a second reading of the tables here would drift from it.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Component, Path};
+
+use ix_trace_rs::implements;
+use quire_rs::symbols::trace::SymbolGraph;
+use quire_rs::traceability::TraceabilityModel;
+use quire_rs::{CoverageReport, Registry, Spec};
+
+use crate::coverage::coverage_error;
+use crate::error::{Error, Result};
+use crate::ids::{DOCUMENT_ROOT_DIR, ScopeRoot};
+use crate::modules::{ModuleSelection, require_design_matrix_compatible_model};
+
+/// The selected modules with the traceability model that they declare.
+#[derive(Debug)]
+pub struct TraceModel {
+    registry: Registry,
+    traceability: TraceabilityModel,
+}
+
+/// The ids that the documents of one revision declare.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct DeclaredIds {
+    /// Each id with the paths of the documents that declare it.
+    pub documents: BTreeMap<String, BTreeSet<String>>,
+    /// The rows that refer to other ids, in document order.
+    pub rows: Vec<DeclaredRow>,
+}
+
+/// One table row that has an id and refers to others, such as a row of a Test
+/// Matrix or a criterion whose verification cell names a test case.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeclaredRow {
+    /// The path of the document that holds the row.
+    pub document: String,
+    /// The id of the row.
+    pub id: String,
+    /// The ids that the row refers to.
+    pub names: BTreeSet<String>,
+}
+
+impl TraceModel {
+    /// Load the selected modules, with the checks that the design matrix makes
+    /// before it binds with their model.
+    ///
+    /// # Errors
+    /// A module set that does not load, one that dropped declarations, and
+    /// [`Error::TraceabilityModelUndeclared`] when none declares a model.
+    pub fn load(selection: &ModuleSelection, scope: &ScopeRoot) -> Result<Self> {
+        let registry = selection.resolve(scope, &mut Vec::new())?;
+        require_design_matrix_compatible_model(&registry)?;
+        let traceability = registry
+            .traceability()
+            .cloned()
+            .ok_or(Error::TraceabilityModelUndeclared)?;
+        Ok(Self {
+            registry,
+            traceability,
+        })
+    }
+
+    /// The declared trace forms and scope.
+    #[must_use]
+    pub const fn traceability(&self) -> &TraceabilityModel {
+        &self.traceability
+    }
+
+    /// The ids that `documents`, each a path below `spec/` with its text, declare.
+    ///
+    /// # Errors
+    /// The temporary tree that Quire reads cannot be written, or Quire refuses the
+    /// model.
+    #[implements("FR-272-AC-16")]
+    pub fn declared_ids<'a>(
+        &self,
+        documents: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) -> Result<DeclaredIds> {
+        let folder =
+            tempfile::tempdir().map_err(|error| unwritten(&std::env::temp_dir(), &error))?;
+        let root = folder.path();
+        for (path, text) in documents {
+            write_below(root, Path::new(path), text)?;
+        }
+        let spec = Spec::from_path(&root.join(DOCUMENT_ROOT_DIR));
+        // Without source symbols nothing backs a row, so the report lists each one.
+        let report = quire_rs::coverage::compute_coverage_for_design_matrix(
+            &spec,
+            &self.registry,
+            &SymbolGraph::default(),
+            root,
+        )
+        .map_err(coverage_error)?;
+        Ok(DeclaredIds::of(report))
+    }
+}
+
+/// Write one document. A Git tree can name a path that leaves the folder; such a
+/// document is not written, so it declares nothing.
+fn write_below(root: &Path, path: &Path, text: &str) -> Result<()> {
+    if !path
+        .components()
+        .all(|part| matches!(part, Component::Normal(_)))
+    {
+        return Ok(());
+    }
+    let file = root.join(path);
+    let folder = file.parent().unwrap_or(root);
+    std::fs::create_dir_all(folder)
+        .and_then(|()| std::fs::write(&file, text))
+        .map_err(|error| unwritten(&file, &error))
+}
+
+fn unwritten(path: &Path, error: &std::io::Error) -> Error {
+    Error::Io {
+        path: path.to_owned(),
+        reason: error.to_string(),
+    }
+}
+
+impl DeclaredIds {
+    fn of(report: CoverageReport) -> Self {
+        let mut declared = Self::default();
+        let minted = report
+            .minted_targets
+            .into_iter()
+            .map(|target| (target.id, target.document));
+        let stated = report
+            .obligations
+            .iter()
+            .map(|obligation| (obligation.id.clone(), obligation.document.clone()));
+        for (id, document) in minted.chain(stated) {
+            declared.documents.entry(id).or_default().insert(document);
+        }
+        let live = report
+            .unbacked_rows
+            .into_iter()
+            .map(|row| (row.document, row.row_id, row.target_ids));
+        let retired = report
+            .retired_rows
+            .into_iter()
+            .map(|row| (row.document, row.row_id, row.target_ids));
+        let verified = report
+            .obligations
+            .into_iter()
+            .map(|row| (row.document, Some(row.id), row.target_ids));
+        for (document, id, names) in live.chain(retired).chain(verified) {
+            let Some(id) = id else { continue };
+            // Quire lists the id of the row among the ids that can back it.
+            let names: BTreeSet<_> = names.into_iter().filter(|name| *name != id).collect();
+            if !names.is_empty() {
+                declared.rows.push(DeclaredRow {
+                    document,
+                    id,
+                    names,
+                });
+            }
+        }
+        declared
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use ix_trace_rs::trace;
+
+    use super::TraceModel;
+    use crate::ids::{ModuleRoot, ScopeRoot};
+    use crate::modules::ModuleSelection;
+
+    const REQUIREMENT: &str = "---\nid: FR-001\ntitle: Pump\ntype: FR\n---\n\n# FR-001: Pump\n\n\
+        ## Acceptance Criteria\n\n\
+        | ID | Criteria | Verification |\n| --- | --- | --- |\n\
+        | FR-001-AC-1 | The pump stops. | Test (TC-002) |\n";
+
+    #[trace("FR-272-AC-16")]
+    #[test]
+    fn a_criterion_is_declared_and_refers_to_its_test_case()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/repo");
+        let scope = ScopeRoot::open(&root)?;
+        let modules = ModuleSelection::Closed(vec![ModuleRoot::open(root)?]);
+        let declared = TraceModel::load(&modules, &scope)?.declared_ids([
+            ("spec/functional/FR-001.md", REQUIREMENT),
+            ("../outside.md", REQUIREMENT),
+        ])?;
+        assert_eq!(
+            declared.documents.get("FR-001-AC-1"),
+            Some(&BTreeSet::from(["spec/functional/FR-001.md".to_owned()])),
+            "{declared:?}"
+        );
+        assert!(
+            declared
+                .rows
+                .iter()
+                .any(|row| row.id == "FR-001-AC-1" && row.names.contains("TC-002")),
+            "{declared:?}"
+        );
+        Ok(())
+    }
+}

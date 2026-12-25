@@ -156,7 +156,55 @@ pub(super) fn diff(repo: &Path, base: &str, head: &str, path: &str) -> Result<St
     String::from_utf8(bytes(&mut command, 3 * MAX_FILE_BYTES)?).map_err(|_| ReadError::Encoding)
 }
 
+/// The files of a revision that hold `word`, one or more words of a line, as a whole.
+#[implements("FR-272-AC-17")]
+pub(super) fn files_with_word(
+    repo: &Path,
+    revision: &str,
+    word: &str,
+) -> Result<Vec<String>, ReadError> {
+    let arguments = [
+        "grep",
+        "--name-only",
+        "--null",
+        "--full-name",
+        "--no-textconv",
+        "--no-color",
+        "--word-regexp",
+        "--fixed-strings",
+        "-I",
+        "-e",
+        word,
+        revision,
+        // The repository, also when the command runs in a folder of it.
+        "--",
+        ":(top)",
+    ];
+    let (output, code) = output(&mut trusted_git::command(repo, &arguments), MAX_TREE_BYTES)?;
+    // Git ends with 1 when no file has the word.
+    if !(code == Some(0) || code == Some(1) && output.is_empty()) {
+        return Err(ReadError::Git);
+    }
+    let output = String::from_utf8(output).map_err(|_| ReadError::Encoding)?;
+    let before_path = format!("{revision}:");
+    output
+        .split_terminator('\0')
+        .map(|line| {
+            let path = line.strip_prefix(&before_path).ok_or(ReadError::Object)?;
+            Ok(path.to_owned())
+        })
+        .collect()
+}
+
 fn bytes(command: &mut Command, limit: usize) -> Result<Vec<u8>, ReadError> {
+    match output(command, limit)? {
+        (output, Some(0)) => Ok(output),
+        _ => Err(ReadError::Git),
+    }
+}
+
+/// What the command writes, with its exit code.
+fn output(command: &mut Command, limit: usize) -> Result<(Vec<u8>, Option<i32>), ReadError> {
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -179,9 +227,6 @@ fn bytes(command: &mut Command, limit: usize) -> Result<Vec<u8>, ReadError> {
         let _ = child.wait();
         return read.and(Err(ReadError::TooLarge));
     }
-    if child.wait().is_ok_and(|status| status.success()) {
-        Ok(output)
-    } else {
-        Err(ReadError::Git)
-    }
+    let status = child.wait().map_err(|_| ReadError::Git)?;
+    Ok((output, status.code()))
 }

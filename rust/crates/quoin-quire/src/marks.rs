@@ -22,6 +22,9 @@ use quire_rs::traceability::TraceabilityModel;
 /// A symbol of one file: its path, qualified name and first line.
 pub type SymbolSite = (String, String, usize);
 
+/// A test: its path and qualified name.
+pub type TestName = (String, String);
+
 /// What a mark says about its requirement.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum MarkKind {
@@ -48,7 +51,7 @@ pub struct TraceMarks(BTreeMap<SymbolSite, BTreeMap<(MarkKind, String), bool>>);
 
 impl TraceMarks {
     /// Read the marks of each file alone with Quire's binder. `tests` are the
-    /// symbols that Quire's impact report calls a test, which can differ from
+    /// functions that Quire's impact report calls a test, which can differ from
     /// the file read alone: a `RUN_TEST` in another file makes a C function one.
     /// `ids` are the ids of the specifications under comparison.
     #[must_use]
@@ -56,7 +59,7 @@ impl TraceMarks {
     pub fn read(
         snapshot: &SourceSnapshot,
         model: &TraceabilityModel,
-        tests: &BTreeSet<SymbolSite>,
+        tests: &BTreeSet<TestName>,
         ids: &BTreeSet<String>,
     ) -> Self {
         let spellings = IdSpellings::of(ids);
@@ -110,28 +113,39 @@ impl TraceMarks {
 
     /// The marks of the symbol at `site`.
     pub fn of(&self, site: &SymbolSite) -> impl Iterator<Item = Mark<'_>> {
+        self.0.get(site).into_iter().flatten().map(as_mark)
+    }
+
+    /// The marks of each test of `path` with this qualified name. Overloads and
+    /// repeated titles share a name.
+    #[implements("FR-272-AC-17")]
+    pub fn of_test<'a>(
+        &'a self,
+        path: &str,
+        name: &str,
+    ) -> impl Iterator<Item = (&'a SymbolSite, Mark<'a>)> {
+        let first = (path.to_owned(), name.to_owned(), 0);
+        let last = (path.to_owned(), name.to_owned(), usize::MAX);
         self.0
-            .get(site)
-            .into_iter()
-            .flatten()
-            .map(|((kind, id), binds)| Mark {
-                kind: *kind,
-                id,
-                binds: *binds,
-            })
+            .range(first..=last)
+            .flat_map(|(site, marks)| marks.iter().map(move |mark| (site, as_mark(mark))))
+    }
+}
+
+fn as_mark<'a>(((kind, id), binds): (&'a (MarkKind, String), &'a bool)) -> Mark<'a> {
+    Mark {
+        kind: *kind,
+        id,
+        binds: *binds,
     }
 }
 
 /// Make a test of each function that `tests` names, and say whether there was one.
-fn register(extraction: &mut SymbolExtraction, tests: &BTreeSet<SymbolSite>) -> bool {
+fn register(extraction: &mut SymbolExtraction, tests: &BTreeSet<TestName>) -> bool {
     let mut found = false;
     for symbol in &mut extraction.symbols {
-        let site = (
-            symbol.path.clone(),
-            symbol.qualified_name.clone(),
-            symbol.line,
-        );
-        if symbol.kind == SymbolKind::Function && tests.contains(&site) {
+        let test = (symbol.path.clone(), symbol.qualified_name.clone());
+        if symbol.kind == SymbolKind::Function && tests.contains(&test) {
             symbol.kind = SymbolKind::TestFunction;
             found = true;
         }

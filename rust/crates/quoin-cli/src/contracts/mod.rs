@@ -8,7 +8,9 @@ mod git;
 mod impact;
 mod inventory;
 mod json;
+mod names;
 mod proto;
+mod shared_tests;
 mod summary;
 mod written;
 
@@ -27,6 +29,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use self::inventory::{Gap, GapCode, Inventory, Record, gap};
+use self::names::{Named, Names};
 
 const INVENTORY_VERSION: &str = "quoin-contract-inventory/v1";
 const IMPACT_VERSION: &str = "quoin-contract-impact/v1";
@@ -406,14 +409,27 @@ fn add_written_impact(
 ) {
     let (base, head) = trees;
     let (before, after) = inventories;
-    let base_catalog = written::catalog(repo, base);
-    let head_catalog = written::catalog(repo, head);
+    let mut base_catalog = written::catalog(repo, base);
+    let mut head_catalog = written::catalog(repo, head);
+    let model = written::declare_ids(
+        repo,
+        [
+            (Side::Base, &base.revision, &mut base_catalog),
+            (Side::Head, &head.revision, &mut head_catalog),
+        ],
+        &mut report.gaps,
+    );
+    let base_names = Names::new(&base_catalog, before, namespace);
+    let head_names = Names::new(&head_catalog, after, namespace);
     let mut seeds = written::seeds(&written::Input {
         repo,
         base,
         head,
         base_catalog: &base_catalog,
         head_catalog: &head_catalog,
+        base_names: &base_names,
+        head_names: &head_names,
+        model: &model,
     });
     report.gaps.append(&mut seeds.gaps);
     let mut account = changed::account(
@@ -434,14 +450,14 @@ fn add_written_impact(
     report.set_aside = account.set_aside;
     written::seed_native_links(
         &base_catalog,
-        namespace,
+        &base_names,
         Side::Base,
         &report.contracts,
         &mut seeds.base,
     );
     written::seed_native_links(
         &head_catalog,
-        namespace,
+        &head_names,
         Side::Head,
         &report.contracts,
         &mut seeds.head,
@@ -450,31 +466,33 @@ fn add_written_impact(
         repo,
         args,
         &head.revision,
-        namespace,
+        &head_names,
         &mut seeds.head,
         &mut report.gaps,
     );
-    for (side, revision, inventory, catalog, seeds) in [
+    for (side, revision, inventory, catalog, names, seeds) in [
         (
             Side::Base,
             base.revision.as_str(),
             before,
-            base_catalog,
+            &base_catalog,
+            &base_names,
             &seeds.base,
         ),
         (
             Side::Head,
             head.revision.as_str(),
             after,
-            head_catalog,
+            &head_catalog,
+            &head_names,
             &seeds.head,
         ),
     ] {
         let mut linked = BTreeMap::new();
         written::join(
-            written::Join {
+            &written::Join {
                 catalog,
-                inventory,
+                names,
                 namespace,
                 revision,
                 side,
@@ -528,7 +546,7 @@ fn expand_graph(
     repo: &Path,
     args: &ArgMatches,
     head: &str,
-    namespace: &str,
+    names: &Names<'_>,
     seeds: &mut BTreeMap<String, BTreeSet<String>>,
     gaps: &mut Vec<LocatedGap>,
 ) {
@@ -565,7 +583,12 @@ fn expand_graph(
         Ok(report) => {
             for item in report.rows.into_iter().filter(|row| row.depth > 0) {
                 let id = item.requirement.as_str();
-                let local = written::unqualify(namespace, id).unwrap_or(id);
+                let Named::Record(local) = names.resolve(id) else {
+                    unavailable(&format!(
+                        "FR-062 reaches requirement {id}, which names no analysed record of the head"
+                    ));
+                    continue;
+                };
                 let reason = quoin_core::protocol::canonical_json(&item.path)
                     .unwrap_or_else(|_| "FR-062 dependency path".to_owned());
                 seeds

@@ -81,6 +81,7 @@ mod tc_997_change_assurance_receipt_apparatus;
 mod tc_authoring_catalog;
 mod tc_catalog_command;
 mod tc_contract_impact;
+mod tc_contract_impact_names;
 mod tc_fr001_fr002_cli_contract;
 mod tc_fr030_tool_identity;
 mod tc_fr031_advice_filters;

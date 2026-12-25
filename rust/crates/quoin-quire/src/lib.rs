@@ -53,6 +53,7 @@ pub mod advise;
 pub mod assurance;
 pub mod clauses;
 pub mod coverage;
+mod declared;
 pub mod design_join;
 pub mod design_matrix;
 pub mod engine;
@@ -137,34 +138,14 @@ pub mod model {
 /// Quire's parser and source-change engine for contract impact reports.
 pub mod contract_impact {
     pub use quire_rs::impact::{
-        ChangedSymbol, FileChange, ImpactFinding, ImpactInput, ImpactReport, LineRange,
-        RevisionSide, SourceSnapshot, TagRelation, analyze,
+        ChangedSymbol, FileChange, ImpactFinding, ImpactInput, ImpactReason, ImpactReport,
+        LineRange, RevisionSide, SourceSnapshot, TagRelation, analyze,
     };
     pub use quire_rs::traceability::TraceabilityModel;
     pub use quire_rs::{QuireDocument, QuireSection, parse_document, parse_tables};
 
-    pub use crate::marks::{Mark, MarkKind, SymbolSite, TraceMarks};
+    pub use crate::declared::{DeclaredIds, DeclaredRow, TraceModel};
+    pub use crate::marks::{Mark, MarkKind, SymbolSite, TestName, TraceMarks};
     pub use crate::nested::opens_with_an_id;
     pub use crate::trace_scope::{Outside, TraceScope};
-
-    use crate::ids::ScopeRoot;
-    use crate::modules::{ModuleSelection, require_design_matrix_compatible_model};
-
-    /// The traceability model of the selected modules, with the checks that the
-    /// design matrix makes before it binds with it.
-    ///
-    /// # Errors
-    /// A module set that does not load, one that dropped declarations, and
-    /// [`crate::Error::TraceabilityModelUndeclared`] when none declares a model.
-    pub fn declared_model(
-        selection: &ModuleSelection,
-        scope: &ScopeRoot,
-    ) -> crate::Result<TraceabilityModel> {
-        let registry = selection.resolve(scope, &mut Vec::new())?;
-        require_design_matrix_compatible_model(&registry)?;
-        registry
-            .traceability()
-            .cloned()
-            .ok_or(crate::Error::TraceabilityModelUndeclared)
-    }
 }
