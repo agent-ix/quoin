@@ -16,7 +16,8 @@ use quoin_evidence::independence::assess_independence;
 use quoin_evidence::mock_inspection::mock_inspection_input;
 use quoin_evidence::paths::suites_path;
 use quoin_evidence::store::{
-    audit_runs, latest_scans, read_bindings, read_sessions, read_trust_decisions, scan_is_vacuous,
+    audit_runs, dated_ahead, latest_scans, read_bindings, read_sessions, read_trust_decisions,
+    scan_is_vacuous,
 };
 use quoin_evidence::trust::assess_trust;
 use quoin_evidence::types::Binding;
@@ -177,6 +178,7 @@ pub fn audit_inputs(
             .map_err(|e| map_error(&e, op))?
             .unwrap_or_default();
 
+        let dated_ahead = dated_ahead(source).map_err(|e| map_error(&e, op))?;
         skipped.sort();
         skipped.dedup();
         value(&AuditInputsPayload {
@@ -190,6 +192,7 @@ pub fn audit_inputs(
             vacuous_scan_suites,
             independence,
             skipped,
+            dated_ahead,
             monitoring_sessions: has_session.then_some(sessions),
             maximum_ages,
         })

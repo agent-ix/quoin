@@ -709,6 +709,9 @@ pub struct AuditInputsPayload {
     pub independence: Vec<IndependenceAssessment>,
     /// Store paths that would not parse, named rather than counted.
     pub skipped: Vec<String>,
+    /// Records dated ahead of the clock, which are ordered with nothing
+    /// (FR-030-AC-77).
+    pub dated_ahead: Vec<String>,
     /// Suite → the days its evidence may be old, as the suite registry declares
     /// it (FR-304). Absent when no suite declares a maximum.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
