@@ -2785,14 +2785,12 @@ impl MarkRow {
     /// Whether the mark binds its relation where it stands.
     fn binds(self) -> bool {
         match self.form {
-            MarkForm::Rust => true,
-            MarkForm::CppTest => self.verifies,
-            // A test tag does not bind on a member of production code.
-            MarkForm::CppMember => !self.verifies,
-            // `quoin matrix` reads the file alone, where the function is
+            // `quoin matrix` reads a Unity file alone, where the function is
             // production code; with the runner in the change it is a test.
-            MarkForm::Unity => true,
-            MarkForm::UnityRunnerUnchanged => !self.verifies,
+            MarkForm::Rust | MarkForm::Unity => true,
+            MarkForm::CppTest => self.verifies,
+            // A test tag does not bind on production code.
+            MarkForm::CppMember | MarkForm::UnityRunnerUnchanged => !self.verifies,
         }
     }
 
@@ -2937,12 +2935,12 @@ fn every_mark_on_a_changed_symbol_is_named_or_is_a_gap() {
     let mut wrong = Vec::new();
     for row in rows {
         for side in ["base", "head"] {
-            let held = match row.state {
+            let holds_id = match row.state {
                 MarkState::Present => true,
                 MarkState::RemovedAtHead => side == "base",
                 MarkState::Respelled | MarkState::OtherRepository => false,
             };
-            let named = held && row.binds();
+            let named = holds_id && row.binds();
             if row.is_named(&data, side) != named || (!named && !row.is_gap(&data, side)) {
                 wrong.push(format!("{side} {} {row:?}", row.id()));
             }
