@@ -384,11 +384,13 @@ fn a_damaged_or_later_bindings_file_is_refused_and_kept() {
         let record = command(&fixture, env!("CARGO_BIN_EXE_quoin"), &record)
             .output()
             .unwrap();
+        // `gc` collects nothing when it cannot read the graph, and names it.
         let gc = run(&fixture, &["evidence", "gc"]);
-        for output in [audit, gc] {
+        let said = String::from_utf8_lossy(&gc.stdout);
+        assert!(said.contains("bindings.json"), "{case}: {gc:?}");
+        for output in [audit, record] {
             assert!(!output.status.success(), "{case}: {output:?}");
         }
-        assert!(!record.status.success(), "{case}: {record:?}");
         assert_eq!(fs::read(&path).unwrap(), before["bindings.json"], "{case}");
         let after = files(&store(&fixture));
         for (name, bytes) in &before {
@@ -399,7 +401,7 @@ fn a_damaged_or_later_bindings_file_is_refused_and_kept() {
 
 /// The newest run, half written or changed to a form that this version does not
 /// know, does not let the older pass stand for it.
-#[trace("FR-030-AC-29", "FR-030-AC-31")]
+#[trace("FR-030-AC-29")]
 #[test]
 fn a_damaged_newest_run_never_reads_healthy() {
     let newest = "runs/UNIT/2026-12-20T00~3A00~3A02Z.json";
@@ -428,7 +430,7 @@ fn a_damaged_newest_run_never_reads_healthy() {
 }
 
 /// Wrong clock, repeated input and what a killed writer leaves behind.
-#[trace("FR-032-AC-25", "FR-030-AC-44", "FR-030-AC-67")]
+#[trace("FR-032-AC-25", "FR-030-AC-22")]
 #[test]
 fn late_repeated_and_left_over_input_changes_no_verdict() {
     let fixture = repository("v0.53.0");
@@ -470,7 +472,7 @@ fn late_repeated_and_left_over_input_changes_no_verdict() {
     assert_eq!(state(&fixture), read);
 }
 
-#[trace("FR-030-AC-12")]
+#[trace("FR-030-AC-11", "FR-032-AC-22")]
 #[test]
 fn hand_edits_and_size_change_no_verdict() {
     let fixture = repository("v0.53.0");
@@ -488,7 +490,12 @@ fn hand_edits_and_size_change_no_verdict() {
         }));
     }
     fs::write(&path, serde_json::to_vec(&edited).unwrap()).unwrap();
-    assert_eq!(state(&fixture), read);
+    // The entries of criteria that no document states are listed as tests
+    // without an origin, and change nothing about the others.
+    let mut large = state(&fixture);
+    assert_eq!(large.unbacked.len(), read.unbacked.len() + 5000);
+    large.unbacked.retain(|row| row.starts_with("AC-"));
+    assert_eq!(large, read);
 
     // An emptied graph leaves no criterion healthy and hides no failure.
     fs::write(&path, r#"{"bindings":[],"schemaVersion":1}"#).unwrap();
@@ -498,7 +505,7 @@ fn hand_edits_and_size_change_no_verdict() {
     assert_eq!(emptied.failures, read.failures, "{emptied:?}");
 }
 
-#[trace("FR-030-AC-6", "FR-030-AC-11")]
+#[trace("FR-030-AC-20")]
 #[test]
 fn commands_that_write_a_released_store_at_once_lose_no_binding() {
     let fixture = repository("v0.53.0");
@@ -527,15 +534,24 @@ fn commands_that_write_a_released_store_at_once_lose_no_binding() {
 /// `prlimit` ends the process at the first byte past the file size limit, as a
 /// full disk or a kill in the middle of a write does.
 #[cfg(target_os = "linux")]
-#[trace("FR-030-AC-44")]
+#[trace("FR-030-AC-21")]
 #[test]
 fn a_write_cut_short_keeps_the_released_store_and_can_be_run_again() {
     let fixture = repository("v0.53.0");
     let before = files(&store(&fixture));
     let released = bound(&fixture);
     let record = record_works(&fixture, "UNIT-2", "2026-12-22T00:00:01Z");
+    let run_record = "runs/UNIT-2/2026-12-22T00~3A00~3A01Z.json";
+    // The size of the run record, from the same recording in another copy.
+    let copy = repository("v0.53.0");
+    let whole = record_works(&copy, "UNIT-2", "2026-12-22T00:00:01Z");
+    let output = command(&copy, env!("CARGO_BIN_EXE_quoin"), &whole)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let size = fs::metadata(store(&copy).join(run_record)).unwrap().len();
     // Nothing fits, then the run record fits and the longer graph does not.
-    for limit in [0, 450] {
+    for limit in [0, size] {
         let mut limited = vec![
             format!("--fsize={limit}"),
             "--core=0".to_owned(),
