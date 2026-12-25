@@ -251,7 +251,8 @@ impl SourceState {
     }
 
     /// Where the test of a failure is now, `path` being its file in the repository.
-    /// While a file cannot be read, the test counts as held.
+    /// While a file cannot be read, the test counts as held. An unclear path names no
+    /// file, so no test has left it.
     #[implements("FR-032-AC-61")]
     #[must_use]
     pub fn failed_test(&self, test: &str, path: Option<&str>) -> FailedTest {
@@ -259,7 +260,7 @@ impl SourceState {
             return FailedTest::Held;
         }
         let files = self.tests.get(test);
-        match path {
+        match path.filter(|path| !self.is_unclear(path)) {
             _ if files.is_none() => FailedTest::Gone,
             Some(path) if !files.is_some_and(|files| files.contains_key(path)) => FailedTest::Left,
             _ => FailedTest::Held,
