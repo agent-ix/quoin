@@ -4,6 +4,7 @@
 //! Values and sections of the recovery records.
 
 use quoin_quire::contract_impact::{parse_document, parse_tables};
+use quoin_quire::paths::without_comments;
 use serde_json::{Map, Value};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
@@ -45,16 +46,6 @@ fn section(source: &str, heading: &str) -> Option<String> {
         queue.extend(&section.children);
     }
     None
-}
-
-fn without_comments(mut text: &str) -> String {
-    let mut kept = String::new();
-    while let Some((before, rest)) = text.split_once("<!--") {
-        kept.push_str(before);
-        text = rest.split_once("-->").map_or("", |(_, after)| after);
-    }
-    kept.push_str(text);
-    kept
 }
 
 /// The first line of a section, without its backticks.

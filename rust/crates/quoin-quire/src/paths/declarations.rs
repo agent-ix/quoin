@@ -10,10 +10,30 @@ use ix_trace_rs::implements;
 use serde_json::Value;
 
 use super::names::address;
+use super::unread::relation_rows;
 use super::{Address, Corpus};
 
-/// The record types whose sections a query reads.
-pub(super) const SECTIONED: [&str; 3] = ["backup", "recovery_drill", "runbook"];
+/// The record types whose body a recovery query reads: all that it takes links
+/// or sections from.
+pub(super) const SECTIONED: [&str; 5] = [
+    "backup",
+    "governed_asset",
+    "recovery_drill",
+    "recovery_target",
+    "runbook",
+];
+
+/// `text` without its HTML comments, which state nothing.
+#[must_use]
+pub fn without_comments(mut text: &str) -> String {
+    let mut kept = String::new();
+    while let Some((before, rest)) = text.split_once("<!--") {
+        kept.push_str(before);
+        text = rest.split_once("-->").map_or("", |(_, after)| after);
+    }
+    kept.push_str(text);
+    kept
+}
 
 impl Corpus {
     /// The links that a record declares, each a verb and the target as written:
@@ -38,8 +58,8 @@ impl Corpus {
             .flatten()
             .map(|entry| (text(entry, "type"), text(entry, "target")))
             .collect();
-        if let Some(record_text) = self.texts.get(source) {
-            links.extend(record_text.rows.iter().cloned());
+        if let Some(body) = self.sources.get(source) {
+            links.extend(relation_rows(&without_comments(body)));
         }
         links
     }
@@ -71,7 +91,7 @@ impl Corpus {
         found.filter(|found| self.record(found).is_some())
     }
 
-    /// The text of a backup, drill or runbook.
+    /// The text of a system, target, backup, drill or runbook.
     #[must_use]
     pub fn source_text(&self, address: &Address) -> Option<&str> {
         self.sources.get(address).map(String::as_str)

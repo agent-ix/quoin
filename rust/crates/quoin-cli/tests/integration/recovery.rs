@@ -316,6 +316,14 @@ fn what_is_missing_or_unreadable_is_a_gap() {
         replace(files, "APP.md", "| n | owned_by_unit | UNIT |\n", "");
     });
     assert_eq!(app(&answer)["owners"], json!([]));
+    gap_after("no_owner", |files| {
+        replace(
+            files,
+            "APP.md",
+            "| n | owned_by_unit | UNIT |",
+            "<!--\n| n | owned_by_unit | UNIT |\n-->",
+        );
+    });
     gap_after("no_recovery_target", |files| remove(files, "RTG-APP.md"));
     let answer = gap_after("no_backup", |files| remove(files, "BKP-APP.md"));
     assert!(app(&answer)["last_good_backup"].is_null());

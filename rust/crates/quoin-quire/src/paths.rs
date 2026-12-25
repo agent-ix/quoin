@@ -32,6 +32,7 @@ pub(crate) use self::unread::may_hold_record;
 use crate::{ModuleSelection, Notice, NoticeKind, ScopeRoot};
 
 pub use self::age::{Dating, Observation, read_time};
+pub use self::declarations::without_comments;
 pub use self::unknown::{NotApplied, NotAppliedKind};
 
 pub use quire_rs::path_query::{
