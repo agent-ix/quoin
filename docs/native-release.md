@@ -89,6 +89,9 @@ Run `ix module validate` and `ix module test` on the package of your platform.
 Then generate the index as the `agent-plugins` contributing guide says and open
 the pull request. See [FR-307](../spec/functional/FR-307-ix-module.md).
 
+If the job "Build the ix module packages" failed, the release has no module files.
+Fix the cause and propose the next release.
+
 ## Compare the default modules
 
 Before you prepare a release, compare `default-modules.yaml` with the newest

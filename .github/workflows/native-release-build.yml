@@ -390,54 +390,6 @@ jobs:
           path: dist/
           if-no-files-found: error
 
-  # FR-307: the `ix quoin` module, from the binaries of the assembled archives.
-  ix-module:
-    name: Build the ix module packages
-    needs: assemble
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.tag }}
-          persist-credentials: false
-      - uses: actions/download-artifact@v8
-        with:
-          name: release-artifacts
-          path: dist
-      - name: Write the module packages and their index
-        shell: bash
-        env:
-          TAG: ${{ inputs.tag }}
-          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
-          CARGO_NET_GIT_FETCH_WITH_CLI: "true"
-        run: |
-          set -euo pipefail
-          cleanup() {
-            git config --global --unset-all "url.https://x-access-token:${REGISTRY_TOKEN}@github.com/.insteadOf" || true
-          }
-          trap cleanup EXIT
-          git config --global url."https://x-access-token:${REGISTRY_TOKEN}@github.com/".insteadOf "https://github.com/"
-          VERSION="${TAG#v}"
-          BINARIES=()
-          for pair in x86_64-unknown-linux-gnu=linux/x86_64 aarch64-unknown-linux-gnu=linux/aarch64 aarch64-apple-darwin=macos/aarch64; do
-            target="${pair%%=*}"
-            mkdir -p "$RUNNER_TEMP/bin/$target"
-            tar -xzf "dist/quoin-v${VERSION}-${target}.tar.gz" -C "$RUNNER_TEMP/bin/$target" quoin
-            BINARIES+=("${pair#*=}=$RUNNER_TEMP/bin/$target/quoin")
-          done
-          # From `rust/`, so that its toolchain file selects the compiler.
-          (cd rust && cargo install --locked --git https://github.com/agent-ix/quire-cli \
-            --rev 93a36543836c9734db6463da7a6a0abc0c1acccb --root "$RUNNER_TEMP/tools" ix-module-release)
-          "$RUNNER_TEMP/tools/bin/ix-module-release" package \
-            --version "$VERSION" --out ix-module "${BINARIES[@]}"
-      - uses: actions/upload-artifact@v7
-        with:
-          name: ix-module
-          path: ix-module/
-          if-no-files-found: error
-
   evidence:
     name: Produce and validate retained release evidence
     outputs:

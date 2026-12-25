@@ -51,10 +51,61 @@ jobs:
       include_evidence: false
     secrets: inherit
 
-  prepare-release:
-    name: Create and compare the draft release
+  # FR-307: the `ix quoin` module, from the binaries of the built archives. The
+  # release goes on without the module when this job fails.
+  ix-module:
+    name: Build the ix module packages
     if: github.ref == 'refs/heads/main'
     needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-artifacts
+          path: dist
+      - name: Write the module packages and their index
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag }}
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+          CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+        run: |
+          set -euo pipefail
+          cleanup() {
+            git config --global --unset-all "url.https://x-access-token:${REGISTRY_TOKEN}@github.com/.insteadOf" || true
+          }
+          trap cleanup EXIT
+          git config --global url."https://x-access-token:${REGISTRY_TOKEN}@github.com/".insteadOf "https://github.com/"
+          VERSION="${TAG#v}"
+          BINARIES=()
+          for pair in x86_64-unknown-linux-gnu=linux/x86_64 aarch64-unknown-linux-gnu=linux/aarch64 aarch64-apple-darwin=macos/aarch64; do
+            target="${pair%%=*}"
+            mkdir -p "$RUNNER_TEMP/bin/$target"
+            tar -xzf "dist/quoin-v${VERSION}-${target}.tar.gz" -C "$RUNNER_TEMP/bin/$target" quoin
+            BINARIES+=("${pair#*=}=$RUNNER_TEMP/bin/$target/quoin")
+          done
+          # From `rust/`, so that its toolchain file selects the compiler.
+          (cd rust && cargo install --locked --git https://github.com/agent-ix/quire-cli \
+            --rev 028cdb40eea547b05e395944bd29bed10d36d177 --root "$RUNNER_TEMP/tools" ix-module-release)
+          "$RUNNER_TEMP/tools/bin/ix-module-release" package \
+            --version "$VERSION" --out ix-module "${BINARIES[@]}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ix-module
+          path: ix-module/
+          if-no-files-found: error
+
+  prepare-release:
+    name: Create and compare the draft release
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.build.result == 'success' }}
+    needs: [build, ix-module]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -70,10 +121,17 @@ jobs:
           pattern: evidence-kit-*
           merge-multiple: true
           path: ${{ runner.temp }}/release-evidence-kits
+      - name: Download the ix module packages
+        if: needs.ix-module.result == 'success'
+        uses: actions/download-artifact@v7
+        with:
+          name: ix-module
+          path: ${{ runner.temp }}/release-ix-module
       - name: Validate release archives and update manifest
         shell: bash
         env:
           TAG: ${{ inputs.tag }}
+          IX_MODULE: ${{ needs.ix-module.result }}
         run: |
           set -euo pipefail
           VERSION="${TAG#v}"
@@ -96,6 +154,17 @@ jobs:
             "quoin-selftest-record-v${VERSION}-x86_64-unknown-linux-gnu.json"
             "quoin-selftest-record-v${VERSION}-aarch64-unknown-linux-gnu.json"
           )
+          ix_module=()
+          if [ "$IX_MODULE" = success ]; then
+            ix_module=(
+              "quoin-${VERSION}-linux-x86_64.tar"
+              "quoin-${VERSION}-linux-aarch64.tar"
+              "quoin-${VERSION}-macos-aarch64.tar"
+              ix-index.json
+            )
+          else
+            echo "::warning::This release has no ix module: its packaging job ended with $IX_MODULE"
+          fi
           mkdir -p "$DIST"
           for asset in "${expected[@]}" "${selftest_runners[@]}"; do
             install -m 0644 -- "$SOURCE/$asset" "$DIST/$asset"
@@ -103,8 +172,11 @@ jobs:
           for asset in "${evidence_kits[@]}"; do
             install -m 0644 -- "$RUNNER_TEMP/release-evidence-kits/$asset" "$DIST/$asset"
           done
+          for asset in "${ix_module[@]}"; do
+            install -m 0644 -- "$RUNNER_TEMP/release-ix-module/$asset" "$DIST/$asset"
+          done
           mapfile -t actual < <(find "$DIST" -maxdepth 1 -type f -printf '%f\n' | LC_ALL=C sort)
-          mapfile -t expected_sorted < <(printf '%s\n' "${expected[@]}" "${selftest_runners[@]}" "${evidence_kits[@]}" | LC_ALL=C sort)
+          mapfile -t expected_sorted < <(printf '%s\n' "${expected[@]}" "${selftest_runners[@]}" "${evidence_kits[@]}" "${ix_module[@]}" | LC_ALL=C sort)
           diff -u <(printf '%s\n' "${expected_sorted[@]}") <(printf '%s\n' "${actual[@]}")
           jq -e --arg version "$VERSION" '
             .schema_version == 2 and .version == $version and
@@ -141,31 +213,20 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/restored-release"
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
-            --pattern 'quoin-*' --dir "$RUNNER_TEMP/restored-release"
+            --pattern 'quoin-*' --pattern ix-index.json --dir "$RUNNER_TEMP/restored-release"
           diff -r --no-dereference \
             "$RUNNER_TEMP/release-assets" "$RUNNER_TEMP/restored-release"
-          printf 'Restored and byte-compared the four native assets and update manifest from GitHub Release %s.\n' \
+          printf 'Restored and byte-compared every asset of GitHub Release %s.\n' \
             "$TAG" >> "$GITHUB_STEP_SUMMARY"
 
   publish:
     name: Publish the verified release
-    if: github.ref == 'refs/heads/main'
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.prepare-release.result == 'success' }}
     needs: prepare-release
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
-      # FR-307: added after the draft comparison, which covers the native assets.
-      - uses: actions/download-artifact@v7
-        with:
-          name: ix-module
-          path: ${{ runner.temp }}/ix-module
-      - name: Attach the ix module packages
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag }}
-        run: gh release upload "$TAG" "$RUNNER_TEMP"/ix-module/* --repo "$GITHUB_REPOSITORY" --clobber
       - name: Publish the compared release draft
         shell: bash
         env:
