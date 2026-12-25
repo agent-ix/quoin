@@ -449,16 +449,16 @@ pub(super) const BREAKS: &[Break] = &[
         "strict-unevaluated",
         "FR-032",
         AUDIT_RS,
-        "(findings > 0 || unevaluated > 0 || !not_seen.is_empty())",
-        "(findings > 0 || !not_seen.is_empty())",
+        "(findings > 0 || unevaluated > 0 || !not_seen.is_empty() || unread_input)",
+        "(findings > 0 || !not_seen.is_empty() || unread_input)",
         STRICT
     ),
     broke!(
         "strict-findings",
         "FR-032",
         AUDIT_RS,
-        "(findings > 0 || unevaluated > 0 || !not_seen.is_empty())",
-        "(unevaluated > 0 || !not_seen.is_empty())",
+        "(findings > 0 || unevaluated > 0 || !not_seen.is_empty() || unread_input)",
+        "(unevaluated > 0 || !not_seen.is_empty() || unread_input)",
         STRICT
     ),
     // The ReqIF scope lock.
