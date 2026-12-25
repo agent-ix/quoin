@@ -438,6 +438,7 @@ producer-supplied evidence carried by a witness.
 | FR-268-AC-28 | In a query from a principal, a grant to a removed principal, ended or not, a grant to `P-71` or `P-1` in a query from `P-17`, and a grant to the asked id in another form, such as `[[VENDOR]]` or `ix://example/VENDOR`, in a repository that does not hold the record, give status partial and a `dangling_target` gap, and `not_applied` names each target. | Test |
 | FR-268-AC-29 | `suspended: true` on the queried principal, an undeclared key of the queried asset and the id of a record in a list in a body are listed in `not_applied`, and the answer stays complete. A reference that Quire resolves to a record is not listed. | Test |
 | FR-268-AC-30 | A query from an asset that comes to a grant with a missing permission, or to an assignment with a missing role, is partial, with a `dangling_target` gap, and `not_applied` names the relation. | Test |
+| FR-268-AC-31 | A record file that keeps only prose without frontmatter, an empty one and one of white space, in the `spec` directory of a member, give `absence` unknown and a `partial_source` gap that names the file. Prose outside the record folders changes nothing (quire-rs FR-103-AC-13). | Test |
 
 ## Dependencies
 
