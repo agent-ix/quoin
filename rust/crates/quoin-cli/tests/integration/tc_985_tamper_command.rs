@@ -845,3 +845,99 @@ fn plat_2896_a_deleted_collection_with_no_plan_id_is_named_and_leaves_the_questi
         );
     }
 }
+
+/// A plan deleted in one commit and added again under another file name in a
+/// later one, loosened: git sees no rename, and the earlier revisions are found
+/// by the plan's id. A document that only mentions the id is no revision.
+///
+/// Provenance: PLAT-2896
+#[trace("FR-108-AC-28")]
+#[test]
+fn plat_2896_a_plan_added_again_under_another_file_name_is_compared_across_the_deletion() {
+    let repo = tempfile::tempdir().unwrap();
+    init_with_plan(repo.path(), "MP-961-gate.md");
+    record(repo.path(), "2.json", "2026-09-01T00:00:00Z");
+    std::fs::write(
+        repo.path().join("spec/assurance/notes.md"),
+        "# Notes\n\nSee MP-961.\n",
+    )
+    .unwrap();
+    commit_all(repo.path(), "record the pass");
+    let honest = std::fs::read_to_string(repo.path().join(PLAN)).unwrap();
+    let loosened = honest.replace("threshold: 0.8", "threshold: 0.1");
+    assert_ne!(loosened, honest);
+
+    git(repo.path(), &["rm", "--quiet", PLAN]);
+    git(repo.path(), &["commit", "--quiet", "-m", "remove the plan"]);
+    std::fs::write(repo.path().join("spec/assurance/MP-961-moved.md"), loosened).unwrap();
+    commit_all(repo.path(), "add the plan under another name");
+
+    let (status, payload, stderr) = verdict(repo.path(), "MP-961");
+    assert_eq!(status, Some(1), "{payload} {stderr}");
+    let reasons = reasons(&payload);
+    assert!(
+        reasons.contains(&"definition_changed_without_version_bump".to_owned()),
+        "{payload} {stderr}"
+    );
+    assert!(!reasons.contains(&OPEN.to_owned()), "{payload} {stderr}");
+}
+
+/// A removed collection with no plan id holds open the plans that were there
+/// before the removal. A plan whose id is first committed after it is not held.
+///
+/// Provenance: PLAT-2896
+#[trace("FR-108-AC-29")]
+#[test]
+fn plat_2896_a_plan_registered_after_the_removal_is_not_held_open() {
+    let repo = tempfile::tempdir().unwrap();
+    init_with_plan(repo.path(), "MP-961-gate.md");
+    std::fs::create_dir_all(repo.path().join(MEASUREMENTS)).unwrap();
+    std::fs::write(stored(repo.path(), "broken"), "not json").unwrap();
+    commit_all(repo.path(), "a broken run");
+    std::fs::remove_file(stored(repo.path(), "broken")).unwrap();
+    commit_all(repo.path(), "delete it");
+
+    let unattributed = "collection_unattributed".to_owned();
+    let (_, older, stderr) = verdict(repo.path(), "MP-961");
+    assert!(reasons(&older).contains(&unattributed), "{older}");
+    assert!(stderr.contains("new plan id"), "{stderr}");
+
+    let plan = std::fs::read_to_string(repo.path().join(PLAN)).unwrap();
+    std::fs::write(repo.path().join(PLAN), plan.replace("MP-961", "MP-962")).unwrap();
+    commit_all(repo.path(), "register the plan under a new id");
+
+    let (_, newer, stderr) = verdict(repo.path(), "MP-962");
+    assert!(!reasons(&newer).contains(&unattributed), "{newer} {stderr}");
+    assert!(!stderr.contains("new plan id"), "{stderr}");
+}
+
+/// The store reads deeper nesting than the reader of historical plan ids does,
+/// so a collection that is present can have been edited and still yield none.
+///
+/// Provenance: PLAT-2896
+#[trace("FR-108-AC-29")]
+#[test]
+fn plat_2896_an_edited_collection_with_no_readable_plan_id_is_named() {
+    let repo = tempfile::tempdir().unwrap();
+    init_with_plan(repo.path(), "MP-961-gate.md");
+    record(repo.path(), "2.json", "2026-09-01T00:00:00Z");
+    let id = "verify-rerun-pass";
+    rewrite(repo.path(), id, |collection| {
+        let mut deep = json!("x");
+        for _ in 0..200 {
+            deep = json!([deep]);
+        }
+        collection["environment"]["deep"] = deep;
+    });
+    commit_all(repo.path(), "a run nested deeply");
+    let path = stored(repo.path(), id);
+    let edited = std::fs::read_to_string(&path).unwrap() + " ";
+    std::fs::write(&path, edited).unwrap();
+    commit_all(repo.path(), "edit it");
+
+    let (_, payload, stderr) = verdict(repo.path(), "MP-961");
+    assert!(
+        reasons(&payload).contains(&"collection_unattributed".to_owned()),
+        "{payload} {stderr}"
+    );
+}
