@@ -551,7 +551,7 @@ fn a_write_cut_short_keeps_the_released_store_and_can_be_run_again() {
         .unwrap();
     assert!(output.status.success(), "{output:?}");
     let size = |name: &str| fs::metadata(store(&copy).join(name)).unwrap().len();
-    let between = (size(run_record) + size("bindings.json")) / 2;
+    let between = u64::midpoint(size(run_record), size("bindings.json"));
     assert!(size(run_record) < between, "{between}");
     // Nothing fits, then the run record fits and the longer graph does not.
     for limit in [0, between] {

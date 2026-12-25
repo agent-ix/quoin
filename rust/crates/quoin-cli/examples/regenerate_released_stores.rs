@@ -85,8 +85,7 @@ impl Repository {
     fn record(
         &self,
         quoin: &Path,
-        suite: &str,
-        second: u32,
+        (suite, second): (&str, u32),
         [adapter, tool]: [&str; 2],
         content: &str,
         extra: &[&str],
@@ -135,11 +134,12 @@ fn install(release: &str, into: &Path) -> PathBuf {
         .expect("npm runs");
     assert!(status.success(), "npm install of {release}");
     let platform = match (std::env::consts::OS, std::env::consts::ARCH) {
-        ("linux", "x86_64") => "linux-x64",
-        ("linux", "aarch64") => "linux-arm64",
-        ("macos", "aarch64") => "darwin-arm64",
-        other => panic!("no released package is named for {other:?}"),
+        ("linux", "x86_64") => Some("linux-x64"),
+        ("linux", "aarch64") => Some("linux-arm64"),
+        ("macos", "aarch64") => Some("darwin-arm64"),
+        _ => None,
     };
+    let platform = platform.expect("a released package is named for this host");
     into.join(format!("node_modules/@agent-ix/quoin-{platform}/bin/quoin"))
 }
 
@@ -149,36 +149,42 @@ fn refuted(release: &str) -> String {
         return REFUTED.to_owned();
     }
     let mut report: serde_json::Value = serde_json::from_str(REFUTED).expect("the report");
-    report["pgm01Envelope"] = serde_json::json!({
+    let envelope = serde_json::json!({
         "dependency": "agent-ix/filament-contract-ir#20",
         "status": "unavailable",
     });
-    report["producer"]["version"] = "0.1.0".into();
+    let members = report.as_object_mut().expect("an object");
+    members.insert("pgm01Envelope".to_owned(), envelope);
+    *report.pointer_mut("/producer/version").expect("a version") = "0.1.0".into();
     report.to_string()
 }
 
 fn alone(release: &str, quoin: &Path, to: &Path) {
     let repository = Repository::new();
     let nextest = ["entries", "cargo-nextest 0.9.100"];
-    repository.record(quoin, "UNIT", 1, nextest, &results(&TESTS, &[]), &[]);
-    repository.record(quoin, "UNIT", 2, nextest, &results(&TESTS, &["holds"]), &[]);
+    repository.record(quoin, ("UNIT", 1), nextest, &results(&TESTS, &[]), &[]);
     repository.record(
         quoin,
-        "DIFF",
-        3,
+        ("UNIT", 2),
+        nextest,
+        &results(&TESTS, &["holds"]),
+        &[],
+    );
+    repository.record(
+        quoin,
+        ("DIFF", 3),
         ["differential-report", "filament-analyze 0.1.0"],
         &refuted(release),
         &["--discharges", "FR-001-AC-5", "--run-kind", "analysis"],
     );
-    repository.record(quoin, "SCAN", 4, ["sarif", "scanner 1.0.0"], SARIF, &[]);
+    repository.record(quoin, ("SCAN", 4), ["sarif", "scanner 1.0.0"], SARIF, &[]);
     let mut inspected = vec!["UNIT"];
     if release == MONITOR_RELEASE {
         let log = repository.folder.path().join("log");
         fs::write(&log, LOG).expect("the log");
         repository.record(
             quoin,
-            "MON",
-            5,
+            ("MON", 5),
             ["fsl-monitor", "fsl monitor 1.0.0"],
             VIOLATION,
             &[
@@ -201,15 +207,15 @@ fn mixed(current: &Path, quoin: &Path, collect: bool, to: &Path) {
     let repository = Repository::new();
     let nextest = ["entries", "cargo-nextest 0.9.100"];
     let works = results(&[("works", "FR-001-AC-1")], &[]);
-    repository.record(current, "SUITE-1", 1, nextest, &works, &[]);
-    repository.record(current, "SUITE-2", 2, nextest, &works, &[]);
+    repository.record(current, ("SUITE-1", 1), nextest, &works, &[]);
+    repository.record(current, ("SUITE-2", 2), nextest, &works, &[]);
     repository.source(&RECORDED_SOURCE.replacen("#[trace(\"FR-001-AC-1\")]\n", "", 1));
     if collect {
-        repository.record(current, "SUITE-1", 3, nextest, &works, &[]);
-        repository.record(current, "SUITE-2", 4, nextest, &works, &[]);
+        repository.record(current, ("SUITE-1", 3), nextest, &works, &[]);
+        repository.record(current, ("SUITE-2", 4), nextest, &works, &[]);
         assert!(repository.quoin(current, &["evidence", "gc"]), "gc");
     }
-    repository.record(quoin, "OLD", 5, nextest, &works, &[]);
+    repository.record(quoin, ("OLD", 5), nextest, &works, &[]);
     repository.save(to);
 }
 
