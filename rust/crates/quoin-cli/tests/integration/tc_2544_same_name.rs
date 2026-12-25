@@ -1322,6 +1322,36 @@ fn a_module_that_two_folders_hold_needs_the_root_of_the_report() {
     }
 }
 
+/// A failure of a module whose folder the report does not tell is not lost when a later
+/// run passes the namesake in one folder.
+#[trace("FR-030-AC-68", "FR-032-AC-25")]
+#[test]
+fn a_failure_of_a_module_in_an_unknown_folder_stays_listed() {
+    const TEST: &str = "def test_limit():\n    assert True\n";
+    let fixture = Fixture::new();
+    let repo = fixture.repo.path();
+    let manifest = repo.join("manifest.yaml");
+    let module = fs::read_to_string(&manifest).unwrap();
+    fs::write(manifest, module + PYTEST).unwrap();
+    fs::create_dir_all(repo.join("svc/tests")).unwrap();
+    let tagged = format!("import pytest\n\n@pytest.mark.trace(\"{ID}\")\n{TEST}");
+    for file in ["tests/test_api.py", "svc/tests/test_api.py"] {
+        fs::write(repo.join(file), &tagged).unwrap();
+    }
+    for (second, module, outcome) in [
+        (1, "tests.test_api", "fail"),
+        (2, "svc.tests.test_api", "pass"),
+    ] {
+        let report = junit(&[(module, outcome)]);
+        fixture.record("PY", second, ["junit", "pytest 8.3.4"], &report, &[]);
+        fixture.quoin(&["evidence", "inspect-mocks", "--suite", "PY"]);
+    }
+    let (audit, strict, criterion, _) = read(&fixture);
+    assert_eq!(audit["healthy"], json!([]), "{criterion}");
+    assert_eq!(strict, Some(1), "{criterion}");
+    assert_eq!(audit["recordedFailures"][0]["obligation"], ID, "{audit}");
+}
+
 /// A module that is there is that file, also when Quire lists no such test in it: here
 /// `svc/tests/test_api.py` takes the test over from another module.
 #[trace("FR-030-AC-66", "FR-033-AC-22")]

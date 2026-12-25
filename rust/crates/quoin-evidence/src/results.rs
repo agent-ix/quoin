@@ -229,12 +229,12 @@ impl SourceState {
     }
 
     /// State on each result whose test this source holds, in the file that it names,
-    /// the criteria whose tag the test carries.
+    /// the criteria whose tag the test carries. An unclear path names no file.
     #[implements("FR-030-AC-68")]
     pub(crate) fn mark_found(&self, entries: &mut [RunEntry]) {
         for entry in entries {
             let test = entry.symbol.as_str();
-            let path = self.path_of(entry);
+            let path = self.path_of(entry).filter(|path| !self.is_unclear(path));
             let holds = |files: &Files| {
                 path.as_ref()
                     .is_none_or(|path| files.contains_key(path.as_str()))
