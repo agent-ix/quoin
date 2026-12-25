@@ -3,8 +3,8 @@
 
 //! `quoin policy-analysis access` on a turbine that a supplier may only read.
 //!
-//! The four result files are unchanged output of the real analyzer; see the
-//! README beside them.
+//! The four result files are unchanged output of the real analyzer, made and
+//! checked by `kept_run`; see the README beside them.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -38,7 +38,7 @@ const LATER_DATABASE: &str = "exports/database-11.json";
 
 /// A request directory with the records, the exports, the generated questions
 /// and the recorded runs.
-struct Wind {
+pub(super) struct Wind {
     scratch: tempfile::TempDir,
     request: Value,
 }
@@ -135,8 +135,8 @@ fn request() -> Value {
 }
 
 impl Wind {
-    /// The read-only policy, answered, compared and deployed at both points.
-    fn new() -> Self {
+    /// The read-only policy with its questions, and no recorded run.
+    pub(super) fn unrecorded() -> Self {
         let scratch = tempfile::tempdir().expect("scratch directory");
         modules(scratch.path());
         let wind = Self {
@@ -172,6 +172,12 @@ impl Wind {
             "[remote \"origin\"]\n\turl = https://github.com/example/wind-facility.git\n",
         );
         wind.generate();
+        wind
+    }
+
+    /// The read-only policy, answered, compared and deployed at both points.
+    fn new() -> Self {
+        let wind = Self::unrecorded();
         for text in ["now.cedar", "before.cedar"] {
             fs::copy(wind.path(POLICY), wind.path(text)).expect("deployed policy");
         }
@@ -192,7 +198,7 @@ impl Wind {
     }
 
     /// A path of the request directory.
-    fn path(&self, path: &str) -> PathBuf {
+    pub(super) fn path(&self, path: &str) -> PathBuf {
         self.scratch.path().join("request").join(path)
     }
 
@@ -241,7 +247,7 @@ impl Wind {
     }
 
     /// Generate the question set from the records as they are.
-    fn generate(&self) {
+    pub(super) fn generate(&self) {
         let questions = self.path("facility/questions");
         if questions.exists() {
             fs::remove_dir_all(questions).expect("the old question set");
@@ -382,7 +388,7 @@ fn a_read_only_supplier_policy_adds_nothing_to_the_design() {
     }));
 }
 
-#[trace("FR-279-AC-2", "FR-279-AC-8")]
+#[trace("FR-275-AC-25", "FR-279-AC-2", "FR-279-AC-8")]
 #[test]
 fn a_widened_command_permission_has_an_explained_counterexample() {
     let mut wind = Wind::new();
@@ -402,8 +408,9 @@ fn a_widened_command_permission_has_an_explained_counterexample() {
     let witness = &recorded["counterexample"];
     let step = recorded["id"].as_str().expect("the step");
     assert_eq!(row["analysis"]["counterexamples"][step], *witness);
+    // What the user reads: a user in role supplier may send `dispatch`.
     let text = witness.as_str().expect("the counterexample");
-    assert!(text.contains("Role::\"supplier\""), "{text}");
+    assert_supplier_may_dispatch(text);
     assert_eq!(row["gaps"], json!([]));
     assert_eq!(report["policy"]["text_change"], "different");
 
@@ -415,7 +422,16 @@ fn a_widened_command_permission_has_an_explained_counterexample() {
     assert_eq!(comparison["from"], "release-2");
     assert_eq!(comparison["to"], "release-3");
     let shown = comparison["analysis"]["counterexamples"].as_object();
-    assert_eq!(shown.expect("counterexamples").len(), 2);
+    let shown = shown.expect("counterexamples");
+    assert_eq!(shown.len(), 2);
+    for text in shown.values() {
+        assert_supplier_may_dispatch(text.as_str().expect("the counterexample"));
+    }
+    // The same question of the earlier text had no counterexample.
+    assert_eq!(
+        result("read-only")["questions"][0]["verdict"],
+        json!("holds")
+    );
     assert_eq!(list(&report["unmatched"]).len(), 1);
     let other = &report["unmatched"][0];
     assert_eq!(other["reason"], "environment_not_asked");
@@ -423,6 +439,15 @@ fn a_widened_command_permission_has_an_explained_counterexample() {
 
     // The configured grants say what they said before.
     assert_eq!(holder(row, VENDOR)["current"], state(true, "deny", "deny"));
+}
+
+/// The request that Cedar found: who, which command, on what.
+fn assert_supplier_may_dispatch(counterexample: &str) {
+    let request = "principal: Wind::User::\"\", action: Wind::Action::\"dispatch\", \
+                   resource: Wind::Turbine::\"\"\n";
+    assert!(counterexample.starts_with(request), "{counterexample}");
+    let role = "Wind::User::\"\" in [Wind::Role::\"supplier\"]";
+    assert!(counterexample.contains(role), "{counterexample}");
 }
 
 #[trace("FR-279-AC-3")]
