@@ -88,8 +88,8 @@ pub(super) const BREAKS: &[Break] = &[
         "tag-removed-counts",
         "FR-030-AC-46",
         ORIGIN,
-        "(Some(Tagged), Now::Untagged | Now::NotTagged) => Some(UnbackedReason::TagRemoved)",
-        "(Some(Tagged), Now::Untagged | Now::NotTagged) => None",
+        "(Some(Tagged), Now::Untagged | Now::NotTagged | Now::HiddenUntagged) => {\n                Some(UnbackedReason::TagRemoved)\n            }",
+        "(Some(Tagged), Now::Untagged | Now::NotTagged | Now::HiddenUntagged) => None,",
         COUNTED
     ),
     broke!(
@@ -112,8 +112,8 @@ pub(super) const BREAKS: &[Break] = &[
         "path-ignored",
         "FR-030-AC-46",
         ORIGIN,
-        "!exact || paths",
-        "true || paths",
+        "deciding = is_stored_unread.then_some(stored);\n        }",
+        "deciding = is_stored_unread.then_some(stored);\n        }\n        let deciding = None;",
         COUNTED
     ),
     broke!(
@@ -329,8 +329,8 @@ pub(super) const BREAKS: &[Break] = &[
         "hidden-gone",
         "FR-030-AC-49",
         ORIGIN,
-        "(Some(Tagged | Untagged), Now::Hidden) => Some(UnbackedReason::SourceUnreadable)",
-        "(Some(Tagged | Untagged), Now::Hidden) => None",
+        "(Some(Tagged), Now::Hidden) | (Some(Untagged), Now::Hidden | Now::HiddenUntagged) => {\n                Some(UnbackedReason::SourceUnreadable)\n            }",
+        "(Some(Tagged), Now::Hidden) | (Some(Untagged), Now::Hidden | Now::HiddenUntagged) => None,",
         COUNTED
     ),
     broke!(
