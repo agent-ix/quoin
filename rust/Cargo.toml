@@ -93,7 +93,7 @@ ix-trace-rs = { git = "https://github.com/agent-ix/ix-trace-rs", tag = "v0.1.3" 
 agent-ix-monitoring-contracts = { version = "=0.4.1", git = "https://github.com/agent-ix/spec-objects-security", rev = "47e777f4e6f19c1a0dd9fead0f0ad84c5ca5db83" }
 # The records and the report of FR-299. The same commit as the
 # `spec-objects-safety` entry of default-modules.yaml.
-agent-ix-role-independence = { version = "=0.1.0", git = "https://github.com/agent-ix/spec-objects-safety", rev = "a8fec5e4042562cdb5ce65704e2a55ca2bb8ef76" }
+agent-ix-role-independence = { version = "=0.1.0", git = "https://github.com/agent-ix/spec-objects-safety", rev = "340ac499ec69cc55a5598ec2e6d20ae4d7b2c6ec" }
 # The rules of a session over sink writes, and the kinds in their names (FR-281).
 agent-ix-flow-monitor = { version = "=0.4.0", git = "https://github.com/agent-ix/spec-objects-security", rev = "47e777f4e6f19c1a0dd9fead0f0ad84c5ca5db83" }
 filament-analyze = { git = "https://github.com/agent-ix/filament-analyze", rev = "6177be3c88d55cd7baa4bf1fe7bf0477b41bc9df", version = "=0.3.1" }
