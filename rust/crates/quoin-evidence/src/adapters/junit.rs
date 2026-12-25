@@ -6,7 +6,7 @@
 //! [`junit_xml`](super::junit_xml) reads the report as XML and refuses one it
 //! cannot read completely; this module maps its cases to store entries.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ix_trace_rs::implements;
 
@@ -119,36 +119,23 @@ fn test_of(case: &Case, pytest: bool, gotestsum: bool) -> Option<TestKey> {
     (!name.is_empty()).then(|| (case.file.clone(), classname.to_owned(), name.to_owned()))
 }
 
-/// Which of two outcomes of the cases of one test says what became of it.
-const fn severity(outcome: Outcome) -> u8 {
-    match outcome {
-        Outcome::Pass => 0,
-        Outcome::Skip => 1,
-        Outcome::Fail => 2,
-        Outcome::Error => 3,
-    }
-}
-
-/// Give each passed case of a test the worst outcome of the test's cases, and count those
-/// that are now skipped. `tests` holds the test of each entry, in the order of `entries`.
+/// Record as skipped each passed case of a test of which a case did not pass, and count
+/// them. `tests` holds the test of each entry, in the order of `entries`.
 #[implements("FR-033-AC-43")]
 fn join_cases(entries: &mut [RunEntry], tests: &[Option<TestKey>]) -> usize {
-    let mut worst: BTreeMap<&TestKey, Outcome> = BTreeMap::new();
-    for (entry, test) in entries.iter().zip(tests) {
-        let Some(test) = test else { continue };
-        let found = worst.entry(test).or_insert(entry.outcome);
-        if severity(entry.outcome) > severity(*found) {
-            *found = entry.outcome;
-        }
-    }
+    let not_passed: BTreeSet<&TestKey> = entries
+        .iter()
+        .zip(tests)
+        .filter(|(entry, _)| entry.outcome != Outcome::Pass)
+        .filter_map(|(_, test)| test.as_ref())
+        .collect();
     let mut skipped = 0;
     for (entry, test) in entries.iter_mut().zip(tests) {
-        let found = test.as_ref().and_then(|test| worst.get(test));
-        let Some(found) = found.filter(|_| entry.outcome == Outcome::Pass) else {
-            continue;
-        };
-        entry.outcome = *found;
-        skipped += usize::from(*found == Outcome::Skip);
+        let is_of_one = test.as_ref().is_some_and(|test| not_passed.contains(test));
+        if is_of_one && entry.outcome == Outcome::Pass {
+            entry.outcome = Outcome::Skip;
+            skipped += 1;
+        }
     }
     skipped
 }
@@ -324,15 +311,15 @@ pub fn parse_junit_for_tool(raw: &str, tool: &str) -> Result<AdapterResult, Evid
     if skipped > 0 {
         warnings.push(format!(
             "junit: passed cases recorded as skipped, because another case of the same test did \
-             not run: {skipped}"
+             not pass: {skipped}"
         ));
     }
     // No evidenceKind: unit, integration and e2e suites all emit JUnit, so the
     // format does not say which this was. The suite registry does.
     Ok(AdapterResult {
+        warnings,
         modules,
         dotted,
-        warnings,
         ..AdapterResult::from_entries(entries)
     })
 }
@@ -376,8 +363,8 @@ mod tests {
         }
     }
 
-    /// A case that passed takes the worst outcome of the cases of its test, and of no
-    /// other test of that name.
+    /// A case that passed is recorded as skipped where another case of its test did not
+    /// pass, and no case of another test of that name is.
     #[trace("FR-033-AC-43")]
     #[test]
     fn records_no_pass_for_a_test_with_a_case_that_did_not_pass() {
@@ -406,7 +393,7 @@ mod tests {
                 ],
                 vec![Pass, Skip, Fail],
             ),
-            // The worst outcome wins; a case that did not pass keeps its own.
+            // A case that did not pass keeps its own outcome.
             (
                 "",
                 vec![
@@ -415,7 +402,7 @@ mod tests {
                     case("classname='Ns.T' name='Stops(3)'", skipped),
                     case("classname='Ns.T' name='Stops(4)'", error),
                 ],
-                vec![Error, Fail, Skip, Error],
+                vec![Skip, Fail, Skip, Error],
             ),
             // A title in brackets is no call.
             (

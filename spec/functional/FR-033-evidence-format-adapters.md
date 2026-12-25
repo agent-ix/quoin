@@ -378,10 +378,10 @@ instance is taken off:
 | is recorded under `gotestsum`: `name="TestStops/above"` | `/above` |
 | any other: `name="Stops(1)"` or `stops(int)[1]`, with no space before the `(` | from the `(` |
 
-Where a case of a test did not pass, each case of that test that passed SHALL be recorded with the
-worst outcome among them: `error`, then `fail`, then `skip`. A case that did not pass keeps its own
-outcome. The same holds for one case that the report lists twice. The reader names on stderr how many
-passed cases it records as skipped. Cases without a name are of no test.
+Where a case of a test did not pass, each case of that test that passed SHALL be recorded as
+`skip`: it is no evidence that the test passed, and it did not fail itself. A case that did not pass
+keeps its own outcome. The same holds for one case that the report lists twice. The reader names on
+stderr how many passed cases it records as skipped. Cases without a name are of no test.
 
 ### A nextest report names tests, not criteria (interim)
 

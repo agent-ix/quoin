@@ -72,15 +72,15 @@ fn node() {
 #[trace("FR-033-AC-18", "FR-033-AC-16")]
 #[test]
 fn pytest() {
-    check(
+    check_with_warnings(
         include_str!("../fixtures/junit/pytest.xml"),
         "pytest 9.2.0",
         &[
             ("test_stops", Pass),
             ("test_speed", Fail),
-            ("test_speed", Pass),
-            ("test_speed", Pass),
-            ("test_speed", Pass),
+            ("test_speed", Skip),
+            ("test_speed", Skip),
+            ("test_speed", Skip),
             ("TestBrake.test_holds", Pass),
             ("TestBrake.test_releases", Fail),
             ("test_rig", Skip),
@@ -91,6 +91,7 @@ fn pytest() {
             ("test_fails_then_stuck", Fail),
             ("test_fails_then_stuck", Error),
         ],
+        &["did not pass: 3"],
     );
 }
 
@@ -114,13 +115,13 @@ fn pytest_7_and_8_count_a_teardown_error_twice() {
             &[
                 ("test_stops", Pass),
                 ("test_speed", Fail),
-                ("test_speed", Pass),
+                ("test_speed", Skip),
                 ("test_rig", Skip),
                 ("test_then_stuck", Error),
                 ("TestLamps.test_all_on", Pass),
                 ("TestLamps.test_two_off", Fail),
             ],
-            &["declares 8 tests but its cases show 7"],
+            &["declares 8 tests but its cases show 7", "did not pass: 1"],
         );
     }
 }
@@ -135,7 +136,7 @@ fn pytest_9_counts_subtests() {
         &[
             ("test_stops", Pass),
             ("test_speed", Fail),
-            ("test_speed", Pass),
+            ("test_speed", Skip),
             ("test_rig", Skip),
             ("test_then_stuck", Error),
             ("TestLamps.test_all_on", Pass),
@@ -143,7 +144,7 @@ fn pytest_9_counts_subtests() {
             ("test_every_speed", Pass),
             ("test_one_speed", Fail),
         ],
-        &["declares 23 tests but its cases show 9"],
+        &["declares 23 tests but its cases show 9", "did not pass: 1"],
     );
 }
 
@@ -212,16 +213,17 @@ fn nextest() {
 #[trace("FR-033-AC-18", "FR-033-AC-39")]
 #[test]
 fn gotestsum() {
-    check(
+    check_with_warnings(
         include_str!("../fixtures/junit/gotestsum.xml"),
         "gotestsum 1.13.0",
         &[
             ("TestStops", Pass),
             ("TestSpeed", Fail),
-            ("TestSpeed", Pass),
+            ("TestSpeed", Skip),
             ("TestSpeed", Fail),
             ("TestRig", Skip),
         ],
+        &["did not pass: 1"],
     );
 }
 
@@ -261,10 +263,13 @@ fn gotestsum_counts_messages_of_go_as_errors() {
         &[
             ("TestSpeed", Skip),
             ("TestTwo", Pass),
-            ("TestSpeed", Pass),
-            ("TestSpeed", Pass),
+            ("TestSpeed", Skip),
+            ("TestSpeed", Skip),
         ],
-        &["<testsuites> declares 3 errors and failures=\"0\", but no suite below it declares one"],
+        &[
+            "<testsuites> declares 3 errors and failures=\"0\", but no suite below it declares one",
+            "did not pass: 2",
+        ],
     );
 }
 
@@ -362,7 +367,9 @@ fn googletest_instances() {
             ("Lamp::IsDim/0", Skip),
             ("Lamp::IsRed/0", Fail),
         ],
-        &["passed cases recorded as skipped, because another case of the same test did not run: 3"],
+        &[
+            "passed cases recorded as skipped, because another case of the same test did not pass: 3",
+        ],
     );
 }
 
