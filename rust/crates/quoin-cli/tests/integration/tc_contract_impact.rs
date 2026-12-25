@@ -2235,7 +2235,7 @@ fn a_changed_cpp_function_reports_the_requirement_that_the_matrix_binds() {
         ),
         (
             "src/prime.cpp",
-            "// IX_IMPLEMENTS(\"FR-001-AC-4\");\nint pump_prime(int rpm) {\n  return rpm >= 4;\n}\n",
+            "int pump_prime(int rpm) {\n  IX_IMPLEMENTS(\"FR-001-AC-4\");\n  return rpm >= 4;\n}\n",
         ),
     ];
     for (file, source) in sources {
@@ -2288,14 +2288,34 @@ fn a_changed_cpp_function_reports_the_requirement_that_the_matrix_binds() {
         );
     }
     assert!(!matrix.contains("- FR-001-AC-4: src/prime.cpp"), "{matrix}");
-    let traced = gaps_of(&data, "trace_incomplete");
-    assert!(
-        !traced.is_empty() && traced.iter().all(|(_, file)| file == "src/prime.cpp"),
-        "{data}"
-    );
-    let findings = data["gaps"].to_string();
-    for finding in ["unlinked_symbol", "non_binding_marker"] {
-        assert!(findings.contains(finding), "{data}");
+    // Each trace finding, as its path and its JSON.
+    let findings: Vec<(String, String)> = data["gaps"]
+        .as_array()
+        .expect("gaps")
+        .iter()
+        .filter(|gap| gap["code"] == "trace_incomplete")
+        .map(|gap| {
+            (
+                gap["path"].as_str().expect("path").to_owned(),
+                gap["detail"].as_str().expect("detail").to_owned(),
+            )
+        })
+        .collect();
+    let found = |path: &str, part: &str| {
+        findings
+            .iter()
+            .any(|(file, detail)| file == path && detail.contains(part))
+    };
+    for kind in ["unlinked_symbol", "non_binding_marker"] {
+        assert!(found("src/prime.cpp", kind), "{data}");
+    }
+    for (file, symbol) in [
+        ("src/pump.cpp", "pump_stop"),
+        ("include/pump.hpp", "plant.Pump.start"),
+        ("include/drain.h", "pump_drain"),
+    ] {
+        assert!(!found(file, &format!("\"{symbol}\"")), "{data}");
+        assert!(!found(file, "non_binding_marker"), "{data}");
     }
 }
 
