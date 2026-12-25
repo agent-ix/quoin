@@ -10,8 +10,9 @@ use std::path::Path;
 use ix_trace_rs::implements;
 use quoin_core::protocol::{Diagnostic, Response};
 use quoin_modules::{
-    InstalledModule, MarketplaceEntry, MarketplaceManifest, MissingModule, ModuleRegistry,
-    ModulesErrorCode, Source, gone_modules, uninstalled_defaults,
+    InstalledModule, LagKind, MarketplaceEntry, MarketplaceManifest, MissingModule, ModuleLag,
+    ModuleName, ModuleRegistry, ModulesErrorCode, Source, gone_modules, lagging_modules,
+    modules_past_pin, uninstalled_defaults,
 };
 use quoin_quire::{ModuleRoot, ModuleSelection, ScopeRoot};
 
@@ -98,10 +99,12 @@ impl InstalledModules {
                 )
             })
             .collect();
-        found.extend(missing(
-            gone_modules(&self.manifest, &self.registry),
-            loaded,
-        ));
+        let gone = gone_modules(&self.manifest, &self.registry);
+        // Two or more, one of them not a default: no other command replaces
+        // them all, and one left out stops an install.
+        let together = (gone.len() > 1 && gone.iter().any(|module| !module.is_default))
+            .then(|| self.repair_command());
+        found.extend(missing(gone, loaded, together.as_deref()));
         found
     }
 
@@ -168,7 +171,108 @@ impl InstalledModules {
     #[must_use]
     #[implements("FR-212-AC-10", "FR-212-AC-12")]
     pub fn uninstalled(&self, loaded: &[String]) -> Vec<Diagnostic> {
-        missing(uninstalled_defaults(&self.manifest, &self.registry), loaded)
+        missing(
+            uninstalled_defaults(&self.manifest, &self.registry),
+            loaded,
+            None,
+        )
+    }
+
+    /// One warning for each default module that is installed at another place than
+    /// its pin, with the command that moves it.
+    #[must_use]
+    #[implements(
+        "FR-212-AC-1",
+        "FR-212-AC-14",
+        "FR-212-AC-15",
+        "FR-212-AC-17",
+        "FR-212-AC-18"
+    )]
+    pub fn lagging(&self) -> Vec<Diagnostic> {
+        lagging_modules(&self.manifest, &self.registry)
+            .into_iter()
+            .map(|lag| self.off_pin_warning(lag))
+            .collect()
+    }
+
+    /// The same for each default module off its pin that [`Self::lagging`] leaves
+    /// out, for an error that such a module can be the cause of.
+    #[implements("FR-212-AC-20")]
+    fn past_pin(&self) -> Vec<Diagnostic> {
+        modules_past_pin(&self.manifest, &self.registry)
+            .into_iter()
+            .map(|lag| self.off_pin_warning(lag))
+            .collect()
+    }
+
+    fn off_pin_warning(&self, lag: ModuleLag) -> Diagnostic {
+        let installed = lag
+            .installed_ref
+            .as_deref()
+            .map_or_else(|| "no recorded ref".to_owned(), str::to_owned);
+        let pinned = &lag.pinned_ref;
+        let state = match lag.kind {
+            LagKind::Older => format!("is at {installed}, older than the pinned {pinned}"),
+            LagKind::Incomparable => {
+                format!("is at {installed}, not at the pinned release {pinned}")
+            }
+            LagKind::CommitPin => format!(
+                "is at {installed}, and this CLI's default is the unreleased commit {pinned}"
+            ),
+            LagKind::OtherSource => format!(
+                "is at {installed} from another source than this CLI's default, which is at {pinned}"
+            ),
+            LagKind::Newer => format!("is at {installed}, newer than the pinned {pinned}"),
+        };
+        let repair = match lag.kind {
+            LagKind::Older | LagKind::Incomparable => format!(
+                "run {} to install the pinned version",
+                module_command("ensure-defaults")
+            ),
+            LagKind::CommitPin => format!(
+                "Quoin cannot tell whether you chose this install, so it stays; run {} to move it to the default",
+                self.move_to_pin(&lag.name)
+            ),
+            LagKind::OtherSource => format!(
+                "Quoin did not install it, so it stays; run {} to replace it by the default",
+                self.move_to_pin(&lag.name)
+            ),
+            LagKind::Newer => format!(
+                "Quoin does not replace a newer release, so it stays; run {} to go back to the default",
+                self.move_to_pin(&lag.name)
+            ),
+        };
+        Diagnostic {
+            code: ModulesErrorCode::ModuleLagsPin.as_str().to_owned(),
+            message: format!("installed module {} {state}; {repair}", lag.name),
+            context: BTreeMap::from([
+                ("module".to_owned(), lag.name.to_string()),
+                ("installed".to_owned(), installed),
+                ("pinned".to_owned(), lag.pinned_ref),
+            ]),
+        }
+    }
+
+    /// The command that replaces the installed module `name` by the pinned one.
+    ///
+    /// An install over it, because a removal is refused when another module refers
+    /// to a file of it. A source that no install argument expresses is removed first.
+    fn move_to_pin(&self, name: &ModuleName) -> String {
+        let argument = self
+            .manifest
+            .enabled_entries()
+            .find(|entry| &entry.name == name)
+            .and_then(|entry| entry.source.install_arg());
+        argument.map_or_else(
+            || {
+                format!(
+                    "`{} && {}`",
+                    module_command(&format!("remove {name}")).trim_matches('`'),
+                    module_command("ensure-defaults").trim_matches('`')
+                )
+            },
+            |argument| module_command(&format!("install {argument}")),
+        )
     }
 }
 
@@ -225,14 +329,21 @@ fn shell_word(word: &str) -> String {
 
 /// What is wrong with the installed modules, for a command that stops because the
 /// loaded ones do not fit together: a module can need another one. `None` when
-/// nothing is missing or the install cannot be checked.
-#[implements("FR-283-AC-12", "FR-283-AC-14")]
-pub(crate) fn describe_missing() -> Option<String> {
+/// nothing is missing or the install cannot be checked. With `off_pin` it also names
+/// the default modules that are not at their pins, newer ones included.
+#[implements("FR-212-AC-20", "FR-283-AC-12", "FR-283-AC-14")]
+pub(crate) fn describe_problems(off_pin: bool) -> Option<String> {
     let installed = InstalledModules::read(invoke).ok()?;
     let loaded = engine_modules().unwrap_or_default();
     let not_there = installed.not_there(&loaded);
+    let off_pin = if off_pin {
+        [installed.lagging(), installed.past_pin()].concat()
+    } else {
+        Vec::new()
+    };
     let mut lines: Vec<String> = not_there
         .iter()
+        .chain(&off_pin)
         .map(|found| format!("{}: {}", found.code, found.message))
         .collect();
     let absent = uninstalled_defaults(&installed.manifest, &installed.registry);
@@ -312,14 +423,18 @@ fn module_missing(name: &str, folder: Option<&str>, message: String) -> Diagnost
     }
 }
 
-fn missing(modules: Vec<MissingModule>, loaded: &[String]) -> Vec<Diagnostic> {
+fn missing(
+    modules: Vec<MissingModule>,
+    loaded: &[String],
+    together: Option<&str>,
+) -> Vec<Diagnostic> {
     modules
         .into_iter()
         .filter(|module| !loaded.iter().any(|name| name == module.name.as_str()))
         .map(|module| {
             let (name, folder) = (module.name.as_str(), module.recorded_folder.as_deref());
             let kind = kind(module.is_default);
-            let install = install_command(module.is_default);
+            let install = together.map_or_else(|| install_command(module.is_default), str::to_owned);
             let message = match folder {
                 Some(folder) => format!(
                     "{kind}module {name} is recorded as installed, but {folder} holds no manifest.yaml, so nothing that it defines is checked; run {install} to install it again, or {} if you do not want it",

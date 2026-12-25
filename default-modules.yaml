@@ -4,6 +4,9 @@
 # entry checks out one module's data subdirectory from its repository at a
 # release tag, or at a commit, so a released quoin installs the module set it was
 # tested with.
+#
+# An entry at a commit states in `followsRelease` the last release that the commit
+# contains, so an upgrade can tell that an installed release is older than the commit.
 schemaVersion: 1
 name: quoin-default-modules
 entries:
@@ -36,6 +39,7 @@ entries:
 
   - name: spec-artifacts-process
     defaultEnabled: true
+    followsRelease: v0.45.0
     source:
       type: git-subdir
       url: agent-ix/spec-artifacts-process
@@ -69,6 +73,7 @@ entries:
 
   - name: spec-objects-security
     defaultEnabled: true
+    followsRelease: v0.30.0
     source:
       type: git-subdir
       url: agent-ix/spec-objects-security
@@ -78,6 +83,7 @@ entries:
 
   - name: spec-objects-safety
     defaultEnabled: true
+    followsRelease: v0.12.0
     source:
       type: git-subdir
       url: agent-ix/spec-objects-safety

@@ -27,6 +27,11 @@ release of the module that contains the commit replaces it, at the latest in the
 Quoin release that ships it. [FR-212](./FR-212-module-lag-warning.md) states what
 happens to a module that is already installed.
 
+Such an entry SHALL state in `followsRelease` the last release of the module that the
+commit contains. An installed release that is not newer than it is then known to be
+older than the commit. `followsRelease` SHALL be a semantic version with an optional
+leading `v`, and SHALL stand only in an entry whose `source.ref` is a commit id.
+
 This document defines
 the structural schema of that file; its
 behavioral installation is specified by
@@ -67,6 +72,7 @@ schema below, which is the full contract. `schemaVersion` is the constant `1`.
         "properties": {
           "name": { "type": "string" },
           "defaultEnabled": { "type": "boolean" },
+          "followsRelease": { "type": "string" },
           "source": {
             "type": "object",
             "required": ["type"],
@@ -97,6 +103,7 @@ schema below, which is the full contract. `schemaVersion` is the constant `1`.
 | FR-016-AC-5 | A declared `source.ref` is a string. | Test |
 | FR-016-AC-6 | Every default module entry is a Git source with a non-empty explicit `source.ref`. | Test |
 | FR-016-AC-7 | After a clean install of the default set, each document under `templates/` (or `skeletons/`) and `examples/` of each default module validates without an error, with all default modules loaded. Each `<Type>.record.json` under `examples/` satisfies that type's data schema. The check names each example that is refused and each module that ships no example document. | Test |
+| FR-016-AC-8 | Each entry of `default-modules.yaml` whose `source.ref` is a commit id has a `followsRelease`. A manifest is refused, with the entry named, when `followsRelease` is not a semantic version or its entry has another ref than a commit id. | Test |
 
 > **CR note (2026-09-29, agent-ix/quoin#654):** FR-016-AC-3 is withdrawn. It
 > required every committed copy of a module's pin to agree and the manifest's

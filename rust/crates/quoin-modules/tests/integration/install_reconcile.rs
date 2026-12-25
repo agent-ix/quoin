@@ -429,6 +429,7 @@ fn git_manifest(name: &str, r#ref: &str) -> MarketplaceManifest {
             },
             default_enabled: None,
             path: None,
+            follows_release: None,
         }],
     }
 }
@@ -467,6 +468,7 @@ fn tc_381_283_a_settled_lazy_reconcile_performs_no_network_io() {
             },
             default_enabled: None,
             path: Some("nested".to_owned()),
+            follows_release: None,
         }],
     };
 
@@ -686,6 +688,114 @@ fn ensure_defaults_leaves_an_install_that_a_commit_pin_cannot_be_compared_with()
     assert_eq!(marker().expect("module artifact is present"), "release");
 }
 
+#[trace("FR-212-AC-17")]
+#[test]
+fn ensure_defaults_moves_a_release_that_the_pinned_commit_contains() {
+    let h = home();
+    let commit = "a".repeat(40);
+    let old = write_module(&h.fixtures.join("old"), "mod", "old");
+    let newer = write_module(&h.fixtures.join("newer"), "mod", "newer");
+    let pinned = write_module(&h.fixtures.join("pinned"), "mod", "pinned");
+    let url = "https://github.com/agent-ix/fixture.git";
+    let resolver = CountingResolver::new()
+        .serving(url, "v1.0.0", old)
+        .serving(url, "v1.2.0", newer)
+        .serving(url, &commit, pinned);
+    let gate = PermissiveGate;
+    let installer = ModuleInstaller::new(h.paths.clone(), &resolver, &gate, &NoPacks);
+    let name = ModuleName::new("mod").expect("legal module name");
+    let marker = || fs::read_to_string(h.paths.target_root.join("mod/artifacts/marker.txt"));
+    let mut manifest = git_manifest("mod", &commit);
+    manifest.entries[0].follows_release = Some("v1.1.0".to_owned());
+
+    ensure_defaults(&git_manifest("mod", "v1.2.0"), &installer).expect("install a newer release");
+    let kept = ensure_defaults(&manifest, &installer).expect("a newer release stays");
+    assert_eq!(kept.unchanged, vec![name.clone()]);
+    assert_eq!(marker().expect("module artifact is present"), "newer");
+
+    installer
+        .remove(std::slice::from_ref(&name))
+        .expect("the module is removed");
+    ensure_defaults(&git_manifest("mod", "v1.0.0"), &installer).expect("install an old release");
+    let lazy = reconcile(&manifest, &installer, ReconcileMode::Lazy).expect("lazy reconcile");
+    assert_eq!(lazy.unchanged, vec![name.clone()]);
+    let moved = ensure_defaults(&manifest, &installer).expect("the old release is moved");
+    assert_eq!(moved.updated, vec![name.clone()]);
+    assert_eq!(marker().expect("module artifact is present"), "pinned");
+    let calls = resolver.calls();
+    let settled = ensure_defaults(&manifest, &installer).expect("the pin is settled");
+    assert_eq!(settled.unchanged, vec![name]);
+    assert_eq!(resolver.calls(), calls, "the matching pin needs no fetch");
+}
+
+/// Each of these is a module that a person installed under the name of a default
+/// one, at a ref that would make a default module lag.
+#[trace("FR-212-AC-18")]
+#[test]
+fn no_reconcile_replaces_a_module_that_a_person_installed_from_another_source() {
+    let local = tempfile::tempdir().expect("local tempdir");
+    let own = write_module(local.path(), "mod", "own");
+    let git = |url: &str, path: &str| Source::GitSubdir {
+        url: url.to_owned(),
+        path: path.to_owned(),
+        r#ref: Some("v0.1.0".to_owned()),
+    };
+    let sources = [
+        Source::Path {
+            path: own.display().to_string(),
+        },
+        git("someone/fixture", "module"),
+        git("agent-ix/fixture", "other"),
+    ];
+    let commit = "a".repeat(40);
+    for source in &sources {
+        for (pin, follows) in [("v2.0.0", None), (commit.as_str(), Some("v2.0.0"))] {
+            let h = home();
+            let default = write_module(&h.fixtures.join("default"), "mod", "default");
+            let resolver = CountingResolver::new()
+                .serving("https://github.com/someone/fixture.git", "v0.1.0", &own)
+                .serving("https://github.com/agent-ix/fixture.git", "v0.1.0", &own)
+                .serving("https://github.com/agent-ix/fixture.git", pin, default);
+            let gate = PermissiveGate;
+            let installer = ModuleInstaller::new(h.paths.clone(), &resolver, &gate, &NoPacks);
+            installer
+                .install_ad_hoc(source)
+                .expect("a person installs it");
+            // Installs of an early Quoin have no marker.
+            let marker = h.paths.target_root.join("mod/.quoin-materialize-complete");
+            if marker.is_file() {
+                fs::remove_file(marker).expect("the marker is removed");
+            }
+            let registry = fs::read(&h.paths.registry_path).expect("registry");
+            let calls = resolver.calls();
+
+            let mut manifest = git_manifest("mod", pin);
+            manifest.entries[0].source = Source::GitSubdir {
+                url: "agent-ix/fixture".to_owned(),
+                path: "module".to_owned(),
+                r#ref: Some(pin.to_owned()),
+            };
+            manifest.entries[0].follows_release = follows.map(str::to_owned);
+            for mode in [ReconcileMode::Lazy, ReconcileMode::Pinned] {
+                let report = reconcile(&manifest, &installer, mode).expect("reconcile");
+                assert_eq!(report.unchanged.len(), 1, "{source:?} {pin} {mode:?}");
+            }
+            assert_eq!(resolver.calls(), calls, "{source:?} {pin}");
+            assert_eq!(
+                fs::read(&h.paths.registry_path).expect("registry"),
+                registry,
+                "{source:?} {pin}"
+            );
+            assert_eq!(
+                fs::read_to_string(h.paths.target_root.join("mod/artifacts/marker.txt"))
+                    .expect("module artifact is present"),
+                "own",
+                "{source:?} {pin}"
+            );
+        }
+    }
+}
+
 #[trace("FR-099-AC-11")]
 #[test]
 fn tc_1915_lazy_reconcile_reinstalls_a_partial_materialized_module_root() {
@@ -707,6 +817,7 @@ fn tc_1915_lazy_reconcile_reinstalls_a_partial_materialized_module_root() {
             },
             default_enabled: None,
             path: None,
+            follows_release: None,
         }],
     };
 

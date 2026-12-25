@@ -56,7 +56,7 @@ pub use ids::{CommitSha, ModuleName};
 pub use install::{
     InstallOutcome, ModuleInstaller, ModuleReference, is_install_leftover, referenced_modules,
 };
-pub use lag::{LagKind, ModuleLag, lagging_modules};
+pub use lag::{LagKind, ModuleLag, lagging_modules, modules_past_pin};
 pub use manifest::{MarketplaceEntry, MarketplaceManifest};
 pub use missing::{MissingModule, gone_modules, uninstalled_defaults};
 pub use module_name::read_module_name;
