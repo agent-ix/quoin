@@ -808,36 +808,11 @@ fn verifies_approval_in_authored_order_and_requires_asset_scope() {
 #[trace("FR-268-AC-7")]
 fn cli_uses_the_same_evaluator_on_named_local_roots() {
     let scratch = tempfile::tempdir().expect("snapshot directory");
-    let members: Vec<_> = fixture(Coverage::Complete, &Facts::default())
-        .into_iter()
-        .enumerate()
-        .map(|(index, source)| {
-            let root = format!("member-{index}");
-            for (path, contents) in source.documents {
-                let path = scratch.path().join(&root).join(path);
-                fs::create_dir_all(path.parent().expect("parent")).expect("source directory");
-                fs::write(path, contents).expect("source fixture");
-            }
-            json!({
-                "snapshot": source.snapshot,
-                "observation": source.dating.observation(),
-                "root": root,
-            })
-        })
-        .collect();
-    let path = scratch.path().join("request.json");
     let evaluation = vendor(AT);
-    fs::write(
-        &path,
-        json!({ "evaluation": evaluation, "members": members }).to_string(),
-    )
-    .expect("write request file");
-    let mut cli = Command::new(env!("CARGO_BIN_EXE_quoin"));
-    cli.arg("effective-access").arg("--request").arg(&path);
-    for root in access_modules::roots(scratch.path(), &[]) {
-        cli.arg("--module").arg(root);
-    }
-    let output = cli.output().expect("run Quoin");
+    let output = run_cli(
+        scratch.path(),
+        fixture(Coverage::Complete, &Facts::default()),
+    );
     assert!(
         output.status.success(),
         "{}",
@@ -853,6 +828,78 @@ fn cli_uses_the_same_evaluator_on_named_local_roots() {
         actual,
         serde_json::to_value(expected).expect("encode library report")
     );
+}
+
+/// Write `sources` as local snapshots and run `quoin effective-access` on them.
+fn run_cli(scratch: &Path, sources: Vec<SnapshotDocuments>) -> std::process::Output {
+    let members: Vec<_> = sources
+        .into_iter()
+        .enumerate()
+        .map(|(index, source)| {
+            let root = format!("member-{index}");
+            for (path, contents) in source.documents {
+                let path = scratch.join(&root).join(path);
+                fs::create_dir_all(path.parent().expect("parent")).expect("source directory");
+                fs::write(path, contents).expect("source fixture");
+            }
+            json!({
+                "snapshot": source.snapshot,
+                "observation": source.dating.observation(),
+                "root": root,
+            })
+        })
+        .collect();
+    let path = scratch.join("request.json");
+    fs::write(
+        &path,
+        json!({ "evaluation": vendor(AT), "members": members }).to_string(),
+    )
+    .expect("write request file");
+    let mut cli = Command::new(env!("CARGO_BIN_EXE_quoin"));
+    cli.arg("effective-access").arg("--request").arg(&path);
+    for root in access_modules::roots(scratch, &[]) {
+        cli.arg("--module").arg(root);
+    }
+    cli.output().expect("run Quoin")
+}
+
+#[test]
+#[trace("FR-268-AC-31")]
+fn a_record_that_lost_its_frontmatter_is_named_and_prose_elsewhere_is_none() {
+    let prose = "# Grant\n\nThe vendor reads the telemetry.\n";
+    for lost in ["", " \n\t\n", prose] {
+        let mut sources = fixture(Coverage::Complete, &Facts::default());
+        edit_whole(&mut sources, "DIRECT", lost);
+        let report = evaluate(&load(sources.clone()), &vendor(AT)).expect("lost record");
+        assert_unread(&report, "spec/DIRECT.md");
+
+        let scratch = tempfile::tempdir().expect("snapshot directory");
+        let output = run_cli(scratch.path(), sources);
+        let actual: Value = serde_json::from_slice(&output.stdout).expect("JSON report");
+        assert_eq!(actual["status"], "partial", "{lost:?}");
+        let gaps = actual["gaps"].to_string();
+        assert!(gaps.contains("partial_source"), "{lost:?}: {gaps}");
+        assert!(gaps.contains("spec/DIRECT.md"), "{lost:?}: {gaps}");
+    }
+
+    let mut sources = fixture(Coverage::Complete, &Facts::default());
+    let identity = sources.first_mut().expect("identity export");
+    identity
+        .documents
+        .push((PathBuf::from("docs/notes.md"), prose.to_owned()));
+    let report = evaluate(&load(sources), &vendor(AT)).expect("prose outside the records");
+    assert!(is_complete(&report), "{:#?}", report.gaps);
+}
+
+/// Replace the whole text of the record `id`.
+fn edit_whole(sources: &mut [SnapshotDocuments], id: &str, text: &str) {
+    let path = PathBuf::from(format!("spec/{id}.md"));
+    let (_, raw) = sources
+        .iter_mut()
+        .flat_map(|source| &mut source.documents)
+        .find(|(file, _)| *file == path)
+        .expect("fixture declaration");
+    text.clone_into(raw);
 }
 
 #[test]
