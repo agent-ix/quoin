@@ -15,7 +15,7 @@ use ix_trace_rs::implements;
 use quoin_finding_types::{UnbackedReason, UnbackedTest};
 use quoin_quire_types::{CoverageMatrixRequirement, Obligation};
 
-use crate::adapters::ReportModule;
+use crate::adapters::{DottedName, ReportModule};
 use crate::error::EvidenceError;
 use crate::ids::{ObligationId, SuiteId, SymbolId};
 use crate::join::ObligationJoin;
@@ -161,7 +161,7 @@ pub fn entries_with_files<S: EvidenceSource + ?Sized>(
     source: &S,
     (suite, timestamp): (&SuiteId, &str),
     entries: Vec<RunEntry>,
-    (modules, dotted): (&BTreeMap<usize, ReportModule>, &BTreeMap<usize, String>),
+    (modules, dotted): (&BTreeMap<usize, ReportModule>, &BTreeMap<usize, DottedName>),
     state: &SourceState,
 ) -> Result<Vec<RunEntry>, EvidenceError> {
     let stored = source.read(&record_path(RUNS_DIR, suite, timestamp))?;
@@ -172,7 +172,10 @@ pub fn entries_with_files<S: EvidenceSource + ?Sized>(
             && pairs.all(|(at, (was, is))| {
                 // The stored name stands, though the source may no longer say it.
                 let mut is = is.clone();
-                if dotted.get(&at).is_some_and(|it| it == was.symbol.as_str()) {
+                if dotted
+                    .get(&at)
+                    .is_some_and(|it| it.name == was.symbol.as_str())
+                {
                     is.symbol.clone_from(&was.symbol);
                 }
                 is_same_result(was, &is, modules.get(&at))

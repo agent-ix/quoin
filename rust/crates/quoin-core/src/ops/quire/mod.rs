@@ -511,6 +511,7 @@ fn matrix_binder(source: &quoin_quire::model::CoverageMatrixBinder) -> CoverageM
         qualified_name: source.qualified_name.clone(),
         kind: source.kind.clone(),
         ignored: source.ignored,
+        gated: source.gated,
     }
 }
 
@@ -532,6 +533,7 @@ fn matrix_status(status: quoin_quire::model::CoverageMatrixStatus) -> &'static s
         Status::QualifiedRecord => "qualified-record",
         Status::Retired => "retired",
         Status::Tagged => "tagged",
+        Status::Gated => "gated",
         Status::Untagged => "untagged",
         Status::TaggedByIgnoredTest => "tagged-by-ignored-test",
         Status::MethodWithoutSymbol => "method-without-symbol",

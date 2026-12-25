@@ -46,6 +46,7 @@ pub(crate) fn binder(symbol: &quire_rs::symbols::Symbol) -> CoverageMatrixBinder
         qualified_name: symbol.qualified_name.clone(),
         kind: symbol.kind.as_str().to_owned(),
         ignored: symbol.ignored,
+        gated: symbol.gated,
     }
 }
 

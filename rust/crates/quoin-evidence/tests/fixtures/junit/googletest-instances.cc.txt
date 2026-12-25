@@ -1,0 +1,34 @@
+#include <gtest/gtest.h>
+
+// trace: FR-001-AC-1
+TEST(Panel, Stops) {}
+
+class Press : public ::testing::Test {};
+// trace: FR-001-AC-2
+TEST_F(Press, Holds) {}
+TEST_F(Press, DISABLED_Brakes) {}
+
+class Lamp : public ::testing::TestWithParam<int> {};
+// trace: FR-001-AC-3
+TEST_P(Lamp, IsOn) {}
+// trace: FR-001-AC-4
+TEST_P(Lamp, IsDim) { if (GetParam() == 1) GTEST_SKIP() << "no dimmer"; }
+// trace: FR-001-AC-5
+TEST_P(Lamp, IsRed) { EXPECT_EQ(GetParam(), 0); }
+INSTANTIATE_TEST_SUITE_P(All, Lamp, ::testing::Values(0, 1));
+INSTANTIATE_TEST_SUITE_P(, Lamp, ::testing::Values(2));
+
+template <class T> class Meter : public ::testing::Test {};
+using Kinds = ::testing::Types<int, long>;
+TYPED_TEST_SUITE(Meter, Kinds);
+// trace: FR-001-AC-6
+TYPED_TEST(Meter, Reads) {}
+// trace: FR-001-AC-7
+TYPED_TEST(Meter, Zeroes) { if (sizeof(TypeParam) > sizeof(int)) GTEST_SKIP(); }
+
+template <class T> class Valve : public ::testing::Test {};
+TYPED_TEST_SUITE_P(Valve);
+// trace: FR-001-AC-8
+TYPED_TEST_P(Valve, Opens) {}
+REGISTER_TYPED_TEST_SUITE_P(Valve, Opens);
+INSTANTIATE_TYPED_TEST_SUITE_P(Big, Valve, Kinds);
