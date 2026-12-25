@@ -173,6 +173,12 @@ workflow-test: rust-build workflow-test-runtime
 	cd $(RUST_DIR) && QUOIN_BINARY=$(CARGO_TARGET)/debug/quoin IX_FLOW_RUNNER=$(CARGO_TARGET)/workflow-runner/node_modules/@agent-ix/ix-flow/bin/ix-flow.js QUOIN_PLUGIN_ROOT=$(CURDIR) cargo test --locked $(CARGO_TARGET_FLAG) -j 4 -p quoin-workflow-check smoke::tests::design_gate_refuses_runner_without_host_api_before_run_creation -- --ignored --exact --test-threads=4
 	cd $(RUST_DIR) && QUOIN_BINARY=$(CARGO_TARGET)/debug/quoin IX_FLOW_RUNNER=$(CARGO_TARGET)/workflow-runner/node_modules/@agent-ix/ix-flow/bin/ix-flow.js QUOIN_PLUGIN_ROOT=$(CURDIR) cargo test --locked $(CARGO_TARGET_FLAG) -j 4 -p quoin-workflow-check smoke::tests::design_gate_refuses_incompatible_host_api_before_run_creation -- --ignored --exact --test-threads=4
 
+# Rehearse `quoin selftest` of this source in a container with no network, then
+# with a seeded fault that it must report (FR-235-AC-16). Needs Docker.
+.PHONY: verify-selftest-container
+verify-selftest-container: build-inputs
+	cd $(RUST_DIR) && cargo run --locked -j 4 $(CARGO_TARGET_FLAG) -p quoin-workflow-check -- selftest-container
+
 # Generate policy questions and answer them with the real analyzer (FR-275-AC-13).
 # Not in CI: it needs the absolute paths of three installed programs.
 .PHONY: policy-analysis-real-test
