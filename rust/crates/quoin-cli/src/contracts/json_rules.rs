@@ -27,6 +27,21 @@ const PATH_ITEM_METHODS: [&str; 9] = [
     "get", "put", "post", "delete", "options", "head", "patch", "trace", "query",
 ];
 
+/// The categories of the Components Object, as `OpenAPI` 3.2 lists them.
+const COMPONENT_CATEGORIES: [&str; 11] = [
+    "schemas",
+    "responses",
+    "parameters",
+    "examples",
+    "requestBodies",
+    "headers",
+    "securitySchemes",
+    "links",
+    "callbacks",
+    "pathItems",
+    "mediaTypes",
+];
+
 /// A Path Item Object at `pointer`, with the records that it must give.
 fn path_item(
     choices: &mut Choices<'_>,
@@ -82,11 +97,22 @@ pub(crate) fn check(bytes: &[u8]) -> Checked {
             document["webhooks"][format!("hook/{number}")] = item;
         }
     }
-    for number in 0..choices.below(3) {
-        checked.has("component");
-        let name = format!("S{number}");
-        document["components"]["schemas"][&name] = json!({ "type": "string" });
-        want.push(format!("#/components/schemas/{name}"));
+    // `pathItems` came with 3.1 and `mediaTypes` with 3.2.
+    let categories = match version {
+        "3.0.3" => &COMPONENT_CATEGORIES[..9],
+        "3.1.0" => &COMPONENT_CATEGORIES[..10],
+        _ => &COMPONENT_CATEGORIES[..],
+    };
+    for category in categories {
+        for number in 0..choices.below(3) {
+            checked.has("component");
+            checked.has(category);
+            // The name as the document writes it, and as a JSON pointer does.
+            let (name, segment) = choices.pick(&[("S", "S"), ("a/b", "a~1b"), ("t~", "t~0")]);
+            let (name, segment) = (format!("{name}{number}"), format!("{segment}{number}"));
+            document["components"][category][&name] = json!({ "description": "d" });
+            want.push(format!("#/components/{category}/{segment}"));
+        }
     }
     want.sort();
     let mut must_refuse = false;
@@ -183,6 +209,17 @@ mod tests {
                 "additional operation",
                 "webhook",
                 "component",
+                "schemas",
+                "responses",
+                "parameters",
+                "examples",
+                "requestBodies",
+                "headers",
+                "securitySchemes",
+                "links",
+                "callbacks",
+                "pathItems",
+                "mediaTypes",
                 "another version",
                 "no title",
                 "path that is no object",

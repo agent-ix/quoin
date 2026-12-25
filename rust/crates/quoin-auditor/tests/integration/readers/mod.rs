@@ -16,12 +16,19 @@
 )]
 
 mod afl;
+mod cargo_audit;
+mod cargo_deny;
 mod choices;
+mod cobertura;
 mod fsl_log;
 mod fuzz_log;
 mod junit;
 mod junit_scan;
+mod lcov;
+mod mutation;
+mod osv_scanner;
 mod own_json;
+mod pen_test;
 mod records;
 mod sarif;
 mod sbom;
@@ -361,4 +368,185 @@ fn a_stored_run_or_scan_is_read_whole_or_named_as_skipped() {
         "sound",
     ];
     holds(records::check, &reached);
+}
+
+#[trace(
+    "FR-290-AC-4",
+    "FR-290-AC-5",
+    "FR-290-AC-7",
+    "FR-290-AC-8",
+    "FR-290-AC-9",
+    "FR-290-AC-10"
+)]
+#[test]
+fn an_lcov_tracefile_is_read_whole_or_refused() {
+    let reached = [
+        "line totals differ",
+        "branch total differs",
+        "one total of a pair",
+        "repeated SF",
+        "repeated line",
+        "unknown record",
+        "no end_of_record",
+        "llvm-cov line totals kept",
+        "sound",
+        "to refuse",
+    ];
+    holds(lcov::check, &reached);
+}
+
+#[trace(
+    "FR-290-AC-4",
+    "FR-290-AC-5",
+    "FR-290-AC-6",
+    "FR-290-AC-7",
+    "FR-290-AC-8",
+    "FR-290-AC-9",
+    "FR-290-AC-11"
+)]
+#[test]
+fn a_cobertura_report_is_read_whole_or_refused() {
+    let reached = [
+        "line totals differ",
+        "branch totals below the listed",
+        "one total of a pair",
+        "repeated line",
+        "another root",
+        "cut off",
+        "internal subset",
+        "unknown entity",
+        "too deep",
+        "two sources",
+        "external DTD",
+        "unreadable line",
+        "sound",
+        "to refuse",
+    ];
+    holds(cobertura::check, &reached);
+}
+
+#[trace(
+    "FR-033-AC-8",
+    "FR-033-AC-30",
+    "FR-033-AC-31",
+    "FR-033-AC-32",
+    "FR-033-AC-40"
+)]
+#[test]
+fn a_mutation_report_is_scored_whole_or_refused() {
+    let reached = [
+        "unknown status word",
+        "run not complete",
+        "mutant listed twice",
+        "count above the list",
+        "cut off",
+        "nothing in the ratio",
+        "more survivors than an entry keeps",
+        "sound",
+        "to refuse",
+    ];
+    holds(mutation::check, &reached);
+}
+
+#[trace(
+    "FR-034-AC-21",
+    "FR-034-AC-22",
+    "FR-034-AC-23",
+    "FR-034-AC-25",
+    "FR-034-AC-26",
+    "FR-034-AC-31",
+    "FR-034-AC-40"
+)]
+#[test]
+fn cargo_deny_output_is_read_whole_or_refused() {
+    let reached = [
+        "no summary",
+        "more errors than diagnostics",
+        "line after the summary",
+        "summary twice",
+        "diagnostic without fields",
+        "count that is no number",
+        "not JSON",
+        "cut off",
+        "summary without a check",
+        "sound",
+        "to refuse",
+    ];
+    holds(cargo_deny::check, &reached);
+}
+
+#[trace("FR-034-AC-6", "FR-034-AC-8", "FR-034-AC-29", "FR-034-AC-34")]
+#[test]
+fn a_cargo_audit_report_is_read_whole_or_refused() {
+    let reached = [
+        "found without a list",
+        "count above the list",
+        "no list",
+        "no vulnerabilities",
+        "no dependency",
+        "kind that holds no list",
+        "entry that is no object",
+        "cut off",
+        "sound",
+        "to refuse",
+    ];
+    holds(cargo_audit::check, &reached);
+}
+
+#[trace(
+    "FR-034-AC-32",
+    "FR-149-AC-1",
+    "FR-149-AC-2",
+    "FR-149-AC-3",
+    "FR-149-AC-4",
+    "FR-149-AC-5",
+    "FR-149-AC-7",
+    "FR-149-AC-12",
+    "FR-149-AC-14",
+    "FR-149-AC-15",
+    "FR-149-AC-16"
+)]
+#[test]
+fn an_osv_scanner_run_is_read_whole_or_refused() {
+    let reached = [
+        "vulnerability without an id",
+        "source without packages",
+        "empty results",
+        "package without identity",
+        "vulnerabilities not a list",
+        "cut off",
+        "another length",
+        "run did not complete",
+        "another producer",
+        "path that is not relative",
+        "another exit status",
+        "nothing to count",
+        "sound",
+        "to refuse",
+    ];
+    holds(osv_scanner::check, &reached);
+}
+
+#[trace("FR-278-AC-1", "FR-278-AC-5", "FR-278-AC-13")]
+#[test]
+fn a_penetration_test_report_is_read_whole_or_refused() {
+    let reached = [
+        "no finding",
+        "empty scope",
+        "scope twice",
+        "blank tester",
+        "blank scope entry",
+        "end not after start",
+        "no instant",
+        "another version",
+        "unknown field",
+        "member missing",
+        "wrong type",
+        "cut off",
+        "broken finding",
+        "finding that is no object",
+        "sound",
+        "to refuse",
+    ];
+    holds(pen_test::check, &reached);
 }

@@ -22,10 +22,15 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "=0.4.13"
-quoin-cli = { path = "../crates/quoin-cli" }
+quoin-cli = { path = "../crates/quoin-cli", optional = true }
 quoin-evidence = { path = "../crates/quoin-evidence" }
 quoin-store = { path = "../crates/quoin-store" }
 serde_json = "1"
+
+# The command line crate is slow to build with coverage, so only the targets that
+# need it do: add `--features cli` for `reqif` and `openapi`.
+[features]
+cli = ["dep:quoin-cli"]
 
 [profile.release]
 debug = 1
@@ -96,6 +101,7 @@ bench = false
 [[bin]]
 name = "reqif"
 path = "fuzz_targets/reqif.rs"
+required-features = ["cli"]
 test = false
 doc = false
 bench = false
@@ -103,6 +109,23 @@ bench = false
 [[bin]]
 name = "openapi"
 path = "fuzz_targets/openapi.rs"
+required-features = ["cli"]
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "json_schema"
+path = "fuzz_targets/json_schema.rs"
+required-features = ["cli"]
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "protobuf"
+path = "fuzz_targets/protobuf.rs"
+required-features = ["cli"]
 test = false
 doc = false
 bench = false
@@ -124,6 +147,62 @@ bench = false
 [[bin]]
 name = "records"
 path = "fuzz_targets/records.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "lcov"
+path = "fuzz_targets/lcov.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "cobertura"
+path = "fuzz_targets/cobertura.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mutation"
+path = "fuzz_targets/mutation.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "cargo_deny"
+path = "fuzz_targets/cargo_deny.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "cargo_audit"
+path = "fuzz_targets/cargo_audit.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "osv_scanner"
+path = "fuzz_targets/osv_scanner.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pen_test"
+path = "fuzz_targets/pen_test.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "raw_reports"
+path = "fuzz_targets/raw_reports.rs"
 test = false
 doc = false
 bench = false
