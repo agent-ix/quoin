@@ -66,6 +66,13 @@ fn repository(name: &str) -> Fixture {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, bytes).unwrap();
     }
+    // A store of an older release has no `suites.md`. A user who upgrades
+    // declares the suites in it, or nothing discharges (FR-030-AC-80).
+    let mut suites = vec![
+        "UNIT", "UNIT-2", "DIFF", "SCAN", "SUITE-1", "SUITE-2", "OLD",
+    ];
+    suites.extend(["MON", "ONE", "TWO", "THREE", "FOUR", "FIVE", "SIX"]);
+    crate::suite_registry::declare_suites(root, &suites);
     fixture
 }
 

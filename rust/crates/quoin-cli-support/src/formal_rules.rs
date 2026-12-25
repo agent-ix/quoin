@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Agent-IX
 //! Read-only, git-derived formal-rule approval status (VER-101).
 
+use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
@@ -811,13 +812,32 @@ fn revision_rules(
         ],
     )?;
     let temp = tempfile::tempdir().map_err(|error| error.to_string())?;
-    for raw in names
+    let paths = names
         .split(|byte| *byte == 0)
         .filter(|part| !part.is_empty())
-    {
-        let path = std::str::from_utf8(raw)
-            .map_err(|_| "git tree contains a non-UTF-8 path".to_owned())?;
-        if !path.ends_with(".native") {
+        .map(|raw| {
+            std::str::from_utf8(raw).map_err(|_| "git tree contains a non-UTF-8 path".to_owned())
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    // Each folder above a QSL file, which may be a project of its own.
+    let folders: BTreeSet<&Path> = paths
+        .iter()
+        .filter(|path| path.ends_with(".native"))
+        .flat_map(|path| Path::new(path).ancestors().skip(1))
+        .filter(|folder| !folder.as_os_str().is_empty())
+        .collect();
+    for path in &paths {
+        // The documents of such a folder say whether it is a nested project.
+        let document = Path::new(path)
+            .extension()
+            .is_some_and(|extension| extension == "md")
+            && Path::new(path).ancestors().any(|folder| {
+                folder.ends_with("spec")
+                    && folder
+                        .parent()
+                        .is_some_and(|project| folders.contains(project))
+            });
+        if !path.ends_with(".native") && !document {
             continue;
         }
         let relative = Path::new(path);
@@ -1390,6 +1410,35 @@ mod tests {
         )
         .expect("P1 approval does not transfer to P2");
         assert_eq!(p2_status.reason, Some("no_approval"));
+    }
+
+    #[trace("FR-030-AC-81")]
+    #[test]
+    fn a_rule_of_a_nested_project_is_not_a_rule_of_the_outer_project() {
+        let model = model();
+        let native = "language qsl\nprofile core\n// formalizes: FR-001\nrule P1 { check x }\n";
+        let (repo, _) = commit_repo(native);
+        for (path, content) in [
+            (
+                "example/spec/functional/FR-001.md",
+                "---\nid: FR-001\n---\n",
+            ),
+            ("example/rules/b.native", native),
+        ] {
+            let target = repo.path().join(path);
+            fs::create_dir_all(target.parent().expect("a parent")).expect("a folder");
+            fs::write(target, content).expect("a fixture file");
+        }
+        git(repo.path(), &["add", "--all"]);
+        git(repo.path(), &["commit", "-q", "-m", "nested project"]);
+
+        for rules in [
+            quoin_quire::formal_rules::extract(repo.path(), &model).expect("working tree"),
+            revision_rules(repo.path(), "HEAD", &model).expect("revision"),
+        ] {
+            let symbols: Vec<&str> = rules.iter().map(|rule| rule.symbol.as_str()).collect();
+            assert_eq!(symbols, ["qsl:a.native::P1"]);
+        }
     }
 
     #[trace("FR-188-AC-14")]

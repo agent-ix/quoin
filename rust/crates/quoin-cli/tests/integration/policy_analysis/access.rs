@@ -151,6 +151,15 @@ impl Wind {
         )
         .expect("criteria module");
         fs::create_dir(wind.path("facility/.git")).expect("git directory");
+        crate::suite_registry::declare_suites(
+            &wind.path("facility"),
+            &[
+                "SUITE-AUTHZ",
+                "SUITE-CHANGE",
+                "SUITE-ANALYSIS",
+                "SUITE-COMPARISON",
+            ],
+        );
         wind.write(
             "facility/.git/config",
             "[remote \"origin\"]\n\turl = https://github.com/example/wind-facility.git\n",

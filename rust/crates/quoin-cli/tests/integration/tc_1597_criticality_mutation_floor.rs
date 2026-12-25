@@ -51,6 +51,7 @@ impl Fixture {
         let home = tempfile::tempdir().unwrap();
         let results = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(repo.path().join("spec/functional")).unwrap();
+        crate::suite_registry::declare_suites(repo.path(), &["SUITE-1597"]);
         let frontmatter = if criticality.is_empty() {
             String::new()
         } else {

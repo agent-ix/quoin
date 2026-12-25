@@ -116,6 +116,7 @@ fn repository(files: &[(&str, &str)]) -> tempfile::TempDir {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     }
+    crate::suite_registry::declare_suites(dir.path(), &["SUITE-1"]);
     dir
 }
 

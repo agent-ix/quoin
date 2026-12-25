@@ -135,9 +135,25 @@ pub struct Duplicate {
     pub modules: Vec<String>,
 }
 
+/// The one `manifest_version` of a module manifest that this build reads.
+pub const MANIFEST_VERSION: &str = "1.0.0";
+
 /// A document could not be projected into the catalog.
 #[derive(Debug, thiserror::Error)]
 pub enum CatalogError {
+    /// A `manifest.yaml` states a `manifest_version` that this build does not
+    /// know, so what it declares cannot be read.
+    #[error(
+        "manifest of module `{name}` at {root}/manifest.yaml has manifest_version {found}; this quoin reads {MANIFEST_VERSION}"
+    )]
+    ManifestVersion {
+        /// The module root whose document failed.
+        root: String,
+        /// The module's declared name.
+        name: String,
+        /// What the manifest states.
+        found: String,
+    },
     /// A `manifest.yaml` was not readable as one YAML 1.2 document.
     #[error("manifest at {root}/manifest.yaml is not valid YAML: {detail}")]
     ManifestYaml {
@@ -201,6 +217,16 @@ pub fn build(
         let name = string_field(manifest, "name").unwrap_or_else(|| basename(&document.root));
         if !seen_names.insert(name.clone()) {
             continue;
+        }
+        if let Some(found) = manifest
+            .get("manifest_version")
+            .filter(|version| version.as_str() != Some(MANIFEST_VERSION))
+        {
+            return Err(CatalogError::ManifestVersion {
+                root: document.root.clone(),
+                name,
+                found: js_string(found),
+            });
         }
         let artifacts = named_entries(manifest.get("artifact_types"));
         let objects = named_entries(manifest.get("object_types"));
@@ -439,6 +465,27 @@ mod tests {
         );
         assert_eq!(object.data_schema, Some(json!({"type": "object"})));
         assert_eq!(object.kind, EntryKind::Object);
+    }
+
+    #[trace("FR-009-AC-7")]
+    #[test]
+    fn a_manifest_version_this_build_does_not_know_is_refused() {
+        let read = |version: &str| {
+            build(
+                &[ModuleDocument {
+                    root: "/modules/alpha".to_owned(),
+                    manifest: format!("name: alpha\nmanifest_version: {version}\n"),
+                    template_files: Vec::new(),
+                }],
+                &[],
+            )
+        };
+        assert!(read("1.0.0").is_ok());
+        let error = read("9.0.0").expect_err("9.0.0 is refused");
+        assert_eq!(
+            error.to_string(),
+            "manifest of module `alpha` at /modules/alpha/manifest.yaml has manifest_version 9.0.0; this quoin reads 1.0.0"
+        );
     }
 
     #[test]

@@ -79,6 +79,10 @@ impl Fixture {
         fs::create_dir(repo.path().join("spec")).unwrap();
         fs::write(repo.path().join("manifest.yaml"), MODULE).unwrap();
         fs::write(repo.path().join("spec/FR-001.md"), SPEC).unwrap();
+        crate::suite_registry::declare_suites(
+            repo.path(),
+            &["image-tests", "unit", "monitor", MONITOR],
+        );
         Self { repo, home }
     }
 

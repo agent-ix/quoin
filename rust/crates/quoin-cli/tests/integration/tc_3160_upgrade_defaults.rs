@@ -115,6 +115,7 @@ fn an_upgrade_from_quoin_0_46_0_moves_every_default_module_to_its_pin() {
     let (home, repo) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let (home, repo) = (home.path(), repo.path());
     std::fs::create_dir_all(repo.join("spec")).unwrap();
+    crate::suite_registry::declare_suites(repo, &["SUITE-1"]);
     std::fs::write(repo.join("spec/FR-001-payloads.md"), SPEC).unwrap();
     let results = home.join("results.json");
     std::fs::write(&results, RESULTS).unwrap();

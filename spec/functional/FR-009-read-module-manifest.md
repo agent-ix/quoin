@@ -40,6 +40,8 @@ lowercase-filename variant, then to the same two names under `skeletons/`.
   the module root into a schema path when present.
 - For every type, the loader SHALL resolve a template at `templates/<Type>.md`,
   then at the lowercase-filename variant.
+- The loader and `module install` SHALL refuse a manifest whose `manifest_version` is present
+  and is not `1.0.0` (FR-009-AC-7).
 - Where neither exists, the loader SHALL look for the same two names under
   `skeletons/`, the folder name of module releases before the rename (PLAT-3108),
   and leave the template unset when that has neither.
@@ -57,6 +59,7 @@ lowercase-filename variant, then to the same two names under `skeletons/`.
 | FR-009-AC-4 | A template resolves via the lowercase-filename fallback                                            | Test |
 | FR-009-AC-5 | A template named with the type's own casing resolves, and a filename in any other casing does not — on a case-insensitive filesystem as on a case-sensitive one | Test |
 | FR-009-AC-6 | A type's file under `templates/` is chosen over its file under `skeletons/`, and a type with a file only under `skeletons/` resolves to that file | Test |
+| FR-009-AC-7 | A manifest whose `manifest_version` is present and is not `1.0.0` is refused by a catalog read and by `module install`, with the module, the field and the value named; the install leaves nothing installed. |  Test |
 
 > **CR note (2026-12-24, PLAT-3108):** The authoring file was called a skeleton
 > and stood under `skeletons/`. It is now a template under `templates/`, and the

@@ -77,6 +77,18 @@ fn table(markdown: &str, heading: &str) -> Option<Vec<Vec<String>>> {
     rows
 }
 
+/// The ids in the first column of the `## Suites` table of a suite registry,
+/// without its header and rule rows.
+pub(crate) fn listed_suites(registry: &str) -> BTreeSet<SuiteId> {
+    table(registry, "Suites")
+        .into_iter()
+        .flatten()
+        .skip(1)
+        .filter_map(|row| row.into_iter().next())
+        .map(SuiteId::new)
+        .collect()
+}
+
 fn days(value: &str) -> Option<u32> {
     let (number, unit) = value.split_once(' ')?;
     let is_number = number.chars().all(|digit| digit.is_ascii_digit());
@@ -108,12 +120,7 @@ pub fn maximum_ages(registry: &str) -> Result<BTreeMap<SuiteId, u32>, EvidenceEr
             "the section needs a table with the columns Suite and Maximum Age".to_owned(),
         ));
     }
-    let declared: BTreeSet<String> = table(registry, "Suites")
-        .into_iter()
-        .flatten()
-        .skip(1)
-        .filter_map(|row| row.into_iter().next())
-        .collect();
+    let declared = listed_suites(registry);
     let mut ages = BTreeMap::new();
     for row in rows {
         let [suite, age] = row.as_slice() else {
@@ -122,7 +129,7 @@ pub fn maximum_ages(registry: &str) -> Result<BTreeMap<SuiteId, u32>, EvidenceEr
                 row.join(" | ")
             )));
         };
-        if !declared.contains(suite) {
+        if !declared.contains(&SuiteId::new(suite.as_str())) {
             return Err(invalid(format!("the Suites table does not list {suite}")));
         }
         let age = days(age).ok_or_else(|| {

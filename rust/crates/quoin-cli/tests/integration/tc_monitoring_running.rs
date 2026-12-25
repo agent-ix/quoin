@@ -217,7 +217,10 @@ fn tc_2566_014_a_store_that_takes_no_file_is_refused_and_a_refusal_makes_no_dire
         (("--replaces-rule", "sha256:12"), "64 lower-case"),
     ] {
         assert_refused(site, &[file, extra], reason);
-        assert!(!site.evidence().exists(), "{reason}");
+        assert!(
+            crate::suite_registry::holds_only_the_registry(site.repo.path()),
+            "{reason}"
+        );
     }
 
     let documents = site.evidence().join("analysis-reports");
