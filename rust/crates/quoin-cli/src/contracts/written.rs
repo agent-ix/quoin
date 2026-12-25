@@ -705,32 +705,39 @@ fn traced_code<'a>(
     collect_trace_gaps(seeds, &report, &changes, &answered);
 }
 
-/// The side, path and id of each mark that was followed or is a gap.
+/// The ids of the marks that were followed or are a gap, by side and path.
 #[derive(Default)]
-struct Answered(BTreeSet<(RevisionSide, String, String)>);
+struct Answered(BTreeMap<(RevisionSide, String), BTreeSet<String>>);
 
 impl Answered {
-    /// Quire's findings name the ID at the end of an address without the address,
-    /// so a mark written as one answers for both spellings.
     fn insert(&mut self, side: RevisionSide, path: &str, id: &str) {
-        let last = id.rsplit('/').next().unwrap_or(id);
-        for id in [id, last] {
-            self.0.insert((side, path.to_owned(), id.to_owned()));
-        }
+        let marks = self.0.entry((side, path.to_owned())).or_default();
+        marks.insert(id.to_owned());
     }
 
     /// Whether the finding is about such a mark. Quire knows only the ids of
-    /// requirements and criteria, and it accepts one of either revision.
+    /// requirements and criteria, and it accepts one of either revision. It names
+    /// the part of a mark that looks like an id to it: `FR-001` in
+    /// `ix://example/shop/FR-001`, and `AC-1` in `interface_001-AC-1`.
     fn holds(&self, finding: &ImpactFinding) -> bool {
-        match finding {
-            ImpactFinding::UnresolvedId {
-                path,
-                trace_id,
-                side,
-                ..
-            } => self.0.contains(&(*side, path.clone(), trace_id.clone())),
-            _ => false,
-        }
+        let ImpactFinding::UnresolvedId {
+            path,
+            trace_id,
+            side,
+            ..
+        } = finding
+        else {
+            return false;
+        };
+        let inside = |c: char| c.is_ascii_alphanumeric();
+        let mut marks = self.0.get(&(*side, path.clone())).into_iter().flatten();
+        marks.any(|mark| {
+            mark.match_indices(trace_id.as_str()).any(|(at, part)| {
+                let (before, rest) = mark.split_at(at);
+                let after = rest.strip_prefix(part).unwrap_or_default();
+                !before.ends_with(inside) && !after.starts_with(inside)
+            })
+        })
     }
 }
 
