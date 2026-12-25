@@ -36,7 +36,7 @@ fn record(
     if !links.is_empty() {
         text.push_str("relationships:\n");
         for (verb, target) in links {
-            write!(text, "  - {{type: {verb}, target: \"{target}\"}}\n").expect("write");
+            writeln!(text, "  - {{type: {verb}, target: \"{target}\"}}").expect("write");
         }
     }
     write!(text, "---\n# {id}\n\n{body}").expect("write");
@@ -46,7 +46,7 @@ fn record(
 fn rows(entries: &[(&str, &str)]) -> String {
     let mut body = "## Relationships\n\n| Name | Verb | Target |\n|---|---|---|\n".to_owned();
     for (verb, target) in entries {
-        write!(body, "| n | {verb} | {target} |\n").expect("write");
+        writeln!(body, "| n | {verb} | {target} |").expect("write");
     }
     body
 }
@@ -105,7 +105,7 @@ fn system(id: &str, needs: &[&str]) -> Files {
 fn shared(order: &[(u32, &str)]) -> Files {
     let mut body = "## Restore Order\n\n| Order | System |\n|---|---|\n".to_owned();
     for (number, system) in order {
-        write!(body, "| {number} | {system} |\n").expect("write");
+        writeln!(body, "| {number} | {system} |").expect("write");
     }
     vec![
         record("UNIT", "organizational_unit", "", &[], ""),
