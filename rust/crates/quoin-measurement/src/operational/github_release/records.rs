@@ -21,11 +21,9 @@ use crate::operational::record::{
     ExerciseMode, ExerciseOutcome, OperationalBase, OperationalControlKind, OperationalExercise,
     OperationalRecordType,
 };
-use crate::raw_evidence::raw_evidence_for;
-use crate::source::DiskMeasurement;
 
+use super::GitHubReleaseProducerDefinition;
 use super::checks::{RunIdentity, Timing};
-use super::{GitHubReleaseError, GitHubReleaseProducerDefinition, media_type_for};
 
 /// `github-release-operational.ts:100-108`: the definition's producer, with the
 /// run it observed named in its environment.
@@ -45,29 +43,6 @@ pub(super) fn producer_for(
         environment,
         ..definition.producer.clone()
     }
-}
-
-/// The three retained exports, as the records reference them, each with the
-/// digest of its bytes.
-#[ix_trace_rs::implements("FR-252-AC-8")]
-pub(super) fn raw_evidence(
-    source: &DiskMeasurement,
-    definition: &GitHubReleaseProducerDefinition,
-) -> Result<Vec<RecordedEvidenceReference>, GitHubReleaseError> {
-    [
-        &definition.workflow_evidence_path,
-        &definition.run_evidence_path,
-        &definition.jobs_evidence_path,
-    ]
-    .into_iter()
-    .map(|path| {
-        // `From<RawEvidenceReference>` (quoin#471), not a widening written out
-        // here: minted-to-recorded is one conversion and it has one home.
-        raw_evidence_for(source, path.as_str(), media_type_for(path))
-            .map(RecordedEvidenceReference::from)
-            .map_err(|error| GitHubReleaseError::Input(error.to_string()))
-    })
-    .collect()
 }
 
 /// Everything both produced records carry.

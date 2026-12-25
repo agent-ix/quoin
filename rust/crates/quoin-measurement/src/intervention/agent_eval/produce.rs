@@ -32,7 +32,7 @@ use crate::intervention::record::{
     InterventionStatus, MeasuredEffect,
 };
 use crate::json_bridge::from_serde;
-use crate::raw_evidence::raw_evidence_for;
+use crate::raw_evidence::{RawEvidenceReference, read_raw_evidence};
 use crate::source::{DiskMeasurement, MeasurementSource};
 
 /// The `report_schema_version` this producer reads, and the only one.
@@ -65,8 +65,10 @@ pub fn produce_agent_eval_intervention(
 ) -> Result<ProducedIntervention, InterventionIntakeError> {
     validate_definition(definition)?;
     let source = DiskMeasurement::new(repo);
-    let baseline_raw = read_retained(&source, definition.baseline_evidence_path.as_str())?;
-    let treatment_raw = read_retained(&source, definition.treatment_evidence_path.as_str())?;
+    let (baseline_reference, baseline_raw) =
+        read_retained(&source, definition.baseline_evidence_path.as_str())?;
+    let (treatment_reference, treatment_raw) =
+        read_retained(&source, definition.treatment_evidence_path.as_str())?;
     // The established FR-042 refusal boundary, named rather than selected from
     // a tool string: this is the only reader of these two files, and a
     // fall-through to the normalized shape would accept a document `agent-eval`
@@ -91,8 +93,8 @@ pub fn produce_agent_eval_intervention(
         .iter()
         .any(|effect| is_nonzero(&effect.effect));
     let record = InterventionExperimentRecord {
-        // Version 2 holds the digest of each retained report, which
-        // `raw_evidence_for` reads (FR-056, FR-252-AC-8).
+        // Version 2 holds the digest of each retained report, of the bytes that
+        // was parsed (FR-056, FR-252-AC-8).
         schema_version: 2,
         record_type: InterventionRecordType::InterventionExperiment,
         record_id: definition.record_id.clone(),
@@ -117,20 +119,7 @@ pub fn produce_agent_eval_intervention(
         gaps: gaps(definition, &baseline, &treatment),
         owner: definition.owner.clone(),
         actions: definition.actions.clone(),
-        raw_evidence: vec![
-            raw_evidence_for(
-                &source,
-                definition.baseline_evidence_path.as_str(),
-                REPORT_MEDIA_TYPE,
-            )?
-            .into(),
-            raw_evidence_for(
-                &source,
-                definition.treatment_evidence_path.as_str(),
-                REPORT_MEDIA_TYPE,
-            )?
-            .into(),
-        ],
+        raw_evidence: vec![baseline_reference.into(), treatment_reference.into()],
     };
     let document = serde_json::to_value(&record)
         .map_err(|error| refuse(format!("the produced record is not representable: {error}")))?;
@@ -184,17 +173,13 @@ fn validate_definition(
     Ok(())
 }
 
-/// `readRetained` (`agent-eval-intervention.ts:217-221`).
-///
-/// Minting the reference first is not a formality: it is what confines the
-/// path to the evidence root and refuses a symlink escape, and it must happen
-/// before anything reads the bytes.
+/// One retained report: its text, and the reference for those bytes, which
+/// confines the path to the evidence root and refuses a symlink escape.
 fn read_retained<S: MeasurementSource + ?Sized>(
     source: &S,
     path: &str,
-) -> Result<String, InterventionIntakeError> {
-    let reference = raw_evidence_for(source, path, REPORT_MEDIA_TYPE)?;
-    Ok(source.raw_evidence_text(&reference.path)?)
+) -> Result<(RawEvidenceReference, String), InterventionIntakeError> {
+    Ok(read_raw_evidence(source, path, REPORT_MEDIA_TYPE)?)
 }
 
 /// The producer as recorded: the definition's, with the report-schema version
@@ -350,8 +335,10 @@ fn refuse(finding: String) -> InterventionIntakeError {
     reason = "in a test, a panic IS the failure report; the production lints stand"
 )]
 mod tests {
-    use super::scenario_metric;
+    use super::{read_retained, scenario_metric};
+    use crate::raw_evidence::replaced_after_read::ReplacedAfterRead;
     use ix_trace_rs::trace;
+    use quoin_store::reader_digest::sha256_hex_of;
 
     /// Provenance: quoin#471
     ///
@@ -369,5 +356,23 @@ mod tests {
         ] {
             assert_eq!(scenario_metric(id), expected, "{id}");
         }
+    }
+
+    #[trace("FR-252-AC-8")]
+    #[test]
+    fn a_report_replaced_after_its_read_keeps_the_digest_of_the_parsed_bytes() {
+        let repo = tempfile::tempdir().unwrap();
+        let store = repo.path().join("spec/evidence");
+        std::fs::create_dir_all(&store).unwrap();
+        std::fs::write(store.join("baseline.json"), "{\"run\":1}").unwrap();
+
+        let source = ReplacedAfterRead::new(repo.path());
+        let (reference, text) = read_retained(&source, "baseline.json").unwrap();
+
+        assert_eq!(text, "{\"run\":1}");
+        assert_eq!(
+            reference.digest.value,
+            sha256_hex_of(text.as_bytes()).unwrap()
+        );
     }
 }
