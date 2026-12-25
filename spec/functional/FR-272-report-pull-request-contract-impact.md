@@ -84,7 +84,10 @@ arguments SHALL yield an error.
 - Quoin SHALL use changed Git paths to select Quire-parsed written artifacts.
   Quoin SHALL use changed line ranges and the Quire FR-099 impact engine to
   collect bound trace ids for changed source symbols. Quoin SHALL resolve
-  criterion ids to their declared owner on the matching revision. The ids of a
+  criterion ids to their declared owner on the matching revision. The bound ids
+  of a changed symbol are those that it implements and, for a changed test,
+  those that its test tag verifies; each seeds its requirement on the side that
+  holds the change. The ids of a
   criteria table stand in its column `ID`, or in the first column in which every
   cell is an id below the id of the requirement. Quoin SHALL
   retain the path, side and reason for each seed, including deleted
@@ -182,3 +185,4 @@ form.
 | FR-272-AC-11 | A changed Rust test, under a model that declares no test tag form, gives no trace gap. | Test |
 | FR-272-AC-12 | A requirement link in this repository's namespace that names no record and no contract gives incomplete coverage and a gap with the written record's path and the target, on each revision where it names none: on both sides, at the head alone when the change removes the endpoint, and at the base alone when the change adds it. This holds for a misspelled contract address, a misspelled ID of a written record, a contract path with another letter case in its extension and a contract path without a `#`. A link that names a record, one of a type outside the analysis included, and a link of another namespace add no such gap. A link of the form `ix://<org>/<repo>/spec/<class>/<ID>` resolves by its last segment: it reaches the requirement from a change of the record it names and adds no gap, and with a misspelled ID it is a gap. | Test |
 | FR-272-AC-13 | A change of a C++ function that carries the `IX_IMPLEMENTS` mark of the active modules reports the requirement that `quoin matrix` binds it to, in a source file, in a header with an export macro and as a class member in a namespace. A mark that does not bind keeps its trace gap. Without a readable traceability model, a changed source file is a coverage gap. A changed, marked file that a `source_exclude` glob of the trace model leaves out, one in a hidden folder, one that a `.gitignore` of the revision ignores although Git tracks it, or one of a nested project, reports no requirement of this repository and is a coverage gap that states why, while a marked file in scope still reports its requirement. | Test |
+| FR-272-AC-14 | A change inside the body of a test that the test tag form of the active modules binds to a criterion, a C++ `TEST` with `IX_TRACE` or a Rust test with `#[trace]`, reports that criterion's requirement with the test and the id it verifies, beside the requirement that a changed class member implements. | Test |
