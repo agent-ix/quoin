@@ -44,9 +44,7 @@ use crate::intervention::semantics::semantic_findings;
 /// The compiled intervention-experiment validator for `candidate`, built once
 /// per process: version 2 (FR-056) when it says `schema_version: 2`, otherwise
 /// version 1, whose `const` then refuses any other version by name.
-fn validator(
-    candidate: &Value,
-) -> Result<&'static MeasurementValidator, &'static JsonSchemaError> {
+fn validator(candidate: &Value) -> Result<&'static MeasurementValidator, &'static JsonSchemaError> {
     static V1: OnceLock<Result<MeasurementValidator, JsonSchemaError>> = OnceLock::new();
     static V2: OnceLock<Result<MeasurementValidator, JsonSchemaError>> = OnceLock::new();
     let (cell, schema) = if candidate.get("schema_version").and_then(Value::as_u64) == Some(2) {

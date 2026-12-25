@@ -104,10 +104,13 @@ fn with_file_digests(mut document: Value, version: u64) -> Value {
         .as_array_mut()
         .expect("raw evidence is a list")
     {
-        entry.as_object_mut().expect("an entry is an object").insert(
-            "digest".to_owned(),
-            json!({ "algorithm": "sha256", "value": "0".repeat(64) }),
-        );
+        entry
+            .as_object_mut()
+            .expect("an entry is an object")
+            .insert(
+                "digest".to_owned(),
+                json!({ "algorithm": "sha256", "value": "0".repeat(64) }),
+            );
     }
     document
 }

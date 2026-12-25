@@ -81,10 +81,7 @@ fn retained_bytes() -> Vec<u8> {
 /// `record` as version 2, with the SHA-256 of each of its files in `repo`.
 fn version_2(repo: &Path, mut record: Value) -> Value {
     record["schema_version"] = json!(2);
-    for entry in record["raw_evidence"]
-        .as_array_mut()
-        .expect("raw evidence")
-    {
+    for entry in record["raw_evidence"].as_array_mut().expect("raw evidence") {
         let path = entry["path"].as_str().expect("a path").to_owned();
         entry["digest"] = json!({ "algorithm": "sha256", "value": file_sha256(repo, &path) });
     }
@@ -1194,7 +1191,9 @@ fn tc_2720_a_deleted_or_changed_raw_file_removes_the_intervention_claim() {
     ));
     assert_eq!(texts(&entry, "gaps"), expected);
     assert_eq!(
-        entry["evidence"]["measured_effects"].as_array().map(Vec::len),
+        entry["evidence"]["measured_effects"]
+            .as_array()
+            .map(Vec::len),
         Some(1),
         "the measured effects stay"
     );
@@ -1276,13 +1275,22 @@ fn tc_2720_the_version_2_intervention_schema_requires_a_digest_on_each_entry() {
     let typed = quoin_measurement::validate_intervention_record(&valid)
         .expect("a version-2 record is admitted");
     assert_eq!(typed.schema_version, 2);
-    assert!(typed.raw_evidence.iter().all(|entry| entry.digest.is_some()));
+    assert!(
+        typed
+            .raw_evidence
+            .iter()
+            .all(|entry| entry.digest.is_some())
+    );
 
     let refused = |candidate: &Value, what: &str| {
         let error = quoin_measurement::validate_intervention_record(candidate)
             .err()
             .unwrap_or_else(|| panic!("{what} is admitted"));
-        assert_eq!(error.code(), InterventionRefusalCode::InvalidRecord, "{what}");
+        assert_eq!(
+            error.code(),
+            InterventionRefusalCode::InvalidRecord,
+            "{what}"
+        );
         error
     };
     let mut no_digest = valid.clone();
@@ -1297,10 +1305,8 @@ fn tc_2720_the_version_2_intervention_schema_requires_a_digest_on_each_entry() {
     repeated["raw_evidence"].as_array_mut().unwrap().push(first);
     let error = refused(&repeated, "a version-2 record that names one path twice");
     assert!(
-        error
-            .findings()
-            .iter()
-            .any(|finding| finding == "/raw_evidence/2/path: names the same file as /raw_evidence/0/path"),
+        error.findings().iter().any(|finding| finding
+            == "/raw_evidence/2/path: names the same file as /raw_evidence/0/path"),
         "{:?}",
         error.findings()
     );

@@ -25,7 +25,9 @@ use quoin_measurement::operational::github_release::{
 use quoin_measurement::operational::intake::write_operational_record;
 use quoin_measurement::operational::validate::validate_operational_record;
 use quoin_measurement::source::SystemClock;
-use quoin_measurement::{DiskMeasurement, IntakeOrder, OperationalReportEntry, build_measurement_report};
+use quoin_measurement::{
+    DiskMeasurement, IntakeOrder, OperationalReportEntry, build_measurement_report,
+};
 use quoin_store::reader_digest::sha256_hex_of;
 use serde_json::{Value, json};
 
@@ -266,7 +268,11 @@ fn the_version_3_schema_requires_a_digest_on_each_entry_and_none_elsewhere() {
         let error = validate_operational_record(candidate)
             .err()
             .unwrap_or_else(|| panic!("{what} is admitted"));
-        assert_eq!(error.code(), InterventionRefusalCode::InvalidRecord, "{what}");
+        assert_eq!(
+            error.code(),
+            InterventionRefusalCode::InvalidRecord,
+            "{what}"
+        );
     };
 
     let typed = validate_operational_record(&valid).expect("a version-3 record is admitted");
@@ -329,10 +335,8 @@ fn intake_refuses_a_repeated_path_and_a_file_without_its_digest() {
     let error = write_operational_record(root, &SystemClock, &repeated).unwrap_err();
     assert_eq!(error.code(), InterventionRefusalCode::InvalidRecord);
     assert!(
-        error
-            .findings()
-            .iter()
-            .any(|finding| finding == "/raw_evidence/3/path: names the same file as /raw_evidence/0/path"),
+        error.findings().iter().any(|finding| finding
+            == "/raw_evidence/3/path: names the same file as /raw_evidence/0/path"),
         "{:?}",
         error.findings()
     );
@@ -365,7 +369,9 @@ fn intake_refuses_a_repeated_path_and_a_file_without_its_digest() {
 fn version_1_records_of_the_github_release_producer_still_make_no_claim() {
     let (workspace, _) = released();
     let root = workspace.path();
-    let path = root.join("spec/evidence/operational").join(release_evidence::PAIR);
+    let path = root
+        .join("spec/evidence/operational")
+        .join(release_evidence::PAIR);
     let mut pair: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
     for record in pair["records"].as_array_mut().unwrap() {
         record["schema_version"] = json!(1);
@@ -417,7 +423,12 @@ fn a_github_release_import_with_unchanged_exports_gives_its_claims() {
         assert_eq!(entry.raw_evidence.len(), 3);
         for raw in &entry.raw_evidence {
             let digest = raw.digest.as_ref().expect("each entry holds a digest");
-            assert_eq!(digest.value, file_sha256(root, raw.path.as_str()), "{}", raw.path);
+            assert_eq!(
+                digest.value,
+                file_sha256(root, raw.path.as_str()),
+                "{}",
+                raw.path
+            );
         }
     }
 }
@@ -430,7 +441,10 @@ fn an_empty_file_with_its_digest_keeps_the_claim() {
     write(workspace.path(), PATH, "");
     store(
         workspace.path(),
-        &version_3(monitoring("watch", "available", &[PATH], ""), &[EMPTY_SHA256]),
+        &version_3(
+            monitoring("watch", "available", &[PATH], ""),
+            &[EMPTY_SHA256],
+        ),
     );
     let entry = &entries(workspace.path())[0];
     assert_eq!(entry.claims.len(), 1, "{entry:?}");
@@ -480,7 +494,9 @@ fn several_files_each_with_its_own_digest_keep_the_claim() {
 fn importing_again_gets_the_claim_back() {
     let (workspace, definition) = released();
     let root = workspace.path();
-    let pair = root.join("spec/evidence/operational").join(release_evidence::PAIR);
+    let pair = root
+        .join("spec/evidence/operational")
+        .join(release_evidence::PAIR);
     let first = std::fs::read(&pair).unwrap();
     let again = produce_github_release_operational(root, &SystemClock, &definition)
         .expect("importing unchanged exports again is idempotent");

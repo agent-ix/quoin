@@ -110,7 +110,11 @@ fn operational_gaps<S: MeasurementSource + ?Sized>(
     let stated = if base.schema_version >= 3 {
         StatedDigests::PerFile
     } else {
-        StatedDigests::Shared(base.source.as_ref().and_then(|source| source.digest.as_ref()))
+        StatedDigests::Shared(
+            base.source
+                .as_ref()
+                .and_then(|source| source.digest.as_ref()),
+        )
     };
     raw_evidence_gaps(
         source,

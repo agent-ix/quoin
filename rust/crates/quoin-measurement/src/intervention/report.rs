@@ -30,12 +30,12 @@ use crate::common::producer::{Producer, Subject};
 use crate::common::recorded_evidence::RecordedEvidenceReference;
 use crate::common::wire_enum::wire_enum;
 use crate::intervention::intake::{InterventionIntakeError, read_intervention_records};
-use crate::operational::integrity::{ImportAgain, StatedDigests, raw_evidence_gaps};
-use crate::source::MeasurementSource;
 use crate::intervention::record::{
     DispositionedEffect, InterventionDisposition, InterventionExperimentRecord, InterventionStatus,
     MeasuredEffect,
 };
+use crate::operational::integrity::{ImportAgain, StatedDigests, raw_evidence_gaps};
+use crate::source::MeasurementSource;
 
 wire_enum! {
     /// Which list a piece of counterevidence came from.
@@ -198,7 +198,9 @@ pub fn read_checked_intervention_records<S: MeasurementSource + ?Sized>(
 ///
 /// `buildInterventionReport` (`intervention-report.ts:25-65`).
 #[must_use]
-pub fn build_intervention_report(records: &[CheckedInterventionRecord]) -> Vec<InterventionReportEntry> {
+pub fn build_intervention_report(
+    records: &[CheckedInterventionRecord],
+) -> Vec<InterventionReportEntry> {
     let mut ordered: Vec<&CheckedInterventionRecord> = records.iter().collect();
     ordered.sort_by(|left, right| {
         let (left, right) = (left.record(), right.record());

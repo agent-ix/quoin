@@ -221,12 +221,9 @@ fn origin_lines(base: &OperationalBase) -> Vec<String> {
             .map_or_else(String::new, |revision| {
                 format!(" revision {}", single_line_text(revision))
             });
-        let digest = source
-            .digest
-            .as_ref()
-            .map_or_else(String::new, |digest| {
-                format!("; {} {}", digest.algorithm, digest.value)
-            });
+        let digest = source.digest.as_ref().map_or_else(String::new, |digest| {
+            format!("; {} {}", digest.algorithm, digest.value)
+        });
         lines.push(format!(
             "pulled from {} item {}{revision} at {}{digest}",
             single_line_text(&source.system),

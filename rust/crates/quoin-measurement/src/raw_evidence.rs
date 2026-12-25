@@ -47,7 +47,9 @@
 
 use quoin_store::reader_digest::{sha256_hex_of, sha512_hex_of};
 
-use crate::common::recorded_evidence::{DigestAlgorithm, EvidenceDigest, RecordedEvidenceReference};
+use crate::common::recorded_evidence::{
+    DigestAlgorithm, EvidenceDigest, RecordedEvidenceReference,
+};
 use crate::error::{MeasurementError, MeasurementErrorCode};
 use crate::source::MeasurementSource;
 use crate::types::ids::NonEmptyText;
