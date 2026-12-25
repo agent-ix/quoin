@@ -407,13 +407,14 @@ fn a_damaged_newest_run_never_reads_healthy() {
     let newest = "runs/UNIT/2026-12-20T00~3A00~3A02Z.json";
     for release in RELEASES {
         let fixture = repository(&format!("v{release}"));
-        inspect(&fixture, "UNIT");
         let path = store(&fixture).join(newest);
         let stored = fs::read_to_string(&path).unwrap();
         let later = stored.replace("\"schemaVersion\": 1", "\"schemaVersion\": 99");
         assert_ne!(later, stored, "{release}: {stored}");
         for text in [stored[..stored.len() / 2].to_owned(), String::new(), later] {
             fs::write(&path, &text).unwrap();
+            // A wrong choice of the newest run would be inspected, and read healthy.
+            run(&fixture, &["evidence", "inspect-mocks", "--suite", "UNIT"]);
             let read = state(&fixture);
             assert_eq!(read.healthy, json!([]), "{release}: {read:?}");
             let (report, strict) = fixture.text();
