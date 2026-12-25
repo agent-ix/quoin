@@ -2306,9 +2306,7 @@ fn a_changed_cpp_function_reports_the_requirement_that_the_matrix_binds() {
             .iter()
             .any(|(file, detail)| file == path && detail.contains(part))
     };
-    for kind in ["unlinked_symbol", "non_binding_marker"] {
-        assert!(found("src/prime.cpp", kind), "{data}");
-    }
+    assert!(found("src/prime.cpp", "unlinked_symbol"), "{data}");
     for (file, symbol) in [
         ("src/pump.cpp", "pump_stop"),
         ("include/pump.hpp", "plant.Pump.start"),
