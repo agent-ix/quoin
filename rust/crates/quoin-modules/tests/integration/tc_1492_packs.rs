@@ -318,6 +318,7 @@ fn tc_1492_042_ensure_defaults_refuses_a_pack_entry_and_registers_nothing() {
             source: path_source(&tree),
             default_enabled: None,
             path: None,
+            follows_release: None,
         }],
     };
     let resolver = FixedResolver(tree);

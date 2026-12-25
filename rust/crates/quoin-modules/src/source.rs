@@ -180,6 +180,16 @@ impl Source {
         }
     }
 
+    /// Whether both name the same place, whatever ref or version they ask for: the
+    /// same folder of the same git repository, or the same other source.
+    #[must_use]
+    pub fn is_same_place(&self, other: &Self) -> bool {
+        match (self.git_url(), other.git_url()) {
+            (Some(url), Some(other_url)) => url == other_url && self.subdir() == other.subdir(),
+            _ => self == other,
+        }
+    }
+
     /// The clonable git url for this source, when it is a git source.
     #[must_use]
     pub fn git_url(&self) -> Option<String> {

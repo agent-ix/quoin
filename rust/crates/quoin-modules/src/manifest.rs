@@ -7,10 +7,12 @@
 //! quoin ships, by name. This module parses and
 //! validates it.
 
+use ix_trace_rs::implements;
 use serde::{Deserialize, Serialize};
 
 use crate::error::ModulesError;
-use crate::ids::ModuleName;
+use crate::ids::{CommitSha, ModuleName};
+use crate::lag::release;
 use crate::source::Source;
 
 /// Upper bound on a manifest file, in bytes.
@@ -41,6 +43,9 @@ pub struct MarketplaceEntry {
     /// is fetched; this selects within what was fetched.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
+    /// The last release of the module that a commit pin contains.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follows_release: Option<String>,
 }
 
 impl MarketplaceEntry {
@@ -48,6 +53,24 @@ impl MarketplaceEntry {
     #[must_use]
     pub fn is_enabled(&self) -> bool {
         self.default_enabled.unwrap_or(true)
+    }
+
+    /// Refuse a `followsRelease` that is no release or that no commit pin needs.
+    #[implements("FR-016-AC-8")]
+    fn validate_follows_release(&self) -> Result<(), String> {
+        let Some(follows) = self.follows_release.as_deref() else {
+            return Ok(());
+        };
+        if release(follows).is_none() {
+            return Err(format!(
+                "followsRelease {follows:?} is not a semantic version"
+            ));
+        }
+        let pin = self.source.requested_ref();
+        if pin.is_none_or(|pin| CommitSha::new(pin).is_err()) {
+            return Err("followsRelease needs a source.ref that is a commit id".to_owned());
+        }
+        Ok(())
     }
 }
 
@@ -119,6 +142,11 @@ impl MarketplaceManifest {
                 .map_err(|e| ModulesError::InvalidManifest {
                     detail: format!("entry {index} ({}): {e}", entry.name),
                 })?;
+            entry
+                .validate_follows_release()
+                .map_err(|e| ModulesError::InvalidManifest {
+                    detail: format!("entry {index} ({}): {e}", entry.name),
+                })?;
         }
         Ok(())
     }
@@ -172,5 +200,22 @@ mod tests {
             .map(|e| e.name.as_str())
             .collect();
         assert_eq!(enabled, vec!["b"]);
+    }
+
+    #[trace("FR-016-AC-8")]
+    #[test]
+    fn follows_release_is_a_release_and_stands_beside_a_commit_pin_only() {
+        let manifest = |pin: &str, follows: &str| {
+            MarketplaceManifest::from_yaml(&format!(
+                "schemaVersion: 1\nentries:\n  - name: process\n    followsRelease: {follows}\n    source: {{type: github, repo: o/r, ref: {pin}}}\n"
+            ))
+        };
+        let commit = "a".repeat(40);
+        let read = manifest(&commit, "v1.2.0").expect("a commit pin follows a release");
+        assert_eq!(read.entries[0].follows_release.as_deref(), Some("v1.2.0"));
+        for (pin, follows) in [(commit.as_str(), "main"), ("v1.3.0", "v1.2.0")] {
+            let error = manifest(pin, follows).expect_err("refused").to_string();
+            assert!(error.contains("(process): followsRelease"), "{error}");
+        }
     }
 }

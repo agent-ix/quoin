@@ -10,7 +10,7 @@
 use crate::error::ModulesError;
 use crate::ids::ModuleName;
 use crate::install::{MATERIALIZED_MARKER, ModuleInstaller};
-use crate::lag::{LagKind, lagging_modules};
+use crate::lag::lagging_modules;
 use crate::manifest::MarketplaceManifest;
 use crate::registry::ModuleRegistry;
 use ix_trace_rs::implements;
@@ -58,6 +58,7 @@ impl ReconcileReport {
 #[implements("FR-099-AC-11")]
 #[implements("FR-212-AC-8")]
 #[implements("FR-212-AC-15")]
+#[implements("FR-212-AC-17", "FR-212-AC-18")]
 #[implements("NFR-001-M-2")]
 pub fn reconcile(
     manifest: &MarketplaceManifest,
@@ -70,7 +71,7 @@ pub fn reconcile(
     let lagging: std::collections::HashSet<_> = if mode == ReconcileMode::Pinned {
         lagging_modules(manifest, &registry)
             .into_iter()
-            .filter(|lag| lag.kind != LagKind::CommitPin)
+            .filter(|lag| lag.kind.is_replaced())
             .map(|lag| lag.name)
             .collect()
     } else {
@@ -88,8 +89,11 @@ pub fn reconcile(
         let existing = registry.find(&entry.name);
         let target = entry.name.dir_under(&installer.paths().target_root);
         let materialized = existing.is_some_and(|installed| {
-            let source_complete =
-                installed.source.git_url().is_none() || target.join(MATERIALIZED_MARKER).is_file();
+            // A person installed a module from another source, so it is not
+            // replaced by the default one for want of the marker.
+            let source_complete = installed.source.git_url().is_none()
+                || target.join(MATERIALIZED_MARKER).is_file()
+                || !installed.source.is_same_place(&entry.source);
             target.is_dir()
                 && target.join("manifest.yaml").is_file()
                 && source_complete
@@ -120,11 +124,12 @@ pub fn reconcile(
 ///
 /// Idempotent and, once installed at the pins, does no git. Installed modules
 /// whose refs are older than or incomparable with their semantic-version pins
-/// are updated. A module at another ref than its commit pin stays as it is.
+/// are updated, and so are releases that a commit pin contains. A module at another
+/// ref than its commit pin, or from another source, stays as it is.
 ///
 /// # Errors
 /// As [`reconcile`].
-#[implements("FR-212-AC-8")]
+#[implements("FR-212-AC-8", "FR-212-AC-17")]
 pub fn ensure_defaults(
     manifest: &MarketplaceManifest,
     installer: &ModuleInstaller<'_>,

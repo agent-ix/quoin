@@ -8,6 +8,7 @@
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::indexing_slicing,
+    clippy::panic,
     reason = "integration-test bodies: a panic here is a failing test, which is the intended signal"
 )]
 
@@ -126,7 +127,7 @@ fn an_upgrade_from_quoin_0_46_0_moves_every_default_module_to_its_pin() {
             .unwrap()
             .display()
     );
-    let old = [&["module", "install"], &OLD_DEFAULTS[..]].concat();
+    let old = [&["module", "install"][..], &OLD_DEFAULTS[..]].concat();
     run(home, repo, &old);
     run(home, repo, &["module", "install", &own]);
     let mine = record_of(home, OWN);
@@ -170,7 +171,11 @@ fn an_upgrade_from_quoin_0_46_0_moves_every_default_module_to_its_pin() {
     if behind.is_empty() {
         return;
     }
-    run(home, repo, &[&["module", "install"], &behind[..]].concat());
+    run(
+        home,
+        repo,
+        &[&["module", "install"][..], &behind[..]].concat(),
+    );
     let repair = format!(
         "run `quoin module ensure-defaults --config-root {}`",
         home.display()

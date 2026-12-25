@@ -15,16 +15,32 @@ use crate::manifest::MarketplaceManifest;
 use crate::registry::ModuleRegistry;
 
 /// How an installed module fails to be at its pin.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LagKind {
-    /// The installed ref is a semantic version lower than the pin.
+    /// The installed ref is a release lower than the pin, or one that the pinned
+    /// commit contains.
     Older,
     /// The installed ref is absent or not a semantic version, and differs from
     /// the pin, so the two cannot be ordered.
     Incomparable,
-    /// The pin is a commit id and the installed ref is another one or absent.
-    /// The install may be newer, or a person's choice, so reconcile leaves it.
+    /// The pin is a commit id and nothing says that the installed ref is older.
+    /// The install may be newer, or a choice of a person, so reconcile leaves it.
     CommitPin,
+    /// The module comes from another source than the default one, so a person
+    /// installed it, and reconcile leaves it.
+    OtherSource,
+}
+
+impl LagKind {
+    /// Whether `quoin module ensure-defaults` moves such a module to its pin.
+    #[must_use]
+    #[implements("FR-212-AC-15", "FR-212-AC-17", "FR-212-AC-18")]
+    pub const fn is_replaced(self) -> bool {
+        match self {
+            Self::Older | Self::Incomparable => true,
+            Self::CommitPin | Self::OtherSource => false,
+        }
+    }
 }
 
 /// One installed module that is not at its pin.
@@ -41,7 +57,7 @@ pub struct ModuleLag {
 }
 
 /// Parse a release tag such as `v0.27.0`; `None` for a branch or other ref.
-fn release(tag: &str) -> Option<Version> {
+pub(crate) fn release(tag: &str) -> Option<Version> {
     Version::parse(tag.strip_prefix('v').unwrap_or(tag)).ok()
 }
 
@@ -51,7 +67,7 @@ fn release(tag: &str) -> Option<Version> {
 /// A module that is not installed, or whose pin is neither a semantic version nor
 /// a commit id, is not reported.
 #[must_use]
-#[implements("FR-212-AC-15")]
+#[implements("FR-212-AC-15", "FR-212-AC-17", "FR-212-AC-18")]
 pub fn lagging_modules(
     manifest: &MarketplaceManifest,
     registry: &ModuleRegistry,
@@ -60,19 +76,30 @@ pub fn lagging_modules(
         .enabled_entries()
         .filter_map(|entry| {
             let pinned_ref = entry.source.requested_ref()?;
-            let installed_ref = registry.find(&entry.name)?.r#ref.clone();
+            let module = registry.find(&entry.name)?;
+            let installed_ref = module.r#ref.clone();
+            let installed = installed_ref.as_deref().and_then(release);
             let kind = if CommitSha::new(pinned_ref).is_ok() {
                 if installed_ref.as_deref() == Some(pinned_ref) {
                     return None;
                 }
-                LagKind::CommitPin
+                let follows = entry.follows_release.as_deref().and_then(release);
+                match (installed, follows) {
+                    (Some(installed), Some(follows)) if installed <= follows => LagKind::Older,
+                    _ => LagKind::CommitPin,
+                }
             } else {
                 let pinned = release(pinned_ref)?;
-                match installed_ref.as_deref().and_then(release) {
+                match installed {
                     Some(installed) if installed >= pinned => return None,
                     Some(_) => LagKind::Older,
                     None => LagKind::Incomparable,
                 }
+            };
+            let kind = if module.source.is_same_place(&entry.source) {
+                kind
+            } else {
+                LagKind::OtherSource
             };
             Some(ModuleLag {
                 name: entry.name.clone(),
@@ -90,6 +117,7 @@ mod tests {
     use ix_trace_rs::trace;
 
     use super::{LagKind, lagging_modules};
+    use crate::ids::CommitSha;
     use crate::manifest::MarketplaceManifest;
     use crate::registry::ModuleRegistry;
 
@@ -168,6 +196,58 @@ mod tests {
             lagging_modules(&manifest(&pin), &registry(Some(&pin))),
             [] as [crate::lag::ModuleLag; 0]
         );
+    }
+
+    #[test]
+    #[trace("FR-212-AC-17")]
+    fn a_release_that_the_pinned_commit_contains_is_older() {
+        let pin = "a".repeat(40);
+        let mut manifest = manifest(&pin);
+        manifest
+            .entries
+            .iter_mut()
+            .for_each(|entry| entry.follows_release = Some("v0.27.0".to_owned()));
+        for (installed, kind) in [
+            (Some("v0.9.0"), LagKind::Older),
+            (Some("v0.27.0"), LagKind::Older),
+            (Some("v0.27.1"), LagKind::CommitPin),
+            (Some("main"), LagKind::CommitPin),
+            (None, LagKind::CommitPin),
+        ] {
+            let lags = lagging_modules(&manifest, &registry(installed));
+            let kinds: Vec<_> = lags.iter().map(|lag| lag.kind).collect();
+            assert_eq!(kinds, [kind], "{installed:?}");
+        }
+    }
+
+    #[test]
+    #[trace("FR-212-AC-18")]
+    fn a_module_from_another_source_is_never_taken_for_an_older_default() {
+        let others = [
+            r#"{"type":"path","path":"/mine/iso"}"#,
+            r#"{"type":"github","repo":"agent-ix/spec-artifacts-iso"}"#,
+            r#"{"type":"git-subdir","url":"someone/spec-artifacts-iso","path":"spec_artifacts_iso"}"#,
+            r#"{"type":"git-subdir","url":"agent-ix/spec-artifacts-iso","path":"mine"}"#,
+        ];
+        for pin in ["v0.27.0".to_owned(), "a".repeat(40)] {
+            let mut manifest = manifest(&pin);
+            if CommitSha::new(pin.as_str()).is_ok() {
+                manifest
+                    .entries
+                    .iter_mut()
+                    .for_each(|entry| entry.follows_release = Some("v0.27.0".to_owned()));
+            }
+            for source in others {
+                let mut registry = registry(Some("v0.1.0"));
+                for module in &mut registry.plugins {
+                    module.source = serde_json::from_str(source)
+                        .unwrap_or_else(|e| panic!("fixture source is valid: {e}"));
+                }
+                let lags = lagging_modules(&manifest, &registry);
+                let kinds: Vec<_> = lags.iter().map(|lag| lag.kind).collect();
+                assert_eq!(kinds, [LagKind::OtherSource], "{pin} {source}");
+            }
+        }
     }
 
     #[test]

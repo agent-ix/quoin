@@ -62,8 +62,8 @@ fn is_ambient(request: &serde_json::Value) -> bool {
 }
 
 /// What to add to an error about the modules that the engine found by itself: the
-/// installed ones that are not there and can be its cause.
-#[implements("FR-283-AC-12", "FR-283-AC-14")]
+/// installed ones that are not there, or are not at their pins, and can be its cause.
+#[implements("FR-212-AC-20", "FR-283-AC-12", "FR-283-AC-14")]
 fn missing_modules_note(error: &CoreError, is_ambient: bool) -> String {
     let code = error.context.get("quire_code").map(String::as_str);
     let is_about_modules = [
@@ -73,10 +73,12 @@ fn missing_modules_note(error: &CoreError, is_ambient: bool) -> String {
     ]
     .iter()
     .any(|about| code == Some(about.as_str()));
-    let missing = (is_ambient && is_about_modules)
-        .then(installed_modules::describe_missing)
+    // An older module beside newer ones can be why a declaration does not load.
+    let lagging = code == Some(ErrorCode::TraceabilityDeclarationsDropped.as_str());
+    let problems = (is_ambient && is_about_modules)
+        .then(|| installed_modules::describe_problems(lagging))
         .flatten();
-    missing.map_or_else(String::new, |missing| format!("\n{missing}"))
+    problems.map_or_else(String::new, |problems| format!("\n{problems}"))
 }
 
 fn with_note(mut error: CoreError, note: &str) -> CoreError {

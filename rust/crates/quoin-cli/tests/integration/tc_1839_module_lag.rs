@@ -124,7 +124,7 @@ fn an_install_that_a_commit_pin_left_behind_is_named_with_the_command_to_move_it
             continue;
         }
         let name = entry.name.as_str();
-        let home = home_with_module_at(name, Some("v0.0.1"));
+        let home = home_with_module_at(name, Some("v999.0.0"));
         let registry = home.path().join("filament/registry.json");
         let before = std::fs::read(&registry).unwrap();
         for subcommand in ["ensure-defaults", "doctor"] {
@@ -136,7 +136,10 @@ fn an_install_that_a_commit_pin_left_behind_is_named_with_the_command_to_move_it
                 1,
                 "{stderr}"
             );
-            assert!(stderr.contains(&format!("{name} is at v0.0.1")), "{stderr}");
+            assert!(
+                stderr.contains(&format!("{name} is at v999.0.0")),
+                "{stderr}"
+            );
             assert!(stderr.contains(pin), "{stderr}");
             let root = home.path().display();
             let source = entry.source.install_arg().unwrap();
@@ -148,6 +151,132 @@ fn an_install_that_a_commit_pin_left_behind_is_named_with_the_command_to_move_it
             assert!(stderr.contains(&repair), "{stderr}");
         }
         assert_eq!(std::fs::read(&registry).unwrap(), before);
+    }
+}
+
+/// Covers each default module whose pin is a commit now.
+#[test]
+#[trace("FR-212-AC-17")]
+fn doctor_names_ensure_defaults_for_a_release_that_a_commit_pin_contains() {
+    let manifest = quoin_modules::MarketplaceManifest::from_yaml(DEFAULT_MODULES).unwrap();
+    for entry in manifest.enabled_entries() {
+        let Some(follows) = entry.follows_release.as_deref() else {
+            continue;
+        };
+        for installed in ["v0.0.1", follows] {
+            let home = home_with_module_at(entry.name.as_str(), Some(installed));
+            let output = quoin(&home, &["module", "doctor"]);
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert_eq!(output.status.code(), Some(0), "{stderr}");
+            for part in [
+                &format!("{} is at {installed}, older than", entry.name),
+                entry.source.requested_ref().unwrap(),
+                &repair(&home, "ensure-defaults"),
+            ] {
+                assert!(stderr.contains(part), "{part} is not in {stderr}");
+            }
+        }
+    }
+}
+
+/// One module whose pin is a release and one whose pin can be a commit.
+#[test]
+#[trace("FR-212-AC-18")]
+fn a_module_from_another_source_stays_and_is_named_with_the_command_to_replace_it() {
+    let manifest = quoin_modules::MarketplaceManifest::from_yaml(DEFAULT_MODULES).unwrap();
+    for name in [LAGGING_MODULE, MISSING_MODULE] {
+        let entry = manifest
+            .entries
+            .iter()
+            .find(|entry| entry.name.as_str() == name)
+            .unwrap();
+        for (source, reference) in [
+            (serde_json::json!({ "type": "path", "path": "/mine" }), None),
+            (
+                serde_json::json!({ "type": "github", "repo": "someone/fork", "ref": "v0.0.1" }),
+                Some("v0.0.1"),
+            ),
+        ] {
+            let home = home_with_module_at(name, reference);
+            edit_registry(&home, |plugins| {
+                let module = plugins.iter_mut().find(|plugin| plugin["name"] == name);
+                module.unwrap()["source"] = source.clone();
+            });
+            let registry = home.path().join("filament/registry.json");
+            let before = std::fs::read(&registry).unwrap();
+            let output = quoin(&home, &["module", "ensure-defaults"]);
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert_eq!(output.status.code(), Some(0), "{stderr}");
+            assert_eq!(
+                stderr.matches("QM032_MODULE_LAGS_PIN").count(),
+                1,
+                "{stderr}"
+            );
+            let install = format!("install {}", entry.source.install_arg().unwrap());
+            for part in ["from another source", &repair(&home, &install)] {
+                assert!(stderr.contains(part), "{part} is not in {stderr}");
+            }
+            assert_eq!(std::fs::read(&registry).unwrap(), before);
+        }
+    }
+}
+
+/// A declaration of the old module names a type that no module has.
+#[test]
+#[trace("FR-212-AC-20")]
+fn a_stop_for_dropped_declarations_names_the_module_that_is_not_at_its_pin() {
+    let home = home_with_module_at(MISSING_MODULE, Some("v0.0.1"));
+    std::fs::write(
+        installed_folder(&home, MISSING_MODULE).join("manifest.yaml"),
+        format!(
+            "name: {MISSING_MODULE}\nversion: 1.0.0\ndescription: Fixture\nartifact_types:\n  - name: FR\n    grammar_ref: iso-spec-core\n    defaults:\n      id_pattern: FR-{{next:03d}}\ntraceability:\n  flow_rules:\n    - name: bad\n      subject: [nowhere]\n      match: [{{path: [], field: id, present: true}}]\n      check: bad-check\n      rationale: Names a type that no module has.\n  trace_targets:\n    - name: acceptance-criterion\n      archetype: FR\n      section: Acceptance Criteria\n      id_column: ID\n"
+        ),
+    )
+    .unwrap();
+    let repo = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(repo.path().join("spec")).unwrap();
+    let results = home.path().join("results.json");
+    std::fs::write(
+        &results,
+        r#"{"entries":[{"symbol":"a","outcome":"pass","traceIds":["FR-001-AC-1"]}]}"#,
+    )
+    .unwrap();
+    let record = [
+        "evidence",
+        "record",
+        "--repo",
+        ".",
+        "--suite",
+        "SUITE-1",
+        "--tool",
+        "custom 1.0.0",
+        "--results",
+        results.to_str().unwrap(),
+        "--timestamp",
+        "2026-11-23T00:00:00Z",
+    ];
+    for arguments in [&record[..], &["evidence", "audit", "--repo", "."][..]] {
+        let output = Command::new(env!("CARGO_BIN_EXE_quoin"))
+            .args(arguments)
+            .current_dir(repo.path())
+            .env("IX_HOME", home.path())
+            .env("GIT_CEILING_DIRECTORIES", repo.path().parent().unwrap())
+            .env_remove("IX_FILAMENT_MODULES_PATH")
+            .env_remove("IX_SCHEMA_PATH")
+            .output()
+            .expect("the native quoin binary runs");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "{arguments:?}: {stderr}");
+        for part in [
+            "QQ-1022",
+            &format!("installed module {MISSING_MODULE} is at v0.0.1"),
+            &repair(&home, "ensure-defaults"),
+        ] {
+            assert!(
+                stderr.contains(part),
+                "{arguments:?}: {part} is not in {stderr}"
+            );
+        }
     }
 }
 
