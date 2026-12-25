@@ -55,7 +55,7 @@ pub fn qualified_name(classname: &str, name: &str) -> String {
 #[implements("FR-033-AC-38")]
 fn dotted_name(classname: &str, name: &str) -> Option<String> {
     let container = classname.trim().replace(['+', '$'], ".");
-    let member = name.split('(').next().unwrap_or_default().trim();
+    let member = member_of(name);
     if container.is_empty() || member.is_empty() {
         return None;
     }
@@ -90,33 +90,51 @@ fn gtest_instance<'a>(
     (!suite.is_empty() && !test.is_empty() && !test.contains('/')).then_some((suite, test))
 }
 
-/// The test of which a case is a case: its file, class and name, without the part that
-/// marks an instance.
-type TestKey = (Option<String>, String, String);
+/// `name` without what follows its first `(`: the arguments of one case, such as
+/// `Stops(1)`, `Stops (1)` or `test_off (lamp=1)`.
+fn member_of(name: &str) -> &str {
+    name.split('(').next().unwrap_or_default().trim()
+}
 
-/// `name` without the arguments of a call such as `Stops(1)` or `stops(int)[1]`. A title
-/// such as `stops (fast)` is no call.
-fn without_arguments(name: &str) -> &str {
-    let is_call = name.ends_with(')') || name.ends_with(']');
-    match name.split_once('(') {
-        Some((member, _)) if is_call && !member.is_empty() && member == member.trim_end() => member,
-        _ => name,
+/// The dotted name under which `case` can bind: `Suite.Test` of a `GoogleTest` instance,
+/// else [`dotted_name`].
+fn bound_name(case: &Case) -> Option<DottedName> {
+    let instance = case
+        .parameter
+        .and_then(|parameter| gtest_instance(parameter, &case.classname, &case.name));
+    match instance {
+        Some((suite, test)) => Some(DottedName {
+            name: format!("{suite}.{test}"),
+            is_cpp: true,
+        }),
+        None => dotted_name(&case.classname, &case.name).map(|name| DottedName {
+            name,
+            is_cpp: false,
+        }),
     }
 }
+
+/// The test of which a case is a case: its file, class and name, without the part that
+/// marks an instance. The class is empty where the name is the one that the case binds under.
+type TestKey = (Option<String>, String, String);
 
 /// The [`TestKey`] of `case`, or `None` for a case without a name.
 fn test_of(case: &Case, pytest: bool, gotestsum: bool) -> Option<TestKey> {
     let (classname, name) = (case.classname.trim(), case.name.trim());
-    let instance = case
-        .parameter
-        .and_then(|parameter| gtest_instance(parameter, classname, name));
-    let (classname, name) = match instance {
-        Some(instance) => instance,
-        None if pytest => (classname, pytest_function(name)),
-        None if gotestsum => (classname, name.split('/').next().unwrap_or(name)),
-        None => (classname, without_arguments(name)),
+    let (classname, name) = match bound_name(case) {
+        Some(bound) if bound.is_cpp || !(pytest || gotestsum) => ("", bound.name),
+        _ if pytest => (classname, pytest_function(name).to_owned()),
+        _ if gotestsum => (
+            classname,
+            name.split('/').next().unwrap_or(name).to_owned(),
+        ),
+        _ => {
+            let member = member_of(name);
+            let member = if member.is_empty() { name } else { member };
+            (classname, member.to_owned())
+        }
     };
-    (!name.is_empty()).then(|| (case.file.clone(), classname.to_owned(), name.to_owned()))
+    (!name.is_empty()).then(|| (case.file.clone(), classname.to_owned(), name))
 }
 
 /// Record as skipped each passed case of a test of which a case did not pass, and count
@@ -279,20 +297,7 @@ pub fn parse_junit_for_tool(raw: &str, tool: &str) -> Result<AdapterResult, Evid
         let run = if pytest { case.suites } else { 0 };
         let module = file.map(|file| ReportModule { file, run });
         modules.extend(module.map(|module| (entries.len(), module)));
-        let instance = case
-            .parameter
-            .and_then(|parameter| gtest_instance(parameter, &case.classname, &case.name));
-        let other = match instance {
-            Some((suite, test)) => Some(DottedName {
-                name: format!("{suite}.{test}"),
-                is_cpp: true,
-            }),
-            None => dotted_name(&case.classname, &case.name).map(|name| DottedName {
-                name,
-                is_cpp: false,
-            }),
-        };
-        let other = other.filter(|_| !pytest);
+        let other = bound_name(&case).filter(|_| !pytest);
         dotted.extend(other.map(|name| (entries.len(), name)));
         let mut entry = RunEntry::new(case.symbol, case.outcome);
         // gotestsum names no file of the test.

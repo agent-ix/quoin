@@ -205,22 +205,34 @@ fn test_of(case: &Seen, tool: &str) -> Option<(Option<String>, String, String)> 
     let instance = instance
         .filter(|(suite, test)| !suite.is_empty() && !test.is_empty() && !test.contains('/'));
     let tool = tool.to_ascii_lowercase();
-    let (classname, name) = if let Some(instance) = instance {
-        instance
+    let (classname, name) = if let Some((suite, test)) = instance {
+        ("", format!("{suite}.{test}"))
     } else if tool.contains("pytest") {
         let open = name.strip_suffix(']').and_then(|head| head.split_once('['));
-        (classname, open.map_or(name, |(function, _)| function))
+        (
+            classname,
+            open.map_or(name, |(function, _)| function).to_owned(),
+        )
     } else if tool.contains("gotestsum") {
-        (classname, name.split('/').next().unwrap_or(name))
+        (
+            classname,
+            name.split('/').next().unwrap_or(name).to_owned(),
+        )
     } else {
-        let is_call = name.ends_with(')') || name.ends_with(']');
-        let member = name
-            .split_once('(')
-            .map(|(member, _)| member)
-            .filter(|member| is_call && !member.is_empty() && *member == member.trim_end());
-        (classname, member.unwrap_or(name))
+        let member = name.find('(').map_or(name, |at| name[..at].trim_end());
+        let container = classname.replace(['+', '$'], ".");
+        if container.is_empty() || member.is_empty() {
+            let member = if member.is_empty() { name } else { member };
+            (classname, member.to_owned())
+        } else if member == container || member.starts_with(&format!("{container}.")) {
+            ("", member.to_owned())
+        } else if container.ends_with(&format!(".{member}")) {
+            ("", container)
+        } else {
+            ("", format!("{container}.{member}"))
+        }
     };
-    (!name.is_empty()).then(|| (case.file.clone(), classname.to_owned(), name.to_owned()))
+    (!name.is_empty()).then(|| (case.file.clone(), classname.to_owned(), name))
 }
 
 /// The outcome that each case is recorded with: a pass of a test with a case that did not

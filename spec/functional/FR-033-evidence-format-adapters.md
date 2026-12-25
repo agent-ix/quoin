@@ -376,7 +376,11 @@ instance is taken off:
 | has a `type_param` attribute (GoogleTest `TYPED_TEST`, `TYPED_TEST_P`): `classname="Suite/0"` or `Inst/Suite/0`, `name="Test"` | the instantiation `Inst/` and the type `/0` |
 | is recorded under `pytest`: `name="test_stops[1]"` | `[1]` |
 | is recorded under `gotestsum`: `name="TestStops/above"` | `/above` |
-| any other: `name="Stops(1)"` or `stops(int)[1]`, with no space before the `(` | from the `(` |
+| any other: `name="Stops(1)"`, `Stops (1)`, `test_off (lamp=1)` or `stops(int)[1]` | from the first `(` |
+
+In the last row the class and name are read as the dotted name of FR-033-AC-38, where the case
+has both, so two cases that can bind under one name are of one test. A title that differs from
+another only from a `(`, such as `stops (cold)` and `stops (warm)`, is of one test with it.
 
 Where a case of a test did not pass, each case of that test that passed SHALL be recorded as
 `skip`: it is no evidence that the test passed, and it did not fail itself. A case that did not pass
