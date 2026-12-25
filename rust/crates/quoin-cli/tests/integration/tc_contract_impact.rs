@@ -2461,6 +2461,48 @@ fn a_changed_cpp_function_reports_the_requirement_that_the_matrix_binds() {
     }
 }
 
+/// One marked function in each of `files`, then a change of each. The head
+/// adds an ignore file that the base does not have.
+fn commit_marked_pumps(path: &Path, files: &[&str]) -> (String, String) {
+    let requirement = "---\nid: FR-001\ntitle: Pump\ntype: FR\n---\n\n# FR-001: Pump\n\n\
+         ## Acceptance Criteria\n\n\
+         | ID | Criteria | Verification |\n| --- | --- | --- |\n\
+         | FR-001-AC-1 | The pump stops. | Test |\n";
+    write(path, "spec/functional/FR-001-pump.md", requirement);
+    write(path, "sub/spec/functional/FR-001-pump.md", requirement);
+    let marked = |value: u8| {
+        format!("IX_IMPLEMENTS(\"FR-001-AC-1\");\nint pump_stop() {{\n  return {value};\n}}\n")
+    };
+    for file in files {
+        write(path, file, &marked(1));
+    }
+    // Git tracks the files that the ignore files name.
+    git(path, &["add", "--all"]);
+    write(path, ".gitignore", "build/\n");
+    write(path, "src/gen/.gitignore", "pump.cpp\n");
+    let base = commit(path);
+    for file in files {
+        write(path, file, &marked(2));
+    }
+    write(path, "lib/.gitignore", "pump.cpp\n");
+    let head = commit(path);
+    (base, head)
+}
+
+/// The sides that have a trace gap for `file` whose detail says `why`.
+fn trace_gap_sides<'a>(gaps: &'a [Value], file: &str, why: &str) -> BTreeSet<&'a str> {
+    gaps.iter()
+        .filter(|gap| {
+            gap["code"] == "trace_incomplete"
+                && gap["path"] == file
+                && gap["detail"]
+                    .as_str()
+                    .is_some_and(|detail| detail.contains(why))
+        })
+        .filter_map(|gap| gap["side"].as_str())
+        .collect()
+}
+
 #[trace("FR-272-AC-13")]
 #[test]
 fn a_marked_file_outside_the_matrix_scope_reports_no_requirement() {
@@ -2485,28 +2527,7 @@ fn a_marked_file_outside_the_matrix_scope_reports_no_requirement() {
     let ix_home = crate::tc_catalog_command::install_defaults(&scratch.path().join("home"));
     let repo = repository();
     let path = repo.path();
-    let requirement = "---\nid: FR-001\ntitle: Pump\ntype: FR\n---\n\n# FR-001: Pump\n\n\
-         ## Acceptance Criteria\n\n\
-         | ID | Criteria | Verification |\n| --- | --- | --- |\n\
-         | FR-001-AC-1 | The pump stops. | Test |\n";
-    write(path, "spec/functional/FR-001-pump.md", requirement);
-    write(path, "sub/spec/functional/FR-001-pump.md", requirement);
-    let marked = |value: u8| {
-        format!("IX_IMPLEMENTS(\"FR-001-AC-1\");\nint pump_stop() {{\n  return {value};\n}}\n")
-    };
-    for file in FILES {
-        write(path, file, &marked(1));
-    }
-    // Git tracks the files that the ignore files name.
-    git(path, &["add", "--all"]);
-    write(path, ".gitignore", "build/\n");
-    write(path, "src/gen/.gitignore", "pump.cpp\n");
-    let base = commit(path);
-    for file in FILES {
-        write(path, file, &marked(2));
-    }
-    write(path, "lib/.gitignore", "pump.cpp\n");
-    let head = commit(path);
+    let (base, head) = commit_marked_pumps(path, &FILES);
 
     let matrix = Command::new(env!("CARGO_BIN_EXE_quoin"))
         .current_dir(path)
@@ -2555,18 +2576,6 @@ fn a_marked_file_outside_the_matrix_scope_reports_no_requirement() {
         "{data}"
     );
     let gaps = data["gaps"].as_array().expect("gaps");
-    let gap_sides = |file: &str, why: &str| -> BTreeSet<&str> {
-        gaps.iter()
-            .filter(|gap| {
-                gap["code"] == "trace_incomplete"
-                    && gap["path"] == file
-                    && gap["detail"]
-                        .as_str()
-                        .is_some_and(|detail| detail.contains(why))
-            })
-            .filter_map(|gap| gap["side"].as_str())
-            .collect()
-    };
     let both = BTreeSet::from(["base", "head"]);
     for (file, why) in [
         (EXCLUDED, "source_exclude"),
@@ -2575,10 +2584,10 @@ fn a_marked_file_outside_the_matrix_scope_reports_no_requirement() {
         (IGNORED, "ignore file"),
         (IGNORED_BELOW, "ignore file"),
     ] {
-        assert_eq!(gap_sides(file, why), both, "{file}: {data}");
+        assert_eq!(trace_gap_sides(gaps, file, why), both, "{file}: {data}");
     }
     assert_eq!(
-        gap_sides(IGNORED_LATER, "ignore file"),
+        trace_gap_sides(gaps, IGNORED_LATER, "ignore file"),
         BTreeSet::from(["head"]),
         "{data}"
     );
