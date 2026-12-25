@@ -218,12 +218,24 @@ const TEST_CASE_ADAPTERS: [&str; 4] = ["entries", "junit", "agent-eval", "contra
 fn recording_warning(
     adapter: &str,
     entries: &[quoin_evidence::types::RunEntry],
+    join: &ObligationJoin<'_>,
     unmatched: &[String],
     ambiguous: &[String],
-    untagged: &str,
 ) -> Option<String> {
+    // A pass can bind by the tag of its test in the source, with no trace id.
+    let names_criterion = entries
+        .iter()
+        .any(|entry| !join.obligations_of(entry).is_empty());
+    let untagged = untagged_cases(entries, join);
     let warnings: Vec<String> = [
-        unbound_warning(adapter, entries, unmatched, ambiguous, untagged),
+        unbound_warning(
+            adapter,
+            entries,
+            names_criterion,
+            unmatched,
+            ambiguous,
+            &untagged,
+        ),
         unobserved_warning(adapter, entries),
     ]
     .into_iter()
@@ -252,13 +264,14 @@ fn unobserved_warning(
     })
 }
 
-/// The line for ids that bind nothing.
+/// The line for ids that bind nothing, and for a run that names no criterion.
 ///
 /// An unmatched id and a run no entry of which carries an id are never both
 /// true: an unmatched id is carried by an entry.
 fn unbound_warning(
     adapter: &str,
     entries: &[quoin_evidence::types::RunEntry],
+    names_criterion: bool,
     unmatched: &[String],
     ambiguous: &[String],
     untagged: &str,
@@ -275,7 +288,8 @@ fn unbound_warning(
             unmatched.join(", ")
         ));
     }
-    (TEST_CASE_ADAPTERS.contains(&adapter)
+    (!names_criterion
+        && TEST_CASE_ADAPTERS.contains(&adapter)
         && !entries.is_empty()
         && entries
             .iter()
@@ -1007,7 +1021,6 @@ fn record_entries(
     let join = ObligationJoin::new(&request.obligations, &request.coverage_matrix, &state);
     // The names that the store and each warning use.
     let named = state.with_dotted_names(entries.clone(), &dotted);
-    let untagged = untagged_cases(&named, &join);
     let root = host.store_root(Path::new(&request.repo));
     host.with_store(Path::new(&request.repo), &mut |source| {
         let suite = SuiteId::new(&request.suite);
@@ -1067,9 +1080,7 @@ fn record_entries(
             warning: request
                 .measured_suite
                 .is_none()
-                .then(|| {
-                    recording_warning(adapter.name, &named, &unmatched, &candidates, &untagged)
-                })
+                .then(|| recording_warning(adapter.name, &named, &join, &unmatched, &candidates))
                 .flatten(),
             unmatched,
             declared,

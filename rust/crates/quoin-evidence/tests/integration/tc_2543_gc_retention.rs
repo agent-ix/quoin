@@ -422,7 +422,7 @@ fn kept_files(store: &MemoryEvidence) -> Option<serde_json::Value> {
 
 /// The runs that a test named a new file in each of keep two of its files, two that
 /// end with different file names, so the file grows with the tests and not the runs.
-#[trace("FR-030-AC-78")]
+#[trace("FR-030-AC-79")]
 #[test]
 fn gc_keeps_two_files_of_each_test_of_the_runs_it_deletes() {
     let mut store = MemoryEvidence::new();
@@ -459,7 +459,7 @@ fn gc_keeps_two_files_of_each_test_of_the_runs_it_deletes() {
 }
 
 /// A suite whose runs name no file gets no such file, and `--dry-run` writes none.
-#[trace("FR-030-AC-78")]
+#[trace("FR-030-AC-79")]
 #[test]
 fn gc_writes_no_files_when_the_deleted_runs_name_none() {
     let mut store = MemoryEvidence::new();
@@ -476,7 +476,7 @@ fn gc_writes_no_files_when_the_deleted_runs_name_none() {
 
 /// A `gc` that wrote its log and the files and stopped before deleting the runs is
 /// completed by the next one, which leaves what one whole `gc` leaves.
-#[trace("FR-030-AC-78")]
+#[trace("FR-030-AC-79")]
 #[test]
 fn a_gc_stopped_before_it_deleted_the_runs_loses_nothing() {
     let mut store = MemoryEvidence::new();
@@ -502,7 +502,7 @@ fn a_gc_stopped_before_it_deleted_the_runs_loses_nothing() {
 
 /// A file of the kept files that `gc` does not write leaves every run of the suite,
 /// and the audit reads no failure of it.
-#[trace("FR-030-AC-78")]
+#[trace("FR-030-AC-79")]
 #[test]
 fn kept_files_that_gc_does_not_write_stop_the_collection_and_the_audit() {
     let test = |files: &str| format!(r#"{{"symbol":"t::a","files":{files}}}"#);
@@ -546,7 +546,7 @@ fn kept_files_that_gc_does_not_write_stop_the_collection_and_the_audit() {
 /// `gc`, whose failure without a path stands beside a pass in a second file, and for
 /// the audit, which reads them first, in a run of the earliest instant whose passes end
 /// nothing.
-#[trace("FR-030-AC-78")]
+#[trace("FR-030-AC-79")]
 #[test]
 fn the_kept_files_of_a_test_that_failed_after_gc_are_its_files() {
     let mut store = MemoryEvidence::new();

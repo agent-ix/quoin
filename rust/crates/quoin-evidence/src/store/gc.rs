@@ -262,7 +262,7 @@ impl Retire for CoverageRecord {
 /// deleting the run that names its file (FR-030-AC-54). Of every test, the runs it
 /// deletes leave at most two of the files that they name in `test-files/<suite>.json`,
 /// written before anything is deleted: a later failure without a path is judged as
-/// beside those runs (FR-030-AC-78). A suite whose file of them cannot be read has no
+/// beside those runs (FR-030-AC-79). A suite whose file of them cannot be read has no
 /// run collected. The same
 /// holds for what `quoin matrix` says of a criterion (FR-030-AC-56). A record also
 /// stays while another record of the store names its path (FR-030-AC-55). When a
@@ -377,7 +377,7 @@ pub fn gc<S: EvidenceSource + ?Sized>(
 /// stops between two of these steps loses nothing: a log and the files of tests that
 /// name runs which are still there say only what those runs say, and a repeated `gc`
 /// writes the same again.
-#[implements("FR-030-AC-78")]
+#[implements("FR-030-AC-79")]
 fn finish<S: EvidenceSource + ?Sized>(
     source: &mut S,
     dry_run: bool,

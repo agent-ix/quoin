@@ -300,6 +300,7 @@ standing, that Quoin retains and does not check.
 | FR-063-AC-21 | Adding, removing or changing a `change_requests` entry changes the record digest of the written revision, including changing its tracker, site or issue. | Test |
 | FR-063-AC-22 | A mixed list of Linear and Jira entries is written in canonical issue, tracker and workspace or site order, re-reads unchanged, and validates against the published schema. Links with the same issue identifier and workspace or site on different trackers remain distinct. | Test |
 | FR-063-AC-23 | The issue addresses derived for Linear and Jira Cloud entries equal the HTTPS addresses specified in Change requests. | Test |
+| FR-063-AC-24 | A retained record file that states another `record_id` or `revision` than the pair it is read under is refused as a path identity mismatch, never returned as the record asked for. | Test |
 
 ## Dependencies
 

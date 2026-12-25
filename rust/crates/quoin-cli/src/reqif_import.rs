@@ -794,17 +794,32 @@ fn incomplete_file(missing: &[&str]) -> Option<Diagnostic> {
     })
 }
 
+/// A held scope lock. Releasing it unlocks explicitly: closing the file is not
+/// enough, because a child process that another thread is starting holds a copy
+/// of the descriptor until it execs, and `flock` stays held while any copy is
+/// open.
+#[derive(Debug)]
+struct ScopeLock(File);
+
 #[cfg(not(windows))]
-fn lock_scope(scope: &Path) -> io::Result<File> {
+impl Drop for ScopeLock {
+    fn drop(&mut self) {
+        // Nothing to do on failure: closing the file follows.
+        let _ = self.0.unlock();
+    }
+}
+
+#[cfg(not(windows))]
+fn lock_scope(scope: &Path) -> io::Result<ScopeLock> {
     // File::lock uses flock on Unix, so older Quoin importers contend for
     // the same directory lock.
     let file = File::open(scope)?;
     file.lock()?;
-    Ok(file)
+    Ok(ScopeLock(file))
 }
 
 #[cfg(windows)]
-fn lock_scope(scope: &Path) -> io::Result<File> {
+fn lock_scope(scope: &Path) -> io::Result<ScopeLock> {
     use std::thread;
     use std::time::{Duration, Instant};
 
@@ -822,14 +837,14 @@ fn lock_scope(scope: &Path) -> io::Result<File> {
 }
 
 #[cfg(all(test, not(windows)))]
-fn try_lock_scope(scope: &Path) -> io::Result<File> {
+fn try_lock_scope(scope: &Path) -> io::Result<ScopeLock> {
     let file = File::open(scope)?;
     file.try_lock()?;
-    Ok(file)
+    Ok(ScopeLock(file))
 }
 
 #[cfg(windows)]
-fn try_lock_scope(scope: &Path) -> io::Result<File> {
+fn try_lock_scope(scope: &Path) -> io::Result<ScopeLock> {
     use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 
     const FILE_ADD_FILE: u32 = 0x0000_0002;
@@ -864,7 +879,7 @@ fn try_lock_scope(scope: &Path) -> io::Result<File> {
             "ReqIF scope lock requires a directory",
         ));
     }
-    Ok(file)
+    Ok(ScopeLock(file))
 }
 
 fn read_bounded_regular(path: &Path, limit: usize, label: &str) -> Result<Vec<u8>, ImportFailure> {
@@ -3194,6 +3209,19 @@ mod tests {
         assert!(!round_trippable_text("*emphasis*"));
         assert!(!round_trippable_text("`code`"));
         assert!(!round_trippable_text("1. ordered list"));
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    #[trace("FR-254-AC-10")]
+    fn a_released_scope_lock_is_free_while_a_child_still_holds_the_descriptor() {
+        let scope = tempfile::tempdir().expect("scope");
+        let held = lock_scope(scope.path()).expect("first lock");
+        // What a fork on another thread leaves open until it execs.
+        let inherited = held.0.try_clone().expect("descriptor copy");
+        drop(held);
+        drop(try_lock_scope(scope.path()).expect("the released scope can be locked again"));
+        drop(inherited);
     }
 
     #[test]

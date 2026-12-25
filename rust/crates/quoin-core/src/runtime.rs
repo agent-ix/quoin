@@ -9,6 +9,8 @@
 
 use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 use ix_trace_rs::implements;
 use quoin_assurance::{ApprovalRefusal, ApprovalRequest, ApprovalVerdict, ApprovalVerifier};
@@ -42,6 +44,8 @@ use crate::dispatch::{
 };
 use crate::error::CoreError;
 use crate::protocol::Response;
+
+mod verifier_process;
 
 /// Explicit host settings for one in-process command invocation.
 #[derive(Clone, Debug, Default)]
@@ -689,11 +693,30 @@ impl ApprovalHost for HostApproval {
     }
 }
 
+/// Bounds on one `engineering-assurance` call.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VerifierLimits {
+    /// Longest the whole call may take.
+    pub timeout: Duration,
+    /// Most bytes accepted from each of stdout and stderr.
+    pub max_stream_bytes: usize,
+}
+
+impl Default for VerifierLimits {
+    fn default() -> Self {
+        Self {
+            timeout: Duration::from_secs(120),
+            max_stream_bytes: 16 * 1024 * 1024,
+        }
+    }
+}
+
 /// Run one `engineering-assurance` subcommand with `request` on stdin and
 /// return its finished output, whatever its exit status.
 ///
 /// # Errors
-/// A description of why the process could not be started, fed or awaited.
+/// The process could not be started, fed or awaited, or it exceeded one of the
+/// default [`VerifierLimits`]; a refusal carries none of the output.
 pub fn engineering_assurance_call(
     executable: &Path,
     subcommand: &str,
@@ -703,56 +726,209 @@ pub fn engineering_assurance_call(
         &mut std::process::Command::new(executable),
         subcommand,
         request,
+        VerifierLimits::default(),
     )
 }
 
 /// Run one Engineering Assurance operation with Git transports disabled.
 ///
 /// # Errors
-/// The verifier process could not be started, fed, or awaited.
+/// As [`engineering_assurance_call`].
 pub fn engineering_assurance_call_offline(
     executable: &Path,
     subcommand: &str,
     request: &serde_json::Value,
 ) -> Result<std::process::Output, String> {
+    engineering_assurance_call_offline_within(
+        executable,
+        subcommand,
+        request,
+        VerifierLimits::default(),
+    )
+}
+
+/// [`engineering_assurance_call_offline`] under the caller's own limits.
+///
+/// # Errors
+/// As [`engineering_assurance_call`], against `limits`.
+pub fn engineering_assurance_call_offline_within(
+    executable: &Path,
+    subcommand: &str,
+    request: &serde_json::Value,
+    limits: VerifierLimits,
+) -> Result<std::process::Output, String> {
     let mut command = std::process::Command::new(executable);
     command
         .env("GIT_ALLOW_PROTOCOL", "")
         .env("GIT_NO_LAZY_FETCH", "1");
-    call_engineering_assurance(&mut command, subcommand, request)
+    call_engineering_assurance(&mut command, subcommand, request, limits)
 }
 
-#[implements("FR-188-AC-20")]
 fn call_engineering_assurance(
     command: &mut std::process::Command,
     subcommand: &str,
     request: &serde_json::Value,
+    limits: VerifierLimits,
 ) -> Result<std::process::Output, String> {
-    use std::io::Write as _;
+    command.args([subcommand, "--request", "-"]);
+    run_verifier(command, request.to_string().into_bytes(), limits)
+}
+
+/// Run `engineering-assurance --version` under the default [`VerifierLimits`].
+///
+/// # Errors
+/// As [`engineering_assurance_call`].
+pub fn engineering_assurance_version(executable: &Path) -> Result<std::process::Output, String> {
+    engineering_assurance_version_within(executable, VerifierLimits::default())
+}
+
+/// [`engineering_assurance_version`] under the caller's own limits.
+///
+/// # Errors
+/// As [`engineering_assurance_call`], against `limits`.
+#[implements("NFR-046-AC-6")]
+pub fn engineering_assurance_version_within(
+    executable: &Path,
+    limits: VerifierLimits,
+) -> Result<std::process::Output, String> {
+    let mut command = std::process::Command::new(executable);
+    command.arg("--version");
+    run_verifier(&mut command, Vec::new(), limits)
+}
+
+/// The one place a verifier is spawned: `input` on stdin, both streams and
+/// the run time bounded by `limits`.
+#[implements("FR-188-AC-20", "NFR-046-AC-5", "NFR-046-AC-7")]
+fn run_verifier(
+    command: &mut std::process::Command,
+    input: Vec<u8>,
+    limits: VerifierLimits,
+) -> Result<std::process::Output, String> {
     use std::process::Stdio;
 
-    let mut child = command
-        .args([subcommand, "--request", "-"])
+    command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
+        .stderr(Stdio::piped());
+    // Its own group, so that a refusal or a signal also ends what the verifier
+    // started. `_running` lasts until the child has been reaped.
+    let (mut child, _running) = verifier_process::spawn(command)
         .map_err(|error| format!("engineering-assurance is unavailable: {error}"))?;
-    let write_result = {
-        let mut stdin = child
-            .stdin
-            .take()
-            .ok_or_else(|| "engineering-assurance stdin is unavailable".to_owned())?;
-        let result = stdin.write_all(request.to_string().as_bytes());
-        drop(stdin);
-        result
-    };
-    if let Err(error) = write_result
-        && error.kind() != std::io::ErrorKind::BrokenPipe
-    {
-        return Err(error.to_string());
+    let result = exchange(&mut child, input, limits);
+    if result.is_err() {
+        verifier_process::stop(&mut child);
     }
-    child.wait_with_output().map_err(|error| error.to_string())
+    result
+}
+
+/// One of the three pipes to a verifier.
+#[derive(Clone, Copy)]
+enum VerifierPipe {
+    Stdin,
+    Stdout,
+    Stderr,
+}
+
+/// What one pipe's thread sends back: the bytes read, none for stdin.
+type PipeResult = (VerifierPipe, std::io::Result<Vec<u8>>);
+
+/// Feed the request and collect both streams and the exit status, all within
+/// `limits`. The child is left unreaped on every error.
+#[implements("NFR-046-AC-1", "NFR-046-AC-2", "NFR-046-AC-3", "NFR-046-AC-4")]
+fn exchange(
+    child: &mut std::process::Child,
+    request: Vec<u8>,
+    limits: VerifierLimits,
+) -> Result<std::process::Output, String> {
+    use std::io::Write as _;
+
+    let started = Instant::now();
+    let too_long = || {
+        format!(
+            "engineering-assurance exceeded the time limit of {} ms",
+            limits.timeout.as_millis()
+        )
+    };
+    let missing = || "engineering-assurance pipes are unavailable".to_owned();
+    let mut stdin = child.stdin.take().ok_or_else(missing)?;
+    let stdout = child.stdout.take().ok_or_else(missing)?;
+    let stderr = child.stderr.take().ok_or_else(missing)?;
+
+    // Each pipe has its own thread so that none can block the deadline. A
+    // thread whose pipe never closes is abandoned.
+    let (sender, receiver) = mpsc::channel::<PipeResult>();
+    spawn_pipe(&sender, VerifierPipe::Stdin, move || {
+        match stdin.write_all(&request) {
+            Err(error) if error.kind() != std::io::ErrorKind::BrokenPipe => Err(error),
+            _ => Ok(Vec::new()),
+        }
+    })?;
+    let max = limits.max_stream_bytes;
+    spawn_pipe(&sender, VerifierPipe::Stdout, move || {
+        read_capped(stdout, max)
+    })?;
+    spawn_pipe(&sender, VerifierPipe::Stderr, move || {
+        read_capped(stderr, max)
+    })?;
+
+    let mut output = [Vec::new(), Vec::new()];
+    for _ in 0..3 {
+        let (pipe, result) = receiver
+            .recv_timeout(limits.timeout.saturating_sub(started.elapsed()))
+            .map_err(|_| too_long())?;
+        let bytes = result.map_err(|error| error.to_string())?;
+        let (slot, name) = match pipe {
+            VerifierPipe::Stdin => continue,
+            VerifierPipe::Stdout => (&mut output[0], "stdout"),
+            VerifierPipe::Stderr => (&mut output[1], "stderr"),
+        };
+        if bytes.len() > max {
+            return Err(format!(
+                "engineering-assurance {name} exceeded the output limit of {max} bytes"
+            ));
+        }
+        *slot = bytes;
+    }
+    loop {
+        if let Some(status) = child.try_wait().map_err(|error| error.to_string())? {
+            let [stdout, stderr] = output;
+            return Ok(std::process::Output {
+                status,
+                stdout,
+                stderr,
+            });
+        }
+        if started.elapsed() >= limits.timeout {
+            return Err(too_long());
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn spawn_pipe(
+    sender: &mpsc::Sender<PipeResult>,
+    pipe: VerifierPipe,
+    work: impl FnOnce() -> std::io::Result<Vec<u8>> + Send + 'static,
+) -> Result<(), String> {
+    let sender = sender.clone();
+    std::thread::Builder::new()
+        .spawn(move || {
+            // No receiver means the call was already refused.
+            let _ = sender.send((pipe, work()));
+        })
+        .map(drop)
+        .map_err(|error| error.to_string())
+}
+
+/// Read to end of file, or to one byte past `max`.
+fn read_capped(stream: impl std::io::Read, max: usize) -> std::io::Result<Vec<u8>> {
+    use std::io::Read as _;
+
+    let mut bytes = Vec::new();
+    stream
+        .take(u64::try_from(max).map_or(u64::MAX, |max| max.saturating_add(1)))
+        .read_to_end(&mut bytes)?;
+    Ok(bytes)
 }
 
 struct ProcessApprovalVerifier<'a> {

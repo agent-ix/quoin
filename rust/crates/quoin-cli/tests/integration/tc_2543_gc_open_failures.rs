@@ -228,7 +228,7 @@ fn a_failure_that_a_later_run_passed_is_collected_and_does_not_return() {
 
 /// Answers every signature request with a valid owner signature.
 #[cfg(unix)]
-const VERIFIER: &str = r#"#!/bin/sh
+pub(super) const VERIFIER: &str = r#"#!/bin/sh
 if [ "$1" = --version ]; then echo 'engineering-assurance 0.10.1'; exit 0; fi
 rev=$(sed -n 's/.*"revision":"\([0-9a-f]*\)".*/\1/p')
 printf '{"protocol":"engineering-assurance.signature-verify-result/v1","kind":"commit","status":"signed_valid","verified_commit_id":"%s","signer":{"mapping":"mapped","principal":"owner@example.invalid"}}\n' "$rev"
@@ -236,7 +236,7 @@ printf '{"protocol":"engineering-assurance.signature-verify-result/v1","kind":"c
 
 /// Record the decision to rely on a hand-written inspection attestation.
 #[cfg(unix)]
-fn rely_on_hand_written(fixture: &Fixture, tools: &std::path::Path) {
+pub(super) fn rely_on_hand_written(fixture: &Fixture, tools: &std::path::Path) {
     let context = json!({
         "name": "hand-written", "version": "1", "configuration": "none",
         "validationCorpus": "checklist", "inputContract": "quoin.inspection-attestation/v1",
@@ -594,7 +594,7 @@ fn first(outcome: Outcome, path: Option<&str>) -> RunEntry {
 /// without a path and passes at a second file: the failure stands, as without `gc`.
 /// So it does when `gc` runs after each run, when the test failed at a file before
 /// `gc`, and when it moved to the second file before `gc`.
-#[trace("FR-030-AC-78", "FR-030-AC-53", "FR-032-AC-25")]
+#[trace("FR-030-AC-79", "FR-030-AC-53", "FR-032-AC-25")]
 #[test]
 fn a_pass_in_a_second_file_ends_no_failure_without_a_path_after_gc() {
     let run = |entry| Act::Run("SUITE-1", vec![entry]);
@@ -645,7 +645,7 @@ fn a_pass_in_a_second_file_ends_no_failure_without_a_path_after_gc() {
 /// A test whose runs name one file, or none, does not become stale through `gc`: its
 /// failure ends with a later pass as without `gc`. Another suite with a test of the same
 /// name at another file does not give the test that file.
-#[trace("FR-030-AC-78", "FR-032-AC-25")]
+#[trace("FR-030-AC-79", "FR-032-AC-25")]
 #[test]
 fn a_test_of_one_file_ends_its_failure_after_gc_as_without_it() {
     let run = |suite, entry| Act::Run(suite, vec![entry]);

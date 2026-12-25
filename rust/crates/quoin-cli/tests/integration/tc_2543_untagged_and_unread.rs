@@ -132,7 +132,7 @@ fn a_run_record_that_cannot_be_read_leaves_nothing_healthy_and_is_named() {
     assert!(report["unevaluated"].to_string().contains(name), "{report}");
 }
 
-#[trace("FR-030-AC-78", "FR-032-AC-62")]
+#[trace("FR-030-AC-79", "FR-032-AC-62")]
 #[test]
 fn a_damaged_file_of_the_tests_of_a_suite_leaves_nothing_healthy_and_is_named() {
     let fixture = Fixture::new();

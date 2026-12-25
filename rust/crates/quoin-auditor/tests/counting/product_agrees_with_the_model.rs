@@ -575,10 +575,10 @@ fn a_pass_that_gc_deleted_ends_no_failure_recorded_later() {
     assert_eq!(report.verdicts.get(C1), Some(&cause));
 }
 
-/// FR-030-AC-78: `gc` deleted the only run that named the first file of a test that had
+/// FR-030-AC-79: `gc` deleted the only run that named the first file of a test that had
 /// not failed. A later pass in a second file ends no failure without a path, as without
 /// `gc`, whether the source tags the test or not.
-#[trace("FR-030-AC-78", "FR-032-AC-25")]
+#[trace("FR-030-AC-79", "FR-032-AC-25")]
 #[test]
 fn a_failure_without_a_file_stands_after_gc_deleted_the_run_of_the_first_file() {
     let tagged: &[(&str, &[&str])] = &[(T, &[C1])];

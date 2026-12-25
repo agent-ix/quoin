@@ -295,7 +295,7 @@ name at module level; the module is never a prefix and only a class is a scope
 declared `--tool`, matched the way adapter selection matches any tool claim
 (FR-033-AC-1): the lower-cased tool contains `pytest`, so a versioned `pytest 8.3.2`
 selects it. The JUnit parser receives the declared tool for this mapping. The mapping is never chosen by inspecting the report's attributes: pytest's default JUnit
-output carries no `file` attribute. Any other tool uses the `::` rule above. For a
+output carries no `file` attribute. Any other tool uses the `::` rule above, except as the gotestsum and Node.js sections below state. For a
 pytest case the symbol is built in this order:
 
 1. When `classname` equals `name`, the name is taken as written, with no further
@@ -343,8 +343,9 @@ other format.
 A pytest case obtains trace ids from the `trace` property that the FR-120 emitter
 writes from the `trace` marker on the test. A case without the property has none.
 The store therefore detects an unbound run from the entries alone: a case id
-that the specification does not declare is unmatched, and a run in which no case has
-an id binds nothing and is an error (FR-030-AC-32, FR-030-AC-33).
+that the specification does not declare is unmatched (FR-030-AC-32), and a run in which no case has
+an id and no case's test carries the tag of a criterion in the source is an error
+(FR-030-AC-33).
 
 ### A gotestsum case maps to the Go test name
 
@@ -358,9 +359,15 @@ file of the Go trace runner ([FR-120](./FR-120-trace-marks-in-test-result-output
 symbol and the file, and is not recorded under this tool name.
 
 gotestsum writes no trace id. The case still joins the Go test of its symbol, so the recording binds
-the criteria that the source tags of that test name. Because no entry carries a trace id,
-`quoin evidence record` then exits 1 with the line of FR-030-AC-33, although the run is stored and
-those criteria are bound.
+the criteria that the source tags of that test name, and `quoin evidence record` exits 0. A run whose
+tests carry no criterion's tag exits 1 with the line of FR-030-AC-33.
+
+### A Node.js case maps to the test title
+
+The reporter of the Node.js test runner writes `classname="test"` on every case, which names nothing
+in the source. When the declared `--tool` is named `node`, compared without case, the symbol of a case
+whose `classname` is `test` SHALL be its `name` alone, as the TypeScript extractor names the test.
+A case with another `classname` keeps the `::` rule. The mapping is chosen by the tool, as for pytest.
 
 ### A nextest report names tests, not criteria (interim)
 
@@ -395,7 +402,7 @@ record every run as bound to nothing.
 | FR-033-AC-14 | `quoin evidence record` still accepts the normalized shape with no adapter at all. | Test |
 | FR-033-AC-15 | Interim, removed when the PLAT-333 Rust emitter lands (ADR-100): a cargo-nextest JUnit report annotated by `quoin-suite-trace` carries, on each tagged test case, a `trace` property naming that test's acceptance criteria, so `quoin evidence record --adapter junit` binds the run to them. | Test |
 | FR-033-AC-16 | A case recorded with a `--tool` containing `pytest` (case-insensitive, for example `pytest 8.3.2`) is stored under the symbol the Python extractor emits. `classname="tests.test_bolus" name="test_basic"` is `test_basic`; `classname="tests.test_bolus.TestDose" name="test_a[1]"` is `TestDose.test_a`; `classname="tests.TestA.Inner" name="test_b"` is `TestA.Inner.test_b`; `classname="test_basic" name="test_basic"` is `test_basic`, not `test_basic.test_basic`; an empty `classname` gives the name alone. The same case recorded under another tool, other than `gotestsum` (FR-033-AC-39), is stored by the `::` rule. | Test |
-| FR-033-AC-17 | A pytest case that carries no `trace` property is recorded with its outcome and no `traceIds`. The run it belongs to is an error under FR-030-AC-33 when no case carries one, and a case id that the specification does not declare is listed as unmatched under FR-030-AC-32. | Test |
+| FR-033-AC-17 | A pytest case that carries no `trace` property is recorded with its outcome and no `traceIds`. The run it belongs to is an error under FR-030-AC-33 when no case carries one and no case's test carries the tag of a criterion in the source, and a case id that the specification does not declare is listed as unmatched under FR-030-AC-32. | Test |
 | FR-033-AC-18 | A JUnit report is parsed as XML. A `>` in an attribute value, single quotes, character and entity references, CDATA, comments, `system-out` text, nested suites, self-closing cases, namespace prefixes, a byte order mark and CRLF line ends are read by the rules of XML: the stored entries are the cases of the report, each with its own name and outcome. | Test |
 | FR-033-AC-19 | A report that cannot be read completely (not well-formed, cut off, unreadable encoding, DOCTYPE with an internal subset, over the size or depth limit) is refused with the results file, line, column and reason, and nothing of it is stored. | Test |
 | FR-033-AC-20 | A case's outcome follows the table of this requirement, including a case that the report marks as not run by an attribute, a PHPUnit `<warning>`, and a `<rerunFailure>` or `<rerunError>` without a `<failure>`. A `status` or `result` word that is not in the table, on a case that no child element decides, is refused with the word and the case named. A case stored as `pass` that holds an unknown child element, or an attribute that may state another result, gives a warning that names it. These warnings come first, and warnings about names or counts never displace them. A failure that no entry would carry or name is refused; every other case is stored, one without a usable name under a substitute name and with a warning. | Test |
@@ -418,6 +425,7 @@ record every run as bound to nothing.
 | FR-033-AC-40 | The `gremlins` adapter, selected by `--adapter gremlins` or a `--tool` containing `gremlins`, gives one entry for each file and function with a mutant in the ratio, with `metric: mutation-score`. `LIVED`, `TIMED OUT`, `NOT COVERED` and `FLAKY` count as survived; `NOT VIABLE` and `SKIPPED` change no score. A method is `Type.Method` and a mutant of a package-level `var` is under the variable's name. | Test |
 | FR-033-AC-41 | A Gremlins report is refused when a status is `ERRORED`, `RUN TIMED OUT`, `RUNNABLE` or unknown, when it is empty or no JSON, has no `schema_version` or one other than 1, has `baseline_verified` not `true`, no `go_module`, no file or no mutant in the ratio, a mutant without a `function`, a repeated mutant id, or a total that differs from its list. A refused report leaves the store unchanged. | Test |
 | FR-033-AC-42 | `quoin evidence record` stores each Gremlins file as the repository path that the `go.mod` with the module line `go_module` gives it, in a repository with two modules and for a run on a package argument. No such `go.mod`, two of them, an `id` that leaves the module and a joined path that is no file are refused. With `--measured-suite` the scores reach the mutation floor. | Test |
+| FR-033-AC-43 | A case recorded with a `--tool` named `node` whose `classname` is `test`, which the reporter of the Node.js test runner writes on every case, is stored under its `name` alone, so a pass of a test that carries a criterion's tag in its source binds that criterion. Another `classname`, and another tool, keep the `::` rule. | Test |
 
 ## Constraints
 

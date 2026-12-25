@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! The files that the runs `gc` deleted named for each test (FR-030-AC-78).
+//! The files that the runs `gc` deleted named for each test (FR-030-AC-79).
 //!
 //! Whether a pass or a failure without a path ends another result depends on how many
 //! files the runs of the suite name for the test (FR-032-AC-25). A run that `gc`
@@ -61,7 +61,7 @@ impl TestFiles {
     }
 
     /// These files with those that `deleted` name, at most two of each test.
-    #[implements("FR-030-AC-78")]
+    #[implements("FR-030-AC-79")]
     #[must_use]
     pub(crate) fn with<'a>(&self, deleted: impl Iterator<Item = &'a RunRecord>) -> Self {
         let mut tests = self.tests.clone();
@@ -124,7 +124,7 @@ fn file_name(path: &str) -> Option<String> {
 /// writes: of another suite or version, with a member this version does not know, a
 /// test named twice, a test without files or with more than two, or a file named
 /// twice or empty. Nobody can then say which files the deleted runs named.
-#[implements("FR-030-AC-78")]
+#[implements("FR-030-AC-79")]
 pub(crate) fn read_test_files<S: EvidenceSource + ?Sized>(
     source: &S,
     suite: &SuiteId,
@@ -201,14 +201,14 @@ mod tests {
         files.iter().map(|it| (*it).to_owned()).collect()
     }
 
-    #[trace("FR-030-AC-78")]
+    #[trace("FR-030-AC-79")]
     #[test]
     fn two_files_that_end_differently_are_kept_before_two_spellings_of_one() {
         let files = set(&["./tests/a.rs", "tests/a.rs", "tests/c.rs"]);
         assert_eq!(two_of(&files), set(&["./tests/a.rs", "tests/c.rs"]));
     }
 
-    #[trace("FR-030-AC-78")]
+    #[trace("FR-030-AC-79")]
     #[test]
     fn a_backslash_or_a_scheme_does_not_make_another_file_name() {
         let files = set(&["file:///w/tests/a.rs", "tests\\a.rs", "z/a.rs"]);
@@ -218,7 +218,7 @@ mod tests {
         );
     }
 
-    #[trace("FR-030-AC-78")]
+    #[trace("FR-030-AC-79")]
     #[test]
     fn two_files_or_fewer_are_kept_as_they_are() {
         assert_eq!(two_of(&set(&["a.rs", "b.rs"])), set(&["a.rs", "b.rs"]));

@@ -70,7 +70,7 @@ impl<'a, At: Ord + Copy> Endings<'a, At> {
     /// `at`: a strictly later pass of the symbol, at the same path when both entries
     /// carry one, and without a path while the runs, those that `gc` deleted
     /// included, name at most one file for it.
-    #[implements("FR-030-AC-78")]
+    #[implements("FR-030-AC-79")]
     pub(super) fn ending(&self, at: At, failure: &RunEntry) -> Option<usize> {
         let own = failure.path.as_deref();
         let named = self.files.get(&failure.symbol).into_iter();
@@ -161,8 +161,8 @@ pub fn audit_runs<S: EvidenceSource + ?Sized>(
 ///
 /// The files that `gc` kept of such a symbol, `collected`, come first as passes of the
 /// earliest instant, one file to a run: a pass there ends no failure, and two of the
-/// files are not said to have stood in one run (FR-030-AC-78).
-#[implements("FR-032-AC-28", "FR-030-AC-78")]
+/// files are not said to have stood in one run (FR-030-AC-79).
+#[implements("FR-032-AC-28", "FR-030-AC-79")]
 #[must_use]
 pub fn failure_history(runs: &[RunRecord], collected: &TestFiles) -> Vec<RunRecord> {
     let instants = runs

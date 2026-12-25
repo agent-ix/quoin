@@ -453,7 +453,7 @@ impl Model {
                 }
                 // The files of a test stay known whatever `gc` deletes: "`gc` keeps, of
                 // every test, two of the files that the runs it deletes name"
-                // (FR-030-AC-78).
+                // (FR-030-AC-79).
                 let is_kept = |run: &Run| kept.contains(&(&run.suite, run.at));
                 let ended = ended.into_iter().filter(|(_, run)| !is_kept(run));
                 let ended: Vec<_> = ended
@@ -1494,7 +1494,7 @@ impl Model {
     /// path matches no other entry." Passes and failures name files, skips do not.
     ///
     /// "`gc` keeps, of every test, two of the files that the runs it deletes name"
-    /// (FR-030-AC-78), so the files of a test are those of every run, and a pass of a
+    /// (FR-030-AC-79), so the files of a test are those of every run, and a pass of a
     /// deleted run ends nothing.
     ///
     /// Open when that rests on a pass of a run that `gc` may have deleted.
