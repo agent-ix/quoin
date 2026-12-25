@@ -358,6 +358,23 @@ fn a_named_run_does_not_bring_its_ended_failure_back() {
     assert!(store.read(&passed).unwrap().is_some());
 }
 
+/// The latest run that names the only file of a test stays while its failure does.
+#[trace("FR-030-AC-53")]
+#[test]
+fn the_run_that_names_the_file_of_a_failing_test_is_kept() {
+    let passed = |path: &str| RunEntry {
+        path: Some(path.to_owned()),
+        ..RunEntry::new("t::a", Outcome::Pass)
+    };
+    let mut store = MemoryEvidence::new();
+    let earlier = record(&mut store, 1, vec![passed("tests/a.rs")]);
+    let named = record(&mut store, 2, vec![passed("tests/a.rs")]);
+    record(&mut store, 3, vec![fail("t::a", &["FR-1-AC-1"])]);
+    record(&mut store, 4, vec![RunEntry::new("t::b", Outcome::Pass)]);
+    assert_eq!(collected(&mut store), [earlier]);
+    assert!(store.read(&named).unwrap().is_some());
+}
+
 /// Scans follow the same rule for a record that names them.
 #[trace("FR-030-AC-55")]
 #[test]

@@ -440,9 +440,27 @@ fn qualified(store: &MemoryEvidence) -> (Qualification, Vec<MatrixRun>) {
     (qualification, backing)
 }
 
+/// The runs of `all` after one more, `last`. The runs that `kept` no longer has name
+/// their files still, but their failures, which had ended, name no criterion.
+fn as_without_gc(all: &MemoryEvidence, kept: &MemoryEvidence, last: &RunRecord) -> Value {
+    let kept: BTreeSet<_> = retained(kept).into_iter().map(|run| run.file).collect();
+    let mut store = MemoryEvidence::new();
+    for mut run in retained(all) {
+        if !kept.contains(&run.file) {
+            let entries = run.record.entries.iter_mut();
+            let failed = entries.filter(|entry| entry.outcome != Outcome::Pass);
+            failed.for_each(|entry| entry.trace_ids = None);
+        }
+        write_run(&mut store, &run.record).unwrap();
+    }
+    write_run(&mut store, last).unwrap();
+    listed(&store)
+}
+
 /// Every suite of three runs of two tests and a newest run: `gc` changes nothing
 /// that the auditor lists or that the matrix says, and a second `gc` deletes
-/// nothing.
+/// nothing. A pass of the first test after `gc`, in each file and in none, ends and
+/// lists the failures of the kept runs as without `gc`.
 ///
 /// The first test is absent, passes or fails, each with one of two paths or with
 /// none; the second is absent, passes or fails. The newest run holds a test of the
@@ -486,6 +504,8 @@ fn audit_and_matrix_say_the_same_of_every_small_store_after_gc() {
         entry("first", Outcome::Fail, None),
         entry("first", Outcome::Skip, None),
     ];
+    let later =
+        [None, Some("a"), Some("b")].map(|path| record(4, &[entry("first", Outcome::Pass, path)]));
     let (mut stores, mut collecting) = (0, 0);
     for one in &runs {
         for two in &runs {
@@ -500,10 +520,17 @@ fn audit_and_matrix_say_the_same_of_every_small_store_after_gc() {
                     write_bindings(&mut store, &bindings).unwrap();
                     let case = || format!("{one:?}\n{two:?}\n{three:?}\n{newest:?}");
                     let before = (listed(&store), qualified(&store));
+                    let all = store.clone();
                     let deleted = gc(&mut store, false, &mut Vec::new()).unwrap();
                     assert_eq!((listed(&store), qualified(&store)), before, "{}", case());
                     let again = gc(&mut store, false, &mut Vec::new()).unwrap();
                     assert_eq!(again, [] as [String; 0], "{}", case());
+                    for last in later.iter().filter(|_| !deleted.is_empty()) {
+                        let expected = as_without_gc(&all, &store, last);
+                        let mut after = store.clone();
+                        write_run(&mut after, last).unwrap();
+                        assert_eq!(listed(&after), expected, "{}\n{last:?}", case());
+                    }
                     stores += 1;
                     collecting += usize::from(!deleted.is_empty());
                 }
