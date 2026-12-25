@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::EvidenceError;
 use crate::ids::{SuiteId, SymbolId};
 use crate::paths::test_files_path;
-use crate::source::{EvidenceSource, normal};
+use crate::source::{EvidenceSource, is_absolute, normal};
 use crate::store::codec::{canonical_bytes_of, decode};
 use crate::types::{Outcome, RunRecord, STORE_SCHEMA_VERSION};
 
@@ -81,8 +81,7 @@ impl TestFiles {
     }
 }
 
-/// Two of `files`, and two that end with different file names when there are: such
-/// two are two files of the repository however the audit resolves them.
+/// Two of `files`: the two that their names show least likely to be one file.
 fn two_of(files: &BTreeSet<String>) -> BTreeSet<String> {
     if files.len() <= KEPT_FILES {
         return files.clone();
@@ -92,28 +91,38 @@ fn two_of(files: &BTreeSet<String>) -> BTreeSet<String> {
         let later = all.get(at + 1..).unwrap_or_default().iter();
         later.map(move |second| (*first, *second))
     });
-    let mut pairs = pairs.peekable();
-    let fallback = pairs.peek().copied();
-    let distinct = pairs.find(|(first, second)| {
-        let (first, second) = (file_name(first), file_name(second));
-        first.is_some() && second.is_some() && first != second
-    });
-    distinct
-        .or(fallback)
+    pairs
+        .min_by_key(|(first, second)| likeness(first, second))
         .map_or_else(BTreeSet::new, |(first, second)| {
             BTreeSet::from([first.clone(), second.clone()])
         })
 }
 
-/// The last part of the path of a result, as the audit reads it, when it has one.
-fn file_name(path: &str) -> Option<String> {
+/// How much two paths of results look like one file: 0 when they are two files
+/// however the audit resolves them, else the number of trailing parts they share.
+///
+/// Two relative paths that differ once `.` and `..` are resolved are two files, and
+/// so are two paths with different file names.
+fn likeness(first: &str, second: &str) -> usize {
+    let ((is_first_relative, first), (is_second_relative, second)) = (read(first), read(second));
+    if is_first_relative && is_second_relative && first != second {
+        return 0;
+    }
+    let parts = first.rsplit('/').zip(second.rsplit('/'));
+    parts.take_while(|(one, other)| one == other).count()
+}
+
+/// The path of a result as the audit reads it, and whether it is a relative path
+/// that stays in the repository.
+fn read(path: &str) -> (bool, String) {
     let written = path
         .strip_prefix("file://")
         .unwrap_or(path)
         .replace('\\', "/");
-    let plain = normal(&written)?;
-    let name = plain.rsplit('/').next().filter(|name| !name.is_empty());
-    name.map(str::to_owned)
+    match normal(&written) {
+        Some(plain) => (!is_absolute(&written), plain),
+        None => (false, written),
+    }
 }
 
 /// The files that `gc` kept of the tests of `suite`: none when it kept none.
@@ -212,10 +221,23 @@ mod tests {
     #[test]
     fn a_backslash_or_a_scheme_does_not_make_another_file_name() {
         let files = set(&["file:///w/tests/a.rs", "tests\\a.rs", "z/a.rs"]);
-        assert_eq!(
-            two_of(&files),
-            set(&["file:///w/tests/a.rs", "tests\\a.rs"])
-        );
+        assert_eq!(two_of(&files), set(&["tests\\a.rs", "z/a.rs"]));
+    }
+
+    #[trace("FR-030-AC-79")]
+    #[test]
+    fn two_relative_paths_that_differ_are_kept_before_two_spellings_of_one() {
+        let files = set(&["./t/a/mod.rs", "t/a/mod.rs", "t/b/mod.rs"]);
+        assert_eq!(two_of(&files), set(&["./t/a/mod.rs", "t/b/mod.rs"]));
+        let climbing = set(&["t/a/mod.rs", "t/x/../a/mod.rs", "u/a/mod.rs"]);
+        assert_eq!(two_of(&climbing), set(&["t/a/mod.rs", "u/a/mod.rs"]));
+    }
+
+    #[trace("FR-030-AC-79")]
+    #[test]
+    fn of_absolute_paths_the_two_that_share_the_fewest_trailing_parts_are_kept() {
+        let files = set(&["/1/t/a/mod.rs", "/2/t/a/mod.rs", "/3/t/b/mod.rs"]);
+        assert_eq!(two_of(&files), set(&["/1/t/a/mod.rs", "/3/t/b/mod.rs"]));
     }
 
     #[trace("FR-030-AC-79")]

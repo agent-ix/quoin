@@ -299,8 +299,10 @@ second file: the last pass names a second file, so it does not end the failure, 
 without `gc`. Before `gc` deletes runs, it writes to `test-files/<suite>.json`, for each
 test, the files that the deleted runs named, at most two of them. Past one file a pass or
 a failure without a path matches no other result, however many more there are, so two
-are enough. Of more than two, `gc` keeps two that end with different file names when the
-runs name such two, because the audit resolves no two of those to one file. The file
+are enough. Of more than two, `gc` keeps two relative paths that differ once `.` and `..`
+are resolved, or two with different file names, when the runs name such two, because the
+audit resolves no two of those to one file. Otherwise it keeps the two that share the
+fewest trailing parts. The file
 grows with the tests of the suite, not with its runs. It is written before any run is
 deleted, so a `gc` that stops in between leaves names of runs that are still there, and a
 repeated `gc` writes the same names again. A store without the file is read as before.
@@ -616,11 +618,12 @@ What this cannot tell:
 - **A test that carries only the id of a test case is joined by that id alone.** A result
   without a trace id does not bind such a test by its name: the criterion stays without
   evidence, and the recording says so and asks for the criterion's own tag.
-- **`gc` reads no source, so it keeps two spellings of the files of a test.** When the
-  runs that it deletes name more than two files for a test, all of whose paths end with
-  the same file name, and the two that it keeps are one file of the repository, it has
-  forgotten the third. A later pass without a path then ends a failure without a path
-  where all the runs would not.
+- **`gc` reads no source, so it may keep two spellings of one file of a test.** It can
+  only when the runs that it deletes name more than two paths for the test, and no two
+  of them are different relative paths or have different file names: each pair then has
+  an absolute path or is one relative path twice. When the two that it keeps are one file
+  of the repository, it has forgotten another, and a later pass without a path then ends
+  a failure without a path where all the runs would not.
 
 Every reader of the stored bindings that states whether evidence counts uses this rule,
 and the one of "Which result belongs to a bound test" below: `quoin matrix`, `quoin
@@ -887,12 +890,13 @@ undischarged with the evidence sitting right there.
 | FR-030-AC-76 | A write of a record that is cut short, by a kill or a full disk, can leave its temporary file (`.tmp-<process>-<number>-<name>`) in the folder of the record. No listing of the store takes that file for a record: a later recording of the suite succeeds, and the audit and `gc` behave as without it. | Test |
 | FR-030-AC-77 | A record dated more than 5 minutes ahead of the current clock, written by any version, never makes a criterion healthy and never stands for the newest record: with such a run of a passing test stored and a real failure recorded after it, the audit lists the failure, `--strict` fails, and the audit and the recording each name the future-dated record. `gc` deletes nothing on its account. Once the record is deleted the audit judges the real runs alone. A record dated within 5 minutes ahead counts like any other. | Test |
 | FR-030-AC-78 | `quoin evidence record` refuses a `--timestamp` more than 5 minutes ahead of the clock of the recording host, with a message that says it is ahead, and writes nothing. FR-030-AC-77 then applies only to a record that is already stored: one that an older version wrote, or a machine whose own clock is ahead, or a hand. A past time of any age is accepted. | Test |
-| FR-030-AC-79 | A test passes at one file, then passes without a path, then `gc` runs, then it fails without a path and passes at a second file: the audit lists the failure and the criterion is not healthy, as without `gc`. Before deleting runs, `gc` writes `test-files/<suite>.json` with, for each test, at most two of the files that those runs and the earlier file named, two that end with different file names when there are such two; a failure of the test at one file and then a pass there end as before, and a test whose runs name one file or none does not become stale. The file does not grow with the number of runs. A second `gc` changes nothing, and a `gc` stopped after the file is written and before the runs are deleted loses nothing when repeated. A store without the file reads as before. A file with a test without files, with more than two, with one twice, a test named twice, an unknown member, or of another suite or version, is skipped by `gc`, which then deletes no run of the suite, and named by the audit as an unreadable record of the runs. | Test |
+| FR-030-AC-79 | A test passes at one file, then passes without a path, then `gc` runs, then it fails without a path and passes at a second file: the audit lists the failure and the criterion is not healthy, as without `gc`. Before deleting runs, `gc` writes `test-files/<suite>.json` with, for each test, at most two of the files that those runs and the earlier file named, two relative paths that differ once `.` and `..` are resolved or two with different file names when there are such two, else the two that share the fewest trailing parts; a failure of the test at one file and then a pass there end as before, and a test whose runs name one file or none does not become stale. The file does not grow with the number of runs. A second `gc` changes nothing, and a `gc` stopped after the file is written and before the runs are deleted loses nothing when repeated. A store without the file reads as before. A file with a test without files, with more than two, with one twice, a test named twice, an unknown member, or of another suite or version, is skipped by `gc`, which then deletes no run of the suite, and named by the audit as an unreadable record of the runs. | Test |
 
 > **CR note (PLAT-3189, 2026-12-25):** `gc` deleted the only run that named the first
 > file of a test that had never failed, so a later pass in a second file ended a failure
 > without a path, and the criterion read healthy where all the runs said stale.
-> FR-030-AC-79 is new; "What this cannot tell" keeps only the case of three spellings.
+> FR-030-AC-79 is new; "What this cannot tell" keeps only the case where no two
+> of more than two names are certainly two files.
 
 > **CR note (PLAT-2690, 2026-12-25):** A run recorded with a clock set ahead stayed the
 > newest of its suite and hid a later failure. FR-030-AC-77 is new.
