@@ -11,7 +11,7 @@ use quoin_quire::paths::{Address, Corpus};
 use serde::Serialize;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
-use super::read::{instant, table, text};
+use super::read::{amount, instant, table, text};
 use super::signature::{Signer, verify};
 use super::{Gap, Query, RecoveryError, find, gap, prepare};
 
@@ -52,6 +52,9 @@ pub struct Counted {
     pub valid_until: Option<String>,
     /// The parts of the record that it shows.
     pub parts: BTreeSet<String>,
+    /// The records that the answer reads beside the drill. No signature covers
+    /// them.
+    pub unsigned_records: BTreeSet<Address>,
 }
 
 /// One drill and why it counts or not.
@@ -116,6 +119,30 @@ fn hides_a_drill(gaps: &BTreeSet<Gap>, drills: &BTreeSet<Address>) -> Vec<String
                 found.record.as_deref().unwrap_or_default()
             )
         })
+        .collect()
+}
+
+/// The records that look like a drill and are not read as one: their type or
+/// object is written like `recovery_drill`, or they name the system with
+/// `drills`. Each can be a later drill.
+#[implements("FR-306-AC-5")]
+fn unread_as_drills(corpus: &Corpus, requested: &Address) -> Vec<String> {
+    corpus
+        .records()
+        .filter(|(address, record)| {
+            record.kind() != Some("recovery_drill")
+                && (["type", "object"].iter().any(|key| {
+                    text(&record.fields, key).is_some_and(|written| {
+                        written
+                            .replace('-', "_")
+                            .eq_ignore_ascii_case("recovery_drill")
+                    })
+                }) || corpus.declared_links(address).iter().any(|(verb, target)| {
+                    verb == "drills"
+                        && corpus.resolve_link(address, target).as_ref() == Some(requested)
+                }))
+        })
+        .map(|(address, _)| format!("unread_drill {}", address.as_str()))
         .collect()
 }
 
@@ -211,7 +238,8 @@ pub fn drill_evidence(
         .of_kind("recovery_drill")
         .map(|(address, _)| address.clone())
         .collect();
-    let hidden = hides_a_drill(&gaps, &all);
+    let mut hidden = hides_a_drill(&gaps, &all);
+    hidden.extend(unread_as_drills(corpus, &requested));
 
     let mut judged: Vec<Judged> = all
         .iter()
@@ -238,6 +266,7 @@ pub fn drill_evidence(
             ended: found.entry.ended.clone().unwrap_or_default(),
             valid_until: found.valid_until.clone(),
             parts: query.parts(&found.entry.record, &requested),
+            unsigned_records: query.unsigned_records(&found.entry.record, &requested),
         })
     });
     if counted.is_none()
@@ -448,6 +477,31 @@ impl Query<'_> {
         parts
     }
 
+    /// The records that the drill links to, and the system with all it needs:
+    /// what the answer about a counted drill reads and nobody signed.
+    #[implements("FR-306-AC-6")]
+    fn unsigned_records(&self, drill: &Address, system: &Address) -> BTreeSet<Address> {
+        let mut read: BTreeSet<Address> = self
+            .corpus
+            .declared_links(drill)
+            .iter()
+            .filter_map(|(_, target)| self.corpus.resolve_link(drill, target))
+            .collect();
+        let mut pending = vec![system.clone()];
+        let mut seen = BTreeSet::new();
+        while let Some(next) = pending.pop() {
+            if seen.insert(next.clone())
+                && let Some(needs) = self.needs.get(&next)
+            {
+                pending.extend(needs.all().cloned());
+            }
+        }
+        read.extend(seen);
+        read
+    }
+
+    /// Whether the backup that the drill restored from passed a check by the day
+    /// the drill started, and not longer before it than copies are kept.
     fn backup_was_checked(&self, drill: &Address) -> bool {
         let Some(backup) = self.one(drill, "restores_from", "backup", &mut BTreeSet::new()) else {
             return false;
@@ -455,13 +509,26 @@ impl Query<'_> {
         let Some(record) = self.corpus.record(&backup) else {
             return false;
         };
-        let today = self.now.to_offset(time::UtcOffset::UTC).date();
+        let started = self
+            .corpus
+            .record(drill)
+            .and_then(|drill| text(&drill.fields, "started"))
+            .as_deref()
+            .and_then(instant)
+            .map(OffsetDateTime::date);
+        let (Some(started), Some(kept)) = (started, amount(&record.fields, "retention_days"))
+        else {
+            return false;
+        };
         text(&record.fields, "check_result").as_deref() == Some("passed")
             && text(&record.fields, "checked_on")
                 .filter(|written| written.len() == 10)
                 .as_deref()
                 .and_then(instant)
-                .is_some_and(|checked| checked.date() <= today)
+                .is_some_and(|checked| {
+                    u64::try_from((started - checked.date()).whole_days())
+                        .is_ok_and(|age| age <= kept)
+                })
             && self.corpus.repeated_keys(&backup).next().is_none()
     }
 }

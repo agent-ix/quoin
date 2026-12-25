@@ -228,6 +228,14 @@ fn a_passed_signed_drill_is_evidence_for_each_clause_that_asks() {
         answer["counted"]["parts"],
         json!(["backup_check", "lessons", "plan", "timed_restore"])
     );
+    // What was read beside the signed record is named, as nobody signed it.
+    assert_eq!(
+        answer["counted"]["unsigned_records"],
+        json!(
+            ["APP", "BKP-APP", "LEAD", "RTG-APP", "RUN"]
+                .map(|id| format!("ix://example/plant/{id}"))
+        )
+    );
     assert_eq!(drill(&answer, "DRL-APP")["counts"], true);
     assert_eq!(reasons(&answer, "DRL-APP"), Vec::<String>::new());
     let clauses = answer["clauses"].as_array().expect("clauses");
@@ -295,6 +303,52 @@ fn an_unsigned_or_changed_record_never_counts() {
     let (_, text) = files.iter_mut().find(|(f, _)| f == DRILL).expect("drill");
     text.push_str("\n## Signature\n\n```text\n```\n");
     refused(&answer(&files), "unreadable_signature");
+}
+
+/// A fence of four backticks ends the block for the record reader, and the
+/// signature reader passes over all that stands before the signature.
+#[test]
+#[trace("FR-306-AC-2")]
+fn text_put_into_the_signature_block_is_not_read_as_signed() {
+    for added in [
+        LESSONS,
+        "\n## Steps\n\n| Step | Result | Finished At |\n|---|---|---|\n| Restore | passed | x |\n",
+        "\n## Relationships\n\n| Name | Verb | Target |\n|---|---|---|\n\
+         | n | restores_from | BKP-APP |\n",
+    ] {
+        let mut files = signed();
+        replace(
+            &mut files,
+            DRILL,
+            "```text\n-----BEGIN",
+            &format!("```text\n````\n{added}\n```text\n-----BEGIN"),
+        );
+        refused(&answer(&files), "unreadable_signature");
+    }
+}
+
+#[test]
+#[trace("FR-306-AC-5")]
+fn a_drill_that_is_not_read_as_one_hides_the_earlier_pass() {
+    let later = "result: failed\nended: 2026-12-05T04:30Z\n";
+    for (object, links) in [
+        ("recovery-drill", vec![("drills", "APP")]),
+        ("recovery-drill", vec![]),
+        ("note", vec![("drills", "APP")]),
+    ] {
+        let mut files = signed();
+        let (name, text) = record("DRL-TYPO", "recovery_drill", later, &links, "");
+        let kind = if object == "note" {
+            "note"
+        } else {
+            "recovery_drill"
+        };
+        let text = text
+            .replace("type: recovery_drill\n", &format!("type: {kind}\n"))
+            .replace("object: recovery_drill\n", &format!("object: {object}\n"));
+        files.push((name, text));
+        refused(&answer(&files), "records_hidden");
+    }
 }
 
 #[test]
@@ -512,6 +566,11 @@ fn a_part_that_the_records_do_not_bear_out_is_missing() {
         ("check_result: passed", "check_result: failed"),
         ("checked_on: 2026-12-01", "checked_on: 2027-12-01"),
         ("checked_on: 2026-12-01\ncheck_result: passed\n", ""),
+        // Too old to be of the copy that was restored, and after the restore.
+        ("checked_on: 2026-12-01", "checked_on: 2015-01-01"),
+        ("checked_on: 2026-12-01", "checked_on: 2026-10-26"),
+        ("checked_on: 2026-12-01", "checked_on: 2026-12-02"),
+        ("retention_days: 35\n", ""),
     ] {
         let mut files = signed();
         replace(&mut files, "BKP-APP.md", from, to);
@@ -525,6 +584,16 @@ fn a_part_that_the_records_do_not_bear_out_is_missing() {
         let clauses = unchecked["clauses"].as_array().expect("clauses");
         assert!(clauses.iter().any(|clause| clause["record"].is_null()));
     }
+
+    // As old as copies are kept is still of a kept copy.
+    let mut files = signed();
+    replace(
+        &mut files,
+        "BKP-APP.md",
+        "checked_on: 2026-12-01",
+        "checked_on: 2026-10-27",
+    );
+    assert_eq!(missing(&answer(&files), "all"), json!([]));
 
     // The runbook restores the system before what it needs.
     let mut files = shared(&[(2, "DB"), (1, "APP")]);

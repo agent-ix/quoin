@@ -167,7 +167,26 @@ fn split(record: &str) -> Result<(String, String), Refusal> {
             "the signature block is not closed, or text stands after it, which nobody signed",
         ));
     }
+    if !is_one_signature(&block) {
+        return Err(refusal(
+            "unreadable_signature",
+            "the block holds more than one SSH signature, which nobody signed",
+        ));
+    }
     Ok((signed.to_owned(), block))
+}
+
+/// Whether `block` is a signature from its first line to its last. The PEM
+/// reader passes over text before the first line, and the record reader reads
+/// that text as part of the drill.
+fn is_one_signature(block: &str) -> bool {
+    let body = block
+        .strip_prefix("-----BEGIN SSH SIGNATURE-----\n")
+        .and_then(|rest| rest.strip_suffix("-----END SSH SIGNATURE-----\n"));
+    body.is_some_and(|body| {
+        body.bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/' | b'=' | b'\n'))
+    })
 }
 
 /// Check that `record` is signed, for `system`, by one of `signers`, and name

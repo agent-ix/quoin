@@ -36,7 +36,8 @@ met.
   the heading apart, in the namespace `quoin-recovery-drill:<system address>`.
 - The section holds one code block with the signature and nothing after it.
 - A record without the section is unsigned. A second section, text after the
-  block or a block that is no signature is refused.
+  block, or a block that is not one signature from its `BEGIN SSH SIGNATURE`
+  line to its `END SSH SIGNATURE` line, is refused.
 - A signature of another namespace, by a key that is not trusted for that
   namespace, or that does not match the record, is refused.
 - The signers file holds one key on each line: a name, an optional
@@ -54,7 +55,9 @@ met.
   of the question, and its runbook, backup and target are the system's.
 - Nothing counts when a later drill can be hidden: a file that was not read, an
   id that two records have, a drill that names no one system, a drill with a
-  repeated key or unread text, or a drill of the system without a readable end.
+  repeated key or unread text, a drill of the system without a readable end, or
+  a record that is not read as a drill and either has a type or object written
+  like `recovery_drill` or names the system with `drills`.
 - A drill of record source `imported`, a client's own signed restore result, is
   judged the same way.
 
@@ -65,9 +68,16 @@ met.
   `for_a_person`.
 - The counted drill shows a fact when its type places it (quire-rs FR-106) and
   the linked records bear it out: `backup_check` needs a passed check of the
-  backup that it restored from, `plan` needs a runbook whose restore order keeps
+  backup that it restored from, dated no later than the day the drill started
+  and no more than the backup's `retention_days` before it; `plan` needs a runbook whose restore order keeps
   the system's dependencies, and `lessons` needs at least one corrective action.
 - A clause lists the needed facts that no counted drill shows as `missing`.
+
+### What the signature covers
+
+- The signature covers the drill record only. The system, what it needs, and the
+  records that the drill links to are read unsigned, and a change to them is not
+  detected. The counted drill lists them as `unsigned_records`.
 
 ## Acceptance Criteria
 
@@ -86,3 +96,6 @@ met.
 
 The record types are those of the governance and operational modules, and the
 operational module declares the kind `recovery-drill`. The clause packs name it.
+The sample test reads that module from its own checkout. The ref that the
+workflows check it out at moves to the commit that declares the kind once that
+commit is merged.

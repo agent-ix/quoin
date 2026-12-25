@@ -45,7 +45,9 @@ pub(crate) fn command() -> Command {
             "  signed by a trusted key, passed, in effect and without a gap. drills gives the\n",
             "  reasons why each other one does not count. clauses names every clause that asks\n",
             "  for a drill, and the parts it still misses. No clause is ever said to be met:\n",
-            "  decision is for_a_person.",
+            "  decision is for_a_person.\n",
+            "  The signature covers the drill record only. counted.unsigned_records lists the\n",
+            "  records that were read beside it; nobody signed them.",
         ))
 }
 
