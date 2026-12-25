@@ -130,7 +130,12 @@ are gone, and fail.
   has without them.
 - When a command stops because declarations of the modules that the engine found by
   itself do not load together, its error SHALL also give these warnings, each with
-  its command: an older module beside newer ones can be the cause.
+  its command: an older module beside newer ones can be the cause. A newer
+  module can be the cause too. The error SHALL therefore also name each default module at
+  a newer release than a release pin, and each one from another source than its entry at
+  the pinned ref or a newer release, with the `quoin module install` of the pinned source.
+  It SHALL replace none of them, and no other command warns about a newer release from the
+  source of the entry.
 - When the lag check fails after the catalog loads,
   `quoin catalog validate` SHALL report that as a warning and keep the exit
   status it has without the check.
@@ -139,14 +144,14 @@ are gone, and fail.
 
 | ID          | Criteria                                                                                                                                                     | Verification |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------ |
-| FR-212-AC-1 | A module installed at a semantic-version ref lower than its pin yields a warning naming the module and both refs, and names `quoin module ensure-defaults` as the repair command. | Test |
+| FR-212-AC-1 | A module installed from the source of its entry at a semantic-version ref lower than its pin yields a warning naming the module and both refs, and names `quoin module ensure-defaults` as the repair command. | Test |
 | FR-212-AC-2 | A module installed at its pinned or a newer release yields no warning                                                                                        | Test         |
-| FR-212-AC-3 | A module installed with a non-version ref or no ref, differing from a version pin, yields a warning naming the module, installed ref and pinned ref, saying it is not at the pinned release | Test         |
+| FR-212-AC-3 | A module installed from the source of its entry with a non-version ref or no ref, differing from a version pin, yields a warning naming the module, installed ref and pinned ref, saying it is not at the pinned release | Test         |
 | FR-212-AC-4 | A module that is not installed, or whose pin is neither a semantic version nor a commit id, yields no warning                                                                    | Test         |
 | FR-212-AC-5 | `quoin module doctor` prints the warnings and a one-line summary count, and exits zero                                                                       | Test         |
 | FR-212-AC-6 | `quoin catalog validate` prints the warnings and exits zero when the catalog is valid                                                                        | Test         |
 | FR-212-AC-7 | When the lag check fails after the catalog loads, the check yields a warning diagnostic in place of the lag warnings and does not change the exit status of `quoin catalog validate` | Test         |
-| FR-212-AC-8 | `quoin module ensure-defaults` updates an installed default module whose ref is older than or incomparable with its pin, leaves an at-pin or newer semantic release untouched, and a second call performs no further resolution. | Test |
+| FR-212-AC-8 | `quoin module ensure-defaults` updates an installed default module that comes from the source of its entry and whose ref is older than or incomparable with its pin, leaves an at-pin or newer semantic release untouched, and a second call performs no further resolution. | Test |
 | FR-212-AC-9 | When the folder of a recorded default module is gone, `quoin module doctor` exits 1, and its diagnostic names the module, the folder, `quoin module ensure-defaults` and `quoin module remove`. | Test |
 | FR-212-AC-10 | When an enabled default module is not recorded, `quoin module doctor` exits 1 and its diagnostic says that the module is not installed and names `quoin module ensure-defaults`. It also says that exit code 1 is expected when the module was removed on purpose, and that other modules can depend on it. It makes no promise about other commands. | Test |
 | FR-212-AC-11 | A recorded module that is not a default one and whose folder is gone is reported in the same way, with `quoin module install` as the repair. | Test |
@@ -158,7 +163,7 @@ are gone, and fail.
 | FR-212-AC-17 | When the pin is a commit id and the installed release from the same source is not newer than `followsRelease`, `quoin module doctor` warns that it is older and names `quoin module ensure-defaults`, and that command puts the module at the pinned commit. | Test |
 | FR-212-AC-18 | A module that has the name of a default one and was installed from another repository, another folder or a local path keeps its record and its files after lazy reconciliation and after `quoin module ensure-defaults`, for a release pin and for a commit pin. The command exits zero. When the ref of that module is neither the pin nor a newer release, it prints one warning that says that the module comes from another source and names `quoin module install` with the pinned source. | Test |
 | FR-212-AC-19 | With the default modules that Quoin 0.46.0 installed, `quoin module ensure-defaults` exits zero and leaves each default module at its pin, no module of the old set and no warning, and a module that a person installed beside them unchanged. `quoin evidence record` and `quoin evidence audit` then run without `QQ-1022`. | Test |
-| FR-212-AC-20 | When `quoin evidence record` or `quoin evidence audit` stops with `QQ-1022` and an installed default module is not at its pin, the error names that module and the command that moves it. | Test |
+| FR-212-AC-20 | When `quoin evidence record` or `quoin evidence audit` stops with `QQ-1022` and an installed default module is not at its pin, the error names that module and the command that moves it. This includes a module at a newer release than a release pin, and a module from another source than its entry at any ref. The command that stops replaces no module. | Test |
 
 ## Dependencies
 
