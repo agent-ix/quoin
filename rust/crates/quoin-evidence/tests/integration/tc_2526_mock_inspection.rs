@@ -749,24 +749,32 @@ fn each_python_stand_in_form_is_recorded_for_its_test() {
 #[trace("FR-032-AC-64")]
 #[test]
 fn a_bare_patch_is_known_from_an_import_over_several_lines() {
-    let test = "\n\n@patch(\"press.stop\")\ndef test_stops(stop):\n    \
-                patch.object(Press, \"run\")\n    patch(\"press.open\")\n";
+    // One stand-in a test: the helper keeps one record for each name.
+    let tests = "\n\n@patch(\"press.stop\")\ndef test_decorated(stop):\n    pass\n\n\
+                 def test_object():\n    patch.object(Press, \"run\")\n\n\
+                 def test_call():\n    patch(\"press.open\")\n";
+    let names = ["test_decorated", "test_object", "test_call"];
+    let expected: BTreeMap<String, Vec<String>> = [
+        ("test_decorated", "press.stop"),
+        ("test_object", "Press.run"),
+        ("test_call", "press.open"),
+    ]
+    .map(|(name, injects)| (name.to_owned(), vec![injects.to_owned()]))
+    .into();
     for import in [
         "from unittest.mock import (\n    MagicMock,\n    patch,\n)",
         "from mock import (  # (the stand-ins)\r\n    patch,\r\n)",
         "from unittest.mock import MagicMock, \\\n    patch",
         "from unittest.mock import \\\r\n    patch",
     ] {
-        let (found, _) = python_injections(&format!("{import}{test}"), &["test_stops"]);
-        let injects = ["press.stop", "Press.run", "press.open"].map(str::to_owned);
-        let expected = BTreeMap::from([("test_stops".to_owned(), injects.to_vec())]);
+        let (found, _) = python_injections(&format!("{import}{tests}"), &names);
         assert_eq!(found, expected, "{import}");
     }
     // The parentheses end the import.
     let other =
         "from unittest.mock import (\n    MagicMock,\n)\nfrom press import (\n    patch,\n)";
-    let (found, inspected) = python_injections(&format!("{other}{test}"), &["test_stops"]);
-    assert_eq!((found, inspected), (BTreeMap::new(), 1));
+    let (found, inspected) = python_injections(&format!("{other}{tests}"), &names);
+    assert_eq!((found, inspected), (BTreeMap::new(), 3));
 }
 
 #[trace("FR-032-AC-64")]
