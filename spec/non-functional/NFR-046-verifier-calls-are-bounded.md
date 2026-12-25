@@ -12,17 +12,19 @@ relationships:
 
 ## Statement
 
-The Quoin runtime SHALL bound every `engineering-assurance` call that carries a
-request, online or offline, by a time limit and by a separate byte limit on
-each of stdout and stderr. A call that exceeds a limit SHALL return a refusal
-that names the limit and the stream, and SHALL return none of the output.
+The Quoin runtime SHALL bound every `engineering-assurance` call by a time
+limit and by a separate byte limit on each of stdout and stderr. A call that
+exceeds a limit SHALL return a refusal that names the limit and the stream, and
+SHALL return none of the output. On Unix, when SIGINT, SIGTERM or SIGHUP ends
+Quoin, the runtime SHALL end the process group of every running verifier first.
 
 ## Scope
 
-- Applies to the runtime's two request-carrying verifier calls,
-  `engineering_assurance_call` and `engineering_assurance_call_offline`.
+- Applies to every verifier call: the request-carrying calls, online and
+  offline, and the `--version` call.
 - The defaults are 120 seconds and 16 MiB per stream. A caller of the offline
-  call can supply its own limits.
+  or version call can supply its own limits.
+- A signal Quoin was started to ignore stays ignored. This is detected on Linux.
 - The call is complete only when the request is written, both streams have
   reached end of file and the process has exited. A process the verifier
   started that keeps a stream open therefore falls under the time limit.
@@ -53,3 +55,5 @@ each acceptance criterion.
 | NFR-046-AC-3 | Given a verifier that exits while a process it started keeps a stream open, the call still returns, with a refusal naming the time limit; on Unix a process left in the verifier's group is ended | Test |
 | NFR-046-AC-4 | Given output of exactly the byte limit on each stream, the call returns all of it with the exit status, zero or not; one byte more is refused | Test |
 | NFR-046-AC-5 | Given a missing executable, the call returns a refusal that says the verifier is unavailable | Test |
+| NFR-046-AC-6 | Given a verifier whose `--version` call hangs or floods a stream, the call returns the same refusal as a request-carrying call | Test |
+| NFR-046-AC-7 | On Unix, given SIGINT, SIGTERM or SIGHUP while calls are running, every verifier group is ended and Quoin dies of that signal; after the calls, the signal still ends Quoin | Test |
