@@ -570,7 +570,9 @@ fn traced_code<'a>(
             return;
         }
     };
-    seed_changed_symbols(input, &report, [&base, &head], model, seeds);
+    let marks = [(RevisionSide::Base, &base), (RevisionSide::Head, &head)]
+        .map(|(side, snapshot)| marks_of(&report, side, snapshot, model, &available_spec_ids));
+    seed_changed_symbols(input, &report, &marks, seeds);
     collect_trace_gaps(seeds, &report, &changes);
 }
 
@@ -580,16 +582,13 @@ fn traced_code<'a>(
 fn seed_changed_symbols(
     input: &Input<'_>,
     report: &ImpactReport,
-    [base, head]: [&SourceSnapshot; 2],
-    model: &TraceabilityModel,
+    [base_marks, head_marks]: &[TraceMarks; 2],
     seeds: &mut Seeds,
 ) {
-    let base_marks = marks_of(report, RevisionSide::Base, base, model);
-    let head_marks = marks_of(report, RevisionSide::Head, head, model);
     for symbol in &report.changed_symbols {
         let (target, catalog, marks) = match symbol.side {
-            RevisionSide::Base => (&mut seeds.base, input.base_catalog, &base_marks),
-            RevisionSide::Head => (&mut seeds.head, input.head_catalog, &head_marks),
+            RevisionSide::Base => (&mut seeds.base, input.base_catalog, base_marks),
+            RevisionSide::Head => (&mut seeds.head, input.head_catalog, head_marks),
         };
         let at = format!("{}:{} {}", symbol.path, symbol.lines.start, symbol.name);
         let here = site(symbol);
@@ -640,6 +639,7 @@ fn marks_of(
     side: RevisionSide,
     snapshot: &SourceSnapshot,
     model: &TraceabilityModel,
+    spec_ids: &BTreeSet<String>,
 ) -> TraceMarks {
     let tests = report
         .changed_symbols
@@ -647,7 +647,7 @@ fn marks_of(
         .filter(|symbol| symbol.side == side && symbol.kind == "test_function")
         .map(site)
         .collect();
-    TraceMarks::read(snapshot, model, &tests)
+    TraceMarks::read(snapshot, model, &tests, spec_ids)
 }
 
 #[implements("FR-272-AC-4")]

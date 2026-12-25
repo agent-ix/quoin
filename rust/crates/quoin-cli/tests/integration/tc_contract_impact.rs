@@ -2842,22 +2842,8 @@ impl MarkRow {
     }
 
     fn write_requirement(self, repo: &Path, head: bool) {
-        let number = self.number;
-        let criterion = if head && self.state == MarkState::RemovedAtHead {
-            "2"
-        } else {
-            "1"
-        };
-        write(
-            repo,
-            &format!("spec/functional/FR-{number:03}.md"),
-            &format!(
-                "---\nid: FR-{number:03}\ntitle: Row\ntype: FR\n---\n\n# FR-{number:03}: Row\n\n\
-                 ## Acceptance Criteria\n\n\
-                 | ID | Criteria | Verification |\n| --- | --- | --- |\n\
-                 | FR-{number:03}-AC-{criterion} | The row holds. | Test |\n"
-            ),
-        );
+        let removed = head && self.state == MarkState::RemovedAtHead;
+        write_row_requirement(repo, self.number, if removed { 2 } else { 1 });
     }
 
     /// Whether the report names the requirement for this mark on `side`.
@@ -2895,6 +2881,195 @@ impl MarkRow {
     }
 }
 
+/// Write a requirement with one criterion.
+fn write_row_requirement(repo: &Path, number: usize, criterion: usize) {
+    write(
+        repo,
+        &format!("spec/functional/FR-{number:03}.md"),
+        &format!(
+            "---\nid: FR-{number:03}\ntitle: Row\ntype: FR\n---\n\n# FR-{number:03}: Row\n\n\
+             ## Acceptance Criteria\n\n\
+             | ID | Criteria | Verification |\n| --- | --- | --- |\n\
+             | FR-{number:03}-AC-{criterion} | The row holds. | Test |\n"
+        ),
+    );
+}
+
+/// Sources whose one mark binds to FR-900, beside something that is no mark: it
+/// names no id, or it stands in a string, in a body or on another item. `VALUE`
+/// is what the change edits.
+const NO_MARKS: [(&str, &str); 14] = [
+    (
+        "src/span_path.rs",
+        "#[implements(\"FR-900-AC-1\")]\n#[fastrace::trace(name = \"do\")]\n\
+         pub fn load() -> u8 {\n    VALUE\n}\n",
+    ),
+    (
+        "src/span_flag.rs",
+        "#[implements(\"FR-900-AC-1\")]\n#[trace(short_name = true)]\n\
+         pub fn load() -> u8 {\n    VALUE\n}\n",
+    ),
+    (
+        "src/span_text.rs",
+        "#[implements(\"FR-900-AC-1\")]\n#[trace(\"load page\")]\n\
+         pub fn load() -> u8 {\n    VALUE\n}\n",
+    ),
+    (
+        "src/span_number.rs",
+        "#[implements(\"FR-900-AC-1\")]\n#[trace(\"load_v2\")]\n\
+         pub fn load() -> u8 {\n    VALUE\n}\n",
+    ),
+    (
+        "tests/in_string.rs",
+        "#[trace(\"FR-900-AC-1\")]\n#[test]\nfn reads() {\n    \
+         let source = \"/// Implements: FR-901-AC-1\";\n    assert_eq!(source.len(), VALUE);\n}\n",
+    ),
+    (
+        "tests/in_body_comment.rs",
+        "#[trace(\"FR-900-AC-1\")]\n#[test]\nfn reads() {\n    \
+         // Implements: FR-901-AC-1\n    assert_eq!(VALUE, VALUE);\n}\n",
+    ),
+    (
+        "tests/on_inner_item.rs",
+        "#[trace(\"FR-900-AC-1\")]\n#[test]\nfn reads() {\n    \
+         /// Implements: FR-900-AC-1\n    fn helper() -> u8 {\n        1\n    }\n    \
+         assert_eq!(helper(), VALUE);\n}\n",
+    ),
+    (
+        "tests/on_item_above.rs",
+        "/// Implements: FR-900-AC-1\nstruct Other;\n\n#[trace(\"FR-900-AC-1\")]\n#[test]\n\
+         fn reads() {\n    assert_eq!(VALUE, VALUE);\n}\n",
+    ),
+    (
+        "src/log.ts",
+        "export const start = implementing(\"FR-900-AC-1\")((): number => {\n  \
+         log.trace(\"request done\");\n  trace(\"request done\");\n  return VALUE;\n});\n",
+    ),
+    (
+        "tests/test_data.py",
+        "import pytest\n\n\n@pytest.mark.trace(\"FR-900-AC-1\")\ndef test_reads():\n    \
+         assert len(\"Implements: FR 901\") != VALUE\n",
+    ),
+    (
+        "src/text.go",
+        "package shop\n\n//ix:implements FR-900-AC-1\nfunc Text() string {\n\t\
+         _ = VALUE\n\treturn \"ixtrace.Verifies(t, load)\"\n}\n",
+    ),
+    (
+        "src/Text.java",
+        "class Text {\n    @Implements(\"FR-900-AC-1\")\n    String get() {\n        \
+         int n = VALUE;\n        return \"@Trace(FR-901-AC-1)\" + n;\n    }\n}\n",
+    ),
+    (
+        "src/Text.cs",
+        "class Text {\n    [Implements(\"FR-900-AC-1\")]\n    string Get() {\n        \
+         int n = VALUE;\n        return \"[Trace(FR-901-AC-1)]\" + n;\n    }\n}\n",
+    ),
+    (
+        "src/text.cpp",
+        "IX_IMPLEMENTS(\"FR-900-AC-1\");\nint text() {\n  \
+         const char* s = \"IX_TRACE(FR-901-AC-1);\";\n  return VALUE + s[0];\n}\n",
+    ),
+];
+
+/// Sources with a mark that binds nothing where it stands, and its id.
+const UNBOUND_MARKS: [(&str, &str, &str); 9] = [
+    (
+        "src/tagged.rs",
+        "FR-901-AC-1",
+        "#[implements(\"FR-900-AC-1\")]\n#[trace(\"FR-901-AC-1\")]\n\
+         pub fn load() -> u8 {\n    VALUE\n}\n",
+    ),
+    (
+        "src/tagged_respelled.rs",
+        "FR_901_AC_1",
+        "#[implements(\"FR-900-AC-1\")]\n#[trace(\"FR_901_AC_1\")]\n\
+         pub fn load() -> u8 {\n    VALUE\n}\n",
+    ),
+    (
+        "src/tagged_span.rs",
+        "FR-901-AC-1",
+        "#[implements(\"FR-900-AC-1\")]\n#[fastrace::trace(\"FR-901-AC-1\")]\n\
+         pub fn load() -> u8 {\n    VALUE\n}\n",
+    ),
+    (
+        "src/tagged_type.rs",
+        "FR_901_AC_1",
+        "#[implements(\"FR-900-AC-1\")]\n#[trace(\"FR_901_AC_1\")]\n\
+         pub struct Page {\n    text: [u8; VALUE],\n}\n",
+    ),
+    (
+        "tests/doc_line.rs",
+        "FR-901-AC-1",
+        "/// Implements: FR-901-AC-1\n#[trace(\"FR-900-AC-1\")]\n#[test]\n\
+         fn reads() {\n    assert_eq!(VALUE, VALUE);\n}\n",
+    ),
+    (
+        "src/tagged.ts",
+        "FR-901-AC-1",
+        "export const start = trace(\"FR-901-AC-1\")((): number => {\n  return VALUE;\n});\n",
+    ),
+    (
+        "tests/test_marked.py",
+        "FR-901-AC-1",
+        "@implements(\"FR-901-AC-1\")\ndef test_reads():\n    assert VALUE\n",
+    ),
+    (
+        "src/helper.go",
+        "FR-901-AC-1",
+        "package shop\n\n//ix:implements FR-900-AC-1\nfunc check(t *testing.T) int {\n\t\
+         ixtrace.Verifies(t, \"FR-901-AC-1\")\n\treturn VALUE\n}\n",
+    ),
+    (
+        "src/Tagged.java",
+        "FR-901-AC-1",
+        "class Tagged {\n    @Trace(\"FR-901-AC-1\")\n    int get() {\n        \
+         return VALUE;\n    }\n}\n",
+    ),
+];
+
+/// Write the sources of both tables with `value` in them.
+fn write_mark_places(repo: &Path, value: u8) {
+    let unbound = UNBOUND_MARKS.map(|(path, _, source)| (path, source));
+    for (path, source) in NO_MARKS.into_iter().chain(unbound) {
+        write(repo, path, &source.replace("VALUE", &value.to_string()));
+    }
+}
+
+/// What the report says against the two tables.
+fn wrong_mark_places(data: &Value) -> Vec<String> {
+    let mut wrong = Vec::new();
+    let gaps = data["gaps"].as_array().expect("gaps");
+    let written = data["written"].as_array().expect("written impact");
+    for side in ["base", "head"] {
+        for (path, _) in NO_MARKS {
+            let named = written.iter().any(|hit| {
+                hit["id"] == "ix://example/shop/FR-900"
+                    && hit["site"]["side"] == side
+                    && hit["reason"]
+                        .as_str()
+                        .is_some_and(|reason| reason.starts_with(path))
+            });
+            if !named || gaps.iter().any(|gap| gap["path"] == path) {
+                wrong.push(format!("{side} {path} is no mark"));
+            }
+        }
+        for (path, id, _) in UNBOUND_MARKS {
+            let start = format!("trace mark {id} binds nothing");
+            if !gaps.iter().any(|gap| {
+                gap["path"] == path
+                    && gap["side"] == side
+                    && gap["detail"]
+                        .as_str()
+                        .is_some_and(|detail| detail.starts_with(&start))
+            }) {
+                wrong.push(format!("{side} {path} {id} binds nothing"));
+            }
+        }
+    }
+    wrong
+}
+
 #[trace("FR-272-AC-14")]
 #[test]
 fn every_mark_on_a_changed_symbol_is_named_or_is_a_gap() {
@@ -2907,20 +3082,15 @@ fn every_mark_on_a_changed_symbol_is_named_or_is_a_gap() {
         row.write_requirement(path, false);
         row.write_sources(path, 1);
     }
-    // A log call of TypeScript production code is written as a test tag is.
-    let logs = |value: u8| {
-        format!(
-            "export function start(): number {{\n  log.trace(\"request done\");\n  \
-             return {value};\n}}\n"
-        )
-    };
-    write(path, "src/log.ts", &logs(1));
+    write_row_requirement(path, 900, 1);
+    write_row_requirement(path, 901, 1);
+    write_mark_places(path, 1);
     let base = commit(path);
     for row in &rows {
         row.write_requirement(path, true);
         row.write_sources(path, 2);
     }
-    write(path, "src/log.ts", &logs(2));
+    write_mark_places(path, 2);
     let head = commit(path);
 
     let args = [
@@ -2932,7 +3102,7 @@ fn every_mark_on_a_changed_symbol_is_named_or_is_a_gap() {
         &head,
     ];
     let data = report(&run_with_home(&ix_home, path, "impact", &args), 1);
-    let mut wrong = Vec::new();
+    let mut wrong = wrong_mark_places(&data);
     for row in rows {
         for side in ["base", "head"] {
             let holds_id = match row.state {
@@ -2947,5 +3117,4 @@ fn every_mark_on_a_changed_symbol_is_named_or_is_a_gap() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}\n{data}");
-    assert!(!data["gaps"].to_string().contains("request done"), "{data}");
 }
