@@ -362,6 +362,27 @@ the criteria that the source tags of that test name. Because no entry carries a 
 `quoin evidence record` then exits 1 with the line of FR-030-AC-33, although the run is stored and
 those criteria are bound.
 
+### A test with several cases is one result
+
+A test is bound by its name, so its cases together say what became of it. One passing case of a
+parameterized test SHALL NOT stand for a case of it that failed or was skipped.
+
+Cases are of one test when they have the same `file`, class and name, once the part that marks the
+instance is taken off:
+
+| The case | Instance part, which is no part of the test |
+|---|---|
+| has a `value_param` attribute (GoogleTest `TEST_P`): `classname="Inst/Suite"` or `Suite`, `name="Test/0"` | the instantiation `Inst/` and the parameter `/0` |
+| has a `type_param` attribute (GoogleTest `TYPED_TEST`, `TYPED_TEST_P`): `classname="Suite/0"` or `Inst/Suite/0`, `name="Test"` | the instantiation `Inst/` and the type `/0` |
+| is recorded under `pytest`: `name="test_stops[1]"` | `[1]` |
+| is recorded under `gotestsum`: `name="TestStops/above"` | `/above` |
+| any other: `name="Stops(1)"` or `stops(int)[1]`, with no space before the `(` | from the `(` |
+
+Where a case of a test did not pass, each case of that test that passed SHALL be recorded with the
+worst outcome among them: `error`, then `fail`, then `skip`. A case that did not pass keeps its own
+outcome. The same holds for one case that the report lists twice. The reader names on stderr how many
+passed cases it records as skipped. Cases without a name are of no test.
+
 ### A nextest report names tests, not criteria (interim)
 
 **Interim.** [ADR-100](../adrs/ADR-100-execution-evidence-is-emitted-by-the-run.md) supersedes this annotator: ids are emitted by the run ([FR-120](./FR-120-trace-marks-in-test-result-output.md)), not derived afterward. It is removed when the PLAT-333 Rust emitter lands.
@@ -413,11 +434,12 @@ record every run as bound to nothing.
 | FR-033-AC-35 | `quoin evidence record` with `--tool "stryker 10.2.0"` or `--tool "mutmut 3.10.0"` selects the adapter and stores the score, the metric and the survivors of a real report; the entries carry no trace id, `--discharges` is refused, and a refused report leaves the store unchanged. | Test |
 | FR-033-AC-36 | Each entry of a Stryker or mutmut report carries its score with `metric: mutation-score`, and recording the report leaves the bindings of the store unchanged. Recorded with `--measured-suite` naming the suite bound to a criterion, a report of `cargo-mutants`, `stryker`, `mutmut` or `gremlins` gives its scores to the mutation floor of that criterion (FR-039-AC-18). | Test |
 | FR-033-AC-37 | `quoin evidence record --help` and the how-to page state that a mutmut text cut at the end of a line is accepted, that a survivor can be lost by it, and how to compare the number of mutants. | Test |
-| FR-033-AC-38 | A `JUnit` case of a C#, Java or C++ test, whose `classname` and `name` the report writes apart, is recorded under the dotted name that the engine emits, such as `Plant.PumpTests.Stops`, `plant.LampTest.startsOff` or `PumpTest.Stops`, when the source holds that name in a C#, Java or C++ file and not the `::` one. A nested C# class written `Outer+Inner`, or a nested Java class written `Outer$Inner`, reads as `Outer.Inner`, and the arguments of one case of a parameterized test are no part of the name. So the case binds the criterion that its test is tagged with. | Test |
-| FR-033-AC-39 | A case recorded with a `--tool` containing `gotestsum` is stored under the part of its `name` before the first `/`: `classname="example.com/p" name="TestSpeed/above"` is `TestSpeed`, and its outcome stays its own. The entry has no `path`. The same case under another tool keeps the `::` rule. | Test |
+| FR-033-AC-38 | A `JUnit` case of a C#, Java or C++ test, whose `classname` and `name` the report writes apart, is recorded under the dotted name that the engine emits, such as `Plant.PumpTests.Stops`, `plant.LampTest.startsOff` or `PumpTest.Stops`, when the source holds that name in a C#, Java or C++ file and not the `::` one. A nested C# class written `Outer+Inner`, or a nested Java class written `Outer$Inner`, reads as `Outer.Inner`, and the arguments of one case of a parameterized test are no part of the name. A GoogleTest case with a `value_param` or a `type_param` attribute is recorded as `Suite.Test`, the form of its `TEST_P`, `TYPED_TEST` or `TYPED_TEST_P`, when a C++ file holds that name: `classname="Inst/Suite" name="Test/0"`, `classname="Suite/0" name="Test"` and `classname="Inst/Suite/0" name="Test"` are each `Suite.Test`. A `DISABLED_` prefix stays part of the name. So the case binds the criterion that its test is tagged with. | Test |
+| FR-033-AC-39 | A case recorded with a `--tool` containing `gotestsum` is stored under the part of its `name` before the first `/`: `classname="example.com/p" name="TestSpeed/above"` is `TestSpeed`, and its outcome is that of FR-033-AC-43. The entry has no `path`. The same case under another tool keeps the `::` rule. | Test |
 | FR-033-AC-40 | The `gremlins` adapter, selected by `--adapter gremlins` or a `--tool` containing `gremlins`, gives one entry for each file and function with a mutant in the ratio, with `metric: mutation-score`. `LIVED`, `TIMED OUT`, `NOT COVERED` and `FLAKY` count as survived; `NOT VIABLE` and `SKIPPED` change no score. A method is `Type.Method` and a mutant of a package-level `var` is under the variable's name. | Test |
 | FR-033-AC-41 | A Gremlins report is refused when a status is `ERRORED`, `RUN TIMED OUT`, `RUNNABLE` or unknown, when it is empty or no JSON, has no `schema_version` or one other than 1, has `baseline_verified` not `true`, no `go_module`, no file or no mutant in the ratio, a mutant without a `function`, a repeated mutant id, or a total that differs from its list. A refused report leaves the store unchanged. | Test |
 | FR-033-AC-42 | `quoin evidence record` stores each Gremlins file as the repository path that the `go.mod` with the module line `go_module` gives it, in a repository with two modules and for a run on a package argument. No such `go.mod`, two of them, an `id` that leaves the module and a joined path that is no file are refused. With `--measured-suite` the scores reach the mutation floor. | Test |
+| FR-033-AC-43 | Where a `JUnit` report shows a case of a test as failed, errored or skipped, no case of that test is recorded as passed, so the recording binds nothing by it. Cases are of one test as "A test with several cases is one result" says. A case of a test of the same name in another `file` or class keeps its outcome. | Test |
 
 ## Constraints
 
