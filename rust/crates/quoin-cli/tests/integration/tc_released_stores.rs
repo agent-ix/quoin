@@ -542,16 +542,19 @@ fn a_write_cut_short_keeps_the_released_store_and_can_be_run_again() {
     let released = bound(&fixture);
     let record = record_works(&fixture, "UNIT-2", "2026-12-22T00:00:01Z");
     let run_record = "runs/UNIT-2/2026-12-22T00~3A00~3A01Z.json";
-    // The size of the run record, from the same recording in another copy.
+    // A limit between the run record and the longer graph, from the same
+    // recording in another copy.
     let copy = repository("v0.53.0");
     let whole = record_works(&copy, "UNIT-2", "2026-12-22T00:00:01Z");
     let output = command(&copy, env!("CARGO_BIN_EXE_quoin"), &whole)
         .output()
         .unwrap();
     assert!(output.status.success(), "{output:?}");
-    let size = fs::metadata(store(&copy).join(run_record)).unwrap().len();
+    let size = |name: &str| fs::metadata(store(&copy).join(name)).unwrap().len();
+    let between = (size(run_record) + size("bindings.json")) / 2;
+    assert!(size(run_record) < between, "{between}");
     // Nothing fits, then the run record fits and the longer graph does not.
-    for limit in [0, size] {
+    for limit in [0, between] {
         let mut limited = vec![
             format!("--fsize={limit}"),
             "--core=0".to_owned(),
