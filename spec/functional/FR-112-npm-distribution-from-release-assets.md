@@ -57,6 +57,7 @@ and a second version to track.
 | FR-112-AC-9 | Before publishing, the manual workflow creates a draft release with the four platform archives, two Linux self-test runner archives, the tool evidence kit and run record of each Linux target ([FR-297](./FR-297-tool-evidence-kit.md)), and update manifest, restores them into a clean directory, and byte-compares them with the staged build assets. Only after restoration matches may it publish the release; missing or changed assets fail before publication. | Test |
 | FR-112-AC-10 | The manual native release SHALL NOT require or retain release-attestation verification output; its release notes state that no signed evidence package is included. | Inspection |
 | FR-112-AC-11 | For each supported native target, the tag run retains a platform evidence record bound to the tag, commit, run and attempt, the packaged archive digest, and the exact executable digest. It records the smoke result and digest of its raw log, plus the Linux self-test result and digest of its raw result; unsupported-platform self-tests are explicitly `not_run`. Failed platform checks retain their available outputs and remain failed. | Test |
+| FR-112-AC-12 | The install command and the "First evidence" commands of the README, run as written in an empty HOME with only the programs that the README names and those of a POSIX shell, end with one acceptance criterion healthy, bound to the recorded pass of the test that the README writes. When that test fails, the same record and audit commands leave it unhealthy. | Test |
 
 ## Constraints
 

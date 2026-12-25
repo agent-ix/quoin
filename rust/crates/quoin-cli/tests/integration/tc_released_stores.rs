@@ -762,8 +762,8 @@ fn a_pass_recorded_ahead_does_not_keep_strict_green_over_a_failure() {
     let (text, strict) = fixture.text();
     assert_eq!(strict, Some(0), "{text}");
 
-    let output = record_of(&fixture, false, Some("2099-01-01T00:00:00Z"));
-    assert!(said(&output).contains(AHEAD), "{output:?}");
+    // `record` refuses such a time (FR-030-AC-78), so the file is written.
+    date_ahead(&fixture, "runs/UNIT", "2026-12-20T00~3A00~3A01Z.json");
     assert_eq!(state(&fixture).healthy, json!([]));
     assert_eq!(fixture.text().1, Some(1));
 
@@ -798,7 +798,18 @@ fn a_run_within_the_clock_skew_counts_like_any_other() {
     assert_eq!(passed.healthy, json!(["FR-001-AC-1"]), "{passed:?}");
     assert!(!audit_said(&fixture).contains("ahead"));
 
-    let output = record_of(&fixture, true, Some(&minutes_ahead(8)));
-    assert!(said(&output).contains("ahead"), "{output:?}");
+    // Past the skew `record` refuses (FR-030-AC-78): another machine wrote it.
+    let ahead = minutes_ahead(8);
+    let name = format!("{}.json", ahead.replace(':', "~3A").replace('.', "~2E"));
+    let runs = store(&fixture).join("runs/UNIT");
+    let stored = fs::read_dir(&runs).unwrap().next().unwrap().unwrap().path();
+    let mut record: Value = serde_json::from_str(&fs::read_to_string(stored).unwrap()).unwrap();
+    record["timestamp"] = json!(ahead);
+    fs::write(
+        runs.join(name),
+        serde_json::to_string_pretty(&record).unwrap(),
+    )
+    .unwrap();
+    assert!(audit_said(&fixture).contains("ahead"));
     assert_eq!(state(&fixture).healthy, json!([]));
 }

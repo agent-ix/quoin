@@ -244,8 +244,9 @@ pub enum Error {
     /// variant, so it cannot be thrown away by a stream configuration.
     #[error(
         "no module in scope declares a `traceability:` model, so there is nothing to \
-         reconcile; install a module that declares one (e.g. spec-artifacts-process) \
-         or name one explicitly"
+         reconcile; run `quoin module ensure-defaults` to install the default modules, \
+         install a module that declares one (e.g. spec-artifacts-process) or name one \
+         explicitly"
     )]
     TraceabilityModelUndeclared,
 
