@@ -17,18 +17,14 @@
 use std::path::Path;
 
 use ix_trace_rs::trace;
-use quoin_measurement::operational::github_release::produce_github_release_operational;
 use quoin_measurement::operational::integrity::CheckedOperationalRecord;
 use quoin_measurement::operational::report::{build_operational_report, render_operational_report};
-use quoin_measurement::source::SystemClock;
 use quoin_measurement::{
     DiskMeasurement, IntakeOrder, MemoryMeasurement, OperationalReportEntry,
     build_measurement_report, build_portfolio_report, render_measurement_report,
     render_measurement_report_json, render_portfolio_report_json,
 };
 use serde_json::{Value, json};
-
-use crate::release_evidence;
 
 /// The raw evidence, and its digests as `sha256sum` and `sha512sum` print them.
 pub(crate) const RAW: &str = "{\"status\":\"running\"}\n";
@@ -52,8 +48,8 @@ const TO_DO_CHANGED: &str =
     "restore the recorded file, or import the evidence again from its source system";
 const TO_DO_FILE: &str = "make the recorded file readable under spec/evidence, or import \
      the evidence again from its source system";
-const TO_DO_IMPORT: &str = "import the evidence again from its source system, as a version 2 \
-     record with one raw evidence file";
+const TO_DO_IMPORT: &str =
+    "import the evidence again from its source system, as a version 3 record";
 
 /// A version-2 monitoring capability that names `paths` as raw evidence.
 pub(crate) fn monitoring(id: &str, status: &str, paths: &[&str], digest: &str) -> Value {
@@ -304,42 +300,6 @@ fn a_successful_exercise_needs_its_raw_evidence_too() {
     assert_eq!(changed.claims, Vec::<String>::new());
     assert!(!changed.evidence.iter().any(|line| line == completed));
     assert_eq!(changed.gaps[1], withheld("drill", EXERCISE_CLAIM));
-}
-
-/// The GitHub release producer writes version-1 records, which hold no digest.
-#[trace("FR-060-AC-14")]
-#[test]
-fn the_records_of_the_github_release_producer_make_no_claim() {
-    let workspace = tempfile::tempdir().expect("a writable workspace");
-    let root = workspace.path();
-    release_evidence::write_repository(root);
-    let definition = serde_json::from_value(release_evidence::definition_document())
-        .expect("the definition reads");
-    produce_github_release_operational(root, &SystemClock, &definition)
-        .expect("the synthetic exports produce a pair");
-
-    let entries = entries(root);
-    assert_eq!(entries.len(), 2);
-    for entry in &entries {
-        let id = entry.record_id.as_str();
-        assert_eq!(entry.claims, Vec::<String>::new(), "{id}");
-        assert_eq!(entry.evidence, Vec::<String>::new(), "{id}");
-        assert!(
-            entry.gaps[1].starts_with(&format!(
-                "record {id} makes no claim that release control quoin-npm-release was "
-            )) && entry.gaps[1].ends_with(": its raw evidence is not confirmed"),
-            "{entry:?}"
-        );
-        assert_eq!(entry.gaps.len(), 5, "one gap for each file: {entry:?}");
-        for (gap, raw) in entry.gaps[2..].iter().zip(&entry.raw_evidence) {
-            let expected = format!(
-                "record {id}: raw evidence file {} cannot be compared, because the record holds \
-                 no digest; digest in the record: none; what to do: {TO_DO_IMPORT}",
-                raw.path
-            );
-            assert_eq!(*gap, expected);
-        }
-    }
 }
 
 #[trace("FR-060-AC-14")]

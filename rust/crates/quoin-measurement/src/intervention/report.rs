@@ -306,7 +306,11 @@ pub fn render_intervention_report(entries: &[InterventionReportEntry]) -> String
         lines.push(String::new());
         lines.push("#### Claims".to_owned());
         lines.push(String::new());
-        lines.extend(entry.claims.iter().map(|claim| format!("- {claim}")));
+        if entry.claims.is_empty() {
+            lines.push("No affirmative claim.".to_owned());
+        } else {
+            lines.extend(entry.claims.iter().map(|claim| format!("- {claim}")));
+        }
         lines.push(String::new());
         lines.push("#### Evidence".to_owned());
         lines.push(String::new());

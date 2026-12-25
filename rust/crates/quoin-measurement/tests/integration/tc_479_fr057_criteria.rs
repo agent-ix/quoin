@@ -46,6 +46,7 @@ use paths::fixture_store;
 use std::path::{Path, PathBuf};
 
 use quoin_measurement::intervention::record::InterventionExperimentRecord;
+use quoin_measurement::intervention::report::CheckedInterventionRecord;
 use quoin_measurement::json_bridge::from_serde;
 use quoin_measurement::report::{
     build_measurement_report, build_measurement_report_from, render_measurement_report,
@@ -75,6 +76,24 @@ fn retained_bytes() -> Vec<u8> {
         .join("interventions")
         .join("quoin-270-cli-eval-sentinel-contract.json");
     std::fs::read(&path).unwrap_or_else(|error| panic!("{} is readable: {error}", path.display()))
+}
+
+/// `record` as version 2, with the SHA-256 of each of its files in `repo`.
+fn version_2(repo: &Path, mut record: Value) -> Value {
+    record["schema_version"] = json!(2);
+    for entry in record["raw_evidence"]
+        .as_array_mut()
+        .expect("raw evidence")
+    {
+        let path = entry["path"].as_str().expect("a path").to_owned();
+        entry["digest"] = json!({ "algorithm": "sha256", "value": file_sha256(repo, &path) });
+    }
+    record
+}
+
+fn file_sha256(repo: &Path, path: &str) -> String {
+    let bytes = std::fs::read(repo.join("spec/evidence").join(path)).expect("a readable file");
+    quoin_store::reader_digest::sha256_hex_of(bytes.as_slice()).expect("bytes can be read")
 }
 
 /// The retained record as JSON.
@@ -544,7 +563,7 @@ fn tc_479_206_conclusions_render_as_claims_and_measurements_as_evidence() {
 
     let temporary = governed_repo();
     let repo = temporary.path();
-    publish(repo, &retained_record()).expect("the retained record is admissible");
+    publish(repo, &version_2(repo, retained_record())).expect("the retained record is admissible");
 
     let report = build_measurement_report(
         &DiskMeasurement::new(repo),
@@ -714,7 +733,7 @@ fn tc_479_207_open_qualifiers_render_as_counterevidence_and_gaps_render_apart() 
 fn tc_479_208_no_view_computes_an_aggregate_trust_or_quality_score() {
     let temporary = governed_repo();
     let repo = temporary.path();
-    publish(repo, &retained_record()).expect("the retained record is admissible");
+    publish(repo, &version_2(repo, retained_record())).expect("the retained record is admissible");
 
     let report = build_measurement_report(
         &DiskMeasurement::new(repo),
@@ -764,7 +783,7 @@ fn tc_479_208_no_view_computes_an_aggregate_trust_or_quality_score() {
 fn tc_479_209_a_reordered_store_renders_byte_identically_in_both_views() {
     let temporary = governed_repo();
     let repo = temporary.path();
-    let base = retained_record();
+    let base = version_2(repo, retained_record());
 
     // Three retained records, so the projection has an order to get wrong.
     let mut records = Vec::new();
@@ -786,11 +805,16 @@ fn tc_479_209_a_reordered_store_renders_byte_identically_in_both_views() {
     assert_eq!(read_back.len(), 3, "three retained records");
 
     let built = |records: &[InterventionExperimentRecord]| {
+        let source = DiskMeasurement::new(repo);
+        let checked: Vec<CheckedInterventionRecord> = records
+            .iter()
+            .map(|record| CheckedInterventionRecord::check(&source, record.clone()))
+            .collect();
         build_measurement_report_from(
             repo,
             &[],
             &[],
-            records,
+            &checked,
             &[],
             &quoin_measurement::IntakeOrder::none(),
         )
@@ -1111,4 +1135,177 @@ fn tc_479_212_an_empty_intervention_store_preserves_measurement_reporting() {
         legacy_report.current[0].observation.is_some(),
         "the legacy observation is still readable"
     );
+}
+
+// ------------------------------------- PLAT-2720: raw evidence of an intervention
+
+const BASELINE: &str = "agent-evals/quoin-270-sentinel-baseline.json";
+const RECORD_ID: &str = "quoin-270-cli-eval-sentinel-contract";
+const UNCONFIRMED: &str =
+    "record quoin-270-cli-eval-sentinel-contract makes no claim: its raw evidence is not confirmed";
+
+/// The intervention entry of the report on `repo`.
+fn intervention_entry(repo: &Path) -> Value {
+    let report = build_measurement_report(
+        &DiskMeasurement::new(repo),
+        repo,
+        &quoin_measurement::IntakeOrder::none(),
+    )
+    .expect("the report builds");
+    let json: Value = serde_json::from_str(
+        &render_measurement_report_json(&report).expect("the JSON view renders"),
+    )
+    .expect("the JSON view is JSON");
+    assert_eq!(json["interventions"].as_array().map(Vec::len), Some(1));
+    json["interventions"][0].clone()
+}
+
+fn texts(entry: &Value, member: &str) -> Vec<String> {
+    entry[member]
+        .as_array()
+        .expect("a list")
+        .iter()
+        .map(|item| item.as_str().expect("text").to_owned())
+        .collect()
+}
+
+/// A deleted and a changed raw-evidence file remove the claim of an
+/// intervention, and a gap names the record and the file.
+#[trace("FR-057-AC-12")]
+#[test]
+fn tc_2720_a_deleted_or_changed_raw_file_removes_the_intervention_claim() {
+    let deleted = governed_repo();
+    let repo = deleted.path();
+    let record = version_2(repo, retained_record());
+    publish(repo, &record).expect("the version-2 record is admissible");
+    let declared = texts(&intervention_entry(repo), "gaps");
+    assert_eq!(texts(&intervention_entry(repo), "claims").len(), 1);
+    let before = file_sha256(repo, BASELINE);
+    std::fs::remove_file(repo.join("spec/evidence").join(BASELINE)).unwrap();
+    let entry = intervention_entry(repo);
+    assert_eq!(texts(&entry, "claims"), Vec::<String>::new());
+    let mut expected = declared.clone();
+    expected.push(UNCONFIRMED.to_owned());
+    expected.push(format!(
+        "record {RECORD_ID}: raw evidence file {BASELINE} cannot be checked (retained evidence \
+         file is absent: {BASELINE}); digest in the record: sha256 {before}; digest of the \
+         file: none; what to do: make the recorded file readable under spec/evidence, or \
+         import the evidence again from its source system"
+    ));
+    assert_eq!(texts(&entry, "gaps"), expected);
+    assert_eq!(
+        entry["evidence"]["measured_effects"].as_array().map(Vec::len),
+        Some(1),
+        "the measured effects stay"
+    );
+
+    let changed = governed_repo();
+    let repo = changed.path();
+    publish(repo, &version_2(repo, retained_record())).expect("admissible");
+    let path = repo.join("spec/evidence").join(BASELINE);
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path, format!("{text}\n")).unwrap();
+    let after = file_sha256(repo, BASELINE);
+    let entry = intervention_entry(repo);
+    assert_eq!(texts(&entry, "claims"), Vec::<String>::new());
+    let mut expected = declared;
+    expected.push(UNCONFIRMED.to_owned());
+    expected.push(format!(
+        "record {RECORD_ID}: raw evidence file {BASELINE} does not have the digest in the \
+         record; digest in the record: sha256 {before}; digest of the file: sha256 {after}; \
+         what to do: restore the recorded file, or import the evidence again from its source \
+         system"
+    ));
+    assert_eq!(texts(&entry, "gaps"), expected);
+}
+
+/// A version-1 intervention record holds no digest: it is still read, carries
+/// no claim, and its gaps say how to get the claim back.
+#[trace("FR-057-AC-12")]
+#[test]
+fn tc_2720_a_version_1_intervention_record_makes_no_claim() {
+    let temporary = governed_repo();
+    let repo = temporary.path();
+    publish(repo, &retained_record()).expect("a version-1 record is still admissible");
+    let entry = intervention_entry(repo);
+    assert_eq!(texts(&entry, "claims"), Vec::<String>::new());
+    let gaps = texts(&entry, "gaps");
+    assert!(gaps.iter().any(|gap| gap == UNCONFIRMED), "{gaps:?}");
+    assert!(
+        gaps.iter().any(|gap| gap
+            == &format!(
+                "record {RECORD_ID}: raw evidence file {BASELINE} cannot be compared, because \
+                 the record holds no digest; digest in the record: none; what to do: import the \
+                 evidence again from its source system, as a version 2 intervention record"
+            )),
+        "{gaps:?}"
+    );
+}
+
+/// Intake refuses a version-2 record whose file does not have the digest of
+/// its entry, and writes nothing.
+#[trace("FR-057-AC-13")]
+#[test]
+fn tc_2720_intake_refuses_a_file_without_the_digest_of_its_entry() {
+    let temporary = governed_repo();
+    let repo = temporary.path();
+    let mut record = version_2(repo, retained_record());
+    record["raw_evidence"][0]["digest"]["value"] = json!("0".repeat(64));
+    let error = refusal(repo, &record, "a file without the digest of its entry");
+    assert_eq!(error.code(), InterventionRefusalCode::RawEvidenceMismatch);
+    assert!(
+        error
+            .findings()
+            .iter()
+            .any(|finding| finding.starts_with("/raw_evidence/0/path: ")
+                && finding.contains("does not have the digest of its entry")),
+        "{:?}",
+        error.findings()
+    );
+    assert!(stored(repo).is_empty(), "intake wrote nothing");
+}
+
+/// The version-2 schema: a digest on each entry, each path once; version 1
+/// refuses a digest.
+#[trace("FR-056-AC-11")]
+#[test]
+fn tc_2720_the_version_2_intervention_schema_requires_a_digest_on_each_entry() {
+    let temporary = governed_repo();
+    let repo = temporary.path();
+    let valid = version_2(repo, retained_record());
+    let typed = quoin_measurement::validate_intervention_record(&valid)
+        .expect("a version-2 record is admitted");
+    assert_eq!(typed.schema_version, 2);
+    assert!(typed.raw_evidence.iter().all(|entry| entry.digest.is_some()));
+
+    let refused = |candidate: &Value, what: &str| {
+        let error = quoin_measurement::validate_intervention_record(candidate)
+            .err()
+            .unwrap_or_else(|| panic!("{what} is admitted"));
+        assert_eq!(error.code(), InterventionRefusalCode::InvalidRecord, "{what}");
+        error
+    };
+    let mut no_digest = valid.clone();
+    no_digest["raw_evidence"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("digest");
+    refused(&no_digest, "a version-2 entry without a digest");
+
+    let mut repeated = valid.clone();
+    let first = repeated["raw_evidence"][0].clone();
+    repeated["raw_evidence"].as_array_mut().unwrap().push(first);
+    let error = refused(&repeated, "a version-2 record that names one path twice");
+    assert!(
+        error
+            .findings()
+            .iter()
+            .any(|finding| finding == "/raw_evidence/2/path: names the same file as /raw_evidence/0/path"),
+        "{:?}",
+        error.findings()
+    );
+
+    let mut version_1 = valid;
+    version_1["schema_version"] = json!(1);
+    refused(&version_1, "a version-1 entry with a digest");
 }
