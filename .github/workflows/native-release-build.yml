@@ -452,6 +452,13 @@ jobs:
           ref: ad78219ba8fdcc9182e41a1cb77f4c92f12dc702
           path: .ci-deps/spec-artifacts-process
           persist-credentials: false
+      - name: Check out the recovery record types that a Rust integration test reads
+        uses: actions/checkout@v7
+        with:
+          repository: agent-ix/spec-objects-operational
+          ref: 805611e75b7296c66b9a6fb64ec7fe78acf12992
+          path: .ci-deps/spec-objects-operational
+          persist-credentials: false
       - name: Check out security object types used by Rust integration tests
         uses: actions/checkout@v7
         with:
@@ -552,6 +559,7 @@ jobs:
           npm_config_registry: https://registry.npmjs.org
           SPEC_OBJECTS_SAFETY_DIR: ${{ github.workspace }}/.ci-deps/spec-objects-safety
           SPEC_OBJECTS_SECURITY_DIR: ${{ github.workspace }}/.ci-deps/spec-objects-security
+          SPEC_OBJECTS_OPERATIONAL_DIR: ${{ github.workspace }}/.ci-deps/spec-objects-operational
           SPEC_ARTIFACTS_PROCESS_DIR: ${{ github.workspace }}/.ci-deps/spec-artifacts-process
           OPENVEX_SCHEMA_PATH: ${{ runner.temp }}/openvex_json_schema_0.2.0.json
           CYCLONEDX_SCHEMA_PATH: ${{ runner.temp }}/cyclonedx_bom_1.7.schema.json

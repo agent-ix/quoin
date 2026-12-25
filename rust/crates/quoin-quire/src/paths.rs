@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 mod age;
+mod declarations;
 mod declared;
 mod names;
 mod outside;
@@ -31,6 +32,7 @@ pub(crate) use self::unread::may_hold_record;
 use crate::{ModuleSelection, Notice, NoticeKind, ScopeRoot};
 
 pub use self::age::{Dating, Observation, read_time};
+pub use self::declarations::without_comments;
 pub use self::unknown::{NotApplied, NotAppliedKind};
 
 pub use quire_rs::path_query::{
@@ -128,6 +130,8 @@ struct Contents {
     doubled: Vec<(Address, Record)>,
     /// What the texts of the records show beside their fields.
     texts: BTreeMap<Address, Text>,
+    /// The texts of the records whose sections a query reads.
+    sources: BTreeMap<Address, String>,
     /// Files that were not read as records, by member.
     unread: BTreeMap<String, BTreeSet<PathBuf>>,
     /// The age of the records, by member.
@@ -141,6 +145,8 @@ pub struct Corpus {
     index: Option<PathQueryCorpus>,
     members: Vec<QueryMember>,
     records: BTreeMap<Address, Option<Record>>,
+    texts: BTreeMap<Address, Text>,
+    sources: BTreeMap<Address, String>,
     incoming: Relations,
     outgoing: Relations,
     /// Files that were not read as records, by member.
@@ -313,6 +319,7 @@ impl Corpus {
             records,
             doubled,
             texts,
+            sources,
             unread,
             dating,
             corpus,
@@ -391,6 +398,8 @@ impl Corpus {
             index,
             members,
             records,
+            texts,
+            sources,
             incoming,
             outgoing,
             unread,
@@ -837,6 +846,14 @@ impl Contents {
             let text = Text::read(document.raw());
             if !text.is_empty() {
                 self.texts.entry(address.clone()).or_default().extend(text);
+            }
+            if record.as_ref().is_some_and(|record| {
+                record
+                    .kind()
+                    .is_some_and(|kind| declarations::SECTIONED.contains(&kind))
+            }) {
+                self.sources
+                    .insert(address.clone(), document.raw().to_owned());
             }
             match self.records.entry(address) {
                 Entry::Vacant(entry) => {
