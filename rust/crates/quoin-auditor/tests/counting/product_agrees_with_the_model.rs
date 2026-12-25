@@ -545,6 +545,35 @@ fn an_ended_failure_of_a_kept_run_is_listed_again_when_an_older_run_named_its_fi
     }
 }
 
+/// FR-030-AC-54: `gc` deleted the pass of a test, so it ends no failure of it that is
+/// recorded later with an earlier instant.
+#[trace("FR-030-AC-54", "FR-032-AC-25")]
+#[test]
+fn a_pass_that_gc_deleted_ends_no_failure_recorded_later() {
+    let run = |at, entry| {
+        Step::Record(Run {
+            suite: S1.to_owned(),
+            at,
+            millis: false,
+            entries: vec![entry],
+        })
+    };
+    let failed = Entry {
+        outcome: Outcome::Fail,
+        ..passed(U, None, &[C1])
+    };
+    let report = agreed(&[
+        Step::Source(vec![file(A, &[]), file(B, &[])]),
+        run(2, passed(T, None, &[])),
+        run(4, passed(U, None, &[])),
+        run(6, passed("test_v", None, &[C1])),
+        Step::Gc,
+        run(3, failed),
+    ]);
+    let cause = Verdict::Stale(Cause::FailedRun);
+    assert_eq!(report.verdicts.get(C1), Some(&cause));
+}
+
 /// FR-030-AC-47: the newest run of the other suite holds only a namesake of its stored
 /// test, so the origin of that test does not apply to the namesake.
 #[trace("FR-030-AC-47")]

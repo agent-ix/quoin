@@ -356,6 +356,11 @@ pub(crate) struct Model {
     /// They stay in `runs`, because the audit "prints the same before and after
     /// `gc`" (FR-030-AC-56).
     collected: BTreeSet<(String, u32)>,
+    /// Those of `collected` that nothing can have asked `gc` to keep, so that they are
+    /// gone for every run that is recorded later (FR-030-AC-54).
+    deleted: BTreeSet<(String, u32)>,
+    /// The suite and instant of the runs recorded after a `gc` of their suite.
+    late: BTreeSet<(String, u32)>,
     /// The failed entries, by suite, instant and number, that a later run had passed
     /// at a `gc` that need not keep their run, and whether nothing asks to keep it. Such a one is not listed
     /// again, "if its run was deleted" (FR-030-AC-54).
@@ -405,6 +410,8 @@ impl Model {
             source: Vec::new(),
             runs: Vec::new(),
             collected: BTreeSet::new(),
+            deleted: BTreeSet::new(),
+            late: BTreeSet::new(),
             ended: BTreeMap::new(),
             forgotten: BTreeSet::new(),
             bindings: BTreeMap::new(),
@@ -424,6 +431,8 @@ impl Model {
             Step::DropRuns(suite) => {
                 self.runs.retain(|run| run.suite != *suite);
                 self.collected.retain(|(other, _)| other != suite);
+                self.deleted.retain(|(other, _)| other != suite);
+                self.late.retain(|(other, _)| other != suite);
                 self.ended.retain(|(other, ..), _| other != suite);
                 self.forgotten.retain(|(other, ..)| other != suite);
             }
@@ -469,6 +478,17 @@ impl Model {
                         .map(|test| (run.suite.clone(), run.at, test.clone()))
                 });
                 let forgotten: Vec<_> = forgotten.collect();
+                let entries = self.runs.iter().flat_map(|run| {
+                    let entries = run.entries.iter();
+                    entries.map(move |entry| (&run.suite, entry))
+                });
+                let failed: BTreeSet<_> = entries
+                    .filter(|(_, entry)| entry.outcome.failed())
+                    .map(|(suite, entry)| (suite, &entry.test))
+                    .collect();
+                let deleted = self.runs.iter().filter(|run| !self.can_stay(run, &failed));
+                let deleted: Vec<_> = deleted.map(|run| (run.suite.clone(), run.at)).collect();
+                self.deleted.extend(deleted);
                 self.ended.extend(ended);
                 self.forgotten.extend(forgotten);
                 let older = self.runs.iter().filter(|run| {
@@ -969,6 +989,9 @@ impl Model {
             occupied => occupied.is_some(),
         };
         let run = &occupied.cloned().unwrap_or_else(|| self.found(run));
+        if !again && self.collected.iter().any(|(suite, _)| *suite == run.suite) {
+            self.late.insert((run.suite.clone(), run.at));
+        }
         let decides = !again
             && self
                 .newest(&run.suite)
@@ -1491,6 +1514,7 @@ impl Model {
         let file = self.file_of(failure);
         let runs = self.runs.iter().filter(|run| run.suite == *suite);
         let results: Vec<_> = runs
+            .filter(|run| !self.deleted.contains(&(run.suite.clone(), run.at)))
             .flat_map(|run| run.entries.iter().map(move |entry| (run.at, entry)))
             .filter(|(_, entry)| entry.test == *test && entry.outcome != Outcome::Skip)
             .map(|(at, entry)| (at, entry.outcome, self.file_of(entry)))
@@ -1507,6 +1531,19 @@ impl Model {
             .iter()
             .filter(|(later, outcome, _)| *later > at && *outcome == Outcome::Pass);
         let same = |passed: &Option<String>| passed.is_some() && *passed == file;
+        // A run recorded after `gc` is judged on the runs that are left. Open while every
+        // pass that could end its failure is in a run that `gc` may have deleted.
+        if self.late.contains(&(suite.clone(), at)) {
+            let alone = files.len() <= 1;
+            let ending = later.clone().filter(|(.., passed)| {
+                same(passed) || alone && (passed.is_none() || file.is_none())
+            });
+            let is_gone = |later: u32| self.collected.contains(&(suite.clone(), later));
+            let mut ending = ending.map(|(later, ..)| *later).peekable();
+            if ending.peek().is_some() && ending.all(is_gone) {
+                return Err(Open::CollectedRun);
+            }
+        }
         if later.clone().any(|(.., passed)| same(passed)) {
             return Ok(true);
         }
@@ -1537,6 +1574,32 @@ impl Model {
                 && (&entry.test, &entry.path, &entry.traces)
                     == (&failure.test, &failure.path, &failure.traces)
         })
+    }
+
+    /// Whether something can ask `gc` to keep a run: it is the newest of its suite, a
+    /// test of it failed in a run of the suite or is bound, or the newest run does not
+    /// pass a test for an id that this run names for it.
+    fn can_stay(&self, run: &Run, failed: &BTreeSet<(&String, &String)>) -> bool {
+        let Some(newest) = self.newest(&run.suite) else {
+            return true;
+        };
+        let is_passed_again = |test: &String, id: &String| {
+            newest
+                .entries
+                .iter()
+                .any(|it| it.test == *test && it.outcome == Outcome::Pass && it.traces.contains(id))
+        };
+        let is_bound = |test: &String| {
+            let mut bindings = self.bindings.iter();
+            bindings.any(|((_, suite), tests)| *suite == run.suite && tests.contains_key(test))
+        };
+        newest.at == run.at
+            || run.entries.iter().any(|entry| {
+                let mut ids = entry.traces.iter();
+                failed.contains(&(&run.suite, &entry.test))
+                    || is_bound(&entry.test)
+                    || !ids.all(|id| is_passed_again(&entry.test, id))
+            })
     }
 
     /// Whether something can ask `gc` to keep an older run, one of whose failures ended.

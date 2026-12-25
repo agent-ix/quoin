@@ -25,7 +25,9 @@ use quoin_evidence::store::{
 use quoin_evidence::types::{Binding, Outcome, RunEntry, RunRecord, SymbolOrigin};
 use quoin_evidence::{MemoryEvidence, ObligationId, SuiteId, SymbolId};
 use quoin_finding_types::UnbackedReason;
-use quoin_quire_types::{CoverageMatrixBinder, Obligation, UnreadableSource};
+use quoin_quire_types::{
+    CoverageMatrixBinder, CoverageMatrixRequirement, Obligation, UnreadableSource,
+};
 use serde_json::json;
 
 use crate::monitoring_support::{about, document};
@@ -309,6 +311,42 @@ fn a_pass_of_an_old_file_counts_for_one_test_and_not_for_two_in_one_file() {
         let state = SourceState::scanned(&[], &tests, &[]);
         let binding = found_in(bound(Some(SymbolOrigin::Untagged)), &["tests/b.rs"]);
         assert_eq!(verdict(binding, &runs, &state), expected, "{tests:?}");
+    }
+}
+
+/// A tagged test takes the pass of a deleted file, unless a file without a result
+/// holds two tests of the name of which one has no tag.
+#[trace("FR-030-AC-57")]
+#[test]
+fn a_tagged_test_takes_no_pass_beside_an_untagged_one_of_its_file() {
+    let at = |line: u64| CoverageMatrixBinder {
+        path: HERE.to_owned(),
+        line,
+        column: 1,
+        qualified_name: "works".to_owned(),
+        kind: "function".to_owned(),
+        ignored: false,
+    };
+    let mut entry = RunEntry::new("works", Outcome::Pass);
+    entry.path = Some("tests/old.rs".to_owned());
+    let runs = [run(vec![entry])];
+    let several = (false, Some("not evaluated: several-tests".to_owned()));
+    for (lines, tagged, expected) in [
+        (vec![1], vec![1], (true, None)),
+        (vec![1, 9], vec![1, 9], (true, None)),
+        (vec![1, 9], vec![1], several),
+    ] {
+        let binders: Vec<_> = tagged.iter().map(|&line| at(line)).collect();
+        let matrix: Vec<CoverageMatrixRequirement> = serde_json::from_value(json!([{
+            "document": "spec.md",
+            "criteria": [{"id": ID, "binders": binders}],
+        }]))
+        .expect("a matrix");
+        let tests: Vec<_> = lines.iter().map(|&line| at(line)).collect();
+        let state = SourceState::scanned(&matrix, &tests, &[]);
+        let binding = bound(Some(SymbolOrigin::Tagged));
+        let found = verdict(binding, &runs, &state);
+        assert_eq!(found, expected, "{tagged:?} of {lines:?}");
     }
 }
 

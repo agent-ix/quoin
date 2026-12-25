@@ -609,12 +609,14 @@ impl Sight<'_> {
         }
         if !left.is_empty() {
             // A test that carries the criterion now is the one that moved, unless two
-            // files that hold the name have no result.
+            // files that hold the name have no result, or one such file holds several
+            // tests of the name and not each has the tag.
             let without = self.held.keys().filter(|it| !self.paths.contains(*it));
+            let without: Vec<_> = without.collect();
             let is_old = if self.carriers.is_empty() {
                 self.is_old_file_of_several(&left)
             } else {
-                without.count() > 1
+                without.len() > 1 || without.iter().any(|file| self.is_shared(file))
             };
             // Another way to write the path of a file that holds the name now.
             let is_spelling = |path: &String| {

@@ -866,6 +866,9 @@ undischarged with the evidence sitting right there.
 > FR-030-AC-57 counts an unread file among the old files of several tests, and two tests
 > in one file as several. FR-030-AC-53 and FR-030-AC-54 keep the files of each test with a
 > failure in a kept run, and say when an ended failure is listed again.
+> A run recorded after `gc` is judged on the runs that are left, and FR-030-AC-54 says
+> so. Line 3 is open when a file without a result holds several tests of the name, not
+> each with the tag.
 
 > **CR note (PLAT-2539, PLAT-3031, 2026-12-23):** A recording stores the files that its
 > own results name, not every file of the name. A second stored file that holds the test
