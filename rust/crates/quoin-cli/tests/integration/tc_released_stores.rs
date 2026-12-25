@@ -376,10 +376,8 @@ fn a_damaged_or_later_bindings_file_is_refused_and_kept() {
     for (case, text) in damaged(&stored) {
         fs::write(&path, text).unwrap();
         let before = files(&store(&fixture));
-        let audit = run(
-            &fixture,
-            &["evidence", "audit", "--module", ".", "--strict"],
-        );
+        // Without `--strict` an audit that can read the store exits 0.
+        let audit = run(&fixture, &["evidence", "audit", "--module", "."]);
         let record = record_works(&fixture, "UNIT-2", "2026-12-22T00:00:01Z");
         let record = command(&fixture, env!("CARGO_BIN_EXE_quoin"), &record)
             .output()
@@ -612,10 +610,7 @@ fn a_store_without_permission_is_refused_and_no_tool_is_needed_to_read_it() {
     mode(0o000);
     // A privileged user reads the file anyway, and then nothing is refused.
     if fs::read(&path).is_err() {
-        let output = run(
-            &fixture,
-            &["evidence", "audit", "--module", ".", "--strict"],
-        );
+        let output = run(&fixture, &["evidence", "audit", "--module", "."]);
         assert!(!output.status.success(), "{output:?}");
     }
     mode(0o644);
