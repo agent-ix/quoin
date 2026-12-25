@@ -74,11 +74,13 @@ fn retained(shape: &str) -> Value {
         2,
         "a pair is one capability and one exercise"
     );
-    records
-        .iter()
-        .find(|record| record["record_shape"] == json!(shape))
-        .unwrap_or_else(|| panic!("the pair carries no `{shape}` record"))
-        .clone()
+    release_evidence::as_version_1(
+        records
+            .iter()
+            .find(|record| record["record_shape"] == json!(shape))
+            .unwrap_or_else(|| panic!("the pair carries no `{shape}` record"))
+            .clone(),
+    )
 }
 
 /// The standing-capability record.

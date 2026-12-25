@@ -45,7 +45,11 @@
 //! recorded reference directly — one fewer conversion at every intake, and one
 //! fewer way to spell the same thing.
 
-use crate::common::recorded_evidence::RecordedEvidenceReference;
+use quoin_store::reader_digest::{sha256_hex_of, sha512_hex_of};
+
+use crate::common::recorded_evidence::{
+    DigestAlgorithm, EvidenceDigest, RecordedEvidenceReference,
+};
 use crate::error::{MeasurementError, MeasurementErrorCode};
 use crate::source::MeasurementSource;
 use crate::types::ids::NonEmptyText;
@@ -111,7 +115,7 @@ impl std::fmt::Display for RawEvidencePath {
 ///
 /// | type | who makes it | what holding it proves |
 /// | --- | --- | --- |
-/// | `RawEvidenceReference` | [`raw_evidence_for`], from the file | the path is safe, the media type is non-empty, the file exists |
+/// | `RawEvidenceReference` | [`raw_evidence_for`] or `read_raw_evidence`, from the file | the path is safe, the media type is non-empty, the file exists and had this digest |
 /// | [`RecordedEvidenceReference`] | serde, from a stored record | nothing — it is what the record *claims* |
 ///
 /// quoin#468 landed a third, `RawEvidenceClaim`, holding bare `String`s for the
@@ -126,6 +130,8 @@ pub struct RawEvidenceReference {
     pub path: RawEvidencePath,
     /// The producer's media type for the file.
     pub media_type: NonEmptyText,
+    /// The SHA-256 of the file's bytes, read when the reference was minted.
+    pub digest: EvidenceDigest,
 }
 
 impl From<RawEvidenceReference> for RecordedEvidenceReference {
@@ -138,8 +144,28 @@ impl From<RawEvidenceReference> for RecordedEvidenceReference {
         Self {
             path: crate::common::identity::EvidencePath::from_stored(value.path.as_str()),
             media_type: crate::common::identity::MediaType::from_stored(value.media_type.as_str()),
+            digest: Some(value.digest),
         }
     }
+}
+
+/// The digest of the bytes of one retained file, with `algorithm`.
+///
+/// # Errors
+///
+/// As [`MeasurementSource::raw_evidence_reader`], and
+/// [`MeasurementErrorCode::Io`] when the file cannot be read to its end.
+pub fn file_digest<S: MeasurementSource + ?Sized>(
+    source: &S,
+    path: &RawEvidencePath,
+    algorithm: DigestAlgorithm,
+) -> Result<String, MeasurementError> {
+    let reader = source.raw_evidence_reader(path)?;
+    let computed = match algorithm {
+        DigestAlgorithm::Sha256 => sha256_hex_of(reader),
+        DigestAlgorithm::Sha512 => sha512_hex_of(reader),
+    };
+    computed.map_err(|_| unreadable(path))
 }
 
 /// Mint a raw-evidence reference for a retained file.
@@ -162,7 +188,56 @@ pub fn raw_evidence_for<S: MeasurementSource + ?Sized>(
         "media_type",
     )?;
     source.raw_evidence_file(&path)?;
-    Ok(RawEvidenceReference { path, media_type })
+    let digest = EvidenceDigest {
+        algorithm: DigestAlgorithm::Sha256,
+        value: file_digest(source, &path, DigestAlgorithm::Sha256)?,
+    };
+    Ok(RawEvidenceReference {
+        path,
+        media_type,
+        digest,
+    })
+}
+
+/// Read a retained file once: its text, and the reference for those bytes.
+///
+/// A producer records facts from the text, so the digest must be of that text.
+/// A second read could digest a file that replaced it; intake compares the
+/// digest with the file, and refuses the record if it changed.
+///
+/// # Errors
+///
+/// As [`raw_evidence_for`], and as [`MeasurementSource::raw_evidence_text`].
+#[ix_trace_rs::implements("FR-252-AC-8")]
+pub(crate) fn read_raw_evidence<S: MeasurementSource + ?Sized>(
+    source: &S,
+    path: &str,
+    media_type: &str,
+) -> Result<(RawEvidenceReference, String), MeasurementError> {
+    let path = RawEvidencePath::parse(path)?;
+    let media_type = NonEmptyText::parse(
+        media_type,
+        MeasurementErrorCode::CollectionInvalid,
+        "media_type",
+    )?;
+    let text = source.raw_evidence_text(&path)?;
+    let value = sha256_hex_of(text.as_bytes()).map_err(|_| unreadable(&path))?;
+    let reference = RawEvidenceReference {
+        path,
+        media_type,
+        digest: EvidenceDigest {
+            algorithm: DigestAlgorithm::Sha256,
+            value,
+        },
+    };
+    Ok((reference, text))
+}
+
+fn unreadable(path: &RawEvidencePath) -> MeasurementError {
+    MeasurementError::new(
+        MeasurementErrorCode::Io,
+        format!("retained evidence file cannot be read: {path}"),
+    )
 }
 
 /// Check every claimed reference against the file it names.
@@ -200,11 +275,30 @@ pub fn verify_raw_evidence_references<S: MeasurementSource + ?Sized>(
     }
 }
 
+/// The file exists, and has the digest of its entry when the entry holds one
+/// (FR-252-AC-7, FR-057-AC-13).
 fn check<S: MeasurementSource + ?Sized>(
     source: &S,
     reference: &RecordedEvidenceReference,
 ) -> Result<(), MeasurementError> {
-    source.raw_evidence_file(&RawEvidencePath::parse(reference.path.as_str())?)
+    let path = RawEvidencePath::parse(reference.path.as_str())?;
+    source.raw_evidence_file(&path)?;
+    let Some(digest) = &reference.digest else {
+        return Ok(());
+    };
+    let actual = file_digest(source, &path, digest.algorithm)?;
+    if actual == digest.value {
+        Ok(())
+    } else {
+        Err(MeasurementError::new(
+            MeasurementErrorCode::RawEvidenceMismatch,
+            format!(
+                "retained evidence file {path} does not have the digest of its entry: \
+                 {} {} in the record, {} {actual} in the file",
+                digest.algorithm, digest.value, digest.algorithm
+            ),
+        ))
+    }
 }
 
 /// Refuse a definition version no active plan governs.
@@ -333,5 +427,93 @@ mod tests {
             error.findings(),
             ["requested definition v2; expected one of v1; observed v2"]
         );
+    }
+}
+
+/// A source whose retained files are replaced as soon as they are read, for the
+/// producers' tests that a digest is of the bytes they parsed.
+#[cfg(test)]
+#[allow(
+    clippy::expect_used,
+    reason = "in a test, a panic IS the failure report; the production lints stand"
+)]
+pub(crate) mod replaced_after_read {
+    use std::path::{Path, PathBuf};
+
+    use super::RawEvidencePath;
+    use crate::error::MeasurementError;
+    use crate::source::{DiskMeasurement, MeasurementSource};
+
+    /// What each file holds after its first read.
+    pub(crate) const REPLACEMENT: &str = "{\"replaced\":true}";
+
+    pub(crate) struct ReplacedAfterRead {
+        disk: DiskMeasurement,
+        evidence: PathBuf,
+    }
+
+    impl ReplacedAfterRead {
+        /// A repository whose store holds `text` at `path`, and its source.
+        pub(crate) fn holding(path: &str, text: &str) -> (tempfile::TempDir, Self) {
+            let repo = tempfile::tempdir().expect("a writable workspace");
+            let source = Self::new(repo.path());
+            std::fs::create_dir_all(&source.evidence).expect("the store is creatable");
+            std::fs::write(source.evidence.join(path), text).expect("a retained file");
+            (repo, source)
+        }
+
+        fn new(repo: &Path) -> Self {
+            Self {
+                disk: DiskMeasurement::new(repo),
+                evidence: repo.join("spec").join("evidence"),
+            }
+        }
+
+        fn replace(&self, path: &RawEvidencePath) {
+            std::fs::write(self.evidence.join(path.as_str()), REPLACEMENT)
+                .expect("the file can be replaced");
+        }
+    }
+
+    impl MeasurementSource for ReplacedAfterRead {
+        fn assurance_documents(&self) -> Result<Vec<String>, MeasurementError> {
+            self.disk.assurance_documents()
+        }
+        fn document_text(&self, path: &str) -> Result<String, MeasurementError> {
+            self.disk.document_text(path)
+        }
+        fn collection_names(&self) -> Result<Vec<String>, MeasurementError> {
+            self.disk.collection_names()
+        }
+        fn collection_bytes(&self, name: &str) -> Result<Vec<u8>, MeasurementError> {
+            self.disk.collection_bytes(name)
+        }
+        fn collection_location(&self, name: &str) -> String {
+            self.disk.collection_location(name)
+        }
+        fn intervention_names(&self) -> Result<Vec<String>, MeasurementError> {
+            self.disk.intervention_names()
+        }
+        fn intervention_bytes(&self, name: &str) -> Result<Vec<u8>, MeasurementError> {
+            self.disk.intervention_bytes(name)
+        }
+        fn raw_evidence_text(&self, path: &RawEvidencePath) -> Result<String, MeasurementError> {
+            let text = self.disk.raw_evidence_text(path)?;
+            self.replace(path);
+            Ok(text)
+        }
+        fn raw_evidence_file(&self, path: &RawEvidencePath) -> Result<(), MeasurementError> {
+            self.disk.raw_evidence_file(path)
+        }
+        fn raw_evidence_reader(
+            &self,
+            path: &RawEvidencePath,
+        ) -> Result<Box<dyn std::io::Read + '_>, MeasurementError> {
+            let mut bytes = Vec::new();
+            std::io::Read::read_to_end(&mut self.disk.raw_evidence_reader(path)?, &mut bytes)
+                .expect("the file can be read");
+            self.replace(path);
+            Ok(Box::new(std::io::Cursor::new(bytes)))
+        }
     }
 }

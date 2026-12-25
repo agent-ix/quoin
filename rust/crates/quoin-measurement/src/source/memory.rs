@@ -50,7 +50,7 @@ impl MemoryMeasurement {
     /// Add the text of one retained evidence file, at a store-relative path.
     ///
     /// This is the whole of what an in-memory source knows about a retained
-    /// file: its bytes. Both [`MeasurementSource::retained_evidence_text`] and
+    /// file: its bytes. [`MeasurementSource::raw_evidence_reader`] and
     /// [`MeasurementSource::raw_evidence_file`] answer from it.
     #[must_use]
     pub fn with_retained_evidence(
@@ -154,14 +154,5 @@ impl MeasurementSource for MemoryMeasurement {
             )
         })?;
         Ok(Box::new(text.as_bytes()))
-    }
-
-    fn retained_evidence_text(&self, path: &RawEvidencePath) -> Result<String, MeasurementError> {
-        self.retained.get(path.as_str()).cloned().ok_or_else(|| {
-            MeasurementError::new(
-                MeasurementErrorCode::RawEvidenceUnavailable,
-                format!("this source holds no file at `{path}`"),
-            )
-        })
     }
 }

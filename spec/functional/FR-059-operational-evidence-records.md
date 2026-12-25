@@ -395,10 +395,12 @@ The table declares the record's top-level fields and their cardinality. Which ke
 - A raw-evidence reference carries its path and media type, and no digest or size. This
   version of the record therefore cannot show that a raw-evidence file is unchanged, and
   the report makes no claim from it ([FR-060](./FR-060-operational-evidence-intake-report.md)).
-  A record that supports a claim uses version 2 with a `source` digest (FR-252).
+  A record that supports a claim uses version 3, which holds a digest for each raw-evidence
+  file (FR-252).
 
-Version 2 of this schema, with general control kinds, a system-of-record source and supported records, is specified in
-[FR-252](./FR-252-operational-evidence-v2.md); this version is unchanged by it.
+Version 2 of this schema, with general control kinds, a system-of-record source and supported records, and version 3,
+with a digest for each raw-evidence file, are specified in [FR-252](./FR-252-operational-evidence-v2.md); this version
+is unchanged by them, and Quoin still reads it.
 
 ## Acceptance Criteria
 

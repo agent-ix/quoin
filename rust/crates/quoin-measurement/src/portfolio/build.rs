@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 
 use crate::date_time::Rfc3339DateTime;
 use crate::error::MeasurementError;
-use crate::intervention::intake::read_intervention_records;
+use crate::intervention::report::read_checked_intervention_records;
 use crate::operational::integrity::read_checked_operational_records;
 use crate::plans::{PlanLoadOptions, load_measurement_plans};
 use crate::portfolio::location::{LocationState, display_name, probe, resolve};
@@ -151,7 +151,7 @@ fn loaded(
         Some(given) => given.to_vec(),
         None => read_measurement_collections(&source)?,
     };
-    let interventions = read_intervention_records(&source)?;
+    let interventions = read_checked_intervention_records(&source)?;
     let operational = read_checked_operational_records(&source, root)?;
     let measurements = build_measurement_report_from(
         root,

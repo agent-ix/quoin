@@ -20,6 +20,7 @@ mod tc_1954_interval_decisions;
 mod tc_2400_population_set;
 mod tc_2500_paired_runs;
 mod tc_2607_raw_evidence_integrity;
+mod tc_2720_raw_file_digests;
 mod tc_2893_dated_claims;
 mod tc_2893_future_time;
 mod tc_2893_open_clock;

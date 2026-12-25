@@ -206,22 +206,6 @@ pub trait MeasurementSource {
         &self,
         path: &RawEvidencePath,
     ) -> Result<Box<dyn std::io::Read + '_>, MeasurementError>;
-
-    /// The UTF-8 text of one retained raw-evidence file.
-    ///
-    /// `github-release-operational.ts:216-223` reads the three retained
-    /// GitHub exports this way, after accounting for them with
-    /// [`raw_evidence_file`](Self::raw_evidence_file). Separate from that
-    /// method because a producer needs the *content* and the accounting needs
-    /// only its presence, and a 15 MiB export should not be held in
-    /// memory to be measured.
-    ///
-    /// # Errors
-    ///
-    /// [`MeasurementErrorCode::Io`] when the file cannot be read as UTF-8, and
-    /// [`MeasurementErrorCode::RawEvidenceUnavailable`] from a source that
-    /// holds no files.
-    fn retained_evidence_text(&self, path: &RawEvidencePath) -> Result<String, MeasurementError>;
 }
 
 /// Whether `name` ends in `.<extension>`.
