@@ -9,7 +9,8 @@ use std::path::Path;
 use ix_trace_rs::implements;
 use quoin_quire::contract_impact::{
     FileChange, ImpactFinding, ImpactInput, ImpactReport, LineRange, QuireSection, RevisionSide,
-    SourceSnapshot, TagRelation, analyze, declared_model, parse_document, parse_tables,
+    SourceSnapshot, TagRelation, TraceabilityModel, analyze, declared_model, parse_document,
+    parse_tables,
 };
 use quoin_quire::ids::ScopeRoot;
 use serde::Serialize;
