@@ -1,4 +1,3 @@
-| FR-033-AC-45 | A JSON report or JSON line in which any object, at any depth, repeats a member name is refused by every adapter that reads JSON (`entries`, `cargo-mutants`, `agent-eval`, `osv-scanner`, `sbom`, `sarif`, `cargo-audit`, `cargo-deny`, `contract-conformance`), with the member named, and the store is left unchanged. A report that repeats no name is read as before. | Test |
 ---
 id: FR-033
 title: "Evidence format adapters"
@@ -455,6 +454,7 @@ record every run as bound to nothing.
 | FR-033-AC-42 | `quoin evidence record` stores each Gremlins file as the repository path that the `go.mod` with the module line `go_module` gives it, in a repository with two modules and for a run on a package argument. No such `go.mod`, two of them, an `id` that leaves the module and a joined path that is no file are refused. With `--measured-suite` the scores reach the mutation floor. | Test |
 | FR-033-AC-43 | A case recorded with a `--tool` named `node` whose `classname` is `test`, which the reporter of the Node.js test runner writes on every case, is stored under its `name` alone, so a pass of a test that carries a criterion's tag in its source binds that criterion. Another `classname`, and another tool, keep the `::` rule. | Test |
 | FR-033-AC-44 | Where a `JUnit` report shows a case of a test as failed, errored or skipped, no case of that test is recorded as passed, so the recording binds nothing by it. Cases are of one test as "A test with several cases is one result" says. A case of a test of the same name in another `file` or class keeps its outcome. | Test |
+| FR-033-AC-45 | A JSON report or JSON line in which any object, at any depth, repeats a member name is refused by every adapter that reads JSON (`entries`, `cargo-mutants`, `agent-eval`, `osv-scanner`, `sbom`, `sarif`, `cargo-audit`, `cargo-deny`, `contract-conformance`), with the member named. A report that repeats no name is read as before. | Test |
 
 ## Constraints
 
