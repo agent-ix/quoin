@@ -25,7 +25,7 @@ use quoin_evidence::store::{
 use quoin_evidence::types::{Binding, Outcome, RunEntry, RunRecord, SymbolOrigin};
 use quoin_evidence::{MemoryEvidence, ObligationId, SuiteId, SymbolId};
 use quoin_finding_types::UnbackedReason;
-use quoin_quire_types::{Obligation, UnreadableSource};
+use quoin_quire_types::{CoverageMatrixBinder, Obligation, UnreadableSource};
 use serde_json::json;
 
 use crate::monitoring_support::{about, document};
@@ -281,6 +281,35 @@ fn a_moved_test_counts_and_a_namesake_does_not_stand_in() {
     namesake.add_test(HERE, "works");
     let withdrawn = (false, Some("withdrawn: tag-removed".to_owned()));
     assert_eq!(verdict(bound(tagged), &runs, &namesake), withdrawn);
+}
+
+/// A file that lost the test is the old file of the one test that has the name now, and
+/// of neither of two, in two files or twice in one.
+#[trace("FR-030-AC-57")]
+#[test]
+fn a_pass_of_an_old_file_counts_for_one_test_and_not_for_two_in_one_file() {
+    let at = |path: &str, line: u64| CoverageMatrixBinder {
+        path: path.to_owned(),
+        line: line.try_into().expect("a line"),
+        column: 1,
+        qualified_name: "works".to_owned(),
+        kind: "function".to_owned(),
+        ignored: false,
+    };
+    let mut entry = RunEntry::new("works", Outcome::Pass);
+    entry.path = Some("tests/b.rs".to_owned());
+    let runs = [run(vec![entry])];
+    let several = (false, Some("not evaluated: several-tests".to_owned()));
+    let cases = [
+        (vec![at(HERE, 1)], (true, None)),
+        (vec![at(HERE, 1), at("tests/c.rs", 1)], several.clone()),
+        (vec![at(HERE, 1), at(HERE, 9)], several),
+    ];
+    for (tests, expected) in cases {
+        let state = SourceState::scanned(&[], &tests, &[]);
+        let binding = found_in(bound(Some(SymbolOrigin::Untagged)), &["tests/b.rs"]);
+        assert_eq!(verdict(binding, &runs, &state), expected, "{tests:?}");
+    }
 }
 
 /// Two suites and two tests of one suite are judged one by one, in order.

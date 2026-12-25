@@ -357,7 +357,7 @@ pub(crate) struct Model {
     /// `gc`" (FR-030-AC-56).
     collected: BTreeSet<(String, u32)>,
     /// The failed entries, by suite, instant and number, that a later run had passed
-    /// at a `gc`, and whether nothing asks to keep their run. Such a one is not listed
+    /// at a `gc` that need not keep their run, and whether nothing asks to keep it. Such a one is not listed
     /// again, "if its run was deleted" (FR-030-AC-54).
     ended: BTreeMap<(String, u32, usize), bool>,
     /// The suite, instant and test of the results that no longer say which files the
@@ -430,6 +430,7 @@ impl Model {
             Step::Gc => {
                 let mut ended = Vec::new();
                 let mut standing = BTreeSet::new();
+                let mut kept: BTreeSet<_> = self.newest_runs().collect();
                 for run in &self.runs {
                     for (number, entry) in run.entries.iter().enumerate() {
                         let key = (run.suite.clone(), run.at, number);
@@ -440,10 +441,21 @@ impl Model {
                             ended.push((key, run));
                         } else {
                             standing.insert((&run.suite, &entry.test));
+                            if !self.fails_again(run, entry) {
+                                kept.insert((&run.suite, run.at));
+                            }
                         }
                     }
                 }
-                let ended = ended.into_iter();
+                // "For each test with a failure in a kept run it also keeps the latest
+                // run of each file that the results of the test name" (FR-030-AC-53).
+                let is_kept = |run: &Run| kept.contains(&(&run.suite, run.at));
+                let judged = self.runs.iter().filter(|run| is_kept(run)).flat_map(|run| {
+                    let failed = run.entries.iter().filter(|entry| entry.outcome.failed());
+                    failed.map(|entry| (&run.suite, &entry.test))
+                });
+                let judged: BTreeSet<_> = judged.chain(standing.iter().copied()).collect();
+                let ended = ended.into_iter().filter(|(_, run)| !is_kept(run));
                 let ended: Vec<_> = ended
                     .map(|(key, run)| (key, !self.may_be_kept(run, &standing)))
                     .collect();
@@ -451,7 +463,7 @@ impl Model {
                     let is_older = |newest: &Run| newest.at > run.at;
                     let is_older = self.newest(&run.suite).is_some_and(is_older);
                     let tests = run.entries.iter().map(|entry| &entry.test);
-                    let tests = tests.filter(|test| !standing.contains(&(&run.suite, *test)));
+                    let tests = tests.filter(|test| !judged.contains(&(&run.suite, *test)));
                     tests
                         .filter(move |_| is_older)
                         .map(|test| (run.suite.clone(), run.at, test.clone()))
@@ -1505,6 +1517,26 @@ impl Model {
             return Err(Open::CollectedRun);
         }
         Ok(files.len() <= 1)
+    }
+
+    /// The suite and instant of the newest run of each suite, which `gc` keeps.
+    fn newest_runs(&self) -> impl Iterator<Item = (&String, u32)> {
+        let runs = self.runs.iter();
+        let is_newest = |run: &&Run| self.newest(&run.suite).is_some_and(|it| it.at == run.at);
+        runs.filter(is_newest).map(|run| (&run.suite, run.at))
+    }
+
+    /// Whether a later run holds the failure too, so that `gc` need not keep this one:
+    /// "for each symbol, path and set of trace ids with a standing failure it keeps the
+    /// latest failing run" (FR-030-AC-53).
+    fn fails_again(&self, run: &Run, failure: &Entry) -> bool {
+        let later = self.runs.iter().filter(|it| it.suite == run.suite);
+        let mut later = later.filter(|it| it.at > run.at).flat_map(|it| &it.entries);
+        later.any(|entry| {
+            entry.outcome.failed()
+                && (&entry.test, &entry.path, &entry.traces)
+                    == (&failure.test, &failure.path, &failure.traces)
+        })
     }
 
     /// Whether something can ask `gc` to keep an older run, one of whose failures ended.

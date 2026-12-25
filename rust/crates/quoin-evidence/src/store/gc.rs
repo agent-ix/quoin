@@ -81,24 +81,24 @@ impl Retire for RunRecord {
         })
     }
 
-    /// The latest run of each failure that stands, the passes that the audit may end
-    /// it with, and the runs that say a bound test carried its tag.
+    /// The latest run of each failure that stands, what every failure of a kept run is
+    /// judged with, and the runs that say a bound test carried its tag.
     ///
     /// A failure ends here by the rule of the audit on the paths as stored
     /// ([`Endings`]). The audit resolves those paths and drops a file that the test
-    /// has left, so it can end more: for a failure that stands here, the latest later
-    /// pass of each path stays. A symbol with several files and a standing failure
-    /// keeps the latest run, the latest failing run and the latest run beside another
-    /// file of each file, or the audit could not tell which file it has left. A failure without a trace id is kept as
-    /// well, because only the source can say which criterion it belongs to.
+    /// has left, and a later run can name another file. Both change which passes end a
+    /// failure, so [`judged_with`] does not depend on whether it stands now. A failure
+    /// without a trace id is kept as well, because only the source can say which
+    /// criterion it belongs to.
     #[implements("FR-030-AC-53", "FR-030-AC-54", "FR-030-AC-56", "FR-030-AC-69")]
     fn keep_needed(records: &[Readable<Self>], bindings: &[&Binding], kept: &mut BTreeSet<usize>) {
         let endings = Endings::of(records.iter().map(|run| (run.at, &run.record)));
         let mut standing = BTreeMap::new();
-        let mut last_failed = BTreeMap::new();
+        let mut last_failed = BTreeMap::<_, BTreeMap<_, _>>::new();
         for (index, run) in records.iter().enumerate() {
             for entry in failures(&run.record) {
-                last_failed.insert((&entry.symbol, &entry.path), index);
+                let paths = last_failed.entry(&entry.symbol).or_default();
+                paths.insert(entry.path.as_deref(), index);
                 if endings.ending(run.at, entry).is_some() {
                     continue;
                 }
@@ -113,22 +113,6 @@ impl Retire for RunRecord {
                 }
             }
         }
-        let several: BTreeMap<_, _> = standing
-            .keys()
-            .filter_map(|(symbol, ..)| Some((*symbol, endings.files.get(symbol)?)))
-            .filter(|(_, named)| named.len() > 1)
-            .collect();
-        kept.extend(several.values().flat_map(|named| named.values().copied()));
-        let shared = several
-            .keys()
-            .filter_map(|symbol| endings.shared.get(symbol));
-        kept.extend(shared.flat_map(|files| files.values().copied()));
-        let failed = last_failed.into_iter();
-        kept.extend(
-            failed
-                .filter(|((symbol, _), _)| several.contains_key(symbol))
-                .map(|(_, index)| index),
-        );
         kept.extend(standing.into_values().map(|(.., index)| index));
         kept.extend(named_by_the_matrix(records));
         for binding in bindings {
@@ -139,18 +123,30 @@ impl Retire for RunRecord {
         let mut unread: Vec<usize> = kept.iter().copied().collect();
         while let Some(run) = unread.pop().and_then(|index| records.get(index)) {
             for entry in failures(&run.record) {
-                let ended = endings.ending(run.at, entry);
-                let others = ended
-                    .is_none()
-                    .then(|| endings.passes_after(run.at, &entry.symbol));
-                for pass in ended.into_iter().chain(others.into_iter().flatten()) {
-                    if kept.insert(pass) {
-                        unread.push(pass);
+                let failed = last_failed.get(&entry.symbol).into_iter().flatten();
+                let needed = judged_with(&endings, run.at, &entry.symbol);
+                for index in needed.chain(failed.map(|(_, index)| *index)) {
+                    if kept.insert(index) {
+                        unread.push(index);
                     }
                 }
             }
         }
     }
+}
+
+/// The runs that decide whether a failure of `symbol` at the instant `at` stands, now
+/// or after a later run: the latest later pass of each path, the latest run that names
+/// each file, and the latest run in which each file stood beside another one.
+#[implements("FR-030-AC-53", "FR-030-AC-54")]
+fn judged_with(
+    endings: &Endings<'_, TimestampKey>,
+    at: TimestampKey,
+    symbol: &SymbolId,
+) -> impl Iterator<Item = usize> {
+    let files = [&endings.files, &endings.shared].map(|runs| runs.get(symbol));
+    let files = files.into_iter().flatten().flat_map(BTreeMap::values);
+    endings.passes_after(at, symbol).chain(files.copied())
 }
 
 /// The run that a recording takes the origin of `symbol` from when `binding` holds
@@ -253,7 +249,8 @@ impl Retire for CoverageRecord {
 ///
 /// An older run stays while the audit needs it: `gc` never changes which recorded
 /// failures stand (FR-030-AC-53). A failure stands until a later run of its suite
-/// passes its test, so deleting its last run would end it without a pass. The same
+/// passes its test, so deleting its last run would end it without a pass, and so would
+/// deleting the run that names its file (FR-030-AC-54). The same
 /// holds for what `quoin matrix` says of a criterion (FR-030-AC-56). A record also
 /// stays while another record of the store names its path (FR-030-AC-55). When a
 /// file that could name one cannot be read, nothing is deleted.

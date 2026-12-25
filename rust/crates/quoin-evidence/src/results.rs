@@ -536,12 +536,17 @@ impl Sight<'_> {
         all.is_some_and(|all| all.len() > 1 && tagged.is_none_or(|it| it.len() < all.len()))
     }
 
+    /// How many tests have the name now.
+    fn count(&self) -> usize {
+        self.held.values().map(BTreeSet::len).sum()
+    }
+
     /// Whether no test of the name was read in one of `files`, unread ones included, so
-    /// that it can be the old file of the test in several others.
+    /// that it can be the old file of each of several tests, also of two in one file.
     #[implements("FR-030-AC-57")]
     fn is_old_file_of_several(&self, files: &BTreeSet<String>) -> bool {
         let is_old = |file: &String| !self.held.contains_key(file);
-        self.held.len() > 1 && files.iter().any(is_old)
+        self.count() > 1 && files.iter().any(is_old)
     }
 
     /// Whether no stored file holds the test any more and it did not move: no result is
@@ -603,7 +608,6 @@ impl Sight<'_> {
             left.retain(|file| !self.of_another.contains(file));
         }
         if !left.is_empty() {
-            let count: usize = self.held.values().map(BTreeSet::len).sum();
             // A test that carries the criterion now is the one that moved, unless two
             // files that hold the name have no result.
             let without = self.held.keys().filter(|it| !self.paths.contains(*it));
@@ -621,7 +625,7 @@ impl Sight<'_> {
             // The store has the file of each result that a recording found.
             let is_unsure = !self.stored.is_empty() || !left.is_disjoint(&self.of_another);
             return Place {
-                is_open: is_unsure || left.len() > 1 || (count > 1 && is_open),
+                is_open: is_unsure || left.len() > 1 || (self.count() > 1 && is_open),
                 files: left,
                 ..Place::default()
             };

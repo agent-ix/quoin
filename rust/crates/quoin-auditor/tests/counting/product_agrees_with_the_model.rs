@@ -11,7 +11,9 @@ use proptest::test_runner::{FileFailurePersistence, TestRunner};
 
 use crate::cases::{A, B, C1, C2, C12, Case, S1, S2, T, TC, U, cases, criteria, file, ruled_cases};
 use crate::histories::{histories, namesakes};
-use crate::model::{Bytes, Entry, Model, Outcome, Reason, Recorded, Run, Step, Verdict};
+use crate::model::{
+    Bytes, Cause, Entry, File, Model, Outcome, Reason, Recorded, Report, Run, Step, Verdict,
+};
 use crate::model_agrees_with_the_text::{differences, row_number};
 use crate::product::{Product, request};
 
@@ -458,6 +460,89 @@ fn an_ended_failure_of_a_kept_run_is_judged_as_without_gc() {
     let expected = (vec![U.to_owned()], vec![T.to_owned(), U.to_owned()]);
     assert_eq!(listed(false), expected);
     assert_eq!(listed(true), expected);
+}
+
+/// The report on `steps`, of which the product and the model give the same.
+fn agreed(steps: &[Step]) -> Report {
+    let mut model = Model::new(criteria());
+    let mut product = Product::new(criteria());
+    for step in steps {
+        let recorded = model.step(step);
+        let recorded = recorded.unwrap_or_else(|open| panic!("{open:?}"));
+        assert_eq!(product.step(step), recorded, "{step:?}");
+    }
+    let report = product.report().unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(model.report().as_ref(), Ok(&report), "{steps:?}");
+    report
+}
+
+/// The reports on the runs with a `gc` before the last one, and without.
+fn with_gc_and_without(source: Vec<File>, runs: Vec<(u32, Vec<Entry>)>) -> [Report; 2] {
+    let runs = runs.into_iter().map(|(at, entries)| {
+        Step::Record(Run {
+            suite: S1.to_owned(),
+            at,
+            millis: false,
+            entries,
+        })
+    });
+    let mut steps = vec![Step::Source(source)];
+    steps.extend(runs);
+    let without = agreed(&steps);
+    steps.insert(steps.len() - 1, Step::Gc);
+    [agreed(&steps), without]
+}
+
+/// FR-030-AC-53: one run names the only file of a test whose failure names none. A
+/// later pass in a second file does not end that failure, after `gc` either.
+#[trace("FR-030-AC-53", "FR-032-AC-24", "FR-032-AC-25")]
+#[test]
+fn a_failure_without_a_file_stands_after_gc_and_a_pass_in_a_second_file() {
+    let tagged: &[(&str, &[&str])] = &[(T, &[C1])];
+    let untagged: &[(&str, &[&str])] = &[(T, &[])];
+    for tests in [tagged, untagged, &[]] {
+        let failed = Entry {
+            outcome: Outcome::Fail,
+            ..passed(T, None, &[C1])
+        };
+        let runs = vec![
+            (2, vec![passed(T, Some(A), &[])]),
+            (4, vec![failed]),
+            (6, vec![passed(T, Some(B), &[C1])]),
+        ];
+        let source = vec![file(A, tests), file(B, tests)];
+        for report in with_gc_and_without(source, runs) {
+            let cause = Verdict::Stale(Cause::FailedRun);
+            assert_eq!(report.verdicts.get(C1), Some(&cause), "{tests:?}");
+            let failures: Vec<_> = report.failures.iter().map(|it| it.at).collect();
+            assert_eq!(failures, [4], "{tests:?}");
+        }
+    }
+}
+
+/// FR-030-AC-54: the run of an ended failure stays for another failure, and an older
+/// run is the only one that names the first file of the ended one.
+#[trace("FR-030-AC-54", "FR-032-AC-25")]
+#[test]
+fn an_ended_failure_of_a_kept_run_is_listed_again_when_an_older_run_named_its_file() {
+    let failed = |test, id| Entry {
+        outcome: Outcome::Fail,
+        ..passed(test, None, &[id])
+    };
+    let untagged: &[(&str, &[&str])] = &[(T, &[])];
+    let runs = vec![
+        (2, vec![passed(T, Some(A), &[])]),
+        (4, vec![failed(T, C1), failed(U, C2)]),
+        (5, vec![passed(T, None, &[C1])]),
+        (6, vec![passed(T, Some(B), &[C1])]),
+    ];
+    let source = vec![file(A, untagged), file(B, untagged)];
+    for report in with_gc_and_without(source, runs) {
+        let cause = Verdict::Stale(Cause::FailedRun);
+        assert_eq!(report.verdicts.get(C1), Some(&cause));
+        let failures: Vec<_> = report.failures.iter().map(|it| it.test.as_str()).collect();
+        assert_eq!(failures, [T, U]);
+    }
 }
 
 /// FR-030-AC-47: the newest run of the other suite holds only a namesake of its stored
