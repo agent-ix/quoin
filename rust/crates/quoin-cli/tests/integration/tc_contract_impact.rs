@@ -2700,3 +2700,254 @@ fn a_changed_source_without_a_traceability_model_is_a_gap() {
         "{data}"
     );
 }
+
+/// The language forms of a trace mark.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MarkForm {
+    Rust,
+    CppTest,
+    CppMember,
+    /// A Unity test whose `RUN_TEST` stands in another changed file.
+    Unity,
+    /// The same, with the runner outside the change.
+    UnityRunnerUnchanged,
+}
+
+/// The state of the id that a mark names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MarkState {
+    Present,
+    RemovedAtHead,
+    Respelled,
+    OtherRepository,
+}
+
+/// One row: a mark of one kind, in one form, naming an id in one state. Each
+/// row has its own requirement and files.
+#[derive(Debug, Clone, Copy)]
+struct MarkRow {
+    verifies: bool,
+    form: MarkForm,
+    state: MarkState,
+    number: usize,
+}
+
+impl MarkRow {
+    /// Every combination can be written, so none is left out.
+    fn all() -> Vec<Self> {
+        use MarkForm::{CppMember, CppTest, Rust, Unity, UnityRunnerUnchanged};
+        use MarkState::{OtherRepository, Present, RemovedAtHead, Respelled};
+        let mut rows = Vec::new();
+        for verifies in [false, true] {
+            for form in [Rust, CppTest, CppMember, Unity, UnityRunnerUnchanged] {
+                for state in [Present, RemovedAtHead, Respelled, OtherRepository] {
+                    let number = rows.len() + 1;
+                    rows.push(Self {
+                        verifies,
+                        form,
+                        state,
+                        number,
+                    });
+                }
+            }
+        }
+        rows
+    }
+
+    fn id(self) -> String {
+        let number = self.number;
+        match self.state {
+            MarkState::Present | MarkState::RemovedAtHead => format!("FR-{number:03}-AC-1"),
+            // The Rust `implements` form reads hyphenated ids only, so an
+            // underscore spelling is no implements mark.
+            MarkState::Respelled if self.form == MarkForm::Rust && self.verifies => {
+                format!("FR_{number:03}_AC_1")
+            }
+            MarkState::Respelled => format!("fr-{number:03}-ac-1"),
+            MarkState::OtherRepository => format!("FSpec-FR-{number:03}-AC-1"),
+        }
+    }
+
+    /// The source that carries the mark.
+    fn path(self) -> String {
+        let number = self.number;
+        match self.form {
+            MarkForm::Rust if self.verifies => format!("tests/row{number}.rs"),
+            MarkForm::Rust => format!("src/row{number}.rs"),
+            MarkForm::CppTest => format!("tests/row{number}_test.cpp"),
+            MarkForm::CppMember => format!("src/row{number}.hpp"),
+            MarkForm::Unity | MarkForm::UnityRunnerUnchanged => {
+                format!("tests/row{number}_test.c")
+            }
+        }
+    }
+
+    /// Whether the mark binds its relation where it stands.
+    fn binds(self) -> bool {
+        match self.form {
+            MarkForm::Rust => true,
+            MarkForm::CppTest => self.verifies,
+            // A test tag does not bind on a member of production code.
+            MarkForm::CppMember => !self.verifies,
+            // `quoin matrix` reads the file alone, where the function is
+            // production code; with the runner in the change it is a test.
+            MarkForm::Unity => true,
+            MarkForm::UnityRunnerUnchanged => !self.verifies,
+        }
+    }
+
+    fn write_sources(self, repo: &Path, value: u8) {
+        let (number, id) = (self.number, self.id());
+        let c_mark = if self.verifies {
+            "IX_TRACE"
+        } else {
+            "IX_IMPLEMENTS"
+        };
+        let source = match self.form {
+            MarkForm::Rust if self.verifies => format!(
+                "#[trace(\"{id}\")]\n#[test]\nfn row{number}() {{\n    \
+                 assert_eq!({value}, {value});\n}}\n"
+            ),
+            MarkForm::Rust => {
+                format!("#[implements(\"{id}\")]\nfn row{number}() -> u8 {{\n    {value}\n}}\n")
+            }
+            MarkForm::CppTest => format!(
+                "#include <gtest/gtest.h>\n\n{c_mark}(\"{id}\");\n\
+                 TEST(Row{number}, Holds) {{\n  EXPECT_EQ({value}, {value});\n}}\n"
+            ),
+            MarkForm::CppMember => format!(
+                "class Row{number} {{\npublic:\n    {c_mark}(\"{id}\");\n    \
+                 int get() const {{ return {value}; }}\n}};\n"
+            ),
+            MarkForm::Unity | MarkForm::UnityRunnerUnchanged => {
+                let runner = if self.form == MarkForm::Unity {
+                    value
+                } else {
+                    0
+                };
+                write(
+                    repo,
+                    &format!("tests/row{number}_runner.c"),
+                    &format!(
+                        "#include \"unity.h\"\n\nvoid test_row{number}(void);\n\n\
+                         int main(void) {{\n  UNITY_BEGIN();\n  RUN_TEST(test_row{number});\n  \
+                         return UNITY_END() + {runner};\n}}\n"
+                    ),
+                );
+                format!(
+                    "#include \"unity.h\"\n\n{c_mark}(\"{id}\");\n\
+                     void test_row{number}(void) {{\n  TEST_ASSERT_EQUAL_INT({value}, {value});\n}}\n"
+                )
+            }
+        };
+        write(repo, &self.path(), &source);
+    }
+
+    fn write_requirement(self, repo: &Path, head: bool) {
+        let number = self.number;
+        let criterion = if head && self.state == MarkState::RemovedAtHead {
+            "2"
+        } else {
+            "1"
+        };
+        write(
+            repo,
+            &format!("spec/functional/FR-{number:03}.md"),
+            &format!(
+                "---\nid: FR-{number:03}\ntitle: Row\ntype: FR\n---\n\n# FR-{number:03}: Row\n\n\
+                 ## Acceptance Criteria\n\n\
+                 | ID | Criteria | Verification |\n| --- | --- | --- |\n\
+                 | FR-{number:03}-AC-{criterion} | The row holds. | Test |\n"
+            ),
+        );
+    }
+
+    /// Whether the report names the requirement for this mark on `side`.
+    fn is_named(self, data: &Value, side: &str) -> bool {
+        let verb = if self.verifies {
+            "verifies"
+        } else {
+            "implements"
+        };
+        let (path, id) = (self.path(), self.id());
+        data["written"]
+            .as_array()
+            .expect("written impact")
+            .iter()
+            .any(|hit| {
+                hit["id"] == format!("ix://example/shop/FR-{:03}", self.number)
+                    && hit["site"]["side"] == side
+                    && hit["reason"].as_str().is_some_and(|reason| {
+                        reason.starts_with(&path) && reason.ends_with(&format!("{verb} {id}"))
+                    })
+            })
+    }
+
+    /// Whether a trace gap of `side` names this mark.
+    fn is_gap(self, data: &Value, side: &str) -> bool {
+        let (path, id) = (self.path(), self.id());
+        data["gaps"].as_array().expect("gaps").iter().any(|gap| {
+            gap["code"] == "trace_incomplete"
+                && gap["path"] == path.as_str()
+                && gap["side"] == side
+                && gap["detail"]
+                    .as_str()
+                    .is_some_and(|detail| detail.contains(&id))
+        })
+    }
+}
+
+#[trace("FR-272-AC-14")]
+#[test]
+fn every_mark_on_a_changed_symbol_is_named_or_is_a_gap() {
+    let scratch = tempdir().expect("scratch folder");
+    let ix_home = crate::tc_catalog_command::install_defaults(&scratch.path().join("home"));
+    let repo = repository();
+    let path = repo.path();
+    let rows = MarkRow::all();
+    for row in &rows {
+        row.write_requirement(path, false);
+        row.write_sources(path, 1);
+    }
+    // A log call of TypeScript production code is written as a test tag is.
+    let logs = |value: u8| {
+        format!(
+            "export function start(): number {{\n  log.trace(\"request done\");\n  \
+             return {value};\n}}\n"
+        )
+    };
+    write(path, "src/log.ts", &logs(1));
+    let base = commit(path);
+    for row in &rows {
+        row.write_requirement(path, true);
+        row.write_sources(path, 2);
+    }
+    write(path, "src/log.ts", &logs(2));
+    let head = commit(path);
+
+    let args = [
+        "--namespace",
+        "example/shop",
+        "--base",
+        &base,
+        "--head",
+        &head,
+    ];
+    let data = report(&run_with_home(&ix_home, path, "impact", &args), 1);
+    let mut wrong = Vec::new();
+    for row in rows {
+        for side in ["base", "head"] {
+            let held = match row.state {
+                MarkState::Present => true,
+                MarkState::RemovedAtHead => side == "base",
+                MarkState::Respelled | MarkState::OtherRepository => false,
+            };
+            let named = held && row.binds();
+            if row.is_named(&data, side) != named || (!named && !row.is_gap(&data, side)) {
+                wrong.push(format!("{side} {} {row:?}", row.id()));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}\n{data}");
+    assert!(!data["gaps"].to_string().contains("request done"), "{data}");
+}

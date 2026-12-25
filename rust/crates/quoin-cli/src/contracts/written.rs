@@ -8,9 +8,9 @@ use std::path::Path;
 
 use ix_trace_rs::implements;
 use quoin_quire::contract_impact::{
-    FileChange, ImpactFinding, ImpactInput, ImpactReport, LineRange, QuireSection, RevisionSide,
-    SourceSnapshot, TagRelation, TraceScope, TraceabilityModel, VerifiedIds, analyze,
-    declared_model, opens_with_an_id, parse_document, parse_tables,
+    ChangedSymbol, FileChange, ImpactFinding, ImpactInput, ImpactReport, LineRange, MarkKind,
+    QuireSection, RevisionSide, SourceSnapshot, SymbolSite, TagRelation, TraceMarks, TraceScope,
+    TraceabilityModel, analyze, declared_model, opens_with_an_id, parse_document, parse_tables,
 };
 use quoin_quire::ids::ScopeRoot;
 use serde::Serialize;
@@ -574,8 +574,8 @@ fn traced_code<'a>(
     collect_trace_gaps(seeds, &report, &changes);
 }
 
-/// Seed the requirement of each id that a changed symbol implements, and of
-/// each id that a changed test verifies.
+/// Seed the requirement of each id that a mark on a changed symbol names. A
+/// mark of either kind that reaches no requirement is a gap (FR-272-AC-14).
 #[implements("FR-272-AC-3", "FR-272-AC-14")]
 fn seed_changed_symbols(
     input: &Input<'_>,
@@ -584,39 +584,70 @@ fn seed_changed_symbols(
     model: &TraceabilityModel,
     seeds: &mut Seeds,
 ) {
-    let base_verified = VerifiedIds::read(base, model);
-    let head_verified = VerifiedIds::read(head, model);
+    let base_marks = marks_of(report, RevisionSide::Base, base, model);
+    let head_marks = marks_of(report, RevisionSide::Head, head, model);
     for symbol in &report.changed_symbols {
-        let (target, catalog, verified) = match symbol.side {
-            RevisionSide::Base => (&mut seeds.base, input.base_catalog, &base_verified),
-            RevisionSide::Head => (&mut seeds.head, input.head_catalog, &head_verified),
+        let (target, catalog, marks) = match symbol.side {
+            RevisionSide::Base => (&mut seeds.base, input.base_catalog, &base_marks),
+            RevisionSide::Head => (&mut seeds.head, input.head_catalog, &head_marks),
         };
         let at = format!("{}:{} {}", symbol.path, symbol.lines.start, symbol.name);
+        let here = site(symbol);
+        let mut found: BTreeMap<(MarkKind, &str), bool> = marks
+            .of(&here)
+            .map(|mark| ((mark.kind, mark.id), mark.binds))
+            .collect();
+        // What Quire's report itself binds.
         for id in &symbol.implemented_ids {
-            if let Some(owner) = catalog.owners.get(id) {
-                target
-                    .entry(owner.clone())
-                    .or_default()
-                    .insert(format!("{at} implements {id}"));
-            } else {
-                seeds.gaps.push(trace_gap(
-                    report,
-                    symbol.side,
-                    &symbol.path,
-                    format!("unresolved trace id {id}"),
-                ));
-            }
+            found.insert((MarkKind::Implements, id), true);
         }
-        // Quire itself reports a verified id that no specification holds.
-        for id in verified.of(&symbol.path, &symbol.id, symbol.lines.start) {
-            if let Some(owner) = catalog.owners.get(id) {
+        for ((kind, id), binds) in found {
+            let (verb, holder) = match kind {
+                MarkKind::Implements => ("implements", "production code"),
+                MarkKind::Verifies => ("verifies", "a test"),
+            };
+            let why = if !binds {
+                format!(
+                    "trace mark {id} binds nothing: {at} {verb} it, a mark of this kind binds on \
+                     {holder} only, and the changed files do not show this symbol to be that"
+                )
+            } else if let Some(owner) = catalog.owners.get(id) {
                 target
                     .entry(owner.clone())
                     .or_default()
-                    .insert(format!("{at} verifies {id}"));
-            }
+                    .insert(format!("{at} {verb} {id}"));
+                continue;
+            } else {
+                format!(
+                    "unresolved trace id {id}: {at} {verb} it, and no requirement of this \
+                     revision holds it as written"
+                )
+            };
+            seeds
+                .gaps
+                .push(trace_gap(report, symbol.side, &symbol.path, why));
         }
     }
+}
+
+fn site(symbol: &ChangedSymbol) -> SymbolSite {
+    (symbol.path.clone(), symbol.name.clone(), symbol.lines.start)
+}
+
+/// The marks of one side, with the symbols that Quire's report calls a test.
+fn marks_of(
+    report: &ImpactReport,
+    side: RevisionSide,
+    snapshot: &SourceSnapshot,
+    model: &TraceabilityModel,
+) -> TraceMarks {
+    let tests = report
+        .changed_symbols
+        .iter()
+        .filter(|symbol| symbol.side == side && symbol.kind == "test_function")
+        .map(site)
+        .collect();
+    TraceMarks::read(snapshot, model, &tests)
 }
 
 #[implements("FR-272-AC-4")]
