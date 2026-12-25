@@ -290,7 +290,7 @@ fn a_moved_test_counts_and_a_namesake_does_not_stand_in() {
 fn a_pass_of_an_old_file_counts_for_one_test_and_not_for_two_in_one_file() {
     let at = |path: &str, line: u64| CoverageMatrixBinder {
         path: path.to_owned(),
-        line: line.try_into().expect("a line"),
+        line,
         column: 1,
         qualified_name: "works".to_owned(),
         kind: "function".to_owned(),
