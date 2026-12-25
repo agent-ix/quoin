@@ -711,8 +711,13 @@ fn a_pass_dated_ahead_hides_no_later_failure_and_makes_nothing_healthy() {
         let output = run(&fixture, &["evidence", "gc"]);
         assert!(output.status.success(), "{release}: {output:?}");
         let collected = files(&store(&fixture));
+        // The record dated ahead and both real failures stay; the older pass may go.
+        let superseded = "runs/UNIT/2026-12-20T00~3A00~3A01Z.json";
         for name in before.keys().filter(|name| name.starts_with("runs/UNIT/")) {
-            assert!(collected.contains_key(name), "{release}: {name}");
+            assert!(
+                name == superseded || collected.contains_key(name),
+                "{release}: {name}"
+            );
         }
         assert_eq!(state(&fixture), failed, "{release}");
 
