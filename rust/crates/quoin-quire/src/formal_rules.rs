@@ -43,7 +43,8 @@ pub struct FormalRule {
 /// reports a source span outside the retained file.
 #[implements("FR-188-AC-21", "FR-188-AC-22")]
 pub fn extract(root: &Path, model: &TraceabilityModel) -> Result<Vec<FormalRule>> {
-    let extraction = quire_rs::symbols::extract_tree(root);
+    let mut extraction = quire_rs::symbols::extract_tree(root);
+    crate::nested::split_off(root, &mut extraction);
     let graph = quire_rs::symbols::trace::bind(&extraction, model);
     let mut by_symbol: BTreeMap<String, (Vec<String>, usize)> = BTreeMap::new();
     for relation in graph.formalizes {

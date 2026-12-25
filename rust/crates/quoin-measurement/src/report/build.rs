@@ -22,9 +22,10 @@ use ix_trace_rs::implements;
 use quoin_store::JsonValue;
 
 use crate::error::MeasurementError;
-use crate::intervention::intake::read_intervention_records;
-use crate::intervention::record::InterventionExperimentRecord;
-use crate::intervention::report::{InterventionReportEntry, build_intervention_report};
+use crate::intervention::report::{
+    CheckedInterventionRecord, InterventionReportEntry, build_intervention_report,
+    read_checked_intervention_records,
+};
 use crate::operational::integrity::{CheckedOperationalRecord, read_checked_operational_records};
 use crate::operational::report::{OperationalReportEntry, project_operational_records};
 use crate::paired::PairedRunObservation;
@@ -144,7 +145,7 @@ pub fn build_measurement_report<S: MeasurementSource + ?Sized>(
 ) -> Result<MeasurementReport, MeasurementError> {
     let plans = load_measurement_plans(source, PlanLoadOptions::default())?;
     let collections = read_measurement_collections(source)?;
-    let interventions = read_intervention_records(source)?;
+    let interventions = read_checked_intervention_records(source)?;
     let operational = read_checked_operational_records(source, repo)?;
     build_measurement_report_from(
         repo,
@@ -178,7 +179,7 @@ pub fn build_measurement_report_from(
     repo: &Path,
     all_plans: &[MeasurementPlan],
     collections: &[MeasurementCollection],
-    interventions: &[InterventionExperimentRecord],
+    interventions: &[CheckedInterventionRecord],
     operational: &[CheckedOperationalRecord],
     order: &IntakeOrder,
 ) -> Result<MeasurementReport, MeasurementError> {

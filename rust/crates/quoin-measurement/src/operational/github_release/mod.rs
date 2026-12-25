@@ -38,6 +38,7 @@ use serde_json::{Map, Value};
 
 use crate::common::identity::{ControlId, EvidencePath, RecordId};
 use crate::common::producer::{Producer, Subject};
+use crate::common::recorded_evidence::RecordedEvidenceReference;
 use crate::intervention::intake::InterventionIntakeError;
 use crate::json_bridge::to_serde;
 use crate::operational::intake::write_operational_pair;
@@ -45,14 +46,14 @@ use crate::operational::record::{
     CapabilityStatus, ClockSupport, OperationalExerciseRecord, OperationalScope,
     StandingCapability, StandingCapabilityRecord,
 };
-use crate::raw_evidence::{RawEvidencePath, raw_evidence_for};
+use crate::raw_evidence::read_raw_evidence;
 use crate::source::{Clock, DiskMeasurement, MeasurementSource};
 
 mod checks;
 mod records;
 
 use checks::{check_job, check_run, check_workflow, select_job, validate_definition};
-use records::{base_for, exercise_for, producer_for, raw_evidence};
+use records::{base_for, exercise_for, producer_for};
 
 /// What a GitHub release run needs in order to become an operational pair.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -138,16 +139,16 @@ pub fn produce_github_release_operational(
 ) -> Result<GitHubReleaseOperational, GitHubReleaseError> {
     validate_definition(definition)?;
     let source = DiskMeasurement::new(repo);
-    let workflow = read_workflow(&source, definition)?;
-    let run = read_export(&source, &definition.run_evidence_path, "workflow-run")?;
-    let jobs = read_export(&source, &definition.jobs_evidence_path, "workflow-jobs")?;
+    let (workflow, workflow_raw) = read_workflow(&source, definition)?;
+    let (run, run_raw) = read_export(&source, &definition.run_evidence_path, "workflow-run")?;
+    let (jobs, jobs_raw) = read_export(&source, &definition.jobs_evidence_path, "workflow-jobs")?;
     check_workflow(&workflow, definition)?;
     let run_identity = check_run(&run, definition)?;
     let job = select_job(&jobs, definition)?;
     let timing = check_job(job, &run, &run_identity, definition)?;
 
     let producer = producer_for(definition, &run_identity, &run);
-    let raw = raw_evidence(&source, definition)?;
+    let raw = [workflow_raw, run_raw, jobs_raw];
     let capability_id = RecordId::from_stored(format!("{}-capability", definition.record_prefix));
     let exercise_id = RecordId::from_stored(format!("{}-exercise", definition.record_prefix));
     let capability = StandingCapabilityRecord {
@@ -191,25 +192,26 @@ pub fn produce_github_release_operational(
     })
 }
 
-/// The retained workflow export, accounted for and then read as YAML 1.2.
-fn read_workflow(
-    source: &DiskMeasurement,
+/// The retained workflow export read as YAML 1.2, with its reference.
+fn read_workflow<S: MeasurementSource + ?Sized>(
+    source: &S,
     definition: &GitHubReleaseProducerDefinition,
-) -> Result<Value, GitHubReleaseError> {
-    let text = retained_text(source, &definition.workflow_evidence_path)?;
-    quoin_yaml::from_str(&text).map_err(|error| {
+) -> Result<(Value, RecordedEvidenceReference), GitHubReleaseError> {
+    let (reference, text) = retained_text(source, &definition.workflow_evidence_path)?;
+    let workflow = quoin_yaml::from_str(&text).map_err(|error| {
         let path = definition.workflow_evidence_path.as_str();
         GitHubReleaseError::Input(format!("{path}: {error}"))
-    })
+    })?;
+    Ok((workflow, reference))
 }
 
-/// One retained JSON export, accounted for and then read.
-fn read_export(
-    source: &DiskMeasurement,
+/// One retained JSON export, with its reference.
+fn read_export<S: MeasurementSource + ?Sized>(
+    source: &S,
     path: &EvidencePath,
     label: &str,
-) -> Result<Map<String, Value>, GitHubReleaseError> {
-    let text = retained_text(source, path)?;
+) -> Result<(Map<String, Value>, RecordedEvidenceReference), GitHubReleaseError> {
+    let (reference, text) = retained_text(source, path)?;
     let stored = quoin_store::parse_strict_json_str(&text).map_err(|error| {
         GitHubReleaseError::Input(format!("{label} export is malformed: {error}"))
     })?;
@@ -217,27 +219,20 @@ fn read_export(
         GitHubReleaseError::Input(format!("{label} export is malformed: {error}"))
     })?;
     match value {
-        Value::Object(members) => Ok(members),
+        Value::Object(members) => Ok((members, reference)),
         _ => input(format!("{label} must be an object")),
     }
 }
 
-/// `github-release-operational.ts:216-223`: account for the file, then read it.
-///
-/// The accounting is not incidental — it is what puts the file's size
-/// under the same guards the record's `raw_evidence` is checked against,
-/// so a producer cannot read a file the record could not then reference.
-fn retained_text(
-    source: &DiskMeasurement,
+/// The text of one export, and the record's reference to exactly those bytes,
+/// under the guards the record's `raw_evidence` is checked against.
+fn retained_text<S: MeasurementSource + ?Sized>(
+    source: &S,
     path: &EvidencePath,
-) -> Result<String, GitHubReleaseError> {
-    let parsed = RawEvidencePath::parse(path.as_str())
+) -> Result<(RecordedEvidenceReference, String), GitHubReleaseError> {
+    let (reference, text) = read_raw_evidence(source, path.as_str(), media_type_for(path))
         .map_err(|error| GitHubReleaseError::Input(error.to_string()))?;
-    raw_evidence_for(source, path.as_str(), media_type_for(path))
-        .map_err(|error| GitHubReleaseError::Input(error.to_string()))?;
-    source
-        .retained_evidence_text(&parsed)
-        .map_err(|error| GitHubReleaseError::Input(error.to_string()))
+    Ok((reference.into(), text))
 }
 
 /// `github-release-operational.ts:218`: the extension decides, and there are
@@ -250,5 +245,34 @@ fn media_type_for(path: &EvidencePath) -> &'static str {
         "application/json"
     } else {
         "application/yaml"
+    }
+}
+
+#[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    reason = "in a test, a panic IS the failure report; the production lints stand"
+)]
+mod tests {
+    use ix_trace_rs::trace;
+    use quoin_store::reader_digest::sha256_hex_of;
+
+    use super::retained_text;
+    use crate::common::identity::EvidencePath;
+    use crate::raw_evidence::replaced_after_read::ReplacedAfterRead;
+
+    #[trace("FR-252-AC-8")]
+    #[test]
+    fn an_export_replaced_after_its_read_keeps_the_digest_of_the_parsed_bytes() {
+        let (_repo, source) =
+            ReplacedAfterRead::holding("run.json", "{\"conclusion\":\"success\"}");
+        let (reference, text) =
+            retained_text(&source, &EvidencePath::from_stored("run.json")).unwrap();
+
+        assert_eq!(text, "{\"conclusion\":\"success\"}");
+        assert_eq!(
+            reference.digest.unwrap().value,
+            sha256_hex_of(text.as_bytes()).unwrap()
+        );
     }
 }

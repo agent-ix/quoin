@@ -288,11 +288,12 @@ fn shown(scratch: &Path, ix_home: &Path, arguments: &[&str]) -> String {
 }
 
 /// Record a `JUnit` report that writes the class and the method apart: the run binds the
-/// first criterion by the test's tag. The record exits 1 all the same, because no entry
-/// states a trace id itself (FR-030-AC-33).
+/// first criterion by the test's tag, so the record exits 0 without a warning, although no
+/// entry states a trace id itself (FR-030-AC-33).
 fn assert_junit_binds(scratch: &Path, ix_home: &Path, tool: &str, report: &str) {
     let results = scratch.join("junit.xml");
     fs::write(&results, report).expect("report is written");
+    crate::suite_registry::declare_suites(&scratch.join("repo"), &["SUITE-1"]);
     let results = results.to_str().expect("a UTF-8 path");
     let recorded = invoke_in(
         scratch,
@@ -311,8 +312,8 @@ fn assert_junit_binds(scratch: &Path, ix_home: &Path, tool: &str, report: &str) 
         ],
     );
     let warned = text(&recorded.stderr);
-    assert_eq!(recorded.status.code(), Some(1), "{warned}");
-    assert!(warned.contains("no entry carries a trace id"), "{warned}");
+    assert_eq!(recorded.status.code(), Some(0), "{warned}");
+    assert!(!warned.contains("no entry carries a trace id"), "{warned}");
 
     let matrix: serde_json::Value =
         serde_json::from_str(&shown(scratch, ix_home, &["matrix", "--json"]))

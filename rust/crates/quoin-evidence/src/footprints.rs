@@ -9,7 +9,9 @@ use ix_trace_rs::implements;
 use serde::Deserialize;
 
 use crate::error::EvidenceError;
+use crate::evidence_age::listed_suites;
 use crate::ids::SuiteId;
+use crate::paths::suites_path;
 use crate::source::EvidenceSource;
 use crate::types::is_source_path;
 
@@ -71,4 +73,19 @@ pub fn declared_paths<S: EvidenceSource + ?Sized>(
         Ok(path.to_owned())
     });
     paths.collect()
+}
+
+/// The suites the registry of the store declares: the ids of the `## Suites`
+/// table of `suites.md`. A store without a registry declares none.
+///
+/// # Errors
+///
+/// [`EvidenceError::StoreIo`] or [`EvidenceError::StoreRead`] when the registry
+/// cannot be read.
+#[implements("FR-030-AC-80")]
+pub fn declared_suites<S: EvidenceSource + ?Sized>(
+    source: &S,
+) -> Result<BTreeSet<SuiteId>, EvidenceError> {
+    let registry = source.read(&suites_path())?;
+    Ok(registry.as_deref().map_or_default(listed_suites))
 }

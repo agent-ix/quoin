@@ -11,9 +11,11 @@ use clap::{Arg, ArgAction, ArgMatches, Command};
 use ix_trace_rs::implements;
 use quoin_core::protocol::Response;
 use quoin_evidence::export::provenance::build_release_predicate;
+use quoin_quire_types::{CoverageMatrixRequirement, Recognition};
 use serde_json::{Value, json};
 
 use super::required;
+use crate::core_runtime::invoke;
 
 fn argument(name: &'static str, value: &'static str, help: &'static str) -> Arg {
     Arg::new(name)
@@ -41,6 +43,19 @@ pub(super) fn command() -> Command {
                 .default_value("spec/evidence")
                 .help("Evidence store"),
         )
+        .arg(
+            Arg::new("repo")
+                .long("repo")
+                .value_name("DIR")
+                .default_value(".")
+                .help("Checkout of the tagged commit, whose spec the matrix must hold"),
+        )
+        .arg(
+            Arg::new("module")
+                .long("module")
+                .value_name("DIR")
+                .action(ArgAction::Append),
+        )
         .arg(argument("source-revision", "SHA", "The tagged commit"))
         .arg(argument("tag", "TAG", "The release tag"))
         .arg(argument("workflow-run-id", "ID", "Producing run"))
@@ -64,6 +79,151 @@ fn read(path: &Path) -> Result<Vec<u8>, String> {
 
 fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
     std::fs::write(path, bytes).map_err(|error| format!("cannot write {}: {error}", path.display()))
+}
+
+/// The refusal code of a matrix that is not that of the whole spec at the tagged
+/// commit.
+const INCOMPLETE: &str = "release_provenance_matrix_incomplete";
+
+/// Refuse a matrix that does not hold every criterion of the spec at
+/// `revision`: a statement signed over a part of them reads as a pass of all.
+#[implements("FR-186-AC-11")]
+fn require_whole_matrix(
+    arguments: &ArgMatches,
+    matrix: &Value,
+    revision: &str,
+) -> Result<(), String> {
+    let repo = required(arguments, "repo")?;
+    require_checkout(&repo, revision)?;
+    let modules: Vec<&String> = arguments
+        .get_many::<String>("module")
+        .into_iter()
+        .flatten()
+        .collect();
+    let coverage = invoke(
+        "quire.coverage",
+        &json!({ "scope": repo, "modules": modules }),
+    )?;
+    if !coverage.outcome.carries_payload() {
+        return Err(format!(
+            "{INCOMPLETE}: the spec of {repo} could not be read"
+        ));
+    }
+    if let Some(unread) = coverage
+        .diagnostics
+        .iter()
+        .find(|diagnostic| diagnostic.code == "document-unreadable")
+    {
+        return Err(format!("{INCOMPLETE}: {}", unread.message));
+    }
+    let recognition: Recognition = member(&coverage.payload, "recognition")?;
+    let unrecognized = recognition
+        .unrecognized
+        .iter()
+        .chain(&recognition.own_types)
+        .next();
+    if let Some(criterion) = unrecognized {
+        return Err(format!(
+            "{INCOMPLETE}: no loaded module reads {} of {}",
+            criterion.id, criterion.document
+        ));
+    }
+    let stated: Vec<CoverageMatrixRequirement> = member(&coverage.payload, "coverage_matrix")?;
+    let held: Vec<&Value> = matrix
+        .get("requirements")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|requirement| requirement.get("criteria")?.as_array())
+        .flatten()
+        .collect();
+    let is_held = |id: &str, method: Option<&str>, is_retired: bool| {
+        held.iter().any(|row| {
+            let text = |name: &str| row.get(name).and_then(Value::as_str);
+            text("id") == Some(id)
+                && text("method") == method
+                && (text("static_status") == Some("retired")) == is_retired
+        })
+    };
+    // The matrix holds the documents below `spec/` only (FR-115-AC-29).
+    let missing: Vec<&str> = stated
+        .iter()
+        .filter(|requirement| requirement.document.starts_with("spec/"))
+        .flat_map(|requirement| &requirement.criteria)
+        .filter(|criterion| {
+            !is_held(
+                &criterion.id,
+                criterion.method.as_deref(),
+                criterion.status == "retired",
+            )
+        })
+        .map(|criterion| criterion.id.as_str())
+        .collect();
+    if missing.is_empty() {
+        return Ok(());
+    }
+    Err(format!(
+        "{INCOMPLETE}: the matrix lacks or changes {} criteria of the spec, the first: {}",
+        missing.len(),
+        missing
+            .iter()
+            .take(10)
+            .copied()
+            .collect::<Vec<_>>()
+            .join(", ")
+    ))
+}
+
+fn member<T: serde::de::DeserializeOwned + Default>(
+    payload: &Value,
+    name: &str,
+) -> Result<T, String> {
+    payload.get(name).map_or_else(
+        || Ok(T::default()),
+        |value| {
+            serde_json::from_value(value.clone())
+                .map_err(|error| format!("quire.coverage {name} is malformed: {error}"))
+        },
+    )
+}
+
+/// `repo` is checked out at `revision`, and its spec is that of the commit. The
+/// evidence store is written by the release job and is left out.
+fn require_checkout(repo: &str, revision: &str) -> Result<(), String> {
+    let git = |args: &[&str]| -> Result<String, String> {
+        let output = std::process::Command::new("git")
+            .args(["-C", repo])
+            .args(args)
+            .output()
+            .map_err(|error| format!("{INCOMPLETE}: git did not start: {error}"))?;
+        if !output.status.success() {
+            return Err(format!(
+                "{INCOMPLETE}: git cannot read {repo}: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            ));
+        }
+        Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+    };
+    let head = git(&["rev-parse", "HEAD"])?;
+    if head != revision {
+        return Err(format!(
+            "{INCOMPLETE}: {repo} is at {head}, not at --source-revision {revision}"
+        ));
+    }
+    let changed = git(&[
+        "status",
+        "--porcelain",
+        "--untracked-files=all",
+        "--",
+        "spec",
+        ":(exclude)spec/evidence",
+    ])?;
+    if !changed.is_empty() {
+        return Err(format!(
+            "{INCOMPLETE}: spec/ of {repo} differs from the commit:\n{changed}"
+        ));
+    }
+    Ok(())
 }
 
 #[implements("FR-186-AC-5", "FR-186-AC-7", "FR-186-AC-8")]
@@ -100,6 +260,7 @@ pub(super) fn run(arguments: &ArgMatches) -> Result<Response, String> {
             );
         }
     };
+    require_whole_matrix(arguments, &matrix, &required(arguments, "source-revision")?)?;
     let predicate = build_release_predicate(
         &matrix,
         &read(&evidence.join("suites.md"))?,

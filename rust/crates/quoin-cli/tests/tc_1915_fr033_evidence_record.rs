@@ -13,6 +13,8 @@
 mod installed_binary;
 #[cfg(unix)]
 mod seeded_fault;
+#[path = "suite_registry/mod.rs"]
+mod suite_registry;
 
 use ix_trace_rs::trace;
 use serde_json::Value;
@@ -61,6 +63,20 @@ impl Fixture {
         fs::write(repo.path().join("manifest.yaml"), MODULE).expect("module manifest");
         fs::create_dir_all(repo.path().join("spec")).expect("spec directory");
         fs::write(repo.path().join("spec/FR-001.md"), SPEC).expect("spec document");
+        suite_registry::declare_suites(
+            repo.path(),
+            &[
+                "SUITE-CONFORMANCE",
+                "SUITE-COUNT",
+                "SUITE-CUT",
+                "SUITE-JUNIT",
+                "SUITE-LOST",
+                "SUITE-MONITOR",
+                "SUITE-MUTANTS",
+                "SUITE-SUBTESTS",
+                "SUITE-TOOL-SELECTED",
+            ],
+        );
         Self { repo, home }
     }
 
@@ -257,7 +273,7 @@ fn tc_fr277_fsl_monitor_records_a_summary_only_with_its_complete_log() {
     assert!(!refused.status.success());
     let stderr = String::from_utf8_lossy(&refused.stderr);
     assert!(stderr.contains("must end with one"), "{stderr}");
-    assert!(!fixture.repo.path().join("spec/evidence").exists());
+    assert!(suite_registry::holds_only_the_registry(fixture.repo.path()));
 
     let recorded = record(&format!("{observation}\n{{\"end\":true}}\n"));
     assert!(
@@ -387,7 +403,7 @@ fn tc_1915_a_cut_off_junit_report_names_the_file_and_stores_nothing() {
     ] {
         assert!(stderr.contains(part), "{part}: {stderr}");
     }
-    assert!(!fixture.repo.path().join("spec/evidence").exists());
+    assert!(suite_registry::holds_only_the_registry(fixture.repo.path()));
 }
 
 #[trace("FR-033-AC-21")]
@@ -462,7 +478,7 @@ fn tc_1915_a_junit_failure_that_no_entry_could_carry_stores_nothing() {
         assert!(!output.status.success(), "{report}");
         assert!(stderr.contains(reason), "{reason}: {stderr}");
         assert!(stderr.contains("nothing was recorded"), "{stderr}");
-        assert!(!fixture.repo.path().join("spec/evidence").exists());
+        assert!(suite_registry::holds_only_the_registry(fixture.repo.path()));
     }
 }
 

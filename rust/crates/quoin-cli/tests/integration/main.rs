@@ -23,6 +23,8 @@ mod policy_analysis;
 mod reconcile;
 #[path = "../signed_observation_support/mod.rs"]
 mod signed_observation_support;
+#[path = "../suite_registry/mod.rs"]
+mod suite_registry;
 mod tc_020_workflow_launcher;
 mod tc_063_record_attributes_help;
 mod tc_099_config_commands;
@@ -61,6 +63,8 @@ mod tc_2568_older_writer;
 mod tc_2599_scan_only;
 mod tc_2661_measured_mutation_runs;
 mod tc_2672_ada_sources;
+mod tc_2692_lifecycle;
+mod tc_2692_stress;
 mod tc_2726_java_sources;
 mod tc_2920_run_source;
 mod tc_2921_module_references;
@@ -118,6 +122,7 @@ mod tc_observe_command;
 mod tc_plat1806_record_exit;
 mod tc_plat2435_reqif_matrix;
 mod tc_plat2851_reqif_gone;
+mod tc_plat3196_false_passes;
 mod tc_plat_1789_signed_approval_chain;
 mod tc_plat_1791_gc_cli;
 mod tc_plat_2658_import_baseline;

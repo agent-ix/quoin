@@ -82,6 +82,7 @@ const fn core_code(code: ModulesErrorCode) -> Option<CoreErrorCode> {
         | ModulesErrorCode::PackInsideWorkTree
         | ModulesErrorCode::PackSourceRefused
         | ModulesErrorCode::PackLoadFailed
+        | ModulesErrorCode::ManifestVersionUnsupported
         | ModulesErrorCode::NpmMetadata
         | ModulesErrorCode::NpmArchive
         | ModulesErrorCode::ModuleLagsPin
@@ -156,6 +157,7 @@ mod tests {
             ModulesErrorCode::PackInsideWorkTree,
             ModulesErrorCode::PackSourceRefused,
             ModulesErrorCode::PackLoadFailed,
+            ModulesErrorCode::ManifestVersionUnsupported,
             ModulesErrorCode::NpmMetadata,
             ModulesErrorCode::NpmArchive,
             ModulesErrorCode::ModuleLagsPin,

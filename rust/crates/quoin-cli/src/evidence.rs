@@ -15,6 +15,7 @@ use quoin_evidence::adapters::{
 };
 use quoin_evidence::types::InspectedTests;
 use quoin_evidence::work_tree::last_written;
+use quoin_evidence::{CLOCK_SKEW_MINUTES, is_ahead_of};
 use time::OffsetDateTime;
 
 use crate::core_runtime::invoke;
@@ -239,6 +240,7 @@ fn record_run(arguments: &ArgMatches) -> Result<Response, String> {
         .get_one::<String>("timestamp")
         .cloned()
         .map_or_else(|| canonical_timestamp(OffsetDateTime::now_utc()), Ok)?;
+    refuse_time_ahead(&timestamp, OffsetDateTime::now_utc())?;
     let discharges = arguments
         .get_one::<String>("discharges")
         .map_or_else(Vec::new, |value| {
@@ -258,7 +260,7 @@ fn record_run(arguments: &ArgMatches) -> Result<Response, String> {
             "run_kind": arguments.get_one::<String>("run-kind"), "formal_rule_selection": formal_rule_selection,
             "test_run": arguments.get_one::<String>("test-run"),
             "measured_suite": arguments.get_one::<String>("measured-suite"),
-            "coverage_matrix": audit::list::<serde_json::Value>(&coverage.payload, "coverage_matrix")?, "source_symbols": audit::list::<serde_json::Value>(&coverage.payload, "source_symbols")?, "unreadable_sources": audit::list::<serde_json::Value>(&coverage.payload, "unreadable_sources")?,
+            "coverage_matrix": audit::list::<serde_json::Value>(&coverage.payload, "coverage_matrix")?, "nested_tests": audit::list::<serde_json::Value>(&coverage.payload, "nested_tests")?, "source_symbols": audit::list::<serde_json::Value>(&coverage.payload, "source_symbols")?, "unreadable_sources": audit::list::<serde_json::Value>(&coverage.payload, "unreadable_sources")?,
             "declared_ids": audit::list::<String>(&coverage.payload, "declared_ids")?,
         }),
     )
@@ -775,6 +777,20 @@ fn render(
     })
 }
 
+/// A run dated ahead of the clock would stay the newest of its suite and hide
+/// every failure recorded after it. A text that is no time is left to the store,
+/// which refuses it.
+#[implements("FR-030-AC-78")]
+fn refuse_time_ahead(timestamp: &str, now: OffsetDateTime) -> Result<(), String> {
+    if is_ahead_of(timestamp, now) {
+        return Err(format!(
+            "--timestamp {timestamp} is more than {CLOCK_SKEW_MINUTES} minutes ahead of this machine's clock; \
+             correct the clock or the timestamp"
+        ));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 #[allow(
     clippy::expect_used,
@@ -782,9 +798,22 @@ fn render(
     reason = "test fixtures may panic"
 )]
 mod tests {
-    use super::{DESCRIPTION, canonical_timestamp, command, run};
+    use super::{DESCRIPTION, canonical_timestamp, command, refuse_time_ahead, run};
     use ix_trace_rs::trace;
     use time::OffsetDateTime;
+
+    #[test]
+    #[ix_trace_rs::trace("FR-030-AC-78")]
+    fn a_time_is_refused_only_past_five_minutes_ahead() {
+        let now = OffsetDateTime::from_unix_timestamp(1_800_000_000).expect("fixed time");
+        let at = |seconds: i64| {
+            let time = now + time::Duration::seconds(seconds);
+            refuse_time_ahead(&canonical_timestamp(time).expect("timestamp formats"), now)
+        };
+        assert_eq!(at(300), Ok(()));
+        assert_eq!(at(-400_000_000), Ok(()));
+        assert!(at(301).is_err_and(|error| error.contains("ahead of")));
+    }
 
     #[trace("FR-030", "FR-062", "FR-102")]
     #[test]

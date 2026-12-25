@@ -433,7 +433,15 @@ fn tc_479_452_workflow_structure_and_api_exports_decide_state_not_the_caller() {
         &definition_of(&Value::Object(smuggled)),
     )
     .expect("a definition carrying state members still produces");
+    // The baseline reads the same exports: each record holds their digests.
     let baseline_workspace = temporary_repository();
+    for name in [WORKFLOW, RUN, JOBS] {
+        std::fs::copy(
+            github_actions(root).join(name),
+            github_actions(baseline_workspace.path()).join(name),
+        )
+        .expect("a copied export");
+    }
     let baseline = produce(baseline_workspace.path()).expect("the baseline produces");
     assert_eq!(
         std::fs::read(&produced.path).unwrap(),
@@ -604,7 +612,15 @@ fn tc_479_454_synthetic_exports_are_consumed_offline_and_persisted_all_or_nothin
     exercise["exercise"]["control_id"] = json!("some-other-control");
     exercise["record_id"] = json!(format!("{PREFIX}-exercise-unlinked"));
 
+    // The same exports, so that each record has the files its digests name.
     let fresh = temporary_repository();
+    for name in [WORKFLOW, RUN, JOBS] {
+        std::fs::copy(
+            github_actions(root).join(name),
+            github_actions(fresh.path()).join(name),
+        )
+        .expect("a copied export");
+    }
     let root = fresh.path();
     let error = write_operational_pair(root, &SystemClock, &capability, &exercise)
         .expect_err("an unlinked pair is refused");

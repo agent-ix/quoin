@@ -13,6 +13,7 @@ use quoin_evidence::independence::assess_independence;
 use quoin_evidence::join::ObligationJoin;
 use quoin_evidence::monitoring::{SeriesReport, SessionReport, is_session_run};
 use quoin_evidence::origin::{FailedTest, SourceState, count};
+use quoin_evidence::paths::{RUNS_DIR, TEST_FILES_DIR};
 use quoin_evidence::types::{
     Binding, GoneTest, IndependencePolicy, Outcome as RunOutcome, RunEntry, RunRecord,
 };
@@ -255,9 +256,11 @@ fn assemble_with_operation(
     let (history, listed, gone) = resolved_history(&mut store.payload, &coverage.payload, repo)?;
     let scans = field(&store.payload, "scans")?;
     let skipped: Vec<String> = list(&store.payload, "skipped")?;
+    // The files that `gc` kept of a suite's tests decide which of its failures stand.
+    let of_runs = [RUNS_DIR, TEST_FILES_DIR].map(|family| format!("{family}/"));
     let unreadable: Vec<String> = skipped
         .into_iter()
-        .filter(|path| path.starts_with("runs/"))
+        .filter(|path| of_runs.iter().any(|family| path.starts_with(family)))
         .collect();
     let ahead: Vec<String> = list(&store.payload, "dated_ahead")?;
     // A record that cannot be ordered can hide a failure, as an unreadable one can.
@@ -547,21 +550,22 @@ pub fn count_stored(
     Ok(())
 }
 
-/// Add in-memory matrix bindings for criterion ids carried by retained runs. An
-/// added test has no stored origin; one that is already bound keeps its own.
+/// Add in-memory matrix bindings for criterion ids carried by the results of retained
+/// runs that did not pass. An added test has no stored origin; one that is already bound
+/// keeps its own.
+///
+/// A pass adds nothing: it binds through the stored graph alone, which is what the
+/// audit reads, so a run record edited from `fail` to `pass` is covered in neither. A
+/// session supports only by a pass.
+#[implements("FR-115-AC-26")]
 fn trace_bindings(
     mut bindings: Vec<Binding>,
     runs: &[RunRecord],
     known: &BTreeSet<String>,
 ) -> Vec<Binding> {
-    for run in runs {
-        // A session binds only when it passed: a closed violation or an
-        // incomplete session is no evidence that has gone stale.
-        let is_session = is_session_run(run);
-        for entry in &run.entries {
-            if is_session && entry.outcome != RunOutcome::Pass {
-                continue;
-            }
+    for run in runs.iter().filter(|run| !is_session_run(run)) {
+        let unpassed = run.entries.iter();
+        for entry in unpassed.filter(|entry| entry.outcome != RunOutcome::Pass) {
             for obligation in entry.trace_ids.iter().flatten() {
                 if !known.contains(obligation.as_str()) {
                     continue;
@@ -836,7 +840,7 @@ fn unreadable_run_records(records: &[String]) -> Option<Diagnostic> {
     (!records.is_empty()).then(|| Diagnostic {
         code: "run-record-unreadable".to_owned(),
         message: format!(
-            "a run record cannot be read, so this audit calls no criterion healthy: {}",
+            "a run record, or the files that gc kept of the tests of a suite, cannot be read, so this audit calls no criterion healthy: {}",
             records.join(", ")
         ),
         context: BTreeMap::from([("records".to_owned(), records.join(", "))]),
@@ -1728,7 +1732,7 @@ mod tests {
     fn matrix_bindings_are_derived_in_memory_from_known_run_trace_ids() {
         let none = serde_json::json!([]);
         let entries = serde_json::json!([{
-            "symbol": "works", "outcome": "pass", "traceIds": ["FR-001-AC-1", "FR-999-AC-1"]
+            "symbol": "works", "outcome": "skip", "traceIds": ["FR-001-AC-1", "FR-999-AC-1"]
         }]);
         let tagged = coverage(&[("works", true)]);
         let bound = serde_json::json!([
@@ -1746,6 +1750,15 @@ mod tests {
         let (bindings, listed) = counted(&none, &entries, &coverage(&[("works", false)]), true);
         assert_eq!(bindings, none);
         assert_eq!(listed[0]["reason"], "origin-not-recorded");
+
+        let passed = serde_json::json!([{
+            "symbol": "works", "outcome": "pass", "traceIds": ["FR-001-AC-1"]
+        }]);
+        assert_eq!(
+            counted(&none, &passed, &tagged, true),
+            (none.clone(), none.clone()),
+            "a pass binds through the stored graph alone"
+        );
     }
 
     #[trace("FR-115-AC-26")]
@@ -1756,8 +1769,8 @@ mod tests {
             "origins": {"generated": "absent"}, "lineage": {"actor": "recorded"}
         }]);
         let entries = serde_json::json!([
-            {"symbol": "generated", "outcome": "pass", "traceIds": ["FR-001-AC-1"]},
-            {"symbol": "works", "outcome": "pass", "traceIds": ["FR-001-AC-1"]}
+            {"symbol": "generated", "outcome": "skip", "traceIds": ["FR-001-AC-1"]},
+            {"symbol": "works", "outcome": "skip", "traceIds": ["FR-001-AC-1"]}
         ]);
         let (bindings, listed) = counted(&stored, &entries, &coverage(&[("works", true)]), true);
         assert_eq!(
@@ -1776,7 +1789,7 @@ mod tests {
     #[test]
     fn the_qualification_gets_the_counted_tests_of_the_store_only() {
         let entries = serde_json::json!([
-            {"symbol": "works", "outcome": "pass", "traceIds": ["FR-001-AC-1"]}
+            {"symbol": "works", "outcome": "skip", "traceIds": ["FR-001-AC-1"]}
         ]);
         let bound = serde_json::json!([{
             "obligation": "FR-001-AC-1", "suite": "unit", "symbols": ["works"],
@@ -1807,7 +1820,7 @@ mod tests {
             "obligation": "FR-001-AC-1", "suite": "unit", "symbols": []
         });
         let entries = serde_json::json!([
-            {"symbol": "works", "outcome": "pass", "traceIds": ["FR-001-AC-1"]}
+            {"symbol": "works", "outcome": "skip", "traceIds": ["FR-001-AC-1"]}
         ]);
         let stored = serde_json::json!([scan]);
         let (bindings, _) = counted(&stored, &entries, &coverage(&[("works", true)]), true);

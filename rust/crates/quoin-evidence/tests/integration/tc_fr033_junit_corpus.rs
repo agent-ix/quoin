@@ -46,25 +46,25 @@ fn check_with_warnings(report: &str, tool: &str, expected: &[(&str, Outcome)], w
     }
 }
 
-#[trace("FR-033-AC-18")]
+#[trace("FR-033-AC-18", "FR-033-AC-43")]
 #[test]
 fn node() {
     check(
         include_str!("../fixtures/junit/node.xml"),
         "node 22.22.1",
         &[
-            ("test::panel stops", Pass),
-            ("test::panel stops when speed > 3", Fail),
+            ("panel stops", Pass),
+            ("panel stops when speed > 3", Fail),
             // Node escapes a double quote twice.
-            ("test::panel names &quot;a&quot; & <b>", Pass),
-            ("test::panel waits for the rig", Skip),
-            ("test::panel logs", Fail),
-            ("test::holds", Pass),
-            ("test::releases < 2 s", Fail),
-            ("test::holds cold", Skip),
+            ("panel names &quot;a&quot; & <b>", Pass),
+            ("panel waits for the rig", Skip),
+            ("panel logs", Fail),
+            ("holds", Pass),
+            ("releases < 2 s", Fail),
+            ("holds cold", Skip),
             // Node writes an empty `describe` as a case.
-            ("test::empty", Pass),
-            ("test::sounds", Pass),
+            ("empty", Pass),
+            ("sounds", Pass),
         ],
     );
 }
@@ -243,6 +243,20 @@ fn another_tool_keeps_the_import_path_and_subtest_of_a_go_case() {
     let result = quoin_evidence::adapters::parse_junit_for_tool(report, "GoTestSum 1.13.0")
         .expect("the report is read");
     assert!(result.entries.iter().all(|entry| entry.path.is_none()));
+}
+
+/// Under `node`, only the `classname` `test` of its reporter is dropped.
+#[trace("FR-033-AC-43")]
+#[test]
+fn a_node_case_of_another_class_keeps_its_class() {
+    check(
+        r#"<testsuites>
+<testcase name="stops" classname="test"/>
+<testcase name="stops" classname="Pump"/>
+</testsuites>"#,
+        "node 24.15.0",
+        &[("stops", Pass), ("Pump::stops", Pass)],
+    );
 }
 
 /// gotestsum counts what `go` writes to stderr as errors of the root.

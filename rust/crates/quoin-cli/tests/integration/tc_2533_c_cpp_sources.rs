@@ -134,6 +134,7 @@ impl Tree {
         tree.write("spec/FR-001-lamp.md", SPEC);
         tree.write("tests/test_lamp.c", c_test);
         tree.write("tests/panel_test.cpp", cpp_test);
+        crate::suite_registry::declare_suites(tree.dir.path(), &["SUITE-1"]);
         tree
     }
 
@@ -583,12 +584,14 @@ fn each_source_walking_command_writes_the_source_warnings_to_stderr() {
 }
 
 /// The report without the list of the inputs that an audit did not read, which
-/// only a tree with such an input has (FR-029-AC-37).
+/// only a tree with such an input has (FR-029-AC-37), and without the closing
+/// "Healthy describes" footer.
 fn judged(output: &Output, tree: &Tree) -> String {
     let text = stdout_of(output, tree);
     let report = text
         .split("\n\nInputs that this audit did not read:")
-        .next();
+        .next()
+        .and_then(|listed| listed.split("\n\nHealthy describes").next());
     report.unwrap_or_default().trim_end().to_owned()
 }
 

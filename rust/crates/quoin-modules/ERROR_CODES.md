@@ -44,3 +44,4 @@ never reused.** `tc_381_202` asserts the catalogue round-trips.
 | `QM037_MODULE_REFERENCED`             | `ModuleReferenced`                        | A removal, or an update to a version without the file, was refused because an installed module refers to a file of the module. Nothing was changed. |
 | `QM038_MODULE_REFERENCE_MISSING`      | `ModuleReferenceMissing`                  | A warning-only code: the file of another module that an installed module refers to is missing. Carried on a diagnostic by `module list` and `catalog list`; never raised as a `ModulesError`. |
 | `QM039_MODULE_REPEATED`               | `RepeatedModule`                          | Two sources of one install command hold a module of the same name. Nothing was changed. |
+| `QM040_MANIFEST_VERSION_UNSUPPORTED`  | `ManifestVersionUnsupported`              | A module states a `manifest_version` that this build does not know. Nothing was changed.                                    |

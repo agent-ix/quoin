@@ -540,6 +540,11 @@ mod tests {
         let suite = repo.path().join("spec/evidence/runs/unit");
         std::fs::create_dir_all(&suite).expect("the store");
         std::fs::write(
+            repo.path().join("spec/evidence/suites.md"),
+            "## Suites\n\n| ID |\n|----|\n| unit |\n",
+        )
+        .expect("the registry");
+        std::fs::write(
             suite.join("2026-12-22T00~3A00~3A00Z.json"),
             json!({
                 "schemaVersion": 1, "suite": "unit", "tool": "t 1.0.0",

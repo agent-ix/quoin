@@ -103,6 +103,7 @@ impl Site {
             installed: installed.iter().map(|name| name.as_ref().into()).collect(),
         };
         std::fs::create_dir_all(site.repo.path().join("spec")).unwrap();
+        crate::suite_registry::declare_suites(site.repo.path(), &["SUITE-1"]);
         for name in &site.installed {
             let folder = site.folder(name);
             let text = format!("name: {name}\n{}", body(name));
@@ -194,6 +195,7 @@ impl Site {
         write(self.home.path(), "results", &summary.to_string());
         let [log, results] = ["log", "results"].map(|name| self.home.path().join(name));
         let suite = format!("SUITE-{criterion}");
+        crate::suite_registry::declare_suites(self.repo.path(), &[&suite]);
         let record = [
             "evidence",
             "record",

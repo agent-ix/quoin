@@ -52,6 +52,7 @@ external tools such as `quire validate`.
 | FR-017-AC-2 | `plugin ensure-defaults` runs the installer and reports `{ensured:true, plugins}`             | Test |
 | FR-017-AC-3 | `ensure-defaults` reports installed plugin names from a non-empty registry                    | Test |
 | FR-017-AC-4 | When the folders of two recorded default modules with a `semantic` block are gone, `module ensure-defaults` installs both and exits zero | Test |
+| FR-017-AC-5 | A command that reads the specification and finds no traceability model in the modules in scope names `quoin module ensure-defaults` in its refusal. | Test |
 
 ## Dependencies
 

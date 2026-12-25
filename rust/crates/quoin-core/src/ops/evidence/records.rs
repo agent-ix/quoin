@@ -21,7 +21,7 @@ use quoin_evidence::assurance_records::{
     write_experiment_record, write_operational_evidence_record,
 };
 use quoin_evidence::customer_artifact::write_customer_artifact;
-use quoin_evidence::footprints::declared_paths;
+use quoin_evidence::footprints::{declared_paths, declared_suites};
 use quoin_evidence::go_modules::join_go_module;
 use quoin_evidence::join::ObligationJoin;
 use quoin_evidence::mcdc::{MCDC_ADAPTER, McdcEvidence};
@@ -47,7 +47,7 @@ use quoin_evidence::types::{
 };
 use quoin_evidence::{CLOCK_SKEW_MINUTES, EvidenceError, ObligationId, SuiteId};
 use quoin_finding_types::first_files;
-use quoin_quire_types::UnreadableSource;
+use quoin_quire_types::{CoverageMatrixBinder, UnreadableSource};
 
 use crate::capabilities::{Capabilities, EvidenceHost};
 use crate::error::{CoreError, CoreErrorCode};
@@ -147,6 +147,7 @@ fn record_request(
     check_cedar_selection(selection).map_err(|e| map_error(&e, op))?;
     refuse_cedar_discharges(&request, op)?;
     let host = host(capabilities, op)?;
+    refuse_unrecordable(&request, host, op)?;
     let is_session = request.adapter.as_deref() == Some(SESSION_ADAPTER);
     if request.imported && (is_session || select_finding_adapter(selection).is_some()) {
         return Err(CoreError::new(
@@ -211,19 +212,104 @@ fn record_request(
     })
 }
 
+/// Refuse, before anything is written, a run of a suite that the registry of the
+/// store does not declare.
+#[implements("FR-030-AC-80")]
+fn refuse_unrecordable(
+    request: &RecordRequest,
+    host: &dyn EvidenceHost,
+    op: &'static str,
+) -> Result<(), CoreError> {
+    let refused =
+        |message: String| CoreError::new(CoreErrorCode::Refused, message).with_context("op", op);
+    let suite = SuiteId::new(&request.suite);
+    let mut declared = false;
+    host.with_store(Path::new(&request.repo), &mut |source| {
+        declared = declared_suites(source)
+            .map_err(|e| map_error(&e, op))?
+            .contains(&suite);
+        Ok(serde_json::Value::Null)
+    })?;
+    if declared {
+        return Ok(());
+    }
+    Err(refused(format!(
+        "suite {suite} is not declared in spec/evidence/suites.md; nothing was recorded",
+        suite = request.suite
+    )))
+}
+
+/// Take the trace ids off each entry whose test only a nested project has, and
+/// return the line that names them.
+#[implements("FR-030-AC-81")]
+fn unbind_nested_tests(entries: &mut [RunEntry], request: &RecordRequest) -> Option<String> {
+    let outer = request.source_symbols.as_deref().unwrap_or_default();
+    let has = |tests: &[CoverageMatrixBinder], symbol: &str| {
+        tests.iter().any(|test| test.qualified_name == symbol)
+    };
+    let unbound: Vec<String> = entries
+        .iter_mut()
+        .filter(|entry| {
+            has(&request.nested_tests, entry.symbol.as_str()) && !has(outer, entry.symbol.as_str())
+        })
+        .filter_map(|entry| {
+            let ids = entry.trace_ids.take().filter(|ids| !ids.is_empty())?;
+            Some(format!("{} ({})", entry.symbol, ids.join(", ")))
+        })
+        .collect();
+    (!unbound.is_empty()).then(|| {
+        format!(
+            "warning: trace ids of tests of a nested project bind nothing here: {}",
+            unbound.join("; ")
+        )
+    })
+}
+
 /// Adapters whose entries are test cases, each of which can carry a trace id.
 const TEST_CASE_ADAPTERS: [&str; 4] = ["entries", "junit", "agent-eval", "contract-conformance"];
+
+/// The stderr lines that make a recording of test entries exit 1, if any: the
+/// line of the nested project tests, then those of [`recording_warning`]. A
+/// mutation run binds nothing by design, so it has no line of its own.
+fn run_warning(
+    request: &RecordRequest,
+    adapter: &str,
+    entries: &[quoin_evidence::types::RunEntry],
+    (unmatched, ambiguous): (&[String], &[String]),
+    join: &ObligationJoin<'_>,
+    nested: Option<String>,
+) -> Option<String> {
+    let own = request
+        .measured_suite
+        .is_none()
+        .then(|| recording_warning(adapter, entries, join, unmatched, ambiguous))
+        .flatten();
+    let lines: Vec<String> = [nested, own].into_iter().flatten().collect();
+    (!lines.is_empty()).then(|| lines.join("\n"))
+}
 
 /// The stderr lines that make a recording exit 1, if any.
 fn recording_warning(
     adapter: &str,
     entries: &[quoin_evidence::types::RunEntry],
+    join: &ObligationJoin<'_>,
     unmatched: &[String],
     ambiguous: &[String],
-    untagged: &str,
 ) -> Option<String> {
+    // A pass can bind by the tag of its test in the source, with no trace id.
+    let names_criterion = entries
+        .iter()
+        .any(|entry| !join.obligations_of(entry).is_empty());
+    let untagged = untagged_cases(entries, join);
     let warnings: Vec<String> = [
-        unbound_warning(adapter, entries, unmatched, ambiguous, untagged),
+        unbound_warning(
+            adapter,
+            entries,
+            names_criterion,
+            unmatched,
+            ambiguous,
+            &untagged,
+        ),
         unobserved_warning(adapter, entries),
     ]
     .into_iter()
@@ -252,13 +338,14 @@ fn unobserved_warning(
     })
 }
 
-/// The line for ids that bind nothing.
+/// The line for ids that bind nothing, and for a run that names no criterion.
 ///
 /// An unmatched id and a run no entry of which carries an id are never both
 /// true: an unmatched id is carried by an entry.
 fn unbound_warning(
     adapter: &str,
     entries: &[quoin_evidence::types::RunEntry],
+    names_criterion: bool,
     unmatched: &[String],
     ambiguous: &[String],
     untagged: &str,
@@ -275,7 +362,8 @@ fn unbound_warning(
             unmatched.join(", ")
         ));
     }
-    (TEST_CASE_ADAPTERS.contains(&adapter)
+    (!names_criterion
+        && TEST_CASE_ADAPTERS.contains(&adapter)
         && !entries.is_empty()
         && entries
             .iter()
@@ -1002,12 +1090,12 @@ fn record_entries(
         join_go_module(adapter.name, &mut entries, module, Path::new(&request.repo))
             .map_err(|e| map_error(&e, op))?;
     }
+    let nested = unbind_nested_tests(&mut entries, request);
     add_trace_ids(&mut entries, &known);
     let state = source_state(request);
     let join = ObligationJoin::new(&request.obligations, &request.coverage_matrix, &state);
     // The names that the store and each warning use.
     let named = state.with_dotted_names(entries.clone(), &dotted);
-    let untagged = untagged_cases(&named, &join);
     let root = host.store_root(Path::new(&request.repo));
     host.with_store(Path::new(&request.repo), &mut |source| {
         let suite = SuiteId::new(&request.suite);
@@ -1064,13 +1152,14 @@ fn record_entries(
             document_path: None,
             bound: outcome.bound,
             // A mutation run binds nothing by design, so it warns of nothing.
-            warning: request
-                .measured_suite
-                .is_none()
-                .then(|| {
-                    recording_warning(adapter.name, &named, &unmatched, &candidates, &untagged)
-                })
-                .flatten(),
+            warning: run_warning(
+                request,
+                adapter.name,
+                &named,
+                (&unmatched, &candidates),
+                &join,
+                nested.clone(),
+            ),
             unmatched,
             declared,
             ambiguous,

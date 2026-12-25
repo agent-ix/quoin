@@ -1066,11 +1066,11 @@ fn every_story_of_a_test_reads_as_its_evidence_does() {
     );
 }
 
-/// A run entry that no stored binding holds counts for the matrix while its test
-/// carries the tag. A failing one stays, and a passing one is named, not dropped.
+/// A failing run entry that no stored binding holds counts for the matrix while its
+/// test carries the tag. A passing one adds no binding, as for the audit.
 #[trace("FR-115-AC-26", "FR-115-AC-31", "FR-032-AC-34")]
 #[test]
-fn a_run_entry_without_a_binding_never_leaves_without_a_word() {
+fn a_run_entry_without_a_binding_is_bound_only_by_a_failure() {
     let failing = play(&[
         Source(TAGGED),
         Record(1, PASS),
@@ -1080,14 +1080,12 @@ fn a_run_entry_without_a_binding_never_leaves_without_a_word() {
     assert_eq!(criterion["evidence_status"], "stale", "{text}");
     assert!(text.contains("SUITE-2:import_case failed"), "{text}");
 
-    for (source, status) in [(TAGGED, "bound"), (OTHER_ONLY, "undischarged")] {
-        let passing = play(&[Source(source), Record(1, PASS)]);
-        let store = passing.repo.path().join("spec/evidence/bindings.json");
-        fs::write(store, r#"{"schemaVersion":1,"bindings":[]}"#).unwrap();
-        let (criterion, text) = matrix(&passing);
-        assert_eq!(criterion["evidence_status"], status, "{text}");
-        assert_eq!(text.contains(NOT_RECORDED), status != "bound", "{text}");
-    }
+    let passing = play(&[Source(TAGGED), Record(1, PASS)]);
+    let store = passing.repo.path().join("spec/evidence/bindings.json");
+    fs::write(store, r#"{"schemaVersion":1,"bindings":[]}"#).unwrap();
+    let (criterion, text) = matrix(&passing);
+    assert_eq!(criterion["evidence_status"], "no run evidence", "{text}");
+    assert_eq!(passing.json()["healthy"], json!([]), "{text}");
 }
 
 /// Recording a part of the suite removes the withdrawn test from the store and
@@ -1133,6 +1131,7 @@ fn the_stored_files_work_in_another_checkout() {
     }
 
     let second = play(&[Source(UNTAGGED), Garble]);
+    fs::remove_dir_all(second.repo.path().join("spec/evidence")).unwrap();
     fs::rename(store, second.repo.path().join("spec/evidence")).unwrap();
     let text = matrix(&second).1;
     assert!(text.contains(UNREADABLE), "{text}");

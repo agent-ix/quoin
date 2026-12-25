@@ -12,6 +12,7 @@ use std::path::Path;
 use ix_trace_rs::implements;
 use quoin_evidence::SuiteId;
 use quoin_evidence::evidence_age::maximum_ages;
+use quoin_evidence::footprints::declared_suites;
 use quoin_evidence::independence::assess_independence;
 use quoin_evidence::mock_inspection::mock_inspection_input;
 use quoin_evidence::paths::suites_path;
@@ -134,10 +135,14 @@ pub fn audit_inputs(
     let host = host(capabilities, op)?;
     let payload = host.with_store(Path::new(&request.repo), &mut |source| {
         let mut skipped = Vec::new();
-        let bindings = read_bindings(source)
+        // A run of a suite the registry does not declare discharges nothing.
+        let declared = declared_suites(source).map_err(|e| map_error(&e, op))?;
+        let mut bindings = read_bindings(source)
             .map_err(|e| map_error(&e, op))?
             .bindings;
-        let runs = audit_runs(source, &mut skipped).map_err(|e| map_error(&e, op))?;
+        bindings.retain(|binding| declared.contains(&binding.suite));
+        let mut runs = audit_runs(source, &mut skipped).map_err(|e| map_error(&e, op))?;
+        runs.newest.retain(|run| declared.contains(&run.suite));
         let scans = latest_scans(source, &mut skipped).map_err(|e| map_error(&e, op))?;
         let inspections = mock_inspection_input(source, &runs.newest, &bindings)
             .map_err(|e| map_error(&e, op))?;
