@@ -9,6 +9,7 @@ use serde_json::json;
 
 use super::choices::{Checked, Choices};
 
+#[allow(clippy::too_many_lines, reason = "one document and what it says")]
 pub(crate) fn check(bytes: &[u8]) -> Checked {
     let mut choices = Choices::new(bytes);
     let mut checked = Checked::default();
@@ -66,7 +67,7 @@ pub(crate) fn check(bytes: &[u8]) -> Checked {
         }
         8 => {
             checked.has("no execution");
-            stats[2] = "execs_done : 0".to_owned();
+            "execs_done : 0".clone_into(&mut stats[2]);
             must_refuse = true;
         }
         9 => {

@@ -15,6 +15,7 @@ type Package = (String, Vec<String>, Vec<String>, Option<String>);
 /// the list says that it is not complete.
 type Read = (Vec<Package>, usize, bool);
 
+#[allow(clippy::too_many_lines, reason = "one document and what it says")]
 pub(crate) fn check(bytes: &[u8]) -> Checked {
     let mut choices = Choices::new(bytes);
     let mut checked = Checked::default();
@@ -72,18 +73,15 @@ pub(crate) fn check(bytes: &[u8]) -> Checked {
             .first()
             .cloned()
             .or_else(|| name.map(|name| version.map_or(name.clone(), |it| format!("{name}@{it}"))));
-        match symbol {
-            Some(symbol) => {
-                if purls.len() > 1 {
-                    checked.has("further purl");
-                }
-                let others = purls.into_iter().skip(1).collect();
-                want.0.push((symbol, others, licences, supplier));
+        if let Some(symbol) = symbol {
+            if purls.len() > 1 {
+                checked.has("further purl");
             }
-            None => {
-                checked.has("package without an identity");
-                want.1 += 1;
-            }
+            let others = purls.into_iter().skip(1).collect();
+            want.0.push((symbol, others, licences, supplier));
+        } else {
+            checked.has("package without an identity");
+            want.1 += 1;
         }
     }
     let mut document = if is_spdx3 {

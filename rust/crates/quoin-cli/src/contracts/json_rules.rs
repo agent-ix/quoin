@@ -3,7 +3,11 @@
 //! `OpenAPI` 3: every operation and component of a document gives a record, or
 //! the document is refused (FR-271-AC-1, AC-5). `rust/fuzz` uses the same rule.
 
-#![allow(clippy::expect_used, reason = "a test fails by a panic")]
+#![allow(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    reason = "a test fails by a panic"
+)]
 
 use serde_json::{Map, json};
 
@@ -17,6 +21,7 @@ pub(crate) fn raw(text: &str) {
     drop(parse("openapi.yaml", text, format_hint("openapi.yaml")));
 }
 
+#[allow(clippy::too_many_lines, reason = "one document and what it says")]
 pub(crate) fn check(bytes: &[u8]) -> Checked {
     let mut choices = Choices::new(bytes);
     let mut checked = Checked::default();

@@ -12,6 +12,7 @@ use super::choices::{Checked, Choices};
 
 const AT: &str = "2026-03-02T09:00:00Z";
 
+#[allow(clippy::too_many_lines, reason = "one document and what it says")]
 pub(crate) fn check(bytes: &[u8]) -> Checked {
     let mut choices = Choices::new(bytes);
     let mut checked = Checked::default();

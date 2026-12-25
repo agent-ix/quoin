@@ -46,6 +46,7 @@ pub(crate) fn raw(bytes: &[u8]) {
     drop(parse_source_items(bytes, &mapping()));
 }
 
+#[allow(clippy::too_many_lines, reason = "one document and what it says")]
 pub(crate) fn check(bytes: &[u8]) -> Checked {
     let mapping = mapping();
     let mut choices = Choices::new(bytes);
@@ -117,11 +118,14 @@ pub(crate) fn check(bytes: &[u8]) -> Checked {
             read.iter().map(|it| (*it).to_owned()).collect(),
         ));
     }
-    let definitions: String = mapping
-        .attribute_definitions
-        .values()
-        .map(|id| format!("<ATTRIBUTE-DEFINITION-STRING IDENTIFIER=\"{id}\"/>"))
-        .collect();
+    let mut definitions = String::new();
+    for id in mapping.attribute_definitions.values() {
+        write!(
+            definitions,
+            "<ATTRIBUTE-DEFINITION-STRING IDENTIFIER=\"{id}\"/>"
+        )
+        .expect("a string");
+    }
     let mut text = format!(
         "<REQ-IF xmlns=\"{REQIF_NAMESPACE}\"><CORE-CONTENT><REQ-IF-CONTENT><SPEC-TYPES><SPEC-OBJECT-TYPE IDENTIFIER=\"type-1\"><SPEC-ATTRIBUTES>{definitions}</SPEC-ATTRIBUTES></SPEC-OBJECT-TYPE></SPEC-TYPES><SPEC-OBJECTS>{objects}</SPEC-OBJECTS></REQ-IF-CONTENT></CORE-CONTENT></REQ-IF>"
     );
