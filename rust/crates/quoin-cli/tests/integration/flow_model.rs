@@ -150,7 +150,7 @@ pub(crate) fn write(repo: &Path) {
         json!({
             "status": { "type": "string" },
             "validity_interval": { "type": "object" },
-            "safeguards": { "type": "array", "items": { "type": "string" } },
+            "safeguards": { "type": "array", "items": { "enum": ["pseudonymize"] } },
         }),
     );
     for (id, kind, agreement, processor) in SINKS {
