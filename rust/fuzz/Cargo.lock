@@ -94,7 +94,7 @@ source = "git+https://github.com/agent-ix/filament-core-data?rev=0c557b802b2eac3
 [[package]]
 name = "agent-ix-semantic-schema"
 version = "0.3.1"
-source = "git+https://github.com/agent-ix/filament-core-data?rev=81fedf14861388990cfd06c917c6d026ffb42a26#81fedf14861388990cfd06c917c6d026ffb42a26"
+source = "git+https://github.com/agent-ix/filament-core-data?rev=772d6b4701170f75c9133ae243af91c44aef1841#772d6b4701170f75c9133ae243af91c44aef1841"
 
 [[package]]
 name = "ahash"
@@ -3844,7 +3844,7 @@ version = "0.54.0"
 dependencies = [
  "agent-ix-flow-monitor",
  "agent-ix-monitoring-contracts",
- "agent-ix-semantic-schema 0.3.1 (git+https://github.com/agent-ix/filament-core-data?rev=81fedf14861388990cfd06c917c6d026ffb42a26)",
+ "agent-ix-semantic-schema 0.3.1 (git+https://github.com/agent-ix/filament-core-data?rev=772d6b4701170f75c9133ae243af91c44aef1841)",
  "base64 0.22.1",
  "engineering-assurance",
  "filament-analyze",
@@ -4001,7 +4001,7 @@ name = "quoin-semantic"
 version = "0.54.0"
 dependencies = [
  "agent-ix-semantic-schema 0.3.0",
- "agent-ix-semantic-schema 0.3.1 (git+https://github.com/agent-ix/filament-core-data?rev=81fedf14861388990cfd06c917c6d026ffb42a26)",
+ "agent-ix-semantic-schema 0.3.1 (git+https://github.com/agent-ix/filament-core-data?rev=772d6b4701170f75c9133ae243af91c44aef1841)",
  "ix-trace-rs",
  "quoin-jsonschema",
  "quoin-yaml",

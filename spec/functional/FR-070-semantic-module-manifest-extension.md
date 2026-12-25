@@ -45,7 +45,7 @@ artifact-time diagnostics to Quire (`agent-ix/quire-rs#388`).
 - A reference, for `semantic.unused-import`, is a `$ref` whose URL is under the imported package's schema base `https://schemas.agent-ix.org/<org>/<repo>/`.
 - `quoin module install` SHALL emit `semantic.unused-import` as a warning that does not fail the install.
 - `quoin module inspect` SHALL list `semantic.unused-import` (FR-124).
-- Quoin SHALL admit a module manifest that carries the eight registry keys `lexicon`, `observable_verbs`, `ambiguity_terms`, `vacuous_predicates`, `grammar_severity`, `property_idioms`, `traceability` and `verification_catalog`, and refuse a manifest whose root carries a key outside the declared set.
+- Quoin SHALL admit a module manifest that carries the nine registry keys `lexicon`, `observable_verbs`, `ambiguity_terms`, `vacuous_predicates`, `grammar_severity`, `property_idioms`, `traceability`, `verification_catalog` and `evidence_kinds`, and refuse a manifest whose root carries a key outside the declared set.
 - The `semantic` block SHALL NOT admit `semantic_core`: the key is retired (PLAT-1221), a module declares no semantic-core version, and a manifest that still carries it is refused like any other unknown key.
 - When `quoin module install` meets an unknown key inside `semantic`, Quoin SHALL reject the manifest with a diagnostic naming the key rather than degrading to an empty model.
 - When `semantic.exports` names an object type the manifest does not declare, Quoin SHALL reject the manifest naming the export.
@@ -79,7 +79,7 @@ artifact-time diagnostics to Quire (`agent-ix/quire-rs#388`).
 | FR-070-AC-11 | With the provider not installed, an install of a module carrying an `import_types` entry for it fails with the existing unresolved-import error only, and raises no `semantic.unknown-import-type`. | Test |
 | FR-070-AC-12 | An import, with and without a type list, referenced by no `$ref` under `https://schemas.agent-ix.org/<org>/<repo>/` in the module's own data schemas (emitted or hand-written) yields `semantic.unused-import` at warning severity naming it, `quoin module install` still succeeds with that warning, and an import that one such `$ref` references yields none. | Test |
 | FR-070-AC-13 | With the provider installed and its `exports` lacking `Nope`, a `$ref` in the module's own data schema for type `T` naming `Nope` under the provider's schema base fails `quoin module install` with `semantic.unknown-import-type` at `<section>[T].data_schema.schema` naming the package and `Nope`, with and without an `import_types` list; a `$ref` naming an exported type raises none. | Test |
-| FR-070-AC-14 | A module manifest carrying all eight registry keys `lexicon`, `observable_verbs`, `ambiguity_terms`, `vacuous_predicates`, `grammar_severity`, `property_idioms`, `traceability` and `verification_catalog` validates against the pinned `@agent-ix/semantic-schema` module-manifest schema, and the same manifest with an unknown root key is refused. | Test |
+| FR-070-AC-14 | A module manifest carrying all nine registry keys `lexicon`, `observable_verbs`, `ambiguity_terms`, `vacuous_predicates`, `grammar_severity`, `property_idioms`, `traceability`, `verification_catalog` and `evidence_kinds` validates against the pinned `@agent-ix/semantic-schema` module-manifest schema, and the same manifest with an unknown root key is refused. | Test |
 
 ## Dependencies
 
