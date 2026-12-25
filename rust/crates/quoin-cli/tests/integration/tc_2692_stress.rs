@@ -351,8 +351,8 @@ fn a_store_without_permission_is_refused_or_unhealthy() {
 }
 
 /// A run with a time ahead of the clock would count as the newest for ever and
-/// hide every later failure, so it is refused (FR-030-AC-76).
-#[trace("FR-030-AC-76")]
+/// hide every later failure, so it is refused (FR-030-AC-78).
+#[trace("FR-030-AC-78")]
 #[test]
 fn a_run_from_a_clock_that_is_ahead_is_refused() {
     let project = Project::new();

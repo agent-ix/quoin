@@ -230,7 +230,7 @@ fn complete(input: &AuditInput, obligation: &Obligation, bindings: &[&Binding], 
     pass.completed = true;
     let why = if !input.unreadable_runs.is_empty() {
         format!(
-            "the run record {} cannot be read",
+            "the run record {} cannot be read or is dated ahead of the clock",
             input.unreadable_runs.join(", ")
         )
     } else if input.history_left_out {

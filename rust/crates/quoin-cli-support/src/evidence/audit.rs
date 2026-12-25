@@ -16,7 +16,7 @@ use quoin_evidence::origin::{FailedTest, SourceState, count};
 use quoin_evidence::types::{
     Binding, GoneTest, IndependencePolicy, Outcome as RunOutcome, RunEntry, RunRecord,
 };
-use quoin_evidence::{ObligationId, SuiteId, SymbolId, parse_timestamp};
+use quoin_evidence::{CLOCK_SKEW_MINUTES, ObligationId, SuiteId, SymbolId, parse_timestamp};
 use quoin_finding_types::{RecordedFailure, UnbackedReason, UnbackedTest, first_files};
 use quoin_quire_types::{
     CRITERIA_MODULE, CoverageMatrixBinder, CoverageMatrixRequirement, Obligation, Recognition,
@@ -259,6 +259,9 @@ fn assemble_with_operation(
         .into_iter()
         .filter(|path| path.starts_with("runs/"))
         .collect();
+    let ahead: Vec<String> = list(&store.payload, "dated_ahead")?;
+    // A record that cannot be ordered can hide a failure, as an unreadable one can.
+    let unordered = [unreadable.as_slice(), ahead.as_slice()].concat();
     let mut input = serde_json::json!({
         "obligations": obligations,
         "bindings": bindings,
@@ -267,7 +270,7 @@ fn assemble_with_operation(
         "runHistory": history,
         "listedHistory": listed,
         "goneTests": gone,
-        "unreadableRuns": unreadable,
+        "unreadableRuns": unordered,
         "scans": scans,
         "injections": field(&store.payload, "injections")?,
         "mockInspectionSuites": field(&store.payload, "mock_inspection_suites")?,
@@ -300,6 +303,7 @@ fn assemble_with_operation(
     audited
         .diagnostics
         .extend(unreadable_run_records(&unreadable));
+    audited.diagnostics.extend(dated_ahead_records(&ahead));
     audited.diagnostics.extend(source_diagnostics(&coverage));
     audited.diagnostics.extend(sight.unchecked);
     audited.diagnostics.extend(sight.note.clone());
@@ -811,6 +815,19 @@ fn end_left_failures(
         });
     }
     file_names
+}
+
+/// Name the records dated ahead of the clock.
+#[implements("FR-030-AC-77")]
+fn dated_ahead_records(records: &[String]) -> Option<Diagnostic> {
+    (!records.is_empty()).then(|| Diagnostic {
+        code: "record-dated-ahead".to_owned(),
+        message: format!(
+            "a record is dated more than {CLOCK_SKEW_MINUTES} minutes ahead of this clock, so this audit orders it with nothing and calls no criterion healthy; check the clock of the machine that wrote it and delete the record: {}",
+            records.join(", ")
+        ),
+        context: BTreeMap::from([("records".to_owned(), records.join(", "))]),
+    })
 }
 
 /// Name the run records that cannot be read (FR-032-AC-62).

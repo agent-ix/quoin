@@ -15,6 +15,30 @@
       "traceIds": [
         "FR-001-AC-2"
       ]
+    },
+    {
+      "outcome": "pass",
+      "path": "tests/t.rs",
+      "symbol": "kept",
+      "traceIds": [
+        "FR-001-AC-3"
+      ]
+    },
+    {
+      "outcome": "pass",
+      "path": "tests/t.rs",
+      "symbol": "gone",
+      "traceIds": [
+        "FR-001-AC-4"
+      ]
+    },
+    {
+      "outcome": "pass",
+      "path": "tests/t.rs",
+      "symbol": "runs",
+      "traceIds": [
+        "FR-001-AC-7"
+      ]
     }
   ],
   "schemaVersion": 1,

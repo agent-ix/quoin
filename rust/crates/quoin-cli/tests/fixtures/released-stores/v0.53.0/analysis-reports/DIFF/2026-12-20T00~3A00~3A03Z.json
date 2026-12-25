@@ -1,0 +1,28 @@
+{
+  "agreed_status": "refuted",
+  "disposition": "agreement",
+  "engines": [
+    {
+      "configured_executable": "/tmp/filament-analyze-run-package-1489585-1/solvers/z3",
+      "engine": "z3",
+      "identity_path": "/tmp/filament-analyze-run-package-1489585-1/solvers/z3",
+      "identity_version": "Z3 version 4.13.0 - 64 bit",
+      "outcome": "unsat",
+      "status": "refuted"
+    },
+    {
+      "configured_executable": "/tmp/filament-analyze-run-package-1489585-1/solvers/cvc5",
+      "engine": "cvc5",
+      "identity_path": "/tmp/filament-analyze-run-package-1489585-1/solvers/cvc5",
+      "identity_version": "This is cvc5 version 1.1.2",
+      "outcome": "unsat",
+      "status": "refuted"
+    }
+  ],
+  "producer": {
+    "name": "filament-analyze",
+    "version": "0.2.1"
+  },
+  "protocol": "quoin.analysis-report-projection/v1",
+  "run_kind": "analysis"
+}

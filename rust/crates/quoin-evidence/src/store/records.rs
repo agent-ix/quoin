@@ -20,13 +20,13 @@ use crate::ids::SuiteId;
 use crate::monitoring::is_session_run;
 use crate::paths::{
     ANALYSIS_REPORTS_DIR, COVERAGE_DIR, MOCK_INSPECTIONS_DIR, RUNS_DIR, SCANS_DIR,
-    is_repository_path, record_path, suite_dir,
+    is_repository_path, record_path, stem_timestamp, suite_dir,
 };
 use crate::source::EvidenceSource;
 use crate::store::codec::{canonical_bytes_of, decode};
 use crate::store::monitoring::refuse_session_suite;
 use crate::store::policy_analysis::{check_pair, is_policy_analysis};
-use crate::timestamp::{TimestampKey, parse_timestamp};
+use crate::timestamp::{TimestampKey, is_ahead_of_clock, parse_timestamp};
 use crate::types::{
     Branches, Count, CoverageRecord, FindingRecord, FuzzCrashEvidence, FuzzMetric, InspectedTests,
     MEASURED_RUN_VERSION, MockInspectionRecord, RunRecord, RunSource, SESSION_RUN_VERSION,
@@ -858,6 +858,7 @@ where
 }
 
 /// Every valid record recorded for a suite, oldest first by parsed UTC instant.
+/// A record dated ahead of the clock is left out, and [`dated_ahead`] names it.
 ///
 /// An unreadable file is skipped and its path pushed onto `skipped`: one
 /// corrupt record must not hide every finding in the report
@@ -895,7 +896,9 @@ where
                     && record.suite() == suite
                     && path_of(&record) == path =>
             {
-                records.push(record);
+                if !is_ahead_of_clock(record.timestamp()) {
+                    records.push(record);
+                }
             }
             Ok(_) | Err(EvidenceError::StoreRead { .. }) => skipped.push(path),
             Err(other) => return Err(other),
@@ -907,6 +910,34 @@ where
             .then_with(|| path_of(a).cmp(&path_of(b)))
     });
     Ok(records)
+}
+
+/// Every run, scan, mock inspection and coverage record whose name dates it more
+/// than the allowed clock skew ahead of now, from the root of the store. No reader
+/// orders such a record with the others, so a caller that answers for the store
+/// has to name it.
+///
+/// # Errors
+///
+/// [`EvidenceError::StoreIo`] when a present directory cannot be listed.
+#[implements("FR-030-AC-77")]
+pub fn dated_ahead<S>(source: &S) -> Result<Vec<String>, EvidenceError>
+where
+    S: EvidenceSource + ?Sized,
+{
+    let mut found = Vec::new();
+    for suite in list_recorded_suites(source)? {
+        for family in [RUNS_DIR, SCANS_DIR, MOCK_INSPECTIONS_DIR, COVERAGE_DIR] {
+            let directory = suite_dir(family, &suite);
+            for name in source.list_files(&directory)? {
+                let stamp = name.strip_suffix(".json").and_then(stem_timestamp);
+                if stamp.is_some_and(|stamp| is_ahead_of_clock(&stamp)) {
+                    found.push(format!("{directory}/{name}"));
+                }
+            }
+        }
+    }
+    Ok(found)
 }
 
 /// The newest record of a suite by parsed UTC instant, or `None` when it has none

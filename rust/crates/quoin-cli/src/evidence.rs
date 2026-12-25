@@ -15,8 +15,8 @@ use quoin_evidence::adapters::{
 };
 use quoin_evidence::types::InspectedTests;
 use quoin_evidence::work_tree::last_written;
+use quoin_evidence::{CLOCK_SKEW_MINUTES, is_ahead_of};
 use time::OffsetDateTime;
-use time::format_description::well_known::Rfc3339;
 
 use crate::core_runtime::invoke;
 
@@ -780,15 +780,15 @@ fn render(
 /// A run dated ahead of the clock would stay the newest of its suite and hide
 /// every failure recorded after it. A text that is no time is left to the store,
 /// which refuses it.
-#[implements("FR-030-AC-76")]
+#[implements("FR-030-AC-78")]
 fn refuse_time_ahead(timestamp: &str, now: OffsetDateTime) -> Result<(), String> {
-    match OffsetDateTime::parse(timestamp, &Rfc3339) {
-        Ok(stated) if stated > now + time::Duration::minutes(5) => Err(format!(
-            "--timestamp {timestamp} is more than 5 minutes ahead of this machine's clock; \
+    if is_ahead_of(timestamp, now) {
+        return Err(format!(
+            "--timestamp {timestamp} is more than {CLOCK_SKEW_MINUTES} minutes ahead of this machine's clock; \
              correct the clock or the timestamp"
-        )),
-        _ => Ok(()),
+        ));
     }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -804,7 +804,7 @@ mod tests {
 
     #[trace("FR-030", "FR-062", "FR-102")]
     #[test]
-    #[ix_trace_rs::trace("FR-030-AC-76")]
+    #[ix_trace_rs::trace("FR-030-AC-78")]
     fn a_time_is_refused_only_past_five_minutes_ahead() {
         let now = OffsetDateTime::from_unix_timestamp(1_800_000_000).expect("fixed time");
         let at = |seconds: i64| {

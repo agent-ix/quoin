@@ -11,6 +11,7 @@ use std::process::Output;
 use clap::ArgMatches;
 use ix_trace_rs::implements;
 use quoin_core::protocol::Diagnostic;
+use quoin_evidence::is_ahead_of_clock;
 use quoin_evidence::monitoring::StoredSessions;
 use quoin_evidence::paths::{ANALYSIS_REPORTS_DIR, RUNS_DIR, TRUST_DIR, record_path, suite_dir};
 use quoin_evidence::qualify::manual::Signer;
@@ -638,7 +639,11 @@ fn retained_runs(
             {
                 continue;
             }
-            snapshots.push(RunSnapshot::read(&source, path, as_stored)?);
+            let snapshot = RunSnapshot::read(&source, path, as_stored)?;
+            // It would stand for the newest run of its suite (FR-030-AC-77).
+            if !is_ahead_of_clock(&snapshot.run.value.timestamp) {
+                snapshots.push(snapshot);
+            }
         }
     }
     let diagnostics = damaged_policy_analyses(&source, &snapshots)?;

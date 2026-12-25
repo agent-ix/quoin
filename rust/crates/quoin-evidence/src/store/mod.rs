@@ -37,7 +37,7 @@ pub use policy_analysis::{
     PolicyAnalysisEntry, PolicyAnalysisRecord, is_policy_analysis_tool, read_policy_analyses,
     read_policy_analysis,
 };
-pub use records::{list_recorded_suites, scan_is_vacuous, validate_run_record};
+pub use records::{dated_ahead, list_recorded_suites, scan_is_vacuous, validate_run_record};
 pub use running::{RunningSession, session_directories};
 pub use trust_store::{read_trust_decision, read_trust_decisions, write_trust_decision};
 
