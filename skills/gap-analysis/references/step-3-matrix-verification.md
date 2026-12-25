@@ -48,11 +48,15 @@ Do **not** pass `--strict`. Whether a gap blocks is this skill's verdict rule (s
 
 | Field | Source | Values |
 | --- | --- | --- |
-| `static_status` (`status` under `quire matrix`) | trace tags | `qualified-record` · `retired` · `tagged` · `untagged` · `tagged-by-ignored-test` · `method-without-symbol` · `inspection-record` |
+| `static_status` (`status` under `quire matrix`) | trace tags | `qualified-record` · `retired` · `tagged` · `gated` · `untagged` · `tagged-by-ignored-test` · `method-without-symbol` · `inspection-record` |
 | `binders` | trace tags | one `{path, line, column, qualified_name, kind}` per test bound to the criterion |
 | `method` | the criterion's Verification cell | omitted when the criterion names none |
 | `evidence_status` (`quoin matrix` only) | evidence store + auditor | `bound` · `stale` · `suspect` · `undischarged` · `no run evidence` |
 | `evidence_detail` (`quoin matrix` only) | auditor | `findings`, `bindings`, `unevaluated` for that criterion |
+
+`gated` means only tests that run under some condition back the criterion, such as a Rust test
+under a `cfg` the source does not decide. It is backed, so it is not a gap; its binders carry
+`gated: true`. Count it separately from `tagged`.
 
 `method-without-symbol` means the criterion's declared method is one the active module
 declares mints no source symbol (`Inspection`, `Analysis`, `Manual`, `Eval` under
@@ -99,7 +103,7 @@ this step does not audit.
 there is one, or `path::symbol` for an untracked symbol. Do not re-derive them.
 
 `no run evidence` on every criterion means the evidence store has never been fed. Report it
-once in `## Coverage`; it is not a per-criterion finding. `undischarged` on a `tagged`
+once in `## Coverage`; it is not a per-criterion finding. `undischarged` on a `tagged` or `gated`
 criterion in a populated store means the tag exists and no passing run is recorded for it,
 or `evidence_detail.unevaluated` names a check that could not be made, such as a test that
 `quoin evidence inspect-mocks` did not inspect;
@@ -150,7 +154,7 @@ Grep results are provisional and cannot establish an engine-backed PASS.
 
 ## Rollup
 
-For `## Coverage`, count criteria by static status (`tagged` / `untagged` /
+For `## Coverage`, count criteria by static status (`tagged` / `gated` / `untagged` /
 `tagged-by-ignored-test` / `method-without-symbol` / `inspection-record` / `qualified-record` / `retired`) and, when `quoin matrix` ran, by evidence
 status. Report the numbers the tool produced — do not recompute them, and do not quote a
 figure from an earlier run whose provenance you cannot state.

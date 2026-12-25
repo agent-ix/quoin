@@ -218,6 +218,12 @@ skip = [
     # rmcp 3.16.0's selected Streamable HTTP feature requires base64 ^0.23.
     # Keep workspace base64 0.22.1 and sha2 0.10.9 checked; these exact upstream
     # constrained versions cannot be unified without changing SDK versions.
+    # PLAT-2746: quire-rs reads Cargo.toml targets with toml 0.8; the workspace
+    # toml 1.x stays checked.
+    { crate = "toml@0.8.23", reason = "PLAT-2746: required by quire-rs; workspace toml 1.x remains checked" },
+    { crate = "serde_spanned@0.6.9", reason = "PLAT-2746: quire-rs toml 0.8 subtree; serde_spanned 1.x remains checked" },
+    { crate = "toml_datetime@0.6.11", reason = "PLAT-2746: quire-rs toml 0.8 subtree; toml_datetime 1.x remains checked" },
+    { crate = "winnow@0.7.15", reason = "PLAT-2746: quire-rs toml 0.8 subtree; winnow 1.x remains checked" },
     { crate = "sha2@0.11.3", reason = "PLAT-2369: required by mcp-oauth 0.3.1; workspace sha2 0.10.9 remains checked" },
     # Version pairs introduced by the OAuth/WebAuthn/MCP transitive trees. The
     # workspace-side versions stay checked; these upstream semver requirements

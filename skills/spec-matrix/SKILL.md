@@ -31,7 +31,8 @@ Each criterion carries one static status:
 
 | Status | Meaning | Action |
 | --- | --- | --- |
-| `tagged` | At least one test that is not ignored carries the id. | None. |
+| `tagged` | At least one test that is neither ignored nor gated carries the id. | None. |
+| `gated` | Only tests that run under some condition carry the id (ignored ones aside). Each such binder has `gated: true`. The criterion is backed. | None. |
 | `untagged` | No test carries the id. | Find or write the test (step 2). |
 | `tagged-by-ignored-test` | Every test carrying the id is ignored or skipped. | Un-ignore it, or write a test that runs. |
 | `method-without-symbol` | The criterion's method is one the module declares mints no source symbol (`Inspection`, `Analysis`, `Manual`, `Eval`). | None — no tag is expected. |

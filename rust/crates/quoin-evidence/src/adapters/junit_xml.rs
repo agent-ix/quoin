@@ -35,8 +35,18 @@ const NAME_ATTRIBUTES: [&str; 10] = [
 /// `classname` and `name` of a case → the symbol its entry is stored under.
 pub(super) type SymbolOf = fn(&str, &str) -> String;
 
+/// The attribute by which `GoogleTest` says that a case is an instance of a test.
+#[derive(Clone, Copy)]
+pub(super) enum Parameter {
+    /// `value_param`: a `TEST_P`.
+    Value,
+    /// `type_param`: a `TYPED_TEST` or a `TYPED_TEST_P`.
+    Type,
+}
+
 /// One `<testcase>` element.
 pub(super) struct Case {
+    pub(super) parameter: Option<Parameter>,
     /// The name its entry is stored under; never empty.
     pub(super) symbol: String,
     pub(super) classname: String,
@@ -218,6 +228,7 @@ fn mark(name: &str, value: &str) -> Mark {
 }
 
 struct OpenCase {
+    parameter: Option<Parameter>,
     classname: String,
     name: String,
     file: Option<String>,
@@ -255,7 +266,14 @@ impl OpenCase {
             }
         }
         let owned = |key: &str| attributes.get(key).unwrap_or_default().to_owned();
+        let has = |key: &str| attributes.get(key).is_some();
+        let parameter = if has("value_param") {
+            Some(Parameter::Value)
+        } else {
+            has("type_param").then_some(Parameter::Type)
+        };
         Self {
+            parameter,
             classname: owned("classname"),
             name: owned("name"),
             file: attributes.get("file").map(str::to_owned),
@@ -487,6 +505,7 @@ impl State {
         let outcome = open.outcome();
         let failed = matches!(outcome, Outcome::Error | Outcome::Fail);
         let OpenCase {
+            parameter,
             classname,
             name,
             file,
@@ -565,6 +584,7 @@ impl State {
             suite.direct.add(tally);
         }
         self.cases.push(Case {
+            parameter,
             symbol,
             classname,
             name,

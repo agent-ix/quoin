@@ -146,9 +146,19 @@ pub struct AdapterResult {
     /// names one instead of repository paths.
     pub go_module: Option<String>,
     /// The `container.member` name of an entry of a `JUnit` report, by the index of the
-    /// entry. It is the entry's name where the source holds it as a C# or C++ test
+    /// entry. It is the entry's name where the source holds it as a C#, Java or C++ test
     /// ([`SourceState::with_dotted_names`](crate::origin::SourceState::with_dotted_names)).
-    pub dotted: std::collections::BTreeMap<usize, String>,
+    pub dotted: std::collections::BTreeMap<usize, DottedName>,
+}
+
+/// A `container.member` name that an entry may take.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DottedName {
+    /// The name, as the engine emits it.
+    pub name: String,
+    /// Whether the report shows the case to be one of C++, so that only a C++ file can
+    /// hold it.
+    pub is_cpp: bool,
 }
 
 /// A file that a report names relative to the folder in which the tool ran.

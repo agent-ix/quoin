@@ -285,7 +285,8 @@ pub struct CoverageMatrixCriterion {
     pub unbacked_claims: Vec<CoverageMatrixUnbackedClaim>,
     /// The computed static status (`tagged`, `untagged`,
     /// `tagged-by-ignored-test`, `method-without-symbol`, `inspection-record`,
-    /// `qualified-record`, `retired`).
+    /// `qualified-record`, `retired`, `gated`: backed only by tests that run
+    /// under some condition).
     ///
     /// A `String` rather than an enum for the same reason as
     /// [`CoverageDiagnostic::reason`]: quire owns the vocabulary, and a value
@@ -365,6 +366,10 @@ pub struct CoverageMatrixBinder {
     /// as quire does.
     #[serde(default, skip_serializing_if = "is_false")]
     pub ignored: bool,
+    /// Whether the binder is a test that runs only under some condition; it
+    /// backs its criterion. Serialized only when `true`, as quire does.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub gated: bool,
 }
 
 /// A mark on production code that names a requirement or criterion, field for

@@ -618,13 +618,14 @@ fn engine_matrix() -> Vec<quoin_quire::model::CoverageMatrixRequirement> {
         CoverageMatrixBinder, CoverageMatrixClaimReason, CoverageMatrixCriterion,
         CoverageMatrixRequirement, CoverageMatrixStatus, CoverageMatrixUnbackedClaim,
     };
-    let binder = |ignored| CoverageMatrixBinder {
+    let binder = |ignored, gated| CoverageMatrixBinder {
         path: "tests/a.rs".to_owned(),
         line: 7,
         column: 4,
         qualified_name: "tc_1_a".to_owned(),
         kind: "function".to_owned(),
         ignored,
+        gated,
     };
     let criterion = |id: &str, method: Option<&str>, binders, status| CoverageMatrixCriterion {
         id: id.to_owned(),
@@ -660,7 +661,7 @@ fn engine_matrix() -> Vec<quoin_quire::model::CoverageMatrixRequirement> {
             criterion(
                 "FR-001-AC-1",
                 Some("Test"),
-                vec![binder(false)],
+                vec![binder(false, false)],
                 CoverageMatrixStatus::Tagged,
             ),
             criterion(
@@ -672,7 +673,7 @@ fn engine_matrix() -> Vec<quoin_quire::model::CoverageMatrixRequirement> {
             criterion(
                 "FR-001-AC-3",
                 Some("Test"),
-                vec![binder(true)],
+                vec![binder(true, false)],
                 CoverageMatrixStatus::TaggedByIgnoredTest,
             ),
             criterion(
@@ -693,6 +694,12 @@ fn engine_matrix() -> Vec<quoin_quire::model::CoverageMatrixRequirement> {
                 Vec::new(),
                 CoverageMatrixStatus::InspectionRecord,
             ),
+            criterion(
+                "FR-001-AC-7",
+                Some("Test"),
+                vec![binder(false, true)],
+                CoverageMatrixStatus::Gated,
+            ),
         ],
     }]
 }
@@ -701,7 +708,7 @@ fn engine_matrix() -> Vec<quoin_quire::model::CoverageMatrixRequirement> {
 /// the projection equals the engine's `Serialize` output minus `statement`,
 /// so a renamed field or status in quire-rs fails here rather than reading
 /// as an empty or wrong column downstream. An empty matrix stays absent.
-#[trace("FR-115-AC-7")]
+#[trace("FR-115-AC-7", "FR-115-AC-45")]
 #[test]
 fn coverage_projects_the_engine_matrix_in_its_own_spelling() {
     let engine = FakeEngine {
@@ -724,6 +731,8 @@ fn coverage_projects_the_engine_matrix_in_its_own_spelling() {
         expected[0]["criteria"][3]["status"],
         "tagged-by-ignored-test"
     );
+    assert_eq!(expected[0]["criteria"][7]["status"], "gated");
+    assert_eq!(expected[0]["criteria"][7]["binders"][0]["gated"], true);
 
     let empty = FakeEngine::default();
     let response = coverage(

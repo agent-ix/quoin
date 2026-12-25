@@ -93,7 +93,7 @@ completion was not assessed. Do not describe the result as work being "complete"
 - Scope: diff <base>...<head> | full audit
 - Reconciliation: quoin matrix (quoin <version>, quire <version>) | quire matrix (quire <version>) — no run evidence read | grep fallback — no active module declares a traceability model
 - Plan completion: not assessed
-- Criteria: tagged X · untagged Y · tagged-by-ignored-test Z · method-without-symbol W   (zero criteria means the model matched nothing, not full coverage)
+- Criteria: tagged X · gated G · untagged Y · tagged-by-ignored-test Z · method-without-symbol W   (zero criteria means the model matched nothing, not full coverage)
 - Evidence: bound A · stale B · suspect C · undischarged D | no run evidence   (only when `quoin matrix` ran)
 - Untraced behaviors / stubs: N
 - Semantic review: ran over N requirements | skipped
@@ -134,7 +134,7 @@ will not bind it — and a reader cannot tell which they are looking at unless i
 ### What a planless PASS means
 
 A planless PASS asserts **repository assurance only**: every live criterion requiring a source test is backed by a tagged
-test, other accepted evidence and retired criteria are counted separately, no meaningful code lacks an owning requirement, and no stub or inflated coverage
+or gated test, other accepted evidence and retired criteria are counted separately, no meaningful code lacks an owning requirement, and no stub or inflated coverage
 stands behind a claim. It asserts nothing about whether the work was planned, tracked, or
 completed against a plan — that question was not asked. Keep the Summary and Verdict lines
 consistent with that, and leave `Plan completion: not assessed` visible in `## Coverage` as
