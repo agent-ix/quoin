@@ -151,6 +151,7 @@ fn a_huge_run_keeps_its_one_failure() {
         project.inspect();
         let state = project.state();
         assert_eq!(state.healthy, is_healthy, "{state:?}");
+        assert_eq!(state.exit, Some(i32::from(!is_healthy)), "{state:?}");
     }
 }
 
