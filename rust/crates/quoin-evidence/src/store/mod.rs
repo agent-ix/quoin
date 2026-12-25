@@ -44,7 +44,7 @@ pub use trust_store::{read_trust_decision, read_trust_decisions, write_trust_dec
 use crate::error::EvidenceError;
 use crate::ids::SuiteId;
 use crate::source::EvidenceSource;
-use crate::types::{FindingRecord, MockInspectionRecord, RunRecord};
+use crate::types::{CoverageRecord, FindingRecord, MockInspectionRecord, RunRecord};
 
 macro_rules! family {
     (
@@ -145,4 +145,13 @@ family!(
     latest_mock_inspection,
     latest_mock_inspections,
     "mock inspection"
+);
+family!(
+    CoverageRecord,
+    write_coverage,
+    list_coverage,
+    read_coverage,
+    latest_coverage,
+    latest_coverages,
+    "coverage record"
 );

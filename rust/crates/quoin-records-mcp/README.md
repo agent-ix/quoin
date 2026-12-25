@@ -16,6 +16,8 @@ OAuth clients, tokens and passkeys are stored in a private subdirectory keyed by
 
 When all 64 OAuth client registrations are occupied, new registrations are refused. There is no client deletion endpoint; an operator must arrange a controlled OAuth-state rotation before registering another client.
 
+To run it behind HTTPS and call the three tools, follow [the how-to page](../../../docs/how-to-run-the-records-mcp-server.md).
+
 ## Client setup
 
 Configure n8n's MCP client node and Copilot Studio's MCP server wizard with the public HTTPS URL ending in `/mcp`, then use OAuth dynamic registration and the authorization-code/PKCE passkey flow. For API-key clients, configure the API key as a bearer credential at the trusted TLS proxy. API-key access cannot call open; OAuth open retains genesis records without approval/signature/closure.

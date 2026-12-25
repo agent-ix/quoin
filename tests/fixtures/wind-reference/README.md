@@ -8,6 +8,9 @@ The input file names, revision, source IDs, case times and decision IDs
 are stable. The fixture contains no production credentials or live
 equipment interfaces.
 
+[names.json](names.json) gives each actor code of revision 1 a name, job and
+company. It stands beside `v1`, which stays unchanged.
+
 ## Consume and reset
 
 1. Use a checkout at the desired Git revision and copy the entire `v1`

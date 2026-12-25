@@ -179,7 +179,8 @@ impl Corpus {
                         return Err(LoadError::InvalidSnapshot(source.snapshot.repo));
                     }
                     (_, Some(root)) if root.is_dir() => {
-                        let load = load_repo(&root);
+                        let mut load = load_repo(&root);
+                        unread::drop_linked_prose(&mut load);
                         let mut unread = unread::files(&load, &root, may_hold_record);
                         unread.extend(unread::passed_over(&root, &load));
                         Some(Loaded { load, root, unread })
@@ -815,7 +816,11 @@ fn resolved_edges(
 
 impl Contents {
     fn add(&mut self, snapshot: &QueryMember, loaded: Loaded) {
-        let Loaded { load, root, unread } = loaded;
+        let Loaded {
+            mut load,
+            root,
+            unread,
+        } = loaded;
         for document in &load.documents {
             let Some(address) = Address::new(&snapshot.repo, &document.id) else {
                 continue;
@@ -851,6 +856,7 @@ impl Contents {
         if !unread.is_empty() {
             self.unread.insert(snapshot.repo.clone(), unread);
         }
+        unread::place_below(&mut load, &root);
         self.corpus.push(CorpusMember {
             identity: Some(snapshot.repo.clone()),
             load,

@@ -236,7 +236,7 @@ impl SourceState {
     /// the name does, so a test that moved with its name and tag is the same test.
     #[implements("FR-030-AC-46", "FR-030-AC-64")]
     fn locate(&self, criterion: &str, test: &str, own: &Own<'_>, stored: &BTreeSet<String>) -> Now {
-        let paths = own.files.as_ref();
+        let paths = own.named_files();
         let named = |places: &Places, exact: bool| {
             places.get(test).is_some_and(|files| {
                 !exact || paths.is_some_and(|paths| paths.iter().any(|it| files.contains_key(it)))
@@ -307,21 +307,11 @@ impl SourceState {
         if now == Now::Hidden || own.is_gone {
             held.clear();
         }
-        // A result that names no file is one of a test with the tag, when there is one.
-        let carriers = self
-            .carriers
-            .get(criterion)
-            .and_then(|it| it.get(test.as_str()));
-        let is_own = |file: &String| match &own.files {
-            Some(files) => files.contains(file),
-            None => carriers.is_some_and(|carriers| carriers.contains_key(file)),
-        };
-        if held.iter().any(is_own) {
-            held.retain(is_own);
-        }
+        let carriers = self.carriers.get(criterion);
+        let carriers = carriers.and_then(|it| it.get(test.as_str()));
+        held = own.files_to_store(held, carriers);
         let files = match origin {
             Some(Tagged | Untagged) if held.is_empty() => files,
-            _ if own.is_gone => files,
             _ => {
                 held.extend(files.into_iter().filter(|file| is_open_mark(file)));
                 held
@@ -346,7 +336,7 @@ impl SourceState {
         if now == Now::Hidden {
             return None;
         }
-        let paths = own.files.iter().flatten().map(String::as_str);
+        let paths = own.named_files().into_iter().flatten().map(String::as_str);
         let marks = &self.marks;
         marks.is_marked(criterion, test.as_str(), paths, &was.files)
     }
@@ -519,7 +509,7 @@ fn judge(
             let reason = source.unbacked(criterion, origin, now);
             let reason = reason.or(own.is_open().then_some(UnbackedReason::SeveralTests));
             let reason = reason.or_else(|| {
-                let paths = own.files.iter().flatten().map(String::as_str);
+                let paths = own.named_files().into_iter().flatten().map(String::as_str);
                 let marks = &source.marks;
                 let mark = marks.is_marked(criterion, symbol.as_str(), paths, files);
                 let is_new = mark == Some(true) && !skip_marked.contains(symbol);
@@ -533,7 +523,7 @@ fn judge(
             };
             let failed = own.has_failed();
             let is_unread = reason == UnbackedReason::SourceUnreadable;
-            let named = files.iter().chain(own.files.iter().flatten());
+            let named = files.iter().chain(own.named_files().into_iter().flatten());
             let named = named.map(String::as_str);
             let unread = is_unread.then(|| source.unread_files(criterion, named));
             let unread = unread.unwrap_or_default();

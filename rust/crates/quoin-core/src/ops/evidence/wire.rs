@@ -26,13 +26,15 @@
 //! may be read off stdin at all, and [`super`] applies each one **before the
 //! evidence host is consulted**. stdin is untrusted (rust-style §11).
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use serde::{Deserialize, Serialize};
 
 use quoin_evidence::monitoring::StoredSessions;
 use quoin_evidence::types::{
-    Binding, EvidenceLineage, Finding, FindingRecord, IndependenceAssessment, IndependencePolicy,
-    InspectedTests, MockInjection, RunEntry, RunRecord, RunSource, SuiteUninspected,
-    TrustAssessment, TrustTrigger,
+    Binding, EvidenceLineage, FileCoverage, Finding, FindingRecord, IndependenceAssessment,
+    IndependencePolicy, InspectedTests, MockInjection, RunEntry, RunRecord, RunSource,
+    StatedTotals, SuiteUninspected, TrustAssessment, TrustTrigger,
 };
 use quoin_evidence::{ObligationId, SuiteId};
 
@@ -283,6 +285,15 @@ pub enum ParseResultsPayload {
         #[serde(skip_serializing_if = "Option::is_none")]
         evidence_kind: Option<String>,
     },
+    /// A coverage adapter's figures (FR-290), with paths as the report writes
+    /// them.
+    Coverage {
+        /// The figures of each file.
+        files: Vec<FileCoverage>,
+        /// The totals of the report, when they differ and are kept.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        stated_totals: Option<StatedTotals>,
+    },
     /// A finding-shaped adapter's transcript.
     Finding {
         /// The transcribed findings. Empty is meaningful.
@@ -378,6 +389,10 @@ pub struct RecordRequest {
     /// refuses it.
     #[serde(default)]
     pub discharges: Vec<String>,
+    /// The suite whose tests this mutation run measured (FR-030-AC-72). Every
+    /// entry must then be a mutation score without a trace id.
+    #[serde(default)]
+    pub measured_suite: Option<String>,
     /// The text of the person-authored policy file the `licence-policy`
     /// adapter evaluates the results against (FR-150). Any other adapter
     /// refuses it.
@@ -404,6 +419,10 @@ pub struct RecordRequest {
     /// The source files that coverage run could not read.
     #[serde(default)]
     pub unreadable_sources: Vec<quoin_quire_types::UnreadableSource>,
+    /// Every id the specification declares, as the same coverage run found them.
+    /// Without them, a trace id that no obligation states is unmatched.
+    #[serde(default)]
+    pub declared_ids: BTreeSet<String>,
     /// When the results were written, in nanoseconds after 1970, if the caller
     /// knows. Without it the source of the run is not known (FR-296).
     #[serde(default)]
@@ -432,8 +451,12 @@ pub enum RecordPayload {
         document_path: Option<String>,
         /// Obligations bound for the first time, sorted.
         bound: Vec<ObligationId>,
-        /// Trace ids matching no derived obligation, sorted.
+        /// Trace ids that the specification does not declare, sorted.
         unmatched: Vec<String>,
+        /// Trace ids that the specification declares and that bind no criterion,
+        /// sorted. They do not change the exit status.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        declared: Vec<String>,
         /// Qualified symbols that appeared in multiple files without an entry path.
         #[serde(skip_serializing_if = "Vec::is_empty")]
         ambiguous: Vec<String>,
@@ -449,6 +472,17 @@ pub enum RecordPayload {
         source: Option<RunSource>,
         /// Lines about the results file that change no entry and not the exit
         /// status.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        report_warnings: Vec<String>,
+    },
+    /// A coverage record was written (FR-290).
+    Coverage {
+        /// Where it was written, as an **absolute** path.
+        coverage_path: String,
+        /// How many files it holds.
+        files: usize,
+        /// The stated totals that differ from the files, one stderr line each.
+        /// They do not change the exit status.
         #[serde(skip_serializing_if = "Vec::is_empty")]
         report_warnings: Vec<String>,
     },
@@ -675,6 +709,10 @@ pub struct AuditInputsPayload {
     pub independence: Vec<IndependenceAssessment>,
     /// Store paths that would not parse, named rather than counted.
     pub skipped: Vec<String>,
+    /// Suite → the days its evidence may be old, as the suite registry declares
+    /// it (FR-304). Absent when no suite declares a maximum.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub maximum_ages: BTreeMap<SuiteId, u32>,
     /// Every monitoring session, with what is wrong with one that is not
     /// accepted (FR-280). Absent for a store without a session.
     #[serde(skip_serializing_if = "Option::is_none")]

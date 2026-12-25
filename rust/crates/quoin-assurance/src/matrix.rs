@@ -427,7 +427,7 @@ pub enum EvidenceStatus {
     /// A passing run backs the criterion and the auditor found nothing wrong.
     #[serde(rename = "bound")]
     Bound,
-    /// The auditor raised `stale-evidence`.
+    /// The auditor raised `stale-evidence` or `expired-evidence`.
     #[serde(rename = "stale")]
     Stale,
     /// The auditor distrusts the binding.
@@ -645,7 +645,7 @@ type DesignSources = BTreeMap<String, Vec<DesignSource>>;
 pub fn bucket(kind: &str) -> u8 {
     if SUSPECT_KINDS.contains(&kind) {
         0
-    } else if kind == FindingKind::STALE_EVIDENCE {
+    } else if kind == FindingKind::STALE_EVIDENCE || kind == FindingKind::EXPIRED_EVIDENCE {
         1
     } else {
         2
@@ -1118,7 +1118,10 @@ fn detail(findings: &[&Finding], bindings: &[BindingDetail], checks: &[String]) 
     // break a tie between two findings of one kind, so the order never depends
     // on the order the report happened to list them in.
     findings.sort_by(|left, right| {
-        bucket(&left.kind).cmp(&bucket(&right.kind)).then_with(|| {
+        let rank = bucket(&left.kind)
+            .cmp(&bucket(&right.kind))
+            .then_with(|| left.kind.cmp(&right.kind));
+        rank.then_with(|| {
             // Within stale-evidence, order by cause, path, line, symbol, summary
             if left.kind == FindingKind::STALE_EVIDENCE {
                 cause_order(left.cause)

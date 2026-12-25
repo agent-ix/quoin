@@ -70,6 +70,7 @@ fn a_run(suite: &str, timestamp: &str, entries: Vec<(&str, Outcome)>) -> RunReco
             .map(|(symbol, outcome)| RunEntry::new(symbol, outcome))
             .collect(),
         source: None,
+        measured_suite: None,
     }
 }
 

@@ -28,6 +28,7 @@ fn request() -> RecordRequest {
         timestamp: "2026-08-17T00:00:00Z".to_owned(),
         entries: vec![RunEntry::new("consistency", Outcome::Pass)],
         source: None,
+        measured_suite: None,
     }
 }
 

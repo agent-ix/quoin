@@ -88,6 +88,7 @@ fn run(suite_name: &str, timestamp: &str, entries: Vec<RunEntry>) -> RunRecord {
         timestamp: timestamp.to_owned(),
         entries,
         source: None,
+        measured_suite: None,
     }
 }
 
@@ -100,6 +101,7 @@ fn request(suite_name: &str, entries: Vec<RunEntry>) -> RecordRequest {
         timestamp: "2026-08-17T00:00:00Z".to_owned(),
         entries,
         source: None,
+        measured_suite: None,
     }
 }
 

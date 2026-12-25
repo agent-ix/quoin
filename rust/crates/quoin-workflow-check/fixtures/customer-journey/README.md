@@ -141,12 +141,14 @@ rehearsal. Every person, date and decision in it is made up.
 | The products are installed | `installation_only` |
 | A report on our own sample | `own_sample` |
 | A report that no client reviewed | `no_client_review` |
-| A review that lacks a name, a date or the criterion, or is about another criterion, trace output or report, or rejects them | One reason each, see IT-007 |
+| A review that lacks a name, a date or the criterion, or is about another criterion, trace output, report or source file, or rejects them | One reason each, see IT-007 |
+| The review of the earlier content, after the body of the test changed | `other_report` |
 
 It is recorded only from a review with a name, a date and the criterion, of exactly
 the trace output and the report that Quire and Dossier wrote in this case. The review
-names the SHA-256 of both: the report names no test, so the report on our own sample
-can be the same file.
+names the SHA-256 of both and of the traced source file: the report names no test, so
+the report on our own sample can be the same file, and a Quire release need not put
+the content of a test into its trace output.
 
 `REG11-CLOSEOUT-01` makes the decisions of Day 7 and Day 30 (accepted, rejected,
 blocked, extended, closed), hands over to the support owner, and cancels before first
@@ -163,4 +165,6 @@ them. Each sheet holds everything that its session needs:
 | [Decide as the client, from the handoff alone](onboarding-v1/SESSION.md) | One person who did not build it | PLAT-2856 |
 | [Repeat the pilot, decide, hand over and close](pilot-v1/SESSION.md) | A second operator, a quality reviewer, a support owner and a stop authority | PLAT-2464 |
 
-An agent cannot take the place of any of these people.
+Where no person is available, an independent agent that did not build the suite
+stands in, works from the sheet alone, and the record says that it was an agent. An
+agent's decision is not a client acceptance.

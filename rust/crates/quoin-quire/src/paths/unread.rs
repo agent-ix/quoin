@@ -185,6 +185,41 @@ fn cells(line: &str) -> impl Iterator<Item = &str> {
         .map(|cell| cell.trim().trim_matches('`'))
 }
 
+/// Take the links to prose out of what `load` did not read: Quire names each link
+/// to a file that it has no document of.
+#[implements("FR-268-AC-13")]
+pub(crate) fn drop_linked_prose(load: &mut RepoLoad) {
+    load.diagnostics.retain(|diagnostic| {
+        !matches!(
+            diagnostic,
+            Diagnostic::DocumentUnreadable { path, .. }
+                if path.is_symlink() && !may_hold_record(path)
+        )
+    });
+}
+
+/// Write the paths of `load` from `root`, the snapshot root. Quire writes an
+/// absolute path from the Git repository that it is in, which can be one around
+/// the snapshot, and would name a file by another path than Quoin does.
+#[implements("FR-268-AC-12", "FR-268-AC-13")]
+pub(super) fn place_below(load: &mut RepoLoad, root: &Path) {
+    let documents = load.documents.iter_mut().map(|document| &mut document.path);
+    let unread = load
+        .diagnostics
+        .iter_mut()
+        .filter_map(|diagnostic| match diagnostic {
+            Diagnostic::DocumentUnreadable { path, .. }
+            | Diagnostic::SearchPathMissing { path }
+            | Diagnostic::SearchPathNotADirectory { path }
+            | Diagnostic::SearchPathUnreadable { path, .. }
+            | Diagnostic::DocumentWithoutFrontmatter { path, .. } => Some(path),
+            _ => None,
+        });
+    for path in documents.chain(unread) {
+        *path = below(root, path);
+    }
+}
+
 /// The files that the load left out or could not place, below `root`.
 /// `may_be_record` answers for a file that has no frontmatter block.
 #[implements("FR-268-AC-12")]
@@ -201,9 +236,9 @@ pub(crate) fn files(
             | Diagnostic::SearchPathMissing { path }
             | Diagnostic::SearchPathNotADirectory { path }
             | Diagnostic::SearchPathUnreadable { path, .. } => Some(path),
-            Diagnostic::DocumentWithoutFrontmatter { path, malformed } => {
-                (*malformed || may_be_record(path)).then_some(path)
-            }
+            Diagnostic::DocumentWithoutFrontmatter {
+                path, malformed, ..
+            } => (*malformed || may_be_record(path)).then_some(path),
             _ => None,
         });
     // Quire lowers the coverage for these and does not say which file it was.
@@ -328,7 +363,7 @@ fn below(root: &Path, path: &Path) -> PathBuf {
 mod tests {
     use ix_trace_rs::trace;
 
-    use super::{may_be_record, relation_rows, repeated_keys};
+    use super::{files, may_be_record, may_hold_record, relation_rows, repeated_keys};
 
     #[trace("FR-268-AC-12")]
     #[test]
@@ -354,6 +389,23 @@ mod tests {
         ] {
             assert!(!may_be_record(prose), "{prose:?}");
         }
+    }
+
+    #[trace("FR-268-AC-12")]
+    #[test]
+    #[allow(clippy::unwrap_used, reason = "a panic here is a failing test")]
+    fn a_note_whose_name_looks_like_an_id_is_no_unread_record() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(root.path().join("ISO-9001-notes.md"), "# Audit notes\n").unwrap();
+        let load = quire_rs::load_repo_with(root.path(), &quire_rs::WalkOptions::default());
+        assert!(load.diagnostics.iter().any(|diagnostic| matches!(
+            diagnostic,
+            quire_rs::Diagnostic::DocumentWithoutFrontmatter {
+                stated_id: Some(_),
+                ..
+            }
+        )));
+        assert!(files(&load, root.path(), may_hold_record).is_empty());
     }
 
     #[trace("FR-268-AC-20")]

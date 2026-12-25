@@ -104,6 +104,7 @@ fn run(entries: Vec<RunEntry>) -> RunRecord {
         timestamp: "2026-01-01T00:00:00Z".to_owned(),
         entries,
         source: None,
+        measured_suite: None,
     }
 }
 
@@ -418,6 +419,7 @@ fn request(second: u32, entries: &[(&str, Outcome)]) -> RecordRequest {
             })
             .collect(),
         source: None,
+        measured_suite: None,
     }
 }
 

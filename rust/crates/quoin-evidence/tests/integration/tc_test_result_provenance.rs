@@ -222,6 +222,7 @@ fn a_test_that_the_signed_matrix_marks_as_skipped_counts_only_with_a_stored_mark
         timestamp: "2026-01-01T00:00:00Z".to_owned(),
         entries: vec![RunEntry::new("works", Outcome::Pass)],
         source: None,
+        measured_suite: None,
     };
     for (signed_mark, stored_mark, counts) in [
         (true, false, false),

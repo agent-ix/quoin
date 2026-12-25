@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE coverage SYSTEM "http://cobertura.sourceforge.net/xml/coverage-04.dtd">
+<coverage line-rate="0.5" branch-rate="0" version="" timestamp="1798121452932" lines-covered="2" lines-valid="4" branches-covered="0" branches-valid="0" complexity="0">
+  <sources>
+    <source>/work/meter/tools/scale</source>
+  </sources>
+  <packages>
+    <package name="example.com/meter/tools/scale" line-rate="0.5" branch-rate="0" complexity="0">
+      <classes>
+        <class name="-" filename="scale.go" line-rate="0.5" branch-rate="0" complexity="0">
+          <methods>
+            <method name="Double" signature="" line-rate="0.5" branch-rate="0" complexity="0">
+              <lines>
+                <line number="6" hits="1"></line>
+                <line number="7" hits="0"></line>
+                <line number="8" hits="0"></line>
+                <line number="9" hits="1"></line>
+              </lines>
+            </method>
+          </methods>
+          <lines>
+            <line number="6" hits="1"></line>
+            <line number="7" hits="0"></line>
+            <line number="8" hits="0"></line>
+            <line number="9" hits="1"></line>
+          </lines>
+        </class>
+      </classes>
+    </package>
+  </packages>
+</coverage>

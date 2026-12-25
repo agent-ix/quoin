@@ -480,8 +480,7 @@ impl<'a> Side<'a> {
             // reading.
             let offset = value
                 .len()
-                .checked_sub(if value.ends_with('Z') { 1 } else { 6 })
-                .unwrap_or_default();
+                .saturating_sub(if value.ends_with('Z') { 1 } else { 6 });
             let (reading, offset) = value.split_at_checked(offset).unwrap_or((value, ""));
             let layout: String = reading
                 .chars()

@@ -32,6 +32,7 @@ use quoin_finding_types::{
 use quoin_quire_types::Obligation;
 
 use super::class::{SOURCE_PROFILE, independence_finding, with_class};
+use super::expired::expired_evidence;
 use super::input::AuditInput;
 use super::method::{method_conformance, unknown_method_finding};
 use super::mocks::{mocked_bindings, mocked_finding, uninspected};
@@ -91,9 +92,7 @@ pub(super) fn run(
         let open = open_scan_findings(indexed, obligation, bindings);
         pass.unevaluated.extend(open);
     }
-    // A test that failed last counts, also when another test of the criterion passes.
-    let stale = stale_evidence(indexed, obligation, bindings);
-    if let Some(finding) = stale.or_else(|| failed_last(input, indexed, obligation)) {
+    if let Some(finding) = unusable_run(input, indexed, obligation, bindings) {
         pass.findings.push(finding);
         return Ok(pass);
     }
@@ -156,7 +155,9 @@ pub(super) fn run(
         return Ok(pass);
     }
     let run_bindings: Vec<&Binding> = paired.iter().map(|(binding, _)| *binding).collect();
-    let runs: Vec<&RunRecord> = paired.iter().map(|(_, run)| *run).collect();
+    // Every newest run: a mutation run that measured a bound suite is in none
+    // of the bindings.
+    let runs: Vec<&RunRecord> = indexed.runs_by_suite.values().copied().collect();
     let class_floor = indexed
         .class
         .as_ref()
@@ -177,6 +178,20 @@ pub(super) fn run(
     }
     complete(input, obligation, bindings, &mut pass);
     Ok(pass)
+}
+
+/// Why a bound run cannot be relied on: it is missing or failed, a test failed
+/// last (which counts also when another test of the criterion passes), or it is
+/// too old.
+fn unusable_run(
+    input: &AuditInput,
+    indexed: &Indexed<'_>,
+    obligation: &Obligation,
+    bindings: &[&Binding],
+) -> Option<Finding> {
+    stale_evidence(indexed, obligation, bindings)
+        .or_else(|| failed_last(input, indexed, obligation))
+        .or_else(|| expired_evidence(input, indexed, obligation, bindings))
 }
 
 /// The first test that failed last and is still there (FR-032-AC-24). A failure of a

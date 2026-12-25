@@ -172,6 +172,7 @@ description: "Index of functional requirements (FR) for quoin."
 - [FR-281: Write a monitor rule from a flow report](./FR-281-write-a-monitor-rule-from-a-flow-report.md)
 - [FR-282: Refuse a module that declares one clause set more than once](./FR-282-refuse-a-clause-set-declared-twice-in-one-module.md)
 - [FR-283: Refuse a strict audit that cannot see the project's requirements](./FR-283-refuse-a-strict-audit-that-cannot-see-the-requirements.md)
+- [FR-290: Record line and branch coverage as evidence](./FR-290-line-and-branch-coverage-evidence.md)
 - [FR-291: Refuse a YAML document that gives a key twice](./FR-291-refuse-a-yaml-key-given-twice.md)
 - [FR-292: Run and record a monitoring session of readings](./FR-292-record-a-session-of-readings.md)
 - [FR-293: Compare reported actions with approved access](./FR-293-compare-reported-actions-with-approved-access.md)
@@ -185,3 +186,4 @@ description: "Index of functional requirements (FR) for quoin."
 - [FR-301: Reconcile source and target data of a stage](./FR-301-reconcile-source-and-target-data.md)
 - [FR-302: Replay a behaviour corpus against a new program](./FR-302-replay-recorded-behaviour.md)
 - [FR-303: Report traces lost between two matrices](./FR-303-report-lost-traces-between-matrices.md)
+- [FR-304: Refuse evidence older than the maximum age of its suite](./FR-304-maximum-evidence-age.md)

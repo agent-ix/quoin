@@ -573,6 +573,67 @@ fn tc_2546_105_a_schema_of_another_installed_module_is_accepted_once_it_is_there
     assert!(!text(&listed).contains("loadError"), "{}", text(&listed));
 }
 
+#[trace("FR-137-AC-13")]
+#[test]
+fn tc_2550_100_a_pack_that_uses_a_schema_of_another_module_is_still_a_pack() {
+    let scratch = scratch();
+    let home = scratch.path().join("ix-home");
+    let store = home.join("filament");
+    let run = |arguments: &[&str]| quoin(&home, scratch.path(), arguments, &[]);
+    let append = |module: &std::path::Path, types: &str| {
+        let manifest = module.join("manifest.yaml");
+        let own = std::fs::read_to_string(&manifest).unwrap();
+        std::fs::write(&manifest, format!("{own}artifact_types:\n  - {types}\n")).unwrap();
+    };
+    let refer = |module: &std::path::Path| {
+        append(
+            module,
+            "{name: widget, frontmatter_schema_ref: ../widget-base/shared.json}",
+        );
+    };
+    let base = scratch.path().join("base/widget-base");
+    std::fs::create_dir_all(&base).unwrap();
+    std::fs::write(
+        base.join("manifest.yaml"),
+        "name: widget-base\nversion: 0.1.0\n",
+    )
+    .unwrap();
+    std::fs::write(base.join("shared.json"), r#"{"type":"object"}"#).unwrap();
+    // A declaration that does not load, and that the pack has nothing to do with.
+    append(&base, "{name: old, template_ref: old.md}");
+    let plain = write_module(&scratch.path().join("src"), "plain-module", "none");
+    for module in [&base, &plain] {
+        let installed = run(&["module", "install", &source_arg(module)]);
+        assert!(installed.status.success(), "{}", text(&installed));
+    }
+
+    let (repo, inside) = pack_in_work_tree(scratch.path());
+    refer(&inside);
+    let before = snapshot(&store);
+    let refused = run(&["module", "install", &source_arg(&inside)]);
+    assert_inside_work_tree(&refused, &repo);
+    assert!(!text(&refused).contains(SENTINEL), "{}", text(&refused));
+    assert_eq!(snapshot(&store), before);
+
+    let pack = write_module(&scratch.path().join("src"), "widget-pack", "licensed");
+    refer(&pack);
+    let installed = run(&["module", "install", &source_arg(&pack)]);
+    assert!(installed.status.success(), "{}", text(&installed));
+    let verdicts = |expected: [usize; 3]| {
+        let listed = run(&["module", "list"]);
+        let output = text(&listed);
+        assert!(listed.status.success(), "{output}");
+        let found = ["true", "false", "null"]
+            .map(|verdict| output.matches(&format!("\"pack\": {verdict}")).count());
+        assert_eq!(found, expected, "{output}");
+        output
+    };
+    verdicts([1, 2, 0]);
+    std::fs::remove_dir_all(store.join("modules/widget-base")).unwrap();
+    let output = verdicts([0, 1, 2]);
+    assert!(output.contains("../widget-base/shared.json"), "{output}");
+}
+
 #[trace("FR-019-AC-8")]
 #[test]
 fn tc_2546_103_the_clause_set_reader_ignores_what_an_install_left_behind() {

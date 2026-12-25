@@ -16,7 +16,7 @@ use quoin_auditor::catalog::load_method_catalog_from;
 use quoin_auditor::{
     DiskModuleCatalogSource, ModuleCatalogSource, ModuleRoot as AuditorModuleRoot,
 };
-use quoin_catalog::ModuleDocument;
+use quoin_catalog::{ModuleDocument, TEMPLATE_FOLDERS};
 use quoin_change_assurance::{EvidenceStore, intake::disk::DiskEvidenceStore};
 use quoin_evidence::types::RunSource;
 use quoin_evidence::{DiskEvidence, EvidenceSource};
@@ -24,7 +24,7 @@ use quoin_graph_analysis::OsGraphInputReader;
 use quoin_modules::{
     ContractGate, GixResolver, InstallOutcome, InstallPaths, InstalledModule, IxHome,
     MarketplaceManifest, ModuleInstaller, ModuleName, ModuleReference, ModulesError, PackProbe,
-    ReconcileMode, ReconcileReport, RestrictedSet, Source, is_install_leftover,
+    ReconcileMode, ReconcileReport, RestrictedSet, Source, is_install_leftover, referenced_modules,
 };
 use quoin_quire::{ModuleRoot, ModuleSelection, ScopeRoot};
 use quoin_semantic::{
@@ -243,20 +243,21 @@ impl CatalogHost for HostCatalog {
                     format!("{}: {error}", manifest_path.display()),
                 )
             })?;
-            let skeletons = root.join("skeletons");
-            let skeleton_names = std::fs::read_dir(skeletons).map_or_else(
-                |_| Vec::new(),
-                |entries| {
-                    entries
+            let template_files = TEMPLATE_FOLDERS
+                .iter()
+                .flat_map(|folder| {
+                    std::fs::read_dir(root.join(folder))
+                        .into_iter()
+                        .flatten()
                         .filter_map(Result::ok)
                         .filter_map(|entry| entry.file_name().into_string().ok())
-                        .collect()
-                },
-            );
+                        .map(move |name| format!("{folder}/{name}"))
+                })
+                .collect();
             documents.push(ModuleDocument {
                 root: root.to_string_lossy().into_owned(),
                 manifest,
-                skeleton_names,
+                template_files,
             });
         }
         Ok(documents)
@@ -366,10 +367,26 @@ impl HostModules {
 struct QuirePacks;
 
 fn module_root(module: &InstalledModule) -> Result<ModuleRoot, String> {
-    let installed = Path::new(&module.target_path);
-    let manifest = quoin_modules::module_name::locate_manifest(installed)
-        .map_err(|error| error.to_string())?;
-    ModuleRoot::open(manifest.parent().unwrap_or(installed)).map_err(|error| error.to_string())
+    root_in(Path::new(&module.target_path))
+}
+
+/// The root of the module in `folder`, the folder it is installed or copied to.
+fn root_in(folder: &Path) -> Result<ModuleRoot, String> {
+    let manifest =
+        quoin_modules::module_name::locate_manifest(folder).map_err(|error| error.to_string())?;
+    ModuleRoot::open(manifest.parent().unwrap_or(folder)).map_err(|error| error.to_string())
+}
+
+/// The roots of the installed modules that `module` names files of.
+///
+/// One that has no manifest is left out: the engine then refuses the reference
+/// into it, and that error names the reference.
+#[implements("FR-137-AC-13")]
+fn roots_beside(module: &InstalledModule, installed: &[InstalledModule]) -> Vec<ModuleRoot> {
+    referenced_modules(module, installed)
+        .into_iter()
+        .filter_map(|other| module_root(other).ok())
+        .collect()
 }
 
 fn installed_module_roots(modules: &[InstalledModule]) -> Result<Vec<ModuleRoot>, String> {
@@ -377,10 +394,17 @@ fn installed_module_roots(modules: &[InstalledModule]) -> Result<Vec<ModuleRoot>
 }
 
 impl PackProbe for QuirePacks {
-    fn restricted_sets(&self, module_dir: &Path) -> Result<Vec<RestrictedSet>, String> {
+    #[implements("FR-019-AC-17", "FR-137-AC-13")]
+    fn restricted_sets(
+        &self,
+        module_dir: &Path,
+        beside: &[PathBuf],
+    ) -> Result<Vec<RestrictedSet>, String> {
         let root = ModuleRoot::open(module_dir).map_err(|e| e.to_string())?;
-        let restricted =
-            quoin_quire::clauses::restricted_clause_sets(&root).map_err(|e| e.to_string())?;
+        // As in `roots_beside`.
+        let beside: Vec<ModuleRoot> = beside.iter().filter_map(|it| root_in(it).ok()).collect();
+        let restricted = quoin_quire::clauses::restricted_clause_sets(&root, &beside)
+            .map_err(|e| e.to_string())?;
         Ok(restricted
             .into_iter()
             .map(|set| RestrictedSet {
@@ -393,18 +417,28 @@ impl PackProbe for QuirePacks {
 }
 
 impl ModuleHost for HostModules {
-    fn is_pack(&self, module: &InstalledModule) -> Result<bool, String> {
+    #[implements("FR-137-AC-13")]
+    fn is_pack(
+        &self,
+        module: &InstalledModule,
+        installed_modules: &[InstalledModule],
+    ) -> Result<bool, String> {
         let root = module_root(module)?;
-        Ok(!QuirePacks.restricted_sets(root.as_path())?.is_empty())
+        let beside = roots_beside(module, installed_modules);
+        quoin_quire::clauses::restricted_clause_sets(&root, &beside)
+            .map(|sets| !sets.is_empty())
+            .map_err(|e| e.to_string())
     }
 
     fn evaluate_clause_sets(
         &self,
         module: &InstalledModule,
+        installed_modules: &[InstalledModule],
         context: &quoin_quire::clauses::Context,
     ) -> Result<Vec<quoin_quire_types::ClauseBindingReport>, String> {
         let root = module_root(module)?;
-        let sets = quoin_quire::clauses::evaluate_all(&root, context, &mut Vec::new())
+        let beside = roots_beside(module, installed_modules);
+        let sets = quoin_quire::clauses::evaluate_all(&root, &beside, context, &mut Vec::new())
             .map_err(|e| e.to_string())?;
         sets.into_iter()
             .map(|(set, report)| {
@@ -858,6 +892,14 @@ impl QuireHost for HostQuire {
             return Ok(Vec::new());
         }
         quoin_quire::coverage::document_snapshot(&ScopeRoot::open(scope)?)
+    }
+
+    #[implements("FR-037-AC-16")]
+    fn unread_documents(&self, root: &Path) -> Vec<quoin_quire::coverage::DocumentRead> {
+        if !root.is_dir() {
+            return Vec::new();
+        }
+        quoin_quire::coverage::unread_documents(root)
     }
 
     fn coverage(

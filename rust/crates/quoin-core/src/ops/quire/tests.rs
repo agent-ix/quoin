@@ -27,7 +27,7 @@
 )]
 
 use ix_trace_rs::trace;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use quoin_quire::properties::{
@@ -95,6 +95,10 @@ impl QuireHost for FakeEngine {
         Ok(self.snapshot.clone())
     }
 
+    fn unread_documents(&self, _root: &Path) -> Vec<quoin_quire::coverage::DocumentRead> {
+        Vec::new()
+    }
+
     fn coverage(
         &self,
         scope: &Path,
@@ -113,6 +117,7 @@ impl QuireHost for FakeEngine {
             .clone_from(&self.carried_vocabulary);
         Ok(quoin_quire::coverage::Outcome {
             report,
+            declared_ids: BTreeSet::new(),
             // A corpus notice is not carried (only source warnings are); a
             // double that emitted none could not distinguish "dropped" from
             // "never there".
@@ -145,6 +150,7 @@ impl QuireHost for FakeEngine {
         Ok(quoin_quire::advise::Inputs {
             coverage: quoin_quire::coverage::Outcome {
                 report,
+                declared_ids: BTreeSet::new(),
                 notices: Vec::new(),
                 source_symbols: Vec::new(),
                 test_claims: Vec::new(),
@@ -174,6 +180,8 @@ impl QuireHost for FakeEngine {
             errors: vec![],
             flow: None,
             repeated_keys: vec![],
+            unread_documents: vec![],
+            unread_sources: vec![],
         })
     }
 
@@ -205,6 +213,8 @@ impl QuireHost for FakeEngine {
                 quoin_quire::design_matrix::DesignMatrix {
                     entries: vec![],
                     errors: vec![],
+                    unread_documents: vec![],
+                    unread_sources: vec![],
                 }
             }),
             notices: Vec::new(),
@@ -351,6 +361,8 @@ fn design_matrix_preserves_errors_alongside_valid_sibling_entries() {
         design_result: Some(quoin_quire::design_matrix::DesignMatrix {
             entries: vec![entry.clone()],
             errors: vec![error.clone()],
+            unread_documents: vec![],
+            unread_sources: vec![],
         }),
         ..FakeEngine::default()
     };
@@ -672,6 +684,12 @@ fn engine_matrix() -> Vec<quoin_quire::model::CoverageMatrixRequirement> {
                 Some("Test"),
                 Vec::new(),
                 CoverageMatrixStatus::Retired,
+            ),
+            criterion(
+                "FR-001-AC-6",
+                Some("Inspection"),
+                Vec::new(),
+                CoverageMatrixStatus::InspectionRecord,
             ),
         ],
     }]

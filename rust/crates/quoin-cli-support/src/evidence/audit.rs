@@ -25,8 +25,9 @@ use quoin_quire_types::{
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::Path;
+use time::OffsetDateTime;
 
-use super::{json_arg, repo_arg, required};
+use super::{canonical_timestamp, json_arg, repo_arg, required};
 use crate::analysis_evidence::HostInputs;
 use crate::core_runtime::invoke;
 use crate::installed_modules::{self, InstalledModules, defaults_not_loaded, module_command};
@@ -281,6 +282,9 @@ fn assemble_with_operation(
     if let (Some(report), Some(input)) = (monitoring, input.as_object_mut()) {
         input.insert("monitoring".to_owned(), report);
     }
+    if let Some(maximum_days) = store.payload.get("maximum_ages") {
+        add_evidence_age(&mut input, maximum_days)?;
+    }
     if let Some(path) = options.class_policy.as_deref() {
         add_class_inputs(&mut input, path, &coverage.payload)?;
     }
@@ -314,6 +318,22 @@ fn assemble_with_operation(
         criteria_not_audited: sight.unrecognized,
         criteria_note: sight.note,
     })))
+}
+
+/// Name the declared maximum ages and the time they are measured against, now.
+#[implements("FR-304-AC-1", "FR-304-AC-3")]
+fn add_evidence_age(
+    input: &mut serde_json::Value,
+    maximum_days: &serde_json::Value,
+) -> Result<(), String> {
+    let as_of = canonical_timestamp(OffsetDateTime::now_utc())?;
+    if let Some(input) = input.as_object_mut() {
+        input.insert(
+            "evidenceAge".to_owned(),
+            serde_json::json!({ "asOf": as_of, "maximumDays": maximum_days }),
+        );
+    }
+    Ok(())
 }
 
 /// What an audit saw of the modules and requirements it depends on.
@@ -858,6 +878,17 @@ fn source_state(coverage: &serde_json::Value, repo: &str) -> Result<SourceState,
     Ok(state)
 }
 
+/// Does the diagnostic name a document or a source file that was not read?
+#[implements("FR-029-AC-37")]
+fn names_unread_input(diagnostic: &Diagnostic) -> bool {
+    match diagnostic.code.as_str() {
+        "document-unreadable" | "source-unreadable" => true,
+        // The engine refuses strict results over a minified file, which it only warns about.
+        "source-warning" => diagnostic.message.starts_with("source-kind-not-read:"),
+        _ => false,
+    }
+}
+
 /// What a coverage run says about the source that it could not count or read.
 #[implements("FR-029-AC-25")]
 #[must_use]
@@ -939,12 +970,18 @@ fn collect_ids(value: &serde_json::Value, ids: &mut BTreeSet<String>) {
     }
 }
 
+/// What a reader of `healthy` has to check outside the evidence store.
+pub const HEALTHY_LIMITS: &str = "Healthy describes evidence present in this project's current \
+store. Removed suites and their violations may be absent. Verify the expected suite list, source \
+project, revision and collection history independently. Review deletions and check coverage end \
+times before relying on this result.";
+
 /// Audit the selected evidence and render its findings.
 ///
 /// # Errors
 ///
 /// Returns an error if evidence assembly or rendering fails.
-#[implements("FR-283-AC-6")]
+#[implements("FR-283-AC-6", "FR-032-AC-63")]
 pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
     let repo = required(arguments, "repo")?;
     let assembled = match assemble(arguments, &repo)? {
@@ -971,6 +1008,12 @@ pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
         .map(|diagnostic| diagnostic.message.as_str())
         .collect();
     let not_audited = &assembled.criteria_not_audited;
+    let unread: Vec<&str> = audited
+        .diagnostics
+        .iter()
+        .filter(|diagnostic| names_unread_input(diagnostic))
+        .map(|diagnostic| diagnostic.message.as_str())
+        .collect();
     let rendered = if arguments.get_flag("json") {
         let mut output = json_report(
             report,
@@ -990,9 +1033,12 @@ pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
                 serde_json::json!(not_audited),
             );
         }
+        if let (Some(output), false) = (output.as_object_mut(), unread.is_empty()) {
+            output.insert("unreadInputs".to_owned(), unread.clone().into());
+        }
         serde_json::to_string_pretty(&output).map_err(|error| error.to_string())?
     } else {
-        let saw_all = not_seen.is_empty() && not_audited.is_empty();
+        let saw_all = not_seen.is_empty() && not_audited.is_empty() && unread.is_empty();
         let mut rendered = render_text(report, reported, saw_all)?;
         if !not_seen.is_empty() {
             rendered.push_str("\n\nRequirements that this audit did not see:\n- ");
@@ -1002,16 +1048,22 @@ pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
             rendered.push_str("\n\nCriteria that this audit did not judge:\n- ");
             rendered.push_str(&note.message);
         }
+        if !unread.is_empty() {
+            rendered.push_str("\n\nInputs that this audit did not read:\n- ");
+            rendered.push_str(&unread.join("\n- "));
+        }
         rendered.push_str(&render_security_tests(&security_test_records(
             &assembled.store_inputs,
         )));
+        let _ = write!(rendered, "\n\n{HEALTHY_LIMITS}");
         rendered
     };
+    let unread_input = !unread.is_empty();
     Ok(Response {
         payload: serde_json::json!({ "rendered": rendered }),
         diagnostics: audited.diagnostics,
         outcome: if (arguments.get_flag("strict")
-            && (findings > 0 || unevaluated > 0 || !not_seen.is_empty()))
+            && (findings > 0 || unevaluated > 0 || !not_seen.is_empty() || unread_input))
             || (class_gate && class_findings(reported) > 0)
         {
             Outcome::Partial
@@ -1034,6 +1086,7 @@ fn json_report(
         "unevaluated": report.get("unevaluated"),
         "independence": independence,
         "securityTests": security_test_records(store_inputs),
+        "healthyLimits": HEALTHY_LIMITS,
     });
     // Present only when a failure stands (FR-032-AC-27), when the run history
     // did not fit the request (FR-032-AC-31), when the source no longer backs a

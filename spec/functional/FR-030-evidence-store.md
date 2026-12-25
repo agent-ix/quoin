@@ -162,10 +162,26 @@ people to click through it.
 - When `gc` removes an analysis companion, the store SHALL remove its exact
   paired run in the same operation; when it retains that run, it SHALL retain
   the companion too.
-- The `record` verb SHALL report a trace id matching no derived obligation
-  rather than dropping it. That is the quire-rs#72 class arriving from the other
-  direction: a test claiming to verify something the spec does not state.
-- The `record` verb SHALL exit 1 (Partial: the status that still prints the payload on stdout), after the run record and any bindings are published, when a trace id is unmatched (FR-030-AC-32), and, for an adapter whose entries are test cases (`entries`, `junit`, `agent-eval`, `contract-conformance`), when the run has at least one entry and no entry carries a trace id (FR-030-AC-33). A run that carries trace ids and binds nothing only because every entry failed, errored or skipped exits 0 (FR-030-AC-34), except a monitored log in which nothing was observed: that exits 1 ([FR-277](./FR-277-fsl-monitor-run-evidence.md)). Recordings whose entries bind nothing by design (`cargo-mutants`, and `sbom` without `--discharges`, FR-041-AC-7) exit 0 when no id is unmatched (FR-030-AC-35).
+- The `record` verb SHALL report a trace id that binds no criterion rather than
+  dropping it, and tell two cases apart. An id that the specification does not declare is
+  **unmatched**: that is the quire-rs#72 class arriving from the other direction, a test
+  claiming to verify something the spec does not state. An id that the specification
+  declares, such as the id of a test case row or of a validation criterion, is
+  **declared**: Quire backs the row through it, and it binds nothing here (FR-030-AC-75).
+  [FR-120](./FR-120-trace-marks-in-test-result-output.md) states which ids are declared.
+- The `record` verb SHALL exit 1 (Partial: the status that still prints the payload on stdout), after the run record and any bindings are published, when a trace id is unmatched (FR-030-AC-32), and, for an adapter whose entries are test cases (`entries`, `junit`, `agent-eval`, `contract-conformance`), when the run has at least one entry and no entry carries a trace id (FR-030-AC-33). A run that carries trace ids and binds nothing only because every entry failed, errored or skipped exits 0 (FR-030-AC-34), except a monitored log in which nothing was observed: that exits 1 ([FR-277](./FR-277-fsl-monitor-run-evidence.md)). Recordings whose entries bind nothing by design (`cargo-mutants`, `stryker`, `mutmut`, and `sbom` without `--discharges`, FR-041-AC-7) exit 0 when no id is unmatched (FR-030-AC-35).
+- `quoin evidence record --measured-suite <SUITE>` SHALL state on the run record, in the member
+  `measuredSuite`, the suite whose tests a mutation run measured
+  ([FR-039](./FR-039-mutation-score-threshold.md)). A run record with `measuredSuite` has
+  `schemaVersion` 4, so that a Quoin that does not know the member refuses the record instead of
+  dropping it; it states its `source` like any other run. A record without the member does not
+  write it and keeps the version it had.
+- With `--measured-suite`, `quoin evidence record` SHALL refuse the recording and store nothing when an entry of the
+  run is not labelled `metric: mutation-score` or carries a trace id, when `--discharges` is given,
+  when the named suite is the run's own, and for a recording that is not a run of entries (a scan, a
+  monitoring session, MC/DC). A named suite without a recorded run is accepted, because a CI job may
+  record in any order; the audit names it.
+- A run with `measuredSuite` SHALL create no binding. FR-030-AC-33 does not apply to it.
 - The store SHALL serialise recorders on a writer lock held from the run write to the graph write, so concurrent recordings never drop each other's bindings (FR-030-AC-20). A recording interrupted between those writes SHALL be completed by repeating the same request, without a second run record (FR-030-AC-21).
 - The store SHALL NOT replace a run, scan or mock-inspection record at an occupied `(suite, timestamp)` key with different content (FR-030-AC-22).
 - `gc` SHALL record what it deletes in a retirement log before deleting it (FR-030-AC-23).
@@ -503,9 +519,12 @@ longer holds the test, the two count as one test.
 Recording a stored run again looks at the suite's own origin only.
 
 The files are stored in `files` beside `origins`, for each test, as paths relative to
-the project root. A recording that finds the test stores the file that its result
-names, if that file holds the test, and otherwise every file that holds a test of that
-name. A recording that does not find it keeps the files if the origin stays `tagged` or
+the project root. A recording that finds the test stores the files that its own results
+name and that hold the test. For a result that names no file, and when no named file
+holds the test, it also stores every file in which a test of that name carries the
+criterion, or every file that holds the name when none does: a namesake without the tag
+is not stored beside the tagged test, because its failures would be blamed on it. A
+recording that does not find it keeps the files if the origin stays `tagged` or
 `untagged`, and stores none otherwise. "Stored before" is then the files of every suite
 whose origin applies. Recording a stored run again changes no files.
 
@@ -603,10 +622,12 @@ When a result that is the bound test's, and not ambiguous, names no file, the na
 decides where the test is now, whatever file another result names.
 
 The bound test is **gone** when the store holds files for it, all of them were read and
-none holds the test any more, no test of the name carries the criterion, and one of
-these holds: no result states the criterion or names a stored file, or every file that
+none holds the test any more, no test of the name carries the criterion, a file still
+holds the name, and one of these holds: no result states the criterion or names a stored file, or every file that
 holds the name now is named by a result that does not state the criterion, so the test
-did not move there. This is so whether or not the test once carried the tag. The source
+did not move there. While no file holds the name there is no other test of it, so no
+result is taken from the bound test: its failure stays when the file that it named is
+deleted (FR-032-AC-34). This is so whether or not the test once carried the tag. The source
 withdraws a test that is gone, and a result of a namesake, with or without a path, is
 not blamed on it.
 
@@ -640,9 +661,12 @@ criterion and one of these holds:
   it: the bytes of the file contain the name, or cannot be had;
 - its file holds several tests of the name, and not each of them carries the criterion;
 - its file comes from line 2, 3 or 5 and is not the only one that fits, or it can be
-  the old file of more than one test;
-- its file comes from line 3, and the store holds files for the test or the file is one
-  of the repository that was read;
+  the old file of more than one test. For line 2 every stored file that still holds a
+  test of the name fits, because the bound test can be the one in each of them. When the
+  test moved, the one that carries the criterion now is the one that moved;
+- its file comes from line 3, and the store holds files for the test, or the file is one
+  of the repository that was read while another file holds the name. A name that no file
+  holds, such as a generated one, stays with the file that its result names;
 - its file is one of the test only because another result with this path states the
   criterion: the source holds no test of the name there, and the store does not have the
   file for the test;
@@ -676,7 +700,8 @@ A run of another suite that names no file carries the criterion for none of seve
 tagged tests of the name. A recording keeps a test with the reason
 `several-tests` in the store, and stores as the files of a test only those of its own
 results, with each file in which it failed. A later run whose results name their files
-decides it.
+decides it. A pass that no recording bound is listed when it is ambiguous, also beside a
+failure or a clear pass of the same name.
 
 A run stays ambiguous when the source changes: that the second test of the name is
 deleted later does not say which of them had passed. So the recording also stores, in
@@ -731,7 +756,7 @@ undischarged with the evidence sitting right there.
 | FR-030-AC-4 | A passing symbol binds its obligation; a failing or skipped symbol binds nothing while its run is still recorded. | Test |
 | FR-030-AC-5 | Withdrawn (CR note, 2026-10-29): required a reworded statement to make a binding suspect by comparing a hash stamped at binding. The store keeps no statement hash, so nothing remains to compare. | Withdrawn |
 | FR-030-AC-6 | Withdrawn (CR note, 2026-10-29): required `evidence affirm` to move the stamped hash forward and record who affirmed. With no stamped hash there is nothing to re-affirm, and the verb is removed. | Withdrawn |
-| FR-030-AC-7 | A trace id no obligation states is reported as unmatched rather than silently dropped. | Test |
+| FR-030-AC-7 | A trace id that the specification does not declare is reported as unmatched rather than silently dropped. | Test |
 | FR-030-AC-8 | `gc` deletes only runs and scans that are not the latest for their suite and that neither a standing failure (FR-030-AC-53, FR-030-AC-54), nor what the matrix says (FR-030-AC-56), nor another record of the store (FR-030-AC-51, FR-030-AC-55) needs, and `--dry-run` deletes nothing. The command declares no `--module` — gc never invokes quire and never loads a catalog — and its help says why. | Test |
 | FR-030-AC-9 | An absent store reads as an empty binding graph, an empty run list and an empty collection. | Test |
 | FR-030-AC-10 | No obligation statement, document or method appears anywhere in the written store — only the id (CON-2). | Test |
@@ -739,7 +764,7 @@ undischarged with the evidence sitting right there.
 | FR-030-AC-12 | The **latest** run of a suite is the newest by parsed UTC instant, never by filename or bytewise timestamp order. When two timestamps denote the same instant, the record path breaks the tie deterministically. `gc` retains the latest run, and the auditor reads it. A shared timestamp key is immutable under AC-22. | Test |
 | FR-030-AC-13 | A store file that exists and is not readable JSON raises a diagnostic naming the file and cause, never a bare `SyntaxError`. An unreadable run file is reported and omitted from list output; when any listed run is unreadable or missing, the store's `latest` operation returns no run for that suite rather than an older one. The binding graph is not skipped, because reading an empty graph would report every obligation as undischarged. | Test |
 | FR-030-AC-14 | Store ordering is locale-independent: written bytes are fixed by test, so a runtime's collation data cannot change the diff of a checked-in file. | Test |
-| FR-030-AC-15 | A run's trace id binds through an obligation's declared test cases as well as its own id, so a tool keyed on the Test Matrix discharges the criteria that name it. A direct obligation id wins over the indirect route, and an id no obligation states by either route is still reported unmatched. | Test |
+| FR-030-AC-15 | A run's trace id binds through an obligation's declared test cases as well as its own id, so a tool keyed on the Test Matrix discharges the criteria that name it. A direct obligation id wins over the indirect route, and an id no obligation states by either route binds nothing and is reported as unmatched or, when the specification declares it, as declared (FR-030-AC-75). | Test |
 | FR-030-AC-16 | A completed source-level mock inspection is recorded at `mock-inspections/<SUITE-N>/<timestamp>.json`, including an empty result. Readers select the newest record of each suite: a record with no stand-in answers only for the tests it names as inspected (FR-032-AC-35); no record, or a record that names none, means the check was not evaluated. Withdrawn: selection by exact full commit. | Test |
 | FR-030-AC-17 | `evidence record` refuses a bare or mutable `--tool` identity and accepts an exact semantic version. Withdrawn: acceptance of a full source revision (a git commit id); tool identity is the exact semantic version, with no sha. First-party Vitest and mock-inspection records include the version they actually ran. | Test |
 | FR-030-AC-18 | A run entry with no `path`, whose qualified name matches tests in more than one file, tagged or not, is reported ambiguous with those files and joined to none of them, while its trace ids still bind. An entry with a `path` joins only the symbol at that path. | Test |
@@ -759,7 +784,7 @@ undischarged with the evidence sitting right there.
 | FR-030-AC-32 | `quoin evidence record` exits 1 when the outcome lists any unmatched trace id, including one carried only by a failing, errored or skipped entry. It writes one stderr line `warning: unmatched trace ids: <id>[, <id>...]` in byte order, through the CLI's existing `warning` mechanism. The run record and the bindings of the matched ids are published before the exit. With `--json`, stdout carries the `unmatched` list; plain-text output does not, so the stderr line is the report there. | Test |
 | FR-030-AC-33 | For the `entries`, `junit`, `agent-eval` and `contract-conformance` adapters, `quoin evidence record` exits 1 when the run has at least one entry and no entry carries a trace id, and writes the stderr line `warning: no entry carries a trace id: <n> entries recorded, none can bind`. The run record is published before the exit. AC-32 and AC-33 never both apply to one recording: an unmatched id is carried by an entry, and AC-33 requires that no entry carries one. So at most one of their two lines is written, and the exit is 1 either way. Another condition, such as FR-277-AC-10, can add its own line. | Test |
 | FR-030-AC-34 | `quoin evidence record` exits 0 for a run whose entries carry trace ids that obligations state and whose entries all failed, errored or skipped: the outcome has no bound obligation and no unmatched id. One case is excepted: the `fsl-monitor` adapter skipped a clause because the log holds no access, which exits 1 (FR-277-AC-10). A run of zero entries (normalized `{"entries":[]}`) also exits 0 and writes no AC-33 line; FR-030-AC-30 separately keeps it from qualifying any candidate. | Test |
-| FR-030-AC-35 | `quoin evidence record --adapter cargo-mutants`, and `--adapter sbom` without `--discharges`, record entries that carry no trace id and exit 0 when no id is unmatched, and AC-33 does not apply to them. | Test |
+| FR-030-AC-35 | `quoin evidence record` with `--adapter cargo-mutants`, `stryker` or `mutmut`, and `--adapter sbom` without `--discharges`, record entries that carry no trace id and exit 0 when no id is unmatched, and AC-33 does not apply to them. | Test |
 | FR-030-AC-36 | `quoin evidence record-customer-artifact` with a document of exactly `artifactId`, `title`, `location`, `suppliedBy` and `suppliedAt` writes `customer-artifacts/<artifact-id>.json` (file name lowercased, `artifactId` as submitted), canonical, holding those members and `schemaVersion` only, and the store reads it back unchanged. | Test |
 | FR-030-AC-37 | A customer artifact document with a missing, unknown, blank or non-string member, an over-long `title`, `suppliedBy` or `location`, an `artifactId` outside 1 to 64 ASCII letters, digits and `-` (`invalid-identifier`), or a `suppliedAt` that is not canonical UTC is refused before any file is written. | Test |
 | FR-030-AC-38 | Two artifact ids that differ only in letter case file under one lowercase name and the second is refused as `case-collision`; an identical replay is a no-op, and a different document at an occupied id is refused with `RecordIntegrity` and the stored bytes unchanged. | Test |
@@ -796,8 +821,23 @@ undischarged with the evidence sitting right there.
 | FR-030-AC-69 | When `bindings.json` holds no origin for a test that an earlier run of its suite passed with `foundInSource`, a recording takes the origin from that run: a test that carried the tag and lost it does not count, also after an older version rewrote the file. `gc` keeps the run that the origin is taken from. | Test |
 | FR-030-AC-70 | A `bindings.json` with another `schemaVersion` than 1, or with a member, also inside `lineage`, that this version does not know, is refused by name and left as it is. The members that older versions wrote are read. | Test |
 | FR-030-AC-71 | A test that counts by the table and that the source marks as skipped now counts only when the source marked it when its pass was recorded; `bindings.json` holds that in the optional member `skipMarked`, and the schema version stays 1. Otherwise it is listed with the reason `test-skipped` and withdrawn, or, when the store holds no origin for it, with `skip-not-recorded` and not evaluated. This applies to every reader of the rule, `quoin evidence export-test-result` with the marks of the signed test matrix included. A test of the same name that is not marked, in the same place, keeps the test counting. Removing the mark before the next recording makes the test count again. A run that executes the marked test and passes it, recorded while the mark is there, counts. | Test |
+| FR-030-AC-72 | `quoin evidence record --measured-suite SUITE-1` stores a run with `measuredSuite: "SUITE-1"` and `schemaVersion` 4; without the option the record has no such member. A record written before the member existed is read and written back byte for byte. A record with `measuredSuite` and another version, and one with version 4 and no `measuredSuite`, is refused. | Test |
+| FR-030-AC-73 | With `--measured-suite`, `quoin evidence record` refuses, and leaves the store unchanged, a run with an entry without `metric: mutation-score`, a run with an entry that carries a trace id, `--discharges`, the run's own suite as the named suite, and a finding-shaped recording. | Test |
+| FR-030-AC-74 | A run recorded with `--measured-suite` that names a suite without a recorded run is stored, exits 0 without the AC-33 line, and leaves the bindings of the store unchanged, also when the entry's symbol is one that the coverage matrix joins to a criterion. | Test |
+| FR-030-AC-75 | A trace id of a run entry that no obligation states, directly or as a declared test case, and that the specification declares ([FR-120](./FR-120-trace-marks-in-test-result-output.md), "Which ids a test may carry"), binds nothing and is not unmatched. The recording lists it in the `declared` member of the `--json` payload, sorted, and as a line `  declared, binds no criterion: <id>` in the plain-text answer. It writes no warning, so a run whose other ids are all matched or declared exits 0. The member is absent when it would be empty. The outcome of the entry does not matter. An id given with `--discharges` that no obligation states stays unmatched, because the recorder states there what the run discharges. | Test |
+> **CR note (PLAT-2726, 2026-12-24):** An id that the specification declares and that
+> is no criterion, such as the id of a test case row, no longer makes a recording exit 1.
+> FR-030-AC-75 is new; FR-030-AC-7 and FR-030-AC-15 say `declared` apart from
+> `unmatched`. FR-120 states which ids a test may carry.
+
 > **CR note (PLAT-2850, 2026-12-22):** A test that the source marks as skipped after
 > its pass was recorded no longer counts. FR-030-AC-71 is new.
+
+> **CR note (PLAT-2539, PLAT-3031, 2026-12-23):** A recording stores the files that its
+> own results name, not every file of the name. A second stored file that holds the test
+> leaves a pass of line 2 ambiguous, and a test that moved is the one with the tag now. A
+> result of line 3 for a name that no file holds stays with its file, and an unbound
+> ambiguous pass is listed also beside a clear one.
 
 > **CR note (PLAT-2544, 2026-12-22):** A reader took the first result of a name, so a
 > passing test in another file stood in for a skipped, failed or missing bound test.

@@ -47,7 +47,7 @@ This specification governs:
   launchers; the `matrix` evidence-backed matrix render; verification evidence
   retention and audit; ReqIF requirements import; and the `update` self-update command.
 - Assembly of a Filament catalog from module roots (`QUOIN_MODULE_PATHS` and the
-  installed module store) and the authoring contract it exposes — skeletons,
+  installed module store) and the authoring contract it exposes — templates,
   schemas, and module roots.
 - The committed default module set (`default-modules.yaml`) and its lazy,
   idempotent installation into `~/.ix/filament/modules`, plus user and community
@@ -92,7 +92,7 @@ a config root, configures the shared runtime context, and dispatches to the
 catalog, authoring, plugin, workflow, or self-update surface.
 
 It assembles a Filament catalog from module roots and returns the local
-skeletons, schemas, and a scoped `quire validate` command that the calling agent
+templates, schemas, and a scoped `quire validate` command that the calling agent
 uses as its authoring contract. It installs user and community modules through
 `@agent-ix/ts-plugin-kit`, and it launches review/planning workflows and
 hands their lifecycle to `ix-flow`.
@@ -232,6 +232,7 @@ index; the files are authoritative.
 - [FR-301](./functional/FR-301-reconcile-source-and-target-data.md) — reconcile source and target data of a stage; a difference without a recorded explanation fails it.
 - [FR-302](./functional/FR-302-replay-recorded-behaviour.md) — replay a behaviour corpus, or run old and new on the same inputs.
 - [FR-303](./functional/FR-303-report-lost-traces-between-matrices.md) — report code and test traces lost between two matrices.
+- [FR-304](./functional/FR-304-maximum-evidence-age.md) — show evidence older than the maximum age of its suite, and do not count it as healthy.
 **Tool verification evidence**
 
 - [FR-235](./functional/FR-235-quoin-selftest.md) — run self-tests against the installed binary.

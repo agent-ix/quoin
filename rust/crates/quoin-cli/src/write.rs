@@ -159,7 +159,7 @@ fn contract(entry: &serde_json::Value) -> serde_json::Value {
         "moduleName",
         "moduleRoot",
         "schemaPath",
-        "skeletonPath",
+        "templatePath",
     ] {
         if let Some(value) = entry.get(key).filter(|value| !value.is_null()) {
             contract.insert(key.to_owned(), value.clone());
@@ -224,15 +224,15 @@ fn render(pack: &serde_json::Value, contracts: &[serde_json::Value]) -> String {
                 .unwrap_or_default()
         ));
         if let Some(path) = entry
-            .get("skeletonPath")
+            .get("templatePath")
             .and_then(serde_json::Value::as_str)
         {
-            lines.push(format!("  skeleton: {path}"));
+            lines.push(format!("  template: {path}"));
         }
         if let Some(path) = entry.get("schemaPath").and_then(serde_json::Value::as_str) {
             lines.push(format!("  schema: {path}"));
         }
-        if entry.get("skeletonPath").is_none() && entry.get("schemaPath").is_none() {
+        if entry.get("templatePath").is_none() && entry.get("schemaPath").is_none() {
             lines.push("  contract: manifest only".to_owned());
         }
     }

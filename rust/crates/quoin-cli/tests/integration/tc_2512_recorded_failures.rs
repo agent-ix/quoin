@@ -187,7 +187,29 @@ fn listed(report: &Value) -> Vec<String> {
         .collect()
 }
 
-const HEALTHY: &str = "1 obligation(s) with healthy evidence; nothing to report\n";
+const LIMITS: &str = "Healthy describes evidence present in this project's current store. \
+Removed suites and their violations may be absent. Verify the expected suite list, source \
+project, revision and collection history independently. Review deletions and check coverage \
+end times before relying on this result.";
+
+const HEALTHY: &str = "1 obligation(s) with healthy evidence; nothing to report";
+
+/// The report as printed: what it says, then what `healthy` does not establish.
+fn printed(report: &str) -> String {
+    format!("{report}\n\n{LIMITS}\n")
+}
+
+#[trace("FR-032-AC-63")]
+#[test]
+fn tc_2552_001_every_audit_report_says_what_healthy_does_not_establish() {
+    let fixture = Fixture::new();
+    let (text, _) = fixture.text();
+    assert!(text.ends_with(&format!("\n\n{LIMITS}\n")), "{text}");
+    assert_eq!(fixture.json()["healthyLimits"], LIMITS);
+    fixture.monitor("SUITE-1", 1, &[("A", "success")]);
+    assert_eq!(fixture.text(), (printed(HEALTHY), Some(0)));
+    assert_eq!(fixture.json()["healthyLimits"], LIMITS);
+}
 
 #[trace("FR-032-AC-22", "FR-032-AC-23", "FR-032-AC-25", "FR-032-AC-27")]
 #[test]
@@ -196,7 +218,9 @@ fn never_run_only_failing_and_fixed_read_differently() {
     let (text, strict) = fixture.text();
     assert_eq!(
         text,
-        "[medium] undischarged: no evidence is bound to FR-001-AC-1\n\n1 finding(s), 0 check(s) not evaluated, 0 healthy\n"
+        printed(
+            "[medium] undischarged: no evidence is bound to FR-001-AC-1\n\n1 finding(s), 0 check(s) not evaluated, 0 healthy"
+        )
     );
     assert_eq!(strict, Some(1));
     assert!(fixture.json().get("recordedFailures").is_none());
@@ -205,12 +229,14 @@ fn never_run_only_failing_and_fixed_read_differently() {
     let (text, strict) = fixture.text();
     assert_eq!(
         text,
-        "[medium] undischarged: FR-001-AC-1 ran and failed, and no passing run is bound: SUITE-1:fsl-monitor:A failed in the run of 2026-12-22T00:00:01Z\n\n1 finding(s), 0 check(s) not evaluated, 0 healthy\n\nRecorded failures:\n- FR-001-AC-1: SUITE-1:fsl-monitor:A failed in the run of 2026-12-22T00:00:01Z\n"
+        printed(
+            "[medium] undischarged: FR-001-AC-1 ran and failed, and no passing run is bound: SUITE-1:fsl-monitor:A failed in the run of 2026-12-22T00:00:01Z\n\n1 finding(s), 0 check(s) not evaluated, 0 healthy\n\nRecorded failures:\n- FR-001-AC-1: SUITE-1:fsl-monitor:A failed in the run of 2026-12-22T00:00:01Z"
+        )
     );
     assert_eq!(strict, Some(1));
 
     fixture.monitor("SUITE-1", 2, &[("A", "success")]);
-    assert_eq!(fixture.text(), (HEALTHY.to_owned(), Some(0)));
+    assert_eq!(fixture.text(), (printed(HEALTHY), Some(0)));
     assert!(fixture.json().get("recordedFailures").is_none());
 }
 
@@ -271,6 +297,7 @@ type AdapterCase<'a> = (
 /// One failing result per adapter.
 #[trace("FR-032-AC-30")]
 #[test]
+#[allow(clippy::too_many_lines, reason = "one row for each registered adapter")]
 fn every_run_adapter_names_a_failure_that_carries_the_criterion() {
     let discharges: &[&str] = &["--discharges", "FR-001-AC-1"];
     let conformance = r#"{"protocol":"filament.contract.conformance-jsonl/v1","corpus_id":"c","operation":"o","fixture_id":"f","status":"mismatch","trace_ids":["FR-001-AC-1"]}"#;
@@ -281,7 +308,7 @@ fn every_run_adapter_names_a_failure_that_carries_the_criterion() {
     let (_, violation) = violation.unwrap();
     // The document names the criterion that its run is recorded for (FR-280-AC-69).
     let violation = violation.replace("FR-7-AC-1", "FR-001-AC-1");
-    let cases: [AdapterCase<'_>; 11] = [
+    let cases: [AdapterCase<'_>; 14] = [
         (
             "entries",
             "runner 1.0.0",
@@ -307,6 +334,27 @@ fn every_run_adapter_names_a_failure_that_carries_the_criterion() {
             "cargo-mutants",
             "cargo-mutants 25.1.0",
             r#"{"outcomes":[{"scenario":{"Mutant":{"file":"src/lib.rs","function":{"function_name":"s"}}},"summary":"MissedMutant"}]}"#,
+            &[],
+            Err("a surviving mutant is not a failed criterion, and carries no id"),
+        ),
+        (
+            "stryker",
+            "stryker 10.2.0",
+            r#"{"schemaVersion":"1.0","files":{"src/s.js":{"mutants":[{"id":"1","mutatorName":"m","status":"Survived","location":{"start":{"line":1,"column":1},"end":{"line":1,"column":2}}}]}}}"#,
+            &[],
+            Err("a surviving mutant is not a failed criterion, and carries no id"),
+        ),
+        (
+            "mutmut",
+            "mutmut 3.10.0",
+            "    s.x_f__mutmut_1: survived\n    s.x_f__mutmut_2: killed\n",
+            &[],
+            Err("a surviving mutant is not a failed criterion, and carries no id"),
+        ),
+        (
+            "gremlins",
+            "gremlins 0.10.1",
+            r#"{"schema_version":1,"go_module":"example.com/s","baseline_verified":true,"files":[{"file_name":"s.go","mutations":[{"id":"s.go:s:ARITHMETIC_BASE#1","function":"s","type":"ARITHMETIC_BASE","status":"LIVED","line":1}]}]}"#,
             &[],
             Err("a surviving mutant is not a failed criterion, and carries no id"),
         ),
@@ -354,6 +402,11 @@ fn every_run_adapter_names_a_failure_that_carries_the_criterion() {
 
     for (adapter, tool, results, extra, named) in cases {
         let fixture = Fixture::new();
+        if adapter == "gremlins" {
+            // The recorder places the files of this report by their module.
+            fs::write(fixture.repo.path().join("go.mod"), "module example.com/s\n").unwrap();
+            fs::write(fixture.repo.path().join("s.go"), "package s\n").unwrap();
+        }
         if adapter == "fsl-monitor" {
             fixture.monitor("SUITE-1", 1, &[("s", "violation")]);
         } else {

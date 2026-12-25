@@ -29,8 +29,8 @@ use crate::store::{
     write_bindings, write_run,
 };
 use crate::types::{
-    Binding, EvidenceLineage, Outcome, RunEntry, RunRecord, RunSource, SOURCE_RUN_VERSION,
-    STORE_SCHEMA_VERSION, SymbolOrigin, is_source_path,
+    Binding, EvidenceLineage, MEASURED_RUN_VERSION, Outcome, RunEntry, RunRecord, RunSource,
+    SOURCE_RUN_VERSION, STORE_SCHEMA_VERSION, SymbolOrigin, is_source_path,
 };
 
 /// What a caller supplies to record one run.
@@ -51,6 +51,9 @@ pub struct RecordRequest {
     pub entries: Vec<RunEntry>,
     /// The source that the run covered, when the caller looked (FR-296).
     pub source: Option<RunSource>,
+    /// The suite whose tests this mutation run measured. With it the run binds
+    /// nothing (FR-039).
+    pub measured_suite: Option<SuiteId>,
 }
 
 /// What recording a run changed.
@@ -148,29 +151,36 @@ pub fn record_run_with_analysis_projection<S: EvidenceSource + ?Sized>(
 /// `entries` with the repository path of each file that they name, for a run of `suite`
 /// at `timestamp`. When the store holds that run and `entries` say the same, they keep
 /// the stored paths, so recording it again is no change, wherever the tests are now.
+/// Else each entry takes its name in `dotted` where the source has that one.
 ///
 /// # Errors
 ///
 /// [`EvidenceError::StoreIo`] when the store cannot be read.
-#[implements("FR-030-AC-59", "FR-030-AC-67", "FR-033-AC-22")]
+#[implements("FR-030-AC-59", "FR-030-AC-67", "FR-033-AC-22", "FR-033-AC-38")]
 pub fn entries_with_files<S: EvidenceSource + ?Sized>(
     source: &S,
     (suite, timestamp): (&SuiteId, &str),
     entries: Vec<RunEntry>,
-    modules: &BTreeMap<usize, ReportModule>,
+    (modules, dotted): (&BTreeMap<usize, ReportModule>, &BTreeMap<usize, String>),
     state: &SourceState,
 ) -> Result<Vec<RunEntry>, EvidenceError> {
     let stored = source.read(&record_path(RUNS_DIR, suite, timestamp))?;
     let stored = stored.and_then(|text| serde_json::from_str::<RunRecord>(&text).ok());
     let is_same = |stored: &[RunEntry]| {
-        let pairs = stored.iter().zip(&entries).enumerate();
-        let mut pairs = pairs.map(|(at, (was, is))| (was, is, modules.get(&at)));
+        let mut pairs = stored.iter().zip(&entries).enumerate();
         stored.len() == entries.len()
-            && pairs.all(|(was, is, module)| is_same_result(was, is, module))
+            && pairs.all(|(at, (was, is))| {
+                // The stored name stands, though the source may no longer say it.
+                let mut is = is.clone();
+                if dotted.get(&at).is_some_and(|it| it == was.symbol.as_str()) {
+                    is.symbol.clone_from(&was.symbol);
+                }
+                is_same_result(was, &is, modules.get(&at))
+            })
     };
     match stored {
         Some(run) if is_same(&run.entries) => Ok(run.entries),
-        _ => Ok(state.with_files(entries, modules)),
+        _ => Ok(state.with_files(state.with_dotted_names(entries, dotted), modules)),
     }
 }
 
@@ -182,7 +192,9 @@ fn run_to_store<S: EvidenceSource + ?Sized>(
     state: &SourceState,
 ) -> Result<(RunRecord, bool), EvidenceError> {
     let mut run = RunRecord {
-        schema_version: if request.source.is_some() {
+        schema_version: if request.measured_suite.is_some() {
+            MEASURED_RUN_VERSION
+        } else if request.source.is_some() {
             SOURCE_RUN_VERSION
         } else {
             STORE_SCHEMA_VERSION
@@ -193,6 +205,7 @@ fn run_to_store<S: EvidenceSource + ?Sized>(
         timestamp: request.timestamp.clone(),
         entries: request.entries.clone(),
         source: request.source.clone(),
+        measured_suite: request.measured_suite.clone(),
     };
     if run.source.is_some() {
         state.mark_found(&mut run.entries);
@@ -229,7 +242,13 @@ fn record_run_inner<S: EvidenceSource + ?Sized>(
         unmatched,
         ambiguous,
     } = discharge_answered(
-        &request.entries,
+        // A mutation run is never test evidence, also where the coverage matrix
+        // would join the mutated symbol to a criterion (FR-030-AC-74).
+        if request.measured_suite.is_some() {
+            &[]
+        } else {
+            &request.entries
+        },
         obligations,
         coverage_matrix,
         projection,

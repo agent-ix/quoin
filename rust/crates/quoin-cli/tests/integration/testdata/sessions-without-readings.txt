@@ -14,6 +14,8 @@ recorded WARD
   gaps: 0
   violations: 0
   rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 -- run
 {
@@ -111,6 +113,8 @@ recorded WARD
   gaps: 0
   violations: 0
   rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 -- run
 {
@@ -208,6 +212,8 @@ recorded WARD
   gaps: 0
   violations: 0
   rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 -- run
 {
@@ -305,6 +311,8 @@ recorded WARD
   gaps: 0
   violations: 0
   rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 -- run
 {
@@ -403,6 +411,8 @@ recorded WARD
   gaps: 0
   violations: 0
   rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 -- run
 {
@@ -501,6 +511,8 @@ recorded WARD
   gaps: 0
   violations: 1
   rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 violation: window close 46, event 44
 -- run
@@ -607,6 +619,8 @@ recorded WARD
   gaps: 0
   violations: 0
   rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 -- run
 {
@@ -700,6 +714,8 @@ recorded WARD
   violations: 0
   rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
   lost in the suite: no session judged every event from 2026-03-02T08:05:00+01:00 to 2026-03-02T08:10:00+01:00
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 -- run
 {
@@ -806,6 +822,8 @@ recorded WARD
   violations: 0
   rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
   lost in the suite: no session judged every event from 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 -- run
 {
@@ -912,6 +930,8 @@ recorded WARD
   violations: 0
   rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
   lost in the suite: events 43 to 43 are in no session, at 2026-03-02T08:05:00+01:00
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 -- run
 {
@@ -1019,6 +1039,8 @@ recorded WARD
   violations: 0
   rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
   lost in the suite: no session judged every event from 2026-03-02T08:05:00+01:00 to 2026-03-02T08:06:31+01:00
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 -- run
 {
@@ -1119,6 +1141,8 @@ recorded WARD
   gaps: 0
   violations: 0
   rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 -- run
 {
@@ -1215,6 +1239,8 @@ recorded WARD
   refused lines: 1
     line 6: the event names another source
   lost in the suite: no session judged every event from 2026-03-02T08:00:00+01:00 to 2026-03-02T08:06:31+01:00
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 -- run
 {
@@ -1317,6 +1343,8 @@ recorded WARD
   violations: 0
   rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
   lost in the suite: no session judged every event from 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 -- run
 {
@@ -1424,6 +1452,8 @@ recorded WARD
   violations: 0
   rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
   lost in the suite: no session judged every event from 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 -- run
 {
@@ -1527,6 +1557,8 @@ recorded WARD
   refused lines: 1
     line 2: the line is not one JSON object without a repeated member or an unpaired surrogate
   lost in the suite: no session judged every event from 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 -- run
 {
@@ -1636,6 +1668,8 @@ recorded WARD
   refused lines: 1
     line 2: the line is not one JSON object without a repeated member or an unpaired surrogate
   lost in the suite: no session judged every event from 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 -- run
 {
@@ -1745,6 +1779,8 @@ recorded WARD
   refused lines: 1
     line 2: a time names no real instant
   lost in the suite: no session judged every event from 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 -- run
 {
@@ -1854,6 +1890,8 @@ recorded WARD
   refused lines: 1
     line 2: a time names no real instant
   lost in the suite: no session judged every event from 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 -- run
 {
@@ -1963,6 +2001,8 @@ recorded WARD
   refused lines: 1
     line 7: an integer is written with a fraction or an exponent, or as -0
   lost in the suite: no session judged every event from 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 -- run
 {
@@ -2066,6 +2106,8 @@ recorded WARD
   refused lines: 1
     line 1: an integer is written with a fraction or an exponent, or as -0
   lost in the suite: no session judged every event from 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 -- run
 {
@@ -2176,6 +2218,8 @@ recorded WARD
     line 3: the line is no numbered-monitor-event/v1
   lost in the suite: events 43 to 43 are in no session, at 2026-03-02T08:05:00+01:00
   lost in the suite: no session judged every event from 2026-03-02T08:05:00+01:00 to 2026-03-02T08:10:00+01:00
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 -- run
 {
@@ -2286,6 +2330,8 @@ recorded WARD
   refused lines: 1
     line 7: the line is not one JSON object without a repeated member or an unpaired surrogate
   lost in the suite: no session judged every event from 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 -- run
 {
@@ -2388,6 +2434,8 @@ recorded WARD
   rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
   refused lines: 1
     line 1: the line is no numbered-monitor-event/v1
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 -- run
 {
@@ -2484,6 +2532,8 @@ recorded WARD
   refused lines: 1
     line 1: the line is no numbered-monitor-event/v1
   lost in the suite: no session judged every event from 2026-03-02T08:05:00+01:00 to 2026-03-02T08:10:00+01:00
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 -- run
 {
@@ -2587,6 +2637,8 @@ recorded WARD
   refused lines: 1
     line 4: the line is no numbered-monitor-event/v1
   lost in the suite: no session judged every event from 2026-03-02T08:00:00+01:00 to 2026-03-02T08:05:00+01:00
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 -- run
 {
@@ -2690,6 +2742,8 @@ recorded WARD
   refused lines: 1
     line 4: the event names another source
   lost in the suite: no session judged every event from 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 -- run
 {
@@ -2798,6 +2852,8 @@ recorded WARD
   rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
   access events: window close 46 states 2, received 1 (1 such windows in all)
   lost in the suite: no session judged every event from 2026-03-02T08:05:00+01:00 to 2026-03-02T08:10:00+01:00
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 -- run
 {
@@ -2899,6 +2955,8 @@ recorded WARD
   violations: 0
   rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
   lost in the suite: no session judged every event from 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 -- run
 {
@@ -3000,6 +3058,8 @@ recorded WARD
   violations: 0
   rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
   lost in the suite: no session judged every event from 2026-03-02T08:05:00+01:00 to 2026-03-02T08:10:00+01:00
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 -- run
 {
@@ -3107,6 +3167,8 @@ recorded WARD
   violations: 0
   rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
   lost in the suite: no session judged every event from 2026-03-02T08:00:00+01:00 to 2026-03-02T08:05:00+01:00
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 -- run
 {
@@ -3205,6 +3267,8 @@ recorded WARD
   gaps: 0
   violations: 0
   rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 -- run
 {
@@ -3306,6 +3370,8 @@ recorded WARD
   violations: 0
   rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
   lost in the suite: no session judged every event from 2026-03-02T08:00:00+01:00 to 2026-03-02T08:05:00+01:00
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 -- run
 {
@@ -3405,6 +3471,8 @@ recorded WARD
   violations: 0
   rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
   lost in the suite: no session judged every event from 2026-03-02T08:00:00+01:00 to 2026-03-02T08:05:00+01:00
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 -- run
 {
@@ -3504,6 +3572,8 @@ recorded WARD
   violations: 0
   rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
   lost in the suite: no session judged every event from 2026-03-02T08:05:00+01:00 to 2026-03-02T08:10:00+01:00
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 -- run
 {
@@ -3605,6 +3675,8 @@ recorded WARD
   violations: 0
   rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
   lost in the suite: no session judged every event from 2026-03-02T08:03:00+01:00 to 2026-03-02T08:05:00+01:00
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 -- run
 {
@@ -3706,6 +3778,8 @@ recorded WARD
   violations: 0
   rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
   lost in the suite: no session judged every event from 2026-03-02T08:05:00+01:00 to 2026-03-02T08:10:00+01:00
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 -- run
 {
@@ -3807,6 +3881,8 @@ recorded WARD
   violations: 0
   rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
   lost in the suite: no session judged every event from 2026-03-02T08:05:00+01:00 to 2026-03-02T08:10:00+01:00
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 -- run
 {
@@ -3914,6 +3990,8 @@ recorded WARD
   violations: 1
   rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
   lost in the suite: no session judged every event from 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 violation: window close 46, event 44
 -- run
@@ -4028,6 +4106,8 @@ recorded WARD
   violations: 1
   rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
   lost in the suite: no session judged every event from 2026-03-02T08:05:00+01:00 to 2026-03-02T08:10:00+01:00
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 violation: window close 46, event 44
 -- run
@@ -4136,6 +4216,8 @@ recorded WARD
   violations: 0
   rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
   lost in the suite: no session judged every event from 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 -- run
 {
@@ -4228,6 +4310,8 @@ recorded WARD
   violations: 0
   rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
   the file goes on after the window close that reaches --to; what follows was not judged
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 -- run
 {
@@ -4325,6 +4409,8 @@ recorded WARD
   gaps: 0
   violations: 0
   rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 -- run
 {
@@ -4422,6 +4508,8 @@ recorded WARD
   gaps: 0
   violations: 0
   rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 -- run
 {
@@ -4521,6 +4609,8 @@ recorded WARD
   violations: 0
   rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
   lost in the suite: no session judged every event from 2026-03-02T07:59:00+01:00 to 2026-03-02T08:10:00+01:00
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 -- run
 {
@@ -4622,6 +4712,8 @@ recorded WARD
   violations: 0
   rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
   lost in the suite: no session judged every event from 2026-03-02T08:10:00+01:00 to 2026-03-02T08:10:01+01:00
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 -- run
 {
@@ -4723,6 +4815,8 @@ recorded WARD
   violations: 0
   rule: agent-ix access-logging, clause AccessIsAudited, rule b470a10f7595, request ee86968c5cf2
   lost in the suite: no session judged every event from 2026-03-02T08:00:00+01:00 to 2026-03-02T08:20:00+01:00
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 -- run
 {
@@ -4822,6 +4916,8 @@ recorded WARD
   gaps: 0
   violations: 0
   rule: agent-ix health-in-llm-prompt-or-tool-call, clause HealthInLlmPromptOrToolCall_kinds_56, rule 85e9be76ebae, request 21aa8d0b285a
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 -- run
 {
@@ -4920,6 +5016,8 @@ recorded WARD
   gaps: 0
   violations: 1
   rule: agent-ix health-in-llm-prompt-or-tool-call, clause HealthInLlmPromptOrToolCall_kinds_56, rule 85e9be76ebae, request 21aa8d0b285a
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 violation: window close 15, event 14
 -- run
@@ -5026,6 +5124,8 @@ recorded WARD
   gaps: 0
   violations: 0
   rule: agent-ix health-in-llm-prompt-or-tool-call, clause HealthInLlmPromptOrToolCall_kinds_56, rule 85e9be76ebae, request 21aa8d0b285a
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 -- run
 {
@@ -5127,6 +5227,8 @@ recorded WARD
   refused lines: 1
     line 4: the line is no numbered-sink-event/v1
   lost in the suite: no session judged every event from 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 -- run
 {
@@ -5236,6 +5338,8 @@ recorded WARD
   refused lines: 1
     line 4: the line is no numbered-sink-event/v1
   lost in the suite: no session judged every event from 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 -- run
 {
@@ -5345,6 +5449,8 @@ recorded WARD
   refused lines: 1
     line 4: the line is no numbered-sink-event/v1
   lost in the suite: no session judged every event from 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 -- run
 {
@@ -5452,6 +5558,8 @@ recorded WARD
   violations: 0
   rule: agent-ix health-in-llm-prompt-or-tool-call, clause HealthInLlmPromptOrToolCall_kinds_56, rule 85e9be76ebae, request 21aa8d0b285a
   lost in the suite: no session judged every event from 2026-03-02T08:05:00+01:00 to 2026-03-02T08:06:30+01:00
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 -- run
 {
@@ -5554,6 +5662,8 @@ recorded WARD
   rule: agent-ix health-in-llm-prompt-or-tool-call, clause HealthInLlmPromptOrToolCall_kinds_56, rule 85e9be76ebae, request 21aa8d0b285a
   tool_call events: window close 15 states 2, received 1 (1 such windows in all)
   lost in the suite: no session judged every event from 2026-03-02T08:05:00+01:00 to 2026-03-02T08:10:00+01:00
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 -- run
 {
@@ -5657,6 +5767,8 @@ recorded WARD
   llm_prompt events: window close 13 states 0, received 1 (1 such windows in all)
   tool_call events: window close 13 states 1, received 0 (1 such windows in all)
   lost in the suite: no session judged every event from 2026-03-02T08:00:00+01:00 to 2026-03-02T08:10:00+01:00
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 -- run
 {
@@ -5756,6 +5868,8 @@ recorded WARD
   gaps: 0
   violations: 0
   rule: agent-ix health-in-llm-prompt-or-tool-call, clause HealthInLlmPromptOrToolCall_kinds_56, rule 85e9be76ebae, request 21aa8d0b285a
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 -- run
 {
@@ -5853,6 +5967,8 @@ recorded WARD
   gaps: 0
   violations: 0
   rule: agent-ix health-display-for-treatment-only, clause HealthDisplayForTreatmentOnly_kinds_1, rule 421ea6dd7438, request a38d97fd7e19
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 -- run
 {
@@ -5951,6 +6067,8 @@ recorded WARD
   gaps: 0
   violations: 1
   rule: agent-ix health-display-for-treatment-only, clause HealthDisplayForTreatmentOnly_kinds_1, rule 421ea6dd7438, request a38d97fd7e19
+
+Healthy describes evidence present in this project's current store. Removed suites and their violations may be absent. Verify the expected suite list, source project, revision and collection history independently. Review deletions and check coverage end times before relying on this result.
 -- stderr
 violation: window close 12, event 11
 -- run

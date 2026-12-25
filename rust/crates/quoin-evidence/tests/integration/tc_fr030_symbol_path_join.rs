@@ -68,6 +68,7 @@ fn request(suite: &str, entry: RunEntry) -> RecordRequest {
         timestamp: "2026-11-01T00:00:00Z".to_owned(),
         entries: vec![entry],
         source: None,
+        measured_suite: None,
     }
 }
 

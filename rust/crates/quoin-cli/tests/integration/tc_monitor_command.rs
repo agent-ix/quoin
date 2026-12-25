@@ -164,6 +164,32 @@ fn tc_1555_121_the_same_events_give_the_same_document_live_and_from_a_file() {
 /// The stream, the steps of the monitor, the period asked for and the reason.
 type Undecided<'a> = (&'a str, &'a [&'a str], &'a [(&'a str, &'a str)], &'a str);
 
+#[trace("FR-280-AC-74")]
+#[test]
+fn tc_2552_002_every_monitor_report_says_what_healthy_does_not_establish() {
+    const LIMITS: &str = "Healthy describes evidence present in this project's current store. \
+Removed suites and their violations may be absent. Verify the expected suite list, source \
+project, revision and collection history independently. Review deletions and check coverage \
+end times before relying on this result.";
+    let complete = example("complete");
+    for json_asked in [false, true] {
+        let site = Site::new();
+        site.tell(&steps(complete));
+        let extra: &[(&str, &str)] = if json_asked { &[("--json", "")] } else { &[] };
+        let session = site.session(complete.stream, extra);
+        if json_asked {
+            let shown: Value = serde_json::from_str(&session.stdout).unwrap();
+            assert_eq!(shown["healthy_limits"], LIMITS);
+        } else {
+            assert!(
+                session.stdout.ends_with(&format!("\n\n{LIMITS}\n")),
+                "{}",
+                session.stdout
+            );
+        }
+    }
+}
+
 #[trace("FR-280-AC-4", "FR-280-AC-14")]
 #[test]
 fn tc_1555_122_nothing_undecided_or_unheard_binds_the_criterion() {

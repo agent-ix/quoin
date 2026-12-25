@@ -82,8 +82,8 @@ base64 = "=0.22.1"
 # rmcp is Apache-2.0. Their transitive version requirements are recorded in deny.toml.
 mcp-oauth = "=0.3.1"
 rmcp = { version = "=3.16.0", default-features = false, features = ["macros", "transport-streamable-http-server"] }
-# An unreleased quire-rs commit: the C and C++ symbol fixes after 0.73.1 are in no tag yet; the next quire-rs tag replaces it.
-quire-fixtures = { git = "https://github.com/agent-ix/quire-rs", rev = "805113305a297ad03c38a191931555f7941f73cb" }
+# An unreleased quire-rs commit: the declared ids, the Ada, C#, Java and Go adapters and the C macro marks after 0.73.1 are in no tag yet; the next quire-rs tag replaces it.
+quire-fixtures = { git = "https://github.com/agent-ix/quire-rs", rev = "c013f2b97ff23055fb0cd7395b9408cb717324c9" }
 agent-ix-semantic-schema = { version = "=0.3.1", git = "https://github.com/agent-ix/filament-core-data", rev = "81fedf14861388990cfd06c917c6d026ffb42a26" }
 # Exact bytes of npm semantic-core 0.4.3 and semantic-schema 0.5.0's common
 # and package manifest schemas. The engine pin supplies the module manifest.
@@ -96,8 +96,9 @@ agent-ix-monitoring-contracts = { version = "=0.4.0", git = "https://github.com/
 agent-ix-role-independence = { version = "=0.1.0", git = "https://github.com/agent-ix/spec-objects-safety", rev = "a8fec5e4042562cdb5ce65704e2a55ca2bb8ef76" }
 # The rules of a session over sink writes, and the kinds in their names (FR-281).
 agent-ix-flow-monitor = { version = "=0.3.0", git = "https://github.com/agent-ix/spec-objects-security", rev = "9356f617c1c26891960ef0762d6dbcedb38b1c88" }
-filament-analyze = { git = "https://github.com/agent-ix/filament-analyze", tag = "v0.3.1", version = "=0.3.1" }
-filament-contract-model = { git = "https://github.com/agent-ix/filament-contract-ir", rev = "dc3eb79dcab8d34aa39f837b847b804634a6f053", version = "=0.1.3" }
+filament-analyze = { git = "https://github.com/agent-ix/filament-analyze", rev = "6177be3c88d55cd7baa4bf1fe7bf0477b41bc9df", version = "=0.3.1" }
+filament-contract-model = { git = "https://github.com/agent-ix/filament-contract-ir", rev = "b69af673b5539c955d536d70600f639616a80b6c", version = "=0.1.3" }
+filament-exact = { git = "https://github.com/agent-ix/filament-exact", rev = "9b7a874b4b83f6e04594a165d8b2353a5705b561" }
 quire-canonical = { package = "filament-canonical", git = "https://github.com/agent-ix/filament-canonical", tag = "filament-canonical-v0.3.3", features = ["serde_json"] }
 ix-cli-kit = { git = "https://github.com/agent-ix/ix-cli-kit", branch = "main" }
 quoin-assurance = { path = "crates/quoin-assurance" }

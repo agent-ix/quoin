@@ -218,6 +218,7 @@ fn gc_never_collects_a_customer_artifact() {
                 timestamp: timestamp.to_owned(),
                 entries: Vec::new(),
                 source: None,
+                measured_suite: None,
             },
         )
         .unwrap();

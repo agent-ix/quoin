@@ -36,6 +36,23 @@ fn record(adapter: Option<&str>, tool: &str, results: &str) -> (tempfile::TempDi
     (dir, response)
 }
 
+/// [`record`], with the ids that the specification declares.
+fn record_declared(declared: &[&str], results: &str) -> (tempfile::TempDir, Response) {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("spec/evidence")).unwrap();
+    let request = json!({
+        "repo": dir.path(),
+        "suite": "SUITE-1",
+        "tool": "custom",
+        "timestamp": "2026-01-01T00:00:00Z",
+        "results": results,
+        "obligations": [{"id": "FR-1-AC-1", "statement": "s"}],
+        "declared_ids": declared,
+    });
+    let response = dispatch("evidence.record", &request, &RuntimeSettings::default()).unwrap();
+    (dir, response)
+}
+
 fn warning(response: &Response) -> Option<&str> {
     response.payload["warning"].as_str()
 }
@@ -78,6 +95,49 @@ fn tc_1806_an_unmatched_id_on_a_failing_entry_exits_1() {
         warning(&response),
         Some("warning: unmatched trace ids: ZZ-1")
     );
+}
+
+/// A declared id that is no criterion binds nothing, is listed apart from the unmatched
+/// ids and leaves the exit status at 0, whatever the outcome of its entry.
+#[trace("FR-030-AC-75")]
+#[test]
+fn a_declared_id_binds_nothing_and_exits_0() {
+    let declared = ["FR-1-AC-1", "StR-1-VC-1", "TC-1", "TC-2"];
+    let results = r#"{"entries":[
+        {"symbol":"a","outcome":"pass","traceIds":["FR-1-AC-1","TC-1"]},
+        {"symbol":"b","outcome":"fail","traceIds":["StR-1-VC-1"]}]}"#;
+    let (dir, response) = record_declared(&declared, results);
+    assert_eq!(response.outcome, Outcome::Ok);
+    assert_eq!(warning(&response), None);
+    assert_eq!(response.payload["bound"], json!(["FR-1-AC-1"]));
+    assert_eq!(response.payload["unmatched"], json!([]));
+    assert_eq!(response.payload["declared"], json!(["StR-1-VC-1", "TC-1"]));
+    assert!(run_written(&dir));
+}
+
+/// An id that names nothing exits 1 beside a declared one, and only it is in the warning.
+#[trace("FR-030-AC-7", "FR-030-AC-32", "FR-030-AC-75")]
+#[test]
+fn an_undeclared_id_beside_a_declared_one_exits_1() {
+    let results = r#"{"entries":[{"symbol":"a","outcome":"pass","traceIds":["TC-1","TC-9"]}]}"#;
+    let (_dir, response) = record_declared(&["TC-1"], results);
+    assert_eq!(response.outcome, Outcome::Partial);
+    assert_eq!(
+        warning(&response),
+        Some("warning: unmatched trace ids: TC-9")
+    );
+    assert_eq!(response.payload["unmatched"], json!(["TC-9"]));
+    assert_eq!(response.payload["declared"], json!(["TC-1"]));
+}
+
+/// A run without a declared id that binds nothing has no `declared` member.
+#[trace("FR-030-AC-75")]
+#[test]
+fn a_recording_without_such_an_id_has_no_declared_member() {
+    let results = r#"{"entries":[{"symbol":"a","outcome":"pass","traceIds":["FR-1-AC-1"]}]}"#;
+    let (_dir, response) = record_declared(&["FR-1-AC-1", "TC-1"], results);
+    assert_eq!(response.outcome, Outcome::Ok);
+    assert!(response.payload.get("declared").is_none());
 }
 
 /// A test run with entries and no trace id exits 1 with the one AC-33 line,

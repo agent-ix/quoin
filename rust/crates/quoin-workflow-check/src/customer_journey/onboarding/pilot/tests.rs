@@ -112,6 +112,7 @@ pub(in crate::customer_journey) fn assert_first_value(report: &Value) {
         "other_criterion",
         "other_report",
         "rejected_by_reviewer",
+        "other_report",
         null
     ]);
     assert_eq!(json!(refusals), expected);
@@ -129,7 +130,7 @@ pub(in crate::customer_journey) fn assert_first_value(report: &Value) {
         panic!("files of two repositories: {files:?}");
     };
     assert_ne!(sample["trace_sha256"], stand_in["trace_sha256"]);
-    for name in ["trace_sha256", "report_sha256"] {
+    for name in ["trace_sha256", "report_sha256", "source_sha256"] {
         assert_eq!(recorded[name], stand_in[name]);
         assert_eq!(recorded[name].as_str().unwrap().len(), 64);
     }

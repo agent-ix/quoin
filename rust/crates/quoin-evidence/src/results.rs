@@ -23,8 +23,14 @@ use crate::types::{Outcome, RunEntry, SymbolOrigin};
 pub(crate) struct Own<'r> {
     /// Each result that is or can be the test's, and whether that is open.
     results: Vec<(&'r RunEntry, bool)>,
-    /// The files that say where the test is now, or `None` when only the name does.
-    pub(crate) files: Option<BTreeSet<String>>,
+    /// The files whose results are the test's.
+    files: BTreeSet<String>,
+    /// The stored files that still hold the test when the run has no result of it.
+    kept: BTreeSet<String>,
+    /// The files of the test in which it failed.
+    failing: BTreeSet<String>,
+    /// Whether a result that is clearly the test's names no file.
+    has_nameless: bool,
     /// For a reader, the paths whose passes and skips are the test's only when they state
     /// the criterion, and the ids that do so.
     marks: BTreeSet<String>,
@@ -55,6 +61,36 @@ const fn is_failure(outcome: Outcome) -> bool {
 }
 
 impl Own<'_> {
+    /// The files that say where the test is now, or `None` when only the name does.
+    pub(crate) fn named_files(&self) -> Option<&BTreeSet<String>> {
+        let files = if self.files.is_empty() {
+            &self.kept
+        } else {
+            &self.files
+        };
+        (!self.has_nameless && !files.is_empty()).then_some(files)
+    }
+
+    /// Those of the files in `held`, which hold a test of the name now, to store for the
+    /// test. `carriers` are those in which it carries the criterion.
+    ///
+    /// A result that names no file is one of a test with the tag, when there is one.
+    #[implements("FR-030-AC-47")]
+    pub(crate) fn files_to_store(
+        &self,
+        held: BTreeSet<String>,
+        carriers: Option<&Files>,
+    ) -> BTreeSet<String> {
+        let named = self.files.union(&self.failing);
+        let mut files: BTreeSet<String> = named.filter(|it| held.contains(*it)).cloned().collect();
+        if files.is_empty() || self.has_nameless {
+            let is_tagged = |file: &&String| carriers.is_some_and(|it| it.contains_key(*file));
+            let tagged: BTreeSet<String> = held.iter().filter(is_tagged).cloned().collect();
+            files.extend(if tagged.is_empty() { held } else { tagged });
+        }
+        files
+    }
+
     fn has(&self, is_wanted: impl Fn(Outcome, bool) -> bool) -> bool {
         let mut results = self.results.iter();
         results.any(|(entry, is_open)| is_wanted(entry.outcome, *is_open))
@@ -362,9 +398,6 @@ impl SourceState {
         stored: &BTreeSet<String>,
         origin: Option<SymbolOrigin>,
     ) -> Own<'r> {
-        if named.is_empty() {
-            return Own::default();
-        }
         let nowhere = Files::new();
         let held = self.tests.get(test).unwrap_or(&nowhere);
         let carriers = self.carriers.get(criterion).and_then(|it| it.get(test));
@@ -388,8 +421,6 @@ impl SourceState {
             is_gone: !is_unread && sight.is_gone(&named),
             ..Own::default()
         };
-        let mut has_nameless = false;
-        let mut failing = BTreeSet::new();
         for (entry, file, states) in &named {
             let is_failure = is_failure(entry.outcome);
             let is_stored = file.as_ref().is_some_and(|file| stored.contains(file));
@@ -410,7 +441,7 @@ impl SourceState {
                 }
                 // The next recording has to know this file as one of the test.
                 if is_kept {
-                    failing.insert(file.clone());
+                    own.failing.insert(file.clone());
                 }
                 is_shared |= !is_place || place.is_open || sight.is_shared(file);
                 // Only another result brought this path in.
@@ -424,20 +455,18 @@ impl SourceState {
             if is_shared && !states {
                 own.marks.insert(mark);
             }
-            has_nameless |= file.is_none() && (!is_open || place.files.is_empty());
+            own.has_nameless |= file.is_none() && !is_open;
             own.results.push((entry, is_open));
         }
-        let mut files = if place.files.is_empty() {
-            place.kept
-        } else {
-            place.files
-        };
-        files.extend(failing);
+        own.files = place.files;
+        own.kept = place.kept;
+        if own.is_gone {
+            own.files.retain(|file| stored.contains(file));
+        }
         if !own.marks.is_empty() {
             let cases = self.cases.get(criterion).into_iter().flatten();
             own.marks.extend(cases.map(|case| id_mark(case)));
         }
-        own.files = (!has_nameless && !files.is_empty()).then_some(files);
         own
     }
 }
@@ -505,7 +534,7 @@ impl Sight<'_> {
 
     /// Whether no stored file holds the test any more and it did not move: no result is
     /// known to be its own, or each file that holds the name now has a result of its own
-    /// test beside it.
+    /// test beside it. A name that no file holds has no other test.
     #[implements("FR-030-AC-64")]
     fn is_gone(&self, named: &[Named<'_>]) -> bool {
         let is_left = self.stored.iter().any(|file| self.held.contains_key(file));
@@ -555,7 +584,6 @@ impl Sight<'_> {
                 ..Place::default()
             };
         }
-        let kept: BTreeSet<String> = self.stored.iter().filter(is_held).cloned().collect();
         let mut left = gone(&self.paths);
         if !self.stored.is_empty() {
             left.retain(|file| !self.of_another.contains(file));
@@ -577,6 +605,7 @@ impl Sight<'_> {
                 ..Place::default()
             };
         }
+        let kept: BTreeSet<String> = self.stored.iter().filter(is_held).cloned().collect();
         if !kept.is_empty() {
             return Place {
                 kept,

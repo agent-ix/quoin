@@ -10,7 +10,7 @@ planless PASS as evidence that planned work was completed.
 
 ## Render the template, then author (guardrail)
 
-The `SpecReview` archetype lives in `spec-artifacts-process`. Read its skeleton and schema first,
+The `SpecReview` archetype lives in `spec-artifacts-process`. Read its template and schema first,
 then author, then validate (the ecosystem direct-render-then-validate model):
 
 ```
@@ -18,7 +18,7 @@ quoin write <project_root> --types SpecReview --json
 ```
 
 This command returns an authoring pack, not rendered Markdown. Read the returned
-`skeletonPath` and `schemaPath`. Validate the review file you actually authored,
+`templatePath` and `schemaPath`. Validate the review file you actually authored,
 not the pack's default `spec/**/*.md` glob.
 
 If `quoin write` is unavailable, use the complete frontmatter, body, findings-table, and

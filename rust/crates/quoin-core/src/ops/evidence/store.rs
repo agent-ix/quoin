@@ -11,8 +11,10 @@ use std::path::Path;
 
 use ix_trace_rs::implements;
 use quoin_evidence::SuiteId;
+use quoin_evidence::evidence_age::maximum_ages;
 use quoin_evidence::independence::assess_independence;
 use quoin_evidence::mock_inspection::mock_inspection_input;
+use quoin_evidence::paths::suites_path;
 use quoin_evidence::store::{
     audit_runs, latest_scans, read_bindings, read_sessions, read_trust_decisions, scan_is_vacuous,
 };
@@ -169,6 +171,12 @@ pub fn audit_inputs(
         let sessions = read_sessions(source).map_err(|e| map_error(&e, op))?;
         let has_session = !(sessions.sessions.is_empty() && sessions.without_run.is_empty());
 
+        let maximum_ages = source
+            .read(&suites_path())
+            .and_then(|registry| registry.as_deref().map(maximum_ages).transpose())
+            .map_err(|e| map_error(&e, op))?
+            .unwrap_or_default();
+
         skipped.sort();
         skipped.dedup();
         value(&AuditInputsPayload {
@@ -183,6 +191,7 @@ pub fn audit_inputs(
             independence,
             skipped,
             monitoring_sessions: has_session.then_some(sessions),
+            maximum_ages,
         })
     })?;
     Ok(Response::ok(payload))
