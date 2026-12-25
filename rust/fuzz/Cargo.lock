@@ -1458,7 +1458,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1c91d8cffac8849493a82233811bd02b2b183b8cf39bf704de0fa0841b737595"
 dependencies = [
  "bstr",
- "hashbrown 0.16.1",
+ "hashbrown 0.17.1",
 ]
 
 [[package]]
@@ -2417,7 +2417,7 @@ checksum = "8f42a60cbdf9a97f5d2305f08a87dc4e09308d1276d28c869c684d7777685682"
 [[package]]
 name = "ix-cli-kit"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/ix-cli-kit?branch=main#61d9c5949f07ecff5dddc92e9ecaa8abd6217868"
+source = "git+https://github.com/agent-ix/ix-cli-kit?branch=main#47f2d6a77436d5d83afd0c891a7494e5bbedbd66"
 dependencies = [
  "ix-trace-rs",
  "serde",
