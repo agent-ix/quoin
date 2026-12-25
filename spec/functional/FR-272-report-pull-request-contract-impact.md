@@ -104,7 +104,9 @@ arguments SHALL yield an error.
   the change does not reach that written record. A target that names a record
   of a type outside the analysis SHALL NOT be a gap. A record that Quoin
   could not read, or whose ID another record repeats, resolves no target. A
-  target of another namespace adds no gap by this rule.
+  target of another namespace adds no gap by this rule. A change that reaches
+  a record whose link Quoin does not follow, such as one to a criterion or to
+  another namespace, still reports that link as a coverage gap.
 - Quoin SHALL bind the trace marks of changed source with the traceability
   model of the active modules, selected as `quoin matrix` selects it, and
   SHALL NOT keep trace forms of its own. When no such model can be read,
