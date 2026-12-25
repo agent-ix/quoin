@@ -187,3 +187,4 @@ description: "Index of functional requirements (FR) for quoin."
 - [FR-302: Replay a behaviour corpus against a new program](./FR-302-replay-recorded-behaviour.md)
 - [FR-303: Report traces lost between two matrices](./FR-303-report-lost-traces-between-matrices.md)
 - [FR-304: Refuse evidence older than the maximum age of its suite](./FR-304-maximum-evidence-age.md)
+- [FR-305: Ship quoin as the ix quoin module](./FR-305-ix-module.md)
