@@ -20,8 +20,6 @@ pub use self::types::{
 const SYSTEM: &str = "governed_asset";
 const PEOPLE_AND_UNITS: [&str; 4] = ["principal", "position", "team", "organizational_unit"];
 const OWNERS: [&str; 2] = ["team", "organizational_unit"];
-/// The verbs with which a system names what it needs.
-const NEEDS: [&str; 2] = ["depends_on", "runs_on"];
 const RECORD_KINDS: [&str; 5] = [
     SYSTEM,
     "recovery_target",
