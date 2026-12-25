@@ -17,7 +17,9 @@ use quoin_evidence::paths::{RUNS_DIR, TEST_FILES_DIR};
 use quoin_evidence::types::{
     Binding, GoneTest, IndependencePolicy, Outcome as RunOutcome, RunEntry, RunRecord,
 };
-use quoin_evidence::{CLOCK_SKEW_MINUTES, ObligationId, SuiteId, SymbolId, parse_timestamp};
+use quoin_evidence::{
+    CLOCK_SKEW_MINUTES, ObligationId, SuiteId, SymbolId, is_unclear_path, parse_timestamp,
+};
 use quoin_finding_types::{RecordedFailure, UnbackedReason, UnbackedTest, first_files};
 use quoin_quire_types::{
     CRITERIA_MODULE, CoverageMatrixBinder, CoverageMatrixRequirement, Obligation, Recognition,
@@ -738,7 +740,7 @@ fn ended_without_a_file(history: &[RunRecord]) -> Vec<RunRecord> {
             matches!(entry.outcome, RunOutcome::Fail | RunOutcome::Error)
                 && files.get(&test).is_some_and(|files| files.len() > 1)
                 && is_later(None)
-                && !(own.is_some() && is_later(own))
+                && !(own.is_some_and(|path| !is_unclear_path(path)) && is_later(own))
         };
         let entries: Vec<RunEntry> = run.entries.iter().filter(is_listed).cloned().collect();
         (!entries.is_empty()).then(|| RunRecord {

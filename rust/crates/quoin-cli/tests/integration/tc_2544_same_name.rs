@@ -1323,33 +1323,45 @@ fn a_module_that_two_folders_hold_needs_the_root_of_the_report() {
 }
 
 /// A failure of a module whose folder the report does not tell is not lost when a later
-/// run passes the namesake in one folder.
+/// run passes the namesake in one folder, also after a pass at the same unclear path,
+/// with or without `gc`.
 #[trace("FR-030-AC-68", "FR-032-AC-25")]
 #[test]
 fn a_failure_of_a_module_in_an_unknown_folder_stays_listed() {
     const TEST: &str = "def test_limit():\n    assert True\n";
-    let fixture = Fixture::new();
-    let repo = fixture.repo.path();
-    let manifest = repo.join("manifest.yaml");
-    let module = fs::read_to_string(&manifest).unwrap();
-    fs::write(manifest, module + PYTEST).unwrap();
-    fs::create_dir_all(repo.join("svc/tests")).unwrap();
-    let tagged = format!("import pytest\n\n@pytest.mark.trace(\"{ID}\")\n{TEST}");
-    for file in ["tests/test_api.py", "svc/tests/test_api.py"] {
-        fs::write(repo.join(file), &tagged).unwrap();
+    const FAIL: (&str, &str) = ("tests.test_api", "fail");
+    // The report of the run in `svc/` has the same text as that of the root.
+    const SAME: (&str, &str) = ("tests.test_api", "pass");
+    const SVC: (&str, &str) = ("svc.tests.test_api", "pass");
+    for (runs, gc) in [&[FAIL, SVC][..], &[FAIL, SAME, SVC][..]]
+        .into_iter()
+        .flat_map(|runs| [false, true].map(|gc| (runs, gc)))
+    {
+        let fixture = Fixture::new();
+        let repo = fixture.repo.path();
+        let manifest = repo.join("manifest.yaml");
+        let module = fs::read_to_string(&manifest).unwrap();
+        fs::write(manifest, module + PYTEST).unwrap();
+        fs::create_dir_all(repo.join("svc/tests")).unwrap();
+        let tagged = format!("import pytest\n\n@pytest.mark.trace(\"{ID}\")\n{TEST}");
+        for file in ["tests/test_api.py", "svc/tests/test_api.py"] {
+            fs::write(repo.join(file), &tagged).unwrap();
+        }
+        for (second, case) in (1..).zip(runs) {
+            let report = junit(&[*case]);
+            fixture.record("PY", second, ["junit", "pytest 8.3.4"], &report, &[]);
+            fixture.quoin(&["evidence", "inspect-mocks", "--suite", "PY"]);
+            if gc {
+                let output = fixture.quoin(&["evidence", "gc"]);
+                assert!(output.status.success(), "{output:?}");
+            }
+        }
+        let (audit, strict, criterion, _) = read(&fixture);
+        let label = format!("{runs:?}, gc {gc}: {criterion}: {audit}");
+        assert_eq!(audit["healthy"], json!([]), "{label}");
+        assert_eq!(strict, Some(1), "{label}");
+        assert_eq!(audit["recordedFailures"][0]["obligation"], ID, "{label}");
     }
-    for (second, module, outcome) in [
-        (1, "tests.test_api", "fail"),
-        (2, "svc.tests.test_api", "pass"),
-    ] {
-        let report = junit(&[(module, outcome)]);
-        fixture.record("PY", second, ["junit", "pytest 8.3.4"], &report, &[]);
-        fixture.quoin(&["evidence", "inspect-mocks", "--suite", "PY"]);
-    }
-    let (audit, strict, criterion, _) = read(&fixture);
-    assert_eq!(audit["healthy"], json!([]), "{criterion}");
-    assert_eq!(strict, Some(1), "{criterion}");
-    assert_eq!(audit["recordedFailures"][0]["obligation"], ID, "{audit}");
 }
 
 /// A module that is there is that file, also when Quire lists no such test in it: here

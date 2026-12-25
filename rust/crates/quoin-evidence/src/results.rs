@@ -46,6 +46,14 @@ pub(crate) struct Own<'r> {
 /// In front of a path: the folder of the file is not known (FR-033-AC-22).
 pub(crate) const ANY_FOLDER: &str = "**/";
 
+/// Whether the text of `path` can name files of several folders: a module whose folder
+/// the report does not tell, or an absolute path that resolved to no file.
+#[implements("FR-032-AC-25")]
+#[must_use]
+pub fn is_unclear_path(path: &str) -> bool {
+    path.starts_with(ANY_FOLDER) || is_absolute(path)
+}
+
 /// A result, the file that it names, unless that is unclear, and whether it states the
 /// criterion.
 type Named<'r> = (&'r RunEntry, Option<String>, bool);
