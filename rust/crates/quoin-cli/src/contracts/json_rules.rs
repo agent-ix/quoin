@@ -11,7 +11,7 @@
 
 use serde_json::{Map, json};
 
-use super::{format_hint, parse};
+use super::{Refusal, format_hint, parse};
 use crate::reader_choices::{Checked, Choices};
 
 /// Give the reader the text itself: it must only return.
@@ -76,7 +76,8 @@ pub(crate) fn check(bytes: &[u8]) -> Checked {
         _ => {}
     }
     let mut text = document.to_string();
-    if choices.one_in(8) {
+    let cut_off = choices.one_in(8);
+    if cut_off {
         checked.has("cut off");
         text.truncate(choices.place(text.len()));
         must_refuse = true;
@@ -92,9 +93,14 @@ pub(crate) fn check(bytes: &[u8]) -> Checked {
             Ok(records)
         }
         Ok(None) => Err("no contract".to_owned()),
-        Err(_) => Err("refused".to_owned()),
+        Err(Refusal::Unreadable(_)) => Err("unreadable".to_owned()),
+        Err(Refusal::Unsupported(_)) => Err("unsupported".to_owned()),
     };
     checked.compare(&text, &read, (!must_refuse).then_some(&want));
+    // A file that cannot be read is a gap of the inventory, not another refusal.
+    if cut_off && !matches!(&read, Err(refusal) if refusal == "unreadable") {
+        checked.broken = Some(format!("read {read:?}\nnot  unreadable\nof {text}"));
+    }
     checked
 }
 

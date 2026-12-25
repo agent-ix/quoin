@@ -341,11 +341,13 @@ fn an_afl_campaign_is_read_whole_or_refused() {
         "repeated key",
         "no execution",
         "no key and value",
+        "no hang count",
         "sound",
     ];
     holds(afl::check, &reached);
 }
 
+#[trace("FR-030-AC-13", "FR-030-AC-29")]
 #[test]
 fn a_stored_run_or_scan_is_read_whole_or_named_as_skipped() {
     let reached = [

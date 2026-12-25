@@ -5,6 +5,7 @@
 //! (FR-278-AC-3, AC-10).
 
 use quoin_evidence::adapters::parse_afl_plus_plus;
+use quoin_evidence::types::{FuzzMetric, SecurityTestEvidence};
 use serde_json::json;
 
 use super::choices::{Checked, Choices};
@@ -46,14 +47,32 @@ pub(crate) fn check(bytes: &[u8]) -> Checked {
         "execs_done        : 900".to_owned(),
         "edges_found       : 31".to_owned(),
     ];
+    let mut execution = vec![
+        (
+            "saved_crashes".to_owned(),
+            u64::try_from(crashes).unwrap_or(u64::MAX),
+        ),
+        ("corpus_count".to_owned(), 7),
+        ("execs_done".to_owned(), 900),
+    ];
+    let mut missing = Vec::new();
     let hangs = choices.below(3);
     if hangs > 0 {
         stats.push(format!("saved_hangs       : {}", hangs - 1));
+        execution.push((
+            "saved_hangs".to_owned(),
+            u64::try_from(hangs - 1).unwrap_or(u64::MAX),
+        ));
+    } else {
+        checked.has("no hang count");
+        missing.push(("afl++".to_owned(), "missing".to_owned()));
     }
     if hangs > 1 {
         checked.has("hang");
         findings.push("afl-hangs".to_owned());
     }
+    let coverage = vec![("edges_found".to_owned(), 31)];
+    let want = (findings, Some((execution, coverage)), missing);
     match choices.below(10) {
         6 => {
             checked.has("missing count");
@@ -89,9 +108,23 @@ pub(crate) fn check(bytes: &[u8]) -> Checked {
     .to_string();
     let read = parse_afl_plus_plus(&text).map_err(|error| error.to_string());
     let read = read.map(|result| {
-        let rules = result.findings.into_iter().map(|finding| finding.rule_id);
-        rules.collect::<Vec<_>>()
+        let rules: Vec<_> = result.findings.into_iter().map(|f| f.rule_id).collect();
+        let metrics = match result.security_test {
+            Some(SecurityTestEvidence::Fuzzing {
+                coverage,
+                execution_metrics,
+                ..
+            }) => Some((named(execution_metrics), named(coverage))),
+            _ => None,
+        };
+        let missing = result.unrepresented.unwrap_or_default();
+        let missing: Vec<_> = missing.into_iter().map(|u| (u.symbol, u.state)).collect();
+        (rules, metrics, missing)
     });
-    checked.compare(&text, &read, (!must_refuse).then_some(&findings));
+    checked.compare(&text, &read, (!must_refuse).then_some(&want));
     checked
+}
+
+fn named(metrics: Vec<FuzzMetric>) -> Vec<(String, u64)> {
+    metrics.into_iter().map(|m| (m.name, m.value)).collect()
 }
