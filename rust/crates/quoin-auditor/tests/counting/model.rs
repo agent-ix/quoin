@@ -365,9 +365,6 @@ pub(crate) struct Model {
     /// at a `gc` that need not keep their run, and whether nothing asks to keep it. Such a one is not listed
     /// again, "if its run was deleted" (FR-030-AC-54).
     ended: BTreeMap<(String, u32, usize), bool>,
-    /// The suite, instant and test of the results that no longer say which files the
-    /// test had, if `gc` deleted their run.
-    forgotten: BTreeSet<(String, u32, String)>,
     /// By criterion and suite.
     pub(crate) bindings: BTreeMap<(String, String), Tests>,
 }
@@ -413,7 +410,6 @@ impl Model {
             deleted: BTreeSet::new(),
             late: BTreeSet::new(),
             ended: BTreeMap::new(),
-            forgotten: BTreeSet::new(),
             bindings: BTreeMap::new(),
         }
     }
@@ -434,7 +430,6 @@ impl Model {
                 self.deleted.retain(|(other, _)| other != suite);
                 self.late.retain(|(other, _)| other != suite);
                 self.ended.retain(|(other, ..), _| other != suite);
-                self.forgotten.retain(|(other, ..)| other != suite);
             }
             Step::Gc => {
                 let mut ended = Vec::new();
@@ -456,28 +451,14 @@ impl Model {
                         }
                     }
                 }
-                // "For each test with a failure in a kept run it also keeps the latest
-                // run of each file that the results of the test name" (FR-030-AC-53).
+                // The files of a test stay known whatever `gc` deletes: "`gc` keeps, of
+                // every test, two of the files that the runs it deletes name"
+                // (FR-030-AC-79).
                 let is_kept = |run: &Run| kept.contains(&(&run.suite, run.at));
-                let judged = self.runs.iter().filter(|run| is_kept(run)).flat_map(|run| {
-                    let failed = run.entries.iter().filter(|entry| entry.outcome.failed());
-                    failed.map(|entry| (&run.suite, &entry.test))
-                });
-                let judged: BTreeSet<_> = judged.chain(standing.iter().copied()).collect();
                 let ended = ended.into_iter().filter(|(_, run)| !is_kept(run));
                 let ended: Vec<_> = ended
                     .map(|(key, run)| (key, !self.may_be_kept(run, &standing)))
                     .collect();
-                let forgotten = self.runs.iter().flat_map(|run| {
-                    let is_older = |newest: &Run| newest.at > run.at;
-                    let is_older = self.newest(&run.suite).is_some_and(is_older);
-                    let tests = run.entries.iter().map(|entry| &entry.test);
-                    let tests = tests.filter(|test| !judged.contains(&(&run.suite, *test)));
-                    tests
-                        .filter(move |_| is_older)
-                        .map(|test| (run.suite.clone(), run.at, test.clone()))
-                });
-                let forgotten: Vec<_> = forgotten.collect();
                 let entries = self.runs.iter().flat_map(|run| {
                     let entries = run.entries.iter();
                     entries.map(move |entry| (&run.suite, entry))
@@ -490,7 +471,6 @@ impl Model {
                 let deleted: Vec<_> = deleted.map(|run| (run.suite.clone(), run.at)).collect();
                 self.deleted.extend(deleted);
                 self.ended.extend(ended);
-                self.forgotten.extend(forgotten);
                 let older = self.runs.iter().filter(|run| {
                     self.newest(&run.suite)
                         .is_some_and(|newest| newest.at > run.at)
@@ -1513,25 +1493,23 @@ impl Model {
     /// the history names several files for the name, a pass or a failure without a
     /// path matches no other entry." Passes and failures name files, skips do not.
     ///
-    /// Open when that rests on the files of a run that `gc` may have deleted.
+    /// "`gc` keeps, of every test, two of the files that the runs it deletes name"
+    /// (FR-030-AC-79), so the files of a test are those of every run, and a pass of a
+    /// deleted run ends nothing.
+    ///
+    /// Open when that rests on a pass of a run that `gc` may have deleted.
     fn is_ended(&self, failed: &Run, failure: &Entry) -> Result<bool, Open> {
         let (suite, at, test) = (&failed.suite, failed.at, &failure.test);
         let file = self.file_of(failure);
         let runs = self.runs.iter().filter(|run| run.suite == *suite);
-        let results: Vec<_> = runs
-            .filter(|run| !self.deleted.contains(&(run.suite.clone(), run.at)))
+        let all: Vec<_> = runs
             .flat_map(|run| run.entries.iter().map(move |entry| (run.at, entry)))
             .filter(|(_, entry)| entry.test == *test && entry.outcome != Outcome::Skip)
             .map(|(at, entry)| (at, entry.outcome, self.file_of(entry)))
             .collect();
-        let is_kept = |at| {
-            let result = (suite.clone(), at, test.clone());
-            !self.forgotten.contains(&result)
-        };
-        let named = results.iter().filter_map(|it| Some((it.0, it.2.as_ref()?)));
-        let files: BTreeSet<_> = named.clone().map(|(_, file)| file).collect();
-        let kept = named.filter(|(at, _)| is_kept(*at)).map(|(_, file)| file);
-        let kept: BTreeSet<_> = kept.collect();
+        let files: BTreeSet<_> = all.iter().filter_map(|it| it.2.as_ref()).collect();
+        let is_deleted = |at: u32| self.deleted.contains(&(suite.clone(), at));
+        let results: Vec<_> = all.iter().filter(|it| !is_deleted(it.0)).cloned().collect();
         let mut later = results
             .iter()
             .filter(|(later, outcome, _)| *later > at && *outcome == Outcome::Pass);
@@ -1554,9 +1532,6 @@ impl Model {
         }
         if !later.any(|(.., passed)| passed.is_none() || file.is_none()) {
             return Ok(false);
-        }
-        if files.len() > 1 && kept.len() <= 1 {
-            return Err(Open::CollectedRun);
         }
         Ok(files.len() <= 1)
     }

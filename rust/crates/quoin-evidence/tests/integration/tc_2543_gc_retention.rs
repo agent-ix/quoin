@@ -17,7 +17,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use ix_trace_rs::trace;
 use quoin_evidence::adapters::parse_cargo_mutants;
 use quoin_evidence::paths::{RUNS_DIR, record_path};
-use quoin_evidence::store::{gc, list_runs, write_bindings, write_run, write_scan};
+use quoin_evidence::store::{audit_runs, gc, list_runs, write_bindings, write_run, write_scan};
 use quoin_evidence::types::{
     Binding, FindingRecord, Outcome, RunEntry, RunRecord, STORE_SCHEMA_VERSION,
 };
@@ -405,4 +405,160 @@ fn a_scan_that_another_record_names_is_kept() {
         .write("inspections/one.json", attestation.as_bytes())
         .unwrap();
     assert_eq!(collected(&mut store), [plain]);
+}
+
+fn at(symbol: &str, outcome: Outcome, path: &str) -> RunEntry {
+    RunEntry {
+        path: Some(path.to_owned()),
+        ..RunEntry::new(symbol, outcome)
+    }
+}
+
+/// What `gc` kept of the files of the tests of `SUITE-1`.
+fn kept_files(store: &MemoryEvidence) -> Option<serde_json::Value> {
+    let text = store.read("test-files/SUITE-1.json").unwrap()?;
+    Some(serde_json::from_str(&text).unwrap())
+}
+
+/// The runs that a test named a new file in each of keep two of its files, two that
+/// end with different file names, so the file grows with the tests and not the runs.
+#[trace("FR-030-AC-79")]
+#[test]
+fn gc_keeps_two_files_of_each_test_of_the_runs_it_deletes() {
+    let mut store = MemoryEvidence::new();
+    record(&mut store, 0, vec![at("t::a", Outcome::Pass, "tests/c.rs")]);
+    for run in 1..50 {
+        let path = format!("/build/{run}/tests/a.rs");
+        let entries = vec![
+            at("t::a", Outcome::Pass, &path),
+            RunEntry::new("t::b", Outcome::Pass),
+        ];
+        record(&mut store, run, entries);
+    }
+    record(
+        &mut store,
+        50,
+        vec![at("t::b", Outcome::Skip, "tests/b.rs")],
+    );
+    assert_eq!(collected(&mut store).len(), 50);
+    let expected = serde_json::json!({
+        "schemaVersion": 1,
+        "suite": "SUITE-1",
+        "tests": [{"symbol": "t::a", "files": ["/build/1/tests/a.rs", "tests/c.rs"]}],
+    });
+    assert_eq!(kept_files(&store), Some(expected.clone()));
+    for run in 51..100 {
+        let path = format!("/build/{run}/tests/a.rs");
+        record(&mut store, run, vec![at("t::a", Outcome::Pass, &path)]);
+    }
+    collected(&mut store);
+    assert_eq!(kept_files(&store), Some(expected), "the file does not grow");
+    let collected_once = store.clone();
+    assert_eq!(collected(&mut store), [] as [String; 0]);
+    assert_eq!(store, collected_once, "a second gc changes nothing");
+}
+
+/// A suite whose runs name no file gets no such file, and `--dry-run` writes none.
+#[trace("FR-030-AC-79")]
+#[test]
+fn gc_writes_no_files_when_the_deleted_runs_name_none() {
+    let mut store = MemoryEvidence::new();
+    record(&mut store, 1, vec![RunEntry::new("t::a", Outcome::Pass)]);
+    record(&mut store, 2, vec![RunEntry::new("t::a", Outcome::Pass)]);
+    assert_eq!(collected(&mut store).len(), 1);
+    assert_eq!(kept_files(&store), None);
+    let mut store = MemoryEvidence::new();
+    record(&mut store, 1, vec![at("t::a", Outcome::Pass, "tests/a.rs")]);
+    record(&mut store, 2, vec![RunEntry::new("t::a", Outcome::Pass)]);
+    assert_eq!(gc(&mut store, true, &mut Vec::new()).unwrap().len(), 1);
+    assert_eq!(kept_files(&store), None);
+}
+
+/// A `gc` that wrote its log and the files and stopped before deleting the runs is
+/// completed by the next one, which leaves what one whole `gc` leaves.
+#[trace("FR-030-AC-79")]
+#[test]
+fn a_gc_stopped_before_it_deleted_the_runs_loses_nothing() {
+    let mut store = MemoryEvidence::new();
+    record(&mut store, 1, vec![at("t::a", Outcome::Pass, "tests/a.rs")]);
+    record(&mut store, 2, vec![at("t::a", Outcome::Pass, "tests/b.rs")]);
+    record(&mut store, 3, vec![RunEntry::new("t::a", Outcome::Pass)]);
+    let mut stopped = store.clone();
+    let deleted = collected(&mut store);
+    assert_eq!(deleted.len(), 2);
+    for written in store.list_files("retired").unwrap() {
+        let path = format!("retired/{written}");
+        stopped
+            .publish(&path, store.read(&path).unwrap().unwrap().as_bytes())
+            .unwrap();
+    }
+    let files = store.read("test-files/SUITE-1.json").unwrap().unwrap();
+    stopped
+        .write("test-files/SUITE-1.json", files.as_bytes())
+        .unwrap();
+    assert_eq!(collected(&mut stopped), deleted);
+    assert_eq!(stopped, store);
+}
+
+/// A file of the kept files that `gc` does not write leaves every run of the suite,
+/// and the audit reads no failure of it.
+#[trace("FR-030-AC-79")]
+#[test]
+fn kept_files_that_gc_does_not_write_stop_the_collection_and_the_audit() {
+    let test = |files: &str| format!(r#"{{"symbol":"t::a","files":{files}}}"#);
+    let document = |version: u32, suite: &str, tests: &[String]| {
+        format!(
+            r#"{{"schemaVersion":{version},"suite":"{suite}","tests":[{}]}}"#,
+            tests.join(",")
+        )
+    };
+    let damaged = [
+        r#"{"schemaVersion":1,"suite":"SUITE-1","tests":[{"symbol":"t::a","fi"#.to_owned(),
+        document(1, "SUITE-1", &[test("[]")]),
+        document(1, "SUITE-1", &[test(r#"["a.rs","b.rs","c.rs"]"#)]),
+        document(1, "SUITE-1", &[test(r#"["a.rs","a.rs"]"#)]),
+        document(1, "SUITE-1", &[test(r#"[""]"#)]),
+        document(1, "SUITE-1", &[test(r#"["a.rs"]"#), test(r#"["b.rs"]"#)]),
+        document(1, "SUITE-2", &[test(r#"["a.rs"]"#)]),
+        document(2, "SUITE-1", &[test(r#"["a.rs"]"#)]),
+        r#"{"schemaVersion":1,"suite":"SUITE-1","tests":[],"more":1}"#.to_owned(),
+    ];
+    for text in damaged {
+        let mut store = MemoryEvidence::new();
+        record(&mut store, 1, vec![RunEntry::new("t::a", Outcome::Fail)]);
+        record(&mut store, 2, vec![at("t::a", Outcome::Pass, "tests/a.rs")]);
+        record(&mut store, 3, vec![RunEntry::new("t::b", Outcome::Pass)]);
+        store
+            .write("test-files/SUITE-1.json", text.as_bytes())
+            .unwrap();
+        let mut skipped = Vec::new();
+        let deleted = gc(&mut store, false, &mut skipped).unwrap();
+        assert_eq!(deleted, [] as [String; 0], "{text}");
+        assert_eq!(skipped, ["test-files/SUITE-1.json"], "{text}");
+        let mut unread = Vec::new();
+        let runs = audit_runs(&store, &mut unread).unwrap();
+        assert_eq!(unread, ["test-files/SUITE-1.json"], "{text}");
+        assert!(runs.failure_history.is_empty(), "{text}");
+    }
+}
+
+/// The kept files of a test that failed after `gc` are files of the test: for the next
+/// `gc`, whose failure without a path stands beside a pass in a second file, and for
+/// the audit, which reads them first, in a run of the earliest instant whose passes end
+/// nothing.
+#[trace("FR-030-AC-79")]
+#[test]
+fn the_kept_files_of_a_test_that_failed_after_gc_are_its_files() {
+    let mut store = MemoryEvidence::new();
+    record(&mut store, 1, vec![at("t::a", Outcome::Pass, "tests/a.rs")]);
+    let nameless = record(&mut store, 2, vec![RunEntry::new("t::a", Outcome::Pass)]);
+    assert_eq!(collected(&mut store).len(), 1);
+    let failed = record(&mut store, 3, vec![RunEntry::new("t::a", Outcome::Fail)]);
+    record(&mut store, 4, vec![at("t::a", Outcome::Pass, "tests/b.rs")]);
+    assert_eq!(collected(&mut store), [nameless]);
+    assert!(store.read(&failed).unwrap().is_some());
+    let runs = audit_runs(&store, &mut Vec::new()).unwrap();
+    let earliest = &runs.failure_history[0];
+    assert_eq!(earliest.timestamp, "0001-01-01T00:00:00Z");
+    assert_eq!(earliest.entries, [at("t::a", Outcome::Pass, "tests/a.rs")]);
 }

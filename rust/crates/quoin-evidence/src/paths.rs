@@ -94,6 +94,15 @@ pub fn trust_decision_path(id: &TrustDecisionId) -> String {
     format!("{TRUST_DIR}/{id}.json")
 }
 
+/// Where `gc` keeps the files that the runs it deleted named for each test.
+pub const TEST_FILES_DIR: &str = "test-files";
+
+/// The files that `gc` kept of one suite's tests, `test-files/<suite>.json`.
+#[must_use]
+pub fn test_files_path(suite: &SuiteId) -> String {
+    format!("{TEST_FILES_DIR}/{suite}.json")
+}
+
 /// The directory holding one suite's records of one kind.
 #[must_use]
 pub fn suite_dir(family: &str, suite: &SuiteId) -> String {
