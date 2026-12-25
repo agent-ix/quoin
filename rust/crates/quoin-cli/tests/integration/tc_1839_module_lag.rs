@@ -225,11 +225,26 @@ fn a_module_from_another_source_stays_and_is_named_with_the_command_to_replace_i
 #[test]
 #[trace("FR-212-AC-20")]
 fn a_stop_for_dropped_declarations_names_the_module_that_is_not_at_its_pin() {
-    let home = home_with_module_at(MISSING_MODULE, Some("v0.0.1"));
+    stop_names_the_module(MISSING_MODULE, "v0.0.1", "is at v0.0.1", "ensure-defaults");
+    let manifest = quoin_modules::MarketplaceManifest::from_yaml(DEFAULT_MODULES).unwrap();
+    let entry = manifest
+        .entries
+        .iter()
+        .find(|entry| entry.name.as_str() == LAGGING_MODULE)
+        .unwrap();
+    let install = format!("install {}", entry.source.install_arg().unwrap());
+    let state = format!("is at v999.0.0, newer than the pinned {}", pinned_ref());
+    stop_names_the_module(LAGGING_MODULE, "v999.0.0", &state, &install);
+}
+
+/// Record and audit with `name` installed at `reference`, with a declaration that
+/// does not load. Each error says `state` of the module and names `command`.
+fn stop_names_the_module(name: &str, reference: &str, state: &str, command: &str) {
+    let home = home_with_module_at(name, Some(reference));
     std::fs::write(
-        installed_folder(&home, MISSING_MODULE).join("manifest.yaml"),
+        installed_folder(&home, name).join("manifest.yaml"),
         format!(
-            "name: {MISSING_MODULE}\nversion: 1.0.0\ndescription: Fixture\nartifact_types:\n  - name: FR\n    grammar_ref: iso-spec-core\n    defaults:\n      id_pattern: FR-{{next:03d}}\ntraceability:\n  flow_rules:\n    - name: bad\n      subject: [nowhere]\n      match: [{{path: [], field: id, present: true}}]\n      check: bad-check\n      rationale: Names a type that no module has.\n  trace_targets:\n    - name: acceptance-criterion\n      archetype: FR\n      section: Acceptance Criteria\n      id_column: ID\n"
+            "name: {name}\nversion: 1.0.0\ndescription: Fixture\nartifact_types:\n  - name: FR\n    grammar_ref: iso-spec-core\n    defaults:\n      id_pattern: FR-{{next:03d}}\ntraceability:\n  flow_rules:\n    - name: bad\n      subject: [nowhere]\n      match: [{{path: [], field: id, present: true}}]\n      check: bad-check\n      rationale: Names a type that no module has.\n  trace_targets:\n    - name: acceptance-criterion\n      archetype: FR\n      section: Acceptance Criteria\n      id_column: ID\n"
         ),
     )
     .unwrap();
@@ -269,8 +284,8 @@ fn a_stop_for_dropped_declarations_names_the_module_that_is_not_at_its_pin() {
         assert_eq!(output.status.code(), Some(2), "{arguments:?}: {stderr}");
         for part in [
             "QQ-1022",
-            &format!("installed module {MISSING_MODULE} is at v0.0.1"),
-            &repair(&home, "ensure-defaults"),
+            &format!("installed module {name} {state}"),
+            &repair(&home, command),
         ] {
             assert!(
                 stderr.contains(part),

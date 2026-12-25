@@ -73,10 +73,10 @@ fn missing_modules_note(error: &CoreError, is_ambient: bool) -> String {
     ]
     .iter()
     .any(|about| code == Some(about.as_str()));
-    // An older module beside newer ones can be why a declaration does not load.
-    let lagging = code == Some(ErrorCode::TraceabilityDeclarationsDropped.as_str());
+    // Modules of unlike releases can be why a declaration does not load.
+    let off_pin = code == Some(ErrorCode::TraceabilityDeclarationsDropped.as_str());
     let problems = (is_ambient && is_about_modules)
-        .then(|| installed_modules::describe_problems(lagging))
+        .then(|| installed_modules::describe_problems(off_pin))
         .flatten();
     problems.map_or_else(String::new, |problems| format!("\n{problems}"))
 }

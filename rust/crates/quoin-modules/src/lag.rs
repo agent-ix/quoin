@@ -29,6 +29,9 @@ pub enum LagKind {
     /// The module comes from another source than the default one, so a person
     /// installed it, and reconcile leaves it.
     OtherSource,
+    /// The installed release is newer than the release pin. No warning is due,
+    /// and reconcile leaves it.
+    Newer,
 }
 
 impl LagKind {
@@ -38,7 +41,7 @@ impl LagKind {
     pub const fn is_replaced(self) -> bool {
         match self {
             Self::Older | Self::Incomparable => true,
-            Self::CommitPin | Self::OtherSource => false,
+            Self::CommitPin | Self::OtherSource | Self::Newer => false,
         }
     }
 }
@@ -72,43 +75,72 @@ pub fn lagging_modules(
     manifest: &MarketplaceManifest,
     registry: &ModuleRegistry,
 ) -> Vec<ModuleLag> {
-    manifest
-        .enabled_entries()
-        .filter_map(|entry| {
-            let pinned_ref = entry.source.requested_ref()?;
-            let module = registry.find(&entry.name)?;
-            let installed_ref = module.r#ref.clone();
-            let installed = installed_ref.as_deref().and_then(release);
-            let kind = if CommitSha::new(pinned_ref).is_ok() {
-                if installed_ref.as_deref() == Some(pinned_ref) {
-                    return None;
-                }
+    off_pin(manifest, registry)
+        .filter_map(|(lag, past_pin)| (!past_pin).then_some(lag))
+        .collect()
+}
+
+/// Every enabled manifest entry that is installed off its pin and that
+/// [`lagging_modules`] leaves out: at a newer release than a release pin, or from
+/// another source at the pinned ref or a newer release.
+#[must_use]
+#[implements("FR-212-AC-20")]
+pub fn modules_past_pin(
+    manifest: &MarketplaceManifest,
+    registry: &ModuleRegistry,
+) -> Vec<ModuleLag> {
+    off_pin(manifest, registry)
+        .filter_map(|(lag, past_pin)| past_pin.then_some(lag))
+        .collect()
+}
+
+/// Each installed default module that is not at its pin, and whether its ref is
+/// at the pin or newer.
+fn off_pin<'a>(
+    manifest: &'a MarketplaceManifest,
+    registry: &'a ModuleRegistry,
+) -> impl Iterator<Item = (ModuleLag, bool)> + 'a {
+    manifest.enabled_entries().filter_map(|entry| {
+        let pinned_ref = entry.source.requested_ref()?;
+        let module = registry.find(&entry.name)?;
+        let same_place = module.source.is_same_place(&entry.source);
+        let installed_ref = module.r#ref.clone();
+        let installed = installed_ref.as_deref().and_then(release);
+        let (kind, past_pin) = if CommitSha::new(pinned_ref).is_ok() {
+            if installed_ref.as_deref() == Some(pinned_ref) {
+                (None, true)
+            } else {
                 let follows = entry.follows_release.as_deref().and_then(release);
                 match (installed, follows) {
-                    (Some(installed), Some(follows)) if installed <= follows => LagKind::Older,
-                    _ => LagKind::CommitPin,
+                    (Some(installed), Some(follows)) if installed <= follows => {
+                        (Some(LagKind::Older), false)
+                    }
+                    _ => (Some(LagKind::CommitPin), false),
                 }
-            } else {
-                let pinned = release(pinned_ref)?;
-                match installed {
-                    Some(installed) if installed >= pinned => return None,
-                    Some(_) => LagKind::Older,
-                    None => LagKind::Incomparable,
-                }
-            };
-            let kind = if module.source.is_same_place(&entry.source) {
-                kind
-            } else {
-                LagKind::OtherSource
-            };
-            Some(ModuleLag {
-                name: entry.name.clone(),
-                installed_ref,
-                pinned_ref: pinned_ref.to_owned(),
-                kind,
-            })
-        })
-        .collect()
+            }
+        } else {
+            let pinned = release(pinned_ref)?;
+            match installed {
+                Some(installed) if installed > pinned => (Some(LagKind::Newer), true),
+                Some(installed) if installed == pinned => (None, true),
+                Some(_) => (Some(LagKind::Older), false),
+                None => (Some(LagKind::Incomparable), false),
+            }
+        };
+        // At the pin, the module of the entry's source is as it should be.
+        let kind = if same_place {
+            kind?
+        } else {
+            LagKind::OtherSource
+        };
+        let lag = ModuleLag {
+            name: entry.name.clone(),
+            installed_ref,
+            pinned_ref: pinned_ref.to_owned(),
+            kind,
+        };
+        Some((lag, past_pin))
+    })
 }
 
 #[cfg(test)]
@@ -116,7 +148,7 @@ pub fn lagging_modules(
 mod tests {
     use ix_trace_rs::trace;
 
-    use super::{LagKind, lagging_modules};
+    use super::{LagKind, lagging_modules, modules_past_pin};
     use crate::ids::CommitSha;
     use crate::manifest::MarketplaceManifest;
     use crate::registry::ModuleRegistry;
@@ -247,6 +279,34 @@ mod tests {
                 let kinds: Vec<_> = lags.iter().map(|lag| lag.kind).collect();
                 assert_eq!(kinds, [LagKind::OtherSource], "{pin} {source}");
             }
+        }
+    }
+
+    #[test]
+    #[trace("FR-212-AC-20")]
+    fn a_module_past_a_release_pin_is_listed_apart_from_the_lagging_ones() {
+        let manifest = manifest("v0.27.0");
+        let fork = r#"{"type":"github","repo":"someone/spec-artifacts-iso"}"#;
+        for (installed, source, expected) in [
+            ("v0.28.0", None, Some(LagKind::Newer)),
+            ("v0.28.0", Some(fork), Some(LagKind::OtherSource)),
+            ("v0.27.0", Some(fork), Some(LagKind::OtherSource)),
+            ("v0.27.0", None, None),
+            ("v0.26.0", None, None),
+        ] {
+            let mut registry = registry(Some(installed));
+            if let Some(source) = source {
+                for module in &mut registry.plugins {
+                    module.source = serde_json::from_str(source)
+                        .unwrap_or_else(|e| panic!("fixture source is valid: {e}"));
+                }
+            }
+            let kinds: Vec<_> = modules_past_pin(&manifest, &registry)
+                .iter()
+                .map(|lag| lag.kind)
+                .collect();
+            assert_eq!(kinds.first().copied(), expected, "{installed} {source:?}");
+            assert!(kinds.iter().all(|kind| !kind.is_replaced()), "{kinds:?}");
         }
     }
 
