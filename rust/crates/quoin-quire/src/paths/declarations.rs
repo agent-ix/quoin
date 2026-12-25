@@ -77,7 +77,10 @@ impl Corpus {
             .and_then(|(_, rest)| rest.strip_suffix(')'))
             .unwrap_or(written)
             .trim();
-        let found = if target.ends_with(".md") && !target.starts_with("ix://") {
+        let is_file = Path::new(target)
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("md"));
+        let found = if is_file && !target.starts_with("ix://") {
             let from = &self.record(source)?.path;
             let path = joined(from.parent()?, Path::new(target))?;
             self.records()
