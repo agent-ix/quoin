@@ -28,8 +28,8 @@ so that `ix quoin <arguments>` runs that binary.
   The one exception is the host's own: `ix quoin --help` shows the module's help.
 - `ix` starts the module with a fixed list of environment variables, which includes
   the ones that quoin reads
-  ([ix-cli FR-201](ix://agent-ix/ix-cli/FR-201)). `ix quoin observe -- <command>`
-  therefore runs the command with the filtered environment of the host, not with the
+  ([ix-cli FR-201](ix://agent-ix/ix-cli/FR-201)). `ix quoin observe exec`
+  therefore runs its command with the filtered environment of the host, not with the
   whole environment of the caller.
 - The platforms are `linux/x86_64`, `linux/aarch64` and `macos/aarch64`. The lowest
   host is `ix` 0.1.0, the first version of the Rust host.
