@@ -35,13 +35,12 @@ are gone, and fail.
 
 - One warning diagnostic per such module, naming the module, its installed ref
   and its pinned ref, and stating the command that installs the pinned release:
-  `quoin module ensure-defaults`. For a commit pin it states the command under
-  Behavior.
+  `quoin module ensure-defaults`. For a module that this command leaves as it is, it
+  states the command under Behavior.
 - One error diagnostic per missing module, naming the module, whether it is not
   installed, its folder is gone or it cannot be read, and the repair command.
 - Warnings never change an exit status. A missing module makes
   `quoin module doctor` exit 1.
-- Warnings never change an exit status.
 
 ## Behavior
 
@@ -49,19 +48,32 @@ are gone, and fail.
   optional leading `v`. A module whose pin is neither comparable nor a commit id
   is not reported.
 - When the pin is the full id of a commit
-  ([FR-016](./FR-016-default-modules-schema.md)) and the installed ref is another
-  one or absent, Quoin cannot tell whether the installed module is older, or
+  ([FR-016](./FR-016-default-modules-schema.md)) and the installed ref is a release
+  that is not newer than the `followsRelease` of the entry, the installed release is
+  older than the commit. Quoin SHALL treat it as an installed release that is lower
+  than a release pin.
+- When the pin is the full id of a commit and the installed ref is a newer release,
+  another ref or absent, Quoin cannot tell whether the installed module is older, or
   whether a person chose it: the install registry records the same for both.
   `quoin module ensure-defaults` SHALL then leave the module as it is.
-- For such a module the warning SHALL name the installed ref, the pinned commit and
-  the command that moves it: `quoin module install <pinned source>`, such as
+- A default module always comes from the source that its entry names. A module of the
+  same name that is recorded with another repository, another folder of the repository
+  or another kind of source was installed by a person. While its `manifest.yaml` is
+  there, neither `quoin module ensure-defaults` nor lazy reconciliation SHALL replace
+  or remove it. When its ref would make a default module lag, the warning SHALL say
+  that it comes from another source.
+- An older release from the source of the entry is an earlier default for Quoin, also
+  when a person installed it by hand, because the registry records the same for both.
+- For a module that is left behind for one of these two reasons the warning SHALL name
+  the installed ref, the pinned ref and the command that moves it:
+  `quoin module install <pinned source>`, such as
   `github:<owner>/<repo>//<path>@<commit>`. It replaces the installed module in place, so
   a module that refers to a file of it does not stop the move
   ([FR-019](./FR-019-manage-plugin-registry.md)). When no install argument can express the
   pinned source, the command is
   `quoin module remove <name> && quoin module ensure-defaults`.
 - `quoin module ensure-defaults` SHALL print the warning for each module that it left
-  at another ref than its commit pin, and keep its exit status.
+  at another ref than its pin, and keep its exit status.
 - When the installed ref also parses as a semantic version and is lower than
   the pin, the warning says the installed release is older than the pin.
 - When the installed ref is absent or does not parse as a semantic version (a
@@ -70,8 +82,9 @@ are gone, and fail.
 - A module that is not installed, or is installed at the pinned or a newer
   release, is not reported as lagging.
 - `quoin module ensure-defaults` SHALL re-resolve each installed default module
-  whose ref is older than or incomparable with its semantic-version pin, leaving
-  modules at the pin or at a newer semantic version unchanged.
+  that comes from the source of its entry and whose ref is older than its pin or
+  incomparable with a semantic-version pin, leaving modules at the pin or at a newer
+  semantic version unchanged.
 - `quoin module doctor` SHALL print the warnings.
 - `quoin module doctor` SHALL print one summary line stating how many installed
   modules were warned about.
@@ -115,6 +128,9 @@ are gone, and fail.
   name that root when `--config-root`, `IX_CONFIG_ROOT` or `IX_HOME` selected it.
 - `quoin catalog validate` SHALL print the warnings and keep the exit status it
   has without them.
+- When a command stops because declarations of the modules that the engine found by
+  itself do not load together, its error SHALL also give these warnings, each with
+  its command: an older module beside newer ones can be the cause.
 - When the lag check fails after the catalog loads,
   `quoin catalog validate` SHALL report that as a warning and keep the exit
   status it has without the check.
@@ -137,8 +153,12 @@ are gone, and fail.
 | FR-212-AC-12 | A default module that the engine finds in `IX_FILAMENT_MODULES_PATH` is not missing. | Test |
 | FR-212-AC-13 | A recorded module whose `manifest.yaml` cannot be read makes `quoin module doctor` exit 1. Its diagnostic names the module, the folder and one `quoin module install` with the source of each recorded module whose files are gone or cannot be read, which is the pinned one for a default module. It names no removal, and that command, run from any folder, repairs those modules. A module whose source no install argument can express is named as one to add to the command. The diagnostic also says to add to the command the source of each module that is not installed and that a damaged one imports, and gives the pinned source of each enabled default module that is not recorded. | Test         |
 | FR-212-AC-14 | With `--config-root`, `quoin module doctor` checks the modules of that root, and the repair commands of the missing-module and the lag diagnostics name it. | Test |
-| FR-212-AC-15 | When the pin is a commit id and the installed module has another ref or none, `quoin module ensure-defaults` resolves nothing for it, leaves it installed, exits zero and prints one warning. The warning names the module, the installed ref, the pinned commit and `quoin module install` with the pinned source, which needs no removal first. `quoin module doctor` prints the same warning. After that command the module is at the pinned commit and there is no warning. | Test |
+| FR-212-AC-15 | When the pin is a commit id and the installed module has a release newer than `followsRelease`, another commit, a branch or no ref, `quoin module ensure-defaults` resolves nothing for it, leaves it installed, exits zero and prints one warning. The warning names the module, the installed ref, the pinned commit and `quoin module install` with the pinned source, which needs no removal first. `quoin module doctor` prints the same warning. After that command the module is at the pinned commit and there is no warning. | Test |
 | FR-212-AC-16 | With the folders of one default module, of two default modules, of one default module beside stale ones, or of a default module and another one gone, the repair commands that `quoin module doctor` prints, run in the printed order, exit zero and leave every recorded module with its files. | Test |
+| FR-212-AC-17 | When the pin is a commit id and the installed release from the same source is not newer than `followsRelease`, `quoin module doctor` warns that it is older and names `quoin module ensure-defaults`, and that command puts the module at the pinned commit. | Test |
+| FR-212-AC-18 | A module that has the name of a default one and was installed from another repository, another folder or a local path keeps its record and its files after lazy reconciliation and after `quoin module ensure-defaults`, for a release pin and for a commit pin. The command exits zero and prints one warning that names the other source and `quoin module install` with the pinned source. | Test |
+| FR-212-AC-19 | With the default modules that Quoin 0.46.0 installed, `quoin module ensure-defaults` exits zero and leaves each default module at its pin, no module of the old set and no warning, and a module that a person installed beside them unchanged. `quoin evidence record` and `quoin evidence audit` then run without `QQ-1022`. | Test |
+| FR-212-AC-20 | When `quoin evidence record` or `quoin evidence audit` stops with `QQ-1022` and an installed default module is not at its pin, the error names that module and the command that moves it. | Test |
 
 ## Dependencies
 
