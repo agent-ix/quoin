@@ -22,6 +22,7 @@ fn binder((path, name): (&str, &str)) -> CoverageMatrixBinder {
         qualified_name: name.to_owned(),
         kind: "test_function".to_owned(),
         ignored: false,
+        gated: false,
     }
 }
 

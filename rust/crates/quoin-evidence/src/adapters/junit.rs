@@ -124,10 +124,7 @@ fn test_of(case: &Case, pytest: bool, gotestsum: bool) -> Option<TestKey> {
     let (classname, name) = match bound_name(case) {
         Some(bound) if bound.is_cpp || !(pytest || gotestsum) => ("", bound.name),
         _ if pytest => (classname, pytest_function(name).to_owned()),
-        _ if gotestsum => (
-            classname,
-            name.split('/').next().unwrap_or(name).to_owned(),
-        ),
+        _ if gotestsum => (classname, name.split('/').next().unwrap_or(name).to_owned()),
         _ => {
             let member = member_of(name);
             let member = if member.is_empty() { name } else { member };
@@ -444,10 +441,7 @@ mod tests {
                 "",
                 vec![
                     case("classname='test_a.T' name='test_two_off'", ""),
-                    case(
-                        "classname='test_a.T' name='test_two_off (lamp=1)'",
-                        skipped,
-                    ),
+                    case("classname='test_a.T' name='test_two_off (lamp=1)'", skipped),
                 ],
                 vec![Skip, Skip],
             ),

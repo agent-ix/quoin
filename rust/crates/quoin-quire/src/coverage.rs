@@ -284,6 +284,7 @@ pub(crate) fn walk_with_dropped_relation_policy_and_spec_loader(
             qualified_name: symbol.qualified_name.clone(),
             kind: symbol.kind.as_str().to_owned(),
             ignored: symbol.ignored,
+            gated: symbol.gated,
         })
         .collect();
     let test_claims = graph
@@ -297,6 +298,7 @@ pub(crate) fn walk_with_dropped_relation_policy_and_spec_loader(
                 qualified_name: claim.symbol.clone(),
                 kind: claim.kind.as_str().to_owned(),
                 ignored: claim.ignored,
+                gated: claim.gated,
             };
             (claim.trace_id.clone(), test)
         })

@@ -34,7 +34,7 @@ answer the question the static matrix cannot: was a criterion discharged by a
 
 `coverage_matrix` already computes, per criterion, one of `tagged` /
 `untagged` / `tagged-by-ignored-test` / `method-without-symbol` /
-`inspection-record` — whether a
+`inspection-record` / `gated` — whether a
 test *exists* for the obligation. It is silent on whether that test *ran and
 passed*, whether the passing run is *current*, or whether the binding backing
 it is *suspect*. Those three questions are exactly what
@@ -412,6 +412,7 @@ does not change quire-rs FR-078 or its `CoverageReport` schema.
 | FR-115-AC-42 | On the default modules, `quoin matrix` names a Go type and method marked `//ix:implements <id>` as the code of the criterion, and a Go test that calls `ixtrace.Verifies` with the id as its test. A comment that only names an id counts as neither. | Test |
 | FR-115-AC-43 | When the matrix has criteria whose `static_status` is `inspection-record`, `matrix.build` gives their number in the member `inspection_records`, and the text of `quoin matrix` states that number and that a record is not backing. Without one, the JSON has no `inspection_records` member and the text has no such line. A record changes no `evidence_status`: the criterion is never `bound` because of it. | Test |
 | FR-115-AC-44 | Over a module that declares a metric-row obligation source, `quoin matrix` shows the criterion of an `NFR` and a metric row `NFR-nnn-M-n`, each named by a passing row of an `Inspections` document, as `inspection-record`, and reports no dangling reference. | Test |
+| FR-115-AC-45 | A criterion that only tests running under some condition back (quire-rs FR-050-AC-88), such as a Rust test under an undecided `cfg`, has the status `gated`, which `quire.coverage` and `quoin matrix` carry verbatim; each such binder has `gated: true`, a member that is absent otherwise. A gated test backs its criterion: it is matched to run evidence as any other test is. | Test |
 
 ## Dependencies
 

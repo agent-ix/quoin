@@ -192,6 +192,7 @@ impl Product {
                     qualified_name: test.clone(),
                     kind: "function".to_owned(),
                     ignored: false,
+                    gated: false,
                 };
                 (binder, tags)
             })

@@ -297,6 +297,7 @@ fn a_pass_of_an_old_file_counts_for_one_test_and_not_for_two_in_one_file() {
         qualified_name: "works".to_owned(),
         kind: "function".to_owned(),
         ignored: false,
+        gated: false,
     };
     let mut entry = RunEntry::new("works", Outcome::Pass);
     entry.path = Some("tests/b.rs".to_owned());
@@ -326,6 +327,7 @@ fn a_tagged_test_takes_no_pass_beside_an_untagged_one_of_its_file() {
         qualified_name: "works".to_owned(),
         kind: "function".to_owned(),
         ignored: false,
+        gated: false,
     };
     let mut entry = RunEntry::new("works", Outcome::Pass);
     entry.path = Some("tests/old.rs".to_owned());

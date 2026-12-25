@@ -214,10 +214,7 @@ fn test_of(case: &Seen, tool: &str) -> Option<(Option<String>, String, String)> 
             open.map_or(name, |(function, _)| function).to_owned(),
         )
     } else if tool.contains("gotestsum") {
-        (
-            classname,
-            name.split('/').next().unwrap_or(name).to_owned(),
-        )
+        (classname, name.split('/').next().unwrap_or(name).to_owned())
     } else {
         let member = name.find('(').map_or(name, |at| name[..at].trim_end());
         let container = classname.replace(['+', '$'], ".");
