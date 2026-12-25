@@ -13,9 +13,11 @@
 //! write it into `findings/` — where the clean-versus-unrun distinction that
 //! FR-034 exists to make would be lost for every fixture in the corpus.
 
+use ix_trace_rs::implements;
 use serde_json::Value;
 
 use super::AdapterResult;
+use super::shape::no_repeated_member;
 use crate::error::EvidenceError;
 use crate::types::{Outcome, RunEntry};
 
@@ -61,6 +63,7 @@ fn refuse(message: String) -> EvidenceError {
 /// protocol, a line missing `corpus_id`, `fixture_id` or `operation`, a line
 /// with an unknown status, and a line whose `trace_ids` is not a non-empty
 /// array of distinct non-blank strings.
+#[implements("FR-033-AC-45")]
 pub fn parse_contract_conformance(raw: &str) -> Result<AdapterResult, EvidenceError> {
     let lines: Vec<&str> = raw
         .split('\n')
@@ -77,6 +80,7 @@ pub fn parse_contract_conformance(raw: &str) -> Result<AdapterResult, EvidenceEr
     let mut entries: Vec<RunEntry> = Vec::new();
     for (index, line) in lines.iter().enumerate() {
         let number = index + 1;
+        no_repeated_member(line, |message| refuse(format!("line {number}: {message}")))?;
         let row: Value = serde_json::from_str(line)
             .map_err(|error| refuse(format!("line {number} is not JSON: {error}")))?;
         if row.get("protocol").and_then(Value::as_str) != Some(PROTOCOL) {

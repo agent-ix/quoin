@@ -26,6 +26,110 @@ fn shown(value: &Value) -> String {
     shown
 }
 
+/// The first member name that an object of `raw` has twice, at any depth.
+/// Text that is not JSON has none: the reader's own parse refuses it.
+fn repeated_member(raw: &str) -> Option<String> {
+    use std::cell::RefCell;
+    use std::collections::HashSet;
+    use std::fmt;
+
+    use serde::de::{DeserializeSeed, Deserializer, Error, MapAccess, SeqAccess, Visitor};
+
+    struct Scan<'a>(&'a RefCell<Option<String>>);
+
+    impl<'de> DeserializeSeed<'de> for Scan<'_> {
+        type Value = ();
+
+        fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<(), D::Error> {
+            deserializer.deserialize_any(self)
+        }
+    }
+
+    impl<'de> Visitor<'de> for Scan<'_> {
+        type Value = ();
+
+        fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            formatter.write_str("a JSON value")
+        }
+
+        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<(), A::Error> {
+            let mut seen = HashSet::new();
+            while let Some(name) = map.next_key::<String>()? {
+                if seen.contains(&name) {
+                    *self.0.borrow_mut() = Some(name);
+                    return Err(A::Error::custom("repeated member"));
+                }
+                map.next_value_seed(Scan(self.0))?;
+                seen.insert(name);
+            }
+            Ok(())
+        }
+
+        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<(), A::Error> {
+            while seq.next_element_seed(Scan(self.0))?.is_some() {}
+            Ok(())
+        }
+
+        fn visit_bool<E: Error>(self, _: bool) -> Result<(), E> {
+            Ok(())
+        }
+
+        fn visit_i64<E: Error>(self, _: i64) -> Result<(), E> {
+            Ok(())
+        }
+
+        fn visit_u64<E: Error>(self, _: u64) -> Result<(), E> {
+            Ok(())
+        }
+
+        fn visit_i128<E: Error>(self, _: i128) -> Result<(), E> {
+            Ok(())
+        }
+
+        fn visit_u128<E: Error>(self, _: u128) -> Result<(), E> {
+            Ok(())
+        }
+
+        fn visit_f64<E: Error>(self, _: f64) -> Result<(), E> {
+            Ok(())
+        }
+
+        fn visit_str<E: Error>(self, _: &str) -> Result<(), E> {
+            Ok(())
+        }
+
+        fn visit_unit<E: Error>(self) -> Result<(), E> {
+            Ok(())
+        }
+    }
+
+    let found = RefCell::new(None);
+    let mut deserializer = serde_json::Deserializer::from_str(raw);
+    // Whether this scan finished or failed on syntax does not matter: only a
+    // repeated name is its answer, and the reader's own parse reports the rest.
+    let _ = Scan(&found).deserialize(&mut deserializer);
+    found.into_inner()
+}
+
+/// Refuses `raw` with `refuse` when an object of it has a member name twice.
+/// A reader that keeps the last of two members can turn a failure into a pass.
+///
+/// # Errors
+///
+/// The refusal, which names the repeated member.
+#[implements("FR-033-AC-45")]
+pub(super) fn no_repeated_member(
+    raw: &str,
+    refuse: impl FnOnce(String) -> EvidenceError,
+) -> Result<(), EvidenceError> {
+    match repeated_member(raw) {
+        Some(name) => Err(refuse(format!(
+            "member `{name}` is repeated in one object, so the report has no one reading"
+        ))),
+        None => Ok(()),
+    }
+}
+
 /// The reader of one adapter, at one place of its report.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Members<'p> {

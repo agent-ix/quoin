@@ -10,7 +10,7 @@ use std::path::{Component, Path};
 use ix_trace_rs::implements;
 use serde_json::Value;
 
-use super::shape::Members;
+use super::shape::{Members, no_repeated_member};
 use super::{FindingResult, UNCLASSIFIED};
 use crate::error::EvidenceError;
 use crate::purl::PurlIdentity;
@@ -135,7 +135,8 @@ fn completed_run(result: &str) -> Result<(AdvisoryReportArtifact, bool), Evidenc
     "FR-149-AC-2",
     "FR-149-AC-14",
     "FR-149-AC-15",
-    "FR-149-AC-16"
+    "FR-149-AC-16",
+    "FR-033-AC-45"
 )]
 pub fn parse_osv_scanner(
     result: &str,
@@ -143,6 +144,7 @@ pub fn parse_osv_scanner(
 ) -> Result<FindingResult, EvidenceError> {
     let (artifact, found) = completed_run(result)?;
     let raw = report_text(&artifact, report)?;
+    no_repeated_member(raw, refuse)?;
     let report: Value =
         serde_json::from_str(raw).map_err(|error| refuse(format!("input is not JSON: {error}")))?;
     let results = OSV

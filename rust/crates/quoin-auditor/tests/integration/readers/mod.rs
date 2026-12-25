@@ -297,7 +297,10 @@ fn a_monitor_log_is_read_whole_or_refused() {
 #[trace("FR-033-AC-14")]
 #[test]
 fn normalized_entries_are_read_whole_or_refused() {
-    holds(own_json::check_entries, &["sound", "to refuse"]);
+    holds(
+        own_json::check_entries,
+        &["sound", "to refuse", "repeated member"],
+    );
 }
 
 #[trace("FR-030-AC-13", "FR-030-AC-47", "FR-030-AC-70")]
@@ -442,6 +445,7 @@ fn a_mutation_report_is_scored_whole_or_refused() {
         "cut off",
         "nothing in the ratio",
         "more survivors than an entry keeps",
+        "repeated member",
         "sound",
         "to refuse",
     ];

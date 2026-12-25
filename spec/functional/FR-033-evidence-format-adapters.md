@@ -1,3 +1,4 @@
+| FR-033-AC-45 | A JSON report or JSON line in which any object, at any depth, repeats a member name is refused by every adapter that reads JSON (`entries`, `cargo-mutants`, `agent-eval`, `osv-scanner`, `sbom`, `sarif`, `cargo-audit`, `cargo-deny`, `contract-conformance`), with the member named, and the store is left unchanged. A report that repeats no name is read as before. | Test |
 ---
 id: FR-033
 title: "Evidence format adapters"
@@ -24,6 +25,8 @@ quoin SHALL accept an **adapter**: a pure function from raw tool output to run e
 |---|---|
 | **Pure over text.** No filesystem beyond the input, no subprocess, no network. | An adapter that could run the tool would make `quoin evidence record` a test runner, and a transcript nobody can trust. ADR-0011 invariant 1: quoin transcribes; the consumer's CI executes. |
 | **No verdict.** An adapter reports what the tool said. | Whether a result is *acceptable* is the auditor's and the consumer gate's decision. An adapter that synthesized pass/fail from a threshold would leak verdict policy into the intake layer, where nobody would look for it. |
+
+A JSON report or JSON line in which any object repeats a member name is refused by every adapter that reads JSON, naming the member, and nothing is stored, because a reader that keeps the last one can turn a failure into a pass.
 
 ### The registry is data, and an unknown name is an error
 

@@ -57,6 +57,27 @@ pub(crate) fn check_entries(bytes: &[u8]) -> Checked {
     }
     let mut text = json!({ "entries": entries }).to_string();
     if choices.one_in(8) {
+        // A member named twice in one object: the first of the two is the one a
+        // reader that keeps the last loses.
+        let again = if choices.one_in(2) {
+            let first = &text[1..];
+            Some(format!("{{\"entries\":[],{first}"))
+        } else if text.contains("\"symbol\":\"t0\"") {
+            Some(text.replacen(
+                "\"symbol\":\"t0\"",
+                "\"symbol\":\"zz\",\"symbol\":\"t0\"",
+                1,
+            ))
+        } else {
+            None
+        };
+        if let Some(again) = again {
+            checked.has("repeated member");
+            text = again;
+            must_refuse = true;
+        }
+    }
+    if choices.one_in(8) {
         text.truncate(choices.place(text.len()));
         must_refuse = true;
     }

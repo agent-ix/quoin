@@ -396,6 +396,12 @@ pub(crate) fn check(bytes: &[u8]) -> Checked {
         Format::Mutmut => mutmut(&units, &mutants),
         Format::Gremlins => gremlins(&units, &mutants, disagree, &mut choices),
     };
+    if format == Format::CargoMutants && choices.one_in(8) {
+        // `outcomes` named twice: a reader that keeps the last loses the first list.
+        checked.has("repeated member");
+        text = format!("{{\"outcomes\":[],{}", &text[1..]);
+        must_refuse = true;
+    }
     if cut {
         if format == Format::Mutmut {
             // The last line loses its end: no line end follows it.
