@@ -780,7 +780,8 @@ fn seed_changed_symbols(
 }
 
 /// Seed what the tests verify that run a changed fixture, suite or hook, on each
-/// side that holds the changed code.
+/// side that holds the changed code. The marks of a test are read once: not here when
+/// the test itself changed, nor for a second piece of code that it runs.
 #[implements("FR-272-AC-17")]
 fn seed_shared_tests(
     input: &Input<'_>,
@@ -795,6 +796,12 @@ fn seed_shared_tests(
         .iter()
         .map(|symbol| (symbol.side, symbol.path.as_str(), symbol.name.as_str()))
         .collect();
+    let changed: BTreeSet<_> = report
+        .changed_symbols
+        .iter()
+        .map(|symbol| (symbol.side, site(symbol)))
+        .collect();
+    let mut read = BTreeSet::new();
     for (side, code_path, code) in shared {
         let marks = match side {
             RevisionSide::Base => base_marks,
@@ -802,7 +809,13 @@ fn seed_shared_tests(
         };
         let because = format!(", and it runs the changed {code} of {code_path}");
         for (path, name) in runs.get(&(code_path, code)).into_iter().flatten() {
-            for ((_, _, line), mark) in marks.of_test(path, name) {
+            for (test, mark) in marks.of_test(path, name) {
+                if changed.contains(&(side, test.clone()))
+                    || !read.insert((side, test, mark.kind, mark.id))
+                {
+                    continue;
+                }
+                let line = test.2;
                 answered.insert(side, path, mark.id);
                 let place = Place {
                     side,

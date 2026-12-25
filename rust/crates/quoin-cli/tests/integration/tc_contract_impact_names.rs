@@ -844,4 +844,23 @@ fn a_changed_fixture_reports_the_requirements_of_its_tests() {
         assert!(detail.contains("PumpTest"), "{detail}");
         assert!(detail.contains(": tests/flow_test.cpp,"), "{detail}");
     }
+
+    // A test that changed with its fixture has one gap for its mark, not two.
+    std::fs::remove_file(path.join("tests/flow_test.cpp")).expect("remove the other user");
+    let lost = |limit| fixture_source(limit).replace("FR-001-AC-1", "FR-404-AC-1");
+    write(path, "tests/pump_test.cpp", &lost(4));
+    let base = commit(path);
+    let text = lost(5).replace("limit(), 0", "limit(), 1");
+    write(path, "tests/pump_test.cpp", &text);
+    let head = commit(path);
+    let data = impact(&ix_home, path, "example/shop", &base, &head);
+    let gaps = traces(&data);
+    assert_eq!(gaps.len(), 2, "{gaps:?}");
+    for gap in gaps {
+        let detail = gap["detail"].as_str().expect("detail");
+        assert!(
+            detail.starts_with("unresolved trace id FR-404-AC-1: "),
+            "{detail}"
+        );
+    }
 }
