@@ -58,7 +58,9 @@ cp "$fixtures/pilot-v1/suites.md" stand-in/spec/evidence/
 cp "$fixtures/pilot-v1/stand-in-results.json" .
 ```
 
-Find the test, record its result and make the report:
+The supplied registry declares the example suite for Quoin. The registry
+module tells Dossier which file that is, even on a machine with no other
+modules installed. Find the test, record its result and make the report.
 
 ```sh
 quire trace --scope stand-in --module stand-in --id FR-001-AC-1 --json > stand-in-trace.json
@@ -68,6 +70,7 @@ quoin evidence record --repo stand-in --module stand-in --suite SUITE-PILOT-STAN
   --timestamp "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --json > stand-in-record.json
 jq '{bound, unmatched}' stand-in-record.json
 dossier generate --doc srs --scope stand-in --module stand-in \
+  --module "$fixtures/pilot-v1/registry" \
   --out stand-in-report --version 1.0 --json | jq '.documents[] | {id, status, gaps: [.gaps[].gap_kind]}'
 sha256sum stand-in-trace.json stand-in-report/DOS-SRS.md stand-in/src/check.rs
 ```
