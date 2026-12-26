@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Agent-IX
 
 //! Check the freshly signed release store on the tag producer (FR-186).
-//! Replay with `make release-binding-test`, setting QUOIN_RELEASE_EVIDENCE_DIR
+//! Replay with `make release-signed-binding-test`, setting QUOIN_RELEASE_EVIDENCE_DIR
 //! and QUOIN_RELEASE_REVISION to the downloaded store and expected commit.
 //!
 //! The Engineering Assurance check also needs `QUOIN_RELEASE_EA`,
@@ -127,8 +127,81 @@ fn release_binding_gate_derives_the_population_and_rejects_incomplete_results() 
 
 #[trace("FR-186-AC-1")]
 #[test]
-#[ignore = "needs the signed release-evidence artifact"]
+#[ignore = "run after the tagged checkout's release tests with make release-binding-test"]
 fn every_release_test_criterion_has_a_passing_binding() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let reports = PathBuf::from(variable("QUOIN_RELEASE_REPORTS"));
+    let revision = Command::new("git")
+        .current_dir(&root)
+        .args(["rev-parse", "HEAD"])
+        .output()
+        .unwrap();
+    assert!(revision.status.success());
+    let revision = String::from_utf8(revision.stdout).unwrap();
+    assert_eq!(revision.trim(), variable("QUOIN_RELEASE_REVISION"));
+    let output = Command::new(env!("CARGO_BIN_EXE_quoin"))
+        .current_dir(&root)
+        .args(["matrix", "--repo", ".", "--json"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let matrix: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let rows = &matrix["requirements"];
+    let required = release_criteria(&json!({"predicate":{"testMatrix":rows}}));
+    let logs = ["quoin-cli", "quoin-workflow-check"].map(|name| {
+        (
+            name,
+            fs::read_to_string(reports.join(format!("{name}.log"))).expect("fresh libtest results"),
+        )
+    });
+    let mut bindings = Vec::new();
+    for id in required {
+        let criterion = rows
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|row| row["criteria"].as_array().into_iter().flatten())
+            .find(|criterion| criterion["id"] == id)
+            .unwrap();
+        let symbols: Vec<_> = criterion["binders"]
+            .as_array()
+            .expect("criterion binders")
+            .iter()
+            .filter_map(|binder| {
+                let path = binder["path"].as_str()?;
+                let function = binder["qualified_name"].as_str()?;
+                logs.iter().find_map(|(name, log)| {
+                    let module = path
+                        .strip_prefix(&format!("rust/crates/{name}/tests/integration/"))?
+                        .strip_suffix(".rs")?;
+                    let symbol = format!("{module}::{function}");
+                    log.lines()
+                        .any(|line| line.strip_prefix("ok ") == Some(&symbol))
+                        .then_some(symbol)
+                })
+            })
+            .collect();
+        assert!(
+            !symbols.is_empty(),
+            "{id}: no passing tagged test in this run"
+        );
+        bindings.push(json!({"suite":"SUITE-001", "obligation":id, "symbols":symbols}));
+    }
+    fs::write(
+        reports.join("release-bindings.json"),
+        json!({"revision":revision.trim(), "bindings":bindings}).to_string(),
+    )
+    .unwrap();
+}
+
+#[trace("FR-186-AC-1")]
+#[test]
+#[ignore = "needs the signed release-evidence artifact"]
+fn signed_release_artifact_covers_every_test_criterion() {
     let evidence = PathBuf::from(variable("QUOIN_RELEASE_EVIDENCE_DIR"));
     let work = tempfile::tempdir().expect("work directory");
     let signed = statement(&bundle(&evidence));

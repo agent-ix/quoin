@@ -14,6 +14,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use ix_trace_rs::trace;
 use serde_json::json;
 
 fn program(key: &str) -> Result<PathBuf, String> {
@@ -42,10 +43,30 @@ fn check(path: &Path, expected: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn lean_tools(root: &Path) -> Result<(), String> {
+    let tool = |name: &str| {
+        root.join("bin")
+            .join(format!("{name}{}", env::consts::EXE_SUFFIX))
+    };
+    let checker = tool("leanchecker");
+    if !checker.is_file() {
+        return Err(format!("missing {}", checker.display()));
+    }
+    check(&tool("lean"), "4.36.0")?;
+    check(&tool("lake"), "4.36.0)")
+}
+
+#[trace("FR-240-AC-5")]
+#[test]
+fn incomplete_lean_installation_names_the_missing_companion() {
+    let home = tempfile::tempdir().expect("empty toolchain");
+    assert!(lean_tools(home.path()).is_err_and(|error| error.contains("leanchecker")));
+}
+
 fn prepare(set: &str, command: &mut Command, home: &Path) -> Result<(&'static str, usize), String> {
     match set {
         "lean" => {
-            check(&program("QUOIN_LEAN_4_36_DIR")?.join("bin/lean"), "4.36.0")?;
+            lean_tools(&program("QUOIN_LEAN_4_36_DIR")?)?;
             Ok(("lean_proof_observation::", 4))
         }
         "filament" => {
@@ -146,7 +167,7 @@ fn run_selected_tools() {
     fs::write(
         report,
         json!({"set": set, "status":status, "detail":detail,
-        "revision": env::var("GITHUB_SHA").ok()})
+        "revision": env::var("QUOIN_RELEASE_REVISION").ok()})
         .to_string(),
     )
     .expect("write release report");

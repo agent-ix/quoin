@@ -7,6 +7,10 @@ on:
         description: Existing release tag to build
         required: true
         type: string
+      revision:
+        description: Exact verified commit for manual release builds
+        required: false
+        type: string
       include_evidence:
         description: Produce and retain Quoin release evidence
         required: false
@@ -53,7 +57,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.tag }}
+          ref: ${{ inputs.revision || github.sha }}
           persist-credentials: false
       - uses: pnpm/action-setup@v6
         with:
@@ -286,7 +290,7 @@ jobs:
           TAG: ${{ inputs.tag }}
           RUN_ID: ${{ github.run_id }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
-          COMMIT: ${{ github.sha }}
+          COMMIT: ${{ inputs.revision || github.sha }}
           SMOKE_OUTCOME: ${{ steps.smoke.outcome }}
           SELFTEST_OUTCOME: ${{ steps.selftest.outcome }}
         run: |

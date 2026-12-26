@@ -14,16 +14,17 @@ permissions:
 jobs:
   verify-tag:
     name: Verify the existing release tag
+    outputs:
+      revision: ${{ steps.source.outputs.commit }}
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
-      actions: read
     steps:
       - uses: actions/checkout@v7
         id: source
         with:
-          ref: ${{ inputs.tag }}
+          ref: refs/tags/${{ inputs.tag }}
           persist-credentials: false
       - name: Confirm the named tag exists
         shell: bash
@@ -40,19 +41,99 @@ jobs:
             exit 1
           }
 
-      - name: Require successful tag checks for this exact source
-        shell: bash
+  release-checks:
+    name: Check release bindings and external tools on the tagged source
+    needs: verify-tag
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      QUOIN_RELEASE_REVISION: ${{ needs.verify-tag.outputs.revision }}
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
+      CARGO_BUILD_JOBS: "4"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.verify-tag.outputs.revision }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11.20.0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22.15.0
+      - run: make build-inputs
+      - name: Fetch the tagged Rust inputs
+        working-directory: rust
         env:
-          TAG: ${{ inputs.tag }}
-          REVISION: ${{ steps.source.outputs.commit }}
+          CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: url.https://x-access-token:${{ secrets.REGISTRY_TOKEN }}@github.com/.insteadOf
+          GIT_CONFIG_VALUE_0: https://github.com/
+        run: cargo fetch --locked
+      - name: Install pinned Quire
+        continue-on-error: true
+        run: |
+          npm install --prefix "$RUNNER_TEMP/quire" --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org/ @agent-ix/quire-cli@0.58.0
+          echo "$RUNNER_TEMP/quire/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Check all active FR-186 Test bindings
+        id: bindings
+        continue-on-error: true
+        run: make release-binding-test
+      - name: Install Lean
+        continue-on-error: true
+        working-directory: ${{ runner.temp }}
+        env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh run list --workflow tag-attestation.yml --event push --branch "$TAG" --commit "$REVISION" --limit 1 --json conclusion --jq '.[0].conclusion' | grep -Fx success
+          gh release download v4.36.0 -R leanprover/lean4 -p lean-4.36.0-linux.tar.zst
+          echo '2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb  lean-4.36.0-linux.tar.zst' | sha256sum -c -
+          tar --zstd -xf lean-4.36.0-linux.tar.zst
+      - name: Install Engineering Assurance and cvc5
+        continue-on-error: true
+        working-directory: ${{ runner.temp }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.20.0 -R agent-ix/engineering-assurance -p engineering-assurance
+          echo 'b4d2c3b2557ff5adc9d6c35aa834b1f8d7f7e31414ce0c5bb0088ae4ac1cb538  engineering-assurance' | sha256sum -c -
+          chmod +x engineering-assurance
+          gh release download cvc5-1.3.1 -R cvc5/cvc5 -p cvc5-Linux-x86_64-static.zip
+          echo '1a1cda20d2df4938fa4944a69f33ddc9172e319ece0eed0aa09c4d7abede3ed1  cvc5-Linux-x86_64-static.zip' | sha256sum -c -
+          unzip -q cvc5-Linux-x86_64-static.zip
+      - name: Install Cedar with analysis
+        working-directory: rust
+        continue-on-error: true
+        run: cargo install --locked --debug -j 4 --root "$RUNNER_TEMP/cedar" cedar-policy-cli --version '=4.14.1' --features analyze
+      - name: Install Filament Analyze
+        working-directory: rust
+        continue-on-error: true
+        run: cargo install --locked --debug -j 4 --root "$RUNNER_TEMP/filament" --git https://github.com/agent-ix/filament-analyze --rev 6177be3c88d55cd7baa4bf1fe7bf0477b41bc9df filament-analyze
+      - name: Exercise every tool set even when one is unavailable
+        env:
+          QUOIN_TEST_ENGINEERING_ASSURANCE: ${{ runner.temp }}/engineering-assurance
+          FILAMENT_ANALYZE_BIN: ${{ runner.temp }}/filament/bin/filament-analyze
+          QUOIN_TEST_CEDAR: ${{ runner.temp }}/cedar/bin/cedar
+          QUOIN_TEST_CVC5: ${{ runner.temp }}/cvc5-Linux-x86_64-static/bin/cvc5
+          QUOIN_LEAN_4_36_DIR: ${{ runner.temp }}/lean-4.36.0-linux
+        run: make -k release-network-test release-reqif-test release-lean-test release-policy-test release-filament-test
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: release-checks-${{ needs.verify-tag.outputs.revision }}-${{ github.run_attempt }}
+          path: rust/target/release-checks/
+          if-no-files-found: error
+      - name: Reject incomplete release bindings
+        if: always() && steps.bindings.outcome != 'success'
+        run: exit 1
 
   build:
     name: Build the named tag without release evidence
     if: github.ref == 'refs/heads/main'
-    needs: verify-tag
+    needs: [verify-tag, release-checks]
     permissions:
       contents: read
       id-token: write
@@ -60,6 +141,7 @@ jobs:
     uses: ./.github/workflows/native-release-build.yml
     with:
       tag: ${{ inputs.tag }}
+      revision: ${{ needs.verify-tag.outputs.revision }}
       include_evidence: false
     secrets: inherit
 
@@ -68,7 +150,7 @@ jobs:
   ix-module:
     name: Build the ix module packages
     if: github.ref == 'refs/heads/main'
-    needs: build
+    needs: [verify-tag, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -76,7 +158,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.tag }}
+          ref: ${{ needs.verify-tag.outputs.revision }}
           persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
