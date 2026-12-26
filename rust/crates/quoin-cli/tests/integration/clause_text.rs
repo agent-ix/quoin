@@ -48,6 +48,44 @@ fn init_lists_every_clause_in_set_order() {
     );
 }
 
+#[test]
+#[trace("FR-242-AC-1")]
+fn relative_config_root_survives_a_change_of_directory() {
+    let root = scratch();
+    let home = root.path().join("store");
+    let module = write_module(root.path(), "relative-set", "none");
+    let output = quoin(
+        &home,
+        root.path(),
+        &[
+            "module",
+            "install",
+            &format!("path:{}", module.display()),
+            "--config-root",
+            "store",
+        ],
+        &[],
+    );
+    assert!(output.status.success(), "{}", text(&output));
+    let output = quoin(
+        &home,
+        &module,
+        &[
+            "clauses",
+            "text",
+            "init",
+            "--set",
+            "example.invalid/rules@2",
+        ],
+        &[],
+    );
+    assert!(output.status.success(), "{}", text(&output));
+    assert!(
+        home.join("clause-text/example.invalid/rules@2.yaml")
+            .is_file()
+    );
+}
+
 fn refused(home: &Path, key: &str) {
     let before = snapshot(home);
     let output = run(home, "init", key, &[]);

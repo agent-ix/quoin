@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
-use std::path::Path;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use clap::{Arg, ArgMatches, Command};
@@ -79,11 +79,13 @@ fn key(raw: &str) -> Option<Key<'_>> {
 fn installed(home: &IxHome, key: &Key<'_>) -> Result<Arc<ClauseSet>, &'static str> {
     let registry =
         ModuleRegistry::read(&home.registry_path()).map_err(|_| "cannot read module registry")?;
-    let roots = registry
+    let directory = home.modules_dir();
+    let locations = registry
         .plugins
         .iter()
-        .map(|item| Path::new(&item.target_path))
+        .map(|item| item.name.dir_under(&directory))
         .collect::<Vec<_>>();
+    let roots = locations.iter().map(PathBuf::as_path).collect::<Vec<_>>();
     let modules = load_modules(&roots).map_err(|_| "cannot load installed modules")?;
     let mut matches = modules
         .into_iter()

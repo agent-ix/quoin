@@ -5,7 +5,7 @@
 //! overlay directory or file link, even when opening a previous overlay.
 
 use std::fs::File;
-use std::io::{ErrorKind, Read, Result, Write};
+use std::io::{ErrorKind, Result, Write};
 use std::path::Path;
 
 use ix_trace_rs::implements;
@@ -20,22 +20,36 @@ pub(super) fn create(home: &Path, authority: &str, file: &str, template: &str) -
     {
         return Err(ErrorKind::PermissionDenied.into());
     }
-    open_overlay(&root, authority, file, true)?.write_all(template.as_bytes())
+    #[cfg(unix)]
+    let mut output = open_overlay(&root, authority, file, true)?;
+    #[cfg(not(unix))]
+    let mut output = File::create_new(checked_path(&root, authority, file, true)?)?;
+    output.write_all(template.as_bytes())
 }
 
 #[implements("FR-242-AC-3", "FR-242-AC-4")]
 pub(super) fn read(home: &Path, authority: &str, file: &str) -> Result<Vec<u8>> {
     const LIMIT: u64 = 16 * 1024 * 1024;
-    let input = open_overlay(&home.canonicalize()?, authority, file, false)?;
-    if !input.metadata()?.is_file() {
-        return Err(ErrorKind::InvalidInput.into());
+    #[cfg(not(unix))]
+    {
+        let path = checked_path(&home.canonicalize()?, authority, file, false)?;
+        quoin_store::read_regular_file_bounded(&path, LIMIT)
+            .map_err(|_| ErrorKind::InvalidData.into())
     }
-    let mut bytes = Vec::new();
-    input.take(LIMIT + 1).read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > LIMIT {
-        return Err(ErrorKind::InvalidData.into());
+    #[cfg(unix)]
+    {
+        use std::io::Read;
+        let input = open_overlay(&home.canonicalize()?, authority, file, false)?;
+        if !input.metadata()?.is_file() {
+            return Err(ErrorKind::InvalidInput.into());
+        }
+        let mut bytes = Vec::new();
+        input.take(LIMIT + 1).read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > LIMIT {
+            return Err(ErrorKind::InvalidData.into());
+        }
+        Ok(bytes)
     }
-    Ok(bytes)
 }
 
 #[cfg(unix)]
@@ -66,7 +80,12 @@ fn open_overlay(root: &Path, authority: &str, file: &str, create: bool) -> Resul
 
 #[cfg(not(unix))]
 #[implements("FR-242-AC-1", "FR-242-AC-2", "FR-242-AC-3", "FR-242-AC-4")]
-fn open_overlay(root: &Path, authority: &str, file: &str, create: bool) -> Result<File> {
+fn checked_path(
+    root: &Path,
+    authority: &str,
+    file: &str,
+    create: bool,
+) -> Result<std::path::PathBuf> {
     use std::fs;
     let mut path = root.to_owned();
     for name in ["clause-text", authority] {
@@ -78,12 +97,5 @@ fn open_overlay(root: &Path, authority: &str, file: &str, create: bool) -> Resul
             return Err(ErrorKind::PermissionDenied.into());
         }
     }
-    path.push(file);
-    if create {
-        File::create_new(path)
-    } else if fs::symlink_metadata(&path)?.is_file() && path.canonicalize()? == path {
-        File::open(path)
-    } else {
-        Err(ErrorKind::PermissionDenied.into())
-    }
+    Ok(path.join(file))
 }
