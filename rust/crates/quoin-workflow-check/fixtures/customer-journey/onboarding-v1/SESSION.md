@@ -19,9 +19,41 @@ the acceptance of a client.
   PLAT-2856.
 - Do not read [Compare](#compare) before you have decided all seven days.
 
+## What to write down
+
+Do not add your notes to this repository. Copy all three tables now. Fill in the
+tool versions and any differences from the counted run only after Day 7.
+
+| Field | Entry |
+| --- | --- |
+| Name, team and role | |
+| Date, start and end time | |
+| Commit of this page | |
+| Tool versions of the counted run | |
+| Last day reached and reason for stopping, if any | |
+
+| Day | Decision | Reason |
+| --- | --- | --- |
+| 1 | | |
+| 2 | | |
+| 3 | | |
+| 4 | | |
+| 5 | | |
+| 6 | | |
+| 7 | | |
+
+Record one line per finding. If there were none, say so.
+
+| Day | What was missing or unclear | What you would have asked |
+| --- | --- | --- |
+| | | |
+
 ## The handoff
 
-This is all that you get from the supplier.
+This is all that you get from the supplier. This exercise tests permission to
+run the check. It deliberately withholds the Day 5 output and gives you no
+acceptance form. Decide only from what you receive. The separate pilot session
+lets a reviewer examine a result and record acceptance.
 
 | Point | Proposal |
 | --- | --- |
@@ -124,35 +156,6 @@ Open `counted-run/main/first/REG11-ONBOARDING-01.json` and look for the
 folder, write that down. The counted run ran on Linux on products built from their main
 branches: Quire 0.59.0 (engine 0.73.1), Quoin 0.53.0-67-gd359fc915, Engineering
 Assurance 0.20.0.
-
-## What to write down
-
-Do not add your notes to this repository.
-
-| Field | Entry |
-| --- | --- |
-| Name, team and role | |
-| Date, start and end time | |
-| Commit of this page | |
-| Tool versions of the counted run | |
-| Last day reached; if you stopped, why | |
-
-| Day | Decision | Reason |
-| --- | --- | --- |
-| 1 | | |
-| 2 | | |
-| 3 | | |
-| 4 | | |
-| 5 | | |
-| 6 | | |
-| 7 | | |
-
-One line for each point that was unclear, missing or different from the expected
-answer. If there was none, write that there was none:
-
-| Day | What was missing or unclear | What you would have asked |
-| --- | --- | --- |
-| | | |
 
 The session is done when scope, environment and access each have your decision and
 your reason. Every finding gets its own ticket.

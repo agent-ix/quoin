@@ -173,14 +173,27 @@ Try to leave out the support owner once. Would you have noticed?
 
 ## 5. The support owner accepts
 
-After an accepted decision, the support owner reads this page, the files of step 2, the
-table of the reviewer and the list of open points (every problem written down so far),
-and then writes: "I accept the support of this workflow", with name and date. Nobody
-else can write this. If the support owner cannot accept, write down what is missing.
+After an accepted decision, the named support owner reads this page, the three
+files and review table from step 2, and every open point recorded so far.
 
-Left open: what support covers. Neither this page nor IT-007 says which work the
-support owner takes on, for whom, at what times or until when. IT-007 says only that
-the handoff is complete when the named support owner accepts in person.
+For this rehearsal, the operator and quality reviewer bring questions to the
+support owner during the session. The owner helps them repeat the trace, evidence
+recording and report generation for the stand-in repository, investigate a failed
+CI check and explain differences between runs. Record the question, time spent
+and answer in the step log. If a problem cannot be resolved here, record who
+will take it and the next check date. Keep it open at closeout.
+
+Support begins when the owner signs and ends at cancellation or completion of
+step 8, whichever comes first. The cancellations in step 7 are exercises.
+There is no on-call duty, production support, release approval or commitment to
+fix product defects.
+
+Only the owner named in the accepted decision can sign. Record one row below.
+If the owner declines, the handoff stays incomplete.
+
+| Support owner | Date | “I accept the support of this workflow” or “I decline” | Missing information or unresolved points |
+| --- | --- | --- | --- |
+| | | | |
 
 ## 6. A later release
 

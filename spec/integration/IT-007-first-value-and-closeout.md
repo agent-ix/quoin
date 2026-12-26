@@ -54,6 +54,14 @@ support owner. The decisions are:
 | `extended` | A reason and a new end date, after the decision date and after the present end date | A later decision is possible |
 | `closed` | A reason | Only closeout is possible |
 
+In the [pilot session](../../rust/crates/quoin-workflow-check/fixtures/customer-journey/pilot-v1/SESSION.md#5-the-support-owner-accepts),
+the named support owner helps the operator and quality reviewer repeat the
+stand-in trace, evidence recording and report generation, investigate CI failures
+and explain differences. Coverage is during session work only, from the owner's
+acceptance until cancellation or completed closeout, whichever comes first.
+The owner records unresolved questions, their next owner and the next check date.
+The automated handoff checks who accepted. It does not measure support delivery.
+
 Closeout states what happened to access and to retained data: resolved with a
 date, or not applicable with a reason. It lists every open item with its state.
 
