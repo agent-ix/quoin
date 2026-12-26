@@ -263,7 +263,7 @@ fn image_result_library_and_matrix_agree_on_a_same_name_test() {
     use quoin_evidence::store::{audit_runs, read_bindings};
 
     let fixture = Fixture::new();
-    write_source_test(&fixture, MOCKING_TEST);
+    write_source_test(&fixture, MOCKING_HELPER);
     fixture.recorded("image-tests", 1, press_result());
     let repo = fixture.repo.path();
     let repo_path = repo.to_str().unwrap();
@@ -291,6 +291,17 @@ fn image_result_library_and_matrix_agree_on_a_same_name_test() {
     };
     assert_eq!(fixture.criterion(0)["evidence_status"], "bound");
     assert!(counts(&audited));
+
+    let inspected = fixture.ok(&["evidence", "inspect-mocks", "--suite", "image-tests"]);
+    assert!(inspected.contains("NOT INSPECTED"), "{inspected}");
+    assert_eq!(fixture.criterion(0)["evidence_status"], "undischarged");
+    assert!(!counts(&audited));
+
+    // The old inspection says nothing about a later run.
+    fixture.recorded("image-tests", 2, press_result());
+    let newest = audit_runs(&source, &mut skipped).unwrap();
+    assert_eq!(fixture.criterion(0)["evidence_status"], "bound");
+    assert!(counts(&newest));
 
     let ledgers = repo.join("spec/evidence/test-files");
     fs::create_dir_all(&ledgers).unwrap();
