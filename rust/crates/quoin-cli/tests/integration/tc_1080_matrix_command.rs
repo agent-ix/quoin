@@ -745,6 +745,263 @@ fn statuses(matrix: &Value) -> BTreeMap<String, String> {
         .collect()
 }
 
+fn transcribed_external_run() -> Fixture {
+    let fixture = repository(MODULE);
+    let symbol = "tests/it/semantic_contract.rs::imported_relationship_targets_resolve_and_refuse_wrong_kinds";
+    let bindings = serde_json::json!({"schemaVersion": 1, "bindings": [
+        {"obligation": "FR-001-AC-1", "suite": "import", "symbols": [symbol]}
+    ]});
+    let run = serde_json::json!({
+        "schemaVersion": 1, "suite": "import", "tool": "cargo test",
+        "timestamp": "2026-01-01T00:00:00Z", "evidenceKind": "Integration",
+        "entries": [{"symbol": symbol, "outcome": "pass"}]
+    });
+    fixture.write("spec/evidence/bindings.json", &bindings.to_string());
+    fixture.write(
+        "spec/evidence/runs/import/2026-01-01T00~3A00~3A00Z.json",
+        &run.to_string(),
+    );
+    fixture
+}
+
+#[trace("FR-030-AC-46", "FR-032-AC-38")]
+#[test]
+fn a_transcribed_external_run_alone_is_undischarged() {
+    let fixture = transcribed_external_run();
+    let matrix: Value =
+        serde_json::from_str(&fixture.ok(&["matrix", "--module", ".", "--json"])).unwrap();
+    let criterion = &matrix["requirements"][0]["criteria"][0];
+    assert_eq!(criterion["static_status"], "untagged", "{criterion:#}");
+    assert_eq!(
+        criterion["evidence_status"], "undischarged",
+        "{criterion:#}"
+    );
+    let inspection: Value = serde_json::from_str(&fixture.ok(&[
+        "evidence",
+        "inspect-mocks",
+        "--suite",
+        "import",
+        "--dry-run",
+        "--json",
+    ]))
+    .unwrap();
+    assert_eq!(inspection["tests"]["inspected"], serde_json::json!([]));
+    eprintln!(
+        "external binding: {}; mock inspection: {}",
+        criterion["evidence_status"], inspection["tests"]
+    );
+}
+
+#[trace("FR-030-AC-82", "FR-032-AC-65", "FR-032-AC-66", "FR-032-AC-67")]
+#[test]
+fn external_suite_evidence_depends_on_its_pinned_source_and_recorded_command() {
+    const RUN: &str = "spec/evidence/runs/import/2026-01-01T00~3A00~3A00Z.json";
+    const ORIGIN: &str = "https://github.com/example/producer";
+    const FILE: &str = "tests/it/semantic_contract.rs";
+    const SOURCE: &str = "#[test]\nfn imported_relationship_targets_resolve_and_refuse_wrong_kinds() { assert_eq!(2 + 2, 4); }\n";
+    let fixture = transcribed_external_run();
+    let producer = tempfile::tempdir().unwrap();
+    let git = |arguments: &[&str]| {
+        let output = Command::new("git")
+            .current_dir(producer.path())
+            .args([
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.invalid",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(arguments)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{arguments:?}: {output:?}");
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    };
+    let source = producer.path().join(FILE);
+    std::fs::create_dir_all(source.parent().unwrap()).unwrap();
+    std::fs::write(&source, SOURCE).unwrap();
+    std::fs::write(
+        producer.path().join("Cargo.toml"),
+        "[package]\nname = \"producer\"\n",
+    )
+    .unwrap();
+    git(&["init", "-q"]);
+    git(&["remote", "add", "origin", ORIGIN]);
+    git(&["add", FILE, "Cargo.toml"]);
+    git(&["commit", "-qm", "External test"]);
+    let revision = git(&["rev-parse", "HEAD"]);
+    let declare = |command: Option<&str>| {
+        fixture.write(
+            "spec/evidence/external-suites.json",
+            &serde_json::json!({"import": {
+                "repository": ORIGIN, "revision": revision,
+                "run": "2026-01-01T00:00:00Z", "command": command
+            }})
+            .to_string(),
+        );
+    };
+    let root = format!("import={}", producer.path().display());
+    let audit = |extra: &[&str]| -> Value {
+        let arguments = ["evidence", "audit", "--module", ".", "--json"];
+        serde_json::from_str(&fixture.ok(&[arguments.as_slice(), extra].concat())).unwrap()
+    };
+    let matrix = || -> Value {
+        serde_json::from_str(&fixture.ok(&[
+            "matrix",
+            "--module",
+            ".",
+            "--json",
+            "--external-source",
+            &root,
+        ]))
+        .unwrap()
+    };
+
+    declare(Some(
+        "cargo test --test it semantic_contract::imported_relationship_targets_resolve_and_refuse_wrong_kinds",
+    ));
+    assert!(
+        audit(&[])["unevaluated"]
+            .to_string()
+            .contains("no --external-source checkout was supplied")
+    );
+    // Neither a namesake in the consumer nor a dirty producer file answers the
+    // question. Only the object in the recorded commit is inspected.
+    fixture.write(FILE, SOURCE);
+    std::fs::write(&source, "// worktree differs from the pin\n").unwrap();
+    let answer = audit(&["--external-source", &root]);
+    assert!(
+        answer["healthy"]
+            .as_array()
+            .unwrap()
+            .contains(&serde_json::json!("FR-001-AC-1")),
+        "{answer:#}"
+    );
+    assert_eq!(answer["externalSources"][0]["revision"], revision);
+    let answer = matrix();
+    let criterion = &answer["requirements"][0]["criteria"][0];
+    assert_eq!(criterion["static_status"], "untagged");
+    assert_eq!(criterion["evidence_status"], "bound", "{criterion:#}");
+    let inspected: Value = serde_json::from_str(&fixture.ok(&[
+        "evidence",
+        "inspect-mocks",
+        "--suite",
+        "import",
+        "--dry-run",
+        "--json",
+    ]))
+    .unwrap();
+    assert_eq!(
+        inspected["tests"]["notInspected"][0]["reason"],
+        "external-source"
+    );
+
+    let original_binding =
+        std::fs::read_to_string(fixture.repo().join("spec/evidence/bindings.json")).unwrap();
+    let original_run = std::fs::read_to_string(fixture.repo().join(RUN)).unwrap();
+    let mut qualified_binding: Value = serde_json::from_str(&original_binding).unwrap();
+    let mut qualified_run: Value = serde_json::from_str(&original_run).unwrap();
+    let qualified = "producer::it::semantic_contract::imported_relationship_targets_resolve_and_refuse_wrong_kinds";
+    qualified_binding["bindings"][0]["symbols"][0] = serde_json::json!(qualified);
+    qualified_run["entries"][0]["symbol"] = serde_json::json!(qualified);
+    qualified_run["entries"][0]["path"] = serde_json::json!(FILE);
+    fixture.write(
+        "spec/evidence/bindings.json",
+        &qualified_binding.to_string(),
+    );
+    fixture.write(RUN, &qualified_run.to_string());
+    assert_eq!(statuses(&matrix())["FR-001-AC-1"], "bound");
+    fixture.write("spec/evidence/bindings.json", &original_binding);
+    fixture.write(RUN, &original_run);
+
+    let mut mixed_binding: Value = serde_json::from_str(&original_binding).unwrap();
+    mixed_binding["bindings"][0]["symbols"]
+        .as_array_mut()
+        .unwrap()
+        .push(serde_json::json!("tests/it/absent.rs::missing_test"));
+    fixture.write("spec/evidence/bindings.json", &mixed_binding.to_string());
+    let mixed = audit(&["--external-source", &root]);
+    assert!(
+        !mixed["healthy"]
+            .as_array()
+            .unwrap()
+            .contains(&serde_json::json!("FR-001-AC-1"))
+    );
+    assert!(mixed["unevaluated"].to_string().contains("missing_test"));
+    fixture.write("spec/evidence/bindings.json", &original_binding);
+
+    let mut contradictory: Value = serde_json::from_str(&original_run).unwrap();
+    contradictory["schemaVersion"] = serde_json::json!(3);
+    contradictory["source"] = serde_json::json!({
+        "state": "read", "objects": {(FILE): {"mode": "100644", "id": "a".repeat(40)}},
+        "unstated": {}
+    });
+    fixture.write(RUN, &contradictory.to_string());
+    let rejected = audit(&["--external-source", &root]);
+    assert!(
+        rejected["unevaluated"]
+            .to_string()
+            .contains("recorded source object differs")
+    );
+
+    let mut failed: Value = serde_json::from_str(&original_run).unwrap();
+    failed["entries"][0]["outcome"] = serde_json::json!("fail");
+    fixture.write(RUN, &failed.to_string());
+    let failed = audit(&["--external-source", &root]);
+    assert_eq!(
+        failed["recordedFailures"][0]["obligation"], "FR-001-AC-1",
+        "{failed:#}"
+    );
+    fixture.write(RUN, &original_run);
+
+    git(&[
+        "remote",
+        "set-url",
+        "origin",
+        "https://github.com/example/different",
+    ]);
+    let wrong = audit(&["--external-source", &root]);
+    assert!(
+        wrong["unevaluated"]
+            .to_string()
+            .contains("different or missing origin")
+    );
+    git(&["remote", "set-url", "origin", ORIGIN]);
+
+    declare(None);
+    let historical = audit(&["--external-source", &root]);
+    assert!(
+        historical["unevaluated"]
+            .to_string()
+            .contains("command was not retained")
+    );
+
+    declare(Some("cargo test"));
+    let symbol = "tests/it/semantic_contract.rs::imported_relationship_targets_resolve_and_refuse_wrong_kinds";
+    for (second, trace) in [("01", Some("FR-001-AC-2")), ("02", None)] {
+        let next = record_case(&fixture, "import", symbol, trace, second);
+        assert!(next.status.success(), "{next:?}");
+    }
+    assert_eq!(
+        std::fs::read_to_string(fixture.repo().join("spec/evidence/bindings.json")).unwrap(),
+        original_binding
+    );
+    let imported: Value = serde_json::from_slice(
+        &std::fs::read(
+            fixture
+                .repo()
+                .join("spec/evidence/runs/import/2026-01-01T00~3A00~3A02Z.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(imported["entries"][0]["symbol"], symbol);
+    assert_eq!(imported["source"]["reason"], "imported-result");
+    let answer = matrix();
+    assert_eq!(statuses(&answer)["FR-001-AC-1"], "stale", "{answer:#}");
+}
+
 /// A passing binding with a mock inspection, a binding whose run is missing
 /// and no binding at all read as three distinct statuses in one matrix, and
 /// agree with what `quoin evidence audit` reports for the same tree.

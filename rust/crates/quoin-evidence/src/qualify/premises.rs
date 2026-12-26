@@ -119,7 +119,7 @@ pub(super) fn evaluate(
         ActKind::Analysis => actor(probe, provenance, refusals),
         ActKind::Gate(_) | ActKind::Doctest => ci_actor(probe, ci, provenance, refusals),
     };
-    revision(probe, provenance, refusals);
+    revision(probe, act, provenance, refusals);
     association(probe, act, provenance, refusals);
     actor
 }
@@ -314,8 +314,13 @@ fn ci_actor(
     Some(ci.dispatcher.clone())
 }
 
-#[implements("FR-116-AC-7")]
-fn revision(probe: &Probe<'_>, provenance: &mut Vec<String>, refusals: &mut Vec<Refusal>) {
+#[implements("FR-116-AC-7", "FR-184-AC-27")]
+fn revision(
+    probe: &Probe<'_>,
+    act: ActKind,
+    provenance: &mut Vec<String>,
+    refusals: &mut Vec<Refusal>,
+) {
     let locator = probe.locator;
     let performed = probe
         .run
@@ -341,12 +346,22 @@ fn revision(probe: &Probe<'_>, provenance: &mut Vec<String>, refusals: &mut Vec<
             locator,
             "no source HEAD was measured in the checkout to compare with",
         )),
-        (Some(performed), Some(head)) if performed != head => refusals.push(refusal(
-            Cause::WrongRevision,
-            Premise::PerformedRevision,
-            locator,
-            &format!("performed revision {performed} is not the selected HEAD {head}"),
-        )),
+        (Some(performed), Some(head)) if performed != head => {
+            let mut detail =
+                format!("performed revision {performed} is not the selected HEAD {head}");
+            if matches!(act, ActKind::Analysis) {
+                detail.push_str(concat!(
+                    ". Analysis requires an exact HEAD match. Committing the evidence ",
+                    "after the run advances HEAD, even if only evidence files change"
+                ));
+            }
+            refusals.push(refusal(
+                Cause::WrongRevision,
+                Premise::PerformedRevision,
+                locator,
+                &detail,
+            ));
+        }
         (Some(performed), Some(head)) => {
             provenance.push(format!("performed-revision:{performed}"));
             provenance.push(format!("selected-head:{head}"));

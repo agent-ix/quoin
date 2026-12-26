@@ -1064,7 +1064,7 @@ fn add_trace_ids(entries: &mut [RunEntry], known: &[String]) {
 
 /// The run-shaped half of [`record`]: transcribe the entries and let
 /// `quoin_evidence::record::record_run` update the binding graph.
-#[implements("FR-030-AC-18", "FR-277-AC-6")]
+#[implements("FR-030-AC-18", "FR-030-AC-82", "FR-277-AC-6")]
 fn record_entries(
     request: &RecordRequest,
     adapter: quoin_evidence::adapters::RunAdapter,
@@ -1093,32 +1093,46 @@ fn record_entries(
         .into_iter()
         .partition(|id| request.obligations.iter().any(|o| &o.id == id));
     let report_warnings = result.warnings;
-    let mut entries = result.entries;
-    if let Some(module) = &result.go_module {
-        join_go_module(adapter.name, &mut entries, module, Path::new(&request.repo))
-            .map_err(|e| map_error(&e, op))?;
-    }
-    let nested = unbind_nested_tests(&mut entries, request);
-    add_trace_ids(&mut entries, &known);
     let state = source_state(request);
     let join = ObligationJoin::new(&request.obligations, &request.coverage_matrix, &state);
     let root = host.store_root(Path::new(&request.repo));
     host.with_store(Path::new(&request.repo), &mut |source| {
         let suite = SuiteId::new(&request.suite);
+        let external = quoin_evidence::external::suites(source)
+            .map_err(|e| map_error(&e, op))?
+            .contains_key(suite.as_str());
+        let mut entries = result.entries.clone();
+        let nested = if external {
+            None
+        } else {
+            if let Some(module) = &result.go_module {
+                join_go_module(adapter.name, &mut entries, module, Path::new(&request.repo))
+                    .map_err(|e| map_error(&e, op))?;
+            }
+            let nested = unbind_nested_tests(&mut entries, request);
+            add_trace_ids(&mut entries, &known);
+            nested
+        };
         let key = (&suite, request.timestamp.as_str());
         let files = (&modules, &dotted);
-        let entries = entries_with_files(source, key, entries.clone(), files, &state)
+        let entries = entries_with_files(source, key, entries, files, &state)
             .map_err(|e| map_error(&e, op))?;
         let projection = analysis_projection.as_ref();
-        let stated = stated_source(
-            request,
-            host,
-            source,
-            (&suite, &entries),
-            &state,
-            projection,
-        )
-        .map_err(|e| map_error(&e, op))?;
+        let stated = if external {
+            RunSource::NotKnown {
+                reason: NotKnownReason::ImportedResult,
+            }
+        } else {
+            stated_source(
+                request,
+                host,
+                source,
+                (&suite, &entries),
+                &state,
+                projection,
+            )
+            .map_err(|e| map_error(&e, op))?
+        };
         let store_request = StoreRecordRequest {
             suite: suite.clone(),
             tool: request.tool.clone(),
@@ -1158,15 +1172,19 @@ fn record_entries(
             document_path: None,
             bound: outcome.bound,
             // A mutation run binds nothing by design, so it warns of nothing.
-            warning: run_warning(
-                request,
-                adapter.name,
-                // As stored: the source's names and files, not the report's.
-                &entries,
-                (&unmatched, &candidates),
-                &join,
-                nested.clone(),
-            ),
+            warning: if external {
+                unobserved_warning(adapter.name, &entries)
+            } else {
+                run_warning(
+                    request,
+                    adapter.name,
+                    // As stored: the source's names and files, not the report's.
+                    &entries,
+                    (&unmatched, &candidates),
+                    &join,
+                    nested,
+                )
+            },
             unmatched,
             declared,
             ambiguous,

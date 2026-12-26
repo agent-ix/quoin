@@ -41,6 +41,7 @@ pub mod customer_artifact;
 pub mod error;
 pub mod evidence_age;
 pub mod export;
+pub mod external;
 pub mod footprints;
 pub mod go_modules;
 pub mod ids;

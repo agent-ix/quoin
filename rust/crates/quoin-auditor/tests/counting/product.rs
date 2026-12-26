@@ -457,5 +457,8 @@ fn reason(reason: UnbackedReason) -> Reason {
         UnbackedReason::TestSkipped | UnbackedReason::SkipNotRecorded => {
             panic!("the histories mark no test as skipped")
         }
+        UnbackedReason::ExternalSourceUnevaluated | UnbackedReason::ExternalRunSuperseded => {
+            panic!("the generated histories contain only local suites")
+        }
     }
 }

@@ -179,20 +179,21 @@ impl Fixture {
 
     /// Make the fixture a git checkout and return the HEAD `quoin` measures.
     fn commit_head(&self) -> String {
-        let git = |arguments: &[&str]| {
-            let output = Command::new("git")
-                .current_dir(self.repo.path())
-                .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
-                .args(["-c", "commit.gpgsign=false"])
-                .args(arguments)
-                .output()
-                .unwrap();
-            assert!(output.status.success(), "{}", stderr(&output));
-            stdout(&output).trim().to_owned()
-        };
-        git(&["init", "-q"]);
-        git(&["commit", "-q", "--allow-empty", "-m", "selected"]);
-        git(&["rev-parse", "HEAD"])
+        self.git(&["init", "-q"]);
+        self.git(&["commit", "-q", "--allow-empty", "-m", "selected"]);
+        self.git(&["rev-parse", "HEAD"])
+    }
+
+    fn git(&self, arguments: &[&str]) -> String {
+        let output = Command::new("git")
+            .current_dir(self.repo.path())
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(arguments)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", stderr(&output));
+        stdout(&output).trim().to_owned()
     }
 
     fn runs_exist(&self) -> bool {
@@ -728,7 +729,9 @@ fn tc_002_matrix_leaves_a_recorded_pass_unevaluated_without_owner_evidence() {
         analysis.iter().any(|item| {
             item["status"] == "wrong-revision"
                 && item["result"]["locator"]["record"] == RUN
-                && item["result"]["detail"] == detail
+                && item["result"]["detail"]
+                    .as_str()
+                    .is_some_and(|message| message.starts_with(&detail))
         }),
         "{analysis:?}"
     );
@@ -813,6 +816,53 @@ fn analysis_rows(
         .as_array()
         .cloned()
         .unwrap_or_default()
+}
+
+#[trace("FR-184-AC-27")]
+#[test]
+fn a_later_evidence_commit_explains_why_the_analysis_cannot_qualify() {
+    let fixture = fixture();
+    let spec = SPEC.replace("|  |\n", "| Analysis |\n");
+    std::fs::write(fixture.repo.path().join("spec/FR-001-example.md"), spec).unwrap();
+    fixture.git(&["init", "-q"]);
+    fixture.git(&["add", "spec/FR-001-example.md"]);
+    fixture.git(&["commit", "-qm", "Commit the analysed source"]);
+    let performed = fixture.git(&["rev-parse", "HEAD"]);
+    let results = fixture.results(SATISFIED.as_bytes());
+    let output = fixture.record(&results, &["--discharges", "FR-001-AC-1", "--json"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    fixture.git(&["add", "spec/evidence"]);
+    fixture.git(&["commit", "-qm", "Record the analysis evidence"]);
+    let head = fixture.git(&["rev-parse", "HEAD"]);
+    let changed = fixture.git(&["diff", "--name-only", &performed, &head]);
+    assert!(!changed.is_empty());
+    assert!(
+        changed
+            .lines()
+            .all(|path| path.starts_with("spec/evidence/"))
+    );
+
+    let observation = serde_json::json!({
+        "protocol": "quoin.analysis-run-observation/v2",
+        "record": "runs/SUITE-SMT/2026-01-01T00~3A00~3A00Z.json",
+        "selected_head": head,
+        "ci_observation": "bundle.json",
+    });
+    let rows = analysis_rows(&fixture, &observation, &performed, "FR-001-AC-1");
+    assert!(rows.iter().all(|row| row["status"] != "qualified-record"));
+    let refusal = rows
+        .iter()
+        .find(|row| row["status"] == "wrong-revision")
+        .unwrap_or_else(|| panic!("expected a revision refusal: {rows:?}"));
+    let detail = refusal["result"]["detail"].as_str().unwrap();
+    assert!(
+        detail.contains(&performed) && detail.contains(&head),
+        "{detail}"
+    );
+    assert!(
+        detail.contains("Committing the evidence after the run advances HEAD"),
+        "{detail}"
+    );
 }
 
 /// Swap-and-refuse through the real command path (FR-116-AC-7, FR-116-AC-8).

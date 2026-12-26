@@ -15,7 +15,8 @@ use quoin_evidence::monitoring::{SeriesReport, SessionReport, is_session_run};
 use quoin_evidence::origin::{FailedTest, SourceState, count};
 use quoin_evidence::paths::{RUNS_DIR, TEST_FILES_DIR};
 use quoin_evidence::types::{
-    Binding, GoneTest, IndependencePolicy, Outcome as RunOutcome, RunEntry, RunRecord,
+    Binding, GoneTest, IndependencePolicy, MockInjection, Outcome as RunOutcome, RunEntry,
+    RunRecord, SuiteUninspected,
 };
 use quoin_evidence::{
     CLOCK_SKEW_MINUTES, ObligationId, SuiteId, SymbolId, is_unclear_path, parse_timestamp,
@@ -30,6 +31,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 use time::OffsetDateTime;
 
+use super::external;
 use super::{canonical_timestamp, json_arg, repo_arg, required};
 use crate::analysis_evidence::HostInputs;
 use crate::core_runtime::invoke;
@@ -42,6 +44,7 @@ pub fn command() -> Command {
         .about("Audit the evidence store: staleness, vacuity")
         .arg(repo_arg())
         .arg(module_arg())
+        .arg(external::source_arg())
         .arg(Arg::new("strict").long("strict").action(ArgAction::SetTrue))
         .arg(json_arg())
         .args(crate::formal_rules::trust_arguments())
@@ -112,6 +115,7 @@ pub enum Assembly {
 #[derive(Default)]
 pub struct AuditOptions {
     modules: Vec<String>,
+    external_sources: Vec<String>,
     multiplicity_requires: Vec<String>,
     mutation_floor: Vec<String>,
     independence_policy: Option<String>,
@@ -127,6 +131,7 @@ impl AuditOptions {
     pub fn from_arguments(arguments: &ArgMatches) -> Self {
         Self {
             modules: values(arguments, "module"),
+            external_sources: values(arguments, "external-source"),
             multiplicity_requires: values(arguments, "multiplicity-requires"),
             mutation_floor: values(arguments, "mutation-floor"),
             independence_policy: arguments.get_one::<String>("independence-policy").cloned(),
@@ -246,7 +251,15 @@ fn assemble_with_operation(
     }
     let sight = sight(&coverage.payload, &store.payload, &mut operation)?;
     let with_trace_ids = coverage_operation == "quire.design_matrix";
-    count_stored(&mut store.payload, &coverage.payload, repo, with_trace_ids)?;
+    let external = external::declarations(repo)?;
+    let external_notes = count_with_external(
+        &mut store.payload,
+        &coverage.payload,
+        repo,
+        with_trace_ids,
+        &external,
+        &options.external_sources,
+    )?;
     let bindings = field(&store.payload, "bindings")?;
     let runs = field(&store.payload, "runs")?;
     let independence = independence_assessments(&policy, &bindings, &runs)?;
@@ -255,7 +268,8 @@ fn assemble_with_operation(
     }
     // It judges the sessions on the bindings that count, so it comes after them.
     let monitoring = monitoring_report(repo, &store.payload, host, &obligations)?;
-    let (history, listed, gone) = resolved_history(&mut store.payload, &coverage.payload, repo)?;
+    let (history, listed, gone) =
+        resolved_history(&mut store.payload, &coverage.payload, repo, &external)?;
     let scans = field(&store.payload, "scans")?;
     let skipped: Vec<String> = list(&store.payload, "skipped")?;
     // The files that `gc` kept of a suite's tests decide which of its failures stand.
@@ -305,6 +319,7 @@ fn assemble_with_operation(
         report.insert("recordedFailuresOmitted".to_owned(), code);
     }
     audited.diagnostics.extend(left_out);
+    audited.diagnostics.extend(external_notes);
     audited
         .diagnostics
         .extend(unreadable_run_records(&unreadable));
@@ -525,11 +540,38 @@ pub fn count_stored(
     repo: &str,
     with_trace_ids: bool,
 ) -> Result<(), String> {
+    count_with_external(
+        store,
+        coverage,
+        repo,
+        with_trace_ids,
+        &external::declarations(repo)?,
+        &[],
+    )
+    .map(|_| ())
+}
+
+#[implements("FR-032-AC-65", "FR-032-AC-66")]
+fn count_with_external(
+    store: &mut serde_json::Value,
+    coverage: &serde_json::Value,
+    repo: &str,
+    with_trace_ids: bool,
+    external: &external::Suites,
+    supplied: &[String],
+) -> Result<Vec<Diagnostic>, String> {
     let malformed =
         |error| format!("evidence.audit_inputs bindings or runs are malformed: {error}");
-    let mut bindings: Vec<Binding> =
+    let bindings: Vec<Binding> =
         serde_json::from_value(field(store, "bindings")?).map_err(malformed)?;
+    let (mut bindings, external_bindings): (Vec<_>, _) = bindings
+        .into_iter()
+        .partition(|binding| !external.contains_key(binding.suite.as_str()));
     let runs: Vec<RunRecord> = serde_json::from_value(field(store, "runs")?).map_err(malformed)?;
+    let local = || {
+        runs.iter()
+            .filter(|run| !external.contains_key(run.suite.as_str()))
+    };
     let source = source_state(coverage, repo)?;
     // Qualification judges the stored tests only: a trace id of a run does not
     // answer a question that the recording left open (FR-276-AC-20).
@@ -537,17 +579,72 @@ pub fn count_stored(
     let mut known = BTreeSet::new();
     collect_ids(&field(coverage, "obligations")?, &mut known);
     if with_trace_ids {
-        bindings = trace_bindings(bindings, &runs, &known);
+        bindings = trace_bindings(bindings, local(), &known);
     }
-    let open = open_tests(&bindings, &runs, &source, &known);
+    let open = open_tests(&bindings, local(), &source, &known);
     let mut counted = count(bindings, &runs, &source);
+    let external_count = external::count(external_bindings, &runs, external, supplied)?;
+    counted.bindings.extend(external_count.bindings);
+    counted.bindings.sort_by(|left, right| {
+        left.obligation
+            .cmp(&right.obligation)
+            .then_with(|| left.suite.cmp(&right.suite))
+    });
     counted.unbacked.extend(open);
+    counted.unbacked.extend(external_count.unbacked);
     counted.unbacked.sort();
+    if !external.is_empty() {
+        pin_external_inspections(
+            store,
+            external,
+            external_count.suites,
+            external_count.injections,
+        )?;
+    }
     if let Some(store) = store.as_object_mut() {
         store.insert("bindings".to_owned(), serde_json::json!(counted.bindings));
         store.insert("stored_bindings".to_owned(), serde_json::json!(stored));
+        if !external_count.diagnostics.is_empty() {
+            let sources: Vec<_> = external_count
+                .diagnostics
+                .iter()
+                .map(|note| &note.context)
+                .collect();
+            store.insert("external_sources".to_owned(), serde_json::json!(sources));
+        }
         let unbacked = serde_json::json!(counted.unbacked);
         store.insert("unbacked_tests".to_owned(), unbacked);
+    }
+    Ok(external_count.diagnostics)
+}
+
+/// An inspection made in the consumer cannot answer for a declared external
+/// suite. Use only the inspection of its pinned source for this audit.
+#[implements("FR-032-AC-65", "FR-032-AC-67")]
+fn pin_external_inspections(
+    store: &mut serde_json::Value,
+    external: &external::Suites,
+    checked: BTreeSet<String>,
+    external_injections: Vec<MockInjection>,
+) -> Result<(), String> {
+    let mut suites: Vec<String> = list(store, "mock_inspection_suites")?;
+    suites.retain(|suite| !external.contains_key(suite));
+    suites.extend(checked);
+    let mut injections: Vec<MockInjection> = list(store, "injections")?;
+    injections.retain(|injection| !external.contains_key(injection.suite.as_str()));
+    injections.extend(external_injections);
+    let mut uninspected: Vec<SuiteUninspected> = list(store, "uninspected_tests")?;
+    uninspected.retain(|entry| !external.contains_key(entry.suite.as_str()));
+    if let Some(store) = store.as_object_mut() {
+        store.insert(
+            "mock_inspection_suites".to_owned(),
+            serde_json::json!(suites),
+        );
+        store.insert("injections".to_owned(), serde_json::json!(injections));
+        store.insert(
+            "uninspected_tests".to_owned(),
+            serde_json::json!(uninspected),
+        );
     }
     Ok(())
 }
@@ -560,12 +657,12 @@ pub fn count_stored(
 /// audit reads, so a run record edited from `fail` to `pass` is covered in neither. A
 /// session supports only by a pass.
 #[implements("FR-115-AC-26")]
-fn trace_bindings(
+fn trace_bindings<'a>(
     mut bindings: Vec<Binding>,
-    runs: &[RunRecord],
+    runs: impl Iterator<Item = &'a RunRecord>,
     known: &BTreeSet<String>,
 ) -> Vec<Binding> {
-    for run in runs.iter().filter(|run| !is_session_run(run)) {
+    for run in runs.filter(|run| !is_session_run(run)) {
         let unpassed = run.entries.iter();
         for entry in unpassed.filter(|entry| entry.outcome != RunOutcome::Pass) {
             for obligation in entry.trace_ids.iter().flatten() {
@@ -607,14 +704,14 @@ fn trace_bindings(
 /// The tests that no binding holds because their passing result does not say which test
 /// of the name ran, so the criterion they may belong to is listed with the reason.
 #[implements("FR-030-AC-57")]
-fn open_tests(
+fn open_tests<'a>(
     bindings: &[Binding],
-    runs: &[RunRecord],
+    runs: impl Iterator<Item = &'a RunRecord>,
     source: &SourceState,
     known: &BTreeSet<String>,
 ) -> Vec<UnbackedTest> {
     let mut open = BTreeSet::new();
-    for run in runs.iter().filter(|run| !is_session_run(run)) {
+    for run in runs.filter(|run| !is_session_run(run)) {
         let passed = run.entries.iter();
         for entry in passed.filter(|entry| entry.outcome == RunOutcome::Pass) {
             for criterion in source.open_criteria(entry) {
@@ -649,6 +746,7 @@ fn resolved_history(
     store: &mut serde_json::Value,
     coverage: &serde_json::Value,
     repo: &str,
+    external: &external::Suites,
 ) -> Result<(serde_json::Value, Vec<RunRecord>, BTreeSet<GoneTest>), String> {
     let Some(history) = store
         .as_object_mut()
@@ -661,12 +759,16 @@ fn resolved_history(
     let obligations: Vec<Obligation> =
         serde_json::from_value(field(coverage, "obligations")?).map_err(malformed)?;
     let matrix: Vec<CoverageMatrixRequirement> = list(coverage, "coverage_matrix")?;
+    let external_bindings: Vec<Binding> = list(store, "bindings")?;
     let source = source_state(coverage, repo)?;
     let join = ObligationJoin::new(&obligations, &matrix, &source);
     let mut gone = BTreeSet::new();
     // The files that a failed test has left, as its suite and name.
     let mut left = BTreeSet::new();
-    for run in &mut history {
+    for run in history
+        .iter_mut()
+        .filter(|run| !external.contains_key(run.suite.as_str()))
+    {
         for entry in &mut run.entries {
             entry.path = source.path_of(entry);
             let is_failure = matches!(entry.outcome, RunOutcome::Fail | RunOutcome::Error);
@@ -690,9 +792,36 @@ fn resolved_history(
     }
     let mut listed = ended_without_a_file(&history);
     let file_names = end_left_failures(&mut history, &left, Path::new(repo));
-    let runs = history.iter_mut().chain(&mut listed);
-    for entry in runs.flat_map(|run| &mut run.entries) {
-        if entry.outcome != RunOutcome::Pass {
+    for run in history.iter_mut().chain(&mut listed) {
+        if let Some(declaration) = external.get(run.suite.as_str()) {
+            let pinned = parse_timestamp(&run.timestamp) == parse_timestamp(&declaration.run);
+            let bindings: Vec<_> = external_bindings
+                .iter()
+                .filter(|binding| binding.suite == run.suite && pinned)
+                .collect();
+            for entry in &mut run.entries {
+                let ids: BTreeSet<_> = bindings
+                    .iter()
+                    .filter(|binding| {
+                        binding.holds(
+                            entry.symbol.as_str(),
+                            entry.path.as_deref(),
+                            entry.outcome,
+                            entry.trace_ids.as_deref(),
+                        )
+                    })
+                    .map(|binding| binding.obligation.as_str().to_owned())
+                    .collect();
+                entry.trace_ids = Some(ids.into_iter().collect());
+                entry.found_in_source = None;
+            }
+            continue;
+        }
+        for entry in run
+            .entries
+            .iter_mut()
+            .filter(|entry| entry.outcome != RunOutcome::Pass)
+        {
             let named = join.obligations_of(entry).into_iter().map(str::to_owned);
             let mut named: BTreeSet<String> = named.collect();
             // The criteria that the test carried then: removing the tag or the test
@@ -1111,6 +1240,11 @@ fn json_report(
         "securityTests": security_test_records(store_inputs),
         "healthyLimits": HEALTHY_LIMITS,
     });
+    if let (Some(output), Some(sources)) =
+        (output.as_object_mut(), store_inputs.get("external_sources"))
+    {
+        output.insert("externalSources".to_owned(), sources.clone());
+    }
     // Present only when a failure stands (FR-032-AC-27), when the run history
     // did not fit the request (FR-032-AC-31), when the source no longer backs a
     // stored test (FR-032-AC-32), or when the store holds a monitoring session
