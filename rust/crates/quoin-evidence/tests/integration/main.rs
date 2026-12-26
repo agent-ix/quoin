@@ -18,6 +18,7 @@ mod tc_adapters_behaviour;
 mod tc_audit_lines;
 mod tc_cargo_deny;
 mod tc_contract_conformance_fixtures;
+#[cfg(feature = "differential-report")]
 mod tc_differential_report_v2;
 mod tc_fr030_store_gap_criteria;
 mod tc_fr030_symbol_path_join;
