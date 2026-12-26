@@ -34,6 +34,7 @@ mod tc_library_containment;
 mod tc_native_suites_spawn_no_retained_implementation;
 mod tc_nfr013_architecture_metrics;
 mod tc_nfr046_verifier_limits;
+mod tc_plat1250_composed_proof;
 mod tc_plat1806_record_exit_status;
 mod tc_plat348_finding_and_sbom_record;
 mod tc_source_conventions;

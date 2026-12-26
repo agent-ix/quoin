@@ -32,8 +32,8 @@ pub use assurance::{
 };
 pub use binding::{Binding, BindingsFile, EvidenceLineage, SymbolOrigin};
 pub use composed_proof::{
-    ComposedProofEvidenceRecord, ComposedProofViewRecord, CompositionAdmission,
-    CompositionCurrentness, CompositionObligationMatch,
+    ComposedProofDischarge, ComposedProofEvidenceRecord, ComposedProofViewRecord,
+    CompositionAdmission, CompositionCurrentness, CompositionObligationMatch,
 };
 pub use coverage::{Branches, Count, CoverageRecord, FileCoverage, StatedTotals};
 pub use independence::{

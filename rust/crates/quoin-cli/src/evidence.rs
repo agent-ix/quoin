@@ -158,7 +158,7 @@ pub(crate) fn command() -> Command {
                 .arg(repo_arg())
                 .arg(Arg::new("module").long("module").action(ArgAction::Append).help("Module directory supplying the current obligation set"))
                 .arg(Arg::new("producer-verifier").long("producer-verifier").value_name("EXECUTABLE").help("Trusted producer executable used to recheck admission; without it, admission is unavailable"))
-                .arg(Arg::new("current-requests").long("current-requests").help("JSON array of complete requests keyed by sourceClaimId"))
+                .arg(Arg::new("current-requests").long("current-requests").help("JSON array of complete requests with source_claim_id and request"))
                 .arg(json_arg()),
         )
         .subcommand(coverage::command())
@@ -834,6 +834,10 @@ fn composed_proofs(arguments: &ArgMatches) -> Result<Response, String> {
                 .get("sourceClaimId")
                 .and_then(serde_json::Value::as_str)
                 .unwrap_or("unknown");
+            let producer = record
+                .get("producerIdentity")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("unknown");
             let admission = row
                 .get("admission")
                 .and_then(serde_json::Value::as_str)
@@ -847,13 +851,66 @@ fn composed_proofs(arguments: &ArgMatches) -> Result<Response, String> {
                 .and_then(serde_json::Value::as_str)
                 .unwrap_or("ambiguous");
             lines.push(format!(
-                "{id}: source={source_claim} admission={admission} currentness={currentness} obligation={obligation_match}"
+                "{id}: producer={producer} source={source_claim} admission={admission} currentness={currentness} obligation={obligation_match}"
             ));
             if let Some(detail) = row
                 .get("admissionDetail")
                 .and_then(serde_json::Value::as_str)
             {
                 lines.push(format!("  admission detail: {detail}"));
+            }
+            if let Some(discharges) = row.get("discharges").and_then(serde_json::Value::as_array) {
+                for discharge in discharges {
+                    let slot = discharge
+                        .get("slot")
+                        .and_then(serde_json::Value::as_u64)
+                        .unwrap_or_default();
+                    let guarantee = discharge
+                        .get("guaranteeIndex")
+                        .and_then(serde_json::Value::as_u64)
+                        .unwrap_or_default();
+                    let request_index = discharge
+                        .get("producerRequestIndex")
+                        .and_then(serde_json::Value::as_u64)
+                        .map_or_else(|| "unknown".to_owned(), |value| value.to_string());
+                    let slot_role = discharge
+                        .pointer("/slotRecord/role")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or("unknown");
+                    let subject = discharge
+                        .pointer("/subject/identity")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or("not supplied");
+                    let outcome = discharge
+                        .get("outcome")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or("not supplied");
+                    let certification = discharge
+                        .get("certification")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or("not supplied");
+                    let producer_identity = discharge
+                        .get("producerClaimIdentity")
+                        .map(serde_json::to_string)
+                        .transpose()
+                        .map_err(|error| error.to_string())?
+                        .unwrap_or_else(|| "not supplied".to_owned());
+                    lines.push(format!("  discharge slot {slot} ({slot_role}) -> guarantee {guarantee}, producer request {request_index}"));
+                    lines.push(format!("    subject: {subject}"));
+                    lines.push(format!(
+                        "    producer claim identity/conclusion: {producer_identity}"
+                    ));
+                    lines.push(format!(
+                        "    outcome: {outcome}; certification: {certification}"
+                    ));
+                    for field in ["externalAssumptions", "fairness", "extent", "slotResult"] {
+                        if let Some(value) = discharge.get(field) {
+                            let rendered =
+                                serde_json::to_string(value).map_err(|error| error.to_string())?;
+                            lines.push(format!("    {field}: {rendered}"));
+                        }
+                    }
+                }
             }
             let pair = record.get("pair").ok_or("record pair is missing")?;
             let rendered_pair =
@@ -868,8 +925,12 @@ fn composed_proofs(arguments: &ArgMatches) -> Result<Response, String> {
             ));
         }
         let unreadable = audit::list::<String>(payload, "unreadable")?;
-        for path in unreadable {
-            lines.push(format!("unreadable: {path}"));
+        if unreadable.is_empty() {
+            lines.push("unreadable records: none".to_owned());
+        } else {
+            for path in unreadable {
+                lines.push(format!("unreadable record: {path}"));
+            }
         }
         if lines.is_empty() {
             lines.push("no composed-proof records".to_owned());
@@ -1047,6 +1108,42 @@ mod tests {
                 .try_get_matches_from([
                     "evidence", "audit", "--module", "first", "--module", "second", "--strict",
                 ])
+                .is_ok()
+        );
+    }
+
+    #[trace("FR-030-AC-83", "FR-040-AC-25")]
+    #[test]
+    fn composed_proof_intake_requires_a_trusted_verifier_and_inspection_can_report_unavailable() {
+        assert!(
+            command()
+                .try_get_matches_from([
+                    "evidence",
+                    "record-composed-proof",
+                    "--input",
+                    "pair.json",
+                    "--repo",
+                    "repo",
+                ])
+                .is_err()
+        );
+        assert!(
+            command()
+                .try_get_matches_from([
+                    "evidence",
+                    "record-composed-proof",
+                    "--input",
+                    "pair.json",
+                    "--producer-verifier",
+                    "trusted-producer",
+                    "--repo",
+                    "repo",
+                ])
+                .is_ok()
+        );
+        assert!(
+            command()
+                .try_get_matches_from(["evidence", "composed-proofs", "--repo", "repo"])
                 .is_ok()
         );
     }

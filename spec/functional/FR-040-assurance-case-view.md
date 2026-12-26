@@ -44,6 +44,13 @@ assumptions, fairness, extent, trust and certification facts, and the result's
 distinct outcome states and failed-premise details. These facts do not flatten
 into the FR-032 auditor verdict or by themselves support a claim.
 
+Quoin exposes this projection through `quoin evidence composed-proofs`, in
+human-readable and JSON form. The human output gives each discharge link its
+slot, resolved producer guarantee identity, subject, conclusion, external
+assumptions, fairness, outcome, certification and extent, alongside the
+unchanged pair. This is a producer-owned evidence inspection; it does not
+replace Dossier's derived-case construction, rendering or export.
+
 For freshness, the caller supplies the current complete planner request for
 the same source claim. Quoin compares its canonical bytes with the retained
 complete request bytes. A changed request marks the retained result stale or
@@ -52,13 +59,12 @@ unavailable, currentness remains unavailable; Quoin does not infer staleness
 from absence. This pair-currentness classification is independent of the
 FR-032 auditor verdict and existing suite freshness.
 
-Quoin's explicit source claim ID is mapped to exactly one `Obligation.id`.
-Exactly one matching obligation attaches the evidence to that solution. Zero
-or multiple matches remain in the top-level unmatched native evidence
-collection with their source identity, original result and reason. Sibling
-compositions use the same path. Markdown and JSON render the same case so
-matched and unmatched evidence and their distinct result/currentness states
-remain visible in both.
+Quoin's explicit source claim ID is compared with the current Quire obligation
+IDs. Exactly one match is reported as matched; zero and multiple matches stay
+separate as unmatched and ambiguous. No match changes or supports an audit
+verdict. Sibling compositions use the same path. Human and JSON inspection
+outputs preserve the same pair, admission, currentness, join and discharge
+facts.
 
 ## Acceptance Criteria
 
@@ -68,9 +74,10 @@ remain visible in both.
 | FR-040-AC-21 | The Quoin evidence and matrix projection preserves the owning requirement, bound evidence, and auditor state needed by the derived case. | Test |
 | FR-040-AC-22 | A paired planner result is projected as typed native composition evidence, preserving component subjects, implementation correspondence, premise links, assumptions, fairness, extent, trust, certification, distinct result states and failed-premise details without replacing the FR-032 verdict or supporting a claim by itself. | Test |
 | FR-040-AC-23 | Freshness compares retained and current complete request values by FSL FR-259 canonical bytes; a changed request makes the retained result stale or invalidated, while an unavailable current request remains unavailable, and neither changes the original result to refuted. | Test |
-| FR-040-AC-24 | Quoin's explicit source claim ID maps to exactly one `Obligation.id` to attach; zero or multiple matches remain visible with their reason in the case's unmatched native evidence collection, including for sibling compositions. | Test |
-| FR-040-AC-25 | Markdown and JSON render the same case and preserve matched and unmatched evidence plus distinct original result and currentness states. | Test |
+| FR-040-AC-24 | `quoin evidence composed-proofs` compares each explicit source claim ID with the current Quire obligation IDs: exactly one is `matched`, zero is `unmatched`, and multiple is `ambiguous`; sibling compositions are each reported independently and none changes or supports an audit verdict. | Test |
+| FR-040-AC-25 | The human and JSON composed-proof inspection outputs preserve the same retained pair, producer-admission state, currentness, obligation-join state and unreadable-record names; missing verifier configuration remains visible as admission unavailable. | Test |
 | FR-040-AC-26 | A shared contract fixture and a real cross-repository reference result demonstrate the producer-admitted paired request/result path, guarantee links and visible trust and assumption facts. | Test |
+| FR-040-AC-27 | For each producer-admitted request discharge link, the structured and human inspection resolves the slot and guarantee array references and shows the producer guarantee identity/request, subject, conclusion, external assumptions, fairness, original outcome, certification and extent. It does not independently judge the guarantee's semantic relation to a premise. | Test |
 
 ## Constraints
 

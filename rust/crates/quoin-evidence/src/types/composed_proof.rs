@@ -74,4 +74,39 @@ pub struct ComposedProofViewRecord {
     /// Why admission was unavailable, when applicable.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub admission_detail: Option<String>,
+    /// Resolved producer discharge rows, present only after current admission.
+    pub discharges: Vec<ComposedProofDischarge>,
+}
+
+/// One producer-authored guarantee resolved through a composed pair's discharge link.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ComposedProofDischarge {
+    /// The exact slot number from the QSL request's discharge link.
+    pub slot: u64,
+    /// The unchanged slot record from the producer request.
+    pub slot_record: Value,
+    /// The exact guarantee array index named by the QSL discharge link.
+    pub guarantee_index: u64,
+    /// The producer-authored guarantee request index, when present.
+    pub producer_request_index: Option<u64>,
+    /// The guarantee's producer claim identity, when present.
+    pub producer_claim_identity: Option<Value>,
+    /// Its producer-owned subject, when present.
+    pub subject: Option<Value>,
+    /// The producer-authored conclusion identity, when present.
+    pub conclusion: Option<Value>,
+    /// External assumptions from the producer's composed discharge.
+    pub external_assumptions: Vec<Value>,
+    /// Fairness facts from the producer's composed discharge.
+    pub fairness: Vec<Value>,
+    /// The original producer guarantee result, when present.
+    pub outcome: Option<String>,
+    /// The original producer guarantee certification, when present.
+    pub certification: Option<Value>,
+    /// The original producer guarantee extent, when present.
+    pub extent: Option<Value>,
+    /// The producer result for the referenced slot, when present.
+    pub slot_result: Option<Value>,
 }

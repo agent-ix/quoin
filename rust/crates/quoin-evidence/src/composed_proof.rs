@@ -3,6 +3,7 @@
 
 //! Producer-admitted QSL planner-pair retention and report projection (FR-030).
 
+use ix_trace_rs::implements;
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
@@ -11,8 +12,9 @@ use crate::paths::{COMPOSED_PROOFS_DIR, assurance_record_path};
 use crate::source::EvidenceSource;
 use crate::store::codec::{canonical_bytes_of, decode};
 use crate::types::{
-    ComposedProofEvidenceRecord, ComposedProofViewRecord, CompositionAdmission,
-    CompositionCurrentness, CompositionObligationMatch, StoredAssuranceRecord,
+    ComposedProofDischarge, ComposedProofEvidenceRecord, ComposedProofViewRecord,
+    CompositionAdmission, CompositionCurrentness, CompositionObligationMatch,
+    StoredAssuranceRecord,
 };
 
 const LABEL: &str = "composed-proof record";
@@ -75,6 +77,7 @@ pub fn write_composed_proof_record<S: EvidenceSource + ?Sized>(
 ///
 /// # Errors
 /// The receipt has unknown/missing fields, the wrong format, or a different pair.
+#[implements("FR-030-AC-83")]
 pub fn validate_admission_receipt(pair: &Value, value: &Value) -> Result<(), EvidenceError> {
     let receipt: AdmissionReceipt = serde_json::from_value(value.clone())
         .map_err(|error| EvidenceError::invalid(LABEL, format!("admission receipt: {error}")))?;
@@ -97,6 +100,7 @@ pub fn validate_admission_receipt(pair: &Value, value: &Value) -> Result<(), Evi
 ///
 /// Records remain visible if the verifier is absent or refuses them, but those
 /// rows carry `unavailable` admission and cannot be presented as verified.
+#[implements("FR-040-AC-22", "FR-040-AC-23", "FR-040-AC-24", "FR-040-AC-25")]
 pub fn read_composed_proof_records<S, F>(
     source: &S,
     obligations: &[String],
@@ -159,15 +163,89 @@ where
             1 => CompositionObligationMatch::Matched,
             _ => CompositionObligationMatch::Ambiguous,
         };
+        let discharges = if admission == CompositionAdmission::Verified {
+            project_discharges(&record.pair)
+        } else {
+            Vec::new()
+        };
         rows.push(ComposedProofViewRecord {
             record,
             admission,
             currentness,
             obligation_match,
             admission_detail,
+            discharges,
         });
     }
     Ok(rows)
+}
+
+/// Resolve producer-authored discharge links for presentation only.
+///
+/// Admission is the producer's responsibility. This projection performs only
+/// bounded array lookups and preserves the referenced values without judging
+/// whether a guarantee semantically proves a premise.
+#[implements("FR-040-AC-22", "FR-040-AC-27")]
+fn project_discharges(pair: &Value) -> Vec<ComposedProofDischarge> {
+    let request = &pair["request"];
+    let result = &pair["result"];
+    let links = request["discharges"]
+        .as_array()
+        .map_or(&[][..], Vec::as_slice);
+    let slots = request["slots"].as_array().map_or(&[][..], Vec::as_slice);
+    let guarantees = request["guarantees"]
+        .as_array()
+        .map_or(&[][..], Vec::as_slice);
+    let result_slots = result["slots"].as_array().map_or(&[][..], Vec::as_slice);
+    let external_assumptions = result["discharge"]["environment"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    let fairness = result["discharge"]["fairness"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    links
+        .iter()
+        .filter_map(|link| {
+            let slot = link.get("slot")?.as_u64()?;
+            let guarantee_index = link.get("guarantee")?.as_u64()?;
+            let slot_index = usize::try_from(slot).ok()?;
+            let guarantee_index_usize = usize::try_from(guarantee_index).ok()?;
+            let slot_record = slots.get(slot_index)?.clone();
+            let guarantee = guarantees.get(guarantee_index_usize)?;
+            let guarantee_request = guarantee.get("request");
+            let claim = guarantee_request.and_then(|value| value.get("claim"));
+            let result_value = guarantee.get("result");
+            Some(ComposedProofDischarge {
+                slot,
+                slot_record,
+                guarantee_index,
+                producer_request_index: guarantee_request
+                    .and_then(|value| value.get("request_index"))
+                    .and_then(Value::as_u64),
+                producer_claim_identity: claim.and_then(|value| value.get("node")).cloned(),
+                subject: guarantee_request
+                    .and_then(|value| value.pointer("/temporal/subject"))
+                    .or_else(|| guarantee_request.and_then(|value| value.get("subject")))
+                    .cloned(),
+                conclusion: claim.and_then(|value| value.get("node")).cloned(),
+                external_assumptions: external_assumptions.clone(),
+                fairness: fairness.clone(),
+                outcome: result_value
+                    .and_then(|value| value.get("result"))
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+                certification: result_value
+                    .and_then(|value| value.get("certification"))
+                    .cloned(),
+                extent: guarantee_request
+                    .and_then(|value| value.get("extent"))
+                    .cloned(),
+                slot_result: result_slots.get(slot_index).cloned(),
+            })
+        })
+        .collect()
 }
 
 fn decode_record(path: &str, text: &str) -> Result<ComposedProofEvidenceRecord, EvidenceError> {
@@ -289,6 +367,27 @@ mod tests {
         })
     }
 
+    fn pair_with_discharge() -> Value {
+        let mut value = pair();
+        value["request"]["discharges"] = json!([{"slot":0,"guarantee":0}]);
+        value["request"]["slots"] = json!([{"role":"premise","identity":"external-slot"}]);
+        value["request"]["guarantees"] = json!([{
+            "request": {
+                "request_index": 7,
+                "claim": {"node":{"package":"producer@1","path":["claim","count"]}},
+                "temporal":{"subject":{"identity":"producer subject"}},
+                "extent":{"classification":"bounded"}
+            },
+            "result":{"result":"proved","certification":"certified"}
+        }]);
+        value["result"]["slots"] = json!([{"slot":0,"value":"proved"}]);
+        value["result"]["discharge"] = json!({
+            "environment":[{"assumption":"external premise"}],
+            "fairness":[{"kind":"weak","operation":"send"}]
+        });
+        value
+    }
+
     fn input() -> Value {
         json!({
             "recordId":RECORD_ID,
@@ -389,5 +488,52 @@ mod tests {
             unavailable[0].obligation_match,
             crate::types::CompositionObligationMatch::Unmatched
         );
+    }
+
+    #[trace("FR-040-AC-22", "FR-040-AC-27")]
+    #[test]
+    fn report_resolves_the_guarantee_and_preserves_discharge_facts() {
+        let mut store = MemoryEvidence::new();
+        let mut input = input();
+        input["pair"] = pair_with_discharge();
+        let exact_pair = input["pair"].clone();
+        let _saved = write_composed_proof_record(&mut store, &input, &receipt(exact_pair.clone()))
+            .expect("the producer receipt admits the exact fixture pair");
+        let rows = read_composed_proof_records(
+            &store,
+            &["FR-1061-AC-1".to_owned()],
+            &[],
+            |_| Ok(receipt(exact_pair.clone())),
+            &mut Vec::new(),
+        )
+        .expect("verified report projects its discharge");
+        let discharge = &rows[0].discharges[0];
+        assert_eq!(discharge.slot, 0);
+        assert_eq!(discharge.slot_record["role"], "premise");
+        assert_eq!(discharge.producer_request_index, Some(7));
+        assert_eq!(
+            discharge.subject.as_ref().expect("subject is retained")["identity"],
+            "producer subject"
+        );
+        assert_eq!(
+            discharge
+                .producer_claim_identity
+                .as_ref()
+                .expect("claim identity is retained")["package"],
+            "producer@1"
+        );
+        assert_eq!(discharge.outcome.as_deref(), Some("proved"));
+        assert_eq!(
+            discharge
+                .certification
+                .as_ref()
+                .expect("certification is retained"),
+            "certified"
+        );
+        assert_eq!(
+            discharge.external_assumptions[0]["assumption"],
+            "external premise"
+        );
+        assert_eq!(discharge.fairness[0]["kind"], "weak");
     }
 }
