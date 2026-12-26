@@ -809,7 +809,7 @@ fn refuse_cedar_discharges(request: &RecordRequest, op: &'static str) -> Result<
 const DISCHARGING_ADAPTERS: [&str; 2] = ["sbom", "differential-report"];
 
 /// Read a monitor summary with its log, under the exact version FSL printed.
-#[implements("FR-277-AC-5", "FR-277-AC-7")]
+#[implements("FR-041-AC-9", "FR-277-AC-5", "FR-277-AC-7", "FR-277-AC-11")]
 fn fsl_monitor_result(
     request: &RecordRequest,
     op: &'static str,
