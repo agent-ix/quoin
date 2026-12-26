@@ -122,7 +122,7 @@ pub(crate) fn command() -> Command {
                 .arg(Arg::new("tool").long("tool").required(true).help("Tool name followed by its exact semantic version."))
                 .arg(Arg::new("kind").long("kind").help("Evidence kind this run produced (Unit, Property, Static, Manual, ...)."))
                 .arg(Arg::new("lineage").long("lineage").help("JSON file naming profile-relevant evidence lineage."))
-                .arg(Arg::new("discharges").long("discharges").help("Obligation ids this recording discharges, comma-separated, for finding-shaped, sbom, differential-report, fsl-monitor and fsl-monitor-session recordings."))
+                .arg(Arg::new("discharges").long("discharges").help("Obligation ids this recording discharges, comma-separated, for finding-shaped, sbom, differential-report and fsl-monitor-session recordings."))
                 .arg(Arg::new("adapter").long("adapter").help(adapter_help()))
                 .arg(Arg::new("measured-suite").long("measured-suite").value_name("SUITE").help("Suite whose tests this mutation run measured. Records the mutation run in its own suite so its scores reach the mutation floor of the criteria bound to SUITE. Every entry must be a mutation score without a trace id; refused with --discharges and when SUITE is the run's own suite."))
                 .arg(

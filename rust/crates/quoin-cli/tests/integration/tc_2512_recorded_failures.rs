@@ -104,22 +104,64 @@ impl Fixture {
         );
     }
 
-    /// Record one monitor run with these clause categories.
+    /// Record a traced test run with these outcomes under monitor-shaped symbols.
     fn monitor(&self, suite: &str, at: u32, clauses: &[(&str, &str)]) {
-        let log = self.home.path().join("log");
-        self.record(
-            suite,
-            at,
-            ["fsl-monitor", "fsl monitor 1.0.0"],
-            &summary(clauses),
-            &[
-                "--discharges",
-                "FR-001-AC-1",
-                "--log",
-                log.to_str().unwrap(),
-            ],
-        );
+        let source_path = self.repo.path().join("tests/monitor.rs");
+        let mut source = fs::read_to_string(&source_path).unwrap_or_default();
+        for (name, _) in clauses {
+            let symbol = format!("fsl_monitor_{name}");
+            if !source.contains(&format!("fn {symbol}()")) {
+                source.push_str(&format!(
+                    "#[trace(\"FR-001-AC-1\")]\n#[test]\nfn {symbol}() {{}}\n"
+                ));
+            }
+        }
+        fs::write(source_path, source).unwrap();
+        let cases = clauses
+            .iter()
+            .map(|(name, category)| {
+                let symbol = format!("fsl_monitor_{name}");
+                let failure = if *category == "violation" {
+                    "<failure/>"
+                } else {
+                    ""
+                };
+                format!(
+                    "<testcase classname=\"\" name=\"{symbol}\"><properties><property name=\"trace\" value=\"FR-001-AC-1\"/></properties>{failure}</testcase>"
+                )
+            })
+            .collect::<String>();
+        let results = format!("<testsuite>{cases}</testsuite>");
+        self.record(suite, at, ["junit", "junit 1.0.0"], &results, &[]);
         self.quoin(&["evidence", "inspect-mocks", "--suite", suite]);
+    }
+
+    fn refuse_ruleless_monitor_discharge(&self) {
+        let results = self.home.path().join("results");
+        let log = self.home.path().join("log");
+        fs::write(&results, summary(&[("A", "success")])).unwrap();
+        fs::write(&log, ACCESS_LOG).unwrap();
+        let output = self.quoin(&[
+            "evidence",
+            "record",
+            "--module",
+            ".",
+            "--suite",
+            "SUITE-1",
+            "--adapter",
+            "fsl-monitor",
+            "--tool",
+            "fsl monitor 1.0.0",
+            "--discharges",
+            "FR-001-AC-1",
+            "--log",
+            log.to_str().unwrap(),
+            "--results",
+            results.to_str().unwrap(),
+        ]);
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("does not carry rule identity"));
+        assert!(!self.repo.path().join("spec/evidence/runs/SUITE-1").exists());
     }
 
     pub(super) fn json(&self) -> Value {
@@ -212,7 +254,7 @@ fn never_run_only_failing_and_fixed_read_differently() {
     assert_eq!(
         text,
         printed(
-            "[medium] undischarged: FR-001-AC-1 ran and failed, and no passing run is bound: SUITE-1:fsl-monitor:A failed in the run of 2026-12-22T00:00:01Z\n\n1 finding(s), 0 check(s) not evaluated, 0 healthy\n\nRecorded failures:\n- FR-001-AC-1: SUITE-1:fsl-monitor:A failed in the run of 2026-12-22T00:00:01Z"
+            "[medium] undischarged: FR-001-AC-1 ran and failed, and no passing run is bound: SUITE-1:fsl_monitor_A failed in the run of 2026-12-22T00:00:01Z\n\n1 finding(s), 0 check(s) not evaluated, 0 healthy\n\nRecorded failures:\n- FR-001-AC-1: SUITE-1:fsl_monitor_A failed in the run of 2026-12-22T00:00:01Z"
         )
     );
     assert_eq!(strict, Some(1));
@@ -228,18 +270,18 @@ fn a_failure_beside_a_pass_is_printed_and_fails_strict() {
     type Runs = &'static [(&'static str, &'static [(&'static str, &'static str)])];
     let cases: [(&str, Runs); 3] = [
         (
-            "SUITE-1:fsl-monitor:B",
+            "SUITE-1:fsl_monitor_B",
             &[("SUITE-1", &[("A", "success"), ("B", "violation")])],
         ),
         (
-            "SUITE-1:fsl-monitor:B",
+            "SUITE-1:fsl_monitor_B",
             &[
                 ("SUITE-1", &[("A", "success"), ("B", "violation")]),
                 ("SUITE-1", &[("A", "success")]),
             ],
         ),
         (
-            "SUITE-1:fsl-monitor:A",
+            "SUITE-1:fsl_monitor_A",
             &[
                 ("SUITE-1", &[("A", "violation")]),
                 ("SUITE-2", &[("A", "success")]),
@@ -369,7 +411,13 @@ fn every_run_adapter_names_a_failure_that_carries_the_criterion() {
             Ok(()),
         ),
         ("cedar-analysis", "cedar 4.14.1", &analysis, &[], Ok(())),
-        ("fsl-monitor", "fsl monitor 1.0.0", "", &[], Ok(())),
+        (
+            "fsl-monitor",
+            "fsl monitor 1.0.0",
+            "",
+            &[],
+            Err("a ruleless summary cannot discharge an obligation"),
+        ),
         (
             "fsl-monitor-session",
             "fsl monitor 0.3.1",
@@ -390,7 +438,7 @@ fn every_run_adapter_names_a_failure_that_carries_the_criterion() {
             fs::write(fixture.repo.path().join("s.go"), "package s\n").unwrap();
         }
         if adapter == "fsl-monitor" {
-            fixture.monitor("SUITE-1", 1, &[("s", "violation")]);
+            fixture.refuse_ruleless_monitor_discharge();
         } else {
             fixture.record("SUITE-1", 1, [adapter, tool], results, extra);
         }

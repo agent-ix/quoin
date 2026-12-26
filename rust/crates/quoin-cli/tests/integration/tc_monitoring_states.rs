@@ -153,7 +153,14 @@ impl Store {
         results: &str,
         extra: &[&str],
     ) {
-        let tool = (adapter, "fsl monitor 0.3.1");
+        let tool = (
+            adapter,
+            if adapter == "junit" {
+                "junit 1.0.0"
+            } else {
+                "fsl monitor 0.3.1"
+            },
+        );
         self.store_run(criterion, (suite, day), tool, results, extra);
         self.inspect(suite, day);
     }
@@ -181,13 +188,16 @@ impl Store {
             adapter,
             "--tool",
             tool,
-            "--discharges",
-            criterion,
+        ];
+        if adapter == "fsl-monitor-session" {
+            arguments.extend(["--discharges", criterion]);
+        }
+        arguments.extend([
             "--timestamp",
             &timestamp,
             "--results",
             path.to_str().unwrap(),
-        ];
+        ]);
         arguments.extend(extra);
         let output = self.site.quoin(&arguments);
         assert!(
@@ -255,18 +265,14 @@ impl Store {
     }
 
     fn passing_run(&self, suite: &str, day: u8) -> &Self {
-        let log = self.site.home.path().join("log");
-        fs::write(&log, ACCESS_LOG).unwrap();
-        let summary = json!({
-            "format": "filament.monitor-summary/1", "records": 2, "refused": 0,
-            "clauses": [{
-                "clause": "A", "settled": false, "category": "success", "basis": "closed-scope",
-                "disposition": { "category": "success", "stage": "evaluate" },
-                "settlement": { "step": "0", "trigger": "finish" },
-            }],
-        });
-        let extra = ["--log", log.to_str().unwrap()];
-        self.record(suite, day, "fsl-monitor", &summary.to_string(), &extra);
+        fs::create_dir_all(self.site.repo.path().join("tests")).unwrap();
+        fs::write(
+            self.site.repo.path().join("tests/monitoring_pass.rs"),
+            "#[trace(\"FR-001-AC-1\")]\n#[test]\nfn monitoring_pass() {}\n",
+        )
+        .unwrap();
+        let results = r#"<testsuite><testcase classname="" name="monitoring_pass"><properties><property name="trace" value="FR-001-AC-1"/></properties></testcase></testsuite>"#;
+        self.record(suite, day, "junit", results, &[]);
         self
     }
 
@@ -994,8 +1000,6 @@ fn tc_1555_144_a_session_binds_a_criterion_without_a_test_and_stays_bound() {
         "fsl-monitor",
         "--tool",
         "fsl monitor 0.3.1",
-        "--discharges",
-        CRITERION,
         "--log",
         log.to_str().unwrap(),
         "--results",
