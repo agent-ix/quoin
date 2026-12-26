@@ -978,18 +978,26 @@ fn external_suite_evidence_depends_on_its_pinned_source_and_recorded_command() {
     );
 
     declare(Some("cargo test"));
-    let next = record_case(
-        &fixture,
-        "import",
-        "tests/it/semantic_contract.rs::imported_relationship_targets_resolve_and_refuse_wrong_kinds",
-        Some("FR-001-AC-2"),
-        "01",
-    );
-    assert!(next.status.success(), "{next:?}");
+    let symbol = "tests/it/semantic_contract.rs::imported_relationship_targets_resolve_and_refuse_wrong_kinds";
+    for (second, trace) in [("01", Some("FR-001-AC-2")), ("02", None)] {
+        let next = record_case(&fixture, "import", symbol, trace, second);
+        assert!(next.status.success(), "{next:?}");
+    }
     assert_eq!(
         std::fs::read_to_string(fixture.repo().join("spec/evidence/bindings.json")).unwrap(),
         original_binding
     );
+    let imported: Value = serde_json::from_slice(
+        &std::fs::read(
+            fixture
+                .repo()
+                .join("spec/evidence/runs/import/2026-01-01T00~3A00~3A02Z.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(imported["entries"][0]["symbol"], symbol);
+    assert_eq!(imported["source"]["reason"], "imported-result");
     let answer = matrix();
     assert_eq!(statuses(&answer)["FR-001-AC-1"], "stale", "{answer:#}");
 }
