@@ -3582,7 +3582,7 @@ dependencies = [
 [[package]]
 name = "quire-code-extraction"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/quire-rs?rev=d913744ed5b046954d043c8d7f9da51cb790e0d5#d913744ed5b046954d043c8d7f9da51cb790e0d5"
+source = "git+https://github.com/agent-ix/quire-rs?rev=01b1e479741b0a5bdca29f878da52a1b348d1e65#01b1e479741b0a5bdca29f878da52a1b348d1e65"
 dependencies = [
  "quire-code-parse",
 ]
@@ -3610,7 +3610,7 @@ dependencies = [
 [[package]]
 name = "quire-rs"
 version = "0.73.1"
-source = "git+https://github.com/agent-ix/quire-rs?rev=d913744ed5b046954d043c8d7f9da51cb790e0d5#d913744ed5b046954d043c8d7f9da51cb790e0d5"
+source = "git+https://github.com/agent-ix/quire-rs?rev=01b1e479741b0a5bdca29f878da52a1b348d1e65#01b1e479741b0a5bdca29f878da52a1b348d1e65"
 dependencies = [
  "agent-ix-semantic-schema 0.3.1 (git+https://github.com/agent-ix/filament-core-data?rev=0c557b802b2eac3448c275d1c6f6fd903f6da75f)",
  "cap-std",

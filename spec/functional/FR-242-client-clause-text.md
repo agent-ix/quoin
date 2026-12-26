@@ -55,9 +55,7 @@ overlay gets the same results, and no export, dossier or commit can carry it.
 - `check` SHALL NOT print any title or text.
 - Every failure message SHALL name clause ids and set keys only, never overlay
   title or text.
-- `dossier discharge`, `dossier discharge --rmm`, `dossier profile evaluate`,
-  `dossier generate`, dossier export and every evidence or record writer
-  SHALL NOT read an overlay.
+- Quoin evidence and record writers SHALL NOT read an overlay.
 - Quoin SHALL NOT write an overlay anywhere other than the user config root path
   above.
 
@@ -69,8 +67,9 @@ overlay gets the same results, and no export, dossier or commit can carry it.
 | FR-242-AC-2 | `init` exits non-zero for a set that is not installed, a set with `rights.text: original`, an `IX_HOME` inside a git work tree, and an existing overlay; each leaves the file system unchanged. | Test |
 | FR-242-AC-3 | After text is added to two clauses, `show` prints both with their text and marks every other clause as having none; `show --clause` prints one clause. | Test |
 | FR-242-AC-4 | `check` reports an entry for an unknown clause id and the count of clauses without text, and its output contains none of the fixture's text sentinel. | Test |
-| FR-242-AC-5 | For the same repository, `discharge --rmm` and `profile evaluate` produce byte-identical output with and without the overlay present, and neither output contains the text sentinel. | Test |
-| FR-242-AC-6 | A generated and exported dossier contains none of the text sentinel. | Test |
+
+[Dossier FR-242](ix://agent-ix/dossier/FR-242) owns the decision and export
+rules and their tests (AC-5 and AC-6).
 
 ## Constraints
 
