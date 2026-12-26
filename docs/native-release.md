@@ -106,7 +106,7 @@ quoin-workflow-check module-package 0.54.0 ./release-smoke/quoin ./checked-modul
 The command compares the program's entire `--version` line with the intended
 version before it starts the writer. A development build needs its exact
 prerelease suffix. The command exposes the output directory only after
-checking the archive name, manifest version and executable bytes. Run each
+checking the archive name, module ID, version, dispatch and executable bytes. Run each
 platform on its native runner. This operator check is independent of the
 automated release jobs.
 

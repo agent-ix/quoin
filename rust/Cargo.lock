@@ -4676,6 +4676,7 @@ dependencies = [
  "base64 0.22.1",
  "flate2",
  "ix-trace-rs",
+ "object",
  "quoin-test-support",
  "rustix",
  "semver",

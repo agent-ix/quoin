@@ -18,6 +18,7 @@ workflow-test = []
 workspace = true
 
 [dependencies]
+object = { workspace = true }
 base64 = { workspace = true }
 flate2 = { workspace = true }
 ix-trace-rs = { workspace = true }
@@ -32,7 +33,7 @@ tempfile = { workspace = true }
 quoin-test-support = { path = "../quoin-test-support" }
 
 [target.'cfg(unix)'.dependencies]
-rustix = { workspace = true }
+rustix = { workspace = true, features = ["system"] }
 
 [dev-dependencies]
 ix-trace-rs = { workspace = true }

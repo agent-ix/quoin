@@ -6,18 +6,49 @@
 use std::{fs, fs::File, io::Read, path::Path, process::Command};
 
 use ix_trace_rs::implements;
+use object::{Architecture, Object, ObjectKind};
 
 use crate::{Result, require};
 
 /// Only the runner for a supported target may invoke its executable.
 #[implements("FR-307-AC-7")]
-fn platform() -> Result<&'static str> {
-    match (std::env::consts::OS, std::env::consts::ARCH) {
-        ("linux", "x86_64") => Ok("linux/x86_64"),
-        ("linux", "aarch64") => Ok("linux/aarch64"),
-        ("macos", "aarch64") => Ok("macos/aarch64"),
-        _ => Err("unsupported native Quoin module runner".into()),
-    }
+pub(super) fn platform(bytes: &[u8]) -> Result<&'static str> {
+    #[cfg(unix)]
+    let host = rustix::system::uname();
+    #[cfg(unix)]
+    let machine = host.machine().to_str().map_err(|error| error.to_string())?;
+    #[cfg(not(unix))]
+    let machine = "";
+    let file =
+        object::File::parse(bytes).map_err(|error| format!("invalid native Quoin: {error}"))?;
+    require(file.is_little_endian(), "unsupported Quoin byte order")?;
+    let target = match (
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        machine,
+        &file,
+        file.architecture(),
+    ) {
+        ("linux", "x86_64", "x86_64", object::File::Elf64(_), Architecture::X86_64) => {
+            "linux/x86_64"
+        }
+        ("linux", "aarch64", "aarch64", object::File::Elf64(_), Architecture::Aarch64) => {
+            "linux/aarch64"
+        }
+        ("macos", "aarch64", "arm64", object::File::MachO64(_), Architecture::Aarch64) => {
+            "macos/aarch64"
+        }
+        _ => return Err("Quoin must match the native module runner".into()),
+    };
+    // ELF position-independent executables have the shared-object type.
+    require(
+        file.kind() == ObjectKind::Executable
+            || (matches!(file, object::File::Elf64(_))
+                && file.kind() == ObjectKind::Dynamic
+                && file.entry() != 0),
+        "expected a Quoin executable",
+    )?;
+    Ok(target)
 }
 
 #[implements("FR-307-AC-7")]
@@ -62,6 +93,14 @@ pub(super) fn verify(
                 .read_to_string(&mut text)
                 .map_err(|error| error.to_string())?;
             let document: toml::Table = toml::from_str(&text).map_err(|error| error.to_string())?;
+            let source: toml::Table =
+                toml::from_str(include_str!("../../../../module/ix-module.toml"))
+                    .map_err(|error| error.to_string())?;
+            require(
+                document.get("id").and_then(toml::Value::as_str) == Some("agent-ix/quoin")
+                    && document.get("commands") == source.get("commands"),
+                "module identity or command dispatch differs from Quoin",
+            )?;
             require(
                 document.get("version").and_then(toml::Value::as_str)
                     == Some(version.to_string().as_str()),
@@ -91,7 +130,6 @@ pub(super) fn verify(
 /// Run from the checkout root with the pinned ix-module-release on PATH.
 #[implements("FR-307-AC-7")]
 pub(crate) fn run(expected: &str, program: &str, destination: &str) -> Result<()> {
-    let target = platform()?;
     let out = Path::new(destination);
     let parent = out
         .parent()
@@ -102,6 +140,7 @@ pub(crate) fn run(expected: &str, program: &str, destination: &str) -> Result<()
     let native = scratch.path().join("quoin");
     fs::copy(program, &native).map_err(|error| error.to_string())?;
     let bytes = fs::read(&native).map_err(|error| error.to_string())?;
+    let target = platform(&bytes)?;
     let output = Command::new(&native)
         .arg("--version")
         .output()
