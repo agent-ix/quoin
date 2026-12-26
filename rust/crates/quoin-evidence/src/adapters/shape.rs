@@ -28,7 +28,7 @@ fn shown(value: &Value) -> String {
 
 /// The first member name that an object of `raw` has twice, at any depth.
 /// Text that is not JSON has none: the reader's own parse refuses it.
-fn repeated_member(raw: &str) -> Option<String> {
+fn repeated_member(raw: &str) -> Result<Option<String>, serde_json::Error> {
     use std::cell::RefCell;
     use std::collections::HashSet;
     use std::fmt;
@@ -105,10 +105,13 @@ fn repeated_member(raw: &str) -> Option<String> {
 
     let found = RefCell::new(None);
     let mut deserializer = serde_json::Deserializer::from_str(raw);
-    // Whether this scan finished or failed on syntax does not matter: only a
-    // repeated name is its answer, and the reader's own parse reports the rest.
-    let _ = Scan(&found).deserialize(&mut deserializer);
-    found.into_inner()
+    let scanned = Scan(&found).deserialize(&mut deserializer);
+    if let Some(name) = found.into_inner() {
+        return Ok(Some(name));
+    }
+    scanned?;
+    deserializer.end()?;
+    Ok(None)
 }
 
 /// Refuses `raw` with `refuse` when an object of it has a member name twice.
@@ -123,10 +126,13 @@ pub(super) fn no_repeated_member(
     refuse: impl FnOnce(String) -> EvidenceError,
 ) -> Result<(), EvidenceError> {
     match repeated_member(raw) {
-        Some(name) => Err(refuse(format!(
+        Ok(Some(name)) => Err(refuse(format!(
             "member `{name}` is repeated in one object, so the report has no one reading"
         ))),
-        None => Ok(()),
+        Ok(None) => Ok(()),
+        Err(error) => Err(refuse(format!(
+            "JSON member scan could not complete: {error}"
+        ))),
     }
 }
 

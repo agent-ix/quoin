@@ -9,7 +9,8 @@ use ix_trace_rs::trace;
 use quoin_evidence::EvidenceError;
 use quoin_evidence::adapters::{
     PROTOCOL, parse_agent_eval, parse_cargo_audit, parse_cargo_deny, parse_cargo_mutants,
-    parse_contract_conformance, parse_entries, parse_osv_scanner, parse_sarif, parse_sbom,
+    parse_contract_conformance, parse_entries, parse_gremlins, parse_osv_scanner,
+    parse_sarif, parse_sbom, parse_stryker,
 };
 
 type Reader = fn(&str) -> Result<(), EvidenceError>;
@@ -29,6 +30,11 @@ fn osv(report: &str) -> Result<(), EvidenceError> {
         report.len()
     );
     parse_osv_scanner(&result, Some(report)).map(drop)
+}
+
+fn osv_result(result: &str) -> Result<(), EvidenceError> {
+    let report = r#"{"results":[{"packages":[{"package":{"name":"a","version":"1"},"vulnerabilities":[]}]}]}"#;
+    parse_osv_scanner(result, Some(report)).map(drop)
 }
 
 /// The reader, its adapter name, a document that repeats `member`, and `member`.
@@ -60,6 +66,12 @@ fn cases() -> Vec<(&'static str, Reader, String, &'static str)> {
             "results",
         ),
         (
+            "osv-scanner producer result",
+            osv_result as Reader,
+            r#"{"protocol":"engineering-assurance.producer-execution-result/v1","protocol":"other/v1"}"#.to_owned(),
+            "protocol",
+        ),
+        (
             "sbom",
             reader!(parse_sbom),
             r#"{"bomFormat":"CycloneDX","components":[],"components":[]}"#.to_owned(),
@@ -89,6 +101,18 @@ fn cases() -> Vec<(&'static str, Reader, String, &'static str)> {
             conformance,
             "protocol",
         ),
+        (
+            "stryker",
+            reader!(parse_stryker),
+            r#"{"schemaVersion":"1.0.0","schemaVersion":"1.0.0","files":{}}"#.to_owned(),
+            "schemaVersion",
+        ),
+        (
+            "gremlins",
+            reader!(parse_gremlins),
+            r#"{"schema_version":1,"schema_version":1}"#.to_owned(),
+            "schema_version",
+        ),
         // Repeated one level down.
         (
             "entries",
@@ -110,6 +134,74 @@ fn cases() -> Vec<(&'static str, Reader, String, &'static str)> {
             "code",
         ),
     ]
+}
+
+#[trace("FR-033-AC-45")]
+#[test]
+fn a_json_report_without_repeated_members_is_still_read_by_each_adapter() {
+    let conformance = format!(
+        r#"{{"protocol":"{PROTOCOL}","corpus_id":"c","operation":"o","fixture_id":"f","status":"match","trace_ids":["FR-1-AC-1"]}}"#
+    );
+    let clean = [
+        (
+            "entries",
+            reader!(parse_entries),
+            r#"{"entries":[{"symbol":"a","outcome":"pass"}]}"#.to_owned(),
+        ),
+        (
+            "cargo-mutants",
+            reader!(parse_cargo_mutants),
+            r#"{"outcomes":[{"scenario":{"Mutant":{"file":"src/lib.rs","function":{"function_name":"target"}}},"summary":"CaughtMutant"},{"scenario":{"Mutant":{"file":"src/lib.rs","function":{"function_name":"target"}}},"summary":"MissedMutant"}]}"#.to_owned(),
+        ),
+        (
+            "agent-eval",
+            reader!(parse_agent_eval),
+            r#"{"results":[{"id":"a"}]}"#.to_owned(),
+        ),
+        (
+            "osv-scanner",
+            osv as Reader,
+            r#"{"results":[{"packages":[{"package":{"name":"a","version":"1"},"vulnerabilities":[]}]}]}"#.to_owned(),
+        ),
+        (
+            "sbom",
+            reader!(parse_sbom),
+            r#"{"bomFormat":"CycloneDX","components":[]}"#.to_owned(),
+        ),
+        (
+            "sarif",
+            reader!(parse_sarif),
+            r#"{"runs":[{"tool":{"driver":{"name":"x"}},"results":[]}]}"#.to_owned(),
+        ),
+        (
+            "cargo-audit",
+            reader!(parse_cargo_audit),
+            r#"{"vulnerabilities":{"found":false,"list":[]}}"#.to_owned(),
+        ),
+        (
+            "cargo-deny",
+            reader!(parse_cargo_deny),
+            include_str!("../fixtures/cargo-deny-clean-real.jsonl").to_owned(),
+        ),
+        (
+            "contract-conformance",
+            reader!(parse_contract_conformance),
+            conformance,
+        ),
+        (
+            "stryker",
+            reader!(parse_stryker),
+            include_str!("../fixtures/stryker-10.2.0.json").to_owned(),
+        ),
+        (
+            "gremlins",
+            reader!(parse_gremlins),
+            include_str!("../fixtures/go/gremlins-scale.json").to_owned(),
+        ),
+    ];
+    for (adapter, read, document) in clean {
+        assert!(read(&document).is_ok(), "{adapter} rejected its clean control");
+    }
 }
 
 #[trace("FR-033-AC-45")]

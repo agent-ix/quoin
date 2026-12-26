@@ -14,6 +14,7 @@ use ix_trace_rs::implements;
 use serde::Deserialize;
 
 use super::AdapterResult;
+use super::shape::no_repeated_member;
 use super::mutation::{MutantStatus, Tally, Unit};
 use crate::error::EvidenceError;
 use crate::paths::is_repository_path;
@@ -155,6 +156,7 @@ fn check_totals(totals: &Totals, listed: &[&str]) -> Result<(), EvidenceError> {
 /// verified baseline, or that holds no mutant that was killed or survived.
 #[implements("FR-033-AC-40", "FR-033-AC-41")]
 pub fn parse_gremlins(raw: &str) -> Result<AdapterResult, EvidenceError> {
+    no_repeated_member(raw, refuse)?;
     if raw.trim().is_empty() {
         return Err(refuse("empty input"));
     }

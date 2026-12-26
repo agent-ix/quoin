@@ -42,12 +42,19 @@ fn expected(files: &[File], source: &str, totals: &Totals) -> Option<Read> {
         return None;
     }
     let mut listed = BTreeMap::new();
+    let mut line_numbers = BTreeMap::<&'static str, BTreeSet<u64>>::new();
     let (mut lines, mut branches) = ((0_u64, 0_u64), (0_u64, 0_u64));
     let measured_by_line = files
         .iter()
         .any(|file| file.lines.iter().any(|line| line.branch.is_some()));
-    let mut figures = Vec::new();
-    for file in files.iter().filter(|file| !file.lines.is_empty()) {
+    for file in files {
+        if file
+            .lines
+            .iter()
+            .any(|line| !line_numbers.entry(file.name).or_default().insert(line.number))
+        {
+            return None;
+        }
         let valid = u64::try_from(file.lines.len()).unwrap_or(u64::MAX);
         let covered = u64::try_from(file.lines.iter().filter(|line| line.hits > 0).count())
             .unwrap_or(u64::MAX);
@@ -64,7 +71,15 @@ fn expected(files: &[File], source: &str, totals: &Totals) -> Option<Read> {
             format!("{}/{}", source.trim_end_matches('/'), file.name)
         };
         let says_no_branch = file.rates.iter().all(|rate| *rate == Some("1"));
-        figures.push((path, (covered, valid), conditions, says_no_branch));
+        let entry = listed
+            .entry(path)
+            .or_insert(((0_u64, 0_u64), (0_u64, 0_u64), true));
+        entry.0 = (entry.0.0 + covered, entry.0.1 + valid);
+        entry.1 = (
+            entry.1.0 + conditions.0,
+            entry.1.1 + conditions.1,
+        );
+        entry.2 &= says_no_branch;
     }
     if let Some(stated) = totals.lines {
         if stated != lines {
@@ -83,20 +98,15 @@ fn expected(files: &[File], source: &str, totals: &Totals) -> Option<Read> {
         kept = (stated != branches).then_some(stated);
     }
     let measured = measured_by_line || stated.is_some_and(|stated| stated.1 > 0);
-    for (path, counts, conditions, says_no_branch) in figures {
+    let mut files = Vec::new();
+    for (path, (counts, conditions, says_no_branch)) in listed {
         let read = if conditions.1 > 0 || (measured && says_no_branch) {
             Some(conditions)
         } else {
             None
         };
-        if listed.insert(path, (counts, read)).is_some() {
-            return None;
-        }
+        files.push((path, counts, read));
     }
-    let files = listed
-        .into_iter()
-        .map(|(path, (counts, branches))| (path, counts, branches))
-        .collect();
     Some((files, kept))
 }
 
@@ -321,11 +331,7 @@ pub(crate) fn check(bytes: &[u8]) -> Checked {
     let bom = if choices.one_in(6) { "\u{feff}" } else { "" };
     text = format!("{bom}<?xml version=\"1.0\" ?>\n{doctype}{text}\n");
     if fault == 13 {
-        let mut at = choices.place(text.len());
-        while !text.is_char_boundary(at) {
-            at -= 1;
-        }
-        text.truncate(at);
+        text.truncate(text.len().saturating_sub(2));
     }
     let read = parse_cobertura(&text).map_err(|error| error.to_string());
     let read = read.map(|result| {

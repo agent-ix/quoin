@@ -53,6 +53,7 @@ pub fn osv_advisory_artifact(result: &str) -> Result<AdvisoryReportArtifact, Evi
 /// The report artifact of a completed run, and whether its exit status says
 /// that the scanner found something.
 fn completed_run(result: &str) -> Result<(AdvisoryReportArtifact, bool), EvidenceError> {
+    no_repeated_member(result, refuse)?;
     let result: Value = serde_json::from_str(result)
         .map_err(|error| refuse(format!("producer result is not JSON: {error}")))?;
     let text = |pointer: &str| result.pointer(pointer).and_then(Value::as_str);

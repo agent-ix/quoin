@@ -428,7 +428,7 @@ fn a_cobertura_report_is_read_whole_or_refused() {
     holds(cobertura::check, &reached);
 }
 
-#[trace("FR-290-AC-3", "FR-290-AC-4")]
+#[trace("FR-290-AC-4")]
 #[test]
 fn a_cobertura_file_with_an_empty_duplicate_class_keeps_its_lines() {
     let crash_input = [
