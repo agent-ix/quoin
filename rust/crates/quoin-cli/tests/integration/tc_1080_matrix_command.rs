@@ -745,6 +745,53 @@ fn statuses(matrix: &Value) -> BTreeMap<String, String> {
         .collect()
 }
 
+fn transcribed_external_run() -> Fixture {
+    let fixture = repository(MODULE);
+    let symbol = "tests/it/semantic_contract.rs::imported_relationship_targets_resolve_and_refuse_wrong_kinds";
+    let bindings = serde_json::json!({"schemaVersion": 1, "bindings": [
+        {"obligation": "FR-001-AC-1", "suite": "import", "symbols": [symbol]}
+    ]});
+    let run = serde_json::json!({
+        "schemaVersion": 1, "suite": "import", "tool": "cargo test",
+        "timestamp": "2026-01-01T00:00:00Z", "evidenceKind": "Integration",
+        "entries": [{"symbol": symbol, "outcome": "pass"}]
+    });
+    fixture.write("spec/evidence/bindings.json", &bindings.to_string());
+    fixture.write(
+        "spec/evidence/runs/import/2026-01-01T00~3A00~3A00Z.json",
+        &run.to_string(),
+    );
+    fixture
+}
+
+#[trace("FR-030-AC-46", "FR-032-AC-38")]
+#[test]
+fn a_transcribed_external_run_alone_is_undischarged() {
+    let fixture = transcribed_external_run();
+    let matrix: Value =
+        serde_json::from_str(&fixture.ok(&["matrix", "--module", ".", "--json"])).unwrap();
+    let criterion = &matrix["requirements"][0]["criteria"][0];
+    assert_eq!(criterion["static_status"], "untagged", "{criterion:#}");
+    assert_eq!(
+        criterion["evidence_status"], "undischarged",
+        "{criterion:#}"
+    );
+    let inspection: Value = serde_json::from_str(&fixture.ok(&[
+        "evidence",
+        "inspect-mocks",
+        "--suite",
+        "import",
+        "--dry-run",
+        "--json",
+    ]))
+    .unwrap();
+    assert_eq!(inspection["tests"]["inspected"], serde_json::json!([]));
+    eprintln!(
+        "external binding: {}; mock inspection: {}",
+        criterion["evidence_status"], inspection["tests"]
+    );
+}
+
 /// A passing binding with a mock inspection, a binding whose run is missing
 /// and no binding at all read as three distinct statuses in one matrix, and
 /// agree with what `quoin evidence audit` reports for the same tree.
