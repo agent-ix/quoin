@@ -20,7 +20,7 @@ use quoin_finding_types::{UnbackedReason, UnbackedTest};
 pub(super) type Suites = BTreeMap<String, ExternalSuite>;
 
 /// Supply a local source for a declared external suite.
-pub fn source_arg() -> Arg {
+pub(crate) fn source_arg() -> Arg {
     Arg::new("external-source")
         .long("external-source")
         .value_name("SUITE=CHECKOUT")
