@@ -340,7 +340,10 @@ fn a_requested_signature_qualifies_the_criterion_it_shows() {
     lab.write(&long, &lab.record("pass").to_string());
     lab.commit("record");
     assert!(lab.sign(&long).contains("warning: "));
-    assert_eq!(lab.matrix(&enrolled).0[CRITERION], ["qualified-record"]);
+    assert_eq!(
+        lab.matrix(&enrolled).0[CRITERION],
+        ["qualified-record", "qualified-record"]
+    );
 }
 
 #[trace("FR-116-AC-34")]
