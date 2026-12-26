@@ -40,7 +40,7 @@ so that `ix quoin <arguments>` runs that binary.
   `ix-module-release` tool of quire-cli
   ([quire-cli FR-054](ix://agent-ix/quire-cli/FR-054)) at a fixed commit. The tool
   uses the packager of ix-cli, so that one package format and one digest exist.
-- Before packaging on a native runner, the operator SHALL compare the exact
+- When an operator stages a native package, the operator SHALL compare the exact
   version printed by the extracted `quoin --version` with the intended version.
   Only a match permits the release writer to run. The operator SHALL reject a
   package whose named archive, manifest version or executable differs from the
