@@ -19,6 +19,7 @@ use super::written::code_path;
 
 /// How many files a gap names.
 const NAMED_FILES: usize = 5;
+const GTEST_FIXTURE_MACROS: [&str; 4] = ["TEST_F", "TEST_P", "TYPED_TEST", "TYPED_TEST_P"];
 
 /// Path and qualified name of a symbol.
 type Symbol = (String, String);
@@ -108,6 +109,8 @@ pub(super) fn gaps(
 ) -> BTreeSet<(RevisionSide, String, String)> {
     let [base, head] = sides;
     let mut gaps = BTreeSet::new();
+    let mut base_fixtures = None;
+    let mut head_fixtures = None;
     let keys: BTreeSet<_> = report
         .findings
         .iter()
@@ -140,17 +143,28 @@ pub(super) fn gaps(
         if kind == "test_function" {
             continue;
         }
-        let (snapshot, tree) = match side {
-            RevisionSide::Base => base,
-            RevisionSide::Head => head,
+        let ((snapshot, tree), fixtures) = match side {
+            RevisionSide::Base => (base, &mut base_fixtures),
+            RevisionSide::Head => (head, &mut head_fixtures),
         };
         let class = symbol.rsplit('.').next().unwrap_or(symbol);
         let container = kind == "container";
-        if !keys.contains(&(path, symbol)) && !(container && is_gtest_fixture(snapshot, path, line))
-        {
-            continue;
-        }
         let mut reasons = Vec::new();
+        if !keys.contains(&(path, symbol)) {
+            if !(container && cpp(path)) {
+                continue;
+            }
+            match fixtures
+                .get_or_insert_with(|| gtest_fixtures(repo, tree, |file| is_outside(side, file)))
+            {
+                Ok(fixtures)
+                    if fixtures.contains(class) || declares_gtest_base(snapshot, path, line) => {}
+                Ok(_) => continue,
+                Err(error) => {
+                    reasons.push(format!("GoogleTest fixture users are unknown: {error}"))
+                }
+            }
+        }
         if !runs.contains_key(&(side, path.to_owned(), symbol.to_owned())) {
             reasons.push("no test that runs it is in the changed files".to_owned());
         }
@@ -175,15 +189,12 @@ pub(super) fn gaps(
     gaps
 }
 
-/// Quire recognizes a C++ suite when its tests are in the file. A GoogleTest
-/// fixture declared in a separate header can still have users outside the diff.
-fn is_gtest_fixture(snapshot: &SourceSnapshot, path: &str, line: usize) -> bool {
-    let Some(language) = language_of(Path::new(path)) else {
-        return false;
-    };
-    if language.as_str() != "cpp" {
-        return false;
-    }
+fn cpp(path: &str) -> bool {
+    language_of(Path::new(path)).is_some_and(|language| language.as_str() == "cpp")
+}
+
+/// A direct GoogleTest fixture declaration is shared code even with no known users.
+fn declares_gtest_base(snapshot: &SourceSnapshot, path: &str, line: usize) -> bool {
     snapshot.files.get(path).is_some_and(|source| {
         let head: String = source
             .lines()
@@ -194,6 +205,55 @@ fn is_gtest_fixture(snapshot: &SourceSnapshot, path: &str, line: usize) -> bool 
             .collect();
         head.contains("testing::Test")
     })
+}
+
+/// GoogleTest fixture users with no definition of their fixture in the same
+/// file. Quire's test symbols identify users of an aliased or indirect fixture.
+fn gtest_fixtures(
+    repo: &Path,
+    tree: &git::Tree,
+    mut is_outside: impl FnMut(&str) -> bool,
+) -> Result<BTreeSet<String>, git::ReadError> {
+    let entries = tree.entries.as_ref().map_err(|error| *error)?;
+    let mut fixtures = BTreeSet::new();
+    let mut budget = git::MAX_INPUT_BYTES;
+    for path in git::files_with_words(repo, &tree.revision, &GTEST_FIXTURE_MACROS)? {
+        let Some(language) = language_of(Path::new(&path)).filter(|lang| lang.as_str() == "cpp")
+        else {
+            continue;
+        };
+        if is_outside(&path) {
+            continue;
+        }
+        let entry = entries.get(&path).ok_or(git::ReadError::Object)?;
+        let source = git::blob(repo, entry, &mut budget)?;
+        let extraction = extract_file(&path, language, &source);
+        let definitions: BTreeSet<_> = extraction
+            .symbols
+            .iter()
+            .filter(|symbol| symbol.kind == SymbolKind::Container)
+            .map(|symbol| symbol.bare_name())
+            .collect();
+        let lines: Vec<_> = source.lines().collect();
+        for test in extraction
+            .symbols
+            .iter()
+            .filter(|symbol| symbol.kind == SymbolKind::TestFunction)
+        {
+            let test_macro = lines
+                .get(test.line.saturating_sub(1))
+                .and_then(|line| line.trim_start().split(['(', ' ', '\t']).next());
+            if test_macro.is_none_or(|name| !GTEST_FIXTURE_MACROS.contains(&name)) {
+                continue;
+            }
+            if let Some((fixture, _)) = test.qualified_name.split_once('.')
+                && !definitions.contains(fixture)
+            {
+                fixtures.insert(fixture.to_owned());
+            }
+        }
+    }
+    Ok(fixtures)
 }
 
 fn is_script(path: &str) -> bool {

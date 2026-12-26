@@ -951,7 +951,7 @@ fn fixture_users_follow_the_revision_and_include_forward_declarations() {
             path,
             "tests/header_fixture.hpp",
             &format!(
-                "class HeaderFixture : public ::testing::Test {{\n    int value = {limit};\n}};\n"
+                "using testing::Test;\nclass HeaderFixture : public Test {{\n    int value = {limit};\n}};\n"
             ),
         );
         write(

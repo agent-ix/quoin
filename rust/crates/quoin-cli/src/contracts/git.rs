@@ -163,7 +163,16 @@ pub(super) fn files_with_word(
     revision: &str,
     word: &str,
 ) -> Result<Vec<String>, ReadError> {
-    let arguments = [
+    files_with_words(repo, revision, &[word])
+}
+
+/// The files of a revision that hold at least one of `words`.
+pub(super) fn files_with_words(
+    repo: &Path,
+    revision: &str,
+    words: &[&str],
+) -> Result<Vec<String>, ReadError> {
+    let mut arguments = vec![
         "grep",
         "--name-only",
         "--null",
@@ -173,13 +182,12 @@ pub(super) fn files_with_word(
         "--word-regexp",
         "--fixed-strings",
         "-I",
-        "-e",
-        word,
-        revision,
-        // The repository, also when the command runs in a folder of it.
-        "--",
-        ":(top)",
     ];
+    arguments.extend(words.iter().flat_map(|word| ["-e", *word]));
+    arguments.extend([
+        revision, // The repository, also when the command runs in a folder of it.
+        "--", ":(top)",
+    ]);
     let (output, code) = output(&mut trusted_git::command(repo, &arguments), MAX_TREE_BYTES)?;
     // Git ends with 1 when no file has the word.
     if !(code == Some(0) || code == Some(1) && output.is_empty()) {
