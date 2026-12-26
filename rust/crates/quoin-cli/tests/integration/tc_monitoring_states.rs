@@ -181,13 +181,16 @@ impl Store {
             adapter,
             "--tool",
             tool,
-            "--discharges",
-            criterion,
+        ];
+        if adapter != "fsl-monitor" {
+            arguments.extend(["--discharges", criterion]);
+        }
+        arguments.extend([
             "--timestamp",
             &timestamp,
             "--results",
             path.to_str().unwrap(),
-        ];
+        ]);
         arguments.extend(extra);
         let output = self.site.quoin(&arguments);
         assert!(
