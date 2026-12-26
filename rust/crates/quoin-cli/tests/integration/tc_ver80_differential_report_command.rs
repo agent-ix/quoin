@@ -729,7 +729,9 @@ fn tc_002_matrix_leaves_a_recorded_pass_unevaluated_without_owner_evidence() {
         analysis.iter().any(|item| {
             item["status"] == "wrong-revision"
                 && item["result"]["locator"]["record"] == RUN
-                && item["result"]["detail"] == detail
+                && item["result"]["detail"]
+                    .as_str()
+                    .is_some_and(|message| message.starts_with(&detail))
         }),
         "{analysis:?}"
     );

@@ -350,9 +350,10 @@ fn revision(
             let mut detail =
                 format!("performed revision {performed} is not the selected HEAD {head}");
             if matches!(act, ActKind::Analysis) {
-                detail.push_str(
-                    ". Analysis requires an exact HEAD match. Committing the evidence +                     after the run advances HEAD, even if only evidence files change",
-                );
+                detail.push_str(concat!(
+                    ". Analysis requires an exact HEAD match. Committing the evidence ",
+                    "after the run advances HEAD, even if only evidence files change"
+                ));
             }
             refusals.push(refusal(
                 Cause::WrongRevision,
