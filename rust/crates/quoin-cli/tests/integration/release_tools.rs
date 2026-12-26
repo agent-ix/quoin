@@ -99,7 +99,7 @@ fn prepare(set: &str, command: &mut Command, home: &Path) -> Result<(&'static st
                 ),
                 (
                     "spec-artifacts-iso",
-                    "88b2a8e041db3b889bd6ecf7170d8447a0b83a68",
+                    "0542b718e8cd0ac3de40c31ed56c7bfc06547f82",
                 ),
                 // Security imports all three providers above.
                 (
