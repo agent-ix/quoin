@@ -819,124 +819,129 @@ fn composed_proofs(arguments: &ArgMatches) -> Result<Response, String> {
         invoke("evidence.composed_proofs", &request)?
     };
     render(response, |payload| {
-        if arguments.get_flag("json") {
-            return serde_json::to_string_pretty(payload).map_err(|error| error.to_string());
+        render_composed_proofs_payload(payload, arguments.get_flag("json"))
+    })
+}
+
+#[implements("FR-040-AC-25", "FR-040-AC-27")]
+fn render_composed_proofs_payload(
+    payload: &serde_json::Value,
+    json_output: bool,
+) -> Result<String, String> {
+    if json_output {
+        return serde_json::to_string_pretty(payload).map_err(|error| error.to_string());
+    }
+    let mut lines = Vec::new();
+    let records = audit::list::<serde_json::Value>(payload, "records")?;
+    for row in records {
+        let record = row.get("record").ok_or("view row has no record")?;
+        let text = |name| {
+            record
+                .get(name)
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("unknown")
+        };
+        let id = text("recordId");
+        let source_claim = text("sourceClaimId");
+        let producer = text("producerIdentity");
+        let admission = row
+            .get("admission")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("unavailable");
+        let currentness = row
+            .get("currentness")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("unavailable");
+        let obligation_match = row
+            .get("obligationMatch")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("ambiguous");
+        lines.push(format!(
+            "{id}: producer={producer} source={source_claim} admission={admission} currentness={currentness} obligation={obligation_match}"
+        ));
+        if let Some(detail) = row
+            .get("admissionDetail")
+            .and_then(serde_json::Value::as_str)
+        {
+            lines.push(format!("  admission detail: {detail}"));
         }
-        let mut lines = Vec::new();
-        let records = audit::list::<serde_json::Value>(payload, "records")?;
-        for row in records {
-            let record = row.get("record").ok_or("view row has no record")?;
-            let id = record
-                .get("recordId")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or("unknown");
-            let source_claim = record
-                .get("sourceClaimId")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or("unknown");
-            let producer = record
-                .get("producerIdentity")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or("unknown");
-            let admission = row
-                .get("admission")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or("unavailable");
-            let currentness = row
-                .get("currentness")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or("unavailable");
-            let obligation_match = row
-                .get("obligationMatch")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or("ambiguous");
-            lines.push(format!(
-                "{id}: producer={producer} source={source_claim} admission={admission} currentness={currentness} obligation={obligation_match}"
-            ));
-            if let Some(detail) = row
-                .get("admissionDetail")
-                .and_then(serde_json::Value::as_str)
-            {
-                lines.push(format!("  admission detail: {detail}"));
-            }
-            if let Some(discharges) = row.get("discharges").and_then(serde_json::Value::as_array) {
-                for discharge in discharges {
-                    let slot = discharge
-                        .get("slot")
-                        .and_then(serde_json::Value::as_u64)
-                        .unwrap_or_default();
-                    let guarantee = discharge
-                        .get("guaranteeIndex")
-                        .and_then(serde_json::Value::as_u64)
-                        .unwrap_or_default();
-                    let request_index = discharge
-                        .get("producerRequestIndex")
-                        .and_then(serde_json::Value::as_u64)
-                        .map_or_else(|| "unknown".to_owned(), |value| value.to_string());
-                    let slot_role = discharge
-                        .pointer("/slotRecord/role")
-                        .and_then(serde_json::Value::as_str)
-                        .unwrap_or("unknown");
-                    let subject = discharge
-                        .pointer("/subject/identity")
-                        .and_then(serde_json::Value::as_str)
-                        .unwrap_or("not supplied");
-                    let outcome = discharge
-                        .get("outcome")
-                        .and_then(serde_json::Value::as_str)
-                        .unwrap_or("not supplied");
-                    let certification = discharge
-                        .get("certification")
-                        .and_then(serde_json::Value::as_str)
-                        .unwrap_or("not supplied");
-                    let producer_identity = discharge
-                        .get("producerClaimIdentity")
-                        .map(serde_json::to_string)
-                        .transpose()
-                        .map_err(|error| error.to_string())?
-                        .unwrap_or_else(|| "not supplied".to_owned());
-                    lines.push(format!("  discharge slot {slot} ({slot_role}) -> guarantee {guarantee}, producer request {request_index}"));
-                    lines.push(format!("    subject: {subject}"));
-                    lines.push(format!(
-                        "    producer claim identity/conclusion: {producer_identity}"
-                    ));
-                    lines.push(format!(
-                        "    outcome: {outcome}; certification: {certification}"
-                    ));
-                    for field in ["externalAssumptions", "fairness", "extent", "slotResult"] {
-                        if let Some(value) = discharge.get(field) {
-                            let rendered =
-                                serde_json::to_string(value).map_err(|error| error.to_string())?;
-                            lines.push(format!("    {field}: {rendered}"));
-                        }
+        if let Some(discharges) = row.get("discharges").and_then(serde_json::Value::as_array) {
+            for discharge in discharges {
+                let slot = discharge
+                    .get("slot")
+                    .and_then(serde_json::Value::as_u64)
+                    .unwrap_or_default();
+                let guarantee = discharge
+                    .get("guaranteeIndex")
+                    .and_then(serde_json::Value::as_u64)
+                    .unwrap_or_default();
+                let request_index = discharge
+                    .get("producerRequestIndex")
+                    .and_then(serde_json::Value::as_u64)
+                    .map_or_else(|| "unknown".to_owned(), |value| value.to_string());
+                let slot_role = discharge
+                    .pointer("/slotRecord/role")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("unknown");
+                let subject = discharge
+                    .pointer("/subject/identity")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("not supplied");
+                let outcome = discharge
+                    .get("outcome")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("not supplied");
+                let certification = discharge
+                    .get("certification")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("not supplied");
+                let producer_identity = discharge
+                    .get("producerClaimIdentity")
+                    .map(serde_json::to_string)
+                    .transpose()
+                    .map_err(|error| error.to_string())?
+                    .unwrap_or_else(|| "not supplied".to_owned());
+                lines.push(format!("  discharge slot {slot} ({slot_role}) -> guarantee {guarantee}, producer request {request_index}"));
+                lines.push(format!("    subject: {subject}"));
+                lines.push(format!(
+                    "    producer claim identity/conclusion: {producer_identity}"
+                ));
+                lines.push(format!(
+                    "    outcome: {outcome}; certification: {certification}"
+                ));
+                for field in ["externalAssumptions", "fairness", "extent", "slotResult"] {
+                    if let Some(value) = discharge.get(field) {
+                        let rendered =
+                            serde_json::to_string(value).map_err(|error| error.to_string())?;
+                        lines.push(format!("    {field}: {rendered}"));
                     }
                 }
             }
-            let pair = record.get("pair").ok_or("record pair is missing")?;
-            let rendered_pair =
-                serde_json::to_string_pretty(pair).map_err(|error| error.to_string())?;
-            lines.push(format!(
-                "  original pair:\n{}",
-                rendered_pair
-                    .lines()
-                    .map(|line| format!("    {line}"))
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            ));
         }
-        let unreadable = audit::list::<String>(payload, "unreadable")?;
-        if unreadable.is_empty() {
-            lines.push("unreadable records: none".to_owned());
-        } else {
-            for path in unreadable {
-                lines.push(format!("unreadable record: {path}"));
-            }
+        let pair = record.get("pair").ok_or("record pair is missing")?;
+        let rendered_pair =
+            serde_json::to_string_pretty(pair).map_err(|error| error.to_string())?;
+        lines.push(format!(
+            "  original pair:\n{}",
+            rendered_pair
+                .lines()
+                .map(|line| format!("    {line}"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        ));
+    }
+    let unreadable = audit::list::<String>(payload, "unreadable")?;
+    if unreadable.is_empty() {
+        lines.push("unreadable records: none".to_owned());
+    } else {
+        for path in unreadable {
+            lines.push(format!("unreadable record: {path}"));
         }
-        if lines.is_empty() {
-            lines.push("no composed-proof records".to_owned());
-        }
-        Ok(lines.join("\n"))
-    })
+    }
+    if lines.is_empty() {
+        lines.push("no composed-proof records".to_owned());
+    }
+    Ok(lines.join("\n"))
 }
 
 fn json_input(source: &str) -> Result<serde_json::Value, String> {
@@ -1029,7 +1034,10 @@ fn refuse_time_ahead(timestamp: &str, now: OffsetDateTime) -> Result<(), String>
     reason = "test fixtures may panic"
 )]
 mod tests {
-    use super::{DESCRIPTION, canonical_timestamp, command, refuse_time_ahead, run};
+    use super::{
+        DESCRIPTION, canonical_timestamp, command, refuse_time_ahead,
+        render_composed_proofs_payload, run,
+    };
     use ix_trace_rs::trace;
     use time::OffsetDateTime;
 
@@ -1112,7 +1120,7 @@ mod tests {
         );
     }
 
-    #[trace("FR-030-AC-83", "FR-040-AC-25")]
+    #[trace("FR-030-AC-83")]
     #[test]
     fn composed_proof_intake_requires_a_trusted_verifier_and_inspection_can_report_unavailable() {
         assert!(
@@ -1145,6 +1153,66 @@ mod tests {
             command()
                 .try_get_matches_from(["evidence", "composed-proofs", "--repo", "repo"])
                 .is_ok()
+        );
+    }
+
+    #[trace("FR-040-AC-23", "FR-040-AC-25", "FR-040-AC-27")]
+    #[test]
+    fn composed_proof_human_and_json_views_keep_staleness_out_of_the_original_result() {
+        let payload = serde_json::json!({
+            "records": [{
+                "record": {
+                    "recordId":"123e4567-e89b-12d3-a456-426614174000",
+                    "producerIdentity":"reference-producer",
+                    "sourceClaimId":"FR-030-AC-82",
+                    "pair": {
+                        "format":"quire.planner-result/v1",
+                        "request":{"format":"filament.planner-settlement/v1"},
+                        "result":{"format":"filament.planner-result/v1","value":"inconclusive","cause":{"type":"undecided-successor"}}
+                    }
+                },
+                "admission":"verified",
+                "currentness":"stale",
+                "obligationMatch":"matched",
+                "admissionDetail":null,
+                "discharges":[{
+                    "slot":3,
+                    "slotRecord":{"role":"premise"},
+                    "guaranteeIndex":1,
+                    "producerRequestIndex":7,
+                    "producerClaimIdentity":{"package":"producer@1","path":["claim"]},
+                    "subject":{"identity":"Producer using Orders"},
+                    "conclusion":{"node":{"package":"producer@1","path":["claim"]}},
+                    "externalAssumptions":[{"assumption":"external premise"}],
+                    "fairness":[{"kind":"weak","operation":"send"}],
+                    "outcome":"proved",
+                    "certification":"certified",
+                    "extent":{"classification":"unbounded"},
+                    "slotResult":{"slot":3,"value":"proved"}
+                }],
+                "unreadable":[]
+            }]
+        });
+        let human = render_composed_proofs_payload(&payload, false).expect("human view renders");
+        assert!(human.contains("currentness=stale"));
+        assert!(human.contains("outcome: proved"));
+        assert!(human.contains("unreadable records: none"));
+        assert!(human.contains("externalAssumptions"));
+        assert!(human.contains("fairness"));
+        assert!(human.contains("\"value\": \"inconclusive\""));
+        assert!(human.contains("\"classification\": \"unbounded\""));
+        assert!(human.contains("original pair:"));
+        assert!(!human.contains("refuted"));
+
+        let structured =
+            render_composed_proofs_payload(&payload, true).expect("structured JSON view renders");
+        let value: serde_json::Value =
+            serde_json::from_str(&structured).expect("JSON view is parseable");
+        assert_eq!(value, payload);
+        assert_eq!(value["records"][0]["currentness"], "stale");
+        assert_eq!(
+            value["records"][0]["record"]["pair"]["result"]["value"],
+            "inconclusive"
         );
     }
 

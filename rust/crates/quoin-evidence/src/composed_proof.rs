@@ -228,8 +228,9 @@ fn project_discharges(pair: &Value) -> Vec<ComposedProofDischarge> {
                 subject: guarantee_request
                     .and_then(|value| value.pointer("/temporal/subject"))
                     .or_else(|| guarantee_request.and_then(|value| value.get("subject")))
+                    .or_else(|| guarantee_request.and_then(|value| value.get("item")))
                     .cloned(),
-                conclusion: claim.and_then(|value| value.get("node")).cloned(),
+                conclusion: claim.cloned(),
                 external_assumptions: external_assumptions.clone(),
                 fairness: fairness.clone(),
                 outcome: result_value
@@ -467,6 +468,7 @@ mod tests {
             stale[0].currentness,
             crate::types::CompositionCurrentness::Stale
         );
+        assert_eq!(stale[0].record.pair["result"], original["pair"]["result"]);
         assert_eq!(
             stale[0].obligation_match,
             crate::types::CompositionObligationMatch::Ambiguous

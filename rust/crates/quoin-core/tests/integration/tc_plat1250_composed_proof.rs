@@ -48,6 +48,48 @@ fn tc_plat1250_real_producer_pair_is_admitted_retained_and_projected() {
         ..RuntimeSettings::default()
     };
 
+    let links = pair["request"]["discharges"]
+        .as_array()
+        .expect("producer request carries discharge links");
+    let guarantees = pair["request"]["guarantees"]
+        .as_array()
+        .expect("producer request carries guarantee records");
+    assert!(!links.is_empty(), "reference pair has a discharge link");
+    assert!(
+        guarantees.len() >= 2,
+        "reference has an in-range alternate guarantee"
+    );
+    let original_index = links[0]["guarantee"]
+        .as_u64()
+        .expect("guarantee index is an integer");
+    let guarantee_count =
+        u64::try_from(guarantees.len()).expect("guarantee count fits the wire index");
+    let substitute_index = (original_index + 1) % guarantee_count;
+    let mut forged = pair.clone();
+    forged["request"]["discharges"][0]["guarantee"] = substitute_index.into();
+    let refused = dispatch(
+        "evidence.record_composed_proof",
+        &serde_json::json!({
+            "repo": repo.path(),
+            "producer_identity": "fsl-producer-reference",
+            "source_claim_id": "FR-030-AC-83",
+            "pair": forged,
+            "record_id": "123e4567-e89b-12d3-a456-426614174001"
+        }),
+        &settings,
+    );
+    assert!(
+        refused.is_err(),
+        "producer rejects the in-range substitution against the original result"
+    );
+    assert!(
+        !repo
+            .path()
+            .join("spec/evidence/composed-proofs/123e4567-e89b-12d3-a456-426614174001.json")
+            .exists(),
+        "in-range substitution publishes no record"
+    );
+
     let recorded = dispatch(
         "evidence.record_composed_proof",
         &serde_json::json!({
@@ -110,6 +152,15 @@ fn tc_plat1250_real_producer_pair_is_admitted_retained_and_projected() {
         );
         assert_eq!(projected["outcome"], guarantee["result"]["result"]);
         assert_eq!(
+            projected["certification"],
+            guarantee["result"]["certification"]
+        );
+        assert_eq!(projected["extent"], guarantee["request"]["extent"]);
+        assert_eq!(
+            projected["slotResult"],
+            pair["result"]["slots"][slot_position(slot)]
+        );
+        assert_eq!(
             projected["externalAssumptions"],
             pair["result"]["discharge"]["environment"]
         );
@@ -118,4 +169,8 @@ fn tc_plat1250_real_producer_pair_is_admitted_retained_and_projected() {
             pair["result"]["discharge"]["fairness"]
         );
     }
+}
+
+fn slot_position(slot: u64) -> usize {
+    usize::try_from(slot).expect("producer slot index fits this platform")
 }
