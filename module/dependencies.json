@@ -1,0 +1,4 @@
+[
+  { "module": "agent-ix/quire", "version": ">=0.59.0" },
+  { "module": "agent-ix/flow", "version": ">=0.1.0" }
+]

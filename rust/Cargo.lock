@@ -2972,7 +2972,7 @@ checksum = "8f42a60cbdf9a97f5d2305f08a87dc4e09308d1276d28c869c684d7777685682"
 [[package]]
 name = "ix-cli-kit"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/ix-cli-kit?branch=main#2e07d5b05b35552cd3c291cf65b74d1bea7cc798"
+source = "git+https://github.com/agent-ix/ix-cli-kit?branch=main#47f2d6a77436d5d83afd0c891a7494e5bbedbd66"
 dependencies = [
  "ix-trace-rs",
  "serde",
@@ -4685,6 +4685,7 @@ dependencies = [
  "tar",
  "tempfile",
  "time",
+ "toml 1.2.3+spec-1.1.0",
  "yaml_serde",
 ]
 

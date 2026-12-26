@@ -189,3 +189,4 @@ description: "Index of functional requirements (FR) for quoin."
 - [FR-304: Refuse evidence older than the maximum age of its suite](./FR-304-maximum-evidence-age.md)
 - [FR-305: Answer what is needed to recover a system](./FR-305-recovery-query.md)
 - [FR-306: Accept a signed recovery drill as evidence](./FR-306-recovery-drill-evidence.md)
+- [FR-307: Ship quoin as the ix quoin module](./FR-307-ix-module.md)

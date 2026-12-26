@@ -409,7 +409,10 @@ fn tc_fr112_manual_release_builds_the_named_tag_without_evidence() {
     assert!(native["jobs"]["verify-run"].is_null());
     assert!(native["jobs"]["verify-release"].is_null());
     let prepare = &native["jobs"]["prepare-release"];
-    assert_eq!(prepare["needs"].as_str(), Some("build"));
+    assert_eq!(
+        prepare["needs"],
+        serde_yaml_ng::from_str::<Value>("[build, ix-module]").expect("jobs")
+    );
     assert_eq!(prepare["permissions"]["contents"].as_str(), Some("write"));
     assert!(prepare["permissions"]["administration"].is_null());
     let validation = run(step(

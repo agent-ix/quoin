@@ -39,7 +39,7 @@ pub(crate) const ABOUT: &str = "Install and manage specification modules.";
 pub(crate) fn command() -> Command {
     Command::new("module")
         .about(ABOUT)
-        .long_about("Install and manage specification modules.\n\nModules add or override artifact and object types under ~/.ix/filament/modules. `quoin catalog list` shows the full active catalog.")
+        .long_about("Install and manage specification modules.\n\nModules add or override artifact and object types under ~/.ix/filament/modules. `quoin catalog list` shows the full active catalog. These are record types; `ix modules` manages command modules.")
         .subcommand(Command::new("list").about("List installed specification modules"))
         .subcommand(
             Command::new("install")
@@ -502,6 +502,13 @@ fn indent_json(value: &str, indent: usize) -> String {
 mod tests {
     use super::{DEFAULT_MODULES, command, lag_diagnostics_or_warning, modules_json};
     use ix_trace_rs::trace;
+
+    #[trace("FR-307-AC-3")]
+    #[test]
+    fn module_help_points_to_the_command_modules_of_ix() {
+        let help = command().render_long_help().to_string();
+        assert!(help.contains("`ix modules`"), "{help}");
+    }
 
     #[trace("FR-017")]
     #[test]

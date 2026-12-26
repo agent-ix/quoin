@@ -47,6 +47,9 @@ command defaults to the public GitHub latest-release manifest.
   refuse, naming `npm install -g @agent-ix/quoin@latest` and changing nothing,
   whenever the running executable sits under a `node_modules` directory, so a
   global flag placed before `update` cannot bypass that deferral.
+- A `quoin` that `ix` installed as a module is updated by `ix update` only. The
+  command SHALL refuse, naming `ix update` and changing nothing, as
+  [ix-cli-kit FR-018](ix://agent-ix/ix-cli-kit/FR-018) classifies the executable.
 
 ## Acceptance Criteria
 
@@ -56,6 +59,7 @@ command defaults to the public GitHub latest-release manifest.
 | FR-022-AC-2 | `--check` reports availability without downloading an archive or mutating the installation | Test (Rust delivery tests) |
 | FR-022-AC-3 | `--registry <url>` selects an explicit manifest endpoint; its absence uses the GitHub latest-release manifest | Test (Rust CLI tests) |
 | FR-022-AC-4 | When the running executable sits under a `node_modules` directory, `update` exits with the refused outcome, names `npm install -g @agent-ix/quoin@latest` and modifies nothing; elsewhere it proceeds to the GitHub-release path | Test (Rust CLI tests) |
+| FR-022-AC-5 | When the running executable is in the `ix` content store, `update` exits with the refused outcome, names `ix update` and modifies nothing | Test (Rust CLI tests) |
 
 ## Dependencies
 

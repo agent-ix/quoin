@@ -1,0 +1,16 @@
+manifest_version = 1
+id = "agent-ix/quoin"
+# The release writer replaces this with the release version.
+version = "0.0.0"
+
+[compatibility]
+host = ">=0.1.0"
+platforms = ["linux/x86_64", "linux/aarch64", "macos/aarch64"]
+
+[[commands]]
+root = "quoin"
+
+[[commands.routes]]
+path = []
+help = "Specify, review and assure with Quoin"
+executable = { entrypoint = "bin/quoin", mode = "passthrough" }

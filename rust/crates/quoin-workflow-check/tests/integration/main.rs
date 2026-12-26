@@ -9,3 +9,4 @@ mod tc_fr112_distribution_contract;
 mod tc_fr116_evidence_observation_workflow;
 mod tc_fr186_assurance_handoff;
 mod tc_fr186_release_evidence_artifact;
+mod tc_fr307_ix_module;
