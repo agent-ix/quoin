@@ -60,7 +60,6 @@ A summary also does not say whether the log held anything that the rule had to c
 - A refusal or malformed input SHALL produce no run entry.
 - A refusal or malformed input SHALL write no run record.
 - The recording command is `quoin evidence record --suite <suite> --tool "fsl monitor <semver>" --adapter fsl-monitor --log <log> --results <summary.json>`, where `<semver>` is the exact semantic version printed by that executable. A bare or mutable tool identity is refused under FR-030-AC-17.
-- When `--discharges <AC id>` is supplied, the command SHALL add that id to each represented clause entry as a trace id. It SHALL NOT infer a requirement or criterion from the monitor output.
 
 ## Acceptance Criteria
 

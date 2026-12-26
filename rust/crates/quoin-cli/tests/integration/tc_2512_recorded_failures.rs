@@ -106,16 +106,24 @@ impl Fixture {
 
     /// Record a traced test run with these outcomes under monitor-shaped symbols.
     fn monitor(&self, suite: &str, at: u32, clauses: &[(&str, &str)]) {
+        let source = clauses
+            .iter()
+            .map(|(name, _)| {
+                format!("#[trace(\"FR-001-AC-1\")]\n#[test]\nfn fsl_monitor_{name}() {{}}\n")
+            })
+            .collect::<String>();
+        fs::write(self.repo.path().join("tests/monitor.rs"), source).unwrap();
         let cases = clauses
             .iter()
             .map(|(name, category)| {
+                let symbol = format!("fsl_monitor_{name}");
                 let failure = if *category == "violation" {
                     "<failure/>"
                 } else {
                     ""
                 };
                 format!(
-                    "<testcase classname=\"\" name=\"fsl-monitor:{name}\"><properties><property name=\"trace\" value=\"FR-001-AC-1\"/></properties>{failure}</testcase>"
+                    "<testcase classname=\"\" name=\"{symbol}\"><properties><property name=\"trace\" value=\"FR-001-AC-1\"/></properties>{failure}</testcase>"
                 )
             })
             .collect::<String>();
@@ -242,7 +250,7 @@ fn never_run_only_failing_and_fixed_read_differently() {
     assert_eq!(
         text,
         printed(
-            "[medium] undischarged: FR-001-AC-1 ran and failed, and no passing run is bound: SUITE-1:fsl-monitor:A failed in the run of 2026-12-22T00:00:01Z\n\n1 finding(s), 0 check(s) not evaluated, 0 healthy\n\nRecorded failures:\n- FR-001-AC-1: SUITE-1:fsl-monitor:A failed in the run of 2026-12-22T00:00:01Z"
+            "[medium] undischarged: FR-001-AC-1 ran and failed, and no passing run is bound: SUITE-1:fsl_monitor_A failed in the run of 2026-12-22T00:00:01Z\n\n1 finding(s), 0 check(s) not evaluated, 0 healthy\n\nRecorded failures:\n- FR-001-AC-1: SUITE-1:fsl_monitor_A failed in the run of 2026-12-22T00:00:01Z"
         )
     );
     assert_eq!(strict, Some(1));
@@ -258,18 +266,18 @@ fn a_failure_beside_a_pass_is_printed_and_fails_strict() {
     type Runs = &'static [(&'static str, &'static [(&'static str, &'static str)])];
     let cases: [(&str, Runs); 3] = [
         (
-            "SUITE-1:fsl-monitor:B",
+            "SUITE-1:fsl_monitor_B",
             &[("SUITE-1", &[("A", "success"), ("B", "violation")])],
         ),
         (
-            "SUITE-1:fsl-monitor:B",
+            "SUITE-1:fsl_monitor_B",
             &[
                 ("SUITE-1", &[("A", "success"), ("B", "violation")]),
                 ("SUITE-1", &[("A", "success")]),
             ],
         ),
         (
-            "SUITE-1:fsl-monitor:A",
+            "SUITE-1:fsl_monitor_A",
             &[
                 ("SUITE-1", &[("A", "violation")]),
                 ("SUITE-2", &[("A", "success")]),
