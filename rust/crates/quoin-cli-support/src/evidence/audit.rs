@@ -580,7 +580,8 @@ fn count_with_external(
     // Qualification judges the stored tests only: a trace id of a run does not
     // answer a question that the recording left open (FR-276-AC-20).
     let stored = count(bindings.clone(), &runs, &source).bindings;
-    let known = known_obligations(coverage)?;
+    let mut known = BTreeSet::new();
+    collect_ids(&field(coverage, "obligations")?, &mut known);
     if with_trace_ids {
         bindings = trace_bindings(bindings, local(), &known);
     }
