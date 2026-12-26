@@ -111,19 +111,19 @@ jobs:
       contents: write
     steps:
       - name: Download the native release assets built from the tag
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: release-artifacts
           path: ${{ runner.temp }}/release-build-artifacts
       - name: Download the tool evidence kits built from the tag
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           pattern: evidence-kit-*
           merge-multiple: true
           path: ${{ runner.temp }}/release-evidence-kits
       - name: Download the ix module packages
         if: needs.ix-module.result == 'success'
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: ix-module
           path: ${{ runner.temp }}/release-ix-module
