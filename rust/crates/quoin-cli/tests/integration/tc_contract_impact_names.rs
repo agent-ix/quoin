@@ -951,13 +951,18 @@ fn fixture_users_follow_the_revision_and_include_forward_declarations() {
             path,
             "tests/header_fixture.hpp",
             &format!(
-                "using testing::Test;\nclass HeaderFixture : public Test {{\n    int value = {limit};\n}};\n"
+                "#include <gtest/gtest.h>\nusing testing::Test;\nclass HeaderFixture : public Test {{\n    int value = {limit};\n}};\n"
             ),
         );
         write(
             path,
             "tests/header_test.cpp",
-            "class HeaderFixture;\nTEST_F(HeaderFixture, Runs) {}\n",
+            "#include <gtest/gtest.h>\n#include \"header_fixture.hpp\"\nclass HeaderFixture;\nTEST_F(HeaderFixture, Runs) {}\n",
+        );
+        write(
+            path,
+            "tests/header_transitive_test.cpp",
+            "#include \"header_fixture.hpp\"\nTEST_F(HeaderFixture, RunsTransitively) {}\n",
         );
         commit(path)
     };
@@ -986,9 +991,10 @@ fn fixture_users_follow_the_revision_and_include_forward_declarations() {
             data["gaps"].as_array().expect("gaps").iter().any(|gap| {
                 gap["side"] == side
                     && gap["path"] == "tests/header_fixture.hpp"
-                    && gap["detail"]
-                        .as_str()
-                        .is_some_and(|detail| detail.contains("tests/header_test.cpp"))
+                    && gap["detail"].as_str().is_some_and(|detail| {
+                        detail.contains("tests/header_test.cpp")
+                            && detail.contains("tests/header_transitive_test.cpp")
+                    })
             }),
             "{side}: {data}"
         );

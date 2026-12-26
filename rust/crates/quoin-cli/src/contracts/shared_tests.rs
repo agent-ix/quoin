@@ -235,25 +235,41 @@ fn gtest_fixtures(
             .map(|symbol| symbol.bare_name())
             .collect();
         let lines: Vec<_> = source.lines().collect();
-        for test in extraction
+        let extracted = extraction
             .symbols
             .iter()
             .filter(|symbol| symbol.kind == SymbolKind::TestFunction)
-        {
-            let test_macro = lines
-                .get(test.line.saturating_sub(1))
-                .and_then(|line| line.trim_start().split(['(', ' ', '\t']).next());
-            if test_macro.is_none_or(|name| !GTEST_FIXTURE_MACROS.contains(&name)) {
-                continue;
-            }
-            if let Some((fixture, _)) = test.qualified_name.split_once('.')
-                && !definitions.contains(fixture)
-            {
+            .filter_map(|test| {
+                let line = lines.get(test.line.saturating_sub(1))?;
+                gtest_arguments(line)?;
+                test.qualified_name.split_once('.').map(|(name, _)| name)
+            });
+        // Quire has no macro fact without a direct GoogleTest include. A fixture
+        // macro can still come through a header: use the spelling to report the
+        // possible user, without using it to seed any test marks.
+        let possible = source.lines().filter_map(|line| {
+            let (fixture, _) = gtest_arguments(line)?.split_once(',')?;
+            let fixture = fixture.trim();
+            (!fixture.is_empty()
+                && fixture
+                    .chars()
+                    .all(|ch| ch.is_ascii_alphanumeric() || ch == '_'))
+            .then_some(fixture)
+        });
+        for fixture in extracted.chain(possible) {
+            if !definitions.contains(fixture) {
                 fixtures.insert(fixture.to_owned());
             }
         }
     }
     Ok(fixtures)
+}
+
+fn gtest_arguments(line: &str) -> Option<&str> {
+    let (name, arguments) = line.trim_start().split_once('(')?;
+    GTEST_FIXTURE_MACROS
+        .contains(&name.trim_end())
+        .then_some(arguments)
 }
 
 fn is_script(path: &str) -> bool {
