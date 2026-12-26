@@ -18,6 +18,7 @@ use serde_json::{Map, Value, json};
 mod age;
 mod declarations;
 mod declared;
+mod evidence;
 mod names;
 mod outside;
 mod unknown;
@@ -33,6 +34,7 @@ use crate::{ModuleSelection, Notice, NoticeKind, ScopeRoot};
 
 pub use self::age::{Dating, Observation, read_time};
 pub use self::declarations::without_comments;
+pub use self::evidence::ClauseNeed;
 pub use self::unknown::{NotApplied, NotAppliedKind};
 
 pub use quire_rs::path_query::{
@@ -161,6 +163,8 @@ pub struct Corpus {
     doubled: Vec<PathGap>,
     /// The relation verb of each path family.
     verbs: BTreeMap<String, String>,
+    /// What clause sets ask records to show, and what records show.
+    evidence: evidence::Evidence,
 }
 
 impl Corpus {
@@ -394,6 +398,7 @@ impl Corpus {
             )
         };
         Ok(Self {
+            evidence: evidence::Evidence::read(registry, &records, &sources),
             modules: PathQueryModules::from_registry(registry),
             index,
             members,

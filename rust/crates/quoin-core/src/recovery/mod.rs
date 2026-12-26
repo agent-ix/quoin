@@ -3,7 +3,9 @@
 
 //! What is needed to recover a system and the systems it depends on (FR-305).
 
+mod evidence;
 mod read;
+mod signature;
 mod types;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -12,7 +14,11 @@ use ix_trace_rs::implements;
 use quoin_quire::paths::{Address, Corpus, Record};
 use time::{Date, Duration, OffsetDateTime, format_description::well_known::Rfc3339};
 
+pub use self::evidence::{
+    ClauseEvidence, Counted, DRILL_KIND, DrillEvidence, EvidenceReport, drill_evidence,
+};
 use self::read::{amount, instant, is_unclosed, items, line, table, text};
+pub use self::signature::{NAMESPACE_PREFIX, Signer, SignersError, read_signers};
 pub use self::types::{
     Backup, Drill, Gap, RecoveryError, RecoveryReport, Runbook, SystemPlan, Target,
 };
@@ -50,19 +56,7 @@ pub fn recover(
     let now = instant(as_of).ok_or_else(|| RecoveryError::InvalidTime(as_of.to_owned()))?;
     let requested = find(corpus, system)?;
     let mut gaps = BTreeSet::new();
-    corpus_gaps(corpus, &mut gaps);
-    record_gaps(corpus, &mut gaps);
-    let mut query = Query {
-        corpus,
-        now,
-        targets: subjects(corpus, "recovery_target", "target_for", &mut gaps),
-        backups: subjects(corpus, "backup", "backs_up", &mut gaps),
-        drills: subjects(corpus, "recovery_drill", "drills", &mut gaps),
-        restore_orders: restore_orders(corpus, &mut gaps),
-        needs: BTreeMap::new(),
-    };
-
-    let mut broken = query.read_needs();
+    let (query, mut broken) = prepare(corpus, now, &mut gaps);
     let Scope {
         restored,
         prerequisites,
@@ -102,6 +96,28 @@ pub fn recover(
         prerequisites,
         gaps: gaps.into_iter().collect(),
     })
+}
+
+/// Read the records that every answer about a system stands on, and return
+/// with them what each system says that it needs and that names no system.
+fn prepare<'a>(
+    corpus: &'a Corpus,
+    now: OffsetDateTime,
+    gaps: &mut BTreeSet<Gap>,
+) -> (Query<'a>, BTreeMap<Address, Vec<Gap>>) {
+    corpus_gaps(corpus, gaps);
+    record_gaps(corpus, gaps);
+    let mut query = Query {
+        corpus,
+        now,
+        targets: subjects(corpus, "recovery_target", "target_for", gaps),
+        backups: subjects(corpus, "backup", "backs_up", gaps),
+        drills: subjects(corpus, "recovery_drill", "drills", gaps),
+        restore_orders: restore_orders(corpus, gaps),
+        needs: BTreeMap::new(),
+    };
+    let broken = query.read_needs();
+    (query, broken)
 }
 
 /// The one system that `name` names.
