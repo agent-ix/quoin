@@ -62,6 +62,7 @@ fn run(op: &str, request: &Value) -> Run {
     let settings = RuntimeSettings {
         ix_home: None,
         semantic_root: Some(semantic_root()),
+        composed_proof_verifier: None,
     };
     let response = dispatch(op, request, &settings).unwrap_or_else(|error| Response {
         payload: Value::Null,

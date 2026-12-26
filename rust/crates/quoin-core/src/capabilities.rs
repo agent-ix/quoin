@@ -369,6 +369,20 @@ pub trait EvidenceHost {
     }
 }
 
+/// Admit one QSL planner pair with the explicitly configured producer.
+///
+/// The producer executable is selected by runtime configuration, never by a
+/// field in the pair. The returned receipt is still checked against the exact
+/// submitted pair by the evidence operation.
+pub trait ComposedProofVerifier {
+    /// Run the configured producer verifier and return its JSON receipt.
+    ///
+    /// # Errors
+    /// The verifier is absent, cannot run, refuses the pair, or returns no
+    /// bounded receipt.
+    fn verify(&self, pair: &serde_json::Value) -> Result<serde_json::Value, String>;
+}
+
 /// Running the quire engine over a repository (quoin#502, Stage 7).
 ///
 /// Granted rather than acquired, for the shape-2 reason in this module's
@@ -486,6 +500,9 @@ pub struct Capabilities<'a> {
     pub change_assurance: Option<&'a dyn ChangeAssuranceHost>,
     /// The evidence-store capability, absent when nothing granted one.
     pub evidence: Option<&'a dyn EvidenceHost>,
+    /// The producer verifier for composed planner evidence, absent unless an
+    /// explicit trusted executable was configured for this invocation.
+    pub composed_proof_verifier: Option<&'a dyn ComposedProofVerifier>,
     /// The graph-analysis input reader, absent when nothing granted one.
     ///
     /// The seam is `quoin-graph-analysis`' own [`GraphInputReader`] rather than
@@ -513,6 +530,7 @@ impl<'a> Capabilities<'a> {
             semantic: None,
             change_assurance: None,
             evidence: None,
+            composed_proof_verifier: None,
             graph: None,
             quire: None,
             approval: None,
@@ -571,6 +589,15 @@ impl<'a> Capabilities<'a> {
         }
     }
 
+    /// A grant of the composed-proof verifier only.
+    #[must_use]
+    pub fn with_composed_proof_verifier(host: &'a dyn ComposedProofVerifier) -> Self {
+        Self {
+            composed_proof_verifier: Some(host),
+            ..Self::none()
+        }
+    }
+
     /// A grant of the graph input reader only.
     #[must_use]
     pub fn with_graph(reader: &'a dyn GraphInputReader) -> Self {
@@ -604,6 +631,7 @@ impl<'a> Capabilities<'a> {
         semantic: &'a dyn SemanticHost,
         change_assurance: &'a dyn ChangeAssuranceHost,
         evidence: &'a dyn EvidenceHost,
+        composed_proof_verifier: Option<&'a dyn ComposedProofVerifier>,
         graph: &'a dyn GraphInputReader,
         quire: &'a dyn QuireHost,
         approval: &'a dyn ApprovalHost,
@@ -614,6 +642,7 @@ impl<'a> Capabilities<'a> {
             semantic: Some(semantic),
             change_assurance: Some(change_assurance),
             evidence: Some(evidence),
+            composed_proof_verifier,
             graph: Some(graph),
             quire: Some(quire),
             approval: Some(approval),

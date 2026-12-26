@@ -33,6 +33,7 @@ pub fn settings() -> RuntimeSettings {
     RuntimeSettings {
         ix_home,
         semantic_root,
+        composed_proof_verifier: None,
     }
 }
 

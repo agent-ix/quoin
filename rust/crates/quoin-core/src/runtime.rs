@@ -35,8 +35,8 @@ use quoin_semantic::{
 };
 
 use crate::capabilities::{
-    ApprovalHost, ApprovalSetup, Capabilities, CatalogHost, ChangeAssuranceHost, EvidenceHost,
-    ModuleHost, QuireHost, SemanticHost,
+    ApprovalHost, ApprovalSetup, Capabilities, CatalogHost, ChangeAssuranceHost,
+    ComposedProofVerifier, EvidenceHost, ModuleHost, QuireHost, SemanticHost,
 };
 use crate::dispatch::{
     OperationExtension, dispatch as dispatch_request,
@@ -54,6 +54,11 @@ pub struct RuntimeSettings {
     pub ix_home: Option<PathBuf>,
     /// Overrides the vendored semantic-contract root discovered from the environment.
     pub semantic_root: Option<PathBuf>,
+    /// Explicit trusted producer executable used to admit composed proofs.
+    ///
+    /// `None` makes composed-proof intake unavailable; request data cannot
+    /// select this executable.
+    pub composed_proof_verifier: Option<PathBuf>,
 }
 
 /// Dispatch one parsed protocol request with production filesystem capabilities.
@@ -100,6 +105,10 @@ fn dispatch_impl(
     let semantic = HostSemantic::new(settings);
     let change_assurance = HostChangeAssurance;
     let evidence = HostEvidence;
+    let composed_proof_verifier = settings
+        .composed_proof_verifier
+        .as_deref()
+        .map(HostComposedProofVerifier);
     let graph = OsGraphInputReader;
     let quire = HostQuire {
         ix_home: settings.ix_home.clone(),
@@ -111,6 +120,9 @@ fn dispatch_impl(
         &semantic,
         &change_assurance,
         &evidence,
+        composed_proof_verifier
+            .as_ref()
+            .map(|verifier| verifier as &dyn ComposedProofVerifier),
         &graph,
         &quire,
         &approval,
@@ -120,6 +132,15 @@ fn dispatch_impl(
             dispatch_with_extension_request(operation, request, &capabilities, extension)
         }
         None => dispatch_request(operation, request, &capabilities),
+    }
+}
+
+/// The producer verifier granted for this runtime invocation.
+struct HostComposedProofVerifier<'a>(&'a Path);
+
+impl ComposedProofVerifier for HostComposedProofVerifier<'_> {
+    fn verify(&self, pair: &serde_json::Value) -> Result<serde_json::Value, String> {
+        composed_proof_verifier_call(self.0, pair)
     }
 }
 
@@ -771,7 +792,12 @@ fn call_engineering_assurance(
     limits: VerifierLimits,
 ) -> Result<std::process::Output, String> {
     command.args([subcommand, "--request", "-"]);
-    run_verifier(command, request.to_string().into_bytes(), limits)
+    run_verifier(
+        command,
+        request.to_string().into_bytes(),
+        limits,
+        "engineering-assurance",
+    )
 }
 
 /// Run `engineering-assurance --version` under the default [`VerifierLimits`].
@@ -793,7 +819,42 @@ pub fn engineering_assurance_version_within(
 ) -> Result<std::process::Output, String> {
     let mut command = std::process::Command::new(executable);
     command.arg("--version");
-    run_verifier(&mut command, Vec::new(), limits)
+    run_verifier(&mut command, Vec::new(), limits, "engineering-assurance")
+}
+
+/// Run the configured producer's non-settling `--verify` operation.
+///
+/// # Errors
+/// The process refuses, exceeds the stream/time limits, or returns malformed
+/// JSON. The caller remains responsible for validating the receipt contents.
+#[implements("FR-030-AC-83")]
+pub fn composed_proof_verifier_call(
+    executable: &Path,
+    pair: &serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let request = crate::protocol::canonical_json(pair)
+        .map_err(|error| format!("could not encode composed-proof input: {error}"))?;
+    let mut command = std::process::Command::new(executable);
+    command.arg("--verify");
+    let limits = VerifierLimits {
+        timeout: Duration::from_secs(120),
+        max_stream_bytes: 32 * 1024 * 1024,
+    };
+    let output = run_verifier(
+        &mut command,
+        request.into_bytes(),
+        limits,
+        "composed-proof producer",
+    )?;
+    if !output.status.success() {
+        return Err(format!(
+            "configured composed-proof producer exited with {}",
+            output.status
+        ));
+    }
+    serde_json::from_slice(&output.stdout).map_err(|error| {
+        format!("configured composed-proof producer returned malformed JSON: {error}")
+    })
 }
 
 /// The one place a verifier is spawned: `input` on stdin, both streams and
@@ -803,6 +864,7 @@ fn run_verifier(
     command: &mut std::process::Command,
     input: Vec<u8>,
     limits: VerifierLimits,
+    name: &str,
 ) -> Result<std::process::Output, String> {
     use std::process::Stdio;
 
@@ -813,8 +875,8 @@ fn run_verifier(
     // Its own group, so that a refusal or a signal also ends what the verifier
     // started. `_running` lasts until the child has been reaped.
     let (mut child, _running) = verifier_process::spawn(command)
-        .map_err(|error| format!("engineering-assurance is unavailable: {error}"))?;
-    let result = exchange(&mut child, input, limits);
+        .map_err(|error| format!("{name} is unavailable: {error}"))?;
+    let result = exchange(&mut child, input, limits, name);
     if result.is_err() {
         verifier_process::stop(&mut child);
     }
@@ -839,17 +901,18 @@ fn exchange(
     child: &mut std::process::Child,
     request: Vec<u8>,
     limits: VerifierLimits,
+    verifier_name: &str,
 ) -> Result<std::process::Output, String> {
     use std::io::Write as _;
 
     let started = Instant::now();
     let too_long = || {
         format!(
-            "engineering-assurance exceeded the time limit of {} ms",
+            "{verifier_name} exceeded the time limit of {} ms",
             limits.timeout.as_millis()
         )
     };
-    let missing = || "engineering-assurance pipes are unavailable".to_owned();
+    let missing = || format!("{verifier_name} pipes are unavailable");
     let mut stdin = child.stdin.take().ok_or_else(missing)?;
     let stdout = child.stdout.take().ok_or_else(missing)?;
     let stderr = child.stderr.take().ok_or_else(missing)?;
@@ -877,14 +940,14 @@ fn exchange(
             .recv_timeout(limits.timeout.saturating_sub(started.elapsed()))
             .map_err(|_| too_long())?;
         let bytes = result.map_err(|error| error.to_string())?;
-        let (slot, name) = match pipe {
+        let (slot, stream_name) = match pipe {
             VerifierPipe::Stdin => continue,
             VerifierPipe::Stdout => (&mut output[0], "stdout"),
             VerifierPipe::Stderr => (&mut output[1], "stderr"),
         };
         if bytes.len() > max {
             return Err(format!(
-                "engineering-assurance {name} exceeded the output limit of {max} bytes"
+                "{verifier_name} {stream_name} exceeded the output limit of {max} bytes"
             ));
         }
         *slot = bytes;

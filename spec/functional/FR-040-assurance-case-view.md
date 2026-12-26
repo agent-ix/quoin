@@ -35,8 +35,10 @@ and [FR-530](ix://agent-ix/filament-spec-language/FR-530), using RFC 8785
 canonical request bytes as specified by FSL
 [FR-259](ix://agent-ix/filament-spec-language/FR-259) and guarantee admission
 rules in FSpec [FR-492](ix://agent-ix/filament-specification/FR-492).
-Quoin validates the pair and projects it to typed `NativeCompositionEvidence`;
-it does not rerun settlement or the theorem. The projection preserves the
+Quoin requires the trusted producer verifier to admit the pair at intake, then
+projects its retained fields to typed `NativeCompositionEvidence`; a
+structurally readable pair alone is never treated as admitted. It does not
+rerun settlement or the theorem. The projection preserves the
 producer's component subjects, implementation correspondence, premise links,
 assumptions, fairness, extent, trust and certification facts, and the result's
 distinct outcome states and failed-premise details. These facts do not flatten
@@ -68,7 +70,7 @@ remain visible in both.
 | FR-040-AC-23 | Freshness compares retained and current complete request values by FSL FR-259 canonical bytes; a changed request makes the retained result stale or invalidated, while an unavailable current request remains unavailable, and neither changes the original result to refuted. | Test |
 | FR-040-AC-24 | Quoin's explicit source claim ID maps to exactly one `Obligation.id` to attach; zero or multiple matches remain visible with their reason in the case's unmatched native evidence collection, including for sibling compositions. | Test |
 | FR-040-AC-25 | Markdown and JSON render the same case and preserve matched and unmatched evidence plus distinct original result and currentness states. | Test |
-| FR-040-AC-26 | A shared contract fixture and a real cross-repository reference result demonstrate the paired request/result path, guarantee links and visible trust and assumption facts. | Test |
+| FR-040-AC-26 | A shared contract fixture and a real cross-repository reference result demonstrate the producer-admitted paired request/result path, guarantee links and visible trust and assumption facts. | Test |
 
 ## Constraints
 
