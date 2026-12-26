@@ -83,11 +83,11 @@ pub struct ComposedProofViewRecord {
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ComposedProofDischarge {
-    /// The exact slot number from the QSL request's discharge link.
+    /// The emitted result-discharge slot number.
     pub slot: u64,
-    /// The unchanged slot record from the producer request.
+    /// The producer request slot record at the emitted result slot id.
     pub slot_record: Value,
-    /// The exact guarantee array index named by the QSL discharge link.
+    /// The guarantee array index named by the emitted `by.guarantee`.
     pub guarantee_index: u64,
     /// The producer-authored guarantee request index, when present.
     pub producer_request_index: Option<u64>,

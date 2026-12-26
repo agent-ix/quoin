@@ -46,9 +46,9 @@ distinct outcome states and failed-premise details. These facts do not flatten
 into the FR-032 auditor verdict or by themselves support a claim.
 
 Quoin exposes this projection through `quoin evidence composed-proofs`, in
-human-readable and JSON form. The human output gives each discharge link its
-slot, resolved producer guarantee identity, subject, conclusion, external
-assumptions, fairness, outcome, certification and extent, alongside the
+human-readable and JSON form. The human output gives each emitted result
+discharge its slot, resolved producer guarantee identity, subject, conclusion,
+external assumptions, fairness, outcome, certification and extent, alongside the
 unchanged pair. This is a producer-owned evidence inspection; it does not
 replace Dossier's derived-case construction, rendering or export.
 
@@ -78,7 +78,7 @@ facts.
 | FR-040-AC-24 | `quoin evidence composed-proofs` compares each explicit source claim ID with the current Quire obligation IDs: exactly one is `matched`, zero is `unmatched`, and multiple is `ambiguous`; sibling compositions are each reported independently and none changes or supports an audit verdict. | Test |
 | FR-040-AC-25 | The human and JSON composed-proof inspection outputs preserve the same retained pair, producer-admission state, currentness, obligation-join state and unreadable-record names; missing verifier configuration remains visible as admission unavailable. | Test |
 | FR-040-AC-26 | A shared contract fixture and a real cross-repository reference result demonstrate the producer-admitted paired request/result path, guarantee links and visible trust and assumption facts. | Test |
-| FR-040-AC-27 | For each producer-admitted request discharge link, the structured and human inspection resolves the slot and guarantee array references and shows the producer guarantee identity/request, subject, conclusion, external assumptions, fairness, original outcome, certification and extent. It does not independently judge the guarantee's semantic relation to a premise. | Test |
+| FR-040-AC-27 | For each actual producer-admitted result discharge with a `by.guarantee` reference, structured and human inspection resolves the result slot and guarantee array references and shows the producer guarantee identity/request, subject, conclusion, external assumptions, fairness, original outcome, certification and extent. A request proposal absent from the result is not presented as a discharge. Inspection does not independently judge the guarantee's semantic relation to a premise. | Test |
 
 ## Constraints
 

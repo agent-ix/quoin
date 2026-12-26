@@ -180,16 +180,16 @@ where
     Ok(rows)
 }
 
-/// Resolve producer-authored discharge links for presentation only.
+/// Resolve producer-emitted discharge rows for presentation only.
 ///
 /// Admission is the producer's responsibility. This projection performs only
-/// bounded array lookups and preserves the referenced values without judging
-/// whether a guarantee semantically proves a premise.
+/// bounded array lookups and preserves referenced values without presenting a
+/// request proposal as an emitted result discharge or judging its semantics.
 #[implements("FR-040-AC-22", "FR-040-AC-27")]
 fn project_discharges(pair: &Value) -> Vec<ComposedProofDischarge> {
     let request = &pair["request"];
     let result = &pair["result"];
-    let links = request["discharges"]
+    let actual = result["discharge"]["discharges"]
         .as_array()
         .map_or(&[][..], Vec::as_slice);
     let slots = request["slots"].as_array().map_or(&[][..], Vec::as_slice);
@@ -205,11 +205,12 @@ fn project_discharges(pair: &Value) -> Vec<ComposedProofDischarge> {
         .as_array()
         .cloned()
         .unwrap_or_default();
-    links
+    actual
         .iter()
-        .filter_map(|link| {
-            let slot = link.get("slot")?.as_u64()?;
-            let guarantee_index = link.get("guarantee")?.as_u64()?;
+        .filter_map(|discharge| {
+            let slot = discharge.get("slot")?.as_u64()?;
+            let by = discharge.get("by")?;
+            let guarantee_index = by.get("guarantee")?.as_u64()?;
             let slot_index = usize::try_from(slot).ok()?;
             let guarantee_index_usize = usize::try_from(guarantee_index).ok()?;
             let slot_record = slots.get(slot_index)?.clone();
@@ -243,7 +244,12 @@ fn project_discharges(pair: &Value) -> Vec<ComposedProofDischarge> {
                 extent: guarantee_request
                     .and_then(|value| value.get("extent"))
                     .cloned(),
-                slot_result: result_slots.get(slot_index).cloned(),
+                slot_result: result_slots
+                    .iter()
+                    .find(|slot_result| {
+                        slot_result.get("slot").and_then(Value::as_u64) == Some(slot)
+                    })
+                    .cloned(),
             })
         })
         .collect()
@@ -384,9 +390,20 @@ mod tests {
         value["result"]["slots"] = json!([{"slot":0,"value":"proved"}]);
         value["result"]["discharge"] = json!({
             "environment":[{"assumption":"external premise"}],
-            "fairness":[{"kind":"weak","operation":"send"}]
+            "fairness":[{"kind":"weak","operation":"send"}],
+            "discharges":[{"slot":0,"by":{"guarantee":0,"slot":0}}]
         });
         value
+    }
+
+    #[trace("FR-040-AC-22", "FR-040-AC-27")]
+    #[test]
+    fn report_does_not_project_a_requested_but_unemitted_discharge() {
+        let mut pair = pair_with_discharge();
+        pair["result"]["discharge"]["discharges"] = json!([]);
+        assert!(super::project_discharges(&pair).is_empty());
+        pair["result"]["discharge"]["discharges"] = json!([{"slot":0,"by":{"slot":0}}]);
+        assert!(super::project_discharges(&pair).is_empty());
     }
 
     fn input() -> Value {
@@ -537,5 +554,12 @@ mod tests {
             "external premise"
         );
         assert_eq!(discharge.fairness[0]["kind"], "weak");
+        assert_eq!(
+            discharge
+                .slot_result
+                .as_ref()
+                .expect("slot result is retained")["slot"],
+            0
+        );
     }
 }

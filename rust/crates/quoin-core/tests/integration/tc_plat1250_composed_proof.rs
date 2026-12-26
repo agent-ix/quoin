@@ -90,6 +90,54 @@ fn tc_plat1250_real_producer_pair_is_admitted_retained_and_projected() {
         "in-range substitution publishes no record"
     );
 
+    let result_discharges = pair["result"]["discharge"]["discharges"]
+        .as_array()
+        .expect("producer result carries discharge rows");
+    let guarantee_row = result_discharges
+        .iter()
+        .position(|row| row.pointer("/by/guarantee").is_some())
+        .expect("producer result carries an emitted guarantee reference");
+    let result_guarantee_index = result_discharges[guarantee_row]["by"]["guarantee"]
+        .as_u64()
+        .expect("result guarantee reference is an integer");
+    let alternate_guarantee_index = (result_guarantee_index + 1) % guarantee_count;
+    let mut wrong_result_reference = pair.clone();
+    wrong_result_reference["result"]["discharge"]["discharges"][guarantee_row]["by"]["guarantee"] =
+        alternate_guarantee_index.into();
+    assert_eq!(wrong_result_reference["request"], pair["request"]);
+    assert_eq!(
+        wrong_result_reference["result"]["request"],
+        pair["result"]["request"]
+    );
+    let refused_result_reference = dispatch(
+        "evidence.record_composed_proof",
+        &serde_json::json!({
+            "repo": repo.path(),
+            "producer_identity": "fsl-producer-reference",
+            "source_claim_id": "FR-030-AC-84",
+            "pair": wrong_result_reference,
+            "record_id": "123e4567-e89b-12d3-a456-426614174002"
+        }),
+        &settings,
+    )
+    .expect_err("producer rejects an in-range emitted result guarantee substitution");
+    assert_eq!(
+        refused_result_reference.code,
+        quoin_core::error::CoreErrorCode::Refused
+    );
+    assert!(
+        refused_result_reference.message.contains("guarantee"),
+        "refusal reports the producer's guarantee-reference rejection: {}",
+        refused_result_reference.message
+    );
+    assert!(
+        !repo
+            .path()
+            .join("spec/evidence/composed-proofs/123e4567-e89b-12d3-a456-426614174002.json")
+            .exists(),
+        "in-range result reference substitution publishes no record"
+    );
+
     let recorded = dispatch(
         "evidence.record_composed_proof",
         &serde_json::json!({
@@ -125,22 +173,30 @@ fn tc_plat1250_real_producer_pair_is_admitted_retained_and_projected() {
     assert_eq!(rows[0]["currentness"], "current");
     assert_eq!(rows[0]["obligation_match"], "matched");
     assert_eq!(rows[0]["record"]["pair"], pair);
-    let links = pair["request"]["discharges"]
+    let actual_discharges = pair["result"]["discharge"]["discharges"]
         .as_array()
-        .expect("producer request carries discharge links");
+        .expect("producer result carries discharge rows");
+    let actual_guarantee_rows = actual_discharges
+        .iter()
+        .filter(|row| row.pointer("/by/guarantee").is_some())
+        .collect::<Vec<_>>();
     let discharges = rows[0]["discharges"]
         .as_array()
         .expect("verified rows expose resolved discharges");
-    assert_eq!(discharges.len(), links.len());
-    for (projected, link) in discharges.iter().zip(links) {
-        let slot = link["slot"].as_u64().expect("slot is an integer");
-        let guarantee_index = link["guarantee"]
+    assert_eq!(discharges.len(), actual_guarantee_rows.len());
+    for (projected, actual) in discharges.iter().zip(actual_guarantee_rows) {
+        let slot = actual["slot"].as_u64().expect("slot is an integer");
+        let guarantee_index = actual["by"]["guarantee"]
             .as_u64()
             .expect("guarantee index is an integer");
         let guarantee_position =
             usize::try_from(guarantee_index).expect("producer guarantee index fits this platform");
         let guarantee = &pair["request"]["guarantees"][guarantee_position];
         assert_eq!(projected["slot"], slot);
+        assert_eq!(
+            projected["slotRecord"],
+            pair["request"]["slots"][slot_position(slot)]
+        );
         assert_eq!(projected["guaranteeIndex"], guarantee_index);
         assert_eq!(
             projected["producerRequestIndex"],
@@ -156,10 +212,7 @@ fn tc_plat1250_real_producer_pair_is_admitted_retained_and_projected() {
             guarantee["result"]["certification"]
         );
         assert_eq!(projected["extent"], guarantee["request"]["extent"]);
-        assert_eq!(
-            projected["slotResult"],
-            pair["result"]["slots"][slot_position(slot)]
-        );
+        assert_eq!(projected["slotResult"], result_slot(&pair, slot));
         assert_eq!(
             projected["externalAssumptions"],
             pair["result"]["discharge"]["environment"]
@@ -173,4 +226,13 @@ fn tc_plat1250_real_producer_pair_is_admitted_retained_and_projected() {
 
 fn slot_position(slot: u64) -> usize {
     usize::try_from(slot).expect("producer slot index fits this platform")
+}
+
+fn result_slot(pair: &Value, slot: u64) -> &Value {
+    pair["result"]["slots"]
+        .as_array()
+        .expect("producer result carries slots")
+        .iter()
+        .find(|row| row["slot"].as_u64() == Some(slot))
+        .expect("producer result contains the exact slot id")
 }
