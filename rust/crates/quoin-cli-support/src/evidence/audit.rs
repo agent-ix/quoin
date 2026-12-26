@@ -17,6 +17,7 @@ use quoin_evidence::monitoring::{SeriesReport, SessionReport, is_session_run};
 use quoin_evidence::origin::{FailedTest, SourceState, count};
 use quoin_evidence::paths::{RUNS_DIR, TEST_FILES_DIR};
 use quoin_evidence::source::DiskEvidence;
+use quoin_evidence::store::AuditRuns;
 use quoin_evidence::types::{
     Binding, GoneTest, IndependencePolicy, Outcome as RunOutcome, RunEntry, RunRecord,
     SuiteUninspected,
@@ -607,10 +608,10 @@ impl MatrixImageResults<'_> {
     }
 }
 
-/// Prepare the matrix's image-result decision for the readable newest runs.
-/// Supply runs from a partial evidence read, such as
-/// [`quoin_evidence::store::latest_runs`], and report skipped files separately.
-/// This function does not reopen run records.
+/// Prepare the matrix's image-result decision from the same run and ownership
+/// ledger snapshot as the auditor. Read it with
+/// [`quoin_evidence::store::audit_runs`] and report skipped files separately.
+/// This function does not reopen the run records.
 ///
 /// # Errors
 ///
@@ -620,9 +621,10 @@ impl MatrixImageResults<'_> {
 pub fn matrix_image_results<'a>(
     repo: &str,
     coverage: &serde_json::Value,
-    runs: &'a [RunRecord],
+    audited: &'a AuditRuns,
     mut bindings: Vec<Binding>,
 ) -> Result<MatrixImageResults<'a>, String> {
+    let runs = &audited.newest;
     let source = DiskEvidence::new(Path::new(repo));
     let declared = declared_suites(&source).map_err(|error| error.to_string())?;
     bindings.retain(|binding| declared.contains(&binding.suite));
@@ -1825,7 +1827,7 @@ mod tests {
     #[test]
     fn image_results_count_independently_of_an_unreadable_suite() {
         use quoin_evidence::source::DiskEvidence;
-        use quoin_evidence::store::{latest_runs, write_run};
+        use quoin_evidence::store::{audit_runs, write_run};
         use quoin_evidence::types::{Binding, RunRecord};
         use serde_json::json;
         use std::fs;
@@ -1837,7 +1839,7 @@ mod tests {
         fs::write(broken.join("2026-12-22T00-00-00Z.json"), "{").expect("broken run");
         fs::write(
             evidence.join("suites.md"),
-            "## Suites\n\n| ID |\n| --- |\n| unit |\n| broken |\n| runner |\n",
+            "## Suites\n\n| ID |\n| --- |\n| unit |\n| broken |\n| runner |\n| ledger |\n",
         )
         .expect("suite registry");
         let mut source = DiskEvidence::new(repo.path());
@@ -1857,13 +1859,22 @@ mod tests {
         };
         let lab = make_run("unit", "lab 1.0.0");
         let runner = make_run("runner", "cargo test 1.98.1");
-        for run in [&lab, &runner] {
+        let invalid_ledger = make_run("ledger", "lab 1.0.0");
+        for run in [&lab, &runner, &invalid_ledger] {
             write_run(&mut source, run).expect("write run");
         }
+        fs::create_dir_all(evidence.join("test-files")).expect("ownership ledger directory");
+        fs::write(evidence.join("test-files/ledger.json"), "{").expect("broken ownership ledger");
         let mut skipped = Vec::new();
-        let runs = latest_runs(&source, &mut skipped).expect("readable runs");
-        assert_eq!(skipped, ["runs/broken/2026-12-22T00-00-00Z.json"]);
-        let bindings: Vec<Binding> = ["unit", "runner"]
+        let runs = audit_runs(&source, &mut skipped).expect("readable runs");
+        assert_eq!(
+            skipped,
+            [
+                "runs/broken/2026-12-22T00-00-00Z.json",
+                "test-files/ledger.json",
+            ]
+        );
+        let bindings: Vec<Binding> = ["unit", "runner", "ledger"]
             .iter()
             .map(|suite| {
                 serde_json::from_value(json!({
@@ -1886,6 +1897,9 @@ mod tests {
         }
         for entry in &runner.entries {
             assert!(!matrix.counts(&runner.suite, entry, "FR-001-AC-1"));
+        }
+        for entry in &invalid_ledger.entries {
+            assert!(!matrix.counts(&invalid_ledger.suite, entry, "FR-001-AC-1"));
         }
     }
 

@@ -254,6 +254,53 @@ fn press_result() -> Vec<RunEntry> {
     )]
 }
 
+#[trace("FR-300-AC-6")]
+#[test]
+fn image_result_library_and_matrix_agree_on_a_same_name_test() {
+    use quoin_cli_support::evidence::audit::matrix_image_results;
+    use quoin_core::runtime::{RuntimeSettings, dispatch};
+    use quoin_evidence::source::DiskEvidence;
+    use quoin_evidence::store::{audit_runs, read_bindings};
+
+    let fixture = Fixture::new();
+    write_source_test(&fixture, MOCKING_TEST);
+    fixture.recorded("image-tests", 1, press_result());
+    let repo = fixture.repo.path();
+    let repo_path = repo.to_str().unwrap();
+    let coverage = dispatch(
+        "quire.design_matrix",
+        &json!({"scope": repo_path, "modules": [repo_path]}),
+        &RuntimeSettings {
+            ix_home: Some(fixture.home.path().to_path_buf()),
+            ..RuntimeSettings::default()
+        },
+    )
+    .unwrap();
+    assert!(coverage.outcome.carries_payload(), "{coverage:?}");
+    let source = DiskEvidence::new(repo);
+    let mut skipped = Vec::new();
+    let audited = audit_runs(&source, &mut skipped).unwrap();
+    assert!(skipped.is_empty(), "{skipped:?}");
+    let run = &audited.newest[0];
+    let entry = &run.entries[0];
+    let bindings = read_bindings(&source).unwrap().bindings;
+    let counts = |audited| {
+        matrix_image_results(repo_path, &coverage.payload, audited, bindings.clone())
+            .unwrap()
+            .counts(&run.suite, entry, "FR-001-AC-1")
+    };
+    assert_eq!(fixture.criterion(0)["evidence_status"], "bound");
+    assert!(counts(&audited));
+
+    let ledgers = repo.join("spec/evidence/test-files");
+    fs::create_dir_all(&ledgers).unwrap();
+    fs::write(ledgers.join("image-tests.json"), "{").unwrap();
+    let audited = audit_runs(&source, &mut skipped).unwrap();
+    assert_eq!(skipped, ["test-files/image-tests.json"]);
+    assert!(!counts(&audited));
+    assert_ne!(fixture.criterion(0)["evidence_status"], "bound");
+}
+
 #[trace("FR-300-AC-3", "FR-032-AC-41")]
 #[test]
 fn an_image_does_not_exempt_the_result_of_a_test_runner() {
