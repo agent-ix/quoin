@@ -149,6 +149,15 @@ fn run_selected_tools() {
     let root = program("QUOIN_RELEASE_REPORTS").expect("report directory");
     fs::create_dir_all(&root).expect("create report directory");
     let report = root.join(format!("{set}.json"));
+    // A local caller may still have the revision of a signed replay in
+    // the environment. Always identify the checkout that ran these tests.
+    let head = Command::new("git")
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .args(["rev-parse", "HEAD"])
+        .output()
+        .expect("read the tested revision");
+    assert!(head.status.success(), "cannot identify the tested checkout");
+    let revision = String::from_utf8(head.stdout).expect("git commit id");
     let home = tempfile::tempdir().expect("module store");
     let mut command = Command::new(env::current_exe().expect("integration binary"));
     let (status, detail) = match prepare(&set, &mut command, home.path()) {
@@ -180,7 +189,7 @@ fn run_selected_tools() {
     fs::write(
         report,
         json!({"set": set, "status":status, "detail":detail,
-        "revision": env::var("QUOIN_RELEASE_REVISION").ok()})
+        "revision": revision.trim()})
         .to_string(),
     )
     .expect("write release report");
