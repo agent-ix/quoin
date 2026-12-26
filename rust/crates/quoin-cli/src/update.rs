@@ -8,6 +8,7 @@ use std::path::Path;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use ix_cli_kit::exit::Outcome;
+use ix_cli_kit::self_update::{InstallSource, detect_source};
 use ix_trace_rs::implements;
 use quoin_core::protocol::{Diagnostic, Response};
 use quoin_delivery::{DEFAULT_MANIFEST_URL, DeliveryError, HttpTransport, Transport, UpdateResult};
@@ -53,12 +54,30 @@ fn npm_refusal() -> Response {
     }
 }
 
+/// `ix` admits a module by the digest of its files, so only `ix update` replaces
+/// a copy it installed.
+#[implements("FR-022-AC-5")]
+fn ix_refusal() -> Response {
+    Response {
+        payload: serde_json::Value::Null,
+        diagnostics: vec![Diagnostic {
+            code: "update.ix_managed".to_owned(),
+            message: "this quoin was installed by ix; update it with `ix update`".to_owned(),
+            context: BTreeMap::new(),
+        }],
+        outcome: Outcome::Refused,
+    }
+}
+
 #[implements("FR-022-AC-3")]
 fn run_with(
     arguments: &ArgMatches,
     executable: &Path,
     transport: &dyn Transport,
 ) -> Result<Response, String> {
+    if detect_source(executable) == InstallSource::Ix {
+        return Ok(ix_refusal());
+    }
     if npm_managed(executable) {
         return Ok(npm_refusal());
     }
@@ -187,6 +206,20 @@ mod tests {
         let diagnostic = response.diagnostics.first().expect("diagnostic");
         assert_ne!(diagnostic.code, "update.npm_managed");
         assert!(diagnostic.message.contains("transport reached"));
+    }
+
+    #[trace("FR-022-AC-5")]
+    #[test]
+    fn update_of_a_copy_installed_by_ix_names_ix_update() {
+        let executable = format!(
+            "/home/u/.local/state/ix/module-lifecycle/v1/content/{}/bin/quoin",
+            "a".repeat(64)
+        );
+        let response = run_update(&["update"], &executable);
+        assert_eq!(response.outcome, ix_cli_kit::exit::Outcome::Refused);
+        let diagnostic = response.diagnostics.first().expect("diagnostic");
+        assert_eq!(diagnostic.code, "update.ix_managed");
+        assert!(diagnostic.message.contains("`ix update`"));
     }
 
     #[trace("FR-022", "FR-001-AC-3")]

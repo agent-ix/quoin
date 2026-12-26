@@ -10,11 +10,13 @@
 
 use ix_trace_rs::implements;
 
+#[cfg(feature = "differential-report")]
+use super::differential_report;
+
 use super::{
     AdapterResult, CoverageResult, FindingResult, agent_eval, audit_script, cargo_deny,
-    cargo_mutants, cedar_analysis, cobertura, contract_conformance, differential_report, entries,
-    fsl_monitor, gremlins, junit, lcov, licence_policy, mutmut, osv_scanner, sarif, sbom,
-    security_testing, stryker,
+    cargo_mutants, cedar_analysis, cobertura, contract_conformance, entries, fsl_monitor, gremlins,
+    junit, lcov, licence_policy, mutmut, osv_scanner, sarif, sbom, security_testing, stryker,
 };
 use crate::error::EvidenceError;
 use crate::mcdc::MCDC_ADAPTER;
@@ -248,6 +250,7 @@ pub static ADAPTERS: &[RunAdapter] = &[
         reports_tests: false,
         parse: contract_conformance::parse_contract_conformance,
     },
+    #[cfg(feature = "differential-report")]
     RunAdapter {
         name: "differential-report",
         summary: "filament-analyze differential report (filament.differential-report/v2) — one analysis request judged by two SMT engines.",
@@ -609,6 +612,7 @@ mod tests {
                 "sbom",
                 "agent-eval",
                 "contract-conformance",
+                #[cfg(feature = "differential-report")]
                 "differential-report",
                 "cedar-analysis",
                 "fsl-monitor",

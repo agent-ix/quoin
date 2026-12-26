@@ -179,6 +179,15 @@ workflow-test: rust-build workflow-test-runtime
 verify-selftest-container: build-inputs
 	cd $(RUST_DIR) && cargo run --locked -j 4 $(CARGO_TARGET_FLAG) -p quoin-workflow-check -- selftest-container
 
+# Run the real analyzer on the wind command policy before and after it is
+# widened, and write the results into the fixture (FR-275-AC-25).
+.PHONY: policy-analysis-wind-record
+policy-analysis-wind-record: build-inputs
+	@: "$${QUOIN_TEST_ENGINEERING_ASSURANCE:?set it to the absolute path of engineering-assurance 0.20.0}"
+	@: "$${QUOIN_TEST_CEDAR:?set it to the absolute path of cedar 4.14.1 with the analyze feature}"
+	@: "$${QUOIN_TEST_CVC5:?set it to the absolute path of cvc5 1.3.1}"
+	cd $(RUST_DIR) && cargo test --locked -j 4 $(CARGO_TARGET_FLAG) -p quoin-cli --test integration policy_analysis::kept_run::record_the_wind_run -- --ignored --exact
+
 # Generate policy questions and answer them with the real analyzer (FR-275-AC-13).
 # Not in CI: it needs the absolute paths of three installed programs.
 .PHONY: policy-analysis-real-test

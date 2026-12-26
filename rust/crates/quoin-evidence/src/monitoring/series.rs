@@ -15,6 +15,9 @@ use super::document::{GapRange, Rule};
 use super::moment::{Moment, Period};
 use super::taken::Span;
 
+#[cfg(kani)]
+mod proofs;
+
 /// How far the period of a pass may reach past the time of its record.
 const AHEAD: Duration = Duration::seconds(300);
 /// How much of a digest a text shows.
@@ -183,6 +186,7 @@ impl Standing {
     }
 
     /// Whether the period reaches further than the clock did at the record.
+    #[implements("FR-280-AC-26")]
     fn is_ahead(&self) -> bool {
         match (self.end(), &self.recorded) {
             (Some(end), Some(recorded)) => end.instant() - recorded.instant() > AHEAD,
@@ -476,6 +480,19 @@ fn newest<'a, K: Ord>(sessions: &'a [Standing], key: impl Fn(&'a Standing) -> K)
     newest.map(|(index, _)| index)
 }
 
+/// The latest end, among those the latest start, and among those the latest record.
+#[implements("FR-280-AC-26")]
+fn newest_by_period(sessions: &[Standing]) -> Option<usize> {
+    newest(sessions, |session| {
+        (session.end(), session.start(), &session.recorded)
+    })
+}
+
+#[implements("FR-280-AC-26")]
+fn newest_by_timestamp(sessions: &[Standing]) -> Option<usize> {
+    newest(sessions, |session| &session.recorded)
+}
+
 /// The order in which holes are listed.
 fn place(hole: &Hole) -> impl Ord {
     let missing = hole.missing.map(|missing| (missing.first, missing.last));
@@ -497,9 +514,8 @@ fn place(hole: &Hole) -> impl Ord {
 )]
 #[must_use]
 pub fn series(sessions: &[Standing]) -> Series {
-    // The latest end, among those the latest start, and among those the latest record.
-    let by_period = newest(sessions, |it| (it.end(), it.start(), &it.recorded));
-    let by_timestamp = newest(sessions, |session| &session.recorded);
+    let by_period = newest_by_period(sessions);
+    let by_timestamp = newest_by_timestamp(sessions);
     let in_force = newest(sessions, |it| (it.version.is_some(), &it.recorded))
         .filter(|index| sessions.get(*index).is_some_and(|it| it.version.is_some()));
     let behind: BTreeMap<usize, Hole> = (0..sessions.len())
@@ -532,6 +548,7 @@ pub fn series(sessions: &[Standing]) -> Series {
 
 /// The first fault of a session, in the order of [`Fault`]. Whether a session names
 /// the criterion is decided by the caller, who knows the bindings.
+#[implements("FR-280-AC-18", "FR-280-AC-19", "FR-280-AC-25")]
 fn fault(
     sessions: &[Standing],
     series: &Series,

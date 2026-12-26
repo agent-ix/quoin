@@ -70,6 +70,46 @@ packages without publishing; `publish: true` publishes to public npm and
 smokes the published packages. See
 [FR-112](../spec/functional/FR-112-npm-distribution-from-release-assets.md).
 
+## Propose the ix quoin module
+
+Each native release also carries `quoin-{version}-{os}-{arch}.tar`, the `ix` module
+package for Linux and Apple silicon, and `ix-index.json`, which lists them. In a
+`quire-cli` checkout next to an `agent-plugins` checkout, record the release on a
+new `agent-plugins` branch:
+
+```bash
+gh release download v<version> -R agent-ix/quoin \
+  --pattern ix-index.json --pattern 'quoin-<version>-*.tar' --dir /tmp/quoin-module
+cargo run --manifest-path tools/ix-module-release/Cargo.toml -- propose \
+  --index /tmp/quoin-module/ix-index.json \
+  --source-list ../agent-plugins/catalog.json
+```
+
+Run `ix module validate` and `ix module test` on the package of your platform.
+Then generate the index as the `agent-plugins` contributing guide says and open
+the pull request. See [FR-307](../spec/functional/FR-307-ix-module.md).
+
+If the job "Build the ix module packages" failed, the release has no module files.
+Fix the cause and propose the next release.
+
+## Check a native module before staging
+
+Run this command at the Quoin checkout root on the machine that built the
+archive. Put the `ix-module-release` build pinned in `native-release.yml` on
+`PATH`. Give the intended version without a leading `v`, the extracted
+program and a fresh output directory.
+
+```console
+quoin-workflow-check module-package 0.54.0 ./release-smoke/quoin ./checked-module
+```
+
+The command compares the program's entire `--version` line with the intended
+version before it starts the writer. A development build needs its exact
+prerelease suffix. The command exposes the output directory only after
+checking the archive name, module ID, version, dispatch and executable bytes. Run each
+platform on its native runner. This operator check is independent of the
+automated release jobs.
+
 ## Compare the default modules
 
 Before you prepare a release, compare `default-modules.yaml` with the newest

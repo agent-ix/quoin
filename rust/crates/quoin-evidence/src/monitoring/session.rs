@@ -254,6 +254,62 @@ struct Open {
     is_unclassified: bool,
 }
 
+/// Applies the FR-061 outcome precedence after the stream has been counted.
+#[implements("FR-280-AC-4", "FR-280-AC-5", "FR-280-AC-6")]
+const fn session_outcome(
+    has_violation: bool,
+    has_reason: bool,
+    saw_subject: bool,
+) -> (SessionOutcome, Option<Reason>) {
+    if has_violation {
+        (SessionOutcome::Violation, Some(Reason::RuleViolated))
+    } else if has_reason {
+        (SessionOutcome::Incomplete, None)
+    } else if saw_subject {
+        (SessionOutcome::Pass, None)
+    } else {
+        (
+            SessionOutcome::NothingObserved,
+            Some(Reason::NoSubjectEvent),
+        )
+    }
+}
+
+#[cfg(kani)]
+mod proofs {
+    use ix_trace_rs::trace;
+
+    use super::{Reason, SessionOutcome, session_outcome};
+
+    /// Bound: all eight combinations of violation, other reason and subject event.
+    #[trace("FR-280-AC-5", "FR-280-AC-6")]
+    #[kani::proof]
+    fn adding_a_violation_dominates_each_session_outcome() {
+        let has_reason = kani::any();
+        let saw_subject = kani::any();
+        let before = session_outcome(false, has_reason, saw_subject);
+        let expected = match (saw_subject, has_reason) {
+            (_, true) => (SessionOutcome::Incomplete, None),
+            (false, false) => (
+                SessionOutcome::NothingObserved,
+                Some(Reason::NoSubjectEvent),
+            ),
+            (true, false) => (SessionOutcome::Pass, None),
+        };
+        assert_eq!(before, expected);
+        let after = session_outcome(true, has_reason, saw_subject);
+        assert_eq!(
+            after,
+            (SessionOutcome::Violation, Some(Reason::RuleViolated))
+        );
+
+        kani::cover!(before.0 == SessionOutcome::Pass && after.0 == SessionOutcome::Violation);
+        kani::cover!(
+            before.0 == SessionOutcome::Incomplete && after.0 == SessionOutcome::Violation
+        );
+    }
+}
+
 /// Where a session is in its stream.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Stage {
@@ -488,17 +544,12 @@ impl<'c> Session<'c> {
         if self.gaps.count > 0 {
             reasons.insert(Reason::SequenceGap);
         }
-        let outcome = if self.violations.count > 0 {
-            reasons.insert(Reason::RuleViolated);
-            SessionOutcome::Violation
-        } else if !reasons.is_empty() {
-            SessionOutcome::Incomplete
-        } else if self.subjects == Counts::default() {
-            reasons.insert(Reason::NoSubjectEvent);
-            SessionOutcome::NothingObserved
-        } else {
-            SessionOutcome::Pass
-        };
+        let (outcome, reason) = session_outcome(
+            self.violations.count > 0,
+            !reasons.is_empty(),
+            self.subjects != Counts::default(),
+        );
+        reasons.extend(reason);
         Findings {
             outcome,
             reasons,

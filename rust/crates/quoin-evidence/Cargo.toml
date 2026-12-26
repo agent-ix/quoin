@@ -35,7 +35,7 @@ agent-ix-semantic-schema = { workspace = true }
 ix-trace-rs = { workspace = true }
 # The policy-analysis result document and its reader (FR-276).
 engineering-assurance = { workspace = true, features = ["policy-analysis"] }
-filament-analyze = { workspace = true }
+filament-analyze = { workspace = true, optional = true }
 # The list entry the audit report carries, written by the counting rule (FR-030).
 quoin-evidence-types = { workspace = true }
 quoin-finding-types = { workspace = true }
@@ -65,6 +65,9 @@ uuid = { workspace = true }
 schemars = { workspace = true, optional = true }
 
 [features]
+default = ["differential-report"]
+# Monitoring proofs compile the evidence crate without the analysis-report adapter.
+differential-report = ["dep:filament-analyze"]
 # Off by default on purpose: a feature that is on by default is a
 # feature nobody ever proves works when it is off.
 schema = ["dep:schemars", "quoin-evidence-types/schema", "quoin-finding-types/schema", "quoin-quire-types/schema"]

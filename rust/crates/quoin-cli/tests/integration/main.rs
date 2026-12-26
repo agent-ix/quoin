@@ -21,6 +21,8 @@ mod monitoring_ward;
 mod pack_support;
 mod policy_analysis;
 mod reconcile;
+mod recovery;
+mod recovery_evidence;
 #[path = "../signed_observation_support/mod.rs"]
 mod signed_observation_support;
 #[path = "../suite_registry/mod.rs"]
