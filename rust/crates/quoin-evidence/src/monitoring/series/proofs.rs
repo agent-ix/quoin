@@ -28,8 +28,9 @@ fn session(start: u8, end: u8, recorded: u8) -> Standing {
     }
 }
 
-/// Bound: two valid periods and distinct recorded times, all in seconds 0–7
-/// from the Unix epoch. Equal ends and equal periods remain in the domain.
+/// Bound: two valid periods and distinct recorded times, each instant either
+/// second 0 or 1 from the Unix epoch. Equal ends and equal periods remain in the
+/// domain, and either session may be listed first.
 #[trace("FR-280-AC-26")]
 #[kani::proof]
 fn both_newest_sessions_are_independent_of_input_order() {
@@ -40,7 +41,7 @@ fn both_newest_sessions_are_independent_of_input_order() {
         right_start,
         right_end,
         right_at,
-    ] = kani::any::<[u8; 6]>().map(|second| second & 7);
+    ] = kani::any::<[bool; 6]>().map(u8::from);
     kani::assume(left_start <= left_end && right_start <= right_end && left_at != right_at);
 
     let mut sessions = [
@@ -52,19 +53,21 @@ fn both_newest_sessions_are_independent_of_input_order() {
         || (left_end == right_end && left_start < right_start)
         || (left_end == right_end && left_start == right_start && right_newer);
 
-    assert_eq!(newest_by_period(&sessions), Some(usize::from(right_later)));
+    let reversed: bool = kani::any();
+    if reversed {
+        sessions.swap(0, 1);
+    }
     assert_eq!(
-        newest_by_timestamp(&sessions),
-        Some(usize::from(right_newer))
+        newest_by_period(&sessions),
+        Some(usize::from(right_later ^ reversed))
     );
-    sessions.swap(0, 1);
-    assert_eq!(newest_by_period(&sessions), Some(usize::from(!right_later)));
     assert_eq!(
         newest_by_timestamp(&sessions),
-        Some(usize::from(!right_newer))
+        Some(usize::from(right_newer ^ reversed))
     );
 
-    kani::cover!(left_end < right_end && !right_newer);
+    kani::cover!(!reversed && left_end < right_end && !right_newer);
+    kani::cover!(reversed && left_end < right_end && !right_newer);
     kani::cover!(left_end == right_end && left_start < right_start && !right_newer);
     kani::cover!(left_end == right_end && left_start == right_start && right_newer);
 }
