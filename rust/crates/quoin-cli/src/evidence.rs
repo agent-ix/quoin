@@ -1200,7 +1200,7 @@ mod tests {
         assert!(human.contains("externalAssumptions"));
         assert!(human.contains("fairness"));
         assert!(human.contains("\"value\": \"inconclusive\""));
-        assert!(human.contains("\"classification\": \"unbounded\""));
+        assert!(human.contains("\"classification\":\"unbounded\""));
         assert!(human.contains("original pair:"));
         assert!(!human.contains("refuted"));
 
