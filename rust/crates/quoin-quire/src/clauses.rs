@@ -26,6 +26,11 @@ use crate::error::{Error, Result};
 use crate::ids::{ClauseSetAuthority, ClauseSetId, ClauseSetRef, ClauseSetVersion, ModuleRoot};
 use crate::modules::{Notice, NoticeKind};
 
+/// Local reader types. These never enter the evaluation or publishing APIs.
+pub use quire_rs::clauses::{
+    ClauseSet, TextOverlay, TextRights, apply_text_overlay, parse_text_overlay,
+};
+
 /// The declared context a clause set is evaluated against.
 ///
 /// A validated map rather than a `Vec<String>` of `KEY=VALUE`: a duplicate

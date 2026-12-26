@@ -76,7 +76,7 @@ time = { workspace = true, features = ["parsing"] }
 tempfile = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
-rustix = { workspace = true }
+rustix = { workspace = true, features = ["fs"] }
 
 [build-dependencies]
 # Reads the criterion statements the tool evidence kit prints (FR-297).
@@ -94,7 +94,7 @@ quoin-jsonschema = { workspace = true }
 schemars = { workspace = true }
 quire-fixtures = { workspace = true }
 # Same commit as `quire-fixtures` in the workspace manifest, which says why.
-quire-rs = { version = "=0.73.1", git = "https://github.com/agent-ix/quire-rs", rev = "d913744ed5b046954d043c8d7f9da51cb790e0d5", features = [
+quire-rs = { version = "=0.73.1", git = "https://github.com/agent-ix/quire-rs", rev = "01b1e479741b0a5bdca29f878da52a1b348d1e65", features = [
     "c-symbols",
     "cpp-symbols",
     "ada-symbols",

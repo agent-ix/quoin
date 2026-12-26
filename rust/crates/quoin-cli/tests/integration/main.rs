@@ -6,6 +6,7 @@
 mod access_comparison;
 #[path = "../access_modules/mod.rs"]
 mod access_modules;
+mod clause_text;
 mod effective_access;
 mod entitlement_snapshots;
 mod field_lineage;

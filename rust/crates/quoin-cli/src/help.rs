@@ -70,6 +70,10 @@ const COMMANDS: &[(&str, &str)] = &[
         "completeness",
         "Report which declared vocabulary values no requirement owns,\n                    and judge the excuses.",
     ),
+    (
+        "clauses",
+        "Read private clause text from the user configuration directory.",
+    ),
     ("config", "Read a stored quoin config value."),
     ("design-gate", "Start the Quoin design-gate workflow."),
     ("access-comparison", crate::access_comparison::ABOUT),

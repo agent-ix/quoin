@@ -16,6 +16,7 @@ mod advise;
 mod analysis_package;
 mod catalog;
 mod change_assurance;
+mod clause_text;
 mod config;
 mod contracts;
 mod core_runtime;
@@ -324,6 +325,9 @@ fn root_usage() -> String {
 }
 
 fn dispatch(matches: &ArgMatches) -> Result<Response, String> {
+    if let Some(("clauses", clauses)) = matches.subcommand() {
+        return clause_text::run(clauses);
+    }
     if let Some(result) = dispatch_primary(matches) {
         return result;
     }
@@ -479,6 +483,7 @@ fn command() -> Command {
         .subcommand_required(true)
         .arg_required_else_help(true)
         .subcommand(catalog::command())
+        .subcommand(clause_text::command())
         .subcommand(advise::command())
         .subcommand(effective_access::command())
         .subcommand(role_independence::command())
