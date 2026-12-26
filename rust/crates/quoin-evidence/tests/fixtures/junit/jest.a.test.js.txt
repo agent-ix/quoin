@@ -1,0 +1,3 @@
+test('stops', () => {});
+test.todo('brakes');
+test.skip('rig', () => {});

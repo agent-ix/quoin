@@ -48,16 +48,24 @@ Do **not** pass `--strict`. Whether a gap blocks is this skill's verdict rule (s
 
 | Field | Source | Values |
 | --- | --- | --- |
-| `static_status` (`status` under `quire matrix`) | trace tags | `qualified-record` · `retired` · `tagged` · `untagged` · `tagged-by-ignored-test` · `method-without-symbol` |
+| `static_status` (`status` under `quire matrix`) | trace tags | `qualified-record` · `retired` · `tagged` · `gated` · `untagged` · `tagged-by-ignored-test` · `method-without-symbol` · `inspection-record` |
 | `binders` | trace tags | one `{path, line, column, qualified_name, kind}` per test bound to the criterion |
 | `method` | the criterion's Verification cell | omitted when the criterion names none |
 | `evidence_status` (`quoin matrix` only) | evidence store + auditor | `bound` · `stale` · `suspect` · `undischarged` · `no run evidence` |
 | `evidence_detail` (`quoin matrix` only) | auditor | `findings`, `bindings`, `unevaluated` for that criterion |
 
+`gated` means only tests that run under some condition back the criterion, such as a Rust test
+under a `cfg` the source does not decide. It is backed, so it is not a gap; its binders carry
+`gated: true`. Count it separately from `tagged`.
+
 `method-without-symbol` means the criterion's declared method is one the active module
 declares mints no source symbol (`Inspection`, `Analysis`, `Manual`, `Eval` under
 `spec-artifacts-process`), so no test tag is expected. It is neither a
 gap nor coverage — count it separately.
+
+`inspection-record` is an untagged criterion that a `Pass` row of an `Inspections` document
+names and no `Fail` row does. It is a kept record: no test backs it, so count it separately and
+not as coverage.
 
 `qualified-record` means the engine accepted retained evidence for that exact criterion;
 report it separately from source-test tagging. `retired` is historical identity,
@@ -95,7 +103,7 @@ this step does not audit.
 there is one, or `path::symbol` for an untracked symbol. Do not re-derive them.
 
 `no run evidence` on every criterion means the evidence store has never been fed. Report it
-once in `## Coverage`; it is not a per-criterion finding. `undischarged` on a `tagged`
+once in `## Coverage`; it is not a per-criterion finding. `undischarged` on a `tagged` or `gated`
 criterion in a populated store means the tag exists and no passing run is recorded for it,
 or `evidence_detail.unevaluated` names a check that could not be made, such as a test that
 `quoin evidence inspect-mocks` did not inspect;
@@ -122,8 +130,8 @@ error to swallow.
 
 Only after verifying that no active module declares a usable traceability model,
 fall back to a grep index of trace tags
-across the test tree (`.py` / `.ts` / `.rs` / `.c` / `.cpp`: `#[trace("FR-001-AC-2")]`,
-`@pytest.mark.trace("FR-001-AC-2")`, `trace("FR-001-AC-2")`, `// trace: FR-001-AC-2`, criterion ids in test docstrings), reconcile it against
+across the test tree (`.py` / `.ts` / `.rs` / `.c` / `.cpp` / `.cs` / `.java` / `.go`: `#[trace("FR-001-AC-2")]`,
+`@pytest.mark.trace("FR-001-AC-2")`, `trace("FR-001-AC-2")`, `// trace: FR-001-AC-2` (not for C or C++), in C and C++ `IX_TRACE("FR-001-AC-2")`, in C# `[Trace("FR-001-AC-2")]`, in Java `@Trace("FR-001-AC-2")`, in Go `ixtrace.Verifies(t, "FR-001-AC-2")`, criterion ids in test docstrings), reconcile it against
 the criteria ids in `spec/` by hand, and **say which path ran** in `## Coverage`:
 
 ```
@@ -146,8 +154,8 @@ Grep results are provisional and cannot establish an engine-backed PASS.
 
 ## Rollup
 
-For `## Coverage`, count criteria by static status (`tagged` / `untagged` /
-`tagged-by-ignored-test` / `method-without-symbol` / `qualified-record` / `retired`) and, when `quoin matrix` ran, by evidence
+For `## Coverage`, count criteria by static status (`tagged` / `gated` / `untagged` /
+`tagged-by-ignored-test` / `method-without-symbol` / `inspection-record` / `qualified-record` / `retired`) and, when `quoin matrix` ran, by evidence
 status. Report the numbers the tool produced — do not recompute them, and do not quote a
 figure from an earlier run whose provenance you cannot state.
 

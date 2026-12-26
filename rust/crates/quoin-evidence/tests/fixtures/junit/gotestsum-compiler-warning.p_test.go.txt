@@ -1,0 +1,4 @@
+package panel
+import "testing"
+func TestTwo(t *testing.T){ if Two()!=2 { t.Fatal() } }
+func TestSpeed(t *testing.T){ t.Run("above > 3", func(t *testing.T){}); t.Run("rig", func(t *testing.T){ t.Skip("none") }) }

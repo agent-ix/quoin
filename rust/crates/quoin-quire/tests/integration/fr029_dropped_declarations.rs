@@ -373,3 +373,22 @@ fn a_scope_without_a_dropped_declaration_still_computes() {
     assert!(assurance::build(&export_request(&request)).is_ok());
     assert!(flow_report::compute(&request).is_ok());
 }
+
+/// The export refuses a tree with JavaScript that is not read; coverage answers.
+#[trace("FR-029-AC-33")]
+#[test]
+fn the_assurance_export_refuses_minified_javascript() {
+    let module = Module::new("minified", &manifest(""));
+    let repo = module.dir.join("repo");
+    std::fs::create_dir_all(repo.join("spec")).expect("spec dir");
+    std::fs::write(repo.join("app.min.js"), "var a=1;\n").expect("source");
+    let request = coverage::Request {
+        scope: ScopeRoot::open(&repo).expect("the repository is on disk"),
+        modules: module.request().modules.clone(),
+    };
+    assert!(coverage::compute(&request).is_ok());
+    let error = assurance::build(&export_request(&request))
+        .map(|_| ())
+        .expect_err("the export refuses");
+    assert!(error.to_string().contains("app.min.js"), "{error}");
+}

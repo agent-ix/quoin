@@ -21,6 +21,7 @@ const NATIVE_OWNED_ROUTES: &[&str] = &[
     "quoin catalog show",
     "quoin catalog validate",
     "quoin change-assurance",
+    "quoin change-assurance import-baseline",
     "quoin change-assurance intake",
     "quoin change-assurance prepare-attestation",
     "quoin change-assurance receipt",

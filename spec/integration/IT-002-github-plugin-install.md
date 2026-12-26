@@ -53,7 +53,7 @@ Each step performs one discrete action and has its own success criterion.
 3. Show a type the module declares (`quoin catalog show <type>`).
    - IT-002-SC-03: the type resolves to the installed module.
 4. Build an authoring contract for that type (`quoin write . --types <type>`).
-   - IT-002-SC-04: the contract returns the module's skeleton (and schema, when
+   - IT-002-SC-04: the contract returns the module's template (and schema, when
      declared) for the type.
 
 ## Expected Results

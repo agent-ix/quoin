@@ -121,7 +121,7 @@ fn tc_455_only_the_disk_store_names_a_host_capability() {
 /// time, so a module using it is still a pure function of what it was handed.
 /// What it *is* is the one way a file enters the binary, and the crate's
 /// answer to "which file, and asserted how" has to stay a single answer —
-/// `schemas.rs`, whose three assets `tests/tc_503_schema_assets.rs` validates
+/// `schemas.rs`, whose assets `tests/tc_503_schema_assets.rs` validates
 /// written documents against. A second module embedding a second file would be
 /// a second contract with no test pointing at it.
 #[trace("FR-100-AC-8")]

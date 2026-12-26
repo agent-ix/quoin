@@ -1,0 +1,16 @@
+{
+  "entries": [
+    {
+      "outcome": "pass",
+      "path": "tests/t.rs",
+      "symbol": "works",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    }
+  ],
+  "schemaVersion": 1,
+  "suite": "OLD",
+  "timestamp": "2026-12-20T00:00:05Z",
+  "tool": "cargo-nextest 0.9.100"
+}

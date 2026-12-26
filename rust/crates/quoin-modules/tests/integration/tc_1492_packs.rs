@@ -37,7 +37,11 @@ const SENTINEL: &str = "SENTINEL-sprocket-text-7731";
 struct MarkerProbe;
 
 impl PackProbe for MarkerProbe {
-    fn restricted_sets(&self, module_dir: &Path) -> Result<Vec<RestrictedSet>, String> {
+    fn restricted_sets(
+        &self,
+        module_dir: &Path,
+        _beside: &[PathBuf],
+    ) -> Result<Vec<RestrictedSet>, String> {
         if module_dir.join("BROKEN").exists() {
             return Err("clause set unreadable".to_owned());
         }
@@ -314,6 +318,7 @@ fn tc_1492_042_ensure_defaults_refuses_a_pack_entry_and_registers_nothing() {
             source: path_source(&tree),
             default_enabled: None,
             path: None,
+            follows_release: None,
         }],
     };
     let resolver = FixedResolver(tree);

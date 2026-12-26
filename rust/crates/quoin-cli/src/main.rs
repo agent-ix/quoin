@@ -11,6 +11,7 @@
 //! shell cannot acquire a second interpretation of graph inputs while the
 //! oclif shell remains published during the staged cutover.
 
+mod access_comparison;
 mod advise;
 mod analysis_package;
 mod catalog;
@@ -34,8 +35,19 @@ mod observe;
 mod plugin;
 mod policy_access;
 mod policy_analysis;
+#[cfg(test)]
+#[allow(clippy::expect_used, reason = "a test fails by a panic")]
+#[path = "../../quoin-auditor/tests/integration/readers/choices.rs"]
+mod reader_choices;
+#[cfg(test)]
+mod reader_choices_tests;
+mod reconcile;
+mod recovery;
+mod recovery_evidence;
 mod reqif_import;
+mod role_independence;
 mod selftest;
+mod selftest_kit;
 mod semantic;
 mod update;
 mod validate;
@@ -264,6 +276,8 @@ fn run(args: impl IntoIterator<Item = OsString>) -> Result<Response, ShellError>
             flow::run(name, arguments)
         } else if let Some(("formal-rules", arguments)) = matches.subcommand() {
             formal_rules::run(arguments)
+        } else if let Some(("role-independence", arguments)) = matches.subcommand() {
+            role_independence::run(arguments)
         } else {
             dispatch(&matches).map_err(failure)
         }
@@ -378,6 +392,18 @@ fn dispatch(matches: &ArgMatches) -> Result<Response, String> {
 }
 
 fn dispatch_primary(matches: &ArgMatches) -> Option<Result<Response, String>> {
+    if let Some(("reconcile", reconcile)) = matches.subcommand() {
+        return Some(reconcile::run(reconcile));
+    }
+    if let Some(("access-comparison", comparison)) = matches.subcommand() {
+        return Some(access_comparison::run(comparison));
+    }
+    if let Some(("recovery", recovery)) = matches.subcommand() {
+        return Some(recovery::run(recovery));
+    }
+    if let Some(("recovery-evidence", evidence)) = matches.subcommand() {
+        return Some(recovery_evidence::run(evidence));
+    }
     if let Some(("field-lineage", lineage)) = matches.subcommand() {
         return Some(field_lineage::run(lineage));
     }
@@ -455,6 +481,7 @@ fn command() -> Command {
         .subcommand(catalog::command())
         .subcommand(advise::command())
         .subcommand(effective_access::command())
+        .subcommand(role_independence::command())
         .subcommand(entitlement_snapshots::command())
         .subcommand(reqif_import::command())
         .subcommand(config::command())
@@ -462,11 +489,15 @@ fn command() -> Command {
         .subcommand(change_assurance::command())
         .subcommand(evidence::command())
         .subcommand(field_lineage::command())
+        .subcommand(access_comparison::command())
         .subcommand(module::command())
         .subcommand(observe::command())
         .subcommand(measurement::command())
         .subcommand(plugin::command())
         .subcommand(policy_analysis::command())
+        .subcommand(reconcile::command())
+        .subcommand(recovery::command())
+        .subcommand(recovery_evidence::command())
         .subcommand(formal_rules::command())
         .subcommand(semantic::command())
         .subcommand(selftest::command())

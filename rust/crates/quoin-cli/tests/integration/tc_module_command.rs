@@ -151,6 +151,28 @@ fn install(home: &Path, source: &Path) {
     assert!(output.status.success(), "{output:?}");
 }
 
+/// A pack with a `manifest_version` this build does not know is not installed.
+#[trace("FR-009-AC-7")]
+#[test]
+fn an_unknown_manifest_version_is_refused_at_install() {
+    let scratch = tempfile::tempdir().expect("scratch root is created");
+    let home = scratch.path().join("ix-home");
+    let source = module_source(scratch.path(), "module-source", |text| {
+        text.replace("manifest_version: 1.0.0", "manifest_version: 9.0.0")
+    });
+
+    let argument = format!("path:{}", source.display());
+    let refused = invoke(&home, &["module", "install", &argument]);
+    assert!(!refused.status.success(), "{refused:?}");
+    let said = String::from_utf8_lossy(&refused.stderr);
+    assert!(said.contains("manifest_version 9.0.0"), "{said}");
+    let listed = invoke(&home, &["module", "list"]);
+    assert!(
+        output_text(&listed).contains("\"plugins\": []"),
+        "{listed:?}"
+    );
+}
+
 fn inspect(home: &Path) -> (Output, serde_json::Value) {
     let output = invoke(home, &["module", "inspect"]);
     let report = serde_json::from_slice(&output.stdout)

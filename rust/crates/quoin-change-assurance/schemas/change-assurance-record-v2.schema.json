@@ -638,7 +638,8 @@
             "enum": [
                 "device_configuration",
                 "firmware",
-                "patch"
+                "patch",
+                "system_setting"
             ]
         },
         "AuthorizationId": {

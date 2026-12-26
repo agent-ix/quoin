@@ -94,7 +94,8 @@ borrow nothing else from FR-032 or FR-094, which are keyed on criticality and on
   alongside the profile assessments, which carry `source: profile`, and applies the FR-094 pairwise comparison to both. An unmet
   floor yields `insufficient-independence` naming the `source`, the class when `source` is `class`, and the dimensions still shared
   or missing. When `--independence-policy` is also given and selects dimensions for the same obligation, **both** must hold, each
-  is assessed on its own dimensions, and each failure is its own finding naming its `source`; the dimension sets are not united.
+  is assessed on its own dimensions, and each failure is its own finding naming its `source`; the dimension sets are not united. As in FR-094, only
+  a suite with a passed result of a bound test in its newest run is compared.
 
 A class has no multiplicity floor (FR-032 `multiplicity_requires` stays criticality-keyed).
 
@@ -137,7 +138,7 @@ reports the same class findings and class column as the audit for the same input
 | FR-160-AC-1 | Without `--class-policy`, the audit and `quoin matrix` output carry no class column, no unclassified count and no class finding; with it, the added output is exactly the class column or key, the unclassified count and the class findings. | Test |
 | FR-160-AC-2 | A policy giving `class-2` the method `mutation-testing` leaves a `class-2` obligation with no bound evidence of that method's catalog `evidence_kind` with one `class-method-missing` finding naming the class, method, kind and obligation; binding passing evidence of that kind, even from another method of the same kind, clears it. | Test |
 | FR-160-AC-3 | A policy giving `class-2` a `mutation_floor` of `0.8` yields `insufficient-mutation-score` for a `class-2` obligation scoring `0.6` and `unmeasured-mutation-score` for one with no mutation-score entry; each names the class and the ratio; a `class-1` obligation is unaffected. | Test |
-| FR-160-AC-4 | A policy giving `class-3` the dimensions `actor` and `technique` yields `insufficient-independence` for a `class-3` obligation whose two suites share an actor, naming the class and the shared dimension; two suites that differ on both clear it; one suite alone yields it. | Test |
+| FR-160-AC-4 | A policy giving `class-3` the dimensions `actor` and `technique` yields `insufficient-independence` for a `class-3` obligation whose two suites share an actor, naming the class and the shared dimension; two suites that differ on both clear it; one suite alone yields it. A suite whose bound tests were all skipped, and a scan, are no second suite. | Test |
 | FR-160-AC-5 | An obligation whose FR-053 criticality column is `high` and whose requirement carries no class gets only criticality floors; one whose requirement carries a class and whose column is empty gets only class floors; with both, the higher mutation ratio is evaluated and the finding names its source, and criticality when the two ratios are equal. | Test |
 | FR-160-AC-6 | An obligation whose requirement carries no class gets no class floor, appears in the summary count of unclassified obligations, shows `unassigned` in the human class column, has no class key in JSON, and does not change the exit status. | Test |
 | FR-160-AC-7 | An obligation whose class has no policy entry yields one `class-unconfigured` finding naming the class and no other class finding. | Test |

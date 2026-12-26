@@ -269,8 +269,8 @@ fn manifest_fields_resolve_with_fallbacks_and_malformed_entries_are_ignored() {
         "basename-module",
         "artifact_types:\n  - name: WithSchema\n    frontmatter_schema_ref: schemas/a.json\n  - name: NoSchema\n  - just-a-string\n  - {frontmatter_schema_ref: nameless.json}\n  - 7\nobject_types: not-a-list\n",
     );
-    fs::create_dir_all(unnamed.join("skeletons")).expect("skeletons");
-    fs::write(unnamed.join("skeletons/withschema.md"), "# a\n").expect("lowercase skeleton");
+    fs::create_dir_all(unnamed.join("templates")).expect("templates");
+    fs::write(unnamed.join("templates/withschema.md"), "# a\n").expect("lowercase template");
     let versioned = home.module("versioned", "name: versioned\nversion: 2.1.0\n");
 
     let catalog = home.json(
@@ -288,34 +288,66 @@ fn manifest_fields_resolve_with_fallbacks_and_malformed_entries_are_ignored() {
         json!(unnamed.join("schemas/a.json").to_string_lossy())
     );
     assert_eq!(
-        with_schema["skeletonPath"],
-        json!(unnamed.join("skeletons/withschema.md").to_string_lossy())
+        with_schema["templatePath"],
+        json!(unnamed.join("templates/withschema.md").to_string_lossy())
     );
     let no_schema = &catalog["entries"][1];
     assert!(no_schema.get("schemaPath").is_none(), "{no_schema}");
-    assert!(no_schema.get("skeletonPath").is_none(), "{no_schema}");
+    assert!(no_schema.get("templatePath").is_none(), "{no_schema}");
 }
 
 #[trace("FR-009-AC-5")]
 #[test]
-fn only_the_types_own_casing_or_lowercase_names_a_skeleton() {
+fn only_the_types_own_casing_or_lowercase_names_a_template() {
     let home = Home::new();
     let module = home.module(
         "casing",
         "name: casing\nartifact_types: [{name: MixedCase}, {name: Other}]\n",
     );
-    fs::create_dir_all(module.join("skeletons")).expect("skeletons");
-    fs::write(module.join("skeletons/MixedCase.md"), "# a\n").expect("exact skeleton");
-    fs::write(module.join("skeletons/OTHER.md"), "# b\n").expect("other casing");
+    fs::create_dir_all(module.join("templates")).expect("templates");
+    fs::write(module.join("templates/MixedCase.md"), "# a\n").expect("exact template");
+    fs::write(module.join("templates/OTHER.md"), "# b\n").expect("other casing");
 
     let catalog = home.json(&path_list(&[&module]), &["catalog", "list", "--json"]);
 
     assert_eq!(
-        catalog["entries"][0]["skeletonPath"],
-        json!(module.join("skeletons/MixedCase.md").to_string_lossy())
+        catalog["entries"][0]["templatePath"],
+        json!(module.join("templates/MixedCase.md").to_string_lossy())
     );
     let other = &catalog["entries"][1];
-    assert!(other.get("skeletonPath").is_none(), "{other}");
+    assert!(other.get("templatePath").is_none(), "{other}");
+}
+
+/// Module releases before PLAT-3108 ship `skeletons/`.
+#[trace("FR-009-AC-6")]
+#[test]
+fn a_template_in_the_old_folder_resolves_after_the_new_folder() {
+    let home = Home::new();
+    let module = home.module(
+        "folders",
+        "name: folders\nartifact_types: [{name: Moved}, {name: Old}]\n",
+    );
+    for file in [
+        "templates/moved.md",
+        "skeletons/Moved.md",
+        "skeletons/old.md",
+    ] {
+        let path = module.join(file);
+        fs::create_dir_all(path.parent().expect("folder")).expect("folder is created");
+        fs::write(path, "# a\n").expect("template writes");
+    }
+
+    let catalog = home.json(&path_list(&[&module]), &["catalog", "list", "--json"]);
+
+    for (entry, file) in ["templates/moved.md", "skeletons/old.md"]
+        .iter()
+        .enumerate()
+    {
+        assert_eq!(
+            catalog["entries"][entry]["templatePath"],
+            json!(module.join(file).to_string_lossy())
+        );
+    }
 }
 
 #[trace("FR-010-AC-1", "FR-010-AC-2", "FR-011-AC-3", "FR-011-AC-4")]
@@ -431,8 +463,8 @@ fn write_fixture(home: &Home) -> (PathBuf, PathBuf, String) {
         "authoring",
         "name: authoring\nartifact_types:\n  - name: Zulu\n    frontmatter_schema_ref: schemas/zulu.json\n  - name: Bare\nobject_types: [{name: alpha}]\n",
     );
-    fs::create_dir_all(module.join("skeletons")).expect("skeletons");
-    fs::write(module.join("skeletons/Zulu.md"), "# Zulu\n").expect("skeleton writes");
+    fs::create_dir_all(module.join("templates")).expect("templates");
+    fs::write(module.join("templates/Zulu.md"), "# Zulu\n").expect("template writes");
     let modules = path_list(&[&module]);
     (repo, module, modules)
 }
@@ -517,7 +549,7 @@ fn write_emits_each_contract_the_organization_and_the_validation_command() {
     for expected in [
         format!("Repo: {repo_text}\nOrg: acme (from --org)\n"),
         format!(
-            "- Zulu (artifact)\n  module: authoring\n  module_root: {root}\n  skeleton: {root}/skeletons/Zulu.md\n  schema: {root}/schemas/zulu.json\n"
+            "- Zulu (artifact)\n  module: authoring\n  module_root: {root}\n  template: {root}/templates/Zulu.md\n  schema: {root}/schemas/zulu.json\n"
         ),
         format!(
             "- Bare (artifact)\n  module: authoring\n  module_root: {root}\n  contract: manifest only\n"
@@ -543,7 +575,7 @@ fn write_emits_each_contract_the_organization_and_the_validation_command() {
                     "moduleName": "authoring",
                     "moduleRoot": module.to_string_lossy(),
                     "schemaPath": module.join("schemas/zulu.json").to_string_lossy(),
-                    "skeletonPath": module.join("skeletons/Zulu.md").to_string_lossy(),
+                    "templatePath": module.join("templates/Zulu.md").to_string_lossy(),
                 },
                 {
                     "name": "Bare",

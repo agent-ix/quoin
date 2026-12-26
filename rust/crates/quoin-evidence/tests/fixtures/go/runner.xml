@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites>
+  <testsuite name="example.com/meter" tests="3" failures="0" errors="0" skipped="0">
+    <testcase classname="TestSet" name="TestSet" file="meter/meter_test.go" time="0.000">
+      <property name="trace" value="FR-001-AC-1"></property>
+    </testcase>
+    <testcase classname="TestSet" name="TestSet" file="meter/meter_test.go" time="0.000">
+      <property name="trace" value="FR-001-AC-2"></property>
+    </testcase>
+    <testcase classname="TestSum" name="TestSum" file="meter/meter_test.go" time="0.000"></testcase>
+  </testsuite>
+  <testsuite name="example.com/meter/dial" tests="4" failures="0" errors="0" skipped="1">
+    <testcase classname="TestTurn" name="TestTurn" file="meter/dial/dial_test.go" time="0.000">
+      <property name="trace" value="FR-001-AC-3"></property>
+    </testcase>
+    <testcase classname="TestTurn" name="TestTurn" file="meter/dial/dial_test.go" time="0.000"></testcase>
+    <testcase classname="TestTurn" name="TestTurn" file="meter/dial/dial_test.go" time="0.000"></testcase>
+    <testcase classname="TestLater" name="TestLater" file="meter/dial/dial_test.go" time="0.000">
+      <property name="trace" value="FR-001-AC-4"></property>
+      <skipped>=== RUN   TestLater&#xA;=== ATTR  TestLater trace FR-001-AC-4&#xA;    dial_test.go:22: not yet&#xA;--- SKIP: TestLater (0.00s)&#xA;</skipped>
+    </testcase>
+  </testsuite>
+  <testsuite name="example.com/meter/tools/scale" tests="1" failures="0" errors="0" skipped="0">
+    <testcase classname="TestDouble" name="TestDouble" file="meter/tools/scale/scale_test.go" time="0.000">
+      <property name="trace" value="FR-001-AC-5"></property>
+    </testcase>
+  </testsuite>
+</testsuites>

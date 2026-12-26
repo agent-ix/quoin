@@ -54,14 +54,37 @@ way. `cargo-deny` writes its JSON to standard error.
 ```sh
 mkdir -p build
 cargo audit --json > build/cargo-audit.json
-cargo deny --format json check advisories 2> build/cargo-deny.json
+cargo deny --all-features --format json check advisories 2> build/cargo-deny.json
 quoin evidence record --suite SUITE-001 --tool "cargo-audit 0.23.0" \
-  --adapter cargo-audit --results build/cargo-audit.json
+  --adapter cargo-audit --results build/cargo-audit.json --lockfile Cargo.lock
 quoin evidence record --suite SUITE-002 --tool "cargo-deny 0.22.2" \
-  --adapter cargo-deny --results build/cargo-deny.json
+  --adapter cargo-deny --results build/cargo-deny.json --lockfile Cargo.lock
 ```
 
 Give `--tool` the version your scanner prints.
+
+The output of both scanners names only packages with a finding. `--lockfile` takes
+the `Cargo.lock` that the scan read, and the record then lists in `evaluated` every
+package from crates.io that the scan covered. Without the list, nobody can tell a
+clean package from one that was not scanned. Quoin leaves the list out and says why
+in a note when:
+
+- the file holds another number of packages than the cargo-audit report counts;
+- the settings of cargo-audit ignore advisories, limit the severity or target, or
+  leave out a kind of `informational_warnings`;
+- cargo-deny ran without the `advisories` check;
+- `[advisories] ignore` in `deny.toml` left out an advisory that a package has.
+
+In the last case cargo-deny counts the advisory and does not print it. Add
+`--log-level info` before `check` to print it. Quoin then records it as a finding with
+the severity `note`, and gives the list.
+
+cargo-deny does not report the other limits of `deny.toml`. Use `--lockfile` for it
+only under these conditions:
+
+- `[graph]` sets no `targets` and no `exclude`.
+- `[advisories]` sets `unmaintained` and `unsound` to `"all"`. Without the setting,
+  `unsound` covers only packages on which the workspace depends directly.
 
 ## Record an OSV-Scanner scan
 
@@ -92,7 +115,9 @@ quoin evidence record --suite SUITE-004 --tool "osv-scanner 2.7.1" \
 
 `--capability-root` is the `capabilityRoot` of the request. Quoin reads the
 `advisory-report` file the result names beneath it. It records nothing unless the
-result is `completed` with exit status 0 or 1.
+result is `completed` with exit status 0 or 1. The record lists in `evaluated` every
+package that the report names. Without `--all-packages` these are only the packages
+with a finding.
 
 ## Check licenses against your policy
 

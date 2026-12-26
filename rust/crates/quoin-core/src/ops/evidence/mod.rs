@@ -49,6 +49,7 @@
 
 pub mod boundary;
 mod documents;
+mod mcdc;
 mod records;
 mod store;
 pub mod taxonomy;

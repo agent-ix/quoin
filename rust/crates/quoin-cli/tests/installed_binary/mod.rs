@@ -24,3 +24,41 @@ pub(crate) fn quoin_binary() -> std::path::PathBuf {
     );
     named.unwrap_or_default().into()
 }
+
+#[cfg(unix)]
+use ix_trace_rs::trace;
+
+/// Each listed test of this target fails against a tool that does not answer,
+/// whether it exits non-zero or zero. The test runs itself once
+/// per listed test, with the faulted tool named as the binary under test.
+#[cfg(unix)]
+#[allow(
+    clippy::expect_used,
+    reason = "in a test, a panic is the failure report"
+)]
+#[trace("FR-297-AC-6")]
+#[test]
+fn every_listed_test_of_this_target_fails_against_a_faulted_tool() {
+    let runner = std::env::current_exe().expect("this test executable");
+    let listed = include_str!("../../selftest-tests.txt")
+        .lines()
+        .filter_map(|line| line.split_once(' '))
+        .filter(|(target, _)| *target == env!("CARGO_CRATE_NAME"));
+    for (_, name) in listed {
+        for faulted in ["/usr/bin/false", "/usr/bin/true"] {
+            let home = tempfile::tempdir().expect("an empty HOME");
+            let output = std::process::Command::new(&runner)
+                .args(["--exact", name])
+                .env("HOME", home.path())
+                .env("QUOIN_SELFTEST_BINARY", faulted)
+                .env_remove("QUOIN_SELFTEST_EXPECT_VERSION")
+                .output()
+                .expect("the test executable starts");
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(
+                !output.status.success() && stdout.contains(&format!("test {name} ... FAILED")),
+                "{name} did not fail against {faulted}: {stdout}"
+            );
+        }
+    }
+}

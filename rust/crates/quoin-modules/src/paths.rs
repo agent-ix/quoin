@@ -52,6 +52,14 @@ impl IxHome {
         self.0.join("filament").join("registry.json")
     }
 
+    /// The file whose lock a process holds while it changes the installed
+    /// modules. It is outside `filament`, which a refused first install does not
+    /// create.
+    #[must_use]
+    pub fn lock_path(&self) -> PathBuf {
+        self.0.join(".quoin-modules.lock")
+    }
+
     /// The source cache root.
     ///
     /// Deliberately **not** `<home>/cache/ts-plugin-kit`: that tree holds
@@ -74,6 +82,8 @@ pub struct InstallPaths {
     pub target_root: PathBuf,
     /// The registry file.
     pub registry_path: PathBuf,
+    /// The file that is locked while the two above change.
+    pub lock_path: PathBuf,
 }
 
 impl InstallPaths {
@@ -84,6 +94,7 @@ impl InstallPaths {
             cache_root: home.cache_root(),
             target_root: home.modules_dir(),
             registry_path: home.registry_path(),
+            lock_path: home.lock_path(),
         }
     }
 }

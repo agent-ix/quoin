@@ -284,6 +284,7 @@ fn a_renamed_test_mints_no_fault_detection_fact() {
         fs::write(fixture.module.path().join("manifest.yaml"), catalog).expect("catalog");
         let store = fixture.repo.path().join("spec/evidence");
         fs::create_dir_all(store.join("runs/unit")).expect("store");
+        crate::suite_registry::declare_suites(fixture.repo.path(), &["unit"]);
         fs::write(
             store.join("bindings.json"),
             json!({"schemaVersion": 1, "bindings": [{"obligation": "FR-001-AC-2", "suite": "unit",

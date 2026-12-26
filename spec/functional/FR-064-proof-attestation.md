@@ -239,6 +239,7 @@ discharges a proof until FR-065 checks all bindings and FR-032 findings.
 | FR-064-AC-8 | Existing FR-030 run evidence remains readable and unchanged; proof attestations occupy a distinct versioned store family. | Integration |
 | FR-064-AC-9 | Static boundaries and golden terminology prove intake runs nothing and reports only producer facts, never an audit, approval, identity, authorization, or non-repudiation conclusion (CON-1, CON-3). | Analysis |
 | FR-064-AC-10 | Each of Engineering Assurance's four claim strengths (FR-022) is written and reads back as itself; an attestation with no `strength` is refused by name rather than defaulted, and a `strength` outside the four wire names is refused as malformed. | Test |
+| FR-064-AC-11 | A retained attestation that states another `attestation_id` than the directory it is read from is refused as a path identity mismatch, never returned as the attestation asked for. | Test |
 
 ## Dependencies
 

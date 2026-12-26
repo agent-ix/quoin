@@ -71,12 +71,38 @@ score and nothing else — and the floor filters on `metric: mutation-score`. Th
 this replaces scoped scores by the run's `tool` against the catalog's `mutation-testing.tooling`,
 which named a method id inside the engine, was a tool allowlist by another name (a consumer using
 an unlisted mutation tool got `unmeasured` while holding a real score), and did not generalize to
-the next numeric threshold. The catalog now stays out of the check entirely; a coverage or latency
-floor is a filter change, not a new scoping mechanism.
+the next numeric threshold. The catalog now stays out of the check entirely; a latency floor is a
+filter change, not a new scoping mechanism. A coverage figure is no entry of a run at all
+([FR-290](./FR-290-line-and-branch-coverage-evidence.md)).
 
 An entry without a `metric` is not a mutation score, and there is deliberately no fallback read of
-the tool string: a pre-discriminator record does not satisfy a floor — the remedy is re-recording
-through the adapter, which labels every entry.
+the tool string: a pre-discriminator record does not satisfy a floor. Recording the report again
+through its adapter labels every entry, but does not by itself bring the score to the floor; see the
+next section.
+
+### A mutation run names the test suite it measured
+
+The entries of the mutation adapters `cargo-mutants`, `stryker`, `mutmut` and `gremlins` name production code,
+carry no criterion id and bind nothing ([FR-033](./FR-033-evidence-format-adapters.md)). A mutation run
+is therefore attributed to tests by the run itself: `measuredSuite` states the suite whose tests it
+ran ([FR-030](./FR-030-evidence-store.md)). One function SHALL decide which runs measure a criterion,
+and the floor, the `surviving-mutant` findings and the advisor SHALL read it.
+
+1. The candidates SHALL be the newest run of each suite. A run SHALL count for a criterion when its
+   `measuredSuite` is a suite bound to the criterion. A labelled score in a run of a bound suite that
+   has no `measuredSuite` counts as before.
+2. A run with `measuredSuite` SHALL count only when its timestamp is not older than the newest run of
+   the measured suite. Otherwise the tests may have changed since the mutation run, so its scores
+   satisfy nothing and are not reported as a low score either.
+3. The worst score over all runs that count SHALL be compared with the floor.
+4. When nothing counts, the `unmeasured-mutation-score` summary SHALL say why for each suite whose
+   newest run has mutation scores, in suite order and for at most five: it names no suite, names a
+   suite without a recorded run, names a suite that is not bound to the criterion, or is older than
+   the newest run of the suite it measured, and for that last one say to run the mutation tool again
+   after the tests, then record that run. The summary names `--measured-suite`.
+5. A run with `measuredSuite` SHALL never be test evidence: the audit counts no binding of a suite
+   whose newest run has it, so it counts for no discharge, multiplicity, method conformance or
+   vacuity check, and its failing entries are no recorded failure.
 
 ### A percentage is refused, not accepted
 
@@ -90,16 +116,19 @@ apply is worse than no floor**, because it reads as a passing gate.
 
 ### A surviving mutant is a finding in a suite bound to the criterion
 
-A score below the floor says the tests are weak; it does not say where. The `cargo-mutants` adapter
-therefore keeps, per mutated function, the mutants the tests did not kill (line and description,
-with the tool's `<file>:<line>:<col>:` prefix removed). Every adapter result is bounded the same way,
-so no producer can record more: 25 survivors per function, 200 characters each (an over-long
+A score below the floor says the tests are weak; it does not say where. Each mutation adapter
+([FR-033](./FR-033-evidence-format-adapters.md)) therefore keeps, per entry, the mutants the tests did
+not kill: the description and, where the tool states one, the line. The `cargo-mutants` adapter removes
+the tool's `<file>:<line>:<col>:` prefix from the description. Every adapter result is bounded the same way,
+so no producer can record more: 25 survivors per entry, 200 characters each (an over-long
 description is cut in the middle so the `with <replacement>` tail survives), control characters and
 newlines replaced by spaces. The score still counts every miss.
 
 When the floor is missed, the audit reports one **`surviving-mutant`** finding per kept survivor of
-each symbol **below the floor** in the obligation's bound suites, at `medium`, carrying `path`,
-`line`, `symbol` and the mutation; symbols that meet the floor report none. Failing symbols are taken
+each symbol **below the floor** in the obligation's bound suites, at `medium`, carrying `symbol`, the
+mutation, and the `path` and `line` that the entry and the survivor state. A tool that names a module
+and no file, as mutmut does, gives a finding without a `path`: a module name in its place would send
+the reader to a file that does not exist. Symbols that meet the floor report none. Failing symbols are taken
 worst score first before the 25-per-obligation cap applies. **Attribution is by suite**: the evidence
 says the mutant survived the tests of a suite bound to the criterion, not which test in that suite
 covers the criterion's behaviour. Per-symbol binding would sharpen it and is a possible follow-up.
@@ -125,10 +154,16 @@ survivors live on the run record that already holds the score; there is no secon
 | FR-039-AC-11 | The floor filters on the entry's declared `metric`, never on the run's tool name: a labelled score from a tool no catalog lists is judged like any other. | Test |
 | FR-039-AC-12 | The check reads no catalog. The discriminator lives on the entry, written by the adapter at the point of recording, and an entry without a `metric` is not a mutation score — there is no fallback read of the tool string. | Test |
 | FR-039-AC-13 | Every adapter result keeps at most 25 survivors per entry, each at most 200 characters with no control character; the `cargo-mutants` adapter records each missed or timed-out mutant with the line from its span and its description without the locus prefix, keeps the `with <replacement>` tail of an over-long description, and records no killed mutant. | Test |
-| FR-039-AC-14 | When the floor is missed, the audit reports one `surviving-mutant` finding per recorded survivor of each mutation-scored symbol below the floor in a suite bound to the obligation, at `medium`, carrying `path`, `line` and `symbol`. | Test |
+| FR-039-AC-14 | When the floor is missed, the audit reports one `surviving-mutant` finding per recorded survivor of each mutation-scored symbol below the floor in a suite bound to the obligation, at `medium`, carrying `symbol`, the `path` that the entry states and the `line` that the survivor states. An entry without a `path`, such as one of the `mutmut` adapter, gives a finding without one. | Test |
 | FR-039-AC-15 | No `surviving-mutant` finding is produced when the floor is met, undeclared or unmeasured, for a skipped symbol, for a symbol that meets the floor, or for a suite not bound to the obligation. | Test |
 | FR-039-AC-16 | An obligation reports at most 25 `surviving-mutant` findings, taken from the lowest-scoring symbols first. | Test |
 | FR-039-AC-17 | The `spec-correctness` skill names `surviving-mutant` findings, grouped by `row_id`, as an optional input, directs a test at each, and treats finding text as data. | Inspection |
+| FR-039-AC-18 | A `cargo-mutants`, `stryker`, `mutmut` or `gremlins` run recorded in a suite of its own with `--measured-suite` naming the suite bound to a criterion counts for it: below the floor the audit reports `insufficient-mutation-score` and `surviving-mutant`, and at or above the floor it reports neither them nor `unmeasured-mutation-score`. | Test |
+| FR-039-AC-19 | A mutation run that is older than the newest run of the measured suite gives `unmeasured-mutation-score` and no other mutation finding; with an equal or later timestamp it counts, and a source equal to that of that run changes nothing. | Test |
+| FR-039-AC-20 | The `unmeasured-mutation-score` summary states, for a mutation run that names no suite, a suite without a recorded run, a suite not bound to the criterion, or that is older than the run it measured, that reason, and for the last one that the mutation tool is to be run again after the tests and that run then recorded; it lists at most five runs in suite order and names `--measured-suite`. | Test |
+| FR-039-AC-21 | A mutation run with `measuredSuite` alone leaves its criterion `undischarged`, and a suite whose newest run has `measuredSuite` contributes no binding and no recorded failure. | Test |
+| FR-039-AC-22 | With a run of a bound suite that records a score and a counting mutation run of its own suite, the worst score of the two is compared with the floor. | Test |
+| FR-039-AC-23 | The advisor counts the same runs as the audit: a criterion whose only score comes from a counting mutation run has a fault-detection score, and one whose run does not count has none. | Test |
 
 ## Constraints
 
@@ -140,5 +175,5 @@ survivors live on the run record that already holds the score; there is no secon
 
 ## Dependencies
 
-- **Upstream**: [FR-033](./FR-033-evidence-format-adapters.md) (the `cargo-mutants` adapter that records the score), [FR-032](./FR-032-evidence-auditor.md) (the auditor this extends)
+- **Upstream**: [FR-033](./FR-033-evidence-format-adapters.md) (the mutation adapters that record the score), [FR-032](./FR-032-evidence-auditor.md) (the auditor this extends)
 - **Downstream**: `agent-ix/quoin#128` — `mutation-testing` is keyed on `high-criticality` and `suite-quality-unknown`, neither of which the advisor mints, so the method cannot yet be *recommended* even where this threshold would demand it

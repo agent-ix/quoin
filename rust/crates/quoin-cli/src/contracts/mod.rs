@@ -3,6 +3,7 @@
 
 //! Native, offline contract inventory and pull request summary (FR-271/FR-272).
 
+mod changed;
 mod git;
 mod impact;
 mod inventory;
@@ -117,6 +118,8 @@ struct Report<'a> {
     complete: bool,
     contracts: BTreeSet<impact::Hit>,
     written: BTreeSet<written::Hit>,
+    /// Changed files that can carry neither a contract nor a trace marker.
+    set_aside: BTreeSet<String>,
     gaps: Vec<LocatedGap>,
 }
 
@@ -282,7 +285,7 @@ pub(crate) fn run(operation: &str, args: &ArgMatches) -> Result<Response, String
     }
 }
 
-#[implements("FR-271-AC-1", "FR-271-AC-3")]
+#[implements("FR-271-AC-1", "FR-271-AC-3", "FR-271-AC-5")]
 fn run_inventory(repo: &Path, args: &ArgMatches) -> Result<Response, String> {
     let revision = args
         .get_one::<String>("revision")
@@ -291,7 +294,20 @@ fn run_inventory(repo: &Path, args: &ArgMatches) -> Result<Response, String> {
         Ok(tree) => tree,
         Err(error) => return Ok(refused(error)),
     };
-    let inventory = inventory::import(repo, &tree);
+    let mut inventory = inventory::import(repo, &tree);
+    // The inventory is the whole answer here, so a file that could not be read
+    // leaves it open whether it holds a contract.
+    inventory
+        .gaps
+        .extend(
+            std::mem::take(&mut inventory.unread)
+                .into_iter()
+                .map(|(path, reason)| {
+                    let detail = format!("the file could not be read: {reason}");
+                    gap(GapCode::SourceNotAnalysed, path, detail)
+                }),
+        );
+    inventory.gaps.sort();
     let output = InventoryOutput {
         schema_version: INVENTORY_VERSION,
         revision: &tree.revision,
@@ -358,6 +374,7 @@ fn run_impact(repo: &Path, args: &ArgMatches) -> Result<Response, String> {
         complete: false,
         contracts,
         written: BTreeSet::new(),
+        set_aside: BTreeSet::new(),
         gaps,
     };
     add_written_impact(
@@ -399,6 +416,22 @@ fn add_written_impact(
         head_catalog: &head_catalog,
     });
     report.gaps.append(&mut seeds.gaps);
+    let mut account = changed::account(
+        &changed::Snapshot {
+            side: Side::Base,
+            tree: base,
+            inventory: before,
+            catalog: &base_catalog,
+        },
+        &changed::Snapshot {
+            side: Side::Head,
+            tree: head,
+            inventory: after,
+            catalog: &head_catalog,
+        },
+    );
+    report.gaps.append(&mut account.gaps);
+    report.set_aside = account.set_aside;
     written::seed_native_links(
         &base_catalog,
         namespace,
@@ -573,4 +606,40 @@ fn response(rendered: String, complete: bool) -> Response {
             Outcome::Partial
         },
     }
+}
+
+/// How the `OpenAPI` reader broke its rule on a document made from `bytes`.
+#[cfg(fuzzing)]
+pub(crate) fn openapi_rules(bytes: &[u8]) -> Option<String> {
+    json::rules::check(bytes).broken
+}
+
+/// Give the `OpenAPI` reader the text itself.
+#[cfg(fuzzing)]
+pub(crate) fn openapi_raw(text: &str) {
+    json::rules::raw(text);
+}
+
+/// How the JSON Schema reader broke its rule on a document made from `bytes`.
+#[cfg(fuzzing)]
+pub(crate) fn json_schema_rules(bytes: &[u8]) -> Option<String> {
+    json::schema_rules::check(bytes).broken
+}
+
+/// Give the JSON Schema reader the text itself.
+#[cfg(fuzzing)]
+pub(crate) fn json_schema_raw(text: &str) {
+    json::schema_rules::raw(text);
+}
+
+/// How the protobuf reader broke its rule on a file made from `bytes`.
+#[cfg(fuzzing)]
+pub(crate) fn protobuf_rules(bytes: &[u8]) -> Option<String> {
+    proto::rules::check(bytes).broken
+}
+
+/// Give the protobuf reader the text itself.
+#[cfg(fuzzing)]
+pub(crate) fn protobuf_raw(text: &str) {
+    proto::rules::raw(text);
 }

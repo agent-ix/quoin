@@ -18,9 +18,11 @@
 //! validates with `quire validate`, every mapping resolves to a clause of an
 //! installed clause set, and the review records the gaps as findings. The owning
 //! modules are read in place, with the other vocabulary providers from the
-//! installed registry. `SPEC_OBJECTS_SECURITY_DIR` names a security checkout or
-//! module directory, and `SPEC_ARTIFACTS_PROCESS_DIR` names the process checkout.
-//! Validation needs the default modules installed and `quire` on `PATH`.
+//! installed registry. `SPEC_OBJECTS_SECURITY_DIR` names a security repository
+//! checkout that holds the commit `default-modules.yaml` pins (a module directory
+//! is not enough), and `SPEC_ARTIFACTS_PROCESS_DIR` names the process checkout.
+//! Validation needs the default modules installed; it runs in process with the
+//! Quire engine that Quoin builds with.
 //!
 //! FR-172-AC-3 and FR-172-AC-4 need a live skill run over a synthetic licensed
 //! pack; they are demonstration scenarios (`TC-EV-061`, `TC-EV-062` in
@@ -28,14 +30,15 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use ix_trace_rs::trace;
 use quoin_modules::IxHome;
 use serde_json::Value;
 
+use crate::tc_catalog_command::document_errors;
+use crate::tc_monitoring_watches::pinned_security_module;
+
 fn repo_root() -> PathBuf {
-    // Canonicalised: `quire` rejects `..` in a document path.
     std::fs::canonicalize(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.."))
         .expect("repository root")
 }
@@ -56,7 +59,7 @@ fn skill() -> String {
     read(&skill_dir().join("SKILL.md"))
 }
 
-fn module(var: &str, sibling: &str, probe: &str) -> PathBuf {
+fn module(var: &str, sibling: &str, template: &str) -> PathBuf {
     let root = std::env::var_os(var).map_or_else(
         || {
             Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -71,7 +74,6 @@ fn module(var: &str, sibling: &str, probe: &str) -> PathBuf {
             quoin_test_support::module_dir(configured, package.expect("package name"))
         },
     );
-    // Canonicalised: `quire` rejects `..` in `--module`.
     let root = std::fs::canonicalize(&root).unwrap_or_else(|error| {
         panic!(
             "{sibling} is not at {}: {error}. Check out agent-ix/{sibling} next to this \
@@ -80,8 +82,10 @@ fn module(var: &str, sibling: &str, probe: &str) -> PathBuf {
         )
     });
     assert!(
-        root.join(probe).is_file(),
-        "{sibling} lacks {probe} at {}",
+        ["templates", "skeletons"]
+            .iter()
+            .any(|folder| root.join(folder).join(template).is_file()),
+        "{sibling} lacks the template {template} at {}",
         root.display()
     );
     root
@@ -92,7 +96,7 @@ fn security_module() -> PathBuf {
     module(
         "SPEC_OBJECTS_SECURITY_DIR",
         "spec-objects-security/spec_objects_security",
-        "skeletons/scope_exclusion.md",
+        "scope_exclusion.md",
     )
 }
 
@@ -131,19 +135,17 @@ fn validation_modules() -> Vec<PathBuf> {
     roots.into_values().collect()
 }
 
-fn validate(modules: &[PathBuf], file: &Path) {
-    let mut command = Command::new("quire");
-    command.arg("validate");
-    for module in modules {
-        command.arg("--module").arg(module);
-    }
-    let output = command.arg(file).output().expect("quire on PATH");
-    assert!(
-        output.status.success(),
-        "{}: {}",
-        file.display(),
-        String::from_utf8_lossy(&output.stderr)
-    );
+fn registry() -> quire_rs::Registry {
+    let modules = validation_modules();
+    let paths: Vec<&Path> = modules.iter().map(PathBuf::as_path).collect();
+    let registry = quire_rs::Registry::load_module_set(&paths).expect("modules load");
+    assert!(registry.failures().is_empty(), "{:?}", registry.failures());
+    registry
+}
+
+fn validate(registry: &quire_rs::Registry, file: &Path) {
+    let errors = document_errors(registry, file);
+    assert!(errors.is_empty(), "{}: {errors:?}", file.display());
 }
 
 fn md_files(dir: &Path) -> Vec<PathBuf> {
@@ -327,7 +329,7 @@ fn skill_text_writes_typed_artifacts_and_no_section_19() {
 #[trace("FR-171-AC-2")]
 #[test]
 fn shipped_templates_and_examples_validate() {
-    let modules = validation_modules();
+    let registry = registry();
     let assets = skill_dir().join("assets");
     let files = md_files(&assets);
     assert_eq!(
@@ -336,7 +338,7 @@ fn shipped_templates_and_examples_validate() {
         "template and example for control and scope_exclusion"
     );
     for file in files {
-        validate(&modules, &file);
+        validate(&registry, &file);
     }
 }
 
@@ -466,17 +468,17 @@ fn every_cited_nist_and_asvs_id_is_a_clause_of_the_cited_release() {
 #[test]
 fn expected_fixture_output_validates_and_every_mapping_resolves() {
     let expected = fixture().join("expected");
-    let modules = validation_modules();
+    let registry = registry();
     let controls = md_files(&expected.join("spec/security"));
     assert_eq!(controls.len(), 4, "three controls and one scope_exclusion");
     for file in &controls {
-        validate(&modules, file);
+        validate(&registry, file);
     }
     for file in md_files(&fixture().join("repo/spec/components")) {
-        validate(&modules, &file);
+        validate(&registry, &file);
     }
     for file in md_files(&expected.join("reviews")) {
-        validate(&modules, &file);
+        validate(&registry, &file);
     }
 
     let requirement_ids: BTreeSet<String> = md_files(&fixture().join("repo/spec/functional"))
@@ -545,6 +547,90 @@ fn the_exclusion_names_a_bundle_artifact_and_a_clause_that_resolves() {
         component_ids.contains(&responsible),
         "{responsible} is a bundle artifact"
     );
+}
+
+/// The pinned module's `ScopeExclusion` schema.
+fn pinned_exclusion_schema() -> Value {
+    let cache = tempfile::tempdir().unwrap();
+    let schema = pinned_security_module(cache.path()).join("schemas/ScopeExclusion.json");
+    serde_json::from_str(&read(&schema)).unwrap()
+}
+
+/// The values the template's `Decision:` comment bullet lists: its first
+/// sentence, split at commas and `or`.
+fn template_decisions(template: &str) -> BTreeSet<String> {
+    let (_, bullet) = template
+        .split_once("- Decision:")
+        .expect("a Decision bullet");
+    let (sentence, _) = bullet.split_once('.').expect("a closed sentence");
+    sentence
+        .split(|c: char| c == ',' || c.is_whitespace())
+        .filter(|word| !word.is_empty() && *word != "or")
+        .map(str::to_owned)
+        .collect()
+}
+
+#[trace("FR-171-AC-16")]
+#[test]
+fn the_exclusion_template_lists_the_decisions_of_the_pinned_module() {
+    let schema = pinned_exclusion_schema();
+    let pattern = schema["properties"]["decision"]["pattern"]
+        .as_str()
+        .expect("a decision pattern");
+    let accepted: BTreeSet<String> = pattern
+        .strip_prefix("^(")
+        .and_then(|rest| rest.strip_suffix(")$"))
+        .expect("the pattern is an alternation of values")
+        .split('|')
+        .map(str::to_owned)
+        .collect();
+    let template = read(&skill_dir().join("assets/scope-exclusion-template.md"));
+    assert_eq!(template_decisions(&template), accepted);
+}
+
+/// The heading the artifact uses for a schema property: `decision_owner` is
+/// `Decision owner`.
+fn heading(property: &str) -> String {
+    let (first, rest) = property.split_at(1);
+    format!("{}{}", first.to_uppercase(), rest.replace('_', " "))
+}
+
+#[trace("FR-171-AC-17")]
+#[test]
+fn skill_text_names_the_sections_of_a_scope_exclusion() {
+    let skill = skill();
+    let (_, rest) = skill
+        .split_once("\n## Scope Exclusion Artifact\n")
+        .expect("a Scope Exclusion Artifact section");
+    let section = rest
+        .split_once("\n## ")
+        .map_or(rest, |(section, _)| section);
+    let named: BTreeSet<String> = section
+        .split("`## ")
+        .skip(1)
+        .map(|after| {
+            after
+                .split_once('`')
+                .expect("a closed code span")
+                .0
+                .to_owned()
+        })
+        .collect();
+    let mut expected: BTreeSet<String> = pinned_exclusion_schema()["required"]
+        .as_array()
+        .expect("the schema requires properties")
+        .iter()
+        .map(|property| heading(property.as_str().unwrap()))
+        .collect();
+    expected.insert(heading("expires_at"));
+    assert_eq!(named, expected);
+    assert!(
+        section
+            .lines()
+            .any(|line| line.contains("`## Expires at`") && line.contains("temporary_exception")),
+        "Expires at is for temporary_exception only"
+    );
+    assert!(section.contains("is not itself an approval"));
 }
 
 #[test]

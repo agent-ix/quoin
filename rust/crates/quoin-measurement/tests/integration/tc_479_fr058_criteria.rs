@@ -40,6 +40,7 @@ use census::rust_files;
 use copy::copy_tree;
 use ix_trace_rs::trace;
 use paths::{fixture_store, repo_root};
+use quoin_store::reader_digest::sha256_hex_of;
 
 use std::path::{Path, PathBuf};
 
@@ -137,6 +138,38 @@ fn refusal(repo: &Path, value: &Value, what: &str) -> InterventionIntakeError {
     }
 }
 
+/// The SHA-256 of a file under `spec/evidence`.
+fn evidence_sha256(repo: &Path, path: &str) -> String {
+    let bytes = std::fs::read(repo.join("spec/evidence").join(path)).expect("a readable file");
+    sha256_hex_of(bytes.as_slice()).expect("bytes in memory can be read")
+}
+
+/// The produced record is the retained version-1 record, as version 2: the same
+/// members, and on each raw-evidence entry the digest of its file.
+fn assert_reproduces(repo: &Path, produced: &Path, retained: &[u8]) {
+    let bytes = std::fs::read(produced).expect("the produced record is readable");
+    let mut record: Value = serde_json::from_slice(&bytes).expect("the record is JSON");
+    assert_eq!(record["schema_version"], json!(2));
+    record["schema_version"] = json!(1);
+    for entry in record["raw_evidence"].as_array_mut().expect("raw evidence") {
+        let digest = entry
+            .as_object_mut()
+            .expect("an entry")
+            .remove("digest")
+            .expect("each entry holds a digest");
+        let path = entry["path"].as_str().expect("a path");
+        assert_eq!(
+            digest,
+            json!({ "algorithm": "sha256", "value": evidence_sha256(repo, path) })
+        );
+    }
+    let retained: Value = serde_json::from_slice(retained).expect("the retained record is JSON");
+    assert_eq!(
+        record, retained,
+        "the producer did not reproduce the record"
+    );
+}
+
 // ------------------------------------------------------------- the criteria
 
 /// Two real agent-eval reports governed by a supported input-schema declaration
@@ -192,11 +225,7 @@ fn tc_479_250_two_retained_runs_produce_the_observations_the_reports_state() {
 
     // And the whole record is the one the repository already retains — an
     // oracle committed before this test, and not one it wrote.
-    assert_eq!(
-        std::fs::read(&produced.path).expect("the produced record is readable"),
-        retained,
-        "the producer did not reproduce the retained record"
-    );
+    assert_reproduces(repo, &produced.path, &retained);
 }
 
 /// An absent or unsupported input-schema declaration and empty, malformed,
@@ -353,10 +382,18 @@ fn tc_479_252_caller_supplied_substitutes_do_not_reach_the_record() {
             {
                 "path": "agent-evals/quoin-270-sentinel-baseline.json",
                 "media_type": "application/json",
+                "digest": {
+                    "algorithm": "sha256",
+                    "value": evidence_sha256(repo, "agent-evals/quoin-270-sentinel-baseline.json"),
+                },
             },
             {
                 "path": "agent-evals/quoin-270-sentinel-treatment.json",
                 "media_type": "application/json",
+                "digest": {
+                    "algorithm": "sha256",
+                    "value": evidence_sha256(repo, "agent-evals/quoin-270-sentinel-treatment.json"),
+                },
             },
         ]),
         "the raw-evidence metadata is the retained files', not the caller's"
@@ -530,11 +567,7 @@ fn tc_479_254_the_producer_spawns_nothing_and_persists_through_the_intake() {
         "and its conclusion"
     );
     assert_eq!(stored[0].gaps, produced.record.gaps, "and its gaps");
-    assert_eq!(
-        std::fs::read(&produced.path).expect("the record is readable"),
-        retained,
-        "and the retained bytes are the committed ones"
-    );
+    assert_reproduces(repo, &produced.path, &retained);
 
     // The FR-057 boundary is not bypassed: without the governing plan the
     // producer cannot publish, and it refuses with the intake's own code.
@@ -556,5 +589,36 @@ fn tc_479_254_the_producer_spawns_nothing_and_persists_through_the_intake() {
             .expect("the store is readable")
             .is_empty(),
         "nothing was written"
+    );
+}
+
+/// The producer writes a version-2 record with the digest of each retained
+/// report, and producing again from unchanged reports writes the same bytes.
+#[trace("FR-252-AC-8")]
+#[test]
+fn producing_again_from_unchanged_reports_writes_the_same_version_2_record() {
+    let (temporary, _) = producing_repo();
+    let repo = temporary.path();
+
+    let first = produce(repo, &definition_json(repo)).expect("the retained runs produce");
+    let bytes = std::fs::read(&first.path).expect("the produced record is readable");
+    let record: Value = serde_json::from_slice(&bytes).expect("the record is JSON");
+    assert_eq!(record["schema_version"], json!(2));
+    let entries = record["raw_evidence"].as_array().expect("raw evidence");
+    assert_eq!(entries.len(), 2, "one entry for each report");
+    for entry in entries {
+        let path = entry["path"].as_str().expect("a path");
+        assert_eq!(
+            entry["digest"],
+            json!({ "algorithm": "sha256", "value": evidence_sha256(repo, path) })
+        );
+    }
+
+    let again = produce(repo, &definition_json(repo)).expect("producing again is admitted");
+    assert_eq!(again.path, first.path);
+    assert_eq!(
+        std::fs::read(&again.path).expect("the record is readable"),
+        bytes,
+        "the same bytes"
     );
 }

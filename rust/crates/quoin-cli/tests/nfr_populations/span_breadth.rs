@@ -176,7 +176,7 @@ fn classify(root: &Path, document: &str) -> Vec<Criterion> {
     let scope = ScopeRoot::open(root).expect("the checkout opens as a scope");
     let outcome = properties::classify(&properties::Request {
         scope,
-        modules: ModuleSelection::ScopeOrAmbient,
+        modules: ModuleSelection::ScopeOrAmbient(None),
         documents: vec![PathBuf::from(document)],
         archetype: None,
     })

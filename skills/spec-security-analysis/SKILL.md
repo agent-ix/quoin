@@ -70,7 +70,7 @@ Apply the clause sets named by the selected source profile whose evaluation is a
 
 6. **Generate Output**
    - Write typed artifacts; write no prose compliance section into `spec/spec.md`
-   - One `control` artifact per control, authored with `quoin write <repo> --types control` and the skeleton it returns. Template: [assets/control-template.md](assets/control-template.md); example: [assets/control-example.md](assets/control-example.md)
+   - One `control` artifact per control, authored with `quoin write <repo> --types control` and the module template it returns. This skill's template: [assets/control-template.md](assets/control-template.md); example: [assets/control-example.md](assets/control-example.md)
    - One `scope_exclusion` artifact per clause outside the component, authored with `quoin write <repo> --types scope_exclusion`. Template: [assets/scope-exclusion-template.md](assets/scope-exclusion-template.md); example: [assets/scope-exclusion-example.md](assets/scope-exclusion-example.md)
    - Put the files under `spec/security/`, named `CTRL-NNN-<slug>.md` and `SCOPEX-NNN-<slug>.md`
    - Run `quire validate --scope <repo> "spec/security/*.md"` over what you wrote and report every failure
@@ -89,9 +89,10 @@ Apply the clause sets named by the selected source profile whose evaluation is a
 
 ## Scope Exclusion Artifact
 
-- Four sections, each one inline-code value: `## Set`, `## Clause`, `## Responsible`, `## Rationale`
+- Seven required sections, each one inline-code value: `## Set`, `## Clause`, `## Responsible`, `## Rationale`, `## Decision`, `## Decision owner`, `## Approval ref`
+- `## Expires at` is added for `temporary_exception` only, and is required there
 - `## Responsible` is the bare id of a bundle artifact, never an `ix://` identity of another repository
-- It is a boundary statement, not an approval: it carries no decision, status or approver
+- It is a boundary statement: the recorded decision is not itself an approval, and `## Approval ref` only points at the approval record
 
 ## Rules
 

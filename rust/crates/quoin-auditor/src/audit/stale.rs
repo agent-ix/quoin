@@ -24,7 +24,8 @@ struct StaleSuite<'a> {
     suite: &'a str,
     /// The cause this suite exhibits.
     cause: StaleCause,
-    /// First failing symbol in bytewise order, when cause is `failed-run`.
+    /// First failing symbol in bytewise order, when cause is `failed-run`. An error
+    /// comes before a failure.
     symbol: Option<&'a str>,
     /// The outcome (Fail or Error) for failed-run stale suites.
     outcome: Option<Outcome>,
@@ -51,8 +52,10 @@ pub(super) fn stale_evidence(
         let failed_entries = failed_bound_symbols(binding, run);
         if !failed_entries.is_empty() {
             let mut sorted_entries = failed_entries;
-            sorted_entries
-                .sort_by(|left, right| js::compare(left.symbol.as_str(), right.symbol.as_str()));
+            sorted_entries.sort_by(|left, right| {
+                js::compare(left.symbol.as_str(), right.symbol.as_str())
+                    .then_with(|| right.outcome.cmp(&left.outcome))
+            });
             let Some(first_entry) = sorted_entries.first() else {
                 continue;
             };

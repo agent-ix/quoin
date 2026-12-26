@@ -210,3 +210,17 @@ pub(crate) fn write_repository(root: &Path) {
     write_json(JOBS, &jobs_export(&revision));
     std::fs::write(actions.join(WORKFLOW), workflow_text()).expect("a writable workflow export");
 }
+
+/// A record the producer wrote, as version 1: the same record with no digest on
+/// its raw-evidence entries. A test of the version-1 and version-2 schemas
+/// starts from it, and can write it into a repository whose exports differ.
+pub(crate) fn as_version_1(mut record: Value) -> Value {
+    record["schema_version"] = json!(1);
+    for entry in record["raw_evidence"]
+        .as_array_mut()
+        .expect("a record lists its raw evidence")
+    {
+        entry.as_object_mut().expect("an entry").remove("digest");
+    }
+    record
+}

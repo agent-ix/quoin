@@ -510,6 +510,49 @@ fn tc_961_012_intake_order_decides_the_candidate_and_a_tie_is_unattested() {
     assert_eq!(verdict.counts.order_unattested, 1);
 }
 
+/// The accepted store of the positive control, with one revision of the plan
+/// that the caller could not read: not accepted, and not called a change. A
+/// change that was found is still a reject.
+///
+/// Provenance: PLAT-2808
+#[trace("FR-108-AC-26")]
+#[test]
+fn tc_2808_an_unreadable_plan_revision_leaves_the_verdict_open() {
+    let collections = case("right/accept");
+    let unreadable = ["spec/assurance/MP-961-gate.md at commit 1: broken".to_owned()];
+    let decide = |changed: bool| {
+        verify(
+            &plan("MP-961"),
+            &in_order(&collections),
+            TamperFacts {
+                definition_changed_without_version_bump: changed,
+                unreadable_plan_revisions: &unreadable,
+                ..TamperFacts::default()
+            },
+            OrderSource::CallerSupplied,
+            None,
+        )
+    };
+
+    let open = decide(false);
+    assert_eq!(open.verdict, Verdict::Inconclusive);
+    assert_eq!(open.reasons, [Reason::DefinitionHistoryUnreadable]);
+    assert_eq!(
+        verdict_json(&open).unwrap()["reasons"],
+        json!(["definition_history_unreadable"])
+    );
+
+    let changed = decide(true);
+    assert_eq!(changed.verdict, Verdict::Reject);
+    assert_eq!(
+        changed.reasons,
+        [
+            Reason::DefinitionHistoryUnreadable,
+            Reason::DefinitionChangedWithoutVersionBump
+        ]
+    );
+}
+
 /// Provenance: PLAT-961
 #[trace("FR-108-AC-3")]
 #[test]

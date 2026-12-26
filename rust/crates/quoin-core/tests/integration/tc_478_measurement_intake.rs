@@ -404,7 +404,12 @@ fn tc_478_102_an_operational_record_is_published_under_operational() {
     let candidate = read_json(&pair)["records"][0].clone();
     assert_eq!(candidate["record_type"], "operational_evidence");
 
+    // The record holds the digest of each export, so the target has the same ones.
     let (target, _) = synthetic_release_workspace();
+    for entry in &candidate["raw_evidence"].as_array().unwrap()[..] {
+        let path = Path::new("spec/evidence").join(entry["path"].as_str().unwrap());
+        std::fs::copy(source.path().join(&path), target.path().join(&path)).unwrap();
+    }
     let path = published(&run(
         "measurement.record",
         &json!({ "repo": target.path().to_string_lossy(), "record": candidate }).to_string(),

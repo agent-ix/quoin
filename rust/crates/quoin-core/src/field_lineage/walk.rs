@@ -140,6 +140,7 @@ impl<'a> Walk<'a> {
         Ok(paths)
     }
 
+    #[implements("FR-269-AC-7", "FR-269-AC-8")]
     fn search_with_truncation(
         &mut self,
         seeds: &[Address],
@@ -152,6 +153,7 @@ impl<'a> Walk<'a> {
             seeds,
             steps,
             limits: self.request.limits.quire(),
+            admits: &|_, record| !changes_no_class(record),
         })?;
         let truncated = !report.truncation.is_empty();
         self.members = report.members;
@@ -284,6 +286,20 @@ impl<'a> Walk<'a> {
         }))
     }
 
+    /// Name each mapping without a source or without a target. It can belong to
+    /// any branch, and a search for the mappings of a field does not find it.
+    #[implements("FR-269-AC-9")]
+    pub(super) fn unattached_mappings(&mut self) {
+        for (address, record) in self.corpus.of_kind("field_mapping") {
+            if [MAPS_FROM.name, MAPS_TO.name]
+                .iter()
+                .any(|end| declared_count(Some(record), end) == 0)
+            {
+                self.gap(LineageGapCode::IncompleteMapping, address);
+            }
+        }
+    }
+
     #[implements("FR-269-AC-4")]
     pub(super) fn branches(
         &mut self,
@@ -367,6 +383,13 @@ fn invalid_endpoints(paths: &[PathWitness], truncated: bool) -> bool {
 
 pub(super) fn reached(path: &PathWitness) -> Option<&Address> {
     path.hops.last().map(|hop| &hop.reached)
+}
+
+/// Whether a record is a decision that replaces no class.
+#[implements("FR-269-AC-8")]
+pub(super) fn changes_no_class(record: &Record) -> bool {
+    record.kind() == Some("class_reclassification")
+        && matches!(text(Some(record), "status"), Some("proposed" | "rejected"))
 }
 
 pub(super) fn complete_operation(record: Option<&Record>) -> bool {

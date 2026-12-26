@@ -105,6 +105,7 @@ const fn core_code(
         | ErrorCode::ArchetypeUnknown
         | ErrorCode::ClauseSetNotLoaded
         | ErrorCode::ClauseSetNotComparable
+        | ErrorCode::ClauseSetRepeated
         | ErrorCode::AssuranceContract
         | ErrorCode::EnginePremise
         | ErrorCode::EngineRevisionMismatch
@@ -176,6 +177,7 @@ mod tests {
             ErrorCode::ArchetypeUnknown,
             ErrorCode::ClauseSetNotLoaded,
             ErrorCode::ClauseSetNotComparable,
+            ErrorCode::ClauseSetRepeated,
             ErrorCode::AssuranceContract,
             ErrorCode::EnginePremise,
             ErrorCode::EngineRevisionMismatch,

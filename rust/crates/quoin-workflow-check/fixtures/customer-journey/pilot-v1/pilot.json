@@ -1,0 +1,77 @@
+{
+  "people_are_made_up": true,
+  "criterion": "FR-001-AC-1",
+  "planned_end": "2026-12-30",
+  "review": {
+    "reviewer": "Made-up Client Reviewer",
+    "date": "2026-12-07",
+    "accepts": true
+  },
+  "decisions": [
+    {
+      "checkpoint": "day_7",
+      "decision": "blocked",
+      "date": "2026-12-07",
+      "criterion": "FR-001-AC-1",
+      "reviewer": "Made-up Client Reviewer",
+      "support_owner": "Made-up Support Owner",
+      "reason": "the next input revision has no approval",
+      "until": "2026-12-14"
+    },
+    {
+      "checkpoint": "day_7",
+      "decision": "extended",
+      "date": "2026-12-07",
+      "criterion": "FR-001-AC-1",
+      "reviewer": "Made-up Client Reviewer",
+      "support_owner": "Made-up Support Owner",
+      "reason": "the second workflow needs two more weeks",
+      "until": "2027-01-13"
+    },
+    {
+      "checkpoint": "day_30",
+      "decision": "accepted",
+      "date": "2026-12-30",
+      "criterion": "FR-001-AC-1",
+      "reviewer": "Made-up Client Reviewer",
+      "support_owner": "Made-up Support Owner",
+      "reason": "",
+      "until": ""
+    },
+    {
+      "checkpoint": "day_30",
+      "decision": "rejected",
+      "date": "2026-12-30",
+      "criterion": "FR-001-AC-1",
+      "reviewer": "Made-up Client Reviewer",
+      "support_owner": "Made-up Support Owner",
+      "reason": "the report does not answer the agreed question",
+      "until": ""
+    },
+    {
+      "checkpoint": "day_30",
+      "decision": "closed",
+      "date": "2026-12-30",
+      "criterion": "FR-001-AC-1",
+      "reviewer": "Made-up Client Reviewer",
+      "support_owner": "Made-up Support Owner",
+      "reason": "the project of the client ended",
+      "until": ""
+    }
+  ],
+  "cancellation_before_first_value": {
+    "person": "Made-up Stop Authority",
+    "date": "2026-12-04",
+    "reason": "the client has no time for the evaluation"
+  },
+  "cancellation_after_pilot": {
+    "person": "Made-up Stop Authority",
+    "date": "2027-01-04",
+    "reason": "the client chose another tool"
+  },
+  "closeout": {
+    "access": { "state": "resolved", "date": "2027-01-05" },
+    "retention": { "state": "not_applicable", "reason": "no client data was used" },
+    "items": [{ "name": "setup deviation", "is_resolved": true }]
+  }
+}

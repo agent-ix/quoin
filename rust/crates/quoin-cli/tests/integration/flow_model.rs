@@ -40,9 +40,14 @@ const ARCHETYPES: &str = "  - name: data_classification
     frontmatter_schema_ref: schemas/data_sink.json
     allowed_links:
       carries: [data_classification]
+  - name: control
+    frontmatter_schema_ref: schemas/control.json
+    allowed_links:
+      protects: [data_sink]
 edge_types:
   carries: {description: the source carries the target, category: traceability}
   delivers_to: {description: the source delivers to the target, category: traceability}
+  protects: {description: the source protects the target, category: traceability}
 ";
 const FLOW_RULES: &str = "  flow_rules:
     - name: regulated-prompt-to-uncovered-processor
@@ -58,6 +63,15 @@ const FLOW_RULES: &str = "  flow_rules:
         - {path: [], field: processor_agreement, any_of: [not_covered, unknown]}
       unless_any:
         - {path: [], field: processor_agreement, any_of: [covered]}
+        - path:
+            - edge: protects
+              direction: incoming
+              to: [control]
+              require:
+                - {field: status, none_of: [rejected]}
+                - {field: validity_interval, in_effect: true}
+          field: safeguards
+          any_of: [pseudonymize]
       check: regulated-prompt-to-uncovered-processor
       rationale: Health data goes only to a processor with an agreement.
     - name: sink-facts
@@ -131,6 +145,14 @@ pub(crate) fn write(repo: &Path) {
         "data_classification",
         "regulated_categories: [health]\n",
     );
+    schema(
+        "control",
+        json!({
+            "status": { "type": "string" },
+            "validity_interval": { "type": "object" },
+            "safeguards": { "type": "array", "items": { "enum": ["pseudonymize"] } },
+        }),
+    );
     for (id, kind, agreement, processor) in SINKS {
         document(repo, id, "data_sink", &sink(kind, agreement, processor));
     }
@@ -153,6 +175,15 @@ pub(crate) fn withdraw(repo: &Path) {
     document(repo, id, "data_sink", &sink(kind, "not_covered", processor));
 }
 
+/// Add a control that pseudonymizes what goes to `SINK-CALENDAR`, with this
+/// `validity_interval`.
+pub(crate) fn protect(repo: &Path, validity: &str) {
+    let fields = format!(
+        "safeguards: [pseudonymize]\nvalidity_interval: {validity}\nrelationships:\n  - target: SINK-CALENDAR\n    type: protects\n"
+    );
+    document(repo, "CTRL-001", "control", &fields);
+}
+
 /// Add a second sink with the id of the first.
 pub(crate) fn repeat_an_id(repo: &Path) {
     let first = fs::read(repo.join("spec/SINK-ASSIST.md")).unwrap();
@@ -163,7 +194,7 @@ pub(crate) fn repeat_an_id(repo: &Path) {
 pub(crate) fn report(repo: &Path) -> String {
     let request = Request {
         scope: ScopeRoot::open(repo).unwrap(),
-        modules: ModuleSelection::ScopeOrAmbient,
+        modules: ModuleSelection::ScopeOrAmbient(None),
     };
     let (report, _) = flow_report::compute(&request).unwrap();
     serde_json::to_string(&report.expect("a flow report")).unwrap()

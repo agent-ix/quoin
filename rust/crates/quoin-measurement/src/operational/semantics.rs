@@ -17,6 +17,7 @@
 
 use serde_json::{Map, Value};
 
+use crate::common::recorded_evidence::repeated_path_findings;
 use crate::operational::clock::{check_clock, instant_at};
 
 /// Every semantic finding against one candidate record.
@@ -28,6 +29,13 @@ pub(super) fn semantic_findings(value: &Value, findings: &mut Vec<String>) {
     let Some(record) = value.as_object() else {
         return;
     };
+    if record
+        .get("schema_version")
+        .and_then(Value::as_f64)
+        .is_some_and(|version| version.to_bits() == 3.0_f64.to_bits())
+    {
+        findings.extend(repeated_path_findings(record));
+    }
     let observed = instant_at(record.get("observed_at"), "/observed_at", findings);
     let capability = record.get("capability").and_then(Value::as_object);
     let exercise = record.get("exercise").and_then(Value::as_object);

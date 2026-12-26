@@ -3,9 +3,9 @@
 
 //! Authored inputs carried by the producing binary's run records (FR-030, FR-236).
 
+use ix_cli_kit::evidence_kit::DocumentSource;
+pub(crate) use ix_cli_kit::evidence_kit::{AnomalySet, ValidationInputs};
 use ix_trace_rs::implements;
-use quoin_completeness::DocumentSource;
-use serde::{Deserialize, Serialize};
 
 /// One build-time embedded validation or anomaly record.
 pub(crate) struct EmbeddedFile {
@@ -16,21 +16,6 @@ pub(crate) struct EmbeddedFile {
 }
 
 include!(concat!(env!("OUT_DIR"), "/embedded_evidence.rs"));
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct ValidationInputs {
-    pub(crate) provided: bool,
-    pub(crate) documents: Vec<DocumentSource>,
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
-pub(crate) struct AnomalySet {
-    pub(crate) provided: bool,
-    pub(crate) producer_version: String,
-    pub(crate) documents: Vec<DocumentSource>,
-}
 
 fn document_sources(files: &[EmbeddedFile]) -> Vec<DocumentSource> {
     files

@@ -18,6 +18,7 @@
 //! invariant stops being a comment and becomes something rustc checks.
 
 pub mod class;
+mod expired;
 pub mod input;
 pub mod method;
 pub mod mocks;
@@ -30,6 +31,7 @@ mod stale;
 
 use std::collections::BTreeMap;
 
+use ix_trace_rs::implements;
 use quoin_combinatorial::js;
 use quoin_evidence::types::{
     Binding, FindingRecord, IndependenceAssessment, IndependenceStatus, MockInjection, RunRecord,
@@ -42,8 +44,8 @@ pub use input::AuditInput;
 pub use method::{catalog_methods_matching, method_conformance, unknown_method_finding};
 pub use mocks::{MOCK_SUBJECT_FLOOR, mocked_bindings, same_test_symbol, words};
 pub use scores::{
-    Floor, FloorSource, floor_for, multiplicity_finding, mutation_finding, scores_for,
-    surviving_mutant_findings,
+    Floor, FloorSource, MutationRuns, NotCounted, floor_for, multiplicity_finding,
+    mutation_finding, mutation_runs, scores_for, surviving_mutant_findings,
 };
 
 use self::class::{ClassContext, SOURCE_PROFILE};
@@ -72,22 +74,29 @@ struct Indexed<'a> {
 
 impl<'a> Indexed<'a> {
     fn of(input: &'a AuditInput, class: Option<ClassContext<'a>>) -> Self {
-        // An obligation can be discharged by more than one suite — a unit suite
-        // and a mutation suite, say — so the graph is grouped, not indexed.
-        // Keying on the obligation alone was what let the second suite's
-        // binding overwrite the first (agent-ix/quoin#102).
-        let mut bindings_by_obligation: BTreeMap<&str, Vec<&Binding>> = BTreeMap::new();
-        for binding in &input.bindings {
-            bindings_by_obligation
-                .entry(binding.obligation.as_str())
-                .or_default()
-                .push(binding);
-        }
         // `new Map(list.map(…))`: a later entry for the same suite replaces an
         // earlier one, which `BTreeMap::insert` reproduces.
         let mut runs_by_suite = BTreeMap::new();
         for run in &input.runs {
             runs_by_suite.insert(run.suite.as_str(), run);
+        }
+        // An obligation can be discharged by more than one suite — a unit suite
+        // and a mutation suite, say — so the graph is grouped, not indexed.
+        // Keying on the obligation alone was what let the second suite's
+        // binding overwrite the first (agent-ix/quoin#102).
+        let mut bindings_by_obligation: BTreeMap<&str, Vec<&Binding>> = BTreeMap::new();
+        // A suite whose newest run is a mutation run that measured another suite
+        // is no test evidence (FR-039-AC-21).
+        let tests = input.bindings.iter().filter(|binding| {
+            runs_by_suite
+                .get(binding.suite.as_str())
+                .is_none_or(|run: &&RunRecord| run.measured_suite.is_none())
+        });
+        for binding in tests {
+            bindings_by_obligation
+                .entry(binding.obligation.as_str())
+                .or_default()
+                .push(binding);
         }
         let mut scans_by_suite = BTreeMap::new();
         for scan in input.scans.iter().flatten() {
@@ -154,11 +163,9 @@ struct Pass {
     /// True only when the ladder ran all the way to the bottom.
     ///
     /// The retained source pushes `healthy` as the LAST statement of the loop
-    /// body, so every `continue` skips it — including the one silent exit,
-    /// `runBindings.length === 0` at `src/auditor/audit.ts:413`. An obligation
-    /// whose every binding is scan-backed therefore has no finding and is
-    /// **not** healthy either, and a port that inferred "healthy" from "no
-    /// finding" would report a stronger result than the retained code does.
+    /// body, so every `continue` skips it. An obligation whose every binding is
+    /// scan-backed has no finding and is **not** healthy either: `scan-result` in
+    /// `unevaluated` names it.
     completed: bool,
 }
 
@@ -169,6 +176,9 @@ struct Pass {
 /// the inputs, which is what makes the whole thing testable without a
 /// repository.
 ///
+/// Every obligation is in `healthy`, or a finding or a check that is not evaluated names
+/// it, and never both.
+///
 /// # Errors
 ///
 /// [`AuditorErrorCode::DemandTooLarge`](crate::AuditorErrorCode::DemandTooLarge)
@@ -176,6 +186,7 @@ struct Pass {
 /// than [`quoin_combinatorial::MAX_DEMANDED_TUPLES`]. The retained code throws
 /// at the same point; refusing is what keeps a mistyped statement from
 /// allocating the machine.
+#[implements("FR-032-AC-58")]
 pub fn audit(input: &AuditInput) -> Result<AuditReport, AuditorError> {
     // Refused before anything is audited: a class floor that silently does not
     // apply reads as a passing gate (FR-160).
@@ -206,7 +217,7 @@ pub fn audit(input: &AuditInput) -> Result<AuditReport, AuditorError> {
         let class_assessment = indexed
             .class
             .as_ref()
-            .and_then(|class| class.independence(obligation, &bindings));
+            .and_then(|class| class.independence(&indexed, obligation, &bindings));
         let mut pass = ladder::run(
             input,
             &indexed,

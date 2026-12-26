@@ -32,9 +32,12 @@
 //! The domain is split the way it reads: [`wire`] holds the request and payload
 //! shapes together with the ceilings they are read under, [`taxonomy`] holds
 //! the one place a `ChangeAssuranceError` becomes an exit status, [`support`]
-//! holds what the operations share, and this file holds the seven operations
-//! themselves.
+//! holds what the operations share, [`import`] and [`export_table`] hold the
+//! import of an outside system's export, and this file holds the other
+//! operations.
 
+mod export_table;
+mod import;
 mod support;
 mod taxonomy;
 mod wire;
@@ -61,6 +64,7 @@ use crate::ops::{refusal, request_size};
 use crate::protocol::Response;
 use ix_trace_rs::implements;
 
+pub use self::import::import_baseline;
 use self::support::{
     attestation_id_of, check_bound, check_receipt_bounds, decode_hex, governing_plan, host,
     missing, ok, parse, read_audits, record_id_of, refuse_supplied, size_bytes_as_f64,
@@ -68,7 +72,8 @@ use self::support::{
 };
 use self::taxonomy::map_error;
 pub use self::wire::{
-    IntakePayload, IntakeRequest, MAX_DIFF_PATHS, MAX_EXTERNAL_BASELINE_BYTES, MAX_INTAKE_BYTES,
+    ImportBaselinePayload, ImportBaselineRequest, IntakePayload, IntakeRequest, MAX_DIFF_PATHS,
+    MAX_EXPORT_BYTES, MAX_EXTERNAL_BASELINE_BYTES, MAX_IMPORT_BASELINE_BYTES, MAX_INTAKE_BYTES,
     MAX_PREPARE_ATTESTATION_BYTES, MAX_RECEIPT_BYTES, MAX_RECORD_DIGEST_BYTES, MAX_RECOVER_BYTES,
     MAX_SCALAR_BYTES, MAX_SCHEMA_BYTES, MAX_VERIFY_RECEIPT_BYTES, MAX_WRITE_RECORD_BYTES,
     PrepareAttestationPayload, PrepareAttestationRequest, ReceiptPayload, ReceiptRequest,
@@ -483,7 +488,7 @@ pub fn verify_receipt(
 
 /// Answer a `change_assurance.schema`.
 ///
-/// The three normative assets are compiled into `quoin-change-assurance` and
+/// The four normative assets are compiled into `quoin-change-assurance` and
 /// emitted from there, so the schema a consumer validates against and the
 /// schema the writing code is tested against are one file (quoin#503). It
 /// needs no capability: nothing is read from disk and nothing is written.

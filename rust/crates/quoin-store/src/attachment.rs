@@ -6,7 +6,7 @@
 //! under `spec/evidence/attachments/<sha256-hex>`. The address is the SHA-256 of
 //! the bytes, so the name binds the file to exactly what it held when it was
 //! retained: byte-distinct inputs cannot share an address, and the same bytes
-//! always reproduce it. This is the only digest this crate computes; records
+//! always reproduce it. This is the only digest this crate stores; records
 //! stay addressed by assigned identity. [`sha256_hex`] is also the hash behind
 //! the FR-063 record digest, which the change-assurance reader computes over a
 //! stored record's bytes at verification time and never stores.
@@ -24,8 +24,14 @@ pub const SHA256_HEX_LEN: usize = 64;
 /// The lowercase hex SHA-256 of `bytes`.
 #[must_use]
 pub fn sha256_hex(bytes: &[u8]) -> String {
+    hex(&Sha256::digest(bytes))
+}
+
+/// The lowercase hex digits of a digest that the caller computed in parts.
+#[must_use]
+pub fn hex(digest: &[u8]) -> String {
     let mut hex = String::with_capacity(SHA256_HEX_LEN);
-    for byte in Sha256::digest(bytes) {
+    for byte in digest {
         // Writing to a `String` cannot fail.
         let _ = write!(hex, "{byte:02x}");
     }

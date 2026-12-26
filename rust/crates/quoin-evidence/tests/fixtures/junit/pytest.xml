@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="3" failures="3" skipped="2" tests="13" time="0.040" timestamp="2026-12-22T19:51:30.681667-08:00" hostname="host"><testcase classname="test_panel" name="test_stops" time="0.001"><system-out>--------------------------------- Captured Log ---------------------------------
+
+--------------------------------- Captured Out ---------------------------------
+
+</system-out><system-err>--------------------------------- Captured Err ---------------------------------
+
+</system-err></testcase><testcase classname="test_panel" name="test_speed[&gt;3]" time="0.001"><failure message="AssertionError: assert '&gt;3' != '&gt;3'">speed = '&gt;3'
+
+    @pytest.mark.parametrize("speed", ["&gt;3", "&lt;1", "a&amp;b", "é"])
+    def test_speed(speed):
+&gt;       assert speed != "&gt;3"
+E       AssertionError: assert '&gt;3' != '&gt;3'
+
+test_panel.py:10: AssertionError</failure><system-out>--------------------------------- Captured Log ---------------------------------
+
+--------------------------------- Captured Out ---------------------------------
+
+</system-out><system-err>--------------------------------- Captured Err ---------------------------------
+
+</system-err></testcase><testcase classname="test_panel" name="test_speed[&lt;1]" time="0.000"><system-out>--------------------------------- Captured Log ---------------------------------
+
+--------------------------------- Captured Out ---------------------------------
+
+</system-out><system-err>--------------------------------- Captured Err ---------------------------------
+
+</system-err></testcase><testcase classname="test_panel" name="test_speed[a&amp;b]" time="0.000"><system-out>--------------------------------- Captured Log ---------------------------------
+
+--------------------------------- Captured Out ---------------------------------
+
+</system-out><system-err>--------------------------------- Captured Err ---------------------------------
+
+</system-err></testcase><testcase classname="test_panel" name="test_speed[\xe9]" time="0.000"><system-out>--------------------------------- Captured Log ---------------------------------
+
+--------------------------------- Captured Out ---------------------------------
+
+</system-out><system-err>--------------------------------- Captured Err ---------------------------------
+
+</system-err></testcase><testcase classname="test_panel.TestBrake" name="test_holds" time="0.001"><properties><property name="trace" value="FR-001-AC-1,FR-001-AC-2" /></properties><system-out>--------------------------------- Captured Log ---------------------------------
+
+--------------------------------- Captured Out ---------------------------------
+
+</system-out><system-err>--------------------------------- Captured Err ---------------------------------
+
+</system-err></testcase><testcase classname="test_panel.TestBrake" name="test_releases" time="0.000"><failure message="assert 1 &gt; 2">self = &lt;test_panel.TestBrake object at 0x79d28be8a990&gt;
+
+    def test_releases(self):
+        print("&lt;/testcase&gt;&lt;failure/&gt;")
+&gt;       assert 1 &gt; 2
+E       assert 1 &gt; 2
+
+test_panel.py:19: AssertionError</failure><system-out>--------------------------------- Captured Log ---------------------------------
+
+--------------------------------- Captured Out ---------------------------------
+&lt;/testcase&gt;&lt;failure/&gt;
+
+</system-out><system-err>--------------------------------- Captured Err ---------------------------------
+
+</system-err></testcase><testcase classname="test_panel" name="test_rig" time="0.000"><skipped type="pytest.skip" message="no rig">/work/test_panel.py:23: no rig</skipped><system-out>--------------------------------- Captured Log ---------------------------------
+
+--------------------------------- Captured Out ---------------------------------
+
+</system-out><system-err>--------------------------------- Captured Err ---------------------------------
+
+</system-err><system-out>--------------------------------- Captured Log ---------------------------------
+
+--------------------------------- Captured Out ---------------------------------
+
+</system-out><system-err>--------------------------------- Captured Err ---------------------------------
+
+</system-err></testcase><testcase classname="test_panel" name="test_known" time="0.000"><skipped type="pytest.xfail" message="known" /><system-out>--------------------------------- Captured Log ---------------------------------
+
+--------------------------------- Captured Out ---------------------------------
+
+</system-out><system-err>--------------------------------- Captured Err ---------------------------------
+
+</system-err></testcase><testcase classname="test_panel" name="test_needs_power" time="0.000"><error message="failed on setup with &quot;RuntimeError: no power&quot;">@pytest.fixture
+    def broken():
+&gt;       raise RuntimeError("no power")
+E       RuntimeError: no power
+
+test_panel.py:33: RuntimeError</error><system-out>--------------------------------- Captured Log ---------------------------------
+
+--------------------------------- Captured Out ---------------------------------
+
+</system-out><system-err>--------------------------------- Captured Err ---------------------------------
+
+</system-err></testcase><testcase classname="test_panel" name="test_then_stuck" time="0.000"><error message="failed on teardown with &quot;RuntimeError: stuck&quot;">@pytest.fixture
+    def breaks_after():
+        yield
+&gt;       raise RuntimeError("stuck")
+E       RuntimeError: stuck
+
+test_panel.py:43: RuntimeError</error><system-out>--------------------------------- Captured Log ---------------------------------
+
+--------------------------------- Captured Out ---------------------------------
+
+</system-out><system-err>--------------------------------- Captured Err ---------------------------------
+
+</system-err></testcase><testcase classname="test_panel" name="test_fails_then_stuck" time="0.000"><failure message="assert False">breaks_after = None
+
+    def test_fails_then_stuck(breaks_after):
+&gt;       assert False
+E       assert False
+
+test_panel.py:51: AssertionError</failure></testcase><testcase classname="test_panel" name="test_fails_then_stuck" time="0.000"><error message="failed on teardown with &quot;RuntimeError: stuck&quot;">@pytest.fixture
+    def breaks_after():
+        yield
+&gt;       raise RuntimeError("stuck")
+E       RuntimeError: stuck
+
+test_panel.py:43: RuntimeError</error><system-out>--------------------------------- Captured Log ---------------------------------
+
+--------------------------------- Captured Out ---------------------------------
+
+</system-out><system-err>--------------------------------- Captured Err ---------------------------------
+
+</system-err></testcase></testsuite></testsuites>

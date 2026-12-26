@@ -40,9 +40,12 @@ impl Entry {
     }
 }
 
+/// The files of a tree by path.
+pub(super) type Entries = BTreeMap<String, Entry>;
+
 pub(super) struct Tree {
     pub(super) revision: String,
-    pub(super) entries: Result<BTreeMap<String, Entry>, ReadError>,
+    pub(super) entries: Result<Entries, ReadError>,
 }
 
 #[implements("FR-271-AC-3", "FR-272-AC-2")]
@@ -93,7 +96,7 @@ pub(super) fn merge_base(repo: &Path, base: &Tree, head: &Tree) -> Result<Tree, 
     tree(repo, common)
 }
 
-fn entries(raw: &[u8]) -> Result<BTreeMap<String, Entry>, ReadError> {
+fn entries(raw: &[u8]) -> Result<Entries, ReadError> {
     let raw = std::str::from_utf8(raw).map_err(|_| ReadError::Encoding)?;
     raw.split_terminator('\0')
         .map(|line| {

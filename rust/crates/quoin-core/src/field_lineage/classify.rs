@@ -10,7 +10,7 @@ use serde_json::Value;
 use super::types::{FieldState, LineageDirection, LineageGapCode, LineageHop, LineagePath};
 use super::walk::{
     APPROVED_CHANGE, Branch, CLASSIFICATION, Mapping, RECLASSIFIES_FROM, RECLASSIFIES_TO, Walk,
-    complete_operation, declared_count, reached, text,
+    changes_no_class, complete_operation, declared_count, reached, text,
 };
 
 #[implements("FR-269-AC-1", "FR-269-AC-2", "FR-269-AC-3")]
@@ -90,10 +90,10 @@ fn substitutions(
     let mut ambiguous = BTreeSet::new();
     for decision in decisions {
         let record = walk.corpus.record(&decision);
-        let status = text(record, "status");
-        if matches!(status, Some("proposed" | "rejected")) {
+        if record.is_some_and(changes_no_class) {
             continue;
         }
+        let status = text(record, "status");
         let Some(from) = unique_declared_target(walk, &decision, RECLASSIFIES_FROM.name).cloned()
         else {
             walk.gap(LineageGapCode::UnresolvedReclassification, &decision);

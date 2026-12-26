@@ -18,6 +18,8 @@
 )]
 
 mod installed_binary;
+#[path = "suite_registry/mod.rs"]
+mod suite_registry;
 
 use std::fmt::Write as _;
 use std::fs;
@@ -32,7 +34,7 @@ use quoin_evidence::adapters::{
     validate_monitor_log,
 };
 use quoin_evidence::monitoring::{
-    Contracts, Judgement, Limits, Line, Moment, Period, Plan, Record, Session, Window,
+    Contracts, Judgement, Limits, Line, Moment, Period, Plan, Record, Session, Window, watches,
 };
 use serde_json::{Value, json};
 
@@ -136,7 +138,10 @@ impl Run {
 
     fn whole_log_passed(&self) -> bool {
         let summary = self.summary();
+        // The kinds that `log` writes for an access.
+        let accesses = self.log.matches(r#""kind":{"integer":"0"}"#).count();
         self.status == 0
+            && accesses > 0
             && summary["refused"] == 0
             && summary["records"] == self.log.lines().count()
             && self
@@ -158,6 +163,7 @@ impl Workflow {
         fs::write(repo.path().join("manifest.yaml"), MODULE).unwrap();
         fs::create_dir(repo.path().join("spec")).unwrap();
         fs::write(repo.path().join("spec/FR-001.md"), SPEC).unwrap();
+        suite_registry::declare_suites(repo.path(), &["access-log"]);
         let scratch = tempfile::tempdir().unwrap();
         Self { repo, scratch }
     }
@@ -210,7 +216,7 @@ impl Workflow {
             .command(&installed_binary::quoin_binary())
             .args(["evidence", "record", "--module", ".", "--json"])
             .args(["--suite", "access-log", "--adapter", "fsl-monitor"])
-            .args(["--tool", &tool(), "--discharges", CRITERION])
+            .args(["--tool", &tool()])
             .args(["--timestamp", timestamp, "--log"])
             .arg(log)
             .arg("--results")
@@ -273,16 +279,14 @@ fn shipped_request() -> PathBuf {
 }
 
 fn entry(clause: &str, outcome: &str) -> Value {
-    json!({
-        "symbol": format!("fsl-monitor:{clause}"), "outcome": outcome, "traceIds": [CRITERION]
-    })
+    json!({ "symbol": format!("fsl-monitor:{clause}"), "outcome": outcome })
 }
 
-/// FR-055 cases 2 and 1, in that order, in a fresh store. After the failure
-/// `dossier` shows the criterion open; it does not name the failed entry.
+/// FR-055 cases 2 and 1, in that order, in a fresh store. Neither ruleless
+/// summary can bind the criterion, including the later successful result.
 #[trace("FR-277-AC-1", "FR-277-AC-2", "FR-277-AC-6", "FR-277-AC-7")]
 #[test]
-fn a_violation_is_kept_unbound_and_a_later_success_supports_the_criterion() {
+fn a_ruleless_summary_keeps_results_unbound_after_a_later_success() {
     let workflow = Workflow::new();
     let failing = workflow.monitor(&shipped_request(), &log("AC")).unwrap();
     assert_eq!(failing.status, 10);
@@ -307,14 +311,11 @@ fn a_violation_is_kept_unbound_and_a_later_success_supports_the_criterion() {
     let passing = workflow.monitor(&shipped_request(), &log("AUC")).unwrap();
     assert!(passing.whole_log_passed());
     let (response, passed) = workflow.record(&passing, "2026-12-22T00:01:00Z").unwrap();
-    assert_eq!(response["bound"], json!([CRITERION]));
+    assert_eq!(response["bound"], json!([]));
     assert_eq!(passed["entries"], json!([entry("AccessIsAudited", "pass")]));
     let criterion = workflow.assurance();
-    assert_eq!(criterion["status"], "supported");
-    assert_eq!(
-        criterion["evidence"]["suites"],
-        json!([{ "suite": "access-log", "at": "2026-12-22T00:01:00Z" }])
-    );
+    assert_eq!(criterion["status"], "open");
+    assert_eq!(criterion["evidence"], Value::Null);
 
     let runs = workflow.evidence().join("runs/access-log");
     let kept: Vec<Value> = fs::read_dir(runs)
@@ -353,6 +354,45 @@ fn pending_and_incomplete_runs_are_recorded_and_are_no_pass() {
         json!([entry("AccessIsAudited", "error")])
     );
     assert_eq!(response["bound"], json!([]));
+}
+
+/// A log with a window close, with or without an audit: `fsl` exits 0 with
+/// `success`, and `quoin` keeps a skip, binds nothing and exits 1. A log without
+/// events: the shipped rule stays `pending`, which binds nothing too.
+/// Provenance: PLAT-2609
+#[trace("FR-277-AC-9", "FR-277-AC-10")]
+#[test]
+fn a_log_without_an_access_is_no_pass() {
+    let workflow = Workflow::new();
+    let empty = workflow.monitor(&shipped_request(), &log("")).unwrap();
+    assert_eq!(empty.status, 0);
+    assert_eq!(empty.categories(), ["pending"]);
+    assert!(!empty.whole_log_passed());
+    let (response, stored) = workflow.record(&empty, "2026-12-22T00:00:00Z").unwrap();
+    assert_eq!(stored["entries"], json!([]));
+    assert_eq!(response["bound"], json!([]));
+
+    for kinds in ["C", "UC"] {
+        let workflow = Workflow::new();
+        let run = workflow.monitor(&shipped_request(), &log(kinds)).unwrap();
+        assert_eq!(run.status, 0, "{kinds:?}");
+        assert_eq!(run.categories(), ["success"], "{kinds:?}");
+        assert!(!run.whole_log_passed(), "{kinds:?}");
+        let error = workflow.record(&run, "2026-12-22T00:00:00Z").unwrap_err();
+        assert!(error.contains("nothing observed"), "{kinds:?}: {error}");
+        let stored = workflow
+            .evidence()
+            .join("runs/access-log/2026-12-22T00~3A00~3A00Z.json");
+        let stored: Value = serde_json::from_slice(&fs::read(stored).unwrap()).unwrap();
+        assert_eq!(
+            stored["entries"],
+            json!([entry("AccessIsAudited", "skip")]),
+            "{kinds:?}"
+        );
+        let bindings = fs::read(workflow.evidence().join("bindings.json")).unwrap();
+        let bindings: Value = serde_json::from_slice(&bindings).unwrap();
+        assert_eq!(bindings["bindings"], json!([]), "{kinds:?}");
+    }
 }
 
 /// FR-055 case 6: the monitor refuses a line, exits 0 and reports `success`.
@@ -501,6 +541,9 @@ fn plan(example: &Example) -> Plan {
     let moment = |text| Moment::parse(text).expect("a real time");
     Plan {
         record: Record::access(),
+        watches: watches(RULE, "AccessIsAudited")
+            .expect("a well-formed line")
+            .expect("a line for the clause"),
         source: example.source.to_owned(),
         asked: example.asked.map(|(start, end)| Period {
             start: moment(start),

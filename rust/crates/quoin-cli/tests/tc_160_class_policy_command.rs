@@ -16,6 +16,10 @@
 )]
 
 mod installed_binary;
+#[cfg(unix)]
+mod seeded_fault;
+#[path = "suite_registry/mod.rs"]
+mod suite_registry;
 
 use ix_trace_rs::trace;
 use std::path::{Path, PathBuf};
@@ -260,6 +264,18 @@ fn tc_160_302_the_matrix_shows_the_class_column_in_both_formats() {
     ]))
     .unwrap();
     assert_eq!(matrix["unclassified"], 1);
+    // No evidence is bound, so no criterion is shown as covered.
+    let statuses: Vec<&str> = matrix["requirements"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|requirement| requirement["criteria"].as_array().unwrap())
+        .map(|criterion| criterion["evidence_status"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        statuses, ["no run evidence"; 3],
+        "a criterion with no evidence is shown as covered"
+    );
     let classes: Vec<(String, Option<String>)> = matrix["requirements"]
         .as_array()
         .unwrap()
@@ -351,6 +367,7 @@ fn run_record(outcome: &str) -> String {
 }
 
 fn with_evidence(fixture: &Fixture, outcome: &str) {
+    suite_registry::declare_suites(fixture.repo(), &["SUITE-1"]);
     fixture.write("spec/evidence/bindings.json", BINDINGS);
     fixture.write(
         "spec/evidence/runs/SUITE-1/2026-11-13T00~3A00~3A00Z.json",
@@ -448,4 +465,17 @@ fn tc_plat1836_006_non_class_findings_do_not_gate() {
         .map(|finding| finding["kind"].as_str().unwrap())
         .collect();
     assert!(kinds.contains(&"undischarged"), "{audit}");
+}
+
+/// Matrix and audit: a tool that shows a criterion as covered with no evidence.
+#[cfg(unix)]
+#[trace("FR-297-AC-5")]
+#[test]
+fn a_matrix_that_shows_coverage_without_evidence_fails_the_matrix_check() {
+    seeded_fault::require_failure(
+        "tc_160_302_the_matrix_shows_the_class_column_in_both_formats",
+        "a criterion with no evidence is shown as covered",
+        r#"if [ "$1" = matrix ]; then "$REAL" "$@" | sed 's/no run evidence/passed/g'; exit 0; fi
+exec "$REAL" "$@""#,
+    );
 }

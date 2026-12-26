@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! Regulated customer journey regression over released command interfaces.
+//! Regulated customer journey regression over the command interfaces of a stated
+//! set of products.
 
 use ix_trace_rs::implements;
 use serde::Serialize;
@@ -17,11 +18,17 @@ use std::{
 
 mod onboarding;
 mod sample;
+mod stack;
 mod version_probe;
 
-const STACK: &[Product] = &[Product::Quire, Product::Quoin, Product::Ea];
-const QUIRE_VERSION: &str = "quire 0.57.0 (engine 0.69.0)";
-const QUOIN_VERSION: &str = "0.43.0";
+use stack::{Tool, Tools};
+
+const STACK: &[Product] = &[
+    Product::Quire,
+    Product::Quoin,
+    Product::Dossier,
+    Product::Ea,
+];
 const SAMPLE: CaseSpec = CaseSpec {
     id: "REG11-SAMPLE-01",
     fixture_revision: 1,
@@ -41,7 +48,7 @@ const MISSING: CaseSpec = CaseSpec {
 };
 const ONBOARDING: CaseSpec = CaseSpec {
     id: "REG11-ONBOARDING-01",
-    fixture_revision: 1,
+    fixture_revision: 2,
     fixtures: onboarding::FIXTURE,
     private_markers: &[onboarding::CUSTOMER],
     requires: &[Product::Quire, Product::Quoin],
@@ -54,7 +61,22 @@ const ONBOARDING: CaseSpec = CaseSpec {
     ],
     exercise: onboarding::rehearse,
 };
-const CASES: &[CaseSpec] = &[SAMPLE, MISSING, ONBOARDING];
+const FIRST_VALUE: CaseSpec = CaseSpec {
+    id: "REG11-FIRST-VALUE-01",
+    fixture_revision: 1,
+    fixtures: onboarding::pilot::FIXTURE,
+    private_markers: &[onboarding::CUSTOMER],
+    requires: &[Product::Quire, Product::Quoin, Product::Dossier],
+    expected_failure: None,
+    expected_gaps: sample::GAPS,
+    exercise: onboarding::pilot::first_value,
+};
+const CLOSEOUT: CaseSpec = CaseSpec {
+    id: "REG11-CLOSEOUT-01",
+    exercise: onboarding::pilot::close_out,
+    ..FIRST_VALUE
+};
+const CASES: &[CaseSpec] = &[SAMPLE, MISSING, ONBOARDING, FIRST_VALUE, CLOSEOUT];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -90,7 +112,7 @@ impl Product {
         match self {
             Self::Quire => "Quire",
             Self::Quoin => "Quoin",
-            Self::Dossier => "Dossier (Quoin)",
+            Self::Dossier => "Dossier",
             Self::Ea => "Engineering Assurance",
             Self::Suite => "Acceptance suite",
         }
@@ -106,51 +128,9 @@ impl Product {
     fn repository(self) -> &'static str {
         match self {
             Self::Quire => "agent-ix/quire-rs",
-            Self::Quoin | Self::Dossier | Self::Suite => "agent-ix/quoin",
+            Self::Quoin | Self::Suite => "agent-ix/quoin",
+            Self::Dossier => "Dossier (not public)",
             Self::Ea => "agent-ix/engineering-assurance",
-        }
-    }
-}
-
-struct Tool {
-    product: Product,
-    executable: PathBuf,
-    version: &'static str,
-}
-
-struct Tools {
-    quire: Tool,
-    quoin: Tool,
-    ea: Tool,
-}
-
-impl Tools {
-    fn new(quire: &str, quoin: &str, ea: &str) -> Result<Self, String> {
-        let tool = |product, path: &str, version| -> Result<Tool, String> {
-            Ok(Tool {
-                product,
-                executable: if path.is_empty() {
-                    PathBuf::new()
-                } else {
-                    std::path::absolute(path)
-                        .map_err(|_| "acceptance: cannot resolve tool path".to_owned())?
-                },
-                version,
-            })
-        };
-        Ok(Self {
-            quire: tool(Product::Quire, quire, QUIRE_VERSION)?,
-            quoin: tool(Product::Quoin, quoin, QUOIN_VERSION)?,
-            ea: tool(Product::Ea, ea, "engineering-assurance 0.17.2")?,
-        })
-    }
-
-    fn get(&self, product: Product) -> Option<&Tool> {
-        match product {
-            Product::Quire => Some(&self.quire),
-            Product::Quoin | Product::Dossier => Some(&self.quoin),
-            Product::Ea => Some(&self.ea),
-            Product::Suite => None,
         }
     }
 }
@@ -184,7 +164,7 @@ type CaseResult<T> = Result<T, Failure>;
 struct Observation {
     step: &'static str,
     product: &'static str,
-    expected: &'static str,
+    expected: String,
     actual: Value,
     matched: bool,
 }
@@ -213,20 +193,11 @@ struct CaseReport {
     reproduction: &'static str,
 }
 
-const REPLAY: &str = "make acceptance-suite ACCEPTANCE_QUIRE=<pinned-executable> ACCEPTANCE_QUOIN=<pinned-executable> ACCEPTANCE_EA=<pinned-executable> ACCEPTANCE_OUT=<new-directory>";
+const REPLAY: &str =
+    "make acceptance-suite ACCEPTANCE_STACK=<stack-file> ACCEPTANCE_OUT=<new-directory>";
 
 fn sha256(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
-}
-
-fn stack(tools: &Tools) -> Value {
-    json!({
-        "platform": "linux",
-        "quire": tools.quire.version,
-        "quoin": tools.quoin.version,
-        "dossier": "quoin dossier 0.43.0",
-        "engineering_assurance": tools.ea.version,
-    })
 }
 
 struct Case<'a> {
@@ -240,14 +211,14 @@ impl Case<'_> {
         &mut self,
         product: Product,
         step: &'static str,
-        expected: &'static str,
+        expected: &str,
         actual: Value,
         matched: bool,
     ) {
         self.observations.push(Observation {
             step,
             product: product.name(),
-            expected,
+            expected: expected.to_owned(),
             actual,
             matched,
         });
@@ -260,7 +231,7 @@ impl Case<'_> {
         &mut self,
         product: Product,
         step: &'static str,
-        expected: &'static str,
+        expected: &str,
         matched: bool,
     ) -> CaseResult<()> {
         self.note(product, step, expected, json!(matched), matched);
@@ -336,7 +307,7 @@ impl Case<'_> {
                 false,
             ),
         };
-        self.note(tool.product, "version", tool.version, actual, matched);
+        self.note(tool.product, "version", &tool.version, actual, matched);
         if matched {
             Ok(())
         } else {
@@ -525,11 +496,11 @@ fn run_case(spec: CaseSpec, tools: &Tools) -> CaseReport {
             .iter()
             .map(|(path, text)| (*path, sha256(text.as_bytes())))
             .collect(),
-        supported_stack: stack(tools),
+        supported_stack: tools.identities(),
         roles: json!({"case_owner": "Delivery", "executor": "Engineering", "rehearsal_reviewer": "independent reviewer"}),
         prerequisites: &[
             "Linux",
-            "pinned tool executables",
+            "stated tool executables",
             "synthetic versioned fixture",
             "fresh isolated case directory",
         ],
@@ -589,6 +560,7 @@ fn run_once(tools: &Tools, output: &Path, cases: &[CaseSpec]) -> Result<bool, St
             "activity": "automated_regression",
             "independent_rehearsal": "not_performed",
             "client_acceptance": "not_requested",
+            "supported_stack": tools.identities(),
             "status": if matched { "passed" } else { "failed" },
             "cases": reports,
         }),
@@ -649,6 +621,7 @@ fn replay(tools: &Tools, output: &Path, cases: &[CaseSpec]) -> Result<(), String
             "activity": "automated_regression",
             "independent_rehearsal": "not_performed",
             "client_acceptance": "not_requested",
+            "supported_stack": tools.identities(),
             "status": if passed { "passed" } else { "failed" },
             "semantic_match": comparison.as_ref().ok(),
             "comparison_error": comparison.as_ref().err(),
@@ -662,8 +635,8 @@ fn replay(tools: &Tools, output: &Path, cases: &[CaseSpec]) -> Result<(), String
     }
 }
 
-pub(crate) fn run(quire: &str, quoin: &str, ea: &str, output: &str) -> Result<(), String> {
-    let tools = Tools::new(quire, quoin, ea)?;
+pub(crate) fn run(stack: &str, output: &str) -> Result<(), String> {
+    let tools = Tools::read(Path::new(stack))?;
     replay(&tools, Path::new(output), CASES)
 }
 
@@ -708,11 +681,16 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let missing = root.path().join(CUSTOMER);
         let missing = missing.to_str().unwrap();
+        let stack_file = root.path().join("stack.json");
+        let content = stack::tests::stack_file([missing; 4]).to_string();
+        fs::write(&stack_file, content).unwrap();
+        let stack_file = stack_file.to_str().unwrap();
         let replay_output = root.path().join("replay");
-        assert!(run(missing, missing, missing, replay_output.to_str().unwrap()).is_err());
+        assert!(run(stack_file, replay_output.to_str().unwrap()).is_err());
         let summary = read_report(&replay_output.join("report.json")).unwrap();
         assert_eq!(summary["status"], "failed");
         assert_eq!(summary["semantic_match"], true);
+        assert_eq!(summary["supported_stack"]["basis"], "current-main");
         assert_eq!(summary["runs"][0]["status"], "failed");
         assert_eq!(summary["runs"][1]["status"], "failed");
         let first = replay_output.join("first");
@@ -731,6 +709,11 @@ mod tests {
                 assert_eq!(case["actual_result"], "blocked");
                 assert_eq!(case["failure"]["reason"], "executable_unavailable");
                 assert_eq!(case["cleanup"], "removed");
+                assert_eq!(case["supported_stack"]["basis"], "current-main");
+                assert_eq!(
+                    case["supported_stack"]["dossier"]["version"],
+                    "dossier 9.9.9-1-g012345678"
+                );
                 assert_eq!(case["observations"][0]["step"], "empty_case");
                 assert_eq!(case["observations"][0]["matched"], true);
                 let evidence = output.join(case["evidence"].as_str().unwrap());
@@ -743,14 +726,14 @@ mod tests {
             fs::read(first.join("report.json")).unwrap(),
             fs::read(second.join("report.json")).unwrap()
         );
-        assert!(run(missing, missing, missing, replay_output.to_str().unwrap()).is_err());
+        assert!(run(stack_file, replay_output.to_str().unwrap()).is_err());
     }
 
     #[cfg(target_os = "linux")]
     #[trace("IT-004-SC-01", "IT-004-SC-03")]
     #[test]
     fn a_matching_outcome_requires_the_exact_declared_gap_set() {
-        let tools = Tools::new("/missing", "/missing", "/missing").unwrap();
+        let tools = stack::tests::tools(["/missing"; 4]);
         let spec = CaseSpec {
             requires: &[],
             expected_gaps: &["a", "b"],
@@ -803,7 +786,7 @@ mod tests {
     #[trace("IT-004-SC-04")]
     #[test]
     fn timed_out_probe_is_blocked_and_both_cases_are_cleaned() {
-        let tools = Tools::new("/usr/bin/sleep", "/missing", "/missing").unwrap();
+        let tools = stack::tests::tools(["/usr/bin/sleep", "/missing", "/missing", "/missing"]);
         let spec = CaseSpec {
             requires: &[],
             exercise: |case, tools| {
@@ -844,7 +827,7 @@ mod tests {
     fn replay_rejects_two_passing_runs_with_different_evidence() {
         use std::sync::atomic::{AtomicUsize, Ordering};
         static RUN: AtomicUsize = AtomicUsize::new(0);
-        let tools = Tools::new("/missing", "/missing", "/missing").unwrap();
+        let tools = stack::tests::tools(["/missing"; 4]);
         let spec = CaseSpec {
             requires: &[],
             expected_gaps: &[],
@@ -895,7 +878,7 @@ mod tests {
         second_case.setup(FIXTURE).unwrap();
         assert!(!second_case.repo(RECORD).exists());
         assert!(!second.path().join("home/customer-secret").exists());
-        let tools = Tools::new("/missing", "/missing", "/missing").unwrap();
+        let tools = stack::tests::tools(["/missing"; 4]);
         let command = second_case.command(&tools.quire);
         assert_eq!(
             command.get_current_dir(),
@@ -911,7 +894,7 @@ mod tests {
     #[trace("IT-004-SC-04")]
     #[test]
     fn wrong_version_blocks_before_using_a_tool() {
-        let tools = Tools::new("/usr/bin/git", "/missing", "/missing").unwrap();
+        let tools = stack::tests::tools(["/usr/bin/git", "/missing", "/missing", "/missing"]);
         let report = run_case(SAMPLE, &tools);
         assert_eq!(report.actual_result, Outcome::Blocked);
         assert_eq!(report.failure.unwrap().reason, "version_mismatch");
@@ -925,6 +908,7 @@ mod tests {
             ("empty_case", "Acceptance suite", json!(true)),
             ("version", "Quire", json!({"version_matches": true})),
             ("version", "Quoin", json!({"version_matches": true})),
+            ("version", "Dossier", json!({"version_matches": true})),
             (
                 "version",
                 "Engineering Assurance",
@@ -950,11 +934,11 @@ mod tests {
             ("retained_record_content", "Quoin", json!(true)),
             (
                 "dossier_generate",
-                "Dossier (Quoin)",
+                "Dossier",
                 json!({"exit_code": 1, "expected_exit_code": 1}),
             ),
-            ("dossier_gaps", "Dossier (Quoin)", json!(true)),
-            ("dossier_content", "Dossier (Quoin)", json!(true)),
+            ("dossier_gaps", "Dossier", json!(true)),
+            ("dossier_content", "Dossier", json!(true)),
             (
                 "artifact_subjects",
                 "Engineering Assurance",
@@ -964,7 +948,7 @@ mod tests {
             (
                 "verified_subject",
                 "Engineering Assurance",
-                json!({"name": "DOS-SRS.md", "sha256": "9d143be0bd90999e37fb8f9935ce5edf5dcf1c7ec6a2730dbeab82fa87deb972"}),
+                json!({"name": "DOS-SRS.md"}),
             ),
             ("gap_set", "Acceptance suite", json!(true)),
         ]
@@ -993,6 +977,20 @@ mod tests {
             }
         }
         Ok(())
+    }
+
+    /// The bytes of the document depend on the Dossier version, so only the form of
+    /// the digest is fixed. The case compares it with the file, and the replay
+    /// compares the two runs.
+    #[cfg(target_os = "linux")]
+    fn assert_subject_digest(observations: &[Value]) {
+        let subject = observations
+            .iter()
+            .find(|item| item["step"] == "verified_subject")
+            .unwrap();
+        let digest = subject["actual"]["sha256"].as_str().unwrap();
+        assert_eq!(digest.len(), 64);
+        assert!(digest.bytes().all(|byte| byte.is_ascii_hexdigit()));
     }
 
     #[cfg(target_os = "linux")]
@@ -1032,17 +1030,22 @@ mod tests {
         "IT-005-SC-02",
         "IT-005-SC-03",
         "IT-005-SC-04",
-        "IT-005-SC-05"
+        "IT-005-SC-05",
+        "IT-007-SC-01",
+        "IT-007-SC-02",
+        "IT-007-SC-03",
+        "IT-007-SC-04",
+        "IT-007-SC-05",
+        "IT-007-SC-06",
+        "IT-007-SC-07"
     )]
     #[test]
-    #[ignore = "requires explicit paths to the three pinned released executables"]
-    fn published_reference_journey_reproduces_on_two_fresh_runs() {
-        let quire = env::var("ACCEPTANCE_QUIRE").expect("pinned Quire executable");
-        let quoin = env::var("ACCEPTANCE_QUOIN").expect("pinned Quoin executable");
-        let ea = env::var("ACCEPTANCE_EA").expect("pinned Engineering Assurance executable");
+    #[ignore = "requires ACCEPTANCE_STACK, the stack file of the four products under test"]
+    fn customer_journeys_reproduce_on_two_fresh_runs() {
+        let stack = env::var("ACCEPTANCE_STACK").expect("the path of a stack file");
         let root = tempfile::tempdir().unwrap();
         let replay_output = root.path().join("replay");
-        run(&quire, &quoin, &ea, replay_output.to_str().unwrap()).unwrap_or_else(|error| {
+        run(&stack, replay_output.to_str().unwrap()).unwrap_or_else(|error| {
             panic!(
                 "{error}: {}",
                 fs::read_to_string(replay_output.join("report.json")).unwrap_or_default()
@@ -1060,6 +1063,7 @@ mod tests {
             assert!(!String::from_utf8_lossy(&bytes).contains(CUSTOMER));
             let report: Value = serde_json::from_slice(&bytes).unwrap();
             assert_eq!(report["status"], "passed");
+            assert_eq!(report["cases"].as_array().unwrap().len(), 5);
             let positive = &report["cases"][0];
             assert_eq!(positive["actual_result"], "passed");
             assert_eq!(
@@ -1069,6 +1073,7 @@ mod tests {
             assert_eq!(positive["cleanup"], "removed");
             let observations = positive["observations"].as_array().unwrap();
             reference_observations_match(observations).unwrap();
+            assert_subject_digest(observations);
             assert_observation_oracle_detects_omission(observations);
             let negative = &report["cases"][1];
             assert_eq!(negative["actual_result"], "failed");
@@ -1077,12 +1082,16 @@ mod tests {
             assert_eq!(negative["matches_expected"], true);
             assert_eq!(negative["cleanup"], "removed");
             onboarding::tests::assert_rehearsal(&report["cases"][2]);
+            onboarding::pilot::tests::assert_first_value(&report["cases"][3]);
+            onboarding::pilot::tests::assert_closeout(&report["cases"][4]);
         }
         for file in [
             "report.json",
             "REG11-SAMPLE-01.json",
             "REG11-SAMPLE-MISSING-01.json",
             "REG11-ONBOARDING-01.json",
+            "REG11-FIRST-VALUE-01.json",
+            "REG11-CLOSEOUT-01.json",
         ] {
             let bytes = fs::read(first.join(file)).unwrap();
             assert!(!String::from_utf8_lossy(&bytes).contains(CUSTOMER));

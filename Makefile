@@ -28,7 +28,7 @@ build-inputs:
 	  echo "build-inputs: 'pnpm install --frozen-lockfile' failed (exit $$rc); the pnpm error is above. It uses npmjs with a target-local store and an empty user config. Retry waits are bounded by pnpm-workspace.yaml." >&2; \
 	  exit $$rc; }
 
-# Validate that both assets were emitted before comparing or replacing either.
+# Validate that every asset was emitted before comparing or replacing either.
 define with-change-assurance-schemas
 	@set -eu; \
 	mkdir -p "$(CARGO_TARGET)"; \
@@ -36,19 +36,22 @@ define with-change-assurance-schemas
 	trap 'rm -r -- "$$schema_output"' EXIT; \
 	node_modules/.bin/tsp compile "$(CHANGE_ASSURANCE)/typespec" --output-dir "$$schema_output"; \
 	ls "$$schema_output/change-assurance-record-v2.schema.json" \
-	   "$$schema_output/verification-receipt-v2.schema.json" >/dev/null; \
+	   "$$schema_output/verification-receipt-v2.schema.json" \
+	   "$$schema_output/external-baseline-mapping-v1.schema.json" >/dev/null; \
 	$(1)
 endef
 
 change-assurance-schemas:
 	$(call with-change-assurance-schemas,cp \
 		"$$schema_output/change-assurance-record-v2.schema.json" \
-		"$$schema_output/verification-receipt-v2.schema.json" "$(CHANGE_ASSURANCE)/schemas/")
+		"$$schema_output/verification-receipt-v2.schema.json" \
+		"$$schema_output/external-baseline-mapping-v1.schema.json" "$(CHANGE_ASSURANCE)/schemas/")
 
 change-assurance-schemas-check:
 	$(call with-change-assurance-schemas,\
 		diff -u "$(CHANGE_ASSURANCE)/schemas/change-assurance-record-v2.schema.json" "$$schema_output/change-assurance-record-v2.schema.json"; \
-		diff -u "$(CHANGE_ASSURANCE)/schemas/verification-receipt-v2.schema.json" "$$schema_output/verification-receipt-v2.schema.json")
+		diff -u "$(CHANGE_ASSURANCE)/schemas/verification-receipt-v2.schema.json" "$$schema_output/verification-receipt-v2.schema.json"; \
+		diff -u "$(CHANGE_ASSURANCE)/schemas/external-baseline-mapping-v1.schema.json" "$$schema_output/external-baseline-mapping-v1.schema.json")
 
 test: rust-gate
 
@@ -170,6 +173,21 @@ workflow-test: rust-build workflow-test-runtime
 	cd $(RUST_DIR) && QUOIN_BINARY=$(CARGO_TARGET)/debug/quoin IX_FLOW_RUNNER=$(CARGO_TARGET)/workflow-runner/node_modules/@agent-ix/ix-flow/bin/ix-flow.js QUOIN_PLUGIN_ROOT=$(CURDIR) cargo test --locked $(CARGO_TARGET_FLAG) -j 4 -p quoin-workflow-check smoke::tests::design_gate_refuses_runner_without_host_api_before_run_creation -- --ignored --exact --test-threads=4
 	cd $(RUST_DIR) && QUOIN_BINARY=$(CARGO_TARGET)/debug/quoin IX_FLOW_RUNNER=$(CARGO_TARGET)/workflow-runner/node_modules/@agent-ix/ix-flow/bin/ix-flow.js QUOIN_PLUGIN_ROOT=$(CURDIR) cargo test --locked $(CARGO_TARGET_FLAG) -j 4 -p quoin-workflow-check smoke::tests::design_gate_refuses_incompatible_host_api_before_run_creation -- --ignored --exact --test-threads=4
 
+# Rehearse `quoin selftest` of this source in a container with no network, then
+# with a seeded fault that it must report (FR-235-AC-16). Needs Docker.
+.PHONY: verify-selftest-container
+verify-selftest-container: build-inputs
+	cd $(RUST_DIR) && cargo run --locked -j 4 $(CARGO_TARGET_FLAG) -p quoin-workflow-check -- selftest-container
+
+# Run the real analyzer on the wind command policy before and after it is
+# widened, and write the results into the fixture (FR-275-AC-25).
+.PHONY: policy-analysis-wind-record
+policy-analysis-wind-record: build-inputs
+	@: "$${QUOIN_TEST_ENGINEERING_ASSURANCE:?set it to the absolute path of engineering-assurance 0.20.0}"
+	@: "$${QUOIN_TEST_CEDAR:?set it to the absolute path of cedar 4.14.1 with the analyze feature}"
+	@: "$${QUOIN_TEST_CVC5:?set it to the absolute path of cvc5 1.3.1}"
+	cd $(RUST_DIR) && cargo test --locked -j 4 $(CARGO_TARGET_FLAG) -p quoin-cli --test integration policy_analysis::kept_run::record_the_wind_run -- --ignored --exact
+
 # Generate policy questions and answer them with the real analyzer (FR-275-AC-13).
 # Not in CI: it needs the absolute paths of three installed programs.
 .PHONY: policy-analysis-real-test
@@ -187,8 +205,43 @@ skill-test:
 skill-behavior-test:
 	python3 tests/scripts/check_gap_instruction_behavior.py
 
-# Released customer journey regression. The checker runs twice, retains both
-# results (including blocked prerequisites), and enforces semantic agreement.
+# Customer journey regression on the products of a stack file. The checker runs
+# twice, retains both results (including blocked prerequisites), and enforces
+# semantic agreement.
 .PHONY: acceptance-suite
 acceptance-suite:
-	cd $(RUST_DIR) && cargo run --locked -j 4 $(CARGO_TARGET_FLAG) -p quoin-workflow-check -- customer-journey "$(ACCEPTANCE_QUIRE)" "$(ACCEPTANCE_QUOIN)" "$(ACCEPTANCE_EA)" "$(ACCEPTANCE_OUT)"
+	cd $(RUST_DIR) && cargo run --locked -j 4 $(CARGO_TARGET_FLAG) -p quoin-workflow-check -- customer-journey "$(ACCEPTANCE_STACK)" "$(ACCEPTANCE_OUT)"
+
+# Break each rule that decides "healthy", run only the tests named for it, and
+# fail on a break none of them notices (rust/crates/quoin-workflow-check/src/breaks).
+# BREAKS selects some by name; BREAKS=--check only verifies they still apply.
+.PHONY: break-run
+break-run: build-inputs
+	cd $(RUST_DIR) && cargo run --locked -j 4 $(CARGO_TARGET_FLAG) -p quoin-workflow-check -- breaks "$(CURDIR)" $(BREAKS)
+
+# Behavioral mutation of the NFR-042 kernels (needs cargo-mutants). The full run
+# is long; MUTANTS_ARGS narrows it, e.g. MUTANTS_ARGS='--shard 0/40'.
+.PHONY: mutation-test
+mutation-test: build-inputs
+	cd $(RUST_DIR) && cargo run --locked -j 4 $(CARGO_TARGET_FLAG) -p quoin-workflow-check -- mutation "$(CURDIR)" "$(CARGO_TARGET)/mutation/$$(date -u +%Y%m%dT%H%M%SZ)" $(MUTANTS_ARGS)
+
+# The signed-approval chain against a real engineering-assurance, git and
+# ssh-keygen. A missing one fails; it is not a skip.
+.PHONY: e2e-signing
+e2e-signing: build-inputs
+	@: "$${QUOIN_TEST_ENGINEERING_ASSURANCE:?set it to the absolute path of engineering-assurance 0.20.0 or later}"
+	cd $(RUST_DIR) && cargo test --locked -j 4 $(CARGO_TARGET_FLAG) -p quoin-cli --test integration tc_plat_1789_signed_approval_chain -- --ignored --test-threads=4
+
+# The README's install and first-evidence commands as a new user runs them
+# (FR-112-AC-12). `ONBOARDING_BINARY=` walks the released quoin.
+ONBOARDING_BINARY ?= $(CARGO_TARGET)/debug/quoin
+
+.PHONY: onboarding-test onboarding-test-container
+
+onboarding-test: build-inputs
+	cd $(RUST_DIR) && cargo build --locked -j 4 -p quoin-cli --bin quoin $(CARGO_TARGET_FLAG)
+	cd $(RUST_DIR) && QUOIN_ONBOARDING_BINARY=$(ONBOARDING_BINARY) cargo test --locked -j 4 -p quoin-cli --test onboarding $(CARGO_TARGET_FLAG) -- --ignored --test-threads=4
+
+onboarding-test-container:
+	docker build -f Dockerfile.onboarding -t quoin-onboarding .
+	docker run --rm quoin-onboarding

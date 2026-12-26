@@ -39,6 +39,7 @@ fn evidence_and_measurement_domain_types_have_one_declared_owner() {
         .expect("crate root lives under rust/crates");
     let mut all = Vec::new();
     for (crate_name, owner) in [
+        ("quoin-evidence-types", "quoin-evidence-types"),
         ("quoin-evidence", "quoin-evidence"),
         ("quoin-store", "quoin-store"),
         ("quoin-measurement", "quoin-measurement"),
@@ -52,7 +53,7 @@ fn evidence_and_measurement_domain_types_have_one_declared_owner() {
         );
     }
     let declarations = [
-        ("pub struct RunEntry", "quoin-evidence"),
+        ("pub struct RunEntry", "quoin-evidence-types"),
         ("pub struct RunRecord", "quoin-evidence"),
         ("pub struct MeasurementPlan", "quoin-measurement"),
         ("pub enum MeasurementState", "quoin-measurement"),

@@ -8,43 +8,52 @@
 //! acquires the store through the granted [`EvidenceHost`] and hands back the
 //! absolute path of what it wrote.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use ix_trace_rs::implements;
 use quoin_evidence::adapters::{
-    AdapterSelection, CEDAR_ANALYSIS, check_cedar_selection, matches_declared_tool,
-    refuse_artifact, refuse_policy, select_adapter, select_finding_adapter,
+    AdapterSelection, CEDAR_ANALYSIS, FindingInputs, check_cedar_selection, matches_declared_tool,
+    refuse_artifact, refuse_lockfile, refuse_policy, select_adapter, select_coverage_adapter,
+    select_finding_adapter,
 };
 use quoin_evidence::assurance_records::{
     write_experiment_record, write_operational_evidence_record,
 };
 use quoin_evidence::customer_artifact::write_customer_artifact;
+use quoin_evidence::footprints::{declared_paths, declared_suites};
+use quoin_evidence::go_modules::join_go_module;
+use quoin_evidence::join::ObligationJoin;
+use quoin_evidence::mcdc::{MCDC_ADAPTER, McdcEvidence};
 use quoin_evidence::mock_inspection::{MockInspection, inspect_mocks as inspect_suite};
 use quoin_evidence::monitoring::{
     Contracts, SESSION_ADAPTER, SessionKey, read_result, session_tool,
 };
 use quoin_evidence::origin::SourceState;
 use quoin_evidence::record::{
-    RecordRequest as StoreRecordRequest, record_run_with_coverage_matrix,
+    Covered, RecordRequest as StoreRecordRequest, covered_files, entries_with_files,
+    record_run_with_coverage_matrix,
 };
 use quoin_evidence::scenario::{INTAKE_CONTRACT, INTAKE_OWNER, write_scenario_evidence};
+use quoin_evidence::source::EvidenceSource;
 use quoin_evidence::store::{
-    bind, read_bindings, write_bindings, write_mock_inspection, write_scan, write_session,
-    write_trust_decision,
+    bind, dated_ahead, read_bindings, write_bindings, write_coverage, write_mock_inspection,
+    write_scan, write_session, write_trust_decision,
 };
 use quoin_evidence::trust::assess_trust;
 use quoin_evidence::types::{
-    Binding, FindingRecord, MockInspectionRecord, STORE_SCHEMA_VERSION, TrustDecision,
+    Binding, Count, CoverageRecord, FindingRecord, MockInspectionRecord, NotKnownReason, RunEntry,
+    RunSource, STORE_SCHEMA_VERSION, StatedTotals, TrustDecision, UnstatedReason,
 };
-use quoin_evidence::{EvidenceError, ObligationId, SuiteId};
-use quoin_quire_types::UnreadableSource;
+use quoin_evidence::{CLOCK_SKEW_MINUTES, EvidenceError, ObligationId, SuiteId};
+use quoin_finding_types::first_files;
+use quoin_quire_types::{CoverageMatrixBinder, UnreadableSource};
 
 use crate::capabilities::{Capabilities, EvidenceHost};
 use crate::error::{CoreError, CoreErrorCode};
 use ix_cli_kit::exit::Outcome;
 
-use crate::protocol::Response;
+use crate::protocol::{Diagnostic, Response};
 
 use super::documents::{tool_name, unrepresented_views};
 use super::taxonomy::map_error;
@@ -77,6 +86,41 @@ pub fn record(
     request: &serde_json::Value,
     capabilities: &Capabilities<'_>,
 ) -> Result<Response, CoreError> {
+    let mut response = record_request(request, capabilities)?;
+    response
+        .diagnostics
+        .extend(dated_ahead_warning(request, capabilities)?);
+    Ok(response)
+}
+
+/// A warning that names the stored records dated ahead of the clock. No reader
+/// orders them, so whoever records next hears of them.
+#[implements("FR-030-AC-77")]
+fn dated_ahead_warning(
+    request: &serde_json::Value,
+    capabilities: &Capabilities<'_>,
+) -> Result<Option<Diagnostic>, CoreError> {
+    let op = "evidence.record";
+    let request: RecordRequest = parse(request, op)?;
+    let mut found = Vec::new();
+    host(capabilities, op)?.with_store(Path::new(&request.repo), &mut |source| {
+        found = dated_ahead(source).map_err(|e| map_error(&e, op))?;
+        Ok(serde_json::Value::Null)
+    })?;
+    Ok((!found.is_empty()).then(|| Diagnostic {
+        code: "record-dated-ahead".to_owned(),
+        message: format!(
+            "warning: dated more than {CLOCK_SKEW_MINUTES} minutes ahead of this clock, so no audit calls a criterion healthy until it is deleted: {}",
+            found.join(", ")
+        ),
+        context: BTreeMap::from([("records".to_owned(), found.join(", "))]),
+    }))
+}
+
+fn record_request(
+    request: &serde_json::Value,
+    capabilities: &Capabilities<'_>,
+) -> Result<Response, CoreError> {
     let op = "evidence.record";
     bound(request, op, MAX_RECORD_BYTES)?;
     let request: RecordRequest = parse(request, op)?;
@@ -88,6 +132,10 @@ pub fn record(
         ("adapter", request.adapter.as_deref().unwrap_or("")),
         ("kind", request.kind.as_deref().unwrap_or("")),
         ("run_kind", request.run_kind.as_deref().unwrap_or("")),
+        (
+            "measured_suite",
+            request.measured_suite.as_deref().unwrap_or(""),
+        ),
     ] {
         check_scalar(op, field, text)?;
     }
@@ -99,13 +147,43 @@ pub fn record(
     check_cedar_selection(selection).map_err(|e| map_error(&e, op))?;
     refuse_cedar_discharges(&request, op)?;
     let host = host(capabilities, op)?;
-    if request.adapter.as_deref() == Some(SESSION_ADAPTER) {
+    refuse_unrecordable(&request, host, op)?;
+    let is_session = request.adapter.as_deref() == Some(SESSION_ADAPTER);
+    if request.imported && (is_session || select_finding_adapter(selection).is_some()) {
+        return Err(CoreError::new(
+            CoreErrorCode::BadRequest,
+            "--imported applies only to a suite run; a scan or a session states no source",
+        )
+        .with_context("op", op));
+    }
+    let is_scan = select_finding_adapter(selection).is_some();
+    if request.measured_suite.is_some()
+        && (is_session || is_scan || request.adapter.as_deref() == Some(MCDC_ADAPTER))
+    {
+        return Err(refuse_measured(
+            "it applies only to a run of mutation scores",
+            op,
+        ));
+    }
+    if is_session {
         return Ok(Response::ok(record_session(&request, host, op)?));
+    }
+    let is_mcdc = request.adapter.as_deref() == Some(MCDC_ADAPTER);
+    if !is_mcdc && request.test_run.is_some() {
+        return Err(CoreError::new(
+            CoreErrorCode::BadRequest,
+            format!("--test-run applies only to the {MCDC_ADAPTER} adapter"),
+        )
+        .with_context("op", op));
     }
     // Finding-shaped first, and that ORDER is the rule: `select_adapter` has a
     // default, so a scan that fell through here would be parsed as entries and
     // written into `runs/`, losing the clean-versus-unrun distinction at intake.
-    let payload = if let Some(adapter) = select_finding_adapter(selection) {
+    let payload = if is_mcdc {
+        super::mcdc::record(&request, host, op)?
+    } else if let Some(adapter) = select_coverage_adapter(selection) {
+        record_coverage(&request, adapter, host, op)?
+    } else if let Some(adapter) = select_finding_adapter(selection) {
         if request.run_kind.is_some() || request.formal_rule_selection.is_some() {
             return Err(CoreError::new(
                 CoreErrorCode::BadRequest,
@@ -134,18 +212,143 @@ pub fn record(
     })
 }
 
+/// Refuse, before anything is written, a run of a suite that the registry of the
+/// store does not declare.
+#[implements("FR-030-AC-80")]
+fn refuse_unrecordable(
+    request: &RecordRequest,
+    host: &dyn EvidenceHost,
+    op: &'static str,
+) -> Result<(), CoreError> {
+    let refused =
+        |message: String| CoreError::new(CoreErrorCode::Refused, message).with_context("op", op);
+    let suite = SuiteId::new(&request.suite);
+    let mut declared = false;
+    host.with_store(Path::new(&request.repo), &mut |source| {
+        declared = declared_suites(source)
+            .map_err(|e| map_error(&e, op))?
+            .contains(&suite);
+        Ok(serde_json::Value::Null)
+    })?;
+    if declared {
+        return Ok(());
+    }
+    Err(refused(format!(
+        "suite {suite} is not declared in spec/evidence/suites.md; nothing was recorded",
+        suite = request.suite
+    )))
+}
+
+/// Take the trace ids off each entry whose test only a nested project has, and
+/// return the line that names them.
+#[implements("FR-030-AC-81")]
+fn unbind_nested_tests(entries: &mut [RunEntry], request: &RecordRequest) -> Option<String> {
+    let outer = request.source_symbols.as_deref().unwrap_or_default();
+    let has = |tests: &[CoverageMatrixBinder], symbol: &str| {
+        tests.iter().any(|test| test.qualified_name == symbol)
+    };
+    let unbound: Vec<String> = entries
+        .iter_mut()
+        .filter(|entry| {
+            has(&request.nested_tests, entry.symbol.as_str()) && !has(outer, entry.symbol.as_str())
+        })
+        .filter_map(|entry| {
+            let ids = entry.trace_ids.take().filter(|ids| !ids.is_empty())?;
+            Some(format!("{} ({})", entry.symbol, ids.join(", ")))
+        })
+        .collect();
+    (!unbound.is_empty()).then(|| {
+        format!(
+            "warning: trace ids of tests of a nested project bind nothing here: {}",
+            unbound.join("; ")
+        )
+    })
+}
+
 /// Adapters whose entries are test cases, each of which can carry a trace id.
 const TEST_CASE_ADAPTERS: [&str; 4] = ["entries", "junit", "agent-eval", "contract-conformance"];
 
-/// The one stderr line that makes a recording exit 1, if any.
-///
-/// An unmatched id and a run no entry of which carries an id are never both
-/// true: an unmatched id is carried by an entry.
+/// The stderr lines that make a recording of test entries exit 1, if any: the
+/// line of the nested project tests, then those of [`recording_warning`]. A
+/// mutation run binds nothing by design, so it has no line of its own.
+fn run_warning(
+    request: &RecordRequest,
+    adapter: &str,
+    entries: &[quoin_evidence::types::RunEntry],
+    (unmatched, ambiguous): (&[String], &[String]),
+    join: &ObligationJoin<'_>,
+    nested: Option<String>,
+) -> Option<String> {
+    let own = request
+        .measured_suite
+        .is_none()
+        .then(|| recording_warning(adapter, entries, join, unmatched, ambiguous))
+        .flatten();
+    let lines: Vec<String> = [nested, own].into_iter().flatten().collect();
+    (!lines.is_empty()).then(|| lines.join("\n"))
+}
+
+/// The stderr lines that make a recording exit 1, if any.
 fn recording_warning(
     adapter: &str,
     entries: &[quoin_evidence::types::RunEntry],
+    join: &ObligationJoin<'_>,
     unmatched: &[String],
     ambiguous: &[String],
+) -> Option<String> {
+    // A pass can bind by the tag of its test in the source, with no trace id.
+    let names_criterion = entries
+        .iter()
+        .any(|entry| !join.obligations_of(entry).is_empty());
+    let untagged = untagged_cases(entries, join);
+    let warnings: Vec<String> = [
+        unbound_warning(
+            adapter,
+            entries,
+            names_criterion,
+            unmatched,
+            ambiguous,
+            &untagged,
+        ),
+        unobserved_warning(adapter, entries),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    (!warnings.is_empty()).then(|| warnings.join("\n"))
+}
+
+/// The only skip `fsl-monitor` records is a clause that held over a log without
+/// an access.
+#[implements("FR-277-AC-10")]
+fn unobserved_warning(
+    adapter: &str,
+    entries: &[quoin_evidence::types::RunEntry],
+) -> Option<String> {
+    let skipped: Vec<&str> = entries
+        .iter()
+        .filter(|entry| entry.outcome == quoin_evidence::types::Outcome::Skip)
+        .map(|entry| entry.symbol.as_str())
+        .collect();
+    (adapter == "fsl-monitor" && !skipped.is_empty()).then(|| {
+        format!(
+            "warning: nothing observed: the log holds no access, so {} is no pass; record the log of a period with accesses",
+            skipped.join(", ")
+        )
+    })
+}
+
+/// The line for ids that bind nothing, and for a run that names no criterion.
+///
+/// An unmatched id and a run no entry of which carries an id are never both
+/// true: an unmatched id is carried by an entry.
+fn unbound_warning(
+    adapter: &str,
+    entries: &[quoin_evidence::types::RunEntry],
+    names_criterion: bool,
+    unmatched: &[String],
+    ambiguous: &[String],
+    untagged: &str,
 ) -> Option<String> {
     if !ambiguous.is_empty() {
         return Some(format!(
@@ -159,16 +362,196 @@ fn recording_warning(
             unmatched.join(", ")
         ));
     }
-    (TEST_CASE_ADAPTERS.contains(&adapter)
+    (!names_criterion
+        && TEST_CASE_ADAPTERS.contains(&adapter)
         && !entries.is_empty()
         && entries
             .iter()
             .all(|entry| entry.trace_ids.as_ref().is_none_or(Vec::is_empty)))
     .then(|| {
         format!(
-            "warning: no entry carries a trace id: {} entries recorded, none can bind",
+            "warning: no entry carries a trace id: {} entries recorded, none can bind{untagged}",
             entries.len()
         )
+    })
+}
+
+/// What to do about passing entries whose tests carry only the id of a test case: a
+/// result without a trace id binds by the criterion's own tag alone.
+#[implements("FR-030-AC-60")]
+fn untagged_cases(
+    entries: &[quoin_evidence::types::RunEntry],
+    join: &ObligationJoin<'_>,
+) -> String {
+    let passed = entries
+        .iter()
+        .filter(|entry| entry.outcome == quoin_evidence::Outcome::Pass);
+    let found: BTreeSet<String> = passed
+        .flat_map(|entry| {
+            let ids = join.by_case_tag(entry).into_iter();
+            ids.map(move |id| {
+                let test = entry.symbol.as_str();
+                format!(
+                    "{test} carries only a test case id of {id}: give the test the criterion's tag"
+                )
+            })
+        })
+        .collect();
+    if found.is_empty() {
+        return String::new();
+    }
+    format!("; {}", first_files(found.iter().map(String::as_str)))
+}
+
+/// The scanner's own claim about its identity, checked against the suite's
+/// declared tool. A scan recorded under the wrong tool is a transcript that
+/// names a producer that did not produce it.
+fn require_tool_identity(
+    request: &RecordRequest,
+    adapter: quoin_evidence::adapters::FindingAdapter,
+    reported: Option<&str>,
+    op: &'static str,
+) -> Result<(), CoreError> {
+    let tool_identity_matches = reported.is_none_or(|reported| {
+        if ["afl++", "cargo-fuzz", "libfuzzer", "pen-test"].contains(&adapter.name) {
+            reported == adapter.name
+                && adapter
+                    .tools
+                    .iter()
+                    .any(|alias| matches_declared_tool(&request.tool, alias))
+        } else {
+            reported == request.tool
+                || Some(reported) == tool_name(&request.tool)
+                || adapter.tools.iter().any(|alias| {
+                    reported == adapter.name && matches_declared_tool(&request.tool, alias)
+                })
+        }
+    });
+    if !tool_identity_matches {
+        let reported = reported.unwrap_or("unknown");
+        return Err(CoreError::new(
+            CoreErrorCode::Refused,
+            format!(
+                "result tool identity {reported:?} does not match --tool {:?}",
+                request.tool
+            ),
+        )
+        .with_context("op", op));
+    }
+    Ok(())
+}
+
+/// A coverage recording: the figures of one report, kept beside the runs and
+/// scans. It binds nothing, so nothing that would bind is taken.
+#[implements("FR-290-AC-1", "FR-290-AC-7", "FR-290-AC-12", "FR-290-AC-15")]
+fn record_coverage(
+    request: &RecordRequest,
+    adapter: quoin_evidence::adapters::CoverageAdapter,
+    host: &dyn EvidenceHost,
+    op: &'static str,
+) -> Result<serde_json::Value, CoreError> {
+    let refused = [
+        ("--discharges", !request.discharges.is_empty()),
+        ("--kind", request.kind.is_some()),
+        ("--lineage", request.lineage.is_some()),
+        ("--measured-suite", request.measured_suite.is_some()),
+        ("--imported", request.imported),
+        ("--run-kind", request.run_kind.is_some()),
+        (
+            "--formal-rule-selection",
+            request.formal_rule_selection.is_some(),
+        ),
+        ("--log", request.log.is_some()),
+        ("--policy", request.policy.is_some()),
+        ("--capability-root", request.artifact.is_some()),
+        ("--lockfile", request.lockfile.is_some()),
+    ];
+    if let Some((option, _)) = refused.iter().find(|(_, given)| *given) {
+        return Err(CoreError::new(
+            CoreErrorCode::BadRequest,
+            format!(
+                "{option} does not apply to the {} adapter: a coverage record discharges nothing \
+                 and holds only the figures of the report; nothing was recorded",
+                adapter.name
+            ),
+        )
+        .with_context("op", op));
+    }
+    let refusal = |error: EvidenceError| {
+        let mut error = map_error(&error, op);
+        if let Some(name) = &request.results_name {
+            error.message = format!("{} (results file {name})", error.message).into();
+        }
+        error
+    };
+    let repo = Path::new(&request.repo);
+    // A report names absolute paths as the tool saw them, with links resolved.
+    let absolute_repo = repo
+        .canonicalize()
+        .or_else(|_| std::path::absolute(repo))
+        .map_err(|error| {
+            CoreError::new(CoreErrorCode::Io, format!("{}: {error}", request.repo))
+                .with_context("op", op)
+        })?;
+    let result = (adapter.parse)(&request.results, &request.tool)
+        .and_then(|result| result.relative_to(adapter.name, &absolute_repo.to_string_lossy()))
+        .map_err(refusal)?;
+    let report_warnings = stated_total_warnings(&result.files, result.stated_totals);
+    let record = CoverageRecord {
+        schema_version: STORE_SCHEMA_VERSION,
+        suite: SuiteId::new(&request.suite),
+        tool: request.tool.clone(),
+        timestamp: request.timestamp.clone(),
+        files: result.files,
+        stated_totals: result.stated_totals,
+    };
+    let root = host.store_root(repo);
+    host.with_store(repo, &mut |source| {
+        let path = write_coverage(source, &record).map_err(refusal)?;
+        value(&RecordPayload::Coverage {
+            coverage_path: absolute(&root, &path),
+            files: record.files.len(),
+            report_warnings: report_warnings.clone(),
+        })
+    })
+}
+
+/// One line for each kind of total that the report states other than its files
+/// list.
+#[implements("FR-290-AC-7")]
+fn stated_total_warnings(
+    files: &[quoin_evidence::types::FileCoverage],
+    stated: Option<StatedTotals>,
+) -> Vec<String> {
+    let Some(stated) = stated else {
+        return Vec::new();
+    };
+    [("lines", stated.lines), ("branches", stated.branches)]
+        .into_iter()
+        .filter_map(|(kind, stated)| {
+            let stated = stated?;
+            let listed = counted(files, kind);
+            Some(format!(
+                "warning: the report states {} of {} {kind} covered and its files list {} of {}; \
+                 both are kept",
+                stated.covered, stated.valid, listed.covered, listed.valid
+            ))
+        })
+        .collect()
+}
+
+/// The sum of the lines, or of the measured branches, of `files`.
+fn counted(files: &[quoin_evidence::types::FileCoverage], kind: &str) -> Count {
+    files.iter().fold(Count::default(), |sum, file| {
+        let count = match (kind, file.branches) {
+            ("lines", _) => file.lines,
+            (_, quoin_evidence::types::Branches::Measured(branches)) => branches,
+            (_, quoin_evidence::types::Branches::NotMeasured) => Count::default(),
+        };
+        Count {
+            covered: sum.covered.saturating_add(count.covered),
+            valid: sum.valid.saturating_add(count.valid),
+        }
     })
 }
 
@@ -189,41 +572,27 @@ fn record_scan(
         .with_context("op", op));
     }
     let result = adapter
-        .run_with_artifact(
+        .run_with(
             &request.results,
-            request.policy.as_deref(),
-            request.artifact.as_deref(),
+            FindingInputs {
+                policy: request.policy.as_deref(),
+                artifact: request.artifact.as_deref(),
+                lockfile: request.lockfile.as_deref(),
+            },
         )
         .map_err(|e| map_error(&e, op))?;
-    // The scanner's own claim about its identity, checked against the suite's
-    // declared tool. A scan recorded under the wrong tool is a transcript that
-    // names a producer that did not produce it.
-    let tool_identity_matches = result.tool.as_deref().is_none_or(|reported| {
-        if ["afl++", "cargo-fuzz", "libfuzzer", "pen-test"].contains(&adapter.name) {
-            reported == adapter.name
-                && adapter
-                    .tools
-                    .iter()
-                    .any(|alias| matches_declared_tool(&request.tool, alias))
-        } else {
-            reported == request.tool
-                || Some(reported) == tool_name(&request.tool)
-                || adapter.tools.iter().any(|alias| {
-                    reported == adapter.name && matches_declared_tool(&request.tool, alias)
-                })
-        }
-    });
-    if !tool_identity_matches {
-        let reported = result.tool.as_deref().unwrap_or("unknown");
-        return Err(CoreError::new(
-            CoreErrorCode::Refused,
-            format!(
-                "result tool identity {reported:?} does not match --tool {:?}",
-                request.tool
-            ),
-        )
-        .with_context("op", op));
-    }
+    require_tool_identity(request, adapter, result.tool.as_deref(), op)?;
+    write_scan_record(request, &result, None, host, op)
+}
+
+/// Write the scan of `result` and bind what `--discharges` names.
+pub(super) fn write_scan_record(
+    request: &RecordRequest,
+    result: &quoin_evidence::adapters::FindingResult,
+    structural_coverage: Option<&McdcEvidence>,
+    host: &dyn EvidenceHost,
+    op: &'static str,
+) -> Result<serde_json::Value, CoreError> {
     let vacuous = result.rules_evaluated == Some(0);
     let ids = stated_obligations(&request.discharges);
 
@@ -244,7 +613,9 @@ fn record_scan(
                 rules_evaluated: result.rules_evaluated,
                 findings: result.findings.clone(),
                 evaluated: result.evaluated.clone(),
+                notes: result.notes.clone(),
                 security_test: result.security_test.clone(),
+                structural_coverage: structural_coverage.cloned(),
             },
         )
         .map_err(|e| map_error(&e, op))?;
@@ -272,6 +643,7 @@ fn record_scan(
                         symbols: Vec::new(),
                         origins: BTreeMap::new(),
                         files: BTreeMap::new(),
+                        skip_marked: BTreeSet::new(),
                         lineage: request.lineage.clone(),
                     },
                 );
@@ -291,6 +663,8 @@ fn record_scan(
             vacuous,
             rules_evaluated: result.rules_evaluated,
             security_test: result.security_test.clone(),
+            notes: result.notes.clone(),
+            unrepresented: result.unrepresented.as_deref().map(unrepresented_views),
         })
     })
 }
@@ -367,9 +741,12 @@ fn record_session(
                 .into_iter()
                 .collect(),
             unmatched: Vec::new(),
+            declared: Vec::new(),
             ambiguous: Vec::new(),
             warning: None,
+            report_warnings: Vec::new(),
             unrepresented: None,
+            source: None,
         })
     })
 }
@@ -400,6 +777,9 @@ fn refuse_finding_inputs(
     if request.artifact.is_some() {
         return Err(map_error(&refuse_artifact(adapter), op));
     }
+    if request.lockfile.is_some() {
+        return Err(map_error(&refuse_lockfile(adapter), op));
+    }
     if request.log.is_some() && adapter != "fsl-monitor" {
         return Err(CoreError::new(
             CoreErrorCode::BadRequest,
@@ -425,15 +805,22 @@ fn refuse_cedar_discharges(request: &RecordRequest, op: &'static str) -> Result<
     .with_context("refusal", "discharges_not_supported"))
 }
 
-/// Run adapters that accept `--discharges` (FR-041, FR-152, FR-277).
-const DISCHARGING_ADAPTERS: [&str; 3] = ["sbom", "differential-report", "fsl-monitor"];
+/// Run adapters that accept `--discharges` (FR-041 and FR-152).
+const DISCHARGING_ADAPTERS: [&str; 2] = ["sbom", "differential-report"];
 
 /// Read a monitor summary with its log, under the exact version FSL printed.
-#[implements("FR-277-AC-5", "FR-277-AC-7")]
+#[implements("FR-041-AC-9", "FR-277-AC-5", "FR-277-AC-7", "FR-277-AC-11")]
 fn fsl_monitor_result(
     request: &RecordRequest,
     op: &'static str,
 ) -> Result<quoin_evidence::adapters::AdapterResult, CoreError> {
+    if !request.discharges.is_empty() {
+        return Err(CoreError::new(
+            CoreErrorCode::BadRequest,
+            "fsl-monitor does not carry rule identity and cannot discharge an obligation; use fsl-monitor-session for rule-bound evidence",
+        )
+        .with_context("op", op));
+    }
     if !request
         .tool
         .strip_prefix("fsl monitor ")
@@ -484,7 +871,194 @@ fn transcribe(
         } else {
             (adapter.parse)(&request.results)
         }
-        .map_err(|e| map_error(&e, op))
+        .map_err(|e| {
+            let mut error = map_error(&e, op);
+            if let Some(name) = &request.results_name {
+                error.message = format!("{} (results file {name})", error.message).into();
+            }
+            error
+        })
+    }
+}
+
+/// What the request says about the tests of the source.
+fn source_state(request: &RecordRequest) -> SourceState {
+    let tests = request.source_symbols.as_deref().unwrap_or_default();
+    let unread = &request.unreadable_sources;
+    let mut state = SourceState::scanned(&request.coverage_matrix, tests, unread);
+    if request.source_symbols.is_none() {
+        // A caller that did not look knows as little as one that could read no file.
+        state.set_scanned(&[UnreadableSource::default()]);
+    }
+    state.set_root(Path::new(&request.repo));
+    for obligation in &request.obligations {
+        for case in obligation.target_ids.iter().flatten() {
+            state.add_case(&obligation.id, case);
+        }
+    }
+    state
+}
+
+/// Each ambiguous symbol, followed by the files that hold its name.
+fn with_candidate_files(ambiguous: &[String], state: &SourceState) -> Vec<String> {
+    let described = ambiguous.iter().map(|symbol| {
+        let files = state.candidates(symbol);
+        if files.is_empty() {
+            symbol.clone()
+        } else {
+            format!("{symbol} ({files})")
+        }
+    });
+    described.collect()
+}
+
+/// What the run of `entries` says about its source: the footprint that the store
+/// declares for the suite, and what the results connect.
+#[implements("FR-296-AC-1", "FR-296-AC-10")]
+fn stated_source(
+    request: &RecordRequest,
+    host: &dyn EvidenceHost,
+    source: &dyn EvidenceSource,
+    (suite, entries): (&SuiteId, &[quoin_evidence::types::RunEntry]),
+    state: &SourceState,
+    projection: Option<&serde_json::Value>,
+) -> Result<RunSource, EvidenceError> {
+    let declared = declared_paths(source, suite)?;
+    let covered = covered_files(
+        entries,
+        &request.obligations,
+        &request.coverage_matrix,
+        state,
+        projection,
+    )?;
+    Ok(run_source(request, host, declared, covered))
+}
+
+/// What a run of `suite` says about its source: the declared footprint and `files`,
+/// the tests and documents that it connects, as they are on disk.
+#[implements("FR-296-AC-1", "FR-296-AC-8", "FR-296-AC-10")]
+fn run_source(
+    request: &RecordRequest,
+    host: &dyn EvidenceHost,
+    mut declared: BTreeSet<String>,
+    covered: Covered,
+) -> RunSource {
+    let not_known = |reason| RunSource::NotKnown { reason };
+    if request.imported {
+        return not_known(NotKnownReason::ImportedResult);
+    }
+    let Some(results_written) = request.results_written else {
+        return not_known(NotKnownReason::ResultsTimeNotKnown);
+    };
+    declared.extend(covered.files);
+    let mut source = host.read_source(Path::new(&request.repo), &declared, results_written);
+    if let RunSource::Read { unstated_tests, .. } = &mut source {
+        let unfiled = covered.unfiled.into_iter();
+        unstated_tests.extend(unfiled.map(|test| (test, UnstatedReason::NameNotInSource)));
+    }
+    source
+}
+
+/// The run adapters that take no `--discharges`, and those that alone take
+/// `--run-kind` and `--formal-rule-selection`.
+fn refuse_run_flags(
+    request: &RecordRequest,
+    adapter: &str,
+    discharges: bool,
+    op: &'static str,
+) -> Result<(), CoreError> {
+    if discharges && !DISCHARGING_ADAPTERS.contains(&adapter) {
+        return Err(CoreError::new(
+            CoreErrorCode::BadRequest,
+            format!(
+                "--discharges applies to finding-shaped recordings and the {} adapters; the {} adapter derives what it discharges from the trace ids its entries carry",
+                DISCHARGING_ADAPTERS.join(" and "),
+                adapter
+            ),
+        )
+        .with_context("op", op));
+    }
+    if adapter != "differential-report"
+        && (request.run_kind.is_some() || request.formal_rule_selection.is_some())
+    {
+        return Err(CoreError::new(
+            CoreErrorCode::BadRequest,
+            "--run-kind and --formal-rule-selection apply only to the differential-report adapter",
+        )
+        .with_context("op", op));
+    }
+    Ok(())
+}
+
+fn refuse_measured(why: &str, op: &'static str) -> CoreError {
+    CoreError::new(
+        CoreErrorCode::BadRequest,
+        format!("--measured-suite refused: {why}; nothing was recorded"),
+    )
+    .with_context("op", op)
+}
+
+/// What `--measured-suite` takes: mutation scores alone, of another suite.
+#[implements("FR-030-AC-73")]
+fn refuse_measured_run(
+    request: &RecordRequest,
+    entries: &[quoin_evidence::types::RunEntry],
+    op: &'static str,
+) -> Result<(), CoreError> {
+    let Some(measured) = request.measured_suite.as_deref() else {
+        return Ok(());
+    };
+    if measured.trim().is_empty() {
+        return Err(refuse_measured("the suite id is empty", op));
+    }
+    if measured == request.suite {
+        return Err(refuse_measured("a run cannot measure its own suite", op));
+    }
+    if !request.discharges.is_empty() {
+        return Err(refuse_measured("a mutation run takes no --discharges", op));
+    }
+    for entry in entries {
+        let symbol = entry.symbol.as_str();
+        if entry.metric.as_deref() != Some(quoin_evidence::types::MUTATION_SCORE_METRIC) {
+            return Err(refuse_measured(
+                &format!("entry {symbol} is not labelled metric: mutation-score"),
+                op,
+            ));
+        }
+        if entry.trace_ids.as_ref().is_some_and(|ids| !ids.is_empty()) {
+            return Err(refuse_measured(
+                &format!("entry {symbol} carries a trace id"),
+                op,
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The trace ids that bind nothing, split into those that the specification declares
+/// and those that name nothing.
+#[implements("FR-030-AC-7", "FR-030-AC-75")]
+fn by_declaration(
+    unbound: Vec<String>,
+    declared_ids: &BTreeSet<String>,
+) -> (Vec<String>, Vec<String>) {
+    unbound
+        .into_iter()
+        .partition(|id| declared_ids.contains(id))
+}
+
+/// Puts each id of `known` on every entry that does not carry it.
+fn add_trace_ids(entries: &mut [RunEntry], known: &[String]) {
+    if known.is_empty() {
+        return;
+    }
+    for entry in entries {
+        let trace_ids = entry.trace_ids.get_or_insert_with(Vec::new);
+        for id in known {
+            if !trace_ids.contains(id) {
+                trace_ids.push(id.clone());
+            }
+        }
     }
 }
 
@@ -501,6 +1075,8 @@ fn record_entries(
     let result = transcribe(request, adapter, op)?;
     let unrepresented = result.unrepresented.as_deref().map(unrepresented_views);
     let analysis_projection = result.analysis_projection;
+    let modules = result.modules;
+    let dotted = result.dotted;
     // An inventory (SBOM) names no obligation, so the recorder states which
     // one it was produced to discharge (FR-041). A stated id an obligation
     // states goes onto every entry as a trace id, which is the one join
@@ -508,58 +1084,50 @@ fn record_entries(
     // obligation states is reported `unmatched` here, so an inventory with no
     // entries cannot swallow it. Only the adapters in
     // `DISCHARGING_ADAPTERS` take `--discharges`: on a test run it would let a red suite
-    // discharge a stated obligation.
+    // discharge a stated obligation. An FSL summary also cannot take it: it names
+    // no rule identity, so only the rule-bound session adapter can discharge.
     let stated = stated_obligations(&request.discharges);
-    if !stated.is_empty() && !DISCHARGING_ADAPTERS.contains(&adapter.name) {
-        return Err(CoreError::new(
-            CoreErrorCode::BadRequest,
-            format!(
-                "--discharges applies to finding-shaped recordings and the {} adapters; the {} adapter derives what it discharges from the trace ids its entries carry",
-                DISCHARGING_ADAPTERS.join(" and "),
-                adapter.name
-            ),
-        )
-        .with_context("op", op));
-    }
-    if adapter.name != "differential-report"
-        && (request.run_kind.is_some() || request.formal_rule_selection.is_some())
-    {
-        return Err(CoreError::new(
-            CoreErrorCode::BadRequest,
-            "--run-kind and --formal-rule-selection apply only to the differential-report adapter",
-        )
-        .with_context("op", op));
-    }
+    refuse_run_flags(request, adapter.name, !stated.is_empty(), op)?;
+    refuse_measured_run(request, &result.entries, op)?;
     let (known, unknown): (Vec<String>, Vec<String>) = stated
         .into_iter()
         .partition(|id| request.obligations.iter().any(|o| &o.id == id));
+    let report_warnings = result.warnings;
     let mut entries = result.entries;
-    for entry in &mut entries {
-        if !known.is_empty() {
-            let trace_ids = entry.trace_ids.get_or_insert_with(Vec::new);
-            for id in &known {
-                if !trace_ids.contains(id) {
-                    trace_ids.push(id.clone());
-                }
-            }
-        }
+    if let Some(module) = &result.go_module {
+        join_go_module(adapter.name, &mut entries, module, Path::new(&request.repo))
+            .map_err(|e| map_error(&e, op))?;
     }
-    let tests = request.source_symbols.as_deref().unwrap_or_default();
-    let unread = &request.unreadable_sources;
-    let mut state = SourceState::scanned(&request.coverage_matrix, tests, unread);
-    if request.source_symbols.is_none() {
-        // A caller that did not look knows as little as one that could read no file.
-        state.set_scanned(&[UnreadableSource::default()]);
-    }
+    let nested = unbind_nested_tests(&mut entries, request);
+    add_trace_ids(&mut entries, &known);
+    let state = source_state(request);
+    let join = ObligationJoin::new(&request.obligations, &request.coverage_matrix, &state);
     let root = host.store_root(Path::new(&request.repo));
     host.with_store(Path::new(&request.repo), &mut |source| {
+        let suite = SuiteId::new(&request.suite);
+        let key = (&suite, request.timestamp.as_str());
+        let files = (&modules, &dotted);
+        let entries = entries_with_files(source, key, entries.clone(), files, &state)
+            .map_err(|e| map_error(&e, op))?;
+        let projection = analysis_projection.as_ref();
+        let stated = stated_source(
+            request,
+            host,
+            source,
+            (&suite, &entries),
+            &state,
+            projection,
+        )
+        .map_err(|e| map_error(&e, op))?;
         let store_request = StoreRecordRequest {
-            suite: SuiteId::new(&request.suite),
+            suite: suite.clone(),
             tool: request.tool.clone(),
             evidence_kind: request.kind.clone(),
             lineage: request.lineage.clone(),
             timestamp: request.timestamp.clone(),
             entries: entries.clone(),
+            source: Some(stated),
+            measured_suite: request.measured_suite.as_deref().map(SuiteId::new),
         };
         let outcome = if let Some(projection) = analysis_projection.as_ref() {
             quoin_evidence::record::record_run_with_analysis_projection(
@@ -579,8 +1147,9 @@ fn record_entries(
             )
         }
         .map_err(|e| map_error(&e, op))?;
-        let mut unmatched = outcome.unmatched;
+        let (declared, mut unmatched) = by_declaration(outcome.unmatched, &request.declared_ids);
         let ambiguous = outcome.ambiguous;
+        let candidates = with_candidate_files(&ambiguous, &state);
         unmatched.extend(unknown.iter().cloned());
         unmatched.sort();
         unmatched.dedup();
@@ -588,10 +1157,22 @@ fn record_entries(
             run_path: absolute(&root, &outcome.run_path),
             document_path: None,
             bound: outcome.bound,
-            warning: recording_warning(adapter.name, &entries, &unmatched, &ambiguous),
+            // A mutation run binds nothing by design, so it warns of nothing.
+            warning: run_warning(
+                request,
+                adapter.name,
+                // As stored: the source's names and files, not the report's.
+                &entries,
+                (&unmatched, &candidates),
+                &join,
+                nested.clone(),
+            ),
             unmatched,
+            declared,
             ambiguous,
             unrepresented: unrepresented.clone(),
+            source: outcome.source,
+            report_warnings: report_warnings.clone(),
         })
     })
 }

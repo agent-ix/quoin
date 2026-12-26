@@ -3,13 +3,15 @@
 
 //! The committed measurement schema documents, and parsing against them.
 //!
-//! # Two documents
+//! # The documents
 //!
 //! | schema | document |
 //! |---|---|
 //! | [`MeasurementSchema::OperationalEvidenceV1`] | `schemas/operational-evidence-v1.schema.json` |
 //! | [`MeasurementSchema::OperationalEvidenceV2`] | `schemas/operational-evidence-v2.schema.json` |
+//! | [`MeasurementSchema::OperationalEvidenceV3`] | `schemas/operational-evidence-v3.schema.json` |
 //! | [`MeasurementSchema::InterventionExperimentV1`] | `schemas/intervention-experiment-v1.schema.json` |
+//! | [`MeasurementSchema::InterventionExperimentV2`] | `schemas/intervention-experiment-v2.schema.json` |
 //!
 //! # Nothing here reads the filesystem
 //!
@@ -29,19 +31,26 @@ use crate::validator::{FormatCheck, SchemaError, SchemaValidator};
 pub enum MeasurementSchema {
     /// FR-100 intervention-experiment records.
     InterventionExperimentV1,
+    /// FR-056 intervention-experiment records with a digest for each
+    /// raw-evidence file.
+    InterventionExperimentV2,
     /// FR-059 operational-evidence records.
     OperationalEvidenceV1,
     /// FR-252 operational-evidence records: FR-059 with general control kinds,
     /// a system-of-record source and the records the evidence supports.
     OperationalEvidenceV2,
+    /// FR-252 version 3: version 2 with a digest for each raw-evidence file.
+    OperationalEvidenceV3,
 }
 
 impl MeasurementSchema {
     /// Every committed schema, for the censuses that must not measure nothing.
     pub const ALL: &'static [Self] = &[
         Self::InterventionExperimentV1,
+        Self::InterventionExperimentV2,
         Self::OperationalEvidenceV1,
         Self::OperationalEvidenceV2,
+        Self::OperationalEvidenceV3,
     ];
 
     /// The schema's `$id`, which is also how it names itself in a refusal.
@@ -51,11 +60,17 @@ impl MeasurementSchema {
             Self::InterventionExperimentV1 => {
                 "https://agent-ix.github.io/quoin/schemas/intervention-experiment-v1.schema.json"
             }
+            Self::InterventionExperimentV2 => {
+                "https://agent-ix.github.io/quoin/schemas/intervention-experiment-v2.schema.json"
+            }
             Self::OperationalEvidenceV1 => {
                 "https://agent-ix.github.io/quoin/schemas/operational-evidence-v1.schema.json"
             }
             Self::OperationalEvidenceV2 => {
                 "https://agent-ix.github.io/quoin/schemas/operational-evidence-v2.schema.json"
+            }
+            Self::OperationalEvidenceV3 => {
+                "https://agent-ix.github.io/quoin/schemas/operational-evidence-v3.schema.json"
             }
         }
     }
@@ -67,11 +82,17 @@ impl MeasurementSchema {
             Self::InterventionExperimentV1 => {
                 "rust/crates/quoin-jsonschema/schemas/intervention-experiment-v1.schema.json"
             }
+            Self::InterventionExperimentV2 => {
+                "rust/crates/quoin-jsonschema/schemas/intervention-experiment-v2.schema.json"
+            }
             Self::OperationalEvidenceV1 => {
                 "rust/crates/quoin-jsonschema/schemas/operational-evidence-v1.schema.json"
             }
             Self::OperationalEvidenceV2 => {
                 "rust/crates/quoin-jsonschema/schemas/operational-evidence-v2.schema.json"
+            }
+            Self::OperationalEvidenceV3 => {
+                "rust/crates/quoin-jsonschema/schemas/operational-evidence-v3.schema.json"
             }
         }
     }
@@ -83,11 +104,17 @@ impl MeasurementSchema {
             Self::InterventionExperimentV1 => {
                 include_str!("../schemas/intervention-experiment-v1.schema.json")
             }
+            Self::InterventionExperimentV2 => {
+                include_str!("../schemas/intervention-experiment-v2.schema.json")
+            }
             Self::OperationalEvidenceV1 => {
                 include_str!("../schemas/operational-evidence-v1.schema.json")
             }
             Self::OperationalEvidenceV2 => {
                 include_str!("../schemas/operational-evidence-v2.schema.json")
+            }
+            Self::OperationalEvidenceV3 => {
+                include_str!("../schemas/operational-evidence-v3.schema.json")
             }
         }
     }

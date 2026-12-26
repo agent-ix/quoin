@@ -98,7 +98,7 @@ prior record of that kind for the same subject. It requires a strictly later
 | `actor` | `actor_id`, `organisation_id`, `role` = `approver`, `group_admin`, `supplier_diagnostician`, `issuer`, `operator_reviewer`, or `independent_reviewer` | Scenario manifest steward |
 | `release` | `release_id`, supplier `organisation_id`, `issuer_actor_id`, local `version`, `build_digest`, `tested_config_digest`, nonempty `requirements` of local IDs, `component_version` as a local ID, `package_artifact_id` | Supplier release package |
 | `baseline` | `site_id`, `equipment_id`, `expected_release_id`, `interval`, `approval_id`, optional `supersedes_id` | Operator approved baseline |
-| `approval` | Approver `actor_id`, `site_id`, `equipment_id`, `action`, `interval`, optional `release_id`, optional `grantee_role`. `approve_installation` requires a release and omits `grantee_role`. Other actions require `grantee_role: supplier_diagnostician` and omit the release. | Operator approvals |
+| `approval` | Approver `actor_id`, `site_id`, `equipment_id`, `action`, `interval`, optional `release_id`, optional `grantee_role`. `approve_installation` requires a release and omits `grantee_role`. Other actions omit the release and require `grantee_role` = `supplier_diagnostician`, `group_admin`, `approver`, `operator_reviewer`, or `independent_reviewer`. | Operator approvals |
 | `grant` | `site_id`, `equipment_id`, `group_id`, administrator `admin_actor_id`, `action`, `interval`, `approval_ids`, `snapshot_id` | Configured access export |
 | `membership` | `site_id`, local `group_id`, `actor_id`, administrator `admin_actor_id`, `interval`, `snapshot_id` | Configured access export |
 | `installation` | `snapshot_id`, `site_id`, `equipment_id`, local `instance_id`, `installed_digest`, `config_digest`, `effective_at`, `transition` = `install`, `replace`, `rollback`, or `observe`, optional `previous_instance_id` | Operator installation export |
@@ -121,8 +121,7 @@ instance. Per equipment key, take admitted transitions in ascending
 Each replacement or rollback must point to the immediately preceding instance.
 Rollback restores a release previously installed at that equipment. Different
 transitions at the same effective instant, a second `install` or an incorrect
-predecessor yield `installation_conflict`. Retain the competing records and
-withhold the current join. An observation names the effective instance at its
+predecessor are a conflict and give no current installation. An observation names the effective instance at its
 observation time and keeps the build identity of that instance. For each installation,
 `effective_at <= snapshot.observed_at <= known_at`. Snapshot children share
 the snapshot's dataset, source and site, fall within its equipment scope, and
@@ -176,6 +175,16 @@ Every input is synthetic, including inputs to a real local tool.
 | Supplier releases | `FW-1` version `1.0.0`, `FW-2` version `1.1.0`, `FW-3` version `1.1.1`. All are synthetic. |
 | Fleet change | `REQ-BRAKE-VIEW` changes read-only brake diagnostics in `FW-2`. Its tested condition excludes supplier `change_settings` and `dispatch` grants. `FW-3` retains this requirement with a corrective component release. |
 | Fleet advisory and monitor example | `ADV-FW-2` affects only `FW-2`. `BRAKE-SAMPLE` revision `1` is the optional Filament sample rule. |
+
+### Names of the people
+
+The records of revision 1 give each person only an actor code. The file
+`tests/fixtures/wind-reference/names.json` stands beside `v1`, not inside it,
+and gives each actor code of the revision exactly one name, job and company.
+It states the digest of the revision that it names: the SHA-256 of one line
+`<SHA-256 of the file>  <path in v1>` for each file, in path order. A page of
+the walkthrough `docs/examples/wind-farm-maintenance-window` shows a person by
+name and job, and by code only where it quotes a record.
 
 ## Schema
 
@@ -516,7 +525,15 @@ also apply. A publisher can implement them outside schema validation.
         "release_id": {"$ref":"#/$defs/local_id"},
         "action": {"$ref":"#/$defs/action"},
         "interval": {"$ref":"#/$defs/interval"},
-        "grantee_role": {"const":"supplier_diagnostician"}
+        "grantee_role": {
+          "enum": [
+            "supplier_diagnostician",
+            "group_admin",
+            "approver",
+            "operator_reviewer",
+            "independent_reviewer"
+          ]
+        }
       },
       "required": [
         "kind",
@@ -973,15 +990,10 @@ instant. Display names can repeat. An absent mapping yields
 `identity_unresolved`. Conflicting mappings, an explicit ID that disagrees
 with its mapping, and any proposed mapping between `LEGACY/T7` and a fleet
 unit yield `identity_conflict`. Import retains the source and rejection reason
-and withholds the typed join. Exact duplicate records are idempotent across
-imports. Different records with one `record_id` produce
-`record_id_collision`, preserving the previous record and its provenance.
+and withholds the typed join.
 
-The fixture loader SHALL reject an invalid shape, reference, provenance role,
-path or size with `invalid_fixture` and a safe field identifier. This includes
-a missing referenced file. Unsupported manifest versions or fixture revisions
-return `unsupported_replay`. Each rejection
-precedes use of any case input. A valid bundle can contain partial source
+What a program does with a repeated, invalid or unsupported input belongs to
+that program. A valid bundle can contain partial source
 exports and records of rejected source rows. The PLAT-2473 normalization
 adapter retains the raw export and its row rejections. The typed case
 uses the corresponding partial snapshot and omits the rejected join.
@@ -992,9 +1004,23 @@ uses the corresponding partial snapshot and omits the rejected join.
 | --- | --- | --- |
 | FR-266-AC-1 | The revision 1 bundle resolves the two organisations, all six actor roles, three release IDs, legacy site and four fleet units with the exact identities above and opens the cited local artifacts. | Test |
 | FR-266-AC-2 | A repeated display label resolves through source, site and alias together. Missing, conflicting and cross-domain aliases report the specified failure and produce no joined equipment row. | Test |
-| FR-266-AC-3 | An exact repeated source record produces one record. A duplicate ID with different content retains the original and reports `record_id_collision`. | Test |
-| FR-266-AC-4 | An unknown schema or fixture revision, malformed timestamp, forbidden field, dangling typed reference, unregistered authority, escaping path, missing file or oversized input yields the specified admission failure before case evaluation. | Test |
-| FR-266-AC-5 | Imported histories retain replaced and rolled-back instances. An incorrect predecessor or competing same-instant transitions yield `installation_conflict` with no current join. | Test |
+| FR-266-AC-3 | Withdrawn: Quoin no longer states this. The statement belongs to the program that writes the page (id not reused). | Withdrawn |
+| FR-266-AC-4 | Withdrawn: Quoin no longer states this. The statement belongs to the program that writes the page (id not reused). | Withdrawn |
+| FR-266-AC-5 | Withdrawn: Quoin no longer states this. The statement belongs to the program that writes the page (id not reused). | Withdrawn |
+| FR-266-AC-6 | The schema accepts an approval for the role `supplier_diagnostician` and for each role that an actor of the operator has: `group_admin`, `approver`, `operator_reviewer` and `independent_reviewer`. It refuses the role `issuer`, an unknown role and a value that is no text. | Test |
+| FR-266-AC-7 | `names.json` gives each actor code of revision 1, and no other code, exactly one name, job and company, the company being the label of the actor's organisation. No two codes share a name. The files of `v1` have the digest that `names.json` states. | Test |
+| FR-266-AC-8 | For each walkthrough page, a check reports a person code that `names.json` does not name, a code whose name the page does not show, and a code that stands beside another name or another person's job: before it with a comma or an opening parenthesis, also through Markdown or HTML markup, or in a cell of the same table row. | Test |
+
+> **CR note (2026-12-22, PLAT-2744):** FR-266-AC-3, FR-266-AC-4 and
+> FR-266-AC-5 are withdrawn, with the rules that only they stated. They said
+> what a program does with an input of the fixture. Quoin publishes the fixture
+> and checks its form, and no Quoin code did what they said.
+> [Dossier FR-306](ix://agent-ix/dossier/FR-306) now states them for its pages.
+>
+> The schema accepted one `grantee_role`, `supplier_diagnostician`. It now also
+> accepts the four roles of the operator, so that access of the operator's own
+> crew can name its approval ([FR-267](./FR-267-wind-reference-replay.md)).
+> Each record that was valid before is still valid.
 
 ## Dependencies
 

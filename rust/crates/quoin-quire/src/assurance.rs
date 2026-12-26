@@ -63,12 +63,13 @@ pub fn build(request: &Request) -> Result<Outcome> {
 
     let model = registry.traceability();
     let no_excludes = Vec::new();
-    let extraction = quire_rs::symbols::extract_tree_scoped(
+    let mut extraction = quire_rs::symbols::extract_tree_scoped(
         request.scope.as_path(),
         &[std::path::Path::new(DOCUMENT_ROOT_DIR)],
         model.map_or(&no_excludes, |traceability| &traceability.source_exclude),
     );
     crate::modules::collect_symbol_walk(&extraction.diagnostics, &mut notices);
+    crate::nested::split_off(request.scope.as_path(), &mut extraction);
     // A module set with no traceability model still exports artifacts,
     // obligations and symbols; only the bound `verifies`/`implements`
     // relations need the model. An empty graph is the modelled answer, not a

@@ -26,13 +26,15 @@
 //! may be read off stdin at all, and [`super`] applies each one **before the
 //! evidence host is consulted**. stdin is untrusted (rust-style §11).
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use serde::{Deserialize, Serialize};
 
 use quoin_evidence::monitoring::StoredSessions;
 use quoin_evidence::types::{
-    Binding, EvidenceLineage, Finding, FindingRecord, IndependenceAssessment, IndependencePolicy,
-    InspectedTests, MockInjection, RunEntry, RunRecord, SuiteUninspected, TrustAssessment,
-    TrustTrigger,
+    Binding, EvidenceLineage, FileCoverage, Finding, FindingRecord, IndependenceAssessment,
+    IndependencePolicy, InspectedTests, MockInjection, RunEntry, RunRecord, RunSource,
+    StatedTotals, SuiteUninspected, TrustAssessment, TrustTrigger,
 };
 use quoin_evidence::{ObligationId, SuiteId};
 
@@ -257,6 +259,10 @@ pub struct ParseResultsRequest {
     /// `osv-scanner` adapter (FR-149). Any other adapter refuses it.
     #[serde(default)]
     pub artifact: Option<String>,
+    /// The text of the `Cargo.lock` that the scan read, for the `cargo-audit`
+    /// and `cargo-deny` adapters (FR-034-AC-36). Any other adapter refuses it.
+    #[serde(default)]
+    pub lockfile: Option<String>,
 }
 
 /// The payload `evidence.parse_results` writes to stdout.
@@ -279,6 +285,15 @@ pub enum ParseResultsPayload {
         #[serde(skip_serializing_if = "Option::is_none")]
         evidence_kind: Option<String>,
     },
+    /// A coverage adapter's figures (FR-290), with paths as the report writes
+    /// them.
+    Coverage {
+        /// The figures of each file.
+        files: Vec<FileCoverage>,
+        /// The totals of the report, when they differ and are kept.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        stated_totals: Option<StatedTotals>,
+    },
     /// A finding-shaped adapter's transcript.
     Finding {
         /// The transcribed findings. Empty is meaningful.
@@ -295,6 +310,12 @@ pub enum ParseResultsPayload {
         /// The symbols of the components the scan evaluated (FR-034-AC-27).
         #[serde(skip_serializing_if = "Option::is_none")]
         evaluated: Option<Vec<String>>,
+        /// What the scan report says beside its results (FR-034-AC-30).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        unrepresented: Option<Vec<UnrepresentedView>>,
+        /// What the report leaves open about what was checked (FR-034-AC-35).
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        notes: Vec<String>,
     },
 }
 
@@ -343,6 +364,9 @@ pub struct RecordRequest {
     /// An explicit adapter name.
     #[serde(default)]
     pub adapter: Option<String>,
+    /// What the caller read `results` from, named when the results are refused.
+    #[serde(default)]
+    pub results_name: Option<String>,
     /// Explicit purpose for a report-backed differential-analysis run.
     #[serde(default)]
     pub run_kind: Option<String>,
@@ -365,6 +389,10 @@ pub struct RecordRequest {
     /// refuses it.
     #[serde(default)]
     pub discharges: Vec<String>,
+    /// The suite whose tests this mutation run measured (FR-030-AC-72). Every
+    /// entry must then be a mutation score without a trace id.
+    #[serde(default)]
+    pub measured_suite: Option<String>,
     /// The text of the person-authored policy file the `licence-policy`
     /// adapter evaluates the results against (FR-150). Any other adapter
     /// refuses it.
@@ -374,6 +402,10 @@ pub struct RecordRequest {
     /// `osv-scanner` adapter (FR-149). Any other adapter refuses it.
     #[serde(default)]
     pub artifact: Option<String>,
+    /// The text of the `Cargo.lock` that the scan read, for the `cargo-audit`
+    /// and `cargo-deny` adapters (FR-034-AC-36). Any other adapter refuses it.
+    #[serde(default)]
+    pub lockfile: Option<String>,
     /// The obligations as quire derives them today.
     #[serde(default)]
     pub obligations: Vec<quoin_quire_types::Obligation>,
@@ -384,9 +416,28 @@ pub struct RecordRequest {
     /// caller did not look: no origin but `tagged` is stored then.
     #[serde(default)]
     pub source_symbols: Option<Vec<quoin_quire_types::CoverageMatrixBinder>>,
+    /// The tests of projects nested below `repo`, as the same coverage run found
+    /// them. Their results bind nothing by trace id (FR-030-AC-81).
+    #[serde(default)]
+    pub nested_tests: Vec<quoin_quire_types::CoverageMatrixBinder>,
     /// The source files that coverage run could not read.
     #[serde(default)]
     pub unreadable_sources: Vec<quoin_quire_types::UnreadableSource>,
+    /// Every id the specification declares, as the same coverage run found them.
+    /// Without them, a trace id that no obligation states is unmatched.
+    #[serde(default)]
+    pub declared_ids: BTreeSet<String>,
+    /// When the results were written, in nanoseconds after 1970, if the caller
+    /// knows. Without it the source of the run is not known (FR-296).
+    #[serde(default)]
+    pub results_written: Option<u64>,
+    /// Whether the results come from another checkout than `repo`.
+    #[serde(default)]
+    pub imported: bool,
+    /// The run of the tests that produced an MC/DC export, `<SUITE>@<timestamp>`
+    /// (FR-298). Required by that adapter and refused by every other.
+    #[serde(default)]
+    pub test_run: Option<String>,
 }
 
 /// The payload `evidence.record` writes to stdout.
@@ -404,8 +455,12 @@ pub enum RecordPayload {
         document_path: Option<String>,
         /// Obligations bound for the first time, sorted.
         bound: Vec<ObligationId>,
-        /// Trace ids matching no derived obligation, sorted.
+        /// Trace ids that the specification does not declare, sorted.
         unmatched: Vec<String>,
+        /// Trace ids that the specification declares and that bind no criterion,
+        /// sorted. They do not change the exit status.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        declared: Vec<String>,
         /// Qualified symbols that appeared in multiple files without an entry path.
         #[serde(skip_serializing_if = "Vec::is_empty")]
         ambiguous: Vec<String>,
@@ -416,6 +471,24 @@ pub enum RecordPayload {
         /// Results no run outcome represents.
         #[serde(skip_serializing_if = "Option::is_none")]
         unrepresented: Option<Vec<UnrepresentedView>>,
+        /// What the run says about its source. A monitoring session has none.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        source: Option<RunSource>,
+        /// Lines about the results file that change no entry and not the exit
+        /// status.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        report_warnings: Vec<String>,
+    },
+    /// A coverage record was written (FR-290).
+    Coverage {
+        /// Where it was written, as an **absolute** path.
+        coverage_path: String,
+        /// How many files it holds.
+        files: usize,
+        /// The stated totals that differ from the files, one stderr line each.
+        /// They do not change the exit status.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        report_warnings: Vec<String>,
     },
     /// A finding-shaped scan record was written.
     Scan {
@@ -435,6 +508,12 @@ pub enum RecordPayload {
         /// Penetration-test or fuzzing campaign details and record links.
         #[serde(skip_serializing_if = "Option::is_none")]
         security_test: Option<quoin_evidence::types::SecurityTestEvidence>,
+        /// What the scan report says beside its results (FR-034-AC-30).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        unrepresented: Option<Vec<UnrepresentedView>>,
+        /// What the report leaves open about what was checked (FR-034-AC-35).
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        notes: Vec<String>,
     },
 }
 
@@ -634,6 +713,13 @@ pub struct AuditInputsPayload {
     pub independence: Vec<IndependenceAssessment>,
     /// Store paths that would not parse, named rather than counted.
     pub skipped: Vec<String>,
+    /// Records dated ahead of the clock, which are ordered with nothing
+    /// (FR-030-AC-77).
+    pub dated_ahead: Vec<String>,
+    /// Suite → the days its evidence may be old, as the suite registry declares
+    /// it (FR-304). Absent when no suite declares a maximum.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub maximum_ages: BTreeMap<SuiteId, u32>,
     /// Every monitoring session, with what is wrong with one that is not
     /// accepted (FR-280). Absent for a store without a session.
     #[serde(skip_serializing_if = "Option::is_none")]

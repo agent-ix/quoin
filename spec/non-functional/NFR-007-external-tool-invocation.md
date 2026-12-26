@@ -22,7 +22,8 @@ used to list and execute the packaged self-test cases, `/bin/sh` for the Linux s
 the `quire` CLI used by dossier export, and `fsl`, started by
 `quoin evidence monitor` only (FR-280). Quoin also uses linked quire-rs APIs;
 the `quire` CLI is a subprocess (FR-036-AC-8). Quoin may also start the
-operator's `$EDITOR` for `config edit` and tool paths explicitly supplied through
+operator's `$EDITOR` for `config edit`, the programs the operator names in a `quoin reconcile`
+replay (FR-302) and tool paths explicitly supplied through
 configured runtime/capability inputs. `ix-flow` is not version-pinned, which is
 a known and accepted limitation.
 

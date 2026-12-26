@@ -13,7 +13,7 @@ relationships:
 
 Quoin SHALL preserve the observable semantics of every ported capability,
 including each refusal and non-success path, and SHALL produce canonical
-serializations whose bytes are determined by the parsed value alone. No digest is computed or compared anywhere in the port, except the FR-063 record digest that binds a signed approval to the exact record bytes.
+serializations whose bytes are determined by the parsed value alone. No digest is computed or compared anywhere in the port, with two exceptions: the FR-063 record digest that binds a signed approval to the exact record bytes, and the digest of a raw-evidence file that the FR-060 report compares with the record before it makes an operational claim.
 
 ## Inputs
 

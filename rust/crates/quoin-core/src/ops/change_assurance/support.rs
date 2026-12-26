@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! What the six operations in [`super`] share.
+//! What the operations in [`super`] share.
 //!
 //! Split out at the module-size ceiling (quoin#457): the operations file states
-//! the six answers and this one states the machinery they are built from. The
+//! the answers and this one states the machinery they are built from. The
 //! seam is real and not just a line count — nothing here knows which operation
 //! called it, and everything here is decided with no disk at all.
 //!

@@ -5,16 +5,19 @@
 //! SBOM states → findings (FR-150).
 //!
 //! Pure: the evaluation is a function of two texts, the SBOM (read through the
-//! FR-041 reader, [`super::read_components`]) and the policy. No registry,
+//! FR-041 reader, [`super::read_inventory`]) and the policy. No registry,
 //! licence database or package file is consulted, and no licence list ships
 //! with quoin: which licences a project accepts is the person's to say
 //! (FR-150-CON-2). Matching is verbatim and ASCII case-insensitive; no
 //! expression is parsed.
 
+use std::collections::BTreeSet;
+
+use ix_trace_rs::implements;
 use serde_json::{Map, Value};
 
 use super::FindingResult;
-use super::sbom::{DeclaredLicence, SbomComponent, read_components};
+use super::sbom::{DeclaredLicence, Inventory, SbomComponent, read_inventory};
 use crate::error::EvidenceError;
 use crate::purl::PurlIdentity;
 use crate::types::Finding;
@@ -140,8 +143,7 @@ fn parse_policy(text: &str) -> Result<Policy, EvidenceError> {
 /// from a refused input.
 pub fn parse_licence_policy(sbom: &str, policy: &str) -> Result<FindingResult, EvidenceError> {
     let policy = parse_policy(policy)?;
-    let components = read_components(sbom)?;
-    Ok(evaluate(&components, &policy))
+    Ok(evaluate(&read_inventory(sbom)?, &policy))
 }
 
 fn listed(list: &[String], text: &str) -> bool {
@@ -174,12 +176,12 @@ fn finding(rule: &str, severity: &str, message: String, path: &str) -> Finding {
 
 /// At most one licence finding for a component: denied, else not allowed, else
 /// unknown (FR-150 precedence).
-fn licence_finding(component: &SbomComponent, policy: &Policy) -> Option<Finding> {
+fn licence_finding(path: &str, licences: &[DeclaredLicence], policy: &Policy) -> Option<Finding> {
     let mut denied = Vec::new();
     let mut not_allowed = Vec::new();
     let mut unknown = Vec::new();
     let mut unreadable = false;
-    for licence in &component.licences {
+    for licence in licences {
         let (text, is_id) = match licence {
             DeclaredLicence::Unreadable => {
                 unreadable = true;
@@ -200,7 +202,6 @@ fn licence_finding(component: &SbomComponent, policy: &Policy) -> Option<Finding
             }
         }
     }
-    let path = &component.symbol;
     if !denied.is_empty() {
         Some(finding("licence-denied", "denied", denied.join(", "), path))
     } else if !not_allowed.is_empty() {
@@ -220,7 +221,7 @@ fn licence_finding(component: &SbomComponent, policy: &Policy) -> Option<Finding
             unknown.join(", "),
             path,
         ))
-    } else if component.licences.is_empty() {
+    } else if licences.is_empty() {
         Some(finding(
             "licence-unknown",
             "unknown",
@@ -232,26 +233,38 @@ fn licence_finding(component: &SbomComponent, policy: &Policy) -> Option<Finding
     }
 }
 
-/// A component's purl matches an entry by identity; an entry without a version
-/// matches every version.
+/// The entries that ban a component. Any purl of the component matches an entry
+/// by identity; an entry without a version matches every version.
+#[implements("FR-150-AC-20")]
 fn banned_by<'a>(component: &SbomComponent, policy: &'a Policy) -> Vec<&'a Ban> {
-    let Some(identity) = component.purl.as_deref().and_then(PurlIdentity::parse) else {
-        return Vec::new();
-    };
+    let identities: Vec<PurlIdentity> = component
+        .purl
+        .iter()
+        .chain(&component.other_purls)
+        .filter_map(|purl| PurlIdentity::parse(purl))
+        .collect();
     policy
         .ban
         .iter()
         .filter(|ban| {
-            ban.identity.same_package(&identity)
-                && (ban.identity.version.is_none() || ban.identity.version == identity.version)
+            identities.iter().any(|identity| {
+                ban.identity.same_package(identity)
+                    && (ban.identity.version.is_none() || ban.identity.version == identity.version)
+            })
         })
         .collect()
 }
 
-fn evaluate(components: &[SbomComponent], policy: &Policy) -> FindingResult {
+#[implements("FR-150-AC-15", "FR-150-AC-18", "FR-150-AC-19")]
+fn evaluate(inventory: &Inventory, policy: &Policy) -> FindingResult {
+    let components = &inventory.components;
     let mut findings = Vec::new();
     for component in components {
-        findings.extend(licence_finding(component, policy));
+        findings.extend(licence_finding(
+            &component.symbol,
+            &component.licences,
+            policy,
+        ));
         for ban in banned_by(component, policy) {
             let message = match &ban.reason {
                 Some(reason) => format!("banned by {}: {reason}", ban.purl),
@@ -265,12 +278,37 @@ fn evaluate(components: &[SbomComponent], policy: &Policy) -> FindingResult {
             ));
         }
     }
+    for component in &inventory.unidentified {
+        findings.push(finding(
+            "component-unidentified",
+            "unknown",
+            "the component has neither a purl nor a name".to_owned(),
+            &component.place,
+        ));
+        findings.extend(licence_finding(
+            &component.place,
+            &component.licences,
+            policy,
+        ));
+    }
+    let judged = components
+        .len()
+        .saturating_add(inventory.unidentified.len());
+    // A library in two parts of the product is judged twice and listed once.
+    let mut listed = BTreeSet::new();
+    let evaluated: Vec<String> = components
+        .iter()
+        .filter(|component| listed.insert(component.symbol.as_str()))
+        .map(|component| component.symbol.clone())
+        .collect();
     FindingResult {
         findings,
         tool: Some(NAME.to_owned()),
         ruleset: Some(ruleset(policy)),
-        rules_evaluated: Some(u64::try_from(components.len()).unwrap_or(u64::MAX)),
-        evaluated: Some(components.iter().map(|c| c.symbol.clone()).collect()),
+        rules_evaluated: Some(u64::try_from(judged).unwrap_or(u64::MAX)),
+        evaluated: Some(evaluated),
+        unrepresented: (!inventory.incomplete.is_empty()).then(|| inventory.incomplete.clone()),
+        notes: Vec::new(),
         security_test: None,
     }
 }

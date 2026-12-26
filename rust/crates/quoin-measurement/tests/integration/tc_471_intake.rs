@@ -254,7 +254,7 @@ fn tc_471_raw_evidence_resolution_refuses_every_escape() {
             "raw/absent.json",
             "retained evidence file is absent: raw/absent.json",
         ),
-        ("raw", "retained evidence file is absent: raw"),
+        ("raw", "retained evidence path is not a file: raw"),
     ] {
         let error = raw_evidence_for(&source, path, "application/json").unwrap_err();
         assert_eq!(error.code(), MeasurementErrorCode::RawEvidencePathUnsafe);

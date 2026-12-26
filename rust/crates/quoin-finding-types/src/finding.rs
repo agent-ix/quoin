@@ -239,6 +239,8 @@ pub struct FindingKind;
 impl FindingKind {
     /// The evidence is missing, or older than HEAD.
     pub const STALE_EVIDENCE: &'static str = "stale-evidence";
+    /// The evidence is older than the maximum age its suite declares (FR-304).
+    pub const EXPIRED_EVIDENCE: &'static str = "expired-evidence";
     /// The evidence exists and verified nothing.
     pub const VACUOUS_EVIDENCE: &'static str = "vacuous-evidence";
     /// A declared configuration space is not covered.
@@ -270,9 +272,9 @@ impl FindingKind {
     /// (FR-160).
     pub const CLASS_UNCONFIGURED: &'static str = "class-unconfigured";
 
-    /// All fourteen: the twelve `src/auditor/audit.ts:38-50` declares, in its
-    /// order, then the two class kinds (FR-160).
-    pub const ALL: [&'static str; 14] = [
+    /// All fifteen: the twelve `src/auditor/audit.ts:38-50` declares, in its
+    /// order, then the two class kinds (FR-160) and the age kind (FR-304).
+    pub const ALL: [&'static str; 15] = [
         Self::STALE_EVIDENCE,
         Self::VACUOUS_EVIDENCE,
         Self::COMBINATORIAL_GAP,
@@ -287,6 +289,7 @@ impl FindingKind {
         Self::MOCKED_CONFIRMATION,
         Self::CLASS_METHOD_MISSING,
         Self::CLASS_UNCONFIGURED,
+        Self::EXPIRED_EVIDENCE,
     ];
 }
 

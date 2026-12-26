@@ -220,6 +220,10 @@ pub enum Subject {
     ExternalBaseline,
     /// A selected external configuration observation.
     ExternalObservation,
+    /// A mapping from the columns of an export to the members of a baseline.
+    ExternalMapping,
+    /// An export of an outside system.
+    ExternalExport,
 }
 
 impl Subject {
@@ -233,6 +237,8 @@ impl Subject {
             Self::DecisionHistory => "decision history",
             Self::ExternalBaseline => "external configuration baseline",
             Self::ExternalObservation => "external configuration observation",
+            Self::ExternalMapping => "external baseline mapping",
+            Self::ExternalExport => "external system export",
         }
     }
 }
@@ -343,9 +349,10 @@ impl ChangeAssuranceError {
                 Subject::Attestation => ChangeAssuranceErrorCode::AttestationInvalid,
                 Subject::Receipt => ChangeAssuranceErrorCode::ReceiptInvalid,
                 Subject::DecisionHistory => ChangeAssuranceErrorCode::DecisionHistoryInvalid,
-                Subject::ExternalBaseline | Subject::ExternalObservation => {
-                    ChangeAssuranceErrorCode::ExternalConfigurationInvalid
-                }
+                Subject::ExternalBaseline
+                | Subject::ExternalObservation
+                | Subject::ExternalMapping
+                | Subject::ExternalExport => ChangeAssuranceErrorCode::ExternalConfigurationInvalid,
             },
             Self::Lineage { .. } | Self::LineageParent { .. } => {
                 ChangeAssuranceErrorCode::LineageInvalid

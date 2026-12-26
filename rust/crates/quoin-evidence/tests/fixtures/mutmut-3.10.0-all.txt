@@ -1,0 +1,12 @@
+    dosing.flat.x_double__mutmut_1: killed
+    dosing.flat.x_double__mutmut_2: killed
+    dosing.calc.xǁDoseǁ__init____mutmut_1: killed
+    dosing.calc.xǁDoseǁtotal__mutmut_1: survived
+    dosing.calc.xǁDoseǁtotal__mutmut_2: survived
+    dosing.calc.xǁDoseǁtotal__mutmut_3: survived
+    dosing.calc.xǁDoseǁtotal__mutmut_4: survived
+    dosing.calc.xǁDoseǁtotal__mutmut_5: survived
+    dosing.calc.xǁDoseǁtotal__mutmut_6: killed
+    dosing.calc.x_clamp__mutmut_1: survived
+    dosing.calc.x_clamp__mutmut_2: survived
+    dosing.calc.x_untested__mutmut_1: no tests

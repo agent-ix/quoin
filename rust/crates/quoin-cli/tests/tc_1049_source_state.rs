@@ -16,6 +16,8 @@
 )]
 
 mod installed_binary;
+#[cfg(unix)]
+mod seeded_fault;
 
 use ix_trace_rs::trace;
 use std::path::Path;
@@ -120,7 +122,7 @@ fn tc_1049_a_plan_governed_collection_lands_once_and_an_unplanned_one_is_refused
     let first = record(repo.path(), ZEROS, "dirty");
     assert!(first.status.success(), "{}", stderr(&first));
     let stored = stored_collections(repo.path());
-    assert_eq!(stored.len(), 1, "{stored:?}");
+    assert_eq!(stored.len(), 1, "the value is stored once: {stored:?}");
     let written: Value = serde_json::from_str(&stored[0]).unwrap();
     let authored: Value = serde_json::from_str(COLLECTION).unwrap();
     for field in [
@@ -281,4 +283,27 @@ fn a_clean_claim_over_an_index_that_hides_a_file_is_stored_unverified() {
     let output = record(repo.path(), &head, "clean");
     assert!(output.status.success(), "{}", stderr(&output));
     assert_eq!(stored_state(repo.path()), "unverified");
+}
+
+/// Measurement: a tool that records one value twice.
+#[cfg(unix)]
+#[trace("FR-297-AC-5")]
+#[test]
+fn a_tool_that_records_a_value_twice_fails_the_measurement_check() {
+    seeded_fault::require_failure(
+        "tc_1049_a_plan_governed_collection_lands_once_and_an_unplanned_one_is_refused",
+        "the value is stored once",
+        r#""$REAL" "$@"
+status=$?
+previous=
+for argument in "$@"; do
+  if [ "$previous" = --repo ]; then
+    for stored in "$argument"/spec/evidence/measurements/*; do
+      case "$stored" in *.copy) ;; *) [ -f "$stored" ] && cp "$stored" "$stored.copy" ;; esac
+    done
+  fi
+  previous=$argument
+done
+exit $status"#,
+    );
 }

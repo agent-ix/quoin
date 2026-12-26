@@ -16,6 +16,15 @@
 
 use crate::ids::{SuiteId, TrustDecisionId};
 
+/// Whether `path` names something in a repository from its root: not empty, not
+/// absolute, with `/` between its parts and without `..`.
+pub(crate) fn is_repository_path(path: &str) -> bool {
+    !path.is_empty()
+        && !path.starts_with('/')
+        && !path.contains('\\')
+        && path.split('/').all(|part| part != "..")
+}
+
 /// Where a suite's run records live, relative to the store root.
 pub const RUNS_DIR: &str = "runs";
 
@@ -27,6 +36,9 @@ pub const ANALYSIS_REPORTS_DIR: &str = "analysis-reports";
 /// Separate from [`RUNS_DIR`] because the two answer different questions and a
 /// reader must not have to open a file to learn which kind it is.
 pub const SCANS_DIR: &str = "scans";
+
+/// Where a suite's coverage records live (FR-290).
+pub const COVERAGE_DIR: &str = "coverage";
 
 /// Where source-level mock inspection records live.
 pub const MOCK_INSPECTIONS_DIR: &str = "mock-inspections";
@@ -80,6 +92,15 @@ pub fn bindings_path() -> String {
 #[must_use]
 pub fn trust_decision_path(id: &TrustDecisionId) -> String {
     format!("{TRUST_DIR}/{id}.json")
+}
+
+/// Where `gc` keeps the files that the runs it deleted named for each test.
+pub const TEST_FILES_DIR: &str = "test-files";
+
+/// The files that `gc` kept of one suite's tests, `test-files/<suite>.json`.
+#[must_use]
+pub fn test_files_path(suite: &SuiteId) -> String {
+    format!("{TEST_FILES_DIR}/{suite}.json")
 }
 
 /// The directory holding one suite's records of one kind.

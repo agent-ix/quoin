@@ -2,12 +2,13 @@
 // Copyright (C) 2026 Agent-IX
 //! The external configuration delta sealed into an ordinary change record.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use ix_trace_rs::implements;
 use quoin_store::JsonValue;
 
-use super::{BaselineManifest, BaselineReference, ConfigurationItem, ItemKind};
+use super::difference::{ItemDifference, item_differences};
+use super::{BaselineManifest, BaselineReference, ItemKind};
 use super::{digest, malformed, qualified_id};
 use crate::error::{ChangeAssuranceError, Subject};
 use crate::ids::ProofId;
@@ -269,50 +270,69 @@ impl ExternalConfiguration {
         }
     }
 
-    #[implements("FR-273-AC-2")]
+    #[implements("FR-273-AC-2", "FR-294-AC-4", "FR-294-AC-11")]
     pub(crate) fn check_delta(
         &self,
         prior: &BaselineManifest,
         candidate: &BaselineManifest,
     ) -> Result<(), Reason> {
-        if prior.coverage_scope_id() != candidate.coverage_scope_id() {
+        let sources = prior.source().zip(candidate.source());
+        if prior.coverage_scope_id() != candidate.coverage_scope_id()
+            || sources.is_some_and(|(before, after)| {
+                before.system() != after.system() || before.environment() != after.environment()
+            })
+        {
             return Err(Reason::ExternalScopeMismatch);
         }
-        let mut items = BTreeMap::new();
-        for before in prior.items() {
-            items.insert(before.id(), (Some(before), None));
-        }
-        for after in candidate.items() {
-            items.entry(after.id()).or_default().1 = Some(after);
-        }
-        let mut declared = self.changes.iter();
-        for (id, (before, after)) in items {
-            if before == after {
+        // A candidate that is not shown to be later says nothing about what the
+        // system holds now.
+        let shown_later = prior.source().is_none_or(|before| {
+            candidate
+                .source()
+                .is_some_and(|after| after.captured_at().is_after(before.captured_at()))
+        });
+        let absence_shown = shown_later && !candidate.is_partial();
+        let mut declared = self.changes.iter().peekable();
+        for difference in item_differences(prior, candidate, absence_shown) {
+            let open = match difference {
+                ItemDifference::ChangedInBetween { .. } => continue,
+                ItemDifference::FirstSeen(_) | ItemDifference::NotSeen(_) => true,
+                ItemDifference::Added(_)
+                | ItemDifference::Changed { .. }
+                | ItemDifference::Removed(_) => false,
+            };
+            // A partial or old source leaves it open whether this item changed.
+            if open
+                && declared
+                    .peek()
+                    .is_none_or(|change| change.item_id() != difference.item_id())
+            {
                 continue;
             }
-            let Some(change) = declared.next() else {
-                return Err(Reason::ExternalDeltaMismatch);
-            };
-            if !matches_delta(change, id, before, after) {
+            if !declared
+                .next()
+                .is_some_and(|change| matches_delta(change, &difference))
+            {
                 return Err(Reason::ExternalDeltaMismatch);
             }
         }
         if declared.next().is_some() {
             return Err(Reason::ExternalDeltaMismatch);
         }
+        if prior.is_partial() || candidate.is_partial() || !shown_later {
+            return Err(Reason::ExternalCoverageIncomplete);
+        }
         Ok(())
     }
 }
 
-fn matches_delta(
-    change: &ItemChange,
-    id: &str,
-    before: Option<&ConfigurationItem>,
-    after: Option<&ConfigurationItem>,
-) -> bool {
-    change.item_id() == id
-        && before.is_none_or(|item| item.kind() == change.kind())
-        && after.is_none_or(|item| item.kind() == change.kind())
-        && before.map(ConfigurationItem::digest) == change.before_digest()
-        && after.map(ConfigurationItem::digest) == change.after_digest()
+fn matches_delta(change: &ItemChange, difference: &ItemDifference<'_>) -> bool {
+    let kind_agrees = |item: Option<&super::ConfigurationItem>| {
+        item.is_none_or(|item| item.kind() == change.kind())
+    };
+    change.item_id() == difference.item_id()
+        && kind_agrees(difference.before())
+        && kind_agrees(difference.after())
+        && difference.before_digest() == change.before_digest()
+        && difference.after_digest() == change.after_digest()
 }

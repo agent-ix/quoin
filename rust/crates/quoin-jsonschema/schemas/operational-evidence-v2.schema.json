@@ -61,7 +61,8 @@
         "build_configuration",
         "vulnerability_scanning",
         "threat_intelligence",
-        "configuration_baseline"
+        "configuration_baseline",
+        "document_control"
       ]
     },
     "subject": {
@@ -415,6 +416,46 @@
         "pulled_at": {
           "type": "string",
           "format": "date-time"
+        },
+        "coverage": {
+          "type": "string",
+          "enum": [
+            "complete",
+            "partial"
+          ]
+        },
+        "approval": {
+          "type": "object",
+          "required": [
+            "state",
+            "stated_value"
+          ],
+          "properties": {
+            "state": {
+              "type": "string",
+              "enum": [
+                "approved",
+                "superseded",
+                "not_approved"
+              ]
+            },
+            "stated_value": {
+              "type": "string",
+              "minLength": 1
+            },
+            "effective_on": {
+              "type": "string",
+              "anyOf": [
+                {
+                  "format": "date"
+                },
+                {
+                  "format": "date-time"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false
         },
         "digest": {
           "type": "object",

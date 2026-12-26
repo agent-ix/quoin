@@ -100,4 +100,4 @@ explicitly so Steps 1–3 — and any downstream skill — write to the right pl
 
 - **Never write to a second plan's files** during this run. One run targets one bundle.
 - `index.md` follows the reserved OKF archetype from `spec-artifacts-iso`
-  (`skeletons/index.md`).
+  (`templates/index.md`).

@@ -12,6 +12,10 @@ use prost_types::{DescriptorProto, EnumDescriptorProto, MethodDescriptorProto};
 
 use super::inventory::{Format, Id, Kind, Parsed, Record, Reference};
 
+#[cfg(any(test, fuzzing))]
+#[path = "proto_rules.rs"]
+pub(super) mod rules;
+
 const MAX_NESTING: usize = 64;
 
 #[implements("FR-271-AC-1", "FR-271-AC-3")]

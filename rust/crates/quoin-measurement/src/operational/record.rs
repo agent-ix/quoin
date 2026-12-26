@@ -16,7 +16,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use crate::common::identity::{ControlId, RecordId, WireInstant};
 use crate::common::literal_bool::LiteralBool;
 use crate::common::producer::{Producer, Subject};
-use crate::common::recorded_evidence::RecordedEvidenceReference;
+use crate::common::recorded_evidence::{EvidenceDigest, RecordedEvidenceReference};
 use crate::common::wire_enum::wire_enum;
 
 wire_enum! {
@@ -62,16 +62,8 @@ wire_enum! {
         ThreatIntelligence => "threat_intelligence",
         /// Holding systems to an approved configuration (FR-252, schema version 2).
         ConfigurationBaseline => "configuration_baseline",
-    }
-}
-
-wire_enum! {
-    /// The digest algorithm of a pulled item (FR-252).
-    pub enum DigestAlgorithm {
-        /// SHA-256, 64 lowercase hex digits.
-        Sha256 => "sha256",
-        /// SHA-512, 128 lowercase hex digits.
-        Sha512 => "sha512",
+        /// Holding a document at its approved revision (FR-295, schema version 2).
+        DocumentControl => "document_control",
     }
 }
 
@@ -158,13 +150,40 @@ pub struct OperationalScope {
     pub population: String,
 }
 
-/// The digest of a pulled item, as the producer computed it (FR-252).
+wire_enum! {
+    /// How much of an item the reading of its source saw (FR-295).
+    pub enum SourceCoverage {
+        /// Every revision that the source holds.
+        Complete => "complete",
+        /// Not every revision.
+        Partial => "partial",
+    }
+}
+
+wire_enum! {
+    /// The state that a source gives a revision (FR-295).
+    pub enum ApprovalState {
+        /// Approved and not replaced.
+        Approved => "approved",
+        /// Approved, and replaced by a later revision.
+        Superseded => "superseded",
+        /// Never approved.
+        NotApproved => "not_approved",
+    }
+}
+
+/// What the system of record says about the approval of a revision (FR-295).
+/// It says what was pulled, never that the revision is correct.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct EvidenceDigest {
-    /// Which algorithm.
-    pub algorithm: DigestAlgorithm,
-    /// The lowercase hex digest.
-    pub value: String,
+pub struct SourceApproval {
+    /// The state.
+    pub state: ApprovalState,
+    /// The source's own text for the state.
+    pub stated_value: String,
+    /// The day or instant from which the revision is in force. A day starts at
+    /// 00:00 UTC.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effective_on: Option<String>,
 }
 
 /// Where a record's evidence was pulled from: the client's system of record
@@ -179,10 +198,19 @@ pub struct EvidenceSource {
     /// The item's revision in that system, when it has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub item_revision: Option<String>,
+    /// Whether the reading saw every revision of the item (FR-295).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub coverage: Option<SourceCoverage>,
+    /// The state that the source gives the revision (FR-295).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approval: Option<SourceApproval>,
     /// When the item was pulled.
     pub pulled_at: WireInstant,
-    /// The digest of the pulled item.
-    pub digest: EvidenceDigest,
+    /// The digest of the raw-evidence files of a version-2 record. The report
+    /// compares each file with it before it makes a claim (FR-060). A version-3
+    /// record holds a digest on each raw-evidence entry instead, and none here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub digest: Option<EvidenceDigest>,
 }
 
 /// Everything both operational record shapes carry.
@@ -190,7 +218,7 @@ pub struct EvidenceSource {
 /// `operational-types.ts:21-49`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct OperationalBase {
-    /// The record schema's version: `1` (FR-059) or `2` (FR-252).
+    /// The record schema's version: `1` (FR-059), `2` or `3` (FR-252).
     #[serde(deserialize_with = "deserialize_schema_version")]
     pub schema_version: u32,
     /// The record family — always `"operational_evidence"`.
@@ -228,7 +256,8 @@ pub struct OperationalBase {
 }
 
 /// Read schema versions according to JSON Schema's integer-valued number
-/// equality: both `2` and `2.0` denote version 2 (FR-252-AC-2).
+/// equality: both `2` and `2.0` denote version 2 (FR-252-AC-2), and likewise
+/// for version 3. Version 1 keeps its integer-only input contract.
 #[implements("FR-252-AC-2")]
 fn deserialize_schema_version<'de, D>(deserializer: D) -> Result<u32, D::Error>
 where
@@ -238,16 +267,16 @@ where
     if value.as_u64() == Some(1) {
         return Ok(1);
     }
-    if value.as_u64() == Some(2) {
-        return Ok(2);
-    }
-    if let Some(version) = value.as_f64()
-        && version.to_bits() == 2.0_f64.to_bits()
-    {
-        return Ok(2);
+    for version in [2_u32, 3] {
+        if value
+            .as_f64()
+            .is_some_and(|number| number.to_bits() == f64::from(version).to_bits())
+        {
+            return Ok(version);
+        }
     }
     Err(serde::de::Error::custom(
-        "schema_version must be the number 1 or 2",
+        "schema_version must be the number 1, 2 or 3",
     ))
 }
 

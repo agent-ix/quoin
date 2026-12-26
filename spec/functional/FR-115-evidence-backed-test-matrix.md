@@ -33,7 +33,8 @@ answer the question the static matrix cannot: was a criterion discharged by a
 **passing run**, or only tagged?
 
 `coverage_matrix` already computes, per criterion, one of `tagged` /
-`untagged` / `tagged-by-ignored-test` / `method-without-symbol` — whether a
+`untagged` / `tagged-by-ignored-test` / `method-without-symbol` /
+`inspection-record` / `gated` — whether a
 test *exists* for the obligation. It is silent on whether that test *ran and
 passed*, whether the passing run is *current*, or whether the binding backing
 it is *suspect*. Those three questions are exactly what
@@ -59,7 +60,7 @@ Every criterion in the population gets exactly one of:
 |---|---|
 | `bound` | A passing run backs this criterion, and the auditor found nothing wrong with it. |
 | `stale` | The auditor reports `stale-evidence`: a binding names a suite with **no recorded run** at all, or its bound run failed or errored, or a monitoring session recorded a violation that is open or cannot be accepted, or a binding names a suite of monitoring sessions of which none names the criterion, or a session made the binding and its suite holds none any more ([FR-280](./FR-280-run-and-record-a-monitoring-session.md)). |
-| `suspect` | The auditor distrusts the binding: `mocked-confirmation` (a stand-in for the verified behavior), `insufficient-independence` (a separation-axis violation), or `vacuous-evidence` (every bound symbol was skipped or absent from its run, or a suite of monitoring sessions has no current pass). All three are the auditor's own "claims to exist and does not hold" class. |
+| `suspect` | The auditor distrusts the binding: `mocked-confirmation` (a stand-in for the verified behavior), `insufficient-independence` (a separation-axis violation), or `vacuous-evidence` (every bound symbol was skipped or absent from its run, or a suite of monitoring sessions has no newest session that supports the criterion, follows the one before it and has a stated rule). All three are the auditor's own "claims to exist and does not hold" class. |
 | `undischarged` | No binding exists for this criterion while the store holds bindings for others, or the auditor's remaining finding kinds apply (`undischarged`, `unknown-method`, `method-conformance`, `insufficient-multiplicity`, `insufficient-mutation-score`, `unmeasured-mutation-score`, `surviving-mutant`, `combinatorial-gap`), or the criterion has an `unevaluated` entry, or it appears in none of `healthy`/`findings`/`unevaluated`. |
 | `no run evidence` | The evidence store's binding graph is **empty** — no criterion in this run has ever been discharged. A graph whose tests are all withdrawn or not evaluated is not empty. |
 
@@ -78,6 +79,10 @@ in which every symbol was skipped could otherwise carry both
 vacuity behind it. Folding vacuity into
 `suspect` (which outranks `stale`, below) means that case now renders
 `suspect`.
+The audit is not in conflict with this: it reports the first finding that disqualifies a
+criterion, so a suite without a run beside one that only skipped its tests gives one
+`stale-evidence` finding ([FR-032](./FR-032-evidence-auditor.md)), and the matrix lists
+every finding that its input has.
 
 `no run evidence` is a store-wide precondition, not a per-criterion finding:
 it is reported for every criterion when, and only when, the binding graph is
@@ -192,6 +197,9 @@ does not change quire-rs FR-078 or its `CoverageReport` schema.
   is absent on the legacy path. Each member retains the exact FR-078 target,
   locators, cause/status and provenance used by quire-rs; `matrix.build` does
   not reconstruct or reinterpret those values.
+- `implements`: optional list of the marks on production code that quire-rs found
+  ([FR-062](ix://agent-ix/quire-rs/FR-062)), each `{path, symbol, trace_id, form}`
+  as the engine reports it.
 
 ## Outputs
 
@@ -261,6 +269,29 @@ does not change quire-rs FR-078 or its `CoverageReport` schema.
   separate items. Items are sorted by status, record/run/entry locator, then
   detail in ASCII byte order. No result is matched by suite, symbol or digest
   alone.
+- `monitoring_lost`: for each criterion and suite whose monitoring sessions lost
+  something, `{obligation, suite, lost}`, where `lost` is the list of texts of
+  `monitoringSeries` in the audit
+  ([FR-280](./FR-280-run-and-record-a-monitoring-session.md)). It is absent when nothing
+  was lost. It changes no `evidence_status`: a criterion can be `bound` now although
+  the monitoring lost events before.
+- `monitoring_rules`: for each criterion and each of its suites of monitoring sessions,
+  `{obligation, suite, rules}`, where `rules` has the `clause`, the `digest` of the rule
+  file and the `request_digest` of each version of the rule that judged a session. Quoin
+  does not compare two suites, so a reader sees here that one of them has another rule.
+  The text shows the same below the table. It is absent without a session, and changes no
+  `evidence_status`.
+- A criterion carries `images`, the image results of the input's `images` member that
+  state it (FR-300). The member is omitted when there is none, and it changes no
+  `evidence_status`.
+- A requirement carries `implements`: the marks from the input whose id is the
+  requirement or one of its criteria. The marks of the requirement come first,
+  then those of each criterion in the order of `criteria`, and for one id by path
+  and symbol. The member is omitted when there is no mark. A mark is not evidence:
+  it changes no `static_status`, `binders` or `evidence_status`.
+- `inspection_records`: the number of criteria whose `static_status` is `inspection-record`
+  (FR-115-AC-43). It is omitted when there is none. The text ends with the same number and
+  says that these criteria are not counted as backed.
 - `reason`: present, and `requirements` empty, when the supplied `coverage`
   is absent or carries no criteria at all (mirrors `AssuranceCase.reason`,
   [FR-040](./FR-040-assurance-case-view.md)).
@@ -304,6 +335,11 @@ does not change quire-rs FR-078 or its `CoverageReport` schema.
   with its detail.
 - The text table SHALL NOT collapse multiple analysis causes into one unnamed
   status.
+- `quoin matrix` SHALL give `matrix.build` every mark on production code that the
+  engine reports for the forms the loaded modules declare.
+- When a requirement has marks, the text of `quoin matrix` SHALL list them under
+  its heading, before the table, after the word `Code:`. Each line SHALL name the
+  id, the file and the marked symbols in that file.
 - `quoin matrix` SHALL assemble its `AuditReport` input through the same
   assembly path `quoin evidence audit` uses (mock-inspection,
   catalog, and independence inputs identical for the same working tree).
@@ -357,13 +393,26 @@ does not change quire-rs FR-078 or its `CoverageReport` schema.
 | FR-115-AC-23 | An `audit` finding of a kind other than `stale-evidence` that carries a `cause` is refused with `Refused` and `context.reason` `invalid-stale-cause` naming the obligation id. | Test |
 | FR-115-AC-24 | An obligation with a `missing-run` and a `failed-run` `stale-evidence` finding lists both in `evidence_detail.findings`, `failed-run` first, whatever order `audit.findings` supplies them, and is `stale`. | Test |
 | FR-115-AC-25 | Two `matrix.build` calls over one fixture that differ only in whether the `stale-evidence` findings carry `cause` produce identical `evidence_status` values, `summary` text, `bindings` lists and `unevaluated` lists. | Test |
-| FR-115-AC-26 | `quoin matrix` adds an in-memory binding for each `traceId` on the latest retained run entries that names an id in the selected coverage population, merging symbols into an existing `(obligation, suite)` binding while preserving its lineage. A binding that names no test, such as one of a clean scan, takes no symbols and stands beside the added one. An added entry has no stored origin, so FR-030-AC-46 counts it only while its test carries the tag, keeps it when it failed, and otherwise lists it as not evaluated; an entry whose test is already in the binding follows the stored origin. Unknown trace ids are ignored; no binding or run record is written or changed. The entry of a monitoring session adds a binding only when it is a `pass`, so a closed violation gives no `stale`. `quoin evidence audit` continues to use only the persisted graph. | Test |
+| FR-115-AC-26 | `quoin matrix` adds an in-memory binding for each `traceId` on the results of the latest retained run that did not pass and that names an id in the selected coverage population, merging symbols into an existing `(obligation, suite)` binding while preserving its lineage. A binding that names no test, such as one of a clean scan, takes no symbols and stands beside the added one. An added entry has no stored origin, so FR-030-AC-46 counts it only while its test carries the tag, keeps it when it failed, and otherwise lists it as not evaluated; an entry whose test is already in the binding follows the stored origin. Unknown trace ids are ignored; no binding or run record is written or changed. A passing result adds none, and neither does a monitoring session: a pass binds through the persisted graph, the only one `quoin evidence audit` reads, so a run record edited from `fail` to `pass` leaves its criterion unbound in both. | Test |
 | FR-115-AC-27 | `matrix.build` accepts requests up to its documented hard ceiling below the core transport ceiling. `quoin matrix` defaults to 64 MiB, checks the serialized request before invoking the core, and accepts a positive `--max-request-bytes` override (which takes precedence over `quoin.matrix_max_request_bytes`); matrix-backed Dossier sources use the same configured limit. An over-limit refusal names the observed size and selected limit, gives the config key and repeatable `--module` scoped alternative, and mentions `--max-request-bytes` only when the invoking command provides that flag. Help documents the default, hard ceiling, override and config key. Hand-written sizes immediately below and above a limit respectively pass and refuse; an override raises the selected limit. | Test |
 | FR-115-AC-28 | Before matrix assembly, `quoin matrix` writes one concise progress line to stderr so a long run is distinguishable from a hang; the matrix payload remains on stdout unchanged. | Test |
 | FR-115-AC-29 | Over a repository holding requirement-typed documents under `skills/`, `docs/` and `tests/fixtures/` as well as under `spec/`, `quoin matrix --json` lists only the requirements of the documents under `spec/`. | Test |
 | FR-115-AC-30 | The text of `quoin matrix` shows `bound by <suite> (run <timestamp>)` with the timestamp of the newest run that holds a counted test, without a verdict on its age and without a revision; a binding without such a run shows the suite only. | Test |
 | FR-115-AC-31 | The detail text of a criterion names suite, test and reason of every stored test that is withdrawn, not evaluated or kept only because it failed, also when the criterion is `bound`. The JSON output has no member for them: the summary of an `undischarged` finding names a withdrawn test, and `unevaluated` holds `test-origin`. | Test |
 | FR-115-AC-32 | Each criterion of `quoin matrix --json` has the member `test_case_binders`: the tests that carry the id of a test case which the criterion's row names (FR-030-AC-50), in the shape of `binders`, and an empty list when there is none. `matrix.build` copies the member verbatim and omits it when its input does not have it. `binders` and `static_status` do not depend on it. | Test |
+| FR-115-AC-33 | The outcome counts and the run that `quoin matrix` states for a binding are those of the results that belong to the bound tests (FR-030-AC-57). A result of a test of the same name in another file is not counted and selects no run, and neither does a pass or a skip that does not say which of several tests ran. When a result states the criterion and the recording did not bind its test, only the results that state the criterion count: with a skip that states it and a pass that does not, `quoin matrix` and `quoin evidence audit` both leave the criterion undischarged. | Test |
+| FR-115-AC-34 | For a criterion whose monitoring sessions lost events and are in a good state again, `quoin matrix` shows `bound`, names the hole with its numbers and times below the table, and has it in `monitoring_lost`. For a pause, and for a store without a loss, the member and its lines are absent. | Test |
+| FR-115-AC-35 | For a criterion with two suites of monitoring sessions under two rules, `quoin matrix` names the clause and both digests of each suite below the table, and has them in `monitoring_rules`, also while the criterion is not `bound`. After a stated change of the rule both versions are there. Without a session the member and the lines are absent and the output is as before. | Test |
+| FR-115-AC-36 | `matrix.build` puts each mark of its `implements` input under the requirement whose id, or one of whose criteria, the mark names, in the order the Outputs section states, and leaves out a mark that names neither. The text lists one line for each id and file with the symbols of that file. Without a mark, the JSON has no `implements` member and the text has no `Code:` list. The criteria are the same with and without marks. | Test |
+| FR-115-AC-37 | Over a module that declares C and C++ `implements` comment forms, `quoin matrix` names, as text and as JSON, the file of a marked C function, of a C++ method marked in its class body and of one marked outside it as the code of the requirement. A file that names the same id only in an ordinary comment is not named, and no criterion counts as tagged. | Test |
+| FR-115-AC-38 | Over the same module, `quoin matrix --json` names the file and the typedef name of a marked unnamed `typedef struct`, `union` and `enum`, in a C file and in a C++ file. | Test |
+| FR-115-AC-39 | On the default modules, `quoin matrix` names a C function and a C++ method marked `IX_IMPLEMENTS("<id>");` as the code of the criterion, and a C test and a C++ test marked `IX_TRACE("<id>", ...);` as its tests. A comment that names a criterion id, also in the form `// trace:` or `// implements:`, names no code and tags no test. | Test |
+| FR-115-AC-40 | On the default modules, `quoin matrix` names a C# type and method marked `[Implements("<id>")]` as the code of the criterion, and a C# test method marked `[Trace("<id>")]` as its test. The same id in a comment counts as neither. | Test |
+| FR-115-AC-41 | On the default modules, `quoin matrix` names a Java type and method marked `@Implements("<id>")` as the code of the criterion, and a Java test method marked `@Trace("<id>")` as its test. The same id in a comment counts as neither. | Test |
+| FR-115-AC-42 | On the default modules, `quoin matrix` names a Go type and method marked `//ix:implements <id>` as the code of the criterion, and a Go test that calls `ixtrace.Verifies` with the id as its test. A comment that only names an id counts as neither. | Test |
+| FR-115-AC-43 | When the matrix has criteria whose `static_status` is `inspection-record`, `matrix.build` gives their number in the member `inspection_records`, and the text of `quoin matrix` states that number and that a record is not backing. Without one, the JSON has no `inspection_records` member and the text has no such line. A record changes no `evidence_status`: the criterion is never `bound` because of it. | Test |
+| FR-115-AC-44 | Over a module that declares a metric-row obligation source, `quoin matrix` shows the criterion of an `NFR` and a metric row `NFR-nnn-M-n`, each named by a passing row of an `Inspections` document, as `inspection-record`, and reports no dangling reference. | Test |
+| FR-115-AC-45 | A criterion that only tests running under some condition back (quire-rs FR-050-AC-88), such as a Rust test under an undecided `cfg`, has the status `gated`, which `quire.coverage` and `quoin matrix` carry verbatim; each such binder has `gated: true`, a member that is absent otherwise. A gated test backs its criterion: it is matched to run evidence as any other test is. | Test |
 
 ## Dependencies
 
@@ -374,15 +423,42 @@ does not change quire-rs FR-078 or its `CoverageReport` schema.
   [FR-040](./FR-040-assurance-case-view.md) (`requirement_of`, the grouping
   and `reason`-on-empty conventions this FR reuses), quire-rs
   [FR-050](ix://agent-ix/quire-rs/FR-050)-AC-47..51 (`coverage_matrix`, and
-  its own repin into quoin — see CR-001).
+  its own repin into quoin — see CR-001) and
+  [FR-062](ix://agent-ix/quire-rs/FR-062) (the marks on production code).
 - **Downstream**: [FR-021](./FR-021-launch-ix-flow-runs.md), narrowed by this
   FR to `review` and `to-plan` only (see its own CR note);
   [FR-167](ix://agent-ix/dossier/FR-167), which projects
   `evidence_detail.findings`, `cause` included, into `open_findings`.
 
+> **CR note (PLAT-2544, 2026-12-22):** The outcome counts of a binding included results
+> of a test of the same name in another file. FR-115-AC-33 is new.
+>
+> **CR note (PLAT-2832, 2026-12-22):** FR-115-AC-36 and FR-115-AC-37 are new: the
+> matrix names the code of a requirement. Before, it named tests only, in every
+> language.
+>
+> **CR note (PLAT-2832, 2026-12-23):** FR-115-AC-38 is new. The engine names an unnamed
+> `typedef` struct, union or enum after its typedef; before, a mark above one named no code.
+
+> **CR note (PLAT-2996, 2026-12-24):** FR-115-AC-40 is new: Quoin reads C#, and the default
+> `spec-artifacts-process` declares its two attribute marks.
+
+> **CR note (PLAT-2995, 2026-12-24):** FR-115-AC-41 is new: the default `spec-artifacts-process`
+> declares the two Java annotation marks.
+
+> **CR note (PLAT-2650, 2026-12-24):** FR-115-AC-42 is new: the default `spec-artifacts-process`
+> declares the Go call and directive marks.
+
+> **CR note (PLAT-2994, 2026-12-23):** FR-115-AC-39 is new. The C and C++ forms of the default
+> `spec-artifacts-process` are macro marks in code; its comment forms are removed.
+
 > **CR note (PLAT-2525, 2026-12-22):** FR-115-AC-32 is new: the matrix also names the
 > tests that carry the id of a test case. FR-115-AC-3 and FR-115-AC-26 follow the
 > shared rule of FR-030-AC-46. FR-115-AC-30 and FR-115-AC-31 are new.
+
+> **CR note (PLAT-3200, 2026-12-24):** `quoin matrix` added a binding for a passing result of a
+> stored run, so it read covered where `evidence audit` did not. FR-115-AC-26 now adds one only
+> for a result that did not pass.
 
 > **CR-001 (2026-09-27, PLAT-1080):** quoin depends on quire-rs by git revision in `Cargo.toml`
 > — not a vendored copy — whose

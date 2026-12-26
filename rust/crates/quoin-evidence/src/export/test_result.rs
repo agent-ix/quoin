@@ -288,15 +288,24 @@ impl Verdict {
     /// The verdict after the sessions of the obligation, which never raise it.
     #[implements("FR-185-AC-17")]
     fn with_sessions(self, monitoring: Option<&MonitoringReport>, obligation: &str) -> Self {
+        let Some(monitoring) = monitoring else {
+            return self;
+        };
         let gravest = monitoring
-            .into_iter()
-            .flat_map(|monitoring| monitoring.faults_of(obligation))
+            .faults_of(obligation)
             .map(|fault| fault.fault)
             .min();
-        match (self, gravest) {
-            (_, Some(Fault::OpenViolation | Fault::NotAccepted | Fault::NotNamed)) => Self::Failed,
-            (Self::Passed, Some(_)) => Self::Warned,
-            (verdict, _) => verdict,
+        // The statement has no place for a period, so what was lost before counts too.
+        let mut series = monitoring.series_of(obligation);
+        let is_warned = gravest.is_some() || series.any(|series| !series.lost.is_empty());
+        let is_failed = matches!(
+            gravest,
+            Some(Fault::OpenViolation | Fault::NotAccepted | Fault::NotNamed | Fault::OtherSubject)
+        );
+        match self {
+            _ if is_failed => Self::Failed,
+            Self::Passed if is_warned => Self::Warned,
+            verdict => verdict,
         }
     }
 }
@@ -326,7 +335,7 @@ fn classify(
         for symbol in &binding.symbols {
             let mut found = false;
             let mut trace_matches = false;
-            for entry in run.entries.iter().filter(|entry| entry.symbol == *symbol) {
+            for entry in binding.results(symbol, run) {
                 found = true;
                 trace_matches |= entry
                     .trace_ids

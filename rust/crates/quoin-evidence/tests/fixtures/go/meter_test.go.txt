@@ -1,0 +1,21 @@
+package meter
+
+import "testing"
+
+func TestSet(t *testing.T) {
+	var g Gauge
+	if !g.Set(5) || g.Level() != 5 {
+		t.Fatal("5 is accepted")
+	}
+	t.Run("negative", func(t *testing.T) {
+		if g.Set(-1) {
+			t.Error("a negative reading is refused")
+		}
+	})
+}
+
+func TestSum(t *testing.T) {
+	if Sum([]int{1, -2, 3}) != 4 {
+		t.Fatal("sum")
+	}
+}

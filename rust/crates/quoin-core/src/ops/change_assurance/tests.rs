@@ -293,6 +293,10 @@ fn every_operation_refuses_a_request_past_its_own_ceiling() {
                 .unwrap_err(),
         ),
         ("schema", schema(&filler(MAX_SCHEMA_BYTES)).unwrap_err()),
+        (
+            "import_baseline",
+            super::import_baseline(&filler(super::MAX_IMPORT_BASELINE_BYTES)).unwrap_err(),
+        ),
     ] {
         assert_eq!(error.code, CoreErrorCode::Refused, "{name}");
         assert_eq!(error.outcome().code(), 2, "{name}");
@@ -628,7 +632,8 @@ fn tc_503_the_vocabulary_comes_back_without_an_asset() {
         json!([
             "change-assurance-record-v2.schema.json",
             "proof-attestation-v2.schema.json",
-            "verification-receipt-v2.schema.json"
+            "verification-receipt-v2.schema.json",
+            "external-baseline-mapping-v1.schema.json"
         ])
     );
     assert_eq!(payload["schema"], Value::Null);

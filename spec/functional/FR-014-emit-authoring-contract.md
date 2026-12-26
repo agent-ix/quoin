@@ -14,9 +14,9 @@ relationships:
 ## Description
 
 For each resolved type, the `write` command SHALL emit an authoring contract —
-the type name, kind, module name, module root, and any skeleton and schema paths
+the type name, kind, module name, module root, and any template and schema paths
 — rendered as text or as JSON under `--json`, and SHALL mark a type that has
-neither a skeleton nor a schema as "manifest only".
+neither a template nor a schema as "manifest only".
 
 ## Inputs
 
@@ -30,8 +30,8 @@ neither a skeleton nor a schema as "manifest only".
 ## Behavior
 
 - The command SHALL render each type's name, kind, module name, and module root.
-- The command SHALL render the skeleton path and schema path when present.
-- The command SHALL mark a type with neither skeleton nor schema as
+- The command SHALL render the template path and schema path when present.
+- The command SHALL mark a type with neither template nor schema as
   "manifest only".
 - The command SHALL render the whole pack as JSON when `--json` is given.
 
@@ -40,8 +40,8 @@ neither a skeleton nor a schema as "manifest only".
 | ID          | Criteria                                                          | Verification                      |
 | ----------- | ----------------------------------------------------------------- | --------------------------------- |
 | FR-014-AC-1 | Each type renders name, kind, module, and root as text            | Test |
-| FR-014-AC-2 | Skeleton and schema paths render when present                     | Test |
-| FR-014-AC-3 | A type with neither skeleton nor schema is marked "manifest only" | Test |
+| FR-014-AC-2 | Template and schema paths render when present                     | Test |
+| FR-014-AC-3 | A type with neither template nor schema is marked "manifest only" | Test |
 | FR-014-AC-4 | `--json` renders the whole pack as JSON                           | Test |
 
 ## Dependencies

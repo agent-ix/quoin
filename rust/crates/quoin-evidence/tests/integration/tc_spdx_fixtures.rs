@@ -9,7 +9,7 @@
 )]
 
 use ix_trace_rs::trace;
-use quoin_evidence::adapters::{DeclaredLicence, read_components};
+use quoin_evidence::adapters::{DeclaredLicence, read_inventory};
 
 const SPDX_2_3: &str = include_str!("../../../../../tests/fixtures/evidence/spdx-example8-23.json");
 const SPDX_3: &str = include_str!("../../../../../tests/fixtures/evidence/spdx-example8-30.json");
@@ -17,8 +17,10 @@ const SPDX_3: &str = include_str!("../../../../../tests/fixtures/evidence/spdx-e
 #[trace("FR-041-AC-10", "FR-041-AC-11")]
 #[test]
 fn tc_2436_example8_build_spdx23_and_spdx3_have_the_same_exact_components() {
-    let mut old = read_components(SPDX_2_3).expect("SPDX 2.3 example");
-    let mut new = read_components(SPDX_3).expect("SPDX 3 example");
+    let mut old = read_inventory(SPDX_2_3)
+        .expect("SPDX 2.3 example")
+        .components;
+    let mut new = read_inventory(SPDX_3).expect("SPDX 3 example").components;
     old.sort_by(|left, right| left.symbol.cmp(&right.symbol));
     new.sort_by(|left, right| left.symbol.cmp(&right.symbol));
     assert_eq!(old.len(), 6);

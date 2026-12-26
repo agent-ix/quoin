@@ -16,6 +16,7 @@
 mod access;
 mod evidence;
 mod generate;
+mod kept_run;
 mod real_runner;
 
 use std::collections::BTreeMap;
@@ -92,6 +93,7 @@ impl Clinic {
             modules: fixtures().join("modules"),
         };
         fs::create_dir(clinic.path(".git")).expect("git directory");
+        crate::suite_registry::declare_suites(clinic.repo.path(), &["SUITE-AUTHZ", "SUITE-OTHER"]);
         clinic.write(
             ".git/config",
             "[remote \"origin\"]\n\turl = https://github.com/example-org/clinic.git\n",

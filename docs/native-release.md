@@ -70,6 +70,46 @@ packages without publishing; `publish: true` publishes to public npm and
 smokes the published packages. See
 [FR-112](../spec/functional/FR-112-npm-distribution-from-release-assets.md).
 
+## Propose the ix quoin module
+
+Each native release also carries `quoin-{version}-{os}-{arch}.tar`, the `ix` module
+package for Linux and Apple silicon, and `ix-index.json`, which lists them. In a
+`quire-cli` checkout next to an `agent-plugins` checkout, record the release on a
+new `agent-plugins` branch:
+
+```bash
+gh release download v<version> -R agent-ix/quoin \
+  --pattern ix-index.json --pattern 'quoin-<version>-*.tar' --dir /tmp/quoin-module
+cargo run --manifest-path tools/ix-module-release/Cargo.toml -- propose \
+  --index /tmp/quoin-module/ix-index.json \
+  --source-list ../agent-plugins/catalog.json
+```
+
+Run `ix module validate` and `ix module test` on the package of your platform.
+Then generate the index as the `agent-plugins` contributing guide says and open
+the pull request. See [FR-307](../spec/functional/FR-307-ix-module.md).
+
+If the job "Build the ix module packages" failed, the release has no module files.
+Fix the cause and propose the next release.
+
+## Check a native module before staging
+
+Run this command at the Quoin checkout root on the machine that built the
+archive. Put the `ix-module-release` build pinned in `native-release.yml` on
+`PATH`. Give the intended version without a leading `v`, the extracted
+program and a fresh output directory.
+
+```console
+quoin-workflow-check module-package 0.54.0 ./release-smoke/quoin ./checked-module
+```
+
+The command compares the program's entire `--version` line with the intended
+version before it starts the writer. A development build needs its exact
+prerelease suffix. The command exposes the output directory only after
+checking the archive name, module ID, version, dispatch and executable bytes. Run each
+platform on its native runner. This operator check is independent of the
+automated release jobs.
+
 ## Compare the default modules
 
 Before you prepare a release, compare `default-modules.yaml` with the newest
@@ -85,7 +125,8 @@ grep -E '^ +(url|ref):' default-modules.yaml | paste - - |
 ```
 
 No output means that the defaults are current. For each line that it prints, move
-the `ref` before the release, or say in the release note why it stays. Read what
+the `ref` before the release, or say in the release note why it stays. A `ref` that is
+a commit always moves to the release that contains it. Read what
 the new module version refuses that the old one accepted, and put that in the
 release note. `every_default_module_accepts_its_own_examples` in `make rust-test`
 checks that the set works together.
@@ -117,12 +158,16 @@ the workspace passes. Leave `release_preflight` off to run the original
 resource measurements without Jev and retain their signed report.
 
 Preflight produces test logs and a commit summary. It skips signing and
-packaging. The signed tag still triggers `tag-attestation.yml` to build the
-native artifacts and retain signed release evidence. On a suite failure or
-missing run record, the tag workflow retains signed evidence and lets the shared
-Engineering Assurance workflow sign its Test Result before the tag run fails.
-The `native-release.yml` publisher on `main` requires a successful tagged
-attempt and its sealed assurance package.
+packaging.
+
+**A Quoin release has no signed evidence.** `native-release.yml` on `main` builds
+the named tag again with `include_evidence: false`. It requires no earlier run for
+the tag and no assurance package, and it writes "This release has no signed
+evidence package." into the release notes.
+
+`tag-attestation.yml` is written to build the evidence of a pushed version tag and
+to have the shared Engineering Assurance workflow sign it. None of its runs has
+succeeded, and it is switched off. No published release depends on it.
 
 ## Workflow release gate
 

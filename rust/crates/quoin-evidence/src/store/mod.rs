@@ -21,27 +21,33 @@ mod history;
 mod monitoring;
 mod policy_analysis;
 mod records;
+mod running;
 pub(crate) use records::write_analysis_pair;
+mod test_files;
 mod trust_store;
+
+pub use test_files::TestFiles;
 
 pub use gc::{COLLECTED_FAMILIES, gc};
 pub use graph::{BindOutcome, bind, read_bindings, write_bindings};
 pub use history::{AuditRuns, audit_runs, failure_history};
 pub use monitoring::{
-    SessionWritten, SuiteSubject, attested_files, check_session_suite, read_sessions, write_session,
+    SessionWritten, SuiteSubject, attested_files, check_session_suite, read_sessions, sessions_of,
+    write_session,
 };
 pub(crate) use policy_analysis::open_questions;
 pub use policy_analysis::{
     PolicyAnalysisEntry, PolicyAnalysisRecord, is_policy_analysis_tool, read_policy_analyses,
     read_policy_analysis,
 };
-pub use records::{list_recorded_suites, scan_is_vacuous, validate_run_record};
+pub use records::{dated_ahead, list_recorded_suites, scan_is_vacuous, validate_run_record};
+pub use running::{RunningSession, session_directories};
 pub use trust_store::{read_trust_decision, read_trust_decisions, write_trust_decision};
 
 use crate::error::EvidenceError;
 use crate::ids::SuiteId;
 use crate::source::EvidenceSource;
-use crate::types::{FindingRecord, MockInspectionRecord, RunRecord};
+use crate::types::{CoverageRecord, FindingRecord, MockInspectionRecord, RunRecord};
 
 macro_rules! family {
     (
@@ -142,4 +148,13 @@ family!(
     latest_mock_inspection,
     latest_mock_inspections,
     "mock inspection"
+);
+family!(
+    CoverageRecord,
+    write_coverage,
+    list_coverage,
+    read_coverage,
+    latest_coverage,
+    latest_coverages,
+    "coverage record"
 );

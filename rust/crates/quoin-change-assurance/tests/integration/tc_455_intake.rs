@@ -495,3 +495,55 @@ fn tc_455_an_interrupted_publish_exposes_nothing_and_is_recoverable() {
         .unwrap();
     assert_eq!(read_output, output);
 }
+
+/// The first file or directory called `name` below `directory`.
+fn find(directory: &std::path::Path, name: &str) -> Option<std::path::PathBuf> {
+    for entry in std::fs::read_dir(directory).unwrap() {
+        let path = entry.unwrap().path();
+        if path.file_name().is_some_and(|found| found == name) {
+            return Some(path);
+        }
+        if path.is_dir()
+            && let Some(found) = find(&path, name)
+        {
+            return Some(found);
+        }
+    }
+    None
+}
+
+#[trace("FR-064-AC-11")]
+#[test]
+fn tc_455_an_attestation_filed_under_another_id_is_refused() {
+    let (attestation, output) = pair();
+    let root = tempfile::tempdir().unwrap();
+    let mut store = DiskEvidenceStore::new(root.path());
+    intake_attestation(&mut store, &attestation, &output).unwrap();
+    let filed = find(root.path(), "att-1").expect("the retained directory");
+    std::fs::rename(&filed, filed.with_file_name("att-2")).unwrap();
+
+    let other = AttestationId::parse("att-2", Subject::Attestation, "attestation_id").unwrap();
+    let read = read_attestation(&store, &other);
+    assert!(
+        matches!(read, Err(ChangeAssuranceError::PathIdentityMismatch { .. })),
+        "{read:?}"
+    );
+}
+
+#[trace("FR-063-AC-24")]
+#[test]
+fn tc_455_a_record_filed_under_another_revision_is_refused() {
+    let id = RecordId::parse("change-1", Subject::Record, "record_id").unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let mut store = DiskEvidenceStore::new(root.path());
+    write_change_record(&mut store, &prepare_change_record(&record_at(1)).unwrap()).unwrap();
+    let filed = find(root.path(), "1.json").expect("the retained record");
+    std::fs::rename(&filed, filed.with_file_name("2.json")).unwrap();
+
+    let second = Revision::new(2, Subject::Record, "revision").unwrap();
+    let read = read_change_record(&store, &id, second);
+    assert!(
+        matches!(read, Err(ChangeAssuranceError::PathIdentityMismatch { .. })),
+        "{read:?}"
+    );
+}

@@ -9,6 +9,8 @@ relationships:
     type: depends_on
   - target: "ix://agent-ix/quire-rs/FR-096"
     type: depends_on
+  - target: "ix://agent-ix/quire-rs/FR-105"
+    type: depends_on
 ---
 # FR-281: Write a monitor rule from a flow report
 
@@ -33,6 +35,7 @@ comparison. This command reads the report, calls the crate and handles the files
 | `--rule <name>` | The name of one rule in that report. |
 | `--out <dir>` | The directory of the two files, one directory for each rule. |
 | `--check` | Compare the two files and write nothing. |
+| `--evaluation-date <YYYY-MM-DD>` | The day, in UTC, on which a control has to be in force to give its safeguards. Without it, the current day. |
 
 ## Outputs
 
@@ -47,6 +50,11 @@ comparison. This command reads the report, calls the crate and handles the files
 
 - The command SHALL decide nothing about the rule. It SHALL pass the report and
   the name to the crate and the texts of the crate to the files, unchanged.
+- The command SHALL give the crate one evaluation date for the whole run: the day
+  of `--evaluation-date`, or else the current day in UTC. The crate decides which
+  controls are in force on it. The flow report has to come from a Quire that has
+  quire-rs [FR-105](ix://agent-ix/quire-rs/FR-105), which states the tests that a
+  control has to pass.
 - A refusal of the crate SHALL be shown with its cause. The command SHALL then
   write no file, also when an older pair is in the directory.
 - Without `--check` the command SHALL create the directory when it does not exist,
@@ -75,6 +83,7 @@ does. The result of a session names the rule file by its digest.
 | FR-281-AC-3 | A text that is no flow report, a rule name that the report does not have, a rule about connections and a model with an id that occurs twice are each refused with the cause, with and without `--check`. Nothing is on stdout, and no file is written or changed. | Test |
 | FR-281-AC-4 | With `fsl monitor`, a rule that the command wrote from the flow report of a model gives a stored session with the outcome `pass` for a write to a covered processor and `violation` for one to a processor that is not covered, and `rule.identity` of the result is the name of the declared rule. After the agreement of the covered processor is withdrawn in the model, `--check` exits 1. With the rule written again, the first stream is a `violation`. | Integration |
 | FR-281-AC-5 | `quoin evidence --help` names the command, and its own help names each argument and what each exit code means. | Test |
+| FR-281-AC-6 | For a model with a control that protects a sink and has a `validity_interval`, `--evaluation-date` gives the files that the crate gives for that day, which differ between a day on which the control is in force and one on which it is not. `--check` for a day on the other side names `rule.fsl`. Without the argument the day is the current one in UTC. A value that is not a date as `YYYY-MM-DD` is refused, and no file is written or changed. | Test |
 
 ## Dependencies
 

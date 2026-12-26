@@ -19,6 +19,7 @@ use quoin_store::{canonical_bytes, parse_strict_json_str};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::shape::no_repeated_member;
 use super::{AdapterResult, UnrepresentedResult};
 use crate::error::EvidenceError;
 use crate::types::{Outcome, RunEntry};
@@ -61,6 +62,7 @@ fn refusal(raw: &str, validator_error: &str) -> EvidenceError {
 /// round-trips and is accepted. The re-encoding here sorts members through the
 /// store's canonical JSON, so the answer does not depend on feature unification.
 fn require_canonical(raw: &str) -> Result<(), EvidenceError> {
+    no_repeated_member(raw, refuse)?;
     let canonical = parse_strict_json_str(raw)
         .and_then(|value| canonical_bytes(&value))
         .map_err(|error| refuse(format!("report is not canonical JSON: {error}")))?;
@@ -399,6 +401,7 @@ fn parse_differential_report_contents(
                 }]),
                 evidence_kind: None,
                 analysis_projection: Some(projection),
+                ..AdapterResult::default()
             });
         }
         (disposition, status) => {
@@ -413,6 +416,7 @@ fn parse_differential_report_contents(
         unrepresented: None,
         evidence_kind: None,
         analysis_projection: Some(projection),
+        ..AdapterResult::default()
     })
 }
 

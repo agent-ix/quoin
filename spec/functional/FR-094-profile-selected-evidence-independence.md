@@ -30,6 +30,8 @@ For one requirement to be satisfied, two distinct obligation-to-suite relationsh
 state different non-empty values on **every** selected dimension. A second invocation of
 the same evidence cannot satisfy the other side. Shared or missing lineage remains visible
 in the assessment and prevents satisfaction only when the profile selected that dimension.
+The audit compares only relationships whose suite has a passed result of a bound test in
+its newest run. A suite whose bound tests were skipped, and a scan, exercised nothing.
 
 `quoin evidence record --lineage` transcribes the lineage JSON and assigns it to every
 binding created by that run. The values are facts supplied by the caller, not a Quoin
@@ -45,7 +47,7 @@ separation is absent. The auditor supplies structured assessments to downstream 
 | FR-094-AC-3 | One evidence relationship cannot satisfy both sides of an independence requirement; two distinct suites must differ on every selected dimension. | Test |
 | FR-094-AC-4 | Shared and missing lineage values remain visible and prevent a false independent result when their dimension is selected. | Test |
 | FR-094-AC-5 | With no independence policy, the auditor preserves its existing output and behavior. | Test |
-| FR-094-AC-6 | A selected obligation receives an `insufficient-independence` finding until two qualifying evidence relationships exist, after which the finding clears. | Test |
+| FR-094-AC-6 | A selected obligation receives an `insufficient-independence` finding until two qualifying evidence relationships exist, after which the finding clears. A suite whose bound tests were all skipped is no qualifying relationship. | Test |
 | FR-094-AC-7 | Recording a run persists supplied lineage on each binding; a later run omitting lineage clears the old lineage rather than silently carrying it forward. | Test |
 
 ## Constraints

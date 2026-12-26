@@ -10,6 +10,8 @@
 )]
 
 mod installed_binary;
+#[path = "suite_registry/mod.rs"]
+mod suite_registry;
 
 use ix_trace_rs::trace;
 use serde_json::Value;
@@ -61,6 +63,7 @@ impl Fixture {
         std::fs::write(repo.path().join("manifest.yaml"), MODULE).unwrap();
         std::fs::create_dir_all(repo.path().join("spec")).unwrap();
         std::fs::write(repo.path().join("spec/FR-001-example.md"), SPEC).unwrap();
+        suite_registry::declare_suites(repo.path(), &["SUITE-OSV"]);
         std::fs::create_dir_all(home.path().join("capability/out")).unwrap();
         Self { repo, home }
     }

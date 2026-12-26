@@ -1,0 +1,21 @@
+import test, { describe, it } from 'node:test';
+import assert from 'node:assert';
+
+test('panel stops', () => {});
+test('panel stops when speed > 3', () => { assert.ok(false); });
+test('panel names "a" & <b>', () => {});
+test('panel waits for the rig', { skip: 'no rig' }, () => {});
+test('panel logs', { todo: true }, () => { assert.ok(false); });
+
+describe('brake', () => {
+  it('holds', () => {});
+  it('releases < 2 s', () => { throw new Error('late > 2 s'); });
+  describe('cold', () => {
+    it('holds cold', { skip: true }, () => {});
+  });
+  describe('empty', () => {});
+});
+
+describe('horn', () => {
+  it('sounds', () => {});
+});

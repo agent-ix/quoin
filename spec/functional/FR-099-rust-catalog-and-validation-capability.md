@@ -24,7 +24,7 @@ store.
 
 ## Inputs
 
-- Module manifests, schemas, skeletons and mappings under the configured module
+- Module manifests, schemas, templates and mappings under the configured module
   roots.
 - `default-modules.yaml` and the plugin registry under the configuration root.
 - Authored specification documents and the Quire engine's structured JSON

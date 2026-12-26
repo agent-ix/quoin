@@ -6,8 +6,8 @@
     "limits": {"max_depth": 12, "max_paths": 100, "max_work": 10000}
   },
   "members": [
-    {"snapshot": {"repo": "example/wind-identity", "revision": "wind-v1", "coverage": "complete"}, "root": "../inputs/identity"},
-    {"snapshot": {"repo": "example/wind-facility", "revision": "wind-v1", "coverage": "complete"}, "root": "../inputs/facility"},
-    {"snapshot": {"repo": "example/wind-access", "revision": "ACCESS-T7-BEFORE", "coverage": "complete"}, "root": "../inputs/access-before"}
+    {"snapshot": {"repo": "example/wind-identity", "revision": "wind-v1", "coverage": "complete"}, "observation": {"observed_at": "2026-02-10T08:00:00Z", "fresh_until": "2026-02-10T12:00:00Z"}, "root": "../inputs/identity"},
+    {"snapshot": {"repo": "example/wind-facility", "revision": "wind-v1", "coverage": "complete"}, "observation": {"observed_at": "2026-02-10T08:00:00Z", "fresh_until": "2026-02-10T12:00:00Z"}, "root": "../inputs/facility"},
+    {"snapshot": {"repo": "example/wind-access", "revision": "ACCESS-T7-BEFORE", "coverage": "complete"}, "observation": {"observed_at": "2026-02-10T08:59:59Z", "fresh_until": "2026-02-10T09:00:00Z"}, "root": "../inputs/access-before"}
   ]
 }

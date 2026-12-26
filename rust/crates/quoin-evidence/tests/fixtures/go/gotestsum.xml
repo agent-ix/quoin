@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites tests="7" failures="0" errors="0" time="0.357722">
+	<testsuite tests="3" failures="0" time="0.186000" name="example.com/meter" timestamp="2026-12-24T07:26:46-08:00">
+		<properties>
+			<property name="go.version" value="go1.27.5 darwin/arm64"></property>
+		</properties>
+		<testcase classname="example.com/meter" name="TestSet/negative" time="0.000000"></testcase>
+		<testcase classname="example.com/meter" name="TestSet" time="0.000000"></testcase>
+		<testcase classname="example.com/meter" name="TestSum" time="0.000000"></testcase>
+	</testsuite>
+	<testsuite tests="4" failures="0" skipped="1" time="0.355000" name="example.com/meter/dial" timestamp="2026-12-24T07:26:46-08:00">
+		<properties>
+			<property name="go.version" value="go1.27.5 darwin/arm64"></property>
+		</properties>
+		<testcase classname="example.com/meter/dial" name="TestLater" time="0.000000">
+			<skipped message="=== RUN   TestLater&#xA;    dial_test.go:22: not yet&#xA;--- SKIP: TestLater (0.00s)&#xA;"></skipped>
+		</testcase>
+		<testcase classname="example.com/meter/dial" name="TestTurn/low" time="0.000000"></testcase>
+		<testcase classname="example.com/meter/dial" name="TestTurn/top" time="0.000000"></testcase>
+		<testcase classname="example.com/meter/dial" name="TestTurn" time="0.000000"></testcase>
+	</testsuite>
+</testsuites>

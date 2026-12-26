@@ -36,6 +36,7 @@ const UNSUPPORTED: &str = include_str!(
 fn repo() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     fs::create_dir_all(dir.path().join("spec/evidence")).unwrap();
+    crate::suite_registry::declare_suites(dir.path(), &["SUITE-SMT"]);
     dir
 }
 

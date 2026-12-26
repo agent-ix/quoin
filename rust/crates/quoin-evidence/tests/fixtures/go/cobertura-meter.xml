@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE coverage SYSTEM "http://cobertura.sourceforge.net/xml/coverage-04.dtd">
+<coverage line-rate="0.8947368" branch-rate="0" version="" timestamp="1798121452186" lines-covered="17" lines-valid="19" branches-covered="0" branches-valid="0" complexity="0">
+  <sources>
+    <source>/work/meter</source>
+  </sources>
+  <packages>
+    <package name="example.com/meter/dial" line-rate="1" branch-rate="0" complexity="0">
+      <classes>
+        <class name="-" filename="dial/dial.go" line-rate="1" branch-rate="0" complexity="0">
+          <methods>
+            <method name="Turn" signature="" line-rate="1" branch-rate="0" complexity="0">
+              <lines>
+                <line number="6" hits="1"></line>
+                <line number="7" hits="1"></line>
+                <line number="8" hits="1"></line>
+                <line number="9" hits="1"></line>
+              </lines>
+            </method>
+          </methods>
+          <lines>
+            <line number="6" hits="1"></line>
+            <line number="7" hits="1"></line>
+            <line number="8" hits="1"></line>
+            <line number="9" hits="1"></line>
+          </lines>
+        </class>
+      </classes>
+    </package>
+    <package name="example.com/meter" line-rate="0.8666667" branch-rate="0" complexity="0">
+      <classes>
+        <class name="Gauge" filename="meter.go" line-rate="1" branch-rate="0" complexity="0">
+          <methods>
+            <method name="Set" signature="" line-rate="1" branch-rate="0" complexity="0">
+              <lines>
+                <line number="12" hits="1"></line>
+                <line number="13" hits="1"></line>
+                <line number="14" hits="1"></line>
+                <line number="15" hits="1"></line>
+                <line number="16" hits="1"></line>
+              </lines>
+            </method>
+            <method name="Level" signature="" line-rate="1" branch-rate="0" complexity="0">
+              <lines>
+                <line number="21" hits="1"></line>
+                <line number="22" hits="1"></line>
+              </lines>
+            </method>
+          </methods>
+          <lines>
+            <line number="12" hits="1"></line>
+            <line number="13" hits="1"></line>
+            <line number="14" hits="1"></line>
+            <line number="15" hits="1"></line>
+            <line number="16" hits="1"></line>
+            <line number="21" hits="1"></line>
+            <line number="22" hits="1"></line>
+          </lines>
+        </class>
+        <class name="-" filename="meter.go" line-rate="0.75" branch-rate="0" complexity="0">
+          <methods>
+            <method name="Sum" signature="" line-rate="1" branch-rate="0" complexity="0">
+              <lines>
+                <line number="26" hits="1"></line>
+                <line number="27" hits="1"></line>
+                <line number="28" hits="1"></line>
+                <line number="29" hits="1"></line>
+                <line number="30" hits="1"></line>
+                <line number="32" hits="1"></line>
+              </lines>
+            </method>
+            <method name="Unused" signature="" line-rate="0" branch-rate="0" complexity="0">
+              <lines>
+                <line number="37" hits="0"></line>
+                <line number="38" hits="0"></line>
+              </lines>
+            </method>
+          </methods>
+          <lines>
+            <line number="26" hits="1"></line>
+            <line number="27" hits="1"></line>
+            <line number="28" hits="1"></line>
+            <line number="29" hits="1"></line>
+            <line number="30" hits="1"></line>
+            <line number="32" hits="1"></line>
+            <line number="37" hits="0"></line>
+            <line number="38" hits="0"></line>
+          </lines>
+        </class>
+      </classes>
+    </package>
+  </packages>
+</coverage>

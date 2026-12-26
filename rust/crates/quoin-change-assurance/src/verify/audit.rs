@@ -82,7 +82,7 @@ pub fn adapt_audit(
 #[must_use]
 pub fn map_audit_finding(kind: &str) -> Reason {
     match kind {
-        "stale-evidence" => Reason::EvidenceStale,
+        "stale-evidence" | "expired-evidence" => Reason::EvidenceStale,
         "vacuous-evidence" => Reason::EvidenceVacuous,
         "undischarged" => Reason::EvidenceUnrelated,
         _ => Reason::AuditFinding,

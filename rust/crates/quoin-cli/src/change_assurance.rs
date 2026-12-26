@@ -8,11 +8,11 @@
 //! grammar and presentation.
 
 use std::fmt::Write as _;
-use std::io::Read as _;
+use std::io::{Read as _, Write as _};
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use ix_trace_rs::implements;
-use quoin_core::ops::change_assurance::MAX_EXTERNAL_BASELINE_BYTES;
+use quoin_core::ops::change_assurance::{MAX_EXPORT_BYTES, MAX_EXTERNAL_BASELINE_BYTES};
 use quoin_core::protocol::Response;
 
 use crate::core_runtime::invoke;
@@ -20,7 +20,7 @@ use crate::core_runtime::invoke;
 mod render;
 use render::receipt_text;
 
-const DESCRIPTION: &str = "Producer-facing surface over the FR-063 record, FR-064 proof attestation,\nretained-output intake, and FR-065 verification receipt contracts (FR-068).\n\nThese commands transcribe and verify what a producer supplies. None of them\nruns the command an attestation describes, invokes Git, or performs a network\nrequest. The only process any of them starts is the quoin-core engine that\ndecides the FR-063..FR-065 contracts (FR-096). Records are addressed by record id and revision and\nattestations by attestation id; recorded actor labels are attribution only, and\nnothing here establishes authorization or non-repudiation, and no output is a\ncertification.\n\nSubcommands:\n  quoin change-assurance write-record\n  quoin change-assurance prepare-attestation\n  quoin change-assurance intake\n  quoin change-assurance receipt\n  quoin change-assurance verify-receipt\n  quoin change-assurance schema\n  quoin change-assurance record-digest\n  quoin change-assurance recover\n\nExit status: 0 for a valid receipt, 1 for an invalid or incomplete one, and 2\nfor a usage, parse, or integrity error.";
+const DESCRIPTION: &str = "Producer-facing surface over the FR-063 record, FR-064 proof attestation,\nretained-output intake, and FR-065 verification receipt contracts (FR-068).\n\nThese commands transcribe and verify what a producer supplies. None of them\nruns the command an attestation describes, invokes Git, or performs a network\nrequest. The only process any of them starts is the quoin-core engine that\ndecides the FR-063..FR-065 contracts (FR-096). Records are addressed by record id and revision and\nattestations by attestation id; recorded actor labels are attribution only, and\nnothing here establishes authorization or non-repudiation, and no output is a\ncertification.\n\nSubcommands:\n  quoin change-assurance write-record\n  quoin change-assurance prepare-attestation\n  quoin change-assurance intake\n  quoin change-assurance receipt\n  quoin change-assurance verify-receipt\n  quoin change-assurance schema\n  quoin change-assurance record-digest\n  quoin change-assurance recover\n  quoin change-assurance import-baseline\n\nExit status: 0 for a valid receipt, 1 for an invalid or incomplete one, and 2\nfor a usage, parse, or integrity error.";
 
 /// The change-assurance command grammar.
 pub(crate) fn command() -> Command {
@@ -32,6 +32,7 @@ pub(crate) fn command() -> Command {
                 .arg(repo_arg())
                 .arg(json_arg()),
         )
+        .subcommand(import_baseline_command())
         .subcommand(
             Command::new("record-digest")
                 .about("Report the record digest of a stored record revision")
@@ -98,6 +99,48 @@ pub(crate) fn command() -> Command {
         )
 }
 
+fn import_baseline_command() -> Command {
+    let file = |name: &'static str, help: &'static str| {
+        Arg::new(name)
+            .long(name)
+            .required(true)
+            .value_name("FILE")
+            .help(help)
+    };
+    Command::new("import-baseline")
+        .about("Form an external baseline from an outside system's CSV or JSON export")
+        .arg(file("mapping", "Which export columns hold which members"))
+        .arg(file("export", "The export; leave secret values out of it"))
+        .arg(
+            Arg::new("revision")
+                .long("revision")
+                .required(true)
+                .value_parser(clap::value_parser!(u64))
+                .help("Revision of the baseline"),
+        )
+        .arg(
+            Arg::new("captured-at")
+                .long("captured-at")
+                .required(true)
+                .value_name("TIME")
+                .help("When the export was taken, such as 2026-03-01T10:00:00Z"),
+        )
+        .arg(
+            Arg::new("fresh-until")
+                .long("fresh-until")
+                .value_name("TIME")
+                .help("When the export stops counting as fresh; without it the source is partial"),
+        )
+        .arg(
+            Arg::new("completeness")
+                .long("completeness")
+                .value_parser(["complete", "partial"])
+                .help("Whether the export holds the whole scope; without it the source is partial"),
+        )
+        .arg(file("out", "The manifest file to write"))
+        .arg(json_arg())
+}
+
 /// The retained inputs a receipt is derived from, shared by `receipt` and
 /// `verify-receipt`.
 fn receipt_inputs_args(command: Command) -> Command {
@@ -162,6 +205,7 @@ pub(crate) fn run(matches: &ArgMatches) -> Result<Response, String> {
     };
     match subcommand {
         "recover" => recover(arguments),
+        "import-baseline" => import_baseline(arguments),
         "record-digest" => record_digest(arguments),
         "schema" => schema(arguments),
         "write-record" => write_record(arguments),
@@ -209,6 +253,66 @@ fn recover(arguments: &ArgMatches) -> Result<Response, String> {
                 if removed == 1 { "y" } else { "ies" }
             ))
         }
+    })
+}
+
+/// Form a manifest and write it to `--out`, or write nothing.
+#[implements("FR-294-AC-3", "FR-294-AC-7", "FR-294-AC-8")]
+fn import_baseline(arguments: &ArgMatches) -> Result<Response, String> {
+    let export = required(arguments, "export")?;
+    let export = bytes_within(&export, MAX_EXPORT_BYTES)?;
+    let mapping = bytes_of(&required(arguments, "mapping")?)?;
+    let out = required(arguments, "out")?;
+    let response = invoke(
+        "change_assurance.import_baseline",
+        &serde_json::json!({
+            "mapping_hex": hex_of(&mapping),
+            "export_hex": hex_of(&export),
+            "revision": arguments.get_one::<u64>("revision"),
+            "captured_at": required(arguments, "captured-at")?,
+            "fresh_until": arguments.get_one::<String>("fresh-until"),
+            "completeness": arguments.get_one::<String>("completeness"),
+        }),
+    )?;
+    render(response, arguments.get_flag("json"), |payload| {
+        let mut report = payload
+            .as_object()
+            .cloned()
+            .ok_or("change_assurance.import_baseline returned no object")?;
+        let manifest = report.remove("manifest");
+        let manifest = manifest
+            .as_ref()
+            .and_then(serde_json::Value::as_str)
+            .ok_or("change_assurance.import_baseline did not return manifest")?;
+        write_new(&out, manifest.as_bytes())?;
+        report.insert("path".to_owned(), out.clone().into());
+        if arguments.get_flag("json") {
+            serde_json::to_string(&report).map_err(|error| error.to_string())
+        } else {
+            render::import_text(&report)
+        }
+    })
+}
+
+/// Create `path` with `bytes`. A file with the same bytes is left as it is, and
+/// a file with other bytes is an error.
+fn write_new(path: &str, bytes: &[u8]) -> Result<(), String> {
+    let failed = |error: std::io::Error| format!("cannot write {path}: {error}");
+    let mut file = match std::fs::File::create_new(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            return if std::fs::read(path).is_ok_and(|existing| existing == bytes) {
+                Ok(())
+            } else {
+                Err(format!("{path} exists with other content"))
+            };
+        }
+        Err(error) => return Err(failed(error)),
+    };
+    file.write_all(bytes).map_err(|error| {
+        // Half a manifest must not stay behind under the requested name.
+        let _ = std::fs::remove_file(path);
+        failed(error)
     })
 }
 
@@ -540,6 +644,21 @@ fn bytes_of(source: &str) -> Result<Vec<u8>, String> {
     std::io::stdin()
         .read_to_end(&mut bytes)
         .map_err(|error| format!("cannot read standard input: {error}"))?;
+    Ok(bytes)
+}
+
+/// The bytes of the file `path`, refusing more than `limit`.
+fn bytes_within(path: &str, limit: usize) -> Result<Vec<u8>, String> {
+    let failed = |error: std::io::Error| format!("cannot read {path}: {error}");
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .map_err(failed)?
+        .take(u64::try_from(limit + 1).unwrap_or(u64::MAX))
+        .read_to_end(&mut bytes)
+        .map_err(failed)?;
+    if bytes.len() > limit {
+        return Err(format!("{path} exceeds {limit} bytes"));
+    }
     Ok(bytes)
 }
 

@@ -4,18 +4,25 @@
 //! What the events of a session state (FR-280, The record of a session): the
 //! event schema, the events the rule is about, and where a close counts them.
 
-use agent_ix_flow_monitor::{KINDS, kinds};
+use agent_ix_flow_monitor::{CATEGORIES, KINDS, Watches, kinds};
 use ix_trace_rs::implements;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use super::event::Kind;
 
 /// The schema of the events that a session reads.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum EventSchema {
     /// `numbered-monitor-event/v1`: accesses and their audits.
+    #[serde(rename = "numbered-monitor-event/v1")]
     Access,
     /// `numbered-sink-event/v1`: writes to data sinks.
+    #[serde(rename = "numbered-sink-event/v1")]
     SinkWrite,
+    /// `numbered-reading-event/v1`: readings of a source, and its faults.
+    #[serde(rename = "numbered-reading-event/v1")]
+    Reading,
 }
 
 impl std::fmt::Display for EventSchema {
@@ -23,9 +30,13 @@ impl std::fmt::Display for EventSchema {
         formatter.write_str(match self {
             Self::Access => "numbered-monitor-event/v1",
             Self::SinkWrite => "numbered-sink-event/v1",
+            Self::Reading => "numbered-reading-event/v1",
         })
     }
 }
+
+/// The code of a fault of a source of readings.
+const FAULT: &str = "2";
 
 /// A kind of event of which a window close states the number.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -85,6 +96,23 @@ impl Record {
         })
     }
 
+    /// Readings. A rule about them is about the readings that its `watches`
+    /// lines name.
+    #[implements("FR-292-AC-1")]
+    #[must_use]
+    pub fn reading() -> Self {
+        Self {
+            schema: EventSchema::Reading,
+            close: "0",
+            counted: vec![Counted {
+                code: "1".to_owned(),
+                name: "reading",
+                count: "/window/readings".to_owned(),
+                is_subject: true,
+            }],
+        }
+    }
+
     pub(super) const fn schema(&self) -> EventSchema {
         self.schema
     }
@@ -94,10 +122,62 @@ impl Record {
         if code == self.close {
             return Kind::Close;
         }
+        if self.schema == EventSchema::Reading && code == FAULT {
+            return Kind::Fault;
+        }
         self.counted
             .iter()
             .position(|counted| counted.is_subject && counted.code == code)
             .map_or(Kind::Other, Kind::Subject)
+    }
+
+    /// The data categories that an event states. `None` for an access that states
+    /// an empty one: nobody can tell whether it was about regulated data.
+    #[implements("FR-280-AC-48")]
+    pub(super) fn categories<'e>(&self, observation: &'e Value) -> Option<Vec<&'e str>> {
+        match self.schema {
+            EventSchema::Access => observation
+                .pointer("/sample/classification/text")
+                .and_then(Value::as_str)
+                .filter(|category| !category.is_empty())
+                .map(|category| vec![category]),
+            EventSchema::SinkWrite => {
+                let stated = observation
+                    .pointer("/sample/categories/set")
+                    .and_then(Value::as_array);
+                let named = stated.into_iter().flatten().filter_map(|category| {
+                    let place = category.get("integer")?.as_str()?.parse::<usize>().ok()?;
+                    CATEGORIES.get(place).copied()
+                });
+                Some(named.collect())
+            }
+            // A reading has no category.
+            EventSchema::Reading => Some(Vec::new()),
+        }
+    }
+
+    /// Whether the rule has to check a subject event with this observation, and
+    /// whether nobody can tell that for want of a category.
+    #[implements("FR-280-AC-48", "FR-292-AC-1")]
+    pub(super) fn watched(&self, watches: &Watches, observation: &Value) -> (bool, bool) {
+        if self.schema == EventSchema::Reading {
+            let integer = |name: &str| {
+                observation
+                    .get("sample")?
+                    .get(name)?
+                    .get("integer")?
+                    .as_str()?
+                    .parse()
+                    .ok()
+            };
+            return (watches.is_reading_watched(integer), false);
+        }
+        let stated = self.categories(observation);
+        let is_unclassified = stated.is_none();
+        (
+            watches.is_watched(&stated.unwrap_or_default()),
+            is_unclassified,
+        )
     }
 
     /// Where a window close states each of its numbers.

@@ -148,6 +148,38 @@ const NEW_OPTIONAL_DEFS: &[&str] = &[
     "RequiredRelation",
     "VocabularyCoverage",
     "TraceImplementsForm",
+    // The evidence kinds: the optional root key `evidence_kinds` and the
+    // optional `provides` of a type entry (quire-rs FR-106).
+    "EvidenceKindEntry",
+    "FactField",
+    "FactLink",
+    // Attached through optional keys of `TraceabilityModel`, `TraceTarget`,
+    // `TraceTagGrammar`, `RequiredRelation` and `LocatorAssert`.
+    "CarriedField",
+    "ChildValueWarning",
+    "ColumnSource",
+    "EdgeCondition",
+    "EndpointTest",
+    "FieldConsistency",
+    "FlowAddRemediation",
+    "FlowCondition",
+    "FlowRemediation",
+    "FlowRemoveRemediation",
+    "FlowRule",
+    "FlowSetRemediation",
+    "FlowStep",
+    "KeyProduct",
+    "OrderFrom",
+    "PathFamily",
+    "PathPolicy",
+    "PolicyDisposition",
+    "RequiredField",
+    "TableAssertion",
+    "TraceFormalizesForm",
+    "TraceIdQualifier",
+    "ViaHop",
+    "VocabularyRule",
+    "WhereSelector",
 ];
 
 /// The module-manifest schema admits exactly the contract's keys.
@@ -321,12 +353,12 @@ fn tc_452_643_the_common_schema_declares_the_published_targets() {
     );
 }
 
-/// A manifest carrying all eight registry keys validates against the pinned
+/// A manifest carrying all nine registry keys validates against the pinned
 /// module-manifest schema, and an unknown root key is still refused, so the
 /// pass is the schema admitting the keys rather than admitting everything.
 #[trace("FR-070-AC-14")]
 #[test]
-fn tc_452_644_a_manifest_with_all_eight_registry_keys_validates() {
+fn tc_452_644_a_manifest_with_all_nine_registry_keys_validates() {
     let path = module_manifest_schema_path(&semantic_root());
     let validator = SchemaValidator::compile(&path, &read_json(&path), &[])
         .expect("the pinned module-manifest schema compiles");
@@ -352,11 +384,17 @@ fn tc_452_644_a_manifest_with_all_eight_registry_keys_validates() {
         "verification_catalog": {
             "unit": { "name": "Unit test", "class": "test", "definition": "an executable test" }
         },
+        "evidence_kinds": {
+            "completed-training": {
+                "description": "a finished training",
+                "facts": { "person": "who was trained", "date": "when they finished" }
+            }
+        },
     });
     assert_eq!(
         validator.errors(&manifest),
         Vec::new(),
-        "a manifest with the eight registry keys validates"
+        "a manifest with the nine registry keys validates"
     );
 
     let mut unknown = manifest;

@@ -26,10 +26,10 @@ The JUnit file is a fabricated input. These commands record it and inspect how
 its trace link appears in the test matrix.
 
 ```sh
-quoin evidence record --repo . --suite example-checks \
+quoin evidence record --repo . --suite SUITE-001 \
   --tool "sample-runner 1.0.0" --adapter junit \
   --results sample-test-results.xml --timestamp 2026-11-25T00:00:00Z
-quoin evidence inspect-mocks --repo . --suite example-checks \
+quoin evidence inspect-mocks --repo . --suite SUITE-001 \
   --timestamp 2026-11-25T00:00:00Z
 quoin matrix --repo .
 quoin evidence audit --repo .

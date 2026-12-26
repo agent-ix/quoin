@@ -82,6 +82,10 @@ impl Fixture {
         fs::write(repo.path().join("manifest.yaml"), MODULE).expect("module manifest");
         fs::create_dir_all(repo.path().join("spec")).expect("spec directory");
         fs::write(repo.path().join("spec/FR-001.md"), SPEC).expect("spec document");
+        crate::suite_registry::declare_suites(
+            repo.path(),
+            &["SUITE-AFL-VERSION", "SUITE-FUZZ", "SUITE-PEN"],
+        );
         let input = home.path().join("results.json");
         let init = Command::new("git")
             .args(["init", "--quiet"])

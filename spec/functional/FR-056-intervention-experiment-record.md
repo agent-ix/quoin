@@ -505,6 +505,21 @@ The table declares the record's top-level fields and their cardinality. Which ke
 - A `causal_effect_established` conclusion SHALL be refused when any interaction
   or confounder is `uncontrolled` or `unknown`.
 
+## Version 2: a digest for each raw-evidence file
+
+A version-1 raw-evidence reference holds no digest, so the report cannot show that a file is
+unchanged ([FR-057](./FR-057-intervention-experiment-intake-report.md)). Quoin SHALL ship
+`schemas/intervention-experiment-v2.schema.json`: the schema above with `schema_version`
+fixed at `2`, and a required `digest` on each `raw_evidence` entry, with `algorithm`
+`sha256` or `sha512` and its lowercase hex `value` of the matching length. It is the
+digest of the exact bytes of that file. A version-2 record SHALL NOT name one path twice.
+Version 1 is released and its entries refuse any undeclared member, so the digest is a new
+version. As for operational evidence ([FR-252](./FR-252-operational-evidence-v2.md)), the
+digest binds the claim to the bytes it rests on and is compared with the file each time a
+report is built; it records no revision, pin or manifest. Quoin validates a candidate whose
+`schema_version` is `2` against version 2, and every other candidate against version 1.
+Quoin's own producer writes version 2. Version 1 stays readable and unchanged.
+
 ## Acceptance Criteria
 
 | ID | Criteria | Verification |
@@ -519,6 +534,7 @@ The table declares the record's top-level fields and their cardinality. Which ke
 | FR-056-AC-8 | A causal-effect conclusion requires positive baseline and treatment samples, at least one non-null measured effect, non-`none` attribution confidence, and no uncontrolled or unknown interaction or confounder; a no-effect conclusion requires positive samples and an observed comparison. | Test |
 | FR-056-AC-9 | Gaps, owner, actions, and at least one raw-evidence reference with media type are retained; unsafe paths and undeclared fields are refused. | Test |
 | FR-056-AC-10 | Every record carries `strength`, closed to Engineering Assurance's `tested` claim strength (FR-022); a record with no `strength` is refused, not defaulted. | Test |
+| FR-056-AC-11 | A version-2 record with a digest on each raw-evidence entry validates and its typed record keeps each digest; a version-2 entry without a digest, a version-2 record that names one path twice, and a version-1 entry with a digest are refused. | Test |
 
 ## Dependencies
 

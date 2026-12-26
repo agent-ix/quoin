@@ -10,12 +10,16 @@
 
 use ix_trace_rs::implements;
 
+#[cfg(feature = "differential-report")]
+use super::differential_report;
+
 use super::{
-    AdapterResult, FindingResult, agent_eval, audit_script, cargo_deny, cargo_mutants,
-    cedar_analysis, contract_conformance, differential_report, entries, fsl_monitor, junit,
-    licence_policy, osv_scanner, sarif, sbom, security_testing,
+    AdapterResult, CoverageResult, FindingResult, agent_eval, audit_script, cargo_deny,
+    cargo_mutants, cedar_analysis, cobertura, contract_conformance, entries, fsl_monitor, gremlins,
+    junit, lcov, licence_policy, mutmut, osv_scanner, sarif, sbom, security_testing, stryker,
 };
 use crate::error::EvidenceError;
+use crate::mcdc::MCDC_ADAPTER;
 use crate::monitoring::SESSION_ADAPTER;
 
 /// One run-shaped adapter: a name, a `--help` line, the tool strings it claims,
@@ -70,39 +74,65 @@ pub enum FindingParser {
     /// A producer-execution result line and the text of the artifact it names
     /// (`osv-scanner`, FR-149).
     ProducerResult(fn(&str, Option<&str>) -> Result<FindingResult, EvidenceError>),
+    /// The results and, where the caller gives it, the `Cargo.lock` that the
+    /// scan read (`cargo-audit` and `cargo-deny`, FR-034-AC-36).
+    ResultsAndLockfile(fn(&str, Option<&str>) -> Result<FindingResult, EvidenceError>),
+}
+
+/// The files that some adapters read beside the results.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct FindingInputs<'a> {
+    /// The person-authored policy file.
+    pub policy: Option<&'a str>,
+    /// The artifact that a producer result names.
+    pub artifact: Option<&'a str>,
+    /// The `Cargo.lock` that the scan read.
+    pub lockfile: Option<&'a str>,
 }
 
 impl FindingAdapter {
-    /// Run the adapter over its inputs, for a caller that holds no producer
-    /// artifact.
+    /// Run the adapter for a caller that holds no input but a policy.
     ///
     /// # Errors
     ///
-    /// As [`FindingAdapter::run_with_artifact`] with no artifact.
+    /// As [`FindingAdapter::run_with`].
     pub fn run(&self, results: &str, policy: Option<&str>) -> Result<FindingResult, EvidenceError> {
-        self.run_with_artifact(results, policy, None)
+        self.run_with(
+            results,
+            FindingInputs {
+                policy,
+                ..FindingInputs::default()
+            },
+        )
     }
 
     /// Run the adapter over its inputs.
     ///
     /// # Errors
     ///
-    /// Refuses a policy or artifact given to an adapter that takes none, and a
+    /// Refuses a policy, artifact or lock file given to an adapter that takes none, and a
     /// missing one for an adapter that needs it, each naming the adapter; and
     /// whatever the parser refuses.
-    pub fn run_with_artifact(
+    pub fn run_with(
         &self,
         results: &str,
-        policy: Option<&str>,
-        artifact: Option<&str>,
+        inputs: FindingInputs<'_>,
     ) -> Result<FindingResult, EvidenceError> {
+        let FindingInputs {
+            policy,
+            artifact,
+            lockfile,
+        } = inputs;
         if policy.is_some() && !matches!(self.parse, FindingParser::ResultsAndPolicy(_)) {
             return Err(refuse_policy(self.name));
         }
         if artifact.is_some() && !matches!(self.parse, FindingParser::ProducerResult(_)) {
             return Err(refuse_artifact(self.name));
         }
-        match self.parse {
+        if lockfile.is_some() && !matches!(self.parse, FindingParser::ResultsAndLockfile(_)) {
+            return Err(refuse_lockfile(self.name));
+        }
+        let result = match self.parse {
             FindingParser::Results(parse) => parse(results),
             FindingParser::ResultsAndPolicy(parse) => {
                 let policy = policy.ok_or_else(|| {
@@ -114,7 +144,9 @@ impl FindingAdapter {
                 parse(results, policy)
             }
             FindingParser::ProducerResult(parse) => parse(results, artifact),
-        }
+            FindingParser::ResultsAndLockfile(parse) => parse(results, lockfile),
+        }?;
+        Ok(result.on_one_line())
     }
 }
 
@@ -124,6 +156,15 @@ pub fn refuse_artifact(adapter: &str) -> EvidenceError {
     EvidenceError::adapter(
         adapter,
         "--capability-root applies only to the osv-scanner adapter; nothing was recorded",
+    )
+}
+
+/// `--lockfile` given to an adapter that reads none (FR-034-AC-37).
+#[must_use]
+pub fn refuse_lockfile(adapter: &str) -> EvidenceError {
+    EvidenceError::adapter(
+        adapter,
+        "--lockfile applies only to the cargo-audit and cargo-deny adapters; nothing was recorded",
     )
 }
 
@@ -160,6 +201,27 @@ pub static ADAPTERS: &[RunAdapter] = &[
         parse: cargo_mutants::parse_cargo_mutants,
     },
     RunAdapter {
+        name: "stryker",
+        summary: "StrykerJS mutation.json (schema 1 or 2) — mutation score per file.",
+        tools: &["stryker"],
+        reports_tests: false,
+        parse: stryker::parse_stryker,
+    },
+    RunAdapter {
+        name: "mutmut",
+        summary: "Text of `mutmut results --all true` — mutation score per function.",
+        tools: &["mutmut"],
+        reports_tests: false,
+        parse: mutmut::parse_mutmut,
+    },
+    RunAdapter {
+        name: gremlins::ADAPTER,
+        summary: "Gremlins JSON report (schema 1) — mutation score per Go function.",
+        tools: &["gremlins"],
+        reports_tests: false,
+        parse: gremlins::parse_gremlins,
+    },
+    RunAdapter {
         name: "sbom",
         summary: "CycloneDX or SPDX JSON — one entry per component, so an empty inventory reads as vacuous.",
         tools: &["cyclonedx", "spdx", "syft", "cdxgen", "cargo-cyclonedx"],
@@ -188,6 +250,7 @@ pub static ADAPTERS: &[RunAdapter] = &[
         reports_tests: false,
         parse: contract_conformance::parse_contract_conformance,
     },
+    #[cfg(feature = "differential-report")]
     RunAdapter {
         name: "differential-report",
         summary: "filament-analyze differential report (filament.differential-report/v2) — one analysis request judged by two SMT engines.",
@@ -218,6 +281,15 @@ pub static ADAPTERS: &[RunAdapter] = &[
     },
 ];
 
+/// The MC/DC reader needs the test run and the source files, so the recorder
+/// calls it by its name (FR-298).
+fn refuse_mcdc_without_run(_: &str) -> Result<FindingResult, EvidenceError> {
+    Err(EvidenceError::adapter(
+        MCDC_ADAPTER,
+        "an MC/DC export is recorded with --test-run",
+    ))
+}
+
 /// Every finding-shaped adapter quoin ships.
 pub static FINDING_ADAPTERS: &[FindingAdapter] = &[
     FindingAdapter {
@@ -225,6 +297,12 @@ pub static FINDING_ADAPTERS: &[FindingAdapter] = &[
         summary: "SARIF 2.1.0 — semgrep --sarif, CodeQL, ESLint, ZAP via converter.",
         tools: &["sarif", "semgrep", "codeql"],
         parse: FindingParser::Results(sarif::parse_sarif),
+    },
+    FindingAdapter {
+        name: MCDC_ADAPTER,
+        summary: "llvm-cov export JSON of a program built with clang -fcoverage-mcdc; needs --test-run (FR-298).",
+        tools: &[],
+        parse: FindingParser::Results(refuse_mcdc_without_run),
     },
     FindingAdapter {
         name: "audit-script",
@@ -240,9 +318,9 @@ pub static FINDING_ADAPTERS: &[FindingAdapter] = &[
     },
     FindingAdapter {
         name: "cargo-audit",
-        summary: "cargo audit --json — RUSTSEC advisories and warning kinds.",
+        summary: "cargo audit --json — RUSTSEC advisories and warning kinds; --lockfile lists what was covered.",
         tools: &["cargo-audit", "cargo audit"],
-        parse: FindingParser::Results(sarif::parse_cargo_audit),
+        parse: FindingParser::ResultsAndLockfile(sarif::cargo_audit_scan),
     },
     FindingAdapter {
         name: "pen-test",
@@ -270,9 +348,9 @@ pub static FINDING_ADAPTERS: &[FindingAdapter] = &[
     },
     FindingAdapter {
         name: "cargo-deny",
-        summary: "cargo deny --format json check — advisory, ban, licence and source diagnostics.",
+        summary: "cargo deny --format json check — advisory, ban, licence and source diagnostics; --lockfile lists what was covered.",
         tools: &["cargo-deny", "cargo deny"],
-        parse: FindingParser::Results(cargo_deny::parse_cargo_deny),
+        parse: FindingParser::ResultsAndLockfile(cargo_deny::cargo_deny_scan),
     },
     FindingAdapter {
         name: "osv-scanner",
@@ -288,13 +366,60 @@ pub static FINDING_ADAPTERS: &[FindingAdapter] = &[
     },
 ];
 
-/// Every registered name, run-shaped first, in `--help` order.
+/// One coverage adapter: a report and the tool that wrote it → figures.
+#[derive(Clone, Copy, Debug)]
+pub struct CoverageAdapter {
+    /// Registry key, and the value `--adapter` takes.
+    pub name: &'static str,
+    /// One line for `--help`.
+    pub summary: &'static str,
+    /// Tool identifiers this adapter claims, as for [`RunAdapter::tools`].
+    pub tools: &'static [&'static str],
+    /// The parser, given the report and `--tool`.
+    pub parse: fn(&str, &str) -> Result<CoverageResult, EvidenceError>,
+}
+
+/// Every coverage adapter quoin ships.
+pub static COVERAGE_ADAPTERS: &[CoverageAdapter] = &[
+    CoverageAdapter {
+        name: "lcov",
+        summary: "lcov tracefile — line and branch coverage per file.",
+        tools: &["lcov", "llvm-cov"],
+        parse: lcov::parse_lcov,
+    },
+    CoverageAdapter {
+        name: "cobertura",
+        summary: "Cobertura XML — line and branch coverage per file.",
+        tools: &["cobertura", "coverage.py"],
+        parse: |report, _| cobertura::parse_cobertura(report),
+    },
+];
+
+/// The coverage adapter for these options, or `None`.
+#[implements("FR-290-AC-2")]
+#[must_use]
+pub fn select_coverage_adapter(selection: AdapterSelection<'_>) -> Option<CoverageAdapter> {
+    if let Some(name) = selection.adapter.filter(|name| !name.is_empty()) {
+        return COVERAGE_ADAPTERS
+            .iter()
+            .find(|adapter| adapter.name == name)
+            .copied();
+    }
+    let tool = selection.tool.unwrap_or("").to_lowercase();
+    COVERAGE_ADAPTERS
+        .iter()
+        .find(|adapter| adapter.tools.iter().any(|claim| tool.contains(claim)))
+        .copied()
+}
+
+/// Every registered name, run-shaped first and coverage last, in `--help` order.
 #[must_use]
 pub fn adapter_names() -> Vec<&'static str> {
     ADAPTERS
         .iter()
         .map(|adapter| adapter.name)
         .chain(FINDING_ADAPTERS.iter().map(|adapter| adapter.name))
+        .chain(COVERAGE_ADAPTERS.iter().map(|adapter| adapter.name))
         .collect()
 }
 
@@ -481,14 +606,19 @@ mod tests {
                 "entries",
                 "junit",
                 "cargo-mutants",
+                "stryker",
+                "mutmut",
+                "gremlins",
                 "sbom",
                 "agent-eval",
                 "contract-conformance",
+                #[cfg(feature = "differential-report")]
                 "differential-report",
                 "cedar-analysis",
                 "fsl-monitor",
                 "fsl-monitor-session",
                 "sarif",
+                "llvm-cov-mcdc",
                 "audit-script",
                 "cargo-audit",
                 "pen-test",
@@ -498,6 +628,8 @@ mod tests {
                 "cargo-deny",
                 "osv-scanner",
                 "licence-policy",
+                "lcov",
+                "cobertura",
             ]
         );
         let distinct: BTreeSet<&str> = adapter_names().into_iter().collect();

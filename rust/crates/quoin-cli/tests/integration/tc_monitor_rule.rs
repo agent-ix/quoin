@@ -17,8 +17,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Output, Stdio};
 
-use agent_ix_flow_monitor::generate;
+use agent_ix_flow_monitor::{Date, Month, generate};
 use ix_trace_rs::trace;
+use time::OffsetDateTime;
 
 use crate::flow_model;
 use crate::monitoring_support::{Site, files};
@@ -102,7 +103,8 @@ fn said(output: &Output) -> (String, String) {
 fn tc_1564_040_the_two_files_are_those_that_the_generator_gives() {
     let model = Model::new();
     let report = fs::read_to_string(&model.report).unwrap();
-    let expected = generate(&report, flow_model::RULE).unwrap();
+    let today = OffsetDateTime::now_utc().date();
+    let expected = generate(&report, flow_model::RULE, today).unwrap();
     let expected = [
         (
             model.out.join("request.json"),
@@ -228,5 +230,78 @@ fn tc_1564_045_a_directory_in_the_place_of_a_file_is_refused_before_a_write() {
         assert_eq!(contents(&model.out), [older]);
         assert!(model.out.join(taken).is_dir());
         assert_eq!(fs::read_dir(&model.out).unwrap().count(), 2);
+    }
+}
+
+/// The two files of a directory, as the command writes and the crate gives them.
+fn expected(model: &Model, on: Date) -> Vec<(PathBuf, Vec<u8>)> {
+    let report = fs::read_to_string(&model.report).unwrap();
+    let files = generate(&report, flow_model::RULE, on).unwrap();
+    vec![
+        (model.out.join("request.json"), files.request.into_bytes()),
+        (model.out.join("rule.fsl"), files.rule.into_bytes()),
+    ]
+}
+
+#[trace("FR-281-AC-6")]
+#[test]
+fn tc_1564_046_the_evaluation_date_decides_which_controls_are_in_force() {
+    let model = Model::new();
+    flow_model::protect(
+        model.site.repo.path(),
+        r#"{start: "2026-03-01", end: "2026-09-01"}"#,
+    );
+    model.report_again();
+    let day = |month, day| Date::from_calendar_date(2026, month, day).unwrap();
+    let in_force = expected(&model, day(Month::March, 1));
+    let ended = expected(&model, day(Month::September, 1));
+    assert_ne!(in_force, ended);
+
+    for (date, files) in [("2026-09-01", &ended), ("2026-03-01", &in_force)] {
+        let output = model.run(flow_model::RULE, &["--evaluation-date", date]);
+        assert_eq!(output.status.code(), Some(0), "{}", said(&output).1);
+        assert_eq!(&contents(&model.out), files, "{date}");
+    }
+    let output = model.run(
+        flow_model::RULE,
+        &["--check", "--evaluation-date", "2026-09-01"],
+    );
+    let (stdout, stderr) = said(&output);
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    assert!(stdout.contains("rule.fsl"), "{stdout}");
+
+    for date in ["today", "2026-02-30", "2026-9-1", "2026-09-01T12:00:00Z"] {
+        for more in [&[][..], &["--check"]] {
+            let mut arguments = vec!["--evaluation-date", date];
+            arguments.extend(more);
+            let output = model.run(flow_model::RULE, &arguments);
+            let (stdout, stderr) = said(&output);
+            assert_eq!(
+                (output.status.code(), stdout.as_str()),
+                (Some(1), ""),
+                "{date}"
+            );
+            assert!(stderr.contains("no date as YYYY-MM-DD"), "{stderr}");
+            assert_eq!(contents(&model.out), in_force, "{date}");
+        }
+    }
+}
+
+#[trace("FR-281-AC-6")]
+#[test]
+fn tc_1564_047_without_an_evaluation_date_the_day_is_today() {
+    // Each interval is far from today on the side that it is about.
+    for (validity, in_force) in [
+        (r#"{start: "2000-01-01"}"#, true),
+        (r#"{start: "2000-01-01", end: "2001-01-01"}"#, false),
+    ] {
+        let model = Model::new();
+        flow_model::protect(model.site.repo.path(), validity);
+        model.report_again();
+        let today = expected(&model, OffsetDateTime::now_utc().date());
+        let long_ago = Date::from_calendar_date(2000, Month::June, 1).unwrap();
+        assert_eq!(today == expected(&model, long_ago), in_force, "{validity}");
+        model.write();
+        assert_eq!(contents(&model.out), today, "{validity}");
     }
 }

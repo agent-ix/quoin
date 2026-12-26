@@ -42,7 +42,7 @@ pub use bundle::{
     frontmatter_from_sources, read_bundle_claims, read_bundle_frontmatter,
 };
 pub use declarations::{
-    ModuleSource, SchemaSource, UnresolvedDeclaration, VocabularyDeclaration,
+    ModuleSource, SchemaSource, UnreadableModule, UnresolvedDeclaration, VocabularyDeclaration,
     VocabularyDeclarations, declarations_from_sources, load_vocabulary_coverage,
     locate_module_root, schema_refs_of,
 };

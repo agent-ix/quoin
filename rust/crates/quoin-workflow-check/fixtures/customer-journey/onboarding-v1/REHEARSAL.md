@@ -7,13 +7,16 @@ trace report in CI used by a client reviewer to complete that first win.
 This pre-access rehearsal ends before it could establish first value.
 
 Delivery supplies the fictitious account plan, the incomplete promise and
-the proposed prerequisites. Engineering supplies the pinned-release version
-probes and the exact trace link observations in the replay. The independent
+the proposed prerequisites. Engineering supplies the version probes of the
+stated stack and the exact trace link observations in the replay. The independent
 reviewer plays the client, including access approver, acceptance reviewer
 and stop authority. The scope approver is represented by the fixture's
 separate scope approval receipt.
 
 ## Client decisions
+
+For a session with a person who did not build this, use the
+[session sheet](SESSION.md). It needs no other file.
 
 Use a fresh `make acceptance-suite` replay as described in the parent
 README, or inspect the complete retained replay from Engineering. Open the
@@ -40,7 +43,7 @@ case ID and observation step. Do not grant or request actual client access.
 ## Separate rehearsal record
 
 On the ticket, record the actual review date, the independent reviewer in
-the client role, the fixture and release identities, the retained report
+the client role, the fixture revision and the stated stack, the retained report
 pointer and digest, each of the above client decisions with its evidence
 pointer, Day 7 decision, five blocked days by reason, and whether the
 rehearsal passed. Explicitly label this record **independent rehearsal**.

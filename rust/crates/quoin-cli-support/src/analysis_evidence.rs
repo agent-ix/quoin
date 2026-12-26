@@ -11,6 +11,7 @@ use std::process::Output;
 use clap::ArgMatches;
 use ix_trace_rs::implements;
 use quoin_core::protocol::Diagnostic;
+use quoin_evidence::is_ahead_of_clock;
 use quoin_evidence::monitoring::StoredSessions;
 use quoin_evidence::paths::{ANALYSIS_REPORTS_DIR, RUNS_DIR, TRUST_DIR, record_path, suite_dir};
 use quoin_evidence::qualify::manual::{
@@ -34,7 +35,7 @@ use quoin_quire_types::Obligation;
 use quoin_store::trusted_git::holds;
 
 use crate::ci_collector::{Collected, Collector, NotAdmitted, Subject};
-use crate::core_runtime::Failure;
+use crate::core_runtime::{Failure, settings};
 use crate::run_observation::RunObservationFile;
 use crate::signed_response::{SignedResponses, Trust, ssh_keygen};
 
@@ -226,9 +227,10 @@ pub fn compute(
     host: &HostInputs,
 ) -> Result<(quoin_quire::evidence::Outcome, Vec<Diagnostic>), Failure> {
     let (request, diagnostics) = request(repo, module_paths, audit_inputs, obligations, host)?;
+    let is_ambient = request.scope.modules.is_ambient(&request.scope.scope);
     quoin_quire::evidence::compute(&request)
         .map(|outcome| (outcome, diagnostics))
-        .map_err(|error| Failure::from_quire(&error, "evidence.compute"))
+        .map_err(|error| Failure::from_quire(&error, "evidence.compute", is_ambient))
 }
 
 /// What the matrix takes from one engine result.
@@ -256,8 +258,9 @@ pub(crate) fn compute_for_matrix(
     host: &HostInputs,
 ) -> Result<MatrixAnalysis, Failure> {
     let (request, diagnostics) = request(repo, module_paths, audit_inputs, obligations, host)?;
+    let is_ambient = request.scope.modules.is_ambient(&request.scope.scope);
     let (outcome, design) = quoin_quire::evidence::compute_for_matrix(&request)
-        .map_err(|error| Failure::from_quire(&error, "evidence.compute_for_matrix"))?;
+        .map_err(|error| Failure::from_quire(&error, "evidence.compute_for_matrix", is_ambient))?;
     let rows = serde_json::to_value(design.entries)
         .map_err(|error| format!("analysis design matrix is malformed: {error}"))?;
     let design_errors = design
@@ -734,7 +737,7 @@ pub fn module_selection(paths: &[String]) -> Result<ModuleSelection, String> {
         // the selected model before ambient discovery. The matrix and release
         // snapshot pass no module flags by default, and their analysis join
         // must use the same model as the coverage walk.
-        return Ok(ModuleSelection::ScopeOrAmbient);
+        return Ok(ModuleSelection::ScopeOrAmbient(settings().ix_home));
     }
     let roots = paths
         .iter()
@@ -805,7 +808,11 @@ fn retained_runs(
             {
                 continue;
             }
-            snapshots.push(RunSnapshot::read(&source, path, as_stored)?);
+            let snapshot = RunSnapshot::read(&source, path, as_stored)?;
+            // It would stand for the newest run of its suite (FR-030-AC-77).
+            if !is_ahead_of_clock(&snapshot.run.value.timestamp) {
+                snapshots.push(snapshot);
+            }
         }
     }
     let diagnostics = damaged_policy_analyses(&source, &snapshots)?;

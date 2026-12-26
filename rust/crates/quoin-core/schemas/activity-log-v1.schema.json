@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.agent-ix.org/agent-ix/quoin/activity-log-v1.schema.json",
+  "title": "Quoin activity log v1, one line",
+  "description": "A log is UTF-8 text with one JSON object on each line: first a log line, then one row line for each reported event, last an end line. Quoin additionally checks calendar dates, that a period ends after its start, the order of the lines and the row count. The time of a row is free text here, because Quoin keeps a row with a time that it cannot use and names the reason. A row has no member for a payload or a measured value, and another member makes the line unreadable.",
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["log"],
+      "properties": { "log": { "$ref": "#/$defs/log" } }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["row"],
+      "properties": { "row": { "$ref": "#/$defs/row" } }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["end"],
+      "properties": { "end": { "$ref": "#/$defs/end" } }
+    }
+  ],
+  "$defs": {
+    "word": { "type": "string", "minLength": 1, "maxLength": 256, "pattern": "^\\S(?:[^\\x00-\\x1f\\x7f-\\x9f]*\\S)?$" },
+    "optionalWord": { "anyOf": [{ "$ref": "#/$defs/word" }, { "type": "null" }] },
+    "time": { "type": "string", "format": "date-time" },
+    "period": {
+      "description": "It contains its start and excludes its end.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["start", "end"],
+      "properties": {
+        "start": { "$ref": "#/$defs/time" },
+        "end": { "$ref": "#/$defs/time" }
+      }
+    },
+    "log": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "export_id", "source", "exported_at", "items"],
+      "properties": {
+        "schema": { "const": "quoin.activity-log/v1" },
+        "export_id": { "$ref": "#/$defs/word" },
+        "source": { "$ref": "#/$defs/word" },
+        "exported_at": { "$ref": "#/$defs/time" },
+        "items": {
+          "description": "The items that the export covers, in the words of the source.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/word" }
+        },
+        "coverage": {
+          "description": "Leave it out if the source does not say for which periods its export is complete.",
+          "anyOf": [{ "$ref": "#/$defs/coverage" }, { "type": "null" }]
+        }
+      }
+    },
+    "coverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "complete": { "type": "array", "items": { "$ref": "#/$defs/period" } },
+        "partial": { "type": "array", "items": { "$ref": "#/$defs/period" } }
+      }
+    },
+    "row": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "event"],
+      "properties": {
+        "id": { "$ref": "#/$defs/word" },
+        "time": { "$ref": "#/$defs/optionalWord" },
+        "actor": { "$ref": "#/$defs/optionalWord" },
+        "action": { "$ref": "#/$defs/optionalWord" },
+        "item": { "$ref": "#/$defs/optionalWord" },
+        "event": { "enum": ["attempted", "denied", "executed"] },
+        "attempt": { "$ref": "#/$defs/optionalWord" },
+        "destination": { "$ref": "#/$defs/optionalWord" }
+      }
+    },
+    "end": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rows"],
+      "properties": { "rows": { "type": "integer", "minimum": 0 } }
+    }
+  }
+}

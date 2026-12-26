@@ -431,8 +431,14 @@ fn tc_379_116_an_absent_clause_set_is_named_with_what_is_loaded() {
         version: quoin_quire::ClauseSetVersion::new("2018").expect("non-empty"),
     };
     let mut notices = Vec::new();
-    let error = clauses::evaluate(&module, &wanted, &clauses::Context::new(), &mut notices)
-        .expect_err("the fixture declares no clause sets");
+    let error = clauses::evaluate(
+        &module,
+        &[],
+        &wanted,
+        &clauses::Context::new(),
+        &mut notices,
+    )
+    .expect_err("the fixture declares no clause sets");
     assert_eq!(error.code(), ErrorCode::ClauseSetNotLoaded);
     let message = error.to_string();
     assert!(message.contains("iso/29148/2018"), "{message}");

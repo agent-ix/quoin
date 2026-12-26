@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
-//! The three normative JSON Schema assets for FR-063, FR-064 and FR-065.
+//! The four normative JSON Schema assets for FR-063, FR-064, FR-065 and FR-294.
 //!
-//! The FR-063 record and FR-065 receipt schemas are generated from
-//! `typespec/main.tsp`. From the repository root, install the pinned build
+//! The FR-063 record, FR-065 receipt and FR-294 import mapping schemas are
+//! generated from `typespec/main.tsp`. From the repository root, install the pinned build
 //! inputs with `make build-inputs`, then run `make change-assurance-schemas`
-//! to regenerate those two assets. CI checks them byte-for-byte with
+//! to regenerate those three assets. CI checks them byte-for-byte with
 //! `make change-assurance-schemas-check`.
 //!
 //! They are **data**, not logic — `quoin change-assurance schema` prints one
@@ -35,16 +35,21 @@ pub const PROOF_ATTESTATION_V2: &str = include_str!("../schemas/proof-attestatio
 pub const VERIFICATION_RECEIPT_V2: &str =
     include_str!("../schemas/verification-receipt-v2.schema.json");
 
+/// `external-baseline-mapping-v1`, the FR-294 mapping of an export.
+pub const EXTERNAL_BASELINE_MAPPING_V1: &str =
+    include_str!("../schemas/external-baseline-mapping-v1.schema.json");
+
 /// Every asset, by the file name a consumer asks for.
 ///
 /// The names carry `.schema.json` because that is what the npm package ships
 /// and what `quoin change-assurance schema --name` has always accepted; a
 /// shorter spelling here would make this list a second vocabulary to keep in
 /// step with the published one.
-pub const ASSET_NAMES: [&str; 3] = [
+pub const ASSET_NAMES: [&str; 4] = [
     "change-assurance-record-v2.schema.json",
     "proof-attestation-v2.schema.json",
     "verification-receipt-v2.schema.json",
+    "external-baseline-mapping-v1.schema.json",
 ];
 
 /// One asset's exact bytes, or `None` for a name that is not an asset.
@@ -58,6 +63,7 @@ pub fn asset(name: &str) -> Option<&'static str> {
         "change-assurance-record-v2.schema.json" => Some(CHANGE_ASSURANCE_RECORD_V2),
         "proof-attestation-v2.schema.json" => Some(PROOF_ATTESTATION_V2),
         "verification-receipt-v2.schema.json" => Some(VERIFICATION_RECEIPT_V2),
+        "external-baseline-mapping-v1.schema.json" => Some(EXTERNAL_BASELINE_MAPPING_V1),
         _ => None,
     }
 }

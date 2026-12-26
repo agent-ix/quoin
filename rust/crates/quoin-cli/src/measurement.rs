@@ -154,8 +154,9 @@ fn verify(arguments: &ArgMatches) -> Result<Response, String> {
     let repo = required(arguments, "repo")?;
     let plan = required(arguments, "plan")?;
     let order = intake_order(&repo)?;
-    let (deleted, edited) = tamper::deleted_and_edited(&repo)?;
-    let definition_changed = tamper::definition_changed(&repo, &plan)?;
+    let (mut deleted, edited) = tamper::deleted_and_edited(&repo)?;
+    let definition = tamper::definition_changed(&repo, &plan)?;
+    let unattributed = tamper::drop_removed_before_the_plan(&repo, &mut deleted, &definition);
     let request = serde_json::json!({
         "repo": repo,
         "plan": plan,
@@ -164,13 +165,30 @@ fn verify(arguments: &ArgMatches) -> Result<Response, String> {
         "order_source": order.source,
         "deleted": tamper::to_wire(deleted),
         "edited_collections": tamper::to_wire(edited),
-        "definition_changed_without_version_bump": definition_changed,
+        "definition_changed_without_version_bump": definition.changed,
+        "unreadable_plan_revisions": definition.unreadable,
     });
     let mut response = invoke("measurement.verify", &request)?;
     if response.outcome.carries_payload() {
         let rendered = quoin_core::protocol::canonical_json(&response.payload)
             .map_err(|error| error.to_string())?;
-        response.payload = serde_json::json!({ "rendered": rendered, "warning": order.warning });
+        let warnings: Vec<String> = order
+            .warning
+            .into_iter()
+            .chain(definition.unreadable.iter().map(|revision| {
+                format!("plan revision not read, so a change in it is not known: {revision}")
+            }))
+            .chain(unattributed.iter().map(|id| {
+                format!(
+                    "removed collection {id} names no plan, so it leaves every plan committed \
+                     before its removal open; register the plan under a new plan id"
+                )
+            }))
+            .collect();
+        response.payload = serde_json::json!({
+            "rendered": rendered,
+            "warning": (!warnings.is_empty()).then(|| warnings.join("\n")),
+        });
     }
     Ok(response)
 }

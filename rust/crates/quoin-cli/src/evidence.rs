@@ -14,6 +14,8 @@ use quoin_evidence::adapters::{
     osv_advisory_artifact, refuse_artifact, select_finding_adapter,
 };
 use quoin_evidence::types::InspectedTests;
+use quoin_evidence::work_tree::last_written;
+use quoin_evidence::{CLOCK_SKEW_MINUTES, is_ahead_of};
 use time::OffsetDateTime;
 
 use crate::core_runtime::invoke;
@@ -21,13 +23,15 @@ use crate::core_runtime::invoke;
 pub(crate) use quoin_cli_support::evidence::{
     audit, canonical_timestamp, json_arg, repo_arg, request_signature, required,
 };
+mod coverage;
+mod mcdc;
 mod monitor;
 mod monitor_rule;
 mod normal_suite;
 mod release_provenance;
 mod test_result;
 
-const DESCRIPTION: &str = "The artifact of record for verification (FR-030). quoin TRANSCRIBES; the\nconsumer's CI executes — nothing here runs a test. `monitor` runs fsl.\n\nLayout, under spec/evidence/:\n\n  suites.md        authored suite registry     (validated corpus document)\n  inspections.md   authored inspection acts    (validated corpus document)\n  bindings.json    obligation -> evidence\n  runs/<SUITE-N>/<timestamp>.json  one file = one run of one suite\n  customer-artifacts/<artifact-id>.json  customer-supplied record or document\n  experiments/<recordId>.json      experiment records\n  operational/<recordId>.json       operational evidence\n\nSubcommands:\n  quoin evidence record     transcribe a suite run\n  quoin evidence monitor    run fsl monitor on numbered events and record the session\n  quoin evidence monitor-rule  write the monitor rule of a data-flow rule, or check it\n  quoin evidence record-lean-proofs  retain a signed Lean proof report\n  quoin evidence lean-proofs  show authenticated Lean proof evidence\n  quoin evidence trust      record a use-specific producer trust decision\n  quoin evidence record-experiment  publish an immutable experiment record\n  quoin evidence record-operational publish immutable operational evidence\n  quoin evidence record-customer-artifact  retain a record or document the customer supplied\n  quoin evidence suite-context  capture tool context and the expected test inventory\n  quoin evidence retain-suite  retain a suite run with its matrix for release reporting
+const DESCRIPTION: &str = "The artifact of record for verification (FR-030). quoin TRANSCRIBES; the\nconsumer's CI executes — nothing here runs a test. `monitor` runs fsl.\n\nLayout, under spec/evidence/:\n\n  suites.md        authored suite registry     (validated corpus document)\n  inspections.md   authored inspection acts    (validated corpus document)\n  bindings.json    obligation -> evidence\n  runs/<SUITE-N>/<timestamp>.json  one file = one run of one suite\n  coverage/<SUITE-N>/<timestamp>.json  line and branch coverage of one run\n  customer-artifacts/<artifact-id>.json  customer-supplied record or document\n  experiments/<recordId>.json      experiment records\n  operational/<recordId>.json       operational evidence\n\nSubcommands:\n  quoin evidence record     transcribe a suite run\n  quoin evidence coverage   show line and branch coverage records\n  quoin evidence mcdc       report MC/DC coverage per decision and requirement\n  quoin evidence monitor    run fsl monitor on numbered events and record the session\n  quoin evidence monitor-rule  write the monitor rule of a data-flow rule, or check it\n  quoin evidence record-lean-proofs  retain a signed Lean proof report\n  quoin evidence lean-proofs  show authenticated Lean proof evidence\n  quoin evidence trust      record a use-specific producer trust decision\n  quoin evidence record-experiment  publish an immutable experiment record\n  quoin evidence record-operational publish immutable operational evidence\n  quoin evidence record-customer-artifact  retain a record or document the customer supplied\n  quoin evidence suite-context  capture tool context and the expected test inventory\n  quoin evidence retain-suite  retain a suite run with its matrix for release reporting
   quoin evidence audit      read the store and report\n  quoin evidence request-signature  write the request to sign an inspection\n  quoin evidence gc         drop run records superseded by a newer one\n  quoin evidence export-test-result  export runs as an in-toto Test Result statement";
 
 #[implements("FR-030-AC-17")]
@@ -113,13 +117,14 @@ pub(crate) fn command() -> Command {
         .subcommand(
             Command::new("record")
                 .about("Transcribe one suite run into the evidence store")
-                .long_about("Transcribe one suite run into the evidence store.\n\nRecords one run of one suite, then binds every obligation that run discharged. This command runs no test and judges no result. --results takes normalized entries:\n\n{\"entries\": [{\"symbol\": \"tests::tc001\", \"outcome\": \"pass\", \"traceIds\": [\"FR-001-AC-1\"]}]}")
+                .long_about("Transcribe one suite run into the evidence store.\n\nRecords one run of one suite, then binds every obligation that run discharged. This command runs no test and judges no result. The record states the Git object ids of the files that the run covered: what spec/evidence/footprints.yaml declares for the suite, the tests, and their requirements. Record the results before you change these files. --results takes normalized entries:\n\n{\"entries\": [{\"symbol\": \"tests::tc001\", \"outcome\": \"pass\", \"traceIds\": [\"FR-001-AC-1\"]}]}\n\nMutation reports (cargo-mutants, stryker, mutmut, gremlins): record each in a suite of its own with --measured-suite naming the suite of the tests it ran, one mutation suite for each test suite. `mutmut results --all true` states no total, so a text cut at the end of a line is accepted, and a survivor lost by it raises the score. Write the output to a file directly and compare its number of lines with the `total` of `mutmut export-cicd-stats`.\n\nCoverage reports (lcov, cobertura): kept under coverage/ as counts per file; they discharge nothing. An lcov tracefile cut between two files is accepted, because the format states no number of files. Lost line records of llvm-cov cannot be noticed, because llvm-cov counts a line once for each function that holds it. Record a coverage.py project with more than one source directory with `coverage lcov`. Record a Go workspace with `gcov2lcov`, or one report for each module.")
                 .arg(Arg::new("suite").long("suite").required(true).help("Suite id from spec/evidence/suites.md."))
                 .arg(Arg::new("tool").long("tool").required(true).help("Tool name followed by its exact semantic version."))
                 .arg(Arg::new("kind").long("kind").help("Evidence kind this run produced (Unit, Property, Static, Manual, ...)."))
                 .arg(Arg::new("lineage").long("lineage").help("JSON file naming profile-relevant evidence lineage."))
-                .arg(Arg::new("discharges").long("discharges").help("Obligation ids this recording discharges, comma-separated, for finding-shaped, sbom, differential-report, fsl-monitor and fsl-monitor-session recordings."))
+                .arg(Arg::new("discharges").long("discharges").help("Obligation ids this recording discharges, comma-separated, for finding-shaped, sbom, differential-report and fsl-monitor-session recordings."))
                 .arg(Arg::new("adapter").long("adapter").help(adapter_help()))
+                .arg(Arg::new("measured-suite").long("measured-suite").value_name("SUITE").help("Suite whose tests this mutation run measured. Records the mutation run in its own suite so its scores reach the mutation floor of the criteria bound to SUITE. Every entry must be a mutation score without a trace id; refused with --discharges and when SUITE is the run's own suite."))
                 .arg(
                     Arg::new("run-kind")
                         .long("run-kind")
@@ -129,13 +134,18 @@ pub(crate) fn command() -> Command {
                 .arg(Arg::new("formal-rule-selection").long("formal-rule-selection").help("Selection written by formal-rules status --select-out."))
                 .arg(Arg::new("policy").long("policy").help("licence-policy-v1 file; required by the licence-policy adapter and refused by every other."))
                 .arg(Arg::new("results").long("results").required(true).help("Run results; - reads stdin. For osv-scanner, the engineering-assurance producer-execute result line."))
-                .arg(Arg::new("log").long("log").help("Observation log paired with the fsl-monitor summary; refused by every other adapter. Record each part of a split log under its own suite. Supply both from one run: a summary of another log with the same line count is not detected, and the exit status is not seen."))
+                .arg(Arg::new("log").long("log").help("Observation log paired with the fsl-monitor summary; refused by every other adapter. Record each part of a split log under its own suite. A clause that holds over a log without an access is recorded as skipped and exits 1. Supply both from one run: a summary of another log with the same line count is not detected, and the exit status is not seen."))
                 .arg(Arg::new("capability-root").long("capability-root").value_name("DIR").help("capabilityRoot of the producer request, where the advisory-report artifact is read; required by the osv-scanner adapter and refused by every other."))
+                .arg(Arg::new("imported").long("imported").action(ArgAction::SetTrue).help("The results come from another checkout, so the record says that their source is not known."))
+                .arg(Arg::new("test-run").long("test-run").value_name("SUITE@TIMESTAMP").help("The recorded run of the tests that produced an MC/DC export; required by the llvm-cov-mcdc adapter and refused by every other."))
+                .arg(Arg::new("lockfile").long("lockfile").value_name("FILE").help("The Cargo.lock that the scan read; with it the cargo-audit and cargo-deny adapters record which packages the scan covered. Refused by every other adapter."))
                 .arg(repo_arg().help("Repository root."))
                 .arg(Arg::new("module").long("module").help("Module directory supplying the traceability model."))
                 .arg(Arg::new("timestamp").long("timestamp").help("ISO-8601 run time. Defaults to now."))
                 .arg(json_arg().help("Emit the outcome as JSON.")),
         )
+        .subcommand(coverage::command())
+        .subcommand(mcdc::command())
         .subcommand(monitor::command())
         .subcommand(monitor_rule::command())
         .subcommand(normal_suite::context_command())
@@ -182,6 +192,8 @@ pub(crate) fn run(matches: &ArgMatches) -> Result<Response, String> {
         "record-customer-artifact" => record_customer_artifact(arguments),
         "inspect-mocks" => inspect_mocks(arguments),
         "record" => record_run(arguments),
+        "coverage" => coverage::run(arguments),
+        "mcdc" => mcdc::run(arguments),
         "monitor" => monitor::run(arguments),
         "monitor-rule" => monitor_rule::run(arguments),
         "suite-context" => normal_suite::context(arguments),
@@ -209,11 +221,8 @@ fn record_run(arguments: &ArgMatches) -> Result<Response, String> {
     if !coverage.outcome.carries_payload() {
         return Ok(coverage);
     }
-    let results = String::from_utf8(bounded_input(
-        &required(arguments, "results")?,
-        MAX_RECORD_RESULTS_BYTES,
-    )?)
-    .map_err(|error| format!("results are not UTF-8: {error}"))?;
+    let results_written = results_written_at(&required(arguments, "results")?);
+    let (results_name, results) = read_results(arguments)?;
     let log = arguments
         .get_one::<String>("log")
         .map(|path| {
@@ -222,7 +231,8 @@ fn record_run(arguments: &ArgMatches) -> Result<Response, String> {
         })
         .transpose()?;
     let formal_rule_selection = read_formal_rule_selection(arguments)?;
-    let policy = read_policy(arguments)?;
+    let policy = read_text(arguments, "policy")?;
+    let lockfile = read_text(arguments, "lockfile")?;
     let artifact = read_producer_artifact(arguments, &results)?;
     let lineage = arguments
         .get_one::<String>("lineage")
@@ -232,6 +242,7 @@ fn record_run(arguments: &ArgMatches) -> Result<Response, String> {
         .get_one::<String>("timestamp")
         .cloned()
         .map_or_else(|| canonical_timestamp(OffsetDateTime::now_utc()), Ok)?;
+    refuse_time_ahead(&timestamp, OffsetDateTime::now_utc())?;
     let discharges = arguments
         .get_one::<String>("discharges")
         .map_or_else(Vec::new, |value| {
@@ -246,57 +257,171 @@ fn record_run(arguments: &ArgMatches) -> Result<Response, String> {
         "evidence.record",
         &serde_json::json!({
             "repo": repo, "suite": required(arguments, "suite")?, "tool": required(arguments, "tool")?,
-            "kind": arguments.get_one::<String>("kind"), "lineage": lineage, "timestamp": timestamp, "adapter": arguments.get_one::<String>("adapter"), "policy": policy, "artifact": artifact, "results": results, "log": log, "discharges": discharges, "obligations": audit::list::<serde_json::Value>(&coverage.payload, "obligations")?,
+            "kind": arguments.get_one::<String>("kind"), "lineage": lineage, "timestamp": timestamp, "adapter": arguments.get_one::<String>("adapter"), "results_name": results_name, "policy": policy, "artifact": artifact, "lockfile": lockfile, "results": results, "log": log, "discharges": discharges, "obligations": audit::list::<serde_json::Value>(&coverage.payload, "obligations")?,
+            "results_written": results_written, "imported": arguments.get_flag("imported"),
             "run_kind": arguments.get_one::<String>("run-kind"), "formal_rule_selection": formal_rule_selection,
-            "coverage_matrix": audit::list::<serde_json::Value>(&coverage.payload, "coverage_matrix")?, "source_symbols": audit::list::<serde_json::Value>(&coverage.payload, "source_symbols")?, "unreadable_sources": audit::list::<serde_json::Value>(&coverage.payload, "unreadable_sources")?,
+            "test_run": arguments.get_one::<String>("test-run"),
+            "measured_suite": arguments.get_one::<String>("measured-suite"),
+            "coverage_matrix": audit::list::<serde_json::Value>(&coverage.payload, "coverage_matrix")?, "nested_tests": audit::list::<serde_json::Value>(&coverage.payload, "nested_tests")?, "source_symbols": audit::list::<serde_json::Value>(&coverage.payload, "source_symbols")?, "unreadable_sources": audit::list::<serde_json::Value>(&coverage.payload, "unreadable_sources")?,
+            "declared_ids": audit::list::<String>(&coverage.payload, "declared_ids")?,
         }),
-    )?;
+    )
+    .map_err(|error| {
+        naming_policy(arguments.get_one::<String>("policy"), policy.as_deref(), error)
+    })?;
     let source = audit::source_diagnostics(&coverage);
     response.diagnostics.extend(source);
     render(response, |payload| {
         if arguments.get_flag("json") {
             return serde_json::to_string_pretty(payload).map_err(|error| error.to_string());
         }
-        match payload.get("kind").and_then(serde_json::Value::as_str) {
-            Some("scan") => Ok(format!(
-                "recorded scan {} → {}",
-                required(arguments, "suite")?,
+        recorded_answer(&required(arguments, "suite")?, payload)
+    })
+}
+
+/// `error`, with the path of the policy file when it is the refusal of its YAML.
+/// The record operation has the text of the policy and not its path.
+#[implements("FR-291-AC-9")]
+fn naming_policy(path: Option<&String>, policy: Option<&str>, error: String) -> String {
+    match (path, policy.map(quoin_yaml::from_str)) {
+        (Some(path), Some(Err(cause))) if error.ends_with(&cause.to_string()) => {
+            format!("{path}: {error}")
+        }
+        _ => error,
+    }
+}
+
+/// The human answer: where the record is, and what of the results is not in it
+/// or stays open.
+#[implements("FR-034-AC-30", "FR-034-AC-35", "FR-030-AC-75")]
+fn recorded_answer(suite: &str, payload: &serde_json::Value) -> Result<String, String> {
+    match payload.get("kind").and_then(serde_json::Value::as_str) {
+        Some("coverage") => Ok(format!(
+            "recorded coverage {suite} → {} ({} files)",
+            payload
+                .get("coverage_path")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or(""),
+            payload
+                .get("files")
+                .and_then(serde_json::Value::as_u64)
+                .unwrap_or(0)
+        )),
+        Some(kind @ ("scan" | "run")) => {
+            let (what, path) = if kind == "scan" {
+                ("recorded scan", "scan_path")
+            } else {
+                ("recorded", "run_path")
+            };
+            let recorded = format!(
+                "{what} {suite} → {}",
                 payload
-                    .get("scan_path")
+                    .get(path)
                     .and_then(serde_json::Value::as_str)
                     .unwrap_or("")
-            )),
-            Some("run") => {
-                let recorded = format!(
-                    "recorded {} → {}",
-                    required(arguments, "suite")?,
-                    payload
-                        .get("run_path")
-                        .and_then(serde_json::Value::as_str)
-                        .unwrap_or("")
-                );
-                let named = payload
-                    .get("unrepresented")
-                    .and_then(serde_json::Value::as_array)
-                    .into_iter()
-                    .flatten()
-                    .map(|item| {
-                        let field = |name| item.get(name).and_then(serde_json::Value::as_str);
-                        format!(
-                            "  not transcribed — {} reported {}: {}",
-                            field("symbol").unwrap_or(""),
-                            field("state").unwrap_or(""),
-                            field("reason").unwrap_or("")
-                        )
-                    });
-                Ok(std::iter::once(recorded)
-                    .chain(named)
-                    .collect::<Vec<_>>()
-                    .join("\n"))
-            }
-            _ => Err("evidence.record returned an unknown payload kind".to_owned()),
+            );
+            let named = payload
+                .get("unrepresented")
+                .and_then(serde_json::Value::as_array)
+                .into_iter()
+                .flatten()
+                .map(|item| {
+                    let field = |name| item.get(name).and_then(serde_json::Value::as_str);
+                    format!(
+                        "  not transcribed — {} reported {}: {}",
+                        field("symbol").unwrap_or(""),
+                        field("state").unwrap_or(""),
+                        field("reason").unwrap_or("")
+                    )
+                });
+            let notes = payload
+                .get("notes")
+                .and_then(serde_json::Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(serde_json::Value::as_str)
+                .map(|note| format!("  note — {note}"));
+            Ok(std::iter::once(recorded)
+                .chain(named)
+                .chain(notes)
+                .chain(declared_lines(payload))
+                .chain(source_lines(payload.get("source")))
+                .collect::<Vec<_>>()
+                .join("\n"))
         }
-    })
+        _ => Err("evidence.record returned an unknown payload kind".to_owned()),
+    }
+}
+
+/// The trace ids that the specification declares and that bind no criterion, one line
+/// each.
+#[implements("FR-030-AC-75")]
+fn declared_lines(payload: &serde_json::Value) -> impl Iterator<Item = String> {
+    let ids = payload
+        .get("declared")
+        .and_then(serde_json::Value::as_array);
+    ids.into_iter()
+        .flatten()
+        .filter_map(serde_json::Value::as_str)
+        .map(|id| format!("  declared, binds no criterion: {id}"))
+}
+
+/// When the results at `path` were written, if a file holds them. It is asked before
+/// the content is read, so a file replaced meanwhile looks older.
+fn results_written_at(path: &str) -> Option<u64> {
+    std::fs::metadata(path)
+        .ok()
+        .filter(|metadata| path != "-" && metadata.is_file())
+        .and_then(|metadata| last_written(&metadata))
+}
+
+/// The text of the results input, and the name it is refused by.
+fn read_results(arguments: &ArgMatches) -> Result<(String, String), String> {
+    let path = required(arguments, "results")?;
+    let bytes = bounded_input(&path, MAX_RECORD_RESULTS_BYTES)?;
+    let name = if path == "-" {
+        "stdin".to_owned()
+    } else {
+        path
+    };
+    let text = String::from_utf8(bytes).map_err(|error| not_utf8(&name, &error))?;
+    Ok((name, text))
+}
+
+/// Where a results file stops being UTF-8, so the reader can find the byte.
+#[implements("FR-033-AC-19")]
+fn not_utf8(name: &str, error: &std::string::FromUtf8Error) -> String {
+    let valid = error.utf8_error().valid_up_to();
+    let before = error.as_bytes().get(..valid).unwrap_or_default();
+    let line = before.split(|byte| *byte == b'\n').count();
+    let column = before
+        .rsplit(|byte| *byte == b'\n')
+        .next()
+        .map_or(0, <[u8]>::len)
+        .saturating_add(1);
+    format!(
+        "results file {name} is not UTF-8 at line {line}, column {column} (byte {valid}); \
+         nothing was recorded"
+    )
+}
+
+/// What a run could not say about its source, one line each.
+#[implements("FR-296-AC-15")]
+fn source_lines(source: Option<&serde_json::Value>) -> Vec<String> {
+    let member = |name: &str| source.and_then(|source| source.get(name));
+    let whole = member("reason").and_then(serde_json::Value::as_str);
+    let whole = whole.map(|reason| format!("  source not known: {reason}"));
+    let paths = member("unstated").and_then(serde_json::Value::as_object);
+    let paths = paths.into_iter().flatten().map(|(path, reason)| {
+        let reason = reason.as_str().unwrap_or("");
+        format!("  source not stated: {path} ({reason})")
+    });
+    let tests = member("unstatedTests").and_then(serde_json::Value::as_object);
+    let tests = tests.into_iter().flatten().map(|(test, reason)| {
+        let reason = reason.as_str().unwrap_or("");
+        format!("  source not stated: test {test} ({reason})")
+    });
+    whole.into_iter().chain(paths).chain(tests).collect()
 }
 
 fn read_formal_rule_selection(arguments: &ArgMatches) -> Result<Option<serde_json::Value>, String> {
@@ -310,12 +435,13 @@ fn read_formal_rule_selection(arguments: &ArgMatches) -> Result<Option<serde_jso
         .transpose()
 }
 
-fn read_policy(arguments: &ArgMatches) -> Result<Option<String>, String> {
+/// The text of the file that the option `name` gives.
+fn read_text(arguments: &ArgMatches, name: &str) -> Result<Option<String>, String> {
     arguments
-        .get_one::<String>("policy")
+        .get_one::<String>(name)
         .map(|path| {
             String::from_utf8(bounded_input(path, MAX_RECORD_RESULTS_BYTES)?)
-                .map_err(|error| format!("policy is not UTF-8: {error}"))
+                .map_err(|error| format!("{name} is not UTF-8: {error}"))
         })
         .transpose()
 }
@@ -633,16 +759,38 @@ fn render(
     }
     // The warning rides beside the rendering: `emit` writes it to stderr.
     let mut payload = serde_json::json!({ "rendered": text(&response.payload)? });
-    if let (Some(warning), Some(fields)) =
-        (response.payload.get("warning"), payload.as_object_mut())
-    {
-        fields.insert("warning".to_owned(), warning.clone());
+    // Lines about the results file come first; they change no exit status.
+    let warnings: Vec<&str> = response
+        .payload
+        .get("report_warnings")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .chain(response.payload.get("warning"))
+        .filter_map(serde_json::Value::as_str)
+        .collect();
+    if let (false, Some(fields)) = (warnings.is_empty(), payload.as_object_mut()) {
+        fields.insert("warning".to_owned(), warnings.join("\n").into());
     }
     Ok(Response {
         payload,
         diagnostics: response.diagnostics,
         outcome: response.outcome,
     })
+}
+
+/// A run dated ahead of the clock would stay the newest of its suite and hide
+/// every failure recorded after it. A text that is no time is left to the store,
+/// which refuses it.
+#[implements("FR-030-AC-78")]
+fn refuse_time_ahead(timestamp: &str, now: OffsetDateTime) -> Result<(), String> {
+    if is_ahead_of(timestamp, now) {
+        return Err(format!(
+            "--timestamp {timestamp} is more than {CLOCK_SKEW_MINUTES} minutes ahead of this machine's clock; \
+             correct the clock or the timestamp"
+        ));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -652,9 +800,22 @@ fn render(
     reason = "test fixtures may panic"
 )]
 mod tests {
-    use super::{DESCRIPTION, canonical_timestamp, command, run};
+    use super::{DESCRIPTION, canonical_timestamp, command, refuse_time_ahead, run};
     use ix_trace_rs::trace;
     use time::OffsetDateTime;
+
+    #[test]
+    #[ix_trace_rs::trace("FR-030-AC-78")]
+    fn a_time_is_refused_only_past_five_minutes_ahead() {
+        let now = OffsetDateTime::from_unix_timestamp(1_800_000_000).expect("fixed time");
+        let at = |seconds: i64| {
+            let time = now + time::Duration::seconds(seconds);
+            refuse_time_ahead(&canonical_timestamp(time).expect("timestamp formats"), now)
+        };
+        assert_eq!(at(300), Ok(()));
+        assert_eq!(at(-400_000_000), Ok(()));
+        assert!(at(301).is_err_and(|error| error.contains("ahead of")));
+    }
 
     #[trace("FR-030", "FR-062", "FR-102")]
     #[test]

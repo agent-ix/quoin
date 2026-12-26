@@ -1,0 +1,15 @@
+{
+  "entries": [
+    {
+      "outcome": "fail",
+      "symbol": "consistency",
+      "traceIds": [
+        "FR-001-AC-5"
+      ]
+    }
+  ],
+  "schemaVersion": 1,
+  "suite": "DIFF",
+  "timestamp": "2026-12-20T00:00:03Z",
+  "tool": "filament-analyze 0.1.0"
+}

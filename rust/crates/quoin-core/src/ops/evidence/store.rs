@@ -11,10 +11,14 @@ use std::path::Path;
 
 use ix_trace_rs::implements;
 use quoin_evidence::SuiteId;
+use quoin_evidence::evidence_age::maximum_ages;
+use quoin_evidence::footprints::declared_suites;
 use quoin_evidence::independence::assess_independence;
 use quoin_evidence::mock_inspection::mock_inspection_input;
+use quoin_evidence::paths::suites_path;
 use quoin_evidence::store::{
-    audit_runs, latest_scans, read_bindings, read_sessions, read_trust_decisions, scan_is_vacuous,
+    audit_runs, dated_ahead, latest_scans, read_bindings, read_sessions, read_trust_decisions,
+    scan_is_vacuous,
 };
 use quoin_evidence::trust::assess_trust;
 use quoin_evidence::types::Binding;
@@ -131,10 +135,14 @@ pub fn audit_inputs(
     let host = host(capabilities, op)?;
     let payload = host.with_store(Path::new(&request.repo), &mut |source| {
         let mut skipped = Vec::new();
-        let bindings = read_bindings(source)
+        // A run of a suite the registry does not declare discharges nothing.
+        let declared = declared_suites(source).map_err(|e| map_error(&e, op))?;
+        let mut bindings = read_bindings(source)
             .map_err(|e| map_error(&e, op))?
             .bindings;
-        let runs = audit_runs(source, &mut skipped).map_err(|e| map_error(&e, op))?;
+        bindings.retain(|binding| declared.contains(&binding.suite));
+        let mut runs = audit_runs(source, &mut skipped).map_err(|e| map_error(&e, op))?;
+        runs.newest.retain(|run| declared.contains(&run.suite));
         let scans = latest_scans(source, &mut skipped).map_err(|e| map_error(&e, op))?;
         let inspections = mock_inspection_input(source, &runs.newest, &bindings)
             .map_err(|e| map_error(&e, op))?;
@@ -169,6 +177,13 @@ pub fn audit_inputs(
         let sessions = read_sessions(source).map_err(|e| map_error(&e, op))?;
         let has_session = !(sessions.sessions.is_empty() && sessions.without_run.is_empty());
 
+        let maximum_ages = source
+            .read(&suites_path())
+            .and_then(|registry| registry.as_deref().map(maximum_ages).transpose())
+            .map_err(|e| map_error(&e, op))?
+            .unwrap_or_default();
+
+        let dated_ahead = dated_ahead(source).map_err(|e| map_error(&e, op))?;
         skipped.sort();
         skipped.dedup();
         value(&AuditInputsPayload {
@@ -182,7 +197,9 @@ pub fn audit_inputs(
             vacuous_scan_suites,
             independence,
             skipped,
+            dated_ahead,
             monitoring_sessions: has_session.then_some(sessions),
+            maximum_ages,
         })
     })?;
     Ok(Response::ok(payload))

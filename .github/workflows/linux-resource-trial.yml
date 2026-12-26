@@ -51,6 +51,8 @@ jobs:
         with:
           repository: agent-ix/spec-objects-safety
           ref: main
+          # The tests read the module at its pin, which can be behind main.
+          fetch-depth: 0
           path: .ci-deps/spec-objects-safety
           persist-credentials: false
       - name: Check out artifact process fixtures used by Rust integration tests
@@ -60,12 +62,21 @@ jobs:
           ref: ${{ inputs.release_preflight && 'ad78219ba8fdcc9182e41a1cb77f4c92f12dc702' || 'main' }}
           path: .ci-deps/spec-artifacts-process
           persist-credentials: false
+      - name: Check out the recovery record types that a Rust integration test reads
+        uses: actions/checkout@v7
+        with:
+          repository: agent-ix/spec-objects-operational
+          ref: a7fb17789ad389c1db7554289288041e2b25f633
+          path: .ci-deps/spec-objects-operational
+          persist-credentials: false
       - name: Check out security object types used by Rust integration tests
         uses: actions/checkout@v7
         with:
           repository: agent-ix/spec-objects-security
           ref: main
           path: .ci-deps/spec-objects-security
+          # The default manifest pins a commit of this repository, which a test reads.
+          fetch-depth: 0
           persist-credentials: false
       - name: Check out the pinned signature verifier used by FR-153-AC-16 tests
         uses: actions/checkout@v7
@@ -179,6 +190,7 @@ jobs:
         env: &rust_test_env
           SPEC_OBJECTS_SAFETY_DIR: ${{ github.workspace }}/.ci-deps/spec-objects-safety
           SPEC_OBJECTS_SECURITY_DIR: ${{ github.workspace }}/.ci-deps/spec-objects-security
+          SPEC_OBJECTS_OPERATIONAL_DIR: ${{ github.workspace }}/.ci-deps/spec-objects-operational
           SPEC_ARTIFACTS_PROCESS_DIR: ${{ github.workspace }}/.ci-deps/spec-artifacts-process
           OPENVEX_SCHEMA_PATH: ${{ runner.temp }}/openvex_json_schema_0.2.0.json
           CYCLONEDX_SCHEMA_PATH: ${{ runner.temp }}/cyclonedx_bom_1.7.schema.json

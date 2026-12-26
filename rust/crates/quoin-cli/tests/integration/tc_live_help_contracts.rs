@@ -104,7 +104,8 @@ fn tc_1555_152_evidence_help_describes_the_monitor() {
         "--to",
         "--grace",
         "--fsl",
-        "Exit code 0 is a recorded pass.",
+        "--replaces-rule",
+        "Exit code 0 is a recorded pass in which the rule had something to check.",
     ] {
         assert!(help.contains(literal), "help omits {literal}: {help}");
     }
@@ -123,6 +124,7 @@ fn tc_1564_044_evidence_help_describes_the_monitor_rule() {
         "--rule <NAME>",
         "--out <DIR>",
         "--check",
+        "--evaluation-date <YYYY-MM-DD>",
         "Exit code 0: the files were written or, with --check, are up to date.",
         "Exit code 1: with --check, a file is missing or differs",
     ] {

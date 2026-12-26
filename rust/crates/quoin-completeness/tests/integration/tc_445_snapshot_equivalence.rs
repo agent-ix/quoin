@@ -521,6 +521,7 @@ fn tc_445_310_the_content_in_path_answers_what_the_filesystem_path_answers() {
                 .iter()
                 .filter_map(|r| module_under(r))
                 .collect(),
+            unreadable_modules: Vec::new(),
         });
 
         assert_eq!(by_path, by_content, "{id}");

@@ -1,17 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ix_trace_rs::implements;
 use quoin_quire::paths::{Address, PathWitness, Record};
 use serde_json::Value;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
-use super::types::{AdministrativeAction, Candidate, CandidateOutcome, Reason};
+use super::types::{AccessQuery, AdministrativeAction, Candidate, CandidateOutcome, Reason};
 use super::walk::{
     APPROVAL, ASSIGNMENT_SCOPE, DELEGATE, DELEGATION_SCOPE, DELEGATION_SOURCE, GRANT_SCOPE, Walk,
 };
+
+pub(super) const SCOPE: &str = "applies_to_scope";
 
 pub(super) type Conditions<'a> = BTreeMap<(&'a Address, &'a str), bool>;
 
@@ -102,6 +104,22 @@ impl Assessment {
         }
     }
 
+    /// Apply the caller's evaluation of the condition of a grant.
+    #[implements("FR-268-AC-4")]
+    fn condition(&mut self, supplied: &Conditions<'_>, grant: &Address, record: &Record) {
+        let Some(condition) = record.fields.get("condition") else {
+            return;
+        };
+        self.condition = condition
+            .as_str()
+            .and_then(|condition| supplied.get(&(grant, condition)).copied());
+        match self.condition {
+            Some(true) => (),
+            Some(false) => self.exclude(Reason::ConditionFalse),
+            None => self.unknown(Reason::UnsupportedCondition),
+        }
+    }
+
     #[implements("FR-268-AC-3")]
     fn validity(&mut self, record: &Record, as_of: OffsetDateTime) {
         match interval(record) {
@@ -118,6 +136,68 @@ impl Assessment {
             }
         }
     }
+}
+
+/// Whether a record's own declarations rule out every path through it, so that
+/// nothing that is missing at the record, or behind it, can change the answer.
+#[implements("FR-268-AC-11")]
+pub(super) fn ruled_out(walk: &Walk<'_>, address: &Address, record: &Record) -> bool {
+    let kind = record.kind();
+    let mut assessment = Assessment::new(CandidateOutcome::Allow);
+    if matches!(kind, Some("grant" | "role_assignment" | "delegation")) {
+        assessment.validity(record, walk.as_of);
+    }
+    if let Some(conditions) = &walk.conditions {
+        if matches!(
+            kind,
+            Some("access_group" | "grant" | "permission" | "asset" | "delegation")
+        ) {
+            assessment.tenant(record, &walk.request.scope);
+        }
+        if kind == Some("grant") {
+            assessment.condition(conditions, address, record);
+        }
+        let elsewhere = match &walk.request.query {
+            AccessQuery::Administrators { action, .. } => {
+                kind == Some("delegation") && names_another_action(record, *action)
+            }
+            AccessQuery::ToResource { resource } => {
+                matches!(kind, Some("grant" | "role_assignment"))
+                    && covers_other_assets_only(walk, address, record, resource)
+            }
+            AccessQuery::FromPrincipal { .. } => false,
+        };
+        if elsewhere {
+            return true;
+        }
+    }
+    assessment.outcome == CandidateOutcome::Inapplicable
+}
+
+fn names_another_action(record: &Record, action: AdministrativeAction) -> bool {
+    text(record, "administrative_action")
+        .is_some_and(|actual| actual != action.as_str() && super::valid_admin_action(actual))
+}
+
+/// Whether each scope that a record declares is a known asset, and none is
+/// `resource`. A faulty record can have a scope that nobody reads.
+fn covers_other_assets_only(
+    walk: &Walk<'_>,
+    address: &Address,
+    record: &Record,
+    resource: &Address,
+) -> bool {
+    let declared: BTreeSet<_> = declarations(record, SCOPE)
+        .map(|relation| relation.get("target").and_then(Value::as_str))
+        .collect();
+    let mut resolved = 0;
+    for scope in walk.corpus.related_targets(address, SCOPE) {
+        if scope == resource || walk.corpus.record(scope).and_then(Record::kind) != Some("asset") {
+            return false;
+        }
+        resolved += 1;
+    }
+    resolved > 0 && resolved == declared.len() && !walk.corpus.is_faulty(address)
 }
 
 fn interval(record: &Record) -> Option<(OffsetDateTime, Option<OffsetDateTime>)> {
@@ -183,8 +263,6 @@ pub(crate) fn group_in_tenant(group: &Record, tenant: &str) -> CandidateOutcome 
 
 pub(super) struct Policy<'a, 'b> {
     pub walk: &'a Walk<'b>,
-    pub as_of: OffsetDateTime,
-    pub conditions: Conditions<'b>,
     pub approvals_complete: bool,
 }
 
@@ -226,7 +304,7 @@ impl Policy<'_, '_> {
             if grant {
                 self.grant(&mut assessment, origin, record);
             }
-            assessment.validity(record, self.as_of);
+            assessment.validity(record, self.walk.as_of);
         } else {
             assessment.unknown(Reason::InvalidDecision);
         }
@@ -248,15 +326,8 @@ impl Policy<'_, '_> {
             Some("allow" | "deny") => (),
             _ => assessment.unknown(Reason::InvalidDecision),
         }
-        if let Some(condition) = record.fields.get("condition") {
-            assessment.condition = condition
-                .as_str()
-                .and_then(|condition| self.conditions.get(&(origin, condition)).copied());
-            match assessment.condition {
-                Some(true) => (),
-                Some(false) => assessment.exclude(Reason::ConditionFalse),
-                None => assessment.unknown(Reason::UnsupportedCondition),
-            }
+        if let Some(conditions) = &self.walk.conditions {
+            assessment.condition(conditions, origin, record);
         }
         if has_approvals(record) && !self.valid_approval(origin, record) {
             assessment.unknown(Reason::UnverifiedApproval);
@@ -293,19 +364,21 @@ impl Policy<'_, '_> {
         grant: bool,
     ) {
         let step = if grant { GRANT_SCOPE } else { ASSIGNMENT_SCOPE };
-        let mut asset_scope = false;
-        let mut organization_scope = false;
+        let declared = self
+            .walk
+            .corpus
+            .record(origin)
+            .map_or(0, |record| declarations(record, SCOPE).count());
+        let mut assets = 0;
         for hop in self.support(origin, step.name) {
             if &hop.reached == target {
                 return;
             }
             if self.walk.corpus.record(&hop.reached).and_then(Record::kind) == Some("asset") {
-                asset_scope = true;
-            } else {
-                organization_scope = true;
+                assets += 1;
             }
         }
-        if asset_scope && !organization_scope {
+        if assets > 0 && assets == declared {
             assessment.exclude(Reason::ScopeMismatch);
         } else {
             assessment.unknown(Reason::UnverifiedScope);
@@ -327,7 +400,7 @@ impl Policy<'_, '_> {
             _ => assessment.unknown(Reason::InvalidAdministrativeAction),
         }
         assessment.tenant(record, &self.walk.request.scope);
-        assessment.validity(record, self.as_of);
+        assessment.validity(record, self.walk.as_of);
         if action != AdministrativeAction::EditPolicy {
             if let Some(target) = self.walk.corpus.record(&path.root) {
                 assessment.tenant(target, &self.walk.request.scope);
@@ -351,7 +424,7 @@ impl Policy<'_, '_> {
         match (sources.next(), sources.next()) {
             (Some(source), None) => {
                 if let Some(source) = self.walk.corpus.record(&source.reached) {
-                    assessment.validity(source, self.as_of);
+                    assessment.validity(source, self.walk.as_of);
                 } else {
                     assessment.unknown(Reason::UnverifiedDelegationSource);
                 }

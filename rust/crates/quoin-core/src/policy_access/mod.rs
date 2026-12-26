@@ -131,7 +131,7 @@ pub struct Inputs<'a> {
 /// # Errors
 /// Returns [`PolicyAccessError`] when an input does not read or contradicts
 /// another one.
-#[implements("FR-279-AC-1", "FR-279-AC-7", "FR-279-AC-10")]
+#[implements("FR-279-AC-1", "FR-279-AC-7", "FR-279-AC-10", "FR-279-AC-11")]
 pub fn report<'a>(inputs: &Inputs<'a>, plan: QuestionPlan) -> Result<PolicyAccessReport<'a>> {
     let staged = |path: &str| {
         inputs.files.get(path).ok_or_else(|| {
@@ -139,15 +139,10 @@ pub fn report<'a>(inputs: &Inputs<'a>, plan: QuestionPlan) -> Result<PolicyAcces
         })
     };
     let set = QuestionSet::parse(staged(QUESTION_SET_FILE)?)?;
-    if let Some(source) = inputs
+    let request = &inputs.entitlements;
+    inputs
         .history
-        .unexpected_source(inputs.entitlements.sources)
-    {
-        return Err(PolicyAccessError::Invalid(format!(
-            "an export of {} ({:?}) is not of one of the sources",
-            source.source_authority, source.source_kind
-        )));
-    }
+        .require_used(&request.evaluation.scope, request.sources)?;
     let mut unmatched = Vec::new();
     let mut policy = statement(inputs, staged(STAGED_POLICY)?)?;
     if !same_questions(plan, inputs.files)? {
@@ -440,7 +435,8 @@ impl<'a> Inputs<'a> {
         let mut everyone = now.clone();
         let mut before = None;
         if let Some((point, report)) = self.entitlements.previous.zip(drift.previous.as_ref()) {
-            let (held, known) = people(point.approved, report, role)?;
+            let approved = point.approved.unwrap_or(self.entitlements.approved);
+            let (held, known) = people(approved, report, role)?;
             complete &= known;
             everyone.extend(held.iter().cloned());
             before = Some((held, report));

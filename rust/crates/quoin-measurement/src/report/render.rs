@@ -436,6 +436,7 @@ fn attention(report: &MeasurementReport) -> Result<Vec<String>, MeasurementError
             slice.plan_id
         ));
     }
+    out.extend(report.operational_attention.iter().cloned());
     Ok(out)
 }
 

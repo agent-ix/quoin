@@ -3,9 +3,9 @@
 
 //! Rendering `FrVerdict`s into a `SpecReview` document body (PLAT-837).
 //!
-//! Matches the contract `spec-artifacts-process`'s `SpecReview.md` skeleton
+//! Matches the contract `spec-artifacts-process`'s `SpecReview.md` template
 //! states (read from the installed copy at
-//! `~/.ix/filament/modules/spec-artifacts-process/skeletons/SpecReview.md`
+//! `~/.ix/filament/modules/spec-artifacts-process/templates/SpecReview.md`
 //! while building this): a `## Summary` and a `## Findings` table whose
 //! header is exactly `| ID | Severity | Summary | Refs |`, `FND-NNN` ids, and
 //! `Severity` in `low`/`medium`/`high`. This module writes the body only --
@@ -395,7 +395,7 @@ mod tests {
     }
 
     /// Provenance: PLAT-837. All-sound still emits a valid, non-empty
-    /// Findings table row (the skeleton's own required shape for "nothing
+    /// Findings table row (the template's own required shape for "nothing
     /// found"), not an empty table.
     #[test]
     fn all_sound_still_emits_a_findings_row() {

@@ -31,7 +31,7 @@ quoin catalog show FR
 quoin write . --types FR
 ```
 
-The help text should make the next action clear: use the returned skeleton and
+The help text should make the next action clear: use the returned template and
 schema as the authoring contract, edit files in the repository, then validate
 the changed files.
 

@@ -1,0 +1,11 @@
+from behave import given
+
+
+@given("the panel works")
+def works(context):
+    pass
+
+
+@given("the panel fails")
+def fails(context):
+    assert False, "speed > 3"

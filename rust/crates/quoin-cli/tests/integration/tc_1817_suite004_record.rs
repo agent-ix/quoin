@@ -46,6 +46,7 @@ fn tc_1817_suite004_retains_tool_inputs_and_unavailable_state() {
     fs::write(repo.path().join("manifest.yaml"), MODULE).unwrap();
     fs::create_dir_all(repo.path().join("spec")).unwrap();
     fs::write(repo.path().join("spec/FR-001-example.md"), SPEC).unwrap();
+    crate::suite_registry::declare_suites(repo.path(), &["SUITE-004"]);
     let input = home.path().join("results.json");
     let results = json!({
         "entries": [

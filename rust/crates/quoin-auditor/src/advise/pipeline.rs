@@ -85,7 +85,13 @@ pub fn evidence_for(id: &str, bindings: &[Binding], runs: &[RunRecord]) -> Oblig
         .collect();
     let runs: Vec<&RunRecord> = runs.iter().collect();
     ObligationEvidence {
-        bound: !mine.is_empty(),
+        // The binding of a suite whose newest run is a mutation run is no test
+        // evidence (FR-039).
+        bound: mine.iter().any(|binding| {
+            !runs
+                .iter()
+                .any(|run| run.suite == binding.suite && run.measured_suite.is_some())
+        }),
         fault_detection_scores: scores_for(&mine, &runs),
     }
 }

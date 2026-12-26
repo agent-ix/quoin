@@ -6,8 +6,10 @@
 //!
 //! The records are the rows of the four systems tables of quire-rs FR-075,
 //! recognised by their exact header rows, so no section heading is assumed.
-//! Only the first table of each section is read, as [`crate::records`] reads
-//! documents. A cell is carried verbatim; nothing here parses or resolves it.
+//! Every table of a document is read, as [`crate::records`] gives them. A cell
+//! is carried verbatim; nothing here parses or resolves it.
+
+use ix_trace_rs::implements;
 
 use crate::coverage::Request;
 use crate::error::Result;
@@ -95,7 +97,7 @@ const CONNECTION_HEADERS: [&str; 5] = [
 const ALLOCATION_HEADERS: [&str; 2] = ["Source", "Target"];
 
 /// Load the systems records of every document below the request's scope, in
-/// path order and then row order.
+/// path order and then document order.
 ///
 /// # Errors
 /// The scope and module errors of [`records::read`].
@@ -104,10 +106,11 @@ pub fn load(request: &Request) -> Result<Systems> {
     Ok(extract(&corpus.documents))
 }
 
+#[implements("FR-029-AC-29")]
 fn extract(documents: &[Document]) -> Systems {
     let mut systems = Systems::default();
     for document in documents {
-        for table in document.tables.values() {
+        for table in document.all_tables.iter().map(|placed| &placed.table) {
             let headers: Vec<&str> = table.headers.iter().map(|header| header.trim()).collect();
             let document_id = &document.id;
             for row in &table.rows {
@@ -165,7 +168,7 @@ mod tests {
     use serde_json::Map;
 
     use super::*;
-    use crate::records::{Contract, Table};
+    use crate::records::{Contract, Heading, PlacedTable, Table};
 
     fn table(headers: &[&str], rows: &[&[&str]]) -> Table {
         Table {
@@ -184,11 +187,19 @@ mod tests {
             kind: "Component".to_owned(),
             frontmatter: Map::new(),
             edges: Vec::new(),
-            tables: tables
+            tables: BTreeMap::new(),
+            all_tables: tables
                 .into_iter()
-                .map(|(name, table)| (name.to_owned(), table))
-                .collect::<BTreeMap<_, _>>(),
+                .map(|(name, table)| PlacedTable {
+                    headings: vec![Heading {
+                        level: 2,
+                        text: name.to_owned(),
+                    }],
+                    table,
+                })
+                .collect(),
             sections: BTreeMap::new(),
+            all_sections: Vec::new(),
             raw: String::new(),
             contract: Contract::NotChecked,
         }

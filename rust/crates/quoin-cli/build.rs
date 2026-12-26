@@ -123,8 +123,9 @@ fn embed_selftest_cases() -> io::Result<()> {
     let crate_root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let list = crate_root.join("selftest-tests.txt");
     println!("cargo:rerun-if-changed={}", list.display());
-    let mut generated = String::from("const SELF_TEST_CASES: &[SelfTestCase] = &[\n");
+    let mut generated = String::from("const SELF_TEST_CASES: &[ShippedTest<'static>] = &[\n");
     let mut names = BTreeSet::new();
+    let mut traced = BTreeSet::new();
     for line in std::fs::read_to_string(&list)?.lines() {
         if line.is_empty() || line.starts_with('#') {
             continue;
@@ -146,13 +147,40 @@ fn embed_selftest_cases() -> io::Result<()> {
                 "self-test {name} is listed twice"
             )));
         }
+        traced.extend(criteria.iter().cloned());
         let _ = writeln!(
             generated,
-            "SelfTestCase {{ target: {target:?}, id: {name:?}, criteria: &{criteria:?} }},"
+            "ShippedTest {{ target: {target:?}, id: {name:?}, criteria: &{criteria:?} }},"
         );
     }
     generated.push_str("];\n");
-    std::fs::write(output_directory()?.join("selftest_cases.rs"), generated)
+    std::fs::write(output_directory()?.join("selftest_cases.rs"), generated)?;
+    embed_criterion_statements(&traced)
+}
+
+/// Generate the statement of each traced criterion from the row of the
+/// requirement table that declares it (FR-297). A criterion with no row, or
+/// with two, fails the build.
+fn embed_criterion_statements(traced: &BTreeSet<String>) -> io::Result<()> {
+    let spec = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../spec");
+    for directory in ["functional", "non-functional"] {
+        let directory = spec.join(directory);
+        println!("cargo:rerun-if-changed={}", directory.display());
+        for entry in std::fs::read_dir(&directory)? {
+            println!("cargo:rerun-if-changed={}", entry?.path().display());
+        }
+    }
+    let statements =
+        ix_cli_kit::evidence_kit::criterion_statements(&spec, traced).map_err(io::Error::other)?;
+    let mut generated = String::from("const CRITERION_STATEMENTS: &[(&str, &str)] = &[\n");
+    for (id, statement) in &statements {
+        let _ = writeln!(generated, "({id:?}, {statement:?}),");
+    }
+    generated.push_str("];\n");
+    std::fs::write(
+        output_directory()?.join("criterion_statements.rs"),
+        generated,
+    )
 }
 
 /// The ids traced by the `#[test]` function `name`, read from the attributes

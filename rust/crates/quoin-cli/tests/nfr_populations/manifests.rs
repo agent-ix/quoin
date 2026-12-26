@@ -22,8 +22,8 @@ use super::{Probed, quoin, text};
 /// The module every probe lists after the candidate.
 const COMPANION: &str = "nfr008-companion";
 
-/// Manifests that are not one valid YAML mapping, by kind.
-const CORRUPT: [(&str, &[u8]); 12] = [
+/// Manifests that are not one YAML mapping with every key once, by kind.
+const CORRUPT: [(&str, &[u8]); 13] = [
     ("unterminated-flow-sequence", b"name: [unterminated\n"),
     ("bad-indentation", b"name: x\n  bad indent: y\n"),
     ("invalid-utf8", &[0xff, 0xfe, 0x00, 0xc3, 0x28]),
@@ -36,6 +36,10 @@ const CORRUPT: [(&str, &[u8]); 12] = [
     ("bare-string", b"just a string\n"),
     ("top-level-sequence", b"- a\n- b\n"),
     ("tab-indented-sequence", b"\t- bad: tab\n"),
+    (
+        "repeated-key",
+        b"name: x\nartifact_types:\n  - name: First\nartifact_types:\n  - name: Second\n",
+    ),
 ];
 
 /// Candidate paths that hold no manifest, by kind.

@@ -8,12 +8,14 @@
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use agent_ix_flow_monitor::{REQUEST_FILE, RULE_FILE, check, generate};
+use agent_ix_flow_monitor::{Date, REQUEST_FILE, RULE_FILE, check, generate};
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use ix_cli_kit::exit::Outcome;
 use ix_trace_rs::implements;
 use quoin_core::protocol::Response;
 use serde_json::json;
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 
 use super::{bounded_input, required};
 
@@ -24,6 +26,8 @@ const ABOUT: &str = "Write the monitor rule of a data-flow rule, or check that i
 const LONG_ABOUT: &str = "Write the monitor rule of a data-flow rule, or check that it is up to date.
 
 Reads the output of `quire relations --flow --json` for a model and writes the two files that `quoin evidence monitor --record sink-write` needs for one rule in it: rule.fsl and request.json. The files hold facts of the model. Write them again when the model changes.
+
+A control that the rule of the report does not accept on the evaluation date, such as a rejected or expired one, gives no safeguard. The date is that of --evaluation-date, or else the current day in UTC. A file written for an earlier day can differ with --check on a later one.
 
 Exit code 0: the files were written or, with --check, are up to date. Exit code 1: with --check, a file is missing or differs; or the command refused, and says why on stderr. A refusal writes nothing.";
 
@@ -59,24 +63,31 @@ pub(super) fn command() -> Command {
                 .action(ArgAction::SetTrue)
                 .help("Write nothing. Exit 1 when a file is missing or differs."),
         )
+        .arg(
+            Arg::new("evaluation-date")
+                .long("evaluation-date")
+                .value_name("YYYY-MM-DD")
+                .help("Day, in UTC, on which a control has to be in force to count. Without it, today."),
+        )
 }
 
 /// Write the two files, or compare them.
-#[implements("FR-281-AC-1", "FR-281-AC-2", "FR-281-AC-3")]
+#[implements("FR-281-AC-1", "FR-281-AC-2", "FR-281-AC-3", "FR-281-AC-6")]
 pub(super) fn run(arguments: &ArgMatches) -> Result<Response, String> {
     let source = required(arguments, "flow-report")?;
     let name = required(arguments, "rule")?;
     let out = PathBuf::from(required(arguments, "out")?);
+    let on = evaluation_date(arguments.get_one::<String>("evaluation-date"))?;
     let report = String::from_utf8(bounded_input(&source, LARGEST_REPORT)?)
         .map_err(|_| format!("--flow-report {source}: no UTF-8 text"))?;
     if !arguments.get_flag("check") {
-        let files = generate(&report, &name).map_err(|error| error.to_string())?;
+        let files = generate(&report, &name, on).map_err(|error| error.to_string())?;
         let files = [(RULE_FILE, files.rule), (REQUEST_FILE, files.request)];
         write(&out, &files).map_err(|error| format!("--out {}: {error}", out.display()))?;
         return Ok(said(&out, &[RULE_FILE, REQUEST_FILE], "wrote", Outcome::Ok));
     }
     let (rule, request) = (existing(&out, RULE_FILE)?, existing(&out, REQUEST_FILE)?);
-    let differing = check(&report, &name, rule.as_deref(), request.as_deref())
+    let differing = check(&report, &name, on, rule.as_deref(), request.as_deref())
         .map_err(|error| error.to_string())?;
     if differing.is_empty() {
         let rendered = format!("up to date: {}", out.display());
@@ -88,6 +99,16 @@ pub(super) fn run(arguments: &ArgMatches) -> Result<Response, String> {
         "missing or not what the model gives now:",
         Outcome::Partial,
     ))
+}
+
+/// The day of `--evaluation-date`, or the current day in UTC.
+fn evaluation_date(stated: Option<&String>) -> Result<Date, String> {
+    let Some(day) = stated else {
+        return Ok(OffsetDateTime::now_utc().date());
+    };
+    OffsetDateTime::parse(&format!("{day}T00:00:00Z"), &Rfc3339)
+        .map(OffsetDateTime::date)
+        .map_err(|_| format!("--evaluation-date {day}: no date as YYYY-MM-DD"))
 }
 
 /// A line for each file.

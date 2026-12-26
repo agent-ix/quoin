@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites>
+	<testsuite name="test_lamps.TestLamps-20261222210612" tests="5" file="test_lamps.py" time="0.002" timestamp="2026-12-22T21:06:12" failures="2" errors="1" skipped="1">
+		<testcase classname="test_lamps.TestLamps" name="test_all_on" time="0.000" timestamp="2026-12-22T21:06:12" file="test_lamps.py" line="5"/>
+		<testcase classname="test_lamps.TestLamps" name="test_two_off (lamp=1)" time="0.000" timestamp="0001-01-01T00:00:00" file="test_lamps.py" line="10">
+			<failure type="AssertionError" message="1 unexpectedly found in (1, 2)"><![CDATA[Traceback (most recent call last):
+  File "/work/test_lamps.py", line 13, in test_two_off
+    self.assertNotIn(lamp, (1, 2))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+AssertionError: 1 unexpectedly found in (1, 2)
+]]></failure>
+		</testcase>
+		<testcase classname="test_lamps.TestLamps" name="test_two_off (lamp=2)" time="0.001" timestamp="2026-12-22T21:06:12" file="test_lamps.py" line="10">
+			<failure type="AssertionError" message="2 unexpectedly found in (1, 2)"><![CDATA[Traceback (most recent call last):
+  File "/work/test_lamps.py", line 13, in test_two_off
+    self.assertNotIn(lamp, (1, 2))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+AssertionError: 2 unexpectedly found in (1, 2)
+]]></failure>
+		</testcase>
+		<testcase classname="test_lamps.TestLamps" name="test_errors" time="0.001" timestamp="2026-12-22T21:06:12" file="test_lamps.py" line="19">
+			<error type="RuntimeError" message="no power &gt; 3"><![CDATA[Traceback (most recent call last):
+  File "/work/test_lamps.py", line 20, in test_errors
+    raise RuntimeError("no power > 3")
+RuntimeError: no power > 3
+]]></error>
+		</testcase>
+		<testcase classname="test_lamps.TestLamps" name="test_rig" time="0.000" timestamp="2026-12-22T21:06:12" file="test_lamps.py" line="15">
+			<skipped type="skip" message="no rig"/>
+		</testcase>
+	</testsuite>
+</testsuites>

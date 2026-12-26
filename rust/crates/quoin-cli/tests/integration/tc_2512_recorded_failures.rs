@@ -17,32 +17,13 @@ use agent_ix_monitoring_contracts::RESULTS_VALID;
 use ix_trace_rs::trace;
 use serde_json::{Value, json};
 
-const MODULE: &str = r##"name: quoin-cli-recorded-failures-fixture
-version: 0.1.0
-description: Synthetic module for recorded-failure tests
-artifact_types:
-  - name: FR
-    grammar_ref: iso-spec-core
-    defaults:
-      id_pattern: FR-{next:03d}
-traceability:
-  trace_targets:
-    - name: acceptance-criterion
-      archetype: FR
-      section: Acceptance Criteria
-      id_column: ID
-  obligations:
-    - name: acceptance-criterion
-      target: acceptance-criterion
-      statement_column: Criteria
-      method_column: Verification
-  trace_tags:
-    markers:
-      - name: rust-trace-attribute
-        language: rust
-        pattern: '#\[trace\(([^)]*)\)\]'
-        template: "#[trace({ids})]"
-"##;
+/// A monitored log of one access and its end line.
+pub(super) const ACCESS_LOG: &str = concat!(
+    r#"{"observation":{"sample":{"kind":{"integer":"0"},"actor":{"kind":"string","text":"u1"},"item":{"kind":"string","text":"r1"},"action":{"kind":"string","text":"read"},"classification":{"kind":"string","text":""}}},"stamp":"0"}"#,
+    "\n{\"end\":true}\n"
+);
+
+const MODULE: &str = include_str!("../fixtures/recorded-failures-module.yaml");
 const SPEC: &str = "---\nid: FR-001\ntype: FR\ntitle: Fixture\n---\n\n## Acceptance Criteria\n\n| ID | Criteria | Verification |\n|----|----------|--------------|\n| FR-001-AC-1 | It works. |  |\n";
 const TAGGED: &str = "#[trace(\"FR-001-AC-1\")]\n#[test]\nfn unit_case() {}\n";
 const REFUTED: &str = include_str!(
@@ -52,10 +33,16 @@ const VERDICTS: &str = include_str!(
     "../../../../../tests/fixtures/evidence/policy-analysis-result-v1/six-verdicts.json"
 );
 
+/// The suites that the tests over [`Fixture`] record.
+const SUITES: [&str; 18] = [
+    "SUITE-1", "SUITE-2", "SUITE-3", "SUITE-9", "UNIT", "UNIT-2", "DIFF", "MON", "SCAN", "REAL",
+    "PY", "OLD", "ONE", "TWO", "THREE", "FOUR", "FIVE", "SIX",
+];
+
 /// A repository with one criterion, and the real command over it.
 pub(super) struct Fixture {
     pub(super) repo: tempfile::TempDir,
-    home: tempfile::TempDir,
+    pub(super) home: tempfile::TempDir,
 }
 
 impl Fixture {
@@ -65,6 +52,7 @@ impl Fixture {
         fs::create_dir_all(repo.path().join("tests")).unwrap();
         fs::write(repo.path().join("manifest.yaml"), MODULE).unwrap();
         fs::write(repo.path().join("spec/FR-001.md"), SPEC).unwrap();
+        crate::suite_registry::declare_suites(repo.path(), &SUITES);
         Self { repo, home }
     }
 
@@ -93,8 +81,8 @@ impl Fixture {
     ) {
         let path = self.home.path().join("results");
         fs::write(&path, results).unwrap();
-        fs::write(self.home.path().join("log"), "{\"end\":true}\n").unwrap();
-        let timestamp = format!("2026-12-22T00:00:0{at}Z");
+        fs::write(self.home.path().join("log"), ACCESS_LOG).unwrap();
+        let timestamp = format!("2026-12-22T00:00:{at:02}Z");
         let mut arguments = vec!["evidence", "record", "--module", ".", "--suite", suite];
         arguments.extend(["--adapter", adapter[0], "--tool", adapter[1]]);
         arguments.extend([
@@ -116,22 +104,64 @@ impl Fixture {
         );
     }
 
-    /// Record one monitor run with these clause categories.
+    /// Record a traced test run with these outcomes under monitor-shaped symbols.
     fn monitor(&self, suite: &str, at: u32, clauses: &[(&str, &str)]) {
-        let log = self.home.path().join("log");
-        self.record(
-            suite,
-            at,
-            ["fsl-monitor", "fsl monitor 1.0.0"],
-            &summary(clauses),
-            &[
-                "--discharges",
-                "FR-001-AC-1",
-                "--log",
-                log.to_str().unwrap(),
-            ],
-        );
+        let source_path = self.repo.path().join("tests/monitor.rs");
+        let mut source = fs::read_to_string(&source_path).unwrap_or_default();
+        for (name, _) in clauses {
+            let symbol = format!("fsl_monitor_{name}");
+            if !source.contains(&format!("fn {symbol}()")) {
+                source.push_str(&format!(
+                    "#[trace(\"FR-001-AC-1\")]\n#[test]\nfn {symbol}() {{}}\n"
+                ));
+            }
+        }
+        fs::write(source_path, source).unwrap();
+        let cases = clauses
+            .iter()
+            .map(|(name, category)| {
+                let symbol = format!("fsl_monitor_{name}");
+                let failure = if *category == "violation" {
+                    "<failure/>"
+                } else {
+                    ""
+                };
+                format!(
+                    "<testcase classname=\"\" name=\"{symbol}\"><properties><property name=\"trace\" value=\"FR-001-AC-1\"/></properties>{failure}</testcase>"
+                )
+            })
+            .collect::<String>();
+        let results = format!("<testsuite>{cases}</testsuite>");
+        self.record(suite, at, ["junit", "junit 1.0.0"], &results, &[]);
         self.quoin(&["evidence", "inspect-mocks", "--suite", suite]);
+    }
+
+    fn refuse_ruleless_monitor_discharge(&self) {
+        let results = self.home.path().join("results");
+        let log = self.home.path().join("log");
+        fs::write(&results, summary(&[("A", "success")])).unwrap();
+        fs::write(&log, ACCESS_LOG).unwrap();
+        let output = self.quoin(&[
+            "evidence",
+            "record",
+            "--module",
+            ".",
+            "--suite",
+            "SUITE-1",
+            "--adapter",
+            "fsl-monitor",
+            "--tool",
+            "fsl monitor 1.0.0",
+            "--discharges",
+            "FR-001-AC-1",
+            "--log",
+            log.to_str().unwrap(),
+            "--results",
+            results.to_str().unwrap(),
+        ]);
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("does not carry rule identity"));
+        assert!(!self.repo.path().join("spec/evidence/runs/SUITE-1").exists());
     }
 
     pub(super) fn json(&self) -> Value {
@@ -140,7 +170,7 @@ impl Fixture {
     }
 
     /// The text report and the `--strict` exit code.
-    fn text(&self) -> (String, Option<i32>) {
+    pub(super) fn text(&self) -> (String, Option<i32>) {
         let output = self.quoin(&["evidence", "audit", "--module", ".", "--strict"]);
         (
             String::from_utf8(output.stdout).unwrap(),
@@ -160,7 +190,7 @@ fn summary(clauses: &[(&str, &str)]) -> String {
             })
         })
         .collect();
-    json!({ "format": "filament.monitor-summary/1", "clauses": clauses, "records": 1, "refused": 0 })
+    json!({ "format": "filament.monitor-summary/1", "clauses": clauses, "records": 2, "refused": 0 })
         .to_string()
 }
 
@@ -181,7 +211,29 @@ fn listed(report: &Value) -> Vec<String> {
         .collect()
 }
 
-const HEALTHY: &str = "1 obligation(s) with healthy evidence; nothing to report\n";
+const LIMITS: &str = "Healthy describes evidence present in this project's current store. \
+Removed suites and their violations may be absent. Verify the expected suite list, source \
+project, revision and collection history independently. Review deletions and check coverage \
+end times before relying on this result.";
+
+const HEALTHY: &str = "1 obligation(s) with healthy evidence; nothing to report";
+
+/// The report as printed: what it says, then what `healthy` does not establish.
+fn printed(report: &str) -> String {
+    format!("{report}\n\n{LIMITS}\n")
+}
+
+#[trace("FR-032-AC-63")]
+#[test]
+fn tc_2552_001_every_audit_report_says_what_healthy_does_not_establish() {
+    let fixture = Fixture::new();
+    let (text, _) = fixture.text();
+    assert!(text.ends_with(&format!("\n\n{LIMITS}\n")), "{text}");
+    assert_eq!(fixture.json()["healthyLimits"], LIMITS);
+    fixture.monitor("SUITE-1", 1, &[("A", "success")]);
+    assert_eq!(fixture.text(), (printed(HEALTHY), Some(0)));
+    assert_eq!(fixture.json()["healthyLimits"], LIMITS);
+}
 
 #[trace("FR-032-AC-22", "FR-032-AC-23", "FR-032-AC-25", "FR-032-AC-27")]
 #[test]
@@ -190,7 +242,9 @@ fn never_run_only_failing_and_fixed_read_differently() {
     let (text, strict) = fixture.text();
     assert_eq!(
         text,
-        "[medium] undischarged: no evidence is bound to FR-001-AC-1\n\n1 finding(s), 0 check(s) not evaluated, 0 healthy\n"
+        printed(
+            "[medium] undischarged: no evidence is bound to FR-001-AC-1\n\n1 finding(s), 0 check(s) not evaluated, 0 healthy"
+        )
     );
     assert_eq!(strict, Some(1));
     assert!(fixture.json().get("recordedFailures").is_none());
@@ -199,33 +253,35 @@ fn never_run_only_failing_and_fixed_read_differently() {
     let (text, strict) = fixture.text();
     assert_eq!(
         text,
-        "[medium] undischarged: FR-001-AC-1 ran and failed, and no passing run is bound: SUITE-1:fsl-monitor:A failed in the run of 2026-12-22T00:00:01Z\n\n1 finding(s), 0 check(s) not evaluated, 0 healthy\n\nRecorded failures (no effect on findings or exit code):\n- FR-001-AC-1: SUITE-1:fsl-monitor:A failed in the run of 2026-12-22T00:00:01Z\n"
+        printed(
+            "[medium] undischarged: FR-001-AC-1 ran and failed, and no passing run is bound: SUITE-1:fsl_monitor_A failed in the run of 2026-12-22T00:00:01Z\n\n1 finding(s), 0 check(s) not evaluated, 0 healthy\n\nRecorded failures:\n- FR-001-AC-1: SUITE-1:fsl_monitor_A failed in the run of 2026-12-22T00:00:01Z"
+        )
     );
     assert_eq!(strict, Some(1));
 
     fixture.monitor("SUITE-1", 2, &[("A", "success")]);
-    assert_eq!(fixture.text(), (HEALTHY.to_owned(), Some(0)));
+    assert_eq!(fixture.text(), (printed(HEALTHY), Some(0)));
     assert!(fixture.json().get("recordedFailures").is_none());
 }
 
 #[trace("FR-032-AC-24", "FR-032-AC-27", "FR-032-AC-28")]
 #[test]
-fn a_failure_beside_a_pass_is_printed_and_strict_still_passes() {
+fn a_failure_beside_a_pass_is_printed_and_fails_strict() {
     type Runs = &'static [(&'static str, &'static [(&'static str, &'static str)])];
     let cases: [(&str, Runs); 3] = [
         (
-            "SUITE-1:fsl-monitor:B",
+            "SUITE-1:fsl_monitor_B",
             &[("SUITE-1", &[("A", "success"), ("B", "violation")])],
         ),
         (
-            "SUITE-1:fsl-monitor:B",
+            "SUITE-1:fsl_monitor_B",
             &[
                 ("SUITE-1", &[("A", "success"), ("B", "violation")]),
                 ("SUITE-1", &[("A", "success")]),
             ],
         ),
         (
-            "SUITE-1:fsl-monitor:A",
+            "SUITE-1:fsl_monitor_A",
             &[
                 ("SUITE-1", &[("A", "violation")]),
                 ("SUITE-2", &[("A", "success")]),
@@ -238,16 +294,16 @@ fn a_failure_beside_a_pass_is_printed_and_strict_still_passes() {
             fixture.monitor(suite, at, clauses);
         }
         let (text, strict) = fixture.text();
-        assert_eq!(
-            text,
-            format!(
-                "0 finding(s), 0 check(s) not evaluated, 1 healthy\n\nRecorded failures (no effect on findings or exit code):\n- FR-001-AC-1: {failure} failed in the run of 2026-12-22T00:00:01Z\n"
-            )
+        assert!(
+            text.contains(&format!(
+                "Recorded failures:\n- FR-001-AC-1: {failure} failed in the run of 2026-12-22T00:00:01Z\n"
+            )),
+            "{text}"
         );
-        assert_eq!(strict, Some(0));
+        assert_eq!(strict, Some(1), "{text}");
         let report = fixture.json();
-        assert_eq!(report["findings"], json!([]));
-        assert_eq!(report["healthy"], json!(["FR-001-AC-1"]));
+        assert_eq!(report["findings"][0]["kind"], "stale-evidence");
+        assert_eq!(report["healthy"], json!([]));
         assert_eq!(listed(&report), [failure]);
         assert_eq!(report["recordedFailures"][0]["outcome"], "fail");
     }
@@ -265,6 +321,7 @@ type AdapterCase<'a> = (
 /// One failing result per adapter.
 #[trace("FR-032-AC-30")]
 #[test]
+#[allow(clippy::too_many_lines, reason = "one row for each registered adapter")]
 fn every_run_adapter_names_a_failure_that_carries_the_criterion() {
     let discharges: &[&str] = &["--discharges", "FR-001-AC-1"];
     let conformance = r#"{"protocol":"filament.contract.conformance-jsonl/v1","corpus_id":"c","operation":"o","fixture_id":"f","status":"mismatch","trace_ids":["FR-001-AC-1"]}"#;
@@ -273,7 +330,9 @@ fn every_run_adapter_names_a_failure_that_carries_the_criterion() {
     let analysis = VERDICTS.replace("FR-001-AC-2", "FR-001-AC-1");
     let violation = RESULTS_VALID.iter().find(|(name, _)| *name == "violation");
     let (_, violation) = violation.unwrap();
-    let cases: [AdapterCase<'_>; 11] = [
+    // The document names the criterion that its run is recorded for (FR-280-AC-69).
+    let violation = violation.replace("FR-7-AC-1", "FR-001-AC-1");
+    let cases: [AdapterCase<'_>; 14] = [
         (
             "entries",
             "runner 1.0.0",
@@ -299,6 +358,27 @@ fn every_run_adapter_names_a_failure_that_carries_the_criterion() {
             "cargo-mutants",
             "cargo-mutants 25.1.0",
             r#"{"outcomes":[{"scenario":{"Mutant":{"file":"src/lib.rs","function":{"function_name":"s"}}},"summary":"MissedMutant"}]}"#,
+            &[],
+            Err("a surviving mutant is not a failed criterion, and carries no id"),
+        ),
+        (
+            "stryker",
+            "stryker 10.2.0",
+            r#"{"schemaVersion":"1.0","files":{"src/s.js":{"mutants":[{"id":"1","mutatorName":"m","status":"Survived","location":{"start":{"line":1,"column":1},"end":{"line":1,"column":2}}}]}}}"#,
+            &[],
+            Err("a surviving mutant is not a failed criterion, and carries no id"),
+        ),
+        (
+            "mutmut",
+            "mutmut 3.10.0",
+            "    s.x_f__mutmut_1: survived\n    s.x_f__mutmut_2: killed\n",
+            &[],
+            Err("a surviving mutant is not a failed criterion, and carries no id"),
+        ),
+        (
+            "gremlins",
+            "gremlins 0.10.1",
+            r#"{"schema_version":1,"go_module":"example.com/s","baseline_verified":true,"files":[{"file_name":"s.go","mutations":[{"id":"s.go:s:ARITHMETIC_BASE#1","function":"s","type":"ARITHMETIC_BASE","status":"LIVED","line":1}]}]}"#,
             &[],
             Err("a surviving mutant is not a failed criterion, and carries no id"),
         ),
@@ -331,11 +411,17 @@ fn every_run_adapter_names_a_failure_that_carries_the_criterion() {
             Ok(()),
         ),
         ("cedar-analysis", "cedar 4.14.1", &analysis, &[], Ok(())),
-        ("fsl-monitor", "fsl monitor 1.0.0", "", &[], Ok(())),
+        (
+            "fsl-monitor",
+            "fsl monitor 1.0.0",
+            "",
+            &[],
+            Err("a ruleless summary cannot discharge an obligation"),
+        ),
         (
             "fsl-monitor-session",
             "fsl monitor 0.3.1",
-            violation,
+            &violation,
             discharges,
             Ok(()),
         ),
@@ -346,8 +432,13 @@ fn every_run_adapter_names_a_failure_that_carries_the_criterion() {
 
     for (adapter, tool, results, extra, named) in cases {
         let fixture = Fixture::new();
+        if adapter == "gremlins" {
+            // The recorder places the files of this report by their module.
+            fs::write(fixture.repo.path().join("go.mod"), "module example.com/s\n").unwrap();
+            fs::write(fixture.repo.path().join("s.go"), "package s\n").unwrap();
+        }
         if adapter == "fsl-monitor" {
-            fixture.monitor("SUITE-1", 1, &[("s", "violation")]);
+            fixture.refuse_ruleless_monitor_discharge();
         } else {
             fixture.record("SUITE-1", 1, [adapter, tool], results, extra);
         }
@@ -370,20 +461,16 @@ fn every_run_adapter_names_a_failure_that_carries_the_criterion() {
     }
 }
 
-/// The source test names the criterion where the producer did not, and stops
-/// naming it when its tag is removed. A failure that names the criterion itself,
-/// or a test case of its row, stays without the tag.
+/// A failure stays when the tag of its test is removed or its file is deleted: it
+/// names the criterion or a test case of its row, or its run says that the test
+/// carried the tag.
 #[trace("FR-032-AC-29", "FR-030-AC-46")]
 #[test]
 fn a_failure_outlives_its_source_tag_when_the_run_names_the_criterion() {
     let untraced = r#"{"entries":[{"symbol":"unit_case","outcome":"fail"}]}"#;
     let traced =
         |id: &str| untraced.replace("\"fail\"", &format!("\"fail\",\"traceIds\":[\"{id}\"]"));
-    for (results, stays) in [
-        (untraced.to_owned(), false),
-        (traced("FR-001-AC-1"), true),
-        (traced("TC-001"), true),
-    ] {
+    for results in [untraced.to_owned(), traced("FR-001-AC-1"), traced("TC-001")] {
         let fixture = Fixture::new();
         let spec = SPEC.replace("| It works. |  |", "| It works. | Test (TC-001) |");
         fs::write(fixture.repo.path().join("spec/FR-001.md"), spec).unwrap();
@@ -398,14 +485,12 @@ fn a_failure_outlives_its_source_tag_when_the_run_names_the_criterion() {
                 None => fs::remove_file(&source).unwrap(),
             }
             let report = fixture.json();
-            assert_eq!(listed(&report).len(), usize::from(stays), "{results}");
+            assert_eq!(listed(&report), ["SUITE-1:unit_case"], "{results}");
             let summary = report["findings"][0]["summary"].as_str().unwrap();
-            let says = if stays {
-                "FR-001-AC-1 ran and failed"
-            } else {
-                "no evidence is bound"
-            };
-            assert!(summary.starts_with(says), "{summary}");
+            assert!(
+                summary.starts_with("FR-001-AC-1 ran and failed"),
+                "{summary}"
+            );
         }
     }
 }
@@ -431,4 +516,37 @@ fn a_pass_of_the_same_name_in_another_file_leaves_the_failure() {
     let alone = format!(r#"{{"entries":[{passed}]}}"#);
     fixture.record("SUITE-1", 2, runner, &alone, &[]);
     assert_eq!(listed(&fixture.json()), ["SUITE-1:works"]);
+}
+
+/// A test that runs only under an undecided `cfg` still backs its criterion: a
+/// passing run joins it through that binder, and the matrix says both.
+#[trace("FR-115-AC-45")]
+#[test]
+fn a_passing_run_binds_a_criterion_whose_only_binder_is_gated() {
+    let fixture = Fixture::new();
+    fs::write(
+        fixture.repo.path().join("tests/gated.rs"),
+        "#[cfg(feature = \"extra\")]\n#[trace(\"FR-001-AC-1\")]\n#[test]\nfn gated_case() {}\n",
+    )
+    .unwrap();
+    fixture.record(
+        "SUITE-1",
+        1,
+        ["junit", "junit 1.0.0"],
+        r#"<testsuite><testcase classname="" name="gated_case"/></testsuite>"#,
+        &[],
+    );
+    fixture.quoin(&["evidence", "inspect-mocks", "--suite", "SUITE-1"]);
+
+    let output = fixture.quoin(&["matrix", "--module", ".", "--json"]);
+    let matrix: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let criterion = &matrix["requirements"][0]["criteria"][0];
+    assert_eq!(criterion["static_status"], "gated", "{matrix}");
+    assert_eq!(
+        criterion["binders"].as_array().unwrap().len(),
+        1,
+        "{matrix}"
+    );
+    assert_eq!(criterion["binders"][0]["gated"], true, "{matrix}");
+    assert_eq!(criterion["evidence_status"], "bound", "{matrix}");
 }

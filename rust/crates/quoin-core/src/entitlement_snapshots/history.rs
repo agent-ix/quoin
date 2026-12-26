@@ -10,7 +10,7 @@ use quoin_quire::paths::{Coverage, UtcTime};
 use serde::Serialize;
 
 use super::{
-    SnapshotError,
+    Finding, LeftOut, SnapshotError,
     wire::{Completeness, Snapshot, Source, SourceKind},
 };
 
@@ -49,38 +49,69 @@ pub struct SourceEvidence<'history> {
 }
 
 impl History {
-    #[implements("FR-270-AC-5")]
-    pub(super) fn require_directories(
+    /// Refuse an export that an evaluation of this tenant and these sources
+    /// would leave out at every point.
+    ///
+    /// # Errors
+    /// Names the first export of another tenant or of a source not expected.
+    #[implements("FR-270-AC-5", "FR-270-AC-7", "FR-270-AC-8", "FR-279-AC-11")]
+    pub(crate) fn require_used(
         &self,
         tenant: &str,
         expected: &[Source],
     ) -> Result<(), SnapshotError> {
-        let expected: BTreeSet<_> = expected
-            .iter()
-            .filter(|source| source.source_kind == SourceKind::Directory)
-            .collect();
-        if expected.is_empty() {
-            return Err(SnapshotError::InvalidQuery(
-                "the expected sources must include a directory",
-            ));
-        }
-        if let Some(sources) = self.tenants.get(tenant)
-            && let Some(omitted) = sources.keys().find(|source| {
-                source.source_kind == SourceKind::Directory && !expected.contains(source)
-            })
-        {
-            return Err(SnapshotError::OmittedDirectory(
-                omitted.source_authority.clone(),
-            ));
+        for (owner, sources) in &self.tenants {
+            for (origin, history) in sources {
+                if owner == tenant && expected.contains(origin) {
+                    continue;
+                }
+                let Some(export_id) = history.exports.keys().next().cloned() else {
+                    continue;
+                };
+                let origin = origin.clone();
+                return Err(if owner != tenant {
+                    SnapshotError::ForeignTenant {
+                        export_id,
+                        origin,
+                        tenant: owner.clone(),
+                    }
+                } else if origin.source_kind == SourceKind::Directory {
+                    SnapshotError::OmittedDirectory { export_id, origin }
+                } else {
+                    SnapshotError::UnlistedSource { export_id, origin }
+                });
+            }
         }
         Ok(())
     }
 
-    /// A source of a supplied export, of any tenant, that is not expected.
-    #[implements("FR-279-AC-10")]
-    pub(crate) fn unexpected_source(&self, expected: &[Source]) -> Option<&Source> {
-        let mut supplied = self.tenants.values().flat_map(BTreeMap::keys);
-        supplied.find(|source| !expected.contains(source))
+    /// Name each export of this tenant that the times of a point leave out.
+    #[implements("FR-270-AC-11")]
+    pub(super) fn left_out(
+        &self,
+        tenant: &str,
+        as_of: &UtcTime,
+        known_at: &UtcTime,
+    ) -> Vec<Finding> {
+        let sources = self.tenants.get(tenant).into_iter().flatten();
+        sources
+            .flat_map(|(source, history)| {
+                history.observations.values().filter_map(move |export| {
+                    let reason = if &export.effective_at > as_of {
+                        LeftOut::EffectiveAfterAsOf
+                    } else if &export.captured_at > known_at {
+                        LeftOut::CapturedAfterKnownAt
+                    } else {
+                        return None;
+                    };
+                    Some(Finding::ExportNotUsed {
+                        source: source.clone(),
+                        export_id: export.export_id.clone(),
+                        reason,
+                    })
+                })
+            })
+            .collect()
     }
 
     /// Validate and add one export, or recognize an exact repeat.

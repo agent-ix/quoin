@@ -7,7 +7,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use ix_trace_rs::implements;
-use quoin_quire::paths::{Address, Corpus, Coverage, QueryMember, SnapshotDocuments, UtcTime};
+use quoin_quire::paths::{
+    Address, Corpus, Coverage, Dating, Observation, QueryMember, SnapshotDocuments, UtcTime,
+};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -143,7 +145,7 @@ impl<'source> Population<'source> {
 
 type Documents = BTreeMap<String, SnapshotDocuments>;
 
-#[implements("FR-270-AC-3", "FR-270-AC-5", "FR-270-AC-6")]
+#[implements("FR-268-AC-26", "FR-270-AC-3", "FR-270-AC-5", "FR-270-AC-6")]
 pub(super) fn project(
     approved: &Corpus,
     evidence: &[SourceEvidence<'_>],
@@ -175,8 +177,10 @@ pub(super) fn project(
         {
             return Err(SnapshotError::SubjectConflict((*subject).clone()));
         }
+        let mut age = None;
         let (kind, fields) = if group {
             let tenant = if let Some(record) = authored {
+                age = Some(ApprovedAge::of(approved, subject.repo()));
                 record.fields.get("tenant").and_then(Value::as_str)
             } else {
                 Some(request.scope.as_str())
@@ -195,7 +199,7 @@ pub(super) fn project(
                 target: member,
             })
             .collect();
-        add_customer_document(&mut documents, subject, kind, fields, links)?;
+        add_customer_document(&mut documents, subject, kind, fields, links, age)?;
     }
 
     let mut bindings = Bindings::default();
@@ -203,8 +207,7 @@ pub(super) fn project(
     for (index, item) in evidence.iter().enumerate() {
         let repo = format!("{PROJECTED_NAMESPACE}source-{index}");
         let snapshot = item.snapshot;
-        let revision = snapshot.map_or("unavailable", |snapshot| &snapshot.export_id);
-        let mut member = member(&repo, revision, item.coverage);
+        let mut member = source_member(&repo, item);
         if let Some(snapshot) = snapshot {
             for (index, row) in snapshot.grants.iter().enumerate() {
                 bindings.add(approved, &request.scope, &row.asset)?;
@@ -231,6 +234,7 @@ pub(super) fn project(
                 "asset",
                 Fields::Asset { tenant },
                 Vec::new(),
+                Some(ApprovedAge::of(approved, resource.repo())),
             )?;
         }
     }
@@ -367,28 +371,72 @@ fn generated_address(member: &SnapshotDocuments, id: &str) -> Result<Address, Sn
     Address::new(&member.snapshot.repo, id).ok_or(SnapshotError::InvalidProjection)
 }
 
-fn member(repo: &str, revision: &str, coverage: Coverage) -> SnapshotDocuments {
+/// The empty member of a source, dated by the export that was selected.
+fn source_member(repo: &str, item: &SourceEvidence<'_>) -> SnapshotDocuments {
+    let revision = item
+        .snapshot
+        .map_or("unavailable", |snapshot| &snapshot.export_id);
+    let observation = item.snapshot.map(|snapshot| Observation {
+        observed_at: snapshot.effective_at.clone(),
+        fresh_until: snapshot.fresh_until.clone(),
+    });
+    member(repo, revision, item.coverage, observation.into())
+}
+
+fn member(repo: &str, revision: &str, coverage: Coverage, dating: Dating) -> SnapshotDocuments {
     SnapshotDocuments {
         snapshot: QueryMember {
             repo: repo.to_owned(),
             revision: revision.to_owned(),
             coverage,
         },
+        dating,
         documents: Vec::new(),
     }
 }
 
+/// What is known about the age of the approved member of a repository.
+struct ApprovedAge {
+    dating: Dating,
+    is_stale: bool,
+}
+
+impl ApprovedAge {
+    fn of(approved: &Corpus, repo: &str) -> Self {
+        let is_stale = |member: &QueryMember| member.coverage == Coverage::Stale;
+        Self {
+            dating: approved.observations().remove(repo).into(),
+            is_stale: approved
+                .members()
+                .iter()
+                .any(|member| member.repo == repo && is_stale(member)),
+        }
+    }
+}
+
+/// Add a record of a customer repository. A record that takes its tenant from an
+/// approved record is only as current as that record.
+#[implements("FR-268-AC-26")]
 fn add_customer_document(
     documents: &mut Documents,
     address: &Address,
     kind: &'static str,
     fields: Fields<'_>,
     links: Vec<Relation<'_>>,
+    age: Option<ApprovedAge>,
 ) -> Result<(), SnapshotError> {
     let repo = address.repo();
-    let target = documents
-        .entry(repo.to_owned())
-        .or_insert_with(|| member(repo, "entitlement-projection", Coverage::Complete));
+    let target = documents.entry(repo.to_owned()).or_insert_with(|| {
+        // The age of the exports behind these records is that of their sources.
+        let dating = Dating::MadeForTheQuery;
+        member(repo, "entitlement-projection", Coverage::Complete, dating)
+    });
+    if let Some(age) = age {
+        target.dating = age.dating;
+        if age.is_stale {
+            target.snapshot.coverage = target.snapshot.coverage.max(Coverage::Stale);
+        }
+    }
     let id = local_id(address).ok_or(SnapshotError::InvalidProjection)?;
     add_document(target, &id, kind, fields, links)
 }

@@ -19,11 +19,19 @@
 //! recorded spellings: `2026-08-29T23:21:00.000Z` and `2026-08-29T23:21:00Z`
 //! are the same instant and the retained code treats them as one, which is why
 //! an obligation stated by hand can be discharged by a produced record at all.
+//!
+//! # A completion after the pull does not count
+//!
+//! Nothing after the pull of a record from its source system can be in that
+//! record. The retained code did not compare the two times. The discharge has
+//! the same rule for it as the report (FR-060), in one function.
 
+use ix_trace_rs::implements;
 use serde_json::Value;
 
 use crate::date_time::Rfc3339DateTime;
 use crate::operational::clock::{DerivedClockStatus, derive_clock_status};
+use crate::operational::observation::doubt;
 use crate::operational::record::{
     ExerciseClock, ExerciseOutcome, OperationalEvidenceRecord, OperationalExerciseRecord,
     OperationalObligation,
@@ -72,7 +80,8 @@ impl std::fmt::Display for NotDischarged {
 /// # Errors
 ///
 /// [`NotDischarged`] carrying the first reason it does not, in the order
-/// `operational.ts:178-226` checks them.
+/// `operational.ts:178-226` checks them, and last a time after the pull.
+#[implements("FR-060-AC-7", "FR-060-AC-33")]
 pub fn operational_discharge(
     exercise: &ValidOperationalRecord,
     obligation: &OperationalObligation,
@@ -134,6 +143,12 @@ pub fn operational_discharge(
     let derived = derived_status(exercise, record);
     if derived != DerivedClockStatus::Met {
         return no(&format!("derived clock status {}", derived.as_str()));
+    }
+    if let Some(reason) = doubt(exercise.record()) {
+        return no(&format!(
+            "exercise {} does not count: {reason}",
+            record.base.record_id
+        ));
     }
     Ok(Discharged)
 }

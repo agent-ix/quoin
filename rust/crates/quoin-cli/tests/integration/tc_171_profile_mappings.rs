@@ -52,7 +52,7 @@ fn clause_result(root: &ModuleRoot, key: &str, context: &Context) -> Result<Valu
         id: ClauseSetId::new(id).expect("set id"),
         version: ClauseSetVersion::new(version).expect("set version"),
     };
-    evaluate(root, &set, context, &mut Vec::new())
+    evaluate(root, &[], &set, context, &mut Vec::new())
         .map(|report| serde_json::to_value(report).expect("binding report JSON"))
 }
 

@@ -29,8 +29,9 @@
 //!
 //! # `raw_evidence_file` is a host capability
 //!
-//! It reports the size of a retained file and that the file exists. The
-//! source that owns the bytes answers; no digest is taken or recorded.
+//! It reports that a retained file exists. The source that owns the bytes
+//! answers. `raw_evidence_reader` gives the bytes of the same file under the same
+//! guards, and the operational report hashes them (FR-060).
 //!
 //! # Why the clock is here too
 //!
@@ -192,21 +193,19 @@ pub trait MeasurementSource {
     /// that holds no files.
     fn raw_evidence_file(&self, path: &RawEvidencePath) -> Result<(), MeasurementError>;
 
-    /// The UTF-8 text of one retained raw-evidence file.
+    /// A reader over the bytes of one retained raw-evidence file.
     ///
-    /// `github-release-operational.ts:216-223` reads the three retained
-    /// GitHub exports this way, after accounting for them with
-    /// [`raw_evidence_file`](Self::raw_evidence_file). Separate from that
-    /// method because a producer needs the *content* and the accounting needs
-    /// only its presence, and a 15 MiB export should not be held in
-    /// memory to be measured.
+    /// A reader and not the bytes, because an export can be large and the
+    /// comparison with a digest needs only one pass over it.
     ///
     /// # Errors
     ///
-    /// [`MeasurementErrorCode::Io`] when the file cannot be read as UTF-8, and
-    /// [`MeasurementErrorCode::RawEvidenceUnavailable`] from a source that
-    /// holds no files.
-    fn retained_evidence_text(&self, path: &RawEvidencePath) -> Result<String, MeasurementError>;
+    /// As [`raw_evidence_file`](Self::raw_evidence_file), and
+    /// [`MeasurementErrorCode::Io`] when the file cannot be opened.
+    fn raw_evidence_reader(
+        &self,
+        path: &RawEvidencePath,
+    ) -> Result<Box<dyn std::io::Read + '_>, MeasurementError>;
 }
 
 /// Whether `name` ends in `.<extension>`.

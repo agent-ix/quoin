@@ -43,7 +43,8 @@ pub fn plan_from_text(
     let Some(block) = discovery::frontmatter(text) else {
         return Ok(None);
     };
-    let value = quoin_yaml::from_str(block)?;
+    let value = quoin_yaml::from_frontmatter(block)
+        .map_err(|error| MeasurementError::yaml(path, &error))?;
     if value.get("type").and_then(serde_json::Value::as_str) != Some("MeasurementPlan") {
         return Ok(None);
     }
@@ -109,6 +110,7 @@ fn plan_definition_of(
 #[cfg(test)]
 mod tests {
     use super::{definition_changed_without_version_bump, plan_from_text};
+    use crate::error::MeasurementErrorCode;
     use crate::plans::PlanLoadOptions;
     use crate::types::plan::MeasurementPlan;
     use ix_trace_rs::trace;
@@ -127,6 +129,21 @@ mod tests {
             plan_from_text("a.md", other, PlanLoadOptions::default())
                 .unwrap()
                 .is_none()
+        );
+    }
+
+    /// Provenance: PLAT-2808
+    #[trace("FR-291-AC-7")]
+    #[test]
+    fn a_repeated_key_names_the_document_and_its_line() {
+        let document = DOC.replace("objective:", "metric: n\nobjective:");
+        let error = plan_from_text("spec/a.md", &document, PlanLoadOptions::default())
+            .expect_err("a repeated key is refused");
+        assert_eq!(error.code(), MeasurementErrorCode::Yaml);
+        assert_eq!(
+            error.to_string(),
+            "QM-YAML: spec/a.md: the key \"metric\" is given twice in one mapping, \
+             on line 6 and again on line 9"
         );
     }
 

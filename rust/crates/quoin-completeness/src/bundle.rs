@@ -193,7 +193,7 @@ fn absorb(read: &mut FrontmatterRead, source: &DocumentSource) {
     let Some((yaml, body)) = split_frontmatter(&source.raw) else {
         return;
     };
-    let parsed: Value = match quoin_yaml::from_str(yaml) {
+    let parsed: Value = match quoin_yaml::from_frontmatter(yaml) {
         Ok(value) => value,
         Err(cause) => {
             // Reported, not skipped silently: a document whose frontmatter does
@@ -390,6 +390,28 @@ mod tests {
     #[test]
     fn tc_378_233_an_empty_frontmatter_block_is_an_empty_map_not_a_failure() {
         assert_eq!(split_frontmatter("---\n\n---\nbody"), Some(("", "body")));
+    }
+
+    /// Provenance: PLAT-2808
+    #[trace("FR-291-AC-7")]
+    #[test]
+    fn a_repeated_key_names_the_document_and_its_line() {
+        let source = DocumentSource {
+            path: "spec/FR-001.md".to_owned(),
+            raw: "---\nid: FR-001\nquality: security\nquality: speed\n---\nbody\n".to_owned(),
+        };
+        let read = frontmatter_from_sources(&[source], &[]);
+        assert!(read.documents.is_empty(), "{:?}", read.documents);
+        assert_eq!(
+            read.unreadable
+                .iter()
+                .map(|entry| (entry.path.as_str(), entry.reason.as_str()))
+                .collect::<Vec<_>>(),
+            vec![(
+                "spec/FR-001.md",
+                "the key \"quality\" is given twice in one mapping, on line 3 and again on line 4"
+            )]
+        );
     }
 
     #[trace("FR-037")]

@@ -1,0 +1,48 @@
+{
+  "entries": [
+    {
+      "outcome": "pass",
+      "path": "tests/t.rs",
+      "symbol": "works",
+      "traceIds": [
+        "FR-001-AC-1"
+      ]
+    },
+    {
+      "outcome": "pass",
+      "path": "tests/t.rs",
+      "symbol": "holds",
+      "traceIds": [
+        "FR-001-AC-2"
+      ]
+    },
+    {
+      "outcome": "pass",
+      "path": "tests/t.rs",
+      "symbol": "kept",
+      "traceIds": [
+        "FR-001-AC-3"
+      ]
+    },
+    {
+      "outcome": "pass",
+      "path": "tests/t.rs",
+      "symbol": "gone",
+      "traceIds": [
+        "FR-001-AC-4"
+      ]
+    },
+    {
+      "outcome": "pass",
+      "path": "tests/t.rs",
+      "symbol": "runs",
+      "traceIds": [
+        "FR-001-AC-7"
+      ]
+    }
+  ],
+  "schemaVersion": 1,
+  "suite": "UNIT",
+  "timestamp": "2026-12-20T00:00:01Z",
+  "tool": "cargo-nextest 0.9.100"
+}

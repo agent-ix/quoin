@@ -152,7 +152,8 @@ jobs:
           fi
           test "$(find release-smoke -type f | wc -l | tr -d ' ')" = 1
           test -f "release-smoke/$BINARY"
-          "./release-smoke/$BINARY" --version
+          REPORTED_VERSION=$("./release-smoke/$BINARY" --version)
+          test "$REPORTED_VERSION" = "$VERSION"
           CLEAN_HOME="$(mktemp -d)"
           HOME="$CLEAN_HOME" USERPROFILE="$CLEAN_HOME" IX_HOME="$CLEAN_HOME/.ix" "./release-smoke/$BINARY" module ensure-defaults > /dev/null
           HOME="$CLEAN_HOME" USERPROFILE="$CLEAN_HOME" IX_HOME="$CLEAN_HOME/.ix" "./release-smoke/$BINARY" catalog validate
@@ -190,12 +191,29 @@ jobs:
               if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
                 sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
               fi
+              # FR-297: the kit names the file name given to `--out`, so the
+              # run writes the record under its release name.
+              RECORD="$RUNNER_TEMP/quoin-selftest-record-v${VERSION}-${TARGET}.json"
+              set +e
               QUOIN_SELFTEST_CACHE_DIR="$CACHE_ROOT" HOME="$RUNNER_TEMP/customer-home" \
-                unshare -rn -- "$BINARY" selftest --run --out "$RUNNER_TEMP/quoin-selftest-$TARGET.json" \
+                unshare -rn -- "$BINARY" selftest --run --out "$RECORD" \
+                  --kit "$RUNNER_TEMP/quoin-evidence-kit-$TARGET.md" \
                   > "$RUNNER_TEMP/quoin-selftest-$TARGET.log" 2>&1
+              RUN_STATUS=$?
+              set -e
               cat "$RUNNER_TEMP/quoin-selftest-$TARGET.log"
+              # The platform evidence step reads the record of a failed run too.
+              if [ -f "$RECORD" ]; then cp -- "$RECORD" "$RUNNER_TEMP/quoin-selftest-$TARGET.json"; fi
+              test "$RUN_STATUS" -eq 0
               jq -e --argjson cases "$CASES" '.results | length == $cases and all(.[]; .status == "pass")' \
                 "$RUNNER_TEMP/quoin-selftest-$TARGET.json"
+              # FR-297: the kit of this passing run and its record, under their
+              # release names.
+              mkdir -p "$GITHUB_WORKSPACE/kit"
+              cp "$RUNNER_TEMP/quoin-evidence-kit-$TARGET.md" \
+                "$GITHUB_WORKSPACE/kit/quoin-evidence-kit-v${VERSION}-${TARGET}.md"
+              cp "$RECORD" \
+                "$GITHUB_WORKSPACE/kit/quoin-selftest-record-v${VERSION}-${TARGET}.json"
               cat > "$RUNNER_TEMP/quoin-version-fault" <<'WRAPPER'
           #!/usr/bin/env bash
           set -euo pipefail
@@ -318,6 +336,13 @@ jobs:
           name: platform-evidence-${{ matrix.target }}
           path: platform-evidence/
           if-no-files-found: warn
+      - name: Hand over the tool evidence kit
+        if: ${{ endsWith(matrix.target, '-linux-gnu') && steps.selftest.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: evidence-kit-${{ matrix.target }}
+          path: kit/
+          if-no-files-found: error
       - name: Fail the target if smoke or self-test failed
         if: always()
         shell: bash
@@ -417,6 +442,8 @@ jobs:
         with:
           repository: agent-ix/spec-objects-safety
           ref: main
+          # The tests read the module at its pin, which can be behind main.
+          fetch-depth: 0
           path: .ci-deps/spec-objects-safety
           persist-credentials: false
       - name: Check out artifact process fixtures used by Rust integration tests
@@ -426,12 +453,21 @@ jobs:
           ref: ad78219ba8fdcc9182e41a1cb77f4c92f12dc702
           path: .ci-deps/spec-artifacts-process
           persist-credentials: false
+      - name: Check out the recovery record types that a Rust integration test reads
+        uses: actions/checkout@v7
+        with:
+          repository: agent-ix/spec-objects-operational
+          ref: a7fb17789ad389c1db7554289288041e2b25f633
+          path: .ci-deps/spec-objects-operational
+          persist-credentials: false
       - name: Check out security object types used by Rust integration tests
         uses: actions/checkout@v7
         with:
           repository: agent-ix/spec-objects-security
           ref: main
           path: .ci-deps/spec-objects-security
+          # The default manifest pins a commit of this repository, which a test reads.
+          fetch-depth: 0
           persist-credentials: false
       - name: Check out the pinned signature verifier used by FR-153-AC-16 tests
         uses: actions/checkout@v7
@@ -524,6 +560,7 @@ jobs:
           npm_config_registry: https://registry.npmjs.org
           SPEC_OBJECTS_SAFETY_DIR: ${{ github.workspace }}/.ci-deps/spec-objects-safety
           SPEC_OBJECTS_SECURITY_DIR: ${{ github.workspace }}/.ci-deps/spec-objects-security
+          SPEC_OBJECTS_OPERATIONAL_DIR: ${{ github.workspace }}/.ci-deps/spec-objects-operational
           SPEC_ARTIFACTS_PROCESS_DIR: ${{ github.workspace }}/.ci-deps/spec-artifacts-process
           OPENVEX_SCHEMA_PATH: ${{ runner.temp }}/openvex_json_schema_0.2.0.json
           CYCLONEDX_SCHEMA_PATH: ${{ runner.temp }}/cyclonedx_bom_1.7.schema.json
@@ -594,7 +631,7 @@ jobs:
             exit 1
           fi
           for record in "${records[@]}"; do
-            jq -e '.schemaVersion == 1 and .suite == "SUITE-001" and .evidenceKind == "Unit" and (.entries | type == "array" and length > 0)' "$record" >/dev/null || {
+            jq -e '(.schemaVersion == 1 or .schemaVersion == 3) and .suite == "SUITE-001" and .evidenceKind == "Unit" and (.entries | type == "array" and length > 0)' "$record" >/dev/null || {
               echo "::error::no_retained_evidence_store: a current-job SUITE-001 run record is invalid" >&2
               exit 1
             }

@@ -3,7 +3,8 @@
 
 //! C and C++ sources through the real binary: tagged tests count (FR-029), the
 //! evidence of untagged ones counts whichever version of Quoin recorded it
-//! (FR-030), and the engine's source warnings reach stderr.
+//! (FR-030), marked code is named (FR-115), and the engine's source warnings
+//! reach stderr.
 
 #![allow(
     clippy::unwrap_used,
@@ -133,6 +134,7 @@ impl Tree {
         tree.write("spec/FR-001-lamp.md", SPEC);
         tree.write("tests/test_lamp.c", c_test);
         tree.write("tests/panel_test.cpp", cpp_test);
+        crate::suite_registry::declare_suites(tree.dir.path(), &["SUITE-1"]);
         tree
     }
 
@@ -349,6 +351,149 @@ fn tagged_c_and_cpp_tests_count_in_the_matrix() {
     );
 }
 
+/// The module with the C and C++ forms for tests and for code.
+fn with_code_forms() -> String {
+    let pattern = C_FAMILY_PATTERN.replacen("trace:", "implements:", 1);
+    let forms = ["c", "cpp"].map(|language| {
+        format!(
+            "      - name: {language}-implements-comment
+        language: {language}
+        syntax: comment
+        pattern: '{pattern}'
+        template: '// implements: {{ids}}'\n"
+        )
+    });
+    format!("{}    implements:\n{}", with_forms(), forms.concat())
+}
+
+const C_CODE: &str = "// implements: FR-001-AC-1
+int lamp_start(void) { return 0; }
+";
+
+const CPP_CODE: &str = "class Panel {
+ public:
+  // implements: FR-001-AC-2
+  void stop() { on_ = false; }
+  void start();
+
+ private:
+  bool on_ = false;
+};
+
+/* implements: FR-001-AC-3 */
+void Panel::start() { on_ = true; }
+";
+
+/// An ordinary comment that names each id, above a C function and a C++ method.
+const NAMED_ONLY: [(&str, &str); 2] = [
+    (
+        "src/note.c",
+        "// Starts the lamp, see FR-001-AC-1.\nint note(void) { return 0; }\n",
+    ),
+    (
+        "src/note.cpp",
+        "struct Note {\n  // FR-001-AC-2, FR-001-AC-3\n  void stop() {}\n};\n",
+    ),
+];
+
+#[trace("FR-115-AC-37")]
+#[test]
+fn the_matrix_names_marked_c_and_cpp_code() {
+    let tree = Tree::new(&with_code_forms(), &untagged(C_TEST), &untagged(CPP_TEST));
+    tree.write("src/lamp.c", C_CODE);
+    tree.write("src/panel.cpp", CPP_CODE);
+    for (path, source) in NAMED_ONLY {
+        tree.write(path, source);
+    }
+    let text = tree.quoin(&["matrix", "--module", "."]);
+    assert_eq!(text.status.code(), Some(0), "{}", stderr(&text));
+    let text = String::from_utf8(text.stdout).unwrap();
+    let code = "\nCode:\n\n\
+        - FR-001-AC-1: src/lamp.c (lamp_start)\n\
+        - FR-001-AC-2: src/panel.cpp (Panel.stop)\n\
+        - FR-001-AC-3: src/panel.cpp (Panel.start)\n\n";
+    assert!(text.contains(code), "{text}");
+    assert!(!text.contains("src/note"), "{text}");
+
+    let json = tree.quoin(&["matrix", "--module", ".", "--json"]);
+    let json: Value = serde_json::from_slice(&json.stdout).unwrap();
+    let mark = |id: &str, path: &str, symbol: &str, form: &str| json!({ "trace_id": id, "path": path, "symbol": symbol, "form": form });
+    assert_eq!(
+        json["requirements"][0]["implements"],
+        json!([
+            mark(
+                "FR-001-AC-1",
+                "src/lamp.c",
+                "lamp_start",
+                "c-implements-comment"
+            ),
+            mark(
+                "FR-001-AC-2",
+                "src/panel.cpp",
+                "Panel.stop",
+                "cpp-implements-comment"
+            ),
+            mark(
+                "FR-001-AC-3",
+                "src/panel.cpp",
+                "Panel.start",
+                "cpp-implements-comment"
+            ),
+        ])
+    );
+    let untagged = ["FR-001-AC-1", "FR-001-AC-2", "FR-001-AC-3"].map(|id| row(id, "untagged", &[]));
+    assert_eq!(tree.matrix(), untagged);
+}
+
+/// A marked `typedef` of an unnamed struct, union and enum.
+fn unnamed_typedefs(prefix: &str) -> String {
+    format!(
+        "// implements: FR-001-AC-1
+typedef struct {{ int on; }} {prefix}_pump_t;
+
+// implements: FR-001-AC-2
+typedef union {{ int raw; float scaled; }} {prefix}_cell_t;
+
+// implements: FR-001-AC-3
+typedef enum {{ {prefix}_OFF, {prefix}_ON }} {prefix}_mode_t;
+"
+    )
+}
+
+#[trace("FR-115-AC-38")]
+#[test]
+fn the_matrix_names_marked_unnamed_typedefs_in_c_and_cpp() {
+    let tree = Tree::new(&with_code_forms(), &untagged(C_TEST), &untagged(CPP_TEST));
+    tree.write("src/types.c", &unnamed_typedefs("c"));
+    tree.write("src/types.cpp", &unnamed_typedefs("cpp"));
+
+    let json = tree.quoin(&["matrix", "--module", ".", "--json"]);
+    assert_eq!(json.status.code(), Some(0), "{}", stderr(&json));
+    let json: Value = serde_json::from_slice(&json.stdout).unwrap();
+    let marks = [
+        ("FR-001-AC-1", "pump_t"),
+        ("FR-001-AC-2", "cell_t"),
+        ("FR-001-AC-3", "mode_t"),
+    ];
+    let expected: Vec<Value> = marks
+        .iter()
+        .flat_map(|(id, name)| {
+            ["c", "cpp"].map(|language| {
+                json!({
+                    "trace_id": id,
+                    "path": format!("src/types.{language}"),
+                    "symbol": format!("{language}_{name}"),
+                    "form": format!("{language}-implements-comment"),
+                })
+            })
+        })
+        .collect();
+    assert_eq!(
+        json["requirements"][0]["implements"],
+        Value::Array(expected)
+    );
+}
+
 #[trace("FR-029-AC-24")]
 #[test]
 fn a_c_and_cpp_tree_without_tags_or_tag_forms_is_computed() {
@@ -418,8 +563,8 @@ fn each_source_walking_command_writes_the_source_warnings_to_stderr() {
         }
         assert_eq!(without.status.code(), with.status.code(), "{command:?}");
         assert_eq!(
-            stdout_of(&without, &clean),
-            stdout_of(&with, &warned),
+            judged(&without, &clean),
+            judged(&with, &warned),
             "{command:?}"
         );
         let warnings = diagnostics(&with, "source-warning");
@@ -436,6 +581,18 @@ fn each_source_walking_command_writes_the_source_warnings_to_stderr() {
         assert_eq!(unread.len(), 1, "{command:?}: {unread:?}");
         assert_eq!(unread[0].1["files"], UNREAD.0, "{command:?}");
     }
+}
+
+/// The report without the list of the inputs that an audit did not read, which
+/// only a tree with such an input has (FR-029-AC-37), and without the closing note
+/// on what `healthy` covers, which comes after that list.
+fn judged(output: &Output, tree: &Tree) -> String {
+    let text = stdout_of(output, tree);
+    let report = text
+        .split("\n\nInputs that this audit did not read:")
+        .next()
+        .and_then(|listed| listed.split("\n\nHealthy describes").next());
+    report.unwrap_or_default().trim_end().to_owned()
 }
 
 /// A file that cannot be read leaves a test that the source does not name open for
@@ -464,8 +621,8 @@ fn an_unread_file_decides_only_the_criteria_whose_ids_it_holds() {
             assert_eq!(named[0].1["files"], UNREAD.0, "{command:?}");
         }
         assert_eq!(same.0.status.code(), plain.0.status.code(), "{command:?}");
-        assert_eq!(stdout_of(&same.0, same.1), stdout_of(&plain.0, plain.1));
-        assert_ne!(stdout_of(&other.0, other.1), stdout_of(&plain.0, plain.1));
+        assert_eq!(judged(&same.0, same.1), judged(&plain.0, plain.1));
+        assert_ne!(judged(&other.0, other.1), judged(&plain.0, plain.1));
     }
     let (details, unbacked) = with_id.evidence();
     assert_eq!(unbacked, ["lamp_turns_on: source-unreadable"]);
@@ -526,6 +683,48 @@ fn an_untagged_c_or_cpp_test_recorded_with_c_support_counts() {
             "Panel.Stops: untagged",
             "lamp_turns_on: absent"
         ]
+    );
+}
+
+/// The report of a run of `GoogleTest` 1.17.0, and its source.
+const GTEST_REPORT: &str =
+    include_str!("../../../quoin-evidence/tests/fixtures/junit/googletest-instances.xml");
+const GTEST_SOURCE: &str =
+    include_str!("../../../quoin-evidence/tests/fixtures/junit/googletest-instances.cc.txt");
+
+/// `TEST`, `TEST_F`, `TEST_P` and typed tests bind the criteria of their tags. One with a
+/// skipped or failed instance binds nothing.
+#[trace("FR-033-AC-38", "FR-033-AC-44")]
+#[test]
+fn a_googletest_report_binds_its_tagged_tests() {
+    let tree = Tree::new(&with_forms(), C_TEST, CPP_TEST);
+    let rows: Vec<String> = (1..=8)
+        .map(|at| format!("| FR-001-AC-{at} | The lamp shall do {at}. | Test |\n"))
+        .collect();
+    let head = SPEC.split("| FR-001-AC-1").next().unwrap();
+    let rows = rows.concat();
+    tree.write("spec/FR-001-lamp.md", &format!("{head}{rows}"));
+    std::fs::remove_file(tree.dir.path().join("tests/panel_test.cpp")).unwrap();
+    tree.write("tests/googletest_instances.cc", GTEST_SOURCE);
+    tree.write("results.xml", GTEST_REPORT);
+    let mut arguments = vec!["evidence", "record", "--module", ".", "--suite", "SUITE-1"];
+    arguments.extend(["--adapter", "junit", "--tool", "googletest 1.17.0"]);
+    arguments.extend(["--results", "results.xml"]);
+    arguments.extend(["--timestamp", "2026-12-22T00:00:01Z"]);
+    let output = tree.quoin(&arguments);
+    // No entry carries a trace id, but their tests carry tags (FR-030-AC-33).
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+
+    let (details, _) = tree.evidence();
+    let bound: Vec<bool> = details
+        .iter()
+        .map(|detail| detail.starts_with("bound by SUITE-1 "))
+        .collect();
+    // AC-4 and AC-7 have a skipped instance, AC-5 a failed one.
+    assert_eq!(
+        bound,
+        [true, true, true, false, false, true, false, true],
+        "{details:?}"
     );
 }
 
@@ -711,4 +910,71 @@ fn stdout_of(output: &Output, tree: &Tree) -> String {
             "<repo>",
         )
         .replace(&root.display().to_string(), "<repo>")
+}
+
+/// Two headers that name a criterion, each with a macro name that the class
+/// reader has to pass over.
+const MACRO_HEADERS: [&str; 2] = [
+    "// Lamp, see FR-001-AC-3.
+class LAMP_API Lamp : public Device {
+ public:
+  void on();
+};
+",
+    "// Panel, see FR-001-AC-3.
+class Panel : public QObject {
+  Q_OBJECT
+ public:
+  void stop();
+};
+",
+];
+
+struct RecordedBeside {
+    detail: String,
+    unread: Vec<(String, Value)>,
+    warned: Vec<(String, Value)>,
+    unbacked: Vec<String>,
+}
+
+/// The matrix detail of FR-001-AC-3, what stderr names as unread, the source
+/// warnings that name `path` and the tests that the audit does not count, with
+/// `header` at `path` and a recorded test of the criterion that no source names.
+fn recorded_beside(path: &str, header: &str) -> RecordedBeside {
+    let tree = Tree::new(&with_forms(), C_TEST, CPP_TEST);
+    tree.write(path, header);
+    tree.record_results(
+        1,
+        &json!([{ "symbol": "bench_turns_on", "outcome": "pass", "traceIds": ["FR-001-AC-3"] }]),
+    );
+    let matrix = tree.quoin(&["matrix", "--module", "."]);
+    let mut warned = diagnostics(&matrix, "source-warning");
+    warned.retain(|(message, context)| format!("{message} {context}").contains(path));
+    let (details, unbacked) = tree.evidence();
+    RecordedBeside {
+        detail: details[2].clone(),
+        unread: diagnostics(&matrix, "source-unreadable"),
+        warned,
+        unbacked,
+    }
+}
+
+#[trace("FR-029-AC-32")]
+#[test]
+fn a_cpp_header_behind_a_macro_name_leaves_its_criterion_evaluated() {
+    for header in MACRO_HEADERS {
+        let found = recorded_beside("src/lamp.hpp", header);
+        let detail = &found.detail;
+        assert!(detail.starts_with("bound by SUITE-1"), "{header}{detail}");
+        assert_eq!(found.unread, [], "{header}");
+        assert_eq!(found.warned, [], "{header}");
+        assert_eq!(found.unbacked, [""; 0], "{header}");
+    }
+    // The same record beside a file that cannot be read, which names the criterion.
+    let split = format!("// FR-001-AC-3\n{}", UNREAD.1);
+    let found = recorded_beside(UNREAD.0, &split);
+    let (detail, unread) = (&found.detail, &found.unread);
+    assert!(detail.contains("not evaluated"), "{detail}");
+    assert_eq!(unread.len(), 1, "{unread:?}");
+    assert_eq!(found.unbacked, ["bench_turns_on: source-unreadable"]);
 }

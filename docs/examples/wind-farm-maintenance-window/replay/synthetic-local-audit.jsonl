@@ -1,0 +1,6 @@
+{"log":{"schema":"quoin.activity-log/v1","export_id":"SYNTHETIC-LOCAL-AUDIT-1","source":"SYNTHETIC-LOCAL-AUDIT","exported_at":"2026-02-10T09:05:00Z","items":["T7","T8"]}}
+{"row":{"id":"SYN-T8-READ","time":"2026-02-10T09:04:00Z","actor":"VENDOR","action":"read_vibration","item":"T8","event":"executed","attempt":"SYN-ATT-T8","destination":"HISTORIAN"}}
+{"row":{"id":"SYN-T7-UNEXPECTED-EXPORT","time":"2026-02-10T09:04:30Z","actor":"VENDOR","action":"read_vibration","item":"T7","event":"executed","attempt":"SYN-ATT-EXPORT","destination":"UNDECLARED-EXPORT"}}
+{"row":{"id":"SYN-T7-SETTINGS-DENIED","time":"2026-02-10T09:04:40Z","actor":"VENDOR","action":"change_settings","item":"T7","event":"denied","attempt":"SYN-ATT-SETTINGS"}}
+{"row":{"id":"SYN-T7-SETTINGS-EXEC","time":"2026-02-10T09:04:41Z","actor":"VENDOR","action":"change_settings","item":"T7","event":"executed","attempt":"SYN-ATT-SETTINGS"}}
+{"end":{"rows":4}}

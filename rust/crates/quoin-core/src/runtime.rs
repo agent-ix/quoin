@@ -7,22 +7,26 @@
 //! library surface. The domain engine remains capability-only; the binary and
 //! the native CLI both call dispatch with one explicit runtime setting set.
 
+use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 use ix_trace_rs::implements;
 use quoin_assurance::{ApprovalRefusal, ApprovalRequest, ApprovalVerdict, ApprovalVerifier};
 use quoin_auditor::catalog::load_method_catalog_from;
 use quoin_auditor::{
-    DiskModuleCatalogSource, ModuleRoot as AuditorModuleRoot, load_method_catalog,
+    DiskModuleCatalogSource, ModuleCatalogSource, ModuleRoot as AuditorModuleRoot,
 };
-use quoin_catalog::ModuleDocument;
+use quoin_catalog::{ModuleDocument, TEMPLATE_FOLDERS};
 use quoin_change_assurance::{EvidenceStore, intake::disk::DiskEvidenceStore};
+use quoin_evidence::types::RunSource;
 use quoin_evidence::{DiskEvidence, EvidenceSource};
 use quoin_graph_analysis::OsGraphInputReader;
 use quoin_modules::{
     ContractGate, GixResolver, InstallOutcome, InstallPaths, InstalledModule, IxHome,
-    MarketplaceManifest, ModuleInstaller, ModuleName, ModulesError, PackProbe, ReconcileMode,
-    ReconcileReport, RestrictedSet, Source,
+    MarketplaceManifest, ModuleInstaller, ModuleName, ModuleReference, ModulesError, PackProbe,
+    ReconcileMode, ReconcileReport, RestrictedSet, Source, is_install_leftover, referenced_modules,
 };
 use quoin_quire::{ModuleRoot, ModuleSelection, ScopeRoot};
 use quoin_semantic::{
@@ -40,6 +44,8 @@ use crate::dispatch::{
 };
 use crate::error::CoreError;
 use crate::protocol::Response;
+
+mod verifier_process;
 
 /// Explicit host settings for one in-process command invocation.
 #[derive(Clone, Debug, Default)]
@@ -95,7 +101,9 @@ fn dispatch_impl(
     let change_assurance = HostChangeAssurance;
     let evidence = HostEvidence;
     let graph = OsGraphInputReader;
-    let quire = HostQuire;
+    let quire = HostQuire {
+        ix_home: settings.ix_home.clone(),
+    };
     let approval = HostApproval;
     let capabilities = Capabilities::with_hosts(
         &modules,
@@ -158,12 +166,16 @@ impl HostCatalog {
         }
     }
 
-    #[implements("FR-007-AC-4")]
+    #[implements("FR-007-AC-4", "FR-019-AC-8")]
     fn default_candidates(&self) -> std::io::Result<Vec<PathBuf>> {
         let mut candidates = self.env_roots.clone();
         let installed = self.default_home.as_path().join("filament").join("modules");
         if installed.exists() {
-            candidates.extend(sorted_entries(&installed)?);
+            candidates.extend(
+                sorted_entries(&installed)?
+                    .into_iter()
+                    .filter(|candidate| !is_install_leftover(candidate)),
+            );
         }
         Ok(candidates)
     }
@@ -235,20 +247,21 @@ impl CatalogHost for HostCatalog {
                     format!("{}: {error}", manifest_path.display()),
                 )
             })?;
-            let skeletons = root.join("skeletons");
-            let skeleton_names = std::fs::read_dir(skeletons).map_or_else(
-                |_| Vec::new(),
-                |entries| {
-                    entries
+            let template_files = TEMPLATE_FOLDERS
+                .iter()
+                .flat_map(|folder| {
+                    std::fs::read_dir(root.join(folder))
+                        .into_iter()
+                        .flatten()
                         .filter_map(Result::ok)
                         .filter_map(|entry| entry.file_name().into_string().ok())
-                        .collect()
-                },
-            );
+                        .map(move |name| format!("{folder}/{name}"))
+                })
+                .collect();
             documents.push(ModuleDocument {
                 root: root.to_string_lossy().into_owned(),
                 manifest,
-                skeleton_names,
+                template_files,
             });
         }
         Ok(documents)
@@ -257,16 +270,18 @@ impl CatalogHost for HostCatalog {
     fn load_method_catalog(&self, roots: Option<&[PathBuf]>) -> quoin_auditor::MethodCatalog {
         let source =
             DiskModuleCatalogSource::new(self.default_home.as_path(), self.module_paths.clone());
-        roots.map_or_else(
-            || load_method_catalog(&source),
-            |roots| {
-                let candidates = roots
-                    .iter()
-                    .map(|root| AuditorModuleRoot::candidate(root.to_string_lossy()))
-                    .collect::<Vec<_>>();
-                load_method_catalog_from(&source, &candidates)
-            },
-        )
+        let candidates: Vec<AuditorModuleRoot> = match roots {
+            Some(roots) => roots
+                .iter()
+                .map(|root| AuditorModuleRoot::candidate(root.to_string_lossy()))
+                .collect(),
+            None => source
+                .default_roots()
+                .into_iter()
+                .filter(|root| !is_install_leftover(root.as_path()))
+                .collect(),
+        };
+        load_method_catalog_from(&source, &candidates)
     }
 }
 
@@ -356,10 +371,26 @@ impl HostModules {
 struct QuirePacks;
 
 fn module_root(module: &InstalledModule) -> Result<ModuleRoot, String> {
-    let installed = Path::new(&module.target_path);
-    let manifest = quoin_modules::module_name::locate_manifest(installed)
-        .map_err(|error| error.to_string())?;
-    ModuleRoot::open(manifest.parent().unwrap_or(installed)).map_err(|error| error.to_string())
+    root_in(Path::new(&module.target_path))
+}
+
+/// The root of the module in `folder`, the folder it is installed or copied to.
+fn root_in(folder: &Path) -> Result<ModuleRoot, String> {
+    let manifest =
+        quoin_modules::module_name::locate_manifest(folder).map_err(|error| error.to_string())?;
+    ModuleRoot::open(manifest.parent().unwrap_or(folder)).map_err(|error| error.to_string())
+}
+
+/// The roots of the installed modules that `module` names files of.
+///
+/// One that has no manifest is left out: the engine then refuses the reference
+/// into it, and that error names the reference.
+#[implements("FR-137-AC-13")]
+fn roots_beside(module: &InstalledModule, installed: &[InstalledModule]) -> Vec<ModuleRoot> {
+    referenced_modules(module, installed)
+        .into_iter()
+        .filter_map(|other| module_root(other).ok())
+        .collect()
 }
 
 fn installed_module_roots(modules: &[InstalledModule]) -> Result<Vec<ModuleRoot>, String> {
@@ -367,10 +398,17 @@ fn installed_module_roots(modules: &[InstalledModule]) -> Result<Vec<ModuleRoot>
 }
 
 impl PackProbe for QuirePacks {
-    fn restricted_sets(&self, module_dir: &Path) -> Result<Vec<RestrictedSet>, String> {
+    #[implements("FR-019-AC-17", "FR-137-AC-13")]
+    fn restricted_sets(
+        &self,
+        module_dir: &Path,
+        beside: &[PathBuf],
+    ) -> Result<Vec<RestrictedSet>, String> {
         let root = ModuleRoot::open(module_dir).map_err(|e| e.to_string())?;
-        let restricted =
-            quoin_quire::clauses::restricted_clause_sets(&root).map_err(|e| e.to_string())?;
+        // As in `roots_beside`.
+        let beside: Vec<ModuleRoot> = beside.iter().filter_map(|it| root_in(it).ok()).collect();
+        let restricted = quoin_quire::clauses::restricted_clause_sets(&root, &beside)
+            .map_err(|e| e.to_string())?;
         Ok(restricted
             .into_iter()
             .map(|set| RestrictedSet {
@@ -383,18 +421,28 @@ impl PackProbe for QuirePacks {
 }
 
 impl ModuleHost for HostModules {
-    fn is_pack(&self, module: &InstalledModule) -> Result<bool, String> {
+    #[implements("FR-137-AC-13")]
+    fn is_pack(
+        &self,
+        module: &InstalledModule,
+        installed_modules: &[InstalledModule],
+    ) -> Result<bool, String> {
         let root = module_root(module)?;
-        Ok(!QuirePacks.restricted_sets(root.as_path())?.is_empty())
+        let beside = roots_beside(module, installed_modules);
+        quoin_quire::clauses::restricted_clause_sets(&root, &beside)
+            .map(|sets| !sets.is_empty())
+            .map_err(|e| e.to_string())
     }
 
     fn evaluate_clause_sets(
         &self,
         module: &InstalledModule,
+        installed_modules: &[InstalledModule],
         context: &quoin_quire::clauses::Context,
     ) -> Result<Vec<quoin_quire_types::ClauseBindingReport>, String> {
         let root = module_root(module)?;
-        let sets = quoin_quire::clauses::evaluate_all(&root, context, &mut Vec::new())
+        let beside = roots_beside(module, installed_modules);
+        let sets = quoin_quire::clauses::evaluate_all(&root, &beside, context, &mut Vec::new())
             .map_err(|e| e.to_string())?;
         sets.into_iter()
             .map(|(set, report)| {
@@ -437,16 +485,37 @@ impl ModuleHost for HostModules {
         self.with_installer(home, |installer| installer.list())
     }
 
+    fn install_leftovers(&self, home: Option<&Path>) -> Result<Vec<PathBuf>, ModulesError> {
+        // As in `list`.
+        #[allow(
+            clippy::redundant_closure_for_method_calls,
+            reason = "the suggested method path fails the higher-ranked bound"
+        )]
+        self.with_installer(home, |installer| installer.leftovers())
+    }
+
+    fn missing_references(
+        &self,
+        home: Option<&Path>,
+    ) -> Result<Vec<ModuleReference>, ModulesError> {
+        // As in `list`.
+        #[allow(
+            clippy::redundant_closure_for_method_calls,
+            reason = "the suggested method path fails the higher-ranked bound"
+        )]
+        self.with_installer(home, |installer| installer.missing_references())
+    }
+
     fn install(
         &self,
         home: Option<&Path>,
-        source: &Source,
-    ) -> Result<InstallOutcome, ModulesError> {
-        self.with_installer(home, |installer| installer.install_ad_hoc(source))
+        sources: &[Source],
+    ) -> Result<Vec<InstallOutcome>, ModulesError> {
+        self.with_installer(home, |installer| installer.install_ad_hoc_all(sources))
     }
 
-    fn remove(&self, home: Option<&Path>, name: &ModuleName) -> Result<(), ModulesError> {
-        self.with_installer(home, |installer| installer.remove(name))
+    fn remove(&self, home: Option<&Path>, names: &[ModuleName]) -> Result<(), ModulesError> {
+        self.with_installer(home, |installer| installer.remove(names))
     }
 
     fn ensure_defaults(
@@ -599,6 +668,19 @@ impl EvidenceHost for HostEvidence {
     fn store_root(&self, repo: &Path) -> PathBuf {
         DiskEvidence::new(repo).root().to_path_buf()
     }
+
+    fn read_source(
+        &self,
+        repo: &Path,
+        covered: &BTreeSet<String>,
+        results_written: u64,
+    ) -> RunSource {
+        quoin_evidence::work_tree::read_source(repo, covered, results_written)
+    }
+
+    fn read_file(&self, repo: &Path, path: &str) -> Option<Vec<u8>> {
+        std::fs::read(repo.join(path)).ok()
+    }
 }
 
 /// The production [`ApprovalHost`]: one `engineering-assurance approval-verify`
@@ -611,11 +693,30 @@ impl ApprovalHost for HostApproval {
     }
 }
 
+/// Bounds on one `engineering-assurance` call.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VerifierLimits {
+    /// Longest the whole call may take.
+    pub timeout: Duration,
+    /// Most bytes accepted from each of stdout and stderr.
+    pub max_stream_bytes: usize,
+}
+
+impl Default for VerifierLimits {
+    fn default() -> Self {
+        Self {
+            timeout: Duration::from_secs(120),
+            max_stream_bytes: 16 * 1024 * 1024,
+        }
+    }
+}
+
 /// Run one `engineering-assurance` subcommand with `request` on stdin and
 /// return its finished output, whatever its exit status.
 ///
 /// # Errors
-/// A description of why the process could not be started, fed or awaited.
+/// The process could not be started, fed or awaited, or it exceeded one of the
+/// default [`VerifierLimits`]; a refusal carries none of the output.
 pub fn engineering_assurance_call(
     executable: &Path,
     subcommand: &str,
@@ -625,56 +726,209 @@ pub fn engineering_assurance_call(
         &mut std::process::Command::new(executable),
         subcommand,
         request,
+        VerifierLimits::default(),
     )
 }
 
 /// Run one Engineering Assurance operation with Git transports disabled.
 ///
 /// # Errors
-/// The verifier process could not be started, fed, or awaited.
+/// As [`engineering_assurance_call`].
 pub fn engineering_assurance_call_offline(
     executable: &Path,
     subcommand: &str,
     request: &serde_json::Value,
 ) -> Result<std::process::Output, String> {
+    engineering_assurance_call_offline_within(
+        executable,
+        subcommand,
+        request,
+        VerifierLimits::default(),
+    )
+}
+
+/// [`engineering_assurance_call_offline`] under the caller's own limits.
+///
+/// # Errors
+/// As [`engineering_assurance_call`], against `limits`.
+pub fn engineering_assurance_call_offline_within(
+    executable: &Path,
+    subcommand: &str,
+    request: &serde_json::Value,
+    limits: VerifierLimits,
+) -> Result<std::process::Output, String> {
     let mut command = std::process::Command::new(executable);
     command
         .env("GIT_ALLOW_PROTOCOL", "")
         .env("GIT_NO_LAZY_FETCH", "1");
-    call_engineering_assurance(&mut command, subcommand, request)
+    call_engineering_assurance(&mut command, subcommand, request, limits)
 }
 
-#[implements("FR-188-AC-20")]
 fn call_engineering_assurance(
     command: &mut std::process::Command,
     subcommand: &str,
     request: &serde_json::Value,
+    limits: VerifierLimits,
 ) -> Result<std::process::Output, String> {
-    use std::io::Write as _;
+    command.args([subcommand, "--request", "-"]);
+    run_verifier(command, request.to_string().into_bytes(), limits)
+}
+
+/// Run `engineering-assurance --version` under the default [`VerifierLimits`].
+///
+/// # Errors
+/// As [`engineering_assurance_call`].
+pub fn engineering_assurance_version(executable: &Path) -> Result<std::process::Output, String> {
+    engineering_assurance_version_within(executable, VerifierLimits::default())
+}
+
+/// [`engineering_assurance_version`] under the caller's own limits.
+///
+/// # Errors
+/// As [`engineering_assurance_call`], against `limits`.
+#[implements("NFR-046-AC-6")]
+pub fn engineering_assurance_version_within(
+    executable: &Path,
+    limits: VerifierLimits,
+) -> Result<std::process::Output, String> {
+    let mut command = std::process::Command::new(executable);
+    command.arg("--version");
+    run_verifier(&mut command, Vec::new(), limits)
+}
+
+/// The one place a verifier is spawned: `input` on stdin, both streams and
+/// the run time bounded by `limits`.
+#[implements("FR-188-AC-20", "NFR-046-AC-5", "NFR-046-AC-7")]
+fn run_verifier(
+    command: &mut std::process::Command,
+    input: Vec<u8>,
+    limits: VerifierLimits,
+) -> Result<std::process::Output, String> {
     use std::process::Stdio;
 
-    let mut child = command
-        .args([subcommand, "--request", "-"])
+    command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
+        .stderr(Stdio::piped());
+    // Its own group, so that a refusal or a signal also ends what the verifier
+    // started. `_running` lasts until the child has been reaped.
+    let (mut child, _running) = verifier_process::spawn(command)
         .map_err(|error| format!("engineering-assurance is unavailable: {error}"))?;
-    let write_result = {
-        let mut stdin = child
-            .stdin
-            .take()
-            .ok_or_else(|| "engineering-assurance stdin is unavailable".to_owned())?;
-        let result = stdin.write_all(request.to_string().as_bytes());
-        drop(stdin);
-        result
-    };
-    if let Err(error) = write_result
-        && error.kind() != std::io::ErrorKind::BrokenPipe
-    {
-        return Err(error.to_string());
+    let result = exchange(&mut child, input, limits);
+    if result.is_err() {
+        verifier_process::stop(&mut child);
     }
-    child.wait_with_output().map_err(|error| error.to_string())
+    result
+}
+
+/// One of the three pipes to a verifier.
+#[derive(Clone, Copy)]
+enum VerifierPipe {
+    Stdin,
+    Stdout,
+    Stderr,
+}
+
+/// What one pipe's thread sends back: the bytes read, none for stdin.
+type PipeResult = (VerifierPipe, std::io::Result<Vec<u8>>);
+
+/// Feed the request and collect both streams and the exit status, all within
+/// `limits`. The child is left unreaped on every error.
+#[implements("NFR-046-AC-1", "NFR-046-AC-2", "NFR-046-AC-3", "NFR-046-AC-4")]
+fn exchange(
+    child: &mut std::process::Child,
+    request: Vec<u8>,
+    limits: VerifierLimits,
+) -> Result<std::process::Output, String> {
+    use std::io::Write as _;
+
+    let started = Instant::now();
+    let too_long = || {
+        format!(
+            "engineering-assurance exceeded the time limit of {} ms",
+            limits.timeout.as_millis()
+        )
+    };
+    let missing = || "engineering-assurance pipes are unavailable".to_owned();
+    let mut stdin = child.stdin.take().ok_or_else(missing)?;
+    let stdout = child.stdout.take().ok_or_else(missing)?;
+    let stderr = child.stderr.take().ok_or_else(missing)?;
+
+    // Each pipe has its own thread so that none can block the deadline. A
+    // thread whose pipe never closes is abandoned.
+    let (sender, receiver) = mpsc::channel::<PipeResult>();
+    spawn_pipe(&sender, VerifierPipe::Stdin, move || {
+        match stdin.write_all(&request) {
+            Err(error) if error.kind() != std::io::ErrorKind::BrokenPipe => Err(error),
+            _ => Ok(Vec::new()),
+        }
+    })?;
+    let max = limits.max_stream_bytes;
+    spawn_pipe(&sender, VerifierPipe::Stdout, move || {
+        read_capped(stdout, max)
+    })?;
+    spawn_pipe(&sender, VerifierPipe::Stderr, move || {
+        read_capped(stderr, max)
+    })?;
+
+    let mut output = [Vec::new(), Vec::new()];
+    for _ in 0..3 {
+        let (pipe, result) = receiver
+            .recv_timeout(limits.timeout.saturating_sub(started.elapsed()))
+            .map_err(|_| too_long())?;
+        let bytes = result.map_err(|error| error.to_string())?;
+        let (slot, name) = match pipe {
+            VerifierPipe::Stdin => continue,
+            VerifierPipe::Stdout => (&mut output[0], "stdout"),
+            VerifierPipe::Stderr => (&mut output[1], "stderr"),
+        };
+        if bytes.len() > max {
+            return Err(format!(
+                "engineering-assurance {name} exceeded the output limit of {max} bytes"
+            ));
+        }
+        *slot = bytes;
+    }
+    loop {
+        if let Some(status) = child.try_wait().map_err(|error| error.to_string())? {
+            let [stdout, stderr] = output;
+            return Ok(std::process::Output {
+                status,
+                stdout,
+                stderr,
+            });
+        }
+        if started.elapsed() >= limits.timeout {
+            return Err(too_long());
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn spawn_pipe(
+    sender: &mpsc::Sender<PipeResult>,
+    pipe: VerifierPipe,
+    work: impl FnOnce() -> std::io::Result<Vec<u8>> + Send + 'static,
+) -> Result<(), String> {
+    let sender = sender.clone();
+    std::thread::Builder::new()
+        .spawn(move || {
+            // No receiver means the call was already refused.
+            let _ = sender.send((pipe, work()));
+        })
+        .map(drop)
+        .map_err(|error| error.to_string())
+}
+
+/// Read to end of file, or to one byte past `max`.
+fn read_capped(stream: impl std::io::Read, max: usize) -> std::io::Result<Vec<u8>> {
+    use std::io::Read as _;
+
+    let mut bytes = Vec::new();
+    stream
+        .take(u64::try_from(max).map_or(u64::MAX, |max| max.saturating_add(1)))
+        .read_to_end(&mut bytes)?;
+    Ok(bytes)
 }
 
 struct ProcessApprovalVerifier<'a> {
@@ -774,14 +1028,16 @@ impl ApprovalVerifier for ProcessApprovalVerifier<'_> {
 /// The production [`QuireHost`]: the linked engine, walking the real
 /// repository (quoin#502).
 ///
-/// Stateless. Everything a run needs — the scope, the module roots, the
-/// documents — arrives in the request, so there is nothing to resolve from the
-/// environment and nothing to cache between operations. What this host adds is
+/// Everything a run needs — the scope, the module roots, the documents — arrives in
+/// the request, except the config root that the invocation chose, below which the
+/// engine looks for the installed modules (FR-004-AC-5). What this host adds is
 /// the three filesystem acts `ops::quire` may not perform: canonicalizing the
 /// scope, canonicalizing each module root, and — when the caller named no
 /// documents — the `spec/**/*.md` walk that `quoin advise` used to pass as a
 /// glob for `quire` to expand.
-struct HostQuire;
+struct HostQuire {
+    ix_home: Option<PathBuf>,
+}
 
 impl HostQuire {
     /// The module set a request's roots name.
@@ -790,9 +1046,9 @@ impl HostQuire {
     /// resolution `quire coverage` performs with no `--module`, which is what
     /// all seven retained commands relied on. `Closed` replaces ambient
     /// discovery rather than adding to it (quire-rs#405).
-    fn selection(modules: &[PathBuf]) -> Result<ModuleSelection, quoin_quire::Error> {
+    fn selection(&self, modules: &[PathBuf]) -> Result<ModuleSelection, quoin_quire::Error> {
         if modules.is_empty() {
-            return Ok(ModuleSelection::ScopeOrAmbient);
+            return Ok(ModuleSelection::ScopeOrAmbient(self.ix_home.clone()));
         }
         modules
             .iter()
@@ -814,6 +1070,14 @@ impl QuireHost for HostQuire {
         quoin_quire::coverage::document_snapshot(&ScopeRoot::open(scope)?)
     }
 
+    #[implements("FR-037-AC-16")]
+    fn unread_documents(&self, root: &Path) -> Vec<quoin_quire::coverage::DocumentRead> {
+        if !root.is_dir() {
+            return Vec::new();
+        }
+        quoin_quire::coverage::unread_documents(root)
+    }
+
     fn coverage(
         &self,
         scope: &Path,
@@ -821,7 +1085,7 @@ impl QuireHost for HostQuire {
     ) -> Result<quoin_quire::coverage::Outcome, quoin_quire::Error> {
         quoin_quire::coverage::compute(&quoin_quire::coverage::Request {
             scope: ScopeRoot::open(scope)?,
-            modules: Self::selection(modules)?,
+            modules: self.selection(modules)?,
         })
     }
 
@@ -833,7 +1097,7 @@ impl QuireHost for HostQuire {
     ) -> Result<quoin_quire::advise::Inputs, quoin_quire::Error> {
         quoin_quire::advise::compute(&quoin_quire::coverage::Request {
             scope: ScopeRoot::open(scope)?,
-            modules: Self::selection(modules)?,
+            modules: self.selection(modules)?,
         })
     }
 
@@ -844,7 +1108,7 @@ impl QuireHost for HostQuire {
     ) -> Result<quoin_quire::design_matrix::Outcome, quoin_quire::Error> {
         quoin_quire::design_matrix::compute(&quoin_quire::coverage::Request {
             scope: ScopeRoot::open(scope)?,
-            modules: Self::selection(modules)?,
+            modules: self.selection(modules)?,
         })
     }
 
@@ -855,7 +1119,7 @@ impl QuireHost for HostQuire {
     ) -> Result<quoin_quire::model::RelationReport, quoin_quire::Error> {
         quoin_quire::design_join::compute(&quoin_quire::coverage::Request {
             scope: ScopeRoot::open(scope)?,
-            modules: Self::selection(modules)?,
+            modules: self.selection(modules)?,
         })
     }
 
@@ -877,7 +1141,7 @@ impl QuireHost for HostQuire {
         };
         quoin_quire::properties::classify(&quoin_quire::properties::Request {
             scope,
-            modules: Self::selection(modules)?,
+            modules: self.selection(modules)?,
             documents: named,
             // Never overridden: the retained `propertyShapes` passed no
             // `--archetype`, and reading frontmatter `type` is what makes an

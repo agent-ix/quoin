@@ -1,0 +1,12 @@
+package panel
+
+import "testing"
+
+func TestStops(t *testing.T) {}
+
+func TestSpeed(t *testing.T) {
+	t.Run("above > 3", func(t *testing.T) {})
+	t.Run("below < 1", func(t *testing.T) { t.Error("got 2, want < 1") })
+}
+
+func TestRig(t *testing.T) { t.Skip("no rig") }

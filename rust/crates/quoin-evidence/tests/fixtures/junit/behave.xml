@@ -1,0 +1,49 @@
+<testsuite name="panel.Panel" tests="4" errors="1" failures="1" skipped="1" time="0.000105" timestamp="2026-12-22T21:06:12.708534" hostname="host"><testcase classname="panel.Panel" name="stops" status="passed" time="3.9e-05"><system-out>
+<![CDATA[
+@scenario.begin
+  Scenario: stops
+    Given the panel works ... passed in 0.000s
+
+@scenario.end
+--------------------------------------------------------------------------------
+]]>
+</system-out></testcase><testcase classname="panel.Panel" name="speed &gt; 3" status="failed" time="6.6e-05"><failure type="AssertionError" message="speed &gt; 3">
+<![CDATA[
+Failing step: Given the panel fails ... failed in 0.000s
+Location: panel.feature:7
+ASSERT FAILED: speed > 3]]>
+</failure><system-out>
+<![CDATA[
+@scenario.begin
+  Scenario: speed > 3
+    Given the panel fails ... failed in 0.000s
+
+@scenario.end
+--------------------------------------------------------------------------------
+]]>
+</system-out></testcase><testcase classname="panel.Panel" name="rig" status="skipped" time="0"><skipped /><system-out>
+<![CDATA[
+@scenario.begin
+
+  @skip
+  Scenario: rig
+    Given the panel works ... skipped in 0.000s
+
+@scenario.end
+--------------------------------------------------------------------------------
+]]>
+</system-out></testcase><testcase classname="panel.Panel" name="horn" status="error" time="0"><error type="NoneType" message="None">
+<![CDATA[
+Failing step: Given no such step ... undefined in 0.000s
+Location: panel.feature:14
+None]]>
+</error><system-out>
+<![CDATA[
+@scenario.begin
+  Scenario: horn
+    Given no such step ... undefined in 0.000s
+
+@scenario.end
+--------------------------------------------------------------------------------
+]]>
+</system-out></testcase></testsuite>

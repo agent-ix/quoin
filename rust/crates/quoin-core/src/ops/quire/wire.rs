@@ -23,8 +23,8 @@ use std::collections::BTreeMap;
 use quoin_auditor::advise::PropertyShape;
 pub use quoin_quire_types::FormalizationIdentity;
 use quoin_quire_types::{
-    CoverageDiagnostic, CoverageMatrixBinder, CoverageMatrixRequirement, Obligation,
-    UnreadableSource,
+    CoverageDiagnostic, CoverageMatrixBinder, CoverageMatrixRequirement, ImplementsRecord,
+    Obligation, Recognition, UnreadableSource,
 };
 use serde::{Deserialize, Serialize};
 
@@ -78,6 +78,9 @@ pub struct AdviseInputsRequest {
 pub struct DocumentSnapshotRequest {
     /// The repository whose canonical `spec/` document set is loaded.
     pub scope: String,
+    /// A document folder to list the unread documents of.
+    #[serde(default)]
+    pub bundle: Option<String>,
 }
 
 /// One selected document and its single full-content read result.
@@ -102,6 +105,10 @@ pub struct DocumentSnapshotEntry {
 pub struct DocumentSnapshotPayload {
     /// Every document selected by Quire's canonical repository walker.
     pub documents: Vec<DocumentSnapshotEntry>,
+    /// The documents and directories of the requested bundle that Quire does not
+    /// read, with paths relative to the bundle.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unread: Vec<DocumentSnapshotEntry>,
 }
 
 /// The strict request accepted by `quire.design_matrix`.
@@ -152,6 +159,17 @@ pub struct CoveragePayload {
     /// hold is missing from `source_symbols` (FR-030-AC-49).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unreadable_sources: Vec<UnreadableSource>,
+    /// Tests of projects nested below the scope (FR-030-AC-81).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub nested_tests: Vec<CoverageMatrixBinder>,
+    /// Every id the specification declares, criterion or not, in byte order
+    /// (FR-120). A test may carry any of them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub declared_ids: Vec<String>,
+    /// The loaded modules, and the stated criteria that none of them recognizes
+    /// (FR-283).
+    #[serde(default)]
+    pub recognition: Recognition,
     /// The ordered permitted values of each declared carried field, keyed by
     /// the carried name (quire-rs FR-090), omitted when empty as quire omits
     /// it. The class floors (FR-160) read the legal classes from here.
@@ -182,6 +200,9 @@ pub struct DesignMatrixPayload {
     pub diagnostics: Vec<CoverageDiagnostic>,
     /// The design-bearing matrix entries, exactly as the engine emitted them.
     pub coverage_matrix: Vec<serde_json::Value>,
+    /// The marks on production code, in the engine's order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub implements: Vec<ImplementsRecord>,
     /// Current source symbols, including tests without trace tags.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub source_symbols: Vec<CoverageMatrixBinder>,
@@ -189,6 +210,10 @@ pub struct DesignMatrixPayload {
     /// hold is missing from `source_symbols` (FR-030-AC-49).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unreadable_sources: Vec<UnreadableSource>,
+    /// The loaded modules, and the stated criteria that none of them recognizes
+    /// (FR-283).
+    #[serde(default)]
+    pub recognition: Recognition,
     /// Required relations dropped while loading their declaring modules.
     /// Kept beside valid entries so partial engine results remain actionable.
     pub design_matrix_errors: Vec<serde_json::Value>,

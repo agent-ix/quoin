@@ -13,6 +13,7 @@ use ix_trace_rs::implements;
 use serde::{Deserialize, Serialize};
 
 use crate::ids::SuiteId;
+use crate::mcdc::McdcEvidence;
 
 /// Whether a reference is a fully qualified authored specification identity.
 ///
@@ -185,6 +186,10 @@ pub struct Finding {
     /// Criterion ids the scanner named.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trace_ids: Option<Vec<String>>,
+    /// Why the scanner itself says that this is no open problem, when it does: the kind
+    /// of a SARIF result, or `suppressed` (FR-034-AC-44).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closed: Option<String>,
 }
 
 impl Finding {
@@ -198,6 +203,7 @@ impl Finding {
             path: None,
             line: None,
             trace_ids: None,
+            closed: None,
         }
     }
 }
@@ -206,7 +212,7 @@ impl Finding {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[implements("FR-278-AC-4")]
+#[implements("FR-034-AC-38", "FR-278-AC-4")]
 pub struct FindingRecord {
     /// Always [`STORE_SCHEMA_VERSION`](super::STORE_SCHEMA_VERSION).
     pub schema_version: u32,
@@ -235,9 +241,16 @@ pub struct FindingRecord {
     /// nothing about coverage.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub evaluated: Option<Vec<String>>,
+    /// What the report leaves open about what the scan checked, in sentences
+    /// (FR-034-AC-38). Left out where there is nothing to say.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
     /// Penetration-test or fuzzing campaign context, when applicable.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub security_test: Option<SecurityTestEvidence>,
+    /// Decisions and conditions, when the scan is an MC/DC measurement (FR-298).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub structural_coverage: Option<McdcEvidence>,
 }
 
 #[cfg(test)]

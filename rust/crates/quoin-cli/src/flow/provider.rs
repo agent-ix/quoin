@@ -2673,7 +2673,7 @@ fn run_formalization_tools(
                 })
             })
             .collect::<Result<Vec<_>, _>>()?,
-        ModuleSelection::ScopeOrAmbient | ModuleSelection::Ambient => {
+        ModuleSelection::ScopeOrAmbient(_) | ModuleSelection::Ambient(_) => {
             return Err(fail(
                 Code::FormalizesMarkerUnavailable,
                 "catalog did not provide a closed module set",

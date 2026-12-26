@@ -44,11 +44,11 @@ already matches the tag.
 
 ```sh
 semantic-module-stage --root . --source spec_objects_quality \
-  --payload manifest.yaml --payload schemas --payload skeletons
+  --payload manifest.yaml --payload schemas --payload templates
 semantic-module-stage --root . --source-prefix spec_ \
-  --payload manifest.yaml --payload schemas --payload skeletons
+  --payload manifest.yaml --payload schemas --payload templates
 semantic-module-stage --root . --payload manifest.yaml --payload schemas \
-  --payload skeletons --clean
+  --payload templates --clean
 ```
 
 The shared staging implementation is Rust. The npm launcher forwards arguments

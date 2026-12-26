@@ -1,0 +1,32 @@
+# The README onboarding walk in a clean container (FR-112-AC-12), run by
+# `make onboarding-test-container`. It builds this checkout's `quoin`, then runs
+# the README's install and first-evidence commands as a new user of a Node.js
+# image that holds nothing else of ours.
+FROM node:24-bookworm AS inputs
+WORKDIR /src
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY packages ./packages
+RUN corepack enable && pnpm install --frozen-lockfile \
+    --registry=https://registry.npmjs.org/ --@agent-ix:registry=https://registry.npmjs.org/
+
+FROM rust:1.100.0-bookworm AS build
+WORKDIR /src
+COPY . .
+COPY --from=inputs /src/node_modules ./node_modules
+RUN cd rust \
+    && cargo build --locked -j 4 -p quoin-cli --bin quoin \
+    && cargo test --locked -j 4 -p quoin-cli --test onboarding --no-run \
+    && mkdir /out \
+    && cp target/debug/quoin /out/quoin \
+    && bins="$(find target/debug -name 'onboarding-*' -type f -executable)" \
+    && test "$(printf '%s\n' "$bins" | grep -c .)" -eq 1 \
+    && cp "$bins" /out/onboarding
+
+FROM node:24-bookworm
+RUN useradd --create-home newuser
+COPY --from=build /out/ /opt/quoin/
+COPY README.md /opt/quoin/README.md
+USER newuser
+ENV QUOIN_ONBOARDING_README=/opt/quoin/README.md
+ENV QUOIN_ONBOARDING_BINARY=/opt/quoin/quoin
+CMD ["/opt/quoin/onboarding", "--ignored", "--exact", "the_readme_takes_a_new_user_to_one_healthy_criterion"]

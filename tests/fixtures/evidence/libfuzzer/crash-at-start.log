@@ -1,0 +1,53 @@
+=================================================================
+==1705346==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x786f60fe0058 at pc 0x58cc3996d372 bp 0x7fff081b5cb0 sp 0x7fff081b5ca8
+READ of size 1 at 0x786f60fe0058 thread T0
+    #0 0x58cc3996d371  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x14d371) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #1 0x58cc399a38ab  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x1838ab) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #2 0x58cc399714e2  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x1514e2) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #3 0x7c4f61c2a600  (/usr/lib/x86_64-linux-gnu/libc.so.6+0x2a600) (BuildId: bafde70e5a4c09180547ce14c4440421e46a7a5c)
+    #4 0x7c4f61c2a717  (/usr/lib/x86_64-linux-gnu/libc.so.6+0x2a717) (BuildId: bafde70e5a4c09180547ce14c4440421e46a7a5c)
+    #5 0x58cc398a7624  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x87624) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+
+0x786f60fe0058 is located 0 bytes after 8-byte region [0x786f60fe0050,0x786f60fe0058)
+allocated by thread T0 here:
+    #0 0x58cc3993ea42  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x11ea42) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #1 0x58cc3996d160  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x14d160) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #2 0x58cc399a38ab  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x1838ab) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #3 0x58cc399714e2  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x1514e2) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #4 0x7c4f61c2a600  (/usr/lib/x86_64-linux-gnu/libc.so.6+0x2a600) (BuildId: bafde70e5a4c09180547ce14c4440421e46a7a5c)
+    #5 0x7c4f61c2a717  (/usr/lib/x86_64-linux-gnu/libc.so.6+0x2a717) (BuildId: bafde70e5a4c09180547ce14c4440421e46a7a5c)
+    #6 0x58cc398a7624  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x87624) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+
+SUMMARY: AddressSanitizer: heap-buffer-overflow (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x14d371) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52) 
+Shadow bytes around the buggy address:
+  0x786f60fdfd80: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x786f60fdfe00: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x786f60fdfe80: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x786f60fdff00: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x786f60fdff80: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+=>0x786f60fe0000: fa fa 00 00 fa fa 00 06 fa fa 00[fa]fa fa fa fa
+  0x786f60fe0080: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x786f60fe0100: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x786f60fe0180: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x786f60fe0200: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x786f60fe0280: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+Shadow byte legend (one shadow byte represents 8 application bytes):
+  Addressable:           00
+  Partially addressable: 01 02 03 04 05 06 07 
+  Heap left redzone:       fa
+  Freed heap region:       fd
+  Stack left redzone:      f1
+  Stack mid redzone:       f2
+  Stack right redzone:     f3
+  Stack after return:      f5
+  Stack use after scope:   f8
+  Global redzone:          f9
+  Global init order:       f6
+  Poisoned by user:        f7
+  Container overflow:      fc
+  Array cookie:            ac
+  Intra object redzone:    bb
+  ASan internal:           fe
+  Left alloca redzone:     ca
+  Right alloca redzone:    cb
+==1705346==ABORTING

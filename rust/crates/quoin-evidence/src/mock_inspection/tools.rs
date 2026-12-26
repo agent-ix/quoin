@@ -99,6 +99,13 @@ fn known(tool: &str) -> Option<(&'static str, Runs)> {
     rows.find(|(known, _)| is_named(known)).copied()
 }
 
+/// Whether the table names `tool` as a runner of test functions.
+#[implements("FR-300-AC-3")]
+#[must_use]
+pub fn is_test_runner(tool: &str) -> bool {
+    matches!(known(tool), Some((_, Runs::Tests(_))))
+}
+
 /// The languages a run's tests can be in, or `None` when its tool does not say.
 pub(super) fn languages(run: &RunRecord) -> Option<&'static [Language]> {
     match known(&run.tool)?.1 {

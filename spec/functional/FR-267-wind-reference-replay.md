@@ -1,6 +1,6 @@
 ---
 id: FR-267
-title: "Replay wind reference decisions with scoped evidence"
+title: "Publish the expected wind reference decisions with scoped evidence"
 type: FR
 object: data_schema
 relationships:
@@ -16,14 +16,16 @@ relationships:
     type: depends_on
 ---
 
-# FR-267: Replay wind reference decisions with scoped evidence
+# FR-267: Publish the expected wind reference decisions with scoped evidence
 
 ## Description
 
-When an isolated consumer replays a named wind reference case, it SHALL
-produce the same semantic decisions from the same fixture, case clock and
-admitted tool stack. Decisions remain scoped to that case, its evidence and its
-audience. The replay runs offline against synthetic inputs.
+Quoin SHALL publish, for each named wind reference case, the decisions that
+follow from its fixture, case clock and evidence. Quoin checks the form of these
+decisions and does not calculate them. In this document a replay is a
+calculation by another program. What that program states about a case belongs to
+the program that writes the page. Decisions remain scoped to their case, its
+evidence and its audience. The inputs are synthetic.
 
 ## Inputs
 
@@ -39,7 +41,7 @@ the tool that produced it.
 
 ### Time, authority and decision rules
 
-- The replay SHALL evaluate domain time exclusively at `as_of`, using only
+- The expected decisions take domain time exclusively at `as_of`, using only
   listed records with `known_at` at or before the case cutoff. Wall time,
   timezone, file timestamps, import order and cache state cannot affect
   decisions. Future observations and effective changes cannot answer a
@@ -63,8 +65,21 @@ the tool that produced it.
   exact actor role, equipment and action. A configured path exists only
   through active membership and grant rows in the selected access snapshot.
   Approval and configured paths are evaluated separately. An access closure
-  needs a fresh full snapshot after the relevant removal showing no active
-  path, with the old grant and its administrator still traceable. Attempts,
+  ends the access of its case. It needs a fresh full snapshot after the
+  relevant removal showing no active path for the persons of the case, with the
+  old grant and its administrator still traceable. The operator
+  is the organisation that the register names for the site. The persons of the
+  case are the actors with a role of a cited approval, the actors of the cited
+  memberships and every actor of another registered organisation, whatever its
+  role. The crew is each registered actor of the operator who is no person of
+  the case. A grant may remain as standing access only when all of this holds.
+  The grant and at least one membership in force of its group are in a current
+  full export of the equipment. The grant and every membership in force of its
+  group, in any export, began before the first cited approval. The
+  administrator of the grant, and the member and the administrator of each of
+  these memberships, are crew. Each approval that the grant names is known, in
+  force and only for a role of the crew. A grant that names no approval may
+  remain. Attempts,
   recorded denials and executions come from their own events. The replay
   keeps potential destinations and observed recipients separate. For each
   case `audit_requests` entry, join the expected decision ID and equipment
@@ -228,18 +243,9 @@ Supplied result `CLOCK-RESULT-CORRECTED` carries awareness at
 local-stub receipt at 2026-12-21T10:10:00Z. The supplied results apply only to
 these synthetic cases.
 
-The optional `WIND-BRAKE-EXAMPLE` cases use driver
-[FR-025](ix://agent-ix/filament-driver/FR-025). The synthetic example expects
-brake indication on every observed sample with speed at or above 18 RPM.
-Samples at 17 with no brake and at 18 and 19 with brake leave that
-infinite-trace rule pending. A valid sample at 18 or 19 with no brake settles a
-violation. A delayed, malformed, or interrupted stream keeps an explicit
-coverage gap with its captured tool events and summary. Timing expectations
-come from the committed local input and its interval, including the explicit
-dropped observation. Replay preserves the reported logical verdict
-independently of completeness. QSL-4958 owns the versioned rule, captured bytes
-and detailed monitor vectors. These readings and verdicts concern synthetic
-records and carry no physical safety claim.
+Fixture revision 1 has no `WIND-BRAKE-EXAMPLE` case. QSL-4958 owns the versioned
+rule, captured bytes and detailed monitor vectors of that example. What a page
+says about its readings belongs to the program that writes the page.
 
 ### Decision records and replay compatibility
 
@@ -277,7 +283,7 @@ its actual result stays `failed`. An unmet executable prerequisite has
 `WIND-NEG-VERSION` uses separate bad-fixture and prerequisite invocations so
 the two actual results remain distinct.
 
-The replay SHALL preserve the meaning of revision 1 outputs. A revised
+Quoin SHALL preserve the meaning of the revision 1 decisions. A revised
 fixture uses a new revision, keeps existing identities for the
 same subjects and cases, and never reuses a decision ID for a changed
 meaning. Consumers report unsupported versions or revisions before producing a
@@ -519,13 +525,21 @@ above also apply.
 
 | ID | Criteria | Verification |
 | --- | --- | --- |
-| FR-267-AC-1 | At 09:00 and 11:00 UTC the T7 declared decision changes exactly at the boundaries and the residual configured path remains visible through its administrator until full fresh closure evidence. | Test |
-| FR-267-AC-2 | An absent, stale, partial or conflicting source prevents claims of absence or closure. With every action export removed, the decision retains the requested audit interval and cutoff with unknown coverage and empty references. | Test |
-| FR-267-AC-3 | The four initial rollout decisions and the retest and rollback match the expected results, with immutable prior decisions. Wrong-release, missing-signer or unsupported-scope evidence never supplies eligibility or acceptance. | Test |
-| FR-267-AC-4 | Advisory classifications match all four expected units. A duplicate is idempotent and the original and corrected cases replay their bound supplied stages and local receipts on the IT-004 stack. A result bound to different inputs yields `clock_input_unverified` and leaves equipment impact visible. | Test |
-| FR-267-AC-5 | Two clean offline runs admitted by IT-004 produce byte-identical decisions, including a non-ASCII label, with distinct local run IDs. An intentionally refused fixture stays failed with an expected match. A missing or wrong executable stays blocked and fails the suite. | Test |
+| FR-267-AC-1 | Withdrawn: Quoin no longer states this. The statement belongs to the program that writes the page (id not reused). | Withdrawn |
+| FR-267-AC-2 | Withdrawn: Quoin no longer states this. The statement belongs to the program that writes the page (id not reused). | Withdrawn |
+| FR-267-AC-3 | Withdrawn: Quoin no longer states this. The statement belongs to the program that writes the page (id not reused). | Withdrawn |
+| FR-267-AC-4 | Withdrawn: Quoin no longer states this. The statement belongs to the program that writes the page (id not reused). | Withdrawn |
+| FR-267-AC-5 | Withdrawn: Quoin no longer states this. The statement belongs to the program that writes the page (id not reused). | Withdrawn |
 | FR-267-AC-6 | Operator-only canary values in contents, metadata, filenames, identifiers and digests are absent from both supplier projections and the public output. The signed supplier release verifies with its own included evidence. A wrong local subject or untrusted operator signer leaves acceptance unavailable. | Test |
-| FR-267-AC-7 | Recorded, simulated and live-local provenance survive replay. Missing samples leave a coverage gap and a pending verdict stays distinct from a violation. Offline core acceptance succeeds without the optional monitor or lab. | Test |
+| FR-267-AC-7 | Withdrawn: Quoin no longer states this. The statement belongs to the program that writes the page (id not reused). | Withdrawn |
+
+> **CR note (2026-12-22, PLAT-2744):** FR-267-AC-1 to FR-267-AC-5 and
+> FR-267-AC-7 are withdrawn. They said what a page shows about a case. Quoin
+> publishes the expected decisions and calculates none of them. The rules above
+> stay as the explanation of these decisions.
+> [Dossier FR-306](ix://agent-ix/dossier/FR-306) now states the withdrawn
+> criteria for its pages, except what FR-267-AC-7 said about missing samples and
+> a pending verdict.
 
 ## Dependencies
 

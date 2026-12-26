@@ -18,6 +18,8 @@
 //! unused surface is how a boundary grows things nobody asked for. A caller
 //! that wants projection has the full report and can do it as data.
 
+use std::collections::BTreeSet;
+
 use crate::error::{Error, Result};
 use crate::ids::{DOCUMENT_ROOT_DIR, ScopeRoot};
 use crate::modules::{ModuleSelection, Notice, NoticeKind, unreadable_sources};
@@ -25,7 +27,7 @@ use ix_trace_rs::implements;
 pub use quire_rs::symbols::lean_bindings::{
     LeanBinding, LeanManifest, LeanModule, LeanNameComponent, is_lean_module_name,
 };
-use quoin_quire_types::{CoverageMatrixBinder, UnreadableSource};
+use quoin_quire_types::{CoverageMatrixBinder, Recognition, UnreadableSource};
 
 /// One coverage run.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,14 +45,21 @@ pub struct Request {
 pub struct Outcome {
     /// The engine's report, unmodified.
     pub report: quire_rs::CoverageReport,
+    /// Every id the specification declares, criterion or not (quire-rs
+    /// FR-050-AC-86). A test may carry any of them.
+    pub declared_ids: BTreeSet<String>,
     /// Advisory notices from the module, corpus and symbol walks.
     pub notices: Vec<Notice>,
     /// All extracted source symbols, including untagged tests.
     pub source_symbols: Vec<CoverageMatrixBinder>,
+    /// Tests of projects nested below the scope, which bind nothing here.
+    pub nested_tests: Vec<CoverageMatrixBinder>,
     /// Each trace id that a source test carries, beside that test.
     pub test_claims: Vec<(String, CoverageMatrixBinder)>,
     /// The source files the walk could not read.
     pub unread: Vec<UnreadableSource>,
+    /// The loaded modules, and the criteria that they do not recognize.
+    pub recognition: Recognition,
     /// Selected document contents when a consumer requested the snapshot.
     pub documents: Vec<DocumentRead>,
 }
@@ -96,12 +105,20 @@ pub(crate) fn compute_with_spec_loader(
         graph,
         notices,
         source_symbols,
+        nested_tests,
         test_claims,
         ..
     } = walk_with_dropped_relation_policy_and_spec_loader(request, false, load_spec)?;
-    let report = quire_rs::compute_coverage(&spec, &registry, &graph, request.scope.as_path())
-        .map_err(coverage_error)?;
-    let unread = unreadable_sources(&request.scope, &notices, &report.obligations);
+    let (report, declared_ids) = quire_rs::compute_coverage_with_declared_ids(
+        &spec,
+        &registry,
+        &graph,
+        request.scope.as_path(),
+    )
+    .map_err(coverage_error)?;
+    let rows = &report.obligations;
+    let unread = unreadable_sources(&request.scope, &notices, rows, &source_symbols);
+    let recognition = crate::recognition::of(request, &registry, &spec, rows);
     let documents = if include_documents {
         snapshot_from_spec(&spec)
     } else {
@@ -109,10 +126,13 @@ pub(crate) fn compute_with_spec_loader(
     };
     Ok(Outcome {
         report,
+        declared_ids,
         notices,
         source_symbols,
+        nested_tests,
         test_claims,
         unread,
+        recognition,
         documents,
     })
 }
@@ -129,6 +149,23 @@ pub fn document_snapshot(scope: &ScopeRoot) -> Result<Vec<DocumentRead>> {
     let root = scope.document_root()?;
     let spec = quire_rs::Spec::from_path(&root);
     Ok(snapshot_from_spec(&spec))
+}
+
+/// The documents and directories below `root` that the engine does not read, each
+/// with its reason. The paths are relative to `root`.
+#[implements("FR-037-AC-16")]
+#[must_use]
+pub fn unread_documents(root: &std::path::Path) -> Vec<DocumentRead> {
+    let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    quire_rs::Spec::from_path(&root)
+        .unread_documents(None, &[&root])
+        .into_iter()
+        .map(|input| DocumentRead {
+            path: std::path::PathBuf::from(input.path),
+            content: None,
+            error: Some(input.message),
+        })
+        .collect()
 }
 
 #[implements("NFR-011-M-2")]
@@ -165,7 +202,9 @@ pub(crate) struct Walked {
     pub(crate) graph: quire_rs::symbols::trace::SymbolGraph,
     pub(crate) notices: Vec<Notice>,
     pub(crate) source_symbols: Vec<CoverageMatrixBinder>,
+    pub(crate) nested_tests: Vec<CoverageMatrixBinder>,
     pub(crate) test_claims: Vec<(String, CoverageMatrixBinder)>,
+    marked: Vec<MarkedCode>,
     lean_source_paths: std::collections::BTreeSet<String>,
 }
 
@@ -230,26 +269,21 @@ pub(crate) fn walk_with_dropped_relation_policy_and_spec_loader(
     // CR-085). Both filters are passed here rather than defaulted, because an
     // engine that ships the key and a caller that never passes it is how a
     // declared exclusion stays inert for a release.
-    let extraction = quire_rs::symbols::extract_tree_scoped(
+    let mut extraction = quire_rs::symbols::extract_tree_scoped(
         request.scope.as_path(),
         &[std::path::Path::new(DOCUMENT_ROOT_DIR)],
         &model.source_exclude,
     );
     crate::modules::collect_symbol_walk(&extraction.diagnostics, &mut notices);
+    let nested_tests = crate::nested::split_off(request.scope.as_path(), &mut extraction);
 
     let graph = quire_rs::symbols::trace::bind(&extraction, model);
+    let marked = marked_code(&extraction, &graph);
     let source_symbols = extraction
         .symbols
         .iter()
         .filter(|symbol| symbol.kind.binds_trace_ids())
-        .map(|symbol| CoverageMatrixBinder {
-            path: symbol.path.clone(),
-            line: u64::try_from(symbol.line).unwrap_or(u64::MAX),
-            column: u64::try_from(symbol.column).unwrap_or(u64::MAX),
-            qualified_name: symbol.qualified_name.clone(),
-            kind: symbol.kind.as_str().to_owned(),
-            ignored: symbol.ignored,
-        })
+        .map(crate::nested::binder)
         .collect();
     let test_claims = graph
         .verifies
@@ -262,6 +296,7 @@ pub(crate) fn walk_with_dropped_relation_policy_and_spec_loader(
                 qualified_name: claim.symbol.clone(),
                 kind: claim.kind.as_str().to_owned(),
                 ignored: claim.ignored,
+                gated: claim.gated,
             };
             (claim.trace_id.clone(), test)
         })
@@ -272,9 +307,55 @@ pub(crate) fn walk_with_dropped_relation_policy_and_spec_loader(
         graph,
         notices,
         source_symbols,
+        nested_tests,
+        marked,
         test_claims,
         lean_source_paths: extraction.lean_source_paths,
     })
+}
+
+pub use quoin_evidence::mcdc::report::MarkedCode;
+
+/// Each marked piece of code of the scope with its lines, and each source file
+/// that could not be read for its marks.
+///
+/// # Errors
+/// As [`compute`].
+#[implements("FR-298-AC-5")]
+pub fn marked(request: &Request) -> Result<(Vec<MarkedCode>, Vec<String>)> {
+    let walked = walk(request)?;
+    let not_read = walked
+        .notices
+        .into_iter()
+        .filter(|notice| notice.kind == NoticeKind::SourceUnreadable)
+        .map(|notice| notice.path.unwrap_or(notice.message))
+        .collect();
+    Ok((walked.marked, not_read))
+}
+
+fn marked_code(
+    extraction: &quire_rs::symbols::SymbolExtraction,
+    graph: &quire_rs::symbols::trace::SymbolGraph,
+) -> Vec<MarkedCode> {
+    let line = |line: usize| u64::try_from(line).unwrap_or(u64::MAX);
+    graph
+        .implements
+        .iter()
+        .filter_map(|relation| {
+            let symbol = extraction.symbols.iter().find(|symbol| {
+                symbol.id == relation.symbol_id
+                    && symbol.line == relation.line
+                    && symbol.column == relation.column
+            })?;
+            Some(MarkedCode {
+                requirement: relation.trace_id.clone(),
+                path: symbol.path.clone(),
+                symbol: symbol.qualified_name.clone(),
+                line: line(symbol.line),
+                end_line: line(symbol.end_line),
+            })
+        })
+        .collect()
 }
 
 /// The engine's coverage errors, each mapped onto this crate's variant rather
@@ -406,12 +487,13 @@ pub fn test_traces(request: &Request) -> Result<(Vec<TestTrace>, Vec<Notice>)> {
     let Some(model) = registry.traceability() else {
         return Err(Error::TraceabilityModelUndeclared);
     };
-    let extraction = quire_rs::symbols::extract_tree_scoped(
+    let mut extraction = quire_rs::symbols::extract_tree_scoped(
         request.scope.as_path(),
         &[std::path::Path::new(DOCUMENT_ROOT_DIR)],
         &model.source_exclude,
     );
     crate::modules::collect_symbol_walk(&extraction.diagnostics, &mut notices);
+    crate::nested::split_off(request.scope.as_path(), &mut extraction);
     // FR-051-AC-29: a consumer that reads counts refuses when the build has no
     // adapter for a language in the tree. The relation below is read the same
     // way `compute` reads it, and would omit those files' tests silently.

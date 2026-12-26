@@ -35,6 +35,8 @@
 
 use std::path::{Path, PathBuf};
 
+use ix_trace_rs::implements;
+
 use crate::error::{ModulesError, RollbackOutcome};
 use crate::ids::ModuleName;
 use crate::paths::IxHome;
@@ -151,7 +153,7 @@ impl ContractGate {
     }
 
     /// Every OTHER installed module that declares a semantic block, in sorted
-    /// root order — the population `duplicate_package_diagnostic` and
+    /// name order — the population `duplicate_package_diagnostic` and
     /// `resolve_imports` judge against.
     ///
     /// `installedSemanticModules(home).filter(m => m.name !== installed.name)`
@@ -179,6 +181,7 @@ impl ContractGate {
         &self,
         validators: &quoin_semantic::manifest::SemanticValidators,
         exclude: &ModuleName,
+        together: &[(ModuleName, PathBuf)],
     ) -> Result<Vec<quoin_semantic::SemanticModule>, String> {
         let registry = ModuleRegistry::read(&self.registry_path).map_err(|error| {
             format!(
@@ -190,13 +193,16 @@ impl ContractGate {
         let registered: Vec<&crate::registry::InstalledModule> = registry
             .plugins
             .iter()
-            .filter(|installed| &installed.name != exclude)
+            .filter(|installed| {
+                &installed.name != exclude
+                    && together.iter().all(|(name, _)| name != &installed.name)
+            })
             .collect();
         // The population floor, in the code rather than only in a test: one
         // root per registered sibling, or a refusal naming the one that is
         // missing. A `filter` here can only ever make this list shorter than
         // the registry says it is, which is precisely the silent drop.
-        let mut roots: Vec<PathBuf> = Vec::with_capacity(registered.len());
+        let mut roots: Vec<(&str, PathBuf)> = Vec::with_capacity(registered.len());
         for installed in registered {
             let root = self.modules_dir.join(installed.name.as_str());
             let manifest = root.join("manifest.yaml");
@@ -211,14 +217,23 @@ impl ContractGate {
                     installed.name.as_str()
                 ));
             }
-            roots.push(root);
+            roots.push((installed.name.as_str(), root));
         }
-        roots.sort();
-        roots
+        // A new version of the same install that cannot be read is left out:
+        // it is refused when its own turn comes.
+        let new: Vec<(&str, quoin_semantic::SemanticModule)> = together
             .iter()
-            .map(|root| {
+            .filter(|(name, _)| name != exclude)
+            .filter_map(|(name, root)| {
+                let read = quoin_semantic::read_module_semantic(root, validators).ok()?;
+                Some((name.as_str(), read.module?))
+            })
+            .collect();
+        let mut population = roots
+            .iter()
+            .map(|(name, root)| {
                 quoin_semantic::read_module_semantic(root, validators)
-                    .map(|result| result.module)
+                    .map(|result| result.module.map(|module| (*name, module)))
                     .map_err(|error| {
                         format!(
                             "the semantic contract of installed module at {} could not be \
@@ -231,7 +246,10 @@ impl ContractGate {
             // population — `src/plugins.ts` skipped it too. A sibling that
             // could not be READ is a different thing, and is the error above.
             .filter_map(Result::transpose)
-            .collect()
+            .collect::<Result<Vec<_>, _>>()?;
+        population.extend(new);
+        population.sort_by_key(|(name, _)| *name);
+        Ok(population.into_iter().map(|(_, module)| module).collect())
     }
 }
 
@@ -311,6 +329,16 @@ fn materialise(
 
 impl SemanticGate for ContractGate {
     fn inspect(&self, name: &ModuleName, root: &Path) -> SemanticVerdict {
+        self.inspect_among(name, root, &[])
+    }
+
+    #[implements("FR-019-AC-14", "FR-070-AC-6")]
+    fn inspect_among(
+        &self,
+        name: &ModuleName,
+        root: &Path,
+        together: &[(ModuleName, PathBuf)],
+    ) -> SemanticVerdict {
         // No vendored tree means no judgement is possible. REFUSING is the only
         // honest answer: accepting unjudged would install a module the
         // TypeScript path would have rejected, silently, which is exactly the
@@ -357,7 +385,7 @@ impl SemanticGate for ContractGate {
 
         let mut diagnostics = result.diagnostics.clone();
         if let Some(module) = result.module.as_ref() {
-            let others = match self.others(&validators, name) {
+            let others = match self.others(&validators, name, together) {
                 Ok(others) => others,
                 Err(detail) => {
                     return refuse("semantic/population-unreadable", detail);

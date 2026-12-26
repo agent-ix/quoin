@@ -1,0 +1,8 @@
+{"log":{"schema":"quoin.activity-log/v1","export_id":"AUDIT-T7-OPEN","source":"AUDIT","exported_at":"2026-02-10T09:05:00Z","items":["T7"],"coverage":{"complete":[{"start":"2026-02-10T09:00:00Z","end":"2026-02-10T09:05:00Z"}]}}}
+{"row":{"id":"EV-T7-HIST-ATTEMPT","time":"2026-02-10T09:01:00Z","actor":"VENDOR","action":"read_vibration","item":"T7","event":"attempted","attempt":"ATT-T7-HIST"}}
+{"row":{"id":"EV-T7-HIST-EXEC","time":"2026-02-10T09:01:01Z","actor":"VENDOR","action":"read_vibration","item":"T7","event":"executed","attempt":"ATT-T7-HIST","destination":"HISTORIAN"}}
+{"row":{"id":"EV-T7-SUP-ATTEMPT","time":"2026-02-10T09:02:00Z","actor":"VENDOR","action":"read_vibration","item":"T7","event":"attempted","attempt":"ATT-T7-SUP"}}
+{"row":{"id":"EV-T7-SUP-EXEC","time":"2026-02-10T09:02:01Z","actor":"VENDOR","action":"read_vibration","item":"T7","event":"executed","attempt":"ATT-T7-SUP","destination":"SUPPLIER-ANALYTICS"}}
+{"row":{"id":"EV-T7-DISPATCH-ATTEMPT","time":"2026-02-10T09:03:00Z","actor":"VENDOR","action":"dispatch","item":"T7","event":"attempted","attempt":"ATT-T7-DISPATCH"}}
+{"row":{"id":"EV-T7-DISPATCH-DENIED","time":"2026-02-10T09:03:01Z","actor":"VENDOR","action":"dispatch","item":"T7","event":"denied","attempt":"ATT-T7-DISPATCH"}}
+{"end":{"rows":6}}

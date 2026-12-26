@@ -3,8 +3,8 @@
 
 //! `quoin policy-analysis access` on a turbine that a supplier may only read.
 //!
-//! The four result files are unchanged output of the real analyzer; see the
-//! README beside them.
+//! The four result files are unchanged output of the real analyzer, made and
+//! checked by `kept_run`; see the README beside them.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -34,10 +34,11 @@ const SUPPLIER: &str = "facility/spec/ROLE-supplier.md";
 const ASSIGNMENT: &str = "access/spec/ASSIGN-supplier.md";
 const DIRECTORY: &str = "exports/directory-09.json";
 const DATABASE: &str = "exports/database-09.json";
+const LATER_DATABASE: &str = "exports/database-11.json";
 
 /// A request directory with the records, the exports, the generated questions
 /// and the recorded runs.
-struct Wind {
+pub(super) struct Wind {
     scratch: tempfile::TempDir,
     request: Value,
 }
@@ -100,6 +101,9 @@ fn request() -> Value {
                 "repo": format!("example/wind-{name}"),
                 "revision": "release-1", "coverage": "complete"
             },
+            "observation": {
+                "observed_at": "2026-12-21T09:00:00Z", "fresh_until": "2026-12-22T00:00:00Z"
+            },
             "root": name
         })
     };
@@ -131,8 +135,8 @@ fn request() -> Value {
 }
 
 impl Wind {
-    /// The read-only policy, answered, compared and deployed at both points.
-    fn new() -> Self {
+    /// The read-only policy with its questions, and no recorded run.
+    pub(super) fn unrecorded() -> Self {
         let scratch = tempfile::tempdir().expect("scratch directory");
         modules(scratch.path());
         let wind = Self {
@@ -147,11 +151,33 @@ impl Wind {
         )
         .expect("criteria module");
         fs::create_dir(wind.path("facility/.git")).expect("git directory");
+        crate::suite_registry::declare_suites(
+            &wind.path("facility"),
+            &[
+                "SUITE-AUTHZ",
+                "SUITE-CHANGE",
+                "SUITE-ANALYSIS",
+                "SUITE-COMPARISON",
+            ],
+        );
+        // The registry is a corpus document: without frontmatter it is a lost record.
+        let registry = "facility/spec/evidence/suites.md";
+        let table = fs::read_to_string(wind.path(registry)).expect("suite registry");
+        wind.write(
+            registry,
+            &format!("---\nid: SR-001\ntype: SuiteRegistry\ntitle: Suites\n---\n\n{table}"),
+        );
         wind.write(
             "facility/.git/config",
             "[remote \"origin\"]\n\turl = https://github.com/example/wind-facility.git\n",
         );
         wind.generate();
+        wind
+    }
+
+    /// The read-only policy, answered, compared and deployed at both points.
+    fn new() -> Self {
+        let wind = Self::unrecorded();
         for text in ["now.cedar", "before.cedar"] {
             fs::copy(wind.path(POLICY), wind.path(text)).expect("deployed policy");
         }
@@ -172,7 +198,7 @@ impl Wind {
     }
 
     /// A path of the request directory.
-    fn path(&self, path: &str) -> PathBuf {
+    pub(super) fn path(&self, path: &str) -> PathBuf {
         self.scratch.path().join("request").join(path)
     }
 
@@ -221,7 +247,7 @@ impl Wind {
     }
 
     /// Generate the question set from the records as they are.
-    fn generate(&self) {
+    pub(super) fn generate(&self) {
         let questions = self.path("facility/questions");
         if questions.exists() {
             fs::remove_dir_all(questions).expect("the old question set");
@@ -362,7 +388,7 @@ fn a_read_only_supplier_policy_adds_nothing_to_the_design() {
     }));
 }
 
-#[trace("FR-279-AC-2", "FR-279-AC-8")]
+#[trace("FR-275-AC-25", "FR-279-AC-2", "FR-279-AC-8")]
 #[test]
 fn a_widened_command_permission_has_an_explained_counterexample() {
     let mut wind = Wind::new();
@@ -377,13 +403,17 @@ fn a_widened_command_permission_has_an_explained_counterexample() {
     wind.answer("comparison", &result("change"));
     let report = wind.report();
     let row = &report["rows"][0];
+    assert_eq!(row["role"], "ix://example/wind-facility/ROLE-supplier");
+    assert_eq!(row["asset"], T7);
+    assert_eq!(row["verb"], "dispatch");
     assert_eq!(row["analysis"]["verdict"], "does_not_hold");
     let recorded = &result("widened")["questions"][0]["steps"][0];
     let witness = &recorded["counterexample"];
     let step = recorded["id"].as_str().expect("the step");
     assert_eq!(row["analysis"]["counterexamples"][step], *witness);
+    // What the user reads: a user in role supplier may send `dispatch`.
     let text = witness.as_str().expect("the counterexample");
-    assert!(text.contains("Role::\"supplier\""), "{text}");
+    assert_supplier_may_dispatch(text);
     assert_eq!(row["gaps"], json!([]));
     assert_eq!(report["policy"]["text_change"], "different");
 
@@ -395,7 +425,16 @@ fn a_widened_command_permission_has_an_explained_counterexample() {
     assert_eq!(comparison["from"], "release-2");
     assert_eq!(comparison["to"], "release-3");
     let shown = comparison["analysis"]["counterexamples"].as_object();
-    assert_eq!(shown.expect("counterexamples").len(), 2);
+    let shown = shown.expect("counterexamples");
+    assert_eq!(shown.len(), 2);
+    for text in shown.values() {
+        assert_supplier_may_dispatch(text.as_str().expect("the counterexample"));
+    }
+    // The same question of the earlier text had no counterexample.
+    assert_eq!(
+        result("read-only")["questions"][0]["verdict"],
+        json!("holds")
+    );
     assert_eq!(list(&report["unmatched"]).len(), 1);
     let other = &report["unmatched"][0];
     assert_eq!(other["reason"], "environment_not_asked");
@@ -403,6 +442,15 @@ fn a_widened_command_permission_has_an_explained_counterexample() {
 
     // The configured grants say what they said before.
     assert_eq!(holder(row, VENDOR)["current"], state(true, "deny", "deny"));
+}
+
+/// The request that Cedar found: who, which command, on what.
+fn assert_supplier_may_dispatch(counterexample: &str) {
+    let request = "principal: Wind::User::\"\", action: Wind::Action::\"dispatch\", \
+                   resource: Wind::Turbine::\"\"\n";
+    assert!(counterexample.starts_with(request), "{counterexample}");
+    let role = "Wind::User::\"\" in [Wind::Role::\"supplier\"]";
+    assert!(counterexample.contains(role), "{counterexample}");
 }
 
 #[trace("FR-279-AC-3")]
@@ -962,6 +1010,122 @@ fn a_nested_group_gives_the_role_by_the_rules_of_effective_access() {
     }
 }
 
+fn vibration_grant(id: &str, grantee: &str) -> Value {
+    json!({
+        "id": id, "grantee": grantee, "action": "read_vibration", "decision": "allow",
+        "asset": {
+            "governed_asset": "ix://example/wind-facility/T7-INVENTORY",
+            "security_asset": T7
+        },
+        "effective_at": "2026-12-01T00:00:00Z"
+    })
+}
+
+#[trace("FR-279-AC-12")]
+#[test]
+fn a_loss_through_a_foreign_group_needs_the_earlier_approved_members() {
+    let mut wind = Wind::new();
+    wind.set(DIRECTORY, "memberships", members(&[(CHILD, VENDOR)]));
+    approve_child(&wind, "tenant: south-reach\n");
+    let direct = vibration_grant("direct", VENDOR);
+    let mut ended = direct.clone();
+    ended["revoked_at"] = json!("2026-12-21T11:00:00Z");
+    let child = vibration_grant("child", CHILD);
+    wind.set(DATABASE, "grants", json!([direct, child]));
+    wind.set(LATER_DATABASE, "grants", json!([ended, child]));
+    wind.request["exports"] = json!([DIRECTORY, DATABASE, LATER_DATABASE]);
+
+    let output = wind.run(&["policy-analysis", "access"], &wind.request);
+    let message = stderr(&output);
+    assert!(output.status.success(), "{message}");
+    let report: Value = serde_json::from_slice(&output.stdout).expect("report JSON");
+    let changes = list(&report["access"][T7]["access_changes"]);
+    assert_eq!(changes.len(), 1, "{changes:?}");
+    assert_eq!(
+        changes[0]["change"], "removal_unproven",
+        "the group can have been of the evaluated tenant at the earlier point"
+    );
+    for part in [VENDOR, T7, "give previous.approved_members"] {
+        assert!(message.contains(part), "{part} is not in {message}");
+    }
+}
+
+#[trace("FR-279-AC-13")]
+#[test]
+fn an_earlier_access_through_a_foreign_group_cannot_be_judged() {
+    let mut wind = Wind::new();
+    wind.set(DIRECTORY, "memberships", members(&[(CHILD, VENDOR)]));
+    approve_child(&wind, "tenant: south-reach\n");
+    wind.request["exports"] = json!([DIRECTORY, DATABASE, LATER_DATABASE]);
+    let active = vibration_grant("child", CHILD);
+    let revoked = |at: &str| {
+        let mut grant = active.clone();
+        grant["revoked_at"] = json!(at);
+        grant
+    };
+    let (between, before) = (
+        revoked("2026-12-21T11:00:00Z"),
+        revoked("2026-12-21T09:00:00Z"),
+    );
+    // Revoked between the points, or before both. Then the access is closed anyway.
+    for (earlier, later, advised) in [(&active, &between, true), (&before, &before, false)] {
+        wind.set(DATABASE, "grants", json!([earlier]));
+        wind.set(LATER_DATABASE, "grants", json!([later]));
+        let output = wind.run(&["policy-analysis", "access"], &wind.request);
+        let message = stderr(&output);
+        assert!(output.status.success(), "{message}");
+        let report: Value = serde_json::from_slice(&output.stdout).expect("report JSON");
+        assert_eq!(
+            list(&report["access"][T7]["access_changes"]),
+            [] as [Value; 0]
+        );
+        for part in [VENDOR, T7, "give previous.approved_members"] {
+            assert_eq!(message.contains(part), advised, "{part}: {message}");
+        }
+    }
+}
+
+/// Supply one more export: that of the database with another value of a field.
+fn add_export(wind: &mut Wind, field: &str, value: Value) {
+    fs::copy(wind.path(DATABASE), wind.path("exports/more.json")).expect("export");
+    wind.set("exports/more.json", "export_id", json!("more"));
+    wind.set("exports/more.json", field, value);
+    let exports = wind.request["exports"].as_array_mut();
+    exports.expect("exports").push(json!("exports/more.json"));
+}
+
+#[trace("FR-279-AC-10", "FR-279-AC-11")]
+#[test]
+fn an_export_without_a_part_is_refused_with_and_without_questions() {
+    let complete = Wind::new();
+    let mut unasked = complete.copy();
+    grant_dispatch(&mut unasked);
+    unasked.generate();
+    assert_eq!(list(&unasked.report()["rows"]), [] as [Value; 0]);
+    for wind in [complete, unasked] {
+        for (field, value, refusal) in [
+            (
+                "source_authority",
+                json!("wind-iam"),
+                "unlisted_entitlement_source: export more of wind-iam (database)",
+            ),
+            (
+                "tenant",
+                json!("south-reach"),
+                "foreign_entitlement_export: export more of wind-database (database) is of tenant south-reach",
+            ),
+        ] {
+            let mut wind = wind.copy();
+            add_export(&mut wind, field, value);
+            let output = wind.run(&["policy-analysis", "access"], &wind.request);
+            let message = stderr(&output);
+            assert!(!output.status.success(), "{refusal}");
+            assert!(output.stdout.is_empty(), "{refusal}");
+            assert!(message.contains(refusal), "{refusal}: {message}");
+        }
+    }
+}
+
 #[trace("FR-279-AC-4", "FR-279-AC-6", "FR-279-AC-10")]
 #[test]
 fn an_unusable_request_gives_no_report() {
@@ -1019,17 +1183,6 @@ fn an_unusable_request_gives_no_report() {
             }),
         ),
         (
-            "an export of wind-iam",
-            Box::new(|wind| {
-                let text = fs::read(wind.path("exports/database-11.json")).expect("export");
-                wind.write("exports/iam.json", &String::from_utf8_lossy(&text));
-                wind.set("exports/iam.json", "export_id", json!("iam"));
-                wind.set("exports/iam.json", "source_authority", json!("wind-iam"));
-                let exports = wind.request["exports"].as_array_mut();
-                exports.expect("exports").push(json!("exports/iam.json"));
-            }),
-        ),
-        (
             "previously_deployed needs a previous point",
             without(&["previous"]),
         ),
@@ -1049,4 +1202,122 @@ fn an_unusable_request_gives_no_report() {
         complete.request["deployed"]["observed_at"] = json!(observed_at);
         assert_eq!(complete.report()["rows"][0]["gaps"], json!([]));
     }
+}
+
+/// A holder in a source that was not read is no missing holder.
+#[trace("FR-268-AC-10", "FR-268-AC-12", "FR-268-AC-28")]
+#[test]
+fn role_holders_are_incomplete_when_an_approved_source_was_not_read() {
+    let member = "  - {type: assigned_principal, target: 'ix://example/wind-access/DIAGNOSTICS'}\n";
+    let outside = "  - {type: assigned_principal, target: 'ix://example/partners/CREW'}\n";
+    let changes: [(&str, Change); 3] = [
+        (
+            "an assignment names a role that has no record",
+            Box::new(|wind| {
+                let text = fs::read_to_string(wind.path(ASSIGNMENT)).expect("assignment");
+                let lost = text
+                    .replace("ASSIGN-supplier", "ASSIGN-lost")
+                    .replace("ROLE-supplier", "ROLE-gone");
+                wind.write("access/spec/ASSIGN-lost.md", &lost);
+            }),
+        ),
+        (
+            "the assignment is cut off",
+            Box::new(|wind| {
+                let text = fs::read_to_string(wind.path(ASSIGNMENT)).expect("assignment");
+                let (kept, _) = text.split_once("relationships:").expect("relations");
+                wind.write(ASSIGNMENT, kept);
+            }),
+        ),
+        (
+            "a further holder is in a repository that the request leaves out",
+            Box::new(move |wind| wind.edit(ASSIGNMENT, member, &format!("{member}{outside}"))),
+        ),
+    ];
+    for (name, change) in changes {
+        let mut wind = Wind::new();
+        change(&mut wind);
+        let report = wind.report();
+        let gaps = names(&report["rows"][0]["gaps"]);
+        assert!(gaps.contains("role_holders_incomplete"), "{name}: {gaps:?}");
+        assert!(!gaps.contains("no_role_holder"), "{name}: {gaps:?}");
+    }
+}
+
+/// An approval that can have changed since its records were read decides nothing.
+#[trace("FR-268-AC-26")]
+#[test]
+fn approved_records_of_unknown_or_past_age_leave_the_holders_undecided() {
+    let changes: [(&str, Change, &str); 2] = [
+        (
+            "no observation",
+            Box::new(|wind| {
+                for member in [0, 1] {
+                    wind.request["approved_members"][member]
+                        .as_object_mut()
+                        .expect("an approved member")
+                        .remove("observation");
+                }
+            }),
+            "unknown",
+        ),
+        (
+            "an observation that ended",
+            Box::new(|wind| {
+                for member in [0, 1] {
+                    wind.request["approved_members"][member]["observation"]["fresh_until"] =
+                        json!(NOW);
+                }
+            }),
+            "deny",
+        ),
+    ];
+    for (name, change, earlier) in changes {
+        let mut wind = Wind::new();
+        change(&mut wind);
+        let report = wind.report();
+        let row = &report["rows"][0];
+        assert_eq!(
+            names(&row["gaps"]),
+            BTreeSet::from(["decision_unknown", "role_holders_incomplete"]),
+            "{name}"
+        );
+        assert_eq!(
+            *holder(row, VENDOR),
+            json!({
+                "principal": VENDOR,
+                "current": state(true, "unknown", "unknown"),
+                "previous": state(true, earlier, earlier)
+            }),
+            "{name}"
+        );
+    }
+}
+
+#[trace("FR-279-AC-14")]
+#[test]
+fn an_assignment_that_lost_its_frontmatter_is_named_and_prose_elsewhere_is_none() {
+    let complete = Wind::new();
+    let prose = "# Supplier\n\nDiagnostics holds the role.\n";
+    for lost in ["", " \n\t\n", prose] {
+        let wind = complete.copy();
+        wind.write(ASSIGNMENT, lost);
+        let report = wind.report();
+        let found = names(&report["rows"][0]["gaps"]);
+        assert!(
+            found.contains("role_holders_incomplete"),
+            "{lost:?}: {found:?}"
+        );
+        assert!(!found.contains("no_role_holder"), "{lost:?}: {found:?}");
+        let approved = &report["access"][T7]["current"]["approved"];
+        assert_eq!(approved["status"], "partial", "{lost:?}");
+        let gaps = approved["gaps"].to_string();
+        assert!(gaps.contains("partial_source"), "{lost:?}: {gaps}");
+        assert!(gaps.contains("spec/ASSIGN-supplier.md"), "{lost:?}: {gaps}");
+    }
+
+    let wind = complete.copy();
+    fs::create_dir(wind.path("access/docs")).expect("docs folder");
+    wind.write("access/docs/notes.md", prose);
+    assert_eq!(wind.report()["rows"][0]["gaps"], json!([]));
 }

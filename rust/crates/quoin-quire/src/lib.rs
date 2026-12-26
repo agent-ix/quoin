@@ -61,13 +61,18 @@ pub mod evidence;
 pub mod flow_report;
 pub mod formal_rules;
 pub mod ids;
+mod marks;
 pub mod modules;
+mod nested;
 pub mod paths;
 pub mod payload;
 pub mod properties;
+mod recognition;
 pub mod records;
+pub mod role_records;
 pub mod schema;
 pub mod systems;
+mod trace_scope;
 pub mod validate;
 
 #[cfg(test)]
@@ -106,7 +111,7 @@ pub mod model {
     pub use quire_rs::corpus::{
         DesignBlock, DesignElement, DesignElementRef, DesignMatrixCriterion, DesignMatrixEntry,
         FlowDenial, FlowDenialRemediation, FlowDocumentRef, FlowFact, FlowFactEdge,
-        FlowRemediationChange, FlowReport, FlowRuleSummary, FlowSubjectRef,
+        FlowRemediationChange, FlowReport, FlowRuleSummary, FlowSubjectRef, UnreadInput,
     };
     pub use quire_rs::coverage::{
         CoverageDiagnostic, CoverageMatrixBinder, CoverageMatrixClaimReason,
@@ -132,11 +137,34 @@ pub mod model {
 /// Quire's parser and source-change engine for contract impact reports.
 pub mod contract_impact {
     pub use quire_rs::impact::{
-        FileChange, ImpactFinding, ImpactInput, ImpactReport, LineRange, RevisionSide,
-        SourceSnapshot, analyze,
+        ChangedSymbol, FileChange, ImpactFinding, ImpactInput, ImpactReport, LineRange,
+        RevisionSide, SourceSnapshot, TagRelation, analyze,
     };
-    pub use quire_rs::traceability::{
-        SourceLanguage, TraceMarkerForm, TraceMarkerSyntax, TraceTagGrammar, TraceabilityModel,
-    };
+    pub use quire_rs::traceability::TraceabilityModel;
     pub use quire_rs::{QuireDocument, QuireSection, parse_document, parse_tables};
+
+    pub use crate::marks::{Mark, MarkKind, SymbolSite, TraceMarks};
+    pub use crate::nested::opens_with_an_id;
+    pub use crate::trace_scope::{Outside, TraceScope};
+
+    use crate::ids::ScopeRoot;
+    use crate::modules::{ModuleSelection, require_design_matrix_compatible_model};
+
+    /// The traceability model of the selected modules, with the checks that the
+    /// design matrix makes before it binds with it.
+    ///
+    /// # Errors
+    /// A module set that does not load, one that dropped declarations, and
+    /// [`crate::Error::TraceabilityModelUndeclared`] when none declares a model.
+    pub fn declared_model(
+        selection: &ModuleSelection,
+        scope: &ScopeRoot,
+    ) -> crate::Result<TraceabilityModel> {
+        let registry = selection.resolve(scope, &mut Vec::new())?;
+        require_design_matrix_compatible_model(&registry)?;
+        registry
+            .traceability()
+            .cloned()
+            .ok_or(crate::Error::TraceabilityModelUndeclared)
+    }
 }

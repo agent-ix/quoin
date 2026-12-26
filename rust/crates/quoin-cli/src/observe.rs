@@ -14,6 +14,7 @@ use std::process::{Command as Process, Stdio};
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use ix_trace_rs::implements;
+use quoin_cli_support::core_runtime::settings;
 use quoin_core::protocol::Response;
 use quoin_evidence::observation::{
     DoctestCase, DoctestMode, DoctestOutcome, ExecutionObservation, Invocation, InvocationResult,
@@ -627,7 +628,7 @@ fn selected_targets(arguments: &ArgMatches) -> Result<Vec<TargetLocus>, String> 
     let repo = required(arguments, "repo")?;
     let scope = quoin_quire::coverage::Request {
         scope: quoin_quire::ids::ScopeRoot::open(&repo).map_err(|error| error.to_string())?,
-        modules: quoin_quire::modules::ModuleSelection::ScopeOrAmbient,
+        modules: quoin_quire::modules::ModuleSelection::ScopeOrAmbient(settings().ix_home),
     };
     let (targets, unresolved) =
         quoin_quire::evidence::select_targets(&scope, &ids).map_err(|error| error.to_string())?;

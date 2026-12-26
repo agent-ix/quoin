@@ -1,0 +1,23 @@
+package dial
+
+import (
+	"testing"
+
+	ixtrace "github.com/agent-ix/ix-trace-go"
+)
+
+func TestTurn(t *testing.T) {
+	ixtrace.Verifies(t, "FR-001-AC-3")
+	for name, at := range map[string]int{"low": 1, "top": 9} {
+		t.Run(name, func(t *testing.T) {
+			if got := Turn(at); got < at {
+				t.Errorf("turned down to %d", got)
+			}
+		})
+	}
+}
+
+func TestLater(t *testing.T) {
+	ixtrace.Verifies(t, "FR-001-AC-4")
+	t.Skip("not yet")
+}

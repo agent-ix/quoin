@@ -12,7 +12,7 @@ relationships:
 ## Description
 
 `quoin module install`, `list`, `inspect` and `remove` over a pack SHALL write only under
-`IX_HOME` (the registry and the modules directory). Quoin SHALL NOT write any file,
+`IX_HOME` (the registry, the modules directory and the empty lock file). Quoin SHALL NOT write any file,
 clause text, path, or registry data from a pack into the source tree or into any
 other directory outside `IX_HOME`.
 

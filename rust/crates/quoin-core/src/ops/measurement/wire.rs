@@ -216,6 +216,12 @@ pub struct VerifyRequest {
     /// PLAT-985). `false` when the caller has no git access to check.
     #[serde(default)]
     pub definition_changed_without_version_bump: bool,
+    /// The earlier revisions of the plan's document that the caller could not
+    /// read as a plan, each with its place and reason (FR-108-AC-26). One is
+    /// enough to leave the verdict `inconclusive`. Empty when the caller read
+    /// them all, or has no git access to check.
+    #[serde(default)]
+    pub unreadable_plan_revisions: Vec<String>,
 }
 
 /// One collection the caller found tampered with in the store's git history

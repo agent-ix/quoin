@@ -44,6 +44,15 @@ impl Moment {
         self.at
     }
 
+    /// Supply an already parsed instant for proofs of the ordering and elapsed time.
+    #[cfg(kani)]
+    pub(super) const fn for_proof(at: OffsetDateTime) -> Self {
+        Self {
+            at,
+            text: String::new(),
+        }
+    }
+
     pub(super) fn later(self, other: Self) -> Self {
         if other > self { other } else { self }
     }

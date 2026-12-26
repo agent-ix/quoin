@@ -164,7 +164,8 @@ fn a_refused_recording_writes_no_evidence() {
         assert!(stderr(&output).contains(expected), "{}", stderr(&output));
         if clinic.path("spec/evidence").exists() {
             // Taking the store lock creates the directory.
-            let written = tree(&clinic.path("spec/evidence"));
+            let mut written = tree(&clinic.path("spec/evidence"));
+            written.remove("suites.md");
             assert_eq!(written, BTreeMap::new(), "{arguments:?}");
         }
     }

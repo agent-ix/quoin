@@ -14,21 +14,23 @@ use ix_trace_rs::implements;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::adapters::matches_declared_tool;
+use crate::adapters::{AFL_HANGS, matches_declared_tool};
 use crate::error::EvidenceError;
 use crate::ids::SuiteId;
 use crate::monitoring::is_session_run;
 use crate::paths::{
-    ANALYSIS_REPORTS_DIR, MOCK_INSPECTIONS_DIR, RUNS_DIR, SCANS_DIR, record_path, suite_dir,
+    ANALYSIS_REPORTS_DIR, COVERAGE_DIR, MOCK_INSPECTIONS_DIR, RUNS_DIR, SCANS_DIR,
+    is_repository_path, record_path, stem_timestamp, suite_dir,
 };
 use crate::source::EvidenceSource;
 use crate::store::codec::{canonical_bytes_of, decode};
 use crate::store::monitoring::refuse_session_suite;
 use crate::store::policy_analysis::{check_pair, is_policy_analysis};
-use crate::timestamp::{TimestampKey, parse_timestamp};
+use crate::timestamp::{TimestampKey, is_ahead_of_clock, parse_timestamp};
 use crate::types::{
-    FindingRecord, FuzzCrashEvidence, FuzzMetric, InspectedTests, MockInspectionRecord, RunRecord,
-    SESSION_RUN_VERSION, STORE_SCHEMA_VERSION, SecurityTestEvidence, UninspectedReason,
+    Branches, Count, CoverageRecord, FindingRecord, FuzzCrashEvidence, FuzzMetric, InspectedTests,
+    MEASURED_RUN_VERSION, MockInspectionRecord, RunRecord, RunSource, SESSION_RUN_VERSION,
+    SOURCE_RUN_VERSION, STORE_SCHEMA_VERSION, SecurityTestEvidence, UninspectedReason,
     qualified_spec_reference,
 };
 
@@ -86,10 +88,32 @@ impl StoredRecord for RunRecord {
             self.schema_version,
             if is_session_run(self) {
                 SESSION_RUN_VERSION
+            } else if self.measured_suite.is_some() {
+                MEASURED_RUN_VERSION
+            } else if self.source.is_some() {
+                SOURCE_RUN_VERSION
             } else {
                 STORE_SCHEMA_VERSION
             },
         )?;
+        if let Some(problem) = self.source.as_ref().and_then(RunSource::problem) {
+            return Err(invalid(Self::LABEL, problem));
+        }
+        if is_session_run(self) && self.source.is_some() {
+            return Err(invalid(Self::LABEL, "source: a session has none"));
+        }
+        if let Some(measured) = &self.measured_suite {
+            identity(Self::LABEL, "measuredSuite", measured.as_str())?;
+            if is_session_run(self) {
+                return Err(invalid(Self::LABEL, "measuredSuite: a session has none"));
+            }
+            if *measured == self.suite {
+                return Err(invalid(
+                    Self::LABEL,
+                    "measuredSuite: a run cannot measure itself",
+                ));
+            }
+        }
         validate_identity(Self::LABEL, &self.suite, &self.tool, &self.timestamp)?;
         optional_text(Self::LABEL, "evidenceKind", self.evidence_kind.as_deref())?;
         for (index, entry) in self.entries.iter().enumerate() {
@@ -214,6 +238,9 @@ impl StoredRecord for FindingRecord {
                 identity(Self::LABEL, &format!("evaluated[{index}]"), symbol)?;
             }
         }
+        for (index, note) in self.notes.iter().enumerate() {
+            optional_text(Self::LABEL, &format!("notes[{index}]"), Some(note))?;
+        }
         validate_security_test(self)?;
         Ok(())
     }
@@ -292,6 +319,7 @@ fn validate_security_test(record: &FindingRecord) -> Result<(), EvidenceError> {
             crashes,
         } => {
             let mut metric_names = std::collections::BTreeSet::new();
+            let crash_findings = crash_findings(record);
             if target.trim().is_empty()
                 || harness.trim().is_empty()
                 || *duration_seconds == 0
@@ -304,8 +332,8 @@ fn validate_security_test(record: &FindingRecord) -> Result<(), EvidenceError> {
                 || coverage.iter().any(|metric| {
                     metric.name.trim().is_empty() || !metric_names.insert(&metric.name)
                 })
-                || crashes.len() != record.findings.len()
-                || finding_paths.len() != record.findings.len()
+                || crashes.len() != crash_findings
+                || finding_paths.len() != crash_findings
             {
                 return Err(invalid(
                     "scan record",
@@ -317,6 +345,16 @@ fn validate_security_test(record: &FindingRecord) -> Result<(), EvidenceError> {
         }
     }
     Ok(())
+}
+
+/// The number of findings that need a crash link: all but the one for hangs.
+#[implements("FR-278-AC-10")]
+fn crash_findings(record: &FindingRecord) -> usize {
+    record
+        .findings
+        .iter()
+        .filter(|finding| finding.rule_id != AFL_HANGS)
+        .count()
 }
 
 /// The execution counters of a fuzzing record, and the native metrics an AFL++
@@ -393,6 +431,52 @@ fn check_crash_links(
         ));
     }
     Ok(())
+}
+
+impl StoredRecord for CoverageRecord {
+    const FAMILY: &'static str = COVERAGE_DIR;
+    const LABEL: &'static str = "coverage record";
+    const IS_REFUSED_BESIDE_SESSIONS: bool = true;
+
+    fn suite(&self) -> &SuiteId {
+        &self.suite
+    }
+    fn timestamp(&self) -> &str {
+        &self.timestamp
+    }
+
+    #[implements("FR-290-AC-3")]
+    fn validate(&self) -> Result<(), EvidenceError> {
+        validate_envelope(
+            Self::LABEL,
+            self.schema_version,
+            &self.suite,
+            &self.tool,
+            &self.timestamp,
+        )?;
+        let count = |field: String, count: Count| {
+            if count.covered > count.valid {
+                return Err(invalid(
+                    Self::LABEL,
+                    format!("{field}: covered above valid"),
+                ));
+            }
+            Ok(())
+        };
+        for (index, file) in self.files.iter().enumerate() {
+            repository_path(Self::LABEL, &format!("files[{index}].path"), &file.path)?;
+            count(format!("files[{index}].lines"), file.lines)?;
+            if let Branches::Measured(branches) = file.branches {
+                count(format!("files[{index}].branches"), branches)?;
+            }
+        }
+        if let Some(totals) = self.stated_totals {
+            for stated in [totals.lines, totals.branches].into_iter().flatten() {
+                count("statedTotals".to_owned(), stated)?;
+            }
+        }
+        Ok(())
+    }
 }
 
 impl StoredRecord for MockInspectionRecord {
@@ -506,10 +590,7 @@ fn inspected_tests(tests: &InspectedTests) -> Result<(), EvidenceError> {
 
 fn repository_path(label: &'static str, field: &str, path: &str) -> Result<(), EvidenceError> {
     text(label, field, path)?;
-    if path.starts_with('/')
-        || path.contains('\\')
-        || path.split('/').any(|segment| segment == "..")
-    {
+    if !is_repository_path(path) {
         return Err(invalid(
             label,
             format!("{field}: must be a repository-relative path"),
@@ -777,6 +858,7 @@ where
 }
 
 /// Every valid record recorded for a suite, oldest first by parsed UTC instant.
+/// A record dated ahead of the clock is left out, and [`dated_ahead`] names it.
 ///
 /// An unreadable file is skipped and its path pushed onto `skipped`: one
 /// corrupt record must not hide every finding in the report
@@ -814,7 +896,9 @@ where
                     && record.suite() == suite
                     && path_of(&record) == path =>
             {
-                records.push(record);
+                if !is_ahead_of_clock(record.timestamp()) {
+                    records.push(record);
+                }
             }
             Ok(_) | Err(EvidenceError::StoreRead { .. }) => skipped.push(path),
             Err(other) => return Err(other),
@@ -826,6 +910,34 @@ where
             .then_with(|| path_of(a).cmp(&path_of(b)))
     });
     Ok(records)
+}
+
+/// Every run, scan, mock inspection and coverage record whose name dates it more
+/// than the allowed clock skew ahead of now, from the root of the store. No reader
+/// orders such a record with the others, so a caller that answers for the store
+/// has to name it.
+///
+/// # Errors
+///
+/// [`EvidenceError::StoreIo`] when a present directory cannot be listed.
+#[implements("FR-030-AC-77")]
+pub fn dated_ahead<S>(source: &S) -> Result<Vec<String>, EvidenceError>
+where
+    S: EvidenceSource + ?Sized,
+{
+    let mut found = Vec::new();
+    for suite in list_recorded_suites(source)? {
+        for family in [RUNS_DIR, SCANS_DIR, MOCK_INSPECTIONS_DIR, COVERAGE_DIR] {
+            let directory = suite_dir(family, &suite);
+            for name in source.list_files(&directory)? {
+                let stamp = name.strip_suffix(".json").and_then(stem_timestamp);
+                if stamp.is_some_and(|stamp| is_ahead_of_clock(&stamp)) {
+                    found.push(format!("{directory}/{name}"));
+                }
+            }
+        }
+    }
+    Ok(found)
 }
 
 /// The newest record of a suite by parsed UTC instant, or `None` when it has none
@@ -873,9 +985,9 @@ where
     Ok(records)
 }
 
-/// Every suite with at least one recorded run, scan **or** inspection.
+/// Every suite with at least one recorded run, scan, inspection **or** coverage record.
 ///
-/// All three directories. A suite that recorded only scans has evidence, and
+/// All four directories. A suite that recorded only scans has evidence, and
 /// reading `runs/` alone made it invisible to every caller that enumerates —
 /// the auditor included, so its obligations read as undischarged while the
 /// evidence sat on disk (SR-005 FND-003).
@@ -888,7 +1000,7 @@ where
     S: EvidenceSource + ?Sized,
 {
     let mut suites = std::collections::BTreeSet::new();
-    for family in [RUNS_DIR, SCANS_DIR, MOCK_INSPECTIONS_DIR] {
+    for family in [RUNS_DIR, SCANS_DIR, MOCK_INSPECTIONS_DIR, COVERAGE_DIR] {
         for name in source.list_directories(family)? {
             suites.insert(name);
         }

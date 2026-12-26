@@ -17,13 +17,16 @@
 //! - the plan's own document changed its objective, estimator, decision rule
 //!   or protected apparatus across two revisions — committed, or the work
 //!   tree against the last commit — that share a `definition_version`
-//!   ([`definition_changed`]).
+//!   ([`definition_changed`]), or a revision of it that cannot be read, which
+//!   leaves that question open.
 //!
 //! Every check degrades to "nothing found" rather than an error when git
-//! cannot answer — outside a work tree, a shallow clone missing the revision
-//! in question, or a path git does not track — the same posture
-//! [`crate::intake_order`] takes for the order itself: a caller with no git
-//! access attests nothing, rather than manufacturing a false tamper finding.
+//! cannot answer — outside a work tree, or a path git does not track — the
+//! same posture [`crate::intake_order`] takes for the order itself: a caller
+//! with no git access attests nothing, rather than manufacturing a false
+//! tamper finding. A shallow clone shows only the history it holds, and a
+//! removed collection whose content lies beyond its boundary yields no plan
+//! id, so it is reported as unattributed.
 //!
 //! Every check attests the history this clone presents. A history rewritten
 //! and force-pushed so the tampering commits never existed is out of reach of
@@ -51,6 +54,43 @@ use crate::intake_order::MEASUREMENTS_DIRECTORY;
 pub(super) struct TamperedCollection {
     id: String,
     plan_ids: BTreeSet<String>,
+    /// The commit that removed it; `None` for a present collection and for an
+    /// uncommitted removal.
+    removed_in: Option<String>,
+}
+
+/// Drop each removed collection that names no plan and was removed before the
+/// plan's id was first committed: it cannot have been a run of that plan.
+/// Returns the ids of the removed ones that still name no plan.
+#[implements("FR-108-AC-29")]
+pub(super) fn drop_removed_before_the_plan(
+    repo: &str,
+    deleted: &mut Vec<TamperedCollection>,
+    definition: &DefinitionHistory,
+) -> Vec<String> {
+    deleted.retain(|collection| {
+        !(collection.plan_ids.is_empty()
+            && collection
+                .removed_in
+                .as_deref()
+                .is_some_and(|removal| all_after(repo, removal, &definition.commits)))
+    });
+    deleted
+        .iter()
+        .filter(|collection| collection.plan_ids.is_empty())
+        .map(|collection| collection.id.clone())
+        .collect()
+}
+
+/// Whether there are `commits` and every one descends from `earlier` without
+/// being it. `false` when git cannot say.
+fn all_after(repo: &str, earlier: &str, commits: &[String]) -> bool {
+    !commits.is_empty()
+        && commits.iter().all(|commit| {
+            commit != earlier
+                && git(repo, &["merge-base", "--is-ancestor", earlier, commit])
+                    .is_ok_and(|output| output.status.success())
+        })
 }
 
 /// `collections` in `measurement.verify`'s `TamperedCollectionRequest` shape.
@@ -215,6 +255,7 @@ pub(super) fn deleted_and_edited(
             deleted.push(TamperedCollection {
                 id: id.clone(),
                 plan_ids,
+                removed_in: before.strip_suffix('^').map(str::to_owned),
             });
         }
         if history.edited && history.removed_from.is_none() {
@@ -225,7 +266,11 @@ pub(super) fn deleted_and_edited(
             if let Ok(bytes) = std::fs::read(path) {
                 plan_ids.extend(plan_ids_of(&bytes));
             }
-            edited.push(TamperedCollection { id, plan_ids });
+            edited.push(TamperedCollection {
+                id,
+                plan_ids,
+                removed_in: None,
+            });
         }
     }
     Ok((deleted, edited))
@@ -239,9 +284,8 @@ fn status_line(line: &str) -> Option<(char, String)> {
 }
 
 /// The `MeasurementPlan` ids collection `id`'s observations named at
-/// `revision`. Empty when that content cannot be read or parsed — an
-/// unattributed collection is not reported against any plan, rather than
-/// every plan.
+/// `revision`. Empty when that content cannot be read or parsed, which leaves
+/// the collection unattributed unless other content of it names a plan.
 fn plan_ids_at(repo: &str, revision: &str, id: &str) -> BTreeSet<String> {
     show(
         repo,
@@ -274,54 +318,259 @@ fn plan_ids_of(bytes: &[u8]) -> BTreeSet<String> {
 ///
 /// The plan's current document is located through `quoin-measurement`'s own
 /// assurance-document walk (the same one `measurement.verify` loads plans
-/// from). Every revision `git log --follow` finds for it is read at the path
-/// the document had *in that commit*, so a rename does not hide the
-/// revisions before it, and compared with the one before it, oldest first;
+/// from). Its revisions, and those of every other document path whose history
+/// states a plan with this id, are read at the path each had *in that commit*,
+/// so neither a rename nor a delete and re-add under another name hides the
+/// earlier ones. Each is compared with the one before it, oldest first;
 /// the work-tree document `measurement.verify` will actually use is compared
-/// with the last committed one. Two adjacent revisions naming different plan
-/// ids are not compared. `false` when the plan cannot be found, there is no
-/// history, or every adjacent pair agrees — including a plan never committed,
-/// or committed once and never changed. A history git cannot read is an error.
-pub(super) fn definition_changed(repo: &str, plan_id: &str) -> Result<bool, String> {
+/// with the last committed one. A revision that states a plan with another
+/// id is not compared. `changed` is `false` when the plan cannot be found,
+/// there is no history, or every adjacent pair agrees — including a plan never
+/// committed, or committed once and never changed. A revision that cannot be
+/// read is in `unreadable`, and its neighbours are compared with each other. A
+/// history git cannot read is an error.
+#[implements("FR-108-AC-9", "FR-108-AC-26", "FR-108-AC-28")]
+pub(super) fn definition_changed(repo: &str, plan_id: &str) -> Result<DefinitionHistory, String> {
+    let mut history = DefinitionHistory::default();
     let Some((path, current)) = plan_document(repo, plan_id) else {
-        return Ok(false);
+        return Ok(history);
     };
-    let mut previous: Option<MeasurementPlan> = None;
-    for (commit, path_then) in plan_revisions(repo, &path)? {
-        let Some(bytes) = show(repo, &commit, &path_then) else {
-            continue;
-        };
-        let text = String::from_utf8_lossy(&bytes);
-        let Ok(Some(revision)) =
-            quoin_measurement::plans::plan_from_text(&path_then, &text, PlanLoadOptions::default())
-        else {
-            continue;
-        };
-        if changed_without_bump(previous.as_ref(), &revision) {
-            return Ok(true);
+    let mut found: BTreeMap<(String, String), Revision> = BTreeMap::new();
+    let mut others = paths_naming(repo, plan_id)?;
+    others.remove(&path);
+    for (candidate, is_current) in
+        std::iter::once((path, true)).chain(others.into_iter().map(|other| (other, false)))
+    {
+        let revisions: Vec<_> = every_revision(repo, &candidate)?
+            .into_iter()
+            .map(|(commit, path_then)| {
+                let revision = revision_at(repo, &commit, &path_then, plan_id);
+                ((commit, path_then), revision)
+            })
+            .collect();
+        // A document that never stated this plan only mentions its id.
+        if is_current
+            || revisions
+                .iter()
+                .any(|(_, revision)| matches!(revision, Revision::Plan(_)))
+        {
+            found.extend(revisions);
         }
-        previous = Some(revision);
     }
-    Ok(changed_without_bump(previous.as_ref(), &current))
+    let mut previous: Option<MeasurementPlan> = None;
+    for ((commit, path_then), revision) in oldest_first(repo, found)? {
+        match revision {
+            Revision::Plan(revision) => {
+                history.changed |= changed_without_bump(previous.as_ref(), &revision);
+                previous = Some(*revision);
+            }
+            Revision::Unreadable(reason) => history
+                .unreadable
+                .push(format!("{path_then} at commit {commit}: {reason}")),
+            Revision::NotThisPlan => continue,
+        }
+        history.commits.push(commit);
+    }
+    history.changed |= changed_without_bump(previous.as_ref(), &current);
+    Ok(history)
+}
+
+/// The assurance-document paths of every commit that changed how often
+/// `plan_id` occurs in them, deleted documents included.
+fn paths_naming(repo: &str, plan_id: &str) -> Result<BTreeSet<String>, String> {
+    let log = history_log(
+        repo,
+        &[
+            "-c",
+            "core.quotePath=false",
+            "log",
+            "--full-history",
+            "--diff-merges=first-parent",
+            "--no-renames",
+            "--format=",
+            "--name-only",
+            &format!("-S{plan_id}"),
+            "HEAD",
+            "--",
+            "spec/assurance",
+            "assurance",
+        ],
+    )?
+    .unwrap_or_default();
+    Ok(String::from_utf8_lossy(&log)
+        .lines()
+        .filter(|line| {
+            Path::new(line)
+                .extension()
+                .is_some_and(|extension| extension == "md")
+        })
+        .map(str::to_owned)
+        .collect())
+}
+
+/// A commit and the path the plan document had in it.
+type Place = (String, String);
+
+/// `revisions` in the order of the history.
+fn oldest_first(
+    repo: &str,
+    revisions: BTreeMap<Place, Revision>,
+) -> Result<Vec<(Place, Revision)>, String> {
+    if revisions.is_empty() {
+        return Ok(Vec::new());
+    }
+    let order =
+        history_log(repo, &["rev-list", "--topo-order", "--reverse", "HEAD"])?.unwrap_or_default();
+    let position: BTreeMap<String, usize> = String::from_utf8_lossy(&order)
+        .lines()
+        .enumerate()
+        .map(|(index, commit)| (commit.to_owned(), index))
+        .collect();
+    let mut revisions: Vec<_> = revisions.into_iter().collect();
+    revisions.sort_by_key(|((commit, _), _)| position.get(commit).copied());
+    Ok(revisions)
+}
+
+/// What the plan document's history says about the plan's definition.
+#[derive(Default)]
+pub(super) struct DefinitionHistory {
+    /// Whether it changed between two readable revisions that share a
+    /// `definition_version`.
+    pub(super) changed: bool,
+    /// The revisions that could not be read as a plan, each with its place and
+    /// reason, oldest first.
+    pub(super) unreadable: Vec<String>,
+    /// The commits holding a revision of the plan, readable or not.
+    commits: Vec<String>,
+}
+
+/// One commit's version of the plan document.
+enum Revision {
+    /// It states a plan.
+    Plan(Box<MeasurementPlan>),
+    /// It is a revision of the plan, and its definition cannot be read.
+    Unreadable(String),
+    /// The commit removed the document, or the document states another plan, or
+    /// it does not name this one, such as the template that
+    /// git follows a copied document into.
+    NotThisPlan,
+}
+
+/// The plan document as `commit` has it at `path`.
+fn revision_at(repo: &str, commit: &str, path: &str, plan_id: &str) -> Revision {
+    let Some(bytes) = show(repo, commit, path) else {
+        return if removed_at(repo, commit, path) {
+            Revision::NotThisPlan
+        } else {
+            Revision::Unreadable("git cannot read it".to_owned())
+        };
+    };
+    // Text in another encoding does not show the name of the plan either.
+    let text = match String::from_utf8(bytes) {
+        Ok(text) if !text.contains('\0') => text,
+        Ok(_) => return Revision::Unreadable("it is not text: it holds a zero byte".to_owned()),
+        Err(error) => return Revision::Unreadable(format!("it is not UTF-8 text: {error}")),
+    };
+    match quoin_measurement::plans::plan_from_text(path, &text, PlanLoadOptions::default()) {
+        Ok(Some(plan)) if plan.id.as_str() == plan_id => Revision::Plan(Box::new(plan)),
+        Ok(Some(_)) => Revision::NotThisPlan,
+        _ if !names(&text, plan_id) => Revision::NotThisPlan,
+        Ok(None) => Revision::Unreadable("it holds no MeasurementPlan".to_owned()),
+        Err(error) => Revision::Unreadable(error.to_string()),
+    }
+}
+
+/// Whether `commit` has no file at `path`. `false` when git cannot say, or when
+/// git printed the path in quotes and so did not give its name.
+fn removed_at(repo: &str, commit: &str, path: &str) -> bool {
+    let listing = [
+        "ls-tree",
+        "--full-tree",
+        "--name-only",
+        "-z",
+        commit,
+        "--",
+        path,
+    ];
+    !path.starts_with('"')
+        && trusted_git::read(Path::new(repo), &listing).is_some_and(|found| found.is_empty())
+}
+
+/// Whether `text` holds `plan_id` as a whole word.
+fn names(text: &str, plan_id: &str) -> bool {
+    text.split(|character: char| !(character.is_alphanumeric() || "-_".contains(character)))
+        .any(|word| word == plan_id)
 }
 
 fn changed_without_bump(before: Option<&MeasurementPlan>, after: &MeasurementPlan) -> bool {
-    before.is_some_and(|before| {
-        before.id == after.id && definition_changed_without_version_bump(before, after)
-    })
+    before.is_some_and(|before| definition_changed_without_version_bump(before, after))
 }
 
-/// Every commit touching the document now at `path`, oldest first, with
-/// the path it had in that commit (`git log --follow --name-only`). Empty
-/// when there is no history.
-fn plan_revisions(repo: &str, path: &str) -> Result<Vec<(String, String)>, String> {
+/// Every revision of the document at `path` and of the paths it was renamed
+/// from, each with the path it had in that commit, in no order. Empty when
+/// there is no history.
+///
+/// `git log --follow` goes on in a similar file at a commit that added the
+/// document again after a deletion, so the history below each deletion is
+/// followed separately, from the commit before it.
+#[implements("FR-108-AC-28")]
+fn every_revision(repo: &str, path: &str) -> Result<BTreeSet<(String, String)>, String> {
+    let mut found: BTreeSet<(String, String)> = BTreeSet::new();
+    let mut walked: BTreeSet<(String, String)> = BTreeSet::new();
+    let mut pending = vec![("HEAD".to_owned(), path.to_owned())];
+    while let Some((tip, name)) = pending.pop() {
+        if !walked.insert((tip.clone(), name.clone())) {
+            continue;
+        }
+        let followed = followed_revisions(repo, &tip, &name)?;
+        // The newest commit under each earlier name, where its deletions are
+        // looked for.
+        let earlier: BTreeMap<&str, &str> = followed
+            .iter()
+            .filter(|(_, then)| *then != name)
+            .map(|(commit, then)| (then.as_str(), commit.as_str()))
+            .collect();
+        pending.extend(
+            earlier
+                .into_iter()
+                .map(|(then, commit)| (commit.to_owned(), then.to_owned())),
+        );
+        let deletions = history_log(
+            repo,
+            &[
+                "log",
+                "--no-renames",
+                "--diff-filter=D",
+                "--format=%H",
+                &tip,
+                "--",
+                &name,
+            ],
+        )?
+        .unwrap_or_default();
+        pending.extend(
+            String::from_utf8_lossy(&deletions)
+                .lines()
+                .map(|commit| (format!("{commit}^"), name.clone())),
+        );
+        found.extend(followed);
+    }
+    Ok(found)
+}
+
+/// The commits `git log --follow` finds from `tip` for the document at `path`,
+/// oldest first, with the path it had in each.
+fn followed_revisions(repo: &str, tip: &str, path: &str) -> Result<Vec<(String, String)>, String> {
     let Some(log) = history_log(
         repo,
         &[
+            "-c",
+            "core.quotePath=false",
             "log",
             "--follow",
             "--format=commit %H",
             "--name-only",
+            tip,
             "--",
             path,
         ],

@@ -1,0 +1,40 @@
+{
+  "bindings": [
+    {
+      "obligation": "FR-001-AC-1",
+      "suite": "UNIT",
+      "symbols": [
+        "works"
+      ]
+    },
+    {
+      "obligation": "FR-001-AC-2",
+      "suite": "UNIT",
+      "symbols": [
+        "holds"
+      ]
+    },
+    {
+      "obligation": "FR-001-AC-3",
+      "suite": "UNIT",
+      "symbols": [
+        "kept"
+      ]
+    },
+    {
+      "obligation": "FR-001-AC-4",
+      "suite": "UNIT",
+      "symbols": [
+        "gone"
+      ]
+    },
+    {
+      "obligation": "FR-001-AC-7",
+      "suite": "UNIT",
+      "symbols": [
+        "runs"
+      ]
+    }
+  ],
+  "schemaVersion": 1
+}

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest" errors="1" failures="2" skipped="1" tests="8" time="0.018" timestamp="2026-12-22T21:06:12.004919-08:00" hostname="host"><testcase classname="test_panel" name="test_stops" time="0.000" /><testcase classname="test_panel" name="test_speed[&gt;3]" time="0.000"><failure message="AssertionError: assert '&gt;3' != '&gt;3'">speed = '&gt;3'
+
+    @pytest.mark.parametrize("speed", ["&gt;3", "a&amp;b"])
+    def test_speed(speed):
+&gt;       assert speed != "&gt;3"
+E       AssertionError: assert '&gt;3' != '&gt;3'
+
+test_panel.py:18: AssertionError</failure></testcase><testcase classname="test_panel" name="test_speed[a&amp;b]" time="0.000" /><testcase classname="test_panel" name="test_rig" time="0.000"><skipped type="pytest.skip" message="no rig">/work/test_panel.py:21: no rig</skipped></testcase><testcase classname="test_panel" name="test_then_stuck" time="0.000"><error message="failed on teardown with &quot;RuntimeError: stuck&quot;">@pytest.fixture
+    def breaks_after():
+        yield
+&gt;       raise RuntimeError("stuck")
+E       RuntimeError: stuck
+
+test_panel.py:9: RuntimeError</error></testcase><testcase classname="test_panel.TestLamps" name="test_all_on" time="0.000" /><testcase classname="test_panel.TestLamps" name="test_two_off" time="0.000"><failure message="AssertionError: 1 unexpectedly found in (1, 2)">self = &lt;test_panel.TestLamps testMethod=test_two_off&gt;
+
+    def test_two_off(self):
+        for lamp in range(4):
+            with self.subTest(lamp=lamp):
+&gt;               self.assertNotIn(lamp, (1, 2))
+E               AssertionError: 1 unexpectedly found in (1, 2)
+
+test_panel.py:39: AssertionError</failure></testcase></testsuite></testsuites>

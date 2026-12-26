@@ -261,6 +261,11 @@ impl MeasurementError {
         }
     }
 
+    /// The refusal of the document at `path` for its YAML.
+    pub(crate) fn yaml(path: &str, source: &quoin_yaml::YamlError) -> Self {
+        Self::new(MeasurementErrorCode::Yaml, format!("{path}: {source}"))
+    }
+
     /// Build a refusal carrying instance locations.
     pub fn with_findings(
         code: MeasurementErrorCode,
@@ -333,12 +338,6 @@ impl From<crate::intervention::intake::InterventionIntakeError> for MeasurementE
             source.code().as_str(),
             source.findings().to_vec(),
         )
-    }
-}
-
-impl From<quoin_yaml::YamlError> for MeasurementError {
-    fn from(source: quoin_yaml::YamlError) -> Self {
-        Self::new(MeasurementErrorCode::Yaml, source.to_string())
     }
 }
 

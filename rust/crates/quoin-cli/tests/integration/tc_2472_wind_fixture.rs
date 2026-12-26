@@ -595,6 +595,32 @@ fn tc_2472_fixture_matches_the_published_wire_contract_and_opens_sources() {
     }
 }
 
+#[test]
+#[trace("FR-266-AC-6")]
+fn tc_2472_an_approval_can_be_for_the_supplier_or_for_crew_of_the_operator() {
+    let fixture = Fixture::load(Path::new(FIXTURE));
+    let approval = definition(&schema(SCENARIO_SPEC), "approval");
+    let path = Path::new("wind-fixture.schema.json");
+    let validator = SchemaValidator::compile_vendored(path, &approval, &[]).unwrap();
+    let accepts = |role: Value| {
+        let mut row = fixture.record("A-T7").clone();
+        row["grantee_role"] = role;
+        validator.is_valid(&row)
+    };
+    for role in [
+        "supplier_diagnostician",
+        "group_admin",
+        "approver",
+        "operator_reviewer",
+        "independent_reviewer",
+    ] {
+        assert!(accepts(json!(role)), "{role} is refused");
+    }
+    for role in [json!("issuer"), json!("visitor"), json!(""), Value::Null] {
+        assert!(!accepts(role.clone()), "{role} is accepted");
+    }
+}
+
 fn field_names(value: &Value) -> BTreeSet<&str> {
     value
         .as_object()

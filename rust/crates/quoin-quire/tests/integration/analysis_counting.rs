@@ -326,6 +326,8 @@ impl Recorded {
                 lineage: None,
                 timestamp: timestamp.to_owned(),
                 entries,
+                source: None,
+                measured_suite: None,
             },
             &obligations(),
             &quoin_evidence::origin::SourceState::default(),
@@ -357,6 +359,8 @@ impl Recorded {
                 lineage: None,
                 timestamp: timestamp.to_owned(),
                 entries: vec![entry],
+                source: None,
+                measured_suite: None,
             },
             &obligations(),
             &quoin_evidence::origin::SourceState::default(),
@@ -1005,6 +1009,7 @@ fn the_bridge_runs_the_fr_032_audit_and_a_finding_leaves_the_entry_uncounted() {
         symbols: vec![quoin_evidence::SymbolId::new("ghost")],
         origins: std::collections::BTreeMap::new(),
         files: std::collections::BTreeMap::new(),
+        skip_marked: std::collections::BTreeSet::new(),
         lineage: None,
     });
     let outcome = count(store.runs(), bindings, &[AC1], admitted());

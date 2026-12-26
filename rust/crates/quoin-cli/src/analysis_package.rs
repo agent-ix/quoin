@@ -10,9 +10,8 @@ use filament_contract_model::{
     CheckedPackageReadLimits, CheckedPackageV2, CheckedPackageV2ReadResult, ClaimForm,
     CompleteLoweringProfileV2, CompleteLoweringRecordV2, LoweringProfileRef, Stop,
 };
+use filament_exact::{Bounds, Cancel, StorageBudget, StorageClass, ValueLimits};
 use ix_trace_rs::implements;
-
-const LOWERING_WORK_LIMIT: u64 = 1_000_000;
 
 #[derive(Debug)]
 pub(crate) enum CheckedPackageError {
@@ -97,9 +96,11 @@ pub(crate) fn lower_selected_claims(
         required_source_selections: Vec::new(),
         supported_tags: CheckedNodeTag::ALL.iter().copied().collect(),
         require_bounds: true,
-        work_limit: LOWERING_WORK_LIMIT,
     };
-    let lowered = package.lower(selected_claims, &profile);
+    let (bounds, storage) = lowering_budget();
+    let lowered = package
+        .lower(selected_claims, &profile, &bounds, &storage)
+        .map_err(CheckedPackageError::Stopped)?;
     for record in &lowered.records {
         if !matches!(record, CompleteLoweringRecordV2::Lowered { .. }) {
             return Err(CheckedPackageError::Invalid(format!(
@@ -116,6 +117,26 @@ pub(crate) fn lower_selected_claims(
                 "lowered contract package exceeded its byte limit".to_owned(),
             )
         })
+}
+
+/// Value limits and live storage for one lowering call, taken from the byte,
+/// edge and occurrence ceilings the checked package is read under.
+pub(crate) fn lowering_budget() -> (Bounds, StorageBudget) {
+    let limits = CheckedPackageReadLimits::bounded();
+    let values = ValueLimits {
+        integer_bits: limits.bytes.saturating_mul(4),
+        decimal_digits: limits.bytes,
+        scale_expansion: limits.bytes,
+        text_input_bytes: limits.bytes,
+        text_scalars: limits.bytes,
+        normalized_scalars: limits.bytes,
+        unit_edges: limits.edges,
+        value_occurrences: limits.occurrences,
+    };
+    (
+        Bounds::new(values, Cancel::new()),
+        StorageBudget::new(StorageClass::Workspace, limits.bytes),
+    )
 }
 
 pub(crate) fn read_checked_package(bytes: &[u8]) -> CheckedPackageV2ReadResult {

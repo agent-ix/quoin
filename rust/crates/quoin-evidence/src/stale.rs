@@ -14,11 +14,7 @@ pub fn failed_bound_symbols<'a>(binding: &Binding, run: &'a RunRecord) -> Vec<&'
     binding
         .symbols
         .iter()
-        .flat_map(|symbol| {
-            run.entries
-                .iter()
-                .filter(|entry| entry.symbol.as_str() == symbol.as_str())
-        })
+        .flat_map(|symbol| binding.results(symbol, run))
         .filter(|entry| matches!(entry.outcome, Outcome::Fail | Outcome::Error))
         .collect()
 }

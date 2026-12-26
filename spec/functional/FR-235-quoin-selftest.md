@@ -56,8 +56,13 @@ without checking out the source repository.
   implementation crates. Tests that link and exercise those libraries remain
   internal normal-suite evidence and SHALL NOT be shipped as customer
   self-test runners.
-- Customer self-test execution SHALL require only the installed command and
-  its matching release runner. It SHALL NOT require a checkout of
+- A selected test MAY be a fault check of
+  [FR-297](./FR-297-tool-evidence-kit.md): it invokes the installed command
+  through a wrapper script that alters one thing, and runs a named test of its
+  own runner file against the command and against the wrapper.
+- Customer self-test execution SHALL require only the installed command, its
+  matching release runner and, for a fault check, `/bin/sh` with the system's
+  `cat`, `chmod`, `sed`, `cp`, `mv` and `head`. It SHALL NOT require a checkout of
   `spec-objects-safety`, `spec-objects-security`, or any other source
   repository.
 - Each selected test SHALL invoke the installed command through its executable
@@ -148,6 +153,7 @@ without checking out the source repository.
 | FR-235-AC-10 | Given `quoin selftest --run` on Linux, a matching version-and-target runner already installed locally is used; when that runner is absent, execution makes no network request, returns an error before a case starts, and reports no case as passed. Given macOS, Windows, or another unsupported operating system, it returns `unsupported-platform` before a case starts. | Test |
 | FR-235-AC-12 | Given a published self-test runner, its executable and declared runtime files contain no private library linkage or private data beyond content already present in the installed command; the normal-suite library test harness is not published as a customer self-test runner. | Inspection |
 | FR-235-AC-13 | Given the matching runner release asset is available but no sibling source or specification repositories are checked out, `quoin selftest --run` invokes the installed command and records its result without attempting to access those repositories. | Test |
+| FR-235-AC-16 | Given a build of this source, `make verify-selftest-container` runs `quoin selftest --run` in a container with no network that holds the program and its runner files and requires every shipped test to pass; it then repeats the run with one fault seeded in the program and requires the run to fail with the test of the faulted behaviour recorded `fail`, its detail or standard error holding the seeded text; a test recorded any other way has not noticed the fault. It verifies a source build, not a release. | Demonstration |
 
 ## Provenance
 

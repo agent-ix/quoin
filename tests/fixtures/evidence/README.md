@@ -136,3 +136,8 @@ QUOIN_TEST_OSV_REPORT=/absolute/path/to/report.json \
 
 The path must be absolute. This test reads the supplied report without rewriting it;
 the scanner binary and database remain external to the repository.
+
+`audit-static-detail-real.txt` is the unedited output of `make -s audit-static` in
+`agent-ix/quire-rs` at `af32970e`, which runs each `scripts/audits/*.sh`. Every rule
+passed. Beside its three results the output holds the commands that the target prints
+and the indented details of the first script.

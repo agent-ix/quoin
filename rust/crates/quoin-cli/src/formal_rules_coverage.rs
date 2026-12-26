@@ -230,7 +230,7 @@ fn counted_store(repo: &str, coverage: &Value) -> Result<Response, String> {
         &json!({"repo": repo, "independence_policy": Value::Null}),
     )?;
     if store.outcome.carries_payload() {
-        crate::evidence::audit::count_stored(&mut store.payload, coverage, false)?;
+        crate::evidence::audit::count_stored(&mut store.payload, coverage, repo, false)?;
     }
     Ok(store)
 }
@@ -539,6 +539,11 @@ mod tests {
         let repo = tempfile::tempdir().expect("a repository");
         let suite = repo.path().join("spec/evidence/runs/unit");
         std::fs::create_dir_all(&suite).expect("the store");
+        std::fs::write(
+            repo.path().join("spec/evidence/suites.md"),
+            "## Suites\n\n| ID |\n|----|\n| unit |\n",
+        )
+        .expect("the registry");
         std::fs::write(
             suite.join("2026-12-22T00~3A00~3A00Z.json"),
             json!({

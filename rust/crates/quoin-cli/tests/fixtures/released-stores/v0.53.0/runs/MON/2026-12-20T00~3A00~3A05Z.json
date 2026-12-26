@@ -1,0 +1,15 @@
+{
+  "entries": [
+    {
+      "outcome": "fail",
+      "symbol": "fsl-monitor:watched",
+      "traceIds": [
+        "FR-001-AC-6"
+      ]
+    }
+  ],
+  "schemaVersion": 1,
+  "suite": "MON",
+  "timestamp": "2026-12-20T00:00:05Z",
+  "tool": "fsl monitor 1.0.0"
+}

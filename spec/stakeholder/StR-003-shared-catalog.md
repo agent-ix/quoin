@@ -23,7 +23,7 @@ the rules `quire` later enforces.
 ## Rationale
 
 Spec authoring is a write-then-validate loop. If the authoring tool drew its
-skeletons and schemas from a different place than the validator read its rules,
+templates and schemas from a different place than the validator read its rules,
 an author could faithfully follow a contract and still fail validation — a
 confusing, trust-eroding outcome. Pointing both at the same `~/.ix/filament/modules`
 store guarantees the contract the author receives is the contract that is
@@ -34,7 +34,7 @@ enforced, so a clean authoring pass predicts a clean validation pass.
 
 | ID | Criteria | Validation |
 |----|----------|------------|
-| StR-003-VC-1 | The modules `quoin` reads to build an authoring contract are the same modules `quire` reads to validate, such that a file authored to the returned skeleton and schema validates without rule mismatch. | Demonstration |
+| StR-003-VC-1 | The modules `quoin` reads to build an authoring contract are the same modules `quire` reads to validate, such that a file authored to the returned template and schema validates without rule mismatch. | Demonstration |
 
 Satisfaction is demonstrated by authoring an artifact from a `quoin` contract and validating it with `quire` against the same store.
 

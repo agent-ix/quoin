@@ -10,8 +10,10 @@
     reason = "test assertions must report the unmet criterion"
 )]
 
-use super::{ACCOUNT, Account, Denial, Gate, Kind, Phase};
+use super::account::STATED_STACK;
+use super::{ACCOUNT, Account, Denial, Gate, Kind, Phase, is_fixture_claim};
 use crate::customer_journey::Case;
+use crate::customer_journey::stack::{Tools, tests::tools};
 use ix_trace_rs::trace;
 use serde_json::{Value, json};
 use std::cell::Cell;
@@ -59,35 +61,57 @@ fn check_product_binders(report: &Value, group_key: &str) {
 #[cfg(target_os = "linux")]
 #[trace("IT-005-SC-05")]
 #[test]
-#[ignore = "requires explicit paths to the pinned Quire and Quoin releases and installed product trace modules"]
+#[ignore = "requires ACCEPTANCE_STACK, the stack file of the products under test, and installed product trace modules"]
 fn product_trace_discovery_excludes_synthetic_source_assets() {
     use std::{env, path::Path, process::Command};
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    for (variable, arguments, group_key) in [
+    let stack = env::var("ACCEPTANCE_STACK").expect("the path of a stack file");
+    let tools = Tools::read(Path::new(&stack)).expect("stack file");
+    for (tool, arguments, group_key) in [
         (
-            "ACCEPTANCE_QUOIN",
+            &tools.quoin,
             ["matrix", "--repo", ".", "--json"],
             "requirements",
         ),
         (
-            "ACCEPTANCE_QUIRE",
+            &tools.quire,
             ["coverage", "--scope", ".", "--json"],
             "coverage_matrix",
         ),
     ] {
-        let executable = env::var(variable).expect("pinned release executable");
-        let output = Command::new(executable)
+        let output = Command::new(&tool.executable)
             .args(arguments)
             .current_dir(&root)
             .output()
             .expect("run product trace discovery");
         assert!(
             output.status.success(),
-            "{variable} {arguments:?} failed: {}",
+            "{arguments:?} failed: {}",
             String::from_utf8_lossy(&output.stderr)
         );
         let report: Value = serde_json::from_slice(&output.stdout).expect("product report JSON");
         check_product_binders(&report, group_key);
+    }
+}
+
+#[trace("IT-005-SC-03")]
+#[test]
+fn a_trace_claim_may_name_no_digest_but_never_another_one() {
+    let claim = json!({"trace_id":"FR-001-AC-1", "symbol":"stand_in_link", "path":"src/check.rs", "line":6, "form":"rust-trace-attribute", "language":"rust", "confidence":"structural"});
+    let with = |digest: &str| {
+        let mut claim = claim.clone();
+        claim["sha256"] = json!(digest);
+        claim
+    };
+    for (verifies, expected) in [
+        (json!([claim]), true),
+        (json!([with("read")]), true),
+        (json!([with("other")]), false),
+        (json!([claim, claim]), false),
+        (json!([]), false),
+    ] {
+        let result = is_fixture_claim(Some(&verifies), "stand_in_link", "read");
+        assert_eq!(result, expected, "{verifies}");
     }
 }
 
@@ -192,7 +216,8 @@ fn incomplete_handoff_and_missing_prerequisite_records_fail_fixture_validation()
         let mut raw: Value = serde_json::from_str(ACCOUNT).unwrap();
         *raw.pointer_mut(pointer).unwrap() = bad;
         std::fs::write(case.repo("account.json"), raw.to_string()).unwrap();
-        let failure = Account::load(&mut case).err().unwrap();
+        let tools = tools(["/missing"; 4]);
+        let failure = Account::load(&mut case, &tools).err().unwrap();
         assert_eq!(failure.step, expected_step);
         assert_eq!(failure.reason, "assertion_failed");
     }
@@ -235,6 +260,12 @@ fn assert_account_report(report: &Value) {
     assert_eq!(handoff[0]["scope_approver"], "scope approver");
     let prerequisites = observations(report, "prerequisite_plan");
     let receipts = prerequisites[0].as_array().unwrap();
+    let stack = &report["supported_stack"];
+    let environment = format!(
+        "{}; quoin {}",
+        stack["quire"]["version"].as_str().unwrap(),
+        stack["quoin"]["version"].as_str().unwrap()
+    );
     assert_eq!(receipts.len(), 6);
     for (actual, planned) in receipts
         .iter()
@@ -243,7 +274,12 @@ fn assert_account_report(report: &Value) {
         assert_eq!(actual["prerequisite"], planned["kind"]);
         assert_eq!(actual["scope_revision"], planned["revision"]);
         assert_eq!(actual["approved_route"], planned["route"]);
-        assert_eq!(actual["version"], planned["version"]);
+        if planned["kind"] == "environment" {
+            assert_eq!(planned["version"], STATED_STACK);
+            assert_eq!(actual["version"], environment);
+        } else {
+            assert_eq!(actual["version"], planned["version"]);
+        }
         assert_eq!(actual["owner"], planned["owner"]);
         assert_eq!(
             actual["due_date"],

@@ -25,6 +25,7 @@ quoin-config = { workspace = true }
 quoin-core = { workspace = true }
 quoin-evidence = { workspace = true }
 quoin-finding-types = { workspace = true }
+quoin-modules = { workspace = true }
 quoin-quire = { workspace = true }
 quoin-quire-types = { workspace = true }
 quoin-store = { workspace = true }
@@ -41,4 +42,5 @@ ix-trace-rs = { workspace = true }
 [dev-dependencies]
 filament-analyze = { workspace = true }
 filament-contract-model = { workspace = true }
+filament-exact = { workspace = true }
 quoin-test-support = { path = "../quoin-test-support", features = ["signet"] }

@@ -1,0 +1,8 @@
+name: pilot-registry
+version: 1.0.0
+description: Identifies the stand-in suite registry for the pilot report
+artifact_types:
+  - name: SuiteRegistry
+    grammar_ref: process-artifacts
+    defaults:
+      id_pattern: SR-{next:03d}

@@ -20,7 +20,7 @@
 //! [`ModuleInstaller`](crate::install::ModuleInstaller) takes the gate as a
 //! constructor argument rather than defaulting it.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::ids::ModuleName;
 
@@ -93,6 +93,21 @@ pub trait SemanticGate {
     /// A gate reports findings; it does not perform I/O on the registry and it
     /// does not roll anything back. Both are this crate's job.
     fn inspect(&self, name: &ModuleName, root: &Path) -> SemanticVerdict;
+
+    /// [`inspect`](Self::inspect) for a module that one install puts in place
+    /// together with `others`, each the name and the root of a new version.
+    ///
+    /// A gate that judges a module against the installed ones has to take these
+    /// in place of their installed versions.
+    fn inspect_among(
+        &self,
+        name: &ModuleName,
+        root: &Path,
+        others: &[(ModuleName, PathBuf)],
+    ) -> SemanticVerdict {
+        let _ = others;
+        self.inspect(name, root)
+    }
 }
 
 /// A gate that accepts every module.

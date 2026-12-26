@@ -114,7 +114,7 @@ fn run(args: Vec<String>) -> Result<(), Error> {
         Some(dir) => ModuleSelection::Closed(vec![
             ModuleRoot::open(dir).map_err(|error| Error::Engine(error.to_string()))?,
         ]),
-        None => ModuleSelection::ScopeOrAmbient,
+        None => ModuleSelection::ScopeOrAmbient(None),
     };
     let request = Request {
         scope: ScopeRoot::open(&repo).map_err(|error| Error::Engine(error.to_string()))?,

@@ -26,8 +26,9 @@ run declined to test. That, and only that, is what this artifact is for.
 quoin write . --types SpecReview
 ```
 
-If `quoin write` is unavailable in the working tree, read the skeleton directly from
-`~/.ix/filament/modules/spec-artifacts-process/skeletons/SpecReview.md`.
+If `quoin write` is unavailable in the working tree, read the template directly from
+`~/.ix/filament/modules/spec-artifacts-process/templates/SpecReview.md`
+(`skeletons/SpecReview.md` in module releases that still use that folder name).
 
 ## Frontmatter
 

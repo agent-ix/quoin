@@ -15,6 +15,7 @@
     reason = "in a test, a panic IS the failure report; the production lints stand"
 )]
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::time::{Duration, Instant};
@@ -27,6 +28,9 @@ use serde_json::Value;
 const FIRST: &str = "tc_selftest_runner_cli_reports_exact_installed_version";
 const SECOND: &str = "tc_selftest_runner_cli_lists_configured_test_ids";
 
+/// The list the binary is built from: one `<test target> <test name>` per line.
+const CONFIGURED: &str = include_str!("../../selftest-tests.txt");
+
 struct Installation {
     root: tempfile::TempDir,
 }
@@ -36,6 +40,31 @@ impl Installation {
     /// `on_list`) and, asked for one of them, runs `body` with the test id in
     /// `$2`.
     fn new(on_list: &str, body: &str) -> Self {
+        let list = format!("printf '%s: test\\n' {FIRST} {SECOND}\n  {on_list}");
+        Self::with_runners(&[("tc_selftest_runner", list)], body)
+    }
+
+    /// A runner cache with a runner for every configured test target, each of
+    /// which lists its configured tests and reports the requested one passed.
+    fn complete() -> Self {
+        let mut targets = BTreeMap::<&str, String>::new();
+        for line in CONFIGURED.lines() {
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let (target, test) = line.split_once(' ').expect("`<target> <test>`");
+            let list = targets
+                .entry(target)
+                .or_insert_with(|| "printf '%s: test\\n'".to_owned());
+            list.push(' ');
+            list.push_str(test);
+        }
+        Self::with_runners(&targets.into_iter().collect::<Vec<_>>(), PASS)
+    }
+
+    /// A runner cache holding, for each target, a script that runs `list` when
+    /// asked for its tests and `body` when asked for one of them.
+    fn with_runners(runners: &[(&str, String)], body: &str) -> Self {
         let root = tempfile::tempdir().expect("a temporary root");
         std::fs::create_dir(root.path().join("work")).expect("working directory");
         std::fs::create_dir(root.path().join("home")).expect("empty HOME");
@@ -49,11 +78,13 @@ impl Installation {
             .path()
             .join(format!("cache/quoin/selftest/v{}/{target}", version.trim()));
         std::fs::create_dir_all(&directory).expect("runner cache");
-        let script = format!(
-            "#!/bin/sh\nif [ \"$1\" = --list ]; then\n  printf '%s: test\\n' {FIRST} {SECOND}\n  {on_list}\n  exit 0\nfi\n{body}\n"
-        );
-        quoin_test_support::write_script(&directory.join("tc_selftest_runner"), script.as_bytes())
-            .expect("publish the runner script");
+        for (target, list) in runners {
+            let script = format!(
+                "#!/bin/sh\nif [ \"$1\" = --list ]; then\n  {list}\n  exit 0\nfi\n{body}\n"
+            );
+            quoin_test_support::write_script(&directory.join(target), script.as_bytes())
+                .expect("publish the runner script");
+        }
         Self { root }
     }
 
@@ -276,4 +307,93 @@ fn stderr_never_changes_a_status_and_is_recorded_as_utf8_with_replacements() {
     assert_eq!(invalid["status"], plain["status"]);
     assert_eq!(plain["stderr"], "first\n");
     assert_eq!(invalid["stderr"], "\u{FFFD} second\n");
+}
+
+/// The `id` of every result, in record order.
+fn result_ids(record: &Value) -> Vec<&str> {
+    record["results"]
+        .as_array()
+        .expect("results")
+        .iter()
+        .map(|result| result["id"].as_str().expect("result id"))
+        .collect()
+}
+
+#[trace("FR-236-AC-9", "FR-236-AC-10", "FR-236-AC-11")]
+#[test]
+fn the_record_states_every_shipped_test_however_many_ran() {
+    let listed = Command::new(env!("CARGO_BIN_EXE_quoin"))
+        .args(["selftest", "--list"])
+        .output()
+        .expect("quoin starts");
+    let listed = String::from_utf8(listed.stdout).expect("the list is UTF-8");
+    let listed = listed.lines().collect::<Vec<_>>();
+    assert_eq!(listed.iter().collect::<BTreeSet<_>>().len(), listed.len());
+
+    let installation = Installation::complete();
+    let (output, full) = installation.record(&[]);
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(full["schemaVersion"], 1);
+    assert_eq!(full["expectedTests"], Value::from(listed.clone()), "{full}");
+    assert_eq!(result_ids(&full), listed);
+
+    // A run of one test states the same list, so the others read as not run.
+    let (output, partial) = installation.record(&[SECOND]);
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(partial["schemaVersion"], 1);
+    assert_eq!(partial["expectedTests"], full["expectedTests"], "{partial}");
+    assert_eq!(result_ids(&partial), [SECOND]);
+    assert!(listed.contains(&FIRST));
+}
+
+/// An existing kit holds an assessor's entries: it is refused before any case
+/// starts, and a new path is written even when the case fails.
+#[trace("FR-297-AC-7")]
+#[test]
+fn an_existing_kit_is_refused_before_any_case_starts() {
+    let marker_directory = tempfile::tempdir().expect("marker directory");
+    let marker = marker_directory.path().join("started");
+    let installation = Installation::new(
+        &format!("touch '{}'", marker.display()),
+        "echo \"test $2 ... FAILED\"; exit 101",
+    );
+    let kit = installation.path("kit.md");
+    std::fs::write(&kit, "assessor: T2\n").expect("an existing kit");
+    let out = installation.path("record.json");
+    let arguments = [
+        "--case",
+        FIRST,
+        "--out",
+        out.to_str().expect("UTF-8 path"),
+        "--kit",
+    ];
+
+    let output = installation
+        .command(&arguments)
+        .arg(&kit)
+        .output()
+        .expect("quoin starts");
+    assert_ne!(output.status.code(), Some(0));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("already exists"));
+    assert_eq!(
+        std::fs::read_to_string(&kit).expect("the kit"),
+        "assessor: T2\n"
+    );
+    assert!(!marker.exists(), "the runner was started");
+    assert!(!out.exists(), "a record was written");
+
+    let new_kit = installation.path("new/kit.md");
+    let output = installation
+        .command(&arguments)
+        .arg(&new_kit)
+        .output()
+        .expect("quoin starts");
+    assert_ne!(output.status.code(), Some(0));
+    let written = std::fs::read_to_string(&new_kit).expect("the kit of a failed run");
+    assert!(written.contains("| Self-test | fail |"), "{written}");
 }

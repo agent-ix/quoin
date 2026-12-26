@@ -37,6 +37,9 @@ pub const MAX_SCALAR_BYTES: usize = 4 * 1024;
 /// different, resolvable one.
 pub const MAX_SOURCE_ARG_BYTES: usize = 4 * 1024;
 
+/// The most modules that one install or removal takes.
+pub const MAX_MODULES_PER_REQUEST: usize = 64;
+
 /// The `home` a request may name, with its bound already checked.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -84,9 +87,10 @@ pub struct ListedModule {
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct InstallRequest {
-    /// The CLI source argument, in the `path:` / `github:` / `package:`
-    /// spellings `src/plugins.ts`'s `parseSourceArg` accepted.
-    pub source: String,
+    /// The CLI source arguments, in the `path:` / `github:` / `package:`
+    /// spellings `src/plugins.ts`'s `parseSourceArg` accepted. They are
+    /// installed together: all of them, or none.
+    pub sources: Vec<String>,
     /// The `~/.ix` home to install into.
     #[serde(default)]
     pub home: Option<String>,
@@ -96,6 +100,14 @@ pub struct InstallRequest {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct InstallPayload {
+    /// What was installed, one entry for each source.
+    pub modules: Vec<InstalledEntry>,
+}
+
+/// One installed module of an install.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct InstalledEntry {
     /// The registry record that was written.
     pub module: InstalledModule,
     /// Whether a previous version of the same module was replaced.
@@ -107,8 +119,8 @@ pub struct InstallPayload {
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct RemoveRequest {
-    /// The installed module's name.
-    pub name: String,
+    /// The names of the installed modules.
+    pub names: Vec<String>,
     /// The `~/.ix` home to remove from.
     #[serde(default)]
     pub home: Option<String>,
@@ -118,8 +130,8 @@ pub struct RemoveRequest {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct RemovePayload {
-    /// The module that was removed.
-    pub removed: String,
+    /// The modules that were removed.
+    pub removed: Vec<String>,
 }
 
 /// The request accepted by `modules.ensure_defaults`.

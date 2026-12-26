@@ -1,0 +1,5 @@
+[[cases]]
+name = "quoin reports its version"
+command = ["quoin"]
+arguments = ["--version"]
+expect = { exit = 0 }

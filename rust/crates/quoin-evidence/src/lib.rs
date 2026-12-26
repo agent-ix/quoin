@@ -23,7 +23,8 @@
 //! of `TrustAssessment` and `IndependenceAssessment`. This crate owns the full
 //! shapes those are a projection of; the two are deliberately not merged,
 //! because a field nothing renders cannot be covered by a byte comparison and
-//! declaring it there would add unobservable surface.
+//! declaring it there would add unobservable surface. It also declares the run
+//! entry that a producer writes (FR-300), which this crate re-exports.
 //!
 //! # The adapter contract
 //!
@@ -38,11 +39,16 @@ pub mod adapters;
 pub mod assurance_records;
 pub mod customer_artifact;
 pub mod error;
+pub mod evidence_age;
 pub mod export;
+pub mod footprints;
+pub mod go_modules;
 pub mod ids;
 pub mod independence;
 pub mod join;
 pub mod lean_proofs;
+mod marks;
+pub mod mcdc;
 pub mod mock_inspection;
 pub mod monitoring;
 pub mod observation;
@@ -51,16 +57,23 @@ pub mod paths;
 pub mod purl;
 pub mod qualify;
 pub mod record;
+mod report_modules;
+mod results;
 pub mod scenario;
+mod skip;
 pub mod source;
 pub mod stale;
 pub mod store;
 mod timestamp;
 pub mod trust;
 pub mod types;
+pub mod work_tree;
 
 pub use error::{EvidenceError, EvidenceErrorCode};
 pub use ids::{ObligationId, ProfileId, SuiteId, SymbolId, TrustDecisionId};
+pub use results::is_unclear_path;
 pub use source::{DiskEvidence, EvidenceSource, MemoryEvidence, StoreLock};
-pub use timestamp::{TimestampKey, parse_timestamp};
+pub use timestamp::{
+    CLOCK_SKEW_MINUTES, TimestampKey, is_ahead_of, is_ahead_of_clock, parse_timestamp,
+};
 pub use types::{Finding, MUTATION_SCORE_METRIC, Outcome, RunEntry, STORE_SCHEMA_VERSION};

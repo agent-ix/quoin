@@ -1,0 +1,10 @@
+// Package dial is a package below the module root.
+package dial
+
+// Turn moves a dial one step up to nine.
+func Turn(at int) int {
+	if at < 9 {
+		return at + 1
+	}
+	return at
+}

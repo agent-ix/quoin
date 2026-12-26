@@ -27,7 +27,7 @@
 )]
 
 use ix_trace_rs::trace;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use quoin_quire::properties::{
@@ -51,6 +51,7 @@ struct FakeEngine {
     obligations: Vec<quoin_quire::model::Obligation>,
     diagnostics: Vec<quoin_quire::model::CoverageDiagnostic>,
     matrix: Vec<quoin_quire::model::CoverageMatrixRequirement>,
+    implements: Vec<quoin_quire::model::ImplementsRecord>,
     carried_vocabulary: BTreeMap<String, Vec<String>>,
     documents: Vec<Document>,
     unresolved: Vec<Unresolved>,
@@ -94,6 +95,10 @@ impl QuireHost for FakeEngine {
         Ok(self.snapshot.clone())
     }
 
+    fn unread_documents(&self, _root: &Path) -> Vec<quoin_quire::coverage::DocumentRead> {
+        Vec::new()
+    }
+
     fn coverage(
         &self,
         scope: &Path,
@@ -112,6 +117,7 @@ impl QuireHost for FakeEngine {
             .clone_from(&self.carried_vocabulary);
         Ok(quoin_quire::coverage::Outcome {
             report,
+            declared_ids: BTreeSet::new(),
             // A corpus notice is not carried (only source warnings are); a
             // double that emitted none could not distinguish "dropped" from
             // "never there".
@@ -121,8 +127,10 @@ impl QuireHost for FakeEngine {
                 path: None,
             }],
             source_symbols: Vec::new(),
+            nested_tests: Vec::new(),
             test_claims: Vec::new(),
             unread: Vec::new(),
+            recognition: quoin_quire_types::Recognition::default(),
             documents: Vec::new(),
         })
     }
@@ -143,10 +151,13 @@ impl QuireHost for FakeEngine {
         Ok(quoin_quire::advise::Inputs {
             coverage: quoin_quire::coverage::Outcome {
                 report,
+                declared_ids: BTreeSet::new(),
                 notices: Vec::new(),
                 source_symbols: Vec::new(),
+                nested_tests: Vec::new(),
                 test_claims: Vec::new(),
                 unread: Vec::new(),
+                recognition: quoin_quire_types::Recognition::default(),
                 documents: self.snapshot.clone(),
             },
             properties: quoin_quire::properties::Outcome {
@@ -170,6 +181,9 @@ impl QuireHost for FakeEngine {
             relations: vec![],
             errors: vec![],
             flow: None,
+            repeated_keys: vec![],
+            unread_documents: vec![],
+            unread_sources: vec![],
         })
     }
 
@@ -190,6 +204,7 @@ impl QuireHost for FakeEngine {
         let mut report = quire_report();
         report.obligations.clone_from(&self.obligations);
         report.diagnostics.clone_from(&self.diagnostics);
+        report.implements.clone_from(&self.implements);
         report.coverage_matrix.clone_from(&self.matrix);
         report
             .carried_vocabulary
@@ -200,12 +215,15 @@ impl QuireHost for FakeEngine {
                 quoin_quire::design_matrix::DesignMatrix {
                     entries: vec![],
                     errors: vec![],
+                    unread_documents: vec![],
+                    unread_sources: vec![],
                 }
             }),
             notices: Vec::new(),
             source_symbols: Vec::new(),
             test_claims: Vec::new(),
             unread: Vec::new(),
+            recognition: quoin_quire_types::Recognition::default(),
         })
     }
 
@@ -345,6 +363,8 @@ fn design_matrix_preserves_errors_alongside_valid_sibling_entries() {
         design_result: Some(quoin_quire::design_matrix::DesignMatrix {
             entries: vec![entry.clone()],
             errors: vec![error.clone()],
+            unread_documents: vec![],
+            unread_sources: vec![],
         }),
         ..FakeEngine::default()
     };
@@ -356,6 +376,32 @@ fn design_matrix_preserves_errors_alongside_valid_sibling_entries() {
 
     assert_eq!(response.payload["coverage_matrix"], json!([entry]));
     assert_eq!(response.payload["design_matrix_errors"], json!([error]));
+}
+
+/// The marks on production code cross in the engine's own spelling, and no mark
+/// leaves no member.
+#[trace("FR-115-AC-36")]
+#[test]
+fn design_matrix_carries_the_marks_on_production_code() {
+    let marks = vec![quoin_quire::model::ImplementsRecord {
+        path: "src/lamp.c".to_owned(),
+        symbol: "lamp_start".to_owned(),
+        trace_id: "FR-001-AC-1".to_owned(),
+        form: "c-implements-comment".to_owned(),
+    }];
+    let payload_of = |implements| {
+        let engine = FakeEngine {
+            implements,
+            ..FakeEngine::default()
+        };
+        let request = json!({ "scope": "/repo" });
+        design_matrix(&request, &Capabilities::with_quire(&engine))
+            .unwrap()
+            .payload
+    };
+    let expected = serde_json::to_value(&marks).unwrap();
+    assert_eq!(payload_of(marks)["implements"], expected);
+    assert!(payload_of(Vec::new()).get("implements").is_none());
 }
 
 #[trace("FR-205-AC-8")]
@@ -572,13 +618,14 @@ fn engine_matrix() -> Vec<quoin_quire::model::CoverageMatrixRequirement> {
         CoverageMatrixBinder, CoverageMatrixClaimReason, CoverageMatrixCriterion,
         CoverageMatrixRequirement, CoverageMatrixStatus, CoverageMatrixUnbackedClaim,
     };
-    let binder = |ignored| CoverageMatrixBinder {
+    let binder = |ignored, gated| CoverageMatrixBinder {
         path: "tests/a.rs".to_owned(),
         line: 7,
         column: 4,
         qualified_name: "tc_1_a".to_owned(),
         kind: "function".to_owned(),
         ignored,
+        gated,
     };
     let criterion = |id: &str, method: Option<&str>, binders, status| CoverageMatrixCriterion {
         id: id.to_owned(),
@@ -614,7 +661,7 @@ fn engine_matrix() -> Vec<quoin_quire::model::CoverageMatrixRequirement> {
             criterion(
                 "FR-001-AC-1",
                 Some("Test"),
-                vec![binder(false)],
+                vec![binder(false, false)],
                 CoverageMatrixStatus::Tagged,
             ),
             criterion(
@@ -626,7 +673,7 @@ fn engine_matrix() -> Vec<quoin_quire::model::CoverageMatrixRequirement> {
             criterion(
                 "FR-001-AC-3",
                 Some("Test"),
-                vec![binder(true)],
+                vec![binder(true, false)],
                 CoverageMatrixStatus::TaggedByIgnoredTest,
             ),
             criterion(
@@ -641,6 +688,18 @@ fn engine_matrix() -> Vec<quoin_quire::model::CoverageMatrixRequirement> {
                 Vec::new(),
                 CoverageMatrixStatus::Retired,
             ),
+            criterion(
+                "FR-001-AC-6",
+                Some("Inspection"),
+                Vec::new(),
+                CoverageMatrixStatus::InspectionRecord,
+            ),
+            criterion(
+                "FR-001-AC-7",
+                Some("Test"),
+                vec![binder(false, true)],
+                CoverageMatrixStatus::Gated,
+            ),
         ],
     }]
 }
@@ -649,7 +708,7 @@ fn engine_matrix() -> Vec<quoin_quire::model::CoverageMatrixRequirement> {
 /// the projection equals the engine's `Serialize` output minus `statement`,
 /// so a renamed field or status in quire-rs fails here rather than reading
 /// as an empty or wrong column downstream. An empty matrix stays absent.
-#[trace("FR-115-AC-7")]
+#[trace("FR-115-AC-7", "FR-115-AC-45")]
 #[test]
 fn coverage_projects_the_engine_matrix_in_its_own_spelling() {
     let engine = FakeEngine {
@@ -672,6 +731,8 @@ fn coverage_projects_the_engine_matrix_in_its_own_spelling() {
         expected[0]["criteria"][3]["status"],
         "tagged-by-ignored-test"
     );
+    assert_eq!(expected[0]["criteria"][7]["status"], "gated");
+    assert_eq!(expected[0]["criteria"][7]["binders"][0]["gated"], true);
 
     let empty = FakeEngine::default();
     let response = coverage(

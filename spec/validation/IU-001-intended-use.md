@@ -26,7 +26,7 @@ at [spec/spec.md](../spec.md).
 | QA measurement collections | `quoin measurement record`, `quoin measurement intervention`, and `quoin measurement operational-release` |
 
 `quoin matrix` and `quoin evidence audit` render views of retained evidence.
-Dossier consumes Quoin's retained records for compliance and document
+Other tools may consume Quoin's retained records for compliance and document
 generation. See the [v0.47.0 migration note](../../docs/release-notes/v0.47.0.md).
 
 ## Who relies on them

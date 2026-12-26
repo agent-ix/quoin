@@ -2,7 +2,7 @@
 
 Use this reference only when the user requests assurance artifacts or the agreed change
 explicitly needs an accountable assurance, architecture, or measurement decision. These
-types come from an installed module; always obtain their live skeletons and schemas from
+types come from an installed module; always obtain their live templates and schemas from
 the single `quoin write` call made by the parent skill.
 
 ## Choose the smallest useful set

@@ -10,7 +10,7 @@ use ix_trace_rs::implements;
 use super::lexer::{Language, Lexed};
 use super::markers::pattern;
 use crate::error::EvidenceError;
-use crate::source::EvidenceSource;
+use crate::source::{EvidenceSource, is_absolute, normal};
 use crate::types::UninspectedReason;
 
 /// The files that were read, and the folders a runner's path can start in.
@@ -29,27 +29,6 @@ pub(super) enum Named {
     Read(Vec<String>),
     /// It cannot be inspected.
     NotRead(UninspectedReason, Option<String>),
-}
-
-/// `path` without `.` and `..`, or `None` when it leaves the repository.
-pub(super) fn normal(path: &str) -> Option<String> {
-    let mut segments: Vec<&str> = Vec::new();
-    for segment in path.split('/') {
-        match segment {
-            "" | "." => {}
-            ".." => {
-                segments.pop()?;
-            }
-            _ => segments.push(segment),
-        }
-    }
-    Some(segments.join("/"))
-}
-
-fn is_absolute(path: &str) -> bool {
-    let mut characters = path.chars();
-    let drive = characters.next().is_some_and(|c| c.is_ascii_alphabetic());
-    path.starts_with('/') || (drive && characters.next() == Some(':'))
 }
 
 impl<'s, S: EvidenceSource + ?Sized> Files<'s, S> {

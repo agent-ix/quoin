@@ -5,6 +5,8 @@
 use ix_trace_rs::implements;
 use quoin_store::{JsonValue, canonical_bytes, parse_strict_json};
 
+use super::setting::{SystemSetting, setting_item_id};
+use super::source::{BaselineSource, SourceCompleteness};
 use super::{digest, malformed, qualified_id};
 use crate::error::{ChangeAssuranceError, Subject};
 use crate::ids::Revision;
@@ -22,6 +24,8 @@ pub enum ItemKind {
     Firmware,
     /// A patch artifact.
     Patch,
+    /// A setting or object of an outside system.
+    SystemSetting,
 }
 
 impl ItemKind {
@@ -30,6 +34,7 @@ impl ItemKind {
             "device_configuration" => Ok(Self::DeviceConfiguration),
             "firmware" => Ok(Self::Firmware),
             "patch" => Ok(Self::Patch),
+            "system_setting" => Ok(Self::SystemSetting),
             _ => Err(malformed(fields.subject(), "kind")),
         }
     }
@@ -41,6 +46,7 @@ impl ItemKind {
             Self::DeviceConfiguration => "device_configuration",
             Self::Firmware => "firmware",
             Self::Patch => "patch",
+            Self::SystemSetting => "system_setting",
         }
     }
 }
@@ -51,25 +57,80 @@ pub struct ConfigurationItem {
     id: String,
     kind: ItemKind,
     digest: String,
+    /// Present exactly when `kind` is [`ItemKind::SystemSetting`].
+    setting: Option<SystemSetting>,
 }
 
 impl ConfigurationItem {
+    #[implements("FR-273-AC-1", "FR-294-AC-1")]
     fn read(value: &JsonValue) -> Result<Self, ChangeAssuranceError> {
         let fields = Fields::read(value, SUBJECT, "items")?;
-        fields.exact(&["item_id", "kind", "digest"])?;
+        let kind = ItemKind::read(fields)?;
+        let mut allowed = vec!["item_id", "kind", "digest"];
+        if kind == ItemKind::SystemSetting {
+            allowed.extend(SystemSetting::REQUIRED);
+            allowed.extend(
+                SystemSetting::OPTIONAL
+                    .into_iter()
+                    .filter(|name| fields.optional(name).is_some()),
+            );
+        }
+        fields.exact(&allowed)?;
         Ok(Self {
             id: qualified_id(fields, "item_id")?,
-            kind: ItemKind::read(fields)?,
+            kind,
             digest: digest(fields, "digest")?,
+            setting: (kind == ItemKind::SystemSetting)
+                .then(|| SystemSetting::read(fields))
+                .transpose()?,
         })
     }
 
+    /// The item of `setting` in the system and environment of `source`.
+    pub(super) fn of_setting(
+        setting: SystemSetting,
+        source: &BaselineSource,
+    ) -> Result<Self, ChangeAssuranceError> {
+        Ok(Self {
+            id: setting_item_id(source.system(), source.environment(), setting.name())?,
+            kind: ItemKind::SystemSetting,
+            digest: setting.state().digest()?,
+            setting: Some(setting),
+        })
+    }
+
+    /// Refuse a setting whose identity, digest or time is not the one that its
+    /// source and state give.
+    #[implements("FR-294-AC-1")]
+    fn check_setting(&self, source: Option<&BaselineSource>) -> Result<(), ChangeAssuranceError> {
+        let Some(setting) = &self.setting else {
+            return Ok(());
+        };
+        let source = source.ok_or_else(|| malformed(SUBJECT, "a system_setting needs a source"))?;
+        let derived = Self::of_setting(setting.clone(), source)?;
+        if derived.id != self.id {
+            return Err(malformed(SUBJECT, "item_id of a system_setting"));
+        }
+        if derived.digest != self.digest {
+            return Err(malformed(SUBJECT, "digest of a system_setting"));
+        }
+        if setting
+            .changed_at()
+            .is_some_and(|changed_at| changed_at.is_after(source.captured_at()))
+        {
+            return Err(malformed(SUBJECT, "changed_at is after captured_at"));
+        }
+        Ok(())
+    }
+
     fn to_json(&self) -> JsonValue {
-        object(vec![
+        let mut members = vec![
             ("item_id", JsonValue::string(&self.id)),
             ("kind", JsonValue::string(self.kind.as_str())),
             ("digest", JsonValue::string(&self.digest)),
-        ])
+        ];
+        members.extend(self.setting.iter().flat_map(SystemSetting::members));
+        object(members)
     }
 
     /// The stable qualified identity of the item.
@@ -84,20 +145,27 @@ impl ConfigurationItem {
         self.kind
     }
 
-    /// The digest of the external bytes.
+    /// The digest of the external bytes, or of the state of a setting.
     #[must_use]
     pub fn digest(&self) -> &str {
         &self.digest
+    }
+
+    /// The setting, when the item is one.
+    #[must_use]
+    pub const fn setting(&self) -> Option<&SystemSetting> {
+        self.setting.as_ref()
     }
 }
 
 /// A validated, ordered baseline for one governed scope.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BaselineManifest {
-    baseline_id: String,
-    revision: Revision,
-    coverage_scope_id: String,
-    items: Vec<ConfigurationItem>,
+    pub(super) baseline_id: String,
+    pub(super) revision: Revision,
+    pub(super) coverage_scope_id: String,
+    pub(super) source: Option<BaselineSource>,
+    pub(super) items: Vec<ConfigurationItem>,
 }
 
 impl BaselineManifest {
@@ -109,27 +177,49 @@ impl BaselineManifest {
     #[implements("FR-273-AC-1")]
     pub fn from_json(value: &JsonValue) -> Result<Self, ChangeAssuranceError> {
         let fields = Fields::read(value, SUBJECT, "baseline")?;
-        fields.exact(&[
+        let mut allowed = vec![
             "schema_version",
             "baseline_id",
             "revision",
             "coverage_scope_id",
             "items",
-        ])?;
+        ];
+        if fields.optional("source").is_some() {
+            allowed.push("source");
+        }
+        fields.exact(&allowed)?;
         fields.equals("schema_version", &number(1)?)?;
-        let mut items = fields
+        let items = fields
             .array("items", false)?
             .iter()
             .map(ConfigurationItem::read)
             .collect::<Result<Vec<_>, _>>()?;
-        require_unique_values(items.iter().map(ConfigurationItem::id), SUBJECT, "item_id")?;
-        items.sort_by(|left, right| left.id.cmp(&right.id));
-        Ok(Self {
+        let source = fields
+            .optional("source")
+            .map(|_| BaselineSource::read(fields.nested("source")?))
+            .transpose()?;
+        Self {
             baseline_id: qualified_id(fields, "baseline_id")?,
             revision: Revision::new(fields.whole_number("revision")?, SUBJECT, "revision")?,
             coverage_scope_id: qualified_id(fields, "coverage_scope_id")?,
+            source,
             items,
-        })
+        }
+        .checked()
+    }
+
+    /// Order the items by ID, and refuse items that the manifest cannot hold.
+    pub(super) fn checked(mut self) -> Result<Self, ChangeAssuranceError> {
+        require_unique_values(
+            self.items.iter().map(ConfigurationItem::id),
+            SUBJECT,
+            "item_id",
+        )?;
+        for item in &self.items {
+            item.check_setting(self.source.as_ref())?;
+        }
+        self.items.sort_by(|left, right| left.id.cmp(&right.id));
+        Ok(self)
     }
 
     /// Read a retained manifest and require its exact canonical bytes.
@@ -152,7 +242,7 @@ impl BaselineManifest {
     ///
     /// As [`quoin_store::canonical_bytes`].
     pub fn canonical_bytes(&self) -> Result<Vec<u8>, ChangeAssuranceError> {
-        Ok(canonical_bytes(&object(vec![
+        let mut members = vec![
             ("schema_version", number(1)?),
             ("baseline_id", JsonValue::string(&self.baseline_id)),
             ("revision", number(self.revision.get())?),
@@ -164,7 +254,11 @@ impl BaselineManifest {
                 "items",
                 JsonValue::Array(self.items.iter().map(ConfigurationItem::to_json).collect()),
             ),
-        ]))?)
+        ];
+        if let Some(source) = &self.source {
+            members.push(("source", source.to_json()));
+        }
+        Ok(canonical_bytes(&object(members))?)
     }
 
     /// Reference to the canonical manifest.
@@ -184,6 +278,30 @@ impl BaselineManifest {
         self.baseline_id == reference.baseline_id
             && self.revision == reference.revision
             && record_digest(exact_bytes) == reference.digest
+    }
+
+    /// The stable identity of the inventory.
+    #[must_use]
+    pub fn baseline_id(&self) -> &str {
+        &self.baseline_id
+    }
+
+    /// The revision of the inventory.
+    #[must_use]
+    pub const fn revision(&self) -> Revision {
+        self.revision
+    }
+
+    /// Where the content came from, when the manifest states it.
+    #[must_use]
+    pub const fn source(&self) -> Option<&BaselineSource> {
+        self.source.as_ref()
+    }
+
+    /// Whether the source says that items can be missing.
+    pub(super) fn is_partial(&self) -> bool {
+        self.source()
+            .is_some_and(|source| source.completeness() == SourceCompleteness::Partial)
     }
 
     /// The inventory's qualified coverage scope.

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! The plain-text receipt for `quoin change-assurance receipt` and
+//! The plain text of `quoin change-assurance import-baseline` (FR-294), and the
+//! plain-text receipt for `quoin change-assurance receipt` and
 //! `verify-receipt` (FR-068): outcome, reasons, proofs, and the event writer's
 //! claimed approval with its approver, time and meaning together.
 
@@ -164,4 +165,56 @@ fn claimed_time_line(claim: &serde_json::Value) -> String {
             None => "signing time claimed by the signer: time missing".to_owned(),
         },
     }
+}
+
+/// What an import formed, why its source is partial, and what was not read.
+#[implements("FR-294-AC-8")]
+pub(super) fn import_text(
+    report: &serde_json::Map<String, serde_json::Value>,
+) -> Result<String, String> {
+    let text = |name: &str| {
+        report
+            .get(name)
+            .and_then(serde_json::Value::as_str)
+            .ok_or_else(|| format!("the import returned no {name}"))
+    };
+    let count = |name: &str| {
+        report
+            .get(name)
+            .and_then(serde_json::Value::as_u64)
+            .ok_or_else(|| format!("the import returned no {name}"))
+    };
+    let list = |name: &str| {
+        report
+            .get(name)
+            .and_then(serde_json::Value::as_array)
+            .map_or_default(|items| {
+                items
+                    .iter()
+                    .filter_map(serde_json::Value::as_str)
+                    .collect::<Vec<_>>()
+            })
+    };
+    let mut lines = vec![
+        format!(
+            "wrote {} revision {}",
+            text("baseline_id")?,
+            count("revision")?
+        ),
+        format!("  file: {}", text("path")?),
+        format!("  digest: {}", text("digest")?),
+        format!("  settings: {}", count("items")?),
+        format!("  export: {}", text("completeness")?),
+    ];
+    for member in list("not_stated") {
+        lines.push(format!(
+            "  partial, because --{} is not given",
+            member.replace('_', "-")
+        ));
+    }
+    let unread = list("unread_columns");
+    if !unread.is_empty() {
+        lines.push(format!("  columns not read: {}", unread.join(", ")));
+    }
+    Ok(lines.join("\n"))
 }
