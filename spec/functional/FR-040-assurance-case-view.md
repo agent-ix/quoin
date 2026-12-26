@@ -36,7 +36,8 @@ canonical request bytes as specified by FSL
 [FR-259](ix://agent-ix/filament-spec-language/FR-259) and guarantee admission
 rules in FSpec [FR-492](ix://agent-ix/filament-specification/FR-492).
 Quoin requires the trusted producer verifier to admit the pair at intake, then
-projects its retained fields to typed `NativeCompositionEvidence`; a
+projects its retained fields to typed `ComposedProofEvidenceRecord` and
+`ComposedProofViewRecord` values; a
 structurally readable pair alone is never treated as admitted. It does not
 rerun settlement or the theorem. The projection preserves the
 producer's component subjects, implementation correspondence, premise links,
@@ -72,7 +73,7 @@ facts.
 |----|----------|--------------|
 | FR-040-AC-7 | An obligation's owning requirement is derived from its id. | Test |
 | FR-040-AC-21 | The Quoin evidence and matrix projection preserves the owning requirement, bound evidence, and auditor state needed by the derived case. | Test |
-| FR-040-AC-22 | A paired planner result is projected as typed native composition evidence, preserving component subjects, implementation correspondence, premise links, assumptions, fairness, extent, trust, certification, distinct result states and failed-premise details without replacing the FR-032 verdict or supporting a claim by itself. | Test |
+| FR-040-AC-22 | A paired planner result is projected as typed `ComposedProofViewRecord` evidence, preserving component subjects, implementation correspondence, premise links, assumptions, fairness, extent, trust, certification, distinct result states and failed-premise details without replacing the FR-032 verdict or supporting a claim by itself. | Test |
 | FR-040-AC-23 | Freshness compares retained and current complete request values by FSL FR-259 canonical bytes; a changed request makes the retained result stale or invalidated, while an unavailable current request remains unavailable, and neither changes the original result to refuted. | Test |
 | FR-040-AC-24 | `quoin evidence composed-proofs` compares each explicit source claim ID with the current Quire obligation IDs: exactly one is `matched`, zero is `unmatched`, and multiple is `ambiguous`; sibling compositions are each reported independently and none changes or supports an audit verdict. | Test |
 | FR-040-AC-25 | The human and JSON composed-proof inspection outputs preserve the same retained pair, producer-admission state, currentness, obligation-join state and unreadable-record names; missing verifier configuration remains visible as admission unavailable. | Test |

@@ -827,7 +827,7 @@ pub fn engineering_assurance_version_within(
 /// # Errors
 /// The process refuses, exceeds the stream/time limits, or returns malformed
 /// JSON. The caller remains responsible for validating the receipt contents.
-#[implements("FR-030-AC-83")]
+#[implements("FR-030-AC-84")]
 pub fn composed_proof_verifier_call(
     executable: &Path,
     pair: &serde_json::Value,

@@ -10,21 +10,21 @@ use ix_trace_rs::trace;
 use quoin_core::runtime::{RuntimeSettings, dispatch};
 use serde_json::Value;
 
-/// Run only when the user explicitly selects a real producer executable.
+/// Invoke the real producer only in this explicitly selected ignored test.
 #[trace(
-    "FR-030-AC-82",
     "FR-030-AC-83",
     "FR-030-AC-84",
+    "FR-030-AC-85",
     "FR-040-AC-22",
     "FR-040-AC-23",
     "FR-040-AC-24",
     "FR-040-AC-27"
 )]
 #[test]
+#[ignore = "requires the staged FSL producer verifier"]
 fn tc_plat1250_real_producer_pair_is_admitted_retained_and_projected() {
-    let Some(verifier) = std::env::var_os("PLAT_1250_PRODUCER_VERIFIER") else {
-        return;
-    };
+    let verifier = std::env::var_os("PLAT_1250_PRODUCER_VERIFIER")
+        .expect("ignored integration requires PLAT_1250_PRODUCER_VERIFIER");
     let verifier = PathBuf::from(verifier);
     assert!(
         verifier.is_file(),
@@ -72,7 +72,7 @@ fn tc_plat1250_real_producer_pair_is_admitted_retained_and_projected() {
         &serde_json::json!({
             "repo": repo.path(),
             "producer_identity": "fsl-producer-reference",
-            "source_claim_id": "FR-030-AC-83",
+            "source_claim_id": "FR-030-AC-84",
             "pair": forged,
             "record_id": "123e4567-e89b-12d3-a456-426614174001"
         }),
@@ -95,7 +95,7 @@ fn tc_plat1250_real_producer_pair_is_admitted_retained_and_projected() {
         &serde_json::json!({
             "repo": repo.path(),
             "producer_identity": "fsl-producer-reference",
-            "source_claim_id": "FR-030-AC-82",
+            "source_claim_id": "FR-030-AC-83",
             "pair": pair,
             "record_id": "123e4567-e89b-12d3-a456-426614174000"
         }),
@@ -110,8 +110,8 @@ fn tc_plat1250_real_producer_pair_is_admitted_retained_and_projected() {
         "evidence.composed_proofs",
         &serde_json::json!({
             "repo": repo.path(),
-            "obligation_ids": ["FR-030-AC-82"],
-            "current_requests": [{"source_claim_id":"FR-030-AC-82","request":request}]
+            "obligation_ids": ["FR-030-AC-83"],
+            "current_requests": [{"source_claim_id":"FR-030-AC-83","request":request}]
         }),
         &settings,
     )

@@ -729,7 +729,7 @@ fn record_customer_artifact(arguments: &ArgMatches) -> Result<Response, String> 
     })
 }
 
-#[implements("FR-030-AC-82", "FR-030-AC-83", "FR-030-AC-85")]
+#[implements("FR-030-AC-83", "FR-030-AC-84", "FR-030-AC-86")]
 fn record_composed_proof(arguments: &ArgMatches) -> Result<Response, String> {
     let input_path = required(arguments, "input")?;
     let input_bytes = bounded_input(
@@ -1120,7 +1120,7 @@ mod tests {
         );
     }
 
-    #[trace("FR-030-AC-83")]
+    #[trace("FR-030-AC-84")]
     #[test]
     fn composed_proof_intake_requires_a_trusted_verifier_and_inspection_can_report_unavailable() {
         assert!(
@@ -1164,7 +1164,7 @@ mod tests {
                 "record": {
                     "recordId":"123e4567-e89b-12d3-a456-426614174000",
                     "producerIdentity":"reference-producer",
-                    "sourceClaimId":"FR-030-AC-82",
+                    "sourceClaimId":"FR-030-AC-83",
                     "pair": {
                         "format":"quire.planner-result/v1",
                         "request":{"format":"filament.planner-settlement/v1"},

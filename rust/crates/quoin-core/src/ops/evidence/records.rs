@@ -78,7 +78,7 @@ use super::{absolute, bound, check_scalar, host, parse, value};
 /// # Errors
 /// Refuses an absent verifier, a producer refusal, or a receipt that does not
 /// match the submitted pair; other failures retain the evidence error mapping.
-#[implements("FR-030-AC-82", "FR-030-AC-83", "FR-030-AC-84", "FR-030-AC-85")]
+#[implements("FR-030-AC-83", "FR-030-AC-84", "FR-030-AC-85", "FR-030-AC-86")]
 pub fn record_composed_proof(
     request: &serde_json::Value,
     capabilities: &Capabilities<'_>,

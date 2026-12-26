@@ -77,7 +77,7 @@ pub fn write_composed_proof_record<S: EvidenceSource + ?Sized>(
 ///
 /// # Errors
 /// The receipt has unknown/missing fields, the wrong format, or a different pair.
-#[implements("FR-030-AC-83")]
+#[implements("FR-030-AC-84")]
 pub fn validate_admission_receipt(pair: &Value, value: &Value) -> Result<(), EvidenceError> {
     let receipt: AdmissionReceipt = serde_json::from_value(value.clone())
         .map_err(|error| EvidenceError::invalid(LABEL, format!("admission receipt: {error}")))?;
@@ -402,7 +402,7 @@ mod tests {
         json!({"format":"quire.planner-admission/v1","pair":pair})
     }
 
-    #[trace("FR-030-AC-82", "FR-030-AC-83", "FR-030-AC-84", "FR-030-AC-85")]
+    #[trace("FR-030-AC-83", "FR-030-AC-84", "FR-030-AC-85", "FR-030-AC-86")]
     #[test]
     fn writes_only_a_pair_bound_to_the_exact_producer_receipt() {
         let mut store = MemoryEvidence::new();
@@ -424,7 +424,7 @@ mod tests {
         );
     }
 
-    #[trace("FR-030-AC-86", "FR-040-AC-23", "FR-040-AC-24")]
+    #[trace("FR-030-AC-87", "FR-040-AC-23", "FR-040-AC-24")]
     #[test]
     fn report_rechecks_admission_and_keeps_freshness_and_mapping_separate() {
         let mut store = MemoryEvidence::new();
