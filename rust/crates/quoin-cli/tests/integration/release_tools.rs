@@ -98,12 +98,13 @@ fn prepare(set: &str, command: &mut Command, home: &Path) -> Result<(&'static st
                     "df01e2430759452fdea23ef95cd7e251976719c3",
                 ),
                 (
-                    "spec-objects-security",
-                    "0d6cfb2cd9bd4c7adb4e4bfb7d6aed217d5ee96b",
-                ),
-                (
                     "spec-artifacts-iso",
                     "88b2a8e041db3b889bd6ecf7170d8447a0b83a68",
+                ),
+                // Security imports all three providers above.
+                (
+                    "spec-objects-security",
+                    "0d6cfb2cd9bd4c7adb4e4bfb7d6aed217d5ee96b",
                 ),
             ] {
                 let directory = name.replace('-', "_");
