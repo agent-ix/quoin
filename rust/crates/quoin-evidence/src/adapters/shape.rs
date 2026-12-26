@@ -52,7 +52,7 @@ fn repeated_member(raw: &str) -> Result<Option<String>, serde_json::Error> {
         Array(ArrayState),
         Object {
             state: ObjectState,
-            seen: HashSet<String>,
+            seen: HashSet<Vec<u16>>,
         },
     }
 
@@ -75,7 +75,7 @@ fn repeated_member(raw: &str) -> Result<Option<String>, serde_json::Error> {
             }
         }
 
-        fn string(&mut self) -> Result<String, ScanError> {
+        fn string(&mut self) -> Result<(Vec<u16>, String), ScanError> {
             let start = self.offset;
             if self.bytes.get(self.offset) != Some(&b'"') {
                 return Err(ScanError::Malformed);
@@ -85,13 +85,59 @@ fn repeated_member(raw: &str) -> Result<Option<String>, serde_json::Error> {
                 match self.bytes.get(self.offset).copied() {
                     Some(b'"') => {
                         self.offset += 1;
-                        return serde_json::from_str(&self.text[start..self.offset])
-                            .map_err(|_| ScanError::Malformed);
+                        let token = &self.text[start..self.offset];
+                        let mut units = Vec::new();
+                        let mut chars = token[1..token.len() - 1].chars();
+                        while let Some(character) = chars.next() {
+                            if character != '\\' {
+                                let mut encoded = [0_u16; 2];
+                                units.extend_from_slice(character.encode_utf16(&mut encoded));
+                                continue;
+                            }
+                            let escaped = chars.next().ok_or(ScanError::Malformed)?;
+                            match escaped {
+                                '"' | '\\' | '/' => units.push(escaped as u16),
+                                'b' => units.push(0x08),
+                                'f' => units.push(0x0c),
+                                'n' => units.push(0x0a),
+                                'r' => units.push(0x0d),
+                                't' => units.push(0x09),
+                                'u' => {
+                                    let mut unit = 0_u16;
+                                    for _ in 0..4 {
+                                        let digit = chars
+                                            .next()
+                                            .and_then(|digit| digit.to_digit(16))
+                                            .ok_or(ScanError::Malformed)?;
+                                        unit = (unit << 4) | digit as u16;
+                                    }
+                                    units.push(unit);
+                                }
+                                _ => return Err(ScanError::Malformed),
+                            }
+                        }
+                        let shown = String::from_utf16(&units).unwrap_or_else(|_| token.to_owned());
+                        return Ok((units, shown));
                     }
                     Some(b'\\') => {
-                        self.offset = self.offset.checked_add(2).ok_or(ScanError::Malformed)?;
-                        if self.offset > self.bytes.len() {
+                        let Some(escape) = self.bytes.get(self.offset + 1).copied() else {
                             return Err(ScanError::Malformed);
+                        };
+                        match escape {
+                            b'"' | b'\\' | b'/' | b'b' | b'f' | b'n' | b'r' | b't' => {
+                                self.offset += 2;
+                            }
+                            b'u' => {
+                                let end = self.offset.checked_add(6).ok_or(ScanError::Malformed)?;
+                                let Some(digits) = self.bytes.get(self.offset + 2..end) else {
+                                    return Err(ScanError::Malformed);
+                                };
+                                if !digits.iter().all(u8::is_ascii_hexdigit) {
+                                    return Err(ScanError::Malformed);
+                                }
+                                self.offset = end;
+                            }
+                            _ => return Err(ScanError::Malformed),
                         }
                     }
                     Some(byte) if byte < 0x20 => return Err(ScanError::Malformed),
@@ -152,6 +198,7 @@ fn repeated_member(raw: &str) -> Result<Option<String>, serde_json::Error> {
 
         fn run(mut self) -> Result<Option<String>, ScanError> {
             self.value()?;
+            let mut found = None;
             while let Some(frame) = self.stack.pop() {
                 self.space();
                 match frame {
@@ -179,9 +226,9 @@ fn repeated_member(raw: &str) -> Result<Option<String>, serde_json::Error> {
                             self.offset += 1;
                         }
                         ObjectState::KeyOrEnd | ObjectState::Key => {
-                            let name = self.string()?;
-                            if !seen.insert(name.clone()) {
-                                return Ok(Some(name));
+                            let (units, name) = self.string()?;
+                            if !seen.insert(units) && found.is_none() {
+                                found = Some(name);
                             }
                             self.stack.push(Frame::Object {
                                 state: ObjectState::Colon,
@@ -223,7 +270,7 @@ fn repeated_member(raw: &str) -> Result<Option<String>, serde_json::Error> {
             }
             self.space();
             if self.offset == self.bytes.len() {
-                Ok(None)
+                Ok(found)
             } else {
                 Err(ScanError::Malformed)
             }

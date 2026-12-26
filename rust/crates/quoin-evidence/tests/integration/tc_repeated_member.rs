@@ -228,12 +228,38 @@ fn the_repeated_member_scan_matches_the_adapter_nesting_boundary() {
         .to_string();
     assert!(refusal.contains("member `member` is repeated"), "{refusal}");
 
+    let mut duplicate_then_beyond = String::from(
+        r#"{"member":1,"member":2,"deep":"#,
+    );
+    duplicate_then_beyond.push_str(&"[".repeat(999));
+    duplicate_then_beyond.push_str("null");
+    duplicate_then_beyond.push_str(&"]".repeat(999));
+    duplicate_then_beyond.push('}');
+    let refusal = parse_cargo_mutants(&report(duplicate_then_beyond))
+        .unwrap_err()
+        .to_string();
+    assert!(
+        refusal.contains("JSON nesting exceeds the adapter limit"),
+        "the depth refusal takes precedence: {refusal}"
+    );
+
     let beyond_limit = report(format!("{}null{}", "[".repeat(1000), "]".repeat(1000)));
     let refusal = parse_cargo_mutants(&beyond_limit).unwrap_err().to_string();
     assert!(
         refusal.contains("JSON nesting exceeds the adapter limit"),
         "unexpected refusal: {refusal}"
     );
+
+    let invalid_surrogate_value = report(r#"{"ignored":"\uD800"}"#.to_owned());
+    assert!(
+        parse_cargo_mutants(&invalid_surrogate_value).is_ok(),
+        "ignored string values are scanned lexically without changing reader behavior"
+    );
+    let invalid_surrogate_key = report(r#"{"\uD800":1,"\uD800":2}"#.to_owned());
+    let refusal = parse_cargo_mutants(&invalid_surrogate_key)
+        .unwrap_err()
+        .to_string();
+    assert!(refusal.contains("member `\"\\uD800\"` is repeated"), "{refusal}");
 }
 
 #[trace("FR-033-AC-45")]
