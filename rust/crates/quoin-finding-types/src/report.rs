@@ -83,6 +83,10 @@ pub enum UnbackedReason {
     /// Several tests have, or may have, the name, and the results do not say which one
     /// ran.
     SeveralTests,
+    /// A declared external test could not be checked against its retained run and source.
+    ExternalSourceUnevaluated,
+    /// The newest run differs from the run pinned by the external declaration.
+    ExternalRunSuperseded,
 }
 
 impl UnbackedReason {
@@ -91,7 +95,7 @@ impl UnbackedReason {
     pub const fn is_withdrawn(self) -> bool {
         matches!(
             self,
-            Self::TagRemoved | Self::TestRemoved | Self::TestSkipped
+            Self::TagRemoved | Self::TestRemoved | Self::TestSkipped | Self::ExternalRunSuperseded
         )
     }
 
@@ -113,6 +117,8 @@ impl UnbackedReason {
                  when the result was recorded"
             }
             Self::SeveralTests => "the results do not say which test of this name ran",
+            Self::ExternalSourceUnevaluated => "the external test evidence could not be evaluated",
+            Self::ExternalRunSuperseded => "the external declaration does not name the latest run",
         }
     }
 }
@@ -191,6 +197,19 @@ impl std::fmt::Display for UnbackedTest {
             UnbackedReason::SeveralTests => &candidates,
             _ => "",
         };
+        if matches!(
+            self.reason,
+            UnbackedReason::ExternalSourceUnevaluated | UnbackedReason::ExternalRunSuperseded
+        ) {
+            return write!(
+                formatter,
+                "{}:{} {state}: {} ({})",
+                self.suite,
+                self.symbol,
+                self.reason.text(),
+                self.unread
+            );
+        }
         let (suite, symbol, reason) = (&self.suite, &self.symbol, self.reason.text());
         write!(formatter, "{suite}:{symbol} {state}: {reason}{remedy}")
     }

@@ -123,6 +123,10 @@ signed observation's certificate states for the `run-package` job. The observati
 `filament-analyze` tool and version the invocation ran. The report carries neither. Without an observed revision or
 tool identity the result is `unevaluated`, naming the performed-revision or tool/configuration premise.
 
+The performed revision SHALL equal the selected HEAD. If it differs, the
+`wrong-revision` explanation SHALL say that committing the evidence after
+the run advances HEAD even when the commit changes only evidence files.
+
 ### Formal-rule claim qualification
 
 When a formal-rule judgement is qualified, the host SHALL supply expected
@@ -370,6 +374,7 @@ The criteria describe the approved definition; none claims a live positive quali
 | FR-184-AC-24 | An observed environment or producer/tool/configuration value that is absent from or differs from the owner-approved FR-093 context cannot produce a positive decision. The requirement names no fixed runner, language toolchain or executable version. | Test |
 | FR-184-AC-25 | A formal-rule projection whose mapping says `approved` from preparation time yields no positive decision when a fresh FR-188 verification at qualification reports the selected symbol `draft` with reason `changed_since_approval`; missing verifier/result remains `unevaluated`, and a current approved result is the positive control. | Test |
 | FR-184-AC-26 | One composition test executes the real binary named by `FILAMENT_ANALYZE_BIN`, records its actual report through Quoin's production differential-report path, and invokes the production `qualified-record` path, asserting the per-target result from the observed report; the test cannot pass its positive partition without the real executable and all FR-116 premises admitted. | Test |
+| FR-184-AC-27 | With an Analysis observation of a commit and its run record committed in a later evidence-only commit, qualification at the later HEAD returns `wrong-revision`, names both revisions and explains why the later evidence commit cannot satisfy the exact-HEAD rule. | Test |
 
 ## Dependencies
 

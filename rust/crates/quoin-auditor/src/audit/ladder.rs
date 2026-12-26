@@ -27,7 +27,7 @@ use quoin_evidence::types::{
     SecurityTestEvidence,
 };
 use quoin_finding_types::{
-    Finding, FindingKind, OtherMembers, Severity, StaleCause, UnevaluatedCheck,
+    Finding, FindingKind, OtherMembers, Severity, StaleCause, UnbackedReason, UnevaluatedCheck,
 };
 use quoin_quire_types::Obligation;
 
@@ -72,10 +72,24 @@ pub(super) fn run(
         pass.findings.push(unknown);
     }
 
+    if let Some(stale) = indexed
+        .uncounted(&obligation.id)
+        .find(|test| test.reason == UnbackedReason::ExternalRunSuperseded)
+    {
+        pass.findings.push(Finding::new(
+            FindingKind::STALE_EVIDENCE,
+            &obligation.id,
+            Severity::high(),
+            stale.to_string(),
+        ));
+    }
+
     if bindings.is_empty() {
         without_binding(input, indexed, obligation, &mut pass);
         return Ok(pass);
     }
+    pass.unevaluated
+        .extend(undecided_origin(indexed, obligation, true));
     if let Some(finding) = sessions::finding(input.monitoring.as_ref(), obligation) {
         pass.findings.push(finding);
         return Ok(pass);
@@ -317,21 +331,30 @@ fn without_binding(
     obligation: &Obligation,
     pass: &mut Pass,
 ) {
-    let undecided = undecided_origin(indexed, obligation);
+    let undecided = undecided_origin(indexed, obligation, false);
     let sessions = sessions::undischarged(input.monitoring.as_ref(), &obligation.id);
-    if undecided.is_none() || sessions.is_some() {
+    let stale = pass
+        .findings
+        .iter()
+        .any(|finding| finding.kind == FindingKind::STALE_EVIDENCE);
+    if (undecided.is_none() && !stale) || sessions.is_some() {
         pass.findings.push(undischarged(input, indexed, obligation));
     }
     pass.unevaluated.extend(undecided);
 }
 
-/// The stored tests of an obligation that nothing counts for, when at least one
-/// of them is undecided. "No evidence is bound" would be false for it.
-#[implements("FR-032-AC-33")]
-fn undecided_origin(indexed: &Indexed<'_>, obligation: &Obligation) -> Option<UnevaluatedCheck> {
+/// Undecided external tests stay visible alongside a surviving binding. With
+/// no binding, undecided local tests are also reported.
+#[implements("FR-032-AC-33", "FR-032-AC-66")]
+fn undecided_origin(
+    indexed: &Indexed<'_>,
+    obligation: &Obligation,
+    external_only: bool,
+) -> Option<UnevaluatedCheck> {
     let tests: Vec<_> = indexed
         .uncounted(&obligation.id)
         .filter(|test| test.is_not_evaluated())
+        .filter(|test| !external_only || test.reason == UnbackedReason::ExternalSourceUnevaluated)
         .collect();
     tests.first()?;
     let suites: BTreeSet<&str> = tests.iter().map(|test| test.suite.as_str()).collect();
