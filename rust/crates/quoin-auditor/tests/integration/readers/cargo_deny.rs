@@ -167,7 +167,7 @@ pub(crate) fn check(bytes: &[u8]) -> Checked {
     }
     let mut text = lines.join("\n");
     text.push('\n');
-    if choices.one_in(8) {
+    if !must_refuse && choices.one_in(8) {
         checked.has("cut off");
         let mut at = choices.place(text.len() - 1);
         while !text.is_char_boundary(at) {
