@@ -250,7 +250,8 @@ release-binding-test:
 	mkdir -p "$(RELEASE_REPORTS)"
 	cd $(RUST_DIR) && $(RELEASE_TEST) -- release_binding_gate_derives tc_fr186_inspection_criterion tc_plat3196_false_passes::release_provenance incomplete_lean_installation --test-threads=4 --logfile "$(RELEASE_REPORTS)/quoin-cli.log"
 	cd $(RUST_DIR) && cargo test --locked -j 4 $(CARGO_TARGET_FLAG) -p quoin-workflow-check --test integration -- tc_fr186_uploaded_artifact tc_013_tag_attestation_preserves_manual_release_paths:: tc_fr102_first_party_crates tc_fr112_manual_release_builds_the_named_tag --test-threads=4 --logfile "$(RELEASE_REPORTS)/quoin-workflow-check.log"
-	cd $(RUST_DIR) && QUOIN_RELEASE_REPORTS="$(RELEASE_REPORTS)" $(RELEASE_TEST) -- --ignored --exact $(RELEASE_BINDING) --test-threads=4 --logfile "$(RELEASE_REPORTS)/bindings.log"
+	IX_HOME="$(abspath $(CARGO_TARGET))/release-modules" $(CARGO_TARGET)/debug/quoin module ensure-defaults --no-project-config
+	cd $(RUST_DIR) && IX_HOME="$(abspath $(CARGO_TARGET))/release-modules" QUOIN_RELEASE_REPORTS="$(RELEASE_REPORTS)" $(RELEASE_TEST) -- --ignored --exact $(RELEASE_BINDING) --test-threads=4 --logfile "$(RELEASE_REPORTS)/bindings.log"
 	grep -Fx 'ok $(RELEASE_BINDING)' "$(RELEASE_REPORTS)/bindings.log"
 
 release-signed-binding-test:

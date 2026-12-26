@@ -418,7 +418,7 @@ fn tc_fr112_manual_release_builds_the_named_tag_without_evidence() {
     let prepare = &native["jobs"]["prepare-release"];
     assert_eq!(
         prepare["needs"],
-        serde_yaml_ng::from_str::<Value>("[build, ix-module]").expect("jobs")
+        serde_yaml_ng::from_str::<Value>("[verify-tag, build, ix-module]").expect("jobs")
     );
     assert_eq!(prepare["permissions"]["contents"].as_str(), Some("write"));
     assert!(prepare["permissions"]["administration"].is_null());
@@ -445,6 +445,15 @@ fn tc_fr112_manual_release_builds_the_named_tag_without_evidence() {
         "Create the manual GitHub Release draft",
     ));
     assert!(release.contains("gh release create \"$TAG\""));
+    assert!(release.contains("commits/refs/tags/$TAG"));
+    assert!(
+        run(step(
+            &native,
+            "publish",
+            "Publish the compared release draft"
+        ))
+        .contains("commits/refs/tags/$TAG")
+    );
     assert!(release.contains("release-assets"));
     assert!(release.contains("no signed evidence package"));
     assert!(!release.contains("sealed-assurance-package"));

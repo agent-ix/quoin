@@ -199,7 +199,9 @@ jobs:
   prepare-release:
     name: Create and compare the draft release
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.build.result == 'success' }}
-    needs: [build, ix-module]
+    needs: [verify-tag, build, ix-module]
+    outputs:
+      revision: ${{ needs.verify-tag.outputs.revision }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -285,10 +287,12 @@ jobs:
       - name: Create the manual GitHub Release draft
         shell: bash
         env:
+          REVISION: ${{ needs.verify-tag.outputs.revision }}
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha | grep -Fx "$REVISION"
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
             --generate-notes --title "Quoin $TAG" \
             "$RUNNER_TEMP/release-assets"/*
@@ -324,8 +328,10 @@ jobs:
       - name: Publish the compared release draft
         shell: bash
         env:
+          REVISION: ${{ needs.prepare-release.outputs.revision }}
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha | grep -Fx "$REVISION"
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
