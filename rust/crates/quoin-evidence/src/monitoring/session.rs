@@ -282,7 +282,7 @@ mod proofs {
     use super::{Reason, SessionOutcome, session_outcome};
 
     /// Bound: all eight combinations of violation, other reason and subject event.
-    #[trace("FR-280-AC-4", "FR-280-AC-5", "FR-280-AC-6")]
+    #[trace("FR-280-AC-5", "FR-280-AC-6")]
     #[kani::proof]
     fn adding_a_violation_dominates_each_session_outcome() {
         let has_reason = kani::any();
