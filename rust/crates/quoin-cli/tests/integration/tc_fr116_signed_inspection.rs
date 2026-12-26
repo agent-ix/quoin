@@ -28,6 +28,7 @@ use crate::monitoring_support::{CRITERION, Site, files, steps};
 const OTHER: &str = "FR-001-AC-2";
 const REPOSITORY: &str = "agent-ix/example";
 const LABEL: &str = "spec/evidence/inspections/label.json";
+const SIGNATURE_REQUEST: &str = "inspection-signature-request.json";
 const FIRST: &str = "quoin.inspection-attestation/v1";
 const SIGNED: &str = "quoin.inspection-attestation/v2";
 const SPEC: &str = "---\nid: FR-001\ntype: FR\ntitle: Labels\n---\n\n## Acceptance Criteria\n\n| ID | Criteria | Verification |\n|----|----------|--------------|\n| FR-001-AC-1 | The label states the limit. | Inspection |\n| FR-001-AC-2 | The label states the unit. | Inspection |\n";
@@ -162,7 +163,7 @@ impl Lab {
             ("--attestation", file.to_owned()),
             ("--github-repository", REPOSITORY.to_owned()),
             ("--signer", self.tool("signer.json")),
-            ("--output", self.tool("request.json")),
+            ("--output", self.tool(SIGNATURE_REQUEST)),
         ]);
         for (name, value) in changed {
             given.insert(name, (*value).to_owned());
@@ -176,11 +177,11 @@ impl Lab {
 
     /// Request a signature for a committed record, sign and commit the response.
     fn sign(&self, file: &str) -> String {
-        let _ = fs::remove_file(self.site.tool("request.json"));
+        let _ = fs::remove_file(self.site.tool(SIGNATURE_REQUEST));
         let output = self.request(file, &[]);
         let error = String::from_utf8_lossy(&output.stderr);
         assert_eq!(output.status.code(), Some(0), "{error}");
-        let request = fs::read(self.site.tool("request.json")).unwrap();
+        let request = fs::read(self.site.tool(SIGNATURE_REQUEST)).unwrap();
         let response = self.owner.respond_to(&request).unwrap();
         fs::write(
             self.site.repo.path().join(format!("{file}.signet")),
@@ -317,11 +318,11 @@ fn a_requested_signature_qualifies_the_criterion_it_shows() {
     assert!(shown.contains("\ndigest: sha256:"), "{shown}");
     assert!(!shown.contains("warning:"), "{shown}");
 
-    let written = fs::read(lab.site.tool("request.json")).unwrap();
+    let written = fs::read(lab.site.tool(SIGNATURE_REQUEST)).unwrap();
     let again = lab.request(LABEL, &[]);
     assert_ne!(again.status.code(), Some(0));
     assert!(String::from_utf8_lossy(&again.stderr).contains("already exists"));
-    assert_eq!(fs::read(lab.site.tool("request.json")).unwrap(), written);
+    assert_eq!(fs::read(lab.site.tool(SIGNATURE_REQUEST)).unwrap(), written);
 
     let signer = lab.tool("signer.json");
     let enrolled = ["--signet-signer", signer.as_str()];
@@ -421,7 +422,7 @@ fn a_record_that_no_response_could_admit_gets_no_request() {
         let error = String::from_utf8_lossy(&output.stderr);
         assert_ne!(output.status.code(), Some(0), "{words}: {output:?}");
         assert!(error.contains(words), "{words}: {output:?}");
-        assert!(!lab.site.tool("request.json").exists(), "{words}");
+        assert!(!lab.site.tool(SIGNATURE_REQUEST).exists(), "{words}");
     };
     let good = lab.record("pass");
     let commit_with = |change: &dyn Fn(&mut Value)| {
@@ -471,7 +472,7 @@ fn a_record_that_no_response_could_admit_gets_no_request() {
     lab.write("docs/label.txt", "Limit: 60 C\n");
     lab.commit("restore the label");
 
-    let inside = lab.site.evidence().join("request.json");
+    let inside = lab.site.evidence().join(SIGNATURE_REQUEST);
     refused(
         &[("--output", inside.to_str().unwrap())],
         "is in the evidence store",
