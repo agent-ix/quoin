@@ -55,9 +55,7 @@ overlay gets the same results, and no export, dossier or commit can carry it.
 - `check` SHALL NOT print any title or text.
 - Every failure message SHALL name clause ids and set keys only, never overlay
   title or text.
-- `dossier discharge`, `dossier discharge --rmm`, `dossier profile evaluate`,
-  `dossier generate`, dossier export and every evidence or record writer
-  SHALL NOT read an overlay.
+- Quoin evidence and record writers SHALL NOT read an overlay.
 - Quoin SHALL NOT write an overlay anywhere other than the user config root path
   above.
 
@@ -70,10 +68,8 @@ overlay gets the same results, and no export, dossier or commit can carry it.
 | FR-242-AC-3 | After text is added to two clauses, `show` prints both with their text and marks every other clause as having none; `show --clause` prints one clause. | Test |
 | FR-242-AC-4 | `check` reports an entry for an unknown clause id and the count of clauses without text, and its output contains none of the fixture's text sentinel. | Test |
 
-The Dossier commands own [AC-5 and AC-6](ix://agent-ix/dossier/FR-242).
-They check that `dossier discharge --rmm` and `dossier profile evaluate` give
-identical results with and without an overlay and that `dossier generate` and
-`dossier export` keep private text out of the document and PDF.
+[Dossier FR-242](ix://agent-ix/dossier/FR-242) owns the decision and export
+rules and their tests (AC-5 and AC-6).
 
 ## Constraints
 
