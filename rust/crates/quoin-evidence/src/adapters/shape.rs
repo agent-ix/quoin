@@ -29,96 +29,220 @@ fn shown(value: &Value) -> String {
 /// The first member name that an object of `raw` has twice, at any depth.
 /// Text that is not JSON has none: the reader's own parse refuses it.
 fn repeated_member(raw: &str) -> Result<Option<String>, serde_json::Error> {
-    use std::cell::RefCell;
     use std::collections::HashSet;
-    use std::fmt;
+    use serde::de::Error as _;
 
-    use serde::de::{DeserializeSeed, Deserializer, Error, MapAccess, SeqAccess, Visitor};
-
-    struct Scan<'a>(&'a RefCell<Option<String>>, usize);
-
-    impl<'de> DeserializeSeed<'de> for Scan<'_> {
-        type Value = ();
-
-        fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<(), D::Error> {
-            deserializer.deserialize_any(self)
-        }
+    #[derive(Clone, Copy)]
+    enum ArrayState {
+        FirstOrEnd,
+        Value,
+        CommaOrEnd,
     }
 
-    impl<'de> Visitor<'de> for Scan<'_> {
-        type Value = ();
+    #[derive(Clone, Copy)]
+    enum ObjectState {
+        KeyOrEnd,
+        Key,
+        Colon,
+        Value,
+        CommaOrEnd,
+    }
 
-        fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-            formatter.write_str("a JSON value")
+    enum Frame {
+        Array(ArrayState),
+        Object {
+            state: ObjectState,
+            seen: HashSet<String>,
+        },
+    }
+
+    enum ScanError {
+        Malformed,
+        DepthLimit,
+    }
+
+    struct Scanner<'a> {
+        bytes: &'a [u8],
+        text: &'a str,
+        offset: usize,
+        stack: Vec<Frame>,
+    }
+
+    impl Scanner<'_> {
+        fn space(&mut self) {
+            while matches!(self.bytes.get(self.offset), Some(b' ' | b'\t' | b'\r' | b'\n')) {
+                self.offset += 1;
+            }
         }
 
-        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<(), A::Error> {
-            if self.1 >= quoin_store::json::MAX_NESTING_DEPTH {
-                return Err(A::Error::custom("JSON nesting exceeds the adapter limit"));
+        fn string(&mut self) -> Result<String, ScanError> {
+            let start = self.offset;
+            if self.bytes.get(self.offset) != Some(&b'"') {
+                return Err(ScanError::Malformed);
             }
-            let mut seen = HashSet::new();
-            while let Some(name) = map.next_key::<String>()? {
-                if seen.contains(&name) {
-                    *self.0.borrow_mut() = Some(name);
-                    return Err(A::Error::custom("repeated member"));
+            self.offset += 1;
+            loop {
+                match self.bytes.get(self.offset).copied() {
+                    Some(b'"') => {
+                        self.offset += 1;
+                        return serde_json::from_str(&self.text[start..self.offset])
+                            .map_err(|_| ScanError::Malformed);
+                    }
+                    Some(b'\\') => {
+                        self.offset = self.offset.checked_add(2).ok_or(ScanError::Malformed)?;
+                        if self.offset > self.bytes.len() {
+                            return Err(ScanError::Malformed);
+                        }
+                    }
+                    Some(byte) if byte < 0x20 => return Err(ScanError::Malformed),
+                    Some(_) => self.offset += 1,
+                    None => return Err(ScanError::Malformed),
                 }
-                map.next_value_seed(Scan(self.0, self.1 + 1))?;
-                seen.insert(name);
+            }
+        }
+
+        fn value(&mut self) -> Result<(), ScanError> {
+            self.space();
+            match self.bytes.get(self.offset).copied() {
+                Some(b'{') => {
+                    if self.stack.len() >= quoin_store::json::MAX_NESTING_DEPTH {
+                        return Err(ScanError::DepthLimit);
+                    }
+                    self.offset += 1;
+                    self.stack.push(Frame::Object {
+                        state: ObjectState::KeyOrEnd,
+                        seen: HashSet::new(),
+                    });
+                }
+                Some(b'[') => {
+                    if self.stack.len() >= quoin_store::json::MAX_NESTING_DEPTH {
+                        return Err(ScanError::DepthLimit);
+                    }
+                    self.offset += 1;
+                    self.stack.push(Frame::Array(ArrayState::FirstOrEnd));
+                }
+                Some(b'"') => {
+                    self.string()?;
+                }
+                Some(b't') if self.literal(b"true") => self.offset += 4,
+                Some(b'f') if self.literal(b"false") => self.offset += 5,
+                Some(b'n') if self.literal(b"null") => self.offset += 4,
+                Some(b'-' | b'0'..=b'9') => {
+                    let start = self.offset;
+                    while !matches!(
+                        self.bytes.get(self.offset),
+                        None | Some(b',' | b']' | b'}' | b' ' | b'\t' | b'\r' | b'\n')
+                    ) {
+                        self.offset += 1;
+                    }
+                    serde_json::from_str::<serde_json::Value>(
+                        &self.text[start..self.offset],
+                    )
+                    .map_err(|_| ScanError::Malformed)?;
+                }
+                _ => return Err(ScanError::Malformed),
             }
             Ok(())
         }
 
-        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<(), A::Error> {
-            if self.1 >= quoin_store::json::MAX_NESTING_DEPTH {
-                return Err(A::Error::custom("JSON nesting exceeds the adapter limit"));
+        fn literal(&self, expected: &[u8]) -> bool {
+            self.bytes.get(self.offset..self.offset.saturating_add(expected.len()))
+                == Some(expected)
+        }
+
+        fn run(mut self) -> Result<Option<String>, ScanError> {
+            self.value()?;
+            while let Some(frame) = self.stack.pop() {
+                self.space();
+                match frame {
+                    Frame::Array(state) => match state {
+                        ArrayState::FirstOrEnd if self.bytes.get(self.offset) == Some(&b']') => {
+                            self.offset += 1;
+                        }
+                        ArrayState::FirstOrEnd | ArrayState::Value => {
+                            self.stack.push(Frame::Array(ArrayState::CommaOrEnd));
+                            self.value()?;
+                        }
+                        ArrayState::CommaOrEnd => match self.bytes.get(self.offset) {
+                            Some(b',') => {
+                                self.offset += 1;
+                                self.stack.push(Frame::Array(ArrayState::Value));
+                            }
+                            Some(b']') => {
+                                self.offset += 1;
+                            }
+                            _ => return Err(ScanError::Malformed),
+                        },
+                    },
+                    Frame::Object { state, mut seen } => match state {
+                        ObjectState::KeyOrEnd if self.bytes.get(self.offset) == Some(&b'}') => {
+                            self.offset += 1;
+                        }
+                        ObjectState::KeyOrEnd | ObjectState::Key => {
+                            let name = self.string()?;
+                            if !seen.insert(name.clone()) {
+                                return Ok(Some(name));
+                            }
+                            self.stack.push(Frame::Object {
+                                state: ObjectState::Colon,
+                                seen,
+                            });
+                        }
+                        ObjectState::Colon => {
+                            if self.bytes.get(self.offset) != Some(&b':') {
+                                return Err(ScanError::Malformed);
+                            }
+                            self.offset += 1;
+                            self.stack.push(Frame::Object {
+                                state: ObjectState::Value,
+                                seen,
+                            });
+                        }
+                        ObjectState::Value => {
+                            self.stack.push(Frame::Object {
+                                state: ObjectState::CommaOrEnd,
+                                seen,
+                            });
+                            self.value()?;
+                        }
+                        ObjectState::CommaOrEnd => match self.bytes.get(self.offset) {
+                            Some(b',') => {
+                                self.offset += 1;
+                                self.stack.push(Frame::Object {
+                                    state: ObjectState::Key,
+                                    seen,
+                                });
+                            }
+                            Some(b'}') => {
+                                self.offset += 1;
+                            }
+                            _ => return Err(ScanError::Malformed),
+                        },
+                    },
+                }
             }
-            while seq.next_element_seed(Scan(self.0, self.1 + 1))?.is_some() {}
-            Ok(())
-        }
-
-        fn visit_bool<E: Error>(self, _: bool) -> Result<(), E> {
-            Ok(())
-        }
-
-        fn visit_i64<E: Error>(self, _: i64) -> Result<(), E> {
-            Ok(())
-        }
-
-        fn visit_u64<E: Error>(self, _: u64) -> Result<(), E> {
-            Ok(())
-        }
-
-        fn visit_i128<E: Error>(self, _: i128) -> Result<(), E> {
-            Ok(())
-        }
-
-        fn visit_u128<E: Error>(self, _: u128) -> Result<(), E> {
-            Ok(())
-        }
-
-        fn visit_f64<E: Error>(self, _: f64) -> Result<(), E> {
-            Ok(())
-        }
-
-        fn visit_str<E: Error>(self, _: &str) -> Result<(), E> {
-            Ok(())
-        }
-
-        fn visit_unit<E: Error>(self) -> Result<(), E> {
-            Ok(())
+            self.space();
+            if self.offset == self.bytes.len() {
+                Ok(None)
+            } else {
+                Err(ScanError::Malformed)
+            }
         }
     }
 
-    let found = RefCell::new(None);
-    let mut deserializer = serde_json::Deserializer::from_str(raw);
-    deserializer.disable_recursion_limit();
-    let scanned = Scan(&found, 0).deserialize(&mut deserializer);
-    if let Some(name) = found.into_inner() {
-        return Ok(Some(name));
+    let scanner = Scanner {
+        bytes: raw.as_bytes(),
+        text: raw,
+        offset: 0,
+        stack: Vec::new(),
+    };
+    match scanner.run() {
+        Ok(found) => Ok(found),
+        Err(ScanError::Malformed) => Ok(None),
+        Err(ScanError::DepthLimit) => Err(serde_json::Error::custom(
+            "JSON nesting exceeds the adapter limit",
+        )),
     }
-    scanned?;
-    deserializer.end()?;
-    Ok(None)
 }
 
 /// Refuses `raw` with `refuse` when an object of it has a member name twice.

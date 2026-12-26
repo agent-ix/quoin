@@ -203,32 +203,35 @@ fn a_json_report_without_repeated_members_is_still_read_by_each_adapter() {
         assert!(read(&document).is_ok(), "{adapter} rejected its clean control");
     }
 
-    // cargo-mutants ignores unknown metadata. Its typed reader already accepts
-    // this depth, so the duplicate-name scan must finish without the default
-    // serde_json recursion limit rejecting it first.
-    let mut deep_metadata = String::from(
-        r#"{"outcomes":[{"scenario":{"Mutant":{"file":"src/lib.rs","function":{"function_name":"target"}}},"summary":"CaughtMutant"},{"scenario":{"Mutant":{"file":"src/lib.rs","function":{"function_name":"target"}}},"summary":"MissedMutant"}],"metadata":"#,
-    );
-    deep_metadata.push_str(&"[".repeat(256));
-    deep_metadata.push('0');
-    deep_metadata.push_str(&"]".repeat(256));
-    deep_metadata.push('}');
-    assert!(
-        parse_cargo_mutants(&deep_metadata).is_ok(),
-        "the duplicate scan must preserve the typed reader's accepted depth"
-    );
 }
 
 #[trace("FR-033-AC-45")]
 #[test]
-fn a_json_report_beyond_the_adapter_nesting_limit_is_refused() {
-    let document = format!(
-        r#"{{"entries":[],"metadata":{}}}"#,
-        format!("{}null{}", "[".repeat(1001), "]".repeat(1001))
-    );
-    let refusal = parse_entries(&document).unwrap_err().to_string();
+fn the_repeated_member_scan_matches_the_adapter_nesting_boundary() {
+    let report = |metadata: String| {
+        format!(
+            r#"{{"outcomes":[{{"scenario":{{"Mutant":{{"file":"src/lib.rs","function":{{"function_name":"target"}}}}}},"summary":"CaughtMutant"}},{{"scenario":{{"Mutant":{{"file":"src/lib.rs","function":{{"function_name":"target"}}}}}},"summary":"MissedMutant"}}],"metadata":{metadata}}}"#
+        )
+    };
+    // The root object counts as level one. cargo-mutants ignores unknown
+    // metadata, so this also proves the scan preserves accepted reader depth.
+    let at_limit = report(format!("{}null{}", "[".repeat(999), "]".repeat(999)));
+    assert!(parse_cargo_mutants(&at_limit).is_ok());
+
+    let repeated_at_limit = report(format!(
+        "{}{{\"member\":1,\"member\":2}}{}",
+        "[".repeat(998),
+        "]".repeat(998)
+    ));
+    let refusal = parse_cargo_mutants(&repeated_at_limit)
+        .unwrap_err()
+        .to_string();
+    assert!(refusal.contains("member `member` is repeated"), "{refusal}");
+
+    let beyond_limit = report(format!("{}null{}", "[".repeat(1000), "]".repeat(1000)));
+    let refusal = parse_cargo_mutants(&beyond_limit).unwrap_err().to_string();
     assert!(
-        refusal.contains("JSON member scan could not complete"),
+        refusal.contains("JSON nesting exceeds the adapter limit"),
         "unexpected refusal: {refusal}"
     );
 }
