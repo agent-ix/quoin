@@ -75,6 +75,7 @@ impl Fixture {
                 "SUITE-MUTANTS",
                 "SUITE-SUBTESTS",
                 "SUITE-TOOL-SELECTED",
+                "SUITE-REPEATED",
             ],
         );
         Self { repo, home }
@@ -269,13 +270,17 @@ fn tc_1915_repeated_json_member_refuses_without_changing_the_recorded_store() {
         Some("entries"),
         "test 1.0.0",
         duplicate,
-        "SUITE-COUNT",
+        "SUITE-REPEATED",
     );
     assert!(!refused.status.success(), "the duplicate member must refuse");
     let stderr = String::from_utf8_lossy(&refused.stderr);
     assert!(stderr.contains("member `outcome` is repeated"), "{stderr}");
     assert_eq!(fs::read(&run_path).expect("control run remains"), run_before);
     assert_eq!(fs::read(&bindings_path).ok(), bindings_before);
+    assert!(
+        !evidence.join("runs/SUITE-REPEATED").exists(),
+        "the refused recording must not create a new run directory"
+    );
 }
 
 /// `--log` reaches the adapter: the same summary is refused over a cut log and

@@ -49,7 +49,7 @@ quick-xml = { workspace = true }
 regex = "=1.13.1"
 semver = { workspace = true }
 serde = { workspace = true }
-serde_json = { workspace = true, features = ["raw_value"] }
+serde_json = { workspace = true, features = ["raw_value", "unbounded_depth"] }
 # The index and the object store in which the trees of a run are built (FR-296).
 tempfile = { workspace = true }
 # The digest of the lines of a session, computed while they arrive (FR-280).

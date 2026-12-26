@@ -35,7 +35,7 @@ fn repeated_member(raw: &str) -> Result<Option<String>, serde_json::Error> {
 
     use serde::de::{DeserializeSeed, Deserializer, Error, MapAccess, SeqAccess, Visitor};
 
-    struct Scan<'a>(&'a RefCell<Option<String>>);
+    struct Scan<'a>(&'a RefCell<Option<String>>, usize);
 
     impl<'de> DeserializeSeed<'de> for Scan<'_> {
         type Value = ();
@@ -53,20 +53,26 @@ fn repeated_member(raw: &str) -> Result<Option<String>, serde_json::Error> {
         }
 
         fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<(), A::Error> {
+            if self.1 >= quoin_store::json::MAX_NESTING_DEPTH {
+                return Err(A::Error::custom("JSON nesting exceeds the adapter limit"));
+            }
             let mut seen = HashSet::new();
             while let Some(name) = map.next_key::<String>()? {
                 if seen.contains(&name) {
                     *self.0.borrow_mut() = Some(name);
                     return Err(A::Error::custom("repeated member"));
                 }
-                map.next_value_seed(Scan(self.0))?;
+                map.next_value_seed(Scan(self.0, self.1 + 1))?;
                 seen.insert(name);
             }
             Ok(())
         }
 
         fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<(), A::Error> {
-            while seq.next_element_seed(Scan(self.0))?.is_some() {}
+            if self.1 >= quoin_store::json::MAX_NESTING_DEPTH {
+                return Err(A::Error::custom("JSON nesting exceeds the adapter limit"));
+            }
+            while seq.next_element_seed(Scan(self.0, self.1 + 1))?.is_some() {}
             Ok(())
         }
 
@@ -105,7 +111,8 @@ fn repeated_member(raw: &str) -> Result<Option<String>, serde_json::Error> {
 
     let found = RefCell::new(None);
     let mut deserializer = serde_json::Deserializer::from_str(raw);
-    let scanned = Scan(&found).deserialize(&mut deserializer);
+    deserializer.disable_recursion_limit();
+    let scanned = Scan(&found, 0).deserialize(&mut deserializer);
     if let Some(name) = found.into_inner() {
         return Ok(Some(name));
     }

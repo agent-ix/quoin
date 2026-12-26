@@ -66,7 +66,7 @@ fn cases() -> Vec<(&'static str, Reader, String, &'static str)> {
             "results",
         ),
         (
-            "osv-scanner producer result",
+            "osv-scanner",
             osv_result as Reader,
             r#"{"protocol":"engineering-assurance.producer-execution-result/v1","protocol":"other/v1"}"#.to_owned(),
             "protocol",
@@ -202,6 +202,35 @@ fn a_json_report_without_repeated_members_is_still_read_by_each_adapter() {
     for (adapter, read, document) in clean {
         assert!(read(&document).is_ok(), "{adapter} rejected its clean control");
     }
+
+    // cargo-mutants ignores unknown metadata. Its typed reader already accepts
+    // this depth, so the duplicate-name scan must finish without the default
+    // serde_json recursion limit rejecting it first.
+    let mut deep_metadata = String::from(
+        r#"{"outcomes":[{"scenario":{"Mutant":{"file":"src/lib.rs","function":{"function_name":"target"}}},"summary":"CaughtMutant"},{"scenario":{"Mutant":{"file":"src/lib.rs","function":{"function_name":"target"}}},"summary":"MissedMutant"}],"metadata":"#,
+    );
+    deep_metadata.push_str(&"[".repeat(256));
+    deep_metadata.push('0');
+    deep_metadata.push_str(&"]".repeat(256));
+    deep_metadata.push('}');
+    assert!(
+        parse_cargo_mutants(&deep_metadata).is_ok(),
+        "the duplicate scan must preserve the typed reader's accepted depth"
+    );
+}
+
+#[trace("FR-033-AC-45")]
+#[test]
+fn a_json_report_beyond_the_adapter_nesting_limit_is_refused() {
+    let document = format!(
+        r#"{{"entries":[],"metadata":{}}}"#,
+        format!("{}null{}", "[".repeat(1001), "]".repeat(1001))
+    );
+    let refusal = parse_entries(&document).unwrap_err().to_string();
+    assert!(
+        refusal.contains("JSON member scan could not complete"),
+        "unexpected refusal: {refusal}"
+    );
 }
 
 #[trace("FR-033-AC-45")]

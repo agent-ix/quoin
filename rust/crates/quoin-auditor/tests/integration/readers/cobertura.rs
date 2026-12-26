@@ -4,7 +4,7 @@
 //! the `lines` of its classes, or the report is refused (FR-290-AC-3 to AC-6,
 //! AC-8, AC-9, AC-11, AC-12).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use quoin_evidence::adapters::parse_cobertura;
 use quoin_evidence::types::Branches;

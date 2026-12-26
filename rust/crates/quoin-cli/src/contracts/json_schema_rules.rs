@@ -91,7 +91,8 @@ pub(crate) fn check(bytes: &[u8]) -> Checked {
     }
     want.sort();
     let mut must_refuse = false;
-    match choices.below(14) {
+    let fault = choices.below(14);
+    match fault {
         7 => {
             checked.has("another dialect");
             document["$schema"] = json!(choices.pick(&[
