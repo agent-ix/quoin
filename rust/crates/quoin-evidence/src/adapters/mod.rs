@@ -23,6 +23,7 @@ mod cedar_analysis;
 mod cobertura;
 mod contract_conformance;
 mod coverage;
+#[cfg(feature = "differential-report")]
 mod differential_report;
 mod entries;
 mod fsl_monitor;
@@ -55,6 +56,7 @@ pub(crate) use cedar_analysis::{open_entries, policy_entries, read_result};
 pub use cobertura::parse_cobertura;
 pub use contract_conformance::{PROTOCOL, parse_contract_conformance};
 pub use coverage::CoverageResult;
+#[cfg(feature = "differential-report")]
 pub use differential_report::{
     build_approved_claim_selection, build_approved_formal_rule_selection,
     parse_differential_report, parse_differential_report_for_run,
