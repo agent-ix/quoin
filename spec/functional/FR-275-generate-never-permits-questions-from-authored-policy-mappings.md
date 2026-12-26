@@ -266,6 +266,7 @@ person-authored authorization-policy record and its `cedar_entities` mapping.
 | FR-275-AC-22 | For each of the five record types, a record with that `object` and a misspelled `type`, such as `assett` or `permision`, is refused as `mismatched_record_type`, naming the file and both values. | Test |
 | FR-275-AC-23 | A role record that the policy neither maps nor links to is named on stderr as `unmapped_role`, one diagnostic per role, with and without a grant. The command succeeds. | Test |
 | FR-275-AC-24 | A permission record cut off to 0, 1, 2 or 3 bytes, or in the middle, is refused as `unreadable_record` naming the file. | Test |
+| FR-275-AC-25 | For the wind turbine policy and the same policy with `dispatch` also permitted to the supplier, one command runs the real analyzer on the questions generated from each text and on the change between the two, and keeps the results with a run record that names the SHA-256 digest of both policy texts, the schema and each result, and the versions of Engineering Assurance, Cedar and cvc5. A check without a solver refuses the kept run when a policy, schema or result differs from its digest, when the earlier and later policy are exchanged, and when a tool version is missing or differs from the named one. The access report of the later text shows that a user in role `supplier` may send `dispatch` to a turbine, which the earlier text refused. | Test |
 
 ## Dependencies
 
