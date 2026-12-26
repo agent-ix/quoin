@@ -92,7 +92,7 @@ impl<'a> ExternalCheckout<'a> {
     /// Returns a reason if the host cannot establish the declared identity.
     #[implements("FR-030-AC-82")]
     pub fn open(root: &'a Path, suite: &'a ExternalSuite) -> Result<Self, &'static str> {
-        let git = |args| quoin_store::trusted_git::read(root, args);
+        let git = |args: &[&str]| quoin_store::trusted_git::read(root, args);
         let top = git(&["rev-parse", "--show-toplevel"])
             .and_then(|bytes| String::from_utf8(bytes).ok())
             .and_then(|path| Path::new(path.trim()).canonicalize().ok());
@@ -135,7 +135,7 @@ impl<'a> ExternalCheckout<'a> {
         {
             return Err("the external test path is not repository-relative");
         }
-        let git = |args| quoin_store::trusted_git::read(self.root, args);
+        let git = |args: &[&str]| quoin_store::trusted_git::read(self.root, args);
         let tree = git(&[
             "--literal-pathspecs",
             "ls-tree",
