@@ -106,13 +106,17 @@ impl Fixture {
 
     /// Record a traced test run with these outcomes under monitor-shaped symbols.
     fn monitor(&self, suite: &str, at: u32, clauses: &[(&str, &str)]) {
-        let source = clauses
-            .iter()
-            .map(|(name, _)| {
-                format!("#[trace(\"FR-001-AC-1\")]\n#[test]\nfn fsl_monitor_{name}() {{}}\n")
-            })
-            .collect::<String>();
-        fs::write(self.repo.path().join("tests/monitor.rs"), source).unwrap();
+        let source_path = self.repo.path().join("tests/monitor.rs");
+        let mut source = fs::read_to_string(&source_path).unwrap_or_default();
+        for (name, _) in clauses {
+            let symbol = format!("fsl_monitor_{name}");
+            if !source.contains(&format!("fn {symbol}()")) {
+                source.push_str(&format!(
+                    "#[trace(\"FR-001-AC-1\")]\n#[test]\nfn {symbol}() {{}}\n"
+                ));
+            }
+        }
+        fs::write(source_path, source).unwrap();
         let cases = clauses
             .iter()
             .map(|(name, category)| {
