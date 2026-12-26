@@ -58,7 +58,8 @@ In the [pilot session](../../rust/crates/quoin-workflow-check/fixtures/customer-
 the named support owner helps the operator and quality reviewer repeat the
 stand-in trace, evidence recording and report generation, investigate CI failures
 and explain differences. Coverage is during session work only, from the owner's
-acceptance until cancellation or completed closeout, whichever comes first.
+acceptance until the rehearsal stops, the pilot is cancelled or closeout is
+complete, whichever comes first. Stopping early leaves closeout open.
 The owner records unresolved questions, their next owner and the next check date.
 The automated handoff checks who accepted. It does not measure support delivery.
 

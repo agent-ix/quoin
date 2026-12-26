@@ -49,11 +49,12 @@ stand-in repository below takes the place of the repository of a client.
 
 ```sh
 fixtures=<clone of quoin>/rust/crates/quoin-workflow-check/fixtures/customer-journey
-mkdir -p ~/pilot-session/stand-in/spec ~/pilot-session/stand-in/src
+mkdir -p ~/pilot-session/stand-in/spec/evidence ~/pilot-session/stand-in/src
 cd ~/pilot-session
 cp "$fixtures/onboarding-v1/manifest.yaml" stand-in/
 cp "$fixtures/onboarding-v1/FR-001.md" stand-in/spec/
 cp "$fixtures/onboarding-v1/stand_in.rs.txt" stand-in/src/check.rs
+cp "$fixtures/pilot-v1/suites.md" stand-in/spec/evidence/
 cp "$fixtures/pilot-v1/stand-in-results.json" .
 ```
 
@@ -64,7 +65,8 @@ quire trace --scope stand-in --module stand-in --id FR-001-AC-1 --json > stand-i
 jq .claims.verifies stand-in-trace.json
 quoin evidence record --repo stand-in --module stand-in --suite SUITE-PILOT-STAND-IN \
   --tool "sample 1.0.0" --kind Unit --adapter entries --results stand-in-results.json \
-  --timestamp "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --json | jq '{bound, unmatched}'
+  --timestamp "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --json > stand-in-record.json
+jq '{bound, unmatched}' stand-in-record.json
 dossier generate --doc srs --scope stand-in --module stand-in \
   --out stand-in-report --version 1.0 --json | jq '.documents[] | {id, status, gaps: [.gaps[].gap_kind]}'
 sha256sum stand-in-trace.json stand-in-report/DOS-SRS.md stand-in/src/check.rs
@@ -183,8 +185,10 @@ CI check and explain differences between runs. Record the question, time spent
 and answer in the step log. If a problem cannot be resolved here, record who
 will take it and the next check date. Keep it open at closeout.
 
-Support begins when the owner signs and ends at cancellation or completion of
-step 8, whichever comes first. The cancellations in step 7 are exercises.
+Support begins when the owner signs and ends when the rehearsal stops, the
+pilot is cancelled or step 8 is complete, whichever comes first. If you stop
+early, keep unresolved items in the log and leave closeout open. The
+cancellations in step 7 are exercises.
 There is no on-call duty, production support, release approval or commitment to
 fix product defects.
 
