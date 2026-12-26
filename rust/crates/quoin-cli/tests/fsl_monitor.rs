@@ -216,7 +216,7 @@ impl Workflow {
             .command(&installed_binary::quoin_binary())
             .args(["evidence", "record", "--module", ".", "--json"])
             .args(["--suite", "access-log", "--adapter", "fsl-monitor"])
-            .args(["--tool", &tool(), "--discharges", CRITERION])
+            .args(["--tool", &tool()])
             .args(["--timestamp", timestamp, "--log"])
             .arg(log)
             .arg("--results")
@@ -279,16 +279,14 @@ fn shipped_request() -> PathBuf {
 }
 
 fn entry(clause: &str, outcome: &str) -> Value {
-    json!({
-        "symbol": format!("fsl-monitor:{clause}"), "outcome": outcome, "traceIds": [CRITERION]
-    })
+    json!({ "symbol": format!("fsl-monitor:{clause}"), "outcome": outcome })
 }
 
-/// FR-055 cases 2 and 1, in that order, in a fresh store. After the failure
-/// `dossier` shows the criterion open; it does not name the failed entry.
+/// FR-055 cases 2 and 1, in that order, in a fresh store. Neither ruleless
+/// summary can bind the criterion, including the later successful result.
 #[trace("FR-277-AC-1", "FR-277-AC-2", "FR-277-AC-6", "FR-277-AC-7")]
 #[test]
-fn a_violation_is_kept_unbound_and_a_later_success_supports_the_criterion() {
+fn a_ruleless_summary_keeps_results_unbound_after_a_later_success() {
     let workflow = Workflow::new();
     let failing = workflow.monitor(&shipped_request(), &log("AC")).unwrap();
     assert_eq!(failing.status, 10);
@@ -313,14 +311,11 @@ fn a_violation_is_kept_unbound_and_a_later_success_supports_the_criterion() {
     let passing = workflow.monitor(&shipped_request(), &log("AUC")).unwrap();
     assert!(passing.whole_log_passed());
     let (response, passed) = workflow.record(&passing, "2026-12-22T00:01:00Z").unwrap();
-    assert_eq!(response["bound"], json!([CRITERION]));
+    assert_eq!(response["bound"], json!([]));
     assert_eq!(passed["entries"], json!([entry("AccessIsAudited", "pass")]));
     let criterion = workflow.assurance();
-    assert_eq!(criterion["status"], "supported");
-    assert_eq!(
-        criterion["evidence"]["suites"],
-        json!([{ "suite": "access-log", "at": "2026-12-22T00:01:00Z" }])
-    );
+    assert_eq!(criterion["status"], "open");
+    assert_eq!(criterion["evidence"], Value::Null);
 
     let runs = workflow.evidence().join("runs/access-log");
     let kept: Vec<Value> = fs::read_dir(runs)

@@ -805,7 +805,7 @@ fn refuse_cedar_discharges(request: &RecordRequest, op: &'static str) -> Result<
     .with_context("refusal", "discharges_not_supported"))
 }
 
-/// Run adapters that accept `--discharges` (FR-041, FR-152, FR-277).
+/// Run adapters that accept `--discharges` (FR-041 and FR-152).
 const DISCHARGING_ADAPTERS: [&str; 2] = ["sbom", "differential-report"];
 
 /// Read a monitor summary with its log, under the exact version FSL printed.

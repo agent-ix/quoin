@@ -286,7 +286,7 @@ fn tc_fr277_fsl_monitor_records_a_summary_only_with_its_complete_log() {
 }
 
 /// An FSL summary without a rule identity cannot discharge a criterion.
-#[trace("FR-277-AC-11")]
+#[trace("FR-041-AC-9", "FR-277-AC-11")]
 #[test]
 fn tc_3232_fsl_monitor_summary_without_rule_identity_cannot_discharge() {
     let fixture = Fixture::new();

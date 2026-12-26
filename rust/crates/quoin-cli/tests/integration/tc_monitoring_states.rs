@@ -952,7 +952,13 @@ fn tc_1555_143_a_store_that_could_hide_a_violation_stops_both_commands() {
     store.assert_stops(&[WARD, "2026-03-02T12:00:00.000Z", CRITERION]);
 }
 
-#[trace("FR-280-AC-27", "FR-030-AC-46", "FR-030-AC-52")]
+#[trace(
+    "FR-280-AC-27",
+    "FR-030-AC-46",
+    "FR-030-AC-52",
+    "FR-041-AC-9",
+    "FR-277-AC-11"
+)]
 #[test]
 fn tc_1555_144_a_session_binds_a_criterion_without_a_test_and_stays_bound() {
     let store = Store::new();
@@ -1003,7 +1009,7 @@ fn tc_1555_144_a_session_binds_a_criterion_without_a_test_and_stays_bound() {
     ]);
     assert!(!output.status.success());
     let error = String::from_utf8_lossy(&output.stderr);
-    assert!(error.contains("holds monitoring sessions"), "{error}");
+    assert!(error.contains("does not carry rule identity"), "{error}");
     assert_eq!(files(&store.site.evidence()), before);
 }
 
