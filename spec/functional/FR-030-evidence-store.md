@@ -423,6 +423,35 @@ customer artifact, and the clause cites the customer artifact like any other ret
   differs from its file name, then the store SHALL report an error naming the
   file and SHALL NOT read the file as an absent record.
 
+### External test evidence
+
+Declare the suite in `spec/evidence/suites.md`. Retain its run and use the
+ordinary criterion, suite and symbol entry in `bindings.json`. The result
+identifies the test file with a repository-relative `path` or a
+`path::symbol` symbol. For example, `spec/evidence/external-suites.json`
+can associate the run with its source and the command actually executed:
+
+```json
+{
+  "import": {
+    "repository": "https://github.com/example/producer",
+    "revision": "1234567890abcdef1234567890abcdef12345678",
+    "run": "2026-01-01T00:00:00Z",
+    "command": "cargo test --test contract checks_the_contract -- --exact"
+  }
+}
+```
+
+`quoin evidence audit --external-source import=/path/to/producer` and
+`quoin matrix --external-source import=/path/to/producer` use the declared
+commit from the local checkout. They SHALL verify the checkout's origin and
+read the committed file. They SHALL treat an unknown command as missing
+evidence. The command is a retained statement about the run and is never
+executed by the audit. The static tag status still describes the consumer
+source. The evidence status accounts for the declared external test.
+Recording a newer result for a declared external suite SHALL retain the run
+without inferring consumer paths or changing the explicitly maintained bindings.
+
 ## Constraints
 
 | ID | Constraint | Type | Validation |
@@ -901,6 +930,7 @@ undischarged with the evidence sitting right there.
 | FR-030-AC-79 | A test passes at one file, then passes without a path, then `gc` runs, then it fails without a path and passes at a second file: the audit lists the failure and the criterion is not healthy, as without `gc`. Before deleting runs, `gc` writes `test-files/<suite>.json` with, for each test, at most two of the files that those runs and the earlier file named, two relative paths that differ once `.` and `..` are resolved or two with different file names when there are such two, else the two that share the fewest trailing parts; a failure of the test at one file and then a pass there end as before, and a test whose runs name one file or none does not become stale. The file does not grow with the number of runs. A second `gc` changes nothing, and a `gc` stopped after the file is written and before the runs are deleted loses nothing when repeated. A store without the file reads as before. A file with a test without files, with more than two, with one twice, a test named twice, an unknown member, or of another suite or version, is skipped by `gc`, which then deletes no run of the suite, and named by the audit as an unreadable record of the runs. | Test |
 | FR-030-AC-80 | A suite is declared only when its id is in the first column of a row of the `## Suites` table of `suites.md`, the header and rule rows not counting. `quoin evidence record` with a `--suite` that is not declared, a store without `suites.md` included, is refused, exits 1 and writes no run, scan or binding. A stored run or binding of a suite that is not declared discharges nothing in `quoin evidence audit` and `quoin matrix`. A declared suite is recorded. | Test |
 | FR-030-AC-81 | With a nested project below the repository root whose test carries an id that the outer spec also uses, `quoin matrix` of the outer project lists no binder from the nested folder, and recording a passing result of that test, with or without that trace id, leaves the outer criterion unbound; with the trace id the recording names the test and exits 1. With `--repo` set to the nested project, its own criterion takes the test as its binder. A QSL declaration of the nested folder is not extracted as a formal rule of the outer project, from the working tree or from a revision. | Test |
+| FR-030-AC-82 | An entry in `spec/evidence/external-suites.json` names an existing suite's external origin, full commit ID, retained run timestamp and actual command when known. The consumer's binding graph names the criterion, suite and symbol. With the matching checkout supplied explicitly, the host reads the committed regular test file, without copying or re-tagging external source or using a namesake in the consumer. | Test |
 
 > **CR note (PLAT-3196, PLAT-3197, PLAT-3198, PLAT-3200, 2026-12-24):** A test of a nested
 > example project bound the outer criterion of the same id, and a run of an undeclared suite
