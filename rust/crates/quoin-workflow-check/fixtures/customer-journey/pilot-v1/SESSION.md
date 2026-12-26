@@ -49,23 +49,28 @@ stand-in repository below takes the place of the repository of a client.
 
 ```sh
 fixtures=<clone of quoin>/rust/crates/quoin-workflow-check/fixtures/customer-journey
-mkdir -p ~/pilot-session/stand-in/spec ~/pilot-session/stand-in/src
+mkdir -p ~/pilot-session/stand-in/spec/evidence ~/pilot-session/stand-in/src
 cd ~/pilot-session
 cp "$fixtures/onboarding-v1/manifest.yaml" stand-in/
 cp "$fixtures/onboarding-v1/FR-001.md" stand-in/spec/
 cp "$fixtures/onboarding-v1/stand_in.rs.txt" stand-in/src/check.rs
+cp "$fixtures/pilot-v1/suites.md" stand-in/spec/evidence/
 cp "$fixtures/pilot-v1/stand-in-results.json" .
 ```
 
-Find the test, record its result and make the report:
+The supplied registry declares the example suite for Quoin. The registry
+module tells Dossier which file that is, even on a machine with no other
+modules installed. Find the test, record its result and make the report.
 
 ```sh
 quire trace --scope stand-in --module stand-in --id FR-001-AC-1 --json > stand-in-trace.json
 jq .claims.verifies stand-in-trace.json
-quoin evidence record --repo stand-in --module stand-in --suite SUITE-PILOT-STAND-IN \
+quoin evidence record --repo stand-in --module stand-in --suite SUITE-001 \
   --tool "sample 1.0.0" --kind Unit --adapter entries --results stand-in-results.json \
-  --timestamp "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --json | jq '{bound, unmatched}'
+  --timestamp "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --json > stand-in-record.json
+jq '{bound, unmatched}' stand-in-record.json
 dossier generate --doc srs --scope stand-in --module stand-in \
+  --module "$fixtures/pilot-v1/registry" \
   --out stand-in-report --version 1.0 --json | jq '.documents[] | {id, status, gaps: [.gaps[].gap_kind]}'
 sha256sum stand-in-trace.json stand-in-report/DOS-SRS.md stand-in/src/check.rs
 ```
@@ -173,14 +178,29 @@ Try to leave out the support owner once. Would you have noticed?
 
 ## 5. The support owner accepts
 
-After an accepted decision, the support owner reads this page, the files of step 2, the
-table of the reviewer and the list of open points (every problem written down so far),
-and then writes: "I accept the support of this workflow", with name and date. Nobody
-else can write this. If the support owner cannot accept, write down what is missing.
+After an accepted decision, the named support owner reads this page, the three
+files and review table from step 2, and every open point recorded so far.
 
-Left open: what support covers. Neither this page nor IT-007 says which work the
-support owner takes on, for whom, at what times or until when. IT-007 says only that
-the handoff is complete when the named support owner accepts in person.
+For this rehearsal, the operator and quality reviewer bring questions to the
+support owner during the session. The owner helps them repeat the trace, evidence
+recording and report generation for the stand-in repository, investigate a failed
+CI check and explain differences between runs. Record the question, time spent
+and answer in the step log. If a problem cannot be resolved here, record who
+will take it and the next check date. Keep it open at closeout.
+
+Support begins when the owner signs and ends when the rehearsal stops, the
+pilot is cancelled or step 8 is complete, whichever comes first. If you stop
+early, keep unresolved items in the log and leave closeout open. The
+cancellations in step 7 are exercises.
+There is no on-call duty, production support, release approval or commitment to
+fix product defects.
+
+Only the owner named in the accepted decision can sign. Record one row below.
+If the owner declines, the handoff stays incomplete.
+
+| Support owner | Date | “I accept the support of this workflow” or “I decline” | Missing information or unresolved points |
+| --- | --- | --- | --- |
+| | | | |
 
 ## 6. A later release
 
