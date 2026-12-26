@@ -1,12 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! Local checks over the `release-evidence` artifact of one real tag
-//! attestation run (FR-186). The artifact is downloaded by hand and read where
-//! it lies; nothing of it is committed. Run with:
-//!
-//! `QUOIN_RELEASE_EVIDENCE_DIR=<artifact> QUOIN_RELEASE_SUBJECT=<subjects.json>
-//! cargo test -p quoin-cli --test tc_release_artifact -- --ignored`
+//! Check the freshly signed release store on the tag producer (FR-186).
+//! Replay with `make release-binding-test`, setting QUOIN_RELEASE_EVIDENCE_DIR
+//! and QUOIN_RELEASE_REVISION to the downloaded store and expected commit.
 //!
 //! The Engineering Assurance check also needs `QUOIN_RELEASE_EA`,
 //! `QUOIN_RELEASE_REPOSITORY`, `QUOIN_RELEASE_TAG` and
@@ -26,6 +23,7 @@ use std::process::Command;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
+use ix_trace_rs::trace;
 use serde_json::{Value, json};
 
 fn variable(name: &str) -> String {
@@ -64,11 +62,11 @@ fn release_criteria(statement: &Value) -> Vec<String> {
 }
 
 /// Export the Test Result from `evidence` and return its serialized predicate.
-fn export(evidence: &Path, provenance: &Path, work: &Path) -> Value {
+fn export(evidence: &Path, provenance: &Path, work: &Path, subject: &Path) -> Value {
     let output = work.join("statement.json");
     let result = Command::new(env!("CARGO_BIN_EXE_quoin"))
         .args(["evidence", "export-test-result", "--subject"])
-        .arg(variable("QUOIN_RELEASE_SUBJECT"))
+        .arg(subject)
         .arg("--execution-provenance")
         .arg(provenance)
         .arg("--output")
@@ -93,19 +91,66 @@ fn lists(predicate: &Value, field: &str, id: &str) -> bool {
         .is_some_and(|tests| tests.iter().any(|test| test == id))
 }
 
+fn missing_bindings(statement: &Value, predicate: &Value) -> Vec<String> {
+    release_criteria(statement)
+        .into_iter()
+        .filter(|id| {
+            !lists(predicate, "passedTests", id)
+                || lists(predicate, "failedTests", id)
+                || lists(predicate, "warnedTests", id)
+        })
+        .collect()
+}
+
+// This ordinary suite test provides the AC-1 binding before the producer signs
+// its store. The post-signing check below cannot provide its own prerequisite.
+#[trace("FR-186-AC-1")]
 #[test]
-#[ignore = "needs a downloaded release-evidence artifact"]
+fn release_binding_gate_derives_the_population_and_rejects_incomplete_results() {
+    let signed = json!({"predicate":{"testMatrix":[{"criteria":[
+        {"id":"FR-186-AC-1","method":"Test","static_status":"tagged"},
+        {"id":"FR-186-AC-99","method":"Test","static_status":"untagged"},
+        {"id":"FR-186-AC-3","method":"Inspection"},
+        {"id":"FR-186-AC-88","method":"Test","static_status":"retired"},
+        {"id":"FR-185-AC-1","method":"Test"}
+    ]}]}});
+    let mut result = json!({"passedTests":["FR-186-AC-1", "FR-186-AC-99"]});
+    assert!(missing_bindings(&signed, &result).is_empty());
+    result["passedTests"] = json!(["FR-186-AC-1"]);
+    assert_eq!(missing_bindings(&signed, &result), ["FR-186-AC-99"]);
+    result["failedTests"] = json!(["FR-186-AC-1"]);
+    assert_eq!(
+        missing_bindings(&signed, &result),
+        ["FR-186-AC-1", "FR-186-AC-99"]
+    );
+}
+
+#[trace("FR-186-AC-1")]
+#[test]
+#[ignore = "needs the signed release-evidence artifact"]
 fn every_release_test_criterion_has_a_passing_binding() {
     let evidence = PathBuf::from(variable("QUOIN_RELEASE_EVIDENCE_DIR"));
     let work = tempfile::tempdir().expect("work directory");
+    let signed = statement(&bundle(&evidence));
+    let revision = variable("QUOIN_RELEASE_REVISION");
+    assert_eq!(signed["predicate"]["sourceRevision"], revision);
+    let mut subjects = signed["subject"].clone();
+    for subject in subjects.as_array_mut().expect("signed subjects") {
+        subject["annotations"]["revision"] = json!(revision);
+    }
+    let subject = work.path().join("subjects.json");
+    fs::write(&subject, subjects.to_string()).expect("subjects");
     let predicate = export(
         &evidence,
         &evidence.join("execution-provenance.dsse.json"),
         work.path(),
+        &subject,
     );
-    for id in release_criteria(&statement(&bundle(&evidence))) {
-        assert!(lists(&predicate, "passedTests", &id), "{id}: {predicate}");
-    }
+    let missing = missing_bindings(&signed, &predicate);
+    assert!(
+        missing.is_empty(),
+        "FR-186 Test criteria without a passing binding: {missing:?}"
+    );
 }
 
 #[test]
@@ -121,7 +166,12 @@ fn a_null_run_digest_exports_a_failed_result() {
     copy["dsseEnvelope"]["payload"] = json!(STANDARD.encode(rewritten.to_string()));
     let provenance = work.path().join("provenance.json");
     fs::write(&provenance, copy.to_string()).expect("provenance");
-    let predicate = export(&evidence, &provenance, work.path());
+    let predicate = export(
+        &evidence,
+        &provenance,
+        work.path(),
+        Path::new(&variable("QUOIN_RELEASE_SUBJECT")),
+    );
     assert_eq!(predicate["result"], "FAILED", "{predicate}");
 }
 

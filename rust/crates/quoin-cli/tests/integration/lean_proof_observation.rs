@@ -116,7 +116,10 @@ fn missing_compiler_prevents_an_admissible_report() {
 
 #[trace("FR-240-AC-1", "FR-240-AC-2", "FR-240-AC-3")]
 #[test]
-#[ignore = "requires the official Lean 4.36.0 toolchain in QUOIN_LEAN_4_36_DIR"]
+#[cfg_attr(
+    not(feature = "release-tools"),
+    ignore = "requires the official Lean 4.36.0 toolchain in QUOIN_LEAN_4_36_DIR"
+)]
 #[expect(
     clippy::panic,
     reason = "unexpected theorem name shapes must show the compiled components"
@@ -224,7 +227,10 @@ fn checks_exact_bindings_and_retains_transitive_axioms() {
 
 #[trace("FR-240-AC-2")]
 #[test]
-#[ignore = "requires the official Lean 4.36.0 toolchain in QUOIN_LEAN_4_36_DIR"]
+#[cfg_attr(
+    not(feature = "release-tools"),
+    ignore = "requires the official Lean 4.36.0 toolchain in QUOIN_LEAN_4_36_DIR"
+)]
 fn rejects_a_repository_axiom_with_a_pinned_name() {
     let scratch = tempfile::tempdir().expect("forged module directory");
     let toolchain = observed_toolchain();
@@ -273,7 +279,10 @@ fn rejects_a_repository_axiom_with_a_pinned_name() {
 
 #[trace("FR-240-AC-1", "FR-240-AC-3", "FR-240-AC-4", "FR-240-AC-7")]
 #[test]
-#[ignore = "requires the official Lean 4.36.0 toolchain in QUOIN_LEAN_4_36_DIR"]
+#[cfg_attr(
+    not(feature = "release-tools"),
+    ignore = "requires the official Lean 4.36.0 toolchain in QUOIN_LEAN_4_36_DIR"
+)]
 fn stale_outputs_are_excluded_and_dirty_sources_are_refused() {
     let scratch = fixture(&["Good"]);
     let repo = scratch.path().join("repo");
@@ -328,7 +337,10 @@ fn stale_outputs_are_excluded_and_dirty_sources_are_refused() {
 
 #[trace("FR-240-AC-5", "FR-240-AC-7")]
 #[test]
-#[ignore = "requires the official Lean 4.36.0 toolchain in QUOIN_LEAN_4_36_DIR"]
+#[cfg_attr(
+    not(feature = "release-tools"),
+    ignore = "requires the official Lean 4.36.0 toolchain in QUOIN_LEAN_4_36_DIR"
+)]
 fn refuses_an_empty_inventory_and_an_unreviewed_library() {
     let scratch = fixture(&["Empty"]);
     let toolchain = observed_toolchain();

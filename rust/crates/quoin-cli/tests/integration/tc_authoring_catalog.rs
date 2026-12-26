@@ -681,7 +681,10 @@ fn plugin_ensure_defaults_and_list_report_the_installed_plugins() {
 /// Network: installs the pinned default modules from their repositories.
 #[trace("FR-017-AC-1", "NFR-017-M-1")]
 #[test]
-#[ignore = "network: downloads the pinned default modules; run with --ignored"]
+#[cfg_attr(
+    not(feature = "release-tools"),
+    ignore = "network: downloads the pinned default modules; run with --ignored"
+)]
 fn the_first_catalog_access_installs_the_default_modules_and_loads_their_types() {
     let scratch = tempfile::tempdir().expect("clean home is created");
     let ix_home = scratch.path().join(".ix");

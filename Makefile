@@ -188,14 +188,6 @@ policy-analysis-wind-record: build-inputs
 	@: "$${QUOIN_TEST_CVC5:?set it to the absolute path of cvc5 1.3.1}"
 	cd $(RUST_DIR) && cargo test --locked -j 4 $(CARGO_TARGET_FLAG) -p quoin-cli --test integration policy_analysis::kept_run::record_the_wind_run -- --ignored --exact
 
-# Generate policy questions and answer them with the real analyzer (FR-275-AC-13).
-# Not in CI: it needs the absolute paths of three installed programs.
-.PHONY: policy-analysis-real-test
-policy-analysis-real-test:
-	@: "$${QUOIN_TEST_ENGINEERING_ASSURANCE:?set it to the absolute path of engineering-assurance 0.19.0 or later}"
-	@: "$${QUOIN_TEST_CEDAR:?set it to the absolute path of cedar 4.14.1 with the analyze feature}"
-	@: "$${QUOIN_TEST_CVC5:?set it to the absolute path of cvc5 1.3.1}"
-	cd $(RUST_DIR) && cargo test --locked -j 4 $(CARGO_TARGET_FLAG) -p quoin-cli --test integration policy_analysis::real_runner -- --ignored --test-threads=4
 
 .PHONY: skill-test
 skill-test:
@@ -245,3 +237,23 @@ onboarding-test: build-inputs
 onboarding-test-container:
 	docker build -f Dockerfile.onboarding -t quoin-onboarding .
 	docker run --rm quoin-onboarding
+
+# The release checks use the integration binary of the tagged checkout.
+# A successful cargo invocation with zero selected tests is not evidence.
+RELEASE_REPORTS := $(abspath $(CARGO_TARGET))/release-checks
+RELEASE_TEST := cargo test --locked -j 4 $(CARGO_TARGET_FLAG) -p quoin-cli --test integration --features release-tools
+RELEASE_BINDING := tc_release_artifact::every_release_test_criterion_has_a_passing_binding
+RELEASE_TOOLS := release_tools::run_selected_tools
+EXTERNAL_TESTS := release-lean-test release-filament-test release-policy-test release-reqif-test release-network-test
+.PHONY: release-binding-test $(EXTERNAL_TESTS) policy-analysis-real-test
+release-binding-test:
+	mkdir -p "$(RELEASE_REPORTS)"
+	cd $(RUST_DIR) && $(RELEASE_TEST) -- --ignored --exact $(RELEASE_BINDING) --test-threads=4 --logfile "$(RELEASE_REPORTS)/bindings.log"
+	grep -Fx 'ok $(RELEASE_BINDING)' "$(RELEASE_REPORTS)/bindings.log"
+
+$(EXTERNAL_TESTS): release-%-test:
+	mkdir -p "$(RELEASE_REPORTS)"
+	cd $(RUST_DIR) && QUOIN_RELEASE_REPORTS="$(RELEASE_REPORTS)" QUOIN_RELEASE_TOOL_SET=$* $(RELEASE_TEST) -- --ignored --exact $(RELEASE_TOOLS) --test-threads=4 --logfile "$(RELEASE_REPORTS)/$*.log"
+	grep -Fx 'ok $(RELEASE_TOOLS)' "$(RELEASE_REPORTS)/$*.log"
+
+policy-analysis-real-test: release-policy-test

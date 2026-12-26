@@ -23,6 +23,7 @@ mod policy_analysis;
 mod reconcile;
 mod recovery;
 mod recovery_evidence;
+mod release_tools;
 #[path = "../signed_observation_support/mod.rs"]
 mod signed_observation_support;
 #[path = "../suite_registry/mod.rs"]

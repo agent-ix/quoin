@@ -15,6 +15,8 @@ default-run = "quoin"
 build = "build.rs"
 
 [features]
+# Select the pinned external cases through the release Make targets.
+release-tools = []
 # The 10-second NFR is measured against an optimized release CLI.
 nfr-100-performance-test = []
 # Runs the real `fsl` and `dossier` programs named by the environment (FR-277).

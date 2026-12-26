@@ -18,9 +18,12 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v7
+        id: source
         with:
+          ref: ${{ inputs.tag }}
           persist-credentials: false
       - name: Confirm the named tag exists
         shell: bash
@@ -36,6 +39,15 @@ jobs:
             echo "::error::release tag does not exist: $TAG" >&2
             exit 1
           }
+
+      - name: Require successful tag checks for this exact source
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag }}
+          REVISION: ${{ steps.source.outputs.commit }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run list --workflow tag-attestation.yml --event push --branch "$TAG" --commit "$REVISION" --limit 1 --json conclusion --jq '.[0].conclusion' | grep -Fx success
 
   build:
     name: Build the named tag without release evidence

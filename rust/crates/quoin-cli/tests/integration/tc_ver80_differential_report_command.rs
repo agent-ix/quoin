@@ -453,7 +453,10 @@ fn unbounded_lowering() -> (filament_exact::Bounds, filament_exact::StorageBudge
 
 #[trace("FR-184-AC-26")]
 #[test]
-#[ignore = "needs the FILAMENT_ANALYZE_BIN and QUOIN_TEST_ENGINEERING_ASSURANCE executables, which nothing here provides"]
+#[cfg_attr(
+    not(feature = "release-tools"),
+    ignore = "run with make release-filament-test"
+)]
 fn a_real_run_package_report_is_recorded_and_reaches_the_qualified_record_consumer()
 -> Result<(), String> {
     let Some(binary) = std::env::var_os("FILAMENT_ANALYZE_BIN")
