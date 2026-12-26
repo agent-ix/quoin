@@ -65,7 +65,7 @@ modules installed. Find the test, record its result and make the report.
 ```sh
 quire trace --scope stand-in --module stand-in --id FR-001-AC-1 --json > stand-in-trace.json
 jq .claims.verifies stand-in-trace.json
-quoin evidence record --repo stand-in --module stand-in --suite SUITE-PILOT-STAND-IN \
+quoin evidence record --repo stand-in --module stand-in --suite SUITE-001 \
   --tool "sample 1.0.0" --kind Unit --adapter entries --results stand-in-results.json \
   --timestamp "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --json > stand-in-record.json
 jq '{bound, unmatched}' stand-in-record.json

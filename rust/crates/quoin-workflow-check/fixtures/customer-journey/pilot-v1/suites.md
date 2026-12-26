@@ -10,4 +10,4 @@ title: Stand-in pilot suite
 
 | ID | Name | Command | Tool | Evidence Kind |
 | --- | --- | --- | --- | --- |
-| SUITE-PILOT-STAND-IN | Stand-in test link | Import the supplied stand-in-results.json | sample 1.0.0 | Unit |
+| SUITE-001 | Stand-in test link | Import the supplied stand-in-results.json | sample 1.0.0 | Unit |
