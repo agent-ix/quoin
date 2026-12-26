@@ -40,6 +40,11 @@ so that `ix quoin <arguments>` runs that binary.
   `ix-module-release` tool of quire-cli
   ([quire-cli FR-054](ix://agent-ix/quire-cli/FR-054)) at a fixed commit. The tool
   uses the packager of ix-cli, so that one package format and one digest exist.
+- Before packaging on a native runner, the operator SHALL compare the exact
+  version printed by the extracted `quoin --version` with the intended version.
+  Only a match permits the release writer to run. The operator SHALL reject a
+  package whose named archive, manifest version or executable differs from the
+  checked input. Each runner checks only its own platform.
 - Each package holds the manifest at the release version, `bin/quoin`, and
   `ix-module-test.toml` with one case for the route. The native release archive
   holds only the binary, so no other released file goes beside it.
@@ -72,6 +77,7 @@ so that `ix quoin <arguments>` runs that binary.
 | FR-307-AC-4 | After a successful module job, the draft release holds one package per platform of the manifest and `ix-index.json`, and the comparison before publication covers them. A missing package stops the release. | Test |
 | FR-307-AC-5 | When the module job fails, the native release is still compared and published, without any module file and with a warning. The tag attestation does not depend on the module job. | Test |
 | FR-307-AC-6 | On the command test cases of Quoin, `ix quoin <arguments>` and `quoin <arguments>` give the same output, streams and exit code, except for a help flag before any subcommand, which shows the module's help, `update` ([FR-022](./FR-022-self-update.md)), a variable that the host does not pass on, and a `SIGKILL` sent only to `ix`. | Demonstration |
+| FR-307-AC-7 | The native packaging command refuses a declared 0.54.0 for an executable reporting 0.53.0-138-g603f0d612 before writing output. An exact match, including a prerelease suffix, yields a package whose file name, manifest version and program bytes agree with that executable. A changed manifest, renamed archive or substituted program is refused. | Test |
 
 ## Dependencies
 
