@@ -354,7 +354,7 @@ fn canonical(value: &Value) -> Result<Vec<u8>, EvidenceError> {
 )]
 mod tests {
     use super::{read_composed_proof_records, write_composed_proof_record};
-    use crate::source::{EvidenceSource, MemoryEvidence};
+    use crate::source::MemoryEvidence;
     use ix_trace_rs::trace;
     use serde_json::{Value, json};
 

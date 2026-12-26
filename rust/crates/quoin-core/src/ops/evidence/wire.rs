@@ -699,7 +699,7 @@ pub struct ComposedProofRecordPayload {
 }
 
 /// A complete current planner request for one exact source claim id.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct CurrentPlannerRequest {
