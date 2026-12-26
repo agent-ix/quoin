@@ -127,6 +127,11 @@ arguments SHALL yield an error.
   with the traceability model of the active modules, by the coverage computation
   that `quoin matrix` uses. Quoin SHALL NOT keep a second list of them. Without a
   readable model, only the ids of criteria tables count.
+  For the trace declaration lookup, Quoin SHALL present `spec/tests.md` as a
+  `TestMatrix` to Quire when it has `type: index`, a `TM-<number>` ID and a
+  `Test Case Summary` table with `Test ID` and `Traces To` columns. The model
+  still selects and reads the rows. Quoin SHALL use the authored path and
+  record type when reporting document changes.
 - On each revision where a relationship target of the own namespace names none of
   these, Quoin SHALL report a coverage gap with the path of the written record
   and the declared verb and target, also when the change does not reach that

@@ -774,9 +774,28 @@ fn a_test_case_leads_to_everything_that_states_what_it_verifies() {
         )
     });
     assert_eq!(unresolved, expected, "{data}");
+}
 
-    // A control cannot supply verification as if it were a test case. It also
-    // cannot reuse an ID minted by a test matrix without making it ambiguous.
+#[trace("FR-272-AC-16")]
+#[test]
+fn a_control_cannot_supply_test_case_verification() {
+    let (_scratch, ix_home) = default_modules();
+    let repo = repository();
+    let path = repo.path();
+    write(
+        path,
+        "spec/functional/FR-001.md",
+        &requirement("FR-001", "FR-001-AC-1", "FR-001-CON-1", "Test"),
+    );
+    write(
+        path,
+        "spec/matrix.md",
+        "---\nid: TM-001\ntitle: Matrix\ntype: TestMatrix\n---\n\n# TM-001: Matrix\n\n\
+         ## Test Case Summary\n\n\
+         | Test ID | Title | Type | Priority | Traces To | Status |\n\
+         | --- | --- | --- | --- | --- | --- |\n\
+         | TC-001 | Row | Unit | P1 | FR-001-CON-1 | ✅ |\n",
+    );
     for id in ["CON-001", "TC-001"] {
         write(
             path,
@@ -785,9 +804,6 @@ fn a_test_case_leads_to_everything_that_states_what_it_verifies() {
                 "---\nid: {id}\ntype: control\nrelationships:\n  - {{target: FR-001, type: verifies}}\n---\n\n# Control\n"
             ),
         );
-        if id == "TC-001" {
-            std::fs::remove_file(path.join("spec/test/pump.md")).expect("remove standalone case");
-        }
         let base = commit(path);
         write(
             path,
@@ -822,6 +838,65 @@ fn a_test_case_leads_to_everything_that_states_what_it_verifies() {
             "{data}"
         );
     }
+}
+
+#[trace("FR-272-AC-16")]
+#[test]
+fn a_repository_test_index_supplies_its_declared_test_cases() {
+    let (_scratch, ix_home) = default_modules();
+    let repo = repository();
+    let path = repo.path();
+    write(
+        path,
+        "spec/functional/FR-001.md",
+        &requirement("FR-001", "FR-001-AC-1", "FR-001-CON-1", "Test"),
+    );
+    let index = |matrix, case| {
+        format!(
+            "---\nid: {matrix}\ntype: index\ntitle: Test Index\n---\n\n# Test Index\n\n\
+         ## Test Case Summary\n\n\
+         | Test ID | Title | Type | Priority | Traces To |\n\
+         | --- | --- | --- | --- | --- |\n\
+         | {case} | Row | Unit | P1 | FR-001-CON-1 |\n"
+        )
+    };
+    write(path, "spec/tests.md", &index("TM-001", "TC-001"));
+    write(path, "spec/other-index.md", &index("TM-002", "TC-002"));
+    let base = commit(path);
+    write(
+        path,
+        "tests/index.rs",
+        "#[trace(\"TC-001\")]\n#[test]\nfn test_index() {}\n\n\
+         #[trace(\"TC-002\")]\n#[test]\nfn unrelated_index() {}\n",
+    );
+    let head = commit(path);
+    let data = impact(&ix_home, path, "example/shop", &base, &head);
+    assert!(
+        data["written"]
+            .as_array()
+            .expect("written")
+            .iter()
+            .any(|hit| {
+                hit["id"] == "ix://example/shop/FR-001"
+                    && hit["reason"].as_str().is_some_and(|reason| {
+                        reason.contains("verifies TC-001, which verifies FR-001-CON-1")
+                    })
+            }),
+        "{data}"
+    );
+    let gaps: Vec<_> = data["gaps"]
+        .as_array()
+        .expect("gaps")
+        .iter()
+        .filter(|gap| gap["path"] == "tests/index.rs")
+        .filter_map(|gap| gap["detail"].as_str())
+        .collect();
+    assert_eq!(gaps.len(), 1, "{data}");
+    assert!(
+        gaps.first()
+            .is_some_and(|gap| gap.contains("unresolved trace id TC-002")),
+        "{data}"
+    );
 }
 
 /// A `GoogleTest` fixture with two tests, and a value in the fixture alone.

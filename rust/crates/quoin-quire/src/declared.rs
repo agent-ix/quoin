@@ -13,7 +13,10 @@ use std::path::{Component, Path};
 use ix_trace_rs::implements;
 use quire_rs::symbols::trace::SymbolGraph;
 use quire_rs::traceability::TraceabilityModel;
-use quire_rs::{CoverageReport, Registry, Spec};
+use quire_rs::{
+    CoverageReport, Registry, Spec, extract_frontmatter, parse_document, parse_tables, section,
+};
+use serde_json::Value;
 
 use crate::coverage::coverage_error;
 use crate::error::{Error, Result};
@@ -92,7 +95,10 @@ impl TraceModel {
             tempfile::tempdir().map_err(|error| unwritten(&std::env::temp_dir(), &error))?;
         let root = folder.path();
         for (path, text) in documents {
-            write_below(root, Path::new(path), text)?;
+            let projected = (path == "spec/tests.md")
+                .then(|| test_index(text))
+                .flatten();
+            write_below(root, Path::new(path), projected.as_deref().unwrap_or(text))?;
         }
         let spec = Spec::from_path(&root.join(DOCUMENT_ROOT_DIR));
         // Without source symbols nothing backs a row, so the report lists each one.
@@ -105,6 +111,36 @@ impl TraceModel {
         .map_err(coverage_error)?;
         Ok(DeclaredIds::of(report, &self.traceability))
     }
+}
+
+/// Present the repository test-index form to Quire's Test Matrix declarations.
+/// Only its frontmatter type changes in the temporary coverage input. Quire
+/// still decides which source sections, columns and IDs the active model reads.
+#[implements("FR-272-AC-16")]
+fn test_index(text: &str) -> Option<String> {
+    let document = parse_document(text);
+    let frontmatter = document.frontmatter.as_ref()?;
+    let id = frontmatter.get("id")?.as_str()?.strip_prefix("TM-")?;
+    if frontmatter.get("type").and_then(Value::as_str) != Some("index")
+        || !document.repeated_keys.is_empty()
+        || id.is_empty()
+        || !id.bytes().all(|byte| byte.is_ascii_digit())
+    {
+        return None;
+    }
+    let summary = section(&document, "Test Case Summary")?;
+    let is_case_table = |table: &quire_rs::TableResult| {
+        ["Test ID", "Traces To"]
+            .iter()
+            .all(|column| table.headers.iter().any(|header| header == *column))
+    };
+    if !parse_tables(&summary.content).iter().any(is_case_table) {
+        return None;
+    }
+    let mut frontmatter = document.frontmatter?;
+    frontmatter.insert("type".to_owned(), Value::String("TestMatrix".to_owned()));
+    let body = extract_frontmatter(text).body;
+    Some(format!("---\n{}\n---\n{body}", Value::Object(frontmatter)))
 }
 
 /// Write one document. A Git tree can name a path that leaves the folder; such a
