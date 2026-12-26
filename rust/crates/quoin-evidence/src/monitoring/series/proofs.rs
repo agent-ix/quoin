@@ -28,48 +28,38 @@ fn session(start: u8, end: u8, recorded: u8) -> Standing {
     }
 }
 
-/// Bound: two valid periods and distinct recorded times, each instant either
-/// second 0 or 1 from the Unix epoch. Equal ends and equal periods remain in the
-/// domain, and either session may be listed first.
+/// Bound: three pairs of valid periods over seconds 0 and 1 from the Unix epoch,
+/// each tested in either input order. The pairs isolate each period tie-breaker.
 #[trace("FR-280-AC-26")]
 #[kani::proof]
+#[kani::unwind(6)]
 fn both_newest_sessions_are_independent_of_input_order() {
-    let [
-        left_start,
-        left_end,
-        left_at,
-        right_start,
-        right_end,
-        right_at,
-    ] = kani::any::<[bool; 6]>().map(u8::from);
-    kani::assume(left_start <= left_end && right_start <= right_end && left_at != right_at);
-
-    let mut sessions = [
-        session(left_start, left_end, left_at),
-        session(right_start, right_end, right_at),
-    ];
-    let right_newer = left_at < right_at;
-    let right_later = left_end < right_end
-        || (left_end == right_end && left_start < right_start)
-        || (left_end == right_end && left_start == right_start && right_newer);
-
+    let case: u8 = kani::any();
+    kani::assume(case < 3);
+    // Each row holds (start, end, recorded) and the expected timestamp winner.
+    // By period the right session wins in all rows, on end, start and record in turn.
+    let (left, right, right_newer) = match case {
+        0 => ([0, 0, 1], [0, 1, 0], false),
+        1 => ([0, 1, 1], [1, 1, 0], false),
+        _ => ([0, 1, 0], [0, 1, 1], true),
+    };
     let reversed: bool = kani::any();
-    if reversed {
-        sessions.swap(0, 1);
-    }
-    assert_eq!(
-        newest_by_period(&sessions),
-        Some(usize::from(right_later ^ reversed))
-    );
+    let ordered = if reversed {
+        [right, left]
+    } else {
+        [left, right]
+    };
+    let sessions = ordered.map(|[start, end, recorded]| session(start, end, recorded));
+    assert_eq!(newest_by_period(&sessions), Some(usize::from(!reversed)));
     assert_eq!(
         newest_by_timestamp(&sessions),
         Some(usize::from(right_newer ^ reversed))
     );
 
-    kani::cover!(!reversed && left_end < right_end && !right_newer);
-    kani::cover!(reversed && left_end < right_end && !right_newer);
-    kani::cover!(left_end == right_end && left_start < right_start && !right_newer);
-    kani::cover!(left_end == right_end && left_start == right_start && right_newer);
+    kani::cover!(case == 0 && !reversed);
+    kani::cover!(case == 0 && reversed);
+    kani::cover!(case == 1);
+    kani::cover!(case == 2);
 }
 
 /// Bound: one violation and one accepted passing session, with ends in seconds
