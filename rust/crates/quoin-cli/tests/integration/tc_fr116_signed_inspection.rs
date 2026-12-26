@@ -136,8 +136,9 @@ impl Lab {
 
     /// Run quoin where `gh` is the stand-in.
     fn quoin(&self, arguments: &[&str]) -> Output {
+        let path = std::env::var_os("PATH").unwrap();
         let search = std::iter::once(self.site.tools.path().to_owned())
-            .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap()));
+            .chain(std::env::split_paths(&path));
         self.site
             .command(arguments)
             .env("PATH", std::env::join_paths(search).unwrap())
