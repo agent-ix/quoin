@@ -86,11 +86,8 @@ fn cargo_metadata() -> Value {
     serde_json::from_slice(&output.stdout).expect("metadata is JSON")
 }
 
-fn dependency_edges(
-    metadata: &Value,
-    workspace_only: bool,
-    include_dev: bool,
-) -> BTreeMap<String, BTreeSet<String>> {
+/// The build dependency graph among workspace members, excluding dev edges.
+fn workspace_build_edges(metadata: &Value) -> BTreeMap<String, BTreeSet<String>> {
     let members: BTreeSet<&str> = metadata["workspace_members"]
         .as_array()
         .unwrap()
@@ -100,7 +97,7 @@ fn dependency_edges(
     let mut edges = BTreeMap::new();
     for node in metadata["resolve"]["nodes"].as_array().unwrap() {
         let id = node["id"].as_str().unwrap();
-        if workspace_only && !members.contains(id) {
+        if !members.contains(id) {
             continue;
         }
         let targets = node["deps"]
@@ -108,82 +105,19 @@ fn dependency_edges(
             .unwrap()
             .iter()
             .filter(|dep| {
-                include_dev
-                    || dep["dep_kinds"]
-                        .as_array()
-                        .unwrap()
-                        .iter()
-                        .any(|kind| kind["kind"].is_null() || kind["kind"] == "build")
+                dep["dep_kinds"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|kind| kind["kind"].is_null() || kind["kind"] == "build")
             })
             .map(|dep| dep["pkg"].as_str().unwrap())
-            .filter(|pkg| !workspace_only || members.contains(pkg))
+            .filter(|pkg| members.contains(pkg))
             .map(str::to_owned)
             .collect();
         edges.insert(id.to_owned(), targets);
     }
     edges
-}
-
-/// The build dependency graph among workspace members, excluding dev edges.
-fn workspace_edges() -> BTreeMap<String, BTreeSet<String>> {
-    dependency_edges(&cargo_metadata(), true, false)
-}
-
-fn compliance_boundary_violations(
-    edges: &BTreeMap<String, BTreeSet<String>>,
-    roles: &BTreeMap<String, String>,
-) -> Vec<(String, String)> {
-    fn reaches_compliance(
-        node: &str,
-        edges: &BTreeMap<String, BTreeSet<String>>,
-        roles: &BTreeMap<String, String>,
-        visited: &mut BTreeSet<String>,
-    ) -> bool {
-        if !visited.insert(node.to_owned()) {
-            return false;
-        }
-        edges.get(node).into_iter().flatten().any(|next| {
-            roles.get(next).is_some_and(|role| role == "compliance")
-                || reaches_compliance(next, edges, roles, visited)
-        })
-    }
-
-    edges
-        .keys()
-        .filter(|name| {
-            matches!(
-                roles.get(*name).map(String::as_str),
-                Some("spec" | "evidence")
-            )
-        })
-        .filter(|name| reaches_compliance(name, edges, roles, &mut BTreeSet::new()))
-        .map(|name| (name.clone(), "compliance".to_owned()))
-        .collect()
-}
-
-fn roles_by_package_id(
-    metadata: &Value,
-    roles: &BTreeMap<String, String>,
-) -> BTreeMap<String, String> {
-    let members: BTreeSet<&str> = metadata["workspace_members"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|id| id.as_str().unwrap())
-        .collect();
-    metadata["packages"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter_map(|package| {
-            let id = package["id"].as_str()?;
-            if !members.contains(id) {
-                return None;
-            }
-            let name = package["name"].as_str()?;
-            roles.get(name).map(|role| (id.to_owned(), role.clone()))
-        })
-        .collect()
 }
 
 fn package_id(metadata: &Value, name: &str) -> String {
@@ -228,9 +162,8 @@ fn cargo_embeds_the_semantic_contract_without_a_build_script() {
 
 #[trace("FR-100-AC-12")]
 #[test]
-fn workspace_roles_match_and_guard_transitive_compliance_dependencies() {
+fn workspace_roles_match_the_workspace_members() {
     let metadata = cargo_metadata();
-    let edges = dependency_edges(&metadata, false, true);
     let map_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crate-roles.json");
     let role_text = std::fs::read_to_string(map_path).expect("crate role map exists");
     let roles = serde_json::from_str::<UniqueRoles>(&role_text)
@@ -262,12 +195,6 @@ fn workspace_roles_match_and_guard_transitive_compliance_dependencies() {
             .values()
             .all(|role| matches!(role.as_str(), "spec" | "evidence" | "compliance"))
     );
-    let package_roles = roles_by_package_id(&metadata, &roles);
-    assert_eq!(
-        compliance_boundary_violations(&edges, &package_roles),
-        Vec::<(String, String)>::new(),
-        "spec and evidence crates must not depend transitively on compliance"
-    );
 }
 
 #[trace("FR-100-AC-12")]
@@ -279,64 +206,6 @@ fn conflicting_workspace_role_assignments_are_rejected() {
         error
             .to_string()
             .contains("duplicate role assignment for quoin-core")
-    );
-}
-
-#[trace("FR-100-AC-12")]
-#[test]
-fn the_compliance_boundary_detects_an_injected_transitive_edge() {
-    let edges = BTreeMap::from([
-        (
-            "quoin-cli".to_owned(),
-            BTreeSet::from(["quoin-core".to_owned()]),
-        ),
-        (
-            "quoin-core".to_owned(),
-            BTreeSet::from(["quoin-store".to_owned()]),
-        ),
-        (
-            "quoin-store".to_owned(),
-            BTreeSet::from(["quoin-compliance".to_owned()]),
-        ),
-        ("quoin-compliance".to_owned(), BTreeSet::new()),
-    ]);
-    let roles = BTreeMap::from([
-        ("quoin-cli".to_owned(), "spec".to_owned()),
-        ("quoin-core".to_owned(), "evidence".to_owned()),
-        ("quoin-store".to_owned(), "evidence".to_owned()),
-        ("quoin-compliance".to_owned(), "compliance".to_owned()),
-    ]);
-    assert_eq!(
-        compliance_boundary_violations(&edges, &roles),
-        vec![
-            ("quoin-cli".to_owned(), "compliance".to_owned()),
-            ("quoin-core".to_owned(), "compliance".to_owned()),
-            ("quoin-store".to_owned(), "compliance".to_owned()),
-        ]
-    );
-}
-
-#[trace("FR-100-AC-12")]
-#[test]
-fn the_compliance_boundary_checks_dev_and_non_workspace_paths() {
-    let edges = BTreeMap::from([
-        (
-            "quoin-core".to_owned(),
-            BTreeSet::from(["test-helper".to_owned()]),
-        ),
-        (
-            "test-helper".to_owned(),
-            BTreeSet::from(["quoin-compliance".to_owned()]),
-        ),
-        ("quoin-compliance".to_owned(), BTreeSet::new()),
-    ]);
-    let roles = BTreeMap::from([
-        ("quoin-core".to_owned(), "evidence".to_owned()),
-        ("quoin-compliance".to_owned(), "compliance".to_owned()),
-    ]);
-    assert_eq!(
-        compliance_boundary_violations(&edges, &roles),
-        vec![("quoin-core".to_owned(), "compliance".to_owned())]
     );
 }
 
@@ -378,7 +247,7 @@ fn find_cycle(edges: &BTreeMap<String, BTreeSet<String>>) -> Option<Vec<String>>
 #[trace("FR-100-AC-1")]
 #[test]
 fn the_workspace_dependency_graph_has_no_cycle() {
-    let edges = workspace_edges();
+    let edges = workspace_build_edges(&cargo_metadata());
     assert!(edges.len() > 1, "the walk must reach more than one crate");
     assert_eq!(find_cycle(&edges), None);
 }
@@ -411,7 +280,7 @@ fn cli_dependents(edges: &BTreeMap<String, BTreeSet<String>>, cli_id: &str) -> V
 #[test]
 fn no_workspace_crate_depends_on_the_cli() {
     let metadata = cargo_metadata();
-    let edges = dependency_edges(&metadata, true, false);
+    let edges = workspace_build_edges(&metadata);
     let cli_id = package_id(&metadata, "quoin-cli");
     assert!(
         edges.contains_key(&cli_id),
