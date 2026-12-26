@@ -15,7 +15,7 @@ To check where a system writes its data, read this page and then
 
 ## Before you start
 
-You need `fsl` 0.3.1 or later and the default modules
+You need `fsl` 0.4.0 or later and the default modules
 (`quoin module ensure-defaults`). Quoin 0.53 and older do not know monitoring
 sessions, so every pipeline that reads this repository's evidence needs a later
 version too.
