@@ -4,14 +4,15 @@
 //! Bounded proofs of the ordering, closure and elapsed-time rules of FR-280.
 
 use ix_trace_rs::trace;
-use time::{Duration, OffsetDateTime};
+use time::{Duration, OffsetDateTime, Time};
 
 use super::{
     Fault, Moment, Period, Series, Standing, fault, newest_by_period, newest_by_timestamp,
 };
 
 fn at_second(second: u8) -> Moment {
-    Moment::for_proof(OffsetDateTime::UNIX_EPOCH + Duration::seconds(i64::from(second)))
+    let time = Time::from_hms(0, 0, second).expect("the harness bounds seconds to 0–7");
+    Moment::for_proof(OffsetDateTime::UNIX_EPOCH.replace_time(time))
 }
 
 fn session(start: u8, end: u8, recorded: u8) -> Standing {
