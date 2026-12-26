@@ -152,7 +152,8 @@ jobs:
           fi
           test "$(find release-smoke -type f | wc -l | tr -d ' ')" = 1
           test -f "release-smoke/$BINARY"
-          "./release-smoke/$BINARY" --version
+          REPORTED_VERSION=$("./release-smoke/$BINARY" --version)
+          test "$REPORTED_VERSION" = "$VERSION"
           CLEAN_HOME="$(mktemp -d)"
           HOME="$CLEAN_HOME" USERPROFILE="$CLEAN_HOME" IX_HOME="$CLEAN_HOME/.ix" "./release-smoke/$BINARY" module ensure-defaults > /dev/null
           HOME="$CLEAN_HOME" USERPROFILE="$CLEAN_HOME" IX_HOME="$CLEAN_HOME/.ix" "./release-smoke/$BINARY" catalog validate
