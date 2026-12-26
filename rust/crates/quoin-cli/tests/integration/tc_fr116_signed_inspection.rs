@@ -137,8 +137,8 @@ impl Lab {
     /// Run quoin where `gh` is the stand-in.
     fn quoin(&self, arguments: &[&str]) -> Output {
         let path = std::env::var_os("PATH").unwrap();
-        let search = std::iter::once(self.site.tools.path().to_owned())
-            .chain(std::env::split_paths(&path));
+        let search =
+            std::iter::once(self.site.tools.path().to_owned()).chain(std::env::split_paths(&path));
         self.site
             .command(arguments)
             .env("PATH", std::env::join_paths(search).unwrap())
@@ -296,7 +296,9 @@ fn a_requested_signature_qualifies_the_criterion_it_shows() {
     lab.write(LABEL, &record.to_string());
     lab.commit("record");
     let before = lab.specification();
-    let shown = String::from_utf8(lab.request(LABEL, &[]).stdout).unwrap();
+    let output = lab.request(LABEL, &[]);
+    assert!(output.status.success(), "request failed: {output:?}");
+    let shown = String::from_utf8(output.stdout).unwrap();
     assert_eq!(lab.specification(), before, "the store is only read");
     for line in [
         "obligation: \"FR-001-AC-1\"",
@@ -417,8 +419,8 @@ fn a_record_that_no_response_could_admit_gets_no_request() {
     let refused = |changed: &[(&str, &str)], words: &str| {
         let output = lab.request(LABEL, changed);
         let error = String::from_utf8_lossy(&output.stderr);
-        assert_ne!(output.status.code(), Some(0), "{words}");
-        assert!(error.contains(words), "{words}: {error}");
+        assert_ne!(output.status.code(), Some(0), "{words}: {output:?}");
+        assert!(error.contains(words), "{words}: {output:?}");
         assert!(!lab.site.tool("request.json").exists(), "{words}");
     };
     let good = lab.record("pass");
