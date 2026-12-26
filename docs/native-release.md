@@ -176,7 +176,7 @@ the variables below. The workflow pins the downloads and source revisions.
 | `release-lean-test` | `QUOIN_LEAN_4_36_DIR` points to the official Lean 4.36.0 installation |
 | `release-filament-test` | `FILAMENT_ANALYZE_BIN` at commit `6177be3` and `QUOIN_TEST_ENGINEERING_ASSURANCE` 0.20.0 |
 | `release-policy-test` | The same Engineering Assurance binary, `QUOIN_TEST_CEDAR` 4.14.1 with analysis and `QUOIN_TEST_CVC5` 1.3.1 |
-| `release-reqif-test` | Quire CLI 0.58.0 on PATH and the modules in `default-modules.yaml` |
+| `release-reqif-test` | Quire CLI 0.58.0 on PATH and network access to the four compatible ISO module revisions pinned in `release_tools.rs` |
 | `release-network-test` | Network access to the repositories in `default-modules.yaml` |
 
 Download the `release-checks-<commit>-<attempt>` artifact for the logs and

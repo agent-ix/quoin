@@ -85,29 +85,42 @@ fn prepare(set: &str, command: &mut Command, home: &Path) -> Result<(&'static st
         }
         "reqif" => {
             check(Path::new("quire"), "0.58.0")?;
-            // Use this checkout's default-modules.yaml pins in an empty store.
-            let install = Command::new(env!("CARGO_BIN_EXE_quoin"))
-                .args(["module", "ensure-defaults", "--no-project-config"])
-                .env("IX_HOME", home)
-                .env_remove("IX_CONFIG_ROOT")
-                .current_dir(home)
-                .output()
-                .map_err(|error| error.to_string())?;
-            if !install.status.success() {
-                return Err(format!(
-                    "default modules: {}",
-                    String::from_utf8_lossy(&install.stderr)
-                ));
-            }
+            // The published CLI predates the 'require' flow rule in Quoin's
+            // defaults. Pin its compatible ISO provider closure independently.
             let modules = home.join("filament/modules");
-            for name in [
-                "spec-artifacts-iso",
-                "spec-artifacts-process",
-                "spec-objects-architecture",
-                "spec-objects-security",
+            for (name, revision) in [
+                (
+                    "spec-artifacts-process",
+                    "caa02e57eefd3b8e86de77ca4ff35962a4c1f3c2",
+                ),
+                (
+                    "spec-objects-architecture",
+                    "df01e2430759452fdea23ef95cd7e251976719c3",
+                ),
+                (
+                    "spec-objects-security",
+                    "0d6cfb2cd9bd4c7adb4e4bfb7d6aed217d5ee96b",
+                ),
+                (
+                    "spec-artifacts-iso",
+                    "88b2a8e041db3b889bd6ecf7170d8447a0b83a68",
+                ),
             ] {
-                if !modules.join(name).join("manifest.yaml").is_file() {
-                    return Err(format!("missing {name} at default-modules.yaml pin"));
+                let directory = name.replace('-', "_");
+                let source = format!("github:agent-ix/{name}//{directory}@{revision}");
+                let install = Command::new(env!("CARGO_BIN_EXE_quoin"))
+                    .args(["module", "install", &source, "--no-project-config"])
+                    .env("IX_HOME", home)
+                    .env_remove("IX_CONFIG_ROOT")
+                    .current_dir(home)
+                    .output()
+                    .map_err(|error| error.to_string())?;
+                if !install.status.success() || !modules.join(name).join("manifest.yaml").is_file()
+                {
+                    return Err(format!(
+                        "{source}: {}",
+                        String::from_utf8_lossy(&install.stderr)
+                    ));
                 }
             }
             command
