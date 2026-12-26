@@ -155,9 +155,7 @@ pub(crate) fn check(bytes: &[u8]) -> Checked {
     checked.compare(&text, &read, (!must_refuse).then_some(&want));
     let must_be_unavailable = matches!(fault, 7..=9) && !cut_off;
     if must_be_unavailable && !matches!(&read, Err(refusal) if refusal == "unsupported") {
-        checked.broken = Some(format!(
-            "read {read:?}\nnot  unsupported\nof {text}"
-        ));
+        checked.broken = Some(format!("read {read:?}\nnot  unsupported\nof {text}"));
     }
     // A file that cannot be read is a gap of the inventory, not another refusal.
     if cut_off && !matches!(&read, Err(refusal) if refusal == "unreadable") {

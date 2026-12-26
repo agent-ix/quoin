@@ -9,8 +9,8 @@ use ix_trace_rs::trace;
 use quoin_evidence::EvidenceError;
 use quoin_evidence::adapters::{
     PROTOCOL, parse_agent_eval, parse_cargo_audit, parse_cargo_deny, parse_cargo_mutants,
-    parse_contract_conformance, parse_entries, parse_gremlins, parse_osv_scanner,
-    parse_sarif, parse_sbom, parse_stryker,
+    parse_contract_conformance, parse_entries, parse_gremlins, parse_osv_scanner, parse_sarif,
+    parse_sbom, parse_stryker,
 };
 
 type Reader = fn(&str) -> Result<(), EvidenceError>;
@@ -200,9 +200,11 @@ fn a_json_report_without_repeated_members_is_still_read_by_each_adapter() {
         ),
     ];
     for (adapter, read, document) in clean {
-        assert!(read(&document).is_ok(), "{adapter} rejected its clean control");
+        assert!(
+            read(&document).is_ok(),
+            "{adapter} rejected its clean control"
+        );
     }
-
 }
 
 #[trace("FR-033-AC-45")]
@@ -228,9 +230,7 @@ fn the_repeated_member_scan_matches_the_adapter_nesting_boundary() {
         .to_string();
     assert!(refusal.contains("member `member` is repeated"), "{refusal}");
 
-    let mut duplicate_then_beyond = String::from(
-        r#"{"member":1,"member":2,"deep":"#,
-    );
+    let mut duplicate_then_beyond = String::from(r#"{"member":1,"member":2,"deep":"#);
     duplicate_then_beyond.push_str(&"[".repeat(999));
     duplicate_then_beyond.push_str("null");
     duplicate_then_beyond.push_str(&"]".repeat(999));
@@ -259,7 +259,10 @@ fn the_repeated_member_scan_matches_the_adapter_nesting_boundary() {
     let refusal = parse_cargo_mutants(&invalid_surrogate_key)
         .unwrap_err()
         .to_string();
-    assert!(refusal.contains("member `\"\\uD800\"` is repeated"), "{refusal}");
+    assert!(
+        refusal.contains("member `\"\\uD800\"` is repeated"),
+        "{refusal}"
+    );
 }
 
 #[trace("FR-033-AC-45")]

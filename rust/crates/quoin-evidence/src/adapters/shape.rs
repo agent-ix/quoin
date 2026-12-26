@@ -29,8 +29,8 @@ fn shown(value: &Value) -> String {
 /// The first member name that an object of `raw` has twice, at any depth.
 /// Text that is not JSON has none: the reader's own parse refuses it.
 fn repeated_member(raw: &str) -> Result<Option<String>, serde_json::Error> {
-    use std::collections::HashSet;
     use serde::de::Error as _;
+    use std::collections::HashSet;
 
     #[derive(Clone, Copy)]
     enum ArrayState {
@@ -70,7 +70,10 @@ fn repeated_member(raw: &str) -> Result<Option<String>, serde_json::Error> {
 
     impl Scanner<'_> {
         fn space(&mut self) {
-            while matches!(self.bytes.get(self.offset), Some(b' ' | b'\t' | b'\r' | b'\n')) {
+            while matches!(
+                self.bytes.get(self.offset),
+                Some(b' ' | b'\t' | b'\r' | b'\n')
+            ) {
                 self.offset += 1;
             }
         }
@@ -181,10 +184,8 @@ fn repeated_member(raw: &str) -> Result<Option<String>, serde_json::Error> {
                     ) {
                         self.offset += 1;
                     }
-                    serde_json::from_str::<serde_json::Value>(
-                        &self.text[start..self.offset],
-                    )
-                    .map_err(|_| ScanError::Malformed)?;
+                    serde_json::from_str::<serde_json::Value>(&self.text[start..self.offset])
+                        .map_err(|_| ScanError::Malformed)?;
                 }
                 _ => return Err(ScanError::Malformed),
             }
@@ -192,7 +193,8 @@ fn repeated_member(raw: &str) -> Result<Option<String>, serde_json::Error> {
         }
 
         fn literal(&self, expected: &[u8]) -> bool {
-            self.bytes.get(self.offset..self.offset.saturating_add(expected.len()))
+            self.bytes
+                .get(self.offset..self.offset.saturating_add(expected.len()))
                 == Some(expected)
         }
 

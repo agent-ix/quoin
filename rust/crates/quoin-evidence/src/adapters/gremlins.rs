@@ -14,8 +14,8 @@ use ix_trace_rs::implements;
 use serde::Deserialize;
 
 use super::AdapterResult;
-use super::shape::no_repeated_member;
 use super::mutation::{MutantStatus, Tally, Unit};
+use super::shape::no_repeated_member;
 use crate::error::EvidenceError;
 use crate::paths::is_repository_path;
 use crate::types::Survivor;

@@ -48,11 +48,12 @@ fn expected(files: &[File], source: &str, totals: &Totals) -> Option<Read> {
         .iter()
         .any(|file| file.lines.iter().any(|line| line.branch.is_some()));
     for file in files {
-        if file
-            .lines
-            .iter()
-            .any(|line| !line_numbers.entry(file.name).or_default().insert(line.number))
-        {
+        if file.lines.iter().any(|line| {
+            !line_numbers
+                .entry(file.name)
+                .or_default()
+                .insert(line.number)
+        }) {
             return None;
         }
         let valid = u64::try_from(file.lines.len()).unwrap_or(u64::MAX);
@@ -75,10 +76,7 @@ fn expected(files: &[File], source: &str, totals: &Totals) -> Option<Read> {
             .entry(path)
             .or_insert(((0_u64, 0_u64), (0_u64, 0_u64), true));
         entry.0 = (entry.0.0 + covered, entry.0.1 + valid);
-        entry.1 = (
-            entry.1.0 + conditions.0,
-            entry.1.1 + conditions.1,
-        );
+        entry.1 = (entry.1.0 + conditions.0, entry.1.1 + conditions.1);
         entry.2 &= says_no_branch;
     }
     if let Some(stated) = totals.lines {

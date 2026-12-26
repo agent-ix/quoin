@@ -266,16 +266,17 @@ fn tc_1915_repeated_json_member_refuses_without_changing_the_recorded_store() {
     let bindings_before = fs::read(&bindings_path).ok();
 
     let duplicate = r#"{"entries":[{"symbol":"works","outcome":"fail","outcome":"pass"}]}"#;
-    let refused = fixture.record(
-        Some("entries"),
-        "test 1.0.0",
-        duplicate,
-        "SUITE-REPEATED",
+    let refused = fixture.record(Some("entries"), "test 1.0.0", duplicate, "SUITE-REPEATED");
+    assert!(
+        !refused.status.success(),
+        "the duplicate member must refuse"
     );
-    assert!(!refused.status.success(), "the duplicate member must refuse");
     let stderr = String::from_utf8_lossy(&refused.stderr);
     assert!(stderr.contains("member `outcome` is repeated"), "{stderr}");
-    assert_eq!(fs::read(&run_path).expect("control run remains"), run_before);
+    assert_eq!(
+        fs::read(&run_path).expect("control run remains"),
+        run_before
+    );
     assert_eq!(fs::read(&bindings_path).ok(), bindings_before);
     assert!(
         !evidence.join("runs/SUITE-REPEATED").exists(),

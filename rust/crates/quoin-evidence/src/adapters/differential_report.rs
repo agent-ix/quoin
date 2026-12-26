@@ -19,8 +19,8 @@ use quoin_store::{canonical_bytes, parse_strict_json_str};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{AdapterResult, UnrepresentedResult};
 use super::shape::no_repeated_member;
+use super::{AdapterResult, UnrepresentedResult};
 use crate::error::EvidenceError;
 use crate::types::{Outcome, RunEntry};
 
