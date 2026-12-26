@@ -13,6 +13,7 @@ use ix_trace_rs::implements;
 use quoin_evidence_types::EntriesDocument;
 
 use super::AdapterResult;
+use super::shape::no_repeated_member;
 use crate::error::EvidenceError;
 
 /// The one message this adapter uses for a shape it cannot read, matching the
@@ -35,8 +36,9 @@ const SHAPE: &str = r#"expected JSON of the form {"entries": [{symbol, outcome, 
 ///
 /// Refuses input that is not JSON, and input whose `entries` is absent, is not
 /// an array, or holds an element that is not a run entry.
-#[implements("FR-030-AC-18")]
+#[implements("FR-030-AC-18", "FR-033-AC-45")]
 pub fn parse_entries(raw: &str) -> Result<AdapterResult, EvidenceError> {
+    no_repeated_member(raw, |message| EvidenceError::adapter("entries", message))?;
     let value: serde_json::Value = serde_json::from_str(raw).map_err(|error| {
         EvidenceError::adapter("entries", format!("input is not JSON: {error}"))
     })?;

@@ -75,6 +75,7 @@ impl Fixture {
                 "SUITE-MUTANTS",
                 "SUITE-SUBTESTS",
                 "SUITE-TOOL-SELECTED",
+                "SUITE-REPEATED",
             ],
         );
         Self { repo, home }
@@ -240,6 +241,46 @@ fn tc_1915_malformed_conformance_row_after_valid_row_writes_no_run_or_binding() 
     assert!(
         !evidence.join("bindings.json").exists(),
         "the refused recording must not leave bindings"
+    );
+}
+
+#[trace("FR-033-AC-45")]
+#[test]
+fn tc_1915_repeated_json_member_refuses_without_changing_the_recorded_store() {
+    let fixture = Fixture::new();
+    let valid = r#"{"entries":[{"symbol":"works","outcome":"pass","traceIds":["FR-001-AC-1"]}]}"#;
+    let control = fixture.record(Some("entries"), "test 1.0.0", valid, "SUITE-COUNT");
+    assert!(
+        control.status.success(),
+        "the duplicate-free control must record: {}",
+        String::from_utf8_lossy(&control.stderr)
+    );
+    let payload: Value = serde_json::from_slice(&control.stdout).expect("record result JSON");
+    let evidence = fixture.repo.path().join("spec/evidence");
+    let run_path = fixture
+        .repo
+        .path()
+        .join(payload["run_path"].as_str().expect("run path"));
+    let run_before = fs::read(&run_path).expect("control run persists");
+    let bindings_path = evidence.join("bindings.json");
+    let bindings_before = fs::read(&bindings_path).ok();
+
+    let duplicate = r#"{"entries":[{"symbol":"works","outcome":"fail","outcome":"pass","traceIds":["FR-001-AC-1"]}]}"#;
+    let refused = fixture.record(Some("entries"), "test 1.0.0", duplicate, "SUITE-REPEATED");
+    assert!(
+        !refused.status.success(),
+        "the duplicate member must refuse"
+    );
+    let stderr = String::from_utf8_lossy(&refused.stderr);
+    assert!(stderr.contains("member `outcome` is repeated"), "{stderr}");
+    assert_eq!(
+        fs::read(&run_path).expect("control run remains"),
+        run_before
+    );
+    assert_eq!(fs::read(&bindings_path).ok(), bindings_before);
+    assert!(
+        !evidence.join("runs/SUITE-REPEATED").exists(),
+        "the refused recording must not create a new run directory"
     );
 }
 

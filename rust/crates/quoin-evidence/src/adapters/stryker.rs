@@ -13,6 +13,7 @@ use serde::Deserialize;
 
 use super::AdapterResult;
 use super::mutation::{MutantStatus, Tally, Unit};
+use super::shape::no_repeated_member;
 use crate::error::EvidenceError;
 use crate::paths::is_repository_path;
 use crate::types::Survivor;
@@ -87,6 +88,7 @@ fn survivor_of(mutant: &Mutant) -> Survivor {
 /// without a result, and a report without a mutant in the ratio.
 #[implements("FR-033-AC-30", "FR-033-AC-32", "FR-033-AC-33")]
 pub fn parse_stryker(raw: &str) -> Result<AdapterResult, EvidenceError> {
+    no_repeated_member(raw, refuse)?;
     // A permissive reader keeps the last of two members with one name, so a
     // file listed twice would lose its first list of mutants.
     quoin_store::parse_strict_json_str(raw)

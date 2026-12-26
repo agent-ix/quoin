@@ -32,3 +32,25 @@ pub fn openapi(bytes: &[u8]) -> Option<String> {
 pub fn openapi_raw(text: &str) {
     contracts::openapi_raw(text);
 }
+
+/// How the JSON Schema reader broke its rule on a document made from `bytes`.
+#[must_use]
+pub fn json_schema(bytes: &[u8]) -> Option<String> {
+    contracts::json_schema_rules(bytes)
+}
+
+/// Give the JSON Schema reader the text itself: it must only return.
+pub fn json_schema_raw(text: &str) {
+    contracts::json_schema_raw(text);
+}
+
+/// How the protobuf reader broke its rule on a file made from `bytes`.
+#[must_use]
+pub fn protobuf(bytes: &[u8]) -> Option<String> {
+    contracts::protobuf_rules(bytes)
+}
+
+/// Give the protobuf reader the text itself: it must only return.
+pub fn protobuf_raw(text: &str) {
+    contracts::protobuf_raw(text);
+}

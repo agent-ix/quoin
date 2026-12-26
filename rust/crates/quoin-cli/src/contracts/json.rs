@@ -15,6 +15,10 @@ use super::inventory::{Format, Id, Kind, Parsed, Record, Reference, Refusal};
 #[path = "json_rules.rs"]
 pub(super) mod rules;
 
+#[cfg(any(test, fuzzing))]
+#[path = "json_schema_rules.rs"]
+pub(super) mod schema_rules;
+
 const METHODS: &[&str] = &[
     "get", "put", "post", "delete", "options", "head", "patch", "trace", "query",
 ];

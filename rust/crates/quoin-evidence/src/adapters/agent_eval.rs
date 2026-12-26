@@ -18,7 +18,7 @@
 use ix_trace_rs::implements;
 use serde_json::Value;
 
-use super::shape::Members;
+use super::shape::{Members, no_repeated_member};
 use super::{AdapterResult, UnrepresentedResult};
 use crate::error::EvidenceError;
 use crate::types::{Outcome, RunEntry};
@@ -33,8 +33,9 @@ const EVAL: Members<'static> = Members::of("agent-eval");
 /// empty one, a result without an `id` or without a run, a pass rate that is no
 /// share of the runs or contradicts `ok`, a member of another type than the
 /// harness writes, and a report whose own totals do not match its results.
-#[implements("FR-033-AC-23", "FR-033-AC-25", "FR-033-AC-26")]
+#[implements("FR-033-AC-23", "FR-033-AC-25", "FR-033-AC-26", "FR-033-AC-45")]
 pub fn parse_agent_eval(raw: &str) -> Result<AdapterResult, EvidenceError> {
+    no_repeated_member(raw, refuse)?;
     let report: Value = serde_json::from_str(raw)
         .map_err(|error| EvidenceError::adapter("agent-eval", format!("not JSON: {error}")))?;
     let results = EVAL

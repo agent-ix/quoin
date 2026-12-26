@@ -20,6 +20,7 @@ use ix_trace_rs::implements;
 use serde::Deserialize;
 
 use super::mutation::{MutantStatus, Tally, Unit};
+use super::shape::no_repeated_member;
 use super::{AdapterResult, UnrepresentedResult};
 use crate::error::EvidenceError;
 use crate::types::Survivor;
@@ -295,8 +296,15 @@ impl Outcomes {
 /// did not end or whose baseline did not succeed, an outcome that cannot be
 /// read, a report that counts more mutants than its outcomes list, and one in
 /// which no viable mutant was run.
-#[implements("FR-033-AC-8", "FR-033-AC-10", "FR-033-AC-23", "FR-033-AC-24")]
+#[implements(
+    "FR-033-AC-8",
+    "FR-033-AC-10",
+    "FR-033-AC-23",
+    "FR-033-AC-24",
+    "FR-033-AC-45"
+)]
 pub fn parse_cargo_mutants(raw: &str) -> Result<AdapterResult, EvidenceError> {
+    no_repeated_member(raw, refuse)?;
     let mut report: Report = serde_json::from_str(raw).map_err(|error| {
         EvidenceError::adapter("cargo-mutants", format!("input is not JSON: {error}"))
     })?;

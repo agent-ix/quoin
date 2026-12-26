@@ -17,7 +17,7 @@
 use ix_trace_rs::implements;
 use serde_json::Value;
 
-use super::shape::Members;
+use super::shape::{Members, no_repeated_member};
 use super::{FindingResult, UNCLASSIFIED, UnrepresentedResult, lockfile};
 use crate::error::EvidenceError;
 use crate::types::Finding;
@@ -42,9 +42,11 @@ const AUDIT: Members<'static> = Members::of("cargo-audit");
     "FR-034-AC-30",
     "FR-034-AC-33",
     "FR-034-AC-35",
-    "FR-034-AC-39"
+    "FR-034-AC-39",
+    "FR-033-AC-45"
 )]
 pub fn parse_sarif(raw: &str) -> Result<FindingResult, EvidenceError> {
+    no_repeated_member(raw, refuse_sarif)?;
     let log = quoin_store::parse_external(raw.as_bytes())
         .map_err(|error| refuse_sarif(format!("input is not JSON: {error}")))?;
     let runs = SARIF
@@ -847,12 +849,14 @@ pub fn parse_cargo_audit(raw: &str) -> Result<FindingResult, EvidenceError> {
     "FR-034-AC-34",
     "FR-034-AC-36",
     "FR-034-AC-37",
-    "FR-034-AC-39"
+    "FR-034-AC-39",
+    "FR-033-AC-45"
 )]
 pub(super) fn cargo_audit_scan(
     raw: &str,
     lockfile: Option<&str>,
 ) -> Result<FindingResult, EvidenceError> {
+    no_repeated_member(raw, refuse_audit)?;
     let report = quoin_store::parse_external(raw.as_bytes())
         .map_err(|error| refuse_audit(format!("input is not JSON: {error}")))?;
     let vulnerabilities = AUDIT.object(&report, "vulnerabilities")?.ok_or_else(|| {

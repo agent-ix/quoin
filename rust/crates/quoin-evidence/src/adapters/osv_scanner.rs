@@ -10,7 +10,7 @@ use std::path::{Component, Path};
 use ix_trace_rs::implements;
 use serde_json::Value;
 
-use super::shape::Members;
+use super::shape::{Members, no_repeated_member};
 use super::{FindingResult, UNCLASSIFIED};
 use crate::error::EvidenceError;
 use crate::purl::PurlIdentity;
@@ -53,6 +53,7 @@ pub fn osv_advisory_artifact(result: &str) -> Result<AdvisoryReportArtifact, Evi
 /// The report artifact of a completed run, and whether its exit status says
 /// that the scanner found something.
 fn completed_run(result: &str) -> Result<(AdvisoryReportArtifact, bool), EvidenceError> {
+    no_repeated_member(result, refuse)?;
     let result: Value = serde_json::from_str(result)
         .map_err(|error| refuse(format!("producer result is not JSON: {error}")))?;
     let text = |pointer: &str| result.pointer(pointer).and_then(Value::as_str);
@@ -135,7 +136,8 @@ fn completed_run(result: &str) -> Result<(AdvisoryReportArtifact, bool), Evidenc
     "FR-149-AC-2",
     "FR-149-AC-14",
     "FR-149-AC-15",
-    "FR-149-AC-16"
+    "FR-149-AC-16",
+    "FR-033-AC-45"
 )]
 pub fn parse_osv_scanner(
     result: &str,
@@ -143,6 +145,7 @@ pub fn parse_osv_scanner(
 ) -> Result<FindingResult, EvidenceError> {
     let (artifact, found) = completed_run(result)?;
     let raw = report_text(&artifact, report)?;
+    no_repeated_member(raw, refuse)?;
     let report: Value =
         serde_json::from_str(raw).map_err(|error| refuse(format!("input is not JSON: {error}")))?;
     let results = OSV

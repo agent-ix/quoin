@@ -21,7 +21,7 @@ use std::collections::BTreeMap;
 use ix_trace_rs::implements;
 use serde_json::Value;
 
-use super::shape::Members;
+use super::shape::{Members, no_repeated_member};
 use super::{AdapterResult, UnrepresentedResult};
 use crate::error::EvidenceError;
 use crate::purl::PurlIdentity;
@@ -216,6 +216,7 @@ fn beside(state: &str, reason: String) -> UnrepresentedResult {
 /// # Errors
 ///
 /// As [`read_inventory`].
+#[implements("FR-033-AC-45")]
 pub fn parse_sbom(raw: &str) -> Result<AdapterResult, EvidenceError> {
     // No `tool` here: run-shaped adapters do not report one, and the record
     // takes it from `--tool` at record time.
@@ -247,6 +248,7 @@ pub fn parse_sbom(raw: &str) -> Result<AdapterResult, EvidenceError> {
 /// another type than its format gives it. A licence entry is never refused: one
 /// that cannot be read is [`DeclaredLicence::Unreadable`].
 pub fn read_inventory(raw: &str) -> Result<Inventory, EvidenceError> {
+    no_repeated_member(raw, |message| EvidenceError::adapter("sbom", message))?;
     let document: Value = serde_json::from_str(raw).map_err(|error| {
         EvidenceError::adapter(
             "sbom",

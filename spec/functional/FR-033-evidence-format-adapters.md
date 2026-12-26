@@ -25,6 +25,8 @@ quoin SHALL accept an **adapter**: a pure function from raw tool output to run e
 | **Pure over text.** No filesystem beyond the input, no subprocess, no network. | An adapter that could run the tool would make `quoin evidence record` a test runner, and a transcript nobody can trust. ADR-0011 invariant 1: quoin transcribes; the consumer's CI executes. |
 | **No verdict.** An adapter reports what the tool said. | Whether a result is *acceptable* is the auditor's and the consumer gate's decision. An adapter that synthesized pass/fail from a threshold would leak verdict policy into the intake layer, where nobody would look for it. |
 
+A JSON report or JSON line in which any object repeats a member name is refused by every adapter that reads JSON, naming the member, and nothing is stored, because a reader that keeps the last one can turn a failure into a pass.
+
 ### The registry is data, and an unknown name is an error
 
 Adapters are registered in a list keyed by the tool identifiers they claim, matched against the
@@ -452,6 +454,7 @@ record every run as bound to nothing.
 | FR-033-AC-42 | `quoin evidence record` stores each Gremlins file as the repository path that the `go.mod` with the module line `go_module` gives it, in a repository with two modules and for a run on a package argument. No such `go.mod`, two of them, an `id` that leaves the module and a joined path that is no file are refused. With `--measured-suite` the scores reach the mutation floor. | Test |
 | FR-033-AC-43 | A case recorded with a `--tool` named `node` whose `classname` is `test`, which the reporter of the Node.js test runner writes on every case, is stored under its `name` alone, so a pass of a test that carries a criterion's tag in its source binds that criterion. Another `classname`, and another tool, keep the `::` rule. | Test |
 | FR-033-AC-44 | Where a `JUnit` report shows a case of a test as failed, errored or skipped, no case of that test is recorded as passed, so the recording binds nothing by it. Cases are of one test as "A test with several cases is one result" says. A case of a test of the same name in another `file` or class keeps its outcome. | Test |
+| FR-033-AC-45 | The root composite counts as nesting level one. Within 1,000 levels of array/object nesting, a JSON report or JSON line in which any object repeats a member name is refused by each JSON adapter in this requirement (`entries`, `cargo-mutants`, `agent-eval`, `osv-scanner`, `sbom`, `sarif`, `cargo-audit`, `cargo-deny`, `contract-conformance`, `stryker`, and `gremlins`), with the member named. A duplicate-free report within that bound is read as before. Beyond that bound, the nesting refusal takes precedence and a duplicate member need not be named. A refusal through `quoin evidence record` leaves the store unchanged. | Test |
 
 ## Constraints
 

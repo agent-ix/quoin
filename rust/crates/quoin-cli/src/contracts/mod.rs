@@ -619,3 +619,27 @@ pub(crate) fn openapi_rules(bytes: &[u8]) -> Option<String> {
 pub(crate) fn openapi_raw(text: &str) {
     json::rules::raw(text);
 }
+
+/// How the JSON Schema reader broke its rule on a document made from `bytes`.
+#[cfg(fuzzing)]
+pub(crate) fn json_schema_rules(bytes: &[u8]) -> Option<String> {
+    json::schema_rules::check(bytes).broken
+}
+
+/// Give the JSON Schema reader the text itself.
+#[cfg(fuzzing)]
+pub(crate) fn json_schema_raw(text: &str) {
+    json::schema_rules::raw(text);
+}
+
+/// How the protobuf reader broke its rule on a file made from `bytes`.
+#[cfg(fuzzing)]
+pub(crate) fn protobuf_rules(bytes: &[u8]) -> Option<String> {
+    proto::rules::check(bytes).broken
+}
+
+/// Give the protobuf reader the text itself.
+#[cfg(fuzzing)]
+pub(crate) fn protobuf_raw(text: &str) {
+    proto::rules::raw(text);
+}

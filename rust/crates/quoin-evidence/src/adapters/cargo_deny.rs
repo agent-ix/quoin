@@ -24,7 +24,7 @@
 use ix_trace_rs::implements;
 use serde_json::Value;
 
-use super::shape::Members;
+use super::shape::{Members, no_repeated_member};
 use super::{FindingResult, UNCLASSIFIED, UnrepresentedResult, lockfile};
 use crate::error::EvidenceError;
 use crate::types::Finding;
@@ -51,7 +51,7 @@ pub fn parse_cargo_deny(raw: &str) -> Result<FindingResult, EvidenceError> {
 }
 
 /// The scan, and whether the output leaves out notes of the `advisories` check.
-#[implements("FR-034-AC-31", "FR-034-AC-39", "FR-034-AC-40")]
+#[implements("FR-034-AC-31", "FR-034-AC-39", "FR-034-AC-40", "FR-033-AC-45")]
 fn read(raw: &str) -> Result<(FindingResult, bool), EvidenceError> {
     let mut findings: Vec<Finding> = Vec::new();
     let mut unrepresented: Vec<UnrepresentedResult> = Vec::new();
@@ -62,6 +62,9 @@ fn read(raw: &str) -> Result<(FindingResult, bool), EvidenceError> {
         if line.trim().is_empty() {
             continue;
         }
+        no_repeated_member(line, |message| {
+            refuse(format!("line {}: {message}", index.saturating_add(1)))
+        })?;
         let object: Value = serde_json::from_str(line).map_err(|error| {
             EvidenceError::adapter(
                 "cargo-deny",
