@@ -792,6 +792,138 @@ fn a_transcribed_external_run_alone_is_undischarged() {
     );
 }
 
+#[trace("FR-030-AC-82", "FR-032-AC-65", "FR-032-AC-66", "FR-032-AC-67")]
+#[test]
+fn external_suite_evidence_depends_on_its_pinned_source_and_recorded_command() {
+    const RUN: &str = "spec/evidence/runs/import/2026-01-01T00~3A00~3A00Z.json";
+    const ORIGIN: &str = "https://github.com/example/producer";
+    const FILE: &str = "tests/it/semantic_contract.rs";
+    const SOURCE: &str = "#[test]\nfn imported_relationship_targets_resolve_and_refuse_wrong_kinds() { assert_eq!(2 + 2, 4); }\n";
+    let fixture = transcribed_external_run();
+    let producer = tempfile::tempdir().unwrap();
+    let git = |arguments: &[&str]| {
+        let output = Command::new("git")
+            .current_dir(producer.path())
+            .args([
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.invalid",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(arguments)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{arguments:?}: {output:?}");
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    };
+    let source = producer.path().join(FILE);
+    std::fs::create_dir_all(source.parent().unwrap()).unwrap();
+    std::fs::write(&source, SOURCE).unwrap();
+    git(&["init", "-q"]);
+    git(&["remote", "add", "origin", ORIGIN]);
+    git(&["add", FILE]);
+    git(&["commit", "-qm", "External test"]);
+    let revision = git(&["rev-parse", "HEAD"]);
+    let declare = |command: Option<&str>| {
+        fixture.write(
+            "spec/evidence/external-suites.json",
+            &serde_json::json!({"import": {
+                "repository": ORIGIN, "revision": revision,
+                "run": "2026-01-01T00:00:00Z", "command": command
+            }})
+            .to_string(),
+        );
+    };
+    let root = format!("import={}", producer.path().display());
+    let audit = |extra: &[&str]| -> Value {
+        let arguments = ["evidence", "audit", "--module", ".", "--json"];
+        serde_json::from_str(&fixture.ok(&[arguments.as_slice(), extra].concat())).unwrap()
+    };
+    let matrix = || -> Value {
+        serde_json::from_str(&fixture.ok(&[
+            "matrix",
+            "--module",
+            ".",
+            "--json",
+            "--external-source",
+            &root,
+        ]))
+        .unwrap()
+    };
+
+    declare(Some(
+        "cargo test --test it semantic_contract::imported_relationship_targets_resolve_and_refuse_wrong_kinds",
+    ));
+    assert!(
+        audit(&[])["unevaluated"]
+            .to_string()
+            .contains("no --external-source checkout was supplied")
+    );
+    // Neither a namesake in the consumer nor a dirty producer file answers the
+    // question. Only the object in the recorded commit is inspected.
+    fixture.write(FILE, SOURCE);
+    std::fs::write(&source, "// worktree differs from the pin\n").unwrap();
+    let answer = audit(&["--external-source", &root]);
+    assert!(
+        answer["healthy"]
+            .as_array()
+            .unwrap()
+            .contains(&serde_json::json!("FR-001-AC-1")),
+        "{answer:#}"
+    );
+    assert_eq!(answer["externalSources"][0]["revision"], revision);
+    let answer = matrix();
+    let criterion = &answer["requirements"][0]["criteria"][0];
+    assert_eq!(criterion["static_status"], "untagged");
+    assert_eq!(criterion["evidence_status"], "bound", "{criterion:#}");
+    let inspected: Value = serde_json::from_str(&fixture.ok(&[
+        "evidence",
+        "inspect-mocks",
+        "--suite",
+        "import",
+        "--dry-run",
+        "--json",
+    ]))
+    .unwrap();
+    assert_eq!(
+        inspected["tests"]["notInspected"][0]["reason"],
+        "external-source"
+    );
+
+    git(&[
+        "remote",
+        "set-url",
+        "origin",
+        "https://github.com/example/different",
+    ]);
+    let wrong = audit(&["--external-source", &root]);
+    assert!(
+        wrong["unevaluated"]
+            .to_string()
+            .contains("different or missing origin")
+    );
+    git(&["remote", "set-url", "origin", ORIGIN]);
+
+    declare(None);
+    let historical = audit(&["--external-source", &root]);
+    assert!(
+        historical["unevaluated"]
+            .to_string()
+            .contains("command was not retained")
+    );
+
+    declare(Some("cargo test"));
+    let run = std::fs::read_to_string(fixture.repo().join(RUN)).unwrap();
+    fixture.write(
+        "spec/evidence/runs/import/2026-01-02T00~3A00~3A00Z.json",
+        &run.replace("2026-01-01", "2026-01-02"),
+    );
+    let answer = matrix();
+    assert_eq!(statuses(&answer)["FR-001-AC-1"], "stale", "{answer:#}");
+}
+
 /// A passing binding with a mock inspection, a binding whose run is missing
 /// and no binding at all read as three distinct statuses in one matrix, and
 /// agree with what `quoin evidence audit` reports for the same tree.

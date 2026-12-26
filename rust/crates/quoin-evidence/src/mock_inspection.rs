@@ -222,11 +222,32 @@ struct StandIn {
 /// # Errors
 ///
 /// [`EvidenceError::StoreIo`] when the walk or a read fails.
-#[implements("FR-032-AC-16")]
+#[implements("FR-032-AC-16", "FR-032-AC-67")]
 pub fn inspect_mocks<S: EvidenceSource + ?Sized>(
     source: &S,
     suite: &SuiteId,
 ) -> Result<MockInspection, EvidenceError> {
+    if crate::external::suites(source)?.contains_key(suite.as_str()) {
+        let run = latest_run(source, suite, &mut Vec::new())?;
+        let symbols: BTreeSet<_> = run
+            .iter()
+            .flat_map(test_entries)
+            .map(|entry| &entry.symbol)
+            .collect();
+        return Ok(MockInspection {
+            injections: Vec::new(),
+            tests: InspectedTests {
+                run: run.as_ref().map(|run| run.timestamp.clone()),
+                inspected: Vec::new(),
+                not_inspected: symbols
+                    .into_iter()
+                    .map(|symbol| {
+                        UninspectedTest::new(symbol, UninspectedReason::ExternalSource, None)
+                    })
+                    .collect(),
+            },
+        });
+    }
     let (read, unread): (Vec<String>, Vec<String>) = source
         .source_files()?
         .into_iter()

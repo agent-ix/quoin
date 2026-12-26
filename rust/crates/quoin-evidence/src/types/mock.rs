@@ -35,6 +35,8 @@ pub enum UninspectedReason {
     LanguageNotRead,
     /// The result names a file that the inspection did not read.
     FileNotRead,
+    /// The suite declares source in a separate repository.
+    ExternalSource,
     /// The result names a file outside the repository.
     PathOutsideRepository,
     /// No file the inspection reads holds a test function of this name.
@@ -114,6 +116,9 @@ impl std::fmt::Display for UninspectedTest {
             UninspectedReason::FileNotRead => {
                 write!(formatter, "{file} was not read; {RECORD_PATHS}")
             }
+            UninspectedReason::ExternalSource => formatter.write_str(
+                "the external source was not inspected; use evidence audit with --external-source",
+            ),
             UninspectedReason::PathOutsideRepository => {
                 write!(
                     formatter,

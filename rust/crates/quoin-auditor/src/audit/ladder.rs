@@ -27,7 +27,7 @@ use quoin_evidence::types::{
     SecurityTestEvidence,
 };
 use quoin_finding_types::{
-    Finding, FindingKind, OtherMembers, Severity, StaleCause, UnevaluatedCheck,
+    Finding, FindingKind, OtherMembers, Severity, StaleCause, UnbackedReason, UnevaluatedCheck,
 };
 use quoin_quire_types::Obligation;
 
@@ -70,6 +70,18 @@ pub(super) fn run(
     // unadopted repository, whose every obligation is unbound.
     if let Some(unknown) = unknown_method_finding(obligation, catalog) {
         pass.findings.push(unknown);
+    }
+
+    if let Some(stale) = indexed
+        .uncounted(&obligation.id)
+        .find(|test| test.reason == UnbackedReason::ExternalRunSuperseded)
+    {
+        pass.findings.push(Finding::new(
+            FindingKind::STALE_EVIDENCE,
+            &obligation.id,
+            Severity::high(),
+            stale.to_string(),
+        ));
     }
 
     if bindings.is_empty() {
@@ -319,7 +331,11 @@ fn without_binding(
 ) {
     let undecided = undecided_origin(indexed, obligation);
     let sessions = sessions::undischarged(input.monitoring.as_ref(), &obligation.id);
-    if undecided.is_none() || sessions.is_some() {
+    let stale = pass
+        .findings
+        .iter()
+        .any(|finding| finding.kind == FindingKind::STALE_EVIDENCE);
+    if (undecided.is_none() && !stale) || sessions.is_some() {
         pass.findings.push(undischarged(input, indexed, obligation));
     }
     pass.unevaluated.extend(undecided);

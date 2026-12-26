@@ -42,6 +42,7 @@ pub fn command() -> Command {
     Command::new("matrix")
         .about(ABOUT)
         .arg(repo_arg())
+        .arg(crate::evidence::external::source_arg())
         .arg(
             module_arg().help("Limit assembly to this traceability module (repeatable)"),
         )
