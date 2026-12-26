@@ -92,6 +92,24 @@ the pull request. See [FR-307](../spec/functional/FR-307-ix-module.md).
 If the job "Build the ix module packages" failed, the release has no module files.
 Fix the cause and propose the next release.
 
+## Check a native module before staging
+
+Run this command at the Quoin checkout root on the machine that built the
+archive. Put the `ix-module-release` build pinned in `native-release.yml` on
+`PATH`. Give the intended version without a leading `v`, the extracted
+program and a fresh output directory.
+
+```console
+quoin-workflow-check module-package 0.54.0 ./release-smoke/quoin ./checked-module
+```
+
+The command compares the program's entire `--version` line with the intended
+version before it starts the writer. A development build needs its exact
+prerelease suffix. The command exposes the output directory only after
+checking the archive name, manifest version and executable bytes. Run each
+platform on its native runner. This operator check is independent of the
+automated release jobs.
+
 ## Compare the default modules
 
 Before you prepare a release, compare `default-modules.yaml` with the newest
