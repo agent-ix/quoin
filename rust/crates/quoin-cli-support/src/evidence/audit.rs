@@ -9,11 +9,15 @@ use ix_trace_rs::implements;
 use quoin_core::ops::auditor::MAX_AUDITOR_REQUEST_BYTES;
 use quoin_core::ops::request_size;
 use quoin_core::protocol::{Diagnostic, Response};
+use quoin_evidence::footprints::declared_suites;
 use quoin_evidence::independence::assess_independence;
 use quoin_evidence::join::ObligationJoin;
+use quoin_evidence::mock_inspection::{is_exempt_image, mock_inspection_input};
 use quoin_evidence::monitoring::{SeriesReport, SessionReport, is_session_run};
 use quoin_evidence::origin::{FailedTest, SourceState, count};
 use quoin_evidence::paths::{RUNS_DIR, TEST_FILES_DIR};
+use quoin_evidence::source::DiskEvidence;
+use quoin_evidence::store::AuditRuns;
 use quoin_evidence::types::{
     Binding, GoneTest, IndependencePolicy, MockInjection, Outcome as RunOutcome, RunEntry,
     RunRecord, SuiteUninspected,
@@ -647,6 +651,103 @@ fn pin_external_inspections(
         );
     }
     Ok(())
+}
+
+/// The current bindings and inspections used to decide whether an image
+/// result counts for a criterion without a source test.
+pub struct MatrixImageResults<'a> {
+    runs: BTreeMap<&'a SuiteId, &'a RunRecord>,
+    bindings: Vec<Binding>,
+    uninspected: Vec<SuiteUninspected>,
+}
+
+impl MatrixImageResults<'_> {
+    /// Whether the matrix counts this result as image evidence for `criterion`.
+    /// A counted failure is stale evidence. Other criteria or checks can
+    /// still keep the matrix row from being healthy.
+    #[implements("FR-300-AC-6")]
+    #[must_use]
+    pub fn counts(&self, suite: &SuiteId, entry: &RunEntry, criterion: &str) -> bool {
+        let Some(run) = self.runs.get(suite) else {
+            return false;
+        };
+        if entry.outcome == RunOutcome::Skip || !run.entries.contains(entry) {
+            return false;
+        }
+        let reason = self
+            .uninspected
+            .iter()
+            .find(|inspection| &inspection.suite == suite)
+            .and_then(|inspection| {
+                inspection
+                    .tests
+                    .iter()
+                    .find(|test| test.symbol == entry.symbol)
+            })
+            .map(|test| test.reason);
+        is_exempt_image(run, &entry.symbol, reason)
+            && self.bindings.iter().any(|binding| {
+                &binding.suite == suite
+                    && binding.obligation.as_str() == criterion
+                    && binding.holds(
+                        entry.symbol.as_str(),
+                        entry.path.as_deref(),
+                        entry.outcome,
+                        entry.trace_ids.as_deref(),
+                    )
+            })
+    }
+}
+
+/// Prepare the default matrix's image-result decision from the same run and
+/// ownership ledger snapshot as the auditor. Read it with
+/// [`quoin_evidence::store::audit_runs`] and report skipped files separately.
+/// This function does not reopen the run records.
+///
+/// # Errors
+///
+/// Returns an error if the coverage payload is malformed or the suite registry
+/// or inspection store cannot be read.
+#[implements("FR-300-AC-6")]
+pub fn matrix_image_results<'a>(
+    repo: &str,
+    coverage: &serde_json::Value,
+    audited: &'a AuditRuns,
+    mut bindings: Vec<Binding>,
+) -> Result<MatrixImageResults<'a>, String> {
+    let source = DiskEvidence::new(Path::new(repo));
+    let declared = declared_suites(&source).map_err(|error| error.to_string())?;
+    let runs: Vec<_> = audited
+        .newest
+        .iter()
+        .filter(|run| declared.contains(&run.suite))
+        .cloned()
+        .collect();
+    bindings.retain(|binding| declared.contains(&binding.suite));
+    let inspections =
+        mock_inspection_input(&source, &runs, &bindings).map_err(|error| error.to_string())?;
+    let mut store = serde_json::json!({
+        "bindings": bindings,
+        "runs": runs,
+        "mock_inspection_suites": inspections.suites,
+        "injections": inspections.injections,
+        "uninspected_tests": inspections.uninspected,
+    });
+    count_stored(&mut store, coverage, repo, true)?;
+    Ok(MatrixImageResults {
+        runs: audited
+            .newest
+            .iter()
+            .filter(|run| {
+                declared.contains(&run.suite)
+                    && run.measured_suite.is_none()
+                    && !is_session_run(run)
+            })
+            .map(|run| (&run.suite, run))
+            .collect(),
+        bindings: list(&store, "bindings")?,
+        uninspected: list(&store, "uninspected_tests")?,
+    })
 }
 
 /// Add in-memory matrix bindings for criterion ids carried by the results of retained
@@ -1658,8 +1759,8 @@ mod tests {
 
     use super::{
         Assembly, AuditOptions, HostInputs, assemble_with, assemble_with_operation, command,
-        count_stored, independence_assessments, json_report, render_text, unreadable_sources,
-        values,
+        count_stored, independence_assessments, json_report, matrix_image_results, render_text,
+        unreadable_sources, values,
     };
 
     /// Provenance: PLAT-2045.
@@ -1859,6 +1960,86 @@ mod tests {
                 {"id": "FR-001-AC-1", "status": "tagged", "binders": named(true)}
             ]}]
         })
+    }
+
+    #[trace("FR-300-AC-6")]
+    #[test]
+    fn image_results_count_independently_of_an_unreadable_suite() {
+        use quoin_evidence::source::DiskEvidence;
+        use quoin_evidence::store::{audit_runs, write_run};
+        use quoin_evidence::types::{Binding, RunRecord};
+        use serde_json::json;
+        use std::fs;
+
+        let repo = tempfile::tempdir().expect("a repository");
+        let evidence = repo.path().join("spec/evidence");
+        let broken = evidence.join("runs/broken");
+        fs::create_dir_all(&broken).expect("run directory");
+        fs::write(broken.join("2026-12-22T00-00-00Z.json"), "{").expect("broken run");
+        fs::write(
+            evidence.join("suites.md"),
+            "## Suites\n\n| ID |\n| --- |\n| unit |\n| broken |\n| runner |\n| ledger |\n",
+        )
+        .expect("suite registry");
+        let mut source = DiskEvidence::new(repo.path());
+        let image = format!("sha256:{}", "a".repeat(64));
+        let make_run = |suite, tool| {
+            serde_json::from_value::<RunRecord>(json!({
+                "schemaVersion": 1, "suite": suite, "tool": tool,
+                "timestamp": "2026-12-22T00:00:00Z", "entries": [
+                    {"symbol": "image", "outcome": "pass", "config": {"image": image}},
+                    {"symbol": "failed", "outcome": "fail", "config": {"image": image},
+                        "traceIds": ["FR-001-AC-1"]},
+                    {"symbol": "skipped", "outcome": "skip", "config": {"image": image},
+                        "traceIds": ["FR-001-AC-1"]}
+                ]
+            }))
+            .expect("run")
+        };
+        let lab = make_run("unit", "lab 1.0.0");
+        let runner = make_run("runner", "cargo test 1.98.1");
+        let invalid_ledger = make_run("ledger", "lab 1.0.0");
+        for run in [&lab, &runner, &invalid_ledger] {
+            write_run(&mut source, run).expect("write run");
+        }
+        fs::create_dir_all(evidence.join("test-files")).expect("ownership ledger directory");
+        fs::write(evidence.join("test-files/ledger.json"), "{").expect("broken ownership ledger");
+        let mut skipped = Vec::new();
+        let runs = audit_runs(&source, &mut skipped).expect("readable runs");
+        assert_eq!(
+            skipped,
+            [
+                "runs/broken/2026-12-22T00-00-00Z.json",
+                "test-files/ledger.json",
+            ]
+        );
+        let bindings: Vec<Binding> = ["unit", "runner", "ledger"]
+            .iter()
+            .map(|suite| {
+                serde_json::from_value(json!({
+                    "obligation": "FR-001-AC-1", "suite": suite, "symbols": ["image"],
+                    "origins": {"image": "absent"}
+                }))
+                .expect("binding")
+            })
+            .collect();
+        let matrix = matrix_image_results(
+            repo.path().to_str().expect("UTF-8 path"),
+            &coverage(&[("image", false)]),
+            &runs,
+            bindings,
+        )
+        .expect("decisions for both readable suites");
+        for (entry, expected) in lab.entries.iter().zip([true, true, false]) {
+            assert_eq!(matrix.counts(&lab.suite, entry, "FR-001-AC-1"), expected);
+            assert!(!matrix.counts(&lab.suite, entry, "FR-001-AC-2"));
+        }
+        for entry in &runner.entries {
+            assert!(!matrix.counts(&runner.suite, entry, "FR-001-AC-1"));
+        }
+        for entry in &invalid_ledger.entries {
+            assert!(!matrix.counts(&invalid_ledger.suite, entry, "FR-001-AC-1"));
+        }
     }
 
     /// Only the matrix reads the trace ids of a run, and only known ones. A test

@@ -43,8 +43,8 @@ use crate::ids::{SuiteId, SymbolId};
 use crate::source::EvidenceSource;
 use crate::store::{latest_mock_inspection, latest_run, list_recorded_suites};
 use crate::types::{
-    Binding, InspectedTests, MockInjection, RunRecord, SuiteUninspected, UninspectedReason,
-    UninspectedTest,
+    Binding, InspectedTests, MockInjection, RunEntry, RunRecord, SuiteUninspected,
+    UninspectedReason, UninspectedTest,
 };
 
 /// What the newest mock inspections say, for the pure auditor.
@@ -57,6 +57,25 @@ pub struct MockInspectionInput {
     pub injections: Vec<MockInjection>,
     /// The tests of the newest runs that the newest inspections did not inspect.
     pub uninspected: Vec<SuiteUninspected>,
+}
+
+/// Whether a symbol's results are of a built image that requires no inspection
+/// of a source test. A current inspection that found a test of the name takes
+/// precedence over the exemption.
+#[implements("FR-300-AC-3", "FR-032-AC-41")]
+#[must_use]
+pub fn is_exempt_image(
+    run: &RunRecord,
+    symbol: &SymbolId,
+    uninspected: Option<UninspectedReason>,
+) -> bool {
+    let mut results = run.entries.iter().filter(|entry| entry.symbol == *symbol);
+    let answered = uninspected
+        .is_some_and(|reason| !reason.is_outdated() && reason != UninspectedReason::NoTestFound);
+    !answered
+        && !is_test_runner(&run.tool)
+        && results.next().is_some_and(RunEntry::is_image_result)
+        && results.all(RunEntry::is_image_result)
 }
 
 /// Join source inspection to the test result that established the binding.
