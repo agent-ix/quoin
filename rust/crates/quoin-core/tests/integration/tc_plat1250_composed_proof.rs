@@ -212,7 +212,7 @@ fn tc_plat1250_real_producer_pair_is_admitted_retained_and_projected() {
             guarantee["result"]["certification"]
         );
         assert_eq!(projected["extent"], guarantee["request"]["extent"]);
-        assert_eq!(projected["slotResult"], result_slot(&pair, slot));
+        assert_eq!(&projected["slotResult"], result_slot(&pair, slot));
         assert_eq!(
             projected["externalAssumptions"],
             pair["result"]["discharge"]["environment"]
