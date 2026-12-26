@@ -759,6 +759,7 @@ fn resolved_history(
     let obligations: Vec<Obligation> =
         serde_json::from_value(field(coverage, "obligations")?).map_err(malformed)?;
     let matrix: Vec<CoverageMatrixRequirement> = list(coverage, "coverage_matrix")?;
+    let external_bindings: Vec<Binding> = list(store, "bindings")?;
     let source = source_state(coverage, repo)?;
     let join = ObligationJoin::new(&obligations, &matrix, &source);
     let mut gone = BTreeSet::new();
@@ -791,12 +792,36 @@ fn resolved_history(
     }
     let mut listed = ended_without_a_file(&history);
     let file_names = end_left_failures(&mut history, &left, Path::new(repo));
-    let runs = history
-        .iter_mut()
-        .chain(&mut listed)
-        .filter(|run| !external.contains_key(run.suite.as_str()));
-    for entry in runs.flat_map(|run| &mut run.entries) {
-        if entry.outcome != RunOutcome::Pass {
+    for run in history.iter_mut().chain(&mut listed) {
+        if let Some(declaration) = external.get(run.suite.as_str()) {
+            let pinned = parse_timestamp(&run.timestamp) == parse_timestamp(&declaration.run);
+            let bindings: Vec<_> = external_bindings
+                .iter()
+                .filter(|binding| binding.suite == run.suite && pinned)
+                .collect();
+            for entry in &mut run.entries {
+                let ids: BTreeSet<_> = bindings
+                    .iter()
+                    .filter(|binding| {
+                        binding.holds(
+                            entry.symbol.as_str(),
+                            entry.path.as_deref(),
+                            entry.outcome,
+                            entry.trace_ids.as_deref(),
+                        )
+                    })
+                    .map(|binding| binding.obligation.as_str().to_owned())
+                    .collect();
+                entry.trace_ids = Some(ids.into_iter().collect());
+                entry.found_in_source = None;
+            }
+            continue;
+        }
+        for entry in run
+            .entries
+            .iter_mut()
+            .filter(|entry| entry.outcome != RunOutcome::Pass)
+        {
             let named = join.obligations_of(entry).into_iter().map(str::to_owned);
             let mut named: BTreeSet<String> = named.collect();
             // The criteria that the test carried then: removing the tag or the test

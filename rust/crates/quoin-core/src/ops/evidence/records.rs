@@ -914,7 +914,7 @@ fn with_candidate_files(ambiguous: &[String], state: &SourceState) -> Vec<String
 
 /// What the run of `entries` says about its source: the footprint that the store
 /// declares for the suite, and what the results connect.
-#[implements("FR-296-AC-1", "FR-296-AC-10")]
+#[implements("FR-296-AC-1", "FR-296-AC-10", "FR-030-AC-82")]
 fn stated_source(
     request: &RecordRequest,
     host: &dyn EvidenceHost,
@@ -923,6 +923,11 @@ fn stated_source(
     state: &SourceState,
     projection: Option<&serde_json::Value>,
 ) -> Result<RunSource, EvidenceError> {
+    if quoin_evidence::external::suites(source)?.contains_key(suite.as_str()) {
+        return Ok(RunSource::NotKnown {
+            reason: NotKnownReason::ImportedResult,
+        });
+    }
     let declared = declared_paths(source, suite)?;
     let covered = covered_files(
         entries,

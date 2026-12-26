@@ -11,9 +11,10 @@ use ix_trace_rs::implements;
 use quoin_core::protocol::Diagnostic;
 use quoin_evidence::external::{self, ExternalCheckout, ExternalSuite};
 use quoin_evidence::mock_inspection::inspect_mocks;
+use quoin_evidence::parse_timestamp;
 use quoin_evidence::paths::{RUNS_DIR, record_path};
 use quoin_evidence::source::{DiskEvidence, MemoryEvidence};
-use quoin_evidence::types::{Binding, MockInjection, RunEntry, RunRecord};
+use quoin_evidence::types::{Binding, MockInjection, RunEntry, RunRecord, RunSource};
 use quoin_finding_types::{UnbackedReason, UnbackedTest};
 
 pub(super) type Suites = BTreeMap<String, ExternalSuite>;
@@ -185,11 +186,17 @@ fn checkout<'a>(
     if run.measured_suite.is_some() || quoin_evidence::monitoring::is_session_run(run) {
         return Err(Unavailable::unknown("the declared run is not a test run"));
     }
-    if run.timestamp != declaration.run {
-        return Err(Unavailable {
-            reason: UnbackedReason::ExternalRunSuperseded,
-            detail: "the newest retained run needs its own source declaration",
-        });
+    match parse_timestamp(&run.timestamp).cmp(&parse_timestamp(&declaration.run)) {
+        std::cmp::Ordering::Less => {
+            return Err(Unavailable::unknown("the declared run is missing"));
+        }
+        std::cmp::Ordering::Greater => {
+            return Err(Unavailable {
+                reason: UnbackedReason::ExternalRunSuperseded,
+                detail: "the newest retained run needs its own source declaration",
+            });
+        }
+        std::cmp::Ordering::Equal => {}
     }
     if declaration
         .command
@@ -229,7 +236,14 @@ fn inspect(
             ));
         }
     };
-    let text = checkout.source(path).map_err(Unavailable::unknown)?;
+    let (object, text) = checkout.source(path).map_err(Unavailable::unknown)?;
+    if let Some(RunSource::Read { objects, .. }) = &run.source
+        && objects.get(path).is_some_and(|stated| stated != &object)
+    {
+        return Err(Unavailable::unknown(
+            "the recorded source object differs from the pinned test file",
+        ));
+    }
     let mut scoped = run.clone();
     let mut named = entry.clone();
     named.symbol = quoin_evidence::SymbolId::new(name);
@@ -238,9 +252,19 @@ fn inspect(
     let record = serde_json::to_string(&scoped)
         .map_err(|_| Unavailable::unknown("the external run could not be read for inspection"))?;
     let path_in_store = record_path(RUNS_DIR, &run.suite, &run.timestamp);
-    let source = MemoryEvidence::new()
+    let mut source = MemoryEvidence::new()
         .with_file(path_in_store, record)
         .with_source(path, text);
+    if path.ends_with(".rs") {
+        for folder in Path::new(path).ancestors().skip(1) {
+            let manifest = folder.join("Cargo.toml");
+            if let Some(manifest) = manifest.to_str()
+                && let Ok((_, text)) = checkout.source(manifest)
+            {
+                source = source.with_source(manifest, text);
+            }
+        }
+    }
     let inspection = inspect_mocks(&source, &run.suite)
         .map_err(|_| Unavailable::unknown("the external test could not be inspected"))?;
     if !inspection.tests.inspected.contains(&named.symbol) {

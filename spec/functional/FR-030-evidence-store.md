@@ -449,6 +449,8 @@ read the committed file. They SHALL treat an unknown command as missing
 evidence. The command is a retained statement about the run and is never
 executed by the audit. The static tag status still describes the consumer
 source. The evidence status accounts for the declared external test.
+Recording a newer result for a declared external suite SHALL retain the run
+without inferring consumer paths or changing the explicitly maintained bindings.
 
 ## Constraints
 

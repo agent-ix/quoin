@@ -11,6 +11,7 @@ use serde::Deserialize;
 
 use crate::error::EvidenceError;
 use crate::source::EvidenceSource;
+use crate::types::{SourceMode, SourceObject};
 
 const FILE: &str = "external-suites.json";
 const MAX_SOURCE_BYTES: usize = 2 * 1024 * 1024;
@@ -123,7 +124,7 @@ impl<'a> ExternalCheckout<'a> {
     /// # Errors
     /// Returns a reason if the file cannot be inspected safely.
     #[implements("FR-030-AC-82")]
-    pub fn source(&self, path: &str) -> Result<String, &'static str> {
+    pub fn source(&self, path: &str) -> Result<(SourceObject, String), &'static str> {
         if path.is_empty()
             || path.contains(['\\', ':'])
             || path.chars().any(char::is_control)
@@ -145,25 +146,34 @@ impl<'a> ExternalCheckout<'a> {
         ])
         .ok_or("the external tree could not be read")?;
         let entry = std::str::from_utf8(&tree).map_err(|_| "the external path is not UTF-8")?;
-        let regular = entry
+        let object = entry
             .strip_suffix('\0')
-            .and_then(|entry| entry.split_once('\t'));
-        if !regular.is_some_and(|(mode, name)| {
-            name == path && (mode.starts_with("100644 blob ") || mode.starts_with("100755 blob "))
-        }) {
-            return Err(
+            .and_then(|entry| entry.split_once('\t'))
+            .filter(|(_, name)| *name == path)
+            .and_then(|(mode, _)| {
+                let (mode, id) = mode.split_once(" blob ")?;
+                let mode = match mode {
+                    "100644" => SourceMode::File,
+                    "100755" => SourceMode::Executable,
+                    _ => return None,
+                };
+                Some(SourceObject {
+                    mode,
+                    id: id.to_owned(),
+                })
+            })
+            .ok_or(
                 "the pinned revision does not contain a regular file at the external test path",
-            );
-        }
-        let object = format!("{}:{path}", self.revision);
-        let size = git(&["cat-file", "-s", &object])
+            )?;
+        let size = git(&["cat-file", "-s", &object.id])
             .and_then(|bytes| String::from_utf8(bytes).ok())
             .and_then(|size| size.trim().parse::<usize>().ok());
         if !size.is_some_and(|size| size <= MAX_SOURCE_BYTES) {
             return Err("the external test source was unreadable or exceeded the size limit");
         }
-        git(&["cat-file", "blob", &object])
+        let text = git(&["cat-file", "blob", &object.id])
             .and_then(|bytes| String::from_utf8(bytes).ok())
-            .ok_or("the committed external test source could not be read as UTF-8")
+            .ok_or("the committed external test source could not be read as UTF-8")?;
+        Ok((object, text))
     }
 }

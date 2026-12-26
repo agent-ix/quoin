@@ -156,7 +156,13 @@ pub fn record_run_with_analysis_projection<S: EvidenceSource + ?Sized>(
 /// # Errors
 ///
 /// [`EvidenceError::StoreIo`] when the store cannot be read.
-#[implements("FR-030-AC-59", "FR-030-AC-67", "FR-033-AC-22", "FR-033-AC-38")]
+#[implements(
+    "FR-030-AC-59",
+    "FR-030-AC-67",
+    "FR-030-AC-82",
+    "FR-033-AC-22",
+    "FR-033-AC-38"
+)]
 pub fn entries_with_files<S: EvidenceSource + ?Sized>(
     source: &S,
     (suite, timestamp): (&SuiteId, &str),
@@ -164,6 +170,9 @@ pub fn entries_with_files<S: EvidenceSource + ?Sized>(
     (modules, dotted): (&BTreeMap<usize, ReportModule>, &BTreeMap<usize, DottedName>),
     state: &SourceState,
 ) -> Result<Vec<RunEntry>, EvidenceError> {
+    if crate::external::suites(source)?.contains_key(suite.as_str()) {
+        return Ok(entries);
+    }
     let stored = source.read(&record_path(RUNS_DIR, suite, timestamp))?;
     let stored = stored.and_then(|text| serde_json::from_str::<RunRecord>(&text).ok());
     let is_same = |stored: &[RunEntry]| {
@@ -219,7 +228,7 @@ fn run_to_store<S: EvidenceSource + ?Sized>(
     Ok((run, stored.is_some()))
 }
 
-#[implements("FR-030-AC-46")]
+#[implements("FR-030-AC-46", "FR-030-AC-82")]
 fn record_run_inner<S: EvidenceSource + ?Sized>(
     source: &mut S,
     request: &RecordRequest,
@@ -232,11 +241,24 @@ fn record_run_inner<S: EvidenceSource + ?Sized>(
     // and rewritten whole, so a second recorder that read before this one wrote
     // would drop this recorder's bindings (PLAT-1791, FR-030-AC-20).
     let _lock = source.lock_store()?;
+    let is_external = crate::external::suites(source)?.contains_key(request.suite.as_str());
+    let unseen = SourceState::default();
+    let state = if is_external { &unseen } else { state };
     let (run, is_replay) = run_to_store(source, request, state)?;
     let run_path = match projection {
         Some(projection) => write_analysis_pair(source, &run, projection)?,
         None => write_run(source, &run)?,
     };
+
+    if is_external {
+        return Ok(RecordOutcome {
+            run_path,
+            bound: Vec::new(),
+            unmatched: Vec::new(),
+            ambiguous: Vec::new(),
+            source: run.source,
+        });
+    }
 
     let mut bindings = read_bindings(source)?.bindings;
     let known = is_replay.then_some((&run.suite, bindings.as_slice()));

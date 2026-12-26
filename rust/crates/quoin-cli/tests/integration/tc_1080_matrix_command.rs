@@ -821,9 +821,14 @@ fn external_suite_evidence_depends_on_its_pinned_source_and_recorded_command() {
     let source = producer.path().join(FILE);
     std::fs::create_dir_all(source.parent().unwrap()).unwrap();
     std::fs::write(&source, SOURCE).unwrap();
+    std::fs::write(
+        producer.path().join("Cargo.toml"),
+        "[package]\nname = \"producer\"\n",
+    )
+    .unwrap();
     git(&["init", "-q"]);
     git(&["remote", "add", "origin", ORIGIN]);
-    git(&["add", FILE]);
+    git(&["add", FILE, "Cargo.toml"]);
     git(&["commit", "-qm", "External test"]);
     let revision = git(&["rev-parse", "HEAD"]);
     let declare = |command: Option<&str>| {
@@ -892,6 +897,64 @@ fn external_suite_evidence_depends_on_its_pinned_source_and_recorded_command() {
         "external-source"
     );
 
+    let original_binding =
+        std::fs::read_to_string(fixture.repo().join("spec/evidence/bindings.json")).unwrap();
+    let original_run = std::fs::read_to_string(fixture.repo().join(RUN)).unwrap();
+    let mut qualified_binding: Value = serde_json::from_str(&original_binding).unwrap();
+    let mut qualified_run: Value = serde_json::from_str(&original_run).unwrap();
+    let qualified = "producer::it::semantic_contract::imported_relationship_targets_resolve_and_refuse_wrong_kinds";
+    qualified_binding["bindings"][0]["symbols"][0] = serde_json::json!(qualified);
+    qualified_run["entries"][0]["symbol"] = serde_json::json!(qualified);
+    qualified_run["entries"][0]["path"] = serde_json::json!(FILE);
+    fixture.write(
+        "spec/evidence/bindings.json",
+        &qualified_binding.to_string(),
+    );
+    fixture.write(RUN, &qualified_run.to_string());
+    assert_eq!(statuses(&matrix())["FR-001-AC-1"], "bound");
+    fixture.write("spec/evidence/bindings.json", &original_binding);
+    fixture.write(RUN, &original_run);
+
+    let mut mixed_binding: Value = serde_json::from_str(&original_binding).unwrap();
+    mixed_binding["bindings"][0]["symbols"]
+        .as_array_mut()
+        .unwrap()
+        .push(serde_json::json!("tests/it/absent.rs::missing_test"));
+    fixture.write("spec/evidence/bindings.json", &mixed_binding.to_string());
+    let mixed = audit(&["--external-source", &root]);
+    assert!(
+        !mixed["healthy"]
+            .as_array()
+            .unwrap()
+            .contains(&serde_json::json!("FR-001-AC-1"))
+    );
+    assert!(mixed["unevaluated"].to_string().contains("missing_test"));
+    fixture.write("spec/evidence/bindings.json", &original_binding);
+
+    let mut contradictory: Value = serde_json::from_str(&original_run).unwrap();
+    contradictory["schemaVersion"] = serde_json::json!(3);
+    contradictory["source"] = serde_json::json!({
+        "state": "read", "objects": {(FILE): {"mode": "100644", "id": "a".repeat(40)}},
+        "unstated": {}
+    });
+    fixture.write(RUN, &contradictory.to_string());
+    let rejected = audit(&["--external-source", &root]);
+    assert!(
+        rejected["unevaluated"]
+            .to_string()
+            .contains("recorded source object differs")
+    );
+
+    let mut failed: Value = serde_json::from_str(&original_run).unwrap();
+    failed["entries"][0]["outcome"] = serde_json::json!("fail");
+    fixture.write(RUN, &failed.to_string());
+    let failed = audit(&["--external-source", &root]);
+    assert_eq!(
+        failed["recordedFailures"][0]["obligation"], "FR-001-AC-1",
+        "{failed:#}"
+    );
+    fixture.write(RUN, &original_run);
+
     git(&[
         "remote",
         "set-url",
@@ -915,10 +978,17 @@ fn external_suite_evidence_depends_on_its_pinned_source_and_recorded_command() {
     );
 
     declare(Some("cargo test"));
-    let run = std::fs::read_to_string(fixture.repo().join(RUN)).unwrap();
-    fixture.write(
-        "spec/evidence/runs/import/2026-01-02T00~3A00~3A00Z.json",
-        &run.replace("2026-01-01", "2026-01-02"),
+    let next = record_case(
+        &fixture,
+        "import",
+        "tests/it/semantic_contract.rs::imported_relationship_targets_resolve_and_refuse_wrong_kinds",
+        Some("FR-001-AC-2"),
+        "01",
+    );
+    assert!(next.status.success(), "{next:?}");
+    assert_eq!(
+        std::fs::read_to_string(fixture.repo().join("spec/evidence/bindings.json")).unwrap(),
+        original_binding
     );
     let answer = matrix();
     assert_eq!(statuses(&answer)["FR-001-AC-1"], "stale", "{answer:#}");
