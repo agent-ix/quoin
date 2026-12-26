@@ -69,6 +69,7 @@ the detail of the criterion names each one.
 | FR-300-AC-3 | A criterion whose bound results are all passing image results of a tool that is no test runner of FR-032-AC-37 is healthy and `bound` in `quoin matrix`, with no inspection of the run, or with one that gives them no reason other than `no-test-found`. An image result of a test runner is never exempt, and neither is one for which an inspection of its run states another reason. A passing result without an image in an uninspected suite leaves its criterion not healthy, and so does one that has a `path`. | Test |
 | FR-300-AC-4 | `quoin matrix` names, as JSON and as text, the image, outcome, suite and time of each result of the newest run of each suite that states the criterion, also of a failing one that never passed. | Test |
 | FR-300-AC-5 | After a failing image result the criterion is `stale`; after a later passing result of the same symbol with another image it is `bound` again, and the matrix names the new image. | Test |
+| FR-300-AC-6 | A library caller can ask whether a stored result counts as image evidence for a criterion using the matrix's current binding and inspection rules. The caller can give the readable newest runs from a partial read. A run that could not be read does not prevent a decision for a readable run of another suite. A skipped result is not counted. | Test |
 
 ## Dependencies
 
