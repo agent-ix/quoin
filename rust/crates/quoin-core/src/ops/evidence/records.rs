@@ -806,7 +806,7 @@ fn refuse_cedar_discharges(request: &RecordRequest, op: &'static str) -> Result<
 }
 
 /// Run adapters that accept `--discharges` (FR-041, FR-152, FR-277).
-const DISCHARGING_ADAPTERS: [&str; 3] = ["sbom", "differential-report", "fsl-monitor"];
+const DISCHARGING_ADAPTERS: [&str; 2] = ["sbom", "differential-report"];
 
 /// Read a monitor summary with its log, under the exact version FSL printed.
 #[implements("FR-277-AC-5", "FR-277-AC-7")]
@@ -814,6 +814,13 @@ fn fsl_monitor_result(
     request: &RecordRequest,
     op: &'static str,
 ) -> Result<quoin_evidence::adapters::AdapterResult, CoreError> {
+    if !request.discharges.is_empty() {
+        return Err(CoreError::new(
+            CoreErrorCode::BadRequest,
+            "fsl-monitor does not carry rule identity and cannot discharge an obligation; use fsl-monitor-session for rule-bound evidence",
+        )
+        .with_context("op", op));
+    }
     if !request
         .tool
         .strip_prefix("fsl monitor ")
@@ -1077,7 +1084,8 @@ fn record_entries(
     // obligation states is reported `unmatched` here, so an inventory with no
     // entries cannot swallow it. Only the adapters in
     // `DISCHARGING_ADAPTERS` take `--discharges`: on a test run it would let a red suite
-    // discharge a stated obligation.
+    // discharge a stated obligation. An FSL summary also cannot take it: it names
+    // no rule identity, so only the rule-bound session adapter can discharge.
     let stated = stated_obligations(&request.discharges);
     refuse_run_flags(request, adapter.name, !stated.is_empty(), op)?;
     refuse_measured_run(request, &result.entries, op)?;
