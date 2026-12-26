@@ -32,6 +32,8 @@ so that `ix quoin <arguments>` runs that binary.
   ([ix-cli FR-201](ix://agent-ix/ix-cli/FR-201)). `ix quoin observe exec`
   therefore runs its command with the filtered environment of the host, not with the
   whole environment of the caller.
+- `ix` is a process between the caller and `quoin`. A caller that kills only the `ix`
+  process with `SIGKILL` does not stop `quoin`, which goes on until its input ends.
 - The platforms are `linux/x86_64`, `linux/aarch64` and `macos/aarch64`. The lowest
   host is `ix` 0.1.0, the first version of the Rust host.
 - The release job SHALL write the packages and their `ix-index.json` with the
@@ -69,7 +71,7 @@ so that `ix quoin <arguments>` runs that binary.
 | FR-307-AC-3 | The help of `quoin module` names `ix modules`. | Test |
 | FR-307-AC-4 | After a successful module job, the draft release holds one package per platform of the manifest and `ix-index.json`, and the comparison before publication covers them. A missing package stops the release. | Test |
 | FR-307-AC-5 | When the module job fails, the native release is still compared and published, without any module file and with a warning. The tag attestation does not depend on the module job. | Test |
-| FR-307-AC-6 | On the command test cases of Quoin, `ix quoin <arguments>` and `quoin <arguments>` give the same output, streams and exit code, except for a help flag before any subcommand, which shows the module's help, and `update` ([FR-022](./FR-022-self-update.md)). | Demonstration |
+| FR-307-AC-6 | On the command test cases of Quoin, `ix quoin <arguments>` and `quoin <arguments>` give the same output, streams and exit code, except for a help flag before any subcommand, which shows the module's help, `update` ([FR-022](./FR-022-self-update.md)), a variable that the host does not pass on, and a `SIGKILL` sent only to `ix`. | Demonstration |
 
 ## Dependencies
 
