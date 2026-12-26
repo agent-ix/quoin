@@ -80,9 +80,11 @@ pub(super) struct Catalog {
     /// Each id that a typed record declares, such as that of a criterion, with the
     /// files that declare it.
     pub(super) declared: BTreeMap<String, BTreeSet<String>>,
-    /// The table rows that refer to other ids.
-    pub(super) rows: Vec<DeclaredRow>,
-    /// The targets that each record outside the analysis says it verifies, by path.
+    /// The test cases declared by matrix rows.
+    pub(super) test_cases: BTreeMap<String, BTreeSet<String>>,
+    pub(super) case_rows: Vec<DeclaredRow>,
+    pub(super) verification_rows: Vec<DeclaredRow>,
+    /// The targets that each standalone test case says it verifies, by path.
     pub(super) verifies: BTreeMap<String, BTreeSet<String>>,
     /// The text of each document that was read.
     texts: BTreeMap<String, String>,
@@ -140,7 +142,9 @@ pub(super) fn catalog(repo: &Path, tree: &git::Tree) -> Catalog {
                 if let Some(id) = id {
                     catalog.records.entry(id).or_default().insert(path.clone());
                 }
-                catalog.verifies.insert(path.clone(), verifies);
+                if matches!(kind.as_str(), "TC" | "IT") {
+                    catalog.verifies.insert(path.clone(), verifies);
+                }
                 catalog.not_analysed.insert(path.clone(), kind);
                 continue;
             }
@@ -214,7 +218,9 @@ impl Catalog {
                 self.declared.entry(id).or_default().extend(files);
             }
         }
-        self.rows = ids.rows;
+        self.test_cases = ids.test_cases;
+        self.case_rows = ids.case_rows;
+        self.verification_rows = ids.verification_rows;
     }
 }
 
@@ -683,11 +689,36 @@ fn traced_code<'a>(
             return;
         }
     };
-    let marks = [(RevisionSide::Base, &base), (RevisionSide::Head, &head)]
-        .map(|(side, snapshot)| marks_of(&report, side, snapshot, model, &known_ids));
+    let sides = [
+        (RevisionSide::Base, &base, &head),
+        (RevisionSide::Head, &head, &base),
+    ];
+    let mut runs = shared_tests::Runs::new();
+    if shared_tests::has_shared_code(&report) {
+        for (side, snapshot, other) in sides {
+            match shared_tests::revision_runs(
+                side,
+                snapshot,
+                other,
+                &changes,
+                model,
+                &available_spec_ids,
+            ) {
+                Ok(found) => runs.extend(found),
+                Err(error) => seeds.gaps.push(trace_gap(
+                    &report,
+                    side,
+                    "",
+                    format!("shared test code users are unknown: {error}"),
+                )),
+            }
+        }
+    }
+    let marks = sides
+        .map(|(side, snapshot, _)| marks_of(&report, side, snapshot, model, &known_ids, &runs));
     let mut answered = Answered::default();
     seed_changed_symbols(input, &report, &marks, seeds, &mut answered);
-    seed_shared_tests(input, &report, &marks, seeds, &mut answered);
+    seed_shared_tests(input, &report, &runs, &marks, seeds, &mut answered);
     let mut is_outside = |side, path: &str| {
         let (entries, scope) = match side {
             RevisionSide::Base => (&input.base.entries, &mut base_scope),
@@ -697,9 +728,13 @@ fn traced_code<'a>(
             .as_ref()
             .is_ok_and(|entries| outside_trace_scope(input.repo, entries, scope, path).is_some())
     };
-    for (side, path, why) in
-        shared_tests::gaps(input.repo, &report, [&base, &head], &mut is_outside)
-    {
+    for (side, path, why) in shared_tests::gaps(
+        input.repo,
+        &report,
+        [(&base, input.base), (&head, input.head)],
+        &runs,
+        &mut is_outside,
+    ) {
         seeds.gaps.push(trace_gap(&report, side, &path, why));
     }
     collect_trace_gaps(seeds, &report, &changes, &answered);
@@ -786,29 +821,25 @@ fn seed_changed_symbols(
 fn seed_shared_tests(
     input: &Input<'_>,
     report: &ImpactReport,
+    runs: &shared_tests::Runs,
     [base_marks, head_marks]: &[TraceMarks; 2],
     seeds: &mut Seeds,
     answered: &mut Answered,
 ) {
-    let runs = shared_tests::runs(report);
-    let shared: BTreeSet<_> = report
-        .changed_symbols
-        .iter()
-        .map(|symbol| (symbol.side, symbol.path.as_str(), symbol.name.as_str()))
-        .collect();
     let changed: BTreeSet<_> = report
         .changed_symbols
         .iter()
         .map(|symbol| (symbol.side, site(symbol)))
         .collect();
     let mut read = BTreeSet::new();
-    for (side, code_path, code) in shared {
+    for ((side, code_path, code), tests) in runs {
+        let side = *side;
         let marks = match side {
             RevisionSide::Base => base_marks,
             RevisionSide::Head => head_marks,
         };
         let because = format!(", and it runs the changed {code} of {code_path}");
-        for (path, name) in runs.get(&(code_path, code)).into_iter().flatten() {
+        for (path, name) in tests {
             for (test, mark) in marks.of_test(path, name) {
                 if changed.contains(&(side, test.clone()))
                     || !read.insert((side, test, mark.kind, mark.id))
@@ -898,6 +929,7 @@ fn marks_of(
     snapshot: &SourceSnapshot,
     model: &TraceabilityModel,
     spec_ids: &BTreeSet<String>,
+    runs: &shared_tests::Runs,
 ) -> TraceMarks {
     let changed = report
         .changed_symbols
@@ -907,6 +939,11 @@ fn marks_of(
     let selected = report.selected_tests.iter();
     let tests = selected
         .map(|test| (test.path.clone(), test.name.clone()))
+        .chain(
+            runs.iter()
+                .filter(|((revision, _, _), _)| *revision == side)
+                .flat_map(|(_, tests)| tests.iter().cloned()),
+        )
         .chain(changed)
         .collect();
     TraceMarks::read(snapshot, model, &tests, spec_ids)

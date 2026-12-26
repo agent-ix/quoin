@@ -774,6 +774,54 @@ fn a_test_case_leads_to_everything_that_states_what_it_verifies() {
         )
     });
     assert_eq!(unresolved, expected, "{data}");
+
+    // A control cannot supply verification as if it were a test case. It also
+    // cannot reuse an ID minted by a test matrix without making it ambiguous.
+    for id in ["CON-001", "TC-001"] {
+        write(
+            path,
+            "spec/control.md",
+            &format!(
+                "---\nid: {id}\ntype: control\nrelationships:\n  - {{target: FR-001, type: verifies}}\n---\n\n# Control\n"
+            ),
+        );
+        if id == "TC-001" {
+            std::fs::remove_file(path.join("spec/test/pump.md")).expect("remove standalone case");
+        }
+        let base = commit(path);
+        write(
+            path,
+            "tests/control.rs",
+            &format!("#[trace(\"{id}\")]\n#[test]\nfn control() {{}}\n"),
+        );
+        let head = commit(path);
+        let data = impact(&ix_home, path, "example/shop", &base, &head);
+        assert!(
+            !data["written"]
+                .as_array()
+                .expect("written")
+                .iter()
+                .any(|hit| {
+                    hit["reason"]
+                        .as_str()
+                        .is_some_and(|reason| reason.contains("tests/control.rs"))
+                }),
+            "{data}"
+        );
+        assert!(
+            data["gaps"].as_array().expect("gaps").iter().any(|gap| {
+                gap["path"] == "tests/control.rs"
+                    && gap["detail"].as_str().is_some_and(|detail| {
+                        detail.contains(if id == "TC-001" {
+                            "spec/control.md and spec/matrix.md"
+                        } else {
+                            "record type control"
+                        })
+                    })
+            }),
+            "{data}"
+        );
+    }
 }
 
 /// A `GoogleTest` fixture with two tests, and a value in the fixture alone.
@@ -868,6 +916,81 @@ fn a_changed_fixture_reports_the_requirements_of_its_tests() {
         assert!(
             detail.starts_with("unresolved trace id FR-404-AC-1: "),
             "{detail}"
+        );
+    }
+}
+
+#[trace("FR-272-AC-17")]
+#[test]
+fn fixture_users_follow_the_revision_and_include_forward_declarations() {
+    let (_scratch, ix_home) = default_modules();
+    let repo = repository();
+    let path = repo.path();
+    for id in ["FR-001", "FR-003", "FR-004"] {
+        let text = requirement(id, &format!("{id}-AC-1"), &format!("{id}-CON-1"), "Test");
+        write(path, &format!("spec/functional/{id}.md"), &text);
+    }
+    let for_revision = |limit, before| {
+        let parent = if before {
+            "PumpTest"
+        } else {
+            "::testing::Test"
+        };
+        let removed = if before {
+            "IX_TRACE(\"FR-004-AC-1\");\nTEST_F(PumpTest, Removed) {}\n"
+        } else {
+            ""
+        };
+        let source = format!(
+            "{}\nclass ZIntermediate : public {parent} {{}};\n\
+             IX_TRACE(\"FR-003-AC-1\");\nTEST_F(ZIntermediate, Runs) {{}}\n{removed}",
+            fixture_source(limit).replace("TC-002", "FR-001-AC-1")
+        );
+        write(path, "tests/pump_test.cpp", &source);
+        write(
+            path,
+            "tests/header_fixture.hpp",
+            &format!(
+                "class HeaderFixture : public ::testing::Test {{\n    int value = {limit};\n}};\n"
+            ),
+        );
+        write(
+            path,
+            "tests/header_test.cpp",
+            "class HeaderFixture;\nTEST_F(HeaderFixture, Runs) {}\n",
+        );
+        commit(path)
+    };
+    let (base, head) = (for_revision(1, true), for_revision(2, false));
+    let data = impact(&ix_home, path, "example/shop", &base, &head);
+    let written = data["written"].as_array().expect("written");
+    let uses_pump = |side| {
+        written.iter().any(|hit| {
+            hit["site"]["side"] == side
+                && hit["id"] == "ix://example/shop/FR-003"
+                && hit["reason"].as_str().is_some_and(|reason| {
+                    reason.ends_with("it runs the changed PumpTest of tests/pump_test.cpp")
+                })
+        })
+    };
+    assert!(uses_pump("base"), "{data}");
+    assert!(!uses_pump("head"), "{data}");
+    assert!(
+        written.iter().any(|hit| {
+            hit["site"]["side"] == "base" && hit["id"] == "ix://example/shop/FR-004"
+        }),
+        "{data}"
+    );
+    for side in SIDES {
+        assert!(
+            data["gaps"].as_array().expect("gaps").iter().any(|gap| {
+                gap["side"] == side
+                    && gap["path"] == "tests/header_fixture.hpp"
+                    && gap["detail"]
+                        .as_str()
+                        .is_some_and(|detail| detail.contains("tests/header_test.cpp"))
+            }),
+            "{side}: {data}"
         );
     }
 }

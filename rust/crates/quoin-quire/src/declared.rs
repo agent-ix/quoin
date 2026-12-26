@@ -32,8 +32,12 @@ pub struct TraceModel {
 pub struct DeclaredIds {
     /// Each id with the paths of the documents that declare it.
     pub documents: BTreeMap<String, BTreeSet<String>>,
-    /// The rows that refer to other ids, in document order.
-    pub rows: Vec<DeclaredRow>,
+    /// The test-case IDs that the model minted, with their matrix paths.
+    pub test_cases: BTreeMap<String, BTreeSet<String>>,
+    /// The declared references from test-case rows to what they verify.
+    pub case_rows: Vec<DeclaredRow>,
+    /// The declared verification cells that name test cases.
+    pub verification_rows: Vec<DeclaredRow>,
 }
 
 /// One table row that has an id and refers to others, such as a row of a Test
@@ -99,7 +103,7 @@ impl TraceModel {
             root,
         )
         .map_err(coverage_error)?;
-        Ok(DeclaredIds::of(report))
+        Ok(DeclaredIds::of(report, &self.traceability))
     }
 }
 
@@ -127,12 +131,18 @@ fn unwritten(path: &Path, error: &std::io::Error) -> Error {
 }
 
 impl DeclaredIds {
-    fn of(report: CoverageReport) -> Self {
+    fn of(report: CoverageReport, model: &TraceabilityModel) -> Self {
         let mut declared = Self::default();
-        let minted = report
-            .minted_targets
-            .into_iter()
-            .map(|target| (target.id, target.document));
+        let minted = report.minted_targets.into_iter().map(|target| {
+            if target.target == "test-case" {
+                declared
+                    .test_cases
+                    .entry(target.id.clone())
+                    .or_default()
+                    .insert(target.document.clone());
+            }
+            (target.id, target.document)
+        });
         let stated = report
             .obligations
             .iter()
@@ -143,28 +153,49 @@ impl DeclaredIds {
         let live = report
             .unbacked_rows
             .into_iter()
-            .map(|row| (row.document, row.row_id, row.target_ids));
+            .map(|row| (row.reference, row.document, row.row_id, row.target_ids));
         let retired = report
             .retired_rows
             .into_iter()
-            .map(|row| (row.document, row.row_id, row.target_ids));
-        let verified = report
-            .obligations
-            .into_iter()
-            .map(|row| (row.document, Some(row.id), row.target_ids));
-        for (document, id, names) in live.chain(retired).chain(verified) {
+            .map(|row| (row.reference, row.document, row.row_id, row.target_ids));
+        let verification_references: BTreeSet<_> = model
+            .document_references
+            .iter()
+            .filter(|reference| reference.targets.as_slice() == ["test-case"])
+            .map(|reference| reference.name.as_str())
+            .collect();
+        for (reference, document, id, names) in live.chain(retired) {
             let Some(id) = id else { continue };
-            // Quire lists the id of the row among the ids that can back it.
-            let names: BTreeSet<_> = names.into_iter().filter(|name| *name != id).collect();
-            if !names.is_empty() {
-                declared.rows.push(DeclaredRow {
-                    document,
-                    id,
-                    names,
-                });
+            let is_case = declared
+                .test_cases
+                .get(&id)
+                .is_some_and(|documents| documents.contains(&document));
+            if let Some(row) = DeclaredRow::new(document, id, names) {
+                if is_case {
+                    declared.case_rows.push(row);
+                } else if verification_references.contains(reference.as_str()) {
+                    declared.verification_rows.push(row);
+                }
             }
         }
         declared
+            .verification_rows
+            .extend(report.obligations.into_iter().filter_map(|obligation| {
+                DeclaredRow::new(obligation.document, obligation.id, obligation.target_ids)
+            }));
+        declared
+    }
+}
+
+impl DeclaredRow {
+    fn new(document: String, id: String, names: Vec<String>) -> Option<Self> {
+        // Quire lists the id of the row among the ids that can back it.
+        let names: BTreeSet<_> = names.into_iter().filter(|name| *name != id).collect();
+        (!names.is_empty()).then_some(Self {
+            document,
+            id,
+            names,
+        })
     }
 }
 
@@ -201,7 +232,7 @@ mod tests {
         );
         assert!(
             declared
-                .rows
+                .verification_rows
                 .iter()
                 .any(|row| row.id == "FR-001-AC-1" && row.names.contains("TC-002")),
             "{declared:?}"

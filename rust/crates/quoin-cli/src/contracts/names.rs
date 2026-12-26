@@ -121,13 +121,11 @@ impl<'a> Names<'a> {
             (None, _) => self.at(name),
             (Some(path), None) => self.at(path),
             // The record of a test case and its row in a Test Matrix are one test case.
-            _ if [held, declared]
-                .into_iter()
-                .flatten()
-                .all(|files| files.len() == 1)
-                && files
-                    .iter()
-                    .all(|path| catalog.not_analysed.contains_key(*path)) =>
+            _ if held.is_some_and(|paths| {
+                paths.len() == 1 && paths.iter().all(|path| catalog.verifies.contains_key(path))
+            }) && declared.is_some_and(|paths| {
+                paths.len() == 1 && catalog.test_cases.get(name) == Some(paths)
+            }) =>
             {
                 held.and_then(BTreeSet::first)
                     .map_or(Named::Nothing, |path| self.at(path))
@@ -240,12 +238,12 @@ impl<'a> Names<'a> {
         let is_analysed =
             |path: &str| catalog.path_ids.contains_key(path) || catalog.repeated.contains_key(path);
         let own_rows = catalog
-            .rows
+            .case_rows
             .iter()
             .filter(|row| row.id == case && catalog.not_analysed.contains_key(&row.document))
             .flat_map(|row| &row.names);
         let criteria = catalog
-            .rows
+            .verification_rows
             .iter()
             .filter(|row| row.names.contains(case) && is_analysed(&row.document))
             .map(|row| &row.id);

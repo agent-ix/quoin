@@ -119,8 +119,10 @@ arguments SHALL yield an error.
     as written as Quire [FR-026](ix://agent-ix/quire-rs/FR-026) resolves it: the
     last segment of its path is the ID, as in
     `ix://<org>/<repo>/spec/<class>/<ID>`.
-  - An ID that two records hold, or that two records declare, names neither. The
-    gap for a link or mark with such an ID SHALL name the files.
+  - An ID held or declared by two records names neither. The gap for a link or
+    mark with such an ID SHALL name the files. A standalone test case and one
+    Test Matrix row that Quire declares for its ID are two representations of
+    the same test case.
 - The IDs that a record declares are those that Quire declares for the revision
   with the traceability model of the active modules, by the coverage computation
   that `quoin matrix` uses. Quoin SHALL NOT keep a second list of them. Without a
@@ -157,10 +159,14 @@ arguments SHALL yield an error.
   is a gap. The mark can name the integration test or the user story instead.
 - When the change edits code that tests share, such as a GoogleTest fixture class, a
   CppUTest group, a class with tests or a hook of a Unity program, Quoin SHALL read
-  the marks of each test that Quire finds to run it as the marks of a changed test.
+  the marks of each test that Quire finds to run it on the revision that contains
+  the change, including tests removed from the head. It SHALL read them as the marks
+  of a changed test.
   Quoin SHALL report a gap with the shared code when Quire finds no such test, when
   Quire cannot tell all tests of a TypeScript or JavaScript suite, and when a source
-  file in the trace scope that is not in the change names the shared class.
+  file in the trace scope that is not in the change names the shared class. Quoin
+  SHALL name that file even when Quire finds no test in the changed files. A file
+  that defines its own class of the same name does not count as a user.
 - Quoin SHALL bind the trace marks of changed source with the traceability
   model of the active modules, selected as `quoin matrix` selects it, and
   SHALL NOT keep trace forms of its own. When no such model can be read,
@@ -234,4 +240,4 @@ form.
 | FR-272-AC-14 | A change inside the body of a test that the test tag form of the active modules binds to a criterion, a C++ `TEST` with `IX_TRACE` or a Rust test with `#[trace]`, reports that criterion's requirement with the test and the id it verifies, beside the requirement that a changed class member implements. Every mark on a changed symbol either names its requirement or is a trace gap with the mark and the reason: the revision of that side does not hold the id as written (a requirement or criterion that the head removes, another spelling, an id of another repository), or the mark binds nothing on that symbol (an implements mark on a test, a test tag on code that the changed files do not make a test). What Quire binds is a mark. Anything else that an `implements` or a test tag form of the active modules reads is a mark only if both hold. (1) It stands where a mark stands: in an attribute, decorator, annotation, macro or tag call that Quire lists for the symbol, or in a comment attached to it. Text in the body, a string literal or a comment of another item is no mark. (2) Its argument is an id: it holds a kind that starts with a capital and its number after a hyphen (`FR-001-AC-1`, `CODE-R11`, `FSpec-FR-001`), it is an `interface_<number>` ID, or it differs from an ID of either revision only in letter case, separators and numbers (`fr_7_ac_2`). The name of a tracing span, as in `#[trace(name = "load page")]`, is no mark. A Unity test that another changed file registers with `RUN_TEST` is a test. No mark leaves a report complete with nothing said about it. | Test |
 | FR-272-AC-15 | Each form of a link in this repository (a bare ID, an address with the ID, one with a `spec/<class>/` path, one with the path of the file, each address with a fragment, the ID and the address of a criterion, a constraint or a measure, and a contract address) from a contract or service reaches the requirement when the record that it names changes, and is no gap. The same form misspelled, with the target removed at the head, or with an ID that two records hold is a gap with the written record and the target on each revision where it holds; a form of another repository is a gap only when the change reaches its record. The namespace of the comparison in capitals gives the same requirements, contracts and gaps. | Test |
 | FR-272-AC-16 | A mark on a changed symbol with the ID of a constraint or a measure reports the requirement that declares it. A mark with the ID of a test case reports the requirements that its record, its Test Matrix row and the criteria that name it state. Each of these ids misspelled, removed at the head, held by two records or of another repository is a gap with the mark. So is a test case that verifies nothing, and one of its targets that names nothing. | Test |
-| FR-272-AC-17 | A change of only a GoogleTest fixture class reports the requirement that each test of the fixture verifies. It is no gap when no other source file names the class, and a gap that names the class and the file when another file does. | Test |
+| FR-272-AC-17 | A change of a GoogleTest fixture class reports the requirements that its tests verify on each revision that holds the change. When a test stops using the fixture, only the base records it as a user. An unchanged file in trace scope that names the fixture yields a gap with the class and file, even when the changed files contain no test. A separate definition of the same class name does not yield that gap. | Test |
