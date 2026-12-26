@@ -47,7 +47,7 @@ fn expected(files: &[File], source: &str, totals: &Totals) -> Option<Read> {
         .iter()
         .any(|file| file.lines.iter().any(|line| line.branch.is_some()));
     let mut figures = Vec::new();
-    for file in files {
+    for file in files.iter().filter(|file| !file.lines.is_empty()) {
         let valid = u64::try_from(file.lines.len()).unwrap_or(u64::MAX);
         let covered = u64::try_from(file.lines.iter().filter(|line| line.hits > 0).count())
             .unwrap_or(u64::MAX);
