@@ -141,7 +141,7 @@ pub mod contract_impact {
         ChangedSymbol, FileChange, ImpactFinding, ImpactInput, ImpactReason, ImpactReport,
         LineRange, RevisionSide, SourceSnapshot, TagRelation, analyze,
     };
-    pub use quire_rs::symbols::{SymbolKind, extract_file, language_of};
+    pub use quire_rs::symbols::{Symbol, SymbolKind, extract_file, language_of};
     pub use quire_rs::traceability::TraceabilityModel;
     pub use quire_rs::{QuireDocument, QuireSection, parse_document, parse_tables};
 

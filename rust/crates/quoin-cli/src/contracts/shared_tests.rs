@@ -11,7 +11,7 @@ use std::path::Path;
 use ix_trace_rs::implements;
 use quoin_quire::contract_impact::{
     FileChange, ImpactFinding, ImpactInput, ImpactReason, ImpactReport, RevisionSide,
-    SourceSnapshot, SymbolKind, TraceabilityModel, analyze, extract_file, language_of,
+    SourceSnapshot, Symbol, SymbolKind, TraceabilityModel, analyze, extract_file, language_of,
 };
 
 use super::git;
@@ -23,13 +23,37 @@ const GTEST_FIXTURE_MACROS: [&str; 4] = ["TEST_F", "TEST_P", "TYPED_TEST", "TYPE
 const MAX_FIXTURE_ARGUMENT_CHARS: usize = 256;
 
 /// Path and qualified name of a symbol.
-type Symbol = (String, String);
-pub(super) type Runs = BTreeMap<(RevisionSide, String, String), BTreeSet<Symbol>>;
+type TestSite = (String, String);
+pub(super) type Runs = BTreeMap<(RevisionSide, String, String), BTreeSet<TestSite>>;
+
+/// The fixture users on the revisions where the fixture changes, with any failed reads.
+pub(super) fn runs(
+    report: &ImpactReport,
+    [base, head]: [&SourceSnapshot; 2],
+    changes: &[FileChange],
+    model: &TraceabilityModel,
+    spec_ids: &BTreeSet<String>,
+) -> (Runs, Vec<(RevisionSide, String)>) {
+    let mut runs = Runs::new();
+    let mut gaps = Vec::new();
+    if has_shared_code(report) {
+        for (side, snapshot, other) in [
+            (RevisionSide::Base, base, head),
+            (RevisionSide::Head, head, base),
+        ] {
+            match revision_runs(side, snapshot, other, changes, model, spec_ids) {
+                Ok(found) => runs.extend(found),
+                Err(error) => gaps.push((side, error)),
+            }
+        }
+    }
+    (runs, gaps)
+}
 
 /// The runner-oriented two-revision report unions base and head fixture users and
 /// drops deleted tests. Ask Quire only about the changed lines in this revision.
 #[implements("FR-272-AC-17")]
-pub(super) fn revision_runs(
+fn revision_runs(
     side: RevisionSide,
     snapshot: &SourceSnapshot,
     other: &SourceSnapshot,
@@ -84,7 +108,7 @@ pub(super) fn revision_runs(
 }
 
 /// Whether the two-side report shows shared code that needs a side-specific read.
-pub(super) fn has_shared_code(report: &ImpactReport) -> bool {
+fn has_shared_code(report: &ImpactReport) -> bool {
     report
         .findings
         .iter()
@@ -162,7 +186,7 @@ pub(super) fn gaps(
                     if fixtures.contains(class) || declares_gtest_base(snapshot, path, line) => {}
                 Ok(_) => continue,
                 Err(error) => {
-                    reasons.push(format!("GoogleTest fixture users are unknown: {error}"))
+                    reasons.push(format!("GoogleTest fixture users are unknown: {error}"));
                 }
             }
         }
@@ -194,7 +218,7 @@ fn cpp(path: &str) -> bool {
     language_of(Path::new(path)).is_some_and(|language| language.as_str() == "cpp")
 }
 
-/// A direct GoogleTest fixture declaration is shared code even with no known users.
+/// A direct `GoogleTest` fixture declaration is shared code even with no known users.
 fn declares_gtest_base(snapshot: &SourceSnapshot, path: &str, line: usize) -> bool {
     snapshot.files.get(path).is_some_and(|source| {
         let head: String = source
@@ -208,7 +232,7 @@ fn declares_gtest_base(snapshot: &SourceSnapshot, path: &str, line: usize) -> bo
     })
 }
 
-/// GoogleTest fixture users with no definition of their fixture in the same
+/// `GoogleTest` fixture users with no definition of their fixture in the same
 /// file. Quire's test symbols identify users of an aliased or indirect fixture.
 fn gtest_fixtures(
     repo: &Path,
@@ -233,7 +257,7 @@ fn gtest_fixtures(
             .symbols
             .iter()
             .filter(|symbol| symbol.kind == SymbolKind::Container)
-            .map(|symbol| symbol.bare_name())
+            .map(Symbol::bare_name)
             .collect();
         let lines: Vec<_> = source.lines().collect();
         let extracted = extraction

@@ -657,65 +657,34 @@ fn traced_code<'a>(
         let ids = catalog.owners.keys().chain(catalog.declared.keys());
         ids.cloned().collect()
     });
-    let report = analyze(ImpactInput {
-        base: Some(&base),
-        head: Some(&head),
-        changes: &changes,
-        traceability: model,
-        available_spec_ids: &available_spec_ids,
-        unavailable_spec_ids: &BTreeSet::new(),
-        caller_search_depth: None,
-    });
-    let report = match report {
-        Ok(report)
-            if report.base_revision == base.revision && report.head_revision == head.revision =>
-        {
-            report
-        }
-        Ok(_) => {
-            seeds.gaps.push(LocatedGap::comparison(inventory::gap(
-                GapCode::TraceIncomplete,
-                "",
-                "Quire returned a different revision pair",
-            )));
-            return;
-        }
+    let report = match source_impact([&base, &head], &changes, model, &available_spec_ids) {
+        Ok(report) => report,
         Err(error) => {
             seeds.gaps.push(LocatedGap::comparison(inventory::gap(
                 GapCode::TraceIncomplete,
                 "",
-                error.to_string(),
+                error,
             )));
             return;
         }
     };
-    let sides = [
-        (RevisionSide::Base, &base, &head),
-        (RevisionSide::Head, &head, &base),
-    ];
-    let mut runs = shared_tests::Runs::new();
-    if shared_tests::has_shared_code(&report) {
-        for (side, snapshot, other) in sides {
-            match shared_tests::revision_runs(
-                side,
-                snapshot,
-                other,
-                &changes,
-                model,
-                &available_spec_ids,
-            ) {
-                Ok(found) => runs.extend(found),
-                Err(error) => seeds.gaps.push(trace_gap(
-                    &report,
-                    side,
-                    "",
-                    format!("shared test code users are unknown: {error}"),
-                )),
-            }
-        }
-    }
-    let marks = sides
-        .map(|(side, snapshot, _)| marks_of(&report, side, snapshot, model, &known_ids, &runs));
+    let (runs, gaps) = shared_tests::runs(
+        &report,
+        [&base, &head],
+        &changes,
+        model,
+        &available_spec_ids,
+    );
+    seeds.gaps.extend(gaps.into_iter().map(|(side, error)| {
+        trace_gap(
+            &report,
+            side,
+            "",
+            format!("shared test code users are unknown: {error}"),
+        )
+    }));
+    let marks = [(RevisionSide::Base, &base), (RevisionSide::Head, &head)]
+        .map(|(side, snapshot)| marks_of(&report, side, snapshot, model, &known_ids, &runs));
     let mut answered = Answered::default();
     seed_changed_symbols(input, &report, &marks, seeds, &mut answered);
     seed_shared_tests(input, &report, &runs, &marks, seeds, &mut answered);
@@ -738,6 +707,29 @@ fn traced_code<'a>(
         seeds.gaps.push(trace_gap(&report, side, &path, why));
     }
     collect_trace_gaps(seeds, &report, &changes, &answered);
+}
+
+fn source_impact(
+    [base, head]: [&SourceSnapshot; 2],
+    changes: &[FileChange],
+    model: &TraceabilityModel,
+    available_spec_ids: &BTreeSet<String>,
+) -> Result<ImpactReport, String> {
+    let report = analyze(ImpactInput {
+        base: Some(base),
+        head: Some(head),
+        changes,
+        traceability: model,
+        available_spec_ids,
+        unavailable_spec_ids: &BTreeSet::new(),
+        caller_search_depth: None,
+    })
+    .map_err(|error| error.to_string())?;
+    if report.base_revision == base.revision && report.head_revision == head.revision {
+        Ok(report)
+    } else {
+        Err("Quire returned a different revision pair".to_owned())
+    }
 }
 
 /// The ids of the marks that were followed or are a gap, by side and path.
