@@ -40,13 +40,44 @@ fn the_named_package_has_the_native_version_and_bytes() -> Result<(), Box<dyn st
         writer.finish()?;
         Ok(())
     };
-    write(&manifest)?;
+    // The pinned writer emits all route defaults and expands the executable table.
+    let written = format!(
+        r#"
+manifest_version = 1
+id = "agent-ix/quoin"
+version = "{version}"
+
+[compatibility]
+host = ">=0.1.0"
+platforms = ["linux/x86_64", "linux/aarch64", "macos/aarch64"]
+
+[[commands]]
+root = "quoin"
+
+[[commands.routes]]
+path = []
+help = "Specify, review and assure with Quoin"
+arguments = []
+requires_config = []
+requires_secrets = []
+
+[commands.routes.executable]
+entrypoint = "bin/quoin"
+mode = "passthrough"
+"#
+    );
+    write(&written)?;
     assert!(verify(directory.path(), "linux/aarch64", &version, b"native bytes").is_err());
     verify(directory.path(), "linux/x86_64", &version, b"native bytes")?;
     assert!(verify(directory.path(), "linux/x86_64", &version, b"swapped data").is_err());
     for changed in [
-        manifest.replace("agent-ix/quoin", "someone/quoin"),
-        manifest.replace("bin/quoin", "bin/swapped"),
+        written.replace("agent-ix/quoin", "someone/quoin"),
+        written.replace("bin/quoin", "bin/swapped"),
+        written.replace("path = []", "path = [\"other\"]"),
+        written.replace("requires_config = []", "requires_config = [\"cluster\"]"),
+        written.replace("requires_secrets = []", "requires_secrets = [\"token\"]"),
+        written.replace("arguments = []", "arguments = [{ name = \"arg\" }]"),
+        written.replace("requires_config = []", "requires_config = {}"),
     ] {
         write(&changed)?;
         assert!(verify(directory.path(), "linux/x86_64", &version, b"native bytes").is_err());

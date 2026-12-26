@@ -62,6 +62,36 @@ pub(super) fn reported_version(stdout: &[u8], expected: &str) -> Result<semver::
     semver::Version::parse(version).map_err(|error| error.to_string())
 }
 
+/// The release writer serializes the three default route lists even when the
+/// source omits them. Keep every nonempty value and every other field intact.
+#[implements("FR-307-AC-7")]
+fn manifest_table(text: &str) -> Result<toml::Table> {
+    let mut document: toml::Table = toml::from_str(text).map_err(|error| error.to_string())?;
+    let commands = document
+        .get_mut("commands")
+        .and_then(toml::Value::as_array_mut)
+        .ok_or("missing Quoin module commands")?;
+    for command in commands {
+        let routes = command
+            .get_mut("routes")
+            .and_then(toml::Value::as_array_mut)
+            .ok_or("missing Quoin module routes")?;
+        for route in routes {
+            let fields = route.as_table_mut().ok_or("invalid Quoin module route")?;
+            for key in ["arguments", "requires_config", "requires_secrets"] {
+                if fields
+                    .get(key)
+                    .and_then(toml::Value::as_array)
+                    .is_some_and(Vec::is_empty)
+                {
+                    fields.remove(key);
+                }
+            }
+        }
+    }
+    Ok(document)
+}
+
 /// Read only the two members whose identity must agree with the native build.
 #[implements("FR-307-AC-7")]
 pub(super) fn verify(
@@ -92,10 +122,8 @@ pub(super) fn verify(
             entry
                 .read_to_string(&mut text)
                 .map_err(|error| error.to_string())?;
-            let document: toml::Table = toml::from_str(&text).map_err(|error| error.to_string())?;
-            let source: toml::Table =
-                toml::from_str(include_str!("../../../../module/ix-module.toml"))
-                    .map_err(|error| error.to_string())?;
+            let document = manifest_table(&text)?;
+            let source = manifest_table(include_str!("../../../../module/ix-module.toml"))?;
             require(
                 document.get("id").and_then(toml::Value::as_str) == Some("agent-ix/quoin")
                     && document.get("commands") == source.get("commands"),
