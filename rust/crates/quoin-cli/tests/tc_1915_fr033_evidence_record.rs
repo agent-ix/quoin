@@ -248,7 +248,7 @@ fn tc_1915_malformed_conformance_row_after_valid_row_writes_no_run_or_binding() 
 #[test]
 fn tc_1915_repeated_json_member_refuses_without_changing_the_recorded_store() {
     let fixture = Fixture::new();
-    let valid = r#"{"entries":[{"symbol":"works","outcome":"pass"}]}"#;
+    let valid = r#"{"entries":[{"symbol":"works","outcome":"pass","traceIds":["FR-001-AC-1"]}]}"#;
     let control = fixture.record(Some("entries"), "test 1.0.0", valid, "SUITE-COUNT");
     assert!(
         control.status.success(),
@@ -265,7 +265,7 @@ fn tc_1915_repeated_json_member_refuses_without_changing_the_recorded_store() {
     let bindings_path = evidence.join("bindings.json");
     let bindings_before = fs::read(&bindings_path).ok();
 
-    let duplicate = r#"{"entries":[{"symbol":"works","outcome":"fail","outcome":"pass"}]}"#;
+    let duplicate = r#"{"entries":[{"symbol":"works","outcome":"fail","outcome":"pass","traceIds":["FR-001-AC-1"]}]}"#;
     let refused = fixture.record(Some("entries"), "test 1.0.0", duplicate, "SUITE-REPEATED");
     assert!(
         !refused.status.success(),
