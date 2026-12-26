@@ -291,6 +291,35 @@ fn tc_fr277_fsl_monitor_records_a_summary_only_with_its_complete_log() {
     );
 }
 
+/// An FSL summary without a rule identity cannot discharge a criterion.
+#[trace("FR-277-AC-11")]
+#[test]
+fn tc_3232_fsl_monitor_summary_without_rule_identity_cannot_discharge() {
+    let fixture = Fixture::new();
+    let summary = r#"{"clauses":[{"basis":"closed-scope","category":"success","clause":"Audited","disposition":{"category":"success","stage":"evaluate"},"settled":false,"settlement":{"step":"1","trigger":"finish"}}],"format":"filament.monitor-summary/1","records":2,"refused":0}"#;
+    let observation = r#"{"observation":{"sample":{"kind":{"integer":"0"},"actor":{"kind":"string","text":""},"item":{"kind":"string","text":""},"action":{"kind":"string","text":""},"classification":{"kind":"string","text":""}}},"stamp":"0"}"#;
+    let log = fixture.home.path().join("records.jsonl");
+    fs::write(&log, format!("{observation}\n{{\"end\":true}}\n")).expect("observation log");
+    let refused = fixture.record_with(
+        Some("fsl-monitor"),
+        "fsl monitor 0.3.1",
+        summary,
+        "SUITE-MONITOR",
+        &[
+            "--log",
+            log.to_str().expect("UTF-8 log path"),
+            "--discharges",
+            "FR-001-AC-1",
+        ],
+    );
+    assert!(!refused.status.success());
+    let stderr = String::from_utf8_lossy(&refused.stderr);
+    assert!(stderr.contains("does not carry rule identity"), "{stderr}");
+    assert!(suite_registry::holds_only_the_registry(fixture.repo.path()));
+    assert!(!fixture.repo.path().join("spec/evidence/bindings.json").exists());
+    assert!(!fixture.repo.path().join("spec/evidence/runs/SUITE-MONITOR").exists());
+}
+
 /// `fsl` answers `success` for a log in which nothing was accessed. The run is
 /// kept as a skip that binds nothing, and the command says so and exits 1.
 /// Provenance: PLAT-2609
