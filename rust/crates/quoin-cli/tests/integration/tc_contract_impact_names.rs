@@ -699,7 +699,7 @@ fn a_test_case_leads_to_everything_that_states_what_it_verifies() {
     }
     write(
         path,
-        "spec/test/TC-001.md",
+        "spec/test/pump.md",
         "---\nid: TC-001\ntitle: Row\ntype: TC\nrelationships:\n  \
          - {target: FR-001, type: verifies}\n  - {target: retention, type: verifies}\n  \
          - {target: FR-404, type: verifies}\n---\n\n# TC-001: Row\n",
@@ -718,40 +718,48 @@ fn a_test_case_leads_to_everything_that_states_what_it_verifies() {
          | --- | --- | --- | --- | --- | --- |\n\
          | TC-001 | Row | Unit | P1 | FR-002-CON-1 | ✅ |\n",
     );
+    let marks = [
+        ("tests/by_id.rs", "TC-001"),
+        (
+            "tests/by_path.rs",
+            "ix://Example/Shop/spec/test/pump.md#Setup",
+        ),
+    ];
     let revision = |value: u8| {
-        let test = format!(
-            "#[trace(\"TC-001\")]\n#[test]\nfn holds() {{\n    assert_eq!({value}, {value});\n}}\n"
-        );
-        write(path, "tests/holds.rs", &test);
+        for (file, mark) in marks {
+            let test = format!(
+                "#[trace(\"{mark}\")]\n#[test]\nfn holds() {{\n    assert_eq!({value}, {value});\n}}\n"
+            );
+            write(path, file, &test);
+        }
         commit(path)
     };
     let (base, head) = (revision(1), revision(2));
     let data = impact(&ix_home, path, "example/shop", &base, &head);
-    let reasons: BTreeSet<(&str, &str)> = data["written"]
+    let reasons: BTreeSet<_> = data["written"]
         .as_array()
         .expect("written")
         .iter()
         .filter(|hit| hit["site"]["side"] == "head")
-        .filter_map(|hit| Some((hit["id"].as_str()?, hit["reason"].as_str()?)))
+        .filter_map(|hit| Some((hit["id"].as_str()?, hit["reason"].as_str()?.to_owned())))
         .collect();
-    assert_eq!(
-        reasons,
-        BTreeSet::from([
-            (
-                "ix://example/shop/FR-001",
-                "tests/holds.rs:3 holds verifies TC-001, which verifies FR-001"
-            ),
-            (
-                "ix://example/shop/FR-002",
-                "tests/holds.rs:3 holds verifies TC-001, which verifies FR-002-CON-1"
-            ),
-            (
-                "ix://example/shop/FR-003",
-                "tests/holds.rs:3 holds verifies TC-001, which verifies FR-003-AC-1"
-            ),
-        ]),
-        "{data}"
-    );
+    let expected = marks
+        .into_iter()
+        .flat_map(|(file, mark)| {
+            [
+                ("ix://example/shop/FR-001", "FR-001"),
+                ("ix://example/shop/FR-002", "FR-002-CON-1"),
+                ("ix://example/shop/FR-003", "FR-003-AC-1"),
+            ]
+            .map(|(id, target)| {
+                (
+                    id,
+                    format!("{file}:3 holds verifies {mark}, which verifies {target}"),
+                )
+            })
+        })
+        .collect();
+    assert_eq!(reasons, expected, "{data}");
     let unresolved: Vec<&str> = data["gaps"]
         .as_array()
         .expect("gaps")
@@ -759,14 +767,13 @@ fn a_test_case_leads_to_everything_that_states_what_it_verifies() {
         .filter(|gap| gap["code"] == "trace_incomplete" && gap["side"] == "head")
         .filter_map(|gap| gap["detail"].as_str())
         .collect();
-    assert_eq!(
-        unresolved,
-        [
-            "unresolved trace id TC-001: tests/holds.rs:3 holds verifies it, which verifies \
+    let expected = marks.map(|(file, mark)| {
+        format!(
+            "unresolved trace id {mark}: {file}:3 holds verifies it, which verifies \
              FR-404, which no record of this revision holds as written"
-        ],
-        "{data}"
-    );
+        )
+    });
+    assert_eq!(unresolved, expected, "{data}");
 }
 
 /// A `GoogleTest` fixture with two tests, and a value in the fixture alone.

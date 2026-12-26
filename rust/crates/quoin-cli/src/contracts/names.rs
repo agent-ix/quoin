@@ -164,12 +164,35 @@ impl<'a> Names<'a> {
             Named::Record(record) => {
                 lead.records.insert(record, BTreeSet::new());
             }
-            Named::NotAnalysed(_) | Named::Nothing => self.verified(id, &named, &mut lead),
+            Named::NotAnalysed(_) | Named::Nothing => {
+                let stated = without_fragment(unqualify(self.namespace, id).unwrap_or(id));
+                let case = self.case_id(stated);
+                if let Named::Repeated(paths) = self.stated(case) {
+                    lead.problems.insert(held_by(&paths));
+                } else {
+                    self.verified(case, &named, &mut lead);
+                }
+            }
             Named::Contract(_) | Named::Elsewhere | Named::Repeated(_) => {
                 lead.problems.extend(named.problem());
             }
         }
         lead
+    }
+
+    /// A path names the test case by its declared ID, even when the filename
+    /// differs from the ID referenced by matrix rows and verification cells.
+    fn case_id<'b>(&'b self, stated: &'b str) -> &'b str {
+        let catalog = self.catalog;
+        if catalog.not_analysed.contains_key(stated)
+            && let Some((id, _)) = catalog
+                .records
+                .iter()
+                .find(|(_, paths)| paths.contains(stated))
+        {
+            return id;
+        }
+        stated.rsplit('/').next().unwrap_or(stated)
     }
 
     /// Follow what the test case `id` verifies, one step.
@@ -210,10 +233,8 @@ impl<'a> Names<'a> {
 
     /// What the record of a test case, its table row and the criteria that name it
     /// state. The caller has checked that no two records hold the id.
-    fn verified_ids(&self, id: &str) -> BTreeSet<&'a str> {
+    fn verified_ids(&self, case: &str) -> BTreeSet<&'a str> {
         let catalog = self.catalog;
-        let stated = without_fragment(unqualify(self.namespace, id).unwrap_or(id));
-        let case = stated.rsplit('/').next().unwrap_or(stated);
         let records = catalog.records.get(case).into_iter().flatten();
         let relations = records.filter_map(|path| catalog.verifies.get(path));
         let is_analysed =
