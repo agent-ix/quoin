@@ -93,7 +93,7 @@ jobs:
           done
           # From `rust/`, so that its toolchain file selects the compiler.
           (cd rust && cargo install --locked --git https://github.com/agent-ix/quire-cli \
-            --rev 38040874376ac5b680c1e6a2be7a9e20231b189f --root "$RUNNER_TEMP/tools" ix-module-release)
+            --rev 43875f49eb78bfbe218fc6be475a1fdb9847a0f2 --root "$RUNNER_TEMP/tools" ix-module-release)
           "$RUNNER_TEMP/tools/bin/ix-module-release" package \
             --version "$VERSION" --out ix-module "${BINARIES[@]}"
       - uses: actions/upload-artifact@v7
