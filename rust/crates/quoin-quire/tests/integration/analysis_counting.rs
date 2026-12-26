@@ -20,6 +20,7 @@
 )]
 
 mod monitoring;
+mod signed_inspection;
 
 use std::{collections::BTreeMap, fs, path::PathBuf};
 

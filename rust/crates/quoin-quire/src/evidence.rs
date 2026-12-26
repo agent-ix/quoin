@@ -17,6 +17,8 @@
 //! `analysisKind` identity is a locator, not a symbol
 //! (FR-153-AC-9).
 
+use std::borrow::Cow;
+
 use ix_trace_rs::implements;
 use quire_rs::evidence::{
     ActResult, BackingInput, CauseCode, EvidenceTarget, RecordBinder, RecordClaim, RecordLocator,
@@ -24,6 +26,9 @@ use quire_rs::evidence::{
 };
 use quire_rs::obligation::inventory::{
     CriterionEntry, InventoryOptions, SelectedInventory, inventory,
+};
+use quoin_evidence::qualify::manual::{
+    AdmittedInspection, Finding, SIGNED_INSPECTION_PROTOCOL, Signer,
 };
 use quoin_evidence::qualify::{
     self, AuditFinding, AuditOutcome, Cause, Decision, ExecutionAssociation, HostObservations,
@@ -486,6 +491,11 @@ fn resolve_manual_acts(
                 continue;
             }
         };
+        let attestations = named_exactly(entries, id, attestations);
+        let attestations = attestations
+            .iter()
+            .map(|(admitted, index)| (admitted.as_ref(), *index))
+            .collect::<Vec<_>>();
         match qualify::manual::qualify_inspection(
             id,
             method.as_deref(),
@@ -513,6 +523,38 @@ fn resolve_manual_acts(
             Err(refusal) => pending.push(*refusal),
         }
     }
+}
+
+/// The attestations of one target, with a passing signed one admitted by nobody
+/// when several selected rows state its id: the text its signer saw names the id
+/// alone. A failing one keeps its signer, so it still fails the target.
+#[implements("FR-116-AC-31")]
+fn named_exactly<'a>(
+    entries: &[CriterionEntry<'_>],
+    id: &str,
+    attestations: Vec<(&'a AdmittedInspection, usize)>,
+) -> Vec<(Cow<'a, AdmittedInspection>, usize)> {
+    let shared = ordinals_stating(entries, id).len() > 1;
+    attestations
+        .into_iter()
+        .map(|(admitted, index)| {
+            let passes = admitted
+                .signed
+                .record
+                .targets
+                .get(index)
+                .is_some_and(|target| target.result() == Finding::Pass);
+            let named_by_id = admitted.signed.record.protocol == SIGNED_INSPECTION_PROTOCOL;
+            if !(shared && passes && named_by_id) {
+                return (Cow::Borrowed(admitted), index);
+            }
+            let mut unnamed = admitted.clone();
+            unnamed.signed.signer = Signer::Unavailable(format!(
+                "more than one selected row has the id {id}, and the signed text names the id alone"
+            ));
+            (Cow::Owned(unnamed), index)
+        })
+        .collect()
 }
 
 /// Take back every decision on a criterion that its monitoring sessions keep

@@ -25,7 +25,8 @@ pub(crate) fn command() -> Command {
                         .num_args(1)
                         .value_name("FILE"),
                 )
-                .args(crate::analysis_evidence::host_arguments()),
+                .args(crate::analysis_evidence::host_arguments())
+                .arg(crate::analysis_evidence::signet_signer_argument()),
         )
 }
 

@@ -103,6 +103,9 @@ filament-contract-model = { git = "https://github.com/agent-ix/filament-contract
 filament-exact = { git = "https://github.com/agent-ix/filament-exact", rev = "9b7a874b4b83f6e04594a165d8b2353a5705b561" }
 quire-canonical = { package = "filament-canonical", git = "https://github.com/agent-ix/filament-canonical", tag = "filament-canonical-v0.3.3", features = ["serde_json"] }
 ix-cli-kit = { git = "https://github.com/agent-ix/ix-cli-kit", branch = "main" }
+# The signed responses of Inspection attestations (FR-116). `runtime` is the
+# statement, enrollment and verification library without the terminal program.
+ix-signet = { version = "=0.1.0", git = "https://github.com/agent-ix/signet", rev = "620b75f2420f2ddcbdf0a4676f9944b4da4de103", default-features = false, features = ["runtime"] }
 quoin-assurance = { path = "crates/quoin-assurance" }
 quoin-change-assurance = { path = "crates/quoin-change-assurance" }
 quoin-catalog = { path = "crates/quoin-catalog" }

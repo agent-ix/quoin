@@ -9,6 +9,7 @@ use time::OffsetDateTime;
 
 pub mod audit;
 pub(crate) mod external;
+pub mod request_signature;
 
 /// Select the repository whose evidence is read or written.
 #[must_use]

@@ -13,6 +13,9 @@ use std::process::Command;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+#[cfg(feature = "signet")]
+pub mod signet;
+
 static PUBLISH_LOCK: Mutex<()> = Mutex::new(());
 static NEXT_STAGE: AtomicU64 = AtomicU64::new(0);
 

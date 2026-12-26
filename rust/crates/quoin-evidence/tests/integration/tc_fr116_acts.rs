@@ -14,13 +14,17 @@
 use ix_trace_rs::trace;
 use quoin_evidence::observation::{DoctestMode, DoctestOutcome, parse_libtest_doctests};
 use quoin_evidence::qualify::manual::{
-    AdmittedInspection, Signed, Signer, qualify_inspection, waiver_result,
+    AdmittedInspection, HeldInspection, Signed, SignedInspection, Signer, covers_protocol,
+    qualify_inspection, waiver_result,
 };
 use quoin_evidence::qualify::{
     AuditOutcome, Cause, CiAssociation, CiExecution, ExecutionAssociation, HostObservations,
     Qualification, Request, RetainedRun, RunObservation, qualify,
 };
+use quoin_evidence::source::{EvidenceSource as _, MemoryEvidence};
+use quoin_evidence::store::attested_files;
 use quoin_evidence::types::TrustDecision;
+use quoin_quire_types::TargetLocus;
 use serde_json::{Value, json};
 
 const HEAD: &str = "0123456789abcdef0123456789abcdef01234567";
@@ -804,6 +808,178 @@ fn an_inspection_is_judged_per_target_and_never_from_a_transcription() {
             "too-slow"
         ))
         .is_err()
+    );
+}
+
+const FIRST: &str = "quoin.inspection-attestation/v1";
+const SIGNED: &str = "quoin.inspection-attestation/v2";
+
+fn signed_inspection(finding: &str, signer: Signer, current: Option<bool>) -> AdmittedInspection {
+    let mut inspection = admitted(finding, signer, current);
+    SIGNED.clone_into(&mut inspection.signed.record.protocol);
+    inspection
+}
+
+/// A host with one decision for each protocol.
+fn two_protocols() -> HostObservations {
+    let tool = ("recorder", "1.0");
+    HostObservations {
+        signed_inspection_reliance: Some(decision("qualify-inspection-act", tool)),
+        ..host("agent-ix/quoin", "qualify-inspection-act", tool)
+    }
+}
+
+fn inspected_by(host: &HostObservations, attestations: &[AdmittedInspection]) -> Qualification {
+    let pairs = attestations
+        .iter()
+        .map(|attestation| (attestation, 0))
+        .collect::<Vec<_>>();
+    qualify_inspection("FR-2-AC-1", Some("Inspection"), &pairs, host)
+}
+
+#[trace("FR-116-AC-29", "FR-116-AC-32")]
+#[test]
+fn an_attestation_with_a_signed_response_is_judged_like_a_first_version_one() {
+    let host = two_protocols();
+    let passing = signed_inspection("pass", owner(), Some(true));
+    let answer = inspected_by(&host, &[passing.clone()]);
+    let Qualification::Qualified(decisions) = &answer else {
+        panic_with(&answer);
+    };
+    assert_eq!(decisions[0].actor, "owner@example.invalid");
+    assert_eq!(
+        causes(&inspected_by(
+            &host,
+            &[signed_inspection("pass", owner(), Some(false))]
+        )),
+        [Cause::WrongRevision]
+    );
+    let uncompared = inspected_by(&host, &[signed_inspection("pass", owner(), None)]);
+    let Qualification::NotQualified(refusals) = &uncompared else {
+        panic_with(&uncompared);
+    };
+    assert_eq!(causes(&uncompared), [Cause::Unevaluated]);
+    assert!(
+        refusals[0].detail.contains("may not be in the history of"),
+        "{refusals:?}"
+    );
+
+    // A current failure of either protocol is not outvoted by the other.
+    for (failing, passing) in [
+        (admitted("fail", owner(), Some(true)), passing),
+        (
+            signed_inspection("fail", owner(), Some(true)),
+            admitted("pass", owner(), Some(true)),
+        ),
+    ] {
+        assert!(causes(&inspected_by(&host, &[failing, passing])).contains(&Cause::Failed));
+    }
+}
+
+#[trace("FR-116-AC-34")]
+#[test]
+fn a_held_target_is_qualified_by_no_record_and_no_other_target_changes() {
+    let passing = [
+        admitted("pass", owner(), Some(true)),
+        signed_inspection("pass", owner(), Some(true)),
+    ];
+    let mut host = two_protocols();
+    let target = passing[0].signed.record.targets[0].target.clone();
+    let hold = |target: TargetLocus| HeldInspection {
+        file: "spec/evidence/inspections/failed.json".to_owned(),
+        target,
+        reason: "no ssh-keygen is on PATH; install OpenSSH".to_owned(),
+    };
+    host.held_inspections = vec![hold(target.clone())];
+    let answer = inspected_by(&host, &passing);
+    let Qualification::NotQualified(refusals) = &answer else {
+        panic_with(&answer);
+    };
+    assert_eq!(causes(&answer), [Cause::Unevaluated]);
+    let said = "spec/evidence/inspections/failed.json records a failed inspection, so no other record qualifies this target: no ssh-keygen is on PATH; install OpenSSH";
+    assert!(refusals[0].detail.contains(said), "{refusals:?}");
+
+    let mut others = [target.clone(), target.clone(), target];
+    others[0].id = "FR-2-AC-2".to_owned();
+    others[1].document = "other.md".to_owned();
+    others[2].source = "other".to_owned();
+    for other in others {
+        host.held_inspections = vec![hold(other)];
+        let answer = inspected_by(&host, &passing);
+        assert!(matches!(answer, Qualification::Qualified(_)), "{answer:?}");
+    }
+}
+
+#[trace("FR-116-AC-37")]
+#[test]
+fn a_decision_that_names_one_protocol_does_not_cover_the_other() {
+    let covered = |member: &str, text: &str| {
+        let mut decision =
+            serde_json::to_value(decision("qualify-inspection-act", ("recorder", "1.0"))).unwrap();
+        *decision.pointer_mut(member).unwrap() = json!(text);
+        let decision: TrustDecision = serde_json::from_value(decision).unwrap();
+        [FIRST, SIGNED].map(|protocol| covers_protocol(&decision, protocol))
+    };
+    let (configuration, contract) = (
+        "/acceptedContext/configuration",
+        "/acceptedContext/inputContract",
+    );
+    for member in [
+        "/use/intendedFunction",
+        configuration,
+        "/acceptedContext/validationCorpus",
+        contract,
+    ] {
+        assert_eq!(covered(member, FIRST), [true, false], "{member}");
+        assert_eq!(covered(member, SIGNED), [false, true], "{member}");
+        assert_eq!(covered(member, "neither"), [true, true], "{member}");
+        assert_eq!(covered(member, &format!("{FIRST}, {SIGNED}")), [true, true]);
+    }
+    assert_eq!(
+        covered(contract, "inspection attestation V1"),
+        [true, false]
+    );
+    // Only the input contract names a protocol by its version alone.
+    assert_eq!(covered(configuration, "recorder v1"), [true, true]);
+    assert_eq!(covered(contract, "schema v10"), [true, true]);
+
+    // Without a decision that covers it, a signed attestation is not relied on.
+    let mut host = two_protocols();
+    host.signed_inspection_reliance = None;
+    assert_eq!(
+        causes(&inspected_by(
+            &host,
+            &[signed_inspection("pass", owner(), Some(true))]
+        )),
+        [Cause::Unevaluated]
+    );
+    let first = [admitted("pass", owner(), Some(true))];
+    assert!(matches!(
+        inspected_by(&host, &first),
+        Qualification::Qualified(_)
+    ));
+}
+
+/// Collection keeps the files that an attestation of either protocol lists.
+#[trace("FR-116-AC-29")]
+#[test]
+fn a_signed_attestation_lists_its_material_where_the_store_looks_for_it() {
+    let mut record = serde_json::to_value(&admitted("pass", owner(), None).signed.record).unwrap();
+    record["protocol"] = json!(SIGNED);
+    record["performed_revision"] = json!(HEAD);
+    record["targets"][0]["material"] = json!(["spec/evidence/runs/WARD/1.json"]);
+    let parsed: SignedInspection = serde_json::from_value(record.clone()).unwrap();
+    assert_eq!(parsed.performed_revision, HEAD);
+    let mut store = MemoryEvidence::new();
+    store
+        .write("inspections/a.json", record.to_string().as_bytes())
+        .unwrap();
+    assert_eq!(
+        attested_files(&store)
+            .unwrap()
+            .into_iter()
+            .collect::<Vec<_>>(),
+        ["runs/WARD/1.json"]
     );
 }
 

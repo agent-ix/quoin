@@ -14,3 +14,11 @@ description = "Shared fixture helpers for Quoin workspace tests."
 
 [lints]
 workspace = true
+
+[features]
+# A signer with a throwaway software key, for tests of signed responses.
+signet = ["dep:ix-signet", "dep:serde_json"]
+
+[dependencies]
+ix-signet = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
