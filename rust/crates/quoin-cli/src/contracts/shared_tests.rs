@@ -20,6 +20,7 @@ use super::written::code_path;
 /// How many files a gap names.
 const NAMED_FILES: usize = 5;
 const GTEST_FIXTURE_MACROS: [&str; 4] = ["TEST_F", "TEST_P", "TYPED_TEST", "TYPED_TEST_P"];
+const MAX_FIXTURE_ARGUMENT_CHARS: usize = 256;
 
 /// Path and qualified name of a symbol.
 type Symbol = (String, String);
@@ -242,23 +243,19 @@ fn gtest_fixtures(
             .filter_map(|test| {
                 let line = lines.get(test.line.saturating_sub(1))?;
                 gtest_arguments(line)?;
-                test.qualified_name.split_once('.').map(|(name, _)| name)
+                test.qualified_name
+                    .split_once('.')
+                    .map(|(name, _)| name.to_owned())
             });
         // Quire has no macro fact without a direct GoogleTest include. A fixture
         // macro can still come through a header: use the spelling to report the
         // possible user, without using it to seed any test marks.
-        let possible = source.lines().filter_map(|line| {
-            let (fixture, _) = gtest_arguments(line)?.split_once(',')?;
-            let fixture = fixture.trim();
-            (!fixture.is_empty()
-                && fixture
-                    .chars()
-                    .all(|ch| ch.is_ascii_alphanumeric() || ch == '_'))
-            .then_some(fixture)
+        let possible = lines.iter().enumerate().filter_map(|(at, line)| {
+            possible_gtest_fixture(line, lines.get(at + 1..).unwrap_or_default())
         });
         for fixture in extracted.chain(possible) {
-            if !definitions.contains(fixture) {
-                fixtures.insert(fixture.to_owned());
+            if !definitions.contains(fixture.as_str()) {
+                fixtures.insert(fixture);
             }
         }
     }
@@ -270,6 +267,22 @@ fn gtest_arguments(line: &str) -> Option<&str> {
     GTEST_FIXTURE_MACROS
         .contains(&name.trim_end())
         .then_some(arguments)
+}
+
+fn possible_gtest_fixture(line: &str, following: &[&str]) -> Option<String> {
+    let first = gtest_arguments(line)?;
+    let arguments: String = std::iter::once(first)
+        .chain(following.iter().copied())
+        .flat_map(|part| part.chars().chain(['\n']))
+        .take(MAX_FIXTURE_ARGUMENT_CHARS)
+        .collect();
+    let (fixture, _) = arguments.split_once(',')?;
+    let fixture = fixture.trim();
+    (!fixture.is_empty()
+        && fixture
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_'))
+    .then(|| fixture.to_owned())
 }
 
 fn is_script(path: &str) -> bool {

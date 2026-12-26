@@ -962,7 +962,7 @@ fn fixture_users_follow_the_revision_and_include_forward_declarations() {
         write(
             path,
             "tests/header_transitive_test.cpp",
-            "#include \"header_fixture.hpp\"\nTEST_F(HeaderFixture, RunsTransitively) {}\n",
+            "#include \"header_fixture.hpp\"\nTEST_F(\n    HeaderFixture, RunsTransitively) {}\n",
         );
         commit(path)
     };
