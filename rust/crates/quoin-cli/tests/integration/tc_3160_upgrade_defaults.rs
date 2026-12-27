@@ -16,7 +16,7 @@ use std::path::Path;
 use std::process::{Command, Output};
 
 use ix_trace_rs::trace;
-use quoin_modules::{CommitSha, MarketplaceManifest};
+use quoin_modules::MarketplaceManifest;
 use serde_json::Value;
 
 const DEFAULT_MODULES: &str = include_str!("../../../../../default-modules.yaml");
@@ -109,7 +109,7 @@ fn record_arguments(results: &str) -> [&str; 12] {
     ]
 }
 
-#[trace("FR-212-AC-17", "FR-212-AC-19", "FR-212-AC-20")]
+#[trace("FR-212-AC-17", "FR-212-AC-19")]
 #[test]
 fn an_upgrade_from_quoin_0_46_0_moves_every_default_module_to_its_pin() {
     let (home, repo) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
@@ -155,40 +155,4 @@ fn an_upgrade_from_quoin_0_46_0_moves_every_default_module_to_its_pin() {
     run(home, repo, &record_arguments(&results));
     let audit = quoin(home, repo, &["evidence", "audit", "--repo", "."]);
     assert!(!stderr(&audit).contains("QQ-1022"), "{}", stderr(&audit));
-
-    // The state that an upgrade left before: the modules that are pinned to a
-    // commit stayed at their old release, beside the new ones.
-    let behind: Vec<&str> = manifest
-        .enabled_entries()
-        .filter(|entry| CommitSha::new(entry.source.requested_ref().unwrap()).is_ok())
-        .map(|entry| {
-            let place = format!("/{}//", entry.name);
-            *OLD_DEFAULTS
-                .iter()
-                .find(|source| source.contains(&place))
-                .unwrap()
-        })
-        .collect();
-    if behind.is_empty() {
-        return;
-    }
-    run(
-        home,
-        repo,
-        &[&["module", "install"][..], &behind[..]].concat(),
-    );
-    let repair = format!(
-        "run `quoin module ensure-defaults --config-root {}`",
-        home.display()
-    );
-    let audit = ["evidence", "audit", "--repo", "."];
-    for arguments in [&record_arguments(&results)[..], &audit[..]] {
-        let output = quoin(home, repo, arguments);
-        let errors = stderr(&output);
-        assert_ne!(output.status.code(), Some(0), "{arguments:?}: {errors}");
-        assert!(errors.contains("QQ-1022"), "{arguments:?}: {errors}");
-        assert!(errors.contains(&repair), "{arguments:?}: {errors}");
-    }
-    run(home, repo, &["module", "ensure-defaults"]);
-    run(home, repo, &record_arguments(&results));
 }

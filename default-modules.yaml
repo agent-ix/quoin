@@ -15,11 +15,12 @@ entries:
   # document.
   - name: engineering-assurance
     defaultEnabled: true
+    followsRelease: v0.21.0
     source:
       type: git-subdir
       url: agent-ix/engineering-assurance
       path: engineering_assurance
-      ref: v0.19.0
+      ref: "82ab3d4fbfe7ccbe69e7de93166e44f6fe34d762"
 
   - name: spec-artifacts-iso
     defaultEnabled: true
@@ -27,7 +28,7 @@ entries:
       type: git-subdir
       url: agent-ix/spec-artifacts-iso
       path: spec_artifacts_iso
-      ref: v0.31.0
+      ref: v0.32.0
 
   - name: spec-artifacts-app
     defaultEnabled: true
@@ -35,19 +36,15 @@ entries:
       type: git-subdir
       url: agent-ix/spec-artifacts-app
       path: spec_artifacts_app
-      ref: v0.10.1
+      ref: v0.11.0
 
   - name: spec-artifacts-process
     defaultEnabled: true
-    followsRelease: v0.45.0
     source:
       type: git-subdir
       url: agent-ix/spec-artifacts-process
       path: spec_artifacts_process
-      # A commit: no release has the C and C++ macro marks, the C#, Java and Go forms or the added document schema values yet, nor lets an NFR omit its
-      # Acceptance Criteria section or has the `control-period` dossier page kind.
-      # This revision also declares the shared evidence kinds used by the object modules.
-      ref: "94f209f43e7912a773ca9169e5fdaef110b4889f"
+      ref: v0.46.0
 
   - name: spec-objects-business
     defaultEnabled: true
@@ -55,7 +52,7 @@ entries:
       type: git-subdir
       url: agent-ix/spec-objects-business
       path: spec_objects_business
-      ref: v0.15.0
+      ref: v0.17.0
 
   - name: spec-objects-architecture
     defaultEnabled: true
@@ -63,17 +60,15 @@ entries:
       type: git-subdir
       url: agent-ix/spec-objects-architecture
       path: spec_objects_architecture
-      ref: v0.16.0
+      ref: v0.17.0
 
   - name: spec-objects-operational
     defaultEnabled: true
-    followsRelease: v0.13.0
     source:
       type: git-subdir
       url: agent-ix/spec-objects-operational
       path: spec_objects_operational
-      # The released module does not declare the recovery-drill evidence kind yet.
-      ref: a7fb17789ad389c1db7554289288041e2b25f633
+      ref: v0.14.0
 
   - name: spec-objects-security
     defaultEnabled: true
@@ -81,14 +76,12 @@ entries:
       type: git-subdir
       url: agent-ix/spec-objects-security
       path: spec_objects_security
-      ref: v0.31.0
+      ref: v0.32.0
 
   - name: spec-objects-safety
     defaultEnabled: true
-    followsRelease: v0.12.0
     source:
       type: git-subdir
       url: agent-ix/spec-objects-safety
       path: spec_objects_safety
-      # A commit: adds the typed role-independence report accepted as evidence.
-      ref: ed0f54e0c80e1b9c1bc9bccf296f8b67dab292d1
+      ref: v0.13.0
