@@ -307,9 +307,8 @@ fn semantic_id(repository: &str, record_id: &str) -> Result<String, ShellError> 
     let path_rest = path_chars
         .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '~' | ':' | '/' | '-'));
     if !owner_start || !owner_rest || !path_start || !path_rest {
-        return Err(refused(format!(
-            "source id {record_id:?} cannot be represented as a semantic id"
-        )));
+        let message = format!("source id {record_id:?} cannot be represented as a semantic id");
+        return Err(refused(&message));
     }
     Ok(id)
 }
