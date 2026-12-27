@@ -145,9 +145,7 @@ pub(crate) fn run(matches: &ArgMatches) -> Result<Response, ShellError> {
         .map(|path| input::<ApprovalTrail>(path))
         .collect::<Result<Vec<_>, _>>()?;
     let history_path = matches.get_one::<PathBuf>("release-history");
-    let history = history_path
-        .map(|path| release_history(path))
-        .transpose()?;
+    let history = history_path.map(|path| release_history(path)).transpose()?;
     let policy: IndependencePolicy = typed(&records.policy, &records.policy_path)?;
     let roles: ReleaseRoles = typed(&records.roles, &records.roles_path)?;
     let report = report(&policy, &roles, &trails)?;
@@ -304,7 +302,9 @@ fn retained_source(scope: &Path, path: &Path) -> Result<serde_json::Value, Shell
         .ok_or_else(|| refused("decision input path is not UTF-8"))?
         .replace('\\', "/");
     if !relative.starts_with("spec/")
-        || relative.split('/').any(|part| matches!(part, "" | "." | ".."))
+        || relative
+            .split('/')
+            .any(|part| matches!(part, "" | "." | ".."))
         || relative.chars().any(char::is_control)
     {
         return Err(refused("decision input must be a retained spec/ file"));
