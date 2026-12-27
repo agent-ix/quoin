@@ -100,7 +100,7 @@ fn tc_013_tag_attestation_preserves_manual_release_paths() {
     let attest = &tag_attestation["jobs"]["attest"];
     assert_eq!(
         attest["with"]["quoin_tooling_tag"].as_str(),
-        Some("0.40.1"),
+        Some("0.54.1"),
         "the candidate attestation uses the latest Quoin version published before this release"
     );
     assert!(
