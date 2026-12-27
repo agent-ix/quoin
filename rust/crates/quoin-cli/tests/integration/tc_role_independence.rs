@@ -465,12 +465,18 @@ fn tc_3310_001_only_a_met_report_writes_typed_evidence_with_source_digests() {
     let frontmatter: Value = serde_json::from_str(frontmatter).expect("typed JSON frontmatter");
     assert_eq!(frontmatter["type"], "role_independence_report");
     assert_eq!(frontmatter["outcome"], "met");
-    assert_eq!(frontmatter["release_roles"]["record"], "RELEASE-ROLES-001");
+    assert_eq!(
+        frontmatter["release_roles"]["record"],
+        "ix://local/local/RELEASE-ROLES-001"
+    );
     assert_eq!(
         frontmatter["release_roles"]["path"],
         "spec/RELEASE-ROLES-001.md"
     );
-    assert_eq!(frontmatter["independence_policy"]["record"], POLICY_ID);
+    assert_eq!(
+        frontmatter["independence_policy"]["record"],
+        format!("ix://local/local/{POLICY_ID}")
+    );
     assert_eq!(frontmatter["independence_policy"]["path"], "spec/POLICY.md");
     let inputs: Value =
         serde_json::from_str(frontmatter["input_json"].as_str().expect("semantic inputs"))
@@ -494,6 +500,20 @@ fn tc_3310_001_only_a_met_report_writes_typed_evidence_with_source_digests() {
         "These rules come only from the free public descriptions listed under Sources. No standard was read for them. They are incomplete and are no substitute for the standard or for the judgement of an assessor."
     );
     assert_eq!(frontmatter["relationships"].as_array().unwrap().len(), 2);
+    assert!(
+        frontmatter["relationships"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|relation| relation["target"] == "ix://local/local/RELEASE-ROLES-001")
+    );
+    assert!(
+        frontmatter["relationships"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|relation| relation["target"] == format!("ix://local/local/{POLICY_ID}"))
+    );
     assert!(record.contains("## Properties"), "{record}");
     let roles_digest = quoin_store::attachment::sha256_hex(
         &fs::read(project.dir.path().join("spec/RELEASE-ROLES-001.md")).unwrap(),

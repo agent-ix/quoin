@@ -156,6 +156,7 @@ pub(crate) fn run(matches: &ArgMatches) -> Result<Response, ShellError> {
         write_evidence(
             destination,
             scope,
+            &repository,
             &records,
             &report,
             &trails,
@@ -181,6 +182,7 @@ pub(crate) fn run(matches: &ArgMatches) -> Result<Response, ShellError> {
 fn write_evidence(
     destination: &Path,
     scope: &Path,
+    repository: &str,
     records: &RoleRecords,
     report: &Report,
     trails: &[ApprovalTrail],
@@ -208,8 +210,8 @@ fn write_evidence(
     let history_source = history_path
         .map(|path| retained_source(scope, path))
         .transpose()?;
-    let roles_id = &records.roles_id;
-    let policy_id = &records.policy_id;
+    let roles_id = semantic_id(repository, &records.roles_id)?;
+    let policy_id = semantic_id(repository, &records.policy_id)?;
     let report_json = serde_json::to_string(report).map_err(|error| refused(&error.to_string()))?;
     let approval_trails: Vec<_> = trails
         .iter()
@@ -280,6 +282,36 @@ fn write_evidence(
         return Err(refused(&format!("{}: {error}", destination.display())));
     }
     Ok(())
+}
+
+/// Qualify a document's local id with the owning repository so typed source
+/// references use the `SemanticId` form required by the safety module.
+fn semantic_id(repository: &str, record_id: &str) -> Result<String, ShellError> {
+    let id = format!("ix://{repository}/{record_id}");
+    let Some((owner, path)) = id
+        .strip_prefix("ix://")
+        .and_then(|value| value.split_once('/'))
+    else {
+        return Err(refused("the source repository cannot form a semantic id"));
+    };
+    let mut owner_chars = owner.chars();
+    let owner_start = owner_chars
+        .next()
+        .is_some_and(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit());
+    let owner_rest = owner_chars
+        .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || matches!(ch, '.' | '_' | '-'));
+    let mut path_chars = path.chars();
+    let path_start = path_chars
+        .next()
+        .is_some_and(|ch| ch.is_ascii_alphanumeric());
+    let path_rest = path_chars
+        .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '~' | ':' | '/' | '-'));
+    if !owner_start || !owner_rest || !path_start || !path_rest {
+        return Err(refused(format!(
+            "source id {record_id:?} cannot be represented as a semantic id"
+        )));
+    }
+    Ok(id)
 }
 
 /// Keep every decision input tied to a repository file that Dossier can read
