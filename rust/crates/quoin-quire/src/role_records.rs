@@ -35,8 +35,12 @@ pub struct RoleRecords {
     pub policy: Value,
     /// The `release_roles` document.
     pub roles_path: PathBuf,
+    /// The semantic id of the `release_roles` document.
+    pub roles_id: String,
     /// The `independence_policy` document.
     pub policy_path: PathBuf,
+    /// The semantic id of the `independence_policy` document.
+    pub policy_id: String,
 }
 
 /// Why the records cannot be read in full.
@@ -61,7 +65,7 @@ fn refused(message: impl Into<String>) -> RoleRecordError {
 /// # Errors
 /// When the modules do not load, a document fails validation or extraction, or
 /// the reference does not name exactly one policy.
-#[implements("FR-299-AC-6")]
+#[implements("FR-299-AC-6", "FR-299-AC-15")]
 pub fn read(
     scope: &Path,
     selection: &ModuleSelection,
@@ -87,9 +91,11 @@ pub fn read(
                 document_root.display()
             ))
         })?;
+    let roles_id = document_id(roles)?;
     let bundle = bundle(&registry, repository, &loaded.documents);
     let roles_record = record(&registry, repository, &bundle, &root, roles, ROLES)?;
     let policy = referenced(roles, repository, &loaded.documents)?;
+    let policy_id = document_id(policy)?;
     let release = release_of(&roles_record);
     refuse_unloaded(&registry, &root, &document_root, &loaded)?;
     for other in &loaded.documents {
@@ -109,8 +115,20 @@ pub fn read(
         roles: roles_record,
         policy: record(&registry, repository, &bundle, &root, policy, POLICY)?,
         roles_path: shown(&root, &roles.path),
+        roles_id,
         policy_path: shown(&root, &policy.path),
+        policy_id,
     })
+}
+
+#[implements("FR-299-AC-15")]
+fn document_id(document: &LoadedDocument) -> Result<String, RoleRecordError> {
+    document
+        .frontmatter()
+        .and_then(|fields| fields.get("id"))
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .ok_or_else(|| refused(format!("{}: missing record id", document.path.display())))
 }
 
 /// Refuse a file below `document_root` that is not loaded and can be a

@@ -35,6 +35,7 @@ static MODULE: LazyLock<(TempDir, PathBuf)> = LazyLock::new(|| {
         .find(|entry| entry.name.as_str() == "spec-objects-safety")
         .expect("a default module");
     let Source::GitSubdir {
+        url,
         path,
         r#ref: Some(pin),
         ..
@@ -42,12 +43,24 @@ static MODULE: LazyLock<(TempDir, PathBuf)> = LazyLock::new(|| {
     else {
         panic!("a pinned folder of a repository: {:?}", entry.source);
     };
-    let checkout = std::env::var_os("SPEC_OBJECTS_SAFETY_DIR").map_or_else(
-        || Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../spec-objects-safety"),
-        PathBuf::from,
-    );
     let cache = tempfile::tempdir().unwrap();
-    let module = install(&checkout, pin, path, cache.path());
+    let checkout = std::env::var_os("SPEC_OBJECTS_SAFETY_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../spec-objects-safety")
+        });
+    let module = if checkout.is_dir() {
+        install(&checkout, pin, path, cache.path())
+    } else {
+        GixResolver::new(cache.path().join("remote"))
+            .resolve(
+                &quoin_modules::to_git_url(url),
+                Revision::Ref(pin),
+                Some(path),
+            )
+            .expect("the pinned safety module can be resolved from its declared repository")
+            .dir
+    };
     (cache, module)
 });
 
@@ -294,7 +307,7 @@ impl Project {
         for record in RELEASED {
             store(dir.path(), record, 1);
         }
-        let released = dir.path().join("release-history.json");
+        let released = spec.join("release-history.json");
         fs::write(
             &released,
             history(&RELEASED.map(|record| (record, 1))).to_string(),
@@ -309,7 +322,7 @@ impl Project {
                     let record = trail["record_id"].as_str().unwrap().to_owned();
                     trail["record_digest"] = json!(digest(dir.path(), &record, 1));
                 }
-                let path = dir.path().join(format!("trail-{index}.json"));
+                let path = spec.join(format!("trail-{index}.json"));
                 fs::write(&path, trail.to_string()).unwrap();
                 path
             })
@@ -432,6 +445,130 @@ fn tc_2993_003_an_author_who_verified_is_not_met() {
     held.push(["implementer", "ver", "none"]);
     let project = Project::new(&people(), &held, &trails());
     assert_not_met_with(&project, "not_met", &["same_person"]);
+}
+
+#[trace("FR-299-AC-15")]
+#[test]
+fn tc_3310_001_only_a_met_report_writes_typed_evidence_with_source_digests() {
+    let project = Project::new(&people(), &roles(), &trails());
+    let evidence = project.dir.path().join("spec/REPORT.md");
+    let output = project.run(&["--strict", "--evidence", evidence.to_str().unwrap()]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let record = fs::read_to_string(&evidence).expect("typed report record");
+    let frontmatter = record
+        .strip_prefix("---\n")
+        .and_then(|body| {
+            body.split_once("\n---\n")
+                .map(|(frontmatter, _)| frontmatter)
+        })
+        .expect("JSON frontmatter");
+    let frontmatter: Value = serde_json::from_str(frontmatter).expect("typed JSON frontmatter");
+    assert_eq!(frontmatter["type"], "role_independence_report");
+    assert_eq!(frontmatter["outcome"], "met");
+    assert_eq!(
+        frontmatter["release_roles"]["record"],
+        "ix://local/local/RELEASE-ROLES-001"
+    );
+    assert_eq!(
+        frontmatter["release_roles"]["path"],
+        "spec/RELEASE-ROLES-001.md"
+    );
+    assert_eq!(
+        frontmatter["independence_policy"]["record"],
+        format!("ix://local/local/{POLICY_ID}")
+    );
+    assert_eq!(frontmatter["independence_policy"]["path"], "spec/POLICY.md");
+    let inputs: Value =
+        serde_json::from_str(frontmatter["input_json"].as_str().expect("semantic inputs"))
+            .expect("semantic input JSON");
+    assert_eq!(inputs["approval_trails"].as_array().unwrap().len(), 3);
+    assert_eq!(inputs["trail_sources"].as_array().unwrap().len(), 3);
+    assert_eq!(
+        inputs["release_history"]["protocol"],
+        "engineering-assurance.release-history/v1"
+    );
+    assert_eq!(
+        inputs["release_history_source"]["path"],
+        "spec/release-history.json"
+    );
+    assert_eq!(
+        inputs["release_roles"]["release"]["product"],
+        "Brake controller"
+    );
+    assert_eq!(
+        inputs["independence_policy"]["basis"]["statement"],
+        "These rules come only from the free public descriptions listed under Sources. No standard was read for them. They are incomplete and are no substitute for the standard or for the judgement of an assessor."
+    );
+    assert_eq!(frontmatter["relationships"].as_array().unwrap().len(), 2);
+    assert!(
+        frontmatter["relationships"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|relation| relation["target"] == "ix://local/local/RELEASE-ROLES-001")
+    );
+    assert!(
+        frontmatter["relationships"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|relation| relation["target"] == format!("ix://local/local/{POLICY_ID}"))
+    );
+    assert!(record.contains("## Properties"), "{record}");
+    let roles_digest = quoin_store::attachment::sha256_hex(
+        &fs::read(project.dir.path().join("spec/RELEASE-ROLES-001.md")).unwrap(),
+    );
+    let policy_digest = quoin_store::attachment::sha256_hex(
+        &fs::read(project.dir.path().join("spec/POLICY.md")).unwrap(),
+    );
+    assert_eq!(frontmatter["release_roles"]["sha256"], roles_digest);
+    assert_eq!(frontmatter["independence_policy"]["sha256"], policy_digest);
+    let report: Value = serde_json::from_str(
+        frontmatter["report_json"]
+            .as_str()
+            .expect("embedded report"),
+    )
+    .expect("embedded report JSON");
+    assert_eq!(report["outcome"], "met");
+
+    let mut held = roles();
+    held.push(["implementer", "ver", "none"]);
+    let not_met = Project::new(&people(), &held, &trails());
+    let evidence = not_met.dir.path().join("spec/REPORT.md");
+    let output = not_met.run(&[
+        "--json",
+        "--strict",
+        "--evidence",
+        evidence.to_str().unwrap(),
+    ]);
+    assert_eq!(output.status.code(), Some(1), "{}", text(&output.stderr));
+    let report: Value = serde_json::from_slice(&output.stdout).expect("full non-met report");
+    assert_eq!(report["outcome"], "not_met", "{report}");
+    assert!(!evidence.exists(), "non-met report wrote accepted evidence");
+
+    let mut incomplete_roles = roles();
+    incomplete_roles.retain(|[role, ..]| *role != "tester");
+    let missing = Project::new(&people(), &incomplete_roles, &[]);
+    let evidence = missing.dir.path().join("spec/REPORT.md");
+    let output = missing.run(&[
+        "--json",
+        "--strict",
+        "--evidence",
+        evidence.to_str().unwrap(),
+    ]);
+    assert_eq!(output.status.code(), Some(1), "{}", text(&output.stderr));
+    let report: Value = serde_json::from_slice(&output.stdout).expect("full missing report");
+    assert_eq!(report["outcome"], "missing", "{report}");
+    assert!(!evidence.exists(), "missing report wrote accepted evidence");
+
+    let existing = project.dir.path().join("spec/REPORT.md");
+    fs::write(&existing, "keep existing evidence").unwrap();
+    let output = project.run(&["--evidence", existing.to_str().unwrap()]);
+    assert_eq!(output.status.code(), Some(2), "{}", text(&output.stderr));
+    assert_eq!(
+        fs::read_to_string(existing).unwrap(),
+        "keep existing evidence"
+    );
 }
 
 #[trace("FR-299-AC-3")]

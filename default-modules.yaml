@@ -90,5 +90,5 @@ entries:
       type: git-subdir
       url: agent-ix/spec-objects-safety
       path: spec_objects_safety
-      # A commit: no release has the role records yet, nor counts only a control in force.
-      ref: 340ac499ec69cc55a5598ec2e6d20ae4d7b2c6ec
+      # A commit: adds the typed role-independence report accepted as evidence.
+      ref: ed0f54e0c80e1b9c1bc9bccf296f8b67dab292d1

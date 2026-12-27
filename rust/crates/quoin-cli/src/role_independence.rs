@@ -6,6 +6,8 @@
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
+use std::fs::OpenOptions;
+use std::io::Write as IoWrite;
 use std::path::{Path, PathBuf};
 
 use agent_ix_role_independence::{
@@ -34,13 +36,13 @@ const HISTORY_PROTOCOL: &str = "engineering-assurance.release-history/v1";
 
 /// The members of a release history that say which record revisions were
 /// merged for this release.
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 struct ReleaseHistory {
     protocol: String,
     records: Vec<ReleasedRecord>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 struct ReleasedRecord {
     record_id: String,
     revision: u64,
@@ -70,6 +72,9 @@ pub(crate) fn command() -> Command {
         )
         .arg(path("release-history", "FILE").help(
             "A release-history result of Engineering Assurance. Needed when a role names an approval",
+        ))
+        .arg(path("evidence", "FILE").help(
+            "Write a typed role_independence_report record when the outcome is met",
         ))
         .arg(
             path("module", "DIR")
@@ -105,7 +110,7 @@ fn refused(message: &str) -> ShellError {
     }
 }
 
-#[implements("FR-299-AC-1", "FR-299-AC-2", "FR-299-AC-3")]
+#[implements("FR-299-AC-1", "FR-299-AC-2", "FR-299-AC-3", "FR-299-AC-15")]
 pub(crate) fn run(matches: &ArgMatches) -> Result<Response, ShellError> {
     let document = matches
         .get_one::<PathBuf>("document")
@@ -129,20 +134,37 @@ pub(crate) fn run(matches: &ArgMatches) -> Result<Response, ShellError> {
         quoin_config::package_from_git_config(scope).unwrap_or_else(|| "local/local".to_owned());
     let records = role_records::read(scope, &selection, &repository, document)
         .map_err(|error| refused(&error.to_string()))?;
-    let trails = matches
+    let trail_paths: Vec<PathBuf> = matches
         .get_many::<PathBuf>("trail")
         .into_iter()
         .flatten()
+        .cloned()
+        .collect();
+    let trails = trail_paths
+        .iter()
         .map(|path| input::<ApprovalTrail>(path))
         .collect::<Result<Vec<_>, _>>()?;
-    let history = matches
-        .get_one::<PathBuf>("release-history")
-        .map(|path| release_history(path))
-        .transpose()?;
+    let history_path = matches.get_one::<PathBuf>("release-history");
+    let history = history_path.map(|path| release_history(path)).transpose()?;
     let policy: IndependencePolicy = typed(&records.policy, &records.policy_path)?;
     let roles: ReleaseRoles = typed(&records.roles, &records.roles_path)?;
     let report = report(&policy, &roles, &trails)?;
     check_approvals(scope, &roles, &trails, history.as_ref())?;
+    if let Some(destination) = matches.get_one::<PathBuf>("evidence")
+        && report.outcome == agent_ix_role_independence::Outcome::Met
+    {
+        write_evidence(
+            destination,
+            scope,
+            &repository,
+            &records,
+            &report,
+            &trails,
+            &trail_paths,
+            history.as_ref(),
+            history_path,
+        )?;
+    }
     let rendered = if matches.get_flag("json") {
         serde_json::to_string_pretty(&report).map_err(|error| refused(&error.to_string()))?
     } else {
@@ -153,6 +175,177 @@ pub(crate) fn run(matches: &ArgMatches) -> Result<Response, ShellError> {
         response.outcome = Outcome::Partial;
     }
     Ok(response)
+}
+
+/// Write a typed record only for a report that satisfies its policy.
+#[implements("FR-299-AC-15")]
+fn write_evidence(
+    destination: &Path,
+    scope: &Path,
+    repository: &str,
+    records: &RoleRecords,
+    report: &Report,
+    trails: &[ApprovalTrail],
+    trail_paths: &[PathBuf],
+    history: Option<&ReleaseHistory>,
+    history_path: Option<&PathBuf>,
+) -> Result<(), ShellError> {
+    let source = |path: &Path| -> Result<(String, String), ShellError> {
+        let shown = path.display().to_string();
+        let bytes = quoin_store::read_regular_file_bounded(&scope.join(path), 1024 * 1024)
+            .map_err(|error| refused(&format!("{shown}: {error}")))?;
+        if shown.chars().any(|c| ['|', '\n', '\r'].contains(&c)) {
+            return Err(refused(&format!(
+                "{shown}: source cannot be represented in the typed report"
+            )));
+        }
+        Ok((shown, quoin_store::attachment::sha256_hex(&bytes)))
+    };
+    let (roles_path, roles_digest) = source(&records.roles_path)?;
+    let (policy_path, policy_digest) = source(&records.policy_path)?;
+    let trail_sources = trail_paths
+        .iter()
+        .map(|path| retained_source(scope, path))
+        .collect::<Result<Vec<_>, _>>()?;
+    let history_source = history_path
+        .map(|path| retained_source(scope, path))
+        .transpose()?;
+    let roles_id = semantic_id(repository, &records.roles_id)?;
+    let policy_id = semantic_id(repository, &records.policy_id)?;
+    let report_json = serde_json::to_string(report).map_err(|error| refused(&error.to_string()))?;
+    let approval_trails: Vec<_> = trails
+        .iter()
+        .map(|trail| {
+            serde_json::json!({
+                "protocol": trail.protocol,
+                "record_id": trail.record_id,
+                "record_digest": trail.record_digest,
+                "complete": trail.complete,
+                "entries": trail.entries.iter().map(|entry| serde_json::json!({
+                    "status": entry.status,
+                    "tag": entry.tag,
+                    "approver": entry.approver,
+                    "claimed_at": entry.claimed_at,
+                    "meaning": entry.meaning,
+                })).collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+    let input_json = serde_json::to_string(&serde_json::json!({
+        "release_roles": records.roles,
+        "independence_policy": records.policy,
+        "approval_trails": approval_trails,
+        "trail_sources": trail_sources,
+        "release_history": history,
+        "release_history_source": history_source,
+    }))
+    .map_err(|error| refused(&error.to_string()))?;
+    let identity = format!("{roles_id}:{roles_digest}:{policy_id}:{policy_digest}");
+    let report_id = format!(
+        "ROLE-INDEPENDENCE-REPORT-{}",
+        quoin_store::attachment::sha256_hex(identity.as_bytes())
+    );
+    let frontmatter = serde_json::to_string_pretty(&serde_json::json!({
+        "id": report_id,
+        "title": "Role independence report",
+        "type": "role_independence_report",
+        "object": "role_independence_report",
+        "outcome": "met",
+        "release_roles": {
+            "record": roles_id,
+            "path": roles_path,
+            "sha256": roles_digest,
+        },
+        "independence_policy": {
+            "record": policy_id,
+            "path": policy_path,
+            "sha256": policy_digest,
+        },
+        "input_json": input_json,
+        "report_json": report_json,
+        "relationships": [
+            {"target": roles_id, "type": "references"},
+            {"target": policy_id, "type": "references"},
+        ],
+    }))
+    .map_err(|error| refused(&error.to_string()))?;
+    let markdown = format!(
+        "---\n{frontmatter}\n---\n# [{report_id}] Role independence report\n\n## Properties\n\n| Field | Type | Multiplicity | Constraints |\n| --- | --- | --- | --- |\n| record_id | UUID | 1..1 | identity |\n"
+    );
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(destination)
+        .map_err(|error| refused(&format!("{}: {error}", destination.display())))?;
+    if let Err(error) = file.write_all(markdown.as_bytes()) {
+        let _ = std::fs::remove_file(destination);
+        return Err(refused(&format!("{}: {error}", destination.display())));
+    }
+    Ok(())
+}
+
+/// Qualify a document's local id with the owning repository so typed source
+/// references use the `SemanticId` form required by the safety module.
+fn semantic_id(repository: &str, record_id: &str) -> Result<String, ShellError> {
+    let id = format!("ix://{repository}/{record_id}");
+    let Some((owner, path)) = id
+        .strip_prefix("ix://")
+        .and_then(|value| value.split_once('/'))
+    else {
+        return Err(refused("the source repository cannot form a semantic id"));
+    };
+    let mut owner_chars = owner.chars();
+    let owner_start = owner_chars
+        .next()
+        .is_some_and(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit());
+    let owner_rest = owner_chars
+        .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || matches!(ch, '.' | '_' | '-'));
+    let mut path_chars = path.chars();
+    let path_start = path_chars
+        .next()
+        .is_some_and(|ch| ch.is_ascii_alphanumeric());
+    let path_rest = path_chars
+        .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '~' | ':' | '/' | '-'));
+    if !owner_start || !owner_rest || !path_start || !path_rest {
+        let message = format!("source id {record_id:?} cannot be represented as a semantic id");
+        return Err(refused(&message));
+    }
+    Ok(id)
+}
+
+/// Keep every decision input tied to a repository file that Dossier can read
+/// at the same commit as the two role records.
+fn retained_source(scope: &Path, path: &Path) -> Result<serde_json::Value, ShellError> {
+    let root = scope
+        .canonicalize()
+        .map_err(|error| refused(&format!("{}: {error}", scope.display())))?;
+    let absolute = if path.is_absolute() {
+        path.canonicalize()
+    } else {
+        scope.join(path).canonicalize()
+    }
+    .map_err(|error| refused(&format!("{}: {error}", path.display())))?;
+    let relative = absolute
+        .strip_prefix(&root)
+        .map_err(|_| refused("decision input must be inside the repository scope"))?;
+    let relative = relative
+        .to_str()
+        .ok_or_else(|| refused("decision input path is not UTF-8"))?
+        .replace('\\', "/");
+    if !relative.starts_with("spec/")
+        || relative
+            .split('/')
+            .any(|part| matches!(part, "" | "." | ".."))
+        || relative.chars().any(char::is_control)
+    {
+        return Err(refused("decision input must be a retained spec/ file"));
+    }
+    let bytes = quoin_store::read_regular_file_bounded(&absolute, MAX_INPUT_BYTES)
+        .map_err(|error| refused(&format!("{relative}: {error}")))?;
+    Ok(serde_json::json!({
+        "path": relative,
+        "sha256": quoin_store::attachment::sha256_hex(&bytes),
+    }))
 }
 
 fn input<T: DeserializeOwned>(path: &Path) -> Result<T, ShellError> {
