@@ -307,7 +307,7 @@ impl Project {
         for record in RELEASED {
             store(dir.path(), record, 1);
         }
-        let released = dir.path().join("release-history.json");
+        let released = spec.join("release-history.json");
         fs::write(
             &released,
             history(&RELEASED.map(|record| (record, 1))).to_string(),
@@ -322,7 +322,7 @@ impl Project {
                     let record = trail["record_id"].as_str().unwrap().to_owned();
                     trail["record_digest"] = json!(digest(dir.path(), &record, 1));
                 }
-                let path = dir.path().join(format!("trail-{index}.json"));
+                let path = spec.join(format!("trail-{index}.json"));
                 fs::write(&path, trail.to_string()).unwrap();
                 path
             })
@@ -475,10 +475,16 @@ fn tc_3310_001_only_a_met_report_writes_typed_evidence_with_source_digests() {
     let inputs: Value =
         serde_json::from_str(frontmatter["input_json"].as_str().expect("semantic inputs"))
             .expect("semantic input JSON");
-    assert_eq!(inputs["approval_trails"].as_array().unwrap().len(), 0);
-    assert_eq!(inputs["trail_sources"].as_array().unwrap().len(), 0);
-    assert!(inputs["release_history"].is_null());
-    assert!(inputs["release_history_source"].is_null());
+    assert_eq!(inputs["approval_trails"].as_array().unwrap().len(), 3);
+    assert_eq!(inputs["trail_sources"].as_array().unwrap().len(), 3);
+    assert_eq!(
+        inputs["release_history"]["protocol"],
+        "engineering-assurance.release-history/v1"
+    );
+    assert_eq!(
+        inputs["release_history_source"]["path"],
+        "spec/release-history.json"
+    );
     assert_eq!(
         inputs["release_roles"]["release"]["product"],
         "Brake controller"
