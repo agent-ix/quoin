@@ -413,6 +413,42 @@ fn recovery_draft_leaves_cycles_unordered() {
 
 #[test]
 #[trace("FR-305-AC-9", "FR-305-AC-10")]
+fn recovery_draft_cites_infrastructure_layout_without_ordering_a_host_as_a_system() {
+    let mut files = plant();
+    files.extend([
+        record("HOST", "infrastructure_resource", "", &[], ""),
+        record("SITE", "location", "", &[], ""),
+    ]);
+    replace(
+        &mut files,
+        "APP.md",
+        "| n | owned_by_unit | UNIT |\n",
+        "| n | owned_by_unit | UNIT |\n| host | runs_on | HOST |\n| site | sits_in | SITE |\n",
+    );
+    let answer = draft(&files);
+    for (relationship, target) in [("runs_on", "HOST"), ("sits_in", "SITE")] {
+        let field = format!("relationships / {relationship} / {target}");
+        let found = facts(&answer, "APP", &field);
+        assert_eq!(found.len(), 1, "{field}");
+        assert_eq!(found[0]["value"], format!("ix://example/plant/{target}"));
+        assert_eq!(found[0]["file"], "APP.md");
+    }
+    assert_eq!(answer["restore_order"], json!([]));
+    let questions = answer["questions"].as_array().expect("questions");
+    assert!(questions.iter().any(|question| {
+        question["role"] == "Architecture owner"
+            && question["record"] == APP
+            && question["detail"].as_str().expect("detail").contains(
+                "governed recovery system represents hosting resource ix://example/plant/HOST",
+            )
+    }));
+    assert!(!questions.iter().any(|question| {
+        question["record"] == APP && question["detail"] == "Where is this system deployed?"
+    }));
+}
+
+#[test]
+#[trace("FR-305-AC-9", "FR-305-AC-10")]
 fn recovery_draft_refuses_resolved_people_links_of_the_wrong_kind() {
     let mut files = plant();
     replace(

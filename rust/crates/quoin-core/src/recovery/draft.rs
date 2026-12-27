@@ -405,12 +405,11 @@ impl Draft<'_> {
 
     fn link_target(&self, source: &Address, verb: &str, written: &str) -> Option<Address> {
         let kinds: &[&str] = match verb {
-            "depends_on" | "runs_on" | "calls" | "contains" | "target_for" | "backs_up" => {
-                &[SYSTEM]
-            }
+            "depends_on" | "calls" | "contains" | "target_for" | "backs_up" => &[SYSTEM],
+            "runs_on" => &[SYSTEM, "infrastructure_resource"],
             "owned_by_unit" => &super::OWNERS,
             "set_by" => &super::PEOPLE_AND_UNITS,
-            "sits_in" => &["place"],
+            "sits_in" => &["place", "location"],
             _ => return None,
         };
         self.corpus.resolve_link(source, written).filter(|target| {
@@ -442,6 +441,20 @@ impl Draft<'_> {
                     .repeated_keys(system)
                     .any(|key| key.is_empty() || key == *field)
         });
+        let infrastructure = query
+            .links(system, "runs_on", &["infrastructure_resource"])
+            .0;
+        let sites = query.links(system, "sits_in", &["place", "location"]).0;
+        for host in &infrastructure {
+            self.ask(
+                "Architecture owner",
+                system,
+                format!(
+                    "Which governed recovery system represents hosting resource {}?",
+                    host.as_str()
+                ),
+            );
+        }
         if has_layout {
             let fields = [
                 ("placement", present as fn(&Value) -> bool),
@@ -452,10 +465,12 @@ impl Draft<'_> {
                 .filter(|(field, valid)| record.fields.get(*field).is_some_and(valid))
                 .collect();
             self.fields(system, record, &found);
-        } else if query
-            .needs
-            .get(system)
-            .is_none_or(|needs| needs.runs_on.is_empty())
+        } else if infrastructure.is_empty()
+            && sites.is_empty()
+            && query
+                .needs
+                .get(system)
+                .is_none_or(|needs| needs.runs_on.is_empty())
         {
             self.ask(
                 "Architecture owner",
