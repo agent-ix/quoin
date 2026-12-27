@@ -15,8 +15,8 @@ importers:
         specifier: 0.4.5
         version: 0.4.5(@typespec/compiler@1.15.0)(@typespec/json-schema@1.15.0(@typespec/compiler@1.15.0))
       '@agent-ix/semantic-schema':
-        specifier: 0.5.0
-        version: 0.5.0
+        specifier: 0.10.0
+        version: 0.10.0
     devDependencies:
       '@typespec/compiler':
         specifier: 1.15.0
@@ -33,8 +33,8 @@ packages:
       '@typespec/compiler': 1.15.0
       '@typespec/json-schema': 1.15.0
 
-  '@agent-ix/semantic-schema@0.5.0':
-    resolution: {integrity: sha512-7iGPuc1B3rOK0U20aRmmLxpCi9eA4rAkoeeeljP9B2Vz4l3ZF9Kf7z+13AYH6HeFeU/8myGtYK6qNuqZ9vgupg==}
+  '@agent-ix/semantic-schema@0.10.0':
+    resolution: {integrity: sha512-uZ/MzBZ9VLR2HaD1QncEPcliqQToCb643QMkvItrj1rO9NOcR3Pyenb+jemdjIyaW1FYZwPvSDspkbaRImYD7g==}
 
   '@babel/code-frame@7.29.7':
     resolution: {integrity: sha512-Aup7aUOfpbAUg2ROOJN6Iw5f9DMBlzu0mIkm/malLQFN/YQgO48wCj0Kxa3sEHJvPVFg7siR+qRInwXd2qhQKw==}
@@ -394,7 +394,7 @@ snapshots:
       '@typespec/compiler': 1.15.0
       '@typespec/json-schema': 1.15.0(@typespec/compiler@1.15.0)
 
-  '@agent-ix/semantic-schema@0.5.0': {}
+  '@agent-ix/semantic-schema@0.10.0': {}
 
   '@babel/code-frame@7.29.7':
     dependencies:
