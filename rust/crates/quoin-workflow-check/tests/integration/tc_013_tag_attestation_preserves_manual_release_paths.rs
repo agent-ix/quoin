@@ -237,3 +237,32 @@ fn tc_fr186_linux_release_preflight_is_opt_in_and_unsigned() {
         );
     }
 }
+
+#[trace("FR-186-AC-1")]
+#[test]
+fn release_checks_run_on_the_tag_and_block_manual_publication() {
+    let manual = workflow("native-release.yml");
+    let checks = &manual["jobs"]["release-checks"];
+    assert_eq!(checks["needs"], "verify-tag");
+    assert_eq!(checks["permissions"]["contents"], "read");
+    let steps = checks["steps"].as_sequence().expect("release checks");
+    assert_eq!(
+        steps[0]["with"]["ref"],
+        "${{ needs.verify-tag.outputs.revision }}"
+    );
+    let binding = steps
+        .iter()
+        .find(|step| step["id"] == "bindings")
+        .expect("binding check");
+    assert_eq!(binding["run"], "make release-binding-test");
+    let reject = steps.last().expect("terminal check");
+    assert_eq!(
+        reject["if"],
+        "always() && steps.bindings.outcome != 'success'"
+    );
+    assert_eq!(reject["run"], "exit 1");
+    let verify = manual["jobs"]["verify-tag"]["steps"].as_sequence().unwrap();
+    assert_eq!(verify[0]["with"]["ref"], "refs/tags/${{ inputs.tag }}");
+    let dependencies = manual["jobs"]["build"]["needs"].as_sequence().unwrap();
+    assert!(dependencies.iter().any(|job| job == "release-checks"));
+}

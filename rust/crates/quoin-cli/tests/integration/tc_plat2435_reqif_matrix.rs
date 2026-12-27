@@ -88,7 +88,10 @@ fn matrix_criterion<'a>(matrix: &'a Value, id: &str) -> Option<&'a Value> {
 /// `IX_FILAMENT_MODULES_PATH=<provider-roots>` set, then select this test with
 /// `ix-build run --units 2 --memory 6GB -- cargo test --locked -p quoin-cli reqif -j 4 -- --test-threads=4 --include-ignored`.
 #[test]
-#[ignore = "real-module probe; run with IX_SPEC_ARTIFACTS_ISO_MODULE and IX_FILAMENT_MODULES_PATH set, using cargo test --include-ignored"]
+#[cfg_attr(
+    not(feature = "release-tools"),
+    ignore = "real-module probe; run with IX_SPEC_ARTIFACTS_ISO_MODULE and IX_FILAMENT_MODULES_PATH set, using cargo test --include-ignored"
+)]
 #[trace(
     "FR-254-AC-2",
     "FR-254-AC-3",

@@ -3,7 +3,7 @@
 
 //! The generated questions, answered by the real analyzer.
 //!
-//! Not part of the default suite and not run in CI. Run it from the repository
+//! Run separately on the tagged release source. Run it from the repository
 //! root with the absolute paths of the programs:
 //!
 //! ```sh
@@ -74,7 +74,10 @@ fn assert_refuted(clinic: &Clinic, role: &str) {
 
 #[trace("FR-275-AC-11", "FR-275-AC-13")]
 #[test]
-#[ignore = "needs the real engineering-assurance, cedar and cvc5 programs; see the module text"]
+#[cfg_attr(
+    not(feature = "release-tools"),
+    ignore = "needs the real engineering-assurance, cedar and cvc5 programs; see the module text"
+)]
 fn the_real_analyzer_answers_the_generated_question() {
     let clinic = with_criteria();
     let (question, entry) = answer(&clinic);

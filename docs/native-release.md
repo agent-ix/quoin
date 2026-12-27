@@ -160,6 +160,29 @@ resource measurements without Jev and retain their signed report.
 Preflight produces test logs and a commit summary. It skips signing and
 packaging.
 
+## Tagged source checks
+
+Before packaging, the manual release resolves the tag to a commit. Its
+read-only release job checks out that commit and runs `make release-binding-test`.
+Each active FR-186 Test criterion needs a passing result from a test named by
+the source matrix. A failure or missing result stops the build. To replay
+locally, set `QUOIN_RELEASE_REVISION` to the full checked-out commit.
+
+The same job runs five external checks. Use absolute executable paths for
+the variables below. The workflow pins the downloads and source revisions.
+
+| Make target | Inputs |
+| --- | --- |
+| `release-lean-test` | `QUOIN_LEAN_4_36_DIR` points to the official Lean 4.36.0 installation |
+| `release-filament-test` | `FILAMENT_ANALYZE_BIN` at commit `6177be3` and `QUOIN_TEST_ENGINEERING_ASSURANCE` 0.20.0 |
+| `release-policy-test` | The same Engineering Assurance binary, `QUOIN_TEST_CEDAR` 4.14.1 with analysis and `QUOIN_TEST_CVC5` 1.3.1 |
+| `release-reqif-test` | Quire CLI 0.58.0 on PATH and network access to the four compatible ISO module revisions pinned in `release_tools.rs` |
+| `release-network-test` | Network access to the repositories in `default-modules.yaml` |
+
+Download the `release-checks-<commit>-<attempt>` artifact for the logs and
+per-tool JSON results. Missing tools report `not run` and block publication.
+The other tool sets still run. Local results go to `rust/target/release-checks/`.
+
 **A Quoin release has no signed evidence.** `native-release.yml` on `main` builds
 the named tag again with `include_evidence: false`. It requires no earlier run for
 the tag and no assurance package, and it writes "This release has no signed

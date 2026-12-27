@@ -347,7 +347,10 @@ fn tc_fr102_first_party_crates_and_both_release_channels_share_native_assets() {
         .iter()
         .find(|step| step["uses"].as_str() == Some("actions/checkout@v7"))
         .expect("native build checks out the release source");
-    assert_eq!(checkout["with"]["ref"].as_str(), Some("${{ inputs.tag }}"));
+    assert_eq!(
+        checkout["with"]["ref"].as_str(),
+        Some("${{ inputs.revision || github.sha }}")
+    );
     let native_build = run(step(&build, "package", "Build the native quoin artifact"));
     assert!(
         native_build.contains("cargo build --locked --release -p quoin-cli --bin quoin"),
@@ -391,8 +394,8 @@ fn tc_fr112_manual_release_builds_the_named_tag_without_evidence() {
     let tag_check = run(step(&native, "verify-tag", "Confirm the named tag exists"));
     assert!(tag_check.contains("git ls-remote --exit-code --tags origin"));
     assert_eq!(
-        native["jobs"]["build"]["needs"].as_str(),
-        Some("verify-tag")
+        native["jobs"]["build"]["needs"],
+        serde_yaml_ng::from_str::<Value>("[verify-tag, release-checks]").expect("jobs")
     );
     assert_eq!(
         native["jobs"]["build"]["uses"].as_str(),
@@ -405,13 +408,17 @@ fn tc_fr112_manual_release_builds_the_named_tag_without_evidence() {
         "write"
     );
     assert_eq!(native["jobs"]["build"]["with"]["tag"], "${{ inputs.tag }}");
+    assert_eq!(
+        native["jobs"]["build"]["with"]["revision"],
+        "${{ needs.verify-tag.outputs.revision }}"
+    );
     assert_eq!(native["jobs"]["build"]["with"]["include_evidence"], false);
     assert!(native["jobs"]["verify-run"].is_null());
     assert!(native["jobs"]["verify-release"].is_null());
     let prepare = &native["jobs"]["prepare-release"];
     assert_eq!(
         prepare["needs"],
-        serde_yaml_ng::from_str::<Value>("[build, ix-module]").expect("jobs")
+        serde_yaml_ng::from_str::<Value>("[verify-tag, build, ix-module]").expect("jobs")
     );
     assert_eq!(prepare["permissions"]["contents"].as_str(), Some("write"));
     assert!(prepare["permissions"]["administration"].is_null());
@@ -438,6 +445,15 @@ fn tc_fr112_manual_release_builds_the_named_tag_without_evidence() {
         "Create the manual GitHub Release draft",
     ));
     assert!(release.contains("gh release create \"$TAG\""));
+    assert!(release.contains("commits/refs/tags/$TAG"));
+    assert!(
+        run(step(
+            &native,
+            "publish",
+            "Publish the compared release draft"
+        ))
+        .contains("commits/refs/tags/$TAG")
+    );
     assert!(release.contains("release-assets"));
     assert!(release.contains("no signed evidence package"));
     assert!(!release.contains("sealed-assurance-package"));
