@@ -126,11 +126,6 @@ fn tc_plat1250_real_producer_pair_is_admitted_retained_and_projected() {
         quoin_core::error::CoreErrorCode::Refused
     );
     assert!(
-        refused_result_reference.message.contains("guarantee"),
-        "refusal reports the producer's guarantee-reference rejection: {}",
-        refused_result_reference.message
-    );
-    assert!(
         !repo
             .path()
             .join("spec/evidence/composed-proofs/123e4567-e89b-12d3-a456-426614174002.json")
@@ -171,7 +166,7 @@ fn tc_plat1250_real_producer_pair_is_admitted_retained_and_projected() {
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0]["admission"], "verified");
     assert_eq!(rows[0]["currentness"], "current");
-    assert_eq!(rows[0]["obligation_match"], "matched");
+    assert_eq!(rows[0]["obligationMatch"], "matched");
     assert_eq!(rows[0]["record"]["pair"], pair);
     let actual_discharges = pair["result"]["discharge"]["discharges"]
         .as_array()

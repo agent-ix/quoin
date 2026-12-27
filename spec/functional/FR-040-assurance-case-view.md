@@ -29,8 +29,9 @@ the derived case.
 
 ### Native composed-proof evidence
 
-The case consumes the paired planner request/result retained under FR-030 and
-the wire contract in FSL [FR-1061](ix://agent-ix/filament-spec-language/FR-1061)
+Quoin's composed-proof inspection consumes the paired planner request/result
+retained under FR-030 and the wire contract in FSL
+[FR-1061](ix://agent-ix/filament-spec-language/FR-1061)
 and [FR-530](ix://agent-ix/filament-spec-language/FR-530), using RFC 8785
 canonical request bytes as specified by FSL
 [FR-259](ix://agent-ix/filament-spec-language/FR-259) and guarantee admission
