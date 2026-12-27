@@ -156,7 +156,8 @@ fn scratch() -> (tempfile::TempDir, PathBuf) {
     (dir, home)
 }
 
-#[trace("FR-073-AC-6", "FR-099-AC-5")]
+// Exercise the evidence_kinds case through installation and the embedded schema.
+#[trace("FR-070-AC-14")]
 #[test]
 fn the_embedded_contract_admits_a_module_with_an_evidence_kind_registry() {
     let (dir, home) = scratch();
