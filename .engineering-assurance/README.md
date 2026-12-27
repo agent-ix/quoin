@@ -3,7 +3,11 @@
 `assurance-package-verify-request-v2.json` is the protected-base policy for the
 Quoin release handoff. It binds the exact four native archives and two
 Linux self-test archives, the producer workflow identity, and the Engineering
-Assurance v0.21.0 signer identity.
+Assurance v0.21.0 signer identity for the v0.54.2 pilot. The caller is enabled
+immediately before pushing the single approved, signed tag and disabled as soon
+as its run appears. The published Quoin v0.54.1 exporter reads the source-bound
+run records. Package preparation uses the frozen Engineering Assurance v0.17.2
+and Quoin v0.46.0 renderer named in FR-186-AC-9.
 
 `trusted-root.json` is a public Sigstore trusted-root snapshot retrieved with
 `gh attestation trusted-root` on 2026-12-07. It is retained as historical

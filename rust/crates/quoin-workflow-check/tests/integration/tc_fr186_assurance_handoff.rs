@@ -499,7 +499,7 @@ fn tag_workflow_passes_the_handoff_to_the_pinned_assurance_workflow() {
         .as_str()
         .expect("pinned Engineering Assurance tag");
     assert_eq!(tooling_tag, "v0.21.0");
-    assert_eq!(attest["with"]["quoin_tooling_tag"], "0.53.0");
+    assert_eq!(attest["with"]["quoin_tooling_tag"], "0.54.1");
     assert_eq!(
         attest["with"]["assurance_package_artifact"],
         "${{ needs.build.outputs.evidence_suite_passed == 'true' && 'assurance-package-handoff' || '' }}"
@@ -551,7 +551,6 @@ fn tag_workflow_passes_the_handoff_to_the_pinned_assurance_workflow() {
         })
         .expect("package preparer install step");
     let command = preparer["run"].as_str().expect("preparer install command");
-    let version = tooling_tag.strip_prefix('v').expect("version tag prefix");
-    assert!(command.contains(&format!("gh release download {tooling_tag} ")));
-    assert!(command.contains(&format!("engineering-assurance {version}\"")));
+    assert!(command.contains("gh release download v0.17.2 "));
+    assert!(command.contains("engineering-assurance 0.17.2\""));
 }
