@@ -459,6 +459,18 @@ fn tc_3310_001_only_a_met_report_writes_typed_evidence_with_source_digests() {
     );
     assert_eq!(frontmatter["independence_policy"]["record"], POLICY_ID);
     assert_eq!(frontmatter["independence_policy"]["path"], "spec/POLICY.md");
+    let inputs: Value =
+        serde_json::from_str(frontmatter["input_json"].as_str().expect("semantic inputs"))
+            .expect("semantic input JSON");
+    assert_eq!(inputs["approval_trails"].as_array().unwrap().len(), 0);
+    assert_eq!(
+        inputs["release_roles"]["release"]["product"],
+        "Brake controller"
+    );
+    assert_eq!(
+        inputs["independence_policy"]["basis"]["statement"],
+        "These rules come only from the free public descriptions listed under Sources. No standard was read for them. They are incomplete and are no substitute for the standard or for the judgement of an assessor."
+    );
     assert_eq!(frontmatter["relationships"].as_array().unwrap().len(), 2);
     assert!(record.contains("## Properties"), "{record}");
     let roles_digest = quoin_store::attachment::sha256_hex(

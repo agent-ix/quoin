@@ -91,4 +91,4 @@ entries:
       url: agent-ix/spec-objects-safety
       path: spec_objects_safety
       # A commit: adds the typed role-independence report accepted as evidence.
-      ref: 76743041dc8be1161e1a4a009ae4e7385d17ad30
+      ref: 7f14bbc7b8d306a6e3a11f03181934eb8f3e1168

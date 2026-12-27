@@ -151,7 +151,7 @@ pub(crate) fn run(matches: &ArgMatches) -> Result<Response, ShellError> {
     if let Some(destination) = matches.get_one::<PathBuf>("evidence")
         && report.outcome == agent_ix_role_independence::Outcome::Met
     {
-        write_evidence(destination, scope, &records, &report)?;
+        write_evidence(destination, scope, &records, &report, &trails)?;
     }
     let rendered = if matches.get_flag("json") {
         serde_json::to_string_pretty(&report).map_err(|error| refused(&error.to_string()))?
@@ -172,6 +172,7 @@ fn write_evidence(
     scope: &Path,
     records: &RoleRecords,
     report: &Report,
+    trails: &[ApprovalTrail],
 ) -> Result<(), ShellError> {
     let source = |path: &Path| -> Result<(String, String), ShellError> {
         let shown = path.display().to_string();
@@ -189,6 +190,30 @@ fn write_evidence(
     let roles_id = &records.roles_id;
     let policy_id = &records.policy_id;
     let report_json = serde_json::to_string(report).map_err(|error| refused(&error.to_string()))?;
+    let approval_trails: Vec<_> = trails
+        .iter()
+        .map(|trail| {
+            serde_json::json!({
+                "protocol": trail.protocol,
+                "record_id": trail.record_id,
+                "record_digest": trail.record_digest,
+                "complete": trail.complete,
+                "entries": trail.entries.iter().map(|entry| serde_json::json!({
+                    "status": entry.status,
+                    "tag": entry.tag,
+                    "approver": entry.approver,
+                    "claimed_at": entry.claimed_at,
+                    "meaning": entry.meaning,
+                })).collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+    let input_json = serde_json::to_string(&serde_json::json!({
+        "release_roles": records.roles,
+        "independence_policy": records.policy,
+        "approval_trails": approval_trails,
+    }))
+    .map_err(|error| refused(&error.to_string()))?;
     let identity = format!("{roles_id}:{roles_digest}:{policy_id}:{policy_digest}");
     let report_id = format!(
         "ROLE-INDEPENDENCE-REPORT-{}",
@@ -210,6 +235,7 @@ fn write_evidence(
             "path": policy_path,
             "sha256": policy_digest,
         },
+        "input_json": input_json,
         "report_json": report_json,
         "relationships": [
             {"target": roles_id, "type": "references"},
