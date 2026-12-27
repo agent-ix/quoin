@@ -11,7 +11,7 @@ use quoin_quire::paths::{Address, Corpus, Record};
 use serde::Serialize;
 use serde_json::Value;
 
-use super::read::{instant, is_unclosed, line, table, text};
+use super::read::{instant, is_unclosed, line, sections, table, text};
 use super::{Gap, Query, RecoveryError, SYSTEM, corpus_gaps, find, levels, record_gaps, subjects};
 
 /// Draft facts and proposed restore order, with the evidence used to write them.
@@ -79,15 +79,15 @@ enum SourceLedger {
 
 impl SourceLedger {
     fn read(corpus: &Corpus, address: &Address, record: &Record) -> Self {
-        let rows = table(
-            corpus.source_text(address).unwrap_or_default(),
-            "Draft Sources",
-            &["Field", "Source"],
-        );
+        let source = corpus.source_text(address).unwrap_or_default();
+        let rows = table(source, "Draft Sources", &["Field", "Source"]);
         if rows.stray {
             return Self::Located(BTreeMap::new());
         }
         let Some(rows) = rows.rows else {
+            if !sections(source, "Draft Sources").is_empty() {
+                return Self::Located(BTreeMap::new());
+            }
             let origin = if corpus
                 .repeated_keys(address)
                 .any(|key| key.is_empty() || key == "source_of_record")
@@ -151,8 +151,11 @@ pub fn draft_recovery(
         needs: BTreeMap::new(),
     };
     let mut broken = query.read_needs();
-    // Keep the faults of prerequisites. scope() drains faults outside its restored set.
-    let scope = query.scope(&service, &mut BTreeMap::new(), &mut gaps);
+    // An unresolved edge outside the visible scope can hide a system that belongs in it.
+    let mut scope_gaps = BTreeSet::new();
+    let scope = query.scope(&service, &mut broken, &mut scope_gaps);
+    let scope_is_readable = scope_gaps.is_empty();
+    gaps.extend(scope_gaps);
     let systems: BTreeSet<_> = scope
         .restored
         .into_iter()
@@ -171,6 +174,7 @@ pub fn draft_recovery(
         .collect();
     let ordered = levels(&graph);
     let order_is_known = records_are_visible
+        && scope_is_readable
         && ordered.len() == systems.len()
         && systems.iter().all(|system| {
             broken.get(system).is_none_or(Vec::is_empty)
@@ -328,7 +332,7 @@ impl Draft<'_> {
             if !verbs.contains(&verb.as_str()) {
                 continue;
             }
-            if let Some(target) = self.corpus.resolve_link(address, &written) {
+            if let Some(target) = self.link_target(address, &verb, &written) {
                 self.fact(
                     address,
                     record,
@@ -343,6 +347,24 @@ impl Draft<'_> {
                 );
             }
         }
+    }
+
+    fn link_target(&self, source: &Address, verb: &str, written: &str) -> Option<Address> {
+        let kinds: &[&str] = match verb {
+            "depends_on" | "runs_on" | "calls" | "contains" | "target_for" | "backs_up" => {
+                &[SYSTEM]
+            }
+            "owned_by_unit" => &super::OWNERS,
+            "set_by" => &super::PEOPLE_AND_UNITS,
+            "sits_in" => &["place"],
+            _ => return None,
+        };
+        self.corpus.resolve_link(source, written).filter(|target| {
+            self.corpus
+                .record(target)
+                .and_then(Record::kind)
+                .is_some_and(|kind| kinds.contains(&kind))
+        })
     }
 
     fn system(&mut self, system: &Address, query: &Query<'_>) {
@@ -468,7 +490,7 @@ impl Draft<'_> {
                 .declared_links(address)
                 .iter()
                 .any(|(verb, written)| {
-                    verb == "set_by" && self.corpus.resolve_link(address, written).is_some()
+                    verb == "set_by" && self.link_target(address, verb, written).is_some()
                 })
             {
                 self.ask("Service owner", address, "Who set this target?");

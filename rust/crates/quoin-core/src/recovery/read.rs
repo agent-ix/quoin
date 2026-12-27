@@ -75,7 +75,7 @@ pub(super) fn is_unclosed(source: &str) -> bool {
 }
 
 /// The content of every `## <heading>` section, its subsections included.
-fn sections(source: &str, heading: &str) -> Vec<String> {
+pub(super) fn sections(source: &str, heading: &str) -> Vec<String> {
     let mut found: Vec<String> = Vec::new();
     let mut inside = false;
     for line in visible(source).0.lines() {

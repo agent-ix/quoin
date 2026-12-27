@@ -367,6 +367,66 @@ fn client_recovery_draft_reports_source_locations_and_unplaced_text() {
     );
 }
 
+#[test]
+#[trace("FR-305-AC-10")]
+fn recovery_draft_reports_a_bad_edge_outside_the_resolved_scope() {
+    let mut files = plant();
+    files.extend(system("DOWNSTREAM", &["APP-TYPO"]));
+    let answer = draft(&files);
+    assert_eq!(answer["restore_order"], json!([]));
+    let questions = answer["questions"].as_array().expect("questions");
+    assert!(questions.iter().any(|question| {
+        question["record"] == "ix://example/plant/DOWNSTREAM"
+            && question["detail"]
+                .as_str()
+                .expect("detail")
+                .contains("APP-TYPO")
+    }));
+}
+
+#[test]
+#[trace("FR-305-AC-9", "FR-305-AC-10")]
+fn recovery_draft_refuses_resolved_people_links_of_the_wrong_kind() {
+    let mut files = plant();
+    replace(
+        &mut files,
+        "APP.md",
+        "owned_by_unit | UNIT",
+        "owned_by_unit | DB",
+    );
+    replace(
+        &mut files,
+        "RTG-APP.md",
+        "set_by, target: \"LEAD\"",
+        "set_by, target: \"DB\"",
+    );
+    let answer = draft(&files);
+    assert!(facts(&answer, "APP", "relationships / owned_by_unit / DB").is_empty());
+    assert!(facts(&answer, "RTG-APP", "relationships / set_by / DB").is_empty());
+    let questions = answer["questions"].to_string();
+    assert!(questions.contains("Which unit owns this system?"));
+    assert!(questions.contains("Who set this target?"));
+}
+
+#[test]
+#[trace("FR-305-AC-11")]
+fn client_recovery_draft_does_not_trust_a_prose_only_source_ledger() {
+    let mut files = plant();
+    let (_, body) = files
+        .iter_mut()
+        .find(|(name, _)| name == "APP.md")
+        .expect("service");
+    body.push_str("\n## Draft Sources\n\nThe citations will be added later.\n");
+    let answer = draft(&files);
+    assert!(facts(&answer, "APP", "title").is_empty());
+    assert!(
+        answer["questions"]
+            .to_string()
+            .contains("Identify one source for title")
+    );
+    assert_eq!(answer["restore_order"], json!([]));
+}
+
 fn answer(files: &Files) -> Value {
     answer_for(files, "APP")
 }
