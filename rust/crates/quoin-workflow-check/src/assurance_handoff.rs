@@ -833,8 +833,8 @@ fn platform_observation_matches(
             && observation["target"] == subject.target
             && observation["tag"] == input.tag
             && observation["commit"] == subject.source_revision
-            && observation["runId"] == input.run_id
-            && observation["runAttempt"] == input.attempt
+            && observation["runId"].as_u64() == input.run_id.parse::<u64>().ok()
+            && observation["runAttempt"].as_u64() == input.attempt.parse::<u64>().ok()
             && observation["software"]["archive"] == subject.artifact_name
             && observation["software"]["archiveSha256"] == subject.digest
             && observation["smoke"]["status"] == "passed"

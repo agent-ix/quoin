@@ -98,24 +98,43 @@ fn handoff_freezes_release_members_and_preserves_absent_suite_evidence() {
         let bytes = format!("fixture archive for {target}").into_bytes();
         write(&artifacts.join(&name), &bytes);
         let platform = evidence.join("platforms").join(target);
-        let smoke_log = b"fixture smoke log";
-        let selftest = br#"{"results":[{"status":"pass"}]}"#;
-        write(&platform.join("smoke.log"), smoke_log);
-        write(&platform.join("selftest.json"), selftest);
-        let observation = json!({
-            "protocol": "quoin.platform-release-evidence/v1",
-            "target": target,
-            "tag": format!("v{version}"),
-            "commit": "0123456789abcdef0123456789abcdef01234567",
-            "runId": "123456789",
-            "runAttempt": "1",
-            "software": {"archive": name, "archiveSha256": digest(&bytes)},
-            "smoke": {"status": "passed", "logSha256": digest(smoke_log)},
-            "selfTest": {"status": "passed", "resultSha256": digest(selftest)}
+        let smoke_log = platform.join("smoke.log");
+        write(&smoke_log, b"fixture smoke log");
+        let selftest_path = platform.join("selftest.json");
+        let (selftest_status, selftest_input) = if target.ends_with("-linux-gnu") {
+            write(&selftest_path, br#"{"results":[{"status":"pass"}]}"#);
+            ("passed", selftest_path.as_path())
+        } else {
+            ("not_run", std::path::Path::new("-"))
+        };
+        let binary = root.join(if extension == "zip" {
+            "quoin.exe"
+        } else {
+            "quoin"
         });
-        write(
-            &platform.join("evidence.json"),
-            observation.to_string().as_bytes(),
+        write(&binary, b"fixture executable");
+        let observation = Command::new(env!("CARGO_BIN_EXE_quoin-workflow-check"))
+            .args([
+                "platform-evidence",
+                target,
+                &format!("v{version}"),
+                "0123456789abcdef0123456789abcdef01234567",
+                "123456789",
+                "1",
+            ])
+            .arg(binary)
+            .arg(artifacts.join(&name))
+            .arg("passed")
+            .arg(smoke_log)
+            .arg(selftest_status)
+            .arg(selftest_input)
+            .arg(platform.join("evidence.json"))
+            .output()
+            .expect("run platform evidence producer");
+        assert!(
+            observation.status.success(),
+            "{}",
+            String::from_utf8_lossy(&observation.stderr)
         );
         manifest_rows.push(json!({"target":target,"asset":name,"archive":extension}));
         expected_subjects.push(json!({
@@ -173,7 +192,7 @@ fn handoff_freezes_release_members_and_preserves_absent_suite_evidence() {
         "_type":"https://in-toto.io/Statement/v1",
         "predicateType":"application/vnd.agent-ix.execution-provenance.v2+json",
         "predicate":{
-            "schemaVersion":2,
+            "version":2,
             "sourceRevision":"0123456789abcdef0123456789abcdef01234567",
             "runs":[{"suite":"SUITE-001","recordPath":"runs/SUITE-001/stated-run.json","sha256":digest(&stated)}]
         }
