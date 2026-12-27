@@ -331,18 +331,28 @@ fn recovery_draft_leaves_missing_values_and_unknown_dependencies_open() {
 #[test]
 #[trace("FR-305-AC-10")]
 fn recovery_draft_cannot_count_as_a_runbook_for_readiness_or_drill_evidence() {
-    let result = gap_after("no_runbook", |files| {
-        replace(
-            files,
-            "RUN.md",
-            "object: runbook\n",
-            "object: runbook\nplan_form: recovery_draft\n",
-        );
-    });
-    let system = app(&result);
-    assert_eq!(system["runbooks"], json!([]));
-    assert_eq!(system["last_drill"]["in_effect"], false);
-    assert!(codes(&result).contains(&"drill_of_other_runbook".to_owned()));
+    for (form, expected_gap) in [
+        ("plan_form: recovery_draft\n", "no_runbook"),
+        ("plan_form: [recovery_draft]\n", "unreadable_runbook_form"),
+        ("plan_form: recovery-draft\n", "unreadable_runbook_form"),
+        (
+            "plan_form: recovery_draft\nplan_form: recovery_plan\n",
+            "no_runbook",
+        ),
+    ] {
+        let result = gap_after(expected_gap, |files| {
+            replace(
+                files,
+                "RUN.md",
+                "object: runbook\n",
+                &format!("object: runbook\n{form}"),
+            );
+        });
+        let system = app(&result);
+        assert_eq!(system["runbooks"], json!([]));
+        assert_eq!(system["last_drill"]["in_effect"], false);
+        assert!(codes(&result).contains(&"drill_of_other_runbook".to_owned()));
+    }
 }
 
 #[test]
