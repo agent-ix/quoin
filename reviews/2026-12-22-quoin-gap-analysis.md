@@ -114,12 +114,12 @@ Paths below are relative to `rust/crates` unless stated otherwise.
 | Requirement | What the evidence establishes |
 | --- | --- |
 | FR-171 | The profile tests check stored mappings but only inspect instructions for failure. See FND-034. |
-| FR-172 | `tc_172_licensed_pack_boundary.rs:344–382` checks redaction during installation and listing. A historical example covers one reply. The second live demonstration remains unverified here. |
+| FR-172 | `quoin-cli/tests/integration/tc_172_licensed_pack_boundary.rs:344–382` checks redaction during installation and listing. A historical example covers one reply. The second live demonstration remains unverified here. |
 | FR-237 | The requirement explicitly defers the producer. No independent verification record was observed. |
 | FR-242 | Absent in the audit. PR #1498 added the reader and six command cases in `quoin-cli/tests/integration/clause_text.rs`. |
 | FR-266 | The fixture opens sources and rejects a cross-site identity. PR #1398 withdrew AC-3 through AC-5 from this component. |
 | FR-267 | PR #1398 withdrew AC-1 through AC-5 and AC-7. AC-6 still needs evidence beyond the fixture (FND-035). |
-| NFR-007 | `quoin-cli/src/flow.rs:54–71` checks a minimum version. The tests in `tests/nfr_populations/ix_flow.rs:239–256` require a named failure. Exact pinning is outside that check. |
+| NFR-007 | `quoin-cli/src/flow.rs:54–71` checks a minimum version. The tests in `quoin-cli/tests/nfr_populations/ix_flow.rs:239–256` require a named failure. Exact pinning is outside that check. |
 | NFR-042 | PR #1460 covers outcome classification and invalid inputs in `quoin-workflow-check/src/mutation.rs:93–192`. This review did not run mutations. |
 | NFR-045 | `quoin-evidence/tests/integration/tc_fr276_policy_analysis.rs:105–147,195–250` checks six verdicts and missing traces. A requirement-level tag alone does not identify a criterion. |
 
