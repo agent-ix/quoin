@@ -35,6 +35,7 @@ static MODULE: LazyLock<(TempDir, PathBuf)> = LazyLock::new(|| {
         .find(|entry| entry.name.as_str() == "spec-objects-safety")
         .expect("a default module");
     let Source::GitSubdir {
+        url,
         path,
         r#ref: Some(pin),
         ..
@@ -42,12 +43,24 @@ static MODULE: LazyLock<(TempDir, PathBuf)> = LazyLock::new(|| {
     else {
         panic!("a pinned folder of a repository: {:?}", entry.source);
     };
-    let checkout = std::env::var_os("SPEC_OBJECTS_SAFETY_DIR").map_or_else(
-        || Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../spec-objects-safety"),
-        PathBuf::from,
-    );
     let cache = tempfile::tempdir().unwrap();
-    let module = install(&checkout, pin, path, cache.path());
+    let checkout = std::env::var_os("SPEC_OBJECTS_SAFETY_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../spec-objects-safety")
+        });
+    let module = if checkout.is_dir() {
+        install(&checkout, pin, path, cache.path())
+    } else {
+        GixResolver::new(cache.path().join("remote"))
+            .resolve(
+                &quoin_modules::to_git_url(url),
+                Revision::Ref(pin),
+                Some(path),
+            )
+            .expect("the pinned safety module can be resolved from its declared repository")
+            .dir
+    };
     (cache, module)
 });
 
