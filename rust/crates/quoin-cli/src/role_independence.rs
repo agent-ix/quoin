@@ -36,13 +36,13 @@ const HISTORY_PROTOCOL: &str = "engineering-assurance.release-history/v1";
 
 /// The members of a release history that say which record revisions were
 /// merged for this release.
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 struct ReleaseHistory {
     protocol: String,
     records: Vec<ReleasedRecord>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 struct ReleasedRecord {
     record_id: String,
     revision: u64,
@@ -134,14 +134,18 @@ pub(crate) fn run(matches: &ArgMatches) -> Result<Response, ShellError> {
         quoin_config::package_from_git_config(scope).unwrap_or_else(|| "local/local".to_owned());
     let records = role_records::read(scope, &selection, &repository, document)
         .map_err(|error| refused(&error.to_string()))?;
-    let trails = matches
+    let trail_paths: Vec<PathBuf> = matches
         .get_many::<PathBuf>("trail")
         .into_iter()
         .flatten()
+        .cloned()
+        .collect();
+    let trails = trail_paths
+        .iter()
         .map(|path| input::<ApprovalTrail>(path))
         .collect::<Result<Vec<_>, _>>()?;
-    let history = matches
-        .get_one::<PathBuf>("release-history")
+    let history_path = matches.get_one::<PathBuf>("release-history");
+    let history = history_path
         .map(|path| release_history(path))
         .transpose()?;
     let policy: IndependencePolicy = typed(&records.policy, &records.policy_path)?;
@@ -151,7 +155,16 @@ pub(crate) fn run(matches: &ArgMatches) -> Result<Response, ShellError> {
     if let Some(destination) = matches.get_one::<PathBuf>("evidence")
         && report.outcome == agent_ix_role_independence::Outcome::Met
     {
-        write_evidence(destination, scope, &records, &report, &trails)?;
+        write_evidence(
+            destination,
+            scope,
+            &records,
+            &report,
+            &trails,
+            &trail_paths,
+            history.as_ref(),
+            history_path,
+        )?;
     }
     let rendered = if matches.get_flag("json") {
         serde_json::to_string_pretty(&report).map_err(|error| refused(&error.to_string()))?
@@ -173,6 +186,9 @@ fn write_evidence(
     records: &RoleRecords,
     report: &Report,
     trails: &[ApprovalTrail],
+    trail_paths: &[PathBuf],
+    history: Option<&ReleaseHistory>,
+    history_path: Option<&PathBuf>,
 ) -> Result<(), ShellError> {
     let source = |path: &Path| -> Result<(String, String), ShellError> {
         let shown = path.display().to_string();
@@ -187,6 +203,13 @@ fn write_evidence(
     };
     let (roles_path, roles_digest) = source(&records.roles_path)?;
     let (policy_path, policy_digest) = source(&records.policy_path)?;
+    let trail_sources = trail_paths
+        .iter()
+        .map(|path| retained_source(scope, path))
+        .collect::<Result<Vec<_>, _>>()?;
+    let history_source = history_path
+        .map(|path| retained_source(scope, path))
+        .transpose()?;
     let roles_id = &records.roles_id;
     let policy_id = &records.policy_id;
     let report_json = serde_json::to_string(report).map_err(|error| refused(&error.to_string()))?;
@@ -212,6 +235,9 @@ fn write_evidence(
         "release_roles": records.roles,
         "independence_policy": records.policy,
         "approval_trails": approval_trails,
+        "trail_sources": trail_sources,
+        "release_history": history,
+        "release_history_source": history_source,
     }))
     .map_err(|error| refused(&error.to_string()))?;
     let identity = format!("{roles_id}:{roles_digest}:{policy_id}:{policy_digest}");
@@ -256,6 +282,39 @@ fn write_evidence(
         return Err(refused(&format!("{}: {error}", destination.display())));
     }
     Ok(())
+}
+
+/// Keep every decision input tied to a repository file that Dossier can read
+/// at the same commit as the two role records.
+fn retained_source(scope: &Path, path: &Path) -> Result<serde_json::Value, ShellError> {
+    let root = scope
+        .canonicalize()
+        .map_err(|error| refused(&format!("{}: {error}", scope.display())))?;
+    let absolute = if path.is_absolute() {
+        path.canonicalize()
+    } else {
+        scope.join(path).canonicalize()
+    }
+    .map_err(|error| refused(&format!("{}: {error}", path.display())))?;
+    let relative = absolute
+        .strip_prefix(&root)
+        .map_err(|_| refused("decision input must be inside the repository scope"))?;
+    let relative = relative
+        .to_str()
+        .ok_or_else(|| refused("decision input path is not UTF-8"))?
+        .replace('\\', "/");
+    if !relative.starts_with("spec/")
+        || relative.split('/').any(|part| matches!(part, "" | "." | ".."))
+        || relative.chars().any(char::is_control)
+    {
+        return Err(refused("decision input must be a retained spec/ file"));
+    }
+    let bytes = quoin_store::read_regular_file_bounded(&absolute, MAX_INPUT_BYTES)
+        .map_err(|error| refused(&format!("{relative}: {error}")))?;
+    Ok(serde_json::json!({
+        "path": relative,
+        "sha256": quoin_store::attachment::sha256_hex(&bytes),
+    }))
 }
 
 fn input<T: DeserializeOwned>(path: &Path) -> Result<T, ShellError> {

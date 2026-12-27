@@ -463,6 +463,9 @@ fn tc_3310_001_only_a_met_report_writes_typed_evidence_with_source_digests() {
         serde_json::from_str(frontmatter["input_json"].as_str().expect("semantic inputs"))
             .expect("semantic input JSON");
     assert_eq!(inputs["approval_trails"].as_array().unwrap().len(), 0);
+    assert_eq!(inputs["trail_sources"].as_array().unwrap().len(), 0);
+    assert!(inputs["release_history"].is_null());
+    assert!(inputs["release_history_source"].is_null());
     assert_eq!(
         inputs["release_roles"]["release"]["product"],
         "Brake controller"
