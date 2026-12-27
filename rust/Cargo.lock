@@ -73,7 +73,7 @@ source = "git+https://github.com/agent-ix/spec-objects-security?rev=47e777f4e6f1
 [[package]]
 name = "agent-ix-role-independence"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/spec-objects-safety?rev=340ac499ec69cc55a5598ec2e6d20ae4d7b2c6ec#340ac499ec69cc55a5598ec2e6d20ae4d7b2c6ec"
+source = "git+https://github.com/agent-ix/spec-objects-safety?rev=ed0f54e0c80e1b9c1bc9bccf296f8b67dab292d1#ed0f54e0c80e1b9c1bc9bccf296f8b67dab292d1"
 dependencies = [
  "ix-trace-rs",
  "serde",
@@ -83,13 +83,8 @@ dependencies = [
 
 [[package]]
 name = "agent-ix-semantic-schema"
-version = "0.3.0"
-source = "git+https://github.com/agent-ix/filament-core-data?rev=ebd2d68a0d7016080be615cf3cfaf8d73feefe71#ebd2d68a0d7016080be615cf3cfaf8d73feefe71"
-
-[[package]]
-name = "agent-ix-semantic-schema"
 version = "0.3.1"
-source = "git+https://github.com/agent-ix/filament-core-data?rev=0c557b802b2eac3448c275d1c6f6fd903f6da75f#0c557b802b2eac3448c275d1c6f6fd903f6da75f"
+source = "git+https://github.com/agent-ix/filament-core-data?rev=0a4747df98b0a293c34ec81a56e400b3d8209e8c#0a4747df98b0a293c34ec81a56e400b3d8209e8c"
 
 [[package]]
 name = "ahash"
@@ -474,7 +469,7 @@ dependencies = [
 [[package]]
 name = "build-npm-fetch"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/quire-rs?rev=01b1e479741b0a5bdca29f878da52a1b348d1e65#01b1e479741b0a5bdca29f878da52a1b348d1e65"
+source = "git+https://github.com/agent-ix/quire-rs?rev=0d7ebfb345e376285e614378f26054357f82ddb1#0d7ebfb345e376285e614378f26054357f82ddb1"
 
 [[package]]
 name = "bumpalo"
@@ -1201,7 +1196,7 @@ checksum = "64cd1e32ddd350061ae6edb1b082d7c54915b5c672c389143b9a63403a109f24"
 [[package]]
 name = "filament-analyze"
 version = "0.3.1"
-source = "git+https://github.com/agent-ix/filament-analyze?rev=e57da4be54ebcef83adbec7a8efcf1b01d4cb72a#e57da4be54ebcef83adbec7a8efcf1b01d4cb72a"
+source = "git+https://github.com/agent-ix/filament-analyze?rev=87091de2180d7ecf64497158ff83c476466e1599#87091de2180d7ecf64497158ff83c476466e1599"
 dependencies = [
  "filament-analyze-method-contract",
  "filament-contract-model",
@@ -1218,7 +1213,7 @@ dependencies = [
 [[package]]
 name = "filament-analyze-method-contract"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/filament-analyze?rev=e57da4be54ebcef83adbec7a8efcf1b01d4cb72a#e57da4be54ebcef83adbec7a8efcf1b01d4cb72a"
+source = "git+https://github.com/agent-ix/filament-analyze?rev=87091de2180d7ecf64497158ff83c476466e1599#87091de2180d7ecf64497158ff83c476466e1599"
 
 [[package]]
 name = "filament-canonical"
@@ -1246,7 +1241,7 @@ dependencies = [
 [[package]]
 name = "filament-contract-model"
 version = "0.1.3"
-source = "git+https://github.com/agent-ix/filament-contract-ir?rev=83d339bcc61b506aafcb04d19328242a7d692a35#83d339bcc61b506aafcb04d19328242a7d692a35"
+source = "git+https://github.com/agent-ix/filament-contract-ir?rev=2e6525160771427e29b069112d42284f45d5de66#2e6525160771427e29b069112d42284f45d5de66"
 dependencies = [
  "filament-canonical",
  "filament-exact",
@@ -1307,7 +1302,7 @@ dependencies = [
 [[package]]
 name = "filament-specification-qualification"
 version = "0.2.2"
-source = "git+https://github.com/agent-ix/filament-specification?rev=58c6add0da98407d7d71462347a4dc08d2b096dc#58c6add0da98407d7d71462347a4dc08d2b096dc"
+source = "git+https://github.com/agent-ix/filament-specification?rev=a204d7d00338904ef3b81ed2a778341b4e3dea64#a204d7d00338904ef3b81ed2a778341b4e3dea64"
 dependencies = [
  "ix-trace-rs",
  "serde_json",
@@ -1316,7 +1311,7 @@ dependencies = [
 [[package]]
 name = "filament-verification-contracts"
 version = "0.3.2"
-source = "git+https://github.com/agent-ix/filament-verification-contracts?rev=a936642c3edb3592dcd3a929f26cb3490a3fe0eb#a936642c3edb3592dcd3a929f26cb3490a3fe0eb"
+source = "git+https://github.com/agent-ix/filament-verification-contracts?rev=e0ce4ffcb2f9e04d857ed0d664ae712216e7aab4#e0ce4ffcb2f9e04d857ed0d664ae712216e7aab4"
 dependencies = [
  "filament-canonical",
  "filament-specification-qualification",
@@ -2033,7 +2028,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1c91d8cffac8849493a82233811bd02b2b183b8cf39bf704de0fa0841b737595"
 dependencies = [
  "bstr",
- "hashbrown 0.17.1",
+ "hashbrown 0.16.1",
 ]
 
 [[package]]
@@ -4293,7 +4288,7 @@ dependencies = [
 [[package]]
 name = "quire-code-extraction"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/quire-rs?rev=01b1e479741b0a5bdca29f878da52a1b348d1e65#01b1e479741b0a5bdca29f878da52a1b348d1e65"
+source = "git+https://github.com/agent-ix/quire-rs?rev=0d7ebfb345e376285e614378f26054357f82ddb1#0d7ebfb345e376285e614378f26054357f82ddb1"
 dependencies = [
  "quire-code-parse",
 ]
@@ -4321,7 +4316,7 @@ dependencies = [
 [[package]]
 name = "quire-fixtures"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/quire-rs?rev=01b1e479741b0a5bdca29f878da52a1b348d1e65#01b1e479741b0a5bdca29f878da52a1b348d1e65"
+source = "git+https://github.com/agent-ix/quire-rs?rev=0d7ebfb345e376285e614378f26054357f82ddb1#0d7ebfb345e376285e614378f26054357f82ddb1"
 dependencies = [
  "serde_json",
  "spec-objects-safety-fixture",
@@ -4330,9 +4325,9 @@ dependencies = [
 [[package]]
 name = "quire-rs"
 version = "0.73.1"
-source = "git+https://github.com/agent-ix/quire-rs?rev=01b1e479741b0a5bdca29f878da52a1b348d1e65#01b1e479741b0a5bdca29f878da52a1b348d1e65"
+source = "git+https://github.com/agent-ix/quire-rs?rev=0d7ebfb345e376285e614378f26054357f82ddb1#0d7ebfb345e376285e614378f26054357f82ddb1"
 dependencies = [
- "agent-ix-semantic-schema 0.3.1",
+ "agent-ix-semantic-schema",
  "cap-std",
  "globset",
  "ignore",
@@ -4357,7 +4352,7 @@ dependencies = [
 
 [[package]]
 name = "quoin-assurance"
-version = "0.54.0"
+version = "0.54.1"
 dependencies = [
  "engineering-assurance",
  "ix-trace-rs",
@@ -4374,7 +4369,7 @@ dependencies = [
 
 [[package]]
 name = "quoin-auditor"
-version = "0.54.0"
+version = "0.54.1"
 dependencies = [
  "ix-trace-rs",
  "proptest",
@@ -4395,7 +4390,7 @@ dependencies = [
 
 [[package]]
 name = "quoin-catalog"
-version = "0.54.0"
+version = "0.54.1"
 dependencies = [
  "ix-trace-rs",
  "quoin-semantic",
@@ -4408,7 +4403,7 @@ dependencies = [
 
 [[package]]
 name = "quoin-change-assurance"
-version = "0.54.0"
+version = "0.54.1"
 dependencies = [
  "engineering-assurance",
  "ix-trace-rs",
@@ -4421,7 +4416,7 @@ dependencies = [
 
 [[package]]
 name = "quoin-cli"
-version = "0.54.0"
+version = "0.54.1"
 dependencies = [
  "agent-ix-flow-monitor",
  "agent-ix-monitoring-contracts",
@@ -4480,7 +4475,7 @@ dependencies = [
 
 [[package]]
 name = "quoin-cli-support"
-version = "0.54.0"
+version = "0.54.1"
 dependencies = [
  "clap",
  "filament-analyze",
@@ -4509,7 +4504,7 @@ dependencies = [
 
 [[package]]
 name = "quoin-combinatorial"
-version = "0.54.0"
+version = "0.54.1"
 dependencies = [
  "ix-trace-rs",
  "proptest",
@@ -4521,7 +4516,7 @@ dependencies = [
 
 [[package]]
 name = "quoin-completeness"
-version = "0.54.0"
+version = "0.54.1"
 dependencies = [
  "ix-trace-rs",
  "quoin-yaml",
@@ -4534,7 +4529,7 @@ dependencies = [
 
 [[package]]
 name = "quoin-config"
-version = "0.54.0"
+version = "0.54.1"
 dependencies = [
  "engineering-assurance",
  "ix-trace-rs",
@@ -4548,7 +4543,7 @@ dependencies = [
 
 [[package]]
 name = "quoin-core"
-version = "0.54.0"
+version = "0.54.1"
 dependencies = [
  "engineering-assurance",
  "filament-canonical",
@@ -4587,7 +4582,7 @@ dependencies = [
 
 [[package]]
 name = "quoin-delivery"
-version = "0.54.0"
+version = "0.54.1"
 dependencies = [
  "flate2",
  "ix-trace-rs",
@@ -4604,11 +4599,11 @@ dependencies = [
 
 [[package]]
 name = "quoin-evidence"
-version = "0.54.0"
+version = "0.54.1"
 dependencies = [
  "agent-ix-flow-monitor",
  "agent-ix-monitoring-contracts",
- "agent-ix-semantic-schema 0.3.1",
+ "agent-ix-semantic-schema",
  "base64 0.22.1",
  "engineering-assurance",
  "filament-analyze",
@@ -4635,7 +4630,7 @@ dependencies = [
 
 [[package]]
 name = "quoin-evidence-types"
-version = "0.54.0"
+version = "0.54.1"
 dependencies = [
  "ix-trace-rs",
  "schemars 1.2.2",
@@ -4645,7 +4640,7 @@ dependencies = [
 
 [[package]]
 name = "quoin-finding-types"
-version = "0.54.0"
+version = "0.54.1"
 dependencies = [
  "schemars 1.2.2",
  "serde",
@@ -4654,7 +4649,7 @@ dependencies = [
 
 [[package]]
 name = "quoin-graph-analysis"
-version = "0.54.0"
+version = "0.54.1"
 dependencies = [
  "ix-trace-rs",
  "quoin-evidence",
@@ -4668,7 +4663,7 @@ dependencies = [
 
 [[package]]
 name = "quoin-jev"
-version = "0.54.0"
+version = "0.54.1"
 dependencies = [
  "async-trait",
  "engineering-assurance",
@@ -4694,7 +4689,7 @@ dependencies = [
 
 [[package]]
 name = "quoin-jsonschema"
-version = "0.54.0"
+version = "0.54.1"
 dependencies = [
  "ix-trace-rs",
  "jsonschema 0.56.0",
@@ -4705,7 +4700,7 @@ dependencies = [
 
 [[package]]
 name = "quoin-measurement"
-version = "0.54.0"
+version = "0.54.1"
 dependencies = [
  "engineering-assurance",
  "ix-trace-rs",
@@ -4722,7 +4717,7 @@ dependencies = [
 
 [[package]]
 name = "quoin-measurement-graph"
-version = "0.54.0"
+version = "0.54.1"
 dependencies = [
  "ix-trace-rs",
  "quoin-graph-analysis",
@@ -4737,7 +4732,7 @@ dependencies = [
 
 [[package]]
 name = "quoin-modules"
-version = "0.54.0"
+version = "0.54.1"
 dependencies = [
  "flate2",
  "gix",
@@ -4759,7 +4754,7 @@ dependencies = [
 
 [[package]]
 name = "quoin-quire"
-version = "0.54.0"
+version = "0.54.1"
 dependencies = [
  "aho-corasick",
  "globset",
@@ -4782,7 +4777,7 @@ dependencies = [
 
 [[package]]
 name = "quoin-quire-types"
-version = "0.54.0"
+version = "0.54.1"
 dependencies = [
  "schemars 1.2.2",
  "serde",
@@ -4791,7 +4786,7 @@ dependencies = [
 
 [[package]]
 name = "quoin-records-mcp"
-version = "0.54.0"
+version = "0.54.1"
 dependencies = [
  "axum",
  "ix-trace-rs",
@@ -4814,10 +4809,9 @@ dependencies = [
 
 [[package]]
 name = "quoin-semantic"
-version = "0.54.0"
+version = "0.54.1"
 dependencies = [
- "agent-ix-semantic-schema 0.3.0",
- "agent-ix-semantic-schema 0.3.1",
+ "agent-ix-semantic-schema",
  "ix-trace-rs",
  "quire-fixtures",
  "quoin-jsonschema",
@@ -4831,7 +4825,7 @@ dependencies = [
 
 [[package]]
 name = "quoin-store"
-version = "0.54.0"
+version = "0.54.1"
 dependencies = [
  "engineering-assurance",
  "filament-canonical",
@@ -4846,7 +4840,7 @@ dependencies = [
 
 [[package]]
 name = "quoin-suite-trace"
-version = "0.54.0"
+version = "0.54.1"
 dependencies = [
  "ix-cli-kit",
  "ix-trace-rs",
@@ -4861,7 +4855,7 @@ dependencies = [
 
 [[package]]
 name = "quoin-test-support"
-version = "0.54.0"
+version = "0.54.1"
 dependencies = [
  "ix-signet",
  "serde_json",
@@ -4869,7 +4863,7 @@ dependencies = [
 
 [[package]]
 name = "quoin-validators"
-version = "0.54.0"
+version = "0.54.1"
 dependencies = [
  "ix-trace-rs",
  "regex",
@@ -4882,7 +4876,7 @@ dependencies = [
 
 [[package]]
 name = "quoin-workflow-check"
-version = "0.54.0"
+version = "0.54.1"
 dependencies = [
  "base64 0.22.1",
  "flate2",
@@ -4903,7 +4897,7 @@ dependencies = [
 
 [[package]]
 name = "quoin-yaml"
-version = "0.54.0"
+version = "0.54.1"
 dependencies = [
  "ix-trace-rs",
  "saphyr",
@@ -5894,7 +5888,7 @@ dependencies = [
 [[package]]
 name = "spec-objects-safety-fixture"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/quire-rs?rev=01b1e479741b0a5bdca29f878da52a1b348d1e65#01b1e479741b0a5bdca29f878da52a1b348d1e65"
+source = "git+https://github.com/agent-ix/quire-rs?rev=0d7ebfb345e376285e614378f26054357f82ddb1#0d7ebfb345e376285e614378f26054357f82ddb1"
 dependencies = [
  "build-npm-fetch",
 ]

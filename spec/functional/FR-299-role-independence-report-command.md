@@ -29,10 +29,20 @@ the policy and the crate. Quoin adds none of its own.
 - `--module DIR`, repeatable: the exact module roots. Without it Quoin finds the modules as for
   [FR-004](./FR-004-resolve-config-root.md).
 - `--json`: print JSON. `--strict`: fail when the outcome is not `met`.
+- `--evidence FILE`: write a typed `role_independence_report` record for a
+  `met` result, with references and SHA-256 digests of the validated
+  `release_roles` and `independence_policy` source files. The record includes
+  the extracted semantic source inputs and approval trails used for the report
+  so a consumer can recompute its result. The command SHALL refuse to write
+  this record for a `missing` or `not_met` result.
 
 ## Outputs
 
 - Standard output: the report as text, or with `--json` the report of the crate as JSON.
+- `--evidence FILE`: a Quire `role_independence_report` record containing the
+  report, semantic source inputs, approval trails, and source paths and
+  digests. It is written only when the report outcome is `met`; the command
+  SHALL not overwrite an existing file.
 - The text names the two documents, the outcome, each item with its holders, approvals, rules and
   findings, and the sources of the rules. It says that the report does not state that a person is
   independent.
@@ -110,6 +120,7 @@ the policy and the crate. Quoin adds none of its own.
 | FR-299-AC-12 | A sentence with a pipe above or below a table of the record, in a code span or not, and a table with other columns in another section that gives nobody a role which `## Roles` does not state leave the report as it is. | Test |
 | FR-299-AC-13 | A second `release_roles` document that is not UTF-8, has a damaged or unclosed frontmatter or a misspelt type gives exit status 2, no report and its name; a README without frontmatter does not. | Test |
 | FR-299-AC-14 | A release history that lists a higher revision of an approval record than the newest stored one gives exit status 2, no report and both revisions. | Test |
+| FR-299-AC-15 | With `--evidence FILE`, a `met` report writes a valid typed `role_independence_report` that cites the validated release_roles and independence_policy paths and SHA-256 digests, and includes the extracted source inputs and approval trails used to calculate the report. A consumer can recompute the exact report from those inputs. A `missing` or `not_met` report writes no evidence file and returns its full report; an existing output is never overwritten. | Test |
 
 ## Dependencies
 

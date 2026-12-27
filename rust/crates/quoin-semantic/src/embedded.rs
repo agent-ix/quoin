@@ -6,8 +6,7 @@
 use std::fs;
 use std::path::Path;
 
-use agent_ix_semantic_schema::MODULE_MANIFEST;
-use agent_ix_semantic_schema_legacy::{COMMON, PACKAGE_MANIFEST, SEMANTIC_CORE_SCHEMAS};
+use agent_ix_semantic_schema::{COMMON, MODULE_MANIFEST, PACKAGE_MANIFEST, SEMANTIC_CORE_SCHEMAS};
 use ix_trace_rs::implements;
 
 use crate::contract::{

@@ -16,8 +16,7 @@ use crate::common;
 use std::collections::BTreeMap;
 use std::fs;
 
-use agent_ix_semantic_schema::MODULE_MANIFEST;
-use agent_ix_semantic_schema_legacy::{COMMON, PACKAGE_MANIFEST, SEMANTIC_CORE_SCHEMAS};
+use agent_ix_semantic_schema::{COMMON, MODULE_MANIFEST, PACKAGE_MANIFEST, SEMANTIC_CORE_SCHEMAS};
 use ix_trace_rs::trace;
 
 use common::semantic_root;
@@ -70,12 +69,12 @@ fn tc_2492_materializes_exact_contract_at_runtime_paths() {
     let schema = read_json(&language);
     assert_eq!(
         schema["$id"],
-        "https://schemas.agent-ix.org/semantic-core/0.4.3/ClauseLanguage.json"
+        "https://schemas.agent-ix.org/semantic-core/0.4.5/ClauseLanguage.json"
     );
     let validator =
         SchemaValidator::compile(&language, &schema, &[]).expect("compile ClauseLanguage");
-    assert_eq!(validator.errors(&json!("quire")), []);
-    assert_ne!(validator.errors(&json!("filament")), []);
+    assert_ne!(validator.errors(&json!("quire")), []);
+    assert_eq!(validator.errors(&json!("filament")), []);
 }
 
 /// Parse one JSON file.
@@ -331,8 +330,7 @@ fn tc_452_641_the_pinned_schema_adds_no_required_key_versus_pre_cr003() {
     );
 }
 
-/// The common schema's target registry is the published six (semantic-schema
-/// 0.4.x added `sysml-v2-textual`).
+/// The common schema includes the current compiler's registered targets.
 ///
 /// Provenance: agent-ix/quoin#452
 #[trace("FR-075-AC-1")]
@@ -348,7 +346,10 @@ fn tc_452_643_the_common_schema_declares_the_published_targets() {
             "typescript",
             "python-pydantic-v2",
             "python-dataclass",
-            "sysml-v2-textual"
+            "sysml-v2-textual",
+            "java",
+            "csharp",
+            "c99"
         ])
     );
 }

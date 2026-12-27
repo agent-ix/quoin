@@ -15,9 +15,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+use ix_trace_rs::implements;
 use serde_json::Value;
 
-use crate::contract::{COMMON_SCHEMA_URI, common_schema_path, package_manifest_schema_path};
+use crate::contract::{common_schema_path, package_manifest_schema_path};
 use crate::data_schema::{ref_type_name, schema_base};
 use crate::diagnostic::{DiagnosticCode, SemanticDiagnostic};
 use crate::error::SemanticError;
@@ -221,15 +222,25 @@ impl PackageManifestValidator {
     /// # Errors
     ///
     /// Any of the `VendoredSchema*` conditions in [`SemanticError`].
+    #[implements("FR-075-AC-1")]
     pub fn load(semantic_root: &Path) -> Result<Self, SemanticError> {
         let schema_path = package_manifest_schema_path(semantic_root);
         let schema = read_json(&schema_path)?;
-        let common = read_json(&common_schema_path(semantic_root))?;
+        let common_path = common_schema_path(semantic_root);
+        let common = read_json(&common_path)?;
+        let common_uri = common
+            .get("$id")
+            .and_then(Value::as_str)
+            .ok_or(SemanticError::VendoredSchemaIncomplete {
+                path: common_path,
+                pointer: "/$id",
+            })?
+            .to_owned();
         Ok(Self {
             validator: SchemaValidator::compile(
                 &schema_path,
                 &schema,
-                &[(COMMON_SCHEMA_URI, common)],
+                &[(common_uri.as_str(), common)],
             )?,
         })
     }

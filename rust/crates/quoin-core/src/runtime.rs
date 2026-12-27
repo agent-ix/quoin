@@ -371,7 +371,7 @@ impl HostModules {
     fn gate(&self, home: &IxHome) -> Result<ContractGate, ModulesError> {
         let semantic_root = self.semantic_root.clone().map_or_else(
             || {
-                let root = home.as_path().join("cache/quoin-semantic/v1");
+                let root = home.as_path().join("cache/quoin-semantic/v2");
                 quoin_semantic::materialize_embedded_contract(&root).map_err(|error| {
                     ModulesError::SemanticContractUnavailable {
                         detail: format!(
@@ -616,7 +616,7 @@ impl HostSemantic {
         }
         let root = self.semantic_root.clone().map_or_else(
             || {
-                let root = self.default_home.as_path().join("cache/quoin-semantic/v1");
+                let root = self.default_home.as_path().join("cache/quoin-semantic/v2");
                 quoin_semantic::materialize_embedded_contract(&root)?;
                 Ok(root)
             },

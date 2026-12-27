@@ -156,6 +156,32 @@ fn scratch() -> (tempfile::TempDir, PathBuf) {
     (dir, home)
 }
 
+// Exercise the evidence_kinds case through installation and the embedded schema.
+#[trace("FR-070-AC-14")]
+#[test]
+fn the_embedded_contract_admits_a_module_with_an_evidence_kind_registry() {
+    let (dir, home) = scratch();
+    let module = module_copy(dir.path(), "recovery-evidence", "");
+    let manifest_path = module.join("manifest.yaml");
+    let manifest = fs::read_to_string(&manifest_path).unwrap();
+    let registry = concat!(
+        "\nevidence_kinds:\n",
+        "  recovery-drill:\n",
+        "    description: A drill that restored a system from backup.\n",
+        "    facts:\n",
+        "      timed_restore: The time and data loss measured in a passed restore.\n",
+    );
+    fs::write(&manifest_path, format!("{manifest}{registry}")).unwrap();
+
+    install(&home, &module).ok();
+    let installed_manifest =
+        fs::read_to_string(home.join("filament/modules/recovery-evidence/manifest.yaml")).unwrap();
+    assert!(
+        installed_manifest.contains(registry),
+        "{installed_manifest}"
+    );
+}
+
 /// A second module declaring a package another installed module already claims
 /// is refused, and the refusal names BOTH modules.
 ///

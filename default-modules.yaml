@@ -46,7 +46,8 @@ entries:
       path: spec_artifacts_process
       # A commit: no release has the C and C++ macro marks, the C#, Java and Go forms or the added document schema values yet, nor lets an NFR omit its
       # Acceptance Criteria section or has the `control-period` dossier page kind.
-      ref: "12e1d5e83c6534f192f337418657c7df0f6e9b4c"
+      # This revision also declares the shared evidence kinds used by the object modules.
+      ref: "94f209f43e7912a773ca9169e5fdaef110b4889f"
 
   - name: spec-objects-business
     defaultEnabled: true
@@ -66,22 +67,21 @@ entries:
 
   - name: spec-objects-operational
     defaultEnabled: true
+    followsRelease: v0.13.0
     source:
       type: git-subdir
       url: agent-ix/spec-objects-operational
       path: spec_objects_operational
-      ref: v0.13.0
+      # The released module does not declare the recovery-drill evidence kind yet.
+      ref: a7fb17789ad389c1db7554289288041e2b25f633
 
   - name: spec-objects-security
     defaultEnabled: true
-    followsRelease: v0.30.0
     source:
       type: git-subdir
       url: agent-ix/spec-objects-security
       path: spec_objects_security
-      # A commit: no release has the `require` flow rule yet, nor the `watches` rule
-      # or the `not_applicable` exclusion.
-      ref: 47e777f4e6f19c1a0dd9fead0f0ad84c5ca5db83
+      ref: v0.31.0
 
   - name: spec-objects-safety
     defaultEnabled: true
@@ -90,5 +90,5 @@ entries:
       type: git-subdir
       url: agent-ix/spec-objects-safety
       path: spec_objects_safety
-      # A commit: no release has the role records yet, nor counts only a control in force.
-      ref: 340ac499ec69cc55a5598ec2e6d20ae4d7b2c6ec
+      # A commit: adds the typed role-independence report accepted as evidence.
+      ref: ed0f54e0c80e1b9c1bc9bccf296f8b67dab292d1
