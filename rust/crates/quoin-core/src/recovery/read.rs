@@ -40,7 +40,7 @@ pub(super) fn instant(text: &str) -> Option<OffsetDateTime> {
 /// The text a reader of the record sees: no frontmatter, HTML comment or code
 /// block. The flag is set where a comment or a code block is never closed, so
 /// that all after it is hidden.
-fn visible(source: &str) -> (String, bool) {
+pub(super) fn visible(source: &str) -> (String, bool) {
     let body = source
         .trim_start_matches('\u{feff}')
         .strip_prefix("---")

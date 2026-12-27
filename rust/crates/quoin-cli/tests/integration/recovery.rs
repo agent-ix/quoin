@@ -427,6 +427,42 @@ fn client_recovery_draft_does_not_trust_a_prose_only_source_ledger() {
     assert_eq!(answer["restore_order"], json!([]));
 }
 
+#[test]
+#[trace("FR-305-AC-11")]
+fn recovery_draft_retains_the_item_and_snapshot_from_inventory_imports() {
+    for (item, revision, metadata) in [
+        (
+            "https://snow.example.test/api/now/table/cmdb_ci/asset-107",
+            "cmdb-observation-7",
+            "## Source data\n\n- **source URL:** https://snow.example.test/api/now/table/cmdb_ci/asset-107\n- **snapshot revision:** cmdb-observation-7\n",
+        ),
+        (
+            "https://xdome.example.test/assets/controller-9",
+            "ot-export-42",
+            "Source key: claroty:controller-9\nSource snapshot revision: ot-export-42\nSource item: https://xdome.example.test/assets/controller-9\n",
+        ),
+        (
+            "https://cmc.example.test/#/query/controller-9",
+            "ot-export-43",
+            "Source key: nozomi:controller-9\nSource snapshot revision: ot-export-43\nSource item: https://cmc.example.test/#/query/controller-9\n",
+        ),
+    ] {
+        let mut files = plant();
+        replace(
+            &mut files,
+            "APP.md",
+            "# APP\n\n",
+            &format!("# APP\n\n{metadata}\n"),
+        );
+        let answer = draft(&files);
+        let title = facts(&answer, "APP", "title");
+        assert_eq!(title[0]["origin"], item);
+        assert_eq!(title[0]["origin_revision"], revision);
+        assert_eq!(title[0]["revision"], "working-tree");
+        assert!(answer["markdown"].as_str().expect("runbook").contains(item));
+    }
+}
+
 fn answer(files: &Files) -> Value {
     answer_for(files, "APP")
 }

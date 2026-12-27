@@ -11,7 +11,7 @@ use quoin_quire::paths::{Address, Corpus, Record};
 use serde::Serialize;
 use serde_json::Value;
 
-use super::read::{instant, is_unclosed, line, sections, table, text};
+use super::read::{instant, is_unclosed, line, sections, table, text, visible};
 use super::{Gap, Query, RecoveryError, SYSTEM, corpus_gaps, find, levels, record_gaps, subjects};
 
 /// Draft facts and proposed restore order, with the evidence used to write them.
@@ -49,6 +49,9 @@ pub struct Fact {
     /// The originating document locator or inventory item, when supplied.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub origin: Option<String>,
+    /// The retained revision of an imported item, separate from this working copy.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub origin_revision: Option<String>,
 }
 
 /// A question that the draft leaves to the responsible role.
@@ -73,7 +76,10 @@ struct Draft<'a> {
 }
 
 enum SourceLedger {
-    Direct(Option<String>),
+    Direct {
+        origin: Option<String>,
+        revision: Option<String>,
+    },
     Located(BTreeMap<String, Option<String>>),
 }
 
@@ -88,6 +94,16 @@ impl SourceLedger {
             if !sections(source, "Draft Sources").is_empty() {
                 return Self::Located(BTreeMap::new());
             }
+            match import_origin(source) {
+                Ok(Some((origin, revision))) => {
+                    return Self::Direct {
+                        origin: Some(origin),
+                        revision: Some(revision),
+                    };
+                }
+                Err(()) => return Self::Located(BTreeMap::new()),
+                Ok(None) => {}
+            }
             let origin = if corpus
                 .repeated_keys(address)
                 .any(|key| key.is_empty() || key == "source_of_record")
@@ -96,7 +112,10 @@ impl SourceLedger {
             } else {
                 text(&record.fields, "source_of_record")
             };
-            return Self::Direct(origin);
+            return Self::Direct {
+                origin,
+                revision: None,
+            };
         };
         let mut sources = BTreeMap::new();
         for cells in rows {
@@ -113,16 +132,50 @@ impl SourceLedger {
         Self::Located(sources)
     }
 
-    fn origin(&self, field: &str) -> Result<Option<String>, ()> {
+    fn origin(&self, field: &str) -> Result<(Option<String>, Option<String>), ()> {
         match self {
-            Self::Direct(origin) => Ok(origin.clone()),
+            Self::Direct { origin, revision } => Ok((origin.clone(), revision.clone())),
             Self::Located(sources) => sources
                 .get(field)
                 .and_then(Clone::clone)
-                .map(Some)
+                .map(|locator| (Some(locator), None))
                 .ok_or(()),
         }
     }
+}
+
+/// The source metadata emitted by the governed-asset inventory imports.
+#[implements("FR-305-AC-11")]
+fn import_origin(source: &str) -> Result<Option<(String, String)>, ()> {
+    let (body, _) = visible(source);
+    let data = sections(source, "Source data").join("\n");
+    let intro = body.lines().take_while(|line| !line.starts_with("## "));
+    let metadata = |prefix: &str, lines: Vec<&str>| {
+        lines
+            .into_iter()
+            .filter_map(|line| line.trim().strip_prefix(prefix))
+            .map(|value| value.trim().to_owned())
+            .collect::<Vec<_>>()
+    };
+    let mut urls = metadata("Source item:", intro.clone().collect());
+    urls.extend(metadata("- **source URL:**", data.lines().collect()));
+    let mut revisions = metadata("Source snapshot revision:", intro.collect());
+    revisions.extend(metadata("- **snapshot revision:**", data.lines().collect()));
+    match (urls.as_slice(), revisions.as_slice()) {
+        ([], []) => Ok(None),
+        ([url], [revision]) if import_link(url) && !revision.is_empty() => {
+            Ok(Some((url.clone(), revision.clone())))
+        }
+        _ => Err(()),
+    }
+}
+
+fn import_link(link: &str) -> bool {
+    link.strip_prefix("https://")
+        .is_some_and(|rest| !rest.is_empty())
+        && !link
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control() || "<>|\\".contains(c))
 }
 
 /// Draft a plan for a governed service and the systems in its recovery scope.
@@ -283,7 +336,7 @@ impl Draft<'_> {
             .ledgers
             .entry(address.clone())
             .or_insert_with(|| SourceLedger::read(self.corpus, address, record));
-        let Ok(origin) = source.origin(field) else {
+        let Ok((origin, origin_revision)) = source.origin(field) else {
             self.ask(
                 "Record owner",
                 address,
@@ -298,6 +351,7 @@ impl Draft<'_> {
             field: field.to_owned(),
             value,
             origin,
+            origin_revision,
         });
     }
 
@@ -585,6 +639,15 @@ impl Draft<'_> {
                 .value
                 .as_str()
                 .map_or_else(|| fact.value.to_string(), str::to_owned);
+            let origin = fact.origin.as_deref().unwrap_or("");
+            let original = if let Some(revision) = &fact.origin_revision {
+                format!(
+                    "[inventory item](<{origin}>) at revision {}",
+                    cell(revision)
+                )
+            } else {
+                cell(origin)
+            };
             let _ = writeln!(
                 out,
                 "| {} | {} | {} | [source]({}) in {} | {} |",
@@ -593,7 +656,7 @@ impl Draft<'_> {
                 cell(&value),
                 fact.record.as_str(),
                 cell(&fact.file),
-                cell(fact.origin.as_deref().unwrap_or(""))
+                original
             );
         }
         out.push_str(
