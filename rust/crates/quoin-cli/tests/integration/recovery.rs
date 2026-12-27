@@ -385,6 +385,33 @@ fn recovery_draft_reports_a_bad_edge_outside_the_resolved_scope() {
 }
 
 #[test]
+#[trace("FR-305-AC-10")]
+fn recovery_draft_leaves_cycles_unordered() {
+    let mut files = plant();
+    replace(
+        &mut files,
+        "DB.md",
+        "| n | owned_by_unit | UNIT |\n",
+        "| n | owned_by_unit | UNIT |\n| need | depends_on | APP |\n",
+    );
+    let answer = draft(&files);
+    assert_eq!(answer["restore_order"], json!([]));
+    assert!(
+        answer["questions"]
+            .as_array()
+            .expect("questions")
+            .iter()
+            .any(|question| {
+                question["role"] == "Architecture owner"
+                    && question["detail"]
+                        .as_str()
+                        .expect("detail")
+                        .contains("cycle")
+            })
+    );
+}
+
+#[test]
 #[trace("FR-305-AC-9", "FR-305-AC-10")]
 fn recovery_draft_refuses_resolved_people_links_of_the_wrong_kind() {
     let mut files = plant();
