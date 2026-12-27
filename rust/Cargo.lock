@@ -83,13 +83,8 @@ dependencies = [
 
 [[package]]
 name = "agent-ix-semantic-schema"
-version = "0.3.0"
-source = "git+https://github.com/agent-ix/filament-core-data?rev=ebd2d68a0d7016080be615cf3cfaf8d73feefe71#ebd2d68a0d7016080be615cf3cfaf8d73feefe71"
-
-[[package]]
-name = "agent-ix-semantic-schema"
 version = "0.3.1"
-source = "git+https://github.com/agent-ix/filament-core-data?rev=0c557b802b2eac3448c275d1c6f6fd903f6da75f#0c557b802b2eac3448c275d1c6f6fd903f6da75f"
+source = "git+https://github.com/agent-ix/filament-core-data?rev=0a4747df98b0a293c34ec81a56e400b3d8209e8c#0a4747df98b0a293c34ec81a56e400b3d8209e8c"
 
 [[package]]
 name = "ahash"
@@ -474,7 +469,7 @@ dependencies = [
 [[package]]
 name = "build-npm-fetch"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/quire-rs?rev=01b1e479741b0a5bdca29f878da52a1b348d1e65#01b1e479741b0a5bdca29f878da52a1b348d1e65"
+source = "git+https://github.com/agent-ix/quire-rs?rev=0d7ebfb345e376285e614378f26054357f82ddb1#0d7ebfb345e376285e614378f26054357f82ddb1"
 
 [[package]]
 name = "bumpalo"
@@ -2033,7 +2028,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1c91d8cffac8849493a82233811bd02b2b183b8cf39bf704de0fa0841b737595"
 dependencies = [
  "bstr",
- "hashbrown 0.17.1",
+ "hashbrown 0.16.1",
 ]
 
 [[package]]
@@ -4293,7 +4288,7 @@ dependencies = [
 [[package]]
 name = "quire-code-extraction"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/quire-rs?rev=01b1e479741b0a5bdca29f878da52a1b348d1e65#01b1e479741b0a5bdca29f878da52a1b348d1e65"
+source = "git+https://github.com/agent-ix/quire-rs?rev=0d7ebfb345e376285e614378f26054357f82ddb1#0d7ebfb345e376285e614378f26054357f82ddb1"
 dependencies = [
  "quire-code-parse",
 ]
@@ -4321,7 +4316,7 @@ dependencies = [
 [[package]]
 name = "quire-fixtures"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/quire-rs?rev=01b1e479741b0a5bdca29f878da52a1b348d1e65#01b1e479741b0a5bdca29f878da52a1b348d1e65"
+source = "git+https://github.com/agent-ix/quire-rs?rev=0d7ebfb345e376285e614378f26054357f82ddb1#0d7ebfb345e376285e614378f26054357f82ddb1"
 dependencies = [
  "serde_json",
  "spec-objects-safety-fixture",
@@ -4330,9 +4325,9 @@ dependencies = [
 [[package]]
 name = "quire-rs"
 version = "0.73.1"
-source = "git+https://github.com/agent-ix/quire-rs?rev=01b1e479741b0a5bdca29f878da52a1b348d1e65#01b1e479741b0a5bdca29f878da52a1b348d1e65"
+source = "git+https://github.com/agent-ix/quire-rs?rev=0d7ebfb345e376285e614378f26054357f82ddb1#0d7ebfb345e376285e614378f26054357f82ddb1"
 dependencies = [
- "agent-ix-semantic-schema 0.3.1",
+ "agent-ix-semantic-schema",
  "cap-std",
  "globset",
  "ignore",
@@ -4608,7 +4603,7 @@ version = "0.54.0"
 dependencies = [
  "agent-ix-flow-monitor",
  "agent-ix-monitoring-contracts",
- "agent-ix-semantic-schema 0.3.1",
+ "agent-ix-semantic-schema",
  "base64 0.22.1",
  "engineering-assurance",
  "filament-analyze",
@@ -4816,8 +4811,7 @@ dependencies = [
 name = "quoin-semantic"
 version = "0.54.0"
 dependencies = [
- "agent-ix-semantic-schema 0.3.0",
- "agent-ix-semantic-schema 0.3.1",
+ "agent-ix-semantic-schema",
  "ix-trace-rs",
  "quire-fixtures",
  "quoin-jsonschema",
@@ -5894,7 +5888,7 @@ dependencies = [
 [[package]]
 name = "spec-objects-safety-fixture"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/quire-rs?rev=01b1e479741b0a5bdca29f878da52a1b348d1e65#01b1e479741b0a5bdca29f878da52a1b348d1e65"
+source = "git+https://github.com/agent-ix/quire-rs?rev=0d7ebfb345e376285e614378f26054357f82ddb1#0d7ebfb345e376285e614378f26054357f82ddb1"
 dependencies = [
  "build-npm-fetch",
 ]

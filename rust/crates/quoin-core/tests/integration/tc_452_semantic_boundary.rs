@@ -225,7 +225,7 @@ fn tc_452_603_without_a_contract_root_the_embedded_contract_answers() {
         "agent-ix/spec-objects-fixture"
     );
 
-    let materialized = home.path().join("cache/quoin-semantic/v1");
+    let materialized = home.path().join("cache/quoin-semantic/v2");
     assert!(
         materialized
             .join("schemas/module-manifest.schema.json")

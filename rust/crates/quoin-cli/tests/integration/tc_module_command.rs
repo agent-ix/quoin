@@ -128,7 +128,7 @@ fn tc_527_001_native_module_install_bootstraps_without_a_semantic_root_env() {
     let output = invoke_without_semantic_root(&home, &["module", "install", &source_argument]);
     assert!(output.status.success(), "{output:?}");
     assert!(
-        home.join("cache/quoin-semantic/v1/schemas/module-manifest.schema.json")
+        home.join("cache/quoin-semantic/v2/schemas/module-manifest.schema.json")
             .is_file(),
         "the shipped contract is materialized under the selected IX home"
     );
