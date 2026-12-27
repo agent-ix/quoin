@@ -2526,6 +2526,7 @@ fn formalize_workflow_gates_approval_and_has_no_terminal_outgoing_edges() {
     }
 }
 
+#[cfg(unix)]
 #[trace("FR-189-AC-9")]
 #[test]
 fn formalize_provider_dispatches_the_three_domain_invariants() {
