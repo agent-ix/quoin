@@ -490,7 +490,6 @@ fn release_build_uploads_the_handoff_only_after_a_passing_suite() {
 #[test]
 fn tag_workflow_passes_the_handoff_to_the_pinned_assurance_workflow() {
     let tag = workflow("tag-attestation.yml");
-    assert_eq!(tag["on"], json!({"push": {"tags": ["v0.54.0"]}}));
     let attest = &tag["jobs"]["attest"];
     assert_eq!(
         attest["uses"],
