@@ -12,8 +12,8 @@ importers:
   .:
     dependencies:
       '@agent-ix/semantic-core':
-        specifier: 0.4.3
-        version: 0.4.3(@typespec/compiler@1.15.0)(@typespec/json-schema@1.15.0(@typespec/compiler@1.15.0))
+        specifier: 0.4.5
+        version: 0.4.5(@typespec/compiler@1.15.0)(@typespec/json-schema@1.15.0(@typespec/compiler@1.15.0))
       '@agent-ix/semantic-schema':
         specifier: 0.5.0
         version: 0.5.0
@@ -27,8 +27,8 @@ importers:
 
 packages:
 
-  '@agent-ix/semantic-core@0.4.3':
-    resolution: {integrity: sha512-YMHzcyNhT622V0NA5pxE/m3gbMEVujtSutB9ndd7ExxwDSWoVAEtbCDD7qU19hLewvhc0PAdqAVQPRfwQkuLhQ==}
+  '@agent-ix/semantic-core@0.4.5':
+    resolution: {integrity: sha512-7HGKAOjx2RovGIPvI25i7j133m9Jn0AhMHTR/TwLfiSzMxLLJbQBZ/URDhmdLXfemPM1h/tgJKidsJWYuSaD6w==}
     peerDependencies:
       '@typespec/compiler': 1.15.0
       '@typespec/json-schema': 1.15.0
@@ -389,7 +389,7 @@ packages:
 
 snapshots:
 
-  '@agent-ix/semantic-core@0.4.3(@typespec/compiler@1.15.0)(@typespec/json-schema@1.15.0(@typespec/compiler@1.15.0))':
+  '@agent-ix/semantic-core@0.4.5(@typespec/compiler@1.15.0)(@typespec/json-schema@1.15.0(@typespec/compiler@1.15.0))':
     dependencies:
       '@typespec/compiler': 1.15.0
       '@typespec/json-schema': 1.15.0(@typespec/compiler@1.15.0)

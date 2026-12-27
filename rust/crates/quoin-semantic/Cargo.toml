@@ -16,7 +16,6 @@ workspace = true
 
 [dependencies]
 agent-ix-semantic-schema = { workspace = true }
-agent-ix-semantic-schema-legacy = { workspace = true }
 ix-trace-rs = { workspace = true }
 serde = { workspace = true }
 # Deliberately WITHOUT `serde_json/preserve_order`. Enabling it anywhere in

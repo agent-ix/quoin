@@ -55,8 +55,7 @@ pub const SEMANTIC_CONTRACT: SemanticContract = SemanticContract {
 /// the next path segment.
 pub(crate) const SEMANTIC_CORE_BASE: &str = "https://schemas.agent-ix.org/semantic-core/";
 
-/// The absolute URI `package-manifest.schema.json` resolves `common.schema.json`
-/// against — its `$id`.
+/// The common schema ID used by legacy v1 package manifests.
 pub const COMMON_SCHEMA_URI: &str =
     "https://schemas.agent-ix.org/filament-core-data/v1/common.schema.json";
 
