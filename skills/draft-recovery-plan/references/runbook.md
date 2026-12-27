@@ -2,7 +2,7 @@
 
 Start with a new `runbook` record. Keep the ordinary `Steps` section and the `Restore Order` table (`Order | System`). The order is a proposal derived from the source dependencies. Leave it out while any dependency needed for the order is unresolved.
 
-Keep `plan_form: recovery_draft`. This form checks the details you supply and allows gaps in target, step, owner, stand-in and startup-authority links. Carry those gaps as questions. An owner can prepare the complete `recovery_plan` form once the sources supply all required links.
+Keep `plan_form: recovery_draft`. This form checks the details you supply and allows gaps in target, step, owner, stand-in and startup-authority links. Carry those gaps as questions. An owner can prepare the complete `recovery_plan` form once the sources supply all required links. For strict validation, use the Operational module at commit `0675ff1a7b5fee706da4483ddc6a31cdb1ae6294` or a version that contains this form.
 
 - Give the new draft its own `version`. For each sourced recovery target the plan proposes to meet, add a frontmatter `plans_for` relationship to its `recovery_target`. Ask the service owner to resolve competing targets before linking either one.
 - Use `Recovery Steps` with `Order | System | Owner | Stand-in | Expected Minutes | Check`. Keep the `System` link and order aligned with `Restore Order`. The system must be a governed asset. Owner and stand-in are existing principals, positions, teams, or organizational units. Copy expected minutes or a check only when the source actually identifies them. Add a row when all its values are sourced and represent the step. Keep partial facts with their locators and ask the recovery lead for missing fields.
