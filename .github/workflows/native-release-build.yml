@@ -256,9 +256,14 @@ jobs:
           esac
       - name: Prepare Quoin workflow smoke checker
         shell: bash
+        env:
+          BINARY: ${{ matrix.binary }}
         run: |
           set -euo pipefail
-          npm install --prefix "$RUNNER_TEMP/quoin-workflow-runner" --registry=https://registry.npmjs.org/ --@agent-ix:registry=https://registry.npmjs.org/ --ignore-scripts --no-audit --no-fund @agent-ix/ix-flow@0.3.4
+          # ix-flow has no Windows program after 0.3.x.
+          FLOW_VERSION=0.4.1
+          if [ "$BINARY" = quoin.exe ]; then FLOW_VERSION=0.3.4; fi
+          npm install --prefix "$RUNNER_TEMP/quoin-workflow-runner" --registry=https://registry.npmjs.org/ --@agent-ix:registry=https://registry.npmjs.org/ --ignore-scripts --no-audit --no-fund "@agent-ix/ix-flow@$FLOW_VERSION"
           (cd rust && cargo build --locked --target-dir target -p quoin-workflow-check)
       - name: Smoke the packaged native executable through ix-flow
         id: smoke
