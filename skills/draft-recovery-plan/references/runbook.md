@@ -1,6 +1,8 @@
 # Recovery runbook tables
 
-Use a new `runbook` record with the Operational module's recovery template. Keep the ordinary `Steps` section and the `Restore Order` table (`Order | System`). The order is a proposal derived from the source dependencies. Leave it out while any dependency needed for the order is unresolved.
+Start with a new `runbook` record. Keep the ordinary `Steps` section and the `Restore Order` table (`Order | System`). The order is a proposal derived from the source dependencies. Leave it out while any dependency needed for the order is unresolved.
+
+The Operational recovery template uses `plan_form: recovery_plan`. Its strict link checks require a target, step systems, owners and stand-ins, and startup authority. Add the marker and template tables when the sources supply those details. If they are missing, keep the ordinary runbook as a preliminary draft and report which requirements prevent recovery-template validation.
 
 - Give the new draft its own `version`. For each sourced recovery target the plan proposes to meet, add a frontmatter `plans_for` relationship to its `recovery_target`. Ask the service owner to resolve competing targets before linking either one.
 - Use `Recovery Steps` with `Order | System | Owner | Stand-in | Expected Minutes | Check`. Keep the `System` link and order aligned with `Restore Order`. The system must be a governed asset. Owner and stand-in are existing principals, positions, teams, or organizational units. Copy expected minutes or a check only when the source actually identifies them. Add a row when all its values are sourced and represent the step. Keep partial facts with their locators and ask the recovery lead for missing fields.
