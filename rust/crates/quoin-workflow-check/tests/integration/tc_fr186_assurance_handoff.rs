@@ -490,16 +490,17 @@ fn release_build_uploads_the_handoff_only_after_a_passing_suite() {
 #[test]
 fn tag_workflow_passes_the_handoff_to_the_pinned_assurance_workflow() {
     let tag = workflow("tag-attestation.yml");
+    assert_eq!(tag["on"], json!({"push": {"tags": ["v0.54.0"]}}));
     let attest = &tag["jobs"]["attest"];
     assert_eq!(
         attest["uses"],
-        "agent-ix/engineering-assurance/.github/workflows/release-attestation.yml@v0.17.2"
+        "agent-ix/engineering-assurance/.github/workflows/release-attestation.yml@v0.21.0"
     );
     let tooling_tag = attest["with"]["ea_tooling_tag"]
         .as_str()
         .expect("pinned Engineering Assurance tag");
-    assert_eq!(tooling_tag, "v0.17.2");
-    assert_eq!(attest["with"]["quoin_tooling_tag"], "0.40.1");
+    assert_eq!(tooling_tag, "v0.21.0");
+    assert_eq!(attest["with"]["quoin_tooling_tag"], "0.53.0");
     assert_eq!(
         attest["with"]["assurance_package_artifact"],
         "${{ needs.build.outputs.evidence_suite_passed == 'true' && 'assurance-package-handoff' || '' }}"

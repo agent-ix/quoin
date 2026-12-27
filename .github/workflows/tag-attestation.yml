@@ -3,7 +3,7 @@ name: Tag attestation
 on:
   push:
     tags:
-      - 'v*'
+      - 'v0.54.0'
 
 permissions:
   contents: read
@@ -28,11 +28,11 @@ jobs:
       contents: read
       id-token: write
       attestations: write
-    uses: agent-ix/engineering-assurance/.github/workflows/release-attestation.yml@v0.17.2
+    uses: agent-ix/engineering-assurance/.github/workflows/release-attestation.yml@v0.21.0
     with:
       tag: ${{ github.ref_name }}
-      ea_tooling_tag: v0.17.2
-      quoin_tooling_tag: '0.40.1'
+      ea_tooling_tag: v0.21.0
+      quoin_tooling_tag: '0.53.0'
       record_path: ${{ vars.RELEASE_RECORD_PATH || format('release/{0}.md', github.ref_name) }}
       allowed_signers_path: ${{ vars.ALLOWED_SIGNERS_PATH || '.engineering-assurance/allowed_signers' }}
       artifact_name: release-artifacts

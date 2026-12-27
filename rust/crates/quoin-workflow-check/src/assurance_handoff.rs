@@ -777,7 +777,7 @@ fn verify_policy(policy: &Value, software: &[Software], tag: &str) -> Result<()>
         .is_some_and(|references| {
             references
                 .iter()
-                .any(|reference| reference.as_str() == Some("refs/tags/v0.17.2"))
+                .any(|reference| reference.as_str() == Some("refs/tags/v0.21.0"))
         });
     let package_reference = package_signer
         .get("references")
