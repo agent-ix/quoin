@@ -15,11 +15,31 @@ use quoin_core::runtime::dispatch;
 /// Invoke a core operation through the retained runtime.
 #[implements("FR-029-AC-18")]
 pub(crate) fn invoke(operation: &str, request: &serde_json::Value) -> Result<Response, String> {
+    invoke_with_settings(operation, request, settings())
+}
+
+/// Invoke with a command-scoped runtime setting override.
+pub(crate) fn invoke_with_settings(
+    operation: &str,
+    request: &serde_json::Value,
+    runtime_settings: quoin_core::runtime::RuntimeSettings,
+) -> Result<Response, String> {
     settle_dispatch(
         operation,
         request,
-        dispatch(operation, request, &settings()),
+        dispatch(operation, request, &runtime_settings),
     )
+}
+
+/// Invoke with one explicitly selected composed-proof verifier executable.
+pub(crate) fn invoke_with_composed_proof_verifier(
+    operation: &str,
+    request: &serde_json::Value,
+    executable: &std::path::Path,
+) -> Result<Response, String> {
+    let mut runtime_settings = quoin_cli_support::core_runtime::settings();
+    runtime_settings.composed_proof_verifier = Some(executable.to_path_buf());
+    invoke_with_settings(operation, request, runtime_settings)
 }
 
 #[cfg(test)]

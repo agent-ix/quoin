@@ -45,6 +45,7 @@ fn run(op: &str, request: &serde_json::Value, home: &Path, semantic_root: &Path)
     let settings = RuntimeSettings {
         ix_home: Some(home.to_path_buf()),
         semantic_root: Some(semantic_root.to_path_buf()),
+        composed_proof_verifier: None,
     };
     let response = dispatch(op, request, &settings).unwrap_or_else(|error| Response {
         payload: serde_json::Value::Null,

@@ -20,6 +20,9 @@ use quoin_evidence::adapters::{
 use quoin_evidence::assurance_records::{
     write_experiment_record, write_operational_evidence_record,
 };
+use quoin_evidence::composed_proof::{
+    read_composed_proof_records, validate_admission_receipt, write_composed_proof_record,
+};
 use quoin_evidence::customer_artifact::write_customer_artifact;
 use quoin_evidence::footprints::{declared_paths, declared_suites};
 use quoin_evidence::go_modules::join_go_module;
@@ -58,13 +61,120 @@ use crate::protocol::{Diagnostic, Response};
 use super::documents::{tool_name, unrepresented_views};
 use super::taxonomy::map_error;
 use super::wire::{
-    AssuranceRecordPayload, AssuranceRecordRequest, CustomerArtifactPayload,
-    CustomerArtifactRequest, InspectMocksPayload, InspectMocksRequest, MAX_ASSURANCE_RECORD_BYTES,
+    AssuranceRecordPayload, AssuranceRecordRequest, ComposedProofRecordPayload,
+    ComposedProofRecordRequest, ComposedProofsPayload, ComposedProofsRequest,
+    CustomerArtifactPayload, CustomerArtifactRequest, InspectMocksPayload, InspectMocksRequest,
+    MAX_ASSURANCE_RECORD_BYTES, MAX_COMPOSED_PROOF_BYTES, MAX_COMPOSED_PROOF_PAIR_BYTES,
     MAX_CUSTOMER_ARTIFACT_BYTES, MAX_INSPECT_MOCKS_BYTES, MAX_RECORD_BYTES,
     MAX_SCENARIO_RECORD_BYTES, MAX_TRUST_DECISION_BYTES, RecordPayload, RecordRequest,
     ScenarioRecordPayload, ScenarioRecordRequest, TrustDecisionPayload, TrustDecisionRequest,
 };
 use super::{absolute, bound, check_scalar, host, parse, value};
+
+/// Admit and retain one exact composed planner pair.
+///
+/// The verifier executable comes from runtime settings, not from this request.
+///
+/// # Errors
+/// Refuses an absent verifier, a producer refusal, or a receipt that does not
+/// match the submitted pair; other failures retain the evidence error mapping.
+#[implements("FR-030-AC-83", "FR-030-AC-84", "FR-030-AC-85", "FR-030-AC-86")]
+pub fn record_composed_proof(
+    request: &serde_json::Value,
+    capabilities: &Capabilities<'_>,
+) -> Result<Response, CoreError> {
+    let op = "evidence.record_composed_proof";
+    bound(request, op, MAX_COMPOSED_PROOF_BYTES)?;
+    let request: ComposedProofRecordRequest = parse(request, op)?;
+    check_scalar(op, "repo", &request.repo)?;
+    check_scalar(op, "producer_identity", &request.producer_identity)?;
+    check_scalar(op, "source_claim_id", &request.source_claim_id)?;
+    let pair_bytes = serde_json::to_vec(&request.pair)
+        .map_err(|error| CoreError::new(CoreErrorCode::BadRequest, error.to_string()))?;
+    if pair_bytes.len() > MAX_COMPOSED_PROOF_PAIR_BYTES {
+        return Err(CoreError::new(
+            CoreErrorCode::Refused,
+            "the composed-proof pair exceeds the producer input limit",
+        )
+        .with_context("op", op)
+        .with_context("limit_bytes", MAX_COMPOSED_PROOF_PAIR_BYTES.to_string())
+        .with_context("observed_bytes", pair_bytes.len().to_string()));
+    }
+    let verifier = capabilities.composed_proof_verifier.ok_or_else(|| {
+        CoreError::new(
+            CoreErrorCode::Refused,
+            "composed-proof intake requires an explicitly configured trusted producer verifier",
+        )
+        .with_context("op", op)
+    })?;
+    let receipt = verifier
+        .verify(&request.pair)
+        .map_err(|detail| CoreError::new(CoreErrorCode::Refused, detail).with_context("op", op))?;
+    validate_admission_receipt(&request.pair, &receipt).map_err(|error| map_error(&error, op))?;
+
+    let mut input = serde_json::json!({
+        "producerIdentity": request.producer_identity,
+        "sourceClaimId": request.source_claim_id,
+        "pair": request.pair,
+    });
+    if let Some(record_id) = request.record_id {
+        input["recordId"] = serde_json::Value::String(record_id);
+    }
+    let host = host(capabilities, op)?;
+    let payload = host.with_store(Path::new(&request.repo), &mut |source| {
+        let stored = write_composed_proof_record(source, &input, &receipt)
+            .map_err(|error| map_error(&error, op))?;
+        let root = host.store_root(Path::new(&request.repo));
+        value(&ComposedProofRecordPayload {
+            path: absolute(&root, &stored.path),
+            created: stored.created,
+            record: stored.record,
+        })
+    })?;
+    Ok(Response::ok(payload))
+}
+
+/// Report every retained pair with current producer admission, request freshness
+/// and exact obligation-identity matching kept as separate facts.
+#[implements("FR-040-AC-22", "FR-040-AC-23", "FR-040-AC-24", "FR-040-AC-25")]
+pub fn composed_proofs(
+    request: &serde_json::Value,
+    capabilities: &Capabilities<'_>,
+) -> Result<Response, CoreError> {
+    let op = "evidence.composed_proofs";
+    bound(request, op, MAX_COMPOSED_PROOF_BYTES)?;
+    let request: ComposedProofsRequest = parse(request, op)?;
+    check_scalar(op, "repo", &request.repo)?;
+    let verifier = capabilities.composed_proof_verifier;
+    let host = host(capabilities, op)?;
+    let payload = host.with_store(Path::new(&request.repo), &mut |source| {
+        let current_requests = request
+            .current_requests
+            .iter()
+            .map(|current| (current.source_claim_id.clone(), current.request.clone()))
+            .collect::<Vec<_>>();
+        let mut unreadable = Vec::new();
+        let records = read_composed_proof_records(
+            source,
+            &request.obligation_ids,
+            &current_requests,
+            |pair| {
+                let verifier =
+                    verifier.ok_or_else(|| "no producer verifier is configured".to_owned())?;
+                let receipt = verifier.verify(pair)?;
+                validate_admission_receipt(pair, &receipt).map_err(|error| error.to_string())?;
+                Ok(receipt)
+            },
+            &mut unreadable,
+        )
+        .map_err(|error| map_error(&error, op))?;
+        value(&ComposedProofsPayload {
+            records,
+            unreadable,
+        })
+    })?;
+    Ok(Response::ok(payload))
+}
 
 /// Answer an `evidence.record`.
 ///

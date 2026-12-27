@@ -18,7 +18,7 @@ use quoin_evidence::work_tree::last_written;
 use quoin_evidence::{CLOCK_SKEW_MINUTES, is_ahead_of};
 use time::OffsetDateTime;
 
-use crate::core_runtime::invoke;
+use crate::core_runtime::{invoke, invoke_with_composed_proof_verifier};
 
 pub(crate) use quoin_cli_support::evidence::{
     audit, canonical_timestamp, json_arg, repo_arg, request_signature, required,
@@ -144,6 +144,23 @@ pub(crate) fn command() -> Command {
                 .arg(Arg::new("timestamp").long("timestamp").help("ISO-8601 run time. Defaults to now."))
                 .arg(json_arg().help("Emit the outcome as JSON.")),
         )
+        .subcommand(
+            Command::new("record-composed-proof")
+                .about("Retain a QSL planner pair after its trusted producer admits it")
+                .arg(Arg::new("input").long("input").required(true).help("JSON object with producerIdentity, sourceClaimId and pair; - reads stdin"))
+                .arg(Arg::new("producer-verifier").long("producer-verifier").required(true).value_name("EXECUTABLE").help("Explicit trusted producer executable implementing --verify"))
+                .arg(repo_arg())
+                .arg(json_arg()),
+        )
+        .subcommand(
+            Command::new("composed-proofs")
+                .about("Inspect retained pairs, admission, freshness and obligation matches")
+                .arg(repo_arg())
+                .arg(Arg::new("module").long("module").action(ArgAction::Append).help("Module directory supplying the current obligation set"))
+                .arg(Arg::new("producer-verifier").long("producer-verifier").value_name("EXECUTABLE").help("Trusted producer executable used to recheck admission; without it, admission is unavailable"))
+                .arg(Arg::new("current-requests").long("current-requests").help("JSON array of complete requests with source_claim_id and request"))
+                .arg(json_arg()),
+        )
         .subcommand(coverage::command())
         .subcommand(mcdc::command())
         .subcommand(monitor::command())
@@ -190,6 +207,8 @@ pub(crate) fn run(matches: &ArgMatches) -> Result<Response, String> {
         "record-experiment" => record(arguments, "evidence.record_experiment"),
         "record-operational" => record(arguments, "evidence.record_operational"),
         "record-customer-artifact" => record_customer_artifact(arguments),
+        "record-composed-proof" => record_composed_proof(arguments),
+        "composed-proofs" => composed_proofs(arguments),
         "inspect-mocks" => inspect_mocks(arguments),
         "record" => record_run(arguments),
         "coverage" => coverage::run(arguments),
@@ -710,6 +729,221 @@ fn record_customer_artifact(arguments: &ArgMatches) -> Result<Response, String> 
     })
 }
 
+#[implements("FR-030-AC-83", "FR-030-AC-84", "FR-030-AC-86")]
+fn record_composed_proof(arguments: &ArgMatches) -> Result<Response, String> {
+    let input_path = required(arguments, "input")?;
+    let input_bytes = bounded_input(
+        &input_path,
+        quoin_core::ops::evidence::MAX_COMPOSED_PROOF_BYTES as u64,
+    )?;
+    let input: serde_json::Value = serde_json::from_slice(&input_bytes)
+        .map_err(|error| format!("input is not JSON: {error}"))?;
+    let executable = required(arguments, "producer-verifier")?;
+    let repo = required(arguments, "repo")?;
+    let response = invoke_with_composed_proof_verifier(
+        "evidence.record_composed_proof",
+        &serde_json::json!({
+            "repo": repo,
+            "producer_identity": input.get("producerIdentity"),
+            "source_claim_id": input.get("sourceClaimId"),
+            "pair": input.get("pair"),
+            "record_id": input.get("recordId"),
+        }),
+        Path::new(&executable),
+    )?;
+    render(response, |payload| {
+        if arguments.get_flag("json") {
+            return serde_json::to_string_pretty(payload).map_err(|error| error.to_string());
+        }
+        let record = payload.get("record").ok_or("record payload is missing")?;
+        let id = record
+            .get("recordId")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("unknown");
+        let state = if payload
+            .get("created")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false)
+        {
+            "created"
+        } else {
+            "exists"
+        };
+        Ok(format!(
+            "{id} {state} {}",
+            payload.get("path").unwrap_or(&serde_json::Value::Null)
+        ))
+    })
+}
+
+#[implements("FR-040-AC-22", "FR-040-AC-23", "FR-040-AC-24", "FR-040-AC-25")]
+fn composed_proofs(arguments: &ArgMatches) -> Result<Response, String> {
+    let repo = required(arguments, "repo")?;
+    let modules = arguments
+        .get_many::<String>("module")
+        .map_or_else(Vec::new, |values| values.cloned().collect::<Vec<_>>());
+    let coverage = invoke(
+        "quire.coverage",
+        &serde_json::json!({ "scope": repo, "modules": modules }),
+    )?;
+    if !coverage.outcome.carries_payload() {
+        return Ok(coverage);
+    }
+    let obligations = audit::list::<serde_json::Value>(&coverage.payload, "obligations")?
+        .iter()
+        .filter_map(|obligation| obligation.get("id").and_then(serde_json::Value::as_str))
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    let current_requests = arguments
+        .get_one::<String>("current-requests")
+        .map(|path| json_input(path))
+        .transpose()?
+        .map(|value| {
+            serde_json::from_value::<Vec<quoin_core::ops::evidence::CurrentPlannerRequest>>(value)
+                .map_err(|error| format!("current-requests is malformed: {error}"))
+        })
+        .transpose()?
+        .unwrap_or_default();
+    let request = serde_json::json!({
+        "repo": repo,
+        "obligation_ids": obligations,
+        "current_requests": current_requests,
+    });
+    let response = if let Some(executable) = arguments.get_one::<String>("producer-verifier") {
+        invoke_with_composed_proof_verifier(
+            "evidence.composed_proofs",
+            &request,
+            Path::new(executable),
+        )?
+    } else {
+        invoke("evidence.composed_proofs", &request)?
+    };
+    render(response, |payload| {
+        render_composed_proofs_payload(payload, arguments.get_flag("json"))
+    })
+}
+
+#[implements("FR-040-AC-25", "FR-040-AC-27")]
+fn render_composed_proofs_payload(
+    payload: &serde_json::Value,
+    json_output: bool,
+) -> Result<String, String> {
+    if json_output {
+        return serde_json::to_string_pretty(payload).map_err(|error| error.to_string());
+    }
+    let mut lines = Vec::new();
+    let records = audit::list::<serde_json::Value>(payload, "records")?;
+    for row in records {
+        let record = row.get("record").ok_or("view row has no record")?;
+        let text = |name| {
+            record
+                .get(name)
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("unknown")
+        };
+        let id = text("recordId");
+        let source_claim = text("sourceClaimId");
+        let producer = text("producerIdentity");
+        let admission = row
+            .get("admission")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("unavailable");
+        let currentness = row
+            .get("currentness")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("unavailable");
+        let obligation_match = row
+            .get("obligationMatch")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("ambiguous");
+        lines.push(format!(
+            "{id}: producer={producer} source={source_claim} admission={admission} currentness={currentness} obligation={obligation_match}"
+        ));
+        if let Some(detail) = row
+            .get("admissionDetail")
+            .and_then(serde_json::Value::as_str)
+        {
+            lines.push(format!("  admission detail: {detail}"));
+        }
+        if let Some(discharges) = row.get("discharges").and_then(serde_json::Value::as_array) {
+            for discharge in discharges {
+                let slot = discharge
+                    .get("slot")
+                    .and_then(serde_json::Value::as_u64)
+                    .unwrap_or_default();
+                let guarantee = discharge
+                    .get("guaranteeIndex")
+                    .and_then(serde_json::Value::as_u64)
+                    .unwrap_or_default();
+                let request_index = discharge
+                    .get("producerRequestIndex")
+                    .and_then(serde_json::Value::as_u64)
+                    .map_or_else(|| "unknown".to_owned(), |value| value.to_string());
+                let slot_role = discharge
+                    .pointer("/slotRecord/role")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("unknown");
+                let subject = discharge
+                    .pointer("/subject/identity")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("not supplied");
+                let outcome = discharge
+                    .get("outcome")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("not supplied");
+                let certification = discharge
+                    .get("certification")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("not supplied");
+                let producer_identity = discharge
+                    .get("producerClaimIdentity")
+                    .map(serde_json::to_string)
+                    .transpose()
+                    .map_err(|error| error.to_string())?
+                    .unwrap_or_else(|| "not supplied".to_owned());
+                lines.push(format!("  discharge slot {slot} ({slot_role}) -> guarantee {guarantee}, producer request {request_index}"));
+                lines.push(format!("    subject: {subject}"));
+                lines.push(format!(
+                    "    producer claim identity/conclusion: {producer_identity}"
+                ));
+                lines.push(format!(
+                    "    outcome: {outcome}; certification: {certification}"
+                ));
+                for field in ["externalAssumptions", "fairness", "extent", "slotResult"] {
+                    if let Some(value) = discharge.get(field) {
+                        let rendered =
+                            serde_json::to_string(value).map_err(|error| error.to_string())?;
+                        lines.push(format!("    {field}: {rendered}"));
+                    }
+                }
+            }
+        }
+        let pair = record.get("pair").ok_or("record pair is missing")?;
+        let rendered_pair =
+            serde_json::to_string_pretty(pair).map_err(|error| error.to_string())?;
+        lines.push(format!(
+            "  original pair:\n{}",
+            rendered_pair
+                .lines()
+                .map(|line| format!("    {line}"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        ));
+    }
+    let unreadable = audit::list::<String>(payload, "unreadable")?;
+    if unreadable.is_empty() {
+        lines.push("unreadable records: none".to_owned());
+    } else {
+        for path in unreadable {
+            lines.push(format!("unreadable record: {path}"));
+        }
+    }
+    if lines.is_empty() {
+        lines.push("no composed-proof records".to_owned());
+    }
+    Ok(lines.join("\n"))
+}
+
 fn json_input(source: &str) -> Result<serde_json::Value, String> {
     serde_json::from_slice(&input(source)?).map_err(|error| format!("input is not JSON: {error}"))
 }
@@ -800,7 +1034,10 @@ fn refuse_time_ahead(timestamp: &str, now: OffsetDateTime) -> Result<(), String>
     reason = "test fixtures may panic"
 )]
 mod tests {
-    use super::{DESCRIPTION, canonical_timestamp, command, refuse_time_ahead, run};
+    use super::{
+        DESCRIPTION, canonical_timestamp, command, refuse_time_ahead,
+        render_composed_proofs_payload, run,
+    };
     use ix_trace_rs::trace;
     use time::OffsetDateTime;
 
@@ -880,6 +1117,102 @@ mod tests {
                     "evidence", "audit", "--module", "first", "--module", "second", "--strict",
                 ])
                 .is_ok()
+        );
+    }
+
+    #[trace("FR-030-AC-84")]
+    #[test]
+    fn composed_proof_intake_requires_a_trusted_verifier_and_inspection_can_report_unavailable() {
+        assert!(
+            command()
+                .try_get_matches_from([
+                    "evidence",
+                    "record-composed-proof",
+                    "--input",
+                    "pair.json",
+                    "--repo",
+                    "repo",
+                ])
+                .is_err()
+        );
+        assert!(
+            command()
+                .try_get_matches_from([
+                    "evidence",
+                    "record-composed-proof",
+                    "--input",
+                    "pair.json",
+                    "--producer-verifier",
+                    "trusted-producer",
+                    "--repo",
+                    "repo",
+                ])
+                .is_ok()
+        );
+        assert!(
+            command()
+                .try_get_matches_from(["evidence", "composed-proofs", "--repo", "repo"])
+                .is_ok()
+        );
+    }
+
+    #[trace("FR-040-AC-23", "FR-040-AC-25", "FR-040-AC-27")]
+    #[test]
+    fn composed_proof_human_and_json_views_keep_staleness_out_of_the_original_result() {
+        let payload = serde_json::json!({
+            "records": [{
+                "record": {
+                    "recordId":"123e4567-e89b-12d3-a456-426614174000",
+                    "producerIdentity":"reference-producer",
+                    "sourceClaimId":"FR-030-AC-83",
+                    "pair": {
+                        "format":"quire.planner-result/v1",
+                        "request":{"format":"filament.planner-settlement/v1"},
+                        "result":{"format":"filament.planner-result/v1","value":"inconclusive","cause":{"type":"undecided-successor"}}
+                    }
+                },
+                "admission":"verified",
+                "currentness":"stale",
+                "obligationMatch":"matched",
+                "admissionDetail":null,
+                "discharges":[{
+                    "slot":3,
+                    "slotRecord":{"role":"premise"},
+                    "guaranteeIndex":1,
+                    "producerRequestIndex":7,
+                    "producerClaimIdentity":{"package":"producer@1","path":["claim"]},
+                    "subject":{"identity":"Producer using Orders"},
+                    "conclusion":{"node":{"package":"producer@1","path":["claim"]}},
+                    "externalAssumptions":[{"assumption":"external premise"}],
+                    "fairness":[{"kind":"weak","operation":"send"}],
+                    "outcome":"proved",
+                    "certification":"certified",
+                    "extent":{"classification":"unbounded"},
+                    "slotResult":{"slot":3,"value":"proved"}
+                }],
+                "unreadable":[]
+            }]
+        });
+        let human = render_composed_proofs_payload(&payload, false).expect("human view renders");
+        assert!(human.contains("currentness=stale"));
+        assert!(human.contains("outcome: proved"));
+        assert!(human.contains("unreadable records: none"));
+        assert!(human.contains("externalAssumptions"));
+        assert!(human.contains("fairness"));
+        assert!(human.contains("\"value\": \"inconclusive\""));
+        assert!(human.contains("\"classification\":\"unbounded\""));
+        assert!(human.contains("original pair:"));
+        assert!(!human.contains("refuted"));
+
+        let structured =
+            render_composed_proofs_payload(&payload, true).expect("structured JSON view renders");
+        let value: serde_json::Value =
+            serde_json::from_str(&structured).expect("JSON view is parseable");
+        assert_eq!(value, payload);
+        assert_eq!(value["records"][0]["currentness"], "stale");
+        assert_eq!(
+            value["records"][0]["record"]["pair"]["result"]["value"],
+            "inconclusive"
         );
     }
 

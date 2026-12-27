@@ -64,12 +64,14 @@ pub const OPERATIONS: &[&str] = &[
     "config.unresolved_org_message",
     "core.ping",
     "evidence.audit_inputs",
+    "evidence.composed_proofs",
     "evidence.gc",
     "evidence.inspect_mocks",
     "evidence.parse_lineage",
     "evidence.parse_policy",
     "evidence.parse_results",
     "evidence.record",
+    "evidence.record_composed_proof",
     "evidence.record_customer_artifact",
     "evidence.record_experiment",
     "evidence.record_operational",
@@ -210,6 +212,10 @@ fn dispatch_core(
         "evidence.record_customer_artifact" => {
             crate::ops::evidence::record_customer_artifact(request, capabilities)
         }
+        "evidence.record_composed_proof" => {
+            crate::ops::evidence::record_composed_proof(request, capabilities)
+        }
+        "evidence.composed_proofs" => crate::ops::evidence::composed_proofs(request, capabilities),
         "evidence.record_scenario" => crate::ops::evidence::record_scenario(request, capabilities),
         "evidence.record_operational" => {
             crate::ops::evidence::record_operational(request, capabilities)

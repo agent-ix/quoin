@@ -37,6 +37,7 @@
 
 pub mod adapters;
 pub mod assurance_records;
+pub mod composed_proof;
 pub mod customer_artifact;
 pub mod error;
 pub mod evidence_age;

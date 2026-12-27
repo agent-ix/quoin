@@ -73,6 +73,7 @@ fn run(op: &str, request: &Value, contract: bool) -> Run {
     let settings = RuntimeSettings {
         ix_home: None,
         semantic_root: contract.then(semantic_root),
+        composed_proof_verifier: None,
     };
     invoke(op, request, &settings)
 }
@@ -101,6 +102,7 @@ fn run_isolated(op: &str, request: &Value, ix_home: &std::path::Path) -> Run {
     let settings = RuntimeSettings {
         ix_home: Some(ix_home.to_path_buf()),
         semantic_root: None,
+        composed_proof_verifier: None,
     };
     invoke(op, request, &settings)
 }

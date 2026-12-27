@@ -68,8 +68,10 @@ use crate::protocol::Response;
 
 pub use self::wire::{
     AssuranceRecordPayload, AssuranceRecordRequest, AuditInputsPayload, AuditInputsRequest,
-    CustomerArtifactPayload, CustomerArtifactRequest, GcPayload, GcRequest, InspectMocksPayload,
-    InspectMocksRequest, MAX_ASSURANCE_RECORD_BYTES, MAX_AUDIT_INPUTS_BYTES,
+    ComposedProofRecordPayload, ComposedProofRecordRequest, ComposedProofsPayload,
+    ComposedProofsRequest, CurrentPlannerRequest, CustomerArtifactPayload, CustomerArtifactRequest,
+    GcPayload, GcRequest, InspectMocksPayload, InspectMocksRequest, MAX_ASSURANCE_RECORD_BYTES,
+    MAX_AUDIT_INPUTS_BYTES, MAX_COMPOSED_PROOF_BYTES, MAX_COMPOSED_PROOF_PAIR_BYTES,
     MAX_CUSTOMER_ARTIFACT_BYTES, MAX_GC_BYTES, MAX_INSPECT_MOCKS_BYTES, MAX_PARSE_LINEAGE_BYTES,
     MAX_PARSE_POLICY_BYTES, MAX_PARSE_RESULTS_BYTES, MAX_RECORD_BYTES, MAX_SCALAR_BYTES,
     MAX_SCENARIO_RECORD_BYTES, MAX_STORE_FACTS_BYTES, MAX_TRUST_ASSESSMENTS_BYTES,
@@ -81,8 +83,8 @@ pub use self::wire::{
 
 pub use self::documents::{parse_lineage, parse_policy, parse_results, store_facts};
 pub use self::records::{
-    inspect_mocks, record, record_customer_artifact, record_experiment, record_operational,
-    record_scenario, trust_decision,
+    composed_proofs, inspect_mocks, record, record_composed_proof, record_customer_artifact,
+    record_experiment, record_operational, record_scenario, trust_decision,
 };
 pub use self::store::{audit_inputs, gc, trust_assessments};
 

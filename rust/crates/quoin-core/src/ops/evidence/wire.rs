@@ -80,6 +80,12 @@ pub const MAX_ASSURANCE_RECORD_BYTES: usize = 4 * 1024 * 1024;
 /// One document of five bounded strings (the longest is 2 KiB) plus the repo path.
 pub const MAX_CUSTOMER_ARTIFACT_BYTES: usize = 16 * 1024;
 
+/// The largest composed-proof record or inspection request, in bytes.
+pub const MAX_COMPOSED_PROOF_BYTES: usize = 17 * 1024 * 1024;
+
+/// Largest complete pair sent to a producer verifier, in bytes.
+pub const MAX_COMPOSED_PROOF_PAIR_BYTES: usize = 16 * 1024 * 1024;
+
 /// The largest `evidence.record_scenario` request, in bytes.
 ///
 /// One scenario-evidence document: bounded manifests, owners, claims and budget
@@ -660,6 +666,70 @@ pub struct CustomerArtifactPayload {
     pub created: bool,
     /// The stored record.
     pub record: quoin_evidence::customer_artifact::CustomerArtifact,
+}
+
+/// The request accepted by `evidence.record_composed_proof`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ComposedProofRecordRequest {
+    /// The repository whose existing evidence store receives the pair.
+    pub repo: String,
+    /// Producer identity retained as provenance, not authentication.
+    pub producer_identity: String,
+    /// The explicit source claim identity used by a report join.
+    pub source_claim_id: String,
+    /// The unchanged QSL planner-result envelope.
+    pub pair: serde_json::Value,
+    /// Optional UUID used to make a retry idempotent.
+    #[serde(default)]
+    pub record_id: Option<String>,
+}
+
+/// The payload of an accepted `evidence.record_composed_proof`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ComposedProofRecordPayload {
+    /// The absolute path to the retained record.
+    pub path: String,
+    /// Whether this call created the record.
+    pub created: bool,
+    /// The retained typed record.
+    pub record: quoin_evidence::types::ComposedProofEvidenceRecord,
+}
+
+/// A complete current planner request for one exact source claim id.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct CurrentPlannerRequest {
+    /// The explicit source claim identity.
+    pub source_claim_id: String,
+    /// The complete current request value.
+    pub request: serde_json::Value,
+}
+
+/// The request accepted by `evidence.composed_proofs`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ComposedProofsRequest {
+    /// The repository whose evidence store is read.
+    pub repo: String,
+    /// Exact ids from the current Quire coverage result.
+    pub obligation_ids: Vec<String>,
+    /// Current complete planner requests, by exact source claim identity.
+    pub current_requests: Vec<CurrentPlannerRequest>,
+}
+
+/// The payload of `evidence.composed_proofs`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ComposedProofsPayload {
+    /// Retained records and their admission/currentness/join states.
+    pub records: Vec<quoin_evidence::types::ComposedProofViewRecord>,
+    /// Store-relative names of records that could not be read.
+    pub unreadable: Vec<String>,
 }
 
 /// The request accepted by `evidence.audit_inputs`.
