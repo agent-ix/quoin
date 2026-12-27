@@ -1196,7 +1196,7 @@ checksum = "64cd1e32ddd350061ae6edb1b082d7c54915b5c672c389143b9a63403a109f24"
 [[package]]
 name = "filament-analyze"
 version = "0.3.1"
-source = "git+https://github.com/agent-ix/filament-analyze?rev=e57da4be54ebcef83adbec7a8efcf1b01d4cb72a#e57da4be54ebcef83adbec7a8efcf1b01d4cb72a"
+source = "git+https://github.com/agent-ix/filament-analyze?rev=87091de2180d7ecf64497158ff83c476466e1599#87091de2180d7ecf64497158ff83c476466e1599"
 dependencies = [
  "filament-analyze-method-contract",
  "filament-contract-model",
@@ -1213,7 +1213,7 @@ dependencies = [
 [[package]]
 name = "filament-analyze-method-contract"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/filament-analyze?rev=e57da4be54ebcef83adbec7a8efcf1b01d4cb72a#e57da4be54ebcef83adbec7a8efcf1b01d4cb72a"
+source = "git+https://github.com/agent-ix/filament-analyze?rev=87091de2180d7ecf64497158ff83c476466e1599#87091de2180d7ecf64497158ff83c476466e1599"
 
 [[package]]
 name = "filament-canonical"
@@ -1241,7 +1241,7 @@ dependencies = [
 [[package]]
 name = "filament-contract-model"
 version = "0.1.3"
-source = "git+https://github.com/agent-ix/filament-contract-ir?rev=83d339bcc61b506aafcb04d19328242a7d692a35#83d339bcc61b506aafcb04d19328242a7d692a35"
+source = "git+https://github.com/agent-ix/filament-contract-ir?rev=2e6525160771427e29b069112d42284f45d5de66#2e6525160771427e29b069112d42284f45d5de66"
 dependencies = [
  "filament-canonical",
  "filament-exact",
@@ -1302,7 +1302,7 @@ dependencies = [
 [[package]]
 name = "filament-specification-qualification"
 version = "0.2.2"
-source = "git+https://github.com/agent-ix/filament-specification?rev=58c6add0da98407d7d71462347a4dc08d2b096dc#58c6add0da98407d7d71462347a4dc08d2b096dc"
+source = "git+https://github.com/agent-ix/filament-specification?rev=a204d7d00338904ef3b81ed2a778341b4e3dea64#a204d7d00338904ef3b81ed2a778341b4e3dea64"
 dependencies = [
  "ix-trace-rs",
  "serde_json",
@@ -1311,7 +1311,7 @@ dependencies = [
 [[package]]
 name = "filament-verification-contracts"
 version = "0.3.2"
-source = "git+https://github.com/agent-ix/filament-verification-contracts?rev=a936642c3edb3592dcd3a929f26cb3490a3fe0eb#a936642c3edb3592dcd3a929f26cb3490a3fe0eb"
+source = "git+https://github.com/agent-ix/filament-verification-contracts?rev=e0ce4ffcb2f9e04d857ed0d664ae712216e7aab4#e0ce4ffcb2f9e04d857ed0d664ae712216e7aab4"
 dependencies = [
  "filament-canonical",
  "filament-specification-qualification",
