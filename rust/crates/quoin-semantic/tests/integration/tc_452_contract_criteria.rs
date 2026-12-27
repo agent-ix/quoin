@@ -16,7 +16,10 @@ use crate::common;
 use std::collections::BTreeMap;
 use std::fs;
 
-use agent_ix_semantic_schema::{COMMON, MODULE_MANIFEST, PACKAGE_MANIFEST, SEMANTIC_CORE_SCHEMAS};
+use agent_ix_semantic_schema::{
+    COMMON, MODULE_MANIFEST, PACKAGE_MANIFEST, SEMANTIC_CORE_SCHEMAS, SEMANTIC_CORE_SCHEMAS_0_4_1,
+    SEMANTIC_CORE_SCHEMAS_0_4_4, SEMANTIC_CORE_SCHEMAS_0_4_5, SEMANTIC_CORE_SCHEMAS_0_4_6,
+};
 use ix_trace_rs::trace;
 
 use common::semantic_root;
@@ -55,8 +58,15 @@ fn tc_2492_materializes_exact_contract_at_runtime_paths() {
 
     let core = root.join("schemas/semantic-core");
     assert_eq!(
-        fs::read_dir(&core).expect("semantic-core bundle").count(),
-        37
+        fs::read_dir(&core)
+            .expect("semantic-core bundle")
+            .map(|entry| entry.expect("semantic-core entry"))
+            .filter(|entry| entry
+                .file_type()
+                .expect("semantic-core entry type")
+                .is_file())
+            .count(),
+        SEMANTIC_CORE_SCHEMAS.len()
     );
     for (name, expected) in SEMANTIC_CORE_SCHEMAS {
         assert_eq!(
@@ -71,6 +81,28 @@ fn tc_2492_materializes_exact_contract_at_runtime_paths() {
         schema["$id"],
         "https://schemas.agent-ix.org/semantic-core/0.4.5/ClauseLanguage.json"
     );
+
+    for (version, schemas) in [
+        ("0.4.1", SEMANTIC_CORE_SCHEMAS_0_4_1),
+        ("0.4.4", SEMANTIC_CORE_SCHEMAS_0_4_4),
+        ("0.4.5", SEMANTIC_CORE_SCHEMAS_0_4_5),
+        ("0.4.6", SEMANTIC_CORE_SCHEMAS_0_4_6),
+    ] {
+        let version_dir = core.join(version);
+        for (name, expected) in schemas {
+            let path = version_dir.join(name);
+            assert_eq!(
+                fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display())),
+                expected.as_bytes(),
+                "{version}/{name}"
+            );
+            let document = read_json(&path);
+            assert_eq!(
+                document["$id"],
+                format!("https://schemas.agent-ix.org/semantic-core/{version}/{name}")
+            );
+        }
+    }
     let validator =
         SchemaValidator::compile(&language, &schema, &[]).expect("compile ClauseLanguage");
     assert_ne!(validator.errors(&json!("quire")), []);

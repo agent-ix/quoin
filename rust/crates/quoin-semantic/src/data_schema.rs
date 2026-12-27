@@ -15,6 +15,8 @@
 use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
 
+use agent_ix_semantic_schema::semantic_core_by_uri;
+use ix_trace_rs::implements;
 use serde_json::Value;
 
 use crate::contract::SEMANTIC_CORE_BASE;
@@ -431,6 +433,7 @@ impl RefWalker<'_> {
         ));
     }
 
+    #[implements("FR-073-AC-7", "FR-073-AC-9")]
     fn walk(&mut self, document: &Value, file_key: &str) -> bool {
         let self_id = document
             .as_object()
@@ -466,34 +469,54 @@ impl RefWalker<'_> {
             if url.is_empty() || Some(url) == self_id.as_deref() {
                 continue; // a fragment within this document
             }
-            if let Some(name) = url
-                .strip_prefix(SEMANTIC_CORE_BASE)
-                .and_then(|rest| rest.split_once('/'))
-                .map(|(_version, name)| name)
-            {
-                let core_path = self.ctx.semantic_core_dir.join(name);
-                if !core_path.exists() {
+            if url.starts_with(SEMANTIC_CORE_BASE) {
+                let Some(published_schema) = semantic_core_by_uri(url) else {
                     self.push(
                         DiagnosticCode::SchemaRefUnshipped,
-                        format!("$ref {url} names no file in the vendored semantic-core bundle"),
+                        format!("$ref {url} names no document in the pinned semantic-core bundles"),
                     );
                     continue;
-                }
+                };
+                let Some((version, name)) = url
+                    .strip_prefix(SEMANTIC_CORE_BASE)
+                    .and_then(|versioned_name| versioned_name.split_once('/'))
+                else {
+                    self.push(
+                        DiagnosticCode::SchemaRefUnshipped,
+                        format!("$ref {url} is not a versioned semantic-core document URI"),
+                    );
+                    continue;
+                };
+                let core_path = self.ctx.semantic_core_dir.join(version).join(name);
                 let Ok(bytes) = std::fs::read(&core_path) else {
                     self.push(
                         DiagnosticCode::SchemaRefUnshipped,
-                        format!("$ref {url} names no file in the vendored semantic-core bundle"),
+                        format!("$ref {url} names no materialized semantic-core document"),
                     );
                     continue;
                 };
+                if bytes.as_slice() != published_schema.as_bytes() {
+                    self.push(
+                        DiagnosticCode::SchemaRefUnshipped,
+                        format!("$ref {url} does not match the pinned published bytes"),
+                    );
+                    continue;
+                }
                 let Ok(document) = serde_json::from_slice::<Value>(&bytes) else {
                     self.push(
                         DiagnosticCode::DataSchemaNotJson,
-                        format!("referenced file is not JSON: {name}"),
+                        format!("materialized semantic-core document is not JSON: {url}"),
                     );
                     continue;
                 };
-                if !self.walk(&document, &format!("semantic-core/{name}")) {
+                if document.get("$id").and_then(Value::as_str) != Some(url) {
+                    self.push(
+                        DiagnosticCode::SchemaRefUnshipped,
+                        format!("$ref {url} does not match the pinned materialized document"),
+                    );
+                    continue;
+                }
+                if !self.walk(&document, &format!("semantic-core/{url}")) {
                     return false;
                 }
             } else if let Some(name) = url.strip_prefix(self.base) {

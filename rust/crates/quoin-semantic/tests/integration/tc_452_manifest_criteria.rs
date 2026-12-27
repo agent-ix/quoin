@@ -29,6 +29,7 @@ use common::{
     Scratch, codes, errors, message_for, read, rewrite_entity_schema, semantic_root, validators,
 };
 use quoin_semantic::data_schema::DataSchemaForm;
+use quoin_semantic::manifest::SemanticValidators;
 use quoin_semantic::{CompatibilityPosture, LegacyForms, SEMANTIC_CONTRACT, read_semantic_block};
 use serde_json::{Value, json};
 
@@ -324,6 +325,119 @@ fn tc_452_616_a_reference_data_schema_resolves_against_the_vendored_bundle() {
         refs.contains("https://schemas.agent-ix.org/semantic-core/")
             && refs.contains("/FieldDecl.json"),
         "{refs}"
+    );
+}
+
+/// Staged modules resolve semantic-core references by exact published URI.
+/// Four known sets remain separate; 0.4.5 stays available at its legacy paths.
+///
+/// Provenance: agent-ix/quoin#452, filament-core-data#26
+#[trace("FR-073-AC-7")]
+#[test]
+fn tc_452_622_staged_modules_resolve_only_exact_semantic_core_documents() {
+    let validators = validators();
+    let scratch = Scratch::new();
+
+    for (name, uri) in [
+        (
+            "core-041-field",
+            "https://schemas.agent-ix.org/semantic-core/0.4.1/FieldDecl.json",
+        ),
+        (
+            "core-044-clause-ref",
+            "https://schemas.agent-ix.org/semantic-core/0.4.4/ClauseRef.json",
+        ),
+        (
+            "core-045-field",
+            "https://schemas.agent-ix.org/semantic-core/0.4.5/FieldDecl.json",
+        ),
+        (
+            "core-046-field",
+            "https://schemas.agent-ix.org/semantic-core/0.4.6/FieldDecl.json",
+        ),
+        (
+            "core-046-new-document",
+            "https://schemas.agent-ix.org/semantic-core/0.4.6/NotEnumValuesConstraint.json",
+        ),
+    ] {
+        let root = scratch.module_copy(name, |_, root| {
+            rewrite_entity_schema(root, |schema| {
+                schema["properties"]["fields"]["items"] = json!({ "$ref": uri });
+            });
+        });
+        assert_eq!(
+            errors(&root, &validators),
+            Vec::<String>::new(),
+            "the exact shipped reference {uri} resolves"
+        );
+    }
+
+    for (name, uri) in [
+        (
+            "core-missing-041-document",
+            "https://schemas.agent-ix.org/semantic-core/0.4.1/NotEnumValuesConstraint.json",
+        ),
+        (
+            "core-missing-044-document",
+            "https://schemas.agent-ix.org/semantic-core/0.4.4/NotEnumValuesConstraint.json",
+        ),
+        (
+            "core-unknown-version",
+            "https://schemas.agent-ix.org/semantic-core/0.4.7/SemanticId.json",
+        ),
+        (
+            "core-missing-legacy-document",
+            "https://schemas.agent-ix.org/semantic-core/0.4.5/NotEnumValuesConstraint.json",
+        ),
+    ] {
+        let root = scratch.module_copy(name, |_, root| {
+            rewrite_entity_schema(root, |schema| {
+                schema["properties"]["fields"]["items"] = json!({ "$ref": uri });
+            });
+        });
+        let diagnostics = errors(&root, &validators);
+        assert!(
+            diagnostics.iter().any(|diagnostic| {
+                diagnostic
+                    == "error:semantic.schema-ref-unshipped@object_types[entity].data_schema.schema"
+            }),
+            "the unshipped reference {uri} is refused: {:?}",
+            diagnostics
+        );
+    }
+}
+
+/// The referenced runtime file must be the exact pinned document, not merely
+/// a same-ID JSON document placed at the expected versioned path.
+#[trace("FR-073-AC-9")]
+#[test]
+fn tc_452_623_staged_modules_refuse_semantic_core_bytes_that_differ_from_the_pin() {
+    let scratch = Scratch::new();
+    let contract = scratch.path().join("contract");
+    quoin_semantic::materialize_embedded_contract(&contract)
+        .expect("the embedded semantic contract materializes");
+    let validators = SemanticValidators::load(&contract).expect("the materialized contract loads");
+    let module = scratch.module_copy("core-bytes", |_, root| {
+        rewrite_entity_schema(root, |schema| {
+            schema["properties"]["fields"]["items"] = json!({
+                "$ref": "https://schemas.agent-ix.org/semantic-core/0.4.4/ClauseRef.json"
+            });
+        });
+    });
+    assert_eq!(errors(&module, &validators), Vec::<String>::new());
+
+    let clause_ref = contract.join("schemas/semantic-core/0.4.4/ClauseRef.json");
+    let mut altered: Value = serde_json::from_slice(&fs::read(&clause_ref).unwrap()).unwrap();
+    altered["description"] = json!("same published identifier, altered bytes");
+    fs::write(&clause_ref, serde_json::to_vec(&altered).unwrap()).unwrap();
+
+    let diagnostics = errors(&module, &validators);
+    assert!(
+        diagnostics.iter().any(|diagnostic| {
+            diagnostic
+                == "error:semantic.schema-ref-unshipped@object_types[entity].data_schema.schema"
+        }),
+        "a same-ID file with altered bytes is refused: {diagnostics:?}"
     );
 }
 

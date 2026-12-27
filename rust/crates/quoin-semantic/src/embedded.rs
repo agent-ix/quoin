@@ -6,7 +6,10 @@
 use std::fs;
 use std::path::Path;
 
-use agent_ix_semantic_schema::{COMMON, MODULE_MANIFEST, PACKAGE_MANIFEST, SEMANTIC_CORE_SCHEMAS};
+use agent_ix_semantic_schema::{
+    COMMON, MODULE_MANIFEST, PACKAGE_MANIFEST, SEMANTIC_CORE_SCHEMAS, SEMANTIC_CORE_SCHEMAS_0_4_1,
+    SEMANTIC_CORE_SCHEMAS_0_4_4, SEMANTIC_CORE_SCHEMAS_0_4_5, SEMANTIC_CORE_SCHEMAS_0_4_6,
+};
 use ix_trace_rs::implements;
 
 use crate::contract::{
@@ -37,6 +40,17 @@ pub fn materialize_embedded_contract(root: &Path) -> Result<(), SemanticError> {
     let core = semantic_core_dir(root);
     for (name, schema) in SEMANTIC_CORE_SCHEMAS {
         materialize_file(&core.join(name), schema.as_bytes())?;
+    }
+    for (version, schemas) in [
+        ("0.4.1", SEMANTIC_CORE_SCHEMAS_0_4_1),
+        ("0.4.4", SEMANTIC_CORE_SCHEMAS_0_4_4),
+        ("0.4.5", SEMANTIC_CORE_SCHEMAS_0_4_5),
+        ("0.4.6", SEMANTIC_CORE_SCHEMAS_0_4_6),
+    ] {
+        let version_dir = core.join(version);
+        for (name, schema) in schemas {
+            materialize_file(&version_dir.join(name), schema.as_bytes())?;
+        }
     }
     materialize_file(&sweep_report_schema_path(root), SWEEP_REPORT)
 }

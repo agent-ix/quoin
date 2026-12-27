@@ -156,6 +156,120 @@ fn scratch() -> (tempfile::TempDir, PathBuf) {
     (dir, home)
 }
 
+/// The installer resolves the module schema's semantic-core reference from
+/// the pinned embedded bundle, so a new module never reads it from npm.
+#[trace("FR-073-AC-7")]
+#[test]
+fn module_install_accepts_only_exact_published_semantic_core_documents() {
+    for (name, uri, accepted) in [
+        (
+            "core-041-field",
+            "https://schemas.agent-ix.org/semantic-core/0.4.1/FieldDecl.json",
+            true,
+        ),
+        (
+            "core-044-clause-ref",
+            "https://schemas.agent-ix.org/semantic-core/0.4.4/ClauseRef.json",
+            true,
+        ),
+        (
+            "core-045-field",
+            "https://schemas.agent-ix.org/semantic-core/0.4.5/FieldDecl.json",
+            true,
+        ),
+        (
+            "core-046-field",
+            "https://schemas.agent-ix.org/semantic-core/0.4.6/FieldDecl.json",
+            true,
+        ),
+        (
+            "core-046-new-document",
+            "https://schemas.agent-ix.org/semantic-core/0.4.6/NotEnumValuesConstraint.json",
+            true,
+        ),
+        (
+            "core-unknown-version",
+            "https://schemas.agent-ix.org/semantic-core/0.4.7/SemanticId.json",
+            false,
+        ),
+        (
+            "core-missing-041-document",
+            "https://schemas.agent-ix.org/semantic-core/0.4.1/NotEnumValuesConstraint.json",
+            false,
+        ),
+        (
+            "core-missing-044-document",
+            "https://schemas.agent-ix.org/semantic-core/0.4.4/NotEnumValuesConstraint.json",
+            false,
+        ),
+        (
+            "core-missing-legacy-document",
+            "https://schemas.agent-ix.org/semantic-core/0.4.5/NotEnumValuesConstraint.json",
+            false,
+        ),
+    ] {
+        let (dir, home) = scratch();
+        let module = module_copy(dir.path(), name, "");
+        let schema_path = module.join("schemas/Entity.json");
+        let mut schema: Value = serde_json::from_slice(&fs::read(&schema_path).unwrap()).unwrap();
+        schema["properties"]["fields"]["items"] = json!({ "$ref": uri });
+        fs::write(&schema_path, serde_json::to_vec(&schema).unwrap()).unwrap();
+
+        let result = install(&home, &module);
+        if accepted {
+            result.ok();
+            assert_eq!(installed(&home), vec![name.to_owned()], "{uri}");
+        } else {
+            assert!(
+                result.refused().contains("semantic.schema-ref-unshipped"),
+                "{uri}: {}",
+                result.stderr
+            );
+            assert!(
+                installed(&home).is_empty(),
+                "the refused module was installed"
+            );
+        }
+    }
+}
+
+/// A refused semantic-core upgrade preserves the previously installed module
+/// and its exact schema bytes so the existing version remains readable.
+#[trace("FR-070-AC-3", "FR-073-AC-8")]
+#[test]
+fn rejected_semantic_schema_reinstall_preserves_the_previous_install() {
+    let (dir, home) = scratch();
+    let stable = module_copy(dir.path(), "stable", "");
+    let stable_schema = stable.join("schemas/Entity.json");
+    let mut schema: Value = serde_json::from_slice(&fs::read(&stable_schema).unwrap()).unwrap();
+    schema["properties"]["fields"]["items"] = json!({
+        "$ref": "https://schemas.agent-ix.org/semantic-core/0.4.5/FieldDecl.json"
+    });
+    fs::write(&stable_schema, serde_json::to_vec(&schema).unwrap()).unwrap();
+
+    install(&home, &stable).ok();
+    let installed_schema = home.join("filament/modules/stable/schemas/Entity.json");
+    let before = fs::read(&installed_schema).unwrap();
+
+    let bad_parent = dir.path().join("bad");
+    fs::create_dir_all(&bad_parent).unwrap();
+    let bad = module_copy(&bad_parent, "stable", "");
+    let bad_schema = bad.join("schemas/Entity.json");
+    let mut schema: Value = serde_json::from_slice(&fs::read(&bad_schema).unwrap()).unwrap();
+    schema["properties"]["fields"]["items"] = json!({
+        "$ref": "https://schemas.agent-ix.org/semantic-core/0.4.7/FieldDecl.json"
+    });
+    fs::write(&bad_schema, serde_json::to_vec(&schema).unwrap()).unwrap();
+
+    let refusal = install(&home, &bad).refused();
+    assert!(
+        refusal.contains("semantic.schema-ref-unshipped"),
+        "{refusal}"
+    );
+    assert_eq!(installed(&home), vec!["stable".to_owned()]);
+    assert_eq!(fs::read(&installed_schema).unwrap(), before);
+}
+
 // Exercise the evidence_kinds case through installation and the embedded schema.
 #[trace("FR-070-AC-14")]
 #[test]
