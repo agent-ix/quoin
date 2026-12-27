@@ -73,7 +73,7 @@ source = "git+https://github.com/agent-ix/spec-objects-security?rev=47e777f4e6f1
 [[package]]
 name = "agent-ix-role-independence"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/spec-objects-safety?rev=34b4b81df6c1f82a4bd1e74671f1313768dbc285#34b4b81df6c1f82a4bd1e74671f1313768dbc285"
+source = "git+https://github.com/agent-ix/spec-objects-safety?rev=162301bcb35306464d8f1f0a7d7eaa3546a66551#162301bcb35306464d8f1f0a7d7eaa3546a66551"
 dependencies = [
  "ix-trace-rs",
  "serde",
