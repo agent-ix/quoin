@@ -13,6 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use ix_trace_rs::implements;
 use quoin_quire::paths::{Address, Corpus, Record};
+use serde_json::Value;
 use time::{Date, Duration, OffsetDateTime, format_description::well_known::Rfc3339};
 
 pub use self::draft::{RecoveryDraft, draft_recovery};
@@ -301,10 +302,15 @@ struct RestoreOrder {
     rows: BTreeMap<Address, u64>,
 }
 
-#[implements("FR-305-AC-8")]
+const DRAFT_FORM: &str = "recovery_draft";
+
+#[implements("FR-305-AC-8", "FR-305-AC-10")]
 fn restore_orders(corpus: &Corpus, gaps: &mut BTreeSet<Gap>) -> Vec<RestoreOrder> {
     let mut orders = Vec::new();
-    for (address, _) in corpus.of_kind("runbook") {
+    for (address, record) in corpus.of_kind("runbook") {
+        if record.fields.get("plan_form").and_then(Value::as_str) == Some(DRAFT_FORM) {
+            continue;
+        }
         let Some(source) = corpus.source_text(address) else {
             continue;
         };

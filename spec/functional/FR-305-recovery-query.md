@@ -85,7 +85,7 @@ field or relationship. A record transcribed from a client document can supply
 field-level locators in a `## Draft Sources` table and carry unplaced material
 in a `## Recovery Intake Questions` table. Unresolved dependencies, missing
 values and missing or conflicting locators become questions for named roles.
-The result is an unsigned runbook draft and cannot express approval.
+The result uses `plan_form: recovery_draft` of the Operational runbook template and links unambiguous sourced targets. It cannot express approval or supply runbook or drill evidence for recovery readiness.
 
 ## Dependencies
 
@@ -104,5 +104,5 @@ The record types are those of the governance and operational modules.
 | FR-305-AC-7 | An unknown system, an id that two records have and a record that is no system are refused. An unread file, a duplicate id, a link to no record, a repeated key and text that is not read are gaps. | Test |
 | FR-305-AC-8 | A restore order that omits a needed system or restores a system before it is a gap. | Test |
 | FR-305-AC-9 | A recovery draft names its affected systems and prerequisites in dependency order. The selected system information, deployment, dependencies and recovery targets carry field-level source references. | Test |
-| FR-305-AC-10 | A missing source value or unresolved dependency becomes a question for a named role. An unresolved dependency or cycle suppresses the restore order. The result stays a draft regardless of the supplied approval text. | Test |
+| FR-305-AC-10 | A missing source value or unresolved dependency becomes a question for a named role. An unresolved dependency or cycle suppresses the restore order. The result uses `plan_form: recovery_draft` and stays unsigned regardless of the supplied approval text. A recovery draft does not satisfy the runbook or drill checks. | Test |
 | FR-305-AC-11 | A draft from normalized client records preserves original field locators and unplaced-document questions. A field with a missing or conflicting locator in a declared source ledger is omitted and reported as a question. | Test |

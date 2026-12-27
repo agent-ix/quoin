@@ -257,7 +257,10 @@ fn recovery_draft_links_each_kind_of_architecture_value_to_its_source() {
     }
     let markdown = answer["markdown"].as_str().expect("runbook");
     assert!(markdown.contains("type: runbook"));
+    assert!(markdown.contains("plan_form: recovery_draft"));
+    assert!(markdown.contains("type: plans_for, target: \"ix://example/plant/RTG-APP\""));
     assert!(markdown.contains("[source](ix://example/plant/RTG-APP)"));
+    assert!(!markdown.contains("## Approval"));
 }
 
 #[test]
@@ -323,6 +326,23 @@ fn recovery_draft_leaves_missing_values_and_unknown_dependencies_open() {
     let bad = draft(&files);
     assert_eq!(bad["restore_order"], json!([]));
     assert!(bad["questions"].to_string().contains("GONE"));
+}
+
+#[test]
+#[trace("FR-305-AC-10")]
+fn recovery_draft_cannot_count_as_a_runbook_for_readiness_or_drill_evidence() {
+    let result = gap_after("no_runbook", |files| {
+        replace(
+            files,
+            "RUN.md",
+            "object: runbook\n",
+            "object: runbook\nplan_form: recovery_draft\n",
+        );
+    });
+    let system = app(&result);
+    assert_eq!(system["runbooks"], json!([]));
+    assert_eq!(system["last_drill"]["in_effect"], false);
+    assert!(codes(&result).contains(&"drill_of_other_runbook".to_owned()));
 }
 
 #[test]

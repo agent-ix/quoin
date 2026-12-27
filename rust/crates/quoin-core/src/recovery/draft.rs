@@ -299,7 +299,7 @@ pub fn draft_recovery(
         &service,
         "Confirm the proposed recovery scope and whether any systems or dependencies are missing.",
     );
-    let markdown = draft.markdown(&service, &restore_order);
+    let markdown = draft.markdown(&service, &restore_order, &query.targets);
     Ok(RecoveryDraft {
         schema: "quoin.recovery-draft/v1",
         status: "draft",
@@ -631,10 +631,44 @@ impl Draft<'_> {
         }
     }
 
-    fn markdown(&self, service: &Address, order: &[Address]) -> String {
+    fn markdown(
+        &self,
+        service: &Address,
+        order: &[Address],
+        targets: &BTreeMap<Address, Vec<Address>>,
+    ) -> String {
         let mut out = String::from(
-            "---\nid: RUN-RECOVERY-DRAFT\ntitle: Recovery plan draft\ntype: runbook\nobject: runbook\n---\n\n# Recovery plan draft\n\nDraft for owner review. Approval and permission to execute are pending.\n\n",
+            "---\nid: RUN-RECOVERY-DRAFT\ntitle: Recovery plan draft\ntype: runbook\nobject: runbook\n",
         );
+        let _ = writeln!(
+            out,
+            "plan_form: {}\nversion: \"draft-1\"",
+            super::DRAFT_FORM
+        );
+        let sourced_targets: BTreeSet<&Address> = self
+            .facts
+            .iter()
+            .filter(|fact| fact.field.starts_with("relationships / target_for / "))
+            .map(|fact| &fact.record)
+            .collect();
+        let mut linked_targets = targets
+            .values()
+            .filter_map(|records| match records.as_slice() {
+                [target] if sourced_targets.contains(target) => Some(target),
+                _ => None,
+            })
+            .peekable();
+        if linked_targets.peek().is_some() {
+            out.push_str("relationships:\n");
+        }
+        for target in linked_targets {
+            let _ = writeln!(
+                out,
+                "  - {{type: plans_for, target: \"{}\"}}",
+                target.as_str()
+            );
+        }
+        out.push_str("---\n\n# Recovery plan draft\n\nDraft for owner review. Approval and permission to execute are pending.\n\n");
         let _ = writeln!(out, "Service: [{0}]({0}).", service.as_str());
         out.push_str("\n## Operations\n\n### review_draft\n\nConfirm the sources, proposed order and open questions with the named roles.\n");
         out.push_str(
