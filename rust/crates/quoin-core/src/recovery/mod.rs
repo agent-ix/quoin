@@ -3,6 +3,7 @@
 
 //! What is needed to recover a system and the systems it depends on (FR-305).
 
+mod draft;
 mod evidence;
 mod read;
 mod signature;
@@ -14,6 +15,7 @@ use ix_trace_rs::implements;
 use quoin_quire::paths::{Address, Corpus, Record};
 use time::{Date, Duration, OffsetDateTime, format_description::well_known::Rfc3339};
 
+pub use self::draft::{RecoveryDraft, draft_recovery};
 pub use self::evidence::{
     ClauseEvidence, Counted, DRILL_KIND, DrillEvidence, EvidenceReport, drill_evidence,
 };
@@ -299,10 +301,28 @@ struct RestoreOrder {
     rows: BTreeMap<Address, u64>,
 }
 
-#[implements("FR-305-AC-8")]
+const DRAFT_FORM: &str = "recovery_draft";
+
+#[implements("FR-305-AC-8", "FR-305-AC-10")]
 fn restore_orders(corpus: &Corpus, gaps: &mut BTreeSet<Gap>) -> Vec<RestoreOrder> {
     let mut orders = Vec::new();
-    for (address, _) in corpus.of_kind("runbook") {
+    for (address, record) in corpus.of_kind("runbook") {
+        if corpus.repeated_keys(address).any(|key| key == "plan_form") {
+            continue;
+        }
+        match record.fields.get("plan_form") {
+            None => {}
+            Some(value) if value.as_str() == Some("recovery_plan") => {}
+            Some(value) if value.as_str() == Some(DRAFT_FORM) => continue,
+            Some(_) => {
+                gaps.insert(gap(
+                    "unreadable_runbook_form",
+                    Some(address),
+                    "plan_form must name recovery_plan or recovery_draft",
+                ));
+                continue;
+            }
+        }
         let Some(source) = corpus.source_text(address) else {
             continue;
         };

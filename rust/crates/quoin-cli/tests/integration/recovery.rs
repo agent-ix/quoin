@@ -165,6 +165,10 @@ pub(super) fn copy(files: &mut Files, name: &str, id: &str, changes: &[(&str, &s
 }
 
 fn run(files: &Files, system: &str, at: &str) -> Output {
+    run_with(files, system, at, &[])
+}
+
+fn run_with(files: &Files, system: &str, at: &str, options: &[&str]) -> Output {
     let scratch = tempfile::tempdir().expect("scratch");
     let root = scratch.path().join("member");
     fs::create_dir_all(&root).expect("member");
@@ -178,11 +182,378 @@ fn run(files: &Files, system: &str, at: &str) -> Output {
         .arg("--repo")
         .arg(format!("example/plant={}", root.display()))
         .arg("--as-of")
-        .arg(at);
+        .arg(at)
+        .args(options);
     for module in access_modules::roots(scratch.path(), &[]) {
         command.arg("--module").arg(module);
     }
     command.output().expect("run quoin")
+}
+
+fn draft(files: &Files) -> Value {
+    let output = run_with(files, "APP", AT, &["--draft"]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).expect("draft JSON")
+}
+
+fn facts(draft: &Value, record: &str, field: &str) -> Vec<Value> {
+    draft["facts"]
+        .as_array()
+        .expect("facts")
+        .iter()
+        .filter(|fact| {
+            fact["record"] == format!("ix://example/plant/{record}") && fact["field"] == field
+        })
+        .cloned()
+        .collect()
+}
+
+#[test]
+#[trace("FR-305-AC-9")]
+fn recovery_draft_links_each_kind_of_architecture_value_to_its_source() {
+    let mut files = plant();
+    replace(
+        &mut files,
+        "APP.md",
+        "criticality: critical\n",
+        "criticality: critical\nasset_kind: service\nlocation: north site\n",
+    );
+    let answer = draft(&files);
+    assert_eq!(answer["status"], "draft");
+    assert_eq!(
+        answer["restore_order"],
+        json!(["ix://example/plant/DB", "ix://example/plant/API", APP])
+    );
+    for (record, field, value) in [
+        ("APP", "title", json!("APP title")),
+        ("APP", "asset_kind", json!("service")),
+        ("APP", "location", json!("north site")),
+        (
+            "APP",
+            "relationships / depends_on / API",
+            json!("ix://example/plant/API"),
+        ),
+        (
+            "APP",
+            "relationships / owned_by_unit / UNIT",
+            json!("ix://example/plant/UNIT"),
+        ),
+        ("RTG-APP", "max_downtime_minutes", json!(240)),
+        ("RTG-APP", "max_data_loss_minutes", json!(15)),
+        ("RTG-APP", "test_interval_days", json!(180)),
+        ("BKP-APP", "retention_days", json!(35)),
+        ("BKP-APP", "## Location", json!("second region")),
+        ("BKP-APP", "checked_on", json!("2026-12-01")),
+    ] {
+        let found = facts(&answer, record, field);
+        assert_eq!(found.len(), 1, "{record} {field}: {found:?}");
+        assert_eq!(found[0]["value"], value);
+        assert_eq!(found[0]["file"], format!("{record}.md"));
+        assert_eq!(found[0]["revision"], "working-tree");
+    }
+    let markdown = answer["markdown"].as_str().expect("runbook");
+    assert!(markdown.contains("type: runbook"));
+    assert!(markdown.contains("plan_form: recovery_draft"));
+    assert!(markdown.contains("type: plans_for, target: \"ix://example/plant/RTG-APP\""));
+    assert!(markdown.contains("[source](ix://example/plant/RTG-APP)"));
+    assert!(!markdown.contains("## Approval"));
+}
+
+#[test]
+#[trace("FR-305-AC-10")]
+fn recovery_draft_leaves_missing_values_and_unknown_dependencies_open() {
+    let mut files = plant();
+    remove(&mut files, "RTG-APP.md");
+    remove(&mut files, "BKP-APP.md");
+    replace(&mut files, "APP.md", "| n | depends_on | API |\n", "");
+    replace(&mut files, "APP.md", "| n | owned_by_unit | UNIT |\n", "");
+    replace(
+        &mut files,
+        "APP.md",
+        "criticality: critical\n",
+        "approval: approved\n",
+    );
+    let answer = draft(&files);
+    for missing in [
+        "dependencies",
+        "recovery-time limit",
+        "backup covers",
+        "deployed",
+        "unit owns",
+        "expected to take",
+        "criticality",
+    ] {
+        assert!(
+            answer["questions"]
+                .as_array()
+                .expect("questions")
+                .iter()
+                .any(|question| {
+                    question["record"] == APP
+                        && question["detail"]
+                            .as_str()
+                            .expect("detail")
+                            .contains(missing)
+                        && !question["role"].as_str().expect("role").is_empty()
+                }),
+            "{missing}: {}",
+            answer["questions"]
+        );
+    }
+    assert_eq!(answer["status"], "draft");
+    assert!(
+        !answer["markdown"]
+            .as_str()
+            .expect("runbook")
+            .contains("approval: approved")
+    );
+    replace(
+        &mut files,
+        "API.md",
+        "| n | depends_on | DB |",
+        "| n | depends_on | GONE |",
+    );
+    replace(
+        &mut files,
+        "APP.md",
+        "|---|---|---|\n",
+        "|---|---|---|\n| n | depends_on | API |\n",
+    );
+    let bad = draft(&files);
+    assert_eq!(bad["restore_order"], json!([]));
+    assert!(bad["questions"].to_string().contains("GONE"));
+}
+
+#[test]
+#[trace("FR-305-AC-10")]
+fn recovery_draft_cannot_count_as_a_runbook_for_readiness_or_drill_evidence() {
+    for (form, expected_gap) in [
+        ("plan_form: recovery_draft\n", "no_runbook"),
+        ("plan_form: [recovery_draft]\n", "unreadable_runbook_form"),
+        ("plan_form: recovery-draft\n", "unreadable_runbook_form"),
+        (
+            "plan_form: recovery_draft\nplan_form: recovery_plan\n",
+            "no_runbook",
+        ),
+    ] {
+        let result = gap_after(expected_gap, |files| {
+            replace(
+                files,
+                "RUN.md",
+                "object: runbook\n",
+                &format!("object: runbook\n{form}"),
+            );
+        });
+        let system = app(&result);
+        assert_eq!(system["runbooks"], json!([]));
+        assert_eq!(system["last_drill"]["in_effect"], false);
+        assert!(codes(&result).contains(&"drill_of_other_runbook".to_owned()));
+    }
+}
+
+#[test]
+#[trace("FR-305-AC-11")]
+fn client_recovery_draft_reports_source_locations_and_unplaced_text() {
+    let mut files = plant();
+    replace(
+        &mut files,
+        "APP.md",
+        "criticality: critical\n",
+        "criticality: critical\nasset_kind: service\nlocation: north site\n",
+    );
+    let (_, body) = files
+        .iter_mut()
+        .find(|(name, _)| name == "APP.md")
+        .expect("service");
+    body.push_str(
+        "\n## Draft Sources\n\n| Field | Source |\n|---|---|\n\
+        | title | asset-list.csv#row-4:name |\n\
+        | asset_kind | asset-list.csv#row-4:kind |\n\
+        | location | asset-list.csv#row-4:site |\n\
+        | location | old-plan.md#alternate-site |\n\
+        | relationships / depends_on / API | old-plan.md#api |\n\
+        | relationships / owned_by_unit / UNIT | asset-list.csv#row-4:owner |\n\n\
+        ## Recovery Intake Questions\n\n| Role | Question | Source |\n|---|---|---|\n\
+        | Service owner | Which earlier evacuation note applies? | old-plan.md#evacuation |\n",
+    );
+    let answer = draft(&files);
+    let kind = facts(&answer, "APP", "asset_kind");
+    assert_eq!(kind[0]["origin"], "asset-list.csv#row-4:kind");
+    assert!(facts(&answer, "APP", "location").is_empty());
+    assert!(facts(&answer, "APP", "criticality").is_empty());
+    let questions = answer["questions"].to_string();
+    assert!(questions.contains("Identify one source for location"));
+    assert!(questions.contains("Identify one source for criticality"));
+    assert!(questions.contains("old-plan.md#evacuation"));
+    assert!(
+        answer["markdown"]
+            .as_str()
+            .expect("runbook")
+            .contains("old-plan.md#evacuation")
+    );
+}
+
+#[test]
+#[trace("FR-305-AC-10")]
+fn recovery_draft_reports_a_bad_edge_outside_the_resolved_scope() {
+    let mut files = plant();
+    files.extend(system("DOWNSTREAM", &["APP-TYPO"]));
+    let answer = draft(&files);
+    assert_eq!(answer["restore_order"], json!([]));
+    let questions = answer["questions"].as_array().expect("questions");
+    assert!(questions.iter().any(|question| {
+        question["record"] == "ix://example/plant/DOWNSTREAM"
+            && question["detail"]
+                .as_str()
+                .expect("detail")
+                .contains("APP-TYPO")
+    }));
+}
+
+#[test]
+#[trace("FR-305-AC-10")]
+fn recovery_draft_leaves_cycles_unordered() {
+    let mut files = plant();
+    replace(
+        &mut files,
+        "DB.md",
+        "| n | owned_by_unit | UNIT |\n",
+        "| n | owned_by_unit | UNIT |\n| need | depends_on | APP |\n",
+    );
+    let answer = draft(&files);
+    assert_eq!(answer["restore_order"], json!([]));
+    assert!(
+        answer["questions"]
+            .as_array()
+            .expect("questions")
+            .iter()
+            .any(|question| {
+                question["role"] == "Architecture owner"
+                    && question["detail"]
+                        .as_str()
+                        .expect("detail")
+                        .contains("cycle")
+            })
+    );
+}
+
+#[test]
+#[trace("FR-305-AC-9", "FR-305-AC-10")]
+fn recovery_draft_cites_infrastructure_layout_without_ordering_a_host_as_a_system() {
+    let mut files = plant();
+    files.extend([
+        record("HOST", "infrastructure_resource", "", &[], ""),
+        record("SITE", "location", "", &[], ""),
+    ]);
+    replace(
+        &mut files,
+        "APP.md",
+        "| n | owned_by_unit | UNIT |\n",
+        "| n | owned_by_unit | UNIT |\n| host | runs_on | HOST |\n| site | sits_in | SITE |\n",
+    );
+    let answer = draft(&files);
+    for (relationship, target) in [("runs_on", "HOST"), ("sits_in", "SITE")] {
+        let field = format!("relationships / {relationship} / {target}");
+        let found = facts(&answer, "APP", &field);
+        assert_eq!(found.len(), 1, "{field}");
+        assert_eq!(found[0]["value"], format!("ix://example/plant/{target}"));
+        assert_eq!(found[0]["file"], "APP.md");
+    }
+    assert_eq!(answer["restore_order"], json!([]));
+    let questions = answer["questions"].as_array().expect("questions");
+    assert!(questions.iter().any(|question| {
+        question["role"] == "Architecture owner"
+            && question["record"] == APP
+            && question["detail"].as_str().expect("detail").contains(
+                "governed recovery system represents hosting resource ix://example/plant/HOST",
+            )
+    }));
+    assert!(!questions.iter().any(|question| {
+        question["record"] == APP && question["detail"] == "Where is this system deployed?"
+    }));
+}
+
+#[test]
+#[trace("FR-305-AC-9", "FR-305-AC-10")]
+fn recovery_draft_refuses_resolved_people_links_of_the_wrong_kind() {
+    let mut files = plant();
+    replace(
+        &mut files,
+        "APP.md",
+        "owned_by_unit | UNIT",
+        "owned_by_unit | DB",
+    );
+    replace(
+        &mut files,
+        "RTG-APP.md",
+        "set_by, target: \"LEAD\"",
+        "set_by, target: \"DB\"",
+    );
+    let answer = draft(&files);
+    assert!(facts(&answer, "APP", "relationships / owned_by_unit / DB").is_empty());
+    assert!(facts(&answer, "RTG-APP", "relationships / set_by / DB").is_empty());
+    let questions = answer["questions"].to_string();
+    assert!(questions.contains("Which unit owns this system?"));
+    assert!(questions.contains("Who set this target?"));
+}
+
+#[test]
+#[trace("FR-305-AC-11")]
+fn client_recovery_draft_does_not_trust_a_prose_only_source_ledger() {
+    let mut files = plant();
+    let (_, body) = files
+        .iter_mut()
+        .find(|(name, _)| name == "APP.md")
+        .expect("service");
+    body.push_str("\n## Draft Sources\n\nThe citations will be added later.\n");
+    let answer = draft(&files);
+    assert!(facts(&answer, "APP", "title").is_empty());
+    assert!(
+        answer["questions"]
+            .to_string()
+            .contains("Identify one source for title")
+    );
+    assert_eq!(answer["restore_order"], json!([]));
+}
+
+#[test]
+#[trace("FR-305-AC-11")]
+fn recovery_draft_retains_the_item_and_snapshot_from_inventory_imports() {
+    for (item, revision, metadata) in [
+        (
+            "https://snow.example.test/api/now/table/cmdb_ci/asset-107",
+            "cmdb-observation-7",
+            "## Source data\n\n- **source URL:** https://snow.example.test/api/now/table/cmdb_ci/asset-107\n- **snapshot revision:** cmdb-observation-7\n",
+        ),
+        (
+            "https://xdome.example.test/assets/controller-9",
+            "ot-export-42",
+            "Source key: claroty:controller-9\nSource snapshot revision: ot-export-42\nSource item: https://xdome.example.test/assets/controller-9\n",
+        ),
+        (
+            "https://cmc.example.test/#/query/controller-9",
+            "ot-export-43",
+            "Source key: nozomi:controller-9\nSource snapshot revision: ot-export-43\nSource item: https://cmc.example.test/#/query/controller-9\n",
+        ),
+    ] {
+        let mut files = plant();
+        replace(
+            &mut files,
+            "APP.md",
+            "# APP\n\n",
+            &format!("# APP\n\n{metadata}\n"),
+        );
+        let answer = draft(&files);
+        let title = facts(&answer, "APP", "title");
+        assert_eq!(title[0]["origin"], item);
+        assert_eq!(title[0]["origin_revision"], revision);
+        assert_eq!(title[0]["revision"], "working-tree");
+        assert!(answer["markdown"].as_str().expect("runbook").contains(item));
+    }
 }
 
 fn answer(files: &Files) -> Value {

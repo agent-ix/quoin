@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use clap::{Arg, ArgAction, ArgMatches, Command, value_parser};
 use ix_trace_rs::implements;
 use quoin_core::protocol::Response;
-use quoin_core::recovery::recover;
+use quoin_core::recovery::{draft_recovery, recover};
 use quoin_quire::paths::{Corpus, Coverage, QueryMember, SnapshotRoot};
 use quoin_quire::{ModuleRoot, ModuleSelection, PayloadLimit, ScopeRoot, payload};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
@@ -16,13 +16,21 @@ use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 pub(crate) const ABOUT: &str = "Report what is needed to recover a system, in restore order.";
 
 pub(crate) fn command() -> Command {
-    arguments(Command::new("recovery").about(ABOUT)).after_long_help(concat!(
+    arguments(Command::new("recovery").about(ABOUT))
+        .arg(
+            Arg::new("draft")
+                .long("draft")
+                .action(ArgAction::SetTrue)
+                .help("Draft a recovery plan from the named source records"),
+        )
+        .after_long_help(concat!(
         "RESULT\n",
         "  JSON: restore_order holds the system and every system that depends_on or runs_on it,\n",
         "  each after what it needs, with its owners, recovery_targets, last_good_backup,\n",
         "  runbooks and last_drill. prerequisites holds what they need and is not restored.\n",
         "  What is missing or cannot be trusted is in the gaps of the system, or of the answer.\n",
-        "  complete is true only without any gap. A date given to --as-of is 00:00 UTC.",
+        "  complete is true only without any gap. A date given to --as-of is 00:00 UTC.\n",
+        "  With --draft, JSON holds source values, an initial order, questions and draft Markdown.",
     ))
 }
 
@@ -59,12 +67,17 @@ pub(crate) fn arguments(command: Command) -> Command {
         )
 }
 
-#[implements("FR-305-AC-1", "FR-305-AC-7")]
+#[implements("FR-305-AC-1", "FR-305-AC-7", "FR-305-AC-9")]
 pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
     let (corpus, system, as_of) = question(arguments)?;
-    let report = recover(&corpus, &system, &as_of).map_err(|error| error.to_string())?;
-    let rendered = payload::encode("recovery report", &report, PayloadLimit::DEFAULT)
-        .map_err(|error| error.to_string())?;
+    let rendered = if arguments.get_flag("draft") {
+        let draft = draft_recovery(&corpus, &system, &as_of).map_err(|error| error.to_string())?;
+        payload::encode("recovery draft", &draft, PayloadLimit::DEFAULT)
+    } else {
+        let report = recover(&corpus, &system, &as_of).map_err(|error| error.to_string())?;
+        payload::encode("recovery report", &report, PayloadLimit::DEFAULT)
+    }
+    .map_err(|error| error.to_string())?;
     Ok(Response::ok(serde_json::json!({ "rendered": rendered })))
 }
 
