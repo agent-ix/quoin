@@ -18,6 +18,7 @@ use serde_json::Value;
     "FR-040-AC-22",
     "FR-040-AC-23",
     "FR-040-AC-24",
+    "FR-040-AC-26",
     "FR-040-AC-27"
 )]
 #[test]
