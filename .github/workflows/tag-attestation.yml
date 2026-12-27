@@ -3,7 +3,7 @@ name: Tag attestation
 on:
   push:
     tags:
-      - 'v0.54.0'
+      - 'v*'
 
 permissions:
   contents: read

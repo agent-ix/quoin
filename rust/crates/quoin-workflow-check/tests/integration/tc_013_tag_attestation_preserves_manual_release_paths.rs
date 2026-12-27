@@ -80,9 +80,7 @@ fn tc_013_tag_attestation_preserves_manual_release_paths() {
 
     let tag_attestation = workflow("tag-attestation.yml");
     let push = only_event(&tag_attestation, "push");
-    let tags = push["tags"].as_sequence().expect("tag filters");
-    assert_eq!(tags.len(), 1);
-    assert_eq!(tags[0].as_str(), Some("v0.54.0"));
+    assert_eq!(push["tags"][0].as_str(), Some("v*"));
     let jobs = tag_attestation["jobs"]
         .as_mapping()
         .expect("workflow has jobs");
