@@ -4,13 +4,13 @@ Fictional material for practicing client intake. Review the notes as an earlier 
 
 ## Systems
 
-| ID | Title | Kind | Location | Depends on | Runs on | Owning unit |
-|---|---|---|---|---|---|---|
-| ASSET-CLUSTER | Control cluster | environment | North Reach site | | | TEAM-CONDITION |
-| ASSET-SIGNING | Signing material | system | North Reach site | | | TEAM-CONDITION |
-| ASSET-RECORDS | Control records | dataset | North Reach site | ASSET-SIGNING | ASSET-CLUSTER | TEAM-CONDITION |
-| ASSET-CONTROL | Control service | service | North Reach site | ASSET-SIGNING; ASSET-RECORDS | ASSET-CLUSTER | TEAM-CONDITION |
-| ASSET-TURBINES | Turbine connection service | system | North Reach site | ASSET-CONTROL | | TEAM-CONDITION |
+| ID | Title | Kind | Location | Depends on | Runs on | Owning unit | Owner's criticality |
+|---|---|---|---|---|---|---|---|
+| ASSET-CLUSTER | Control cluster | environment | North Reach site | | | TEAM-CONDITION | |
+| ASSET-SIGNING | Signing material | system | North Reach site | | | TEAM-CONDITION | |
+| ASSET-RECORDS | Control records | dataset | North Reach site | ASSET-SIGNING | ASSET-CLUSTER | TEAM-CONDITION | |
+| ASSET-CONTROL | Control service | service | North Reach site | ASSET-SIGNING; ASSET-RECORDS | ASSET-CLUSTER | TEAM-CONDITION | high |
+| ASSET-TURBINES | Turbine connection service | system | North Reach site | ASSET-CONTROL | | TEAM-CONDITION | |
 
 ## Backup settings
 

@@ -11,7 +11,7 @@ use quoin_quire::paths::{Address, Corpus, Record};
 use serde::Serialize;
 use serde_json::Value;
 
-use super::read::{instant, line, table, text};
+use super::read::{instant, is_unclosed, line, table, text};
 use super::{Gap, Query, RecoveryError, SYSTEM, corpus_gaps, find, levels, record_gaps, subjects};
 
 /// Draft facts and proposed restore order, with the evidence used to write them.
@@ -139,6 +139,7 @@ pub fn draft_recovery(
     let service = find(corpus, service)?;
     let mut gaps = BTreeSet::new();
     corpus_gaps(corpus, &mut gaps);
+    let records_are_visible = gaps.is_empty();
     record_gaps(corpus, &mut gaps);
     let mut query = Query {
         corpus,
@@ -150,7 +151,6 @@ pub fn draft_recovery(
         needs: BTreeMap::new(),
     };
     let mut broken = query.read_needs();
-    let architecture_is_readable = gaps.is_empty();
     // Keep the faults of prerequisites. scope() drains faults outside its restored set.
     let scope = query.scope(&service, &mut BTreeMap::new(), &mut gaps);
     let systems: BTreeSet<_> = scope
@@ -170,11 +170,15 @@ pub fn draft_recovery(
         })
         .collect();
     let ordered = levels(&graph);
-    let order_is_known = architecture_is_readable
+    let order_is_known = records_are_visible
         && ordered.len() == systems.len()
-        && systems
-            .iter()
-            .all(|system| broken.get(system).is_none_or(Vec::is_empty));
+        && systems.iter().all(|system| {
+            broken.get(system).is_none_or(Vec::is_empty)
+                && !corpus
+                    .repeated_keys(system)
+                    .any(|key| key.is_empty() || key == "relationships")
+                && !corpus.source_text(system).is_some_and(is_unclosed)
+        });
 
     let mut draft = Draft {
         corpus,

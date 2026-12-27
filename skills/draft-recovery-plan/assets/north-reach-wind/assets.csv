@@ -1,6 +1,6 @@
-id,title,asset_kind,location,depends_on,runs_on,owned_by_unit
-ASSET-CLUSTER,Control cluster,environment,North Reach site,,,TEAM-CONDITION
-ASSET-SIGNING,Signing material,system,North Reach site,,,TEAM-CONDITION
-ASSET-RECORDS,Control records,dataset,North Reach site,ASSET-SIGNING,ASSET-CLUSTER,TEAM-CONDITION
-ASSET-CONTROL,Control service,service,North Reach site,ASSET-SIGNING;ASSET-RECORDS,ASSET-CLUSTER,TEAM-CONDITION
-ASSET-TURBINES,Turbine connection service,system,North Reach site,ASSET-CONTROL,,TEAM-CONDITION
+id,title,asset_kind,location,depends_on,runs_on,owned_by_unit,criticality
+ASSET-CLUSTER,Control cluster,environment,North Reach site,,,TEAM-CONDITION,
+ASSET-SIGNING,Signing material,system,North Reach site,,,TEAM-CONDITION,
+ASSET-RECORDS,Control records,dataset,North Reach site,ASSET-SIGNING,ASSET-CLUSTER,TEAM-CONDITION,
+ASSET-CONTROL,Control service,service,North Reach site,ASSET-SIGNING;ASSET-RECORDS,ASSET-CLUSTER,TEAM-CONDITION,high
+ASSET-TURBINES,Turbine connection service,system,North Reach site,ASSET-CONTROL,,TEAM-CONDITION,
