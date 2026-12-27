@@ -1,0 +1,22 @@
+{
+  "scenario": "North Reach Wind, fictional",
+  "service": "ASSET-CONTROL",
+  "owner": {
+    "id": "TEAM-CONDITION",
+    "type": "team",
+    "title": "Condition monitoring",
+    "owned_by_unit": "ORG-NORTH-REACH"
+  },
+  "organization": {"id": "ORG-NORTH-REACH", "title": "North Reach Wind"},
+  "backups": [
+    {
+      "id": "BACKUP-CONTROL",
+      "backs_up": "ASSET-CONTROL",
+      "interval_minutes": 480,
+      "retention_days": 14,
+      "location": "Recovery storage at the secondary site",
+      "key": "KEY-CONTROL-ARCHIVE",
+      "key_held_at": "Condition monitoring vault"
+    }
+  ]
+}

@@ -14,4 +14,4 @@ Take one service, the supplied source files, and a scratch destination. Ask for 
 5. Run Quire strict validation over the draft and the source records it links to. Use `quire validate --okf --strict --repo ORG/NAME=DIR` for named members, with the same explicit module roots. Run the recovery query against those same records. Read the findings, correct drafting mistakes with the source alongside, and rerun both checks. Leave genuine source gaps as role-owned questions. Report any check still open.
 6. Give the owner the draft, the ordered systems, the source ledger, the open questions and the validation result. Treat source approvals as facts about earlier plans only. The owner approves the new version separately.
 
-Use a fictional service for public examples.
+For practice, use the [fictional North Reach Wind inputs](assets/north-reach-wind/README.md).
