@@ -3,6 +3,7 @@
 
 //! What is needed to recover a system and the systems it depends on (FR-305).
 
+mod draft;
 mod evidence;
 mod read;
 mod signature;
@@ -14,6 +15,7 @@ use ix_trace_rs::implements;
 use quoin_quire::paths::{Address, Corpus, Record};
 use time::{Date, Duration, OffsetDateTime, format_description::well_known::Rfc3339};
 
+pub use self::draft::{RecoveryDraft, draft_recovery};
 pub use self::evidence::{
     ClauseEvidence, Counted, DRILL_KIND, DrillEvidence, EvidenceReport, drill_evidence,
 };

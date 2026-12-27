@@ -25,6 +25,7 @@ cannot be trusted `quoin` SHALL report as a gap.
   installed modules are used.
 - `--as-of <date or time>`, optional: the time of the question. Without it, the
   current time. A date is 00:00 UTC.
+- `--draft`, optional: prepare a draft from source records for the service owner.
 
 The records are those of the `governed_asset`, `recovery_target`, `backup`,
 `recovery_drill` and `runbook` types. A link is a frontmatter `relationships`
@@ -78,6 +79,14 @@ entry or a row of the `## Relationships` table.
 - A system that no record names, an id that several records have, and a record
   that is no `governed_asset` are refused with an error and no answer.
 
+With `--draft`, the initial restore order includes the affected systems and
+their prerequisites. Each read value identifies its record, file, revision and
+field or relationship. A record transcribed from a client document can supply
+field-level locators in a `## Draft Sources` table and carry unplaced material
+in a `## Recovery Intake Questions` table. Unresolved dependencies, missing
+values and missing or conflicting locators become questions for named roles.
+The result is an unsigned runbook draft and cannot express approval.
+
 ## Dependencies
 
 The record types are those of the governance and operational modules.
@@ -94,3 +103,6 @@ The record types are those of the governance and operational modules.
 | FR-305-AC-6 | A passed drill with a step that did not pass, a missed target, too long a validity, an ended validity or another system's target, backup or runbook, or a target limit that cannot be read, is not in effect and is a gap. | Test |
 | FR-305-AC-7 | An unknown system, an id that two records have and a record that is no system are refused. An unread file, a duplicate id, a link to no record, a repeated key and text that is not read are gaps. | Test |
 | FR-305-AC-8 | A restore order that omits a needed system or restores a system before it is a gap. | Test |
+| FR-305-AC-9 | A recovery draft names its affected systems and prerequisites in dependency order. The selected system information, deployment, dependencies and recovery targets carry field-level source references. | Test |
+| FR-305-AC-10 | A missing source value or unresolved dependency becomes a question for a named role. An unresolved dependency or cycle suppresses the restore order. The result stays a draft regardless of the supplied approval text. | Test |
+| FR-305-AC-11 | A draft from normalized client records preserves original field locators and unplaced-document questions. A field with a missing or conflicting locator in a declared source ledger is omitted and reported as a question. | Test |
