@@ -197,7 +197,7 @@ succeeded, and it is switched off. No published release depends on it.
 The Quoin agent plugin ships workflow definitions and instructions beside its
 skills. The single native executable supplies their Rust invariant provider.
 The native release matrix runs the Rust `quoin-workflow-check smoke` harness
-against each extracted artifact, using published ix-flow 0.3.1, synthetic live
+against each extracted artifact, using published ix-flow 0.4.1 (0.3.4 on Windows), synthetic live
 catalog modules, an isolated home and a copied installation of the released
 plugin skills. The npm release checks out its release tag and runs the same
 lifecycle smoke through the installed public launcher and plugin files.

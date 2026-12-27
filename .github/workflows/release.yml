@@ -240,7 +240,7 @@ jobs:
 
           if [ "$TARGET" = linux-x64 ]; then
             npm install --global --prefix "$PREFIX" --userconfig "$NPMRC" \
-              --registry=https://registry.npmjs.org/ @agent-ix/ix-flow@0.3.4
+              --registry=https://registry.npmjs.org/ @agent-ix/ix-flow@0.4.1
             smoke_log="$RUNNER_TEMP/quoin-workflow-smoke-${TARGET}.log"
             if rust/target/debug/quoin-workflow-check smoke \
               "$PREFIX/bin/quoin" \

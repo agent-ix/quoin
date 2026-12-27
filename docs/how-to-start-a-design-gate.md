@@ -13,14 +13,16 @@ From the project root, start the design-gate workflow for a proposed boundary-cr
 `quoin design-gate` runs the workflow with `ix-flow`, so `ix-flow` must be on `PATH`:
 
 ```sh
-npm install -g @agent-ix/quoin@0.38.4 @agent-ix/ix-flow@0.3.5
+npm install -g @agent-ix/quoin@0.54.1 @agent-ix/ix-flow@0.4.1
 ```
+
+On Windows, install `@agent-ix/ix-flow@0.3.5`: later versions have no Windows program.
 
 Quoin also needs the design-gate skill directory. The npm package does not include it. Get it from the matching Quoin release tag:
 
 ```sh
-git clone --depth 1 --branch v0.38.4 \
-  https://github.com/agent-ix/quoin.git "$HOME/quoin-v0.38.4"
+git clone --depth 1 --branch v0.54.1 \
+  https://github.com/agent-ix/quoin.git "$HOME/quoin-v0.54.1"
 ```
 
 Prepare the file to review and choose a run id.
@@ -36,7 +38,7 @@ From the root of your project's Git repository:
 
 ```sh
 quoin design-gate \
-  --path "$HOME/quoin-v0.38.4/skills/design-gate" \
+  --path "$HOME/quoin-v0.54.1/skills/design-gate" \
   --target docs/design.md \
   --id design-gate-001 \
   --json
