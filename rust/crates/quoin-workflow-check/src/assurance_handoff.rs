@@ -58,6 +58,7 @@ struct Member {
 struct Software {
     id: String,
     name: String,
+    target: String,
     version: String,
     artifact_name: String,
     digest: String,
@@ -65,6 +66,7 @@ struct Software {
 }
 
 struct EvidenceSetInput<'a> {
+    package: &'a Path,
     software: &'a [Software],
     members: &'a [Member],
     policy_path: &'a str,
@@ -288,6 +290,7 @@ fn artifact_subjects(
         software.push(Software {
             id: id.to_owned(),
             name: "Quoin".to_owned(),
+            target: target.to_owned(),
             version: tag.trim_start_matches('v').to_owned(),
             artifact_name: artifact_name.to_owned(),
             digest: digest(&bytes),
@@ -355,6 +358,7 @@ fn append_self_test_artifacts(
             }
             .to_owned(),
             name: "Quoin self-test runner".to_owned(),
+            target: target.to_owned(),
             version: version.to_owned(),
             artifact_name: artifact_name.clone(),
             digest: digest(&bytes),
@@ -687,6 +691,7 @@ fn normalize_suite_records(evidence_root: &Path, members: &mut Vec<Member>) -> R
 #[implements("FR-186-AC-9")]
 fn evidence_set(input: &EvidenceSetInput<'_>) -> Result<Value> {
     let EvidenceSetInput {
+        package,
         software,
         members,
         policy_path,
@@ -703,7 +708,7 @@ fn evidence_set(input: &EvidenceSetInput<'_>) -> Result<Value> {
         ("platform-build", "Quoin target build and smoke workflow"),
         ("release-workflow", "Quoin release workflow"),
     ];
-    let evidence = members
+    let mut evidence = members
         .iter()
         .filter(|member| member.kind == "evidence" && member.path != "evidence/evidence-set.json")
         .map(|member| {
@@ -716,6 +721,41 @@ fn evidence_set(input: &EvidenceSetInput<'_>) -> Result<Value> {
             })
         })
         .collect::<Vec<_>>();
+    let mut required_population = vec!["SUITE-001".to_owned()];
+    let payload = read(&package.join("attestations/execution-provenance.json"))?;
+    let statement: Value = serde_json::from_slice(&payload)
+        .map_err(|error| format!("release_handoff_provenance_payload_invalid:{error}"))?;
+    if let Some(runs) = statement
+        .pointer("/predicate/runs")
+        .and_then(Value::as_array)
+        && let Some(run) = runs.iter().find(|run| run["suite"] == "SUITE-001")
+        && let Some(path) = run["recordPath"].as_str()
+        && path.starts_with("runs/SUITE-001/")
+        && let Some(row) = evidence.iter_mut().find(|row| {
+            row["location"]
+                .as_str()
+                .and_then(|location| location.strip_prefix("evidence/"))
+                == Some(path)
+                && row["digest"] == run["sha256"]
+        })
+    {
+        bind_population_item(
+            row,
+            "SUITE-001",
+            software.iter().filter(|item| item.name == "Quoin"),
+        );
+    }
+    for subject in software.iter().filter(|item| item.name == "Quoin") {
+        let id = format!("platform-{}", subject.target);
+        let prefix = format!("evidence/platforms/{}", subject.target);
+        required_population.push(id.clone());
+        let path = format!("{prefix}/evidence.json");
+        if let Some(row) = evidence.iter_mut().find(|row| row["location"] == path)
+            && platform_observation_matches(input, subject, &prefix, &path)?
+        {
+            bind_population_item(row, &id, std::iter::once(subject));
+        }
+    }
     let subject_values = software
         .iter()
         .map(|subject| {
@@ -741,7 +781,7 @@ fn evidence_set(input: &EvidenceSetInput<'_>) -> Result<Value> {
         "subjects": subject_values,
         "intendedUse": null,
         "scope": format!("Quoin {tag} release archives; retained SUITE-001 source execution, per-target packaged executable smoke and self-test observations, and signed source provenance. The initial pilot excludes Jev from its claim and qualification scope; retained Jev records are evidence only, and no Jev qualification is claimed."),
-        "requiredPopulation": ["SUITE-001", "platform-executable-smoke", "linux-packaged-self-test"],
+        "requiredPopulation": required_population,
         "evidence": evidence,
         "producers": producers.iter().map(|(id, name)| json!({"producerId":id,"name":name,"version":tag.trim_start_matches('v'),"invocationId":format!("{}:{}", run_id, attempt)})).collect::<Vec<_>>(),
         "policies": [
@@ -750,6 +790,62 @@ fn evidence_set(input: &EvidenceSetInput<'_>) -> Result<Value> {
         ],
         "createdAt": created_at
     }))
+}
+
+#[implements("FR-186-AC-9")]
+fn bind_population_item<'a>(
+    row: &mut Value,
+    id: &str,
+    subjects: impl Iterator<Item = &'a Software>,
+) {
+    row["evidenceId"] = json!(id);
+    row["subjects"] = Value::Array(
+        subjects
+            .map(|subject| {
+                json!({
+                    "subjectId": subject.id,
+                    "digest": subject.digest
+                })
+            })
+            .collect(),
+    );
+}
+
+#[implements("FR-186-AC-9")]
+fn platform_observation_matches(
+    input: &EvidenceSetInput<'_>,
+    subject: &Software,
+    prefix: &str,
+    path: &str,
+) -> Result<bool> {
+    let bytes = read(&input.package.join(path))?;
+    let observation: Value = serde_json::from_slice(&bytes)
+        .map_err(|error| format!("release_handoff_platform_evidence_invalid:{error}"))?;
+    let has_retained_digest = |filename: &str, digest: &Value| {
+        let path = format!("{prefix}/{filename}");
+        input
+            .members
+            .iter()
+            .any(|member| member.path == path && *digest == member.digest)
+    };
+    Ok(
+        observation["protocol"] == "quoin.platform-release-evidence/v1"
+            && observation["target"] == subject.target
+            && observation["tag"] == input.tag
+            && observation["commit"] == subject.source_revision
+            && observation["runId"] == input.run_id
+            && observation["runAttempt"] == input.attempt
+            && observation["software"]["archive"] == subject.artifact_name
+            && observation["software"]["archiveSha256"] == subject.digest
+            && observation["smoke"]["status"] == "passed"
+            && has_retained_digest("smoke.log", &observation["smoke"]["logSha256"])
+            && (!subject.target.ends_with("-linux-gnu")
+                || (observation["selfTest"]["status"] == "passed"
+                    && has_retained_digest(
+                        "selftest.json",
+                        &observation["selfTest"]["resultSha256"],
+                    ))),
+    )
 }
 
 #[implements("FR-186-AC-9")]
@@ -1303,6 +1399,7 @@ fn build(request: &HandoffRequest, stage_handoff: &Path) -> Result<()> {
     let policy_digest = digest(&validated.policy_bytes);
     let trust_digest = digest(&validated.trust_bytes);
     let set_input = EvidenceSetInput {
+        package: &package,
         software: &software,
         members: &members,
         policy_path: policy_member,

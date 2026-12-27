@@ -97,6 +97,26 @@ fn handoff_freezes_release_members_and_preserves_absent_suite_evidence() {
         let name = format!("quoin-v{version}-{target}.{extension}");
         let bytes = format!("fixture archive for {target}").into_bytes();
         write(&artifacts.join(&name), &bytes);
+        let platform = evidence.join("platforms").join(target);
+        let smoke_log = b"fixture smoke log";
+        let selftest = br#"{"results":[{"status":"pass"}]}"#;
+        write(&platform.join("smoke.log"), smoke_log);
+        write(&platform.join("selftest.json"), selftest);
+        let observation = json!({
+            "protocol": "quoin.platform-release-evidence/v1",
+            "target": target,
+            "tag": format!("v{version}"),
+            "commit": "0123456789abcdef0123456789abcdef01234567",
+            "runId": "123456789",
+            "runAttempt": "1",
+            "software": {"archive": name, "archiveSha256": digest(&bytes)},
+            "smoke": {"status": "passed", "logSha256": digest(smoke_log)},
+            "selfTest": {"status": "passed", "resultSha256": digest(selftest)}
+        });
+        write(
+            &platform.join("evidence.json"),
+            observation.to_string().as_bytes(),
+        );
         manifest_rows.push(json!({"target":target,"asset":name,"archive":extension}));
         expected_subjects.push(json!({
             "subjectId":subject_id,
@@ -143,10 +163,20 @@ fn handoff_freezes_release_members_and_preserves_absent_suite_evidence() {
         &serde_json::to_vec_pretty(&policy).expect("serialize fixture policy"),
     );
 
+    let failed_run = br#"{"schemaVersion":1,"suite":"SUITE-001","tool":"cargo-nextest 0.9","evidenceKind":"Unit","timestamp":"2026-12-07T12:00:00Z","entries":[{"symbol":"tests::retained_failure","outcome":"fail","traceIds":["FR-186-AC-9"]}]}"#;
+    let mut stated: Value = serde_json::from_slice(failed_run).expect("parse run");
+    stated["schemaVersion"] = json!(3);
+    stated["source"] = json!({"state":"not-known","reason":"imported-result"});
+    stated["entries"][0]["foundInSource"] = json!(["FR-186-AC-9"]);
+    let stated = serde_json::to_vec(&stated).expect("serialize run");
     let statement = json!({
         "_type":"https://in-toto.io/Statement/v1",
         "predicateType":"application/vnd.agent-ix.execution-provenance.v2+json",
-        "predicate":{"schemaVersion":2,"sourceRevision":"0123456789abcdef0123456789abcdef01234567"}
+        "predicate":{
+            "schemaVersion":2,
+            "sourceRevision":"0123456789abcdef0123456789abcdef01234567",
+            "runs":[{"suite":"SUITE-001","recordPath":"runs/SUITE-001/stated-run.json","sha256":digest(&stated)}]
+        }
     });
     let statement_bytes = serde_json::to_vec(&statement).expect("serialize statement");
     let bundle = json!({"dsseEnvelope":{"payload":base64::engine::general_purpose::STANDARD.encode(&statement_bytes)}});
@@ -163,14 +193,7 @@ fn handoff_freezes_release_members_and_preserves_absent_suite_evidence() {
         &evidence.join("criterion-matrix.json"),
         br#"{"schemaVersion":1,"criteria":[]}"#,
     );
-    let failed_run = br#"{"schemaVersion":1,"suite":"SUITE-001","tool":"cargo-nextest 0.9","evidenceKind":"Unit","timestamp":"2026-12-07T12:00:00Z","entries":[{"symbol":"tests::retained_failure","outcome":"fail","traceIds":["FR-186-AC-9"]}]}"#;
     write(&evidence.join("runs/SUITE-001/failed-run.json"), failed_run);
-    // The pinned renderer reads only runs without a source (FR-296).
-    let mut stated: Value = serde_json::from_slice(failed_run).expect("parse run");
-    stated["schemaVersion"] = json!(3);
-    stated["source"] = json!({"state":"not-known","reason":"imported-result"});
-    stated["entries"][0]["foundInSource"] = json!(["FR-186-AC-9"]);
-    let stated = serde_json::to_vec(&stated).expect("serialize run");
     write(&evidence.join("runs/SUITE-001/stated-run.json"), &stated);
 
     let mut request = json!({
@@ -242,6 +265,36 @@ fn handoff_freezes_release_members_and_preserves_absent_suite_evidence() {
         let path = member["location"].as_str().expect("evidence location");
         let bytes = fs::read(package.join(path)).expect("retained evidence bytes");
         assert_eq!(member["digest"], digest(&bytes), "digest for {path}");
+    }
+    let evidence_items = set["evidence"].as_array().expect("evidence members");
+    let required = set["requiredPopulation"]
+        .as_array()
+        .expect("required population");
+    assert_eq!(required.len(), 5);
+    for id in required {
+        let item = evidence_items
+            .iter()
+            .find(|item| item["evidenceId"] == *id)
+            .expect("required evidence item");
+        let subjects = item["subjects"].as_array().expect("bound subject list");
+        if id == "SUITE-001" {
+            assert_eq!(item["location"], "evidence/runs/SUITE-001/stated-run.json");
+            assert_eq!(subjects.len(), 4);
+        } else {
+            assert_eq!(subjects.len(), 1);
+        }
+        for subject in subjects {
+            assert!(
+                set["subjects"]
+                    .as_array()
+                    .expect("subjects")
+                    .iter()
+                    .any(|expected| {
+                        expected["subjectId"] == subject["subjectId"]
+                            && expected["digest"] == subject["digest"]
+                    })
+            );
+        }
     }
     let retained_payload = fs::read(package.join("attestations/execution-provenance.json"))
         .expect("decoded exact DSSE payload");
@@ -387,6 +440,16 @@ fn handoff_freezes_release_members_and_preserves_absent_suite_evidence() {
     ] {
         fs::copy(evidence.join(name), no_run_evidence.join(name)).expect("copy no-run evidence");
     }
+    let windows = "platforms/x86_64-pc-windows-msvc";
+    let observation = format!("{windows}/evidence.json");
+    write(
+        &no_run_evidence.join(&observation),
+        &fs::read(evidence.join(observation)).expect("Windows observation"),
+    );
+    write(
+        &no_run_evidence.join(windows).join("smoke.log"),
+        b"changed log",
+    );
     request["evidenceDir"] = json!(no_run_evidence);
     request["outputDirectory"] = json!(root.join("absent-assurance-package-handoff"));
     request["reportRequestPath"] = json!(root.join("absent-report-request.json"));
@@ -410,6 +473,20 @@ fn handoff_freezes_release_members_and_preserves_absent_suite_evidence() {
     )
     .expect("parse absent report request");
     assert!(absent_report["expectedPopulation"].is_null());
+    let absent_set =
+        root.join("absent-assurance-package-handoff/package/evidence/evidence-set.json");
+    let absent_set: Value =
+        serde_json::from_slice(&fs::read(absent_set).expect("absent evidence set"))
+            .expect("parse absent evidence set");
+    assert_eq!(absent_set["requiredPopulation"], set["requiredPopulation"]);
+    assert!(
+        absent_set["evidence"]
+            .as_array()
+            .expect("absent evidence items")
+            .iter()
+            .all(|item| item["subjects"] == json!([])),
+        "the missing suite and changed smoke log cannot satisfy the required population"
+    );
     assert!(
         root.join("absent-assurance-package-handoff/package/evidence/normal-suite/status.json")
             .is_file()
