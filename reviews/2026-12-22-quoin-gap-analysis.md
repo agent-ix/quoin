@@ -16,7 +16,7 @@ relationships:
 The verdict and numbered findings refer to [the audited source](https://github.com/agent-ix/quoin/tree/5ed9accc177c5e882df538613a70422c0591bd00) (5ed9accc1). The follow-up below distinguishes changes on main from evidence collected at that revision.
 
 This audit compares the requirements, tests and code of `quoin` that changed between
-45c5347bb and 5ed9accc1. It is driven by the repository. plan completion was not assessed. It
+45c5347bb and 5ed9accc1. The planless review
 found 11 high findings, each reproduced with the built program: false healthy results,
 lost test results, crashes or failed rules, a wrong removal of access, impact reports
 that claim complete coverage, and changed or missed input. The first pass deferred nine requirements.
@@ -80,7 +80,7 @@ The following counts describe the original audit.
 - Semantic review: ran over 57 of them, and over FR-035 and FR-120, which the changed code reaches. For each, the criteria and the main code were read, and only some of the tests
 - Judged: FR-016, FR-027, FR-029, FR-031, FR-036, FR-040, FR-044, FR-057, FR-059, FR-060, FR-063, FR-064, FR-065, FR-067, FR-068, FR-073, FR-093, FR-094, FR-100, FR-107, FR-113, FR-116, FR-132, FR-149, FR-153, FR-160, FR-186, FR-204, FR-205, FR-228, FR-235, FR-236, FR-240, FR-241, FR-249, FR-252, FR-030, FR-032, FR-041, FR-115, FR-150, FR-185, FR-254, FR-268, FR-269, FR-270, FR-271, FR-272, FR-273, FR-274, FR-275, FR-276, FR-277, FR-278, FR-279, FR-280, FR-281
 - Judged in part: FR-100 (criteria and test names, three tests read), FR-240 (all code read, its ignored tests not run), FR-280 and FR-281 (code, criteria and main tests read, commands not run)
-- No judgement of code: FR-171, FR-172. FR-237, FR-242. FR-266, FR-267. NFR-007, NFR-042. NFR-045. Reasons:
+- No judgement of code: FR-171, FR-172, FR-237, FR-242, FR-266, FR-267, NFR-007, NFR-042, NFR-045. Reasons:
   - FR-171: the changes are instructions of a skill. Its tests check the shipped examples
   - FR-172: licence boundary of a skill. Two demonstrations need a live run (FND-017)
   - FR-237: a process for an independent person. No code exists (FND-014)
