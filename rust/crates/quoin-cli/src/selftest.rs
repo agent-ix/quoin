@@ -1169,6 +1169,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[trace("FR-235-AC-10")]
     #[test]
     fn tc_229_runner_test_list_is_read_from_compiled_target() {

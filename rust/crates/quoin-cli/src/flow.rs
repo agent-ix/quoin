@@ -570,10 +570,9 @@ fn node_program() -> &'static str {
 #[cfg(test)]
 #[allow(clippy::expect_used, reason = "test assertions may panic")]
 mod tests {
-    use super::{
-        LaunchFailure, ProcessCommand, command, executable_path_in, execute, instance_id, run,
-        run_result, skill_path,
-    };
+    use super::{LaunchFailure, command, instance_id, run, run_result, skill_path};
+    #[cfg(unix)]
+    use super::{ProcessCommand, executable_path_in, execute};
     use ix_trace_rs::trace;
 
     /// Provenance: PLAT-1249
