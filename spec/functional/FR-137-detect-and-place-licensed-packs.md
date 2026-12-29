@@ -44,7 +44,7 @@ rights rule.
 
 ## Behavior
 
-- `quoin-quire` SHALL expose one function returning the restricted clause sets of a module directory, computed by `check_publishable` alone.
+- `quoin-quire` SHALL expose one function returning the restricted clause sets and crosswalk sets (quire-rs FR-101) of a module directory, computed by `check_publishable` alone.
 - `quoin-quire` SHALL list the `publish_check` capability token with a witness that fails to compile when `check_publishable` is absent.
 - Quoin SHALL decide pack status by that function's result alone.
 - `quoin module list` SHALL load each module together with the installed modules that its manifest names a file of, directly or through one of them, and with no other module. A fault of one of those is shown on its own row alone.
@@ -61,14 +61,14 @@ rights rule.
 - A refusal SHALL NOT contain clause text.
 - A refused install SHALL leave the registry and the modules directory unchanged.
 - A pack whose canonical source lies outside every git work tree SHALL install normally.
-- A module with no restricted clause set SHALL install from inside a git work tree as before.
+- A module with no restricted set SHALL install from inside a git work tree as before.
 - `quoin module list` SHALL give each entry `"pack": true`, `"pack": false`, or `"pack": null`, computed from the installed module on each call.
 - If an installed module fails to load, then its `list` row SHALL show `"pack": null` and the load error.
 - If an installed module fails to load, then `list` SHALL still list every other module and exit zero.
 - A pack's registry record SHALL carry no field beyond those of any other installed module.
-- If the source's clause sets fail to load, then install SHALL fail with the load error.
-- A load failure SHALL be an error only when the module's manifest declares `clause_sets`; a module that fails to load and declares none has no clause set to restrict and is not a pack.
-- If the source's clause sets fail to load, then install SHALL NOT treat the module as a non-pack.
+- If the source's clause sets or crosswalk sets fail to load, then install SHALL fail with the load error.
+- A load failure SHALL be an error only when the module's manifest declares `clause_sets` or `crosswalk_sets`; a module that fails to load and declares neither has no set to restrict and is not a pack.
+- If the source's clause sets or crosswalk sets fail to load, then install SHALL NOT treat the module as a non-pack.
 
 ## Acceptance Criteria
 
@@ -87,6 +87,7 @@ rights rule.
 | FR-137-AC-12 | The `quoin-quire` function returns exactly what `check_publishable` returns on the same loaded fixture, and removing the `publish_check` witness's target fails compilation. A scan of the new non-test quoin source finds none of `TextRights`, `Licensed`, `clearance_ref`; fixtures and tests are out of scope. | Test, Inspection |
 | FR-137-AC-13 | A pack whose `frontmatter_schema_ref` names a file of another installed module installs from outside any work tree, and `list` reports `"pack": true`, also when another declaration of the other module does not load. The same pack inside a work tree is refused as in AC-2. When the folder of the other module is gone, the rows of the pack and of that module show `"pack": null` and a load error, and the other rows show their verdict. | Test |
 | FR-137-AC-14 | For a module whose `frontmatter_schema_ref` names a file of another module, the functions of `quoin-quire` that evaluate, list, compare and return the policies or the restricted sets of its clause sets answer when they are given the other module, and the answers hold no clause set of the other module. Without the other module they fail with the reference in the error. | Test |
+| FR-137-AC-15 | A module whose only set is a crosswalk set with `text: licensed` has that set in its restricted sets, and one with `text: original` has none. A crosswalk set without its text rights is a load error that names the file. | Test |
 
 ## Constraints
 

@@ -220,7 +220,9 @@ pub(super) fn read_files(document: &Value) -> Vec<(&str, bool)> {
             .into_iter()
             .flatten()
     };
-    let clause_sets = list("clause_sets")
+    let sets = ["clause_sets", "crosswalk_sets"]
+        .into_iter()
+        .flat_map(list)
         .filter_map(Value::as_str)
         .map(|file| (file, false));
     let schemas = TYPE_SECTIONS.into_iter().flat_map(list).flat_map(|entry| {
@@ -234,7 +236,7 @@ pub(super) fn read_files(document: &Value) -> Vec<(&str, bool)> {
         .into_iter()
         .flatten()
     });
-    clause_sets.chain(schemas).collect()
+    sets.chain(schemas).collect()
 }
 
 fn collect_texts<'a>(value: &'a Value, texts: &mut Vec<&'a str>) {
@@ -300,6 +302,7 @@ mod tests {
             "name: mod\n\
              description: a text that names no file\n\
              clause_sets: [rules.yaml, present.yaml]\n\
+             crosswalk_sets: [rules-to-more.yaml, present.yaml]\n\
              artifact_types:\n\
              \x20 - name: a\n\
              \x20   frontmatter_schema_ref: ./schemas/a.json\n\
@@ -316,6 +319,7 @@ mod tests {
         let expected = [
             "./schemas/a.json",
             "linked/deep/../t.json",
+            "rules-to-more.yaml",
             "rules.yaml",
             "schemas/o.json",
             "schemas/record.json",
@@ -369,6 +373,12 @@ mod tests {
     #[test]
     fn tc_2546_025_a_clause_set_has_to_be_in_the_module() {
         assert_stays_in_module(|file| format!("clause_sets: [{file}]"));
+    }
+
+    #[trace("FR-019-AC-18")]
+    #[test]
+    fn tc_2546_027_a_crosswalk_set_has_to_be_in_the_module() {
+        assert_stays_in_module(|file| format!("crosswalk_sets: [{file}]"));
     }
 
     #[trace("FR-019-AC-11")]

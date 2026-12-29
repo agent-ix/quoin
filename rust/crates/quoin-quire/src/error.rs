@@ -58,7 +58,8 @@ pub enum ErrorCode {
     ClauseSetNotLoaded,
     /// Two clause-set versions could not be compared.
     ClauseSetNotComparable,
-    /// One module declares an exact clause-set version more than once.
+    /// One module declares an exact clause-set or crosswalk-set version more
+    /// than once.
     ClauseSetRepeated,
     /// A `KEY=VALUE` context entry is malformed.
     ContextEntryMalformed,
@@ -329,7 +330,7 @@ pub enum Error {
     /// The set then has no single content: the first or the last file would
     /// decide the clauses, their roles and their outputs.
     #[error(
-        "module `{module}` at '{}' declares clause set {key} more than once: in {}; \
+        "module `{module}` at '{}' declares {kind} {key} more than once: in {}; \
          keep one declaration",
         root.display(),
         files.join(" and in ")
@@ -339,6 +340,8 @@ pub enum Error {
         module: String,
         /// The module root.
         root: PathBuf,
+        /// `clause set` or `crosswalk set`.
+        kind: &'static str,
         /// The exact key of the set, `authority/id@version`.
         key: String,
         /// The declaring files as the manifest lists them, in its order.
@@ -728,6 +731,7 @@ mod tests {
             Error::ClauseSetRepeated {
                 module: "m".into(),
                 root: "m".into(),
+                kind: "clause set",
                 key: "a/i@1".into(),
                 files: vec!["one.yaml".into(), "two.yaml".into()],
             },
