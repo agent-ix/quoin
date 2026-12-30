@@ -987,7 +987,7 @@ mod tests {
         .with_npm_registries(npm::NpmRegistries::parse_for_test(&format!(
             "@acme:registry={base}"
         )));
-        let installed = installer
+        let outcome = installer
             .install_ad_hoc(&Source::Npm {
                 package: "@acme/demo".to_owned(),
                 version: Some("1.0.0".to_owned()),
@@ -995,7 +995,7 @@ mod tests {
             })
             .expect("private package install");
         assert_eq!(
-            installed.module.source,
+            outcome.module.source,
             Source::Npm {
                 package: "@acme/demo".to_owned(),
                 version: None,
