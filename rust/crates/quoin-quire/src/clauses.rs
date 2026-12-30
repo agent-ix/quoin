@@ -165,7 +165,7 @@ fn set_ref(set: &quire_rs::clauses::ClauseSet) -> Result<ClauseSetRef> {
     })
 }
 
-#[implements("FR-211-AC-1")]
+#[implements("FR-211-AC-1", "FR-211-AC-64")]
 fn set_policy(set: &quire_rs::clauses::ClauseSet) -> SetPolicy {
     set.clauses
         .iter()
@@ -418,6 +418,10 @@ fn repeated_key(
 /// leaving a key that two modules declare to the caller, which can report both
 /// module names as the profile contract requires. The caller has already refused
 /// a key that one of these modules declares more than once.
+///
+/// A kind of evidence that no module declares is let through: a clause pack or a
+/// type also loads without the module that owns its kinds.
+#[implements("FR-070-AC-17")]
 fn load_profile_registry(
     roots: &[&std::path::Path],
     error_path: &std::path::Path,
@@ -438,6 +442,8 @@ fn load_profile_registry(
                 | quire_rs::Diagnostic::DuplicateInverseEdge { .. }
                 | quire_rs::Diagnostic::UnknownEdgeType { .. }
                 | quire_rs::Diagnostic::UnknownRole { .. }
+                | quire_rs::Diagnostic::DuplicateEvidenceKind { .. }
+                | quire_rs::Diagnostic::UnknownEvidence { fact: Some(_), .. }
         )
     }) {
         return Err(Error::ModuleLoad {
@@ -738,7 +744,61 @@ mod tests {
         assert!(!policy("without-roles").approval_class());
     }
 
-    #[trace("FR-211-AC-59")]
+    #[trace("FR-070-AC-17")]
+    #[test]
+    fn a_fact_that_its_kind_does_not_have_is_refused_in_the_module_set() {
+        const KINDS: &str = "name: kinds\nversion: 1.0.0\nevidence_kinds:\n  approved-procedure:\n    \
+             description: A procedure.\n    facts: {approval: Who approved it.}\n";
+        let other_kinds = KINDS
+            .replace("name: kinds", "name: other-kinds")
+            .replace("Who approved it.", "When it was approved.");
+        let open = |scratch: &Scratch, manifest: &str| {
+            std::fs::write(scratch.path().join("manifest.yaml"), manifest).expect("a manifest");
+            ModuleRoot::open(scratch.path()).expect("a module root")
+        };
+        let scratch = Scratch::new("needs-in-a-set");
+        let pack = write_module(&scratch, &[("with-needs", "none")]);
+        let path = scratch.path().join("with-needs.yaml");
+        let plain = std::fs::read_to_string(&path).expect("the clause set is readable");
+        let needing = |fact: &str| {
+            plain.replace(
+                "clauses:\n  - id: C-1\n    force: mandatory",
+                &format!(
+                    "outputCatalog:\n  procedure: {{kind: procedure, description: A procedure.}}\n\
+                     clauses:\n  - id: C-1\n    force: mandatory\n    expectedOutputs: [procedure]\n    \
+                     needs:\n      procedure:\n        approved-procedure: [{fact}]"
+                ),
+            )
+        };
+        let kinds_at = Scratch::new("needs-kinds");
+        let kinds = open(&kinds_at, KINDS);
+        let other_at = Scratch::new("needs-other-kinds");
+        let other = open(&other_at, &other_kinds);
+        let read = |beside: &[&ModuleRoot]| {
+            let roots: Vec<ModuleRoot> = std::iter::once(&pack)
+                .chain(beside.iter().copied())
+                .cloned()
+                .collect();
+            clause_policies_in_module_set(&pack, &roots).map(|sets| sets.len())
+        };
+
+        std::fs::write(&path, needing("approval")).expect("the needs are written");
+        assert_eq!(read(&[]).expect("without the kinds"), 1);
+        assert_eq!(read(&[&kinds]).expect("with the kinds"), 1);
+        let twice = read(&[&kinds, &other])
+            .expect_err("two meanings")
+            .to_string();
+        assert!(twice.contains("approved-procedure"), "{twice}");
+
+        std::fs::write(&path, needing("aproval")).expect("the needs are written");
+        let misspelt = read(&[&kinds]).expect_err("a misspelt fact").to_string();
+        assert!(
+            misspelt.contains("'aproval'") && misspelt.contains("C-1"),
+            "{misspelt}"
+        );
+    }
+
+    #[trace("FR-211-AC-64")]
     #[test]
     fn what_a_clause_needs_reaches_the_policy_of_its_output_alone() {
         let scratch = Scratch::new("clause-needs");

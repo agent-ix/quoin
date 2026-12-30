@@ -46,6 +46,8 @@ artifact-time diagnostics to Quire (`agent-ix/quire-rs#388`).
 - `quoin module install` SHALL emit `semantic.unused-import` as a warning that does not fail the install.
 - `quoin module inspect` SHALL list `semantic.unused-import` (FR-124).
 - Quoin SHALL admit a module manifest that carries the nine registry keys `lexicon`, `observable_verbs`, `ambiguity_terms`, `vacuous_predicates`, `grammar_severity`, `property_idioms`, `traceability`, `verification_catalog` and `evidence_kinds`, and refuse a manifest whose root carries a key outside the declared set.
+- Quoin SHALL admit `provides` on an artifact type and an object type (quire-rs FR-106).
+- When Quoin reads clause sets from the installed modules, it SHALL refuse two installed modules that declare one evidence kind differently, and a type or a clause that names a fact which its declared kind does not have. A kind that no installed module declares SHALL NOT be refused, because a pack or a type loads without the module that owns its kinds.
 - Quoin SHALL admit a module manifest that lists clause sets under `clause_sets` and crosswalk sets under `crosswalk_sets` (quire-rs FR-101).
 - The `semantic` block SHALL NOT admit `semantic_core`: the key is retired (PLAT-1221), a module declares no semantic-core version, and a manifest that still carries it is refused like any other unknown key.
 - When `quoin module install` meets an unknown key inside `semantic`, Quoin SHALL reject the manifest with a diagnostic naming the key rather than degrading to an empty model.
@@ -82,6 +84,8 @@ artifact-time diagnostics to Quire (`agent-ix/quire-rs#388`).
 | FR-070-AC-13 | With the provider installed and its `exports` lacking `Nope`, a `$ref` in the module's own data schema for type `T` naming `Nope` under the provider's schema base fails `quoin module install` with `semantic.unknown-import-type` at `<section>[T].data_schema.schema` naming the package and `Nope`, with and without an `import_types` list; a `$ref` naming an exported type raises none. | Test |
 | FR-070-AC-14 | A module manifest carrying all nine registry keys `lexicon`, `observable_verbs`, `ambiguity_terms`, `vacuous_predicates`, `grammar_severity`, `property_idioms`, `traceability`, `verification_catalog` and `evidence_kinds` validates against the pinned `@agent-ix/semantic-schema` module-manifest schema, and the same manifest with an unknown root key is refused. | Test |
 | FR-070-AC-15 | A module whose manifest lists a crosswalk set installs and its copy has the file. Without the file it is refused, the refusal names it, and nothing is installed. | Test |
+| FR-070-AC-16 | A module whose object type has `provides` installs, and its copy has the member. | Test |
+| FR-070-AC-17 | With a clause that needs a fact, the clause policies of a module set load without the module of the kind and with it. They are refused with a second module that declares the kind differently, and with a fact that the kind does not have; each refusal names the kind or the fact. | Test |
 
 ## Dependencies
 
