@@ -44,6 +44,8 @@ relationships:
     target: ix://agent-ix/quoin/M70EvidenceDutyHandoff
   - type: references
     target: ix://agent-ix/quoin/M70PendingRetirement
+  - type: references
+    target: ix://agent-ix/dev-team/E318
 operating_contract:
   owner: ix://agent-ix/quoin/M70
   subject: ix://agent-ix/quoin/M70AssessmentPlan
@@ -808,7 +810,7 @@ self.depthDispute = true
 
 ### BoundFailure
 
-Authenticate the original E282, exact plan id and revision, named required qualification method and subject/branch, model and implementation pins. Independently resolve the owning M76 original run to its E319 result. The current eligible authoritative outcome is Failed. An unverified or out-of-scope failure cannot authorize rejection.
+Authenticate original E282 under its recorded version, exact plan and revision, named required method, subject or branch, and exact model and implementation pins. Version 1 uses its original exact bound Failed result. For version 2 require the qualification arm, original owning Failed E319 and its authenticated bound E318 cut. Independently prove an attributable ordinary mismatch in the exact required method's scope and match the derived adverse disposition to the original E282. Unknown coverage elsewhere cannot weaken a proved adverse mismatch. With no verified in-scope mismatch, a fully verified outside set is diagnostic; any unknown applicability holds. Unknown outer scope or an inconsistent owner join cannot authorize rejection.
 
 ```filament
 self.boundFailure = true
@@ -816,7 +818,7 @@ self.boundFailure = true
 
 ### EligibleComplete
 
-All named evidence is exact to this plan and supplier scope. No applicable Failed result exists in the same evidence cut. The original incoming receipt qualifies, including Passed and exact E319 for any required qualification method. Stored qualified evidence plus this eligible incoming item covers all required methods before, not by, persistence.
+Require the explicit verified no-adverse verdict on the same incoming cut before evaluating receipt eligibility or coverage. A proved adverse mismatch makes this guard false regardless of unknown later predicates. The original incoming receipt qualifies under its own decoder. Version 2 qualification requires original exact Passed, authenticated comparator proof and verified sufficient fit for this method. Stored qualified evidence plus this eligible incoming item covers all required methods before persistence.
 
 ```filament
 self.eligibleComplete = true
@@ -824,7 +826,7 @@ self.eligibleComplete = true
 
 ### EligiblePartial
 
-Same exact receipt, scope and nonadverse requirements as EligibleComplete. Stored qualified evidence plus the eligible incoming item is affirmatively incomplete on the same cut.
+Require the same explicit verified no-adverse verdict and independent incoming receipt eligibility as EligibleComplete. A proved adverse mismatch makes this guard false even when the completeness cut is unreadable. Stored qualified evidence plus the eligible incoming item is affirmatively incomplete on the same cut.
 
 ```filament
 self.eligiblePartial = true
@@ -832,7 +834,7 @@ self.eligiblePartial = true
 
 ### HeldEligibleComplete
 
-EligibleComplete and the exact recorded hold condition is independently cleared. Otherwise this branch supplies no resume.
+Require verified no-adverse on the same cut before the other EligibleComplete predicates and independent clearance of the exact recorded hold. A proved adverse mismatch makes this guard false even when hold clearance is unreadable.
 
 ```filament
 self.heldEligibleComplete = true
@@ -840,7 +842,7 @@ self.heldEligibleComplete = true
 
 ### HeldEligiblePartial
 
-EligiblePartial and the exact recorded hold condition is independently cleared. Otherwise this branch supplies no resume.
+Require verified no-adverse on the same cut before the other EligiblePartial predicates and independent clearance of the exact recorded hold. A proved adverse mismatch makes this guard false even when hold clearance is unreadable.
 
 ```filament
 self.heldEligiblePartial = true
@@ -848,7 +850,7 @@ self.heldEligiblePartial = true
 
 ### InsufficientOrStillHeld
 
-The exact original receipt resolves to a known insufficient result for this scope, or it is otherwise eligible while an independently verified resume condition remains incomplete. No applicable Failed result is present. Do not attach this receipt as coverage; retain it for exact recovery. Unverifiable scope remains unknown rather than selecting this clause.
+Require explicit verified no-adverse on the same cut before any insufficiency or held assessment. A proved adverse mismatch makes the guard false, including when the overall mismatch or hold cut is incomplete. The exact original receipt resolves to a known insufficient result for this scope, or it is otherwise eligible while an independently verified resume condition remains incomplete. Version 2 Failed is insufficient only when the entire attributable mismatch set verifies outside the required method. Verified Inconclusive and proved inadequate Passed fit are also insufficient. An unresolved applicability or supplier join selects no diagnostic. Preserve the original receipt for exact recovery without granting method coverage.
 
 ```filament
 self.insufficientOrStillHeld = true
@@ -872,7 +874,7 @@ self.designChanges = true
 
 ### DecideAccepted
 
-The original decision request selects accepted for the exact current plan, with declared decision authority independent of authorship, valid independent agreement and current verified closed scope of findings. Stored qualified evidence alone covers all current required methods, and each required qualification is independently known Passed. No currently applicable Failed or unknown qualification may support acceptance. A verified original subject retirement fences fresh plan effects while duty and effect readbacks are pending. The decision event adds no evidence.
+The original decision request selects accepted for the exact current plan, with declared decision authority independent of authorship, valid independent agreement and current verified closed scope of findings. Stored qualified evidence alone covers all current required methods, and each required qualification verifies Passed and its applicable version's method eligibility. A current adverse qualification vetoes acceptance even when other methods passed. Unknown applicable qualification proof leaves acceptance held. A verified original subject retirement fences fresh plan effects while duty and effect readbacks are pending. The decision event adds no evidence.
 
 ```filament
 self.decideAccepted = true
@@ -880,7 +882,7 @@ self.decideAccepted = true
 
 ### DecideRejected
 
-The original decision request selects rejected for the exact current plan, with declared independent decision authority and an authoritative applicable rejection basis from a deciding finding or exact Failed qualification. The decision is reserved once to this original operation.
+The original decision request selects rejected for the exact current plan, with declared independent decision authority and an authoritative rejection basis from a deciding finding or a verified adverse qualification under its original version. The decision is reserved once to this original operation.
 
 ```filament
 self.decideRejected = true
@@ -888,7 +890,7 @@ self.decideRejected = true
 
 ### DecideIncomplete
 
-Authenticate the exact accepted-decision request for the current Gathering or Held plan, the independent decision capability and current pinned method set. On the authoritative complete cut, compare stored accepted evidence alone and identify a nonempty exact list of uncovered required methods. Verified Inconclusive cannot cover a required qualification. A current applicable Failed qualification follows D-125 rather than this diagnostic. An unreadable cut, undecided method requirement, unverified authority or empty deficit supplies no T17 result. The request cannot carry method evidence into the comparison.
+Authenticate the exact accepted-decision request for the current Gathering or Held plan, the independent decision capability and current pinned method set. On the authoritative complete cut, compare stored accepted evidence alone and identify a nonempty exact list of uncovered required methods. Verified Inconclusive and a verified insufficient fit cannot cover a required qualification. A current verified adverse qualification follows D-125. An unreadable cut, unknown required-method fit, undecided method requirement, unverified authority or empty deficit supplies no T17 result. The request cannot carry method evidence into the comparison.
 
 ```filament
 self.decideIncomplete = true
@@ -952,7 +954,7 @@ self.boardFindingObservation = true
 
 ### QualificationObservation
 
-The owner record is a verified E319 for this exact original run, plan, subject, model and implementation pins. Preserve the original record for classification through E282; the result alone is not an assessment decision or authority for credit.
+The owner record is a verified E319 for this exact original run, plan, subject, model and implementation pins. Preserve the original record for the versioned E282 readback. Where v2 applies, independently compare its original E318 and the exact method before any positive or adverse use. Preserve their publication identities and issue no replacement E282. The E319 observation alone grants neither credit nor a decision.
 
 ```filament
 self.qualificationObservation = true
@@ -1493,7 +1495,7 @@ Pre: QualificationObservation
 1. M70-T01 and T02 are a creation boundary. Begin from the original authenticated Quoin M02 E015 or E016 through local plan-admission readback, or from the shared E189 through its authorized request route. Resolve the exact frozen subject, pins and original proof. Under the one-live-plan index, compare that scope and allocate the original plan id and revision in Proposed. M70-T03 returns the durable same-event result. A separately authenticated caller entitled to the exact indexed scope receives the existing live plan id with the duplicate refusal. A conflicting or unreadable scope supplies neither another plan id nor a new admission. For an E189 batch, read the full M43 frozen member set and check its exact original anchor. A shared head alone cannot identify the subject.
 2. E280, E281, E282 and E501 are original named submissions or evidence from the declared issuer. This machine preserves those identities and never republishes them. The M70 protected decision evaluation writes one original E283 for each scoped committed held, accepted, rejected or superseded decision. Required local disposition, evidence and outbox identity share one protected compare-and-write.
 3. D-114 supplies the [declared capability policy](assurance-depth-policy.md). Authoritative policy binds mandatory methods and risk rules. The reviewer agreeing or disputing the exact proposal is independent of its proposer and every author. An owner exception is an original independently authorized record with exact scope and revision. It cannot bypass D-125 or make self-approval authoritative.
-4. The current [plan](assessment-plan.md) stores the exact [eligible evidence](assessment-evidence.md). Validate G5 through plan/subject/required-method pins and read back the original proof per reference. E282 payload keeps exactly the approved fields. E319 can independently attest the owning M76 result, but only an attributable E282 or the exact owning result joined by its proof produces a selection. Mixed or unverifiable receipt identity blocks coverage and adverse inference. Verified Failed routes through T25 from all active evidence states. Verified Inconclusive can never supply coverage. In one source cut, choose adverse, eligible and complete, eligible and incomplete, or verified insufficient or still held. An unknown guard forbids the protected write. The after-append candidate set is calculated before persistence, then written under the same original compare. E283 acceptance always reads the already-stored accepted set alone. T28 applies only to an explicitly empty approved method set, not unknown coverage.
+4. The [plan](assessment-plan.md) stores exact [eligible evidence](assessment-evidence.md). Resolve the original authenticated E282 version, plan and method pins and every original producer reference on one cut. E319 and E318 are owning evidence and neither creates an E282. For v2 qualification, independently bind the original run and comparator cut. An exact in-scope mismatch on a qualified E282 selects T25 even with unrelated unknown coverage. The corresponding no-adverse prerequisite evaluates false for every competing E282 branch under FR-020. A verified outside mismatch set is diagnostic; unknown applicability without an in-scope mismatch holds classification. Passes require verified fit. Inconclusive supplies no coverage. The after-append candidate set is calculated before persistence and committed under the same compare. E283 acceptance reads the stored accepted set alone. T28 requires an explicitly empty approved method set.
 5. T14 retains predecessor evidence and duty keys with their original revision. Its successor uses distinct method requests after independent agreement. Any original duty or effect remains with its original owner until verified settlement. Successor evidence must be newly qualified for the exact plan revision, including independent original receipts where applicable. It cannot be rematched by method alone. A matching Failed result blocks current M02 design approval and M45 review or M47 merge use. If it arrives after the historical Accepted commit, the downstream current authoritative readback rejects new use for that exact scope and reports the divergence. The historical accepted decision remains attributable to its original cut. An already committed provider effect keeps its original settlement path.
 6. T18 corroboration never awards evidence coverage. The authorized local [scoped readback](scoped-readback.md) keeps exact E191 and E194 provenance and does not declare them as M70 subscriptions. Original E017 uses the same owning readback, while direct allowed original finding events update the pertinent observation. Check applicability against M02, M45 or M46 as appropriate. An exact E019 may hold the current plan without asserting M76 outcome. Original E020 through exact M02 retirement readback or direct E196 qualifies capture only with the original same-scope withdrawal or successor evidence. Downstream E018 from M02 is original approval; it supplies no new M70 approval or output.
 7. T23 handles duplicate event id, scope mismatch, stale expected revision or concurrent winner before selecting or appending. Same immutable source identity and content return the original recorded result. Conflicting identity, foreign pins or stale revision refuse without effects. Only final provider or evidence readback settles an interrupted original action. Compare before retrying the original decision lookup; perform no second protected decision when original application remains unknown. T24 terminal plans return the original result and refuse new plan effects. Explicit withdrawal and supersession settle only the original active plan. Reopening a historical plan requires a separately identified successor.
@@ -1518,7 +1520,7 @@ The [duration policy](assurance-depth-policy.md) declares optional agreement and
 
 T01/T02 are the initial creation boundary. T03/T23/T24 define admission, replay and terminal refusals. T05 names unavailable risk inputs, and T17 names the affirmatively uncovered required methods from the stored-only cut. This specification uses E501 as the declared independent dispute; E190 is reviewer dispatch, outside the assessment subscription. E191 and E194 are qualified readbacks. The original E319 readback, T28 empty coverage path and T29 attribution row make source duties explicit. T09 also permits fresh re-evaluation of Enough when current coverage definitively became incomplete. The existing M70 state vocabulary and D-125 outcome semantics are preserved.
 
-Reachability witnesses are Proposed (creation), Chosen (T04), Agreed (T06), Gathering (T09), Held (T12 or T19), Enough (T08 or T28), Accepted (T15), Rejected (T25), RetirePending (T20 or T22 capture), and Superseded (finalization with owning duty and effect readback). Every nonterminal reaches a terminal with the corresponding verified evidence. The [refusal and duty witness](m70-refusal-and-duty.fsl) and [run request](m70-refusal-and-duty.run.json) cover both agreement and retirement orderings, first-candidate replay, refusal coverage and independently qualified terminal settlement. These finite paths do not assume that a provider eventually answers.
+Reachability witnesses are Proposed (creation), Chosen (T04), Agreed (T06), Gathering (T09), Held (T12 or T19), Enough (T08 or T28), Accepted (T15), Rejected (T25), RetirePending (T20 or T22 capture), and Superseded (finalization with owning duty and effect readback). Every nonterminal reaches a terminal with the corresponding verified evidence. The [refusal and duty witness](m70-refusal-and-duty.fsl) covers agreement and retirement order. The [E282 version and fit witness](m70-e282-fit.fsl) and [run request](m70-e282-fit.run.json) exercise adverse precedence, outside and unknown fit, version and proof binding, and replay. These finite paths do not assume that a provider eventually answers.
 
 ### Did I fully develop this?
 

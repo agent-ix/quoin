@@ -6,7 +6,7 @@ object: value_object
 ---
 # [M70AssessmentEvidence] Revision-bound assessment evidence
 
-Each original E282 EvidenceRef resolves this record and the actual producer's immutable receipt. The wire remains required_method and evidence. Requalification uses a newly attributed original evidence item under the successor plan, never copies the old receipt into a new plan's acceptance set. Verify complete plan, subject and applicability provenance before using any result. Unknown proof remains unknown, even when an unrelated item passed.
+Each original [E282](../../events/E282.md) evidence reference resolves this record and the actual producer's immutable receipt. Preserve the exact original wire version, payload and identity. Requalification uses a newly attributed original evidence item under the successor plan, never copies the old receipt into a new plan's acceptance set. Unknown proof stays unknown even when an unrelated item passed. Select the decoder from the authenticated original envelope and use only its own field and eligibility rules.
 
 ## Properties
 
@@ -22,6 +22,7 @@ Each original E282 EvidenceRef resolves this record and the actual producer's im
 | evidence_references | JsonObject | 1..* ordered | |
 | disposition | String | 1..1 | |
 | qualification_run | JsonObject | 0..1 | |
+| qualification_fit | JsonObject | 0..1 | |
 
 ## Invariants
 
@@ -31,4 +32,24 @@ Each original E282 EvidenceRef resolves this record and the actual producer's im
 present(self.evidence_references) and size(value(self.evidence_references)) >= 1
 ```
 
-For a qualification method, the optional member becomes mandatory. Resolve it to the original M76 qualification run, its recorded E319, exact model revision and immutable implementation revision or repository-qualified commit, matched subject and plan revisions, limits and evidence refs. The original M76 outcome determines admissibility. Passed may satisfy the exact required method. Inconclusive has no coverage. An eligible Failed result is adverse and selects rejection before the ordinary evidence routes. A known applicable Failed cannot be weakened by other coverage. An unverifiable or foreign record supplies neither coverage nor adverse authority.
+## Versioned qualification readback
+
+Version 1 evidence remains under its original exact plan, subject, method, producer and immutable qualification run rules. Its `qualification_run` joins the original M76 E319, model and implementation pins, limits and evidence when the method is a qualification. It can establish the legacy exact bound Passed, Failed or Inconclusive outcome without a v2 fit arm. Do not reclassify that original record using v2 row criteria.
+
+Version 2 `review_proof` resolves attributable ordinary review/proof evidence. It supplies no qualification result. Version 2 `qualification` requires both the exact owning run and an independently established `qualification_fit` to produce a verified disposition. Resolve the exact original E319 and its bound authenticated E318, including run identity, pinned implementation and model, immutable comparator cut and version, original E317 lineage, expected manifest and the authoritative outcome. Join the accepted plan revision, required method identity and revision, assessed subject/head and applicable limits. A mere E319 reference or caller assertion is insufficient to establish fit.
+
+The fit record preserves those facts, the comparison cut, exact mismatch row and qualification case references where applicable, owner readback and derived disposition. For each attributable ordinary mismatch, its method applicability is independently in scope, outside scope or unknown. Compare observations, not payload declarations about row applicability. A matching in-scope mismatch gives an adverse result even if other observations or coverage are unreadable. This inference requires the exact authenticated run/cut and the row's own proof; unknown outer scope or a contradictory owner join supplies no classification.
+
+| Verified result and fit | Evidence readback |
+|---|---|
+| Failed with an attributable in-scope mismatch | Adverse. Preserve the independently qualified original mismatch as the deciding proof. |
+| Failed with the complete attributable mismatch set verified outside | Insufficient with a diagnostic reference. Grant no coverage and no adverse disposition. |
+| Failed with no positive in-scope mismatch and unknown applicability or mismatch set | Hold classification. Grant no coverage, diagnostic insufficiency or adverse disposition. |
+| Passed with verified sufficient fit or proved inadequate fit | Accepted for this exact method only when sufficient. Inadequate fit is insufficient. Unknown fit holds. |
+| Scoped Inconclusive with verified source evidence | Insufficient. Grant no coverage. |
+
+The canonical disposition is a claimed outcome of this readback. A contradiction between the claim and derived result is recorded against the original occurrence. It cannot establish eligible or insufficient evidence, and it cannot suppress a proved adverse fact for current acceptance. Use only attributable validated inputs for a state change.
+
+## Guard selection on partial evidence
+
+Resolve the authenticated original event, method and owner-proof bindings before deriving row applicability. In the same cut, evaluate the no-adverse prerequisite for each competing E282 branch. An independently proved current in-scope mismatch makes that prerequisite false for every competing success, held or insufficient branch, before reading their remaining predicates. Unknown total coverage or another unreadable row cannot leave any of those branches unknown once the prerequisite is false. With no proved in-scope mismatch and unknown mismatch applicability or an unreadable mismatch set, the prerequisite remains unknown. The absence of verified adverse proof alone never establishes no-adverse. Only a verified nonadverse classification of the applicable original evidence supplies the prerequisite. Apply the same veto when rechecking current accepted use.
