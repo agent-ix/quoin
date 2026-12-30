@@ -20,7 +20,7 @@
 //! | [`pack`] | The licensed-pack probe seam and the git work-tree walk |
 //! | [`registry`] | `~/.ix/filament/registry.json`, wire-compatible with ts-plugin-kit |
 //! | [`git`] | `gix`-backed fetch and tree extraction, with bounds |
-//! | [`npm`] | Public npm registry transport and bounded tarball extraction |
+//! | [`npm`] | npm registry transport and bounded tarball extraction |
 //! | [`install`] | Installing one entry, with rollback |
 //! | [`reconcile`] | Lazy and sync reconciliation of the default set |
 //! | [`semantic`] | The semantic-contract seam and its verdict vocabulary |
@@ -60,6 +60,7 @@ pub use lag::{LagKind, ModuleLag, lagging_modules, modules_past_pin};
 pub use manifest::{MarketplaceEntry, MarketplaceManifest};
 pub use missing::{MissingModule, gone_modules, uninstalled_defaults};
 pub use module_name::read_module_name;
+pub use npm::NpmRegistries;
 pub use pack::{NoPacks, PackProbe, RestrictedSet};
 pub use paths::{InstallPaths, IxHome};
 pub use reconcile::{ReconcileMode, ReconcileReport};
