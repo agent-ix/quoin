@@ -527,6 +527,55 @@ pub fn backed_by_other_tests(
         .collect()
 }
 
+/// A criterion with a result of one test that carries its tag, while another test
+/// with the tag was only skipped.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SkippedBeside {
+    /// The criterion.
+    pub criterion: String,
+    /// The tests with the tag and a result.
+    pub ran: BTreeSet<String>,
+    /// The tests with the tag that were only skipped in the newest runs.
+    pub skipped: BTreeSet<String>,
+}
+
+/// The criteria of `counted` for which one tagged test has a result and another
+/// one was only skipped, so that the audit rests on a part of the tests.
+#[implements("FR-032-AC-71")]
+#[must_use]
+pub fn skipped_beside_a_result(
+    counted: &[Binding],
+    runs: &[RunRecord],
+    source: &SourceState,
+) -> Vec<SkippedBeside> {
+    let mut has_run: BTreeMap<&str, bool> = BTreeMap::new();
+    for entry in runs.iter().flat_map(|run| &run.entries) {
+        *has_run.entry(entry.symbol.as_str()).or_default() |= entry.outcome != Outcome::Skip;
+    }
+    let criteria: BTreeSet<&str> = counted
+        .iter()
+        .map(|binding| binding.obligation.as_str())
+        .collect();
+    criteria
+        .into_iter()
+        .filter_map(|criterion| {
+            let carriers = source.carriers.get(criterion)?;
+            let with = |state: bool| -> BTreeSet<String> {
+                let tests = carriers
+                    .keys()
+                    .filter(|test| has_run.get(test.as_str()) == Some(&state));
+                tests.cloned().collect()
+            };
+            let (ran, skipped) = (with(true), with(false));
+            (!ran.is_empty() && !skipped.is_empty()).then(|| SkippedBeside {
+                criterion: criterion.to_owned(),
+                ran,
+                skipped,
+            })
+        })
+        .collect()
+}
+
 /// Apply the rule to `bindings`, with the newest run of each suite in `runs`.
 ///
 /// Only passing evidence is taken away: a test that failed in the newest run

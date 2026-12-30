@@ -117,6 +117,8 @@ pub(crate) fn command() -> Command {
             "  evaluation: { scope, as_of, query, limits, conditions? } as in effective-access\n",
             "  known_at: UTC capture cutoff\n",
             "  sources: [{ source_authority, source_kind }]\n",
+            "  The answer covers these sources only. List every system that gives access: Quoin cannot\n",
+            "  know of one that is not here.\n",
             "  exports: [JSON file path]\n",
             "  approved_members: [{ snapshot: { repo, revision, coverage }, observation?, root? }]\n",
             "  An observation is { observed_at, fresh_until }: when the source was in this state, and the\n",

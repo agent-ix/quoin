@@ -14,7 +14,10 @@ use quoin_evidence::independence::assess_independence;
 use quoin_evidence::join::ObligationJoin;
 use quoin_evidence::mock_inspection::{is_exempt_image, mock_inspection_input};
 use quoin_evidence::monitoring::{SeriesReport, SessionReport, is_session_run};
-use quoin_evidence::origin::{FailedTest, OtherTests, SourceState, backed_by_other_tests, count};
+use quoin_evidence::origin::{
+    FailedTest, OtherTests, SkippedBeside, SourceState, backed_by_other_tests, count,
+    skipped_beside_a_result,
+};
 use quoin_evidence::paths::{RUNS_DIR, TEST_FILES_DIR};
 use quoin_evidence::source::DiskEvidence;
 use quoin_evidence::store::AuditRuns;
@@ -610,6 +613,7 @@ fn count_with_external(
     let open = open_tests(&bindings, local(), &source, &known);
     let mut counted = count(bindings, &runs, &source);
     let others = backed_by_other_tests(&counted.bindings, &runs, &source);
+    let skipped = skipped_beside_a_result(&counted.bindings, &runs, &source);
     let external_count = external::count(external_bindings, &runs, external, supplied)?;
     counted.bindings.extend(external_count.bindings);
     counted.bindings.sort_by(|left, right| {
@@ -644,7 +648,27 @@ fn count_with_external(
     }
     let mut diagnostics = external_count.diagnostics;
     diagnostics.extend(others.iter().map(from_other_tests));
+    diagnostics.extend(skipped.iter().map(skipped_beside));
     Ok(diagnostics)
+}
+
+const SKIPPED_BESIDE: &str = "tagged-test-skipped";
+
+fn skipped_beside(found: &SkippedBeside) -> Diagnostic {
+    let names = |tests: &BTreeSet<String>| tests.iter().cloned().collect::<Vec<_>>().join(", ");
+    let (ran, skipped, criterion) = (names(&found.ran), names(&found.skipped), &found.criterion);
+    Diagnostic {
+        code: SKIPPED_BESIDE.to_owned(),
+        message: format!(
+            "{criterion}: the result comes from {ran} alone. The tag is also on {skipped}, which \
+             was skipped"
+        ),
+        context: BTreeMap::from([
+            ("criterion".to_owned(), criterion.clone()),
+            ("tests".to_owned(), ran),
+            ("skipped".to_owned(), skipped),
+        ]),
+    }
 }
 
 const FROM_OTHER_TESTS: &str = "result-from-other-test";
@@ -1322,6 +1346,7 @@ pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
     let unread = messages(names_unread_input);
     let ambiguous = messages(|one| one.code == "requirement-ambiguous");
     let others = messages(|one| one.code == FROM_OTHER_TESTS);
+    let skipped = messages(|one| one.code == SKIPPED_BESIDE);
     let rendered = if arguments.get_flag("json") {
         let mut output = json_report(
             report,
@@ -1350,13 +1375,17 @@ pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
         if let (Some(output), false) = (output.as_object_mut(), others.is_empty()) {
             output.insert("resultsOfOtherTests".to_owned(), others.clone().into());
         }
+        if let (Some(output), false) = (output.as_object_mut(), skipped.is_empty()) {
+            output.insert("taggedTestsSkipped".to_owned(), skipped.clone().into());
+        }
         serde_json::to_string_pretty(&output).map_err(|error| error.to_string())?
     } else {
         let saw_all = not_seen.is_empty()
             && not_audited.is_empty()
             && unread.is_empty()
             && ambiguous.is_empty()
-            && others.is_empty();
+            && others.is_empty()
+            && skipped.is_empty();
         let mut rendered = render_text(report, reported, saw_all)?;
         if !not_seen.is_empty() {
             rendered.push_str("\n\nRequirements that this audit did not see:\n- ");
@@ -1378,6 +1407,10 @@ pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
         if !others.is_empty() {
             rendered.push_str("\n\nResults of tests that do not carry the criterion's tag:\n- ");
             rendered.push_str(&others.join("\n- "));
+        }
+        if !skipped.is_empty() {
+            rendered.push_str("\n\nTests with the criterion's tag that were skipped:\n- ");
+            rendered.push_str(&skipped.join("\n- "));
         }
         rendered.push_str(&render_security_tests(&security_test_records(
             &assembled.store_inputs,

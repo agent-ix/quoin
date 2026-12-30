@@ -434,3 +434,24 @@ fn a_criterion_that_only_another_test_backs_is_named() {
     assert!(!text.contains("nothing to report"), "{text}");
     assert_eq!(fixture.json()["resultsOfOtherTests"], json!([named]));
 }
+
+/// Tracked by PLAT-3589: one of two tagged tests passed and the other one was skipped.
+#[trace("FR-032-AC-71")]
+#[test]
+fn a_tagged_test_that_was_skipped_beside_a_result_is_named() {
+    let fixture = Fixture::new();
+    source(&fixture, &format!("{WORKS}{OTHER}"));
+    run_with_id(&fixture, 1, &[WORKS_PASSED, ("other", "pass", None)]);
+    assert!(assert_healthy(&fixture).contains("nothing to report"));
+
+    run_with_id(&fixture, 2, &[WORKS_PASSED, ("other", "skip", None)]);
+    let text = assert_healthy(&fixture);
+    let named = "FR-001-AC-1: the result comes from works alone. The tag is also on other, which \
+                 was skipped";
+    assert!(text.contains(named), "{text}");
+    assert!(!text.contains("nothing to report"), "{text}");
+    assert_eq!(fixture.json()["taggedTestsSkipped"], json!([named]));
+    let matrix = fixture.quoin(&["matrix"]);
+    let said = String::from_utf8_lossy(&matrix.stderr).into_owned();
+    assert!(said.contains(named), "{said}");
+}
