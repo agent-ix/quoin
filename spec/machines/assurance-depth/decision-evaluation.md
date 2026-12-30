@@ -9,7 +9,7 @@ relationships:
 ---
 # [M70-DecisionEvaluation] Protected assessment decision evaluation
 
-A scoped assessment capability requests one held, accepted, rejected or superseded decision for the exact plan revision. The plan controller verifies the original request, expected plan version, governing policy, pinned subject and appropriate current proof. This local input never supplies accepted method evidence. Event identity is stable across interruption and recovery of the same protected operation. Compare, persist the result with its immutable evidence cut, and append the one original E283 publication identity in the same write. Redelivery returns that result.
+A scoped assessment capability requests one held, accepted, rejected or superseded decision for the exact plan revision. The plan controller verifies the original request, expected plan version, governing policy, pinned subject and appropriate current proof. This local input never supplies accepted method evidence. Event identity is stable across interruption and recovery of the same protected operation. A completed decision writes its immutable evidence cut and original E283 publication identity in the same commit. An accepted request that selects T17 instead writes only the [local refusal](assessment-refusal.md), which names uncovered methods and records no publication. An authorized superseded request joined to original M02/M45 retirement can [capture the first pending retirement](pending-retirement.md) before settlement. Capture fences fresh effects without E283. Separate finalization requires the owning duty and custody cut. Exact redelivery returns the original recorded progress or result.
 
 ## Properties
 
