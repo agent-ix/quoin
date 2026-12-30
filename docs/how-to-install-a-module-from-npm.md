@@ -1,7 +1,7 @@
 ---
 title: Install a module from npm
 type: how-to
-description: Install public module packages and inspect the modules in the local store.
+description: Install module packages from public npm or your own private registry, and inspect the modules in the local store.
 ---
 
 # Install a module from npm
@@ -27,7 +27,28 @@ quoin module install package:@agent-ix/spec-artifacts-iso@0.28.0
 quoin module install package:@agent-ix/spec-artifacts-app@0.10.1
 ```
 
-Quoin downloads each package from the public npm registry, validates its module, and records the install in the user store.
+Quoin downloads each package from the public npm registry, unless you set another registry for the package's scope. It then validates the module and records the install in the user store.
+
+## Install from your own private registry
+
+Quoin reads the registry for a scope from your npm settings, in `~/.npmrc`. Change the scope, address and token to your own:
+
+```ini
+@your-org-internal:registry=https://npm.example.com/your-registry/
+//npm.example.com/your-registry/:_authToken=${YOUR_NPM_TOKEN}
+```
+
+Then install as usual:
+
+```sh
+quoin module install package:@your-org-internal/your-module@1.0.0
+```
+
+- Without a setting for a scope, its packages come from public npm.
+- The address must use `https`. Quoin sends the token only to that address.
+- Quoin ignores a project's `.npmrc`, so a cloned repository can't redirect your installs.
+- Some registries give tokens that last an hour. If an install says that the registry refused access, get a new token and try again.
+- A registry that redirects downloads to another address isn't supported.
 
 ## Confirm the install
 

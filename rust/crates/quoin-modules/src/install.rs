@@ -62,6 +62,7 @@ pub struct ModuleInstaller<'a> {
     paths: InstallPaths,
     resolver: &'a dyn GitResolver,
     npm_transport: &'a dyn npm::NpmTransport,
+    npm_registries: npm::NpmRegistries,
     gate: &'a dyn SemanticGate,
     packs: &'a dyn PackProbe,
 }
@@ -115,6 +116,14 @@ impl<'a> ModuleInstaller<'a> {
         Self::with_npm_transport(paths, resolver, &npm::HTTP_NPM_TRANSPORT, gate, packs)
     }
 
+    /// Use the registries that the user set for their own npm scopes. Without
+    /// this call every npm package comes from public npm.
+    #[must_use]
+    pub fn with_npm_registries(mut self, registries: npm::NpmRegistries) -> Self {
+        self.npm_registries = registries;
+        self
+    }
+
     fn with_npm_transport(
         paths: InstallPaths,
         resolver: &'a dyn GitResolver,
@@ -126,6 +135,7 @@ impl<'a> ModuleInstaller<'a> {
             paths,
             resolver,
             npm_transport,
+            npm_registries: npm::NpmRegistries::default(),
             gate,
             packs,
         }
@@ -547,9 +557,12 @@ impl<'a> ModuleInstaller<'a> {
                     source: source.clone(),
                 })
             }
-            Source::Npm { .. } => {
-                npm::resolve_source(&self.paths.cache_root, source, self.npm_transport)
-            }
+            Source::Npm { .. } => npm::resolve_source(
+                &self.paths.cache_root,
+                source,
+                &self.npm_registries,
+                self.npm_transport,
+            ),
             Source::Url { .. } => Err(ModulesError::UnsupportedSource { source_type: "url" }),
             Source::Github { .. } | Source::GitSubdir { .. } | Source::Git { .. } => {
                 let url = source.git_url().ok_or(ModulesError::UnsupportedSource {
@@ -672,13 +685,18 @@ mod tests {
     use ix_trace_rs::trace;
 
     use super::*;
-    use crate::npm::{NpmResponse, NpmTransport};
+    use crate::npm::{NpmRegistry, NpmResponse, NpmTransport};
     use crate::semantic::{Diagnostic, SemanticVerdict, Severity};
 
     struct FixtureNpmTransport(Mutex<VecDeque<Result<NpmResponse, ModulesError>>>);
 
     impl NpmTransport for FixtureNpmTransport {
-        fn get(&self, _url: &url::Url, _limit: u64) -> Result<NpmResponse, ModulesError> {
+        fn get(
+            &self,
+            _registry: &NpmRegistry,
+            _url: &url::Url,
+            _limit: u64,
+        ) -> Result<NpmResponse, ModulesError> {
             self.0
                 .lock()
                 .expect("response lock")
@@ -770,7 +788,12 @@ mod tests {
     }
 
     impl NpmTransport for RecordingNpmTransport {
-        fn get(&self, url: &url::Url, _limit: u64) -> Result<NpmResponse, ModulesError> {
+        fn get(
+            &self,
+            _registry: &NpmRegistry,
+            url: &url::Url,
+            _limit: u64,
+        ) -> Result<NpmResponse, ModulesError> {
             self.requests
                 .lock()
                 .expect("request lock")
@@ -930,6 +953,54 @@ mod tests {
             )
             .expect("installed manifest"),
             "name: spec-objects-security\nmarker: scoped\n"
+        );
+    }
+
+    #[trace("FR-187-AC-18")]
+    #[test]
+    fn a_module_from_a_private_registry_records_that_registry() {
+        let temp = tempfile::tempdir().expect("home tempdir");
+        let paths = InstallPaths::for_home(&crate::paths::IxHome::new(temp.path().join("ixhome")));
+        let base = "https://npm.example.org/acme/private/";
+        let tarball = format!("{base}@acme/demo/-/demo-1.0.0.tgz");
+        let transport = FixtureNpmTransport(Mutex::new(VecDeque::from([
+            Ok(NpmResponse {
+                final_url: url::Url::parse(&format!("{base}@acme%2Fdemo/1.0.0")).expect("URL"),
+                body: serde_json::to_vec(&serde_json::json!({
+                    "version": "1.0.0",
+                    "dist": { "tarball": tarball }
+                }))
+                .expect("metadata JSON"),
+            }),
+            Ok(NpmResponse {
+                final_url: url::Url::parse(&tarball).expect("URL"),
+                body: package_archive("good"),
+            }),
+        ])));
+        let installer = ModuleInstaller::with_npm_transport(
+            paths,
+            &NoGit,
+            &transport,
+            &crate::semantic::PermissiveGate,
+            &crate::pack::NoPacks,
+        )
+        .with_npm_registries(npm::NpmRegistries::parse_for_test(&format!(
+            "@acme:registry={base}"
+        )));
+        let outcome = installer
+            .install_ad_hoc(&Source::Npm {
+                package: "@acme/demo".to_owned(),
+                version: Some("1.0.0".to_owned()),
+                registry: None,
+            })
+            .expect("private package install");
+        assert_eq!(
+            outcome.module.source,
+            Source::Npm {
+                package: "@acme/demo".to_owned(),
+                version: None,
+                registry: Some(base.to_owned()),
+            }
         );
     }
 

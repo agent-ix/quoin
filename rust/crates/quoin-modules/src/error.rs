@@ -70,15 +70,15 @@ pub enum ModulesErrorCode {
     /// The clause sets or crosswalk sets of a module being installed did not load, or it lacks a
     /// file that its manifest names.
     PackLoadFailed,
-    /// A public npm registry or tarball request exceeded its deadline.
+    /// An npm registry or tarball request exceeded its deadline.
     NpmTimeout,
-    /// A public npm registry or tarball request failed.
+    /// An npm registry or tarball request failed.
     NpmTransport,
     /// Registry metadata did not contain the requested release or tarball.
     NpmMetadata,
     /// An npm package tarball was malformed or contained unsupported entries.
     NpmArchive,
-    /// An npm source named a registry URL other than the public npm registry.
+    /// An npm request would leave the registry that serves the package.
     NpmRegistryUnsupported,
     /// An installed default module is older than the release the CLI pins.
     /// A warning, never a failure.
@@ -565,8 +565,8 @@ pub enum ModulesError {
         detail: String,
     },
 
-    /// An npm source attempted to select a registry outside public npm.
-    #[error("{code}: npm module installs use only the public https://registry.npmjs.org registry", code = ModulesErrorCode::NpmRegistryUnsupported)]
+    /// An npm request would leave the registry that serves the package.
+    #[error("{code}: npm module installs use the public https://registry.npmjs.org registry, or the https registry that your .npmrc sets for the package's scope", code = ModulesErrorCode::NpmRegistryUnsupported)]
     NpmRegistryUnsupported,
 }
 
