@@ -6,7 +6,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ix_trace_rs::implements;
-use quoin_quire::paths::{Address, Corpus, Coverage, PathWitness, ReportStatus, UtcTime};
+use quoin_quire::paths::{
+    Address, Corpus, Coverage, PathWitness, ReportStatus, Truncation, UtcTime,
+};
 use serde::Serialize;
 
 use crate::effective_access::{
@@ -161,6 +163,23 @@ pub enum Finding {
         /// The time that leaves it out.
         reason: LeftOut,
     },
+    /// The evaluation reached a limit, so the findings do not cover every access.
+    EvaluationStopped {
+        /// The answer that is cut short.
+        evaluation: Evaluated,
+        /// Each limit that it reached.
+        limits: Vec<Truncation>,
+    },
+}
+
+/// One of the two answers that a point compares.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Evaluated {
+    /// Access by the approved declarations.
+    Approved,
+    /// Access by the observed configuration.
+    Configured,
 }
 
 /// Why a point does not use a supplied export.
@@ -461,7 +480,8 @@ fn earlier_unjudged(previous: &PointReport<'_>, approved: &Corpus) -> BTreeSet<A
 pub(super) fn findings(point: &PointReport<'_>, configured: &Corpus) -> Vec<Finding> {
     let approved = access_map(&point.approved);
     let access = access_map(&point.configured);
-    let mut findings = population_findings(point, configured);
+    let mut findings = stopped(point);
+    findings.extend(population_findings(point, configured));
     let keys: BTreeSet<_> = approved.keys().chain(access.keys()).collect();
     for key in keys {
         let approval = approved.get(key).copied().unwrap_or(point.approved.absence);
@@ -481,6 +501,22 @@ pub(super) fn findings(point: &PointReport<'_>, configured: &Corpus) -> Vec<Find
         }
     }
     findings
+}
+
+/// An answer that a limit cut short leaves accesses without a verdict.
+#[implements("FR-270-AC-18")]
+fn stopped(point: &PointReport<'_>) -> Vec<Finding> {
+    [
+        (Evaluated::Approved, &point.approved),
+        (Evaluated::Configured, &point.configured),
+    ]
+    .into_iter()
+    .filter(|(_, report)| !report.truncation.is_empty())
+    .map(|(evaluation, report)| Finding::EvaluationStopped {
+        evaluation,
+        limits: report.truncation.clone(),
+    })
+    .collect()
 }
 
 fn population_findings(point: &PointReport<'_>, configured: &Corpus) -> Vec<Finding> {

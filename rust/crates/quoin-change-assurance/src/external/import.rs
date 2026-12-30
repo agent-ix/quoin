@@ -75,6 +75,8 @@ pub struct ExportTable {
     pub columns: Vec<String>,
     /// The rows in the order of the export.
     pub rows: Vec<ExportRow>,
+    /// The last row of a CSV export has no line end, as in a file that was cut.
+    pub open_end: bool,
 }
 
 /// The refusal of row `number` of an export.
@@ -252,6 +254,50 @@ impl ImportMapping {
             .collect()
     }
 
+    /// What was read and may not be what the outside system holds. None of it is
+    /// refused, because an export can be so on purpose.
+    #[must_use]
+    #[implements("FR-294-AC-13")]
+    pub fn doubts(&self, table: &ExportTable) -> Vec<String> {
+        let mut doubts = Vec::new();
+        if table.open_end {
+            doubts.push("the last row has no line end, so the file may be cut".to_owned());
+        }
+        let mut blank = Vec::new();
+        let mut alike = Vec::new();
+        let mut first_rows = BTreeMap::new();
+        for row in &table.rows {
+            let parts = self.columns.parts(row);
+            for (column, part) in self.columns.setting.iter().zip(&parts) {
+                if part.trim().is_empty() {
+                    blank.push(format!("row {} has no {column:?}", row.number));
+                }
+            }
+            let folded: Vec<String> = parts
+                .iter()
+                .map(|part| {
+                    let words: Vec<&str> = part.split_whitespace().collect();
+                    words.join(" ").to_lowercase()
+                })
+                .collect();
+            let first = *first_rows.entry(folded).or_insert(row.number);
+            if first != row.number {
+                alike.push(format!(
+                    "the settings of rows {first} and {} differ only in capitals or spaces",
+                    row.number
+                ));
+            }
+        }
+        for found in [blank, alike] {
+            let more = found.len().saturating_sub(1);
+            doubts.extend(found.into_iter().next().map(|first| match more {
+                0 => first,
+                _ => format!("{first}, and {more} more such cases"),
+            }));
+        }
+        doubts
+    }
+
     /// Form the baseline of `table`.
     ///
     /// # Errors
@@ -354,9 +400,9 @@ impl Columns {
         })
     }
 
-    fn name(&self, row: &ExportRow) -> Result<String, String> {
-        let parts: Vec<&str> = self
-            .setting
+    /// The texts of the `setting` columns, an empty one for a cell without text.
+    fn parts<'row>(&self, row: &'row ExportRow) -> Vec<&'row str> {
+        self.setting
             .iter()
             .map(|column| {
                 row.cells
@@ -364,7 +410,11 @@ impl Columns {
                     .and_then(Cell::filled)
                     .unwrap_or_default()
             })
-            .collect();
+            .collect()
+    }
+
+    fn name(&self, row: &ExportRow) -> Result<String, String> {
+        let parts = self.parts(row);
         if parts.iter().all(|part| part.is_empty()) {
             return Err("the row has no setting".to_owned());
         }

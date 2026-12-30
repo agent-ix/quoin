@@ -444,3 +444,38 @@ fn an_existing_output_is_kept() {
         before
     );
 }
+
+/// Tracked by PLAT-3552: a file cut in its last value was `complete` without a word.
+#[trace("FR-294-AC-13")]
+#[test]
+fn an_export_that_may_be_cut_or_damaged_is_named_and_still_read() {
+    let fixture = Fixture::new();
+    let mut two_columns = mapping("csv");
+    two_columns["columns"] = json!({"setting": ["Module", "Name"], "value": "Value"});
+    fixture.write("mapping.json", two_columns.to_string());
+    let whole = "Module,Name,Value\nPurchasing,limit,5000\nSales,limit,15000\n";
+    fixture.write("whole.csv", whole);
+    let said = payload(&fixture.import("whole.csv", "whole.json", &JANUARY));
+    assert_eq!(said["doubts"], json!([]));
+
+    fixture.write("cut.csv", &whole[..whole.len() - 3]);
+    let said = payload(&fixture.import("cut.csv", "cut.json", &JANUARY));
+    assert_eq!(
+        said["doubts"],
+        json!(["the last row has no line end, so the file may be cut"])
+    );
+
+    fixture.write(
+        "odd.csv",
+        format!("{whole},limit,1\n,other,1\nPURCHASING, limit,9\n"),
+    );
+    let said = payload(&fixture.import("odd.csv", "odd.json", &JANUARY));
+    assert_eq!(said["items"], 5);
+    assert_eq!(
+        said["doubts"],
+        json!([
+            "row 3 has no \"Module\", and 1 more such cases",
+            "the settings of rows 1 and 5 differ only in capitals or spaces",
+        ])
+    );
+}

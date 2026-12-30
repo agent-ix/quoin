@@ -264,6 +264,8 @@ pub struct ImportBaselinePayload {
     pub not_stated: Vec<String>,
     /// The export's columns that the mapping does not name.
     pub unread_columns: Vec<String>,
+    /// What was read and may not be what the outside system holds.
+    pub doubts: Vec<String>,
 }
 
 /// The request accepted by `change_assurance.recover`.

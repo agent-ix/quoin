@@ -146,12 +146,20 @@ eligible observation is unavailable.
   that point. It can correct the evidence that the previous point used. An export that is
   effective after the previous point is its normal later history and is not named there.
 
+- When an evaluation of a point reaches one of the limits of the request, accesses
+  can stay without a verdict. Quoin SHALL name the evaluation (`approved` or
+  `configured`) and the limits in the finding `evaluation_stopped` of that point, and
+  the command SHALL write a diagnostic to stderr that says to raise
+  `evaluation.limits`. Without it an empty list of findings would read as "nothing
+  wrong". The exit code stays 0, because the report is evidence of what was read.
+
 ## Outputs
 
 `quoin entitlement-snapshots --request <file> --module <root>` and the Rust
 API return a [`quoin.entitlement-drift/v1` report](../../rust/crates/quoin-core/schemas/entitlement-drift-v1.schema.json).
 The report version stays v1 although PLAT-2551 added the finding kind
-`export_not_used` with its `reason`: the format is prerelease, and a reader takes
+`export_not_used` with its `reason`, and PLAT-3552 the kind `evaluation_stopped`
+with its `evaluation` and `limits`: the format is prerelease, and a reader takes
 the current schema.
 The caller supplies local exports and module roots. Dossier consumes the
 report as evidence for PLAT-2371 release comparison and owns the
@@ -163,7 +171,7 @@ carry-forward decision. Access review can use the same output.
 | `sources` | Expected authorities at each point, effective coverage (`complete`, `partial`, `stale`, `unavailable`), and selected original exports. An unavailable source has a null snapshot. |
 | `grant_origins`, `membership_origins` | Original source authority, export ID and row ID for the configured path edges. |
 | `account_restrictions` | Qualified principals for which a fresh directory reports a disabled account. `disabled` means covered and uncontradicted. `uncertain` means incomplete or conflicting directory evidence. These restrictions only adjust allowances. |
-| `findings` | Point-level discrepancies. `missing_removal` means approval withdrew while access remained allowed. `withdrawal_unproven` means the observed configuration cannot establish that the withdrawal took effect. `export_not_used` names a supplied export that a point does not use, with its source and a `reason`: `effective_after_as_of` or `captured_after_known_at`. The previous point names only the second. |
+| `findings` | Point-level discrepancies. `missing_removal` means approval withdrew while access remained allowed. `withdrawal_unproven` means the observed configuration cannot establish that the withdrawal took effect. `export_not_used` names a supplied export that a point does not use, with its source and a `reason`: `effective_after_as_of` or `captured_after_known_at`. The previous point names only the second. `evaluation_stopped` says that the approved or the configured evaluation reached the named `limits`, so that the findings do not cover every access. |
 | `row_changes` | Selected export record changes. An omitted row is `removed` with a fresh complete later export and `removal_unproven` otherwise. A changed row carries its complete previous and current values. Row removal alone does not establish loss of effective access. |
 | `access_changes` | Decision transitions by qualified principal, Security asset and verb. Each carries `before`, `after`, and a `change`. `removed` is a proven loss of a previous allowance. `removal_unproven` means a previous allowance cannot be shown to have ended. `added` is a covered deny-to-allow transition with a stable binding. `decision_changed` carries other unequal decisions. Unchanged decisions are absent from this list. |
 | `binding_changes` | Previous and current qualified GovernedAsset/Security asset pairs for each changed link. Affected access changes carry a null `governed_asset` because there is no stable pair across both points. |
@@ -173,7 +181,7 @@ A reader can state that access did not change between two points only if `previo
 null, `access_changes`, `binding_changes` and `unjudged_accesses` are empty, and at both points
 every source has `coverage` `complete`, the approved and the configured report have `status`
 `complete` with no `gaps` and no `truncation`, their `absence` is `deny`, no decision is
-`unknown`, and no finding is `export_not_used` or `withdrawal_unproven`. A `removal_unproven`
+`unknown`, and no finding is `export_not_used`, `evaluation_stopped` or `withdrawal_unproven`. A `removal_unproven`
 row in `row_changes` also forbids it. The statement covers the tenant, query direction and seed
 of `configured.request` and nothing outside them.
 
@@ -201,6 +209,7 @@ closure. Coverage and binding evidence apply to the requested tenant and scope.
 | FR-270-AC-15 | An approved grant ends between the points, the exports still allow the access, and the request has no `previous.approved_members`. With approved members that are observed before the earlier point, the report has `missing_removal` and there is no diagnostic. With approved members that are observed after it, stderr names the access, says that the withdrawal cannot be judged and to give `previous.approved_members`, and the exit code is 0. The same holds if the exports end the access too. | Test |
 | FR-270-AC-16 | The cases of AC-13, AC-14 and AC-15 without `previous.approved_members` list the access in `unjudged_accesses` of the report on stdout, with `loss_unproven`, `previous_access_unjudged` and `withdrawal_unjudged`. With earlier approved members, and for a single-point query, the array is empty. The published schema requires the member. | Test |
 | FR-270-AC-17 | A correction of an observation of the previous point is captured after its knowledge cutoff. The findings of the previous point name it with `captured_after_known_at`. An export that is effective after the previous point is not named there. | Test |
+| FR-270-AC-18 | (PLAT-3552) A request whose limits are too low for the exports gives a finding `evaluation_stopped` with the evaluation and each limit it reached, for each point, and stderr says the same and to raise `evaluation.limits`. The report passes its schema and the exit code is 0. With limits that suffice, no such finding and no such line is given. | Test |
 
 ## Dependencies
 

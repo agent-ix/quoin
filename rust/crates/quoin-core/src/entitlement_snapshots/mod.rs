@@ -21,8 +21,8 @@ use crate::protocol::Diagnostic;
 
 pub use account_state::AccountRestriction;
 pub use drift::{
-    AccessChange, AccessDelta, AccessKey, BindingChange, Finding, LeftOut, RowChange, RowDelta,
-    RowValue, UnjudgedAccess, UnjudgedReason,
+    AccessChange, AccessDelta, AccessKey, BindingChange, Evaluated, Finding, LeftOut, RowChange,
+    RowDelta, RowValue, UnjudgedAccess, UnjudgedReason,
 };
 pub use history::{History, Ingestion, SourceEvidence};
 pub use projection::{MembershipOrigin, RowOrigin};
@@ -193,10 +193,12 @@ pub struct DriftReport<'history> {
 
 impl DriftReport<'_> {
     /// What a caller has to give so that the report can decide more.
-    #[implements("FR-270-AC-13", "FR-270-AC-14", "FR-270-AC-15")]
+    #[implements("FR-270-AC-13", "FR-270-AC-14", "FR-270-AC-15", "FR-270-AC-18")]
     #[must_use]
     pub fn advice(&self) -> Vec<Diagnostic> {
-        self.unjudged_accesses
+        let mut advice = self.stopped_evaluations();
+        let unjudged = self
+            .unjudged_accesses
             .iter()
             .map(|UnjudgedAccess { access, reason }| {
                 let AccessKey {
@@ -230,6 +232,45 @@ impl DriftReport<'_> {
                         ("principal".to_owned(), principal.to_string()),
                         ("security_asset".to_owned(), security_asset.to_string()),
                         ("action".to_owned(), action.clone()),
+                    ]),
+                }
+            });
+        advice.extend(unjudged);
+        advice
+    }
+
+    fn stopped_evaluations(&self) -> Vec<Diagnostic> {
+        let points = [
+            ("current", Some(&self.current)),
+            ("previous", self.previous.as_ref()),
+        ];
+        let stops = points.into_iter().flat_map(|(name, point)| {
+            let findings = point.into_iter().flat_map(|point| &point.findings);
+            findings.filter_map(move |finding| match finding {
+                Finding::EvaluationStopped { evaluation, limits } => {
+                    Some((name, *evaluation, limits))
+                }
+                _ => None,
+            })
+        });
+        stops
+            .map(|(point, evaluation, limits)| {
+                let evaluation = match evaluation {
+                    Evaluated::Approved => "approved",
+                    Evaluated::Configured => "configured",
+                };
+                let limits: Vec<_> = limits.iter().map(|limit| limit.as_str()).collect();
+                let limits = limits.join(", ");
+                Diagnostic {
+                    code: "evaluation_stopped".to_owned(),
+                    message: format!(
+                        "the {evaluation} access of the {point} point is cut short at {limits}, so \
+                         the findings do not cover every access: raise evaluation.limits"
+                    ),
+                    context: BTreeMap::from([
+                        ("point".to_owned(), point.to_owned()),
+                        ("evaluation".to_owned(), evaluation.to_owned()),
+                        ("limits".to_owned(), limits),
                     ]),
                 }
             })

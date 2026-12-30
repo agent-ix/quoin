@@ -2013,3 +2013,43 @@ fn cli_names_a_late_correction_of_the_previous_point() {
         })]
     );
 }
+
+/// Tracked by PLAT-3552: a hundred unapproved accesses gave an empty list of findings.
+#[test]
+#[trace("FR-270-AC-18")]
+fn cli_names_an_evaluation_that_a_limit_cut_short() {
+    let stopped = |point: &Value| -> Vec<Value> {
+        let findings = point["findings"].as_array().expect("findings").iter();
+        findings
+            .filter(|finding| finding["kind"] == "evaluation_stopped")
+            .cloned()
+            .collect()
+    };
+    let validator = report_validator();
+    let mut cli = CliFixture::new();
+    let enough = cli.run();
+    let report = read_release_report(&enough, &validator);
+    assert_eq!(stopped(&report["current"]), Vec::<Value>::new());
+    assert_eq!(stopped(&report["previous"]), Vec::<Value>::new());
+    assert!(!String::from_utf8_lossy(&enough.stderr).contains("cut short"));
+
+    cli.request["evaluation"]["limits"]["max_work"] = json!(1);
+    let output = cli.run();
+    let report = read_release_report(&output, &validator);
+    for point in ["current", "previous"] {
+        assert_eq!(
+            stopped(&report[point]),
+            [
+                json!({"kind": "evaluation_stopped", "evaluation": "approved", "limits": ["max_work"]}),
+                json!({"kind": "evaluation_stopped", "evaluation": "configured", "limits": ["max_work"]}),
+            ],
+            "{point}"
+        );
+    }
+    let advice = String::from_utf8_lossy(&output.stderr);
+    for point in ["current", "previous"] {
+        let line = format!("the configured access of the {point} point is cut short at max_work");
+        assert!(advice.contains(&line), "{advice}");
+    }
+    assert!(advice.contains("raise evaluation.limits"), "{advice}");
+}
