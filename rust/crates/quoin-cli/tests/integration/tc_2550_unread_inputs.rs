@@ -254,6 +254,28 @@ fn a_number_on_two_rows_is_named_and_fails_a_strict_audit() {
     assert!(listed.contains("FR-001-AC-1"), "{report}");
 }
 
+/// One criterion number that a second requirement gives too, with the opposite
+/// words (PLAT-3581).
+#[trace("FR-029-AC-38", "FR-029-AC-39")]
+#[test]
+fn a_number_in_two_requirements_is_named_and_fails_a_strict_audit() {
+    const CODE: &str = "requirement-ambiguous";
+    let tree = clean();
+    let first = fs::read_to_string(tree.repo.path().join("spec/FR-001.md")).unwrap();
+    let path = "spec/FR-002.md";
+    let second = first.replace("id: FR-001", "id: FR-002");
+    assert_ne!(first, second);
+    put(&tree, path, second.as_bytes());
+    for command in COMMANDS {
+        assert_named(&tree, command, path, CODE);
+        assert!(named(&tree.quoin(command), CODE)[0].contains("FR-001-AC-1 is a row of"));
+    }
+    let strict = tree.quoin(STRICT);
+    assert_ne!(strict.status.code(), Some(0));
+    let text = String::from_utf8_lossy(&strict.stdout);
+    assert!(!text.contains("nothing to report"), "{text}");
+}
+
 /// A test for a number that belongs to no criterion is named, and gates nothing.
 #[trace("FR-029-AC-40")]
 #[test]
