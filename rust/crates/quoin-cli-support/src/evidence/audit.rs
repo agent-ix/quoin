@@ -14,7 +14,7 @@ use quoin_evidence::independence::assess_independence;
 use quoin_evidence::join::ObligationJoin;
 use quoin_evidence::mock_inspection::{is_exempt_image, mock_inspection_input};
 use quoin_evidence::monitoring::{SeriesReport, SessionReport, is_session_run};
-use quoin_evidence::origin::{FailedTest, SourceState, count};
+use quoin_evidence::origin::{FailedTest, OtherTests, SourceState, backed_by_other_tests, count};
 use quoin_evidence::paths::{RUNS_DIR, TEST_FILES_DIR};
 use quoin_evidence::source::DiskEvidence;
 use quoin_evidence::store::AuditRuns;
@@ -609,6 +609,7 @@ fn count_with_external(
     }
     let open = open_tests(&bindings, local(), &source, &known);
     let mut counted = count(bindings, &runs, &source);
+    let others = backed_by_other_tests(&counted.bindings, &runs, &source);
     let external_count = external::count(external_bindings, &runs, external, supplied)?;
     counted.bindings.extend(external_count.bindings);
     counted.bindings.sort_by(|left, right| {
@@ -641,7 +642,29 @@ fn count_with_external(
         let unbacked = serde_json::json!(counted.unbacked);
         store.insert("unbacked_tests".to_owned(), unbacked);
     }
-    Ok(external_count.diagnostics)
+    let mut diagnostics = external_count.diagnostics;
+    diagnostics.extend(others.iter().map(from_other_tests));
+    Ok(diagnostics)
+}
+
+const FROM_OTHER_TESTS: &str = "result-from-other-test";
+
+fn from_other_tests(found: &OtherTests) -> Diagnostic {
+    let names = |tests: &BTreeSet<String>| tests.iter().cloned().collect::<Vec<_>>().join(", ");
+    let (counted, not_run) = (names(&found.counted), names(&found.not_run));
+    let criterion = &found.criterion;
+    Diagnostic {
+        code: FROM_OTHER_TESTS.to_owned(),
+        message: format!(
+            "{criterion}: the result comes from {counted}, which carries no tag of the \
+             criterion, and there is no result of {not_run}, which does"
+        ),
+        context: BTreeMap::from([
+            ("criterion".to_owned(), criterion.clone()),
+            ("tests".to_owned(), counted),
+            ("not_run".to_owned(), not_run),
+        ]),
+    }
 }
 
 /// An inspection made in the consumer cannot answer for a declared external
@@ -1256,7 +1279,7 @@ times before relying on this result.";
 /// # Errors
 ///
 /// Returns an error if evidence assembly or rendering fails.
-#[implements("FR-283-AC-6", "FR-032-AC-63", "FR-029-AC-39")]
+#[implements("FR-283-AC-6", "FR-032-AC-63", "FR-032-AC-69", "FR-029-AC-39")]
 pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
     let repo = required(arguments, "repo")?;
     let assembled = match assemble(arguments, &repo)? {
@@ -1289,6 +1312,7 @@ pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
     };
     let unread = messages(names_unread_input);
     let ambiguous = messages(|one| one.code == "requirement-ambiguous");
+    let others = messages(|one| one.code == FROM_OTHER_TESTS);
     let rendered = if arguments.get_flag("json") {
         let mut output = json_report(
             report,
@@ -1314,12 +1338,16 @@ pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
         if let (Some(output), false) = (output.as_object_mut(), ambiguous.is_empty()) {
             output.insert("ambiguousRequirements".to_owned(), ambiguous.clone().into());
         }
+        if let (Some(output), false) = (output.as_object_mut(), others.is_empty()) {
+            output.insert("resultsOfOtherTests".to_owned(), others.clone().into());
+        }
         serde_json::to_string_pretty(&output).map_err(|error| error.to_string())?
     } else {
         let saw_all = not_seen.is_empty()
             && not_audited.is_empty()
             && unread.is_empty()
-            && ambiguous.is_empty();
+            && ambiguous.is_empty()
+            && others.is_empty();
         let mut rendered = render_text(report, reported, saw_all)?;
         if !not_seen.is_empty() {
             rendered.push_str("\n\nRequirements that this audit did not see:\n- ");
@@ -1337,6 +1365,10 @@ pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
             rendered
                 .push_str("\n\nRequirements that this audit cannot tell apart or read whole:\n- ");
             rendered.push_str(&ambiguous.join("\n- "));
+        }
+        if !others.is_empty() {
+            rendered.push_str("\n\nResults of tests that do not carry the criterion's tag:\n- ");
+            rendered.push_str(&others.join("\n- "));
         }
         rendered.push_str(&render_security_tests(&security_test_records(
             &assembled.store_inputs,
