@@ -3,7 +3,7 @@
 language "ix:native" edition "1-draft";
 profile v = "filament.value.complete/v1";
 
-enum Phase { Proposed, Chosen, Agreed, Gathering, Held, Enough, Superseded }
+enum Phase { Proposed, Chosen, Agreed, Gathering, Held, Enough, RetirePending, Rejected, Superseded }
 enum RiskInput { Recorded, Missing, Unavailable }
 enum Qualification { Missing, Inconclusive, Passed, Failed }
 enum Refusal { Unselected, RiskUnverified, EvidenceIncomplete }
@@ -42,37 +42,64 @@ function refuseAcceptance using v(phase: Phase, requestQualified: Boolean, cutCo
   else noRefusal(phase)
 }
 
+record RetirementCut {
+  firstCandidate: Integer;
+  frozenReview: Boolean;
+  frozenQualification: Boolean;
+  settlementRequestCount: Integer;
+  originalDecision: Integer;
+}
+
 record HandoffSet {
   phase: Phase;
   planRevision: Integer;
+  planVersion: Integer;
   agreement: Integer;
   reviewRequest: Boolean;
   qualificationRequest: Boolean;
   reviewDutyReadback: Boolean;
+  adverseHistory: Boolean;
+  retirement: RetirementCut;
 }
 
-function agree using v(prior: HandoffSet, authenticatedIndependent: Boolean, originalAgreement: Integer,
+function openPlan using v(phase: Phase): HandoffSet pure {
+  HandoffSet { phase: phase, planRevision: 1, planVersion: 1, agreement: 0,
+    reviewRequest: false, qualificationRequest: false, reviewDutyReadback: false, adverseHistory: false,
+    retirement: RetirementCut { firstCandidate: 0, frozenReview: false, frozenQualification: false,
+      settlementRequestCount: 0, originalDecision: 0 } }
+}
+
+function freshAllowed using v(prior: HandoffSet, expectedVersion: Integer): Boolean pure {
+  prior.planVersion = expectedVersion and prior.retirement.firstCandidate = 0
+    and prior.phase != Phase::RetirePending and prior.phase != Phase::Superseded and prior.phase != Phase::Rejected
+}
+
+function agree using v(prior: HandoffSet, expectedVersion: Integer, authenticatedIndependent: Boolean,
+                       originalAgreement: Integer,
                        exactScope: Boolean, approvedSetKnown: Boolean, requiresReview: Boolean,
                        requiresQualification: Boolean): HandoffSet pure {
-  if prior.phase = Phase::Chosen and authenticatedIndependent and originalAgreement > 0
+  if prior.phase = Phase::Chosen and freshAllowed(prior, expectedVersion)
+    and authenticatedIndependent and originalAgreement > 0
     and exactScope and approvedSetKnown
-  then HandoffSet { phase: Phase::Agreed, planRevision: prior.planRevision, agreement: originalAgreement,
-    reviewRequest: requiresReview, qualificationRequest: requiresQualification, reviewDutyReadback: false }
+  then HandoffSet { phase: Phase::Agreed, planRevision: prior.planRevision, planVersion: prior.planVersion + 1,
+    agreement: originalAgreement, reviewRequest: requiresReview, qualificationRequest: requiresQualification,
+    reviewDutyReadback: false, adverseHistory: prior.adverseHistory, retirement: prior.retirement }
   else prior
+}
+
+function admitReviewDuty using v(prior: HandoffSet, expectedVersion: Integer, approvedRoute: Boolean,
+                                 exactHandoffKey: Boolean): Boolean pure {
+  prior.reviewRequest and freshAllowed(prior, expectedVersion) and approvedRoute and exactHandoffKey
 }
 
 function attachReviewDuty using v(prior: HandoffSet, approvedRoute: Boolean, owningReceipt: Boolean,
                                   exactHandoffKey: Boolean): HandoffSet pure {
-  if prior.reviewRequest and approvedRoute and owningReceipt and exactHandoffKey
-  then HandoffSet { phase: prior.phase, planRevision: prior.planRevision, agreement: prior.agreement,
-    reviewRequest: prior.reviewRequest, qualificationRequest: prior.qualificationRequest, reviewDutyReadback: true }
+  if prior.reviewRequest and approvedRoute and owningReceipt and exactHandoffKey and not prior.reviewDutyReadback
+    and (prior.phase = Phase::Agreed or (prior.phase = Phase::RetirePending and prior.retirement.frozenReview))
+  then HandoffSet { phase: prior.phase, planRevision: prior.planRevision, planVersion: prior.planVersion + 1,
+    agreement: prior.agreement, reviewRequest: prior.reviewRequest, qualificationRequest: prior.qualificationRequest,
+    reviewDutyReadback: true, adverseHistory: prior.adverseHistory, retirement: prior.retirement }
   else prior
-}
-
-record RetirementResult {
-  phase: Phase;
-  oldPlanFenced: Boolean;
-  originalDecision: Integer;
 }
 
 function settled using v(dutyExact: Boolean, duty: DutyDisposition, effectExact: Boolean,
@@ -82,12 +109,45 @@ function settled using v(dutyExact: Boolean, duty: DutyDisposition, effectExact:
     and effectExact and effectState != EffectDisposition::Unknown
 }
 
-function retire using v(prior: RetirementResult, originalAuthorized: Boolean, originalRequest: Integer,
-                        completeIndex: Boolean, reviewSettled: Boolean, qualificationSettled: Boolean): RetirementResult pure {
-  if prior.phase = Phase::Superseded or not originalAuthorized or originalRequest <= 0 then prior
-  else if completeIndex and reviewSettled and qualificationSettled
-    then RetirementResult { phase: Phase::Superseded, oldPlanFenced: true, originalDecision: originalRequest }
-    else RetirementResult { phase: prior.phase, oldPlanFenced: true, originalDecision: 0 }
+function captureRetirement using v(prior: HandoffSet, expectedVersion: Integer, originalAuthorized: Boolean,
+                                    originalRequest: Integer): HandoffSet pure {
+  if freshAllowed(prior, expectedVersion) and originalAuthorized and originalRequest > 0
+  then let retirement: RetirementCut = RetirementCut { firstCandidate: originalRequest,
+      frozenReview: prior.reviewRequest, frozenQualification: prior.qualificationRequest,
+      settlementRequestCount: (if prior.reviewRequest then 1 else 0) + (if prior.qualificationRequest then 1 else 0),
+      originalDecision: 0 } in
+    HandoffSet { phase: Phase::RetirePending, planRevision: prior.planRevision, planVersion: prior.planVersion + 1,
+      agreement: prior.agreement, reviewRequest: prior.reviewRequest, qualificationRequest: prior.qualificationRequest,
+      reviewDutyReadback: prior.reviewDutyReadback, adverseHistory: prior.adverseHistory, retirement: retirement }
+  else prior
+}
+
+function finalizeRetirement using v(prior: HandoffSet, expectedVersion: Integer, originalRequest: Integer,
+                                     completeIndex: Boolean, reviewSettled: Boolean,
+                                     qualificationSettled: Boolean): HandoffSet pure {
+  if prior.phase = Phase::RetirePending and expectedVersion = prior.planVersion and originalRequest > 0
+    and prior.retirement.firstCandidate = originalRequest and completeIndex
+    and (not prior.retirement.frozenReview or reviewSettled)
+    and (not prior.retirement.frozenQualification or qualificationSettled)
+  then let retirement: RetirementCut = RetirementCut { firstCandidate: prior.retirement.firstCandidate,
+      frozenReview: prior.retirement.frozenReview, frozenQualification: prior.retirement.frozenQualification,
+      settlementRequestCount: prior.retirement.settlementRequestCount, originalDecision: originalRequest } in
+    HandoffSet { phase: Phase::Superseded, planRevision: prior.planRevision, planVersion: prior.planVersion + 1,
+      agreement: prior.agreement, reviewRequest: prior.reviewRequest, qualificationRequest: prior.qualificationRequest,
+      reviewDutyReadback: prior.reviewDutyReadback, adverseHistory: prior.adverseHistory, retirement: retirement }
+  else prior
+}
+
+function observeFailed using v(prior: HandoffSet, expectedVersion: Integer, eligibleOriginal: Boolean): HandoffSet pure {
+  let activeEvidence: Boolean = prior.phase = Phase::Agreed or prior.phase = Phase::Gathering
+    or prior.phase = Phase::Held or prior.phase = Phase::Enough in
+  if eligibleOriginal and not prior.adverseHistory and prior.planVersion = expectedVersion
+    and (activeEvidence or prior.phase = Phase::RetirePending)
+  then HandoffSet { phase: if activeEvidence then Phase::Rejected else prior.phase,
+    planRevision: prior.planRevision, planVersion: prior.planVersion + 1,
+    agreement: prior.agreement, reviewRequest: prior.reviewRequest, qualificationRequest: prior.qualificationRequest,
+    reviewDutyReadback: prior.reviewDutyReadback, adverseHistory: true, retirement: prior.retirement }
+  else prior
 }
 
 function checkRefusals using v(): Boolean pure {
@@ -115,20 +175,21 @@ function checkRefusals using v(): Boolean pure {
 }
 
 function checkHandoffs using v(): Boolean pure {
-  let chosen: HandoffSet = HandoffSet { phase: Phase::Chosen, planRevision: 1, agreement: 0,
-    reviewRequest: false, qualificationRequest: false, reviewDutyReadback: false } in
+  let chosen: HandoffSet = openPlan(Phase::Chosen) in
   let flags: Sequence<Boolean>[2, 2] = sequence[false, true] in
   forall(review in flags: forall(qualification in flags:
-    let agreed: HandoffSet = agree(chosen, true, 8, true, true, review, qualification) in
+    let agreed: HandoffSet = agree(chosen, 1, true, 8, true, true, review, qualification) in
     let hasDuty: HandoffSet = attachReviewDuty(agreed, true, true, true) in
     agreed.phase = Phase::Agreed and agreed.planRevision = 1 and agreed.agreement = 8
       and agreed.reviewRequest = review and agreed.qualificationRequest = qualification
       and not agreed.reviewDutyReadback and hasDuty.reviewDutyReadback = review
-      and agree(agreed, true, 8, true, true, review, qualification) = agreed
-      and agree(agreed, true, 9, true, true, not review, not qualification) = agreed
-      and agree(chosen, true, 8, true, false, review, qualification) = chosen
-      and agree(chosen, false, 8, true, true, review, qualification) = chosen
-      and agree(chosen, true, 8, false, true, review, qualification) = chosen
+      and admitReviewDuty(agreed, agreed.planVersion, true, true) = review
+      and not admitReviewDuty(agreed, 1, true, true)
+      and agree(agreed, agreed.planVersion, true, 8, true, true, review, qualification) = agreed
+      and agree(agreed, agreed.planVersion, true, 9, true, true, not review, not qualification) = agreed
+      and agree(chosen, 1, true, 8, true, false, review, qualification) = chosen
+      and agree(chosen, 1, false, 8, true, true, review, qualification) = chosen
+      and agree(chosen, 1, true, 8, false, true, review, qualification) = chosen
       and attachReviewDuty(agreed, false, true, true) = agreed
       and attachReviewDuty(agreed, true, false, true) = agreed
       and attachReviewDuty(agreed, true, true, false) = agreed
@@ -137,7 +198,9 @@ function checkHandoffs using v(): Boolean pure {
 }
 
 function checkRetirement using v(): Boolean pure {
-  let prior: RetirementResult = RetirementResult { phase: Phase::Held, oldPlanFenced: false, originalDecision: 0 } in
+  let chosen: HandoffSet = openPlan(Phase::Chosen) in
+  let agreed: HandoffSet = agree(chosen, 1, true, 8, true, true, true, true) in
+  let pending: HandoffSet = captureRetirement(agreed, agreed.planVersion, true, 21) in
   let duties: Sequence<DutyDisposition>[8, 8] = sequence[DutyDisposition::Open, DutyDisposition::Submitted,
     DutyDisposition::AcceptedUnclosed, DutyDisposition::Closed, DutyDisposition::Waived,
     DutyDisposition::Lapsed, DutyDisposition::FinallyUnadmitted, DutyDisposition::Unknown] in
@@ -147,19 +210,56 @@ function checkRetirement using v(): Boolean pure {
   forall(duty in duties: forall(effectState in effects: forall(dutyExact in flags: forall(effectExact in flags:
     forall(indexComplete in flags:
       let reviewSettled: Boolean = settled(dutyExact, duty, effectExact, effectState) in
-      let finalResult: RetirementResult = retire(prior, true, 21, indexComplete, reviewSettled, true) in
+      let finalResult: HandoffSet =
+        finalizeRetirement(pending, pending.planVersion, 21, indexComplete, reviewSettled, true) in
       let terminal: Boolean = indexComplete and dutyExact and effectExact and effectState != EffectDisposition::Unknown
         and (duty = DutyDisposition::Closed or duty = DutyDisposition::Waived
           or duty = DutyDisposition::Lapsed or duty = DutyDisposition::FinallyUnadmitted) in
-      finalResult.oldPlanFenced and (finalResult.phase = Phase::Superseded) = terminal
-        and finalResult.originalDecision = (if terminal then 21 else 0)
-        and retire(prior, false, 21, indexComplete, reviewSettled, true) = prior
-        and retire(prior, true, 21, indexComplete, reviewSettled, false).originalDecision = 0
-        and (terminal implies retire(finalResult, true, 22, true, true, true) = finalResult)
+      not freshAllowed(finalResult, finalResult.planVersion) and (finalResult.phase = Phase::Superseded) = terminal
+        and finalResult.retirement.originalDecision = (if terminal then 21 else 0)
+        and captureRetirement(agreed, agreed.planVersion, false, 21) = agreed
+        and finalizeRetirement(pending, pending.planVersion, 21, indexComplete, reviewSettled,
+          false).retirement.originalDecision = 0
+        and (terminal implies finalizeRetirement(finalResult, finalResult.planVersion, 21, true, true, true) = finalResult)
     )
   ))))
 }
 
+function checkCompetingAgreementAndRetirement using v(): Boolean pure {
+  let chosen: HandoffSet = openPlan(Phase::Chosen) in
+  let captureFirst: HandoffSet = captureRetirement(chosen, 1, true, 21) in
+  let agreementFirst: HandoffSet = agree(chosen, 1, true, 8, true, true, true, true) in
+  let agreedThenCaptured: HandoffSet = captureRetirement(agreementFirst, agreementFirst.planVersion, true, 21) in
+  let withOwningReadback: HandoffSet = attachReviewDuty(agreedThenCaptured, true, true, true) in
+  let closedEmpty: HandoffSet = finalizeRetirement(captureFirst, captureFirst.planVersion, 21, true, false, false) in
+  let closedWithDuties: HandoffSet = finalizeRetirement(withOwningReadback,
+    withOwningReadback.planVersion, 21, true, true, true) in
+  let failureFirst: HandoffSet = observeFailed(agreementFirst, agreementFirst.planVersion, true) in
+  let failureAfterCapture: HandoffSet = observeFailed(agreedThenCaptured, agreedThenCaptured.planVersion, true) in
+  captureFirst.phase = Phase::RetirePending and captureFirst.retirement.firstCandidate = 21
+    and captureFirst.retirement.originalDecision = 0 and captureFirst.retirement.settlementRequestCount = 0
+    and not captureFirst.reviewRequest and not captureFirst.qualificationRequest
+    and agree(captureFirst, 1, true, 8, true, true, true, true) = captureFirst
+    and agree(captureFirst, captureFirst.planVersion, true, 8, true, true, true, true) = captureFirst
+    and captureRetirement(agreementFirst, 1, true, 21) = agreementFirst
+    and agreedThenCaptured.phase = Phase::RetirePending and agreedThenCaptured.retirement.frozenReview
+    and agreedThenCaptured.retirement.frozenQualification and agreedThenCaptured.retirement.settlementRequestCount = 2
+    and captureRetirement(agreedThenCaptured, agreedThenCaptured.planVersion, true, 21) = agreedThenCaptured
+    and captureRetirement(agreedThenCaptured, agreedThenCaptured.planVersion, true, 99) = agreedThenCaptured
+    and not admitReviewDuty(agreedThenCaptured, agreementFirst.planVersion, true, true)
+    and not admitReviewDuty(agreedThenCaptured, agreedThenCaptured.planVersion, true, true)
+    and withOwningReadback.reviewDutyReadback and withOwningReadback.retirement = agreedThenCaptured.retirement
+    and finalizeRetirement(withOwningReadback, withOwningReadback.planVersion, 99, true, true, true) = withOwningReadback
+    and finalizeRetirement(withOwningReadback, agreedThenCaptured.planVersion, 21, true, true, true) = withOwningReadback
+    and closedEmpty.phase = Phase::Superseded and closedEmpty.retirement.originalDecision = 21
+    and closedWithDuties.phase = Phase::Superseded and closedWithDuties.retirement.originalDecision = 21
+    and closedWithDuties.retirement.settlementRequestCount = 2
+    and failureFirst.phase = Phase::Rejected
+    and captureRetirement(failureFirst, failureFirst.planVersion, true, 21) = failureFirst
+    and failureAfterCapture.phase = Phase::RetirePending and failureAfterCapture.adverseHistory
+    and failureAfterCapture.retirement = agreedThenCaptured.retirement
+}
+
 function RefusalsAndDutyCustodyPreserveAuthority using v(): Boolean pure {
-  checkRefusals() and checkHandoffs() and checkRetirement()
+  checkRefusals() and checkHandoffs() and checkRetirement() and checkCompetingAgreementAndRetirement()
 }
