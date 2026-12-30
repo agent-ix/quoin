@@ -62,7 +62,7 @@ fn main() {
     let initial = "Draft".to_string();
     assert!(states.contains(&initial), "initial state missing");
     assert!(source.contains("type: consumes\n    target: ix://agent-ix/quoin/E018") && source.contains("type: consumes\n    target: ix://agent-ix/quoin/E019"), "M02 must consume canonical E018/E019 triggers");
-    assert!(source.contains("type: raises\n    target: ix://agent-ix/quoin/E018") && source.contains("type: raises\n    target: ix://agent-ix/quoin/E019"), "M02 must raise canonical E018/E019 outputs");
+    assert!(!source.contains("type: raises\n    target: ix://agent-ix/quoin/E018") && !source.contains("type: raises\n    target: ix://agent-ix/quoin/E019"), "M02 must not republish canonical E018/E019 input outcomes");
     assert!(source.contains("E018.acceptance_evidence = ordered_concat(current_M70_plan.current_evidence.evidence_references)"), "approval evidence must preserve ordered evidence references");
     assert!(!source.contains("ordered(current_M70_plan.accepted_method_records.evidence_ref"), "do not reorder evidence by method projection");
     assert!(source.contains("E016.design_revision = revision") && source.contains("current_finding_disposition(finding.id).revision = revision"), "resume must bind submitted design and current dispositions to the original revision");
@@ -83,8 +83,13 @@ fn main() {
     }
     assert_eq!(contract.len(), edges.len(), "contract/body transition count mismatch");
     assert_eq!(contract.len(), bindings.len(), "contract/output binding count mismatch");
-    assert_eq!(contract.get("M02-T10"), Some(&("request_changes".to_string(), "ix://agent-ix/quoin/E019".to_string(), "ix://agent-ix/quoin/E019, ix://agent-ix/ix-board/E192".to_string())), "T10 must consume E019 and publish E019/E192");
-    assert_eq!(contract.get("M02-T12"), Some(&("approve".to_string(), "ix://agent-ix/quoin/E018".to_string(), "ix://agent-ix/quoin/E018".to_string())), "T12 must consume and publish canonical E018");
+    assert_eq!(contract.get("M02-T10"), Some(&("request_changes".to_string(), "ix://agent-ix/quoin/E019".to_string(), "ix://agent-ix/ix-board/E192".to_string())), "T10 must consume E019 and publish only E192");
+    assert_eq!(contract.get("M02-T12"), Some(&("approve".to_string(), "ix://agent-ix/quoin/E018".to_string(), String::new())), "T12 must consume E018 without publishing a duplicate event");
+    let reassessment = "ix://agent-ix/ix-board/M04-ReadinessEvaluationRequested";
+    assert_eq!(contract.get("M02-T16"), Some(&("retire_with_successor".to_string(), "ix://agent-ix/quoin/E020".to_string(), reassessment.to_string())), "T16 must retain E020 and route reassessment through M04");
+    assert_eq!(contract.get("M02-T17"), Some(&("retire_without_successor".to_string(), "ix://agent-ix/quoin/E020".to_string(), reassessment.to_string())), "T17 must retain E020 and route reassessment through M04");
+    assert!(!source.contains("type: raises\n    target: ix://agent-ix/ix-board/E329"), "M02 must not emit E329 directly");
+    assert!(source.contains("original_cause` to the issuer-qualified E020") && source.contains("case_revision") && source.contains("governing_plan_revision"), "M04 reassessment request must preserve E020 cause and exact case/plan revisions");
     let findings_answered = source.split("### FindingsAnswered").nth(1).expect("FindingsAnswered fence").split("### ").next().expect("FindingsAnswered body");
     assert!(findings_answered.contains("change_request_sender_id = current_M45_review.reviewer_id") && findings_answered.contains("change_request_review_id = current_M45_review.id") && findings_answered.contains("current_M45_review.specification_id = specification_id") && findings_answered.contains("current_M45_review.subject = specification_id + \"@\" + revision") && findings_answered.contains("current_M45_review.revision = revision"), "T11 must bind sender and exact persisted M45 review scope");
     assert!(source.contains("change_request_review_id`"), "T10 must persist the exact M45 review id");
@@ -104,5 +109,5 @@ fn main() {
     assert_eq!(seen, states, "not every declared state is reachable from Draft");
     let terminals: HashSet<&str> = ["Approved", "Superseded", "Withdrawn"].into_iter().collect();
     for state in &states { if !terminals.contains(state.as_str()) { assert!(edges.iter().any(|(f,t,_)| f == state && t != state), "nonterminal state has no exit: {state}"); } }
-    println!("M02 validation PASS: {} states, {} joined contract/body/output bindings, all reachable from Draft, all nonterminal states have exits, every legacy Emits cell empty, trigger inventory/evidence order/resume scope and per-transition output cardinality checked", states.len(), edges.len());
+    println!("M02 validation PASS: {} states, {} joined contract/body/output bindings, all reachable from Draft, all nonterminal states have exits, every legacy Emits cell empty, canonical input/no-duplicate outputs, E020-to-M04 route, evidence order/resume scope and per-transition output cardinality checked", states.len(), edges.len());
 }
