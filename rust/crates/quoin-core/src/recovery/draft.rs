@@ -12,7 +12,10 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::read::{instant, is_unclosed, line, sections, table, text, visible};
-use super::{Gap, Query, RecoveryError, SYSTEM, corpus_gaps, find, levels, record_gaps, subjects};
+use super::{
+    Gap, Query, RECORD_KINDS, RecoveryError, SYSTEM, corpus_gaps, find, levels, record_gaps,
+    subjects,
+};
 
 /// Draft facts and proposed restore order, with the evidence used to write them.
 #[derive(Debug, Serialize)]
@@ -189,11 +192,11 @@ pub fn draft_recovery(
     as_of: &str,
 ) -> Result<RecoveryDraft, RecoveryError> {
     let now = instant(as_of).ok_or_else(|| RecoveryError::InvalidTime(as_of.to_owned()))?;
-    let service = find(corpus, service)?;
+    let service = find(corpus, service, SYSTEM)?;
     let mut gaps = BTreeSet::new();
     corpus_gaps(corpus, &mut gaps);
     let records_are_visible = gaps.is_empty();
-    record_gaps(corpus, &mut gaps);
+    record_gaps(corpus, &RECORD_KINDS, &mut gaps);
     let mut query = Query {
         corpus,
         now,

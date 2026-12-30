@@ -13,7 +13,7 @@ use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 use super::read::{amount, instant, table, text};
 use super::signature::{Signer, verify};
-use super::{Gap, Query, RecoveryError, find, gap, prepare};
+use super::{Gap, Query, RecoveryError, SYSTEM, find, gap, prepare};
 
 /// The evidence kind that a clause asks for.
 pub const DRILL_KIND: &str = "recovery-drill";
@@ -225,7 +225,7 @@ pub fn drill_evidence(
     signers: &[Signer],
 ) -> Result<EvidenceReport, RecoveryError> {
     let now = instant(as_of).ok_or_else(|| RecoveryError::InvalidTime(as_of.to_owned()))?;
-    let requested = find(corpus, system)?;
+    let requested = find(corpus, system, SYSTEM)?;
     let mut gaps = BTreeSet::new();
     let (query, _) = prepare(corpus, now, &mut gaps);
 

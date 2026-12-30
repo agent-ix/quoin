@@ -10,24 +10,35 @@ use serde::Serialize;
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum RecoveryError {
     /// No record has the name.
-    #[error("unknown_system: no record is named `{system}`{unread}")]
+    #[error("unknown_{subject}: no record is named `{name}`{unread}")]
     Unknown {
+        /// What was asked about: `system` or `process`.
+        subject: &'static str,
         /// The name as given.
-        system: String,
+        name: String,
         /// The note about unread files, which can hold it.
         unread: String,
     },
     /// Several records have the name.
-    #[error("ambiguous_system: `{system}` names {found}")]
+    #[error("ambiguous_{subject}: `{name}` names {found}")]
     Ambiguous {
+        /// What was asked about: `system` or `process`.
+        subject: &'static str,
         /// The name as given.
-        system: String,
+        name: String,
         /// What it names.
         found: String,
     },
-    /// The record is no system.
-    #[error("not_a_system: `{0}` is no governed_asset")]
-    NotASystem(String),
+    /// The record is of another kind.
+    #[error("not_a_{subject}: `{found}` is no {kind}")]
+    NotOfKind {
+        /// What was asked about: `system` or `process`.
+        subject: &'static str,
+        /// The record type that it needs.
+        kind: &'static str,
+        /// The record that has the name.
+        found: String,
+    },
     /// The time of the question cannot be read.
     #[error("invalid_time: `{0}` is no date and no date-time with an offset")]
     InvalidTime(String),

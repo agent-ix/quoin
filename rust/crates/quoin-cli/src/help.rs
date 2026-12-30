@@ -75,6 +75,7 @@ const COMMANDS: &[(&str, &str)] = &[
         "Read private clause text from the user configuration directory.",
     ),
     ("config", "Read a stored quoin config value."),
+    ("continuity", crate::continuity::ABOUT),
     ("design-gate", "Start the Quoin design-gate workflow."),
     ("access-comparison", crate::access_comparison::ABOUT),
     ("effective-access", crate::effective_access::ABOUT),

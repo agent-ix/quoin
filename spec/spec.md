@@ -236,6 +236,7 @@ index; the files are authoritative.
 - [FR-305](./functional/FR-305-recovery-query.md) — answer what is needed to recover a system and every system that needs it.
 - [FR-306](./functional/FR-306-recovery-drill-evidence.md) — say which clauses a signed recovery drill is evidence for.
 - [FR-307](./functional/FR-307-ix-module.md) — ship quoin as the `ix quoin` module, beside its own install.
+- [FR-308](./functional/FR-308-continuity-query.md) — answer what is needed to keep a process going while its systems are down.
 **Tool verification evidence**
 
 - [FR-235](./functional/FR-235-quoin-selftest.md) — run self-tests against the installed binary.
