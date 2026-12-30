@@ -33,11 +33,7 @@ relationships:
   - type: raises
     target: ix://agent-ix/ix-board/E196
   - type: raises
-    target: ix://agent-ix/ix-board/E329
-  - type: raises
-    target: ix://agent-ix/quoin/E018
-  - type: raises
-    target: ix://agent-ix/quoin/E019
+    target: ix://agent-ix/ix-board/M04-ReadinessEvaluationRequested
 operating_contract:
   owner: ix://agent-ix/quoin
   subject: ix://agent-ix/quoin/specification
@@ -68,9 +64,9 @@ operating_contract:
     - { id: M02-T07, operation: refuse_incomplete, event: ix://agent-ix/quoin/E016, actor: designer, guard_mode: clause, permitted_effects: [], emitted_events: [] }
     - { id: M02-T08, operation: record_review, event: ix://agent-ix/quoin/E017, actor: reviewer, guard_mode: clause, permitted_effects: [], emitted_events: [ix://agent-ix/ix-board/E191] }
     - { id: M02-T09, operation: refuse_self_review, event: ix://agent-ix/quoin/E017, actor: reviewer, guard_mode: clause, permitted_effects: [], emitted_events: [] }
-    - { id: M02-T10, operation: request_changes, event: ix://agent-ix/quoin/E019, actor: reviewer, guard_mode: clause, permitted_effects: [], emitted_events: [ix://agent-ix/quoin/E019, ix://agent-ix/ix-board/E192] }
+    - { id: M02-T10, operation: request_changes, event: ix://agent-ix/quoin/E019, actor: reviewer, guard_mode: clause, permitted_effects: [], emitted_events: [ix://agent-ix/ix-board/E192] }
     - { id: M02-T11, operation: resubmit_changes, event: ix://agent-ix/quoin/E016, actor: designer, guard_mode: clause, permitted_effects: [], emitted_events: [ix://agent-ix/ix-board/E194] }
-    - { id: M02-T12, operation: approve, event: ix://agent-ix/quoin/E018, actor: owner, guard_mode: clause, permitted_effects: [ix://agent-ix/quoin/publish-governing-revision], emitted_events: [ix://agent-ix/quoin/E018] }
+    - { id: M02-T12, operation: approve, event: ix://agent-ix/quoin/E018, actor: owner, guard_mode: clause, permitted_effects: [ix://agent-ix/quoin/publish-governing-revision], emitted_events: [] }
     - { id: M02-T13, operation: refuse_approval, event: ix://agent-ix/quoin/E018, actor: owner, guard_mode: clause, permitted_effects: [], emitted_events: [] }
     - { id: M02-T14, operation: open_review_obligation, event: ix://agent-ix/ix-board/E085, actor: board_clock, guard_mode: clause, permitted_effects: [], emitted_events: [] }
     - { id: M02-T15a, operation: withdraw_draft, event: ix://agent-ix/quoin/E331, actor: owner, guard_mode: clause, permitted_effects: [], emitted_events: [ix://agent-ix/ix-board/E196] }
@@ -78,8 +74,8 @@ operating_contract:
     - { id: M02-T15c, operation: withdraw_design, event: ix://agent-ix/quoin/E331, actor: owner, guard_mode: clause, permitted_effects: [], emitted_events: [ix://agent-ix/ix-board/E196] }
     - { id: M02-T15d, operation: withdraw_review, event: ix://agent-ix/quoin/E331, actor: owner, guard_mode: clause, permitted_effects: [], emitted_events: [ix://agent-ix/ix-board/E196] }
     - { id: M02-T15e, operation: withdraw_changes, event: ix://agent-ix/quoin/E331, actor: owner, guard_mode: clause, permitted_effects: [], emitted_events: [ix://agent-ix/ix-board/E196] }
-    - { id: M02-T16, operation: retire_with_successor, event: ix://agent-ix/quoin/E020, actor: owner, guard_mode: clause, permitted_effects: [], emitted_events: [ix://agent-ix/ix-board/E329] }
-    - { id: M02-T17, operation: retire_without_successor, event: ix://agent-ix/quoin/E020, actor: owner, guard_mode: clause, permitted_effects: [], emitted_events: [ix://agent-ix/ix-board/E329] }
+    - { id: M02-T16, operation: retire_with_successor, event: ix://agent-ix/quoin/E020, actor: owner, guard_mode: clause, permitted_effects: [], emitted_events: [ix://agent-ix/ix-board/M04-ReadinessEvaluationRequested] }
+    - { id: M02-T17, operation: retire_without_successor, event: ix://agent-ix/quoin/E020, actor: owner, guard_mode: clause, permitted_effects: [], emitted_events: [ix://agent-ix/ix-board/M04-ReadinessEvaluationRequested] }
     - { id: M02-T18, operation: revise_approved, event: ix://agent-ix/quoin/E015, actor: spec_steward, guard_mode: unconditional, permitted_effects: [], emitted_events: [] }
   guards:
     - clause: AuthorMayDeclare
@@ -485,23 +481,26 @@ Record the exact M45 review of the exact revision, with a distinct reviewer iden
 Refuse an assessment when reviewer authored the revision.
 
 ### request_changes
-Emit canonical E019 with its exact `SpecRevision` and the ordered `Finding`
-records from the current M45 review when at least one blocking finding is open.
-The verified M45 reviewer is the E019 envelope sender; persist that sender in
-`change_request_sender_id` and the exact review id in `change_request_review_id`.
-Those exact records become the outstanding changes for this revision.
+Consume the canonical E019 outcome with its exact `SpecRevision` and ordered
+`Finding` records from the current M45 review when at least one blocking finding
+is open. Do not republish E019. Emit only the M02-specific indexed E192
+downstream review notification. The verified M45 reviewer is the E019 envelope
+sender; persist that sender in `change_request_sender_id` and the exact review
+id in `change_request_review_id`. Those exact records become the outstanding
+changes for this revision.
 
 ### resubmit_changes
 Resume only after every exact E019 finding id is answered for the same
 specification revision; then submit that revision for independent verification.
 
 ### approve
-Publish the governing revision using canonical E018's exact `SpecRevision` and
-ordered `acceptance_evidence` payload. Require the current accepted M70 plan
-and its accepted evidence records for that revision, the exact current M45
-review and an authorized approver independent of every author. Require a
-positive M76 run pinned to the same plan, model, source and specification
-revision only when M70 marks qualification required.
+Consume canonical E018's exact `SpecRevision` and ordered
+`acceptance_evidence` payload as the approval outcome; do not republish E018.
+Publish the governing revision as the permitted effect. Require the current
+accepted M70 plan and its accepted evidence records for that revision, the exact
+current M45 review and an authorized approver independent of every author.
+Require a positive M76 run pinned to the same plan, model, source and
+specification revision only when M70 marks qualification required.
 
 ### refuse_approval
 Refuse approval when any approval guard is false.
@@ -525,10 +524,24 @@ Withdraw an UnderReview revision with owner and reason.
 Withdraw a ChangesRequested revision with owner and reason.
 
 ### retire_with_successor
-Supersede an approved revision when its successor is Approved.
+Consume the exact Quoin E020 retirement receipt for this Approved revision and
+its approved successor. Route reassessment of the exact affected Board case to
+the existing `M04-ReadinessEvaluationRequested` contract. Set `occurred_at`
+from the original receipt and `original_cause` to the issuer-qualified E020
+identity; populate `case`, `case_revision`, and `governing_plan_revision` from
+the current protected M04 affected-case and governing-plan lookup. M02 records
+no readiness outcome and does not emit E329; the M04 planning controller owns
+that decision and output.
 
 ### retire_without_successor
-Withdraw an approved revision with owner and reason.
+Consume the exact Quoin E020 retirement receipt for this Approved revision and
+owner-authorized withdrawal. Route reassessment of the exact affected Board
+case to the existing `M04-ReadinessEvaluationRequested` contract. Set
+`occurred_at` from the original receipt and `original_cause` to the
+issuer-qualified E020 identity; populate `case`, `case_revision`, and
+`governing_plan_revision` from the current protected M04 affected-case and
+governing-plan lookup. M02 records no readiness outcome and does not emit E329;
+the M04 planning controller owns that decision and output.
 
 ### revise_approved
 Create a new Draft revision while the current Approved revision remains governing.
@@ -590,9 +603,9 @@ output binding; the legacy `Emits` column above remains empty by contract.
 | M02-T07 | refuse_incomplete | — |
 | M02-T08 | record_review | ix://agent-ix/ix-board/E191 |
 | M02-T09 | refuse_self_review | — |
-| M02-T10 | request_changes | ix://agent-ix/quoin/E019, ix://agent-ix/ix-board/E192 |
+| M02-T10 | request_changes | ix://agent-ix/ix-board/E192 |
 | M02-T11 | resubmit_changes | ix://agent-ix/ix-board/E194 |
-| M02-T12 | approve | ix://agent-ix/quoin/E018 |
+| M02-T12 | approve | — |
 | M02-T13 | refuse_approval | — |
 | M02-T14 | open_review_obligation | — |
 | M02-T15a | withdraw_draft | ix://agent-ix/ix-board/E196 |
@@ -600,8 +613,8 @@ output binding; the legacy `Emits` column above remains empty by contract.
 | M02-T15c | withdraw_design | ix://agent-ix/ix-board/E196 |
 | M02-T15d | withdraw_review | ix://agent-ix/ix-board/E196 |
 | M02-T15e | withdraw_changes | ix://agent-ix/ix-board/E196 |
-| M02-T16 | retire_with_successor | ix://agent-ix/ix-board/E329 |
-| M02-T17 | retire_without_successor | ix://agent-ix/ix-board/E329 |
+| M02-T16 | retire_with_successor | ix://agent-ix/ix-board/M04-ReadinessEvaluationRequested |
+| M02-T17 | retire_without_successor | ix://agent-ix/ix-board/M04-ReadinessEvaluationRequested |
 | M02-T18 | revise_approved | — |
 
 ## Operating rules
@@ -647,8 +660,13 @@ changes resubmission; ChangesRequested by UnderReview → ChangesRequested;
 Approved by UnderReview → Approved; Superseded by Approved → Superseded;
 Withdrawn by withdrawal from each pre-approval state or Approved → Withdrawn.
 Every nonterminal state has an exit as listed above. Events E015, E016, E017,
-E018, E019, E020, E322 and E331 are used. E189 is a linked dev-team output;
-E191, E192, E194, E196 and E329 are indexed ix-board output links. E085 is an
+E018, E019, E020, E322 and E331 are consumed or used. E018 and E019 are
+canonical Quoin input outcomes and are not republished. E020 remains M02's
+Quoin retirement receipt and is the original cause in each exact M04 readiness
+request. E189 is a linked dev-team output; E191, E192, E194 and E196 are
+indexed ix-board output links. M02 routes retirement reassessment through
+`M04-ReadinessEvaluationRequested`; M04 alone emits E329 for a verified Ready
+case loss. E085 is an
 ix-board clock event consumed by this machine. `ix://agent-ix/ix-board/E044` is
 retained as an indexed external identity only: its canonical `change.blocked`
 event is emitted by M06 and is not an M02 output. The external declarations may
