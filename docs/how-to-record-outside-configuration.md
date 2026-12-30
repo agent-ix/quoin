@@ -67,7 +67,7 @@ cannot show that a setting was removed or that nothing changed.
 
 The command names the export columns that it did not read. A line that starts with
 `check the export` names something that a cut or damaged export can cause, such as
-a last row without a line end or two settings that differ only in capitals. If a row is not a
+a last row without a line end, an empty value or two settings that differ only in capitals. If a row is not a
 setting, it names the row and writes nothing.
 
 ## Import the next export

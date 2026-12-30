@@ -12,7 +12,7 @@ mod wire;
 use std::collections::{BTreeMap, BTreeSet};
 
 use ix_trace_rs::implements;
-use quoin_quire::paths::{Address, Corpus, LoadError, UtcTime};
+use quoin_quire::paths::{Address, Corpus, Coverage, LoadError, UtcTime};
 use quoin_quire::{ModuleSelection, ScopeRoot};
 use serde::Serialize;
 
@@ -193,10 +193,17 @@ pub struct DriftReport<'history> {
 
 impl DriftReport<'_> {
     /// What a caller has to give so that the report can decide more.
-    #[implements("FR-270-AC-13", "FR-270-AC-14", "FR-270-AC-15", "FR-270-AC-18")]
+    #[implements(
+        "FR-270-AC-13",
+        "FR-270-AC-14",
+        "FR-270-AC-15",
+        "FR-270-AC-18",
+        "FR-270-AC-19"
+    )]
     #[must_use]
     pub fn advice(&self) -> Vec<Diagnostic> {
         let mut advice = self.stopped_evaluations();
+        advice.extend(self.uncovered_sources());
         let unjudged = self
             .unjudged_accesses
             .iter()
@@ -237,6 +244,48 @@ impl DriftReport<'_> {
             });
         advice.extend(unjudged);
         advice
+    }
+
+    fn uncovered_sources(&self) -> Vec<Diagnostic> {
+        let points = [
+            ("current", Some(&self.current)),
+            ("previous", self.previous.as_ref()),
+        ];
+        let findings = points.into_iter().flat_map(|(name, point)| {
+            let findings = point.into_iter().flat_map(|point| &point.findings);
+            findings.map(move |finding| (name, finding))
+        });
+        findings
+            .filter_map(|(point, finding)| {
+                let Finding::SourceNotCovered {
+                    source,
+                    export_id,
+                    coverage,
+                } = finding
+                else {
+                    return None;
+                };
+                let export = export_id.as_deref().unwrap_or_default();
+                let why = match coverage {
+                    Coverage::Complete => return None,
+                    Coverage::Partial => format!("its export {export} is partial"),
+                    Coverage::Stale => format!("its export {export} is too old"),
+                    Coverage::Unavailable => "the request has no export of it".to_owned(),
+                };
+                Some(Diagnostic {
+                    code: "source_not_covered".to_owned(),
+                    message: format!(
+                        "the {point} point does not cover {source}: {why}, so an access that is \
+                         missing there is not judged"
+                    ),
+                    context: BTreeMap::from([
+                        ("point".to_owned(), point.to_owned()),
+                        ("source".to_owned(), source.source_authority.clone()),
+                        ("coverage".to_owned(), coverage.as_str().to_owned()),
+                    ]),
+                })
+            })
+            .collect()
     }
 
     fn stopped_evaluations(&self) -> Vec<Diagnostic> {

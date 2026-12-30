@@ -170,6 +170,17 @@ pub enum Finding {
         /// Each limit that it reached.
         limits: Vec<Truncation>,
     },
+    /// A source has no fresh and complete export, so the findings say nothing about
+    /// what it leaves out.
+    SourceNotCovered {
+        /// The expected source.
+        source: Source,
+        /// The export that was used.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        export_id: Option<String>,
+        /// What it covers.
+        coverage: Coverage,
+    },
 }
 
 /// One of the two answers that a point compares.
@@ -481,6 +492,7 @@ pub(super) fn findings(point: &PointReport<'_>, configured: &Corpus) -> Vec<Find
     let approved = access_map(&point.approved);
     let access = access_map(&point.configured);
     let mut findings = stopped(point);
+    findings.extend(uncovered(point));
     findings.extend(population_findings(point, configured));
     let keys: BTreeSet<_> = approved.keys().chain(access.keys()).collect();
     for key in keys {
@@ -517,6 +529,18 @@ fn stopped(point: &PointReport<'_>) -> Vec<Finding> {
         limits: report.truncation.clone(),
     })
     .collect()
+}
+
+/// The sources whose evidence is partial, too old or not there.
+#[implements("FR-270-AC-19")]
+fn uncovered<'point>(point: &'point PointReport<'_>) -> impl Iterator<Item = Finding> + 'point {
+    (point.sources.iter())
+        .filter(|evidence| evidence.coverage != Coverage::Complete)
+        .map(|evidence| Finding::SourceNotCovered {
+            source: evidence.source.clone(),
+            export_id: evidence.snapshot.map(|used| used.export_id.clone()),
+            coverage: evidence.coverage,
+        })
 }
 
 fn population_findings(point: &PointReport<'_>, configured: &Corpus) -> Vec<Finding> {

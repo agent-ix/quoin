@@ -169,6 +169,9 @@ fn tc_455_no_second_canonicalization_implementation_exists_here() {
         vec![
             "quoin-store".to_owned(),
             "thiserror".to_owned(),
+            // Compares the names of settings (FR-294-AC-14). No bytes that are
+            // kept or digested pass through it.
+            "unicode-normalization".to_owned(),
             "engineering-assurance".to_owned(),
             "ix-trace-rs".to_owned()
         ],

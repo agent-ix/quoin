@@ -19,6 +19,8 @@ workspace = true
 # asserts over this crate's own sources that there is not one here.
 quoin-store = { workspace = true }
 thiserror = { workspace = true }
+# Compares the names of settings whose letters are coded in two ways (FR-294).
+unicode-normalization = { workspace = true }
 # `ProtectedApparatus`, `NegativeControls` and their entry grammar are
 # engineering-assurance's (FR-024); `quoin-measurement` already reads a
 # `MeasurementPlan`'s copies into these same types (PLAT-975), so this crate

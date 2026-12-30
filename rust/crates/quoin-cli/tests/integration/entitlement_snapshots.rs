@@ -2053,3 +2053,62 @@ fn cli_names_an_evaluation_that_a_limit_cut_short() {
     }
     assert!(advice.contains("raise evaluation.limits"), "{advice}");
 }
+
+/// Tracked by PLAT-3552: a partial, an old and a missing export of an application gave
+/// an empty list of findings and no word.
+#[test]
+#[trace("FR-270-AC-19")]
+fn cli_names_a_source_without_a_fresh_and_complete_export() {
+    let validator = report_validator();
+    let not_covered = |cli: &CliFixture| {
+        let output = cli.run();
+        let report = read_release_report(&output, &validator);
+        let findings = report["current"]["findings"]
+            .as_array()
+            .expect("findings")
+            .clone();
+        let found: Vec<Value> = (findings.into_iter())
+            .filter(|finding| finding["kind"] == "source_not_covered")
+            .collect();
+        (found, String::from_utf8_lossy(&output.stderr).into_owned())
+    };
+    let whole = CliFixture::new();
+    let (found, said) = not_covered(&whole);
+    assert_eq!(found, Vec::<Value>::new());
+    assert!(!said.contains("does not cover"), "{said}");
+
+    let (name, text) = FIXTURES.last().expect("an export");
+    let export: Value = serde_json::from_str(text).expect("JSON");
+    let source = json!({
+        "source_authority": export["source_authority"], "source_kind": export["source_kind"],
+    });
+    let mut partial = export.clone();
+    partial["completeness"] = json!("partial");
+    let mut old = export.clone();
+    old["fresh_until"] = json!(MID);
+    for (changed, coverage, words) in [
+        (Some(partial), "partial", "is partial"),
+        (Some(old), "stale", "is too old"),
+        (None, "unavailable", "the request has no export of it"),
+    ] {
+        let mut cli = CliFixture::new();
+        if let Some(changed) = &changed {
+            fs::write(cli.scratch.path().join(name), changed.to_string()).expect("export");
+        } else {
+            let exports = cli.request["exports"].as_array_mut().expect("exports");
+            exports.retain(|listed| listed != name);
+        }
+        let (found, said) = not_covered(&cli);
+        let mut expected = json!({
+            "kind": "source_not_covered", "source": source, "coverage": coverage,
+        });
+        if changed.is_some() {
+            expected["export_id"] = export["export_id"].clone();
+        }
+        assert_eq!(found, [expected], "{coverage}");
+        assert!(
+            said.contains("does not cover") && said.contains(words),
+            "{said}"
+        );
+    }
+}

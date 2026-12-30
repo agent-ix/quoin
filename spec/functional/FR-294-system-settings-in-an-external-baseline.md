@@ -89,8 +89,8 @@ Instants are ISO 8601 with a time, seconds and an offset, such as
   export does not have or has twice.
 - The command SHALL say what it read and may not be what the outside system holds:
   a last CSV row without a line end, which a cut file has, a row without text in
-  one of several `setting` columns, and two settings that differ only in capitals
-  or spaces. It names the first row of each kind and how many more there are. It
+  one of several `setting` columns, an empty value, and two settings that differ only
+  in capitals, spaces, signs that nobody sees or how a letter is coded. It names the first row of each kind and how many more there are. It
   forms the baseline, because an export can be so on purpose.
 - An empty optional cell is an absent member. An empty value is a value, unless
   the mapping also names an export digest column and that cell is empty too.
@@ -156,6 +156,7 @@ accepts is refused by size; one baseline per coverage scope keeps both small.
 | FR-294-AC-11 | The delta check over a partial source is incomplete, and invalid when a delta row contradicts the manifests. It is also incomplete when the later manifest is undated or not captured after the earlier one, and it is invalid with `external_scope_mismatch` for another system or environment. | Test |
 | FR-294-AC-12 | The mapping schema and the mapping reader accept and refuse the same mappings. | Test |
 | FR-294-AC-13 | (PLAT-3552) A CSV export whose last row has no line end, a row that lacks one of two setting texts, and two settings that differ only in capitals or spaces are each named in the member `doubts` and in the text output, with the row and the count of further ones. The baseline is written as without them. An export without such a row has no doubt. | Test |
+| FR-294-AC-14 | (PLAT-3552) An empty value without a digest in its place, and two settings that differ only by a sign that nobody sees, by full-width letters or by an accent in another coding, are named in the same way. | Test |
 
 ## Constraints
 

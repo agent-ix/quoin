@@ -475,7 +475,40 @@ fn an_export_that_may_be_cut_or_damaged_is_named_and_still_read() {
         said["doubts"],
         json!([
             "row 3 has no \"Module\", and 1 more such cases",
-            "the settings of rows 1 and 5 differ only in capitals or spaces",
+            "the settings of rows 1 and 5 differ only in capitals, spaces, hidden signs or how a letter is coded",
         ])
     );
+}
+
+/// Tracked by PLAT-3552: a value cut away before its line end, a sign that nobody
+/// sees in a name and one letter in two codings went without a word.
+#[trace("FR-294-AC-14")]
+#[test]
+fn an_empty_value_and_names_that_look_the_same_are_named() {
+    let fixture = Fixture::new();
+    let mut names = mapping("csv");
+    names["columns"] = json!({"setting": ["Name"], "value": "Value"});
+    fixture.write("mapping.json", names.to_string());
+    let whole = "Name,Value\nlimit,5000\ncaf\u{e9},1\n";
+    let said = |name: &str, more: &str| {
+        fixture.write(&format!("{name}.csv"), format!("{whole}{more}"));
+        let output = fixture.import(&format!("{name}.csv"), &format!("{name}.json"), &JANUARY);
+        payload(&output)["doubts"].clone()
+    };
+    assert_eq!(said("clean", ""), json!([]));
+    assert_eq!(
+        said("empty", "other,\nmore,\n"),
+        json!(["the value of row 3 is empty, and 1 more such cases"])
+    );
+    for (name, more, first) in [
+        ("hidden", "li\u{200b}mit,9\n", 1),
+        ("coding", "cafe\u{301},2\n", 2),
+        ("wide", "\u{ff4c}imit,9\n", 1),
+    ] {
+        let expected = format!(
+            "the settings of rows {first} and 3 differ only in capitals, spaces, hidden signs or \
+             how a letter is coded"
+        );
+        assert_eq!(said(name, more), json!([expected]), "{name}");
+    }
 }

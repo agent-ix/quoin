@@ -206,6 +206,7 @@ semver = "=1.0.28"
 tar = "=0.4.46"
 tempfile = "=3.27.0"
 url = "=2.5.9"
+unicode-normalization = "=0.1.25"
 zip = { version = "=9.0.5", default-features = false, features = ["deflate"] }
 
 [profile.release]

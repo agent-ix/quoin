@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 
 use ix_trace_rs::implements;
 use quoin_store::JsonValue;
+use unicode_normalization::UnicodeNormalization as _;
 
 use super::baseline::{BaselineManifest, ConfigurationItem};
 use super::setting::{SettingContent, SettingState, SystemSetting, optional_text};
@@ -38,6 +39,20 @@ pub enum ExportFormat {
         /// The member names that lead from the document to the list.
         rows: Vec<String>,
     },
+}
+
+/// A name as a reader sees it: without capitals, signs that nobody sees and more
+/// than one space, and with each letter in one coding.
+fn folded(name: &str) -> String {
+    let is_hidden = |sign: &char| {
+        matches!(
+            sign,
+            '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{2060}' | '\u{feff}'
+        )
+    };
+    let seen: String = name.nfkc().filter(|sign| !is_hidden(sign)).collect();
+    let words: Vec<&str> = seen.split_whitespace().collect();
+    words.join(" ").to_lowercase()
 }
 
 /// One cell of an export row. A cell that the row does not have is not listed.
@@ -257,13 +272,14 @@ impl ImportMapping {
     /// What was read and may not be what the outside system holds. None of it is
     /// refused, because an export can be so on purpose.
     #[must_use]
-    #[implements("FR-294-AC-13")]
+    #[implements("FR-294-AC-13", "FR-294-AC-14")]
     pub fn doubts(&self, table: &ExportTable) -> Vec<String> {
         let mut doubts = Vec::new();
         if table.open_end {
             doubts.push("the last row has no line end, so the file may be cut".to_owned());
         }
         let mut blank = Vec::new();
+        let mut empty = Vec::new();
         let mut alike = Vec::new();
         let mut first_rows = BTreeMap::new();
         for row in &table.rows {
@@ -273,22 +289,20 @@ impl ImportMapping {
                     blank.push(format!("row {} has no {column:?}", row.number));
                 }
             }
-            let folded: Vec<String> = parts
-                .iter()
-                .map(|part| {
-                    let words: Vec<&str> = part.split_whitespace().collect();
-                    words.join(" ").to_lowercase()
-                })
-                .collect();
+            if self.columns.has_empty_value(row) {
+                empty.push(format!("the value of row {} is empty", row.number));
+            }
+            let folded: Vec<String> = parts.iter().map(|part| folded(part)).collect();
             let first = *first_rows.entry(folded).or_insert(row.number);
             if first != row.number {
                 alike.push(format!(
-                    "the settings of rows {first} and {} differ only in capitals or spaces",
+                    "the settings of rows {first} and {} differ only in capitals, spaces, hidden \
+                     signs or how a letter is coded",
                     row.number
                 ));
             }
         }
-        for found in [blank, alike] {
+        for found in [blank, empty, alike] {
             let more = found.len().saturating_sub(1);
             doubts.extend(found.into_iter().next().map(|first| match more {
                 0 => first,
@@ -398,6 +412,13 @@ impl Columns {
             approved_by: stated(&self.approved_by),
             changed_at,
         })
+    }
+
+    /// Whether the row states an empty value, and no digest in its place.
+    fn has_empty_value(&self, row: &ExportRow) -> bool {
+        let is_filled = |name: &String| row.cells.get(name).and_then(Cell::filled).is_some();
+        (self.value.as_ref()).is_some_and(|value| !is_filled(value))
+            && !self.export_digest.as_ref().is_some_and(is_filled)
     }
 
     /// The texts of the `setting` columns, an empty one for a cell without text.

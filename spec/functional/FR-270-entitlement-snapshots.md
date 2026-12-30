@@ -152,6 +152,10 @@ eligible observation is unavailable.
   the command SHALL write a diagnostic to stderr that says to raise
   `evaluation.limits`. Without it an empty list of findings would read as "nothing
   wrong". The exit code stays 0, because the report is evidence of what was read.
+- When a point has no fresh and complete export of an expected source, Quoin SHALL name
+  the source and its coverage in the finding `source_not_covered` of that point, and the
+  command SHALL write a diagnostic to stderr. The `coverage` of the source says so too,
+  but an empty list of findings beside it read as "nothing wrong".
 
 ## Outputs
 
@@ -159,7 +163,8 @@ eligible observation is unavailable.
 API return a [`quoin.entitlement-drift/v1` report](../../rust/crates/quoin-core/schemas/entitlement-drift-v1.schema.json).
 The report version stays v1 although PLAT-2551 added the finding kind
 `export_not_used` with its `reason`, and PLAT-3552 the kind `evaluation_stopped`
-with its `evaluation` and `limits`: the format is prerelease, and a reader takes
+with its `evaluation` and `limits`, and the kind `source_not_covered` with its
+`coverage`: the format is prerelease, and a reader takes
 the current schema.
 The caller supplies local exports and module roots. Dossier consumes the
 report as evidence for PLAT-2371 release comparison and owns the
@@ -171,7 +176,7 @@ carry-forward decision. Access review can use the same output.
 | `sources` | Expected authorities at each point, effective coverage (`complete`, `partial`, `stale`, `unavailable`), and selected original exports. An unavailable source has a null snapshot. |
 | `grant_origins`, `membership_origins` | Original source authority, export ID and row ID for the configured path edges. |
 | `account_restrictions` | Qualified principals for which a fresh directory reports a disabled account. `disabled` means covered and uncontradicted. `uncertain` means incomplete or conflicting directory evidence. These restrictions only adjust allowances. |
-| `findings` | Point-level discrepancies. `missing_removal` means approval withdrew while access remained allowed. `withdrawal_unproven` means the observed configuration cannot establish that the withdrawal took effect. `export_not_used` names a supplied export that a point does not use, with its source and a `reason`: `effective_after_as_of` or `captured_after_known_at`. The previous point names only the second. `evaluation_stopped` says that the approved or the configured evaluation reached the named `limits`, so that the findings do not cover every access. |
+| `findings` | Point-level discrepancies. `missing_removal` means approval withdrew while access remained allowed. `withdrawal_unproven` means the observed configuration cannot establish that the withdrawal took effect. `export_not_used` names a supplied export that a point does not use, with its source and a `reason`: `effective_after_as_of` or `captured_after_known_at`. The previous point names only the second. `evaluation_stopped` says that the approved or the configured evaluation reached the named `limits`, so that the findings do not cover every access. `source_not_covered` names a source whose evidence is `partial`, `stale` or `unavailable`. |
 | `row_changes` | Selected export record changes. An omitted row is `removed` with a fresh complete later export and `removal_unproven` otherwise. A changed row carries its complete previous and current values. Row removal alone does not establish loss of effective access. |
 | `access_changes` | Decision transitions by qualified principal, Security asset and verb. Each carries `before`, `after`, and a `change`. `removed` is a proven loss of a previous allowance. `removal_unproven` means a previous allowance cannot be shown to have ended. `added` is a covered deny-to-allow transition with a stable binding. `decision_changed` carries other unequal decisions. Unchanged decisions are absent from this list. |
 | `binding_changes` | Previous and current qualified GovernedAsset/Security asset pairs for each changed link. Affected access changes carry a null `governed_asset` because there is no stable pair across both points. |
@@ -210,6 +215,7 @@ closure. Coverage and binding evidence apply to the requested tenant and scope.
 | FR-270-AC-16 | The cases of AC-13, AC-14 and AC-15 without `previous.approved_members` list the access in `unjudged_accesses` of the report on stdout, with `loss_unproven`, `previous_access_unjudged` and `withdrawal_unjudged`. With earlier approved members, and for a single-point query, the array is empty. The published schema requires the member. | Test |
 | FR-270-AC-17 | A correction of an observation of the previous point is captured after its knowledge cutoff. The findings of the previous point name it with `captured_after_known_at`. An export that is effective after the previous point is not named there. | Test |
 | FR-270-AC-18 | (PLAT-3552) A request whose limits are too low for the exports gives a finding `evaluation_stopped` with the evaluation and each limit it reached, for each point, and stderr says the same and to raise `evaluation.limits`. The report passes its schema and the exit code is 0. With limits that suffice, no such finding and no such line is given. | Test |
+| FR-270-AC-19 | (PLAT-3552) With an export of an application that states `partial`, one that is older than its `fresh_until`, or none of a listed source, the point has a finding `source_not_covered` with the source, the export if there is one, and `partial`, `stale` or `unavailable`, and stderr says that an access that is missing there is not judged. With a fresh and complete export of each source there is none. The exit code stays 0. | Test |
 
 ## Dependencies
 
