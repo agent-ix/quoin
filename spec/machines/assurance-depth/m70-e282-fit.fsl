@@ -13,6 +13,8 @@ enum RowFit { Inside, Outside, Unresolved, NoMismatch }
 enum Disposition { Accepted, Adverse, Insufficient, Unqualified }
 enum Truth { Yes, No, Unknown }
 enum Replay { Original, Conflict, NewOccurrence }
+enum TerminalBasis { SealedComparison, WinningInterruption, Unresolved }
+enum JournalSeal { Eligible, VerifiedAbsent, Unreadable }
 
 record Guards {
   adverse: Truth;
@@ -30,6 +32,28 @@ record IncomingProof {
   authoritativeRun: Boolean;
   exactComparator: Boolean;
   exactOutcome: Boolean;
+  terminalBasis: TerminalBasis;
+  interruption: InterruptionProof;
+}
+
+record InterruptionProof {
+  originalE512Authorized: Boolean;
+  sameRun: Boolean;
+  sameGeneration: Boolean;
+  exactApplicableDeadline: Boolean;
+  wonJournal: Boolean;
+  exactFence: Boolean;
+  seal: JournalSeal;
+}
+
+function noInterruption using v(): InterruptionProof pure {
+  InterruptionProof { originalE512Authorized: false, sameRun: false, sameGeneration: false,
+    exactApplicableDeadline: false, wonJournal: false, exactFence: false, seal: JournalSeal::Unreadable }
+}
+
+function verifiesInterruption using v(proof: InterruptionProof): Boolean pure {
+  proof.originalE512Authorized and proof.sameRun and proof.sameGeneration and proof.exactApplicableDeadline
+    and proof.wonJournal and proof.exactFence and proof.seal = JournalSeal::VerifiedAbsent
 }
 
 function decode using v(version: WireVersion, arm: WireArm, requiredFields: Boolean,
@@ -79,8 +103,13 @@ function classifyIncoming using v(decoder: Decoder, declaredMethod: RequiredMeth
   else if declaredMethod = RequiredMethod::Qualification and decoder = Decoder::LegacyCodec
     then legacyReadback(proof.authoritativeRun and proof.exactOutcome, conclusion)
   else if declaredMethod = RequiredMethod::Qualification and decoder = Decoder::QualificationCodec
+    and proof.terminalBasis = TerminalBasis::SealedComparison
     then qualify(proof.authoritativeRun, proof.exactPlanAndMethod, proof.exactComparator, proof.exactOutcome,
       conclusion, passedFit, firstRow, secondRow, completeMismatchSet)
+  else if declaredMethod = RequiredMethod::Qualification and decoder = Decoder::QualificationCodec
+    and proof.terminalBasis = TerminalBasis::WinningInterruption and proof.authoritativeRun and proof.exactOutcome
+    and conclusion = Outcome::Inconclusive and not proof.exactComparator and verifiesInterruption(proof.interruption)
+    then Disposition::Insufficient
   else Disposition::Unqualified
 }
 
@@ -106,8 +135,12 @@ function selectGuards using v(derived: Disposition, claimed: Disposition, held: 
     else if complete = Truth::Yes then Truth::No
     else if complete = Truth::No then Truth::Yes
     else Truth::Unknown in
-  let heldComplete: Truth = if holdClear = Truth::Yes then evidenceComplete else holdClear in
-  let heldPartial: Truth = if holdClear = Truth::Yes then evidencePartial else holdClear in
+  let heldComplete: Truth =
+    if derived != Disposition::Accepted then Truth::No
+    else if holdClear = Truth::Yes then evidenceComplete else holdClear in
+  let heldPartial: Truth =
+    if derived != Disposition::Accepted then Truth::No
+    else if holdClear = Truth::Yes then evidencePartial else holdClear in
   let diagnostic: Truth =
     if derived = Disposition::Insufficient then Truth::Yes
     else if held and derived = Disposition::Accepted and holdClear = Truth::No then Truth::Yes
@@ -223,7 +256,8 @@ function checkOrdinaryWithoutQualificationRun using v(): Boolean pure {
   forall(decoder in modes: forall(authenticated in flags: forall(scopeExact in flags: forall(ordinaryProof in facts:
     let proof: IncomingProof = IncomingProof { originalAuthenticated: authenticated,
       exactPlanAndMethod: scopeExact, ordinaryProof: ordinaryProof, authoritativeRun: false,
-      exactComparator: false, exactOutcome: false } in
+      exactComparator: false, exactOutcome: false, terminalBasis: TerminalBasis::Unresolved,
+      interruption: noInterruption() } in
     let derived: Disposition = classifyIncoming(decoder, RequiredMethod::Ordinary, proof, Outcome::Failed,
       OutcomeFit::Unknown, RowFit::Unresolved, RowFit::NoMismatch, false) in
     let unknownMethod: Disposition = classifyIncoming(decoder, RequiredMethod::Unresolved, proof, Outcome::Failed,
@@ -254,10 +288,12 @@ function checkOrdinaryWithoutQualificationRun using v(): Boolean pure {
 function checkQualificationOwnerProofByVersion using v(): Boolean pure {
   let legacyProof: IncomingProof = IncomingProof { originalAuthenticated: true,
     exactPlanAndMethod: true, ordinaryProof: Truth::Unknown, authoritativeRun: true,
-    exactComparator: false, exactOutcome: true } in
+    exactComparator: false, exactOutcome: true, terminalBasis: TerminalBasis::SealedComparison,
+    interruption: noInterruption() } in
   let v2Proof: IncomingProof = IncomingProof { originalAuthenticated: true,
     exactPlanAndMethod: true, ordinaryProof: Truth::Unknown, authoritativeRun: true,
-    exactComparator: true, exactOutcome: true } in
+    exactComparator: true, exactOutcome: true, terminalBasis: TerminalBasis::SealedComparison,
+    interruption: noInterruption() } in
   classifyIncoming(Decoder::LegacyCodec, RequiredMethod::Qualification, legacyProof, Outcome::Failed,
     OutcomeFit::Unknown, RowFit::Unresolved, RowFit::NoMismatch, false) = Disposition::Adverse
     and classifyIncoming(Decoder::QualificationCodec, RequiredMethod::Qualification, legacyProof, Outcome::Failed,
@@ -266,7 +302,79 @@ function checkQualificationOwnerProofByVersion using v(): Boolean pure {
       OutcomeFit::Unknown, RowFit::Inside, RowFit::Unresolved, false) = Disposition::Adverse
 }
 
+function withInterruption using v(terminalBasis: TerminalBasis, recordedE319: Boolean, ownerOutcomeExact: Boolean,
+                                   scopeExact: Boolean, exactComparator: Boolean,
+                                   interruption: InterruptionProof): IncomingProof pure {
+  IncomingProof { originalAuthenticated: true, exactPlanAndMethod: scopeExact,
+    ordinaryProof: Truth::Unknown, authoritativeRun: recordedE319, exactComparator: exactComparator,
+    exactOutcome: ownerOutcomeExact, terminalBasis: terminalBasis, interruption: interruption }
+}
+
+function readInterruptedV2 using v(original: IncomingProof, conclusion: Outcome): Disposition pure {
+  classifyIncoming(Decoder::QualificationCodec, RequiredMethod::Qualification, original, conclusion,
+    OutcomeFit::Unknown, RowFit::Unresolved, RowFit::NoMismatch, false)
+}
+
+function checkInterruptedQualification using v(): Boolean pure {
+  let valid: InterruptionProof = InterruptionProof { originalE512Authorized: true, sameRun: true,
+    sameGeneration: true, exactApplicableDeadline: true, wonJournal: true, exactFence: true,
+    seal: JournalSeal::VerifiedAbsent } in
+  let original: IncomingProof = withInterruption(TerminalBasis::WinningInterruption, true, true, true, false, valid) in
+  let verified: Disposition = readInterruptedV2(original, Outcome::Inconclusive) in
+  let missing: Disposition = readInterruptedV2(
+    withInterruption(TerminalBasis::WinningInterruption, true, true, true, false, noInterruption()),
+    Outcome::Inconclusive) in
+  let inconsistent: Disposition = readInterruptedV2(
+    withInterruption(TerminalBasis::WinningInterruption, true, true, true, true, valid), Outcome::Inconclusive) in
+  let losingStop: InterruptionProof = InterruptionProof { originalE512Authorized: true, sameRun: true,
+    sameGeneration: true, exactApplicableDeadline: true, wonJournal: false, exactFence: false,
+    seal: JournalSeal::Eligible } in
+  let sealedResult: Disposition = readInterruptedV2(
+    withInterruption(TerminalBasis::SealedComparison, true, true, true, true, losingStop), Outcome::Inconclusive) in
+  let heldGuards: Guards = selectGuards(verified, Disposition::Insufficient, true, Truth::Unknown, Truth::Unknown) in
+  let gatheringGuards: Guards = selectGuards(verified, Disposition::Insufficient, false, Truth::Unknown, Truth::Unknown) in
+  let unknownGuards: Guards = selectGuards(missing, Disposition::Insufficient, true, Truth::Unknown, Truth::Unknown) in
+  verified = Disposition::Insufficient and missing = Disposition::Unqualified
+    and sealedResult = Disposition::Insufficient
+    and inconsistent = Disposition::Unqualified
+    and readInterruptedV2(original, Outcome::Passed) = Disposition::Unqualified
+    and readInterruptedV2(original, Outcome::Failed) = Disposition::Unqualified
+    and readInterruptedV2(withInterruption(TerminalBasis::Unresolved, true, true, true, false, valid),
+      Outcome::Inconclusive) = Disposition::Unqualified
+    and readInterruptedV2(withInterruption(TerminalBasis::WinningInterruption, false, true, true, false, valid),
+      Outcome::Inconclusive) = Disposition::Unqualified
+    and readInterruptedV2(withInterruption(TerminalBasis::WinningInterruption, true, false, true, false, valid),
+      Outcome::Inconclusive) = Disposition::Unqualified
+    and readInterruptedV2(withInterruption(TerminalBasis::WinningInterruption, true, true, false, false, valid),
+      Outcome::Inconclusive) = Disposition::Unqualified
+    and heldGuards.adverse = Truth::No and heldGuards.heldComplete = Truth::No
+    and heldGuards.heldPartial = Truth::No and heldGuards.insufficient = Truth::Yes
+    and gatheringGuards.adverse = Truth::No and gatheringGuards.eligibleComplete = Truth::No
+    and gatheringGuards.eligiblePartial = Truth::No and gatheringGuards.insufficient = Truth::Yes
+    and unknownGuards.adverse = Truth::Unknown and unknownGuards.insufficient = Truth::Unknown
+}
+
+function checkInterruptionJournal using v(): Boolean pure {
+  let flags: Sequence<Boolean>[2, 2] = sequence[false, true] in
+  let seals: Sequence<JournalSeal>[3, 3] =
+    sequence[JournalSeal::Eligible, JournalSeal::VerifiedAbsent, JournalSeal::Unreadable] in
+  forall(auth in flags: forall(sameRun in flags: forall(sameGeneration in flags:
+    forall(deadline in flags: forall(won in flags: forall(fence in flags: forall(seal in seals:
+      let stopProof: InterruptionProof = InterruptionProof { originalE512Authorized: auth,
+        sameRun: sameRun, sameGeneration: sameGeneration, exactApplicableDeadline: deadline,
+        wonJournal: won, exactFence: fence, seal: seal } in
+      let original: IncomingProof =
+        withInterruption(TerminalBasis::WinningInterruption, true, true, true, false, stopProof) in
+      let verified: Boolean =
+        auth and sameRun and sameGeneration and deadline and won and fence and seal = JournalSeal::VerifiedAbsent in
+      readInterruptedV2(original, Outcome::Inconclusive)
+        = (if verified then Disposition::Insufficient else Disposition::Unqualified)
+    )))
+  ))))
+}
+
 function E282VersionedFitPreservesPartialEvidencePrecedence using v(): Boolean pure {
   checkVersionAndProof() and checkFailedFit() and checkCompetingGuards() and checkNonFailed()
     and checkOrdinaryWithoutQualificationRun() and checkQualificationOwnerProofByVersion()
+    and checkInterruptedQualification() and checkInterruptionJournal()
 }
