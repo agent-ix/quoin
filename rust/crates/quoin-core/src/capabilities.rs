@@ -102,7 +102,7 @@ pub trait ModuleHost {
     fn install_leftovers(&self, home: Option<&Path>) -> Result<Vec<PathBuf>, ModulesError>;
 
     /// Whether an installed module is a licensed pack, derived from its clause
-    /// sets on this call and never stored (FR-137). It is loaded with those of
+    /// sets and crosswalk sets on this call and never stored (FR-137). It is loaded with those of
     /// `installed_modules` that it names files of.
     ///
     /// # Errors

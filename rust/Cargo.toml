@@ -84,9 +84,9 @@ base64 = "=0.22.1"
 # rmcp is Apache-2.0. Their transitive version requirements are recorded in deny.toml.
 mcp-oauth = "=0.3.1"
 rmcp = { version = "=3.16.0", default-features = false, features = ["macros", "transport-streamable-http-server"] }
-# An unreleased quire-rs commit: the declared ids, the Ada, C#, Java and Go adapters, the C macro marks, the lost-record gaps of path queries, the evidence kinds and the crosswalk sets after 0.73.1 are in no tag yet; the next quire-rs tag replaces it.
-quire-fixtures = { git = "https://github.com/agent-ix/quire-rs", rev = "2a6d7c12fa18a83df6ba9231d0a0b3bdcdc59d7e" }
-agent-ix-semantic-schema = { version = "=0.3.1", git = "https://github.com/agent-ix/filament-core-data", rev = "dee31c13448764154bc057ff879b0d7bd9f65f0f" }
+# An unreleased quire-rs commit: 0.75.0 and the crosswalk sets, which are in no tag yet. The next quire-rs tag replaces it.
+quire-fixtures = { git = "https://github.com/agent-ix/quire-rs", rev = "6696406848080a4079edfe3b801a9debc88e43dd" }
+agent-ix-semantic-schema = { version = "=0.3.1", git = "https://github.com/agent-ix/filament-core-data", rev = "c00a51c3e6d4b30eb227e27de90d33dc10236f16" }
 ix-trace-rs = { git = "https://github.com/agent-ix/ix-trace-rs", tag = "v0.1.3" }
 # The schemas of a monitoring session, from the module that owns them (FR-280).
 agent-ix-monitoring-contracts = { version = "=0.4.1", git = "https://github.com/agent-ix/spec-objects-security", rev = "47e777f4e6f19c1a0dd9fead0f0ad84c5ca5db83" }

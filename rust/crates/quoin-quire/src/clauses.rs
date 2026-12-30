@@ -148,7 +148,7 @@ pub fn clause_policies(
     module: &ModuleRoot,
     beside: &[ModuleRoot],
 ) -> Result<BTreeMap<ClauseSetRef, SetPolicy>> {
-    if !declares_clause_sets(module.as_path())? {
+    if !declares_sets(module.as_path())? {
         return Ok(BTreeMap::new());
     }
     load_strict(module, beside, &mut Vec::new())?
@@ -235,14 +235,14 @@ pub fn clause_policies_in_module_set(
 /// engine's key order; empty for a module whose manifest lists no clause sets.
 ///
 /// # Errors
-/// [`Error::ModuleLoad`] when a module that lists clause sets, or one `beside`
-/// it, does not load strictly, and when the manifest cannot be read to tell.
+/// [`Error::ModuleLoad`] when a module that lists clause sets or crosswalk sets, or
+/// one `beside` it, does not load strictly, and when the manifest cannot be read to tell.
 pub fn declared_clause_sets(
     module: &ModuleRoot,
     beside: &[ModuleRoot],
     notices: &mut Vec<Notice>,
 ) -> Result<Vec<ClauseSetRef>> {
-    if !declares_clause_sets(module.as_path())? {
+    if !declares_sets(module.as_path())? {
         return Ok(Vec::new());
     }
     load_strict(module, beside, notices)?
@@ -471,7 +471,7 @@ fn load_profile_registry(
 /// [`Error::ModuleLoad`] when a module that declares sets does not load,
 /// naming the failing file where the engine names one, and when the manifest
 /// cannot be read to tell.
-#[implements("FR-137-AC-13", "FR-137-AC-14")]
+#[implements("FR-137-AC-13", "FR-137-AC-14", "FR-137-AC-15")]
 pub fn restricted_clause_sets(
     module: &ModuleRoot,
     beside: &[ModuleRoot],
@@ -481,9 +481,7 @@ pub fn restricted_clause_sets(
             refuse_repeated_sets(&loaded)?;
             Ok(quire_rs::check_publishable(&loaded))
         }
-        Err(error) if declares_any(module.as_path(), &["clause_sets", "crosswalk_sets"])? => {
-            Err(error)
-        }
+        Err(error) if declares_sets(module.as_path())? => Err(error),
         Err(_) => Ok(Vec::new()),
     }
 }
@@ -577,13 +575,9 @@ pub fn restricted_clause_sets_in_module_set(
     Ok(quire_rs::check_publishable(loaded))
 }
 
-/// Whether the module's `manifest.yaml` lists any `clause_sets` entry.
-fn declares_clause_sets(root: &std::path::Path) -> Result<bool> {
-    declares_any(root, &["clause_sets"])
-}
-
-/// Whether the module's `manifest.yaml` lists an entry under one of `keys`.
-fn declares_any(root: &std::path::Path, keys: &[&str]) -> Result<bool> {
+/// Whether the module's `manifest.yaml` lists a `clause_sets` or
+/// `crosswalk_sets` entry.
+fn declares_sets(root: &std::path::Path) -> Result<bool> {
     let manifest = root.join("manifest.yaml");
     let unreadable = |reason: String| Error::ModuleLoad {
         path: manifest.clone(),
@@ -591,7 +585,7 @@ fn declares_any(root: &std::path::Path, keys: &[&str]) -> Result<bool> {
     };
     let bytes = std::fs::read_to_string(&manifest).map_err(|e| unreadable(e.to_string()))?;
     let value = quoin_yaml::from_str(&bytes).map_err(|e| unreadable(e.to_string()))?;
-    Ok(keys
+    Ok(["clause_sets", "crosswalk_sets"]
         .iter()
         .filter_map(|key| value.get(*key))
         .any(|sets| !sets.is_null() && sets.as_array().is_none_or(|list| !list.is_empty())))
@@ -1016,6 +1010,15 @@ mod tests {
         module
     }
 
+    /// Leave the crosswalk sets as the only sets of a [`mapped`] module.
+    fn only_mappings(module: &ModuleRoot) {
+        let path = module.as_path().join("manifest.yaml");
+        let manifest = std::fs::read_to_string(&path).expect("manifest");
+        let without = manifest.replace("clause_sets:\n  - alpha.yaml\n", "");
+        assert_ne!(manifest, without, "the module lists its clause set");
+        std::fs::write(path, without).expect("manifest written");
+    }
+
     #[trace("FR-282-AC-6")]
     #[test]
     fn tc_2546_026_every_reader_refuses_a_crosswalk_set_that_one_module_declares_twice() {
@@ -1039,6 +1042,11 @@ mod tests {
         }
         let message = expected.to_string();
         assert!(message.contains("declares crosswalk set"), "{message}");
+        // The same for a module that has no clause set.
+        only_mappings(&module);
+        for (reader, error) in refusals(&module, std::slice::from_ref(&module)) {
+            assert_eq!(error, expected, "{reader}, no clause set");
+        }
     }
 
     #[trace("FR-137-AC-15")]
@@ -1047,11 +1055,7 @@ mod tests {
         let scratch = Scratch::new("tc-1492-005");
         let restricted = |name: &str, body: String| {
             let module = mapped(&scratch, name, &[("map.yaml", body)]);
-            // The mapping is the only set of the module.
-            let path = module.as_path().join("manifest.yaml");
-            let manifest = std::fs::read_to_string(&path).expect("manifest");
-            let manifest = manifest.replace("clause_sets:\n  - alpha.yaml\n", "");
-            std::fs::write(path, manifest).expect("manifest written");
+            only_mappings(&module);
             restricted_clause_sets(&module, &[])
         };
         let sets = restricted("licensed", crosswalk_set("licensed")).expect("loads");

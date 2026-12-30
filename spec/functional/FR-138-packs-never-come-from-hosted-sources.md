@@ -36,7 +36,7 @@ distributes.
 - A refusal SHALL exit non-zero.
 - A refusal SHALL leave the registry and the modules directory unchanged.
 - A refusal SHALL NOT contain clause text.
-- A module with no restricted clause set SHALL install from those sources as before.
+- A module with no restricted set (clause set or crosswalk set, FR-137) SHALL install from those sources as before.
 - `quoin module ensure-defaults` SHALL refuse a default entry whose module is a pack, naming it.
 - A refused `ensure-defaults` SHALL leave the registry unchanged for that entry.
 

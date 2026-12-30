@@ -57,7 +57,7 @@ directory and drop its registry entry.
   when the same command installs it, with all its files, because a schema can have a
   `$ref` to another file of its module. Only a fault of the copied module itself refuses
   the install: another declaration of the other module that does not load does not.
-- `plugin install` SHALL refuse a module with clause sets when a `$ref` of one of its
+- `plugin install` SHALL refuse a module with clause sets or crosswalk sets when a `$ref` of one of its
   frontmatter schemas leads nowhere.
 - When no installed module has that file, `plugin install` SHALL refuse the module, give
   the reference as the manifest writes it and name the module to install first.
@@ -152,7 +152,7 @@ directory and drop its registry entry.
 | FR-019-AC-14 | Two modules that refer to each other install for the first time in one `plugin install` command. When one of the two is refused, neither is installed | Test |
 | FR-019-AC-15 | When a file that an installed module refers to in another module is gone, `plugin list` and `catalog list` give `QM038_MODULE_REFERENCE_MISSING` with the module and the reference | Test |
 | FR-019-AC-16 | When `plugin remove` of several modules cannot remove one of them, it exits non-zero and leaves the registry file and every module folder as they were | Test |
-| FR-019-AC-17 | A module whose `frontmatter_schema_ref` names a schema of another installed module installs when that schema has a `$ref` to a second file of its module, and when another declaration of that module does not load, with and without clause sets of its own. A module with clause sets is refused when a `$ref` of that schema leads nowhere | Test |
+| FR-019-AC-17 | A module whose `frontmatter_schema_ref` names a schema of another installed module installs when that schema has a `$ref` to a second file of its module, and when another declaration of that module does not load, with and without clause sets of its own. A module with clause sets or crosswalk sets is refused when a `$ref` of that schema leads nowhere | Test |
 | FR-019-AC-18 | A module is refused when a clause-set path, a crosswalk-set path, the `schema` of a `data_schema` or the `schema` of a `record_validation` has a `..` part, whether it leads to a file of another installed module or back into the module. The message holds the path as written and says that the file must be in the module | Test |
 
 ## Dependencies

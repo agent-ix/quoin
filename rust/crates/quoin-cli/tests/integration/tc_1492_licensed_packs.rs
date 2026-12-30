@@ -200,6 +200,63 @@ fn tc_1492_106_a_clause_set_without_rights_fails_install_with_the_load_error() {
     assert!(!listed.contains("widget-pack"), "{listed}");
 }
 
+/// Give `module` one licensed crosswalk set and no other set.
+fn only_a_licensed_mapping(module: &std::path::Path, rows: &str) {
+    std::fs::write(
+        module.join("map.yaml"),
+        format!(
+            "schemaVersion: crosswalk-set-v1\nauthority: example.invalid\nid: map\n\
+             title: Synthetic mapping\nversion: \"1\"\n\
+             rights: {{structure: original, text: licensed}}\n\
+             provenance: {{method: Written by hand}}\n\
+             from: {{authority: example.invalid, id: rules, version: \"2\"}}\n\
+             to: {{authority: example.invalid, id: others, version: \"1\"}}\nrows: {rows}\n"
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        module.join("manifest.yaml"),
+        "name: widget-pack\nversion: 0.1.0\ncrosswalk_sets: [map.yaml]\n",
+    )
+    .unwrap();
+}
+
+#[trace("FR-137-AC-16", "FR-137-AC-5")]
+#[test]
+fn tc_1492_109_a_module_with_only_a_licensed_crosswalk_set_is_a_pack() {
+    let scratch = scratch();
+    let home = scratch.path().join("ix-home");
+    let install = |module: &std::path::Path| {
+        let source = source_arg(module);
+        quoin(&home, scratch.path(), &["module", "install", &source], &[])
+    };
+    let row =
+        format!("{{fromClause: R-1, toClause: O-1, relationship: equal, rationale: {SENTINEL}}}");
+    let (repo, inside) = pack_in_work_tree(scratch.path());
+    only_a_licensed_mapping(&inside, &format!("[{row}]"));
+    let refused = install(&inside);
+    assert_inside_work_tree(&refused, &repo);
+    let output = text(&refused);
+    assert!(output.contains("example.invalid/map@1"), "{output}");
+    assert!(!output.contains(SENTINEL), "{output}");
+
+    // The rows as a mapping do not load, and the reason shows no rationale.
+    let outside = write_module(&scratch.path().join("src"), "widget-pack", "licensed");
+    only_a_licensed_mapping(&outside, &row);
+    let refused = install(&outside);
+    assert!(!refused.status.success(), "{}", text(&refused));
+    let output = text(&refused);
+    assert!(output.contains("QM026_PACK_LOAD_FAILED"), "{output}");
+    assert!(output.contains("map.yaml"), "{output}");
+    assert!(!output.contains(SENTINEL), "{output}");
+
+    only_a_licensed_mapping(&outside, &format!("[{row}]"));
+    let installed = install(&outside);
+    assert!(installed.status.success(), "{}", text(&installed));
+    let listed = text(&quoin(&home, scratch.path(), &["module", "list"], &[]));
+    assert!(listed.contains("\"pack\": true"), "{listed}");
+}
+
 #[trace("FR-137-AC-9")]
 #[test]
 fn tc_1492_107_a_symlink_is_judged_by_what_it_points_at() {
