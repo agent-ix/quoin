@@ -652,17 +652,26 @@ const FROM_OTHER_TESTS: &str = "result-from-other-test";
 fn from_other_tests(found: &OtherTests) -> Diagnostic {
     let names = |tests: &BTreeSet<String>| tests.iter().cloned().collect::<Vec<_>>().join(", ");
     let (counted, not_run) = (names(&found.counted), names(&found.not_run));
+    let skipped = names(&found.skipped);
     let criterion = &found.criterion;
+    let of_carriers = match (not_run.is_empty(), skipped.is_empty()) {
+        (false, true) => format!("there is no result of {not_run}, which does"),
+        (true, _) => format!("{skipped}, which does, was skipped"),
+        (false, false) => format!(
+            "there is no result of {not_run}, which does, and {skipped}, which does too, was skipped"
+        ),
+    };
     Diagnostic {
         code: FROM_OTHER_TESTS.to_owned(),
         message: format!(
             "{criterion}: the result comes from {counted}, which carries no tag of the \
-             criterion, and there is no result of {not_run}, which does"
+             criterion, and {of_carriers}"
         ),
         context: BTreeMap::from([
             ("criterion".to_owned(), criterion.clone()),
             ("tests".to_owned(), counted),
             ("not_run".to_owned(), not_run),
+            ("skipped".to_owned(), skipped),
         ]),
     }
 }

@@ -21,7 +21,7 @@ use crate::monitoring::{is_bound_by_session, is_session_run};
 pub use crate::results::FailedTest;
 use crate::results::Own;
 use crate::skip::SkipMarks;
-use crate::types::{Binding, RunEntry, RunRecord, SymbolOrigin};
+use crate::types::{Binding, Outcome, RunEntry, RunRecord, SymbolOrigin};
 
 /// The files that hold a test of one name, each with the line and column of every test
 /// of that name in it.
@@ -471,28 +471,37 @@ pub struct OtherTests {
     pub counted: BTreeSet<String>,
     /// The tests that carry its tag and are in no newest run.
     pub not_run: BTreeSet<String>,
+    /// The tests that carry its tag and were only skipped in the newest runs.
+    pub skipped: BTreeSet<String>,
 }
 
-/// The criteria of `counted` that only the results of other tests back.
+/// The criteria of `counted` that only the results of other tests back, because
+/// the tests that carry the tag have no result, or only the one that they were
+/// skipped.
 ///
 /// A result may name its criterion itself, so the binding counts. A test that the
 /// source does not hold is left out: its name there can be another one.
-#[implements("FR-032-AC-69")]
+#[implements("FR-032-AC-69", "FR-032-AC-70")]
 #[must_use]
 pub fn backed_by_other_tests(
     counted: &[Binding],
     runs: &[RunRecord],
     source: &SourceState,
 ) -> Vec<OtherTests> {
-    let ran: BTreeSet<&str> = runs
-        .iter()
-        .flat_map(|run| run.entries.iter().map(|entry| entry.symbol.as_str()))
+    let entries = || runs.iter().flat_map(|run| &run.entries);
+    let has_result: BTreeSet<&str> = entries().map(|entry| entry.symbol.as_str()).collect();
+    let ran: BTreeSet<&str> = entries()
+        .filter(|entry| entry.outcome != Outcome::Skip)
+        .map(|entry| entry.symbol.as_str())
         .collect();
     let mut tests: BTreeMap<&str, BTreeMap<&str, Option<SymbolOrigin>>> = BTreeMap::new();
     for binding in counted {
         let of_criterion = tests.entry(binding.obligation.as_str()).or_default();
         for symbol in &binding.symbols {
-            of_criterion.insert(symbol.as_str(), binding.origins.get(symbol).copied());
+            // A skip is no result that could back anything.
+            if ran.contains(symbol.as_str()) || !has_result.contains(symbol.as_str()) {
+                of_criterion.insert(symbol.as_str(), binding.origins.get(symbol).copied());
+            }
         }
     }
     tests
@@ -504,10 +513,15 @@ pub fn backed_by_other_tests(
                 && !tests.is_empty()
                 && tests.values().all(is_other)
                 && !carriers.keys().any(|test| ran.contains(test.as_str()));
-            is_backed_by_others.then(|| OtherTests {
-                criterion: criterion.to_owned(),
-                counted: tests.into_keys().map(str::to_owned).collect(),
-                not_run: carriers.keys().cloned().collect(),
+            is_backed_by_others.then(|| {
+                let (skipped, not_run) = (carriers.keys().cloned())
+                    .partition(|test: &String| has_result.contains(test.as_str()));
+                OtherTests {
+                    criterion: criterion.to_owned(),
+                    counted: tests.into_keys().map(str::to_owned).collect(),
+                    not_run,
+                    skipped,
+                }
             })
         })
         .collect()
@@ -658,11 +672,13 @@ mod tests {
                 "tool": "runner 1", "timestamp": "2026-08-17T00:00:00Z", "entries": entries}))
             .unwrap()
         };
-        let ask = |tests| backed_by_other_tests(&[binding.clone()], &[run(tests)], &source);
+        let ask =
+            |tests| backed_by_other_tests(std::slice::from_ref(&binding), &[run(tests)], &source);
         let named = OtherTests {
             criterion: "FR-001-AC-1".to_owned(),
             counted: ["other".to_owned()].into(),
             not_run: ["works".to_owned()].into(),
+            skipped: [].into(),
         };
         assert_eq!(ask(&["other"]), [named]);
         assert_eq!(ask(&["other", "works"]), []);

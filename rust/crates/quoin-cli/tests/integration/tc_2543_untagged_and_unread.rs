@@ -403,7 +403,7 @@ fn a_failure_takes_no_criterion_from_an_ended_one() {
 }
 
 /// Tracked by PLAT-3550: the tagged test never ran, and another one's result named the id.
-#[trace("FR-032-AC-69")]
+#[trace("FR-032-AC-69", "FR-032-AC-70")]
 #[test]
 fn a_criterion_that_only_another_test_backs_is_named() {
     let fixture = Fixture::new();
@@ -424,11 +424,13 @@ fn a_criterion_that_only_another_test_backs_is_named() {
     assert!(!assert_healthy(&fixture).contains("carries no tag"));
     assert_eq!(fixture.json().get("resultsOfOtherTests"), None);
 
-    // It ran and was skipped: there is a result of it, so the sentence would be wrong.
-    run_with_id(
-        &fixture,
-        3,
-        &[("other", "pass", None), ("works", "skip", None)],
-    );
-    assert_eq!(fixture.json().get("resultsOfOtherTests"), None);
+    // It was skipped: that is no result either, and the sentence says so.
+    let skipped = [("other", "pass", None), ("works", "skip", None)];
+    run_with_id(&fixture, 3, &skipped);
+    let text = assert_healthy(&fixture);
+    let named = "FR-001-AC-1: the result comes from other, which carries no tag of the \
+                 criterion, and works, which does, was skipped";
+    assert!(text.contains(named), "{text}");
+    assert!(!text.contains("nothing to report"), "{text}");
+    assert_eq!(fixture.json()["resultsOfOtherTests"], json!([named]));
 }
