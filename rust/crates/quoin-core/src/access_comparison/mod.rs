@@ -24,7 +24,7 @@ use crate::error::{CoreError, CoreErrorCode};
 use crate::field_lineage::LineageError;
 
 pub use coverage::{CoverageState, CoveredItem, CoveredPeriod};
-pub use log::{LogProblem, MissingNumbers, Problem};
+pub use log::{LogProblem, MissingNumbers, Problem, RowNumbers};
 pub use report::{
     ApprovedAccess, ComparisonReport, Entry, List, LogRead, NOT_ESTABLISHED, NUMBERS_NOT_JUDGED,
     Reason, RowRef,
@@ -106,6 +106,7 @@ pub fn compare(
         coverage,
         logs,
         problems: reading.problems,
+        row_numbers: reading.numbers,
         approved: judge.into_approved(),
         names: request.names.clone(),
         flows: request.flows.clone(),

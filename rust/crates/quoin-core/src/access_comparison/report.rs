@@ -11,7 +11,7 @@ use quoin_quire::paths::{Address, PathGap, QueryMember, ReportStatus, Truncation
 use serde::Serialize;
 
 use super::coverage::{CoverageState, CoveredItem};
-use super::log::Problem;
+use super::log::{Problem, RowNumbers};
 use super::request::{Flow, Names};
 use super::wire::Event;
 use crate::effective_access::{ConditionInput, Decision};
@@ -245,6 +245,9 @@ pub struct ComparisonReport {
     pub logs: Vec<LogRead>,
     /// What is wrong with the logs.
     pub problems: Vec<Problem>,
+    /// The first and last number of each source that numbers every row.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub row_numbers: Vec<RowNumbers>,
     /// The approved access.
     pub approved: Vec<ApprovedAccess>,
     /// The meaning of the words in the logs.

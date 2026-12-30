@@ -4,7 +4,7 @@
 //! Read exported logs. Everything that is wrong with one is named, and the rows
 //! that can be read are kept.
 
-use std::collections::BTreeMap;
+use std::{cmp::Reverse, collections::BTreeMap};
 
 use ix_trace_rs::implements;
 use quoin_evidence::monitoring::Moment;
@@ -44,8 +44,13 @@ pub enum LogProblem {
     RowsMissing,
     /// The source numbers every row, and this row has no number.
     RowWithoutNumber,
+    /// The source numbers every row, and this row has the number of another one,
+    /// so the numbers cannot show whether rows are missing.
+    NumberOfTwoRows,
     /// A session began here, and no row ends it.
     SessionWithoutEnd,
+    /// A session ended here, and no row before it begins it.
+    SessionWithoutStart,
 }
 
 impl LogProblem {
@@ -65,7 +70,9 @@ impl LogProblem {
             Self::RepeatedRow => "repeated_row",
             Self::RowsMissing => "rows_missing",
             Self::RowWithoutNumber => "row_without_number",
+            Self::NumberOfTwoRows => "number_of_two_rows",
             Self::SessionWithoutEnd => "session_without_end",
+            Self::SessionWithoutStart => "session_without_start",
         }
     }
 
@@ -77,6 +84,7 @@ impl LogProblem {
             | Self::NoEnd
             | Self::RowCountDiffers
             | Self::LinesAfterEnd
+            | Self::NumberOfTwoRows
             | Self::RowsMissing => true,
             Self::CoverageAfterExport
             | Self::NoCoverageStated
@@ -84,7 +92,8 @@ impl LogProblem {
             | Self::RowsOutOfOrder
             | Self::RepeatedRow
             | Self::RowWithoutNumber
-            | Self::SessionWithoutEnd => false,
+            | Self::SessionWithoutEnd
+            | Self::SessionWithoutStart => false,
         }
     }
 }
@@ -111,6 +120,25 @@ pub struct MissingNumbers {
     pub first: u64,
     /// The last missing number.
     pub last: u64,
+}
+
+/// The numbers of a source that numbers every row. Rows before the first and
+/// after the last can be missing without a hole.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RowNumbers {
+    /// The source.
+    pub source: String,
+    /// The smallest number.
+    pub first: u64,
+    /// The largest number.
+    pub last: u64,
+}
+
+/// The number at the end of the id of a row, and what stands before it.
+fn number_of(id: &str) -> Option<(&str, u64)> {
+    let digits = id.bytes().rev().take_while(u8::is_ascii_digit).count();
+    let (before, number) = id.split_at_checked(id.len().checked_sub(digits)?)?;
+    Some((before, number.parse().ok()?))
 }
 
 /// A log after reading.
@@ -141,6 +169,8 @@ pub(super) struct Reading {
     pub problems: Vec<Problem>,
     /// Rows have numbers with holes, and the request does not say what they mean.
     pub has_unexplained_numbers: bool,
+    /// The numbers of each source that numbers every row.
+    pub numbers: Vec<RowNumbers>,
     lines: usize,
     known: BTreeMap<(usize, String), Vec<usize>>,
 }
@@ -164,7 +194,7 @@ pub(super) fn read(
             let name = path.display().to_string();
             reading.log(index, &source.name, name, content)?;
         }
-        reading.numbers(index, source.numbers_every_row);
+        reading.numbers(index, &source.name, source.numbers_every_row);
         for session in &source.sessions {
             reading.sessions(index, session);
         }
@@ -187,20 +217,32 @@ struct Progress {
 
 impl Reading {
     /// Name the numbers that no log of the source has, if it numbers every row.
-    #[implements("FR-293-AC-16")]
-    fn numbers(&mut self, source: usize, numbers_every_row: bool) {
+    /// Only the first row of a log whose number another row has is named.
+    #[implements("FR-293-AC-16", "FR-293-AC-18")]
+    fn numbers(&mut self, source: usize, name: &str, numbers_every_row: bool) {
         let mut found = Vec::new();
         let mut numbers = BTreeMap::new();
-        for row in self.rows.iter().filter(|row| row.source == source) {
-            let is_number = row.row.id.bytes().all(|byte| byte.is_ascii_digit());
-            match row.row.id.parse::<u64>() {
-                Ok(number) if is_number => {
-                    numbers.entry(number).or_insert(row.at);
+        let mut twice = BTreeMap::new();
+        let rows = || self.rows.iter().filter(|row| row.source == source);
+        // What stands before the number is the same in most rows, as in E-17.
+        let mut before = BTreeMap::<_, usize>::new();
+        for (text, _) in rows().filter_map(|row| number_of(&row.row.id)) {
+            *before.entry(text).or_default() += 1;
+        }
+        let usual = (before.iter()).max_by_key(|(text, count)| (**count, Reverse(*text)));
+        let usual = usual.map(|(text, _)| *text);
+        for row in rows() {
+            match number_of(&row.row.id).filter(|(text, _)| Some(*text) == usual) {
+                Some((_, number)) => {
+                    if numbers.insert(number, row.at).is_some() {
+                        twice.entry(row.at.0).or_insert(row.at);
+                    }
                 }
-                _ => found.push((row.at, LogProblem::RowWithoutNumber, None)),
+                None => found.push((row.at, LogProblem::RowWithoutNumber, None)),
             }
         }
         let has_only_numbers = found.is_empty();
+        found.extend((twice.into_values()).map(|at| (at, LogProblem::NumberOfTwoRows, None)));
         for (before, (after, at)) in numbers.keys().zip(numbers.iter().skip(1)) {
             if after - before > 1 {
                 let missing = MissingNumbers {
@@ -214,14 +256,21 @@ impl Reading {
             self.has_unexplained_numbers |= has_only_numbers && !found.is_empty();
             return;
         }
+        let ends = numbers.keys().next().zip(numbers.keys().next_back());
+        self.numbers.extend(ends.map(|(first, last)| RowNumbers {
+            source: name.to_owned(),
+            first: *first,
+            last: *last,
+        }));
         for (at, problem, missing) in found {
             self.found(at, problem, missing);
         }
     }
 
     /// Name each session that no later row of the same actor and item ends before
-    /// the next one begins. A row whose time cannot be compared is left out.
-    #[implements("FR-293-AC-17")]
+    /// the next one begins, and each end without a start before it. A row whose
+    /// time cannot be compared is left out.
+    #[implements("FR-293-AC-17", "FR-293-AC-18")]
     fn sessions(&mut self, source: usize, session: &Session) {
         // At one time, an end comes before a start.
         let mut rows: Vec<_> = (self.rows.iter())
@@ -234,18 +283,22 @@ impl Reading {
             })
             .collect();
         rows.sort_unstable();
-        let mut open = Vec::new();
+        let mut found = Vec::new();
+        let mut open = None;
         let mut rows = rows.into_iter().peekable();
         while let Some((of, _, begins, at)) = rows.next() {
             let ends = rows
                 .peek()
                 .is_some_and(|(next, _, begins, _)| *next == of && !begins);
             if begins && !ends {
-                open.push(at);
+                found.push((at, LogProblem::SessionWithoutEnd));
+            } else if !begins && open != Some(of) {
+                found.push((at, LogProblem::SessionWithoutStart));
             }
+            open = begins.then_some(of);
         }
-        for at in open {
-            self.found(at, LogProblem::SessionWithoutEnd, None);
+        for (at, problem) in found {
+            self.found(at, problem, None);
         }
     }
 

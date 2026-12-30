@@ -182,8 +182,10 @@ names an unreadable line by its number and never repeats its content.
 | `rows_out_of_order` | A row has an earlier time than the row before it. | no |
 | `repeated_row` | The same row was read before. It is judged once. | no |
 | `rows_missing` | The source numbers every row, and no log of it has the numbers from `first` to `last`. The line is that of the next row. | yes |
-| `row_without_number` | The source numbers every row, and the id of this row is no whole number. | no |
+| `row_without_number` | The source numbers every row, and the id of this row does not end with a number, or has another text before it than most rows. | no |
+| `number_of_two_rows` | The source numbers every row, and this row has the number of another row that says something else, as when the numbers begin again at 1. Only the first such row of a log is named. | yes |
 | `session_without_end` | An executed row begins a session of `sessions`, and no executed end of the same actor and item follows before the next start. A row whose time cannot be compared is left out. | no |
+| `session_without_start` | An executed row ends a session of `sessions`, and no executed start of the same actor and item precedes it since the end before. The start can lie before the log. | no |
 
 The numbers of all logs of a source count together. Without `numbers_every_row`, a hole
 can be a row of another item that the export leaves out. When all rows of a source
@@ -229,6 +231,7 @@ covered or a log has a problem.
 | FR-293-AC-15 | A read through a grant with a condition is allowed in the approved period whose `conditions` say that it held, done without permission in the one whose `conditions` say that it did not, and `access_unknown` in the one that says nothing. The report shows each condition with its period and answer, and marks the grant of the allowed read. | Test |
 | FR-293-AC-16 | (PLAT-3571) With `numbers_every_row`, each hole in the numbers is a `rows_missing` problem with its first and last number, also between two logs, the coverage is `damaged` and the exit is 1. Numbers in another order, a row that two logs repeat and a second log that has the numbers make no hole. A row without a number is named. Without the member, the report says that holes are open and stays `complete`, and says nothing when there is no hole or an id is no number. | Test |
 | FR-293-AC-17 | (PLAT-3571) With a session of `login` and `logout`, a login that no logout of the same actor and item follows before the next login is a `session_without_end` problem at its line, the last one too, and the status is `partial`. A session with one action, or with an action that `names.actions` leaves out, refuses the request. | Test |
+| FR-293-AC-18 | (PLAT-3571) With `numbers_every_row`, a row that has the number of another, different row is a `number_of_two_rows` problem, once for each log, and the coverage is `damaged`. The report states the first and the last number of the source in `row_numbers`, and the page says that rows before and after them can be missing. Ids such as `E-009` and `E-012`, which have the same text before the number in most rows, count as numbers, also for the sentence about a hole without `numbers_every_row`. A logout that no login of the same actor and item precedes is a `session_without_start` problem. | Test |
 
 ## Dependencies
 

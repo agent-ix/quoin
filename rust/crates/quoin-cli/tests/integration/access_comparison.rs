@@ -1127,8 +1127,11 @@ fn empty_repeated_and_reordered_logs_are_named_and_change_no_entry() {
     assert_eq!(mixed.status, ReportStatus::Partial);
 }
 
+/// The line of a problem, the problem and the first and last missing number.
+type Missing = (Option<usize>, LogProblem, Option<(u64, u64)>);
+
 /// The problems with their missing numbers.
-fn missing(report: &ComparisonReport) -> Vec<(Option<usize>, LogProblem, Option<(u64, u64)>)> {
+fn missing(report: &ComparisonReport) -> Vec<Missing> {
     (report.problems.iter())
         .map(|found| {
             let numbers = found.missing.map(|numbers| (numbers.first, numbers.last));
@@ -1200,9 +1203,53 @@ fn a_hole_in_the_numbers_of_a_source_is_named() {
     assert_eq!(holes(&report), [("second.jsonl".to_owned(), Some(2))]);
 }
 
+/// Tracked by PLAT-3571: numbers that began again hid three missing rows, a log
+/// that starts at 7 and a logout alone went without a word.
+#[test]
+#[trace("FR-293-AC-18")]
+fn numbers_that_repeat_begin_late_or_have_letters_are_said() {
+    let row = |id: &str, minute: u32| read(id, &format!("09:{minute:02}:00"));
+    let mut numbered = request();
+    numbered["sources"][0]["numbers_every_row"] = json!(true);
+    let ask = |request: &Value, rows: &[Value]| run(request, vec![Approved::new()], &log(rows));
+    let again = [
+        row("7", 1),
+        row("8", 2),
+        row("9", 3),
+        row("7", 4),
+        row("9", 5),
+    ];
+    let report = ask(&numbered, &again);
+    let twice = (Some(5), LogProblem::NumberOfTwoRows, None);
+    assert_eq!(missing(&report), [twice]);
+    assert_eq!(
+        covered(&report, 0),
+        [("09:00:00", "11:30:00", CoverageState::Damaged)]
+    );
+    // The same row in two logs is one row.
+    let report = ask(&numbered, &[row("7", 1), row("7", 1), row("8", 2)]);
+    assert_eq!(problems(&report), [(Some(3), LogProblem::RepeatedRow)]);
+    let numbers = json!([{ "source": report.logs[0].source, "first": 7, "last": 8 }]);
+    let value = serde_json::to_value(&report).expect("report");
+    assert_eq!(value["row_numbers"], numbers);
+    let page = report.to_markdown();
+    assert!(page.contains("go from 7 to 8. Rows before"), "{page}");
+
+    let rows = [row("E-009", 1), row("E-010", 2), row("E-012", 3)];
+    let report = ask(&numbered, &rows);
+    let hole = (Some(4), LogProblem::RowsMissing, Some((11, 11)));
+    assert_eq!(missing(&report), [hole]);
+    let open = |report: &ComparisonReport| report.not_established.contains(&NUMBERS_NOT_JUDGED);
+    let report = ask(&request(), &rows);
+    assert!(open(&report) && report.row_numbers.is_empty());
+    assert!(!open(&ask(&request(), &rows[..2])));
+    let other = [row("E-009", 1), row("F-012", 2)];
+    assert!(!open(&ask(&request(), &other)), "two kinds of ids");
+}
+
 /// Tracked by PLAT-3571: one login of the log had no logout.
 #[test]
-#[trace("FR-293-AC-17")]
+#[trace("FR-293-AC-17", "FR-293-AC-18")]
 fn a_session_that_no_row_ends_is_named() {
     let mut request = request();
     let action =
@@ -1231,6 +1278,8 @@ fn a_session_that_no_row_ends_is_named() {
         [
             (Some(4), LogProblem::SessionWithoutEnd),
             (Some(7), LogProblem::SessionWithoutEnd),
+            // The logout of somebody who never logged in.
+            (Some(8), LogProblem::SessionWithoutStart),
         ]
     );
     assert_eq!(report.status, ReportStatus::Partial);
