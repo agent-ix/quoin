@@ -70,7 +70,7 @@ impl ComparisonReport {
         self.read_logs(&mut text);
         self.snapshots(&mut text);
         text.push_str("\n### What this does not show\n\n");
-        for sentence in self.not_established {
+        for sentence in &self.not_established {
             let _ = writeln!(text, "- {sentence}");
         }
         text.truncate(text.trim_end().len());
@@ -121,7 +121,16 @@ impl ComparisonReport {
                 [
                     code(&found.log),
                     found.line.map_or_default(|line| line.to_string()),
-                    code(found.problem.as_str()),
+                    match found.missing {
+                        Some(numbers) if numbers.first == numbers.last => {
+                            format!("{}: {}", code(found.problem.as_str()), numbers.first)
+                        }
+                        Some(numbers) => {
+                            let (first, last) = (numbers.first, numbers.last);
+                            format!("{}: {first} to {last}", code(found.problem.as_str()))
+                        }
+                        None => code(found.problem.as_str()),
+                    },
                 ]
             })
             .collect();

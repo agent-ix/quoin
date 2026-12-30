@@ -24,11 +24,14 @@ use crate::error::{CoreError, CoreErrorCode};
 use crate::field_lineage::LineageError;
 
 pub use coverage::{CoverageState, CoveredItem, CoveredPeriod};
-pub use log::{LogProblem, Problem};
+pub use log::{LogProblem, MissingNumbers, Problem};
 pub use report::{
-    ApprovedAccess, ComparisonReport, Entry, List, LogRead, NOT_ESTABLISHED, Reason, RowRef,
+    ApprovedAccess, ComparisonReport, Entry, List, LogRead, NOT_ESTABLISHED, NUMBERS_NOT_JUDGED,
+    Reason, RowRef,
 };
-pub use request::{ApprovedPeriod, ComparisonRequest, Flow, LogSource, NamedAction, Names};
+pub use request::{
+    ApprovedPeriod, ComparisonRequest, Flow, LogSource, NamedAction, Names, Session,
+};
 pub use wire::{End, Event, Header, LOG_SCHEMA, Line, LogVersion, Row, StatedCoverage};
 
 /// The most lines that all logs of a request can have.
@@ -106,6 +109,12 @@ pub fn compare(
         approved: judge.into_approved(),
         names: request.names.clone(),
         flows: request.flows.clone(),
-        not_established: NOT_ESTABLISHED,
+        not_established: (NOT_ESTABLISHED.into_iter())
+            .chain(
+                reading
+                    .has_unexplained_numbers
+                    .then_some(NUMBERS_NOT_JUDGED),
+            )
+            .collect(),
     })
 }

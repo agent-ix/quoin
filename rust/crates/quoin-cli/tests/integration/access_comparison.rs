@@ -17,7 +17,7 @@ use std::process::{Command, Output};
 use ix_trace_rs::trace;
 use quoin_core::access_comparison::{
     ComparisonError, ComparisonReport, ComparisonRequest, CoverageState, Entry, LOG_SCHEMA, Line,
-    List, LogProblem, Reason, compare,
+    List, LogProblem, NUMBERS_NOT_JUDGED, Problem, Reason, compare,
 };
 use quoin_core::error::CoreErrorCode;
 use quoin_jsonschema::SchemaValidator;
@@ -1125,6 +1125,120 @@ fn empty_repeated_and_reordered_logs_are_named_and_change_no_entry() {
         ]
     );
     assert_eq!(mixed.status, ReportStatus::Partial);
+}
+
+/// The problems with their missing numbers.
+fn missing(report: &ComparisonReport) -> Vec<(Option<usize>, LogProblem, Option<(u64, u64)>)> {
+    (report.problems.iter())
+        .map(|found| {
+            let numbers = found.missing.map(|numbers| (numbers.first, numbers.last));
+            (found.line, found.problem, numbers)
+        })
+        .collect()
+}
+
+/// Tracked by PLAT-3571: rows 138 to 141 were gone, and the answer was complete.
+#[test]
+#[trace("FR-293-AC-16")]
+fn a_hole_in_the_numbers_of_a_source_is_named() {
+    let row = |number: u32| read(&number.to_string(), &format!("09:{:02}:00", number % 60));
+    let rows = [row(9), row(10), row(12), row(16)];
+    let mut numbered = request();
+    numbered["sources"][0]["numbers_every_row"] = json!(true);
+    let ask = |request: &Value, log: &str| run(request, vec![Approved::new()], log);
+
+    let report = ask(&numbered, &log(&rows));
+    assert_eq!(
+        missing(&report),
+        [
+            (Some(4), LogProblem::RowsMissing, Some((11, 11))),
+            (Some(5), LogProblem::RowsMissing, Some((13, 15))),
+        ]
+    );
+    assert_eq!(code(&report), Some(CoreErrorCode::Inconclusive));
+    assert_eq!(
+        covered(&report, 0),
+        [("09:00:00", "11:30:00", CoverageState::Damaged)]
+    );
+    let page = report.to_markdown();
+    assert!(page.contains("`rows_missing`: 11 |"), "{page}");
+    assert!(page.contains("`rows_missing`: 13 to 15 |"), "{page}");
+
+    // Nobody said what a hole means: the answer stays, and says that it is open.
+    let report = ask(&request(), &log(&rows));
+    assert_eq!(missing(&report), []);
+    assert_eq!(report.status, ReportStatus::Complete);
+    let open = |report: &ComparisonReport| report.not_established.contains(&NUMBERS_NOT_JUDGED);
+    assert!(open(&report));
+    assert!(!open(&ask(&request(), &log(&rows[..2]))), "no hole");
+    let words = [rows[0].clone(), rows[2].clone(), read("R-1", "09:20:00")];
+    assert!(!open(&ask(&request(), &log(&words))), "no numbers");
+    let report = ask(&numbered, &log(&words));
+    assert_eq!(
+        missing(&report),
+        [
+            (Some(3), LogProblem::RowsMissing, Some((10, 11))),
+            (Some(4), LogProblem::RowWithoutNumber, None),
+        ]
+    );
+
+    // The numbers of two exports count together, and an order is no hole.
+    numbered["sources"][0]["logs"] = json!(["first.jsonl", "second.jsonl"]);
+    let two = |first: &[Value], second: &[Value]| {
+        let (first, second) = (log(first), log(second));
+        attempt(&numbered, vec![Approved::new()], &[&[&first, &second]]).expect("report")
+    };
+    let report = two(&[row(11), row(9)], &[row(9), row(10), row(12)]);
+    let holes = |report: &ComparisonReport| {
+        let is_hole = |found: &&Problem| found.problem == LogProblem::RowsMissing;
+        (report.problems.iter().filter(is_hole))
+            .map(|found| (found.log.clone(), found.line))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(holes(&report), []);
+    let report = two(&[row(9)], &[row(11)]);
+    assert_eq!(holes(&report), [("second.jsonl".to_owned(), Some(2))]);
+}
+
+/// Tracked by PLAT-3571: one login of the log had no logout.
+#[test]
+#[trace("FR-293-AC-17")]
+fn a_session_that_no_row_ends_is_named() {
+    let mut request = request();
+    let action =
+        |id: &str, clock: &str, action: &str| open(id, clock, &json!({ "action": action }));
+    for word in ["login", "logout"] {
+        request["names"]["actions"][word] = json!({ "verb": "open", "sends_data": false });
+    }
+    let rows = [
+        action("R-1", "09:10:00", "login"),
+        action("R-2", "09:20:00", "logout"),
+        action("R-3", "09:30:00", "login"),
+        action("R-4", "09:40:00", "login"),
+        action("R-5", "09:50:00", "logout"),
+        action("R-6", "09:50:00", "login"),
+        with(
+            action("R-7", "10:00:00", "logout"),
+            &json!({ "actor": "clerk" }),
+        ),
+    ];
+    let ask = |request: &Value| run(request, vec![Approved::new()], &log(&rows));
+    assert_eq!(problems(&ask(&request)), []);
+    request["sources"][0]["sessions"] = json!([{ "start": "login", "end": "logout" }]);
+    let report = ask(&request);
+    assert_eq!(
+        problems(&report),
+        [
+            (Some(4), LogProblem::SessionWithoutEnd),
+            (Some(7), LogProblem::SessionWithoutEnd),
+        ]
+    );
+    assert_eq!(report.status, ReportStatus::Partial);
+    for (start, end) in [("login", "login"), ("login", "leave"), ("enter", "logout")] {
+        request["sources"][0]["sessions"] = json!([{ "start": start, "end": end }]);
+        let error = ComparisonRequest::read(&request.to_string()).expect_err("refused");
+        assert!(error.to_string().contains("a session needs"), "{error}");
+    }
 }
 
 #[test]

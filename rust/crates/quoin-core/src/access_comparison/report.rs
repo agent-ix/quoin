@@ -27,6 +27,10 @@ pub const NOT_ESTABLISHED: [&str; 5] = [
     "That an action was allowed does not say that it was done correctly, or that the data arrived.",
 ];
 
+/// What a report says beside [`NOT_ESTABLISHED`] when the rows of a source have
+/// numbers with holes and the request does not say what a hole means.
+pub const NUMBERS_NOT_JUDGED: &str = "Some row numbers are missing in the logs of a source. Whether rows are missing is open, because the request does not state it with numbers_every_row.";
+
 /// The answer about one entry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -248,7 +252,7 @@ pub struct ComparisonReport {
     /// The flows that the request names.
     pub flows: Vec<Flow>,
     /// What this report does not establish.
-    pub not_established: [&'static str; 5],
+    pub not_established: Vec<&'static str>,
 }
 
 impl ComparisonReport {
