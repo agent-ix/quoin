@@ -15,6 +15,8 @@ An overdue `owning_duty_observation` preserves the original Scheduler E248 envel
 
 An exact `subject_retirement` supplies the authoritative M02 candidate for [protected early capture](pending-retirement.md). It identifies the same frozen subject, source cause, expected plan version, and authorized successor or withdrawal. In RetirePending, `retirement_progress` preserves original M68 duty dispositions, attributable M31 custody or effect proofs, and any independently attributed historical evidence for the frozen scope. It cannot add method credit or admit a new request. An exact `retirement_settlement` resolves the first captured candidate, frozen [same-plan request cut](evidence-duty-handoff.md), relevant owner proofs and owning index completeness. Only that qualified joint cut can finalize the original supersession.
 
+For version 2 E282 qualification, [method-fit readback](assessment-evidence.md) independently attributes original M76 E319 and its bound E318 comparator cut. Preserve both issuer identities and original bytes, compare the recorded row and case against the exact method scope, and keep unknown applicability visible. E318 is read through owner proof. This boundary creates neither a direct E318 subscription nor a new E282 occurrence.
+
 ## Properties
 
 | Field | Type | Multiplicity | Constraints |

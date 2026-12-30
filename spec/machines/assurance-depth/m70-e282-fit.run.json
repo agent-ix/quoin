@@ -1,0 +1,19 @@
+{
+  "format": "native-run/1",
+  "request": {
+    "models": [],
+    "program": {
+      "source": {
+        "file": "m70-e282-fit.fsl",
+        "authority": "agent-ix/quoin",
+        "identity": "agent-ix/quoin/m70-e282-fit",
+        "document": "m70-e282-fit",
+        "formal_revision": 1
+      }
+    },
+    "call": {
+      "function": "E282VersionedFitPreservesPartialEvidencePrecedence",
+      "arguments": []
+    }
+  }
+}
