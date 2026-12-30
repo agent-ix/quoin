@@ -2,7 +2,8 @@
 // Copyright (C) 2026 Agent-IX
 
 //! A document or source file that was not read, through the real binary: it is
-//! named, and a strict audit does not pass (FR-029).
+//! named, and a strict audit does not pass (FR-029). So is a requirement that
+//! cannot be told apart, and a test that names nothing.
 
 #![allow(
     clippy::unwrap_used,
@@ -218,4 +219,63 @@ fn a_linked_document_is_named_and_fails_a_strict_audit() {
         assert_named(&tree, command, "spec/FR-004.md", "document-unreadable");
     }
     assert_ne!(tree.quoin(STRICT).status.code(), Some(0));
+}
+
+/// One criterion number on two rows that say the opposite.
+#[trace("FR-029-AC-38", "FR-029-AC-39")]
+#[test]
+fn a_number_on_two_rows_is_named_and_fails_a_strict_audit() {
+    const CODE: &str = "requirement-ambiguous";
+    let tree = clean();
+    for command in COMMANDS {
+        assert_eq!(named(&tree.quoin(command), CODE), Vec::<String>::new());
+    }
+    let path = "spec/FR-001.md";
+    let text = fs::read_to_string(tree.repo.path().join(path)).unwrap();
+    let row = "| FR-001-AC-1 | It never works. | Test |\n";
+    put(
+        &tree,
+        path,
+        format!("{}\n{row}", text.trim_end()).as_bytes(),
+    );
+    for command in COMMANDS {
+        assert_named(&tree, command, path, CODE);
+        assert!(named(&tree.quoin(command), CODE)[0].contains("repeated-row-id"));
+    }
+    assert_eq!(tree.quoin(COMMANDS[2]).status.code(), Some(0));
+    let strict = tree.quoin(STRICT);
+    assert_ne!(strict.status.code(), Some(0));
+    let text = String::from_utf8_lossy(&strict.stdout);
+    let heading = "Requirements that this audit cannot tell apart or read whole:";
+    assert!(text.contains(heading), "{text}");
+    assert!(!text.contains("nothing to report"), "{text}");
+    let report: Value = serde_json::from_slice(&tree.quoin(JSON).stdout).unwrap();
+    let listed = report["ambiguousRequirements"].to_string();
+    assert!(listed.contains("FR-001-AC-1"), "{report}");
+}
+
+/// A test for a number that belongs to no criterion is named, and gates nothing.
+#[trace("FR-029-AC-40")]
+#[test]
+fn a_test_for_a_number_that_nobody_wrote_is_named() {
+    const CODE: &str = "trace-id-unknown";
+    let tree = clean();
+    for command in COMMANDS {
+        assert_eq!(named(&tree.quoin(command), CODE), Vec::<String>::new());
+    }
+    let strays = (10..22)
+        .map(|n| format!("#[trace(\"FR-0{n}-AC-1\")]\n#[test]\nfn stray_{n}() {{}}\n"))
+        .collect::<Vec<_>>()
+        .concat();
+    put(&tree, "tests/b.rs", strays.as_bytes());
+    for command in COMMANDS {
+        let output = tree.quoin(command);
+        assert_eq!(output.status.code(), Some(0), "{command:?}");
+        let found = named(&output, CODE);
+        assert_eq!(found.len(), 11, "{found:?}");
+        assert!(found[0].contains("stray_10 names FR-010-AC-1"), "{found:?}");
+        assert!(found[0].contains("tests/b.rs"), "{found:?}");
+        assert!(found[10].contains("2 more"), "{found:?}");
+    }
+    assert_eq!(tree.quoin(STRICT).status.code(), Some(0));
 }

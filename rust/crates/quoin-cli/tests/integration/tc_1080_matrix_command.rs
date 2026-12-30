@@ -1715,6 +1715,30 @@ fn tc_1080_205_never_spawns_ix_flow() {
     assert!(!marker.exists(), "quoin matrix ran ix-flow");
 }
 
+/// Help does not promise that a result is current: nothing compares revisions.
+#[trace("FR-115-AC-46", "FR-032-AC-68")]
+#[test]
+fn help_says_that_the_revision_of_a_run_is_not_compared() {
+    let fixture = repository(MODULE);
+    for command in [&["matrix", "--help"][..], &["evidence", "audit", "--help"]] {
+        let page = fixture.ok(command);
+        assert!(!page.contains("behind HEAD"), "{page}");
+        assert!(!page.contains("passing, current run"), "{page}");
+        assert!(page.contains("compare"), "{page}");
+        assert!(page.contains("until its suite is recorded again"), "{page}");
+    }
+    let page = fixture.ok(&["matrix", "--help"]);
+    for status in [
+        "bound",
+        "stale",
+        "suspect",
+        "undischarged",
+        "no run evidence",
+    ] {
+        assert!(page.contains(&format!("\n  {status} ")), "{status}: {page}");
+    }
+}
+
 /// Help describes the computed view, not the retired workflow.
 #[trace("FR-115-AC-15", "FR-115-AC-27")]
 #[test]

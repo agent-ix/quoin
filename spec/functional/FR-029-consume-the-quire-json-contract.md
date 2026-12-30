@@ -127,6 +127,18 @@ schema, reads none from the network, and hashes none.
 - When a document or a source file was not read, `quoin evidence audit`
   **SHALL** name it in its report on stdout, under `unreadInputs` with `--json`,
   and **SHALL NOT** report that there is nothing to report.
+- When the engine reports that a document number, a row id or a frontmatter key
+  is given twice, or that a row was not read, those commands **SHALL** name the
+  first ten on stderr with the code `requirement-ambiguous`, the reason token of
+  the engine, its text and the path, and the number left. These are the reasons
+  for which `quire matrix --strict` refuses (quire-rs FR-050-AC-84, AC-91).
+- When a requirement is ambiguous in this way, `quoin evidence audit` **SHALL**
+  name it in its report on stdout, under `ambiguousRequirements` with `--json`,
+  and **SHALL NOT** report that there is nothing to report, and
+  `quoin evidence audit --strict` **SHALL** exit as for a finding.
+- When a test names an id that the documents give to no criterion or test case,
+  so that it backs nothing, those commands **SHALL** name the first ten such tests on stderr with the code `trace-id-unknown`, and the
+  number left. This **SHALL NOT** change the output on stdout or the exit status.
 
 ### Links of a record
 
@@ -184,8 +196,15 @@ AC-10).
 | FR-029-AC-35 | Under a module that declares the Go tag forms, a `Test` function in a `_test.go` file that calls `ixtrace.Verifies` with a criterion id counts as tagged in `quoin matrix`, and an untagged one does not. | Test |
 | FR-029-AC-36 | For each command named for source warnings, a tree with a spec document that the engine cannot read (not UTF-8, a frontmatter block that is not closed, a symbolic link) names that file and the reason on stderr under `document-unreadable`; the same tree without it writes no such line. | Test |
 | FR-029-AC-37 | `quoin evidence audit --strict` over a tree whose audit is otherwise clean exits 0, and exits nonzero once a spec document or a source file is not read, naming it; without `--strict` the exit status is unchanged. The report on stdout names it, under `unreadInputs` with `--json`, and does not say `nothing to report`. | Test |
+| FR-029-AC-38 | Over a tree in which one criterion id is on two rows with opposite texts, or one document number is in two documents, `quoin matrix`, `quoin advise` and `quoin evidence audit` name the id and the file on stderr under `requirement-ambiguous`; the tree without it writes no such line. | Test |
+| FR-029-AC-39 | `quoin evidence audit --strict` over a tree whose audit is otherwise clean exits nonzero once a requirement is ambiguous, and the report names it, under `ambiguousRequirements` with `--json`, and does not say `nothing to report`; without `--strict` the exit status is unchanged. | Test |
+| FR-029-AC-40 | For a tree with 12 tests that name ids of no criterion or test case, `quoin matrix`, `quoin advise` and `quoin evidence audit` name ten of them with id, test and file under `trace-id-unknown`, then the number left, and the exit status, also with `--strict`, is unchanged. | Test |
 
 ## Dependencies
 
 - **Upstream**: quire-rs [FR-055](ix://agent-ix/quire-rs/FR-055) (the published schemas), quire-rs [FR-058](ix://agent-ix/quire-rs/FR-058) (the dropped-declaration refusal, AC-47), [FR-053](ix://agent-ix/quire-rs/FR-053) (the obligation records the payloads carry)
 - **Downstream**: the `quoin evidence` verbs, which are the first production consumer of these models
+
+> **CR note (PLAT-3545, PLAT-3529, 2026-12-30):** FR-029-AC-38, AC-39 and AC-40 are new. The engine reported these
+> cases in its coverage diagnostics, and Quoin passed only the documents that were not read. A requirement whose
+> table of criteria has no row is one of those since quire-rs FR-050-AC-90.

@@ -32,15 +32,32 @@ use crate::evidence::{json_arg, repo_arg, required};
 
 /// The one-line summary, shared by the grammar and the root help catalogue.
 pub const ABOUT: &str = "Render the evidence-backed test matrix, per criterion.";
+
+/// The evidence statuses of FR-115, and what none of them says.
+const STATUS_HELP: &str = "\
+Evidence status of a criterion:
+  bound            a passing recorded run backs it and the audit found nothing wrong
+  stale            the bound suite has no recorded run, or its newest run failed
+  suspect          the audit distrusts the evidence: a stand-in, a missing separation,
+                   or tests that did not run
+  undischarged     no trusted passing evidence for this criterion
+  no run evidence  the evidence store binds nothing at all
+
+`bound` does not say that the run is current. The revision that a run tested is not
+compared with the present state: a requirement, a test or a program that changed after
+the run stays `bound` until its suite is recorded again.";
+
 const DEFAULT_MAX_REQUEST_BYTES: usize = 64 * 1024 * 1024;
 
 const HARD_MAX_REQUEST_BYTES: usize = quoin_core::ops::matrix::MAX_MATRIX_BUILD_BYTES;
 
 /// Define the evidence-backed matrix command.
+#[implements("FR-115-AC-46")]
 #[must_use]
 pub fn command() -> Command {
     Command::new("matrix")
         .about(ABOUT)
+        .after_long_help(STATUS_HELP)
         .arg(repo_arg())
         .arg(crate::evidence::external::source_arg())
         .arg(

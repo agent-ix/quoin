@@ -454,6 +454,7 @@ text, and `--json` SHALL carry it as `healthyLimits`:
 | FR-032-AC-65 | `evidence audit` and `matrix` accept `--external-source SUITE=CHECKOUT` to evaluate declared external evidence. A passing retained result whose test and mock inspection are supported by the pinned file can discharge the criterion. Worktree edits and the consumer's mock inspection cannot replace those bytes. | Test |
 | FR-032-AC-66 | A missing checkout, an origin or commit that cannot be verified, an unavailable test, or a historical result with no retained command is unevaluated and does not make the criterion healthy. A newer run than the source declaration makes that external evidence stale until the declaration names the new run. | Test |
 | FR-032-AC-67 | `evidence inspect-mocks` on a declared external suite reports its tests as externally uninspected. It does not inspect a consumer file of the same name. | Test |
+| FR-032-AC-68 | `quoin evidence audit --help` says what each group of findings means, that a run's revision is not compared with the present state, and that evidence stays healthy until its suite is recorded again. | Test |
 
 ## Dependencies
 
@@ -593,3 +594,6 @@ text, and `--json` SHALL carry it as `healthyLimits`:
 > half the injected identifier's words to be the statement's own — which is what
 > `Confirmation::allow` against a *trusted-UI confirmation* criterion looks
 > like, and what `FakeClock` does not.
+
+> **CR note (PLAT-3550, 2026-12-30):** FR-032-AC-68 is new: the help states the limit that AC-3 has had since
+> its finding for a run behind HEAD was withdrawn. The captured help page that still named the finding is removed.

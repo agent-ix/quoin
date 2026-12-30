@@ -41,11 +41,28 @@ use crate::analysis_evidence::HostInputs;
 use crate::core_runtime::invoke;
 use crate::installed_modules::{self, InstalledModules, defaults_not_loaded, module_command};
 
+/// What the audit's findings say, and that none of them looks at the state of the source.
+const FINDINGS_HELP: &str = "\
+What the audit reports:
+  stale-evidence        the bound suite has no recorded run, or its newest run failed
+  mocked-confirmation   the bound tests replace what the criterion is about
+  vacuous-evidence      every bound test was skipped or is not in the run
+  undischarged          no evidence is bound
+  method-conformance, unknown-method, multiplicity, mutation and independence findings
+                        the evidence does not fit the declared method or the selected policy
+
+Evidence is judged as it was recorded. The audit does not compare the revision that a
+run tested with the present state: a requirement, a test or a program that changed after
+the run stays healthy until its suite is recorded again. Record the suites at the state
+you want to judge.";
+
 /// Define the evidence audit command.
+#[implements("FR-032-AC-68")]
 #[must_use]
 pub fn command() -> Command {
     Command::new("audit")
         .about("Audit the evidence store: staleness, vacuity")
+        .after_long_help(FINDINGS_HELP)
         .arg(repo_arg())
         .arg(module_arg())
         .arg(external::source_arg())
@@ -1239,7 +1256,7 @@ times before relying on this result.";
 /// # Errors
 ///
 /// Returns an error if evidence assembly or rendering fails.
-#[implements("FR-283-AC-6", "FR-032-AC-63")]
+#[implements("FR-283-AC-6", "FR-032-AC-63", "FR-029-AC-39")]
 pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
     let repo = required(arguments, "repo")?;
     let assembled = match assemble(arguments, &repo)? {
@@ -1266,12 +1283,12 @@ pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
         .map(|diagnostic| diagnostic.message.as_str())
         .collect();
     let not_audited = &assembled.criteria_not_audited;
-    let unread: Vec<&str> = audited
-        .diagnostics
-        .iter()
-        .filter(|diagnostic| names_unread_input(diagnostic))
-        .map(|diagnostic| diagnostic.message.as_str())
-        .collect();
+    let messages = |is_named: fn(&Diagnostic) -> bool| -> Vec<&str> {
+        let named = audited.diagnostics.iter().filter(|one| is_named(one));
+        named.map(|one| one.message.as_str()).collect()
+    };
+    let unread = messages(names_unread_input);
+    let ambiguous = messages(|one| one.code == "requirement-ambiguous");
     let rendered = if arguments.get_flag("json") {
         let mut output = json_report(
             report,
@@ -1294,9 +1311,15 @@ pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
         if let (Some(output), false) = (output.as_object_mut(), unread.is_empty()) {
             output.insert("unreadInputs".to_owned(), unread.clone().into());
         }
+        if let (Some(output), false) = (output.as_object_mut(), ambiguous.is_empty()) {
+            output.insert("ambiguousRequirements".to_owned(), ambiguous.clone().into());
+        }
         serde_json::to_string_pretty(&output).map_err(|error| error.to_string())?
     } else {
-        let saw_all = not_seen.is_empty() && not_audited.is_empty() && unread.is_empty();
+        let saw_all = not_seen.is_empty()
+            && not_audited.is_empty()
+            && unread.is_empty()
+            && ambiguous.is_empty();
         let mut rendered = render_text(report, reported, saw_all)?;
         if !not_seen.is_empty() {
             rendered.push_str("\n\nRequirements that this audit did not see:\n- ");
@@ -1310,13 +1333,18 @@ pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
             rendered.push_str("\n\nInputs that this audit did not read:\n- ");
             rendered.push_str(&unread.join("\n- "));
         }
+        if !ambiguous.is_empty() {
+            rendered
+                .push_str("\n\nRequirements that this audit cannot tell apart or read whole:\n- ");
+            rendered.push_str(&ambiguous.join("\n- "));
+        }
         rendered.push_str(&render_security_tests(&security_test_records(
             &assembled.store_inputs,
         )));
         let _ = write!(rendered, "\n\n{HEALTHY_LIMITS}");
         rendered
     };
-    let unread_input = !unread.is_empty();
+    let unread_input = !unread.is_empty() || !ambiguous.is_empty();
     Ok(Response {
         payload: serde_json::json!({ "rendered": rendered }),
         diagnostics: audited.diagnostics,
