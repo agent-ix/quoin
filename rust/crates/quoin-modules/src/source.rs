@@ -57,14 +57,14 @@ pub enum Source {
         /// The directory.
         path: String,
     },
-    /// An npm package resolved through the public npm registry.
+    /// An npm package.
     Npm {
         /// The package name.
         package: String,
         /// An exact version.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         version: Option<String>,
-        /// A registry override.
+        /// The registry the package came from, when it isn't public npm.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         registry: Option<String>,
     },

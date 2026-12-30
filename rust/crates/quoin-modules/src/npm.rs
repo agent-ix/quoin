@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! Public npm registry transport and bounded package extraction (FR-187).
+//! npm registry transport and bounded package extraction (FR-187).
 
 use std::fs;
 use std::io::Read;
@@ -17,21 +17,23 @@ use tempfile::Builder;
 use url::Url;
 
 mod archive;
+mod npmrc;
 
 use crate::error::ModulesError;
 use crate::source::Source;
 use archive::extract_package;
 #[cfg(test)]
 use archive::package_relative_path;
+pub use npmrc::NpmRegistries;
+pub(crate) use npmrc::NpmRegistry;
 
-const REGISTRY: &str = "https://registry.npmjs.org/";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(300);
 const MAX_METADATA_BYTES: u64 = 16 << 20;
 const MAX_TARBALL_BYTES: u64 = 64 << 20;
 const MAX_EXTRACTED_BYTES: u64 = 512 << 20;
 const MAX_ARCHIVE_ENTRIES: u64 = 10_000;
 
-/// A response from the public npm registry transport.
+/// A response from an npm registry.
 pub(crate) struct NpmResponse {
     pub(crate) final_url: Url,
     pub(crate) body: Vec<u8>,
@@ -39,23 +41,34 @@ pub(crate) struct NpmResponse {
 
 /// Bounded GET seam for registry and tarball responses.
 pub(crate) trait NpmTransport {
-    /// Fetch one URL, returning at most `limit` bytes and its final URL.
-    fn get(&self, url: &Url, limit: u64) -> Result<NpmResponse, ModulesError>;
+    /// Fetch one URL of `registry`, returning at most `limit` bytes and its final URL.
+    fn get(
+        &self,
+        registry: &NpmRegistry,
+        url: &Url,
+        limit: u64,
+    ) -> Result<NpmResponse, ModulesError>;
 }
 
-/// The production HTTPS transport. Redirects stay on the public registry origin.
+/// The production HTTPS transport. Redirects stay inside the registry.
 pub(crate) struct HttpNpmTransport;
 
 impl NpmTransport for HttpNpmTransport {
-    fn get(&self, url: &Url, limit: u64) -> Result<NpmResponse, ModulesError> {
-        if !is_public_registry_url(url) {
+    fn get(
+        &self,
+        registry: &NpmRegistry,
+        url: &Url,
+        limit: u64,
+    ) -> Result<NpmResponse, ModulesError> {
+        if !registry.covers(url) {
             return Err(ModulesError::NpmRegistryUnsupported);
         }
+        let allowed = registry.clone();
         let client = Client::builder()
             .https_only(true)
             .timeout(REQUEST_TIMEOUT)
-            .redirect(Policy::custom(|attempt| {
-                if is_public_registry_url(attempt.url()) {
+            .redirect(Policy::custom(move |attempt| {
+                if allowed.covers(attempt.url()) {
                     attempt.follow()
                 } else {
                     attempt.stop()
@@ -65,17 +78,29 @@ impl NpmTransport for HttpNpmTransport {
             .map_err(|error| ModulesError::NpmTransport {
                 detail: error.to_string(),
             })?;
-        let response = client
-            .get(url.clone())
+        let mut request = client.get(url.clone());
+        if let Some(token) = registry.token() {
+            request = request.bearer_auth(token);
+        }
+        let response = request
             .send()
             .map_err(|error| map_transport_error(&error))?;
+        if matches!(response.status().as_u16(), 401 | 403) && !registry.is_public() {
+            return Err(ModulesError::NpmTransport {
+                detail: format!(
+                    "{} refused access (HTTP {}); check the token for it in your .npmrc",
+                    registry.base(),
+                    response.status().as_u16()
+                ),
+            });
+        }
         if !response.status().is_success() {
             return Err(ModulesError::NpmTransport {
                 detail: format!("registry returned HTTP {}", response.status().as_u16()),
             });
         }
         let final_url = response.url().clone();
-        if !is_public_registry_url(&final_url) {
+        if !registry.covers(&final_url) {
             return Err(ModulesError::NpmRegistryUnsupported);
         }
         let body = read_bounded_response(response, limit)?;
@@ -83,16 +108,18 @@ impl NpmTransport for HttpNpmTransport {
     }
 }
 
-/// Resolve an npm source into an extracted package directory.
+/// Resolve an npm source into an extracted package directory, and the address of
+/// the registry that served it when that isn't public npm.
 pub(crate) fn resolve_package(
     cache_root: &Path,
     source: &Source,
+    registries: &NpmRegistries,
     transport: &dyn NpmTransport,
-) -> Result<PathBuf, ModulesError> {
+) -> Result<(PathBuf, Option<String>), ModulesError> {
     let Source::Npm {
         package,
         version,
-        registry,
+        registry: recorded,
     } = source
     else {
         return Err(ModulesError::UnsupportedSource {
@@ -100,11 +127,14 @@ pub(crate) fn resolve_package(
         });
     };
 
-    if let Some(registry) = registry {
-        let configured = Url::parse(registry).map_err(|_| ModulesError::NpmRegistryUnsupported)?;
-        if configured.as_str() != REGISTRY {
-            return Err(ModulesError::NpmRegistryUnsupported);
-        }
+    // A source that names its registry comes from there or not at all, so a
+    // private package is never replaced by a public one with the same name.
+    let registry = registries.for_package(package)?;
+    if recorded
+        .as_ref()
+        .is_some_and(|recorded| Url::parse(recorded).ok().as_ref() != Some(registry.base()))
+    {
+        return Err(ModulesError::NpmRegistryUnsupported);
     }
     if version.as_ref().is_some_and(String::is_empty) {
         return Err(ModulesError::InvalidSourceField {
@@ -113,9 +143,9 @@ pub(crate) fn resolve_package(
         });
     }
 
-    let metadata_url = metadata_url(package, version.as_deref())?;
-    let metadata_response = transport.get(&metadata_url, MAX_METADATA_BYTES)?;
-    validate_response_url(&metadata_response.final_url)?;
+    let metadata_url = metadata_url(&registry, package, version.as_deref())?;
+    let metadata_response = transport.get(&registry, &metadata_url, MAX_METADATA_BYTES)?;
+    validate_url(&registry, &metadata_response.final_url)?;
     if u64::try_from(metadata_response.body.len()).unwrap_or(u64::MAX) > MAX_METADATA_BYTES {
         return Err(resource_bound(
             "npm metadata bytes",
@@ -129,9 +159,10 @@ pub(crate) fn resolve_package(
         }
     })?;
     let tarball = tarball_url(&metadata, version.as_deref())?;
+    validate_url(&registry, &tarball)?;
 
-    let archive_response = transport.get(&tarball, MAX_TARBALL_BYTES)?;
-    validate_response_url(&archive_response.final_url)?;
+    let archive_response = transport.get(&registry, &tarball, MAX_TARBALL_BYTES)?;
+    validate_url(&registry, &archive_response.final_url)?;
     if u64::try_from(archive_response.body.len()).unwrap_or(u64::MAX) > MAX_TARBALL_BYTES {
         return Err(resource_bound(
             "npm compressed tarball bytes",
@@ -153,13 +184,16 @@ pub(crate) fn resolve_package(
             source,
         })?;
     extract_package(&archive_response.body, extracted.path())?;
-    Ok(extracted.keep())
+    let served_by = (!registry.is_public()).then(|| registry.base().to_string());
+    Ok((extracted.keep(), served_by))
 }
 
-fn metadata_url(package: &str, version: Option<&str>) -> Result<Url, ModulesError> {
-    let mut url = Url::parse(REGISTRY).map_err(|error| ModulesError::NpmMetadata {
-        detail: error.to_string(),
-    })?;
+fn metadata_url(
+    registry: &NpmRegistry,
+    package: &str,
+    version: Option<&str>,
+) -> Result<Url, ModulesError> {
+    let mut url = registry.base().clone();
     {
         let mut segments = url
             .path_segments_mut()
@@ -206,29 +240,17 @@ fn tarball_url(metadata: &Value, requested_version: Option<&str>) -> Result<Url,
         .ok_or_else(|| ModulesError::NpmMetadata {
             detail: "selected release has no dist.tarball URL".to_owned(),
         })?;
-    let url = Url::parse(raw_url).map_err(|error| ModulesError::NpmMetadata {
+    Url::parse(raw_url).map_err(|error| ModulesError::NpmMetadata {
         detail: format!("dist.tarball URL is invalid: {error}"),
-    })?;
-    if !is_public_registry_url(&url) {
-        return Err(ModulesError::NpmRegistryUnsupported);
-    }
-    Ok(url)
+    })
 }
 
-fn validate_response_url(url: &Url) -> Result<(), ModulesError> {
-    if is_public_registry_url(url) {
+fn validate_url(registry: &NpmRegistry, url: &Url) -> Result<(), ModulesError> {
+    if registry.covers(url) {
         Ok(())
     } else {
         Err(ModulesError::NpmRegistryUnsupported)
     }
-}
-
-fn is_public_registry_url(url: &Url) -> bool {
-    url.scheme() == "https"
-        && url.host_str() == Some("registry.npmjs.org")
-        && url.port_or_known_default() == Some(443)
-        && url.username().is_empty()
-        && url.password().is_none()
 }
 
 fn read_bounded_response(response: Response, limit: u64) -> Result<Vec<u8>, ModulesError> {
@@ -319,7 +341,12 @@ mod tests {
     }
 
     impl NpmTransport for FixtureTransport {
-        fn get(&self, url: &Url, _limit: u64) -> Result<NpmResponse, ModulesError> {
+        fn get(
+            &self,
+            _registry: &NpmRegistry,
+            url: &Url,
+            _limit: u64,
+        ) -> Result<NpmResponse, ModulesError> {
             self.requests
                 .lock()
                 .expect("requests lock")
@@ -332,6 +359,25 @@ mod tests {
                     detail: "unexpected extra request".to_owned(),
                 })
         }
+    }
+
+    /// `resolve_package` for a user with no npm settings.
+    fn resolve_public(
+        cache_root: &Path,
+        source: &Source,
+        transport: &dyn NpmTransport,
+    ) -> Result<PathBuf, ModulesError> {
+        let registries = NpmRegistries::default();
+        resolve_package(cache_root, source, &registries, transport).map(|(dir, served_by)| {
+            assert_eq!(served_by, None);
+            dir
+        })
+    }
+
+    fn public() -> NpmRegistry {
+        NpmRegistries::default()
+            .for_package("demo")
+            .expect("public npm")
     }
 
     fn response(url: &str, body: Vec<u8>) -> NpmResponse {
@@ -401,7 +447,7 @@ mod tests {
             ),
         ]);
         let temp = tempfile::tempdir().expect("temp cache");
-        let extracted = resolve_package(
+        let extracted = resolve_public(
             temp.path(),
             &Source::Npm {
                 package: "demo".to_owned(),
@@ -440,7 +486,7 @@ mod tests {
             ),
         ]);
         let temp = tempfile::tempdir().expect("temp cache");
-        resolve_package(
+        resolve_public(
             temp.path(),
             &Source::Npm {
                 package: "demo".to_owned(),
@@ -456,7 +502,7 @@ mod tests {
     #[trace("FR-187-AC-3")]
     #[test]
     fn scoped_name_is_encoded_as_one_registry_segment() {
-        let url = metadata_url("@agent-ix/spec-objects-security", Some("0.13.0"))
+        let url = metadata_url(&public(), "@agent-ix/spec-objects-security", Some("0.13.0"))
             .expect("registry metadata URL");
         assert_eq!(
             url.as_str(),
@@ -474,7 +520,7 @@ mod tests {
             "https://registry.npmjs.org/custom/",
         ] {
             let transport = FixtureTransport::new(Vec::new());
-            let error = resolve_package(
+            let error = resolve_public(
                 temp.path(),
                 &Source::Npm {
                     package: "demo".to_owned(),
@@ -496,7 +542,7 @@ mod tests {
             let transport =
                 FixtureTransport::new(vec![response(final_url, version_metadata("1.0.0"))]);
             let temp = tempfile::tempdir().expect("temp cache");
-            let error = resolve_package(
+            let error = resolve_public(
                 temp.path(),
                 &Source::Npm {
                     package: "demo".to_owned(),
@@ -532,7 +578,7 @@ mod tests {
                 metadata,
             )]);
             let temp = tempfile::tempdir().expect("temp cache");
-            let error = resolve_package(
+            let error = resolve_public(
                 temp.path(),
                 &Source::Npm {
                     package: "demo".to_owned(),
@@ -549,14 +595,60 @@ mod tests {
             );
         }
 
-        assert!(!is_public_registry_url(
-            &Url::parse("http://registry.npmjs.org/demo-1.0.0.tgz").expect("URL")
-        ));
+        assert!(
+            !public().covers(&Url::parse("http://registry.npmjs.org/demo-1.0.0.tgz").expect("URL"))
+        );
         let direct = HttpNpmTransport.get(
+            &public(),
             &Url::parse("https://example.org/demo-1.0.0.tgz").expect("URL"),
             1,
         );
         assert!(matches!(direct, Err(ModulesError::NpmRegistryUnsupported)));
+    }
+
+    #[trace("FR-187-AC-14", "FR-187-AC-18")]
+    #[test]
+    fn a_private_scope_is_served_by_its_registry_and_never_by_public_npm() {
+        let base = "https://npm.example.org/acme/private/";
+        let registries = NpmRegistries::parse_for_test(&format!("@acme:registry={base}"));
+        let tarball = format!("{base}@acme/demo/-/demo-1.0.0.tgz");
+        let source = |registry: Option<&str>| Source::Npm {
+            package: "@acme/demo".to_owned(),
+            version: Some("1.0.0".to_owned()),
+            registry: registry.map(str::to_owned),
+        };
+        let metadata = serde_json::to_vec(&serde_json::json!({
+            "version": "1.0.0",
+            "dist": { "tarball": tarball }
+        }))
+        .expect("metadata JSON");
+        let transport = FixtureTransport::new(vec![
+            response(&format!("{base}@acme%2Fdemo/1.0.0"), metadata),
+            response(
+                &tarball,
+                archive(&[("package/manifest.yaml", b"id: demo\n")]),
+            ),
+        ]);
+        let temp = tempfile::tempdir().expect("temp cache");
+        let (_, served_by) =
+            resolve_package(temp.path(), &source(Some(base)), &registries, &transport)
+                .expect("private package resolved");
+        assert_eq!(served_by.as_deref(), Some(base));
+        assert_eq!(
+            transport
+                .requests()
+                .iter()
+                .map(Url::as_str)
+                .collect::<Vec<_>>(),
+            [format!("{base}@acme%2Fdemo/1.0.0"), tarball]
+        );
+
+        // The record names the private registry, and this user has no setting.
+        let transport = FixtureTransport::new(Vec::new());
+        let error = resolve_public(temp.path(), &source(Some(base)), &transport)
+            .expect_err("public npm must not stand in");
+        assert!(matches!(error, ModulesError::NpmRegistryUnsupported));
+        assert_eq!(transport.requests(), [] as [Url; 0]);
     }
 
     /// Resolve `demo@1.0.0` from the two given response bodies.
@@ -566,7 +658,7 @@ mod tests {
             response("https://registry.npmjs.org/demo/-/demo-1.0.0.tgz", tarball),
         ]);
         let temp = tempfile::tempdir().expect("temp cache");
-        resolve_package(
+        resolve_public(
             temp.path(),
             &Source::Npm {
                 package: "demo".to_owned(),
@@ -665,7 +757,7 @@ mod tests {
             vec![b'x'; 16 * 1024 * 1024 + 1],
         )]);
         let temp = tempfile::tempdir().expect("temp cache");
-        let error = resolve_package(
+        let error = resolve_public(
             temp.path(),
             &Source::Npm {
                 package: "demo".to_owned(),
@@ -690,7 +782,7 @@ mod tests {
             response(tarball, vec![b'x'; 64 * 1024 * 1024 + 1]),
         ]);
         let temp = tempfile::tempdir().expect("temp cache");
-        let error = resolve_package(
+        let error = resolve_public(
             temp.path(),
             &Source::Npm {
                 package: "demo".to_owned(),
@@ -786,7 +878,7 @@ mod tests {
     #[trace("FR-187-AC-3")]
     #[test]
     fn metadata_urls_encode_scoped_package_as_one_segment() {
-        let url = metadata_url("@agent-ix/spec-objects-security", Some("0.13.0"))
+        let url = metadata_url(&public(), "@agent-ix/spec-objects-security", Some("0.13.0"))
             .expect("registry metadata URL");
         assert_eq!(
             url.as_str(),
@@ -797,9 +889,7 @@ mod tests {
     #[trace("FR-187-AC-5")]
     #[test]
     fn response_origin_accepts_only_public_https_registry() {
-        assert!(is_public_registry_url(
-            &Url::parse("https://registry.npmjs.org/a").expect("URL")
-        ));
+        assert!(public().covers(&Url::parse("https://registry.npmjs.org/a").expect("URL")));
         for invalid in [
             "http://registry.npmjs.org/a",
             "https://example.org/a",
@@ -807,7 +897,7 @@ mod tests {
             "https://user@registry.npmjs.org/a",
         ] {
             assert!(
-                !is_public_registry_url(&Url::parse(invalid).expect("URL")),
+                !public().covers(&Url::parse(invalid).expect("URL")),
                 "unexpectedly accepted {invalid}"
             );
         }
