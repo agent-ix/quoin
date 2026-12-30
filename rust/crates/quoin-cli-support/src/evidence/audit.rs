@@ -311,6 +311,11 @@ fn assemble_with_operation(
     if let Some(maximum_days) = store.payload.get("maximum_ages") {
         add_evidence_age(&mut input, maximum_days)?;
     }
+    if let (Some(outdated), Some(input)) =
+        (store.payload.get("outdated_scans"), input.as_object_mut())
+    {
+        input.insert("outdatedScans".to_owned(), outdated.clone());
+    }
     if let Some(path) = options.class_policy.as_deref() {
         add_class_inputs(&mut input, path, &coverage.payload)?;
     }

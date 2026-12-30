@@ -452,6 +452,7 @@ fn scan_and_mock_inspection_rewrites_with_different_content_are_refused() {
         notes: Vec::new(),
         security_test: None,
         structural_coverage: None,
+        source: None,
     };
     write_scan(&mut store, &scan("one")).unwrap();
     write_scan(&mut store, &scan("one")).unwrap();

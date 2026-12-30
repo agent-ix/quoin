@@ -32,6 +32,11 @@ a native test reads them from that repository.
 Candidate integration is demonstrated; final producer acceptance and release
 qualification remain open.
 
+`cargo-clippy-found.json`, `cargo-clippy-denied.json` and `cargo-clippy-clean.json` are **real output** of
+`cargo clippy --message-format=json` (clippy 0.1.100) over a scratch workspace of two crates, checked in
+unedited: with `-W clippy::float_cmp`, with `-D warnings`, and after the findings were corrected. In the
+second the run stops at `meter` and never reaches `panel`, which needs it (FR-310).
+
 `cargo-audit-real.json` is **real output**, captured with
 `cargo audit --json` in `agent-ix/quire-rs`. It is not
 hand-written, and it is checked in unedited.

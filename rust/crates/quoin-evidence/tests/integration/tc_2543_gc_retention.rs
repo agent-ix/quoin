@@ -394,6 +394,7 @@ fn a_scan_that_another_record_names_is_kept() {
             evaluated: None,
             security_test: None,
             structural_coverage: None,
+            source: None,
         };
         write_scan(&mut store, &scan).unwrap()
     };

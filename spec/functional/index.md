@@ -192,3 +192,4 @@ description: "Index of functional requirements (FR) for quoin."
 - [FR-307: Ship quoin as the ix quoin module](./FR-307-ix-module.md)
 - [FR-308: Answer what is needed to keep a process going](./FR-308-continuity-query.md)
 - [FR-309: Find what is wrong with a recovery plan before any drill](./FR-309-recovery-plan-on-paper.md)
+- [FR-310: Static analysis: named exceptions and the source that was read](./FR-310-static-analysis-evidence.md)

@@ -528,6 +528,7 @@ fn scan(evaluated: Option<Vec<String>>) -> FindingRecord {
         notes: Vec::new(),
         security_test: None,
         structural_coverage: None,
+        source: None,
     }
 }
 

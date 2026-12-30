@@ -520,6 +520,9 @@ pub enum RecordPayload {
         /// What the report leaves open about what was checked (FR-034-AC-35).
         #[serde(skip_serializing_if = "Vec::is_empty")]
         notes: Vec<String>,
+        /// The files that a static analysis read (FR-310-AC-6).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        source: Option<RunSource>,
     },
 }
 
@@ -778,6 +781,10 @@ pub struct AuditInputsPayload {
     /// reported no rule count — is not in this list, which is the same silence
     /// `scan_is_vacuous` returns for it.
     pub vacuous_scan_suites: Vec<SuiteId>,
+    /// Suite → why its newest scan does not speak for the files as they are now
+    /// (FR-310-AC-7). Absent when each scan that states its files read these.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub outdated_scans: BTreeMap<SuiteId, String>,
     /// One assessment per policy requirement, over that requirement's
     /// obligation's bindings. Empty when no policy was given.
     pub independence: Vec<IndependenceAssessment>,

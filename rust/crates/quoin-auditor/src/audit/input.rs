@@ -82,6 +82,10 @@ pub struct AuditInput {
     /// list means nothing was asked, never that nothing was vacuous.
     #[serde(default)]
     pub vacuous_scan_suites: Option<Vec<String>>,
+    /// Suite → why its newest scan does not speak for the files as they are now
+    /// (FR-310-AC-7), answered by the caller, who can read them.
+    #[serde(default)]
+    pub outdated_scans: BTreeMap<String, String>,
     /// One assessment per policy requirement, already made against the
     /// bindings.
     ///

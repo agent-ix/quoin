@@ -21,9 +21,9 @@ use quoin_evidence::store::{
     scan_is_vacuous,
 };
 use quoin_evidence::trust::assess_trust;
-use quoin_evidence::types::Binding;
+use quoin_evidence::types::{Binding, RunSource};
 
-use crate::capabilities::Capabilities;
+use crate::capabilities::{Capabilities, EvidenceHost};
 use crate::error::CoreError;
 use crate::protocol::Response;
 
@@ -156,6 +156,14 @@ pub fn audit_inputs(
             .map(|scan| scan.suite.clone())
             .collect();
 
+        let outdated_scans = scans
+            .iter()
+            .filter_map(|scan| {
+                let why = outdated(host, Path::new(&request.repo), scan.source.as_ref()?)?;
+                Some((scan.suite.clone(), why))
+            })
+            .collect();
+
         let independence = request
             .independence_policy
             .as_ref()
@@ -195,6 +203,7 @@ pub fn audit_inputs(
             mock_inspection_suites: inspections.suites,
             uninspected_tests: inspections.uninspected,
             vacuous_scan_suites,
+            outdated_scans,
             independence,
             skipped,
             dated_ahead,
@@ -203,4 +212,38 @@ pub fn audit_inputs(
         })
     })?;
     Ok(Response::ok(payload))
+}
+
+/// Why a scan that states its files does not speak for them as they are now, or
+/// `None` when it does.
+#[implements("FR-310-AC-7")]
+fn outdated(host: &dyn EvidenceHost, repo: &Path, read: &RunSource) -> Option<String> {
+    let RunSource::Read {
+        objects, unstated, ..
+    } = read
+    else {
+        return Some("the files that it read are not known".to_owned());
+    };
+    if let Some((path, reason)) = unstated.iter().next() {
+        return Some(format!(
+            "the version of {path} that it read is not known ({})",
+            reason.as_str()
+        ));
+    }
+    let paths = objects.keys().cloned().collect();
+    // Every change counts here, however late.
+    let now = match host.read_source(repo, &paths, u64::MAX) {
+        RunSource::Read { objects, .. } => objects,
+        RunSource::NotKnown { reason } => {
+            return Some(format!(
+                "the files as they are now are not known ({reason})"
+            ));
+        }
+    };
+    let changed: Vec<&str> = objects
+        .iter()
+        .filter(|(path, object)| now.get(*path) != Some(*object))
+        .map(|(path, _)| path.as_str())
+        .collect();
+    (!changed.is_empty()).then(|| format!("changed since: {}", changed.join(", ")))
 }

@@ -61,6 +61,7 @@ pub mod qualify;
 pub mod record;
 mod report_modules;
 mod results;
+pub mod scan_exceptions;
 pub mod scenario;
 mod skip;
 pub mod source;

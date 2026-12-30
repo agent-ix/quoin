@@ -22,7 +22,8 @@ mod expired;
 pub mod input;
 pub mod method;
 pub mod mocks;
-pub mod scores;
+pub mod scans;
+mod scores;
 
 mod failures;
 mod ladder;
@@ -62,6 +63,8 @@ struct Indexed<'a> {
     uninspected: BTreeMap<&'a str, BTreeMap<&'a str, &'a UninspectedTest>>,
     assessed_requirements: BTreeMap<&'a str, &'a IndependenceAssessment>,
     vacuous_suites: Vec<String>,
+    /// Suite → why its newest scan read other files than there are now.
+    outdated_scans: &'a BTreeMap<String, String>,
     independence_by_obligation: BTreeMap<&'a str, &'a str>,
     /// The validated class policy joined to the payload's classes, when one
     /// was supplied (FR-160).
@@ -137,6 +140,7 @@ impl<'a> Indexed<'a> {
             // absent list means nobody asked; membership means the scan
             // evaluated no rules.
             vacuous_suites: input.vacuous_scan_suites.clone().unwrap_or_default(),
+            outdated_scans: &input.outdated_scans,
             independence_by_obligation,
             class,
             failures: sessions::with_open_violations(

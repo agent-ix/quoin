@@ -93,7 +93,7 @@ pub(super) fn record(
         ..FindingResult::default()
     }
     .on_one_line();
-    write_scan_record(request, &result, Some(&evidence), host, op)
+    write_scan_record(request, &result, Some(&evidence), None, host, op)
 }
 
 fn test_run(request: &RecordRequest, op: &'static str) -> Result<TestRun, CoreError> {
