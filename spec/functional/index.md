@@ -191,3 +191,4 @@ description: "Index of functional requirements (FR) for quoin."
 - [FR-306: Accept a signed recovery drill as evidence](./FR-306-recovery-drill-evidence.md)
 - [FR-307: Ship quoin as the ix quoin module](./FR-307-ix-module.md)
 - [FR-308: Answer what is needed to keep a process going](./FR-308-continuity-query.md)
+- [FR-309: Find what is wrong with a recovery plan before any drill](./FR-309-recovery-plan-on-paper.md)

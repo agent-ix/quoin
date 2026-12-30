@@ -361,17 +361,11 @@ impl Reader<'_> {
             ));
             return BTreeSet::new();
         };
-        closure(order.rows.keys(), |system| {
-            self.query
-                .needs
-                .iter()
-                .filter(|(_, needs)| Needs::all(needs).any(|need| need == system))
-                .map(|(other, _)| other)
-                .collect()
-        })
-        .into_iter()
-        .cloned()
-        .collect()
+        self.query
+            .down_with(order.rows.keys())
+            .into_iter()
+            .cloned()
+            .collect()
     }
 
     /// The longest time that a system of the restore order may be down.

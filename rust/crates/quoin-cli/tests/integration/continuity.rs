@@ -401,8 +401,19 @@ fn a_plan_without_continuity_parts_answers_recovery_as_before() {
         }
         answer(&command.output().expect("run quoin"))
     };
-    let without = ask(&plant());
-    assert_eq!(without["complete"], true, "{without:#}");
+    let mut plain = plant();
+    replace(
+        &mut plain,
+        "RUN.md",
+        "object: runbook\n",
+        "object: runbook\nplan_form: recovery_plan\n",
+    );
+    let without = ask(&plain);
+    // FR-309: this short plan states neither its steps nor its copies.
+    assert_eq!(
+        codes(&without),
+        ["plan_place_not_stated", "unreadable_recovery_steps"]
+    );
     assert_eq!(ask(&orders()), without);
 }
 

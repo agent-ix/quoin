@@ -6,6 +6,7 @@
 mod continuity;
 mod draft;
 mod evidence;
+mod on_paper;
 mod read;
 mod signature;
 mod types;
@@ -83,6 +84,7 @@ pub fn recover(
             plan_gaps.insert(cycle(address));
         }
         let mut plan = query.system(address, record, &mut plan_gaps);
+        query.backups_on_paper(address, &mut plan_gaps);
         plan.order = level;
         plan.requested = *address == requested;
         if let Some(needs) = query.needs.get(address) {
@@ -92,6 +94,8 @@ pub fn recover(
         plan.gaps = plan_gaps.into_iter().collect();
         plans.push(plan);
     }
+
+    query.plans_on_paper(&restored, &mut gaps);
 
     let complete = gaps.is_empty() && plans.iter().all(|plan| plan.gaps.is_empty());
     Ok(RecoveryReport {
