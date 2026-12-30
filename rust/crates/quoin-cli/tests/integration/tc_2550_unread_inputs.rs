@@ -279,3 +279,25 @@ fn a_test_for_a_number_that_nobody_wrote_is_named() {
     }
     assert_eq!(tree.quoin(STRICT).status.code(), Some(0));
 }
+
+/// What a requirement leaves out: every criterion, or whose number it is.
+#[trace("FR-029-AC-36", "FR-029-AC-37", "FR-029-AC-38", "FR-029-AC-39")]
+#[test]
+fn an_empty_requirement_and_a_number_given_twice_fail_a_strict_audit() {
+    let table = "## Acceptance Criteria\n\n| ID | Criteria | Verification |\n|---|---|---|\n";
+    let text = |id: &str| format!("---\nid: {id}\ntype: FR\ntitle: Brake\n---\n\n{table}");
+    for (id, code) in [
+        ("FR-002", "document-unreadable"),
+        ("FR-001", "requirement-ambiguous"),
+    ] {
+        let tree = clean();
+        put(&tree, "spec/other.md", text(id).as_bytes());
+        for command in COMMANDS {
+            assert_named(&tree, command, "spec/other.md", code);
+        }
+        let strict = tree.quoin(STRICT);
+        assert_ne!(strict.status.code(), Some(0), "{id}");
+        let text = String::from_utf8_lossy(&strict.stdout);
+        assert!(!text.contains("nothing to report"), "{id}: {text}");
+    }
+}
