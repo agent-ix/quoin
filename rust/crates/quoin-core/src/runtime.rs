@@ -25,8 +25,9 @@ use quoin_evidence::{DiskEvidence, EvidenceSource};
 use quoin_graph_analysis::OsGraphInputReader;
 use quoin_modules::{
     ContractGate, GixResolver, InstallOutcome, InstallPaths, InstalledModule, IxHome,
-    MarketplaceManifest, ModuleInstaller, ModuleName, ModuleReference, ModulesError, PackProbe,
-    ReconcileMode, ReconcileReport, RestrictedSet, Source, is_install_leftover, referenced_modules,
+    MarketplaceManifest, ModuleInstaller, ModuleName, ModuleReference, ModulesError, NpmRegistries,
+    PackProbe, ReconcileMode, ReconcileReport, RestrictedSet, Source, is_install_leftover,
+    referenced_modules,
 };
 use quoin_quire::{ModuleRoot, ModuleSelection, ScopeRoot};
 use quoin_semantic::{
@@ -360,7 +361,9 @@ impl HostModules {
         let paths = InstallPaths::for_home(&home);
         let resolver = GixResolver::new(paths.cache_root.clone());
         let gate = self.gate(&home)?;
-        work(&ModuleInstaller::new(paths, &resolver, &gate, &QuirePacks))
+        let installer = ModuleInstaller::new(paths, &resolver, &gate, &QuirePacks)
+            .with_npm_registries(NpmRegistries::from_user_config());
+        work(&installer)
     }
 
     /// The production semantic gate for `home`.
