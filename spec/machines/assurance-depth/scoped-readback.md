@@ -13,6 +13,8 @@ An assessment reader compares an independently observed original Board, Quoin, q
 
 An overdue `owning_duty_observation` preserves the original Scheduler E248 envelope and its exact job, deadline and missing proof kind in `source`. The `evidence_cut` carries separately attributable readbacks of the current M68 duty revision, configured registration and watch. They must join the same job and deadline, the required proof kind, and the pinned original duty, watch and assessment scope. An M68 overdue status alone cannot establish the Scheduler occurrence. A verified superseded instance stays historical. An unreadable or mismatched join supplies no current overdue observation. Exact replay retains the original occurrence and authorizes no new duty or assessment effect.
 
+Duty handoff and terminal readbacks preserve the original M68 owner disposition and independently attributable M31 custody or effect settlement where applicable. Verify [each same-plan request](evidence-duty-handoff.md) against both owners and include the completeness proof for the original request index. A verified `subject_retirement` can fence the old plan while those exact records remain pending. Only the qualified joint cut permits M70's single original supersession decision.
+
 ## Properties
 
 | Field | Type | Multiplicity | Constraints |

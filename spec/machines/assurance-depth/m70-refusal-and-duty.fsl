@@ -1,0 +1,165 @@
+// One exact plan and two required method representatives. Owner readback inputs
+// stand for independently verified original records at the same immutable cut.
+language "ix:native" edition "1-draft";
+profile v = "filament.value.complete/v1";
+
+enum Phase { Proposed, Chosen, Agreed, Gathering, Held, Enough, Superseded }
+enum RiskInput { Recorded, Missing, Unavailable }
+enum Qualification { Missing, Inconclusive, Passed, Failed }
+enum Refusal { Unselected, RiskUnverified, EvidenceIncomplete }
+enum DutyDisposition { Open, Submitted, AcceptedUnclosed, Closed, Waived, Lapsed, FinallyUnadmitted, Unknown }
+enum EffectDisposition { NeverAdmitted, Settled, FinallyUnused, M31Custody, Unknown }
+
+record RefusalResult {
+  phase: Phase;
+  outcome: Refusal;
+  namesRiskInput: Boolean;
+  namesReview: Boolean;
+  namesQualification: Boolean;
+  publishesDecision: Boolean;
+}
+
+function noRefusal using v(phase: Phase): RefusalResult pure {
+  RefusalResult { phase: phase, outcome: Refusal::Unselected, namesRiskInput: false,
+    namesReview: false, namesQualification: false, publishesDecision: false }
+}
+
+function refuseRisk using v(phase: Phase, requestQualified: Boolean, policyKnown: Boolean,
+                            riskInput: RiskInput): RefusalResult pure {
+  if phase = Phase::Proposed and requestQualified and policyKnown and riskInput != RiskInput::Recorded
+  then RefusalResult { phase: phase, outcome: Refusal::RiskUnverified, namesRiskInput: true,
+    namesReview: false, namesQualification: false, publishesDecision: false }
+  else noRefusal(phase)
+}
+
+function refuseAcceptance using v(phase: Phase, requestQualified: Boolean, cutComplete: Boolean,
+                                  reviewStored: Boolean, qualification: Qualification): RefusalResult pure {
+  let missingQualification: Boolean = qualification != Qualification::Passed in
+  if (phase = Phase::Gathering or phase = Phase::Held) and requestQualified and cutComplete
+    and qualification != Qualification::Failed and (not reviewStored or missingQualification)
+  then RefusalResult { phase: phase, outcome: Refusal::EvidenceIncomplete, namesRiskInput: false,
+    namesReview: not reviewStored, namesQualification: missingQualification, publishesDecision: false }
+  else noRefusal(phase)
+}
+
+record HandoffSet {
+  phase: Phase;
+  planRevision: Integer;
+  agreement: Integer;
+  reviewRequest: Boolean;
+  qualificationRequest: Boolean;
+  reviewDutyReadback: Boolean;
+}
+
+function agree using v(prior: HandoffSet, authenticatedIndependent: Boolean, originalAgreement: Integer,
+                       exactScope: Boolean, approvedSetKnown: Boolean, requiresReview: Boolean,
+                       requiresQualification: Boolean): HandoffSet pure {
+  if prior.phase = Phase::Chosen and authenticatedIndependent and originalAgreement > 0
+    and exactScope and approvedSetKnown
+  then HandoffSet { phase: Phase::Agreed, planRevision: prior.planRevision, agreement: originalAgreement,
+    reviewRequest: requiresReview, qualificationRequest: requiresQualification, reviewDutyReadback: false }
+  else prior
+}
+
+function attachReviewDuty using v(prior: HandoffSet, approvedRoute: Boolean, owningReceipt: Boolean,
+                                  exactHandoffKey: Boolean): HandoffSet pure {
+  if prior.reviewRequest and approvedRoute and owningReceipt and exactHandoffKey
+  then HandoffSet { phase: prior.phase, planRevision: prior.planRevision, agreement: prior.agreement,
+    reviewRequest: prior.reviewRequest, qualificationRequest: prior.qualificationRequest, reviewDutyReadback: true }
+  else prior
+}
+
+record RetirementResult {
+  phase: Phase;
+  oldPlanFenced: Boolean;
+  originalDecision: Integer;
+}
+
+function settled using v(dutyExact: Boolean, duty: DutyDisposition, effectExact: Boolean,
+                         effectState: EffectDisposition): Boolean pure {
+  dutyExact and (duty = DutyDisposition::Closed or duty = DutyDisposition::Waived
+    or duty = DutyDisposition::Lapsed or duty = DutyDisposition::FinallyUnadmitted)
+    and effectExact and effectState != EffectDisposition::Unknown
+}
+
+function retire using v(prior: RetirementResult, originalAuthorized: Boolean, originalRequest: Integer,
+                        completeIndex: Boolean, reviewSettled: Boolean, qualificationSettled: Boolean): RetirementResult pure {
+  if prior.phase = Phase::Superseded or not originalAuthorized or originalRequest <= 0 then prior
+  else if completeIndex and reviewSettled and qualificationSettled
+    then RetirementResult { phase: Phase::Superseded, oldPlanFenced: true, originalDecision: originalRequest }
+    else RetirementResult { phase: prior.phase, oldPlanFenced: true, originalDecision: 0 }
+}
+
+function checkRefusals using v(): Boolean pure {
+  let phases: Sequence<Phase>[4, 4] = sequence[Phase::Proposed, Phase::Gathering, Phase::Held, Phase::Enough] in
+  let risks: Sequence<RiskInput>[3, 3] = sequence[RiskInput::Recorded, RiskInput::Missing, RiskInput::Unavailable] in
+  let qualifications: Sequence<Qualification>[4, 4] = sequence[Qualification::Missing, Qualification::Inconclusive,
+    Qualification::Passed, Qualification::Failed] in
+  let flags: Sequence<Boolean>[2, 2] = sequence[false, true] in
+  forall(phase in phases: forall(authorized in flags: forall(known in flags:
+    forall(risk in risks:
+      let refusal: RefusalResult = refuseRisk(phase, authorized, known, risk) in
+      let allowed: Boolean = phase = Phase::Proposed and authorized and known and risk != RiskInput::Recorded in
+      (refusal.outcome = Refusal::RiskUnverified) = allowed and refusal.namesRiskInput = allowed
+        and refusal.phase = phase and not refusal.publishesDecision and not refusal.namesReview
+        and not refusal.namesQualification)
+    and forall(review in flags: forall(qualification in qualifications:
+      let refusal: RefusalResult = refuseAcceptance(phase, authorized, known, review, qualification) in
+      let allowed: Boolean = (phase = Phase::Gathering or phase = Phase::Held) and authorized and known
+        and qualification != Qualification::Failed and (not review or qualification != Qualification::Passed) in
+      (refusal.outcome = Refusal::EvidenceIncomplete) = allowed and refusal.namesReview = (allowed and not review)
+        and refusal.namesQualification = (allowed and qualification != Qualification::Passed)
+        and refusal.phase = phase and not refusal.publishesDecision and not refusal.namesRiskInput
+    ))
+  )))
+}
+
+function checkHandoffs using v(): Boolean pure {
+  let chosen: HandoffSet = HandoffSet { phase: Phase::Chosen, planRevision: 1, agreement: 0,
+    reviewRequest: false, qualificationRequest: false, reviewDutyReadback: false } in
+  let flags: Sequence<Boolean>[2, 2] = sequence[false, true] in
+  forall(review in flags: forall(qualification in flags:
+    let agreed: HandoffSet = agree(chosen, true, 8, true, true, review, qualification) in
+    let hasDuty: HandoffSet = attachReviewDuty(agreed, true, true, true) in
+    agreed.phase = Phase::Agreed and agreed.planRevision = 1 and agreed.agreement = 8
+      and agreed.reviewRequest = review and agreed.qualificationRequest = qualification
+      and not agreed.reviewDutyReadback and hasDuty.reviewDutyReadback = review
+      and agree(agreed, true, 8, true, true, review, qualification) = agreed
+      and agree(agreed, true, 9, true, true, not review, not qualification) = agreed
+      and agree(chosen, true, 8, true, false, review, qualification) = chosen
+      and agree(chosen, false, 8, true, true, review, qualification) = chosen
+      and agree(chosen, true, 8, false, true, review, qualification) = chosen
+      and attachReviewDuty(agreed, false, true, true) = agreed
+      and attachReviewDuty(agreed, true, false, true) = agreed
+      and attachReviewDuty(agreed, true, true, false) = agreed
+      and attachReviewDuty(hasDuty, true, true, true) = hasDuty
+  ))
+}
+
+function checkRetirement using v(): Boolean pure {
+  let prior: RetirementResult = RetirementResult { phase: Phase::Held, oldPlanFenced: false, originalDecision: 0 } in
+  let duties: Sequence<DutyDisposition>[8, 8] = sequence[DutyDisposition::Open, DutyDisposition::Submitted,
+    DutyDisposition::AcceptedUnclosed, DutyDisposition::Closed, DutyDisposition::Waived,
+    DutyDisposition::Lapsed, DutyDisposition::FinallyUnadmitted, DutyDisposition::Unknown] in
+  let effects: Sequence<EffectDisposition>[5, 5] = sequence[EffectDisposition::NeverAdmitted,
+    EffectDisposition::Settled, EffectDisposition::FinallyUnused, EffectDisposition::M31Custody, EffectDisposition::Unknown] in
+  let flags: Sequence<Boolean>[2, 2] = sequence[false, true] in
+  forall(duty in duties: forall(effectState in effects: forall(dutyExact in flags: forall(effectExact in flags:
+    forall(indexComplete in flags:
+      let reviewSettled: Boolean = settled(dutyExact, duty, effectExact, effectState) in
+      let finalResult: RetirementResult = retire(prior, true, 21, indexComplete, reviewSettled, true) in
+      let terminal: Boolean = indexComplete and dutyExact and effectExact and effectState != EffectDisposition::Unknown
+        and (duty = DutyDisposition::Closed or duty = DutyDisposition::Waived
+          or duty = DutyDisposition::Lapsed or duty = DutyDisposition::FinallyUnadmitted) in
+      finalResult.oldPlanFenced and (finalResult.phase = Phase::Superseded) = terminal
+        and finalResult.originalDecision = (if terminal then 21 else 0)
+        and retire(prior, false, 21, indexComplete, reviewSettled, true) = prior
+        and retire(prior, true, 21, indexComplete, reviewSettled, false).originalDecision = 0
+        and (terminal implies retire(finalResult, true, 22, true, true, true) = finalResult)
+    )
+  ))))
+}
+
+function RefusalsAndDutyCustodyPreserveAuthority using v(): Boolean pure {
+  checkRefusals() and checkHandoffs() and checkRetirement()
+}

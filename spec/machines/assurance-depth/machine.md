@@ -7,6 +7,8 @@ relationships:
   - type: consumes
     target: ix://agent-ix/quoin/E280
   - type: consumes
+    target: ix://agent-ix/quoin/M70-DepthRequest
+  - type: consumes
     target: ix://agent-ix/quoin/E281
   - type: consumes
     target: ix://agent-ix/quoin/E501
@@ -36,6 +38,10 @@ relationships:
     target: ix://agent-ix/quoin/E283
   - type: references
     target: ix://agent-ix/quoin/M70AssessmentPlan
+  - type: references
+    target: ix://agent-ix/quoin/M70AssessmentRefusal
+  - type: references
+    target: ix://agent-ix/quoin/M70EvidenceDutyHandoff
 operating_contract:
   owner: ix://agent-ix/quoin/M70
   subject: ix://agent-ix/quoin/M70AssessmentPlan
@@ -68,6 +74,13 @@ operating_contract:
     - id: M70-T04
       operation: applyT04
       event: ix://agent-ix/quoin/E280
+      actor: depth_proposer
+      guard_mode: clause
+      permitted_effects: []
+      emitted_events: []
+    - id: M70-T05
+      operation: refuseT05
+      event: ix://agent-ix/quoin/M70-DepthRequest
       actor: depth_proposer
       guard_mode: clause
       permitted_effects: []
@@ -184,6 +197,20 @@ operating_contract:
       guard_mode: clause
       permitted_effects: []
       emitted_events: [ix://agent-ix/quoin/E283]
+    - id: M70-T17-Gathering
+      operation: refuseT17Gathering
+      event: ix://agent-ix/quoin/M70-DecisionEvaluation
+      actor: assessment_decider
+      guard_mode: clause
+      permitted_effects: []
+      emitted_events: []
+    - id: M70-T17-Held
+      operation: refuseT17Held
+      event: ix://agent-ix/quoin/M70-DecisionEvaluation
+      actor: assessment_decider
+      guard_mode: clause
+      permitted_effects: []
+      emitted_events: []
     - id: M70-T18-E192-Gathering
       operation: applyT18E192Gathering
       event: ix://agent-ix/ix-board/E192
@@ -526,6 +553,13 @@ operating_contract:
         - fact: ix://agent-ix/quoin/M70AssuranceDepthPolicy
           authority: ix://agent-ix/quoin/M70
       on_unknown: refuse
+    - clause: RiskUnverified
+      evidence:
+        - fact: ix://agent-ix/quoin/M70-DepthRequest
+          authority: ix://agent-ix/quoin/M70
+        - fact: ix://agent-ix/quoin/M70AssuranceDepthPolicy
+          authority: ix://agent-ix/quoin/M70
+      on_unknown: refuse
     - clause: DepthAgreement
       evidence:
         - fact: ix://agent-ix/quoin/M70AssuranceDepthPolicy
@@ -586,20 +620,39 @@ operating_contract:
         - fact: ix://agent-ix/quoin/M70AssessmentPlan
           authority: ix://agent-ix/quoin/M70
       on_unknown: wait-for-evidence
+    - clause: DecideIncomplete
+      evidence:
+        - fact: ix://agent-ix/quoin/M70AssessmentPlan
+          authority: ix://agent-ix/quoin/M70
+        - fact: ix://agent-ix/quoin/M70AssessmentEvidence
+          authority: ix://agent-ix/quoin/M70
+      on_unknown: wait-for-evidence
     - clause: DecisionSupersedes
       evidence:
         - fact: ix://agent-ix/quoin/M70AssessmentPlan
           authority: ix://agent-ix/quoin/M70
+        - fact: ix://agent-ix/quoin/M70EvidenceDutyHandoff
+          authority: ix://agent-ix/ix-board/M68
+        - fact: ix://agent-ix/quoin/M70EvidenceDutyHandoff
+          authority: ix://agent-ix/ix-board/M31
       on_unknown: wait-for-evidence
     - clause: OriginalRetirement
       evidence:
         - fact: ix://agent-ix/quoin/M70-ScopedReadback
           authority: ix://agent-ix/quoin/M70
+        - fact: ix://agent-ix/quoin/M70EvidenceDutyHandoff
+          authority: ix://agent-ix/ix-board/M68
+        - fact: ix://agent-ix/quoin/M70EvidenceDutyHandoff
+          authority: ix://agent-ix/ix-board/M31
       on_unknown: wait-for-evidence
     - clause: OriginalReviewSupersedes
       evidence:
         - fact: ix://agent-ix/ix-board/E196
           authority: ix://agent-ix/ix-board/M45
+        - fact: ix://agent-ix/quoin/M70EvidenceDutyHandoff
+          authority: ix://agent-ix/ix-board/M68
+        - fact: ix://agent-ix/quoin/M70EvidenceDutyHandoff
+          authority: ix://agent-ix/ix-board/M31
       on_unknown: wait-for-evidence
     - clause: SourceObservation
       evidence:
@@ -670,6 +723,7 @@ stateDiagram-v2
 | Field | Type | Multiplicity | Constraints |
 |---|---|---|---|
 | depthCurrent | Boolean | 1..1 | |
+| riskUnverified | Boolean | 1..1 | |
 | depthAgreement | Boolean | 1..1 | |
 | depthDispute | Boolean | 1..1 | |
 | boundFailure | Boolean | 1..1 | |
@@ -682,6 +736,7 @@ stateDiagram-v2
 | designChanges | Boolean | 1..1 | |
 | decideAccepted | Boolean | 1..1 | |
 | decideRejected | Boolean | 1..1 | |
+| decideIncomplete | Boolean | 1..1 | |
 | decisionSupersedes | Boolean | 1..1 | |
 | originalRetirement | Boolean | 1..1 | |
 | originalReviewSupersedes | Boolean | 1..1 | |
@@ -702,6 +757,14 @@ Validate exact subject pins, scoped proposed depth capability, eligible current 
 
 ```filament
 self.depthCurrent = true
+```
+
+### RiskUnverified
+
+Verify the authenticated original local depth request, declared proposer authority, exact current Proposed plan and subject, and applicable governing policy revision. Independently read the original risk sources required by that policy. A specifically identified missing or unavailable input establishes this diagnostic. Known current risk cannot select it. An unresolved requester, plan or policy selects only the common refusal. A validated risk class cannot be inferred from the request or from absence.
+
+```filament
+self.riskUnverified = true
 ```
 
 ### DepthAgreement
@@ -778,7 +841,7 @@ self.holdRequested = true
 
 ### DesignChanges
 
-Original authorized E019 names the current exact specification revision and its required changes, joined independently to this plan. Its receipt has not already been applied as the current hold.
+Original authorized E019 names the current exact specification revision and its `required_changes`, joined independently to this plan. Its receipt has not already been applied as the current hold. Use those changes as the recorded cause. New eligible evidence can resume this plan only when it independently resolves the recorded changes in the same scope and passes the pinned applicability and sufficiency checks. A qualified new subject revision starts its own exact plan and never lifts the predecessor hold for fresh use.
 
 ```filament
 self.designChanges = true
@@ -786,7 +849,7 @@ self.designChanges = true
 
 ### DecideAccepted
 
-The original decision request selects accepted for the exact current plan, with declared decision authority independent of authorship, valid independent agreement and current verified closed scope of findings. Stored qualified evidence alone covers all current required methods, and each required qualification is independently known Passed. No currently applicable Failed or unknown qualification may support acceptance. The decision event adds no evidence.
+The original decision request selects accepted for the exact current plan, with declared decision authority independent of authorship, valid independent agreement and current verified closed scope of findings. Stored qualified evidence alone covers all current required methods, and each required qualification is independently known Passed. No currently applicable Failed or unknown qualification may support acceptance. A verified original subject retirement fences fresh plan effects while duty and effect readbacks are pending. The decision event adds no evidence.
 
 ```filament
 self.decideAccepted = true
@@ -800,9 +863,17 @@ The original decision request selects rejected for the exact current plan, with 
 self.decideRejected = true
 ```
 
+### DecideIncomplete
+
+Authenticate the exact accepted-decision request for the current Gathering or Held plan, the independent decision capability and current pinned method set. On the authoritative complete cut, compare stored accepted evidence alone and identify a nonempty exact list of uncovered required methods. Verified Inconclusive cannot cover a required qualification. A current applicable Failed qualification follows D-125 rather than this diagnostic. An unreadable cut, undecided method requirement, unverified authority or empty deficit supplies no T17 result. The request cannot carry method evidence into the comparison.
+
+```filament
+self.decideIncomplete = true
+```
+
 ### DecisionSupersedes
 
-A scoped superseded decision request names this current plan and a verified subject withdrawal or replacement from its authoritative owner; the original outcome has not already been committed.
+A scoped superseded decision request names this current plan and a verified subject withdrawal or replacement from its authoritative owner. The original outcome has not already been committed. Independently qualify the complete [duty and effect custody cut](evidence-duty-handoff.md).
 
 ```filament
 self.decisionSupersedes = true
@@ -810,7 +881,7 @@ self.decisionSupersedes = true
 
 ### OriginalRetirement
 
-The exact local subject-retirement readback resolves original authorized M02 E020 for this current subject revision and verifies its replacement or withdrawal. A retirement for a different revision has no authority.
+The exact local subject-retirement readback resolves original authorized M02 E020 for this current subject revision and verifies its replacement or withdrawal. A retirement for a different revision has no authority. Independently qualify the complete [duty and effect custody cut](evidence-duty-handoff.md).
 
 ```filament
 self.originalRetirement = true
@@ -818,7 +889,7 @@ self.originalRetirement = true
 
 ### OriginalReviewSupersedes
 
-The original verified review-superseded receipt names this exact bound review and subject head or frozen batch member set, and carries the authoritative replacement or withdrawal.
+The original verified review-superseded receipt names this exact bound review and subject head or frozen batch member set, and carries the authoritative replacement or withdrawal. Independently qualify the complete [duty and effect custody cut](evidence-duty-handoff.md).
 
 ```filament
 self.originalReviewSupersedes = true
@@ -872,9 +943,15 @@ M70-T04 records the verified original E280 under `depth_proposer`. Record the or
 
 Pre: DepthCurrent
 
+### refuseT05
+
+M70-T05 records one local [unverified-risk refusal](assessment-refusal.md) for the original authorized attempt, naming the missing risk input and its owner. The plan remains Proposed. It records neither a chosen classification nor any E280 or E283 publication.
+
+Pre: RiskUnverified
+
 ### applyT06
 
-M70-T06 records the verified original E281 under `independent_reviewer`. Record the original independent agreement. M68 independently reads resulting method duties. The local record update supplies no external effect authority.
+M70-T06 records the verified original E281 under `independent_reviewer`. The same commit freezes the agreed method set and durably records one [handoff request](evidence-duty-handoff.md) for each required method. M68 admits and assigns a duty through its own authorized interface and records the original receipt. The local write grants no external effect authority.
 
 Pre: DepthAgreement
 
@@ -968,6 +1045,18 @@ M70-T16-Gathering records the verified original M70-DecisionEvaluation under `as
 
 Pre: DecideRejected
 
+### refuseT17Gathering
+
+M70-T17-Gathering records one local [incomplete-evidence refusal](assessment-refusal.md) for the original authorized acceptance request. Report the exact uncovered required method references from the stored-only comparison and retain Gathering and the original evidence.
+
+Pre: DecideIncomplete
+
+### refuseT17Held
+
+M70-T17-Held records the same scoped refusal while retaining Held, its exact hold and the original evidence. The refusal provides no resume, accepted or rejected decision, or E283.
+
+Pre: DecideIncomplete
+
 ### applyT18E192Gathering
 
 M70-T18-E192-Gathering records the verified original E192 under `finding_reader`. Read the attributable finding state for the exact review and subject. The local record update supplies no external effect authority.
@@ -1060,73 +1149,73 @@ Pre: DesignChanges
 
 ### applyT20DesignProposed
 
-M70-T20-Design-Proposed records the verified original M02 E020 through M70-ScopedReadback under `source_reader`. Retain historical evidence and publish one exact supersession decision. M68 independently settles the matching duty. The owning local compare-and-write journals the original E283 outbox identity in the same commit.
+M70-T20-Design-Proposed records the verified original M02 E020 through M70-ScopedReadback under `source_reader`. After the verified complete duty and effect custody cut, retain historical evidence and commit one exact supersession decision with its original E283 outbox identity.
 
 Pre: OriginalRetirement
 
 ### applyT20DesignChosen
 
-M70-T20-Design-Chosen records the verified original M02 E020 through M70-ScopedReadback under `source_reader`. Retain historical evidence and publish one exact supersession decision. M68 independently settles the matching duty. The owning local compare-and-write journals the original E283 outbox identity in the same commit.
+M70-T20-Design-Chosen records the verified original M02 E020 through M70-ScopedReadback under `source_reader`. After the verified complete duty and effect custody cut, retain historical evidence and commit one exact supersession decision with its original E283 outbox identity.
 
 Pre: OriginalRetirement
 
 ### applyT20DesignAgreed
 
-M70-T20-Design-Agreed records the verified original M02 E020 through M70-ScopedReadback under `source_reader`. Retain historical evidence and publish one exact supersession decision. M68 independently settles the matching duty. The owning local compare-and-write journals the original E283 outbox identity in the same commit.
+M70-T20-Design-Agreed records the verified original M02 E020 through M70-ScopedReadback under `source_reader`. After the verified complete duty and effect custody cut, retain historical evidence and commit one exact supersession decision with its original E283 outbox identity.
 
 Pre: OriginalRetirement
 
 ### applyT20DesignGathering
 
-M70-T20-Design-Gathering records the verified original M02 E020 through M70-ScopedReadback under `source_reader`. Retain historical evidence and publish one exact supersession decision. M68 independently settles the matching duty. The owning local compare-and-write journals the original E283 outbox identity in the same commit.
+M70-T20-Design-Gathering records the verified original M02 E020 through M70-ScopedReadback under `source_reader`. After the verified complete duty and effect custody cut, retain historical evidence and commit one exact supersession decision with its original E283 outbox identity.
 
 Pre: OriginalRetirement
 
 ### applyT20DesignHeld
 
-M70-T20-Design-Held records the verified original M02 E020 through M70-ScopedReadback under `source_reader`. Retain historical evidence and publish one exact supersession decision. M68 independently settles the matching duty. The owning local compare-and-write journals the original E283 outbox identity in the same commit.
+M70-T20-Design-Held records the verified original M02 E020 through M70-ScopedReadback under `source_reader`. After the verified complete duty and effect custody cut, retain historical evidence and commit one exact supersession decision with its original E283 outbox identity.
 
 Pre: OriginalRetirement
 
 ### applyT20DesignEnough
 
-M70-T20-Design-Enough records the verified original M02 E020 through M70-ScopedReadback under `source_reader`. Retain historical evidence and publish one exact supersession decision. M68 independently settles the matching duty. The owning local compare-and-write journals the original E283 outbox identity in the same commit.
+M70-T20-Design-Enough records the verified original M02 E020 through M70-ScopedReadback under `source_reader`. After the verified complete duty and effect custody cut, retain historical evidence and commit one exact supersession decision with its original E283 outbox identity.
 
 Pre: OriginalRetirement
 
 ### applyT20ReviewProposed
 
-M70-T20-Review-Proposed records the verified original E196 under `review_reader`. Retain historical evidence and publish one exact supersession decision. M68 independently settles the matching duty. The owning local compare-and-write journals the original E283 outbox identity in the same commit.
+M70-T20-Review-Proposed records the verified original E196 under `review_reader`. After the verified complete duty and effect custody cut, retain historical evidence and commit one exact supersession decision with its original E283 outbox identity.
 
 Pre: OriginalReviewSupersedes
 
 ### applyT20ReviewChosen
 
-M70-T20-Review-Chosen records the verified original E196 under `review_reader`. Retain historical evidence and publish one exact supersession decision. M68 independently settles the matching duty. The owning local compare-and-write journals the original E283 outbox identity in the same commit.
+M70-T20-Review-Chosen records the verified original E196 under `review_reader`. After the verified complete duty and effect custody cut, retain historical evidence and commit one exact supersession decision with its original E283 outbox identity.
 
 Pre: OriginalReviewSupersedes
 
 ### applyT20ReviewAgreed
 
-M70-T20-Review-Agreed records the verified original E196 under `review_reader`. Retain historical evidence and publish one exact supersession decision. M68 independently settles the matching duty. The owning local compare-and-write journals the original E283 outbox identity in the same commit.
+M70-T20-Review-Agreed records the verified original E196 under `review_reader`. After the verified complete duty and effect custody cut, retain historical evidence and commit one exact supersession decision with its original E283 outbox identity.
 
 Pre: OriginalReviewSupersedes
 
 ### applyT20ReviewGathering
 
-M70-T20-Review-Gathering records the verified original E196 under `review_reader`. Retain historical evidence and publish one exact supersession decision. M68 independently settles the matching duty. The owning local compare-and-write journals the original E283 outbox identity in the same commit.
+M70-T20-Review-Gathering records the verified original E196 under `review_reader`. After the verified complete duty and effect custody cut, retain historical evidence and commit one exact supersession decision with its original E283 outbox identity.
 
 Pre: OriginalReviewSupersedes
 
 ### applyT20ReviewHeld
 
-M70-T20-Review-Held records the verified original E196 under `review_reader`. Retain historical evidence and publish one exact supersession decision. M68 independently settles the matching duty. The owning local compare-and-write journals the original E283 outbox identity in the same commit.
+M70-T20-Review-Held records the verified original E196 under `review_reader`. After the verified complete duty and effect custody cut, retain historical evidence and commit one exact supersession decision with its original E283 outbox identity.
 
 Pre: OriginalReviewSupersedes
 
 ### applyT20ReviewEnough
 
-M70-T20-Review-Enough records the verified original E196 under `review_reader`. Retain historical evidence and publish one exact supersession decision. M68 independently settles the matching duty. The owning local compare-and-write journals the original E283 outbox identity in the same commit.
+M70-T20-Review-Enough records the verified original E196 under `review_reader`. After the verified complete duty and effect custody cut, retain historical evidence and commit one exact supersession decision with its original E283 outbox identity.
 
 Pre: OriginalReviewSupersedes
 
@@ -1275,6 +1364,7 @@ Pre: QualificationObservation
 | From | To | Trigger | Guard | Emits |
 |---|---|---|---|---|
 | Proposed | Chosen | applyT04 | DepthCurrent | |
+| Proposed | Proposed | refuseT05 | RiskUnverified | |
 | Chosen | Agreed | applyT06 | DepthAgreement | |
 | Chosen | Proposed | applyT07 | DepthDispute | |
 | Agreed | Enough | applyT08Agreed | EligibleComplete | |
@@ -1291,6 +1381,8 @@ Pre: QualificationObservation
 | Enough | Accepted | applyT15 | DecideAccepted | |
 | Enough | Rejected | applyT16Enough | DecideRejected | |
 | Gathering | Rejected | applyT16Gathering | DecideRejected | |
+| Gathering | Gathering | refuseT17Gathering | DecideIncomplete | |
+| Held | Held | refuseT17Held | DecideIncomplete | |
 | Gathering | Gathering | applyT18E192Gathering | BoardFindingObservation | |
 | Held | Held | applyT18E192Held | BoardFindingObservation | |
 | Enough | Enough | applyT18E192Enough | BoardFindingObservation | |
@@ -1344,14 +1436,15 @@ Pre: QualificationObservation
 
 ### Initial admission and decision ownership
 
-1. M70-T01 and T02 are a creation boundary. Begin from the original authenticated Quoin M02 E015 or E016 through local plan-admission readback, or from the shared E189 through its authorized request route. Resolve the exact frozen subject, pins and original proof. Under the one-live-plan index, compare that scope and allocate the original plan id and revision in Proposed. M70-T03 returns the durable same-event result or reports the conflict for a different live plan. Absent or unavailable scope admits nothing. For an E189 batch, read the full M43 frozen member set and check its exact original anchor. A shared head alone cannot identify the subject.
+1. M70-T01 and T02 are a creation boundary. Begin from the original authenticated Quoin M02 E015 or E016 through local plan-admission readback, or from the shared E189 through its authorized request route. Resolve the exact frozen subject, pins and original proof. Under the one-live-plan index, compare that scope and allocate the original plan id and revision in Proposed. M70-T03 returns the durable same-event result. A separately authenticated caller entitled to the exact indexed scope receives the existing live plan id with the duplicate refusal. A conflicting or unreadable scope supplies neither another plan id nor a new admission. For an E189 batch, read the full M43 frozen member set and check its exact original anchor. A shared head alone cannot identify the subject.
 2. E280, E281, E282 and E501 are original named submissions or evidence from the declared issuer. This machine preserves those identities and never republishes them. The M70 protected decision evaluation writes one original E283 for each scoped committed held, accepted, rejected or superseded decision. Required local disposition, evidence and outbox identity share one protected compare-and-write.
 3. D-114 supplies the [declared capability policy](assurance-depth-policy.md). Authoritative policy binds mandatory methods and risk rules. The reviewer agreeing or disputing the exact proposal is independent of its proposer and every author. An owner exception is an original independently authorized record with exact scope and revision. It cannot bypass D-125 or make self-approval authoritative.
 4. The current [plan](assessment-plan.md) stores the exact [eligible evidence](assessment-evidence.md). Validate G5 through plan/subject/required-method pins and read back the original proof per reference. E282 payload keeps exactly the approved fields. E319 can independently attest the owning M76 result, but only an attributable E282 or the exact owning result joined by its proof produces a selection. Mixed or unverifiable receipt identity blocks coverage and adverse inference. Verified Failed routes through T25 from all active evidence states. Verified Inconclusive can never supply coverage. In one source cut, choose adverse, eligible and complete, eligible and incomplete, or verified insufficient or still held. An unknown guard forbids the protected write. The after-append candidate set is calculated before persistence, then written under the same original compare. E283 acceptance always reads the already-stored accepted set alone. T28 applies only to an explicitly empty approved method set, not unknown coverage.
-5. T14 retains predecessor evidence as history. Successor evidence must be newly qualified for the exact plan revision, including independent original receipts where applicable. It cannot be rematched by method alone. A matching Failed result blocks current M02 design approval and M45 review or M47 merge use. If it arrives after the historical Accepted commit, the downstream current authoritative readback rejects new use for that exact scope and reports the divergence. The historical accepted decision remains attributable to its original cut. An already committed provider effect keeps its original settlement path.
+5. T14 retains predecessor evidence and duty keys with their original revision. Its successor uses distinct method requests after independent agreement. Any original duty or effect remains with its original owner until verified settlement. Successor evidence must be newly qualified for the exact plan revision, including independent original receipts where applicable. It cannot be rematched by method alone. A matching Failed result blocks current M02 design approval and M45 review or M47 merge use. If it arrives after the historical Accepted commit, the downstream current authoritative readback rejects new use for that exact scope and reports the divergence. The historical accepted decision remains attributable to its original cut. An already committed provider effect keeps its original settlement path.
 6. T18 corroboration never awards evidence coverage. The authorized local [scoped readback](scoped-readback.md) keeps exact E191 and E194 provenance and does not declare them as M70 subscriptions. Original E017 uses the same owning readback, while direct allowed original finding events update the pertinent observation. Check applicability against M02, M45 or M46 as appropriate. An exact E019 may hold the current plan without asserting M76 outcome. An original E020 through exact M02 retirement readback or direct E196 can supersede only with the original same-scope withdrawal or successor evidence. Downstream E018 from M02 is original approval; it supplies no new M70 approval or output.
 7. T23 handles duplicate event id, scope mismatch, stale expected revision or concurrent winner before selecting or appending. Same immutable source identity and content return the original recorded result. Conflicting identity, foreign pins or stale revision refuse without effects. Only final provider or evidence readback settles an interrupted original action. Compare before retrying the original decision lookup; perform no second protected decision when original application remains unknown. T24 terminal plans return the original result and refuse new plan effects. Explicit withdrawal and supersession settle only the original active plan. Reopening a historical plan requires a separately identified successor.
-8. M68 independently owns obligation assignment and closure; M70 publishes its exact plan state and qualified result rather than emitting E274 or E276 for another authority. M68 and ix-flow M71 use the original duty or run identifiers; an ix-flow completion observation is qualified evidence only when the assessment's original method record, plan and subject verify it.
+8. At independent agreement T06 durably binds the per-method [M68 handoff requests](evidence-duty-handoff.md). No runner or provider action follows from those requests alone. Verified subject retirement fences fresh use of the original plan before the local terminal decision. T20 and T22 wait for complete original M68 duty disposition and separately qualified outstanding effect custody. The original retirement and pending requests stay attributable while readback is unavailable. M70 publishes only its exact scoped plan result. M68 and ix-flow M71 use the original duty or run identities. An ix-flow completion observation qualifies only when the original method record, plan and subject verify it.
+9. T05 and T17 persist the local request refusal and its evidence cut for exact original replay. Neither refusal changes assessment state, awards method credit or creates a public event. Fresh current evidence is evaluated only for a separately authorized request.
 
 ### Clocks and the no-evidence boundary
 
@@ -1369,10 +1462,10 @@ The [duration policy](assurance-depth-policy.md) declares optional agreement and
 
 ### T3 register and evaluation
 
-T01/T02 are the initial creation boundary and T03/T23/T24 are the typed selector's refusal, replay and terminal outcomes, with no invented live state. This specification uses E501 as the declared independent dispute; E190 is reviewer dispatch, outside the assessment subscription. E191 and E194 are qualified readbacks. The original E319 readback, T28 empty coverage path and T29 attribution row make source duties explicit. T09 also permits fresh re-evaluation of Enough when current coverage definitively became incomplete. The existing M70 state vocabulary and D-125 outcome semantics are preserved.
+T01/T02 are the initial creation boundary. T03/T23/T24 define admission, replay and terminal refusals. T05 names unavailable risk inputs, and T17 names the affirmatively uncovered required methods from the stored-only cut. This specification uses E501 as the declared independent dispute; E190 is reviewer dispatch, outside the assessment subscription. E191 and E194 are qualified readbacks. The original E319 readback, T28 empty coverage path and T29 attribution row make source duties explicit. T09 also permits fresh re-evaluation of Enough when current coverage definitively became incomplete. The existing M70 state vocabulary and D-125 outcome semantics are preserved.
 
-Reachability witnesses are Proposed (creation), Chosen (T04), Agreed (T06), Gathering (T09), Held (T12 or T19), Enough (T08 or T28), Accepted (T15), Rejected (T25), and Superseded (T20 or T22). Every nonterminal reaches a terminal through its normal decision path or an exactly authorized retirement. See the adjacent bounded model for negative independence, scope and evidence cases.
+Reachability witnesses are Proposed (creation), Chosen (T04), Agreed (T06), Gathering (T09), Held (T12 or T19), Enough (T08 or T28), Accepted (T15), Rejected (T25), and Superseded (T20 or T22 with owning duty and effect readback). Every nonterminal reaches a terminal with the corresponding verified evidence. The [refusal and duty witness](m70-refusal-and-duty.fsl) and [run request](m70-refusal-and-duty.run.json) cover positive refusals, unavailable or adverse cuts, per-method handoff replay and independent terminal settlement. These finite paths do not assume that a provider eventually answers.
 
 ### Did I fully develop this?
 
-The artifact defines nine states, 65 bound transition operations, 22 named predicates, and the exact creation, refusal, replay and terminal interpretation. D-114 and D-125 are applied. The two elapsed durations are owner-controlled unset parameters. M02 emits the original E015, E016, E017 and E020 according to the shared catalogue. M70 uses exact M02 owning readback and carries no direct subscriptions for those four sibling declarations. Scheduler, M68 and M76 retain their respective overdue publication, duty and qualification authorities.
+The artifact defines nine states, 68 bound transition operations, 23 named predicates, and the exact creation, refusal, replay and terminal interpretation. D-114 and D-125 are applied. The two elapsed durations are owner-controlled unset parameters. M02 emits the original E015, E016, E017 and E020 according to the shared catalogue. M70 uses exact M02 owning readback and carries no direct subscriptions for those four sibling declarations. Scheduler, M68 and M76 retain their respective overdue publication, duty and qualification authorities.
