@@ -253,6 +253,30 @@ fn a_referenced_schema_is_read_with_the_other_files_of_its_module() {
         &["module", "install", &clauses],
         &["QM026_PACK_LOAD_FAILED", "row.json"],
     );
+    // The same for a module whose only set is a crosswalk set.
+    let mapping = site.source("map", "mapping", &[], &["base/shared"]);
+    let root = site.scratch.path().join("map/mapping");
+    site.ok(&["module", "install", &mapping]);
+    fs::write(
+        root.join("map.yaml"),
+        "schemaVersion: crosswalk-set-v1\nauthority: example.invalid\nid: map\n\
+         title: Synthetic mapping\nversion: \"1\"\n\
+         rights: {structure: original, text: original}\n\
+         provenance: {method: Written by hand}\n\
+         from: {authority: example.invalid, id: rules, version: \"2\"}\n\
+         to: {authority: example.invalid, id: others, version: \"1\"}\nrows: []\n",
+    )
+    .expect("crosswalk set");
+    let manifest = fs::read_to_string(root.join("manifest.yaml")).expect("manifest");
+    fs::write(
+        root.join("manifest.yaml"),
+        format!("{manifest}crosswalk_sets: [map.yaml]\n"),
+    )
+    .expect("manifest");
+    site.refused(
+        &["module", "install", &mapping],
+        &["QM026_PACK_LOAD_FAILED", "row.json"],
+    );
 }
 
 #[trace("FR-070-AC-6", "FR-019-AC-14")]

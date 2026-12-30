@@ -259,7 +259,7 @@ index; the files are authoritative.
 - [FR-123](./functional/FR-123-model-table-sections-mapping.md) — enumeration `## Values` and model-table sections map to record keys.
 - [FR-124](./functional/FR-124-inspect-installed-semantic-modules.md) — `quoin module inspect` reports each installed module's semantic contract and import locks.
 - [FR-130](./functional/FR-130-protocol-scenario-evidence-intake.md) — `evidence.record_scenario` files a typed Quire Protocol scenario-evidence record or refuses it by kind.
-- [FR-137](./functional/FR-137-detect-and-place-licensed-packs.md) — a module with a restricted clause set is a pack, derived at install, refused from inside a git work tree, and marked in `module list`.
+- [FR-137](./functional/FR-137-detect-and-place-licensed-packs.md) — a module with a restricted clause set or crosswalk set is a pack, derived at install, refused from inside a git work tree, and marked in `module list`.
 - [FR-282](./functional/FR-282-refuse-a-clause-set-declared-twice-in-one-module.md) — a module that lists one clause-set key more than once is refused, naming the files.
 - [FR-138](./functional/FR-138-packs-never-come-from-hosted-sources.md) — a pack is never installed from a hosted source and never sits in the default module set.
 - [FR-139](./functional/FR-139-pack-writes-nothing-into-a-repository.md) — pack install, list, inspect and remove write only under `IX_HOME`.

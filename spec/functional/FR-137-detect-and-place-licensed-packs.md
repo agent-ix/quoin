@@ -13,8 +13,9 @@ relationships:
 
 ## Description
 
-A **pack** is an installed module that carries at least one restricted clause set,
-as quire-rs FR-083 defines restricted. Quoin SHALL derive pack status from the
+A **pack** is an installed module that carries at least one restricted set: a clause
+set, or a crosswalk set (quire-rs FR-101), that is restricted as quire-rs FR-083
+defines it. Quoin SHALL derive pack status from the
 engine's `check_publishable` over the loaded module; a non-empty result makes the
 module a pack. `quoin module install path:<dir>` SHALL refuse a pack whose source
 directory lies inside a git work tree, and `quoin module list` SHALL mark each
@@ -22,11 +23,11 @@ pack.
 
 ## Rationale
 
-Pack status is derived, not declared. The clause sets are the only licence signal
-(FR-083), so a registry flag or directory convention would be a second copy that can
+Pack status is derived, not declared. The rights in the clause sets and crosswalk
+sets are the only licence signal (FR-083), so a registry flag or directory convention would be a second copy that can
 disagree with it: a module could be flagged a non-pack while carrying licensed
-text, the failure this guard exists to prevent. Deriving it from the loaded clause
-sets adds no user-declared field, leaves the registry record unchanged, and cannot
+text, the failure this guard exists to prevent. Deriving it from the loaded sets
+adds no user-declared field, leaves the registry record unchanged, and cannot
 drift. The cost is one engine call per install and per list.
 
 A pack must live outside every repository because a git work tree is the most
@@ -44,7 +45,7 @@ rights rule.
 
 ## Behavior
 
-- `quoin-quire` SHALL expose one function returning the restricted clause sets of a module directory, computed by `check_publishable` alone.
+- `quoin-quire` SHALL expose one function returning the restricted clause sets and crosswalk sets (quire-rs FR-101) of a module directory, computed by `check_publishable` alone.
 - `quoin-quire` SHALL list the `publish_check` capability token with a witness that fails to compile when `check_publishable` is absent.
 - Quoin SHALL decide pack status by that function's result alone.
 - `quoin module list` SHALL load each module together with the installed modules that its manifest names a file of, directly or through one of them, and with no other module. A fault of one of those is shown on its own row alone.
@@ -58,17 +59,17 @@ rights rule.
 - A refusal SHALL name the source directory, the enclosing work-tree root and the restricted sets as `authority/id@version`.
 - A refusal SHALL state that a pack is installed from a directory outside any git work tree.
 - A refusal SHALL exit non-zero.
-- A refusal SHALL NOT contain clause text.
+- A refusal SHALL NOT contain clause text or a rationale of a crosswalk set.
 - A refused install SHALL leave the registry and the modules directory unchanged.
 - A pack whose canonical source lies outside every git work tree SHALL install normally.
-- A module with no restricted clause set SHALL install from inside a git work tree as before.
+- A module with no restricted set SHALL install from inside a git work tree as before.
 - `quoin module list` SHALL give each entry `"pack": true`, `"pack": false`, or `"pack": null`, computed from the installed module on each call.
 - If an installed module fails to load, then its `list` row SHALL show `"pack": null` and the load error.
 - If an installed module fails to load, then `list` SHALL still list every other module and exit zero.
 - A pack's registry record SHALL carry no field beyond those of any other installed module.
-- If the source's clause sets fail to load, then install SHALL fail with the load error.
-- A load failure SHALL be an error only when the module's manifest declares `clause_sets`; a module that fails to load and declares none has no clause set to restrict and is not a pack.
-- If the source's clause sets fail to load, then install SHALL NOT treat the module as a non-pack.
+- If the source's clause sets or crosswalk sets fail to load, then install SHALL fail with the load error.
+- A load failure SHALL be an error only when the module's manifest declares `clause_sets` or `crosswalk_sets`; a module that fails to load and declares neither has no set to restrict and is not a pack.
+- If the source's clause sets or crosswalk sets fail to load, then install SHALL NOT treat the module as a non-pack.
 
 ## Acceptance Criteria
 
@@ -87,6 +88,8 @@ rights rule.
 | FR-137-AC-12 | The `quoin-quire` function returns exactly what `check_publishable` returns on the same loaded fixture, and removing the `publish_check` witness's target fails compilation. A scan of the new non-test quoin source finds none of `TextRights`, `Licensed`, `clearance_ref`; fixtures and tests are out of scope. | Test, Inspection |
 | FR-137-AC-13 | A pack whose `frontmatter_schema_ref` names a file of another installed module installs from outside any work tree, and `list` reports `"pack": true`, also when another declaration of the other module does not load. The same pack inside a work tree is refused as in AC-2. When the folder of the other module is gone, the rows of the pack and of that module show `"pack": null` and a load error, and the other rows show their verdict. | Test |
 | FR-137-AC-14 | For a module whose `frontmatter_schema_ref` names a file of another module, the functions of `quoin-quire` that evaluate, list, compare and return the policies or the restricted sets of its clause sets answer when they are given the other module, and the answers hold no clause set of the other module. Without the other module they fail with the reference in the error. | Test |
+| FR-137-AC-15 | A module whose only set is a crosswalk set with `text: licensed` has that set in its restricted sets, and one with `text: original` has none. A crosswalk set without its text rights is a load error that names the file. | Test |
+| FR-137-AC-16 | `quoin module install` refuses a module whose only set is a licensed crosswalk set from inside a git work tree and names that set. From outside it installs, and `list` shows `"pack": true`. When the rows of that set are not a list, the refusal names the file. No refusal contains a rationale. | Test |
 
 ## Constraints
 

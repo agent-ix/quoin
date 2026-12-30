@@ -26,6 +26,7 @@ reads clause sets through it gives the same refusal.
 ## Behavior
 
 - When the manifest of one module lists more than one entry with the same clause-set key, `quoin-quire` SHALL return the error `ClauseSetRepeated` with the code `QQ-1044`.
+- The same rule and the same error SHALL hold for the entries of `crosswalk_sets` (quire-rs FR-101). Clause sets and crosswalk sets have keys of their own, so one key in both lists is no repetition. The error says which of the two kinds of set is repeated.
 - The error SHALL name the module, its root, the key as `authority/id@version`, and every entry with that key as the manifest writes it, in the order of the manifest.
 - The error SHALL NOT contain the text or title of a clause or of the set.
 - `quoin-quire` SHALL refuse entries with equal content, and one file that is listed twice, in the same way. Equal files can differ after the next edit, and one rule needs no comparison.
@@ -45,6 +46,7 @@ reads clause sets through it gives the same refusal.
 | FR-282-AC-3 | A repeated key in one module refuses the functions over an installed module set when another module is asked for. One key declared by two modules does not. | Test |
 | FR-282-AC-4 | `quoin module install` of such a module exits non-zero, names the key and both files, and changes neither the registry nor the modules directory. This holds for a first install, for an installed module whose own source folder got the second file, and for one whose source folder is gone. | Test |
 | FR-282-AC-5 | When an installed module gets a second file with the same key, `quoin module list` exits zero, shows `"pack": null` with the refusal on that row, and lists the other modules with their verdict. | Test |
+| FR-282-AC-6 | For a module with two crosswalk-set files of one key, each function named above returns `ClauseSetRepeated` with the module, the key and both files, and the message says that a crosswalk set is repeated. A module with one clause set and one crosswalk set is read. | Test |
 
 ## Dependencies
 

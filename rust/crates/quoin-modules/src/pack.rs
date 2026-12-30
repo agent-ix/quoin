@@ -5,15 +5,15 @@
 //! the git work-tree walk that keeps one out of a repository (FR-137, FR-138).
 //!
 //! This crate decides nothing about rights. A [`PackProbe`] is handed the
-//! module directory and answers with the restricted clause sets the engine
-//! reports; an empty answer is a module that is not a pack. The probe's
+//! module directory and answers with the restricted clause sets and crosswalk
+//! sets the engine reports; an empty answer is a module that is not a pack. The probe's
 //! production implementation lives in `quoin-core`, over `quoin-quire`.
 
 use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// One restricted clause set, named without its text.
+/// One restricted clause set or crosswalk set, named without its text.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct RestrictedSet {
     /// The set's authority.
@@ -30,7 +30,7 @@ impl fmt::Display for RestrictedSet {
     }
 }
 
-/// Reports the restricted clause sets of a module directory.
+/// Reports the restricted clause sets and crosswalk sets of a module directory.
 pub trait PackProbe {
     /// The restricted sets of the module whose `manifest.yaml` is directly in
     /// `module_dir`; empty means the module is not a pack.
@@ -39,7 +39,7 @@ pub trait PackProbe {
     /// are the only other modules that may be read.
     ///
     /// # Errors
-    /// The load error, when the module's clause sets do not load. A module that
+    /// The load error, when the module's clause sets or crosswalk sets do not load. A module that
     /// cannot be read is never reported as one without restricted sets.
     fn restricted_sets(
         &self,

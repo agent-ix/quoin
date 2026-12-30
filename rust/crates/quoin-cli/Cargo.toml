@@ -96,7 +96,7 @@ quoin-jsonschema = { workspace = true }
 schemars = { workspace = true }
 quire-fixtures = { workspace = true }
 # Same commit as `quire-fixtures` in the workspace manifest, which says why.
-quire-rs = { version = "=0.73.1", git = "https://github.com/agent-ix/quire-rs", rev = "0d7ebfb345e376285e614378f26054357f82ddb1", features = [
+quire-rs = { version = "=0.75.0", git = "https://github.com/agent-ix/quire-rs", rev = "b512ab59135ba79159f9b553727e855a75bf2655", features = [
     "c-symbols",
     "cpp-symbols",
     "ada-symbols",

@@ -615,7 +615,7 @@ fn refuse_unknown_version(
 
 /// Refuse a pack that may not be installed from here (FR-137, FR-138).
 ///
-/// A module whose clause sets do not load is never taken for a non-pack: the load
+/// A module whose clause sets or crosswalk sets do not load is never taken for a non-pack: the load
 /// error is returned for the caller to fail with once the semantic gate has had its
 /// say.
 fn refuse_unplaceable_pack(

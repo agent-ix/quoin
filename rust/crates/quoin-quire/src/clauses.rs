@@ -148,7 +148,7 @@ pub fn clause_policies(
     module: &ModuleRoot,
     beside: &[ModuleRoot],
 ) -> Result<BTreeMap<ClauseSetRef, SetPolicy>> {
-    if !declares_clause_sets(module.as_path())? {
+    if !declares_sets(module.as_path())? {
         return Ok(BTreeMap::new());
     }
     load_strict(module, beside, &mut Vec::new())?
@@ -235,14 +235,14 @@ pub fn clause_policies_in_module_set(
 /// engine's key order; empty for a module whose manifest lists no clause sets.
 ///
 /// # Errors
-/// [`Error::ModuleLoad`] when a module that lists clause sets, or one `beside`
-/// it, does not load strictly, and when the manifest cannot be read to tell.
+/// [`Error::ModuleLoad`] when a module that lists clause sets or crosswalk sets, or
+/// one `beside` it, does not load strictly, and when the manifest cannot be read to tell.
 pub fn declared_clause_sets(
     module: &ModuleRoot,
     beside: &[ModuleRoot],
     notices: &mut Vec<Notice>,
 ) -> Result<Vec<ClauseSetRef>> {
-    if !declares_clause_sets(module.as_path())? {
+    if !declares_sets(module.as_path())? {
         return Ok(Vec::new());
     }
     load_strict(module, beside, notices)?
@@ -339,8 +339,8 @@ pub fn evaluate_in_module_set(
 ///
 /// # Errors
 /// [`Error::ModuleLoad`] when a manifest or a declaration does not load, and
-/// [`Error::ClauseSetRepeated`] when one module declares one exact clause-set
-/// version more than once.
+/// [`Error::ClauseSetRepeated`] when one module declares one exact clause-set or
+/// crosswalk-set version more than once.
 #[implements("FR-282-AC-1", "FR-282-AC-3")]
 pub fn load_modules(roots: &[&std::path::Path]) -> Result<Vec<quire_rs::loader::LoadedModule>> {
     let outcome = quire_rs::loader::load_module_set(roots);
@@ -357,44 +357,61 @@ pub fn load_modules(roots: &[&std::path::Path]) -> Result<Vec<quire_rs::loader::
         });
     }
     for module in &outcome.modules {
-        refuse_repeated_clause_sets(module)?;
+        refuse_repeated_sets(module)?;
     }
     Ok(outcome.modules)
 }
 
-/// Refuse a module that declares one exact clause-set version more than once,
-/// whatever the declarations hold.
+/// Refuse a module that declares one exact clause-set or crosswalk-set version
+/// more than once, whatever the declarations hold.
 ///
 /// Quire keeps the first declaration, and reports only one that differs and not
-/// its file. `module` must have loaded without a failure: its clause sets then
-/// follow the manifest's `clause_sets` list one for one.
-#[implements("FR-282-AC-1", "FR-282-AC-2")]
-fn refuse_repeated_clause_sets(module: &quire_rs::loader::LoadedModule) -> Result<()> {
-    let mut declared: BTreeMap<quire_rs::ClauseSetKey, Vec<usize>> = BTreeMap::new();
-    for (position, set) in module.clause_sets.iter().enumerate() {
-        declared.entry(set.key()).or_default().push(position);
-    }
-    let Some((key, positions)) = declared
-        .into_iter()
-        .find(|(_, positions)| positions.len() > 1)
-    else {
+/// its file. `module` must have loaded without a failure: its sets then follow
+/// the manifest's lists one for one. The two kinds of set have keys of their own,
+/// so one key in both lists is no repetition.
+#[implements("FR-282-AC-1", "FR-282-AC-2", "FR-282-AC-6")]
+fn refuse_repeated_sets(module: &quire_rs::loader::LoadedModule) -> Result<()> {
+    let clause_sets = repeated_key(module.clause_sets.iter().map(|set| set.key()));
+    let crosswalk_sets = repeated_key(module.crosswalk_sets.iter().map(|set| set.key()));
+    if clause_sets.is_none() && crosswalk_sets.is_none() {
         return Ok(());
-    };
-    let listed = quire_rs::loader::manifest::load_manifest(&module.root)
-        .map_err(|reason| Error::ModuleLoad {
+    }
+    let listed = quire_rs::loader::manifest::load_manifest(&module.root).map_err(|reason| {
+        Error::ModuleLoad {
             path: module.root.clone(),
             reason,
-        })?
-        .clause_sets;
-    Err(Error::ClauseSetRepeated {
-        module: module.name.clone(),
-        root: module.root.clone(),
-        key: format!("{}/{}@{}", key.authority, key.id, key.version),
-        files: positions
-            .into_iter()
-            .filter_map(|position| listed.get(position).cloned())
-            .collect(),
-    })
+        }
+    })?;
+    let refuse = |kind, key: quire_rs::ClauseSetKey, at: &[usize], files: &[String]| {
+        Err(Error::ClauseSetRepeated {
+            module: module.name.clone(),
+            root: module.root.clone(),
+            kind,
+            key: key.to_string(),
+            files: at.iter().filter_map(|at| files.get(*at).cloned()).collect(),
+        })
+    };
+    if let Some((key, at)) = clause_sets {
+        return refuse("clause set", key, &at, &listed.clause_sets);
+    }
+    if let Some((key, at)) = crosswalk_sets {
+        return refuse("crosswalk set", key, &at, &listed.crosswalk_sets);
+    }
+    Ok(())
+}
+
+/// The first key, in key order, that `keys` holds more than once, with the
+/// places where it stands.
+fn repeated_key(
+    keys: impl Iterator<Item = quire_rs::ClauseSetKey>,
+) -> Option<(quire_rs::ClauseSetKey, Vec<usize>)> {
+    let mut declared: BTreeMap<quire_rs::ClauseSetKey, Vec<usize>> = BTreeMap::new();
+    for (position, key) in keys.enumerate() {
+        declared.entry(key).or_default().push(position);
+    }
+    declared
+        .into_iter()
+        .find(|(_, positions)| positions.len() > 1)
 }
 
 /// Load the complete module set under Quire's strict vocabulary rules while
@@ -437,33 +454,34 @@ fn load_profile_registry(
     Ok(registry)
 }
 
-/// The licence-restricted clause sets of the module rooted at `module`, as the
-/// engine's `check_publishable` reports them; empty means no restricted set.
+/// The licence-restricted clause sets and crosswalk sets of the module rooted at
+/// `module`, as the engine's `check_publishable` reports them; empty means no
+/// restricted set.
 /// A fault of a module `beside` it is not one of `module`.
 ///
 /// Quoin restates no rights rule: the verdict is the engine's alone. A module
-/// that declares clause sets and does not load is an error here and never an
-/// empty answer, because a module whose clause sets could not be read must not
-/// be taken for one without licensed text. A module that fails to load for any
-/// other reason and declares no `clause_sets` has none to restrict, so the
+/// that declares sets of either kind and does not load is an error here and never
+/// an empty answer, because a module whose sets could not be read must not be
+/// taken for one without licensed text. A module that fails to load for any
+/// other reason and declares no set has none to restrict, so the
 /// engine's other load verdicts (semantic-contract problems that `module
 /// inspect` reports) do not decide pack status.
 ///
 /// # Errors
-/// [`Error::ModuleLoad`] when a module that declares clause sets does not load,
+/// [`Error::ModuleLoad`] when a module that declares sets does not load,
 /// naming the failing file where the engine names one, and when the manifest
 /// cannot be read to tell.
-#[implements("FR-137-AC-13", "FR-137-AC-14")]
+#[implements("FR-137-AC-13", "FR-137-AC-14", "FR-137-AC-15")]
 pub fn restricted_clause_sets(
     module: &ModuleRoot,
     beside: &[ModuleRoot],
 ) -> Result<Vec<quire_rs::RestrictedClauseSet>> {
     match load_own(module, beside) {
         Ok(loaded) => {
-            refuse_repeated_clause_sets(&loaded)?;
+            refuse_repeated_sets(&loaded)?;
             Ok(quire_rs::check_publishable(&loaded))
         }
-        Err(error) if declares_clause_sets(module.as_path())? => Err(error),
+        Err(error) if declares_sets(module.as_path())? => Err(error),
         Err(_) => Ok(Vec::new()),
     }
 }
@@ -535,7 +553,7 @@ fn with_beside<'a>(module: &'a ModuleRoot, beside: &'a [ModuleRoot]) -> Vec<&'a 
         .collect()
 }
 
-/// The licence-restricted clause sets declared by `module`, resolving its
+/// The licence-restricted sets declared by `module`, resolving its
 /// relationships against the complete installed module set.
 ///
 /// # Errors
@@ -557,8 +575,9 @@ pub fn restricted_clause_sets_in_module_set(
     Ok(quire_rs::check_publishable(loaded))
 }
 
-/// Whether the module's `manifest.yaml` lists any `clause_sets` entry.
-fn declares_clause_sets(root: &std::path::Path) -> Result<bool> {
+/// Whether the module's `manifest.yaml` lists a `clause_sets` or
+/// `crosswalk_sets` entry.
+fn declares_sets(root: &std::path::Path) -> Result<bool> {
     let manifest = root.join("manifest.yaml");
     let unreadable = |reason: String| Error::ModuleLoad {
         path: manifest.clone(),
@@ -566,9 +585,10 @@ fn declares_clause_sets(root: &std::path::Path) -> Result<bool> {
     };
     let bytes = std::fs::read_to_string(&manifest).map_err(|e| unreadable(e.to_string()))?;
     let value = quoin_yaml::from_str(&bytes).map_err(|e| unreadable(e.to_string()))?;
-    Ok(value
-        .get("clause_sets")
-        .is_some_and(|sets| !sets.is_null() && sets.as_array().is_none_or(|list| !list.is_empty())))
+    Ok(["clause_sets", "crosswalk_sets"]
+        .iter()
+        .filter_map(|key| value.get(*key))
+        .any(|sets| !sets.is_null() && sets.as_array().is_none_or(|list| !list.is_empty())))
 }
 
 /// Compare two exact versions of the same clause set.
@@ -605,7 +625,7 @@ fn load_strict(
     notices: &mut Vec<Notice>,
 ) -> Result<Vec<Arc<quire_rs::ClauseSet>>> {
     let mut loaded = load_own(module, beside)?;
-    refuse_repeated_clause_sets(&loaded)?;
+    refuse_repeated_sets(&loaded)?;
     let registry = load_profile_registry(&with_beside(module, beside), module.as_path())?;
     crate::modules::collect(NoticeKind::ModuleLoad, registry.diagnostics(), notices);
     loaded.clause_sets.sort_by_key(|set| set.key());
@@ -907,6 +927,7 @@ mod tests {
         Error::ClauseSetRepeated {
             module: name.to_owned(),
             root: module.as_path().to_path_buf(),
+            kind: "clause set",
             key: "example.invalid/alpha@2".to_owned(),
             files: files.iter().map(|file| (*file).to_owned()).collect(),
         }
@@ -960,6 +981,93 @@ mod tests {
         for (reader, error) in installed_refusals(&asked, &[asked.clone(), broken]) {
             assert_eq!(error, expected, "{reader}");
         }
+    }
+
+    /// The crosswalk set `alpha-to-beta@1`, whose rationale is a sentinel.
+    fn crosswalk_set(text_rights: &str) -> String {
+        format!(
+            "schemaVersion: crosswalk-set-v1\nauthority: example.invalid\nid: alpha-to-beta\n\
+             title: Synthetic mapping\nversion: \"1\"\nrights:\n  structure: original\n  \
+             text: {text_rights}\nprovenance:\n  method: Written by hand\n\
+             from: {{authority: example.invalid, id: alpha, version: \"2\"}}\n\
+             to: {{authority: example.invalid, id: beta, version: \"2\"}}\nrows:\n  \
+             - {{fromClause: C-1, toClause: C-1, relationship: intersects_with, \
+             rationale: sentinel-text}}\n"
+        )
+    }
+
+    /// A module with the clause set `alpha` and these crosswalk-set files.
+    fn mapped(scratch: &Scratch, name: &str, files: &[(&str, String)]) -> ModuleRoot {
+        let module = module_of(scratch, name, &[("alpha.yaml", alpha("C-1"))]);
+        let path = module.as_path().join("manifest.yaml");
+        let mut manifest = std::fs::read_to_string(&path).expect("manifest");
+        manifest.push_str("crosswalk_sets:\n");
+        for (file, body) in files {
+            writeln!(manifest, "  - {file}").expect("write to a String");
+            std::fs::write(module.as_path().join(file), body).expect("crosswalk set written");
+        }
+        std::fs::write(path, manifest).expect("manifest written");
+        module
+    }
+
+    /// Leave the crosswalk sets as the only sets of a [`mapped`] module.
+    fn only_mappings(module: &ModuleRoot) {
+        let path = module.as_path().join("manifest.yaml");
+        let manifest = std::fs::read_to_string(&path).expect("manifest");
+        let without = manifest.replace("clause_sets:\n  - alpha.yaml\n", "");
+        assert_ne!(manifest, without, "the module lists its clause set");
+        std::fs::write(path, without).expect("manifest written");
+    }
+
+    #[trace("FR-282-AC-6")]
+    #[test]
+    fn tc_2546_026_every_reader_refuses_a_crosswalk_set_that_one_module_declares_twice() {
+        let scratch = Scratch::new("tc-2546-026");
+        let one = ("one.yaml", crosswalk_set("original"));
+        let single = mapped(&scratch, "single", std::slice::from_ref(&one));
+        let keys = declared_clause_sets(&single, &[], &mut Vec::new());
+        assert_eq!(keys.expect("one set of each kind"), [alpha_ref()]);
+
+        let twice = [one, ("two.yaml", crosswalk_set("original"))];
+        let module = mapped(&scratch, "twice", &twice);
+        let expected = Error::ClauseSetRepeated {
+            module: "twice".to_owned(),
+            root: module.as_path().to_path_buf(),
+            kind: "crosswalk set",
+            key: "example.invalid/alpha-to-beta@1".to_owned(),
+            files: vec!["one.yaml".to_owned(), "two.yaml".to_owned()],
+        };
+        for (reader, error) in refusals(&module, std::slice::from_ref(&module)) {
+            assert_eq!(error, expected, "{reader}");
+        }
+        let message = expected.to_string();
+        assert!(message.contains("declares crosswalk set"), "{message}");
+        // The same for a module that has no clause set.
+        only_mappings(&module);
+        for (reader, error) in refusals(&module, std::slice::from_ref(&module)) {
+            assert_eq!(error, expected, "{reader}, no clause set");
+        }
+    }
+
+    #[trace("FR-137-AC-15")]
+    #[test]
+    fn tc_1492_005_a_licensed_crosswalk_set_restricts_its_module() {
+        let scratch = Scratch::new("tc-1492-005");
+        let restricted = |name: &str, body: String| {
+            let module = mapped(&scratch, name, &[("map.yaml", body)]);
+            only_mappings(&module);
+            restricted_clause_sets(&module, &[])
+        };
+        let sets = restricted("licensed", crosswalk_set("licensed")).expect("loads");
+        let ids: Vec<&str> = sets.iter().map(|set| set.id.as_str()).collect();
+        assert_eq!(ids, ["alpha-to-beta"]);
+        let open = restricted("open", crosswalk_set("original")).expect("loads");
+        assert_eq!(open, [] as [quire_rs::RestrictedClauseSet; 0]);
+
+        let bare = crosswalk_set("licensed").replace("  text: licensed\n", "");
+        let error = restricted("bare", bare).expect_err("a set without its rights is no verdict");
+        assert_eq!(error.code(), crate::ErrorCode::ModuleLoad);
+        assert!(error.to_string().contains("map.yaml"), "{error}");
     }
 
     /// The outcome of every function that reads the clause sets of `module` alone,

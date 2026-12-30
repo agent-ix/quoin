@@ -182,6 +182,43 @@ fn the_embedded_contract_admits_a_module_with_an_evidence_kind_registry() {
     );
 }
 
+/// A module that lists a crosswalk set installs with the file, and is refused
+/// without it.
+#[trace("FR-070-AC-15")]
+#[test]
+fn the_embedded_contract_admits_a_module_with_a_crosswalk_set() {
+    let (dir, home) = scratch();
+    let module = module_copy(dir.path(), "mapped", "");
+    let manifest_path = module.join("manifest.yaml");
+    let manifest = fs::read_to_string(&manifest_path).unwrap();
+    fs::write(
+        &manifest_path,
+        format!("{manifest}\ncrosswalk_sets: [widgets-to-gears.yaml]\n"),
+    )
+    .unwrap();
+    let refusal = install(&home, &module).refused();
+    assert!(refusal.contains("`widgets-to-gears.yaml`"), "{refusal}");
+    assert_eq!(installed(&home), Vec::<String>::new());
+
+    let set = concat!(
+        "schemaVersion: crosswalk-set-v1\n",
+        "authority: example.invalid\n",
+        "id: widgets-to-gears\n",
+        "title: Widgets to gears\n",
+        "version: '1'\n",
+        "rights: {structure: original, text: original}\n",
+        "provenance: {method: Written by hand}\n",
+        "from: {authority: example.invalid, id: widgets, version: '1'}\n",
+        "to: {authority: example.invalid, id: gears, version: '2'}\n",
+        "rows:\n",
+        "  - {fromClause: W-1, toClause: G-1, relationship: intersects_with, rationale: Both check size.}\n",
+    );
+    fs::write(module.join("widgets-to-gears.yaml"), set).unwrap();
+    install(&home, &module).ok();
+    let copy = home.join("filament/modules/mapped/widgets-to-gears.yaml");
+    assert_eq!(fs::read_to_string(copy).unwrap(), set);
+}
+
 /// A second module declaring a package another installed module already claims
 /// is refused, and the refusal names BOTH modules.
 ///
