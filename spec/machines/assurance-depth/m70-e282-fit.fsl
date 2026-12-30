@@ -6,6 +6,7 @@ profile v = "filament.value.complete/v1";
 enum WireVersion { Legacy, VersionTwo, Unsupported }
 enum WireArm { LegacyPayload, ReviewProof, Qualification, Mixed }
 enum Decoder { LegacyCodec, ReviewCodec, QualificationCodec, Refuse }
+enum RequiredMethod { Ordinary, Qualification, Unresolved }
 enum Outcome { Passed, Failed, Inconclusive }
 enum OutcomeFit { Sufficient, Inadequate, Unknown }
 enum RowFit { Inside, Outside, Unresolved, NoMismatch }
@@ -20,6 +21,15 @@ record Guards {
   heldComplete: Truth;
   heldPartial: Truth;
   insufficient: Truth;
+}
+
+record IncomingProof {
+  originalAuthenticated: Boolean;
+  exactPlanAndMethod: Boolean;
+  ordinaryProof: Truth;
+  authoritativeRun: Boolean;
+  exactComparator: Boolean;
+  exactOutcome: Boolean;
 }
 
 function decode using v(version: WireVersion, arm: WireArm, requiredFields: Boolean,
@@ -54,6 +64,23 @@ function qualify using v(authoritativeRun: Boolean, exactPlanMethodAndPins: Bool
   else if conclusion = Outcome::Inconclusive or passedFit = OutcomeFit::Inadequate
     then Disposition::Insufficient
   else if passedFit = OutcomeFit::Sufficient then Disposition::Accepted
+  else Disposition::Unqualified
+}
+
+function classifyIncoming using v(decoder: Decoder, declaredMethod: RequiredMethod, proof: IncomingProof,
+                                  conclusion: Outcome, passedFit: OutcomeFit, firstRow: RowFit,
+                                  secondRow: RowFit, completeMismatchSet: Boolean): Disposition pure {
+  if not proof.originalAuthenticated or not proof.exactPlanAndMethod then Disposition::Unqualified
+  else if declaredMethod = RequiredMethod::Ordinary
+    and (decoder = Decoder::LegacyCodec or decoder = Decoder::ReviewCodec)
+    then if proof.ordinaryProof = Truth::Yes then Disposition::Accepted
+      else if proof.ordinaryProof = Truth::No then Disposition::Insufficient
+      else Disposition::Unqualified
+  else if declaredMethod = RequiredMethod::Qualification and decoder = Decoder::LegacyCodec
+    then legacyReadback(proof.authoritativeRun and proof.exactOutcome, conclusion)
+  else if declaredMethod = RequiredMethod::Qualification and decoder = Decoder::QualificationCodec
+    then qualify(proof.authoritativeRun, proof.exactPlanAndMethod, proof.exactComparator, proof.exactOutcome,
+      conclusion, passedFit, firstRow, secondRow, completeMismatchSet)
   else Disposition::Unqualified
 }
 
@@ -189,6 +216,57 @@ function checkNonFailed using v(): Boolean pure {
     and unfit = Disposition::Unqualified and inconclusive = Disposition::Insufficient
 }
 
+function checkOrdinaryWithoutQualificationRun using v(): Boolean pure {
+  let modes: Sequence<Decoder>[2, 2] = sequence[Decoder::LegacyCodec, Decoder::ReviewCodec] in
+  let facts: Sequence<Truth>[3, 3] = sequence[Truth::Yes, Truth::No, Truth::Unknown] in
+  let flags: Sequence<Boolean>[2, 2] = sequence[false,true] in
+  forall(decoder in modes: forall(authenticated in flags: forall(scopeExact in flags: forall(ordinaryProof in facts:
+    let proof: IncomingProof = IncomingProof { originalAuthenticated: authenticated,
+      exactPlanAndMethod: scopeExact, ordinaryProof: ordinaryProof, authoritativeRun: false,
+      exactComparator: false, exactOutcome: false } in
+    let derived: Disposition = classifyIncoming(decoder, RequiredMethod::Ordinary, proof, Outcome::Failed,
+      OutcomeFit::Unknown, RowFit::Unresolved, RowFit::NoMismatch, false) in
+    let unknownMethod: Disposition = classifyIncoming(decoder, RequiredMethod::Unresolved, proof, Outcome::Failed,
+      OutcomeFit::Unknown, RowFit::Unresolved, RowFit::NoMismatch, false) in
+    let wrongMethodOrMissingOwner: Disposition = classifyIncoming(decoder, RequiredMethod::Qualification, proof,
+      Outcome::Failed, OutcomeFit::Unknown, RowFit::Unresolved, RowFit::NoMismatch, false) in
+    let complete: Guards = selectGuards(derived, Disposition::Accepted, false, Truth::Yes, Truth::Unknown) in
+    let partial: Guards = selectGuards(derived, Disposition::Accepted, false, Truth::No, Truth::Unknown) in
+    let heldComplete: Guards = selectGuards(derived, Disposition::Accepted, true, Truth::Yes, Truth::Yes) in
+    let heldPartial: Guards = selectGuards(derived, Disposition::Accepted, true, Truth::No, Truth::Yes) in
+    let insufficient: Guards = selectGuards(derived, Disposition::Insufficient, false, Truth::Unknown, Truth::Unknown) in
+    let qualified: Boolean = authenticated and scopeExact in
+    unknownMethod = Disposition::Unqualified and wrongMethodOrMissingOwner = Disposition::Unqualified
+      and (qualified and ordinaryProof = Truth::Yes implies
+        derived = Disposition::Accepted and complete.adverse = Truth::No
+          and partial.adverse = Truth::No and heldComplete.adverse = Truth::No and heldPartial.adverse = Truth::No
+          and complete.eligibleComplete = Truth::Yes and partial.eligiblePartial = Truth::Yes
+          and heldComplete.heldComplete = Truth::Yes and heldPartial.heldPartial = Truth::Yes)
+      and (qualified and ordinaryProof = Truth::No implies
+        derived = Disposition::Insufficient and insufficient.adverse = Truth::No
+          and insufficient.insufficient = Truth::Yes)
+      and (not qualified or ordinaryProof = Truth::Unknown implies
+        derived = Disposition::Unqualified and complete.adverse = Truth::Unknown
+          and complete.eligibleComplete = Truth::Unknown and insufficient.insufficient = Truth::Unknown)
+  ))))
+}
+
+function checkQualificationOwnerProofByVersion using v(): Boolean pure {
+  let legacyProof: IncomingProof = IncomingProof { originalAuthenticated: true,
+    exactPlanAndMethod: true, ordinaryProof: Truth::Unknown, authoritativeRun: true,
+    exactComparator: false, exactOutcome: true } in
+  let v2Proof: IncomingProof = IncomingProof { originalAuthenticated: true,
+    exactPlanAndMethod: true, ordinaryProof: Truth::Unknown, authoritativeRun: true,
+    exactComparator: true, exactOutcome: true } in
+  classifyIncoming(Decoder::LegacyCodec, RequiredMethod::Qualification, legacyProof, Outcome::Failed,
+    OutcomeFit::Unknown, RowFit::Unresolved, RowFit::NoMismatch, false) = Disposition::Adverse
+    and classifyIncoming(Decoder::QualificationCodec, RequiredMethod::Qualification, legacyProof, Outcome::Failed,
+      OutcomeFit::Unknown, RowFit::Inside, RowFit::Unresolved, false) = Disposition::Unqualified
+    and classifyIncoming(Decoder::QualificationCodec, RequiredMethod::Qualification, v2Proof, Outcome::Failed,
+      OutcomeFit::Unknown, RowFit::Inside, RowFit::Unresolved, false) = Disposition::Adverse
+}
+
 function E282VersionedFitPreservesPartialEvidencePrecedence using v(): Boolean pure {
   checkVersionAndProof() and checkFailedFit() and checkCompetingGuards() and checkNonFailed()
+    and checkOrdinaryWithoutQualificationRun() and checkQualificationOwnerProofByVersion()
 }

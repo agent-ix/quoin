@@ -591,7 +591,7 @@ operating_contract:
     - clause: BoundFailure
       evidence:
         - fact: ix://agent-ix/quoin/M70AssessmentEvidence
-          authority: ix://agent-ix/dev-team/E319
+          authority: ix://agent-ix/quoin/M70
       on_unknown: wait-for-evidence
     - clause: EligibleComplete
       evidence:
@@ -810,7 +810,9 @@ self.depthDispute = true
 
 ### BoundFailure
 
-Authenticate original E282 under its recorded version, exact plan and revision, named required method, subject or branch, and exact model and implementation pins. Version 1 uses its original exact bound Failed result. For version 2 require the qualification arm, original owning Failed E319 and its authenticated bound E318 cut. Independently prove an attributable ordinary mismatch in the exact required method's scope and match the derived adverse disposition to the original E282. Unknown coverage elsewhere cannot weaken a proved adverse mismatch. With no verified in-scope mismatch, a fully verified outside set is diagnostic; any unknown applicability holds. Unknown outer scope or an inconsistent owner join cannot authorize rejection.
+Read M70's [classification projection](assessment-evidence.md) of the authenticated original E282 at its exact version, required method, current plan revision and subject pins. An attributable ordinary review or proof for the exact ordinary method, under legacy version 1 or the version 2 `review_proof` arm, makes this guard verified false without an E319 or E318 read. An unknown version, method or binding leaves classification unknown.
+
+For a qualification method, the legacy decoder reads its original bound E319 under the v1 rules. The v2 qualification arm requires original E319 and its authenticated bound E318 cut. A verified in-scope ordinary mismatch on the exact Failed cut makes the verified adverse guard true; unknown overall coverage cannot weaken that proof. Verified nonadverse qualification dispositions make this guard false. Without an in-scope mismatch, a complete verified outside set is insufficient and unknown row applicability holds. An inconsistent or unverifiable owner join supplies no classified guard result.
 
 ```filament
 self.boundFailure = true
