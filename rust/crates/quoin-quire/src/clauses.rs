@@ -205,8 +205,9 @@ fn set_policy(set: &quire_rs::clauses::ClauseSet) -> SetPolicy {
 /// result.
 ///
 /// # Errors
-/// [`Error::ModuleLoad`] when any installed module fails strict loading, or
-/// when `module` is not present in `module_roots`.
+/// [`Error::ModuleLoad`] when any installed module fails strict loading, when
+/// `module` is not present in `module_roots`, or when one of its clauses needs
+/// evidence that no record can show ([`refuse_unknown_facts`]).
 pub fn clause_policies_in_module_set(
     module: &ModuleRoot,
     module_roots: &[ModuleRoot],
@@ -222,13 +223,70 @@ pub fn clause_policies_in_module_set(
             reason: "module is not present in the installed module set".to_owned(),
         })?;
 
-    let _registry = load_profile_registry(&roots, requested)?;
+    let registry = load_profile_registry(&roots, requested)?;
+    refuse_unknown_facts(loaded, &registry)?;
 
     loaded
         .clause_sets
         .iter()
         .map(|set| Ok((set_ref(set)?, set_policy(set))))
         .collect()
+}
+
+/// Refuse `module` when one of its clauses needs a fact that its kind of evidence
+/// does not have, or a kind that two installed modules declare differently: the
+/// clause could then never close, or by the wrong meaning.
+///
+/// Only the clauses of `module` are looked at, so a fault of another module stops
+/// no pack that does not need the same kind. A kind that no module declares is let
+/// through, because a pack also loads without the module that owns its kinds.
+#[implements("FR-070-AC-17")]
+fn refuse_unknown_facts(
+    module: &quire_rs::loader::LoadedModule,
+    registry: &quire_rs::Registry,
+) -> Result<()> {
+    let declared_differently = |kind: &str| {
+        registry
+            .diagnostics()
+            .iter()
+            .find_map(|diagnostic| match diagnostic {
+                quire_rs::Diagnostic::DuplicateEvidenceKind { name, modules } if name == kind => {
+                    Some(modules)
+                }
+                _ => None,
+            })
+    };
+    for set in &module.clause_sets {
+        for clause in &set.clauses {
+            for (kind, facts) in clause.needs.values().flatten() {
+                let Some(declared) = registry.evidence_kinds().get(kind) else {
+                    continue;
+                };
+                let reason = if let Some(modules) = declared_differently(kind) {
+                    format!(
+                        "which the modules {} declare differently",
+                        modules.join(", ")
+                    )
+                } else if let Some(fact) = facts
+                    .iter()
+                    .find(|fact| !declared.facts.contains_key(*fact))
+                {
+                    format!("which does not have the fact '{fact}'")
+                } else {
+                    continue;
+                };
+                return Err(Error::ModuleLoad {
+                    path: module.root.clone(),
+                    reason: format!(
+                        "clause '{}' of {} needs the evidence kind '{kind}', {reason}",
+                        clause.id,
+                        set.key()
+                    ),
+                });
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The exact clause-set keys the module rooted at `module` declares, in the
@@ -418,10 +476,6 @@ fn repeated_key(
 /// leaving a key that two modules declare to the caller, which can report both
 /// module names as the profile contract requires. The caller has already refused
 /// a key that one of these modules declares more than once.
-///
-/// A kind of evidence that no module declares is let through: a clause pack or a
-/// type also loads without the module that owns its kinds.
-#[implements("FR-070-AC-17")]
 fn load_profile_registry(
     roots: &[&std::path::Path],
     error_path: &std::path::Path,
@@ -442,8 +496,6 @@ fn load_profile_registry(
                 | quire_rs::Diagnostic::DuplicateInverseEdge { .. }
                 | quire_rs::Diagnostic::UnknownEdgeType { .. }
                 | quire_rs::Diagnostic::UnknownRole { .. }
-                | quire_rs::Diagnostic::DuplicateEvidenceKind { .. }
-                | quire_rs::Diagnostic::UnknownEvidence { fact: Some(_), .. }
         )
     }) {
         return Err(Error::ModuleLoad {
@@ -788,7 +840,9 @@ mod tests {
         let twice = read(&[&kinds, &other])
             .expect_err("two meanings")
             .to_string();
-        assert!(twice.contains("approved-procedure"), "{twice}");
+        for part in ["C-1", "approved-procedure", "kinds, other-kinds"] {
+            assert!(twice.contains(part), "{part}: {twice}");
+        }
 
         std::fs::write(&path, needing("aproval")).expect("the needs are written");
         let misspelt = read(&[&kinds]).expect_err("a misspelt fact").to_string();
@@ -796,6 +850,17 @@ mod tests {
             misspelt.contains("'aproval'") && misspelt.contains("C-1"),
             "{misspelt}"
         );
+
+        // The fault of one pack, or a kind that only others use, stops no pack.
+        let sound_at = Scratch::new("needs-nothing");
+        write_module(&sound_at, &[("without-needs", "none")]);
+        let sound = open(
+            &sound_at,
+            "name: sound-pack\nversion: 0.1.0\nclause_sets: [without-needs.yaml]\n",
+        );
+        let all = [pack.clone(), kinds, other, sound.clone()];
+        let policies = clause_policies_in_module_set(&sound, &all).expect("another pack");
+        assert_eq!(policies.len(), 1);
     }
 
     #[trace("FR-211-AC-64")]
