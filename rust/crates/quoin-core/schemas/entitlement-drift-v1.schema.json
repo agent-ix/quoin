@@ -157,7 +157,7 @@
       "properties": {
         "kind": { "enum": [
           "overdue_membership", "orphaned_account", "principal_missing_from_directory",
-          "widened_permission", "missing_configured_permission", "missing_removal", "withdrawal_unproven",
+          "widened_permission", "widening_unproven", "missing_configured_permission", "missing_removal", "withdrawal_unproven",
           "export_not_used", "evaluation_stopped", "source_not_covered"
         ] },
         "edge": { "$ref": "#/$defs/membershipOrigin" },
@@ -184,7 +184,7 @@
         { "if": { "properties": { "kind": { "const": "overdue_membership" } } }, "then": { "required": ["edge"] } },
         { "if": { "properties": { "kind": { "const": "orphaned_account" } } }, "then": { "required": ["principal", "source", "export_id"] } },
         { "if": { "properties": { "kind": { "const": "principal_missing_from_directory" } } }, "then": { "required": ["principal", "origin"] } },
-        { "if": { "properties": { "kind": { "enum": ["widened_permission", "missing_configured_permission", "missing_removal", "withdrawal_unproven"] } } }, "then": { "required": ["access"] } }
+        { "if": { "properties": { "kind": { "enum": ["widened_permission", "widening_unproven", "missing_configured_permission", "missing_removal", "withdrawal_unproven"] } } }, "then": { "required": ["access"] } }
       ]
     },
     "accessChange": {

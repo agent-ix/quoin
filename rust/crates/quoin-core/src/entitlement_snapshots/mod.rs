@@ -276,7 +276,8 @@ impl DriftReport<'_> {
                     code: "source_not_covered".to_owned(),
                     message: format!(
                         "the {point} point does not cover {source}: {why}, so an access that is \
-                         missing there is not judged"
+                         missing there is not judged, and one beyond approval that stands there \
+                         is widening_unproven"
                     ),
                     context: BTreeMap::from([
                         ("point".to_owned(), point.to_owned()),

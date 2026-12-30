@@ -139,6 +139,12 @@ pub enum Finding {
         /// Affected access identity.
         access: AccessKey,
     },
+    /// Observed configuration has a path to a permission beyond approval, and the
+    /// evidence leaves open whether something else denies it.
+    WideningUnproven {
+        /// Affected access identity.
+        access: AccessKey,
+    },
     /// Approval allows access absent from the covered configuration.
     MissingConfiguredPermission {
         /// Affected access identity.
@@ -494,6 +500,7 @@ pub(super) fn findings(point: &PointReport<'_>, configured: &Corpus) -> Vec<Find
     let mut findings = stopped(point);
     findings.extend(uncovered(point));
     findings.extend(population_findings(point, configured));
+    let has_path = with_path(&point.configured);
     let keys: BTreeSet<_> = approved.keys().chain(access.keys()).collect();
     for key in keys {
         let approval = approved.get(key).copied().unwrap_or(point.approved.absence);
@@ -502,6 +509,11 @@ pub(super) fn findings(point: &PointReport<'_>, configured: &Corpus) -> Vec<Find
             (Decision::Deny, Decision::Allow) => findings.push(Finding::WidenedPermission {
                 access: key.clone(),
             }),
+            (Decision::Deny, Decision::Unknown) if has_path.contains(key) => {
+                findings.push(Finding::WideningUnproven {
+                    access: key.clone(),
+                });
+            }
             (Decision::Allow, Decision::Deny)
                 if complete(point) && !point.adjusted_allowances.contains(key) =>
             {
@@ -513,6 +525,23 @@ pub(super) fn findings(point: &PointReport<'_>, configured: &Corpus) -> Vec<Find
         }
     }
     findings
+}
+
+/// The accesses that some path gives or may give. An export that is partial or too
+/// old leaves the decision open, and the path stands in it all the same.
+#[implements("FR-270-AC-20")]
+fn with_path(report: &AccessReport) -> BTreeSet<AccessKey> {
+    let can_give = |candidate: &Candidate| {
+        matches!(
+            candidate.outcome,
+            CandidateOutcome::Allow | CandidateOutcome::Unknown
+        )
+    };
+    let decisions = report.decisions.iter();
+    decisions
+        .filter(|decision| decision.candidates.iter().any(can_give))
+        .filter_map(AccessKey::operational)
+        .collect()
 }
 
 /// An answer that a limit cut short leaves accesses without a verdict.

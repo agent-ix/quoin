@@ -2112,3 +2112,41 @@ fn cli_names_a_source_without_a_fresh_and_complete_export() {
         );
     }
 }
+
+/// Tracked by PLAT-3552: an unapproved access that stands in a partial export was in
+/// no finding, only the source was.
+#[test]
+#[trace("FR-270-AC-20")]
+fn cli_names_an_access_beyond_approval_that_stands_in_a_partial_or_old_export() {
+    let validator = report_validator();
+    let of_kind = |cli: &CliFixture, kind: &str| {
+        let output = cli.run();
+        let report = read_release_report(&output, &validator);
+        let findings = report["current"]["findings"].as_array().expect("findings");
+        let named = findings.iter().filter(|finding| finding["kind"] == kind);
+        let named: Vec<_> = named.map(|finding| finding["access"].clone()).collect();
+        (named, String::from_utf8_lossy(&output.stderr).into_owned())
+    };
+    let whole = CliFixture::new();
+    let (beyond, _) = of_kind(&whole, "widened_permission");
+    assert_ne!(beyond, Vec::<Value>::new());
+    let (open, _) = of_kind(&whole, "widening_unproven");
+    assert_eq!(open, Vec::<Value>::new(), "each export is whole");
+
+    let (name, text) = FIXTURES.last().expect("an export");
+    for (member, value) in [
+        ("completeness", json!("partial")),
+        ("fresh_until", json!(MID)),
+    ] {
+        let mut export: Value = serde_json::from_str(text).expect("JSON");
+        export[member] = value;
+        let cli = CliFixture::new();
+        fs::write(cli.scratch.path().join(name), export.to_string()).expect("export");
+        assert_eq!(of_kind(&cli, "widened_permission").0, Vec::<Value>::new());
+        let (open, said) = of_kind(&cli, "widening_unproven");
+        for access in &beyond {
+            assert!(open.contains(access), "{member}: {open:?}");
+        }
+        assert!(said.contains("is widening_unproven"), "{said}");
+    }
+}
