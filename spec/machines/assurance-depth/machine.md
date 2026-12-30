@@ -826,7 +826,7 @@ self.originalReviewSupersedes = true
 
 ### SourceObservation
 
-Observe original attributable E017, E191, E194 or the associated duty in the current topic and plan scope, or preserve its precise historical reference. This observation excludes creation or retirement and supplies no E282 evidence or protected decision. M68 overdue readback has no assessment-state effect.
+Observe original attributable E017, E191, E194 or the associated duty in the current topic and plan scope, or preserve its precise historical reference. For a current overdue observation, verify original Scheduler E248 and independently join it to the exact M68 owning duty, configured registration and watch on the same pinned cut. A stale original remains historical. Missing or conflicting proof supplies no current observation. This observation excludes creation or retirement and supplies no E282 evidence or protected decision.
 
 ```filament
 self.sourceObservation = true
@@ -1355,7 +1355,7 @@ Pre: QualificationObservation
 
 ### Clocks and the no-evidence boundary
 
-The [duration policy](assurance-depth-policy.md) declares optional agreement and per-method durations with M68 as the authority for registration, clock and expiry evidence. The current owner record selects no numeric values and supplies no default. M68 produces E248 only for its actual configured same-key registration. M70 receives the exact owning readback through its local scope boundary. Expiry names a duty and missing artifact and does not change assessment state on its own. A missing or unset duration yields no new clock, while the original plan transition remains eligible. Only a verified matching duty disposition retires an independently registered timer.
+The [duration policy](assurance-depth-policy.md) declares optional agreement and per-method durations. The current owner record selects no numeric values and supplies no default. Scheduler publishes original E248 for the scheduled job, deadline and missing proof kind. M68 owns the duty and configured registration. M70's local [scoped readback](scoped-readback.md) qualifies the overdue observation against independent original Scheduler, M68 and watch records on one exact current cut. It records the attributable missing artifact without changing assessment state or publishing an event. M68 continues to handle its duty while the plan is Chosen or Agreed. A missing or unset duration leaves the original plan transition eligible without a new clock. Only the matching owning duty disposition retires an actual registered instance. The [bounded watch witness](m70-overdue-readback.fsl) and [run request](m70-overdue-readback.run.json) check exact qualification, wrong authority, stale duty or watch, and missing or mismatched scope evidence.
 
 ### T3 §9 keep, change and removal
 
@@ -1375,4 +1375,4 @@ Reachability witnesses are Proposed (creation), Chosen (T04), Agreed (T06), Gath
 
 ### Did I fully develop this?
 
-The artifact defines nine states, 68 bound transition operations, 22 named predicates, and the exact creation, refusal, replay and terminal interpretation. D-114 and D-125 are applied. The two elapsed durations are owner-controlled unset parameters. M02 emits the original E015, E016, E017 and E020 according to the shared catalogue. M70 uses exact M02 owning readback and carries no direct subscriptions for those four sibling declarations. M68 and M76 retain their owning duty and qualification authorities. The specifications and model require no unavailable producer to impersonate those owners.
+The artifact defines nine states, 65 bound transition operations, 22 named predicates, and the exact creation, refusal, replay and terminal interpretation. D-114 and D-125 are applied. The two elapsed durations are owner-controlled unset parameters. M02 emits the original E015, E016, E017 and E020 according to the shared catalogue. M70 uses exact M02 owning readback and carries no direct subscriptions for those four sibling declarations. Scheduler, M68 and M76 retain their respective overdue publication, duty and qualification authorities.

@@ -1,0 +1,135 @@
+// Bounded qualification of an independently authenticated Scheduler occurrence
+// against one current M68 duty and watch. Identifiers stand for exact immutable pins.
+language "ix:native" edition "1-draft";
+profile v = "filament.value.complete/v1";
+
+enum Source { Scheduler, DutyOwner, Unknown }
+enum DutyStatus { Current, Superseded, Unknown }
+enum Finding { CurrentOverdue, HistoryOnly, Unproved }
+enum ReceiptCoordinate { Exact, Job, Deadline, ProofKind }
+enum ScopeCoordinate { Exact, Plan, PlanRevision, Policy, Subject, Origin }
+enum RegistrationCoordinate { Exact, Duty, Revision, Registration, Watch, Job, Deadline, ProofKind }
+
+record Scope {
+  plan: Integer;
+  revision: Integer;
+  policy: Integer;
+  subject: Integer;
+  originatingEvent: Integer;
+}
+
+record Registration {
+  duty: Integer;
+  revision: Integer;
+  registration: Integer;
+  watch: Integer;
+  job: Integer;
+  deadline: Integer;
+  missingProof: Integer;
+}
+
+record Occurrence {
+  source: Source;
+  authentic: Boolean;
+  job: Integer;
+  deadline: Integer;
+  missingProof: Integer;
+}
+
+function observe using v(original: Occurrence, expectedScope: Scope, registeredScope: Scope,
+                         expectedDuty: Registration, registeredDuty: Registration,
+                         watchRecord: Registration, status: DutyStatus,
+                         dutyVerified: Boolean, watchVerified: Boolean,
+                         configured: Boolean): Finding pure {
+  if original.source != Source::Scheduler or not original.authentic
+    or not dutyVerified or not watchVerified or not configured
+    or watchRecord != registeredDuty or original.job != watchRecord.job
+    or original.deadline != watchRecord.deadline or original.missingProof != watchRecord.missingProof
+  then Finding::Unproved
+  else if status = DutyStatus::Superseded then Finding::HistoryOnly
+  else if status = DutyStatus::Current and registeredScope = expectedScope and registeredDuty = expectedDuty
+  then Finding::CurrentOverdue
+  else Finding::Unproved
+}
+
+function scopeWith using v(change: ScopeCoordinate): Scope pure {
+  Scope {
+    plan: if change = ScopeCoordinate::Plan then 10 else 1,
+    revision: if change = ScopeCoordinate::PlanRevision then 20 else 2,
+    policy: if change = ScopeCoordinate::Policy then 30 else 3,
+    subject: if change = ScopeCoordinate::Subject then 40 else 4,
+    originatingEvent: if change = ScopeCoordinate::Origin then 50 else 5
+  }
+}
+
+function registrationWith using v(change: RegistrationCoordinate): Registration pure {
+  Registration {
+    duty: if change = RegistrationCoordinate::Duty then 60 else 6,
+    revision: if change = RegistrationCoordinate::Revision then 70 else 7,
+    registration: if change = RegistrationCoordinate::Registration then 80 else 8,
+    watch: if change = RegistrationCoordinate::Watch then 90 else 9,
+    job: if change = RegistrationCoordinate::Job then 100 else 10,
+    deadline: if change = RegistrationCoordinate::Deadline then 110 else 11,
+    missingProof: if change = RegistrationCoordinate::ProofKind then 120 else 12
+  }
+}
+
+function occurrenceWith using v(source: Source, authentic: Boolean,
+                                change: ReceiptCoordinate): Occurrence pure {
+  Occurrence { source: source, authentic: authentic,
+    job: if change = ReceiptCoordinate::Job then 100 else 10,
+    deadline: if change = ReceiptCoordinate::Deadline then 110 else 11,
+    missingProof: if change = ReceiptCoordinate::ProofKind then 120 else 12 }
+}
+
+function checkSource using v(): Boolean pure {
+  let planScope: Scope = scopeWith(ScopeCoordinate::Exact) in
+  let duty: Registration = registrationWith(RegistrationCoordinate::Exact) in
+  let sources: Sequence<Source>[3, 3] = sequence[Source::Scheduler, Source::DutyOwner, Source::Unknown] in
+  let statuses: Sequence<DutyStatus>[3, 3] =
+    sequence[DutyStatus::Current, DutyStatus::Superseded, DutyStatus::Unknown] in
+  let flags: Sequence<Boolean>[2, 2] = sequence[false, true] in
+  forall(source in sources: forall(status in statuses: forall(authentic in flags:
+    forall(dutyVerified in flags: forall(watchVerified in flags: forall(configured in flags:
+      let original: Occurrence = occurrenceWith(source, authentic, ReceiptCoordinate::Exact) in
+      let actual: Finding = observe(original, planScope, planScope, duty, duty, duty,
+        status, dutyVerified, watchVerified, configured) in
+      let qualified: Boolean = source = Source::Scheduler and authentic and dutyVerified
+        and watchVerified and configured in
+      (actual = Finding::CurrentOverdue) = (qualified and status = DutyStatus::Current)
+        and (actual = Finding::HistoryOnly) = (qualified and status = DutyStatus::Superseded)
+    )))
+  )))
+}
+
+function checkExactJoin using v(): Boolean pure {
+  let planScope: Scope = scopeWith(ScopeCoordinate::Exact) in
+  let duty: Registration = registrationWith(RegistrationCoordinate::Exact) in
+  let original: Occurrence = occurrenceWith(Source::Scheduler, true, ReceiptCoordinate::Exact) in
+  let receiptChanges: Sequence<ReceiptCoordinate>[3, 3] =
+    sequence[ReceiptCoordinate::Job, ReceiptCoordinate::Deadline, ReceiptCoordinate::ProofKind] in
+  let scopeChanges: Sequence<ScopeCoordinate>[5, 5] =
+    sequence[ScopeCoordinate::Plan, ScopeCoordinate::PlanRevision, ScopeCoordinate::Policy,
+      ScopeCoordinate::Subject, ScopeCoordinate::Origin] in
+  let registrationChanges: Sequence<RegistrationCoordinate>[7, 7] =
+    sequence[RegistrationCoordinate::Duty, RegistrationCoordinate::Revision,
+      RegistrationCoordinate::Registration, RegistrationCoordinate::Watch,
+      RegistrationCoordinate::Job, RegistrationCoordinate::Deadline, RegistrationCoordinate::ProofKind] in
+  observe(original, planScope, planScope, duty, duty, duty, DutyStatus::Current, true, true, true) = Finding::CurrentOverdue
+    and forall(change in receiptChanges:
+      observe(occurrenceWith(Source::Scheduler, true, change), planScope, planScope, duty, duty, duty,
+        DutyStatus::Current, true, true, true) = Finding::Unproved)
+    and forall(change in scopeChanges:
+      observe(original, planScope, scopeWith(change), duty, duty, duty,
+        DutyStatus::Current, true, true, true) = Finding::Unproved)
+    and forall(change in registrationChanges:
+      let changed: Registration = registrationWith(change) in
+      observe(original, planScope, planScope, duty, duty, changed,
+        DutyStatus::Current, true, true, true) = Finding::Unproved
+      and observe(original, planScope, planScope, duty, changed, changed,
+        DutyStatus::Current, true, true, true) = Finding::Unproved)
+}
+
+function OverdueReadbackRequiresOriginalSchedulerAndExactWatch using v(): Boolean pure {
+  checkSource() and checkExactJoin()
+}

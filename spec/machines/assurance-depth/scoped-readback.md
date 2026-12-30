@@ -9,7 +9,9 @@ relationships:
 ---
 # [M70-ScopedReadback] Exact assessment source readback
 
-An assessment reader compares an independently observed original Board, Quoin, qualification or duty record at the immutable subject and original current context. Candidate-only E191 and E194, original E248 and M68 duty coverage, and controlled M02 E015/E016/E017/E020 readbacks enter through this boundary. It preserves original issuer and revision and creates no numbered subscription. Review progress and deadline observation do not supply E282 evidence. `assessment_effect` routes a single verified source intent and distinguishes ordinary observations from founding M02 admission or an original subject-retirement decision.
+An assessment reader compares an independently observed original Board, Quoin, qualification or duty record at the immutable subject and original current context. Candidate-only E191 and E194 and controlled M02 E015/E016/E017/E020 readbacks enter through this boundary. It preserves original issuer and revision and creates no numbered subscription. Review progress and deadline observation do not supply E282 evidence. `assessment_effect` routes a single verified source intent and distinguishes ordinary observations from founding M02 admission or an original subject-retirement decision.
+
+An overdue `owning_duty_observation` preserves the original Scheduler E248 envelope and its exact job, deadline and missing proof kind in `source`. The `evidence_cut` carries separately attributable readbacks of the current M68 duty revision, configured registration and watch. They must join the same job and deadline, the required proof kind, and the pinned original duty, watch and assessment scope. An M68 overdue status alone cannot establish the Scheduler occurrence. A verified superseded instance stays historical. An unreadable or mismatched join supplies no current overdue observation. Exact replay retains the original occurrence and authorizes no new duty or assessment effect.
 
 ## Properties
 
