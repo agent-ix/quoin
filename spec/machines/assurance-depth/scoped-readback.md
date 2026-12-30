@@ -1,0 +1,70 @@
+---
+id: M70-ScopedReadback
+title: "Exact assessment source readback"
+type: event
+object: event
+relationships:
+  - type: uses_envelope
+    target: ix://agent-ix/dev-team/factory-event-envelope
+---
+# [M70-ScopedReadback] Exact assessment source readback
+
+An assessment reader compares an independently observed original Board, Quoin, qualification or duty record at the immutable subject and original current context. Candidate-only E191 and E194 and controlled M02 E015/E016/E017/E020 readbacks enter through this boundary. It preserves original issuer and revision and creates no numbered subscription. Review progress and deadline observation do not supply E282 evidence. `assessment_effect` routes a single verified source intent and distinguishes ordinary observations from founding M02 admission or an original subject-retirement decision.
+
+An overdue `owning_duty_observation` preserves the original Scheduler E248 envelope and its exact job, deadline and missing proof kind in `source`. The `evidence_cut` carries separately attributable readbacks of the current M68 duty revision, configured registration and watch. They must join the same job and deadline, the required proof kind, and the pinned original duty, watch and assessment scope. An M68 overdue status alone cannot establish the Scheduler occurrence. A verified superseded instance stays historical. An unreadable or mismatched join supplies no current overdue observation. Exact replay retains the original occurrence and authorizes no new duty or assessment effect.
+
+## Properties
+
+| Field | Type | Multiplicity | Constraints |
+|---|---|---|---|
+| occurred_at | Timestamp | 1..1 | |
+| plan | JsonObject | 1..1 | |
+| source | JsonObject | 1..1 | |
+| evidence_cut | JsonObject | 1..1 | |
+| assessment_effect | String | 1..1 | |
+
+The `plan` names the exact [assessment-plan scope](assessment-plan.md). At first M02 admission this carries the exact proposed plan subject and pins plus the original unique lookup. It never fabricates an existing plan id or approval receipt.
+
+## Schema
+
+```json
+{
+  "type": "object",
+  "required": [
+    "occurred_at",
+    "plan",
+    "source",
+    "evidence_cut",
+    "assessment_effect"
+  ],
+  "properties": {
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "plan": {
+      "type": "object",
+      "minProperties": 1
+    },
+    "source": {
+      "type": "object",
+      "minProperties": 1
+    },
+    "evidence_cut": {
+      "type": "object",
+      "minProperties": 1
+    },
+    "assessment_effect": {
+      "type": "string",
+      "enum": [
+        "m02_plan_admission",
+        "current_scope_observation",
+        "historical_scope_observation",
+        "owning_duty_observation",
+        "subject_retirement"
+      ]
+    }
+  },
+  "additionalProperties": false
+}
+```
