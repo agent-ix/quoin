@@ -23,7 +23,7 @@ function cut using v(methodScope:MethodScope):Cut pure {
  qualificationA:methodScope = MethodScope::Qualification,qualificationB:methodScope = MethodScope::Qualification,
  applicabilityKnown:true,indexAComplete:true,indexBComplete:true,evidenceA:true,evidenceB:true,eligibilityA:true,eligibilityB:true,
  findingsClosed:true,subjectCurrent:true,retiring:false,ownerReadable:true,fenceQualified:true,acceptedDecision:"original-accepted-decision",
- oldA:Outcome::Passed,latestA:Outcome::Passed,latestB:Outcome::Passed,selectedA:1,latestAOrdinal:1,selectedB:1,latestBOrdinal:1,
+ oldA:Outcome::Passed,latestA:if methodScope = MethodScope::Qualification then Outcome::Passed else Outcome::Missing,latestB:if methodScope = MethodScope::Qualification then Outcome::Passed else Outcome::Missing,selectedA:1,latestAOrdinal:1,selectedB:1,latestBOrdinal:1,
  runScopeA:true,runScopeB:true,fitA:true,fitB:true,orderedEvidence:if methodScope = MethodScope::Empty then "[]" else "record-A:[a1,a2];record-B:[b1,b2]"}
 }
 function observe using v(c:Cut,fault:Int[0,24]):Cut pure {

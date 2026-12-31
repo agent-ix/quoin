@@ -18,6 +18,7 @@ function candidate using v(kind:Kind,expected:Integer):Candidate pure {
  content:"immutable-original-content",kind:kind,specification:"specification-1",revision:1,expectedVersion:expected,authenticated:true}
 }
 function sourceQualified using v(c:Candidate):Boolean pure { c.authenticated and c.specification = "specification-1" and c.revision = 1 }
+function sameCandidate using v(a:Candidate,b:Candidate):Boolean pure { a.sourceId = b.sourceId and a.content = b.content and a.kind = b.kind and a.specification = b.specification and a.revision = b.revision }
 function frozen using v(hasMethods:Boolean,c:Candidate,a:Integer,b:Integer):Frozen pure {
  Frozen {hasMethods:hasMethods,subjectScope:"specification-1@revision-1/pins-original",agreement:if hasMethods then "original-agreement@revision-1" else "",
  originalE281:if hasMethods then "original-E281" else "",originalOutbox:if hasMethods then "original-E281-outbox" else "",
@@ -42,7 +43,7 @@ function live using v(w:World):Boolean pure { w.plan.planExists and (openPhase(w
 function lookupFault using v(w:World,fault:Int[0,3]):World pure { withIndex(w,Index {complete:fault != 1,ambiguous:fault = 2,unknownAdmission:fault = 3,fence:w.index.fence,negativeSource:w.index.negativeSource,negativeContent:w.index.negativeContent,negativeReceipt:w.index.negativeReceipt,revision:w.index.revision}) }
 function noMatch using v(w:World,c:Candidate,mut:Int[0,4]):World pure {
  if w.index.negativeSource = c.sourceId and w.index.negativeSource != "" then
- (if w.index.negativeContent = c.content then w else World {plan:w.plan,index:w.index,owners:w.owners,conflict:true})
+ (if w.index.negativeContent = c.content and sourceQualified(c) and c.kind = Kind::Withdrawal then w else World {plan:w.plan,index:w.index,owners:w.owners,conflict:true})
  else if sourceQualified(c) and c.kind = Kind::Withdrawal and not live(w) and not w.plan.hasWinner and w.index.complete and not w.index.ambiguous and not w.index.unknownAdmission then
  withIndex(w,Index {complete:true,ambiguous:false,unknownAdmission:false,fence:mut != 1,negativeSource:c.sourceId,negativeContent:c.content,negativeReceipt:"original-negative-lookup-receipt",revision:w.index.revision+1}) else w
 }
@@ -61,7 +62,7 @@ function routeQualified using v(c:Candidate,r:Route,mut:Int[0,4]):Boolean pure {
  else r = Route::SourceReader
 }
 function capturePlan using v(w:World,c:Candidate,r:Route,mut:Int[0,4]):World pure {
- if w.plan.hasWinner and w.plan.winner.sourceId = c.sourceId and w.plan.winner.content != c.content then World {plan:w.plan,index:w.index,owners:w.owners,conflict:true}
+ if w.plan.hasWinner and w.plan.winner.sourceId = c.sourceId and not sameCandidate(w.plan.winner,c) then World {plan:w.plan,index:w.index,owners:w.owners,conflict:true}
  else if w.plan.hasWinner and mut != 2 then w
  else if w.plan.planExists and (openPhase(w.plan.phase) or (mut = 2 and w.plan.phase = Phase::RetirePending)) and c.expectedVersion = w.plan.version
  and w.index.complete and not w.index.ambiguous and not w.index.unknownAdmission and sourceQualified(c) and routeQualified(c,r,mut) then
