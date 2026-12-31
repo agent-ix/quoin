@@ -5,7 +5,7 @@ enum MethodScope { Qualification, Ordinary, Empty }
 enum UseVerdict { Allowed, Denied, Unknown }
 record Cut {
  observation:Int[0,2]; planVersion:Int[1,2]; policyRevision:Int[1,2]; subjectRevision:Int[1,2]; pinRevision:Int[1,2];
- methodARevision:Int[1,2]; methodBRevision:Int[1,2]; findingsRevision:Int[1,2]; qualificationRevision:Int[1,2]; evidenceRevision:Int[1,2];
+ methodARevision:Int[1,2]; methodBRevision:Int[1,2]; findingsRevision:Int[1,2]; qualificationRevision:Int[1,2]; evidenceRevision:Int[1,2]; sourceFenceRevision:Int[1,2];
  policyKnown:Boolean; agreementComplete:Boolean; membershipComplete:Boolean; requiredA:Boolean; requiredB:Boolean;
  qualificationA:Boolean; qualificationB:Boolean; applicabilityKnown:Boolean; indexAComplete:Boolean; indexBComplete:Boolean;
  evidenceA:Boolean; evidenceB:Boolean; eligibilityA:Boolean; eligibilityB:Boolean; findingsClosed:Boolean;
@@ -19,7 +19,7 @@ record Approval {
 }
 function cut using v(methodScope:MethodScope):Cut pure {
  Cut {observation:0,planVersion:1,policyRevision:1,subjectRevision:1,pinRevision:1,methodARevision:1,methodBRevision:1,
- findingsRevision:1,qualificationRevision:1,evidenceRevision:1,policyKnown:true,agreementComplete:true,membershipComplete:true,
+ findingsRevision:1,qualificationRevision:1,evidenceRevision:1,sourceFenceRevision:1,policyKnown:true,agreementComplete:true,membershipComplete:true,
  requiredA:methodScope != MethodScope::Empty,requiredB:methodScope != MethodScope::Empty,
  qualificationA:methodScope = MethodScope::Qualification,qualificationB:methodScope = MethodScope::Qualification,
  applicabilityKnown:true,indexAComplete:true,indexBComplete:true,evidenceA:true,evidenceB:true,eligibilityA:true,eligibilityB:true,
@@ -31,14 +31,14 @@ function observe using v(c:Cut,fault:Int[0,24]):Cut pure {
  Cut {observation:1,planVersion:if fault = 8 then 2 else c.planVersion,policyRevision:if fault = 1 then 2 else c.policyRevision,
  subjectRevision:if fault = 3 then 2 else c.subjectRevision,pinRevision:if fault = 4 then 2 else c.pinRevision,
  methodARevision:c.methodARevision,methodBRevision:if fault = 2 then 2 else c.methodBRevision,
- findingsRevision:if fault = 5 then 2 else c.findingsRevision,qualificationRevision:if fault = 7 or fault = 10 or fault = 11 or fault = 12 or fault = 14 or fault = 20 or fault = 21 or fault = 22 then 2 else c.qualificationRevision,evidenceRevision:if fault = 6 then 2 else c.evidenceRevision,
+ findingsRevision:if fault = 5 then 2 else c.findingsRevision,qualificationRevision:if fault = 7 or fault = 10 or fault = 11 or fault = 12 or fault = 14 or fault = 20 or fault = 21 or fault = 22 then 2 else c.qualificationRevision,evidenceRevision:if fault = 6 then 2 else c.evidenceRevision,sourceFenceRevision:if fault = 8 or fault = 23 then 2 else c.sourceFenceRevision,
  policyKnown:if fault = 15 then false else c.policyKnown,agreementComplete:c.agreementComplete,
  membershipComplete:if fault = 19 then false else c.membershipComplete,requiredA:c.requiredA,requiredB:c.requiredB,
  qualificationA:c.qualificationA,qualificationB:c.qualificationB,applicabilityKnown:if fault = 24 then false else c.applicabilityKnown,
  indexAComplete:if fault = 9 then false else c.indexAComplete,indexBComplete:c.indexBComplete,
  evidenceA:c.evidenceA,evidenceB:if fault = 2 then false else c.evidenceB,eligibilityA:if fault = 6 then false else c.eligibilityA,
  eligibilityB:c.eligibilityB,findingsClosed:if fault = 5 then false else c.findingsClosed,
- subjectCurrent:if fault = 3 or fault = 4 or fault = 23 then false else c.subjectCurrent,retiring:fault = 8 or c.retiring,
+ subjectCurrent:if fault = 3 or fault = 4 or fault = 23 then false else c.subjectCurrent,retiring:fault = 8 or fault = 23 or c.retiring,
  ownerReadable:if fault = 17 then false else c.ownerReadable,fenceQualified:if fault = 18 then false else c.fenceQualified,
  acceptedDecision:if fault = 16 then "foreign-accepted-decision" else c.acceptedDecision,oldA:c.oldA,
  latestA:if fault = 7 then Outcome::Failed else if fault = 10 then Outcome::Inconclusive else if fault = 20 then Outcome::Running
@@ -62,7 +62,7 @@ function qualifies using v(c:Cut,mut:Int[0,4]):Boolean pure {
 function sameRevisions using v(a:Cut,b:Cut):Boolean pure {
  a.planVersion = b.planVersion and a.policyRevision = b.policyRevision and a.subjectRevision = b.subjectRevision
  and a.pinRevision = b.pinRevision and a.methodARevision = b.methodARevision and a.methodBRevision = b.methodBRevision
- and a.findingsRevision = b.findingsRevision and a.qualificationRevision = b.qualificationRevision and a.evidenceRevision = b.evidenceRevision
+ and a.findingsRevision = b.findingsRevision and a.qualificationRevision = b.qualificationRevision and a.evidenceRevision = b.evidenceRevision and a.sourceFenceRevision = b.sourceFenceRevision
  and a.requiredA = b.requiredA and a.requiredB = b.requiredB and a.qualificationA = b.qualificationA and a.qualificationB = b.qualificationB
 }
 function currentAdverse using v(c:Cut):Boolean pure {
@@ -70,7 +70,7 @@ function currentAdverse using v(c:Cut):Boolean pure {
  and c.subjectRevision = 1 and c.pinRevision = 1 and c.methodARevision = 1
 }
 function verdict using v(c:Cut,mut:Int[0,4]):UseVerdict pure {
- if currentAdverse(c) then UseVerdict::Denied else if qualifies(c,mut) then UseVerdict::Allowed else UseVerdict::Unknown
+ if currentAdverse(c) or c.retiring or not c.subjectCurrent then UseVerdict::Denied else if qualifies(c,mut) then UseVerdict::Allowed else UseVerdict::Unknown
 }
 function initial using v():Approval pure {
  Approval {readCut:cut(MethodScope::Qualification),hasRead:false,requestId:"",requestContent:"",committed:false,conflict:false,
@@ -114,6 +114,7 @@ function checkAll using v():Boolean pure {
  and observe(originalCut,7).latestAOrdinal = 2 and observe(originalCut,7).selectedA = 2
  and verdict(observe(observe(originalCut,7),9),0) = UseVerdict::Denied
  and verdict(observe(originalCut,9),0) = UseVerdict::Unknown
+ and observe(originalCut,23).planVersion = 1 and observe(originalCut,23).sourceFenceRevision = 2 and verdict(observe(originalCut,23),0) = UseVerdict::Denied
  and not qualifies(observe(cut(MethodScope::Empty),15),0)
  and approve(prepared(originalCut),observe(originalCut,0),"owner-request-UUID","changed-content",0).conflict
 }
