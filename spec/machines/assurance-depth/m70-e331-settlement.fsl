@@ -95,8 +95,8 @@ function finalizePlan using v(w:World,p:Proof,mut:Int[0,4]):World pure {
  e283:w.plan.e283+1,eventId:"original-supersession-E283",decisionId:"original-first-candidate-decision",lateAdverse:w.plan.lateAdverse}) else w
 }
 function readWithdrawal using v(w:World,c:Candidate,sourceToWinnerQualified:Boolean):Readback pure {
- let negative:Boolean = sourceQualified(c) and w.index.fence and w.index.complete and not w.index.unknownAdmission and w.index.negativeSource = c.sourceId and w.index.negativeContent = c.content in
- let matched:Boolean = sourceQualified(c) and w.plan.hasWinner and w.plan.frozen.subjectScope = "specification-1@revision-1/pins-original" and sourceToWinnerQualified in
+ let negative:Boolean = c.kind = Kind::Withdrawal and sourceQualified(c) and w.index.fence and w.index.complete and not w.index.unknownAdmission and w.index.negativeSource = c.sourceId and w.index.negativeContent = c.content in
+ let matched:Boolean = c.kind = Kind::Withdrawal and sourceQualified(c) and w.plan.hasWinner and w.plan.frozen.subjectScope = "specification-1@revision-1/pins-original" and sourceToWinnerQualified in
  Readback {noMatch:negative,matched:matched,capturedPending:matched and w.plan.phase = Phase::RetirePending,settled:matched and w.plan.phase = Phase::Superseded,
  planId:if matched then w.plan.planId else "",winnerId:if matched then w.plan.winner.sourceId else "",m02MayAdvance:negative or (matched and w.plan.phase = Phase::Superseded),sourceId:c.sourceId}
 }
@@ -123,6 +123,7 @@ function checkAll using v():Boolean pure {
  and readWithdrawal(matched,c,true).capturedPending and not readWithdrawal(matched,c,true).m02MayAdvance
  and not readWithdrawal(matched,c,false).m02MayAdvance and finalizePlan(matched,proof(matched,0),0).plan.phase != Phase::Superseded
  and done.plan.phase = Phase::Superseded and done.plan.e283 = 1 and readWithdrawal(done,c,true).m02MayAdvance
+ and not readWithdrawal(done,candidate(Kind::Retirement,1),true).m02MayAdvance
  and finalizePlan(done,proof(done,0),0).plan.e283 = 1 and lateAdverse(done).plan.e283 = 1 and lateAdverse(done).plan.phase = Phase::Superseded
  and capturePlan(matched,c,Route::SourceReader,0).plan.requests = 2 and capturePlan(matched,foreign(c,3),Route::SourceReader,0).conflict
  and forall(f in faults: finalizePlan(complete,proof(complete,f),0).plan.phase = Phase::RetirePending)
