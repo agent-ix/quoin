@@ -9,7 +9,7 @@ enum Qualification { Missing, Inconclusive, Passed, Failed }
 enum Refusal { Unselected, RiskUnverified, EvidenceIncomplete }
 enum DutyDisposition { Open, Submitted, AcceptedUnclosed, Closed, Waived, Lapsed, FinallyUnadmitted, Unknown }
 enum EffectDisposition { NeverAdmitted, Settled, FinallyUnused, M31Custody, Unknown }
-enum ReceiverRecord { Absent, Active, Accepted, Closed, Waived }
+enum ReceiverRecord { AbsentAtCut, FinallyUnadmitted, NeverSent, Active, Accepted, Closed, Waived }
 
 record RefusalResult {
   phase: Phase;
@@ -270,7 +270,8 @@ function oneShotRetired using v(disposition: ReceiverRecord, exactOriginalKey: B
   independentTerminalOwner: Boolean, effectsSettled: Boolean, laterAdmissionFenced: Boolean,
   stableAcknowledgement: Boolean, localCancellation: Boolean, clockRetired: Boolean): Boolean pure {
   exactOriginalKey and independentTerminalOwner and effectsSettled
-    and (if disposition = ReceiverRecord::Absent then laterAdmissionFenced
+    and (if disposition = ReceiverRecord::FinallyUnadmitted or disposition = ReceiverRecord::NeverSent
+      then laterAdmissionFenced
       else stableAcknowledgement and (disposition = ReceiverRecord::Closed
         or (disposition = ReceiverRecord::Waived and (not localCancellation or clockRetired))))
 }
@@ -291,9 +292,11 @@ function checkOneShotReceiver using v(): Boolean pure {
     and not oneShotRetired(ReceiverRecord::Closed, true, true, true, false, false, false, false)
     and not oneShotRetired(ReceiverRecord::Accepted, true, true, true, true, true, false, false)
     and not oneShotRetired(ReceiverRecord::Active, true, true, true, true, true, false, false)
-    and not oneShotRetired(ReceiverRecord::Absent, true, true, true, false, false, false, false)
-    and not oneShotRetired(ReceiverRecord::Absent, true, true, false, true, false, false, false)
-    and oneShotRetired(ReceiverRecord::Absent, true, true, true, true, false, false, false)
+    and not oneShotRetired(ReceiverRecord::AbsentAtCut, true, true, true, true, false, false, false)
+    and not oneShotRetired(ReceiverRecord::FinallyUnadmitted, true, true, true, false, false, false, false)
+    and not oneShotRetired(ReceiverRecord::FinallyUnadmitted, true, true, false, true, false, false, false)
+    and oneShotRetired(ReceiverRecord::FinallyUnadmitted, true, true, true, true, false, false, false)
+    and oneShotRetired(ReceiverRecord::NeverSent, true, true, true, true, false, false, false)
 }
 
 function RefusalsAndDutyCustodyPreserveAuthority using v(): Boolean pure {
