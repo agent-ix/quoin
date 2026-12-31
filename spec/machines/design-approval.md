@@ -313,6 +313,9 @@ validation_result = "invalid" and validation_receipt_id != ""
 ```
 
 ### ApprovalEvidenceAccepted
+
+Independently resolve the single [M70 current-use cut](assurance-depth/current-use-readback.md) and its [qualification disposition](assurance-depth/qualification-disposition.md), including complete original policy/method/run-index coverage and every exact required result. The normalized values below are established only by those owner contracts, not receipt presence or caller projections. At the protected owner-approval compare, re-resolve and compare the attributable current owner revisions/fences against the exact retained cut and owner request. Unsupported serialization or a changed/unreadable source leaves approval unknown; an applicable proved adverse fact denies it. Preserve every required method/run binding instead of selecting one unrelated earlier pass.
+
 ```filament
 open_blocking_findings = 0
 and approver_id = verified_actor_principal.id
@@ -339,12 +342,21 @@ and current_M70_current_use_readback.is_complete = true
 and current_M70_current_use_readback.plan_id = current_M70_plan.plan_id
 and current_M70_current_use_readback.plan_revision = current_M70_plan.plan_revision
 and current_M70_current_use_readback.subject = current_M70_plan.subject
+and current_M70_current_use_readback.subject_revision = current_M70_plan.subject_revision
+and current_M70_current_use_readback.subject_pins = current_M70_plan.subject_pins
+and current_M70_current_use_readback.required_methods = current_M70_plan.required_methods
+and current_M70_current_use_readback.completeness_disposition = "complete"
 and current_M70_current_use_readback.authorizes_current_use = true
 and qualification_disposition.plan_id = current_M70_plan.plan_id
 and qualification_disposition.plan_revision = current_M70_plan.plan_revision
 and qualification_disposition.subject = current_M70_plan.subject
 and qualification_disposition.subject_pins = current_M70_plan.subject_pins
 and qualification_disposition.required_methods = current_M70_plan.required_methods
+and qualification_disposition.subject_revision = current_M70_plan.subject_revision
+and qualification_disposition.protected_plan_version = current_M70_current_use_readback.protected_plan_version
+and qualification_disposition.governing_policy = current_M70_current_use_readback.governing_policy
+and qualification_disposition.evidence_cut = current_M70_current_use_readback.evidence_cut
+and qualification_disposition.completeness_disposition = "complete"
 and set(current_M70_plan.required_methods) = set(current_M70_plan.current_evidence.required_method)
 and all(current_M70_plan.current_evidence, disposition = "resolved" and len(evidence_references) >= 1 and producer_receipt != "")
 and all(current_M70_plan.current_evidence, all(evidence_references, accepted_for(current_M70_plan.plan_id, current_M70_plan.plan_revision, current_M70_plan.subject, current_M70_plan.subject_revision, current_M70_plan.subject_pins, required_method, producer_receipt)))
@@ -365,7 +377,7 @@ and all(revision_author_ids, current_M45_review.reviewer_id != each)
 and current_M45_review.reviewer_id != approver_id
 and all(revision_author_ids, approver_id != each)
 and owner_authorized = true
-and ((qualification_disposition.status = "required" and current_M76_run = latest_applicable_M76_run(current_M70_plan.plan_id, current_M70_plan.plan_revision, current_M70_plan.subject, current_M70_plan.subject_revision, current_M70_plan.subject_pins) and qualification_run_matches_pins(current_M76_run, current_M70_plan.subject_pins) and current_M76_run.result = "passed") or (qualification_disposition.status = "not_required" and not qualification_method_required(current_M70_plan.required_methods)))
+and ((qualification_disposition.applicability = "required" and qualification_disposition.all_required_passed = true and len(qualification_disposition.current_adverse_veto) = 0) or (qualification_disposition.applicability = "not_required" and not qualification_method_required(current_M70_plan.required_methods)))
 ```
 
 ### AuthorMayDeclare
@@ -391,13 +403,17 @@ owner_authorized = true
 ```
 
 ### M70PreapprovalWithdrawalIngress
+
+Resolve [M70's original E331 readback](assurance-depth/preapproval-withdrawal-readback.md) independently under its complete original source/index/current protected comparison. A no-match fence must commit with lookup under the same boundary that admits delayed/aliased plans. The matched route requires the actual qualified original first-candidate settlement receipt and exact E331-to-winner/scope proof; presence, owner/boundary captions or a captured_pending result cannot satisfy it. M70 fences fresh use immediately on capture while this M02 guard remains unknown until settlement. No plan is fabricated for the no-match arm.
+
 ```filament
 current_M70_preapproval_withdrawal_readback.source_event_id = E331.id
 and current_M70_preapproval_withdrawal_readback.specification_id = specification_id
 and current_M70_preapproval_withdrawal_readback.revision = revision
 and current_M70_preapproval_withdrawal_readback.disposition in ["no_matching_live_plan", "matched_live_plan"]
 and current_M70_preapproval_withdrawal_readback.lookup_complete = true
-and (current_M70_preapproval_withdrawal_readback.disposition = "no_matching_live_plan" or (current_M70_preapproval_withdrawal_readback.matched_plan.specification_id = specification_id and current_M70_preapproval_withdrawal_readback.matched_plan.revision = revision and current_M70_preapproval_withdrawal_readback.settlement_owner = "M70" and current_M70_preapproval_withdrawal_readback.settlement_boundary = "first_candidate"))
+and current_M70_preapproval_withdrawal_readback.lookup_disposition = "complete"
+and ((current_M70_preapproval_withdrawal_readback.disposition = "no_matching_live_plan" and present(current_M70_preapproval_withdrawal_readback.no_match_fence) and current_M70_preapproval_withdrawal_readback.matched_plan is absent) or (current_M70_preapproval_withdrawal_readback.disposition = "matched_live_plan" and same_specification_revision(current_M70_preapproval_withdrawal_readback.matched_plan.subject, current_M70_preapproval_withdrawal_readback.matched_plan.subject_revision, current_specification_revision) and current_M70_preapproval_withdrawal_readback.settlement_owner = "M70" and current_M70_preapproval_withdrawal_readback.settlement_boundary = "first_candidate" and current_M70_preapproval_withdrawal_readback.settlement_status = "settled" and present(current_M70_preapproval_withdrawal_readback.first_candidate_receipt) and present(current_M70_preapproval_withdrawal_readback.source_to_winner_binding) and present(current_M70_preapproval_withdrawal_readback.settlement_receipt)))
 ```
 
 ### WithdrawalWithOwnerReadback
@@ -693,70 +709,31 @@ M46 owner readback verifies every exact E019 finding id as answered for this
 same specification revision.
 
 ### approve
-Require the distinct typed, immutable owner approval request for this exact
-revision. Approval is fail-closed pending an exact M70-owned readback contract:
-the current M70 artifacts do not define the M02 current-use and qualification
-readback identities used by `ApprovalEvidenceAccepted`. No historical E283 or
-earlier M76 pass authorizes this operation, and absent or unbound readback
-leaves the guard unknown. M70 must define exact current plan, subject/revision,
-governing policy, subject pins, findings and complete evidence-cut bindings,
-including whether M76 is required and the latest applicable qualification run.
-When that owner contract exists, the plan-scoped disposition must be `required`
-with a matching latest Passed M76 run, or `not_required` because the exact
-current M70 plan excludes that method. One
-protected publish commits the governing revision and emits exactly one
-canonical E018 with that revision and `acceptance_evidence` equal to the ordered
-concatenation of each current M70 evidence record's `evidence_references`,
-preserving both outer record order and inner reference order. A retry or
-replay of the same owner request reads the already committed E018 and returns
-its original receipt without another provider write or event. Conflicting reuse
-of the request id is refused. Historical accepted E283 or an earlier passing
-M76 run alone does not authorize current approval.
+Require the distinct typed immutable owner approval request for this exact revision and the single [M70 current-use cut](assurance-depth/current-use-readback.md) with its [plan-scoped qualification disposition](assurance-depth/qualification-disposition.md). Resolve the original accepted decision and current subject/revision/pins, policy/agreement/methods, complete finding/evidence coverage and all required independently selected M76 original results under those definitions. A historical E283, earlier/unrelated/superseded pass, absent run or caller not-required flag supplies no current authority.
 
-**M70-owned readback contract:**
-M02 consumes no invented M70 event. The current M70 artifacts do not publish
-typed `M70-current-use-readback` or `qualification-disposition` records with
-the required identity and completeness guarantees. Until M70 defines and
-publishes them, the approval evidence guards remain unknown and T12 cannot
-publish E018. The same applies to matched-live-plan E331 withdrawal: M70 must
-define a readback bound to the exact E331, specification/revision, matched plan
-id/revision and first-candidate settlement. A complete authoritative lookup
-returning `no_matching_live_plan` requires no M70-plan record.
+At the same protected approval comparison, bind the original owner-request UUID/content and current qualified owner revision/fence map. Relevant invalidation winning after read denies fresh publication; missing or unsupported currentness serialization is unknown. Preserve current_M76_run only when it resolves the complete required scope; multiple required methods/runs use the owner's per-method all-required predicate. Do not copy an eligibility list or select a convenient visible pass.
+
+One protected publish commits the governing revision and emits exactly one canonical E018 with that revision and acceptance_evidence equal to the ordered concatenation of each qualified current evidence record's evidence_references, preserving both outer and inner order. Retain the distinct owner-request UUID, canonical event UUID and original outbox. Exact replay reads that committed receipt and ordered evidence without another write/event; conflicting request-content reuse refuses. A later invalidation does not undo an approval that already won or reopen the historical M70 decision.
+
+**M70-owned readback contract:** M02 uses those concrete logical owner readbacks, with no invented canonical M70 event or peer wire. Required/positively not-required/unknown and complete/latest applicability follow the one owner definition. Its [E331 lookup/settlement readback](assurance-depth/preapproval-withdrawal-readback.md) independently supplies complete fenced no-match without a plan, or the exact matched original first-candidate settlement. Until the actual owning records/codecs/current comparison qualify, affected guards remain unknown despite publication of this specification.
 
 ### refuse_approval
 Refuse approval when any approval guard is false.
 
 ### withdraw_draft
-Consume the exact owner E331 pre-approval withdrawal. If M45 has an open review,
-request its exact supersession from M45 and consume its original E196 readback;
-M02 does not emit E196. If this E331 matches an open M70 plan, M70 must define
-and own the E331 ingress at its first-candidate settlement boundary; the
-current M70 contract does not define that ingress. This remains a pre-approval
-withdrawal, not E020, and does not rely on an M02-issued E196.
+Consume the exact owner E331 pre-approval withdrawal and independently read [M70's original lookup/settlement](assurance-depth/preapproval-withdrawal-readback.md). A complete no-match commits the same-admission negative fence and requires no plan. A matching open or RetirePending plan promptly captures/fences via the existing M70 T20 design/source route; M02 waits for the actual original first-candidate settlement receipt and E331-to-winner/scope binding. Captured/pending or unknown progress is no completed withdrawal. If another candidate already won, preserve its exact frozen scope and owning settlement rather than replacing it. If M45 has an open review, request its exact supersession and consume original M45 E196; M02 emits no E196. This remains E331 pre-approval withdrawal, not E020.
 
 ### withdraw_specified
-Apply the same E331/M45/M70 owner-readback routing as `withdraw_draft` to this
-exact Specified revision. If the revision matches an open M70 plan, M70 must
-define and own the E331 ingress at its first-candidate settlement boundary;
-the current M70 contract does not yet define that ingress. M02 emits no E196.
+Apply the same independently qualified E331/M45/M70 readback and no-match-versus-settled-matched arms as withdraw_draft to this exact Specified revision. No M02 E196.
 
 ### withdraw_design
-Apply the same E331/M45/M70 owner-readback routing as `withdraw_draft` to this
-exact UnderDesign revision. If the revision matches an open M70 plan, M70 must
-define and own the E331 ingress at its first-candidate settlement boundary;
-the current M70 contract does not yet define that ingress. M02 emits no E196.
+Apply the same independently qualified E331/M45/M70 readback and no-match-versus-settled-matched arms to this exact UnderDesign revision. No M02 E196.
 
 ### withdraw_review
-Apply the same E331/M45/M70 owner-readback routing as `withdraw_draft` to this
-exact UnderReview revision. M45 owns the exact review supersession receipt;
-M02 emits no E196. Any matching open M70 plan still requires the M70-owned
-E331 ingress to be defined at its first-candidate settlement boundary.
+Apply that same route to the exact UnderReview revision. M45 owns its original review supersession receipt. M70 capture promptly fences new work; M02's matched route remains unknown until the original first-candidate settlement qualifies. No M02 E196.
 
 ### withdraw_changes
-Apply the same E331/M45/M70 owner-readback routing as `withdraw_draft` to this
-exact ChangesRequested revision. M02 emits no E196. Any matching open M70 plan
-still requires the M70-owned E331 ingress to be defined at its first-candidate
-settlement boundary.
+Apply that same independently qualified route to this exact ChangesRequested revision, preserving original winning candidate/custody and complete same-boundary no-match proof. No M02 E196.
 
 ### retire_with_successor
 Consume the durable M02-RetirementPrepared receipt from the idempotent owner
@@ -931,20 +908,11 @@ original E020 identity through the Board #456-supported per-case M04 request;
 M04 verifies the original retirement and readiness-loss facts and alone emits
 E329. E189 is emitted by the code lead through Board after M02's scoped review
 request. E085 remains an M14 clock event and is not consumed or emitted by
-M02. A matching open M70 plan requires a new M70-owned E331 ingress definition
-for its first-candidate settlement; the current M70 contract does not define
-it. A no-match E331 readback must be a complete authoritative lookup and does
-not require a plan record. `ix://agent-ix/ix-board/E044` is
+M02. M70's concrete E331 owner readback defines complete same-admission fenced no-match without a plan, or the exact original matched first-candidate settlement. Pending/unknown matched settlement cannot advance M02. `ix://agent-ix/ix-board/E044` is
 retained as an indexed external identity only: its canonical `change.blocked`
 event is emitted by M06 and is not an M02 output. The external declarations may
 remain unpublished; their references are not locally stubbed.
 
 ## Completion and remaining evidence
 
-The Quire scoped validation and state reachability check are recorded in
-`reviews/swm-1555-m02-validation-receipt.md`. Strict corpus resolution
-still lacks canonical ix-board declarations for E191, E192, E194 and E196. The
-fresh Quoin review workflow is validated with its human acceptance pending; an
-independent M45 design review and the actual positive M70/M76 evidence remain
-runtime approval obligations. T3 §12.6 does not list M02 for FSL; no FSL
-property is invented.
+The historical scoped validation receipt remains in reviews/swm-1555-m02-validation-receipt.md at its original cut. The current local M70 interfaces above are specification declarations; actual independent M45/M46/M70/M76 owner records, currentness/fence qualification and runtime evidence remain approval obligations. Peter's SWM-1620/SWM-1708 human acceptance and original artifacts remain separate. The focused M70 owner-interface models do not change the governing T3 allocation, install a provider or supply human acceptance.
