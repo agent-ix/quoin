@@ -942,7 +942,7 @@ self.retirementSettled = true
 
 ### SourceObservation
 
-Observe original attributable E017, E191, E194 or the associated duty in the current topic and plan scope, or preserve its precise historical reference. For a current overdue observation, verify original Scheduler E248 and independently join it to the exact M68 owning duty, configured registration and watch on the same pinned cut. A stale original remains historical. Missing or conflicting proof supplies no current observation. This observation excludes creation or retirement and supplies no E282 evidence or protected decision.
+Observe original attributable E017, E191, E194 or the associated duty in the current topic and plan scope, or preserve its precise historical reference. For a one-shot overdue observation, verify the original M68 deadline disposition and exact admitted key, duty, clock pin and expiry winner. For a separately configured scheduled watch, verify original Scheduler E248 and independently join the exact M68 duty, registration and watch on the same pinned cut. A stale original remains historical. Missing or conflicting proof supplies no current observation. This observation excludes creation or retirement and supplies no E282 evidence or protected decision.
 
 ```filament
 self.sourceObservation = true
@@ -996,7 +996,7 @@ Pre: RiskUnverified
 
 ### applyT06
 
-M70-T06 records the verified original E281 under `independent_reviewer`. The same commit freezes the agreed method set and durably records one [handoff request](evidence-duty-handoff.md) for each required method. M68 admits and assigns a duty through its own authorized interface and records the original receipt. The local write grants no external effect authority.
+M70-T06 records the verified original E281 under `independent_reviewer`. The same commit freezes the agreed method set and durably records one [handoff request](evidence-duty-handoff.md) for each required method. A timed request can qualify for M68's one-shot admission under the protected plan fence. An untimed intent remains local. M68 owns admission, assignment and settlement and retains its original receipts. The local write grants no external effect authority.
 
 Pre: DepthAgreement
 
@@ -1508,7 +1508,7 @@ Pre: QualificationObservation
 
 ### Clocks and the no-evidence boundary
 
-The [duration policy](assurance-depth-policy.md) declares optional agreement and per-method durations. The current owner record selects no numeric values and supplies no default. Scheduler publishes original E248 for the scheduled job, deadline and missing proof kind. M68 owns the duty and configured registration. M70's local [scoped readback](scoped-readback.md) qualifies the overdue observation against independent original Scheduler, M68 and watch records on one exact current cut. It records the attributable missing artifact without changing assessment state or publishing an event. M68 continues to handle its duty while the plan is Chosen or Agreed. A missing or unset duration leaves the original plan transition eligible without a new clock. Only the matching owning duty disposition retires an actual registered instance. The [bounded watch witness](m70-overdue-readback.fsl) and [run request](m70-overdue-readback.run.json) check exact qualification, wrong authority, stale duty or watch, and missing or mismatched scope evidence.
+The [duration policy](assurance-depth-policy.md) declares optional agreement and per-method durations, with no numeric values or defaults in the current owner record. M68 owns the one-shot method deadline when a timed request is admitted. Its qualified local expiry disposition is read against the original admission and clock fence. Separately configured Scheduler watches retain the original E248, job, deadline and missing proof kind and use the existing independent watch and duty joins. M70 records a qualified observation without changing assessment state or publishing an event. An unset duration leaves the plan transition eligible and arms no clock. Only the actual owning terminal disposition retires its registered clock. The [bounded watch witness](m70-overdue-readback.fsl) checks the Scheduler route; the [duty witness](m70-refusal-and-duty.fsl) checks the one-shot route and retirement.
 
 ### T3 §9 keep, change and removal
 
