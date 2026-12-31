@@ -1,0 +1,143 @@
+language "ix:native" edition "1-draft";
+profile v = "filament.value.complete/v1";
+enum Phase { Proposed, Chosen, Agreed, Gathering, Held, Enough, RetirePending, Accepted, Rejected, Superseded }
+enum Kind { Withdrawal, Retirement, ReviewSuperseded, Assessment }
+enum Route { SourceReader, ReviewReader, AssessmentDecider }
+enum DutyPhase { None, Active, Submitted, Accepted, Closed, Waived, Overdue, Marker }
+record Candidate { sourceId:String; content:String; kind:Kind; specification:String; revision:Integer; expectedVersion:Integer; authenticated:Boolean; }
+record Frozen { hasMethods:Boolean; subjectScope:String; agreement:String; originalE281:String; originalOutbox:String; methodA:String; methodB:String; keyA:String; keyB:String; requestA:String; requestB:String; candidateId:String; admittedA:Integer; admittedB:Integer; }
+record Plan { present:Boolean; planId:String; phase:Phase; version:Integer; hasAgreement:Boolean; hasWinner:Boolean; winner:Candidate; frozen:Frozen; requests:Integer; e283:Integer; eventId:String; decisionId:String; lateAdverse:Boolean; }
+record Index { complete:Boolean; ambiguous:Boolean; unknownAdmission:Boolean; fence:Boolean; negativeSource:String; negativeContent:String; negativeReceipt:String; revision:Integer; }
+record Owners { a:DutyPhase; b:DutyPhase; instancesA:Integer; instancesB:Integer; effectOwned:Boolean; }
+record World { plan:Plan; index:Index; owners:Owners; conflict:Boolean; }
+record DutyProof { phase:DutyPhase; key:String; method:String; agreement:String; requestIndex:Boolean; methodIndex:Boolean; frozenCut:Boolean; noAdmission:Boolean; noLater:Boolean; sameFence:Boolean; independentAcceptance:Boolean; clockRetired:Boolean; custodyQualified:Boolean; }
+record Proof { a:DutyProof; b:DutyProof; ownerAuthenticated:Boolean; extraObligation:Boolean; effectOriginalScope:Boolean; effectOwnedReadback:Boolean; }
+record Readback { noMatch:Boolean; matched:Boolean; capturedPending:Boolean; settled:Boolean; planId:String; winnerId:String; m02MayAdvance:Boolean; sourceId:String; }
+function candidate using v(kind:Kind,expected:Integer):Candidate pure {
+ Candidate {sourceId:if kind = Kind::Withdrawal then "original-E331-UUID" else if kind = Kind::Retirement then "original-E020-UUID" else if kind = Kind::ReviewSuperseded then "original-E196-UUID" else "original-assessment-request",
+ content:"immutable-original-content",kind:kind,specification:"specification-1",revision:1,expectedVersion:expected,authenticated:true}
+}
+function sourceQualified using v(c:Candidate):Boolean pure { c.authenticated and c.specification = "specification-1" and c.revision = 1 }
+function frozen using v(hasMethods:Boolean,c:Candidate,a:Integer,b:Integer):Frozen pure {
+ Frozen {hasMethods:hasMethods,subjectScope:"specification-1@revision-1/pins-original",agreement:if hasMethods then "original-agreement@revision-1" else "",
+ originalE281:if hasMethods then "original-E281" else "",originalOutbox:if hasMethods then "original-E281-outbox" else "",
+ methodA:if hasMethods then "method-A@1" else "",methodB:if hasMethods then "method-B@1" else "",
+ keyA:if hasMethods then "original-owner-key-A" else "",keyB:if hasMethods then "original-owner-key-B" else "",
+ requestA:if hasMethods then (if c.kind = Kind::Withdrawal then "settle-E331-A" else "settle-first-other-A") else "",
+ requestB:if hasMethods then (if c.kind = Kind::Withdrawal then "settle-E331-B" else "settle-first-other-B") else "",
+ candidateId:c.sourceId,admittedA:a,admittedB:b}
+}
+function plan using v(present:Boolean,phase:Phase):Plan pure {
+ let agreed:Boolean = present and (phase = Phase::Agreed or phase = Phase::Gathering or phase = Phase::Held or phase = Phase::Enough) in
+ Plan {present:present,planId:if present then "original-plan" else "",phase:phase,version:1,hasAgreement:agreed,hasWinner:false,winner:candidate(Kind::Withdrawal,1),
+ frozen:frozen(false,candidate(Kind::Withdrawal,1),0,0),requests:0,e283:if phase = Phase::Accepted or phase = Phase::Rejected then 1 else 0,
+ eventId:if phase = Phase::Accepted or phase = Phase::Rejected then "historical-terminal-E283" else "",decisionId:"",lateAdverse:false}
+}
+function initial using v(present:Boolean,phase:Phase):World pure { World {plan:plan(present,phase),index:Index {complete:true,ambiguous:false,unknownAdmission:false,fence:false,negativeSource:"",negativeContent:"",negativeReceipt:"",revision:1},owners:Owners {a:DutyPhase::None,b:DutyPhase::None,instancesA:0,instancesB:0,effectOwned:false},conflict:false} }
+function withPlan using v(w:World,p:Plan):World pure { World {plan:p,index:w.index,owners:w.owners,conflict:w.conflict} }
+function withIndex using v(w:World,i:Index):World pure { World {plan:w.plan,index:i,owners:w.owners,conflict:w.conflict} }
+function withOwners using v(w:World,o:Owners):World pure { World {plan:w.plan,index:w.index,owners:o,conflict:w.conflict} }
+function openPhase using v(p:Phase):Boolean pure { p = Phase::Proposed or p = Phase::Chosen or p = Phase::Agreed or p = Phase::Gathering or p = Phase::Held or p = Phase::Enough }
+function live using v(w:World):Boolean pure { w.plan.present and (openPhase(w.plan.phase) or w.plan.phase = Phase::RetirePending) }
+function lookupFault using v(w:World,fault:Int[0,3]):World pure { withIndex(w,Index {complete:fault != 1,ambiguous:fault = 2,unknownAdmission:fault = 3,fence:w.index.fence,negativeSource:w.index.negativeSource,negativeContent:w.index.negativeContent,negativeReceipt:w.index.negativeReceipt,revision:w.index.revision}) }
+function noMatch using v(w:World,c:Candidate,mut:Int[0,4]):World pure {
+ if w.index.negativeSource = c.sourceId and w.index.negativeSource != "" then
+ (if w.index.negativeContent = c.content then w else World {plan:w.plan,index:w.index,owners:w.owners,conflict:true})
+ else if sourceQualified(c) and c.kind = Kind::Withdrawal and not live(w) and not w.plan.hasWinner and w.index.complete and not w.index.ambiguous and not w.index.unknownAdmission then
+ withIndex(w,Index {complete:true,ambiguous:false,unknownAdmission:false,fence:mut != 1,negativeSource:c.sourceId,negativeContent:c.content,negativeReceipt:"original-negative-lookup-receipt",revision:w.index.revision+1}) else w
+}
+function admitPlan using v(w:World,wrapperKey:String):World pure {
+ if not w.plan.present and not w.index.fence and w.index.complete and not w.index.unknownAdmission then withPlan(w,plan(true,Phase::Proposed)) else w
+}
+function admitMethod using v(w:World,methodA:Boolean,wrapperKey:String):World pure {
+ if w.plan.hasAgreement and openPhase(w.plan.phase) and not w.index.fence and not w.plan.hasWinner then
+ withOwners(w,Owners {a:if methodA then DutyPhase::Active else w.owners.a,b:if not methodA then DutyPhase::Active else w.owners.b,
+ instancesA:if methodA and w.owners.instancesA = 0 then 1 else w.owners.instancesA,instancesB:if not methodA and w.owners.instancesB = 0 then 1 else w.owners.instancesB,effectOwned:w.owners.effectOwned}) else w
+}
+function routeQualified using v(c:Candidate,r:Route,mut:Int[0,4]):Boolean pure {
+ if c.kind = Kind::Assessment then r = Route::AssessmentDecider
+ else if c.kind = Kind::ReviewSuperseded then r = Route::ReviewReader
+ else if c.kind = Kind::Withdrawal and mut = 4 then r = Route::AssessmentDecider
+ else r = Route::SourceReader
+}
+function capturePlan using v(w:World,c:Candidate,r:Route,mut:Int[0,4]):World pure {
+ if w.plan.hasWinner and w.plan.winner.sourceId = c.sourceId and w.plan.winner.content != c.content then World {plan:w.plan,index:w.index,owners:w.owners,conflict:true}
+ else if w.plan.hasWinner and mut != 2 then w
+ else if w.plan.present and (openPhase(w.plan.phase) or (mut = 2 and w.plan.phase = Phase::RetirePending)) and c.expectedVersion = w.plan.version
+ and w.index.complete and not w.index.ambiguous and sourceQualified(c) and routeQualified(c,r,mut) then
+ withPlan(w,Plan {present:true,planId:w.plan.planId,phase:Phase::RetirePending,version:w.plan.version+1,hasAgreement:w.plan.hasAgreement,hasWinner:true,winner:c,
+ frozen:frozen(w.plan.hasAgreement,c,w.owners.instancesA,w.owners.instancesB),requests:if w.plan.hasAgreement then w.plan.requests+2 else w.plan.requests,
+ e283:w.plan.e283,eventId:w.plan.eventId,decisionId:w.plan.decisionId,lateAdverse:w.plan.lateAdverse}) else w
+}
+function settleOwners using v(w:World,unclosed:Boolean,effectOwned:Boolean):World pure { withOwners(w,Owners {a:if w.owners.instancesA = 0 then DutyPhase::None else if unclosed then DutyPhase::Accepted else DutyPhase::Closed,b:if w.owners.instancesB = 0 then DutyPhase::None else DutyPhase::Closed,instancesA:w.owners.instancesA,instancesB:w.owners.instancesB,effectOwned:effectOwned}) }
+function dutyProof using v(f:Frozen,methodA:Boolean,phase:DutyPhase,fault:Int[0,17]):DutyProof pure {
+ DutyProof {phase:if methodA and fault = 4 then DutyPhase::None else if methodA and fault = 5 then DutyPhase::Marker else if methodA and fault = 6 then DutyPhase::Accepted else if methodA and fault = 7 then DutyPhase::Overdue else phase,
+ key:if not methodA and fault = 16 then "alias-key" else if methodA then f.keyA else f.keyB,
+ method:if methodA and fault = 8 then "latest-registry-method" else if methodA then f.methodA else f.methodB,
+ agreement:if fault = 9 then "different-agreement" else f.agreement,requestIndex:fault != 2,methodIndex:fault != 1,frozenCut:fault != 3,
+ noAdmission:true,noLater:true,sameFence:fault != 4,independentAcceptance:fault != 14,clockRetired:fault != 13,custodyQualified:fault != 15}
+}
+function proof using v(w:World,fault:Int[0,17]):Proof pure { Proof {a:dutyProof(w.plan.frozen,true,w.owners.a,fault),b:dutyProof(w.plan.frozen,false,w.owners.b,fault),ownerAuthenticated:fault != 17,extraObligation:fault = 10,effectOriginalScope:fault != 12,effectOwnedReadback:fault != 11 and w.owners.effectOwned} }
+function dutySettled using v(d:DutyProof,f:Frozen,methodA:Boolean,actual:DutyPhase,instances:Integer,mut:Int[0,4]):Boolean pure {
+ d.key = (if methodA then f.keyA else f.keyB) and d.method = (if methodA then f.methodA else f.methodB) and d.agreement = f.agreement
+ and d.requestIndex and d.methodIndex and d.frozenCut and d.custodyQualified
+ and ((instances = 0 and actual = DutyPhase::None and d.phase = DutyPhase::None and d.noAdmission and d.noLater and d.sameFence)
+ or (instances = 1 and d.phase = actual and ((d.phase = DutyPhase::Closed or d.phase = DutyPhase::Waived) or (mut = 3 and d.phase = DutyPhase::Accepted)) and d.independentAcceptance and d.clockRetired))
+}
+function allSettled using v(w:World,p:Proof,mut:Int[0,4]):Boolean pure {
+ p.ownerAuthenticated and not p.extraObligation and p.effectOriginalScope and p.effectOwnedReadback and w.owners.effectOwned
+ and (not w.plan.frozen.hasMethods or (dutySettled(p.a,w.plan.frozen,true,w.owners.a,w.owners.instancesA,mut) and dutySettled(p.b,w.plan.frozen,false,w.owners.b,w.owners.instancesB,mut)))
+}
+function finalizePlan using v(w:World,p:Proof,mut:Int[0,4]):World pure {
+ if w.plan.phase = Phase::RetirePending and w.plan.hasWinner and w.plan.frozen.candidateId = w.plan.winner.sourceId and allSettled(w,p,mut) then
+ withPlan(w,Plan {present:w.plan.present,planId:w.plan.planId,phase:Phase::Superseded,version:w.plan.version+1,hasAgreement:w.plan.hasAgreement,hasWinner:true,winner:w.plan.winner,frozen:w.plan.frozen,requests:w.plan.requests,
+ e283:w.plan.e283+1,eventId:"original-supersession-E283",decisionId:"original-first-candidate-decision",lateAdverse:w.plan.lateAdverse}) else w
+}
+function readWithdrawal using v(w:World,c:Candidate,sourceToWinnerQualified:Boolean):Readback pure {
+ let negative:Boolean = sourceQualified(c) and w.index.fence and w.index.complete and not w.index.unknownAdmission and w.index.negativeSource = c.sourceId and w.index.negativeContent = c.content in
+ let matched:Boolean = sourceQualified(c) and w.plan.hasWinner and w.plan.frozen.subjectScope = "specification-1@revision-1/pins-original" and sourceToWinnerQualified in
+ Readback {noMatch:negative,matched:matched,capturedPending:matched and w.plan.phase = Phase::RetirePending,settled:matched and w.plan.phase = Phase::Superseded,
+ planId:if matched then w.plan.planId else "",winnerId:if matched then w.plan.winner.sourceId else "",m02MayAdvance:negative or (matched and w.plan.phase = Phase::Superseded),sourceId:c.sourceId}
+}
+function lateAdverse using v(w:World):World pure { withPlan(w,Plan {present:w.plan.present,planId:w.plan.planId,phase:w.plan.phase,version:w.plan.version,hasAgreement:w.plan.hasAgreement,hasWinner:w.plan.hasWinner,winner:w.plan.winner,frozen:w.plan.frozen,requests:w.plan.requests,e283:w.plan.e283,eventId:w.plan.eventId,decisionId:w.plan.decisionId,lateAdverse:true}) }
+function foreign using v(c:Candidate,fault:Int[1,3]):Candidate pure { Candidate {sourceId:c.sourceId,content:if fault = 3 then "changed-source-content" else c.content,kind:c.kind,specification:if fault = 1 then "foreign-specification" else c.specification,revision:if fault = 2 then 2 else c.revision,expectedVersion:c.expectedVersion,authenticated:c.authenticated} }
+function preparedMatched using v():World pure { capturePlan(admitMethod(admitMethod(initial(true,Phase::Agreed),true,"canonical-A"),false,"canonical-B"),candidate(Kind::Withdrawal,1),Route::SourceReader,0) }
+function checkAll using v():Boolean pure {
+ let c:Candidate = candidate(Kind::Withdrawal,1) in let emptyWorld:World = initial(false,Phase::Proposed) in
+ let negative:World = noMatch(emptyWorld,c,0) in let matched:World = preparedMatched() in
+ let complete:World = settleOwners(matched,false,true) in let done:World = finalizePlan(complete,proof(complete,0),0) in
+ let faults:Sequence<Int[0,17]>[17,17] = sequence[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17] in
+ let phases:Sequence<Phase>[6,6] = sequence[Phase::Proposed,Phase::Chosen,Phase::Agreed,Phase::Gathering,Phase::Held,Phase::Enough] in
+ let lookups:Sequence<Int[0,3]>[3,3] = sequence[1,2,3] in
+ negative.index.fence and not negative.plan.present and readWithdrawal(negative,c,true).noMatch and readWithdrawal(negative,c,true).planId = ""
+ and readWithdrawal(negative,c,true).m02MayAdvance and negative.index.negativeReceipt != c.sourceId
+ and not admitPlan(negative,"prepared-alias").plan.present and noMatch(negative,c,0).index.negativeReceipt = negative.index.negativeReceipt
+ and forall(f in lookups: not noMatch(lookupFault(emptyWorld,f),c,0).index.fence)
+ and forall(f in lookups: not capturePlan(lookupFault(initial(true,Phase::Agreed),f),c,Route::SourceReader,0).plan.hasWinner)
+ and forall(phase in phases: let captured:World = capturePlan(initial(true,phase),c,Route::SourceReader,0) in captured.plan.phase = Phase::RetirePending and captured.plan.e283 = 0)
+ and capturePlan(initial(true,Phase::Agreed),c,Route::AssessmentDecider,0).plan.phase = Phase::Agreed
+ and capturePlan(initial(true,Phase::Agreed),candidate(Kind::Assessment,1),Route::AssessmentDecider,0).plan.phase = Phase::RetirePending
+ and matched.plan.requests = 2 and matched.plan.frozen.admittedA = 1 and matched.plan.frozen.admittedB = 1
+ and readWithdrawal(matched,c,true).capturedPending and not readWithdrawal(matched,c,true).m02MayAdvance
+ and not readWithdrawal(matched,c,false).m02MayAdvance and not finalizePlan(matched,proof(matched,0),0).plan.phase = Phase::Superseded
+ and done.plan.phase = Phase::Superseded and done.plan.e283 = 1 and readWithdrawal(done,c,true).m02MayAdvance
+ and finalizePlan(done,proof(done,0),0).plan.e283 = 1 and lateAdverse(done).plan.e283 = 1 and lateAdverse(done).plan.phase = Phase::Superseded
+ and capturePlan(matched,c,Route::SourceReader,0).plan.requests = 2 and capturePlan(matched,foreign(c,3),Route::SourceReader,0).conflict
+ and forall(f in faults: finalizePlan(complete,proof(complete,f),0).plan.phase = Phase::RetirePending)
+ and not capturePlan(initial(true,Phase::Agreed),foreign(c,1),Route::SourceReader,0).plan.hasWinner
+ and not capturePlan(initial(true,Phase::Agreed),foreign(c,2),Route::SourceReader,0).plan.hasWinner
+ and capturePlan(matched,candidate(Kind::Retirement,2),Route::SourceReader,0).plan.winner.sourceId = c.sourceId
+ and admitMethod(matched,true,"alias-key").owners.instancesA = 1
+ and admitMethod(capturePlan(initial(true,Phase::Agreed),c,Route::SourceReader,0),true,"queued-alias").owners.instancesA = 0
+ and noMatch(initial(true,Phase::Accepted),c,0).plan.phase = Phase::Accepted and noMatch(initial(true,Phase::Rejected),c,0).plan.phase = Phase::Rejected
+ and capturePlan(initial(true,Phase::Rejected),c,Route::SourceReader,0).plan.e283 = 1
+ and (let noInstances:World = settleOwners(capturePlan(initial(true,Phase::Agreed),c,Route::SourceReader,0),false,true) in finalizePlan(noInstances,proof(noInstances,0),0).plan.phase = Phase::Superseded)
+ and (let admittedFirst:World = capturePlan(admitPlan(emptyWorld,"original-E015"),c,Route::SourceReader,0) in admittedFirst.plan.present and admittedFirst.plan.hasWinner)
+ and (let retiredFirst:World = capturePlan(initial(true,Phase::Agreed),candidate(Kind::Retirement,1),Route::SourceReader,0) in
+ let ownerDone:World = settleOwners(retiredFirst,false,true) in let finalized:World = finalizePlan(ownerDone,proof(ownerDone,0),0) in
+ readWithdrawal(finalized,c,true).winnerId = candidate(Kind::Retirement,1).sourceId and readWithdrawal(finalized,c,true).m02MayAdvance and not readWithdrawal(finalized,c,false).m02MayAdvance)
+}
+function negativeEmptyLookup using v():Boolean pure { let c:Candidate = candidate(Kind::Withdrawal,1) in not admitPlan(noMatch(initial(false,Phase::Proposed),c,1),"delayed-alias").plan.present }
+function negativeReplaceFirstCandidate using v():Boolean pure { let original:World = preparedMatched() in capturePlan(original,candidate(Kind::Retirement,2),Route::SourceReader,2).plan.winner.sourceId = original.plan.winner.sourceId }
+function negativeUnclosedDuty using v():Boolean pure { let w:World = settleOwners(preparedMatched(),true,true) in finalizePlan(w,proof(w,0),3).plan.phase = Phase::RetirePending }
+function negativeE331RequiresDecider using v():Boolean pure { capturePlan(initial(true,Phase::Agreed),candidate(Kind::Withdrawal,1),Route::SourceReader,4).plan.phase = Phase::RetirePending }
