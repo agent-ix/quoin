@@ -32,7 +32,9 @@ issuer-qualified Quoin event identity. T16/T17 consume that receipt; the
 terminal state change and canonical E020 publication occur together. Both
 branches bind the M04 request's original cause to the prepared issuer-qualified
 E020 identity and the exact current Ready case, case revision, and governing
-plan revision. E020 is not equated with the owner request UUID.
+plan revision. Each per-case M04 request takes `occurred_at` from the canonical
+E020 emitted in that same terminal commit, not from the preparation receipt.
+E020 is not equated with the owner request UUID.
 
 Pre-approval E331 withdrawal now requires an authoritative complete M70 lookup.
 The `no_matching_live_plan` path has no unconditional M70-plan record

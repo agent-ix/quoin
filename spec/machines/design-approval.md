@@ -617,7 +617,6 @@ and all(current_affected_ready_cases, request.case_revision = case.case_revision
 and all(current_affected_ready_cases, request.governing_plan_revision = case.governing_plan_revision)
 and all(current_affected_ready_cases, request.original_cause.issuer = M02-RetirementPrepared.retirement_event_identity.issuer)
 and all(current_affected_ready_cases, request.original_cause.event_id = M02-RetirementPrepared.retirement_event_identity.event_id)
-and all(current_affected_ready_cases, request.occurred_at = M02-RetirementPrepared.occurred_at)
 ```
 
 ### OwnerMayRetireWithoutSuccessor
@@ -766,7 +765,7 @@ receipt's owner request UUID, the receipt UUID is distinct, and its
 issuer-qualified event identity is Quoin-owned. Atomically commit Superseded
 and emit canonical E020 once using that prepared event identity. Verify the
 revision and successor choice. For each exact currently Ready affected case,
-emit the existing typed M04 request with `occurred_at` from the prepared receipt,
+emit the existing typed M04 request with `occurred_at` from the committed canonical E020,
 `original_cause` equal to the original issuer-qualified E020 identity, and the
 current exact `case`, `case_revision`, and `governing_plan_revision`. Board PR
 #456 adds this E020 cause to M04's existing readiness evaluation; M04
@@ -780,7 +779,7 @@ receipt's owner request UUID, the receipt UUID is distinct, and its
 issuer-qualified event identity is Quoin-owned. Atomically commit Withdrawn
 and emit canonical E020 once using that prepared event identity. Verify the
 revision and withdrawn choice. For each exact currently Ready affected case,
-emit the existing typed M04 request with `occurred_at` from the prepared receipt,
+emit the existing typed M04 request with `occurred_at` from the committed canonical E020,
 `original_cause` equal to the original issuer-qualified E020 identity, and the
 current exact `case`, `case_revision`, and `governing_plan_revision`. Board PR
 #456 adds this E020 cause to M04's existing readiness evaluation; M04
