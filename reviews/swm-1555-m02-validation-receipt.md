@@ -23,14 +23,15 @@ rustc --edition=2021 spec/validation/m02_reachability.rs -o /tmp/swm1555-m02-rea
 /tmp/swm1555-m02-reachability
 ```
 
-Output: `M02 validation PASS: 8 states, 21 joined contract/body/output bindings, all reachable from Draft, all nonterminal states have exits, every legacy Emits cell empty, M45/M46 source direction, distinct owner request triggers, exact E020-to-M04 branch routes, schema codecs, M70/M76 readback and E331/M14 ownership checked`.
+Output: `M02 validation PASS: 8 states, 23 joined contract/body/output bindings, all reachable from Draft, all nonterminal states have exits, every legacy Emits cell empty, M45/M46 source direction, distinct owner request triggers, exact E020-to-M04 branch routes, schema codecs, M70/M76 readback and E331/M14 ownership checked`.
 
 The checker validates the M45 E191 → Quoin E017 projection separately from
 M46 E192 → Quoin E019 and M46 E194 → answered-finding readback. It checks T12
-and T13 against a distinct immutable owner-approval request. T16 and T17 each
-have their own asserted owner-request choice and emit one E020 plus the
-Board #456 M04 request type, with the exact original cause, occurrence,
-currently Ready case, case revision, and governing-plan revision. The check
+and T13 against a distinct immutable owner-approval request. T16a/T17a each
+emit one E020 from a distinct owner-retirement request choice. T16/T17 consume
+that durable E020 before committing retirement and each emit the Board #456
+M04 request type with the original cause, occurrence, currently Ready case,
+case revision, and governing-plan revision. The check
 also validates the event schemas, empty legacy Emits cells, exact output
 bindings, reachability, and state exits. `git diff --check` passed.
 
@@ -58,8 +59,10 @@ Remaining owner contracts:
   plan-scoped M76 required/not-required disposition and matching current run.
   M70/M76 still need to expose and define that readback contract.
 - **Quoin/M70:** a matching live-plan E331 pre-approval withdrawal ingress is
-  an explicit M70-owned requirement for first-candidate settlement. The
-  current M70 contract does not define it; M02 does not claim it exists.
+  an explicit M70-owned requirement. M02 requires a readback bound to the exact
+  E331, spec revision, plan id/revision, `settlement_owner=M70`, and
+  `settlement_boundary=first_candidate`. The current M70 contract does not
+  define that readback; M02 does not claim it exists.
 - **Board/M14:** M14 remains the E085/review-duty owner. Its qualified M45
   admission/disposition handoff and duration remain external; no duration is
   invented in M02.

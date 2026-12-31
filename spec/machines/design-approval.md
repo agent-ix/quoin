@@ -15,6 +15,8 @@ relationships:
   - type: consumes
     target: ix://agent-ix/quoin/E019
   - type: consumes
+    target: ix://agent-ix/quoin/E020
+  - type: consumes
     target: ix://agent-ix/quoin/E322
   - type: consumes
     target: ix://agent-ix/quoin/E331
@@ -90,8 +92,10 @@ operating_contract:
     - { id: M02-T15c, operation: withdraw_design, event: ix://agent-ix/quoin/E331, actor: owner, guard_mode: clause, permitted_effects: [], emitted_events: [] }
     - { id: M02-T15d, operation: withdraw_review, event: ix://agent-ix/quoin/E331, actor: owner, guard_mode: clause, permitted_effects: [], emitted_events: [] }
     - { id: M02-T15e, operation: withdraw_changes, event: ix://agent-ix/quoin/E331, actor: owner, guard_mode: clause, permitted_effects: [], emitted_events: [] }
-    - { id: M02-T16, operation: retire_with_successor, event: ix://agent-ix/quoin/M02-OwnerRetirementRequested, actor: owner, guard_mode: clause, permitted_effects: [], emitted_events: [ix://agent-ix/quoin/E020, ix://agent-ix/ix-board/M04-ReadinessEvaluationRequested] }
-    - { id: M02-T17, operation: retire_without_successor, event: ix://agent-ix/quoin/M02-OwnerRetirementRequested, actor: owner, guard_mode: clause, permitted_effects: [], emitted_events: [ix://agent-ix/quoin/E020, ix://agent-ix/ix-board/M04-ReadinessEvaluationRequested] }
+    - { id: M02-T16a, operation: prepare_retirement_with_successor, event: ix://agent-ix/quoin/M02-OwnerRetirementRequested, actor: owner, guard_mode: clause, permitted_effects: [], emitted_events: [ix://agent-ix/quoin/E020] }
+    - { id: M02-T17a, operation: prepare_retirement_without_successor, event: ix://agent-ix/quoin/M02-OwnerRetirementRequested, actor: owner, guard_mode: clause, permitted_effects: [], emitted_events: [ix://agent-ix/quoin/E020] }
+    - { id: M02-T16, operation: retire_with_successor, event: ix://agent-ix/quoin/E020, actor: owner, guard_mode: clause, permitted_effects: [], emitted_events: [ix://agent-ix/ix-board/M04-ReadinessEvaluationRequested] }
+    - { id: M02-T17, operation: retire_without_successor, event: ix://agent-ix/quoin/E020, actor: owner, guard_mode: clause, permitted_effects: [], emitted_events: [ix://agent-ix/ix-board/M04-ReadinessEvaluationRequested] }
     - { id: M02-T18, operation: revise_approved, event: ix://agent-ix/quoin/E015, actor: spec_steward, guard_mode: unconditional, permitted_effects: [], emitted_events: [] }
   guards:
     - clause: AuthorMayDeclare
@@ -113,6 +117,27 @@ operating_contract:
       on_unknown: refuse
     - clause: SpecificationOwnerAuthorized
       evidence: [{ fact: ix://agent-ix/quoin/specification-owner-authority, authority: ix://agent-ix/quoin/design-owner-authority }]
+      on_unknown: refuse
+    - clause: M70PreapprovalWithdrawalIngress
+      evidence:
+        - { fact: ix://agent-ix/quoin/M70-plan, authority: ix://agent-ix/quoin/M70 }
+        - { fact: ix://agent-ix/quoin/M70-preapproval-withdrawal-readback, authority: ix://agent-ix/quoin/M70 }
+      on_unknown: wait-for-evidence
+    - clause: WithdrawalWithOwnerReadback
+      evidence:
+        - { fact: ix://agent-ix/quoin/specification-owner-authority, authority: ix://agent-ix/quoin/design-owner-authority }
+        - { fact: ix://agent-ix/quoin/M70-plan, authority: ix://agent-ix/quoin/M70 }
+        - { fact: ix://agent-ix/quoin/M70-preapproval-withdrawal-readback, authority: ix://agent-ix/quoin/M70 }
+      on_unknown: wait-for-evidence
+    - clause: OwnerRetirementRequestWithSuccessor
+      evidence:
+        - { fact: ix://agent-ix/quoin/M02-OwnerRetirementRequested, authority: ix://agent-ix/quoin }
+        - { fact: ix://agent-ix/quoin/successor-specification, authority: ix://agent-ix/quoin }
+      on_unknown: wait-for-evidence
+    - clause: OwnerRetirementRequestWithoutSuccessor
+      evidence:
+        - { fact: ix://agent-ix/quoin/M02-OwnerRetirementRequested, authority: ix://agent-ix/quoin }
+        - { fact: ix://agent-ix/quoin/specification-owner-authority, authority: ix://agent-ix/quoin/design-owner-authority }
       on_unknown: refuse
     - clause: DesignNotReadyForReview
       evidence: [{ fact: ix://agent-ix/quoin/design-coverage, authority: ix://agent-ix/quoin }]
@@ -164,7 +189,6 @@ operating_contract:
         - { fact: ix://agent-ix/quoin/M70-plan, authority: ix://agent-ix/quoin }
         - { fact: ix://agent-ix/quoin/M70-current-use-readback, authority: ix://agent-ix/quoin/M70 }
         - { fact: ix://agent-ix/quoin/qualification-disposition, authority: ix://agent-ix/quoin/M70 }
-        - { fact: ix://agent-ix/quoin/M76-qualification-run, authority: ix://agent-ix/quoin/M76 }
         - { fact: ix://agent-ix/ix-board/M45-review-record, authority: ix://agent-ix/ix-board }
         - { fact: ix://agent-ix/quoin/specification-revision-authors, authority: ix://agent-ix/quoin }
         - { fact: ix://agent-ix/quoin/verified-actor-principal, authority: ix://agent-ix/quoin }
@@ -174,7 +198,6 @@ operating_contract:
         - { fact: ix://agent-ix/quoin/M70-plan, authority: ix://agent-ix/quoin }
         - { fact: ix://agent-ix/quoin/M70-current-use-readback, authority: ix://agent-ix/quoin/M70 }
         - { fact: ix://agent-ix/quoin/qualification-disposition, authority: ix://agent-ix/quoin/M70 }
-        - { fact: ix://agent-ix/quoin/M76-qualification-run, authority: ix://agent-ix/quoin/M76 }
         - { fact: ix://agent-ix/ix-board/M45-review-record, authority: ix://agent-ix/ix-board }
         - { fact: ix://agent-ix/quoin/specification-revision-authors, authority: ix://agent-ix/quoin }
         - { fact: ix://agent-ix/quoin/design-owner-authority, authority: ix://agent-ix/quoin }
@@ -305,7 +328,7 @@ and current_M70_decision.result = "accepted"
 and current_M70_decision.plan_id = current_M70_plan.plan_id
 and current_M70_decision.plan_revision = current_M70_plan.plan_revision
 and current_M70_decision.subject = current_M70_plan.subject
-and current_M70_plan.subject = specification_id + "@" + revision
+and same_specification_revision(current_M70_plan.subject, current_M70_plan.subject_revision, current_specification_revision)
 and current_M70_plan.subject_revision = revision
 and current_M70_plan.pending_retirement is absent
 and present(current_M70_plan.subject_pins)
@@ -367,6 +390,20 @@ designer_authorized = true
 owner_authorized = true
 ```
 
+### M70PreapprovalWithdrawalIngress
+```filament
+current_M70_preapproval_withdrawal_readback.source_event_id = E331.id
+and current_M70_preapproval_withdrawal_readback.specification_id = specification_id
+and current_M70_preapproval_withdrawal_readback.revision = revision
+and current_M70_preapproval_withdrawal_readback.disposition in ["no_matching_live_plan", "matched_live_plan"]
+and (current_M70_preapproval_withdrawal_readback.disposition = "no_matching_live_plan" or (current_M70_preapproval_withdrawal_readback.plan_id = current_M70_plan.plan_id and current_M70_preapproval_withdrawal_readback.plan_revision = current_M70_plan.plan_revision and same_specification_revision(current_M70_plan.subject, current_M70_plan.subject_revision, current_specification_revision) and current_M70_preapproval_withdrawal_readback.settlement_owner = "M70" and current_M70_preapproval_withdrawal_readback.settlement_boundary = "first_candidate"))
+```
+
+### WithdrawalWithOwnerReadback
+```filament
+SpecificationOwnerAuthorized and M70PreapprovalWithdrawalIngress
+```
+
 ### DesignNotReadyForReview
 ```filament
 not DesignReadyForReview
@@ -424,9 +461,6 @@ and current_M45_review.original_event_id = E191.id
 and current_M45_review.specification_id = specification_id
 and current_M45_review.subject = specification_id + "@" + revision
 and review_record_id != ""
-and E017.revision = current_specification_revision
-and set(E017.methods) = set(current_M45_review.methods)
-and E017.findings = current_M45_review.findings
 ```
 
 ### ReviewIsSelfAuthored
@@ -519,6 +553,28 @@ and all(current_M46_original_findings.blocking_findings, finding.blocking = true
 
 ### RetirementHasSuccessor
 ```filament
+owner_retirement_request_id = E020.id
+and E020.revision = current_specification_revision
+and present(E020.disposition.successor)
+and absent(E020.disposition.withdrawn)
+and successor_is_approved = true
+and E020.disposition.successor = approved_successor.specification
+and approved_successor.revision = successor_revision
+and RetirementReassessmentRouteQualified
+```
+
+### RetirementHasNoSuccessor
+```filament
+owner_retirement_request_id = E020.id
+and E020.revision = current_specification_revision
+and present(E020.disposition.withdrawn)
+and absent(E020.disposition.successor)
+and E020.disposition.withdrawn != ""
+and RetirementReassessmentRouteQualified
+```
+
+### OwnerRetirementRequestWithSuccessor
+```filament
 owner_retirement_request_id = M02-OwnerRetirementRequested.owner_retirement_request_id
 and M02-OwnerRetirementRequested.requested_by.id = verified_actor_principal.id
 and owner_authorized = true
@@ -526,12 +582,9 @@ and M02-OwnerRetirementRequested.revision = current_specification_revision
 and present(M02-OwnerRetirementRequested.disposition.successor)
 and absent(M02-OwnerRetirementRequested.disposition.withdrawn)
 and successor_is_approved = true
-and M02-OwnerRetirementRequested.disposition.successor = approved_successor.specification
-and approved_successor.revision = successor_revision
-and RetirementReassessmentRouteQualified
 ```
 
-### RetirementHasNoSuccessor
+### OwnerRetirementRequestWithoutSuccessor
 ```filament
 owner_retirement_request_id = M02-OwnerRetirementRequested.owner_retirement_request_id
 and M02-OwnerRetirementRequested.requested_by.id = verified_actor_principal.id
@@ -540,12 +593,11 @@ and M02-OwnerRetirementRequested.revision = current_specification_revision
 and present(M02-OwnerRetirementRequested.disposition.withdrawn)
 and absent(M02-OwnerRetirementRequested.disposition.successor)
 and M02-OwnerRetirementRequested.disposition.withdrawn != ""
-and RetirementReassessmentRouteQualified
 ```
 
 ### RetirementReassessmentRouteQualified
 ```filament
-owner_retirement_request_id = M02-OwnerRetirementRequested.owner_retirement_request_id
+owner_retirement_request_id = E020.id
 and current_affected_ready_cases.is_complete = true
 and all(current_affected_ready_cases, case.phase = "Ready")
 and all(current_affected_ready_cases, case.case_revision != "")
@@ -554,8 +606,8 @@ and all(current_affected_ready_cases, case.governing_specification_revision = cu
 and all(current_affected_ready_cases, request.case = case.case)
 and all(current_affected_ready_cases, request.case_revision = case.case_revision)
 and all(current_affected_ready_cases, request.governing_plan_revision = case.governing_plan_revision)
-and all(current_affected_ready_cases, request.original_cause = emitted_E020.id)
-and all(current_affected_ready_cases, request.occurred_at = emitted_E020.occurred_at)
+and all(current_affected_ready_cases, request.original_cause = E020.id)
+and all(current_affected_ready_cases, request.occurred_at = E020.occurred_at)
 ```
 
 ### OwnerMayRetireWithoutSuccessor
@@ -686,26 +738,39 @@ still requires the M70-owned E331 ingress to be defined at its first-candidate
 settlement boundary.
 
 ### retire_with_successor
-Consume one idempotent owner-retirement request for this exact Approved
-revision, commit and emit its canonical E020 receipt exactly once, and route
-that receipt to M04. For each exact currently Ready affected case, emit the
-existing typed M04 request with `occurred_at` from E020, `original_cause` equal
-to the original issuer-qualified E020 identity, and the current exact `case`,
-`case_revision`, and `governing_plan_revision`. Board PR #456 adds this E020
-cause to M04's existing readiness evaluation; M04 independently verifies the
-original retirement and qualifies readiness loss. Replay reuses the original
-E020 and per-case request identities.
+Consume the durable E020 receipt that was emitted from the idempotent owner
+request before changing the Approved state. Verify the exact request id,
+revision and successor choice. For each exact currently Ready affected case,
+emit the existing typed M04 request with `occurred_at` from E020,
+`original_cause` equal to the original issuer-qualified E020 identity, and the
+current exact `case`, `case_revision`, and `governing_plan_revision`. Board PR
+#456 adds this E020 cause to M04's existing readiness evaluation; M04
+independently verifies the original retirement and qualifies readiness loss.
+Replay reuses the original E020 and per-case request identities.
 
 ### retire_without_successor
-Consume one idempotent owner-retirement request for this exact Approved
-revision, commit and emit its canonical E020 receipt exactly once, and route
-that receipt to M04. For each exact currently Ready affected case, emit the
-existing typed M04 request with `occurred_at` from E020, `original_cause` equal
-to the original issuer-qualified E020 identity, and the current exact `case`,
-`case_revision`, and `governing_plan_revision`. Board PR #456 adds this E020
-cause to M04's existing readiness evaluation; M04 independently verifies the
-original retirement and qualifies readiness loss. Replay reuses the original
-E020 and per-case request identities.
+Consume the durable E020 receipt that was emitted from the idempotent owner
+request before changing the Approved state. Verify the exact request id,
+revision and withdrawn choice. For each exact currently Ready affected case,
+emit the existing typed M04 request with `occurred_at` from E020,
+`original_cause` equal to the original issuer-qualified E020 identity, and the
+current exact `case`, `case_revision`, and `governing_plan_revision`. Board PR
+#456 adds this E020 cause to M04's existing readiness evaluation; M04
+independently verifies the original retirement and qualifies readiness loss.
+Replay reuses the original E020 and per-case request identities.
+
+### prepare_retirement_with_successor
+Consume one immutable owner-retirement request for this Approved revision and
+emit one canonical E020 `successor:SpecRef` receipt keyed by the request id.
+The E020 receipt must be durable before `retire_with_successor` can commit the
+Superseded state. An identical request replay returns this same E020 identity.
+
+### prepare_retirement_without_successor
+Consume one immutable owner-retirement request for this Approved revision and
+emit one canonical E020 `withdrawn:Reason` receipt keyed by the request id.
+The E020 receipt must be durable before `retire_without_successor` can commit
+the Withdrawn state. An identical request replay returns this same E020
+identity.
 
 ### revise_approved
 Create a new Draft revision while the current Approved revision remains governing.
@@ -740,13 +805,15 @@ Create a new Draft revision while the current Approved revision remains governin
 | ChangesRequested | UnderReview | resubmit_changes | FindingsAnswered | |
 | UnderReview | Approved | approve | ApproveWithOwnerRequest | |
 | UnderReview | UnderReview | refuse_approval | RefuseWithOwnerRequest | |
-| Draft | Withdrawn | withdraw_draft | SpecificationOwnerAuthorized | |
-| Specified | Withdrawn | withdraw_specified | SpecificationOwnerAuthorized | |
-| UnderDesign | Withdrawn | withdraw_design | SpecificationOwnerAuthorized | |
-| UnderReview | Withdrawn | withdraw_review | SpecificationOwnerAuthorized | |
-| ChangesRequested | Withdrawn | withdraw_changes | SpecificationOwnerAuthorized | |
-| Approved | Superseded | retire_with_successor | RetireAsSuperseded | |
-| Approved | Withdrawn | retire_without_successor | RetireAsWithdrawn | |
+| Draft | Withdrawn | withdraw_draft | WithdrawalWithOwnerReadback | |
+| Specified | Withdrawn | withdraw_specified | WithdrawalWithOwnerReadback | |
+| UnderDesign | Withdrawn | withdraw_design | WithdrawalWithOwnerReadback | |
+| UnderReview | Withdrawn | withdraw_review | WithdrawalWithOwnerReadback | |
+| ChangesRequested | Withdrawn | withdraw_changes | WithdrawalWithOwnerReadback | |
+| Approved | Approved | prepare_retirement_with_successor | OwnerRetirementRequestWithSuccessor | |
+| Approved | Approved | prepare_retirement_without_successor | OwnerRetirementRequestWithoutSuccessor | |
+| Approved | Superseded | retire_with_successor | RetirementHasSuccessor | |
+| Approved | Withdrawn | retire_without_successor | RetirementHasNoSuccessor | |
 | Approved | Approved | revise_approved | | |
 
 ## Output bindings
@@ -777,8 +844,10 @@ contract.
 | M02-T15c | withdraw_design | — |
 | M02-T15d | withdraw_review | — |
 | M02-T15e | withdraw_changes | — |
-| M02-T16 | retire_with_successor | ix://agent-ix/quoin/E020, ix://agent-ix/ix-board/M04-ReadinessEvaluationRequested |
-| M02-T17 | retire_without_successor | ix://agent-ix/quoin/E020, ix://agent-ix/ix-board/M04-ReadinessEvaluationRequested |
+| M02-T16a | prepare_retirement_with_successor | ix://agent-ix/quoin/E020 |
+| M02-T17a | prepare_retirement_without_successor | ix://agent-ix/quoin/E020 |
+| M02-T16 | retire_with_successor | ix://agent-ix/ix-board/M04-ReadinessEvaluationRequested |
+| M02-T17 | retire_without_successor | ix://agent-ix/ix-board/M04-ReadinessEvaluationRequested |
 | M02-T18 | revise_approved | — |
 
 ## Operating rules
