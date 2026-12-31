@@ -79,6 +79,11 @@ function dutyProof using v(f:Frozen,methodA:Boolean,phase:DutyPhase,fault:Int[0,
  noAdmission:true,noLater:true,sameFence:fault != 4,independentAcceptance:fault != 14,clockRetired:fault != 13,custodyQualified:fault != 15}
 }
 function proof using v(w:World,fault:Int[0,17]):Proof pure { Proof {a:dutyProof(w.plan.frozen,true,w.owners.a,fault),b:dutyProof(w.plan.frozen,false,w.owners.b,fault),ownerAuthenticated:fault != 17,extraObligation:fault = 10,effectOriginalScope:fault != 12,effectOwnedReadback:fault != 11 and w.owners.effectOwned} }
+function missingAbsence using v(p:Proof,missingAdmission:Boolean):Proof pure {
+ Proof {a:DutyProof {phase:p.a.phase,key:p.a.key,methodRef:p.a.methodRef,agreement:p.a.agreement,requestIndex:p.a.requestIndex,methodIndex:p.a.methodIndex,frozenCut:p.a.frozenCut,
+ noAdmission:if missingAdmission then false else p.a.noAdmission,noLater:if missingAdmission then p.a.noLater else false,sameFence:p.a.sameFence,
+ independentAcceptance:p.a.independentAcceptance,clockRetired:p.a.clockRetired,custodyQualified:p.a.custodyQualified},b:p.b,ownerAuthenticated:p.ownerAuthenticated,extraObligation:p.extraObligation,effectOriginalScope:p.effectOriginalScope,effectOwnedReadback:p.effectOwnedReadback}
+}
 function dutySettled using v(d:DutyProof,f:Frozen,methodA:Boolean,actual:DutyPhase,instances:Integer,mut:Int[0,4]):Boolean pure {
  d.key = (if methodA then f.keyA else f.keyB) and d.methodRef = (if methodA then f.methodA else f.methodB) and d.agreement = f.agreement
  and d.requestIndex and d.methodIndex and d.frozenCut and d.custodyQualified
@@ -134,7 +139,10 @@ function checkAll using v():Boolean pure {
  and admitMethod(capturePlan(initial(true,Phase::Agreed),c,Route::SourceReader,0),true,"queued-alias").owners.instancesA = 0
  and noMatch(initial(true,Phase::Accepted),c,0).plan.phase = Phase::Accepted and noMatch(initial(true,Phase::Rejected),c,0).plan.phase = Phase::Rejected
  and capturePlan(initial(true,Phase::Rejected),c,Route::SourceReader,0).plan.e283 = 1
- and (let noInstances:World = settleOwners(capturePlan(initial(true,Phase::Agreed),c,Route::SourceReader,0),false,true) in finalizePlan(noInstances,proof(noInstances,0),0).plan.phase = Phase::Superseded and finalizePlan(noInstances,proof(noInstances,4),0).plan.phase = Phase::RetirePending)
+ and (let noInstances:World = settleOwners(capturePlan(initial(true,Phase::Agreed),c,Route::SourceReader,0),false,true) in finalizePlan(noInstances,proof(noInstances,0),0).plan.phase = Phase::Superseded
+ and finalizePlan(noInstances,proof(noInstances,4),0).plan.phase = Phase::RetirePending
+ and finalizePlan(noInstances,missingAbsence(proof(noInstances,0),true),0).plan.phase = Phase::RetirePending
+ and finalizePlan(noInstances,missingAbsence(proof(noInstances,0),false),0).plan.phase = Phase::RetirePending)
  and forall(d in unresolved: let active:World = withOwners(matched,Owners {a:d,b:DutyPhase::Closed,instancesA:1,instancesB:1,effectOwned:true}) in finalizePlan(active,proof(active,0),0).plan.phase = Phase::RetirePending)
  and (let admittedFirst:World = capturePlan(admitPlan(emptyWorld,"original-E015"),c,Route::SourceReader,0) in admittedFirst.plan.planExists and admittedFirst.plan.hasWinner)
  and (let retiredFirst:World = capturePlan(initial(true,Phase::Agreed),candidate(Kind::Retirement,1),Route::SourceReader,0) in
