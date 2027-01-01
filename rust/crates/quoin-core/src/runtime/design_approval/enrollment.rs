@@ -189,7 +189,7 @@ impl Enrollment {
             }
         }
         super::private_store(&enrollment.store, uid)?;
-        enrollment.generation = enrollment_generation(&bytes, &enrollment)?;
+        enrollment.generation = enrollment_generation(path, &bytes, &enrollment)?;
         Ok(enrollment)
     }
 
@@ -565,30 +565,39 @@ impl Enrollment {
 }
 
 #[cfg(unix)]
-fn enrollment_generation(data: &[u8], enrollment: &Enrollment) -> Result<String, CoreError> {
+fn enrollment_generation(
+    path: &Path,
+    data: &[u8],
+    enrollment: &Enrollment,
+) -> Result<String, CoreError> {
     use std::os::unix::fs::MetadataExt as _;
-    let verifier = metadata(&enrollment.verifier)?;
     let signer_source = bounded_file(&enrollment.allowed_signers, ENROLLMENT_BOUND)?;
-    let identity = (
-        verifier.dev(),
-        verifier.ino(),
-        verifier.len(),
-        verifier.mtime(),
-        verifier.mtime_nsec(),
-        verifier.ctime(),
-        verifier.ctime_nsec(),
-    );
+    let identities = [path, &enrollment.allowed_signers, &enrollment.verifier]
+        .into_iter()
+        .map(|path| {
+            let source = metadata(path)?;
+            Ok((
+                source.dev(),
+                source.ino(),
+                source.len(),
+                source.mtime(),
+                source.mtime_nsec(),
+                source.ctime(),
+                source.ctime_nsec(),
+            ))
+        })
+        .collect::<Result<Vec<_>, CoreError>>()?;
     // The lock serializes administrative updates. The generation additionally
     // distinguishes a prior signed intake from the current installed cut.
     Ok(format!(
-        "{}:{}:{identity:?}",
+        "{}:{}:{identities:?}",
         digest(data),
         digest(&signer_source)
     ))
 }
 
 #[cfg(not(unix))]
-fn enrollment_generation(_: &[u8], _: &Enrollment) -> Result<String, CoreError> {
+fn enrollment_generation(_: &Path, _: &[u8], _: &Enrollment) -> Result<String, CoreError> {
     Err(fail(
         SOURCE,
         "protected enrollment comparison is unavailable for this host",
@@ -733,7 +742,7 @@ impl owners::BoardBinding {
                 subject,
                 subject_revision,
             } if event.event_kind == Kind::E191
-                && subject == &review.raw
+                && subject.value == review.value
                 && uuid(&review.value)
                 && object_id(&head.value)
                 && reference(&receipt.value)
@@ -743,7 +752,7 @@ impl owners::BoardBinding {
                 && member("author") == Some(&author.raw)
                 && event.producer_identity == author.value =>
             {
-                (subject, subject_revision)
+                (&subject.raw, subject_revision)
             }
             Self::Finding {
                 review,

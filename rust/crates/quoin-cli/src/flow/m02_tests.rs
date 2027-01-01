@@ -323,7 +323,7 @@ fn tc_m02_real_review_and_design_gate_recover_managed_launch() {
     }
 }
 
-fn exercise_managed_run(workflow: &str, skill_name: &str) {
+fn exercise_managed_run(workflow: &'static str, skill_name: &str) {
     let fixture = Managed::new();
     let declaration = fixture.specify();
     let skill = Path::new(env!("CARGO_MANIFEST_DIR"))

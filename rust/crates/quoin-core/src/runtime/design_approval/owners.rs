@@ -97,7 +97,7 @@ pub enum BoardBinding {
         /// Original provider record.
         receipt: OriginalMember<Reference>,
         /// Identity of the actual review subject.
-        subject: Object,
+        subject: OriginalMember<String>,
         /// Exact original Board review revision coordinate.
         subject_revision: Object,
     },
@@ -293,16 +293,38 @@ pub enum WithdrawalLookup {
         /// The first winning original candidate.
         first_candidate: EventId,
         /// Binding from E331 to the original winner cut.
-        source_to_winner: Reference,
+        source_to_winner: Box<WithdrawalWinnerBinding>,
         /// Original results for each frozen duty and effect in order.
         owner_proofs: Vec<Reference>,
         /// The owner's final original settlement receipt.
-        settlement: Reference,
+        settlement: Box<WithdrawalSettlement>,
         /// Complete original frozen duty/effect index and protected cut.
         frozen_scope: Coordinate,
     },
     /// Capture fenced fresh use and settlement still owes proof.
     CapturedPending,
+}
+
+/// An independently read binding from the original E331 to the first winner.
+#[derive(Serialize)]
+pub struct WithdrawalWinnerBinding {
+    /// Original E331 submitted to M02.
+    pub source: EventId,
+    /// Original first candidate that acquired the withdrawal cut.
+    pub winner: EventId,
+    /// Original binding from the M70 readback.
+    pub proof: Reference,
+}
+
+/// M70's settled result for one exact winner and frozen duty/effect cut.
+#[derive(Serialize)]
+pub struct WithdrawalSettlement {
+    /// Original candidate whose frozen obligations settled.
+    pub winner: EventId,
+    /// Exact frozen duty/effect index covered by the settlement.
+    pub frozen_scope: Coordinate,
+    /// The original final settlement receipt.
+    pub receipt: Reference,
 }
 
 /// Original complete M04 readback for the exact retired design.
@@ -399,6 +421,8 @@ pub enum Qualification {
 /// The current original M76 index selection for one required method.
 #[derive(Serialize)]
 pub struct QualificationIndex {
+    /// Exact plan, subject, policy and evidence cut covered by this index.
+    pub scope: PlanScope,
     /// Exact original required method and version.
     pub method: Coordinate,
     /// Immutable owner index fence read under the current cut.
@@ -778,12 +802,16 @@ fn qualify_withdrawal(
         } if scope.subject == state.revision
             && scope.valid()
             && valid_event(first_candidate)
-            && valid_ref(source_to_winner)
+            && source_to_winner.source == source.original
+            && source_to_winner.winner == *first_candidate
+            && valid_ref(&source_to_winner.proof)
             && owner_proofs.iter().all(valid_ref)
-            && valid_ref(settlement)
-            && valid_coord(frozen_scope) =>
+            && valid_ref(&settlement.receipt)
+            && settlement.winner == *first_candidate
+            && valid_coord(frozen_scope)
+            && settlement.frozen_scope == *frozen_scope =>
         {
-            Some(settlement)
+            Some(&settlement.receipt)
         }
         _ => None,
     };
@@ -837,13 +865,21 @@ impl ApprovalReadback {
         let Some(methods) = &self.methods else {
             return Fact::missing(QUOIN, "M70/original-agreement-required-methods");
         };
+        if !methods.iter().all(|item| valid_coord(&item.method))
+            || methods
+                .iter()
+                .map(|item| &item.method.subject)
+                .collect::<BTreeSet<_>>()
+                .len()
+                != methods.len()
+        {
+            return Fact::missing(QUOIN, "M70/original-agreement-required-methods");
+        }
         if let Some(adverse) = self.evidence.iter().find(|record| {
             record.scope == self.scope
                 && record.version == 2
                 && matches!(record.result, EvidenceResult::OriginalV2Adverse)
-                && methods
-                    .iter()
-                    .any(|method| method.method == record.method && valid_coord(&method.method))
+                && methods.iter().any(|method| method.method == record.method)
                 && valid_event(&record.original)
                 && valid_ref(&record.receipt)
         }) {
@@ -854,24 +890,12 @@ impl ApprovalReadback {
         }
         if !self.fences_complete()
             || !valid_event(&self.decision)
+            || self.decision.issuer != QUOIN
             || self.decision != self.original_outbox
             || !valid_coord(&self.findings)
             || !valid_coord(&self.subject_status)
-            || !methods.iter().all(|item| valid_coord(&item.method))
-            || methods
-                .iter()
-                .map(|item| &item.method.subject)
-                .collect::<BTreeSet<_>>()
-                .len()
-                != methods.len()
         {
             return Fact::missing(QUOIN, "M70/complete-current-use-cut");
-        }
-        if !self.subject_live {
-            references.push(self.subject_status.subject.clone());
-            return Fact::Known(ApprovalVerdict::Denied(vec![
-                "subject has been withdrawn or retired".into(),
-            ]));
         }
         if let Err(missing) = self.eligible(methods) {
             return Fact::missing(QUOIN, missing);
@@ -882,6 +906,12 @@ impl ApprovalReadback {
             .is_some_and(|value| self.qualified(value, methods))
         {
             return Fact::missing(QUOIN, "M70/M76-complete-latest-qualified-methods");
+        }
+        if !self.subject_live {
+            references.push(self.subject_status.subject.clone());
+            return Fact::Known(ApprovalVerdict::Denied(vec![
+                "subject has been withdrawn or retired".into(),
+            ]));
         }
         references.extend(self.fences.values().map(|fence| fence.subject.clone()));
         references.extend(self.evidence.iter().map(|item| item.receipt.clone()));
@@ -967,7 +997,8 @@ impl ApprovalReadback {
                             && latest_indexes
                                 .iter()
                                 .filter(|selection| {
-                                    selection.method == run.method
+                                    selection.scope == self.scope
+                                        && selection.method == run.method
                                         && selection.latest == run.run
                                         && valid_coord(&selection.index)
                                 })
