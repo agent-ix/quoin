@@ -1,6 +1,6 @@
 name: design-gate
 version: 1.0.0
-description: Propose, check and revise a data-flow design, then wait for a person's decision.
+description: Check a proposed data-flow design and record the human decision for the workflow run.
 initialPhase: proposing
 phases:
   - {name: proposing}

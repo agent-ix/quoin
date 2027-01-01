@@ -30,6 +30,7 @@ mod tc_fr096_refusals;
 mod tc_fr117_semantic_module_architecture;
 mod tc_fr188_verifier_stdin_broken_pipe;
 mod tc_fr278_security_testing;
+mod tc_fr312_assurance_depth;
 mod tc_library_containment;
 mod tc_native_suites_spawn_no_retained_implementation;
 mod tc_nfr013_architecture_metrics;

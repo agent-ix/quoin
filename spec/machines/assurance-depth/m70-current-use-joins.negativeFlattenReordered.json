@@ -1,0 +1,19 @@
+{
+  "format": "native-run/1",
+  "request": {
+    "models": [],
+    "program": {
+      "source": {
+        "file": "m70-current-use-joins.fsl",
+        "authority": "agent-ix",
+        "identity": "agent-ix/quoin/M70/m70-current-use-joins",
+        "document": "M70",
+        "formal_revision": 1
+      }
+    },
+    "call": {
+      "function": "negativeFlattenReordered",
+      "arguments": []
+    }
+  }
+}

@@ -1,0 +1,127 @@
+// Bounded model of one frozen subject, one exact independent review method,
+// one required M76 qualification method and two plan revisions.
+// Positive readback inputs denote already authenticated owning receipts.
+language "ix:native" edition "1-draft";
+profile v = "filament.value.complete/v1";
+
+enum AssessmentPhase { Chosen, Agreed, Gathering, Held, Enough, Accepted, Rejected }
+enum PlanRevision { Original, Successor }
+enum EvidenceKind { IndependentReview, PassedQualification, FailedQualification, InconclusiveQualification, Unavailable }
+
+record Assessment {
+  phase: AssessmentPhase;
+  revision: PlanRevision;
+  reviewCovered: Boolean;
+  qualificationCovered: Boolean;
+  adverse: Boolean;
+}
+
+function atPhase using v(phase: AssessmentPhase, revision: PlanRevision, reviewCovered: Boolean,
+                          qualificationCovered: Boolean, adverse: Boolean): Assessment pure {
+  Assessment { phase: phase, revision: revision, reviewCovered: reviewCovered,
+    qualificationCovered: qualificationCovered, adverse: adverse }
+}
+
+function agreement using v(before: Assessment, authorized: Boolean, distinctAuthor: Boolean,
+                            distinctProposer: Boolean): Assessment pure {
+  if before.phase = AssessmentPhase::Chosen and authorized and distinctAuthor and distinctProposer
+  then atPhase(AssessmentPhase::Agreed, before.revision, false, false, false)
+  else before
+}
+
+function gatheringPhase using v(phase: AssessmentPhase): Boolean pure {
+  phase = AssessmentPhase::Agreed or phase = AssessmentPhase::Gathering
+    or phase = AssessmentPhase::Held or phase = AssessmentPhase::Enough
+}
+
+function ingress using v(before: Assessment, evidenceKind: EvidenceKind, evidenceRevision: PlanRevision,
+                          exactSubject: Boolean, exactPins: Boolean, authentic: Boolean,
+                          holdCleared: Boolean): Assessment pure {
+  if not gatheringPhase(before.phase) or before.revision != evidenceRevision or not exactSubject
+    or not exactPins or not authentic then before
+  else if evidenceKind = EvidenceKind::FailedQualification
+    then atPhase(AssessmentPhase::Rejected, before.revision, before.reviewCovered,
+      before.qualificationCovered, true)
+  else if evidenceKind = EvidenceKind::Unavailable or evidenceKind = EvidenceKind::InconclusiveQualification
+    or (before.phase = AssessmentPhase::Held and not holdCleared) then before
+  else let reviewNow: Boolean = before.reviewCovered or evidenceKind = EvidenceKind::IndependentReview in
+    let qualificationNow: Boolean = before.qualificationCovered or evidenceKind = EvidenceKind::PassedQualification in
+    atPhase(if reviewNow and qualificationNow then AssessmentPhase::Enough else AssessmentPhase::Gathering,
+      before.revision, reviewNow, qualificationNow, false)
+}
+
+function acceptedDecision using v(before: Assessment, authorized: Boolean, noBlockingFinding: Boolean,
+                                  currentSources: Boolean, applicableFailed: Boolean): Assessment pure {
+  if before.phase = AssessmentPhase::Enough and before.reviewCovered and before.qualificationCovered
+    and not before.adverse and authorized and noBlockingFinding and currentSources and not applicableFailed
+  then atPhase(AssessmentPhase::Accepted, before.revision, true, true, false)
+  else before
+}
+
+function replaceDepth using v(before: Assessment): Assessment pure {
+  if before.revision = PlanRevision::Original and (before.phase = AssessmentPhase::Enough
+    or before.phase = AssessmentPhase::Gathering or before.phase = AssessmentPhase::Held)
+  then atPhase(AssessmentPhase::Chosen, PlanRevision::Successor, false, false, false)
+  else before
+}
+
+function currentAcceptance using v(before: Assessment, currentSources: Boolean, applicableFailed: Boolean): Boolean pure {
+  before.phase = AssessmentPhase::Accepted and currentSources and not applicableFailed
+}
+
+function checkIngress using v(phase: AssessmentPhase, witness: EvidenceKind, correctRevision: Boolean,
+                              exactSubject: Boolean, exactPins: Boolean, authentic: Boolean,
+                              holdCleared: Boolean): Boolean pure {
+  let start: Assessment = atPhase(phase, PlanRevision::Successor, true, false, false) in
+  let revision: PlanRevision = if correctRevision then PlanRevision::Successor else PlanRevision::Original in
+  let reached: Assessment = ingress(start, witness, revision, exactSubject, exactPins, authentic, holdCleared) in
+  let eligible: Boolean = correctRevision and exactSubject and exactPins and authentic in
+  let canAdd: Boolean = eligible and (phase != AssessmentPhase::Held or holdCleared) in
+  let provedFailure: Boolean = eligible and witness = EvidenceKind::FailedQualification in
+  let provedCoverage: Boolean = canAdd and witness = EvidenceKind::PassedQualification in
+  (reached.phase = AssessmentPhase::Rejected) = provedFailure
+    and reached.adverse = provedFailure
+    and reached.qualificationCovered = provedCoverage
+    and (provedCoverage implies reached.phase = AssessmentPhase::Enough)
+    and (not eligible implies reached = start)
+    and (witness = EvidenceKind::Unavailable or witness = EvidenceKind::InconclusiveQualification
+        implies reached = start)
+}
+
+function checkSequence using v(): Boolean pure {
+  let chosen: Assessment = atPhase(AssessmentPhase::Chosen, PlanRevision::Original, false, false, false) in
+  let agreed: Assessment = agreement(chosen, true, true, true) in
+  let review: Assessment = ingress(agreed, EvidenceKind::IndependentReview, PlanRevision::Original, true, true, true, true) in
+  let enough: Assessment = ingress(review, EvidenceKind::PassedQualification, PlanRevision::Original, true, true, true, true) in
+  let approved: Assessment = acceptedDecision(enough, true, true, true, false) in
+  let rejected: Assessment = ingress(enough, EvidenceKind::FailedQualification, PlanRevision::Original, true, true, true, true) in
+  let revised: Assessment = agreement(replaceDepth(enough), true, true, true) in
+  let oldPass: Assessment = ingress(revised, EvidenceKind::PassedQualification, PlanRevision::Original, true, true, true, true) in
+  agreed.phase = AssessmentPhase::Agreed and review.phase = AssessmentPhase::Gathering
+    and enough.phase = AssessmentPhase::Enough and approved.phase = AssessmentPhase::Accepted
+    and acceptedDecision(review, true, true, true, false) = review
+    and acceptedDecision(enough, true, true, true, true) = enough
+    and acceptedDecision(enough, true, false, true, false) = enough
+    and acceptedDecision(enough, true, true, false, false) = enough
+    and rejected.phase = AssessmentPhase::Rejected
+    and ingress(rejected, EvidenceKind::PassedQualification, PlanRevision::Original, true, true, true, true) = rejected
+    and oldPass = revised and not revised.reviewCovered and not revised.qualificationCovered
+    and currentAcceptance(approved, true, false) and not currentAcceptance(approved, true, true)
+    and agreement(chosen, true, false, true) = chosen
+    and agreement(chosen, true, true, false) = chosen
+    and agreement(chosen, false, true, true) = chosen
+}
+
+function EvidenceCutPreservesQualifiedAssurance using v(): Boolean pure {
+  let phases: Sequence<AssessmentPhase>[4, 4] = sequence[AssessmentPhase::Agreed,
+    AssessmentPhase::Gathering, AssessmentPhase::Held, AssessmentPhase::Enough] in
+  let evidence: Sequence<EvidenceKind>[5, 5] = sequence[EvidenceKind::IndependentReview,
+    EvidenceKind::PassedQualification, EvidenceKind::FailedQualification,
+    EvidenceKind::InconclusiveQualification, EvidenceKind::Unavailable] in
+  let flags: Sequence<Boolean>[2, 2] = sequence[false, true] in
+  forall(phase in phases: forall(witness in evidence: forall(revision in flags: forall(subject in flags:
+    forall(pins in flags: forall(authentic in flags: forall(cleared in flags:
+      checkIngress(phase, witness, revision, subject, pins, authentic, cleared)
+    )))
+  )))) and checkSequence()
+}

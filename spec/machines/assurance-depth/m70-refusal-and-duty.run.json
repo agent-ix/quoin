@@ -1,0 +1,19 @@
+{
+  "format": "native-run/1",
+  "request": {
+    "models": [],
+    "program": {
+      "source": {
+        "file": "m70-refusal-and-duty.fsl",
+        "authority": "agent-ix/quoin",
+        "identity": "agent-ix/quoin/m70-refusal-and-duty",
+        "document": "m70-refusal-and-duty",
+        "formal_revision": 1
+      }
+    },
+    "call": {
+      "function": "RefusalsAndDutyCustodyPreserveAuthority",
+      "arguments": []
+    }
+  }
+}

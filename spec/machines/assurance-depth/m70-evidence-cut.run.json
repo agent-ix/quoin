@@ -1,0 +1,19 @@
+{
+  "format": "native-run/1",
+  "request": {
+    "models": [],
+    "program": {
+      "source": {
+        "file": "m70-evidence-cut.fsl",
+        "authority": "agent-ix/quoin",
+        "identity": "agent-ix/quoin/m70-evidence-cut",
+        "document": "m70-evidence-cut",
+        "formal_revision": 1
+      }
+    },
+    "call": {
+      "function": "EvidenceCutPreservesQualifiedAssurance",
+      "arguments": []
+    }
+  }
+}
