@@ -37,7 +37,7 @@ pub(super) enum ResultRecord {
     NoMatch(Coordinate),
     BoundWithdrawal(EventId),
     Invalidated(Coordinate),
-    Reconciled(Box<Intent>,bool),
+    Reconciled(Box<Intent>, bool),
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -48,13 +48,13 @@ pub(super) struct Original {
     pub(super) permission: Option<OriginalGroupPermissionDisposition>,
 }
 
-#[derive(Clone,Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Intent {
-    pub(super) previous_plan:Option<Coordinate>,
-    pub(super) scope:super::Scope,
-    pub(super) plan:Coordinate,
-    pub(super) kind:String,
+    pub(super) previous_plan: Option<Coordinate>,
+    pub(super) scope: super::Scope,
+    pub(super) plan: Coordinate,
+    pub(super) kind: String,
     pub(super) subject: Subject,
     pub(super) original: EventId,
     pub(super) request: PendSourcePermissionDomain,
@@ -73,8 +73,11 @@ pub(super) struct Snapshot {
 }
 
 impl Snapshot {
-    pub(super) fn prior(&self,subject:&Subject)->Option<&Plan>{
-        self.plans.iter().rev().find(|p| &p.scope.subject==subject)
+    pub(super) fn prior(&self, subject: &Subject) -> Option<&Plan> {
+        self.plans
+            .iter()
+            .rev()
+            .find(|p| &p.scope.subject == subject)
     }
     pub(super) fn find(&self, event: &EventId) -> Option<&Original> {
         self.history.iter().find(|r| r.cut.original == *event)
@@ -139,9 +142,16 @@ impl Snapshot {
                     Some("withdrawal-fence")
                 }
                 ResultRecord::Invalidated(_) => Some("current-use-lost"),
-                ResultRecord::Reconciled(intent,confirmed)=>{
-                    if intent.original!=item.cut.original||intent.request.causal_input.bytes!=item.cut.bytes
-                        || item.permission.as_ref().is_some_and(|r|r.request_bytes!=intent.canonical){return Err(invalid());}
+                ResultRecord::Reconciled(intent, confirmed) => {
+                    if intent.original != item.cut.original
+                        || intent.request.causal_input.bytes != item.cut.bytes
+                        || item
+                            .permission
+                            .as_ref()
+                            .is_some_and(|r| r.request_bytes != intent.canonical)
+                    {
+                        return Err(invalid());
+                    }
                     confirmed.then_some("current-use-lost")
                 }
                 ResultRecord::DuplicatePlan(_) => None,
@@ -156,7 +166,7 @@ impl Snapshot {
                 )
                 .map_err(|_| invalid())?;
                 super::permission::check_original(
-                    |read,until|writer.sources.permission_custody(read,until),
+                    |read, until| writer.sources.permission_custody(read, until),
                     writer.deadline()?,
                     &request.domain,
                     &request,

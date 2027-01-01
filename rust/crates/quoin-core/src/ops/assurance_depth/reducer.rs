@@ -3,9 +3,9 @@
 
 //! FR-312 single transition authority. Every external read is supplied by the host.
 use super::model::{
-    Actor, Coordinate, Cut, DecisionPayload, Duty, DutyResult, EventId, MODEL, Observation, Phase,
-    Plan, Policy, Publication, Reference, RequiredMethod, ResultKind, Retirement, Selection,
-    Settlement, Subject, Deadline,FrozenRequest,Peer,EffectResult,
+    Actor, Coordinate, Cut, Deadline, DecisionPayload, Duty, DutyResult, EffectResult, EventId,
+    FrozenRequest, MODEL, Observation, Peer, Phase, Plan, Policy, Publication, Reference,
+    RequiredMethod, ResultKind, Retirement, Selection, Settlement, Subject,
 };
 use super::qualification::{self, Fit};
 use super::wire::{self, Decision, Input};
@@ -128,7 +128,7 @@ pub(crate) fn admission(cut: &Cut) -> Result<(Plan, Selection), Rejection> {
         version: 1,
         phase: Proposed,
         proposal: None,
-        agreement_deadline:None,
+        agreement_deadline: None,
         risk: None,
         methods: vec![],
         agreement: None,
@@ -199,11 +199,28 @@ impl Rule {
             permitted_effects: vec![],
             emitted_events: vec![],
             diagnostics: self.diagnostics.clone(),
-            agreement_deadline:plan.agreement_deadline.clone(),
-            handoffs:if self.id=="T06"{plan.duties.iter().filter(|d|d.plan==plan.key).cloned().collect()}else{vec![]},
-            settlement_requests:if self.next==RetirePending&&self.id!="Retirement-Progress"{
-                plan.duties.iter().map(|duty|FrozenRequest{duty:duty.clone(),winner:cut.original.clone(),frozen:cut.id.clone()}).collect()
-            }else{vec![]},
+            agreement_deadline: plan.agreement_deadline.clone(),
+            handoffs: if self.id == "T06" {
+                plan.duties
+                    .iter()
+                    .filter(|d| d.plan == plan.key)
+                    .cloned()
+                    .collect()
+            } else {
+                vec![]
+            },
+            settlement_requests: if self.next == RetirePending && self.id != "Retirement-Progress" {
+                plan.duties
+                    .iter()
+                    .map(|duty| FrozenRequest {
+                        duty: duty.clone(),
+                        winner: cut.original.clone(),
+                        frozen: cut.id.clone(),
+                    })
+                    .collect()
+            } else {
+                vec![]
+            },
         }
     }
 }
@@ -263,22 +280,39 @@ fn propose(plan: &mut Plan, cut: &Cut, input: Input) -> Result<Rule, Rejection> 
             plan.methods = methods;
             plan.risk = Some(risk);
             plan.proposal = Some((cut.original.clone(), cut.grant.principal.clone()));
-            plan.agreement_deadline=deadline(cut,policy.agreement_duration.as_ref())?;
+            plan.agreement_deadline = deadline(cut, policy.agreement_duration.as_ref())?;
             Ok(rule)
         }
         _ => Err(refuse("M70/depth-state")),
     }
 }
 
-pub(crate) fn deadline(cut:&Cut,duration:Option<&(u64,Reference)>)->Result<Option<Deadline>,Rejection>{
-    let Some((seconds,clock))=duration else{return Ok(None)};
-    let unavailable=||refuse("M68/clock");
-    let (domain,armed)=cut.committed_at.as_ref().ok_or_else(unavailable)?;
-    require(*seconds>0&&domain==clock&&reference(clock),unavailable())?;
-    let start=OffsetDateTime::parse(armed,&Rfc3339).map_err(|_|unavailable())?;
-    let elapsed=time::Duration::seconds(i64::try_from(*seconds).map_err(|_|unavailable())?);
-    let due=start.checked_add(elapsed).ok_or_else(unavailable)?.format(&Rfc3339).map_err(|_|unavailable())?;
-    Ok(Some(Deadline{cause:cut.original.clone(),clock:clock.clone(),armed:armed.clone(),due}))
+pub(crate) fn deadline(
+    cut: &Cut,
+    duration: Option<&(u64, Reference)>,
+) -> Result<Option<Deadline>, Rejection> {
+    let Some((seconds, clock)) = duration else {
+        return Ok(None);
+    };
+    let unavailable = || refuse("M68/clock");
+    let (domain, armed) = cut.committed_at.as_ref().ok_or_else(unavailable)?;
+    require(
+        *seconds > 0 && domain == clock && reference(clock),
+        unavailable(),
+    )?;
+    let start = OffsetDateTime::parse(armed, &Rfc3339).map_err(|_| unavailable())?;
+    let elapsed = time::Duration::seconds(i64::try_from(*seconds).map_err(|_| unavailable())?);
+    let due = start
+        .checked_add(elapsed)
+        .ok_or_else(unavailable)?
+        .format(&Rfc3339)
+        .map_err(|_| unavailable())?;
+    Ok(Some(Deadline {
+        cause: cut.original.clone(),
+        clock: clock.clone(),
+        armed: armed.clone(),
+        due,
+    }))
 }
 
 #[implements("FR-312-AC-1", "FR-312-AC-5")]
@@ -301,20 +335,29 @@ fn respond(plan: &mut Plan, cut: &Cut, input: Input) -> Result<Rule, Rejection> 
     match input {
         Input::Disputed(cause) if &cause == proposal => {
             plan.proposal = None;
-            plan.agreement_deadline=None;
+            plan.agreement_deadline = None;
             plan.risk = None;
             plan.methods.clear();
             Ok(Rule::new("T07", "DepthDispute", Proposed))
         }
         Input::Agreed(record, cause) if &cause == proposal => {
             let agreement = (cut.original.clone(), record);
-            let deadline=deadline(cut,policy.duration.as_ref())?;
+            let deadline = deadline(cut, policy.duration.as_ref())?;
             for method in &plan.methods {
-                let key=crate::protocol::canonical_json(&(&plan.key,&method.method))
-                    .map_err(|_|refuse("M68/request-key"))?;
+                let key = crate::protocol::canonical_json(&(&plan.key, &method.method))
+                    .map_err(|_| refuse("M68/request-key"))?;
                 plan.duties.push(Duty {
-                    request:Coordinate{subject:Reference{kind:"assessment_request".into(),issuer:QUOIN.into(),issued_id:crate::ops::design_approval::model::digest(key.as_bytes())},revision:plan.key.revision.clone()},
-                    program:cut.program.clone(),scope:plan.scope.clone(),methods:plan.methods.clone(),
+                    request: Coordinate {
+                        subject: Reference {
+                            kind: "assessment_request".into(),
+                            issuer: QUOIN.into(),
+                            issued_id: crate::ops::design_approval::model::digest(key.as_bytes()),
+                        },
+                        revision: plan.key.revision.clone(),
+                    },
+                    program: cut.program.clone(),
+                    scope: plan.scope.clone(),
+                    methods: plan.methods.clone(),
                     plan: plan.key.clone(),
                     method: method.method.clone(),
                     agreement: agreement.clone(),
@@ -437,15 +480,17 @@ fn capture(plan: &mut Plan, cut: &Cut, row: &str, guard: &'static str) -> Result
             && !plan.phase.terminal()
             && coordinate(cause)
             && event_identity(source)
-            && if row=="T22" {
+            && if row == "T22" {
                 matches!(&cut.peer,Some(Peer::Retirement(record)) if source!=&cut.original&&record.event==*source&&record.reason==*cause&&record.scope==plan.scope
-                    && !record.bytes.is_empty()&&record.bytes!=cut.bytes&&OffsetDateTime::parse(&record.occurred_at,&Rfc3339).is_ok()
-                    && match (record.kind.as_str(),source.issuer.as_str()){
-                        ("E196",BOARD)=>record.successor.as_ref().is_some_and(coordinate),
-                        ("E020"|"E331",QUOIN)=>matches!(plan.scope.subject,Subject::Design(_))&&record.successor.as_ref().is_none_or(coordinate),
-                        _=>false,
-                    })
-            }else{source == &cut.original},
+                && !record.bytes.is_empty()&&record.bytes!=cut.bytes&&OffsetDateTime::parse(&record.occurred_at,&Rfc3339).is_ok()
+                && match (record.kind.as_str(),source.issuer.as_str()){
+                    ("E196",BOARD)=>record.successor.as_ref().is_some_and(coordinate),
+                    ("E020"|"E331",QUOIN)=>matches!(plan.scope.subject,Subject::Design(_))&&record.successor.as_ref().is_none_or(coordinate),
+                    _=>false,
+                })
+            } else {
+                source == &cut.original
+            },
         wait("M70/first-candidate"),
     )?;
     plan.retirement = Some(Retirement {
@@ -459,27 +504,56 @@ fn capture(plan: &mut Plan, cut: &Cut, row: &str, guard: &'static str) -> Result
 }
 
 #[implements("FR-312-AC-5")]
-fn settled(request: &Duty, proof: &Settlement,winner:&EventId,frozen:&Coordinate) -> bool {
+fn settled(request: &Duty, proof: &Settlement, winner: &EventId, frozen: &Coordinate) -> bool {
     if request != &proof.duty || !coordinate(&proof.effect) {
         return false;
     }
-    let key=FrozenRequest{duty:request.clone(),winner:winner.clone(),frozen:frozen.clone()};
-    let Some(effect)=proof.effect_proof.as_ref().filter(|bound|bound.key==key) else{return false};
-    let finality=match &effect.outcome{
-        EffectResult::FinalNonapplication(id,fence)=>id==&proof.effect&&coordinate(fence)&&fence!=id,
-        EffectResult::Settled(intent,attempt,id)|EffectResult::Custody(intent,attempt,id)=>
-            id==&proof.effect&&coordinate(intent)&&coordinate(attempt)&&intent!=attempt&&intent!=id&&attempt!=id,
+    let key = FrozenRequest {
+        duty: request.clone(),
+        winner: winner.clone(),
+        frozen: frozen.clone(),
     };
-    if !finality{return false;}
-    if request.deadline.is_none(){
-        return matches!(proof.disposition,DutyResult::LocalOnly)&&proof.duty_proof.is_none()
-            &&matches!(effect.outcome,EffectResult::FinalNonapplication(..));
+    let Some(effect) = proof.effect_proof.as_ref().filter(|bound| bound.key == key) else {
+        return false;
+    };
+    let finality = match &effect.outcome {
+        EffectResult::FinalNonapplication(id, fence) => {
+            id == &proof.effect && coordinate(fence) && fence != id
+        }
+        EffectResult::Settled(intent, attempt, id) | EffectResult::Custody(intent, attempt, id) => {
+            id == &proof.effect
+                && coordinate(intent)
+                && coordinate(attempt)
+                && intent != attempt
+                && intent != id
+                && attempt != id
+        }
+    };
+    if !finality {
+        return false;
     }
-    if !proof.duty_proof.as_ref().is_some_and(|bound|bound.key==key&&bound.outcome==proof.disposition){return false;}
+    if request.deadline.is_none() {
+        return matches!(proof.disposition, DutyResult::LocalOnly)
+            && proof.duty_proof.is_none()
+            && matches!(effect.outcome, EffectResult::FinalNonapplication(..));
+    }
+    if !proof
+        .duty_proof
+        .as_ref()
+        .is_some_and(|bound| bound.key == key && bound.outcome == proof.disposition)
+    {
+        return false;
+    }
     match (&proof.disposition, &request.deadline) {
         (DutyResult::Closed(id, acceptance, clock, custody), Some(_)) => {
-            coordinate(id)&&id.subject.issuer==BOARD && reference(acceptance) && reference(clock) && reference(custody)
-                &&acceptance!=clock&&clock!=custody&&custody!=acceptance
+            coordinate(id)
+                && id.subject.issuer == BOARD
+                && reference(acceptance)
+                && reference(clock)
+                && reference(custody)
+                && acceptance != clock
+                && clock != custody
+                && custody != acceptance
         }
         (DutyResult::NeverAdmitted(key, scope, fence), Some(_)) => {
             [key, scope, fence]
@@ -518,8 +592,17 @@ fn retirement(plan: &mut Plan, cut: &Cut) -> Result<Rule, Rejection> {
                 && scope == &frozen.frozen
                 && frozen.requests == plan.duties
                 && results.len() == plan.duties.len()
-                && results.iter().map(|s|&s.effect.subject).collect::<BTreeSet<_>>().len()==results.len()
-                && plan.duties.iter().zip(results).all(|(d, s)| settled(d,s,winner,scope)) =>
+                && results
+                    .iter()
+                    .map(|s| &s.effect.subject)
+                    .collect::<BTreeSet<_>>()
+                    .len()
+                    == results.len()
+                && plan
+                    .duties
+                    .iter()
+                    .zip(results)
+                    .all(|(d, s)| settled(d, s, winner, scope)) =>
         {
             let record = cut
                 .record
@@ -545,7 +628,7 @@ fn readback(plan: &Plan, cut: &Cut) -> bool {
                 && reference(proof)
                 && if cut.kind == "M70-ScopedReadback" {
                     matches!(proof.kind.as_str(), "E017" | "E191" | "E194")
-                    || matches!(&cut.peer,Some(Peer::Workflow(key,scope,method,run,gate,receipt))
+                        || matches!(&cut.peer,Some(Peer::Workflow(key,scope,method,run,gate,receipt))
                         if proof.kind=="workflow"&&receipt==proof&&key==&plan.key&&scope.as_ref()==&plan.scope
                         &&plan.methods.iter().any(|m|m.method==*method)&&coordinate(run)&&gate==id)
                 } else {
@@ -555,8 +638,10 @@ fn readback(plan: &Plan, cut: &Cut) -> bool {
         Some(Observation::Expired(duty, admission, instance, deadline)) => {
             cut.kind == "M70-ScopedReadback"
                 && plan.duties.contains(duty)
-                && duty.plan==plan.key&&coordinate(admission)&&coordinate(instance)
-                && duty.deadline.as_ref()==Some(deadline.as_ref())
+                && duty.plan == plan.key
+                && coordinate(admission)
+                && coordinate(instance)
+                && duty.deadline.as_ref() == Some(deadline.as_ref())
                 && matches!(&cut.peer,Some(Peer::Expiry(original,admitted,current,due,fence))
                     if original==duty&&admitted==admission&&current==instance&&due==deadline
                     &&coordinate(fence)&&fence.subject.issuer==BOARD&&fence.revision==instance.revision)
@@ -569,9 +654,10 @@ fn readback(plan: &Plan, cut: &Cut) -> bool {
                 && coordinate(&watch.registration)
                 && coordinate(&watch.watch)
                 && reference(&watch.missing)
-                &&watch.duty.plan==plan.key&&coordinate(&watch.instance)
-                &&OffsetDateTime::parse(&watch.deadline,&Rfc3339).is_ok()
-                &&matches!(&cut.peer,Some(Peer::Scheduled(e248,registration)) if e248==watch&&registration==watch)
+                && watch.duty.plan == plan.key
+                && coordinate(&watch.instance)
+                && OffsetDateTime::parse(&watch.deadline, &Rfc3339).is_ok()
+                && matches!(&cut.peer,Some(Peer::Scheduled(e248,registration)) if e248==watch&&registration==watch)
         }
         _ => false,
     }

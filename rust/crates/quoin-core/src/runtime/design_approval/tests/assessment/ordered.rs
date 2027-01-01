@@ -16,9 +16,11 @@ use serde_json::json;
 #[test]
 #[ignore = "requires an explicit compatible signature-verify executable"]
 fn tc_m70_ordered_qualification_guards_m02_publish_and_replay() {
-    for allow in [false,true]{publish_after_read(allow);}
+    for allow in [false, true] {
+        publish_after_read(allow);
+    }
 }
-fn publish_after_read(allow:bool){
+fn publish_after_read(allow: bool) {
     let fixture = Fixture::new();
     let declaration = fixture.specify();
     fixture.submit_and_review(&declaration);
@@ -42,7 +44,7 @@ fn publish_after_read(allow:bool){
     cut.current.receipts = Some(vec![first.clone()]);
     local(&mut cut, "E282", 62, Actor::EvidenceProducer);
     let mut second = qualifying(&cut, "qualification-b", 73, Outcome::Passed);
-    second.references=vec![object(&json!({"id":"third"}))];
+    second.references = vec![object(&json!({"id":"third"}))];
     attach(&mut cut, second.clone(), "accepted");
     lab.submit(&writer, &cut, 4, "M70-T08-Gathering");
 
@@ -57,29 +59,50 @@ fn publish_after_read(allow:bool){
     evaluation(&mut cut, "accepted");
     lab.submit(&writer, &cut, 5, "M70-T15");
 
-
-    assert_eq!(lab.call(&writer,"assurance_depth.current",&cut,6).unwrap()["verdict"],"allowed");
-    let failed=qualifying(&cut,"qualification-a",75,Outcome::Failed);
-    let mut changed=cut.clone();
-    changed.current.latest=Some(vec![index(&failed)]);
-    changed.current.findings=None;
-    let join=Joined{lab:&lab,writer:&writer,fixture:&fixture,cut:if allow{&cut}else{&changed}};
-    let request=fixture.approval_request();
-    let result=join.dispatch("design_approval.submit",&request);
-    if !allow{
-        assert_eq!(result["decision"]["row"],"M02-T13","{result}");
-        assert_eq!(result["decision"]["emitted_events"],json!([]));
-        assert_eq!(result["published_events"],0);
-        assert_eq!(result["decision"]["owner_proof"]["approval"]["adverse"][0]["original"],json!(failed.qualification.unwrap().recorded));
+    assert_eq!(
+        lab.call(&writer, "assurance_depth.current", &cut, 6)
+            .unwrap()["verdict"],
+        "allowed"
+    );
+    let failed = qualifying(&cut, "qualification-a", 75, Outcome::Failed);
+    let mut changed = cut.clone();
+    changed.current.latest = Some(vec![index(&failed)]);
+    changed.current.findings = None;
+    let join = Joined {
+        lab: &lab,
+        writer: &writer,
+        fixture: &fixture,
+        cut: if allow { &cut } else { &changed },
+    };
+    let request = fixture.approval_request();
+    let result = join.dispatch("design_approval.submit", &request);
+    if !allow {
+        assert_eq!(result["decision"]["row"], "M02-T13", "{result}");
+        assert_eq!(result["decision"]["emitted_events"], json!([]));
+        assert_eq!(result["published_events"], 0);
+        assert_eq!(
+            result["decision"]["owner_proof"]["approval"]["adverse"][0]["original"],
+            json!(failed.qualification.unwrap().recorded)
+        );
         return;
     }
-    assert_eq!(result["decision"]["row"],"M02-T12","{result}");
-    let issued=&result["decision"]["emitted_events"][0]["event"];
-    assert_eq!(issued["event_kind"],"E018");
-    assert_eq!(issued["payload"]["acceptance_evidence"],json!([{"id":"first"},{"id":"second"},{"id":"third"}]));
-    assert_eq!(lab.call(&writer,"assurance_depth.current",&changed,6).unwrap()["verdict"],"denied");
-    let replay=Joined{cut:&changed,..join}.dispatch("design_approval.submit",&request);
+    assert_eq!(result["decision"]["row"], "M02-T12", "{result}");
+    let issued = &result["decision"]["emitted_events"][0]["event"];
+    assert_eq!(issued["event_kind"], "E018");
+    assert_eq!(
+        issued["payload"]["acceptance_evidence"],
+        json!([{"id":"first"},{"id":"second"},{"id":"third"}])
+    );
+    assert_eq!(
+        lab.call(&writer, "assurance_depth.current", &changed, 6)
+            .unwrap()["verdict"],
+        "denied"
+    );
+    let replay = Joined {
+        cut: &changed,
+        ..join
+    }
+    .dispatch("design_approval.submit", &request);
     assert_eq!(replay["decision"], result["decision"]);
     assert_eq!(replay["published_events"], 0);
 }
-
