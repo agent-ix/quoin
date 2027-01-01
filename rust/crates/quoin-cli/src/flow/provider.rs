@@ -353,8 +353,22 @@ enum Outcome {
     },
 }
 
-pub(crate) fn serve(input: impl Read, mut output: impl Write, mut errors: impl Write) -> u8 {
-    let result = read_request(input).map(|request| evaluate(&request));
+pub(crate) fn serve(input: impl Read, output: impl Write, errors: impl Write) -> u8 {
+    serve_with(
+        input,
+        output,
+        errors,
+        &quoin_core::runtime::design_approval::WorkflowHost::native(),
+    )
+}
+
+pub(super) fn serve_with(
+    input: impl Read,
+    mut output: impl Write,
+    mut errors: impl Write,
+    deployment: &quoin_core::runtime::design_approval::WorkflowHost<'_>,
+) -> u8 {
+    let result = read_request(input).map(|request| evaluate_with(&request, deployment));
     match result {
         Ok(result) => match serde_json::to_value(result)
             .map_err(|e| e.to_string())
@@ -430,16 +444,20 @@ fn read_request(input: impl Read) -> Result<Request, Failure> {
 }
 
 #[implements("FR-189-AC-1", "FR-209-AC-2")]
-fn evaluate(request: &Request) -> ResultEnvelope {
+fn evaluate_with(
+    request: &Request,
+    deployment: &quoin_core::runtime::design_approval::WorkflowHost<'_>,
+) -> ResultEnvelope {
     let outcomes = request
         .invariants
         .iter()
         .map(|name| {
-            match check_with_details(
+            match check_with_host(
                 &request.instance,
                 name,
                 &request.run.instance_id,
                 request.run.state_version,
+                deployment,
             ) {
                 // ix-flow accepts details only on failed outcomes; a successful
                 // provider result has the closed `{invariant, status}` shape.
@@ -497,11 +515,28 @@ fn context(instance: &Instance) -> Result<Context, Failure> {
     Ok(context)
 }
 
+#[cfg(test)]
 fn check_with_details(
     instance: &Instance,
     name: &str,
     run_id: &str,
     state_version: u64,
+) -> Result<Option<BTreeMap<String, Value>>, Failure> {
+    check_with_host(
+        instance,
+        name,
+        run_id,
+        state_version,
+        &quoin_core::runtime::design_approval::WorkflowHost::native(),
+    )
+}
+
+fn check_with_host(
+    instance: &Instance,
+    name: &str,
+    run_id: &str,
+    state_version: u64,
+    deployment: &quoin_core::runtime::design_approval::WorkflowHost<'_>,
 ) -> Result<Option<BTreeMap<String, Value>>, Failure> {
     if !matches!(
         instance.name.as_str(),
@@ -510,14 +545,15 @@ fn check_with_details(
         return Err(fail(Code::Unknown, &instance.name));
     }
     let context = context(instance)?;
-    quoin_core::runtime::design_approval::require_workflow(
-        &context.repo_root,
-        &context.config_root,
-        &context.targets,
-        &instance.name,
-        run_id,
-    )
-    .map_err(|error| fail(Code::ContextInvalid, error.to_string()))?;
+    deployment
+        .require_workflow(
+            &context.repo_root,
+            &context.config_root,
+            &context.targets,
+            &instance.name,
+            run_id,
+        )
+        .map_err(|error| fail(Code::ContextInvalid, error.to_string()))?;
     match (instance.name.as_str(), name) {
         ("review", "review_selection_consistent") => {
             let review: ReviewInput = one(instance, "operation_request")?;

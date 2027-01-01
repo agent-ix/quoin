@@ -26,7 +26,7 @@ fn tc_m02_native_cli_refuses_duplicate_members_before_host_dispatch() {
     ).expect("request written");
     let result = child.wait_with_output().expect("command completes");
     assert_eq!(result.status.code(), Some(3));
-    assert!(result.stdout.is_empty());
+    assert_eq!(result.stdout, b"");
     let diagnostics: Vec<quoin_core::protocol::Diagnostic> =
         serde_json::from_slice(&result.stderr).expect("JSON diagnostics");
     assert!(

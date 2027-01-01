@@ -198,16 +198,7 @@ impl Documents {
         {
             return Fact::missing(QUOIN, "design-coverage/quire-linked-relations");
         }
-        if !unique_inventory(enrolled)
-            || enrolled
-                .governing_machines
-                .iter()
-                .any(|item| !self.matches(&item.path, &item.id))
-            || enrolled
-                .boundary_contracts
-                .iter()
-                .any(|item| !self.matches(&item.path, &item.subject.specification_id))
-        {
+        if !self.valid_inventory(enrolled) {
             return Fact::missing(QUOIN, "design-coverage/owner-inventory");
         }
         let linked =
@@ -229,7 +220,7 @@ impl Documents {
                     return None;
                 }
                 Some(row.linked.iter().any(|entry| {
-                    serde_json::to_value(entry).ok().is_some_and(|value| {
+                    serde_json::to_value(entry).is_ok_and(|value| {
                         value.get("id").and_then(serde_json::Value::as_str) == Some(id)
                             && value
                                 .get("path")
@@ -293,6 +284,18 @@ impl Documents {
             missing,
             no_further_design,
         })
+    }
+
+    fn valid_inventory(&self, enrolled: &EnrolledRevision) -> bool {
+        unique_inventory(enrolled)
+            && enrolled
+                .governing_machines
+                .iter()
+                .all(|item| self.matches(&item.path, &item.id))
+            && enrolled
+                .boundary_contracts
+                .iter()
+                .all(|item| self.matches(&item.path, &item.subject.specification_id))
     }
 
     fn matches(&self, path: &Path, id: &str) -> bool {

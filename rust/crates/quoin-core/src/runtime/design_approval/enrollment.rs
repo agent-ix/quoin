@@ -47,6 +47,8 @@ pub(super) struct Enrollment {
     approved_common_revision: String,
     grants: Vec<Grant>,
     pub(super) revisions: Vec<EnrolledRevision>,
+    #[serde(skip)]
+    pub(super) generation: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -119,7 +121,8 @@ impl Enrollment {
     #[implements("FR-311-AC-1")]
     pub(super) fn load(path: &Path, uid: u32) -> Result<Self, CoreError> {
         trusted_path(path, uid)?;
-        let enrollment: Self = decode_strict(&bounded_file(path, ENROLLMENT_BOUND)?)?;
+        let bytes = bounded_file(path, ENROLLMENT_BOUND)?;
+        let mut enrollment: Self = decode_strict(&bytes)?;
         if enrollment.schema != "quoin.m02-enrollment/v1"
             || enrollment.approved_model != MODEL
             || enrollment.approved_model_sha256 != MODEL_SHA256
@@ -186,6 +189,7 @@ impl Enrollment {
             }
         }
         super::private_store(&enrollment.store, uid)?;
+        enrollment.generation = enrollment_generation(&bytes, &enrollment)?;
         Ok(enrollment)
     }
 
@@ -273,23 +277,7 @@ impl Enrollment {
         }
         let bytes = git_document(repo, commit, path)
             .ok_or_else(|| fail("signed-input", "input bytes unavailable"))?;
-        let parents = trusted_git::read(repo, &["show", "-s", "--format=%P", commit])
-            .and_then(|bytes| String::from_utf8(bytes).ok())
-            .ok_or_else(|| {
-                fail(
-                    "signed-input",
-                    "introducing commit provenance is unreadable",
-                )
-            })?;
-        if parents.split_whitespace().any(|parent| {
-            !object_id(parent)
-                || git_succeeds(repo, &["cat-file", "-e", &format!("{parent}:{path}")])
-        }) {
-            return Err(fail(
-                "signed-input",
-                "the specified commit did not introduce this input path",
-            ));
-        }
+        verify_introduction(repo, commit, path)?;
         let signer = self.signer(commit)?;
         let input = decode_strict(&bytes)?;
         let provenance = Provenance {
@@ -299,6 +287,7 @@ impl Enrollment {
             original: String::from_utf8(bytes)
                 .map_err(|error| io_unknown("signed-input", error))?,
             signer: Some(signer.clone()),
+            board_binding: None,
         };
         Ok((input, provenance, signer))
     }
@@ -419,6 +408,10 @@ impl Enrollment {
             || !reference(&event.occurred_at.clock)
             || !matches!((occurred, observed), (Ok(before), Ok(after)) if before <= after)
             || !event.evidence_references.iter().all(reference)
+            || (matches!(
+                event.event_kind,
+                Kind::E016 | Kind::E017 | Kind::E322 | Kind::E331
+            ) && event.causation_event_id.is_none())
             || event
                 .causation_event_id
                 .as_ref()
@@ -465,6 +458,8 @@ impl Enrollment {
             || !principal(&source.principal)
             || !reference(&source.provider_receipt)
             || !event_identity(&query.original)
+            || matches!(&source.binding, owners::BoardBinding::Review { receipt, .. }
+                if receipt.value != source.provider_receipt)
         {
             return Err(invalid());
         }
@@ -503,6 +498,11 @@ impl Enrollment {
             || original.subject_kind != subject
             || original.subject_id.is_empty()
             || original.subject_revision.is_empty()
+            || !source.binding.matches_envelope(&original)
+            || original
+                .causation_event_id
+                .as_ref()
+                .is_none_or(|cause| !event_identity(cause) || *cause == original.event_id)
             || original.model_revision.subject.issuer != model::BOARD
             || original.model_revision.revision != "afd561e4c1af20fdad5173eed03e8ee83703547b"
             || !coordinate(&original.authority_reference)
@@ -558,9 +558,93 @@ impl Enrollment {
             digest: digest(raw.as_bytes()),
             original: raw,
             signer: None,
+            board_binding: Some(source.binding),
         };
         Ok((event, input, provenance))
     }
+}
+
+#[cfg(unix)]
+fn enrollment_generation(data: &[u8], enrollment: &Enrollment) -> Result<String, CoreError> {
+    use std::os::unix::fs::MetadataExt as _;
+    let verifier = metadata(&enrollment.verifier)?;
+    let signer_source = bounded_file(&enrollment.allowed_signers, ENROLLMENT_BOUND)?;
+    let identity = (
+        verifier.dev(),
+        verifier.ino(),
+        verifier.len(),
+        verifier.mtime(),
+        verifier.mtime_nsec(),
+        verifier.ctime(),
+        verifier.ctime_nsec(),
+    );
+    // The lock serializes administrative updates. The generation additionally
+    // distinguishes a prior signed intake from the current installed cut.
+    Ok(format!(
+        "{}:{}:{identity:?}",
+        digest(data),
+        digest(&signer_source)
+    ))
+}
+
+#[cfg(not(unix))]
+fn enrollment_generation(_: &[u8], _: &Enrollment) -> Result<String, CoreError> {
+    Err(fail(
+        SOURCE,
+        "protected enrollment comparison is unavailable for this host",
+    ))
+}
+
+fn verify_introduction(repo: &Path, commit: &str, path: &str) -> Result<(), CoreError> {
+    let unavailable = || {
+        fail(
+            "signed-input",
+            "complete introducing commit and parent provenance is unavailable",
+        )
+    };
+    if trusted_git::read(repo, &["rev-parse", "--is-shallow-repository"]).as_deref()
+        != Some(b"false\n")
+    {
+        return Err(unavailable());
+    }
+    let raw = bounded_git_read(repo, &["cat-file", "commit", commit], DOCUMENT_BOUND)
+        .ok_or_else(unavailable)?;
+    let headers = std::str::from_utf8(&raw)
+        .ok()
+        .and_then(|content| content.split_once("\n\n"))
+        .map(|(headers, _)| headers)
+        .ok_or_else(unavailable)?;
+    let parents: Vec<_> = headers
+        .lines()
+        .filter_map(|line| line.strip_prefix("parent "))
+        .collect();
+    let introduced = |comparison: &[&str]| {
+        let mut args = vec![
+            "--literal-pathspecs",
+            "diff-tree",
+            "-r",
+            "--no-commit-id",
+            "--no-renames",
+            "--diff-filter=A",
+            "--name-only",
+            "-z",
+        ];
+        args.extend_from_slice(comparison);
+        args.extend(["--", path]);
+        bounded_git_read(repo, &args, 4096)
+            .is_some_and(|result| result.strip_suffix(&[0]) == Some(path.as_bytes()))
+    };
+    if parents.is_empty() {
+        if introduced(&["--root", commit]) {
+            return Ok(());
+        }
+    } else if parents
+        .iter()
+        .all(|parent| object_id(parent) && introduced(&[parent, commit]))
+    {
+        return Ok(());
+    }
+    Err(unavailable())
 }
 
 pub(super) fn module_digest(root: &Path, uid: u32) -> Result<String, CoreError> {
@@ -630,6 +714,72 @@ struct BoardEnvelope {
     provider_generation: Option<Coordinate>,
     effect_intent_id: Option<Reference>,
     payload: Object,
+}
+
+impl owners::BoardBinding {
+    fn matches_envelope(&self, event: &BoardEnvelope) -> bool {
+        let member = |name| {
+            event
+                .payload
+                .get(name)
+                .and_then(serde_json::Value::as_object)
+        };
+        let (subject, revision) = match self {
+            Self::Review {
+                review,
+                head,
+                author,
+                receipt,
+                subject,
+                subject_revision,
+            } if event.event_kind == Kind::E191
+                && subject == &review.raw
+                && uuid(&review.value)
+                && object_id(&head.value)
+                && reference(&receipt.value)
+                && member("review") == Some(&review.raw)
+                && member("exact_head") == Some(&head.raw)
+                && member("record_id") == Some(&receipt.raw)
+                && member("author") == Some(&author.raw)
+                && event.producer_identity == author.value =>
+            {
+                (subject, subject_revision)
+            }
+            Self::Finding {
+                review,
+                finding,
+                subject,
+                subject_revision,
+            } if event.event_kind == Kind::E192
+                && uuid(&review.value)
+                && reference(&finding.id)
+                && subject.value == finding.id
+                && member("review") == Some(&review.raw)
+                && member("finding") == Some(&finding.record) =>
+            {
+                (&subject.raw, subject_revision)
+            }
+            Self::Verification {
+                finding,
+                head,
+                proposal,
+                subject,
+                subject_revision,
+            } if event.event_kind == Kind::E194
+                && object_id(&head.value)
+                && reference(&finding.id)
+                && subject.value == finding.id
+                && event_identity(proposal)
+                && event.causation_event_id.as_ref() == Some(proposal)
+                && member("finding") == Some(&finding.record)
+                && member("correction_head") == Some(&head.raw) =>
+            {
+                (&subject.raw, subject_revision)
+            }
+            _ => return false,
+        };
+        &event.subject_id == subject && &event.subject_revision == revision
+    }
 }
 
 fn board_value(payload: &Object, field: &str) -> bool {

@@ -36,6 +36,7 @@ struct Case {
     actor: Role,
     event: Kind,
     guard: String,
+    on_unknown: Option<OnUnknown>,
     effects: Vec<String>,
     outputs: Vec<String>,
 }
@@ -130,15 +131,15 @@ fn contract_cases() -> Vec<Case> {
             assert_eq!(*bound, operation);
             assert_eq!(entry["emitted_events"], json!(outputs));
             assert_eq!(entry["guard_mode"] == "unconditional", guard.is_empty());
-            if !guard.is_empty() {
-                assert!(
-                    operating["guards"]
-                        .as_array()
-                        .unwrap()
-                        .iter()
-                        .any(|value| value["clause"] == guard)
-                );
-            }
+            let on_unknown = (!guard.is_empty()).then(|| {
+                let clause = operating["guards"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|value| value["clause"] == guard)
+                    .unwrap();
+                serde_json::from_value(clause["on_unknown"].clone()).unwrap()
+            });
             Case {
                 id: id.into(),
                 operation: operation.into(),
@@ -148,6 +149,7 @@ fn contract_cases() -> Vec<Case> {
                 event: serde_json::from_value(json!(short_kind(entry["event"].as_str().unwrap())))
                     .unwrap(),
                 guard: guard.into(),
+                on_unknown,
                 effects: serde_json::from_value(entry["permitted_effects"].clone()).unwrap(),
                 outputs: outputs.clone(),
             }
@@ -334,6 +336,7 @@ fn witness(case: &Case) -> Witness {
             no_further_design: Some(true),
         }),
         review: Fact::Known(Some(review)),
+        review_accepted: Fact::Known(true),
         owner_request_open: true,
         findings: Fact::Known(Some(if case.event == E192 {
             vec![finding]
@@ -342,7 +345,7 @@ fn witness(case: &Case) -> Witness {
         })),
         findings_answered: Fact::Known(true),
         approval: Fact::Known(if case.operation == "refuse_approval" {
-            Approval::Denied(vec!["current adverse proof".into()])
+            Approval::Adverse(vec!["current adverse proof".into()])
         } else {
             let repeated = object(json!({"id":"same"}));
             Approval::Allowed(vec![
@@ -358,6 +361,7 @@ fn witness(case: &Case) -> Witness {
             governing_plan_revision: coordinate("governing-plan"),
         }]),
         references: vec![reference("original-evidence")],
+        owner_proof: None,
     };
     Witness {
         event: Envelope {
@@ -427,6 +431,14 @@ fn tc_m02_pinned_table_all_rows_and_outputs() {
         TABLE_SHA256
     );
     for case in contract_cases() {
+        let rule = RULES
+            .iter()
+            .find(|rule| json!(rule.row) == case.id)
+            .unwrap();
+        assert_eq!(
+            (!rule.guard.is_empty()).then_some(rule.on_unknown),
+            case.on_unknown
+        );
         let proof = witness(&case);
         let actual = transition(
             &proof.data,
@@ -457,11 +469,44 @@ fn tc_m02_pinned_table_all_rows_and_outputs() {
                 .collect::<Vec<_>>()
         );
         assert_outputs(&case, &decision);
-        validate_schema(&decision);
+        assert_envelopes(&proof, &decision);
+        validate_schema(&decision, None);
     }
 }
 
-fn validate_schema(decision: &Decision) {
+#[trace("FR-311-AC-5")]
+#[test]
+#[ignore = "requires the authorized local Board Git library with the pinned M04 schema"]
+fn tc_m02_retirement_output_matches_pinned_board_schema() {
+    let repo = std::env::var_os("QUOIN_TEST_BOARD_REPO").expect("set the local Board Git library");
+    let source = std::process::Command::new("git")
+        .arg("-C").arg(repo).args(["show", "afd561e4c1af20fdad5173eed03e8ee83703547b:spec/machines/plan-and-dependency-order/M04-ReadinessEvaluationRequested.md"])
+        .output().unwrap();
+    assert!(
+        source.status.success(),
+        "{}",
+        String::from_utf8_lossy(&source.stderr)
+    );
+    let schema = std::str::from_utf8(&source.stdout).unwrap();
+    for case in contract_cases()
+        .into_iter()
+        .filter(|case| case.operation.starts_with("retire_"))
+    {
+        let proof = witness(&case);
+        let decision = transition(
+            &proof.data,
+            &proof.event,
+            &proof.input,
+            &proof.evidence,
+            &proof.policy,
+        )
+        .unwrap()
+        .decision;
+        validate_schema(&decision, Some(schema));
+    }
+}
+
+fn validate_schema(decision: &Decision, board_schema: Option<&str>) {
     use quoin_jsonschema::{FormatCheck, SchemaValidator};
     use std::path::Path;
 
@@ -475,8 +520,10 @@ fn validate_schema(decision: &Decision) {
                 include_str!("../../../../../../spec/events/M02-RetirementPrepared.md")
             }
             Kind::ReadinessEvaluationRequested => {
-                assert_eq!(output.event.payload.as_object().unwrap().len(), 5);
-                continue;
+                let Some(schema) = board_schema else {
+                    continue;
+                };
+                schema
             }
             kind => panic!("M02 emitted unsupported event {kind:?}"),
         };
@@ -517,6 +564,91 @@ fn validate_schema(decision: &Decision) {
             output.event.event_kind,
             validator.errors(&output.event.payload)
         );
+    }
+}
+
+fn assert_envelopes(proof: &Witness, decision: &Decision) {
+    let mut requests = 0;
+    for output in &decision.emitted_events {
+        let event = &output.event;
+        let mut expected_id = event_id_for_output(event.event_kind);
+        let mut cause = &proof.event.event_id;
+        let case = if event.event_kind == Kind::ReadinessEvaluationRequested {
+            let case = &proof.evidence.ready_cases.as_ref().unwrap()[requests];
+            cause = &decision.emitted_events[0].event.event_id;
+            expected_id = &proof.policy.case_ids[requests];
+            requests += 1;
+            assert_eq!(
+                event.payload,
+                object(json!({"occurred_at":NEW_DATE,"original_cause":cause,
+                "case":case.case,"case_revision":case.case_revision,"governing_plan_revision":case.governing_plan_revision}))
+            );
+            Some(&case.case_revision)
+        } else {
+            None
+        };
+        let (role, actor) = if event.event_kind == Kind::E019 {
+            (Reviewer, &proof.data.review.as_ref().unwrap().reviewer)
+        } else {
+            (proof.policy.role, &proof.policy.actor)
+        };
+        let occurred_at = if event.event_kind == E017 {
+            &proof.event.occurred_at
+        } else {
+            &proof.policy.occurred_at
+        };
+        assert_eq!(
+            event.event_id,
+            EventId {
+                issuer: QUOIN.into(),
+                event_id: expected_id.into()
+            }
+        );
+        assert_eq!(event.schema_version, "1");
+        assert_eq!((&event.producer, &event.producer_identity), (&role, actor));
+        assert_eq!(
+            (
+                &event.subject_kind,
+                &event.subject_id,
+                &event.subject_revision
+            ),
+            (
+                &proof.event.subject_kind,
+                &proof.event.subject_id,
+                &proof.event.subject_revision
+            )
+        );
+        assert_eq!(&event.occurred_at, occurred_at);
+        assert_eq!(event.observed_at, NEW_DATE);
+        assert_eq!(event.authority_reference, proof.event.authority_reference);
+        assert_eq!(
+            event.model_revision.subject,
+            Reference {
+                kind: "model_revision".into(),
+                issuer: QUOIN.into(),
+                issued_id: "M02".into()
+            }
+        );
+        assert_eq!(event.model_revision.revision, super::super::model::MODEL);
+        assert_eq!(event.correlation_id, proof.event.correlation_id);
+        assert_eq!(event.causation_event_id.as_ref(), Some(cause));
+        assert_eq!(event.evidence_references, proof.evidence.references);
+        assert_eq!(event.program_revision, proof.event.program_revision);
+        assert_eq!(event.case_revision.as_ref(), case);
+        assert!(
+            event.assignment_epoch.is_none()
+                && event.session_generation.is_none()
+                && event.provider_generation.is_none()
+                && event.effect_intent_id.is_none()
+        );
+    }
+}
+
+fn event_id_for_output(kind: Kind) -> &'static str {
+    if kind == Kind::E020 {
+        RETIREMENT_EVENT
+    } else {
+        ALLOCATED_EVENT
     }
 }
 
@@ -613,7 +745,7 @@ fn tc_m02_missing_authority_does_not_select_a_complement() {
             &input.policy,
         );
         assert!(
-            matches!(result, Err(Rejection::Unknown { missing }) if missing.iter().any(|gap| gap.guard == case.guard)),
+            matches!(result, Err(Rejection::Unknown { missing }) if missing.iter().any(|gap| gap.guard == case.guard && Some(gap.on_unknown) == case.on_unknown)),
             "{}",
             case.id
         );

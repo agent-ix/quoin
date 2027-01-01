@@ -107,8 +107,10 @@ fn write_trusted(path: &Path, content: impl AsRef<[u8]>) {
 struct Owners {
     original: RefCell<Option<Value>>,
     current: RefCell<owner::OwnerCut>,
+    rotation: RefCell<Option<(PathBuf, Value)>>,
     serialized: Cell<bool>,
     visits: Cell<usize>,
+    interrupt: bool,
 }
 
 impl owner::OwnerSource for Owners {
@@ -117,28 +119,227 @@ impl owner::OwnerSource for Owners {
             .original
             .borrow()
             .as_ref()
-            .map(|original| owner::PeerEvent {
-                original: original.clone(),
-                revision: query.revision.clone(),
-                principal: principal("reviewer"),
-                provider_receipt: reference("provider_receipt", BOARD, "original-record"),
-            }))
+            .map(|original| board_event(query, original)))
     }
     fn compare(
         &self,
         _: &owner::OwnerQuery,
         visit: &mut dyn FnMut(&owner::OwnerCut) -> Result<(), CoreError>,
     ) -> Result<(), CoreError> {
+        if self.interrupt {
+            std::process::exit(75);
+        }
         if self.serialized.get() {
             self.visits.set(self.visits.get() + 1);
+            if let Some((path, rotated)) = self.rotation.borrow_mut().take() {
+                let lock = File::options()
+                    .write(true)
+                    .open(path.with_extension("json.lock"))
+                    .unwrap();
+                lock.try_lock()
+                    .expect("owner can rotate before the protected M02 comparison");
+                write_trusted(&path, canonical_json(&rotated).unwrap());
+            }
             visit(&self.current.borrow())?;
         }
         Ok(())
     }
 }
 
+#[trace("FR-311-AC-4")]
+#[test]
+#[ignore = "requires an explicit compatible signature-verify executable"]
+fn tc_m02_shared_store_survives_parallel_redelivery_and_interrupted_comparison() {
+    const WORKER_MODE: &str = "QUOIN_M02_STORE_WORKER";
+    if let Some(path) = std::env::var_os(WORKER_MODE) {
+        store_worker(Path::new(&path));
+        return;
+    }
+    let fixture = Fixture::new();
+    let declaration = fixture.declaration("spec_steward", None);
+    let request = fixture.append(&declaration, 0);
+    let launch = |name: &str, input: &Value, interrupt: bool| {
+        let path = fixture.root.path().join(name);
+        write_trusted(&path, canonical_json(&json!({
+            "enrollment":fixture.enrollment,"uid":fixture.uid,"input":input,"interrupt":interrupt
+        })).unwrap());
+        let child = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                concat!(
+                    module_path!(),
+                    "::tc_m02_shared_store_survives_parallel_redelivery_and_interrupted_comparison"
+                )
+                .split_once("::")
+                .unwrap()
+                .1,
+                "--ignored",
+                "--test-threads=4",
+            ])
+            .env(WORKER_MODE, &path)
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        (path.with_extension("result"), child)
+    };
+    let (first_path, mut first) = launch("first", &request, false);
+    let (second_path, mut second) = launch("second", &request, false);
+    assert!(first.wait().unwrap().success());
+    assert!(second.wait().unwrap().success());
+    let result = |path| serde_json::from_slice::<Value>(&fs::read(path).unwrap()).unwrap();
+    let first = result(first_path);
+    let second = result(second_path);
+    let fresh = [&first, &second]
+        .into_iter()
+        .filter(|value| value["replayed"] == false)
+        .collect::<Vec<_>>();
+    assert_eq!(fresh.len(), 1, "{first} {second}");
+    for outcome in [&first, &second] {
+        if outcome["busy"].is_null() {
+            assert_eq!(outcome["decision"], fresh[0]["decision"]);
+        } else {
+            assert_eq!(outcome["busy"], true);
+        }
+    }
+    let replay = fixture.moved("design_approval.submit", &request, "M02-T01");
+    assert_eq!(replay["decision"], fresh[0]["decision"]);
+    assert_eq!(replay["executed_effects"], 0);
+
+    let original: EventId = serde_json::from_value(declaration["event_id"].clone()).unwrap();
+    let planning = fixture.declaration("planner", Some(&original));
+    fixture.moved(
+        "design_approval.submit",
+        &fixture.append(&planning, 1),
+        "M02-T02",
+    );
+    let submission = fixture.envelope(
+        "E016",
+        "designer",
+        "designer",
+        Some(&original),
+        json!({"occurred_at":DATE,"design_revision":fixture.revision,"machines":[],"contracts":[]}),
+    );
+    let request = fixture.append(&submission, 2);
+    let (_, mut interrupted) = launch("interrupted", &request, true);
+    assert_eq!(interrupted.wait().unwrap().code(), Some(75));
+    let receipt = fixture
+        .call(
+            "design_approval.receipt",
+            &json!({"repository":fixture.candidate,
+        "subject":fixture.revision,"original":submission["event_id"]}),
+        )
+        .unwrap();
+    assert!(receipt.payload["decision"].is_null());
+    let recovered = fixture.moved("design_approval.submit", &request, "M02-T05");
+    assert_eq!(recovered["replayed"], false);
+    let receipt = fixture
+        .call(
+            "design_approval.receipt",
+            &accepted_locator(&fixture, &recovered),
+        )
+        .unwrap();
+    assert_eq!(receipt.payload["decision"], recovered["decision"]);
+
+    let store = Path::new(fixture.authorities["store"].as_str().unwrap());
+    fs::remove_file(store.join("state.json")).unwrap();
+    assert!(fixture.call("design_approval.submit", &request).is_err());
+    assert!(store.join("state.initialized").is_file());
+    assert!(!store.join("state.json").exists());
+}
+
+fn store_worker(path: &Path) {
+    let request: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    let owners = Owners {
+        interrupt: request["interrupt"].as_bool().unwrap(),
+        ..Owners::default()
+    };
+    let response = dispatch_embedded(
+        "design_approval.submit",
+        &request["input"],
+        &RuntimeSettings::default(),
+        Path::new(request["enrollment"].as_str().unwrap()),
+        u32::try_from(request["uid"].as_u64().unwrap()).unwrap(),
+        &owners,
+    )
+    .map_or_else(
+        |error| {
+            assert_eq!(error.context["source"], "M02-state-lock", "{error:?}");
+            json!({"busy":true})
+        },
+        |result| result.payload,
+    );
+    write_trusted(
+        &path.with_extension("result"),
+        canonical_json(&response).unwrap(),
+    );
+}
+
+fn object(value: &Value) -> Object {
+    value.as_object().unwrap().clone()
+}
+
+fn board_event(query: &owner::OwnerQuery, original: &Value) -> owner::PeerEvent {
+    let body = &original["payload"];
+    let subject = object(&original["subject_id"]);
+    let subject_revision = object(&original["subject_revision"]);
+    let provider_receipt = reference("provider_receipt", BOARD, "original-record");
+    let review = || owner::OriginalMember {
+        raw: object(&body["review"]),
+        value: body["review"]["id"].as_str().unwrap().into(),
+    };
+    let head = |name| owner::OriginalMember {
+        raw: object(&body[name]),
+        value: body[name]["commit"].as_str().unwrap().into(),
+    };
+    let finding = || owner::Finding {
+        id: serde_json::from_value(body["finding"]["id"].clone()).unwrap(),
+        record: object(&body["finding"]),
+    };
+    let finding_subject = || owner::OriginalMember {
+        raw: subject.clone(),
+        value: serde_json::from_value(original["subject_id"].clone()).unwrap(),
+    };
+    let binding = match original["event_kind"].as_str().unwrap() {
+        "E191" => owner::BoardBinding::Review {
+            review: review(),
+            head: head("exact_head"),
+            author: owner::OriginalMember {
+                raw: object(&body["author"]),
+                value: serde_json::from_value(body["author"].clone()).unwrap(),
+            },
+            receipt: owner::OriginalMember {
+                raw: object(&body["record_id"]),
+                value: serde_json::from_value(body["record_id"].clone()).unwrap(),
+            },
+            subject,
+            subject_revision,
+        },
+        "E192" => owner::BoardBinding::Finding {
+            review: review(),
+            finding: finding(),
+            subject: finding_subject(),
+            subject_revision,
+        },
+        "E194" => owner::BoardBinding::Verification {
+            finding: finding(),
+            head: head("correction_head"),
+            proposal: serde_json::from_value(original["causation_event_id"].clone()).unwrap(),
+            subject: finding_subject(),
+            subject_revision,
+        },
+        kind => panic!("unexpected Board fixture kind {kind}"),
+    };
+    owner::PeerEvent {
+        original: original.clone(),
+        revision: query.revision.clone(),
+        principal: serde_json::from_value(original["producer_identity"].clone()).unwrap(),
+        provider_receipt,
+        binding,
+    }
+}
+
 struct Fixture {
-    _root: tempfile::TempDir,
+    root: tempfile::TempDir,
     uid: u32,
     candidate: PathBuf,
     command: PathBuf,
@@ -260,7 +461,7 @@ impl Fixture {
         });
         write_trusted(&enrollment, canonical_json(&authorities).unwrap());
         Self {
-            _root: root,
+            root,
             uid,
             candidate,
             command,
@@ -280,6 +481,17 @@ impl Fixture {
             "original": original,
             "expected_version": version,
         })
+    }
+
+    fn receipt(&self, original: &EventId) -> Value {
+        self.call(
+            "design_approval.receipt",
+            &json!({
+                "repository":self.candidate,"subject":self.revision,"original":original
+            }),
+        )
+        .unwrap()
+        .payload
     }
 
     fn envelope(
@@ -375,24 +587,25 @@ impl Fixture {
         original
     }
 
-    fn review(&self, submission: &EventId) {
+    fn prepare_review(&self, submission: &EventId) -> EventId {
         let original = identity(BOARD);
+        let review_id = Uuid::new_v4().to_string();
         let mut model = coordinate("model_revision", BOARD, "M45");
         model.revision = "afd561e4c1af20fdad5173eed03e8ee83703547b".into();
         let receipt = reference("provider_receipt", BOARD, "original-record");
         self.owners.original.replace(Some(json!({
             "event_id": original, "event_kind": "E191", "schema_version":"1",
             "producer":"reviewer", "producer_identity": principal("reviewer"),
-            "subject_kind":"review", "subject_id":{"id":"r1"}, "subject_revision":{"id":"r1","head":self.revision.revision},
+            "subject_kind":"review", "subject_id":{"id":review_id}, "subject_revision":{"id":review_id,"head":self.revision.revision},
             "occurred_at":{"clock":reference("clock", BOARD, "board-clock"),"timestamp":DATE},
-            "observed_at":DATE, "authority_reference":coordinate("assignment", BOARD, "assigned-review"),
+            "observed_at":DATE, "authority_reference":coordinate("assignment", BOARD, "current-M45"),
             "model_revision":model, "correlation_id":"review",
             "causation_event_id":submission, "evidence_references": [], "program_revision":self.program,
-            "payload":{"occurred_at":DATE,"review":{"id":"r1"},"exact_head":{"commit":self.revision.revision},
+            "payload":{"occurred_at":DATE,"review":{"id":review_id},"exact_head":{"commit":self.revision.revision},
                 "method":{"id":"base"},"author":principal("reviewer"),"record_id":receipt},
         })));
         let review = owner::Review {
-            id: Uuid::new_v4().to_string(),
+            id: review_id,
             original: original.clone(),
             revision: self.revision.clone(),
             reviewer: principal("reviewer"),
@@ -410,6 +623,13 @@ impl Fixture {
         });
         cut.review = Some(owner::ReviewReadback {
             revision: self.revision.clone(),
+            acceptance: Some(owner::ReviewAcceptance {
+                review_id: review.id.clone(),
+                recorded: review.original.clone(),
+                provider: receipt.clone(),
+                disposition: coordinate("review-disposition", BOARD, "accepted-review"),
+                accepted: true,
+            }),
             current: Some(review),
             assigned: Some(principal("reviewer")),
             provider_receipt: Some(receipt),
@@ -419,6 +639,11 @@ impl Fixture {
         });
         drop(cut);
         self.owners.serialized.set(true);
+        original
+    }
+
+    fn review(&self, submission: &EventId) {
+        let original = self.prepare_review(submission);
         self.moved(
             "design_approval.apply",
             &self.request(&original, 3),
@@ -490,6 +715,56 @@ impl Fixture {
         }
     }
 
+    fn mixed_approval_cut(&self) -> owner::ApprovalReadback {
+        let mut approval = self.approval_cut();
+        let first = &mut approval.evidence[0];
+        first.version = 1;
+        first.result = owner::EvidenceResult::OriginalV1Sufficient;
+        let second_method = coordinate("method", QUOIN, "second");
+        approval.evidence.push(owner::MethodEvidence {
+            original: identity(QUOIN),
+            version: 2,
+            scope: approval.scope.clone(),
+            method: second_method,
+            receipt: reference("provider_receipt", QUOIN, "second-E282"),
+            references: vec![object(&json!({"id":"last"}))],
+            result: owner::EvidenceResult::OriginalV2Accepted,
+        });
+        let (methods, indexes, current) = approval.evidence.iter().fold(
+            (Vec::new(), Vec::new(), Vec::new()),
+            |(mut methods, mut indexes, mut current), evidence| {
+                let method = &evidence.method;
+                let run = coordinate("run", QUOIN, &method.subject.issued_id);
+                methods.push(owner::RequiredMethod {
+                    method: method.clone(),
+                    qualification: true,
+                });
+                indexes.push(owner::QualificationIndex {
+                    method: method.clone(),
+                    index: coordinate("index", QUOIN, &method.subject.issued_id),
+                    latest: run.clone(),
+                });
+                current.push(owner::QualificationRun {
+                    method: method.clone(),
+                    run,
+                    recorded: identity(QUOIN),
+                    basis: identity(QUOIN),
+                    custody: reference("receipt", QUOIN, &method.subject.issued_id),
+                    scope: approval.scope.clone(),
+                    passed: true,
+                });
+                (methods, indexes, current)
+            },
+        );
+        approval.methods = Some(methods);
+        approval.qualification = Some(owner::Qualification::Required {
+            scope: approval.scope.clone(),
+            latest_indexes: indexes,
+            current,
+        });
+        approval
+    }
+
     fn new_revision(&mut self, specification_id: &str) {
         let document = PathBuf::from(self.authorities["document_repository"].as_str().unwrap());
         git(
@@ -534,6 +809,11 @@ impl Fixture {
     }
 
     fn submit_and_review(&self, declaration: &EventId) {
+        let submission = self.submit_design(declaration);
+        self.review(&submission);
+    }
+
+    fn submit_design(&self, declaration: &EventId) -> EventId {
         let submission = self.envelope("E016", "designer", "designer", Some(declaration),
             json!({"occurred_at":DATE,"design_revision":self.revision,"machines":[],"contracts":[]}));
         self.moved(
@@ -541,7 +821,7 @@ impl Fixture {
             &self.append(&submission, 2),
             "M02-T05",
         );
-        self.review(&serde_json::from_value(submission["event_id"].clone()).unwrap());
+        serde_json::from_value(submission["event_id"].clone()).unwrap()
     }
 
     fn approval_request(&self) -> Value {
@@ -631,35 +911,9 @@ fn tc_m02_signed_steward_and_planner_use_normal_dispatch() {
 fn tc_m02_owner_cut_serializes_native_approval_and_retirement() {
     let fixture = Fixture::new();
     let declaration = fixture.specify();
-    let submission = fixture.envelope(
-        "E016",
-        "designer",
-        "designer",
-        Some(&declaration),
-        json!({"occurred_at":DATE,"design_revision":fixture.revision,"machines":[],"contracts":[]}),
-    );
-    fixture.moved(
-        "design_approval.submit",
-        &fixture.append(&submission, 2),
-        "M02-T05",
-    );
-    let submission_id = serde_json::from_value(submission["event_id"].clone()).unwrap();
-    fixture.review(&submission_id);
-    let approval = fixture.envelope("M02-OwnerApprovalRequested", "owner", "owner", None,
-        json!({"occurred_at":DATE,"owner_approval_request_id":Uuid::new_v4(),"specification_revision":fixture.revision,"requested_by":principal("owner")}));
-    let approval_request = fixture.append(&approval, 4);
-    fixture.owners.current.borrow_mut().approval = Some(fixture.approval_cut());
-    fixture.owners.serialized.set(false);
-    let pending = fixture
-        .call("design_approval.submit", &approval_request)
-        .unwrap();
-    assert_eq!(pending.payload["rejection"]["status"], "unknown");
-    fixture.owners.serialized.set(true);
-    let accepted = fixture.moved("design_approval.submit", &approval_request, "M02-T12");
-    assert_eq!(
-        accepted["decision"]["emitted_events"][0]["event"]["payload"]["acceptance_evidence"],
-        json!([{"id":"first"},{"id":"duplicate"},{"id":"duplicate"}])
-    );
+    fixture.submit_and_review(&declaration);
+    let approval_request = fixture.approval_request();
+    let accepted = recover_approval_comparison(&fixture, &approval_request);
     let governing =
         json!({"repository":fixture.candidate,"specification":fixture.revision.specification});
     assert_eq!(
@@ -669,6 +923,90 @@ fn tc_m02_owner_cut_serializes_native_approval_and_retirement() {
             .payload["governing"]["phase"],
         "Approved"
     );
+    verify_retirement(&fixture, &governing);
+    let replayed = fixture.moved("design_approval.submit", &approval_request, "M02-T12");
+    assert_eq!(accepted["decision"], replayed["decision"]);
+    assert_eq!(replayed["published_events"], 0);
+}
+
+fn recover_approval_comparison(fixture: &Fixture, approval_request: &Value) -> Value {
+    let mut approval = fixture.mixed_approval_cut();
+    let proof = serde_json::to_value(&approval).unwrap();
+    let Some(owner::Qualification::Required { latest_indexes, .. }) = &mut approval.qualification
+    else {
+        panic!("expected required qualification");
+    };
+    let selected = std::mem::replace(
+        &mut latest_indexes[0].latest,
+        coordinate("run", QUOIN, "superseded"),
+    );
+    fixture.owners.current.borrow_mut().approval = Some(approval);
+    fixture.owners.serialized.set(false);
+    let pending = fixture
+        .call("design_approval.submit", approval_request)
+        .unwrap();
+    assert_eq!(pending.payload["rejection"]["status"], "unknown");
+    fixture.owners.serialized.set(true);
+    let stale = fixture
+        .call("design_approval.submit", approval_request)
+        .unwrap();
+    assert_eq!(stale.payload["rejection"]["status"], "unknown");
+    let mut cut = fixture.owners.current.borrow_mut();
+    let Some(owner::Qualification::Required { latest_indexes, .. }) =
+        &mut cut.approval.as_mut().unwrap().qualification
+    else {
+        panic!("expected required qualification");
+    };
+    latest_indexes[0].latest = selected;
+    let acceptance = cut.review.as_mut().unwrap().acceptance.take();
+    drop(cut);
+    let unaccepted = fixture
+        .call("design_approval.submit", approval_request)
+        .unwrap();
+    assert_eq!(unaccepted.payload["rejection"]["status"], "unknown");
+    fixture
+        .owners
+        .current
+        .borrow_mut()
+        .review
+        .as_mut()
+        .unwrap()
+        .acceptance = acceptance;
+
+    let mut rotated = fixture.authorities.clone();
+    rotated["grants"][3]["revoked"] = json!(true);
+    fixture
+        .owners
+        .rotation
+        .replace(Some((fixture.enrollment.clone(), rotated)));
+    let rotation = fixture
+        .call("design_approval.submit", approval_request)
+        .unwrap_err();
+    assert!(format!("{rotation:?}").contains("enrollment changed during"));
+    write_trusted(
+        &fixture.enrollment,
+        canonical_json(&fixture.authorities).unwrap(),
+    );
+    let accepted = fixture.moved("design_approval.submit", approval_request, "M02-T12");
+    assert_eq!(
+        accepted["decision"]["emitted_events"][0]["event"]["payload"]["acceptance_evidence"],
+        json!([{"id":"first"},{"id":"duplicate"},{"id":"duplicate"},{"id":"last"}])
+    );
+    let stored = fixture
+        .call(
+            "design_approval.receipt",
+            &accepted_locator(fixture, &accepted),
+        )
+        .unwrap();
+    assert_eq!(stored.payload["decision"]["owner_proof"]["approval"], proof);
+    accepted
+}
+
+fn accepted_locator(fixture: &Fixture, accepted: &Value) -> Value {
+    json!({"repository":fixture.candidate,"subject":fixture.revision,"original":accepted["original"]})
+}
+
+fn verify_retirement(fixture: &Fixture, governing: &Value) {
     let request = fixture.envelope("M02-OwnerRetirementRequested", "owner", "owner", None,
         json!({"occurred_at":DATE,"owner_retirement_request_id":Uuid::new_v4(),"revision":fixture.revision,
             "disposition":{"withdrawn":{"code":"retracted","detail":"Owner retracted the design"}},
@@ -719,14 +1057,11 @@ fn tc_m02_owner_cut_serializes_native_approval_and_retirement() {
     );
     assert!(
         fixture
-            .call("design_approval.current", &governing)
+            .call("design_approval.current", governing)
             .unwrap()
             .payload["governing"]
             .is_null()
     );
-    let replayed = fixture.moved("design_approval.submit", &approval_request, "M02-T12");
-    assert_eq!(accepted["decision"], replayed["decision"]);
-    assert_eq!(replayed["published_events"], 0);
 }
 
 #[trace("FR-311-AC-1", "FR-311-AC-2", "FR-311-AC-4")]
@@ -751,7 +1086,17 @@ fn tc_m02_missing_run_denies_and_pending_e331_remains_visible() {
         .call("design_approval.submit", &fixture.append(&managed, 2))
         .unwrap_err();
     assert_eq!(missing_run.context["source"], "M02-workflow-launch");
-    let withdrawal = fixture.envelope("E331", "owner", "owner", None,
+    managed["session_generation"] = Value::Null;
+    managed["correlation_id"] = json!("design-gate");
+    managed["event_id"] = json!(identity(QUOIN));
+    assert_eq!(
+        fixture
+            .call("design_approval.submit", &fixture.append(&managed, 2))
+            .unwrap_err()
+            .context["source"],
+        "M02-workflow-launch"
+    );
+    let withdrawal = fixture.envelope("E331", "owner", "owner", Some(&declaration),
         json!({"occurred_at":DATE,"revision":fixture.revision,"reason":{"code":"cancelled","detail":"current scope withdrawn"}}));
     let withdrawal_request = fixture.append(&withdrawal, 2);
     let original: EventId = serde_json::from_value(withdrawal["event_id"].clone()).unwrap();
@@ -803,6 +1148,368 @@ fn tc_m02_missing_run_denies_and_pending_e331_remains_visible() {
         "M02-T15b",
     );
     assert_eq!(withdrawn["decision"]["emitted_events"], json!([]));
+}
+
+#[trace("FR-311-AC-1", "FR-311-AC-3", "FR-311-AC-4")]
+#[test]
+#[ignore = "requires an explicit compatible signature-verify executable"]
+fn tc_m02_preposting_supersession_preserves_the_settled_withdrawal_winner() {
+    let fixture = Fixture::new();
+    let declaration = fixture.specify();
+    let submission = fixture.submit_design(&declaration);
+    let mut withdrawal = fixture.envelope("E331", "owner", "owner", None,
+        json!({"occurred_at":DATE,"revision":fixture.revision,"reason":{"code":"cancelled","detail":"review scope withdrawn"}}));
+    assert!(
+        fixture
+            .call("design_approval.submit", &fixture.append(&withdrawal, 3))
+            .is_err()
+    );
+    withdrawal["causation_event_id"] = json!(identity(QUOIN));
+    assert!(
+        fixture
+            .call("design_approval.submit", &fixture.append(&withdrawal, 3))
+            .is_err()
+    );
+    withdrawal["causation_event_id"] = json!(submission);
+    let original: EventId = serde_json::from_value(withdrawal["event_id"].clone()).unwrap();
+    let signed = fixture.append(&withdrawal, 3);
+    let admitted = fixture.call("design_approval.submit", &signed).unwrap();
+    assert_eq!(admitted.payload["rejection"]["status"], "unknown");
+    let source = fixture.receipt(&original);
+    let winner = identity(QUOIN);
+    let proof = owner::WithdrawalReadback {
+        original: original.clone(),
+        revision: fixture.revision.clone(),
+        source_digest: source["provenance"]["digest"].as_str().unwrap().into(),
+        review: owner::ReviewClosure::Superseded(Box::new(owner::ReviewSupersession {
+            admission: coordinate("admission", BOARD, "admitted-before-E191"),
+            submission: identity(QUOIN),
+            recorded: None,
+            original: identity(BOARD),
+            provider: reference("receipt", BOARD, "original-E196"),
+        })),
+        lookup: owner::WithdrawalLookup::Settled {
+            scope: Box::new(fixture.approval_cut().scope),
+            first_candidate: winner.clone(),
+            source_to_winner: reference("receipt", QUOIN, "E331-observed-after-frozen-winner"),
+            owner_proofs: vec![reference("receipt", QUOIN, "frozen-duty-discharged")],
+            settlement: reference("receipt", QUOIN, "final-settlement"),
+            frozen_scope: coordinate("index", QUOIN, "frozen-M70-duties"),
+        },
+    };
+    fixture.owners.serialized.set(true);
+    fixture.owners.current.borrow_mut().withdrawal = Some(proof);
+    let mismatched = fixture
+        .call("design_approval.reconcile", &fixture.request(&original, 3))
+        .unwrap();
+    assert_eq!(mismatched.payload["rejection"]["status"], "unknown");
+    let mut cut = fixture.owners.current.borrow_mut();
+    let proof = cut.withdrawal.as_mut().unwrap();
+    let owner::ReviewClosure::Superseded(closure) = &mut proof.review else {
+        panic!("missing original E196")
+    };
+    closure.submission = submission;
+    let exact = serde_json::to_value(proof).unwrap();
+    drop(cut);
+    let committed = fixture.moved(
+        "design_approval.reconcile",
+        &fixture.request(&original, 3),
+        "M02-T15d",
+    );
+    assert_ne!(winner, original);
+    assert_eq!(committed["decision"]["owner_proof"], exact);
+    let retained = fixture.receipt(&original);
+    assert_eq!(retained["decision"]["owner_proof"], exact);
+}
+
+#[trace("FR-311-AC-3", "FR-311-AC-4")]
+#[test]
+#[ignore = "requires an explicit compatible signature-verify executable"]
+fn tc_m02_board_intake_requires_exact_owner_members_and_replays_during_outage() {
+    let fixture = Fixture::new();
+    let declaration = fixture.specify();
+    let submission = fixture.submit_design(&declaration);
+    let original = fixture.prepare_review(&submission);
+    fixture
+        .owners
+        .current
+        .borrow_mut()
+        .review
+        .as_mut()
+        .unwrap()
+        .current
+        .as_mut()
+        .unwrap()
+        .methods = vec![object(&json!({"id":"another-method"}))];
+    let locator = fixture.request(&original, 3);
+    let mismatched = fixture.call("design_approval.apply", &locator).unwrap();
+    assert_eq!(mismatched.payload["rejection"]["status"], "unknown");
+    fixture
+        .owners
+        .current
+        .borrow_mut()
+        .review
+        .as_mut()
+        .unwrap()
+        .current
+        .as_mut()
+        .unwrap()
+        .methods = vec![object(&json!({"id":"base"}))];
+    let receipt = fixture.moved("design_approval.apply", &locator, "M02-T08");
+    fixture.owners.original.take();
+    for operation in ["design_approval.apply", "design_approval.reconcile"] {
+        let replay = fixture.moved(operation, &locator, "M02-T08");
+        assert_eq!(replay["decision"], receipt["decision"]);
+        assert_eq!(replay["published_events"], 0);
+    }
+}
+
+#[trace("FR-311-AC-3", "FR-311-AC-4")]
+#[test]
+#[ignore = "requires an explicit compatible signature-verify executable"]
+fn tc_m02_resubmission_reopens_partial_handoffs_with_revised_current_keys() {
+    let fixture = Fixture::new();
+    let declaration = fixture.specify();
+    fixture.submit_and_review(&declaration);
+    let (requested, template, findings) = open_findings(&fixture);
+    let correction = fixture.envelope(
+        "E016",
+        "designer",
+        "designer",
+        Some(&requested),
+        json!({"occurred_at":DATE,"design_revision":fixture.revision,"machines":[],"contracts":[]}),
+    );
+    let resubmission: EventId = serde_json::from_value(correction["event_id"].clone()).unwrap();
+    let signed = fixture.append(&correction, 5);
+    let proposal =
+        |finding: &owner::Finding, head: &str, revision: &str| owner::VerificationProposal {
+            requested: requested.clone(),
+            resubmission: resubmission.clone(),
+            finding: finding.id.clone(),
+            proposal: coordinate("proposal", BOARD, revision),
+            original: identity(BOARD),
+            applicable_head: head.repeat(40),
+        };
+    let old = proposal(&findings[0], "a", "obsolete-first-proposal");
+    let stale = answer(&old);
+    fixture.owners.current.borrow_mut().proposals = vec![old];
+    let partial = fixture.call("design_approval.submit", &signed).unwrap();
+    assert!(partial.payload["missing_source"].is_string());
+    let first = fixture.receipt(&resubmission)["handoffs"][0].clone();
+    fixture.owners.current.borrow_mut().proposals = vec![
+        proposal(&findings[0], "b", "revised-first-proposal"),
+        proposal(&findings[1], "b", "second-proposal"),
+    ];
+    let exact = fixture
+        .call(
+            "design_approval.reconcile",
+            &fixture.request(&resubmission, 5),
+        )
+        .unwrap();
+    assert!(exact.payload["missing_source"].is_null());
+    let recorded = fixture.receipt(&resubmission)["handoffs"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert_eq!(recorded.len(), 3);
+    assert_eq!(recorded[0], first);
+    fixture
+        .call(
+            "design_approval.reconcile",
+            &fixture.request(&resubmission, 5),
+        )
+        .unwrap();
+    assert_eq!(fixture.receipt(&resubmission)["handoffs"], json!(recorded));
+
+    let mut cut = fixture.owners.current.borrow_mut();
+    let current = answer(&cut.proposals[0]);
+    let second = answer(&cut.proposals[1]);
+    let verification = second.verification.clone();
+    let proof = finding_event(
+        template,
+        "E194",
+        &verification,
+        &second.proposal_original,
+        &findings[1],
+        json!({
+            "correction_head":{"commit":second.applicable_head},"targeted_tests":[{"id":"original-targeted-test"}]
+        }),
+    );
+    let findings = cut.findings.as_mut().unwrap();
+    findings.resubmission = Some(resubmission);
+    findings.answers = vec![stale, second];
+    drop(cut);
+    fixture.owners.original.replace(Some(proof));
+    let locator = fixture.request(&verification, 5);
+    let rejected = fixture.call("design_approval.apply", &locator).unwrap();
+    assert_eq!(rejected.payload["rejection"]["status"], "unknown");
+    fixture
+        .owners
+        .current
+        .borrow_mut()
+        .findings
+        .as_mut()
+        .unwrap()
+        .answers[0] = current;
+    fixture.moved("design_approval.reconcile", &locator, "M02-T11");
+}
+
+fn open_findings(fixture: &Fixture) -> (EventId, Value, Vec<owner::Finding>) {
+    let review = fixture.owners.original.borrow().clone().unwrap();
+    let review_id: EventId = serde_json::from_value(review["event_id"].clone()).unwrap();
+    let findings = ["first-finding", "second-finding"]
+        .into_iter()
+        .map(|id| {
+            let id = reference("finding", BOARD, id);
+            owner::Finding {
+                record: object(&json!({"id":id,"detail":"test original required change"})),
+                id,
+            }
+        })
+        .collect::<Vec<_>>();
+    let openings = [identity(BOARD), identity(BOARD)];
+    let mut cut = fixture.owners.current.borrow_mut();
+    let acceptance = cut.review.as_mut().unwrap().acceptance.as_mut().unwrap();
+    acceptance.accepted = false;
+    cut.findings.as_mut().unwrap().blocking = openings
+        .iter()
+        .zip(&findings)
+        .map(|(id, finding)| owner::OpenFinding {
+            original: id.clone(),
+            finding: finding.clone(),
+        })
+        .collect();
+    drop(cut);
+    let first = finding_event(
+        review.clone(),
+        "E192",
+        &openings[0],
+        &review_id,
+        &findings[0],
+        json!({
+            "review":review["payload"]["review"],"evidence":[{"id":"original-review-evidence"}],"severity":{"id":"blocking"}
+        }),
+    );
+    fixture.owners.original.replace(Some(first));
+    let locator = fixture.request(&openings[0], 4);
+    let rejected = fixture.call("design_approval.apply", &locator).unwrap();
+    assert!(rejected.payload["decision"].is_null());
+    fixture
+        .owners
+        .current
+        .borrow_mut()
+        .review
+        .as_mut()
+        .unwrap()
+        .acceptance
+        .as_mut()
+        .unwrap()
+        .accepted = true;
+    let receipt = fixture.moved("design_approval.apply", &locator, "M02-T10");
+    let event = receipt["decision"]["emitted_events"][0]["event"]["event_id"].clone();
+    (serde_json::from_value(event).unwrap(), review, findings)
+}
+
+fn finding_event(
+    mut template: Value,
+    kind: &str,
+    event: &EventId,
+    cause: &EventId,
+    finding: &owner::Finding,
+    extra: Value,
+) -> Value {
+    template["event_kind"] = json!(kind);
+    template["event_id"] = json!(event);
+    template["causation_event_id"] = json!(cause);
+    template["subject_kind"] = json!("finding");
+    template["subject_id"] = json!(finding.id);
+    template["subject_revision"] = json!({"id":finding.id,"revision":"current-finding"});
+    template["model_revision"]["subject"]["issued_id"] = json!("M46");
+    let mut body = object(&extra);
+    body.insert("occurred_at".into(), json!(DATE));
+    body.insert("finding".into(), json!(finding.record));
+    template["payload"] = json!(body);
+    template
+}
+
+fn answer(proposal: &owner::VerificationProposal) -> owner::FindingAnswer {
+    owner::FindingAnswer {
+        finding: proposal.finding.clone(),
+        proposal: proposal.proposal.clone(),
+        proposal_original: proposal.original.clone(),
+        applicable_head: proposal.applicable_head.clone(),
+        verification: identity(BOARD),
+        disposition: identity(BOARD),
+        answered: true,
+    }
+}
+
+#[trace("FR-311-AC-3", "FR-311-AC-5")]
+#[test]
+#[ignore = "requires an explicit compatible signature-verify executable"]
+fn tc_m02_real_quire_coverage_requires_machine_and_contract_links() {
+    let mut fixture = Fixture::new();
+    let document = PathBuf::from(fixture.authorities["document_repository"].as_str().unwrap());
+    let module = PathBuf::from(fixture.authorities["modules"][0]["root"].as_str().unwrap());
+    let manifest = FIXTURE_MANIFEST.replace("traceability:", r"  - name: state_machine
+    defaults: {id_pattern: 'M-{next:03d}'}
+  - name: boundary_contract
+    defaults: {id_pattern: 'BC-{next:03d}'}
+edge_types:
+  governs_design: {description: 'Machine design coverage', category: traceability}
+  binds_boundary: {description: 'Contract design coverage', category: traceability}
+traceability:
+  required_relations:
+    - {name: machine-coverage, from: FR, edges: [governs_design], to: [state_machine], direction: outgoing, check: missing-machine}
+    - {name: contract-coverage, from: FR, edges: [binds_boundary], to: [boundary_contract], direction: outgoing, check: missing-contract}
+  design_relations: [machine-coverage, contract-coverage]");
+    write_trusted(&module.join("manifest.yaml"), &manifest);
+    fixture.authorities["modules"][0]["digest"] =
+        json!(enrollment::module_digest(&module, fixture.uid).unwrap());
+    fs::write(
+        document.join("spec/M-001.md"),
+        "---\nid: M-001\ntype: state_machine\ntitle: Fixture machine\n---\n# Fixture machine\n",
+    )
+    .unwrap();
+    fs::write(document.join("spec/BC-001.md"), "---\nid: BC-001\ntype: boundary_contract\ntitle: Fixture contract\n---\n# Fixture contract\n").unwrap();
+    let requirement_path = "spec/FR-001-example.md";
+    let requirement = FIXTURE_REQUIREMENT.replacen("\n---\n", "\nrelationships:\n  - {type: governs_design, target: M-001}\n  - {type: binds_boundary, target: BC-001}\n---\n", 1);
+    fs::write(document.join(requirement_path), requirement).unwrap();
+    git(&document, &["add", "."]);
+    git(
+        &document,
+        &["commit", "-qm", "pin linked machine and boundary contract"],
+    );
+    fixture.new_revision("S1-design");
+    let contract = SpecRef {
+        repository: fixture.revision.specification.repository.clone(),
+        specification_id: "BC-001".into(),
+    };
+    let enrolled = &mut fixture.authorities["revisions"][1];
+    enrolled["governing_machines"] = json!([{"id":"M-001","path":"spec/M-001.md","relation":"machine-coverage","related_from":requirement_path}]);
+    enrolled["boundary_contracts"] = json!([{"subject":contract,"path":"spec/BC-001.md","relation":"contract-coverage","related_from":requirement_path}]);
+    write_trusted(
+        &fixture.enrollment,
+        canonical_json(&fixture.authorities).unwrap(),
+    );
+    let declaration = fixture.specify();
+    let mut submission = fixture.envelope("E016", "designer", "designer", Some(&declaration),
+        json!({"occurred_at":DATE,"design_revision":fixture.revision,"machines":["M-001"],"contracts":[]}));
+    let incomplete = fixture
+        .call("design_approval.submit", &fixture.append(&submission, 2))
+        .unwrap();
+    assert_eq!(
+        incomplete.payload["rejection"]["status"], "blocked",
+        "{}",
+        incomplete.payload
+    );
+    submission["event_id"] = json!(identity(QUOIN));
+    submission["payload"]["contracts"] = json!([contract]);
+    fixture.moved(
+        "design_approval.submit",
+        &fixture.append(&submission, 2),
+        "M02-T05",
+    );
 }
 
 #[trace("FR-311-AC-3", "FR-311-AC-5")]

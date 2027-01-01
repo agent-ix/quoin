@@ -7,6 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ix_trace_rs::implements;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::error::CoreError;
@@ -67,6 +68,63 @@ pub struct PeerEvent {
     pub principal: Principal,
     /// Exact provider receipt from the original owner readback.
     pub provider_receipt: Reference,
+    /// Owner-decoded values together with their exact original JSON members.
+    pub binding: BoardBinding,
+}
+
+/// An owner-decoded member together with its unchanged original representation.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct OriginalMember<T> {
+    /// Exact original member from the Board envelope.
+    pub raw: Object,
+    /// Value decoded by the owning Board codec.
+    pub value: T,
+}
+
+/// Typed values a Board ingress adapter verified from one original envelope.
+/// This in-process contract retains the owner's encoding for exact comparison.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum BoardBinding {
+    /// E191 review record, exact head, and original provider receipt.
+    Review {
+        /// Original review identity.
+        review: OriginalMember<String>,
+        /// Exact reviewed Git commit.
+        head: OriginalMember<String>,
+        /// Exact original author of the verified review.
+        author: OriginalMember<Principal>,
+        /// Original provider record.
+        receipt: OriginalMember<Reference>,
+        /// Identity of the actual review subject.
+        subject: Object,
+        /// Exact original Board review revision coordinate.
+        subject_revision: Object,
+    },
+    /// E192 finding for one original review.
+    Finding {
+        /// Original review identity.
+        review: OriginalMember<String>,
+        /// Original finding identity and body.
+        finding: Finding,
+        /// Identity of the actual finding subject.
+        subject: OriginalMember<Reference>,
+        /// Exact original Board finding revision coordinate.
+        subject_revision: Object,
+    },
+    /// E194 verification for one original proposal and head.
+    Verification {
+        /// Exact finding identity and body.
+        finding: Finding,
+        /// Exact correction head.
+        head: OriginalMember<String>,
+        /// Original E193 verified as the cause.
+        proposal: EventId,
+        /// Identity of the actual finding subject.
+        subject: OriginalMember<Reference>,
+        /// Exact original Board finding revision coordinate.
+        subject_revision: Object,
+    },
 }
 
 /// Readbacks from cooperating owners at one protected comparison.
@@ -96,6 +154,8 @@ pub struct VerificationProposal {
     pub finding: Reference,
     /// Exact immutable Board-reviewed proposal revision.
     pub proposal: Coordinate,
+    /// E193 that issued this exact proposal revision.
+    pub original: EventId,
     /// Exact head the authorized verifier must examine.
     pub applicable_head: String,
 }
@@ -106,6 +166,8 @@ pub struct ReviewReadback {
     pub revision: Revision,
     /// Source returned by the protected M45 review index.
     pub current: Option<Review>,
+    /// Exact current assessment disposition, independently read from M45.
+    pub acceptance: Option<ReviewAcceptance>,
     /// Reviewer from the original assignment in scope.
     pub assigned: Option<Principal>,
     /// Exact provider receipt matched during M45 readback.
@@ -116,6 +178,21 @@ pub struct ReviewReadback {
     pub authors: Vec<Principal>,
     /// Original submitted event bound to this review admission.
     pub submission: EventId,
+}
+
+/// Original scoped M45 assessment disposition, independent of E191 recording.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct ReviewAcceptance {
+    /// The current review identifier.
+    pub review_id: String,
+    /// E191 to which the disposition applies.
+    pub recorded: EventId,
+    /// Exact current provider receipt.
+    pub provider: Reference,
+    /// Original immutable M45 disposition record and revision.
+    pub disposition: Coordinate,
+    /// Whether M45 has positively accepted this exact result.
+    pub accepted: bool,
 }
 
 /// One original M46 finding opening.
@@ -132,6 +209,8 @@ pub struct FindingAnswer {
     pub finding: Reference,
     /// Actual proposal revision from E193.
     pub proposal: Coordinate,
+    /// Original E193 whose exact revision was verified.
+    pub proposal_original: EventId,
     /// Exact correction head shared by the proposal and answer.
     pub applicable_head: String,
     /// Original E194 from the scoped code lead.
@@ -159,6 +238,7 @@ pub struct FindingsReadback {
 }
 
 /// Original retirement lookup and Board review closure.
+#[derive(Serialize)]
 pub struct WithdrawalReadback {
     /// Source E331 and exact scoped occurrence.
     pub original: EventId,
@@ -173,21 +253,31 @@ pub struct WithdrawalReadback {
 }
 
 /// Readback from M45 for the exact input scope.
+#[derive(Serialize)]
 pub enum ReviewClosure {
     /// The complete original index proves no open review.
     NoOpenReview(Coordinate),
     /// The original review is superseded by independently authorized E196.
-    Superseded {
-        /// The original review receipt.
-        review: EventId,
-        /// The original supersession occurrence.
-        original: EventId,
-        /// The provider's attributable supersession receipt.
-        provider: Reference,
-    },
+    Superseded(Box<ReviewSupersession>),
+}
+
+/// An original E196 joined to its independently admitted review round.
+#[derive(Serialize)]
+pub struct ReviewSupersession {
+    /// Original M45 admission of the superseded review round.
+    pub admission: Coordinate,
+    /// Exact E016 tied to the admitted review.
+    pub submission: EventId,
+    /// Original recorded review if it was posted before supersession.
+    pub recorded: Option<EventId>,
+    /// The original supersession occurrence.
+    pub original: EventId,
+    /// The provider's attributable supersession receipt.
+    pub provider: Reference,
 }
 
 /// The mutually exclusive settled M70 withdrawal arms.
+#[derive(Serialize)]
 pub enum WithdrawalLookup {
     /// A complete lookup durably fenced the exact absent admission.
     NoMatch {
@@ -226,7 +316,7 @@ pub struct ReadyReadback {
 }
 
 /// Scope identities shared by each current M70 and M76 record.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct PlanScope {
     /// Original plan identity and plan revision.
     pub plan: Coordinate,
@@ -245,6 +335,7 @@ pub struct PlanScope {
 }
 
 /// A required method resolved from original policy and agreement.
+#[derive(Serialize)]
 pub struct RequiredMethod {
     /// Exact method and method revision.
     pub method: Coordinate,
@@ -253,6 +344,7 @@ pub struct RequiredMethod {
 }
 
 /// Original E282 evidence and recomputed method fit.
+#[derive(Serialize)]
 pub struct MethodEvidence {
     /// Original E282 event identity.
     pub original: EventId,
@@ -271,6 +363,7 @@ pub struct MethodEvidence {
 }
 
 /// Recomputed method evidence result from the version-aware owner codec.
+#[derive(Serialize)]
 pub enum EvidenceResult {
     /// Original v1 observation with proved sufficient fit.
     OriginalV1Sufficient,
@@ -283,6 +376,7 @@ pub enum EvidenceResult {
 }
 
 /// Original qualification coverage and results retained at this cut.
+#[derive(Serialize)]
 pub enum Qualification {
     /// Complete positive policy proof that qualification is not required.
     NotRequired {
@@ -296,13 +390,25 @@ pub enum Qualification {
         /// Scope of the disposition.
         scope: PlanScope,
         /// Complete owner indexes carrying currentness/supersession facts.
-        latest_indexes: Vec<Coordinate>,
+        latest_indexes: Vec<QualificationIndex>,
         /// Current result for each required qualification method.
         current: Vec<QualificationRun>,
     },
 }
 
+/// The current original M76 index selection for one required method.
+#[derive(Serialize)]
+pub struct QualificationIndex {
+    /// Exact original required method and version.
+    pub method: Coordinate,
+    /// Immutable owner index fence read under the current cut.
+    pub index: Coordinate,
+    /// Current original run selected by the owning index.
+    pub latest: Coordinate,
+}
+
 /// Independently selected latest applicable M76 result.
+#[derive(Serialize)]
 pub struct QualificationRun {
     /// Exact method and revision.
     pub method: Coordinate,
@@ -321,6 +427,7 @@ pub struct QualificationRun {
 }
 
 /// Original M70 decision and protected current use.
+#[derive(Serialize)]
 pub struct ApprovalReadback {
     /// Current plan, pins, policy, agreement and evidence cut.
     pub scope: PlanScope,
@@ -347,7 +454,7 @@ pub struct ApprovalReadback {
 }
 
 /// Scope of a required owner comparison in the current-use cut.
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 pub enum FenceOwner {
     /// M70 plan and original accepted decision.
     Plan,
@@ -368,6 +475,7 @@ pub enum FenceOwner {
 }
 
 /// An original adverse fact that independently denies this exact use.
+#[derive(Serialize)]
 pub struct Adverse {
     /// Exact current plan scope the original denial applies to.
     pub scope: PlanScope,
@@ -380,24 +488,59 @@ pub struct Adverse {
 pub(super) fn populate(
     cut: &OwnerCut,
     state: &RevisionState,
-    event: &Envelope<Object>,
-    source_digest: &str,
+    record: &super::store::Record,
     input: &Input,
     evidence: &mut Evidence,
-) {
+) -> Result<(), CoreError> {
+    let event = &record.original;
+    let binding = record.provenance.board_binding.as_ref();
     if let Some(review) = &cut.review {
         evidence.review = qualify_review(review, state);
-        if evidence.review.as_ref().is_some() {
+        if input == &Input::Review && !review_matches_event(review, state, event, binding) {
+            evidence.review = Fact::missing(
+                model::BOARD,
+                "M45/original-E191-exact-review-head-method-receipt",
+            );
+        }
+        if let Some(current) = evidence.review.as_ref() {
             evidence.references.push(review.fence.subject.clone());
+            evidence.review_accepted = match current {
+                None => Fact::Known(false),
+                Some(current) => review
+                    .acceptance
+                    .as_ref()
+                    .filter(|acceptance| {
+                        acceptance.review_id == current.id
+                            && acceptance.recorded == current.original
+                            && review.provider_receipt.as_ref() == Some(&acceptance.provider)
+                            && valid_coord(&acceptance.disposition)
+                    })
+                    .map_or_else(
+                        || Fact::missing(model::BOARD, "M45/current-assessment-disposition"),
+                        |acceptance| {
+                            evidence
+                                .references
+                                .push(acceptance.disposition.subject.clone());
+                            Fact::Known(acceptance.accepted)
+                        },
+                    ),
+            };
         }
     }
     if let Some(finding) = &cut.findings {
-        finding.apply(state, event, evidence);
+        finding.apply(state, event, binding, evidence);
     }
     if let Input::Approval(_) = input
         && let Some(approval) = &cut.approval
     {
         evidence.approval = approval.qualify(state, &mut evidence.references);
+        if evidence.approval.as_ref().is_some() {
+            evidence.owner_proof = Some(serde_json::json!({
+                "approval": super::payload(approval)?,
+                "review_acceptance": (evidence.review_accepted.as_ref() == Some(&true))
+                    .then(|| cut.review.as_ref().and_then(|review| review.acceptance.as_ref())).flatten(),
+            }));
+        }
     }
     if let Input::Withdrawal(_) = input
         && let Some(withdrawal) = &cut.withdrawal
@@ -406,9 +549,12 @@ pub(super) fn populate(
             withdrawal,
             state,
             event,
-            source_digest,
+            &record.provenance.digest,
             &mut evidence.references,
         );
+        if evidence.withdrawal.as_ref() == Some(&true) {
+            evidence.owner_proof = Some(super::payload(withdrawal)?);
+        }
     }
     if let Input::Prepared(_) = input
         && let Some(ready) = &cut.ready
@@ -433,6 +579,38 @@ pub(super) fn populate(
             .references
             .push(ready.complete_index.subject.clone());
     }
+    Ok(())
+}
+
+fn review_matches_event(
+    source: &ReviewReadback,
+    state: &RevisionState,
+    event: &Envelope<Object>,
+    binding: Option<&BoardBinding>,
+) -> bool {
+    let (
+        Some(review),
+        Some(BoardBinding::Review {
+            review: original,
+            head,
+            receipt,
+            ..
+        }),
+    ) = (source.current.as_ref(), binding)
+    else {
+        return false;
+    };
+    review.id == original.value
+        && review.original == event.event_id
+        && head.value == state.revision.revision
+        && source.provider_receipt.as_ref() == Some(&receipt.value)
+        && source.fence == event.authority_reference
+        && event.causation_event_id.as_ref() == Some(&source.submission)
+        && event
+            .payload
+            .get("method")
+            .and_then(Value::as_object)
+            .is_some_and(|method| review.methods.contains(method))
 }
 
 fn qualify_review(source: &ReviewReadback, state: &RevisionState) -> Fact<Option<Review>> {
@@ -464,7 +642,13 @@ fn qualify_review(source: &ReviewReadback, state: &RevisionState) -> Fact<Option
 }
 
 impl FindingsReadback {
-    fn apply(&self, state: &RevisionState, event: &Envelope<Object>, evidence: &mut Evidence) {
+    fn apply(
+        &self,
+        state: &RevisionState,
+        event: &Envelope<Object>,
+        binding: Option<&BoardBinding>,
+        evidence: &mut Evidence,
+    ) {
         if self.revision != state.revision
             || !valid_coord(&self.complete_index)
             || state
@@ -490,10 +674,14 @@ impl FindingsReadback {
             .references
             .push(self.complete_index.subject.clone());
         let original_in_set = event.event_kind != Kind::E192
-            || self
-                .blocking
-                .iter()
-                .any(|item| item.original == event.event_id);
+            || self.blocking.iter().any(|item| {
+                item.original == event.event_id
+                    && matches!(binding, Some(BoardBinding::Finding { review, finding, .. })
+                        if review.value == self.review_id && *finding == item.finding)
+                    && state.review.as_ref().is_some_and(|review| {
+                        event.causation_event_id.as_ref() == Some(&review.original)
+                    })
+            });
         evidence.findings = Fact::Known(original_in_set.then(|| {
             self.blocking
                 .iter()
@@ -521,12 +709,16 @@ impl FindingsReadback {
             || !self
                 .answers
                 .iter()
-                .any(|answer| answer.verification == event.event_id)
+                .any(|answer| answer.verification == event.event_id
+                    && matches!(binding, Some(BoardBinding::Verification { finding, head, proposal, .. })
+                        if finding.id == answer.finding && head.value == answer.applicable_head
+                        && *proposal == answer.proposal_original && changes.required.contains(finding)))
             || self.answers.iter().any(|answer| {
                 !valid_event(&answer.verification)
                     || !valid_event(&answer.disposition)
                     || answer.verification == answer.disposition
                     || !valid_coord(&answer.proposal)
+                    || !valid_event(&answer.proposal_original)
                     || !super::enrollment::object_id(&answer.applicable_head)
             })
         {
@@ -551,19 +743,17 @@ fn qualify_withdrawal(
     }
     let review = match &source.review {
         ReviewClosure::NoOpenReview(index) if valid_coord(index) => Some(&index.subject),
-        ReviewClosure::Superseded {
-            review,
-            original,
-            provider,
-        } if state
-            .review
-            .as_ref()
-            .is_some_and(|expected| expected.original == *review)
-            && valid_event(original)
-            && original.issuer == model::BOARD
-            && valid_ref(provider) =>
+        ReviewClosure::Superseded(proof)
+            if valid_coord(&proof.admission)
+                && proof.admission.subject.issuer == model::BOARD
+                && state.submission.as_ref() == Some(&proof.submission)
+                && state.review.as_ref().map(|expected| &expected.original)
+                    == proof.recorded.as_ref()
+                && valid_event(&proof.original)
+                && proof.original.issuer == model::BOARD
+                && valid_ref(&proof.provider) =>
         {
-            Some(provider)
+            Some(&proof.provider)
         }
         _ => None,
     };
@@ -639,7 +829,7 @@ impl ApprovalReadback {
                 && valid_ref(&adverse.proof)
             {
                 references.push(adverse.proof.clone());
-                return Fact::Known(ApprovalVerdict::Denied(vec![
+                return Fact::Known(ApprovalVerdict::Adverse(vec![
                     "current applicable original adverse result".into(),
                 ]));
             }
@@ -647,6 +837,21 @@ impl ApprovalReadback {
         let Some(methods) = &self.methods else {
             return Fact::missing(QUOIN, "M70/original-agreement-required-methods");
         };
+        if let Some(adverse) = self.evidence.iter().find(|record| {
+            record.scope == self.scope
+                && record.version == 2
+                && matches!(record.result, EvidenceResult::OriginalV2Adverse)
+                && methods
+                    .iter()
+                    .any(|method| method.method == record.method && valid_coord(&method.method))
+                && valid_event(&record.original)
+                && valid_ref(&record.receipt)
+        }) {
+            references.push(adverse.receipt.clone());
+            return Fact::Known(ApprovalVerdict::Adverse(vec![
+                "current applicable original E282 adverse result".into(),
+            ]));
+        }
         if !self.fences_complete()
             || !valid_event(&self.decision)
             || self.decision != self.original_outbox
@@ -750,8 +955,7 @@ impl ApprovalReadback {
                     && !required.is_empty()
                     && actual == required
                     && actual.len() == current.len()
-                    && !latest_indexes.is_empty()
-                    && latest_indexes.iter().all(valid_coord)
+                    && latest_indexes.len() == current.len()
                     && current.iter().all(|run| {
                         run.scope == self.scope
                             && run.passed
@@ -760,6 +964,15 @@ impl ApprovalReadback {
                             && valid_event(&run.basis)
                             && run.recorded != run.basis
                             && valid_ref(&run.custody)
+                            && latest_indexes
+                                .iter()
+                                .filter(|selection| {
+                                    selection.method == run.method
+                                        && selection.latest == run.run
+                                        && valid_coord(&selection.index)
+                                })
+                                .count()
+                                == 1
                             && methods
                                 .iter()
                                 .any(|method| method.qualification && method.method == run.method)

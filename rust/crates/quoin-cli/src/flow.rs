@@ -6,6 +6,9 @@
 
 pub(crate) mod provider;
 
+#[cfg(all(test, unix))]
+mod m02_tests;
+
 use std::ffi::OsStr;
 use std::io::Read;
 use std::path::PathBuf;
@@ -15,9 +18,7 @@ use std::time::{Duration, Instant};
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use ix_trace_rs::implements;
 use quoin_core::protocol::Response;
-use quoin_core::runtime::design_approval::{
-    LaunchLocator, WorkflowRoots, attach_workflow, reserve_workflow,
-};
+use quoin_core::runtime::design_approval::{LaunchLocator, WorkflowHost, WorkflowRoots};
 use serde_json::Value;
 
 use crate::{ShellError, invocation};
@@ -41,6 +42,14 @@ enum LaunchFailure {
     Local(String),
     Child(u8, String),
 }
+
+#[derive(serde::Serialize)]
+struct LaunchContext<'a> {
+    id: &'static str,
+    repo_root: &'a std::path::Path,
+    config_root: &'a std::path::Path,
+    targets: &'a [PathBuf],
+}
 impl From<String> for LaunchFailure {
     fn from(value: String) -> Self {
         Self::Local(value)
@@ -52,8 +61,19 @@ fn launch(name: &str, arguments: &ArgMatches) -> Result<Response, LaunchFailure>
     if !FLOWS.contains(&name) {
         return Err("an unknown flow command reached dispatch".to_owned().into());
     }
-    let path = skill_path(name, arguments)?;
+    let (repo, targets) = launch_targets(arguments)?;
     let home = absolute_home()?;
+    launch_in(
+        name,
+        arguments,
+        &WorkflowHost::native(),
+        &repo,
+        &home,
+        &targets,
+    )
+}
+
+fn check_runner_version() -> Result<(), LaunchFailure> {
     let version =
         execute(ProcessCommand::new(runner_program()).arg("--version")).map_err(|failure| {
             match failure {
@@ -73,6 +93,20 @@ fn launch(name: &str, arguments: &ArgMatches) -> Result<Response, LaunchFailure>
     if parsed < semver::Version::new(0, 3, 1) {
         return Err(format!("ix-flow >=0.3.1 is required; {IX_FLOW_INSTALL}").into());
     }
+    Ok(())
+}
+
+#[implements("FR-311-AC-2", "FR-311-AC-4")]
+fn launch_in(
+    name: &str,
+    arguments: &ArgMatches,
+    deployment: &WorkflowHost<'_>,
+    repo: &std::path::Path,
+    home: &std::path::Path,
+    targets: &[PathBuf],
+) -> Result<Response, LaunchFailure> {
+    let path = skill_path(name, arguments)?;
+    check_runner_version()?;
     let host_entry = if name == "design-gate" {
         let host_entry = host_entrypoint()?;
         preflight_host_api(&host_entry)?;
@@ -80,39 +114,32 @@ fn launch(name: &str, arguments: &ArgMatches) -> Result<Response, LaunchFailure>
     } else {
         None
     };
-    let (repo, targets) = launch_targets(arguments)?;
     let original = launch_locator(arguments)?;
-    let managed = reserve_workflow(
-        &repo,
-        &targets,
-        name,
-        WorkflowRoots {
-            config: &home,
-            skill: &path,
-        },
-        original,
-    )
+    let managed = deployment
+        .reserve_workflow(
+            repo,
+            targets,
+            name,
+            &WorkflowRoots {
+                config: home,
+                skill: &path,
+            },
+            original,
+        )
+        .map_err(|error| LaunchFailure::Local(error.to_string()))?;
+    let mut context = serde_json::to_value(LaunchContext {
+        id: "quoin-launch-context",
+        repo_root: repo,
+        config_root: home,
+        targets,
+    })
     .map_err(|error| LaunchFailure::Local(error.to_string()))?;
-    let root_text = repo
-        .to_str()
-        .ok_or_else(|| "workflow repository path is not UTF-8".to_owned())?;
-    let config_text = home
-        .to_str()
-        .ok_or_else(|| "workflow config path is not UTF-8".to_owned())?;
-    let target_text = targets
-        .iter()
-        .map(|path| {
-            path.to_str()
-                .ok_or_else(|| "workflow target path is not UTF-8".to_owned())
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    let mut context = serde_json::json!({"id":"quoin-launch-context","repo_root":root_text,"config_root":config_text,"targets":target_text});
-    let mut command = runner(&home, "run");
+    let mut command = runner(home, "run");
     command.arg(name).arg("--path").arg(&path);
     if let Some(id) = arguments.get_one::<String>("id") {
         command.arg("--id").arg(id);
     }
-    for target in &targets {
+    for target in targets {
         command.arg("--target").arg(target);
     }
     let returned = execute(&mut command).and_then(|started| {
@@ -122,10 +149,9 @@ fn launch(name: &str, arguments: &ArgMatches) -> Result<Response, LaunchFailure>
     });
     let result = if let Some(original) = arguments.get_one::<String>("id").filter(|_| managed) {
         let result = returned.or_else(|_| {
-            execute(runner(&home, "status").arg(original))
-                .and_then(|readback| run_result(&readback))
+            execute(runner(home, "status").arg(original)).and_then(|readback| run_result(&readback))
         })?;
-        validate_launch_readback(&result, original, name, &path, &targets)?;
+        validate_launch_readback(&result, original, name, &path, targets)?;
         result
     } else {
         returned?
@@ -147,10 +173,11 @@ fn launch(name: &str, arguments: &ArgMatches) -> Result<Response, LaunchFailure>
                 .to_owned()
                 .into());
         }
-        None => record_context(name, &home, &repo, id, &context, host_entry.as_deref())?,
+        None => record_context(name, home, repo, id, &context, host_entry.as_deref())?,
     };
     if managed {
-        attach_workflow(&repo, name, id)
+        deployment
+            .attach_workflow(repo, name, id)
             .map_err(|error| LaunchFailure::Local(error.to_string()))?;
     }
     let rendered = if arguments.get_flag("json") {

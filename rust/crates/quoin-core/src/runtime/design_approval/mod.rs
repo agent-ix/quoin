@@ -29,9 +29,7 @@ pub mod owners;
 mod store;
 mod workflow;
 
-pub use workflow::{
-    LaunchLocator, WorkflowRoots, attach_workflow, require_workflow, reserve_workflow,
-};
+pub use workflow::{LaunchLocator, WorkflowHost, WorkflowRoots};
 
 use enrollment::{Enrollment, event_identity};
 use store::{Handoff, Locked, Record, Snapshot, event_key};
@@ -96,6 +94,39 @@ impl Host<'_> {
         enrollment.repository(repository)?;
         Ok(enrollment)
     }
+
+    #[cfg(unix)]
+    fn enrollment_lock(&self) -> Result<File, CoreError> {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        trusted_path(self.enrollment_path, self.uid)?;
+        let mut name = self.enrollment_path.as_os_str().to_os_string();
+        name.push(".lock");
+        let path = std::path::PathBuf::from(name);
+        match File::options()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)
+        {
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(io_unknown("M02-enrollment-lock", error)),
+        }
+        trusted_path(&path, self.uid)?;
+        protected_store_file(&path, self.uid)?;
+        let file = File::open(path).map_err(|error| io_unknown("M02-enrollment-lock", error))?;
+        file.try_lock_shared()
+            .map_err(|error| io_unknown("M02-enrollment-lock", error))?;
+        Ok(file)
+    }
+
+    #[cfg(not(unix))]
+    fn enrollment_lock(&self) -> Result<File, CoreError> {
+        Err(fail(
+            "M02-enrollment-lock",
+            "protected enrollment comparison is unavailable for this host",
+        ))
+    }
 }
 
 #[derive(Serialize)]
@@ -122,8 +153,19 @@ enum Application<'a> {
 
 impl DesignApprovalHost for Host<'_> {
     fn apply(&self, request: &Apply) -> Result<Response, CoreError> {
+        let enrollment_lock = self.enrollment_lock()?;
         let enrollment = self.open(&request.repository)?;
         let enrolled = enrollment.revision(&request.subject)?;
+        let key = event_key(&request.original)?;
+        let lock = Locked::open(&enrollment.store, self.uid)?;
+        let state = lock.read(self.uid)?;
+        if let Some(record) = state.inputs.get(&key) {
+            let exact = find(&state, &key, &request.subject)?;
+            if let Some(decision) = &exact.decision {
+                return response(&applied(&record.original.event_id, decision, true));
+            }
+        }
+        drop(lock);
         let query = owners::OwnerQuery {
             revision: request.subject.clone(),
             original: request.original.clone(),
@@ -142,14 +184,20 @@ impl DesignApprovalHost for Host<'_> {
             )
         })?;
         let (event, input, provenance) = enrollment.project_board(&query, original)?;
-        let key = event_key(&request.original)?;
         let lock = Locked::open(&enrollment.store, self.uid)?;
         let mut state = lock.read(self.uid)?;
+        workflow::check_signed_run(&enrollment, &state, &event)?;
         if let Some(record) = state.inputs.get(&key) {
-            if record.original != event || record.provenance.digest != provenance.digest {
+            if record.original != event
+                || record.provenance.digest != provenance.digest
+                || record.provenance.board_binding != provenance.board_binding
+            {
                 return Err(conflict(
                     "changed immutable Board event under the same identity",
                 ));
+            }
+            if let Some(decision) = &record.decision {
+                return response(&applied(&record.original.event_id, decision, true));
             }
         } else {
             let source = admit_subject(
@@ -175,11 +223,13 @@ impl DesignApprovalHost for Host<'_> {
             lock.write(&state)?;
         }
         drop(lock);
+        drop(enrollment_lock);
         self.continue_original(&enrollment, &query, &key, &input)
     }
 
     #[implements("FR-311-AC-1")]
     fn submit(&self, request: &Submit) -> Result<Response, CoreError> {
+        let enrollment_lock = self.enrollment_lock()?;
         let enrollment = self.open(&request.repository)?;
         let (event, provenance, signer) =
             enrollment.signed::<Envelope<Object>>(&request.commit, &request.path)?;
@@ -224,10 +274,13 @@ impl DesignApprovalHost for Host<'_> {
         }
         let query = owner_query(&enrollment, &state, &key)?;
         drop(lock);
+        drop(enrollment_lock);
         self.continue_original(&enrollment, &query, &key, &input)
     }
 
+    #[implements("FR-311-AC-4")]
     fn current(&self, request: &Current) -> Result<Response, CoreError> {
+        let _enrollment_lock = self.enrollment_lock()?;
         let enrollment = self.open(&request.repository)?;
         if request.specification.repository != enrollment.repository_id {
             return Err(fail(
@@ -242,6 +295,7 @@ impl DesignApprovalHost for Host<'_> {
 
     #[implements("FR-311-AC-4")]
     fn receipt(&self, request: &Receipt) -> Result<Response, CoreError> {
+        let _enrollment_lock = self.enrollment_lock()?;
         let enrollment = self.open(&request.repository)?;
         enrollment.revision(&request.subject)?;
         let lock = Locked::open(&enrollment.store, self.uid)?;
@@ -258,7 +312,9 @@ impl DesignApprovalHost for Host<'_> {
         response(output)
     }
 
+    #[implements("FR-311-AC-4")]
     fn reconcile(&self, request: &Reconcile) -> Result<Response, CoreError> {
+        let enrollment_lock = self.enrollment_lock()?;
         let enrollment = self.open(&request.repository)?;
         enrollment.revision(&request.subject)?;
         let lock = Locked::open(&enrollment.store, self.uid)?;
@@ -268,8 +324,12 @@ impl DesignApprovalHost for Host<'_> {
             Self::prepare_completion(&enrollment, &lock, &mut state, request, &key)?;
         }
         let record = find(&state, &key, &request.subject)?;
+        if let Some(decision) = &record.decision {
+            return response(&applied(&record.original.event_id, decision, true));
+        }
         if record.provenance.signer.is_none() {
             drop(lock);
+            drop(enrollment_lock);
             return self.apply(&Apply {
                 repository: request.repository.clone(),
                 subject: request.subject.clone(),
@@ -292,9 +352,7 @@ impl DesignApprovalHost for Host<'_> {
             enrollment.check_envelope(&request.subject, &event)?
         };
         enrollment.authorize(&signer, &event)?;
-        if let Some(decision) = &record.decision {
-            return response(&applied(&record.original.event_id, decision, true));
-        }
+        workflow::check_signed_run(&enrollment, &state, &event)?;
         if source_state(&state, &record.original, &input)
             .is_none_or(|revision| revision.version != request.expected_version)
         {
@@ -302,6 +360,7 @@ impl DesignApprovalHost for Host<'_> {
         }
         let query = owner_query(&enrollment, &state, &key)?;
         drop(lock);
+        drop(enrollment_lock);
         self.continue_original(&enrollment, &query, &key, &input)
     }
 }
@@ -388,6 +447,7 @@ impl Host<'_> {
         result.unwrap_or_else(|| self.advance(enrollment, key, input, None))
     }
 
+    #[implements("FR-311-AC-3", "FR-311-AC-4")]
     fn advance(
         &self,
         enrollment: &Enrollment,
@@ -395,6 +455,13 @@ impl Host<'_> {
         input: &Input,
         cut: Option<&owners::OwnerCut>,
     ) -> Result<Response, CoreError> {
+        let _enrollment_lock = self.enrollment_lock()?;
+        let current = Enrollment::load(self.enrollment_path, self.uid)?;
+        if current.generation != enrollment.generation {
+            return Err(conflict(
+                "enrollment changed during the protected comparison",
+            ));
+        }
         let lock = Locked::open(&enrollment.store, self.uid)?;
         let mut state = lock.read(self.uid)?;
         let snapshot = &mut state;
@@ -406,19 +473,10 @@ impl Host<'_> {
         if let Some(decision) = &record.decision {
             return response(&applied(&original.event_id, decision, true));
         }
-        // Reload the deployment while comparing the local revision. A
-        // recorded grant identifies the authority to recheck for fresh use.
-        let current = Enrollment::load(self.enrollment_path, self.uid)?;
-        if current.program_revision != enrollment.program_revision
-            || current.store != enrollment.store
-        {
-            return Err(conflict(
-                "enrollment changed during the protected comparison",
-            ));
-        }
         if let Some(signer) = &record.provenance.signer {
             current.authorize(signer, original)?;
         }
+        workflow::check_signed_run(&current, snapshot, original)?;
         let revision = source_state(snapshot, original, input)
             .ok_or_else(|| conflict("admitted revision is no longer current"))?;
         if revision.revision != record.admitted_revision
@@ -450,7 +508,7 @@ impl Host<'_> {
         if enrolled.authors != revision.authors && revision.revision == original.subject_revision {
             return Err(conflict("original revision's complete author set changed"));
         }
-        check_cause(revision, original, input)?;
+        check_cause(snapshot, revision, original, input)?;
         if matches!(input, Input::Submission(_)) && revision.phase == Phase::ChangesRequested {
             return retain_resubmission(&lock, snapshot, key, cut);
         }
@@ -464,7 +522,7 @@ impl Host<'_> {
         let version = revision.version;
         match reducer::transition(revision, original, input, &evidence, &policy) {
             Ok(selected) => commit_move(&lock, snapshot, key, selected, enrolled, &evidence),
-            Err(rejection) => keep_pending(&lock, snapshot, key, version, rejection),
+            Err(rejection) => keep_pending(&lock, snapshot, key, version, &rejection),
         }
     }
 }
@@ -503,14 +561,7 @@ fn qualified_evidence(
         ..Evidence::default()
     };
     if let Some(cut) = cut {
-        owners::populate(
-            cut,
-            revision,
-            original,
-            &record.provenance.digest,
-            input,
-            &mut evidence,
-        );
+        owners::populate(cut, revision, record, input, &mut evidence)?;
         if matches!(input, Input::Verification) && !verification_matches(snapshot, revision, cut)? {
             evidence.findings_answered = Fact::missing(
                 crate::ops::design_approval::model::BOARD,
@@ -615,10 +666,9 @@ fn retain_resubmission(
     }
     let version = revision.version;
     let mut handoffs = record.handoffs.clone();
-    if let Some(cut) = cut {
-        record_verification_handoffs(&mut handoffs, changes, &event_id, &subject, cut);
-    }
-    let complete = handoffs.len() == changes.required.len();
+    let complete = cut.is_some_and(|cut| {
+        record_verification_handoffs(&mut handoffs, changes, &event_id, &subject, cut)
+    });
     let state = snapshot
         .revision_mut(&subject)
         .ok_or_else(|| store_error("M02 revision missing"))?;
@@ -637,6 +687,7 @@ fn retain_resubmission(
     })
 }
 
+#[implements("FR-311-AC-3", "FR-311-AC-4")]
 fn commit_move(
     lock: &Locked<'_>,
     snapshot: &mut Snapshot,
@@ -684,14 +735,14 @@ fn keep_pending(
     snapshot: &mut Snapshot,
     key: &str,
     version: u64,
-    rejection: Rejection,
+    rejection: &Rejection,
 ) -> Result<Response, CoreError> {
     let stored = snapshot
         .inputs
         .get_mut(key)
         .ok_or_else(|| store_error("pending M02 custody missing"))?;
     let event_id = stored.original.event_id.clone();
-    if stored.rejection.as_ref() != Some(&rejection) {
+    if stored.rejection.as_ref() != Some(rejection) {
         stored.rejection = Some(rejection.clone());
         lock.write(snapshot)?;
     }
@@ -699,7 +750,7 @@ fn keep_pending(
         payload(&Application::Pending {
             original: &event_id,
             version,
-            rejection: &rejection,
+            rejection,
         })?,
         &CoreError::new(CoreErrorCode::Inconclusive, "M02 has no selected move"),
     ))
@@ -711,21 +762,17 @@ fn record_verification_handoffs(
     resubmission: &EventId,
     revision: &Revision,
     cut: &owners::OwnerCut,
-) {
+) -> bool {
+    let mut count = 0;
     for finding in &changes.required {
-        let mut proposals = cut.proposals.iter().filter(|proposal| {
-            proposal.requested == changes.requested
-                && proposal.resubmission == *resubmission
-                && proposal.finding == finding.id
-                && enrollment::coordinate(&proposal.proposal)
-                && enrollment::object_id(&proposal.applicable_head)
-        });
-        let Some(proposal) = proposals.next() else {
+        let Some(proposal) = current_proposal(cut, changes, resubmission, &finding.id) else {
             continue;
         };
-        if proposals.next().is_some() || handoffs.iter().any(|handoff| {
-            matches!(handoff, Handoff::BoardVerification { original_finding, .. } if *original_finding == finding.id)
-        }) {
+        count += 1;
+        if handoffs
+            .iter()
+            .any(|handoff| handoff_matches(handoff, proposal))
+        {
             continue;
         }
         handoffs.push(Handoff::BoardVerification {
@@ -735,9 +782,38 @@ fn record_verification_handoffs(
             changes: changes.requested.clone(),
             original_finding: finding.id.clone(),
             proposal: Box::new(proposal.proposal.clone()),
+            proposal_original: proposal.original.clone(),
             applicable_head: proposal.applicable_head.clone(),
         });
     }
+    count == changes.required.len()
+}
+
+fn current_proposal<'a>(
+    cut: &'a owners::OwnerCut,
+    changes: &crate::ops::design_approval::model::Changes,
+    resubmission: &EventId,
+    finding: &crate::ops::design_approval::model::Reference,
+) -> Option<&'a owners::VerificationProposal> {
+    let mut proposals = cut.proposals.iter().filter(|proposal| {
+        proposal.requested == changes.requested
+            && proposal.resubmission == *resubmission
+            && proposal.finding == *finding
+            && enrollment::coordinate(&proposal.proposal)
+            && enrollment::event_identity(&proposal.original)
+            && proposal.original.issuer == crate::ops::design_approval::model::BOARD
+            && enrollment::object_id(&proposal.applicable_head)
+    });
+    let proposal = proposals.next()?;
+    proposals.next().is_none().then_some(proposal)
+}
+
+fn handoff_matches(handoff: &Handoff, candidate: &owners::VerificationProposal) -> bool {
+    matches!(handoff, Handoff::BoardVerification {
+        resubmission, changes, original_finding, proposal, proposal_original, applicable_head, ..
+    } if *resubmission == candidate.resubmission && *changes == candidate.requested
+        && *original_finding == candidate.finding && **proposal == candidate.proposal
+        && *proposal_original == candidate.original && *applicable_head == candidate.applicable_head)
 }
 
 fn verification_matches(
@@ -754,23 +830,20 @@ fn verification_matches(
     let Some(record) = snapshot.inputs.get(&key) else {
         return Ok(false);
     };
-    Ok(record.handoffs.len() == changes.required.len()
-        && record.handoffs.iter().all(|handoff| {
-            let Handoff::BoardVerification {
-                original_finding,
-                proposal,
-                applicable_head,
-                ..
-            } = handoff
-            else {
-                return false;
-            };
-            findings.answers.iter().any(|answer| {
-                answer.finding == *original_finding
-                    && answer.proposal == **proposal
-                    && answer.applicable_head == *applicable_head
-            })
-        }))
+    Ok(changes.required.iter().all(|finding| {
+        current_proposal(cut, changes, original, &finding.id).is_some_and(|proposal| {
+            record
+                .handoffs
+                .iter()
+                .any(|handoff| handoff_matches(handoff, proposal))
+                && findings.answers.iter().any(|answer| {
+                    answer.finding == finding.id
+                        && answer.proposal == proposal.proposal
+                        && answer.proposal_original == proposal.original
+                        && answer.applicable_head == proposal.applicable_head
+                })
+        })
+    }))
 }
 
 fn owner_query(
@@ -870,7 +943,7 @@ fn admit_subject(
                 "this revision already has its immutable steward declaration",
             ));
         }
-        check_cause(state, event, input)?;
+        check_cause(snapshot, state, event, input)?;
         return Ok(state.version);
     }
     if expected_version != 0
@@ -890,11 +963,26 @@ fn admit_subject(
 }
 
 fn check_cause(
+    snapshot: &Snapshot,
     state: &RevisionState,
     event: &Envelope<Object>,
     input: &Input,
 ) -> Result<(), CoreError> {
     let cause = &event.causation_event_id;
+    if matches!(input, Input::Withdrawal(_)) {
+        let original = cause
+            .as_ref()
+            .ok_or_else(|| conflict("E331 requires an original cause"))?;
+        let cause_key = event_key(original)?;
+        let retained = snapshot.inputs.get(&cause_key).is_some_and(|record| {
+            record.original.subject_revision == state.revision
+                && record.original.event_kind != Kind::E331
+                && (record.decision.is_some() || record.original.event_kind == Kind::E015)
+        }) || original_output(snapshot, &state.revision, original).is_some();
+        return retained
+            .then_some(())
+            .ok_or_else(|| conflict("E331 cause is not an original of this revision"));
+    }
     let expected = match input {
         Input::Declaration(_)
             if event.producer == Role::SpecSteward && state.phase == Phase::Approved =>
@@ -911,6 +999,7 @@ fn check_cause(
                 .ok_or_else(|| conflict("E016 does not name the originating E019"));
         }
         Input::Start(_) | Input::Submission(_) => &state.declaration,
+        Input::SelfReview => &state.submission,
         _ => return Ok(()),
     };
     if expected.is_none() || cause != expected {

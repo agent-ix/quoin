@@ -29,6 +29,7 @@ pub(super) struct Provenance {
     pub(super) digest: String,
     pub(super) original: String,
     pub(super) signer: Option<String>,
+    pub(super) board_binding: Option<super::owners::BoardBinding>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -61,6 +62,7 @@ pub(super) enum Handoff {
         changes: EventId,
         original_finding: crate::ops::design_approval::model::Reference,
         proposal: Box<crate::ops::design_approval::model::Coordinate>,
+        proposal_original: EventId,
         applicable_head: String,
     },
 }
@@ -72,6 +74,7 @@ pub(super) struct Launch {
     pub(super) subject: Revision,
     pub(super) request: EventId,
     pub(super) scope_revision: String,
+    pub(super) enrollment_generation: String,
     pub(super) generation: String,
     pub(super) targets: Vec<std::path::PathBuf>,
     pub(super) config_root: std::path::PathBuf,
@@ -197,16 +200,49 @@ impl<'a> Locked<'a> {
 
     pub(super) fn read(&self, authority_uid: u32) -> Result<Snapshot, CoreError> {
         let path = self.dir.join("state.json");
-        match fs::symlink_metadata(&path) {
+        let initialized = self.dir.join("state.initialized");
+        let present = match fs::symlink_metadata(&initialized) {
+            Ok(_) => {
+                super::protected_store_file(&initialized, authority_uid)?;
+                if bounded_file(&initialized, 128)? != FORMAT.as_bytes() {
+                    return Err(store_error("invalid M02 initialization record"));
+                }
+                true
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+            Err(error) => return Err(store_error(error)),
+        };
+        let state = match fs::symlink_metadata(&path) {
             Ok(_) => {
                 super::protected_store_file(&path, authority_uid)?;
                 let state: Snapshot = decode_strict(&bounded_file(&path, MAX_SNAPSHOT)?)?;
                 state.validate()?;
-                Ok(state)
+                state
             }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Snapshot::default()),
-            Err(error) => Err(store_error(error)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound && !present => {
+                let state = Snapshot::default();
+                self.write(&state)?;
+                state
+            }
+            Err(error) => return Err(store_error(error).with_context("artifact", "state.json")),
+        };
+        if !present {
+            if !state.inputs.is_empty()
+                || !state.revisions.is_empty()
+                || !state.owner_requests.is_empty()
+                || !state.launches.is_empty()
+            {
+                return Err(store_error(
+                    "nonempty M02 snapshot lacks its initialization record",
+                ));
+            }
+            publish(
+                &StorePath::Named(initialized),
+                Content::Artifact(FORMAT.as_bytes()),
+            )
+            .map_err(store_error)?;
         }
+        Ok(state)
     }
 
     #[implements("FR-311-AC-4")]

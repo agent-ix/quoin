@@ -341,6 +341,7 @@ pub(crate) struct Coverage {
 pub(crate) enum Approval {
     Allowed(Vec<Vec<Object>>),
     Denied(Vec<String>),
+    Adverse(Vec<String>),
 }
 
 #[derive(Debug)]
@@ -349,6 +350,7 @@ pub(crate) struct Evidence {
     pub(crate) scope_and_requirements: Fact<bool>,
     pub(crate) coverage: Fact<Coverage>,
     pub(crate) review: Fact<Option<Review>>,
+    pub(crate) review_accepted: Fact<bool>,
     pub(crate) findings: Fact<Option<Vec<Finding>>>,
     pub(crate) findings_answered: Fact<bool>,
     pub(crate) owner_request_open: bool,
@@ -357,6 +359,7 @@ pub(crate) struct Evidence {
     pub(crate) successor: Fact<bool>,
     pub(crate) ready_cases: Fact<Vec<ReadyCase>>,
     pub(crate) references: Vec<Reference>,
+    pub(crate) owner_proof: Option<serde_json::Value>,
 }
 
 impl Default for Evidence {
@@ -366,6 +369,7 @@ impl Default for Evidence {
             scope_and_requirements: Fact::missing(QUOIN, "specification"),
             coverage: Fact::missing(QUOIN, "design-coverage"),
             review: Fact::missing(BOARD, "M45-review-record"),
+            review_accepted: Fact::missing(BOARD, "M45-review-acceptance"),
             findings: Fact::missing(BOARD, "M46-finding-record"),
             findings_answered: Fact::missing(BOARD, "M46-verification-record"),
             owner_request_open: false,
@@ -385,6 +389,7 @@ impl Default for Evidence {
             successor: Fact::missing(QUOIN, "successor-specification"),
             ready_cases: Fact::missing(BOARD, "M04-current-affected-ready-case"),
             references: Vec::new(),
+            owner_proof: None,
         }
     }
 }
@@ -456,6 +461,7 @@ pub(crate) struct Decision {
     pub(crate) permitted_effects: Vec<Effect>,
     pub(crate) emitted_events: Vec<Output>,
     pub(crate) evidence: Vec<Reference>,
+    pub(crate) owner_proof: Option<serde_json::Value>,
     pub(crate) diagnostics: Vec<String>,
 }
 
@@ -536,6 +542,7 @@ impl Selection<'_> {
             }
             T09 => checks.result = self.state.authors.contains(&self.policy.actor),
             T10 => {
+                checks.check(&evidence.review_accepted, |accepted| *accepted);
                 checks.check(&evidence.review, |review| {
                     review
                         .as_ref()
@@ -574,14 +581,14 @@ impl Selection<'_> {
             ));
             return;
         }
-        let adverse = matches!(self.evidence.approval, Fact::Known(Approval::Denied(_)));
-        if adverse
-            || self.state.authors.contains(&self.policy.actor)
-            || self.policy.current_governing
-        {
+        let adverse = matches!(self.evidence.approval, Fact::Known(Approval::Adverse(_)));
+        if adverse {
             checks.result = row == T13;
             return;
         }
+        checks.result &=
+            !self.state.authors.contains(&self.policy.actor) && !self.policy.current_governing;
+        checks.check(&self.evidence.review_accepted, |accepted| *accepted);
         checks.check(&self.evidence.review, |review| {
             self.state.projected_review.is_some()
                 && review.is_some()
@@ -718,6 +725,7 @@ impl Selection<'_> {
             permitted_effects: Vec::new(),
             emitted_events: Vec::new(),
             evidence: self.evidence.references.clone(),
+            owner_proof: self.evidence.owner_proof.clone(),
             diagnostics: Vec::new(),
         };
         match rule.row {
@@ -813,7 +821,9 @@ impl Selection<'_> {
             }
             return;
         }
-        if let Some(Approval::Denied(reasons)) = self.evidence.approval.as_ref() {
+        if let Some(Approval::Denied(reasons) | Approval::Adverse(reasons)) =
+            self.evidence.approval.as_ref()
+        {
             decision.diagnostics.extend(reasons.iter().cloned());
         }
         if self.policy.current_governing {
