@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use ix_trace_rs::implements;
 use quoin_core::protocol::Response;
+use quoin_core::runtime::design_approval::{LaunchLocator, attach_workflow, reserve_workflow};
 use serde_json::Value;
 
 use crate::{ShellError, invocation};
@@ -98,6 +99,27 @@ fn launch(name: &str, arguments: &ArgMatches) -> Result<Response, LaunchFailure>
             .to_owned()
             .into());
     }
+    let original = match (
+        arguments.get_one::<String>("m02-launch-commit"),
+        arguments.get_one::<String>("m02-launch-path"),
+        arguments.get_one::<String>("id"),
+    ) {
+        (Some(commit), Some(path), Some(run_id)) => Some(LaunchLocator {
+            commit,
+            path,
+            run_id,
+        }),
+        (None, None, _) => None,
+        _ => {
+            return Err(
+                "a signed M02 launch requires --m02-launch-commit, --m02-launch-path and --id"
+                    .to_owned()
+                    .into(),
+            );
+        }
+    };
+    let managed = reserve_workflow(&repo, &targets, name, original)
+        .map_err(|error| LaunchFailure::Local(error.to_string()))?;
     let root_text = repo
         .to_str()
         .ok_or_else(|| "workflow repository path is not UTF-8".to_owned())?;
@@ -123,6 +145,20 @@ fn launch(name: &str, arguments: &ArgMatches) -> Result<Response, LaunchFailure>
     let started = execute(&mut command)?;
     let result = run_result(&started)?;
     let id = instance_id(&result)?;
+    if managed {
+        if arguments
+            .get_one::<String>("id")
+            .is_none_or(|expected| id != expected)
+        {
+            return Err(
+                "ix-flow returned a different identity for a reserved M02 launch"
+                    .to_owned()
+                    .into(),
+            );
+        }
+        attach_workflow(&repo, name, id)
+            .map_err(|error| LaunchFailure::Local(error.to_string()))?;
+    }
     if name == "design-gate" {
         context
             .as_object_mut()
@@ -538,6 +574,8 @@ pub(crate) fn command(name: &'static str) -> Command {
         .arg(Arg::new("target").long("target").action(ArgAction::Append))
         .arg(Arg::new("json").long("json").action(ArgAction::SetTrue))
         .arg(Arg::new("id").long("id"))
+        .arg(Arg::new("m02-launch-commit").long("m02-launch-commit"))
+        .arg(Arg::new("m02-launch-path").long("m02-launch-path"))
 }
 
 fn absolute_home() -> Result<PathBuf, String> {

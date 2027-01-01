@@ -78,10 +78,11 @@ use quoin_modules::{ModulesError, ReconcileMode, ReconcileReport};
 use quoin_semantic::{CorpusRoot, SemanticError, SemanticReadResult, SweepIdentity, SweepReport};
 
 use crate::error::CoreError;
-use crate::ops::design_approval::{Current, Receipt, Reconcile, Submit};
+use crate::ops::design_approval::{Apply, Current, Receipt, Reconcile, Submit};
 use crate::protocol::Response;
 
 pub(crate) trait DesignApprovalHost {
+    fn apply(&self, request: &Apply) -> Result<Response, CoreError>;
     fn submit(&self, request: &Submit) -> Result<Response, CoreError>;
     fn current(&self, request: &Current) -> Result<Response, CoreError>;
     fn receipt(&self, request: &Receipt) -> Result<Response, CoreError>;

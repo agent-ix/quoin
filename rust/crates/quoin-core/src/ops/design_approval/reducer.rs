@@ -12,29 +12,52 @@ use super::model::{
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub(crate) enum Row {
-    #[serde(rename = "M02-T01")] T01,
-    #[serde(rename = "M02-T02")] T02,
-    #[serde(rename = "M02-T03")] T03,
-    #[serde(rename = "M02-T04")] T04,
-    #[serde(rename = "M02-T05")] T05,
-    #[serde(rename = "M02-T06")] T06,
-    #[serde(rename = "M02-T07")] T07,
-    #[serde(rename = "M02-T08")] T08,
-    #[serde(rename = "M02-T09")] T09,
-    #[serde(rename = "M02-T10")] T10,
-    #[serde(rename = "M02-T11")] T11,
-    #[serde(rename = "M02-T12")] T12,
-    #[serde(rename = "M02-T13")] T13,
-    #[serde(rename = "M02-T15a")] T15a,
-    #[serde(rename = "M02-T15b")] T15b,
-    #[serde(rename = "M02-T15c")] T15c,
-    #[serde(rename = "M02-T15d")] T15d,
-    #[serde(rename = "M02-T15e")] T15e,
-    #[serde(rename = "M02-T16a")] T16a,
-    #[serde(rename = "M02-T17a")] T17a,
-    #[serde(rename = "M02-T16")] T16,
-    #[serde(rename = "M02-T17")] T17,
-    #[serde(rename = "M02-T18")] T18,
+    #[serde(rename = "M02-T01")]
+    T01,
+    #[serde(rename = "M02-T02")]
+    T02,
+    #[serde(rename = "M02-T03")]
+    T03,
+    #[serde(rename = "M02-T04")]
+    T04,
+    #[serde(rename = "M02-T05")]
+    T05,
+    #[serde(rename = "M02-T06")]
+    T06,
+    #[serde(rename = "M02-T07")]
+    T07,
+    #[serde(rename = "M02-T08")]
+    T08,
+    #[serde(rename = "M02-T09")]
+    T09,
+    #[serde(rename = "M02-T10")]
+    T10,
+    #[serde(rename = "M02-T11")]
+    T11,
+    #[serde(rename = "M02-T12")]
+    T12,
+    #[serde(rename = "M02-T13")]
+    T13,
+    #[serde(rename = "M02-T15a")]
+    T15a,
+    #[serde(rename = "M02-T15b")]
+    T15b,
+    #[serde(rename = "M02-T15c")]
+    T15c,
+    #[serde(rename = "M02-T15d")]
+    T15d,
+    #[serde(rename = "M02-T15e")]
+    T15e,
+    #[serde(rename = "M02-T16a")]
+    T16a,
+    #[serde(rename = "M02-T17a")]
+    T17a,
+    #[serde(rename = "M02-T16")]
+    T16,
+    #[serde(rename = "M02-T17")]
+    T17,
+    #[serde(rename = "M02-T18")]
+    T18,
 }
 
 struct Rule {
@@ -55,41 +78,208 @@ pub(crate) enum OnUnknown {
 }
 
 use Kind::{E015, E016, E017, E191, E192, E194, E322, E331};
-use Phase::{Approved, ChangesRequested, Draft, Specified, Superseded, UnderDesign, UnderReview, Withdrawn};
+use Phase::{
+    Approved, ChangesRequested, Draft, Specified, Superseded, UnderDesign, UnderReview, Withdrawn,
+};
 use Role::{Designer, FindingReader, Owner, Planner, Reviewer, SpecSteward};
-use Row::{T01, T02, T03, T04, T05, T06, T07, T08, T09, T10, T11, T12, T13, T15a, T15b, T15c, T15d, T15e, T16a, T17a, T16, T17, T18};
+use Row::{
+    T01, T02, T03, T04, T05, T06, T07, T08, T09, T10, T11, T12, T13, T15a, T15b, T15c, T15d, T15e,
+    T16, T16a, T17, T17a, T18,
+};
 
-const fn rule(row: Row, source: Phase, target: Phase, kind: Kind, actor: Role, guard: &'static str) -> Rule {
+const fn rule(
+    row: Row,
+    source: Phase,
+    target: Phase,
+    kind: Kind,
+    actor: Role,
+    guard: &'static str,
+) -> Rule {
     let on_unknown = match row {
         T04 | T17a => OnUnknown::Refuse,
         _ => OnUnknown::WaitForEvidence,
     };
-    Rule { row, source, target, kind, actor, guard, on_unknown }
+    Rule {
+        row,
+        source,
+        target,
+        kind,
+        actor,
+        guard,
+        on_unknown,
+    }
 }
 
 const RULES: [Rule; 23] = [
-    rule(T01, Draft, Draft, E015, SpecSteward, "AuthorMayDeclareValidRevision"),
-    rule(T02, Draft, Specified, E015, Planner, "SpecificationMayBeSpecified"),
+    rule(
+        T01,
+        Draft,
+        Draft,
+        E015,
+        SpecSteward,
+        "AuthorMayDeclareValidRevision",
+    ),
+    rule(
+        T02,
+        Draft,
+        Specified,
+        E015,
+        Planner,
+        "SpecificationMayBeSpecified",
+    ),
     rule(T03, Draft, Draft, E015, SpecSteward, "DeclarationIsInvalid"),
-    rule(T04, Specified, UnderDesign, E322, Designer, "DesignerAuthorized"),
-    rule(T05, Specified, UnderReview, E016, Designer, "SpecifiedRevisionReadyForReview"),
-    rule(T06, UnderDesign, UnderReview, E016, Designer, "DesignReadyForReview"),
-    rule(T07, UnderDesign, UnderDesign, E016, Designer, "DesignNotReadyForReview"),
-    rule(T08, UnderReview, UnderReview, E191, Reviewer, "ReviewIsIndependentAndCurrent"),
-    rule(T09, UnderReview, UnderReview, E017, Reviewer, "ReviewIsSelfAuthored"),
-    rule(T10, UnderReview, ChangesRequested, E192, FindingReader, "QualifiedM45M46SourceFindings"),
-    rule(T11, ChangesRequested, UnderReview, E194, FindingReader, "FindingsAnswered"),
-    rule(T12, UnderReview, Approved, Kind::ApprovalRequested, Owner, "ApproveWithOwnerRequest"),
-    rule(T13, UnderReview, UnderReview, Kind::ApprovalRequested, Owner, "RefuseWithOwnerRequest"),
-    rule(T15a, Draft, Withdrawn, E331, Owner, "WithdrawalWithOwnerReadback"),
-    rule(T15b, Specified, Withdrawn, E331, Owner, "WithdrawalWithOwnerReadback"),
-    rule(T15c, UnderDesign, Withdrawn, E331, Owner, "WithdrawalWithOwnerReadback"),
-    rule(T15d, UnderReview, Withdrawn, E331, Owner, "WithdrawalWithOwnerReadback"),
-    rule(T15e, ChangesRequested, Withdrawn, E331, Owner, "WithdrawalWithOwnerReadback"),
-    rule(T16a, Approved, Approved, Kind::RetirementRequested, Owner, "OwnerRetirementRequestWithSuccessor"),
-    rule(T17a, Approved, Approved, Kind::RetirementRequested, Owner, "OwnerRetirementRequestWithoutSuccessor"),
-    rule(T16, Approved, Superseded, Kind::RetirementPrepared, Owner, "RetirementHasSuccessor"),
-    rule(T17, Approved, Withdrawn, Kind::RetirementPrepared, Owner, "RetirementHasNoSuccessor"),
+    rule(
+        T04,
+        Specified,
+        UnderDesign,
+        E322,
+        Designer,
+        "DesignerAuthorized",
+    ),
+    rule(
+        T05,
+        Specified,
+        UnderReview,
+        E016,
+        Designer,
+        "SpecifiedRevisionReadyForReview",
+    ),
+    rule(
+        T06,
+        UnderDesign,
+        UnderReview,
+        E016,
+        Designer,
+        "DesignReadyForReview",
+    ),
+    rule(
+        T07,
+        UnderDesign,
+        UnderDesign,
+        E016,
+        Designer,
+        "DesignNotReadyForReview",
+    ),
+    rule(
+        T08,
+        UnderReview,
+        UnderReview,
+        E191,
+        Reviewer,
+        "ReviewIsIndependentAndCurrent",
+    ),
+    rule(
+        T09,
+        UnderReview,
+        UnderReview,
+        E017,
+        Reviewer,
+        "ReviewIsSelfAuthored",
+    ),
+    rule(
+        T10,
+        UnderReview,
+        ChangesRequested,
+        E192,
+        FindingReader,
+        "QualifiedM45M46SourceFindings",
+    ),
+    rule(
+        T11,
+        ChangesRequested,
+        UnderReview,
+        E194,
+        FindingReader,
+        "FindingsAnswered",
+    ),
+    rule(
+        T12,
+        UnderReview,
+        Approved,
+        Kind::ApprovalRequested,
+        Owner,
+        "ApproveWithOwnerRequest",
+    ),
+    rule(
+        T13,
+        UnderReview,
+        UnderReview,
+        Kind::ApprovalRequested,
+        Owner,
+        "RefuseWithOwnerRequest",
+    ),
+    rule(
+        T15a,
+        Draft,
+        Withdrawn,
+        E331,
+        Owner,
+        "WithdrawalWithOwnerReadback",
+    ),
+    rule(
+        T15b,
+        Specified,
+        Withdrawn,
+        E331,
+        Owner,
+        "WithdrawalWithOwnerReadback",
+    ),
+    rule(
+        T15c,
+        UnderDesign,
+        Withdrawn,
+        E331,
+        Owner,
+        "WithdrawalWithOwnerReadback",
+    ),
+    rule(
+        T15d,
+        UnderReview,
+        Withdrawn,
+        E331,
+        Owner,
+        "WithdrawalWithOwnerReadback",
+    ),
+    rule(
+        T15e,
+        ChangesRequested,
+        Withdrawn,
+        E331,
+        Owner,
+        "WithdrawalWithOwnerReadback",
+    ),
+    rule(
+        T16a,
+        Approved,
+        Approved,
+        Kind::RetirementRequested,
+        Owner,
+        "OwnerRetirementRequestWithSuccessor",
+    ),
+    rule(
+        T17a,
+        Approved,
+        Approved,
+        Kind::RetirementRequested,
+        Owner,
+        "OwnerRetirementRequestWithoutSuccessor",
+    ),
+    rule(
+        T16,
+        Approved,
+        Superseded,
+        Kind::RetirementPrepared,
+        Owner,
+        "RetirementHasSuccessor",
+    ),
+    rule(
+        T17,
+        Approved,
+        Withdrawn,
+        Kind::RetirementPrepared,
+        Owner,
+        "RetirementHasNoSuccessor",
+    ),
     rule(T18, Approved, Approved, E015, SpecSteward, ""),
 ];
 
@@ -103,7 +293,11 @@ pub(crate) struct Gap {
 
 impl Gap {
     pub(crate) fn new(owner: &str, source: &str, detail: &str) -> Self {
-        Self { owner: owner.into(), source: source.into(), detail: detail.into() }
+        Self {
+            owner: owner.into(),
+            source: source.into(),
+            detail: detail.into(),
+        }
     }
 }
 
@@ -115,7 +309,11 @@ pub(crate) enum Fact<T> {
 
 impl<T> Fact<T> {
     pub(crate) fn missing(owner: &str, source: &str) -> Self {
-        Self::Unknown(vec![Gap::new(owner, source, "authoritative readback unavailable")])
+        Self::Unknown(vec![Gap::new(
+            owner,
+            source,
+            "authoritative readback unavailable",
+        )])
     }
 
     pub(crate) fn as_ref(&self) -> Option<&T> {
@@ -172,8 +370,16 @@ impl Default for Evidence {
             owner_request_open: false,
             approval: Fact::missing(QUOIN, "M70-current-use-readback"),
             withdrawal: Fact::Unknown(vec![
-                Gap::new(BOARD, "M45-withdrawal-readback", "authoritative readback unavailable"),
-                Gap::new(QUOIN, "M70-preapproval-withdrawal-readback", "authoritative readback unavailable"),
+                Gap::new(
+                    BOARD,
+                    "M45-withdrawal-readback",
+                    "authoritative readback unavailable",
+                ),
+                Gap::new(
+                    QUOIN,
+                    "M70-preapproval-withdrawal-readback",
+                    "authoritative readback unavailable",
+                ),
             ]),
             successor: Fact::missing(QUOIN, "successor-specification"),
             ready_cases: Fact::missing(BOARD, "M04-current-affected-ready-case"),
@@ -188,6 +394,7 @@ pub(crate) struct Policy {
     pub(crate) role: Role,
     pub(crate) next_id: String,
     pub(crate) retirement_id: String,
+    pub(crate) case_ids: Vec<String>,
     pub(crate) occurred_at: Occurrence,
     pub(crate) observed_at: String,
     pub(crate) current_governing: bool,
@@ -206,12 +413,23 @@ pub(crate) struct GuardGap {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub(crate) enum Rejection {
-    Unknown { missing: Vec<GuardGap> },
-    Ambiguous { rows: Vec<Row> },
+    Unknown {
+        missing: Vec<GuardGap>,
+    },
+    Ambiguous {
+        rows: Vec<Row>,
+    },
     Terminal,
     Waiting,
-    Blocked { guards: Vec<String> },
-    NoApplicableTransition { phase: Phase, actor: Role, trigger: Kind, model: String },
+    Blocked {
+        guards: Vec<String>,
+    },
+    NoApplicableTransition {
+        phase: Phase,
+        actor: Role,
+        trigger: Kind,
+        model: String,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -252,7 +470,10 @@ struct Checks {
 
 impl Checks {
     const fn new() -> Self {
-        Self { missing: Vec::new(), result: true }
+        Self {
+            missing: Vec::new(),
+            result: true,
+        }
     }
 
     fn check<T>(&mut self, fact: &Fact<T>, predicate: impl FnOnce(&T) -> bool) {
@@ -289,23 +510,31 @@ impl Selection<'_> {
                 _ => !cover.missing.is_empty(),
             }),
             T08 => {
-                checks.check(&evidence.review, |review| review.as_ref().is_some_and(|review| {
-                    review.original == self.event.event_id
-                        && review.revision == self.state.revision
-                        && review.reviewer == self.policy.actor
-                        && !self.state.authors.contains(&review.reviewer)
-                }));
+                checks.check(&evidence.review, |review| {
+                    review.as_ref().is_some_and(|review| {
+                        review.original == self.event.event_id
+                            && review.revision == self.state.revision
+                            && review.reviewer == self.policy.actor
+                            && !self.state.authors.contains(&review.reviewer)
+                    })
+                });
             }
             T09 => checks.result = self.state.authors.contains(&self.policy.actor),
             T10 => {
-                checks.check(&evidence.review, |review| review.is_some() && *review == self.state.review);
-                checks.check(&evidence.findings, |finding| finding.as_ref().is_some_and(|set| {
-                    super::model::exact_nonempty(set.iter().map(|item| &item.id))
-                }));
+                checks.check(&evidence.review, |review| {
+                    review.is_some() && *review == self.state.review
+                });
+                checks.check(&evidence.findings, |finding| {
+                    finding.as_ref().is_some_and(|set| {
+                        super::model::exact_nonempty(set.iter().map(|item| &item.id))
+                    })
+                });
                 checks.result &= self.state.projected_review.is_some();
             }
             T11 => {
-                checks.check(&evidence.review, |review| review.is_some() && *review == self.state.review);
+                checks.check(&evidence.review, |review| {
+                    review.is_some() && *review == self.state.review
+                });
                 checks.check(&evidence.findings_answered, |value| *value);
                 checks.result &= self.state.resubmission.is_some() && self.state.changes.is_some();
             }
@@ -320,11 +549,18 @@ impl Selection<'_> {
 
     fn approval(&self, row: Row, checks: &mut Checks) {
         if !self.evidence.owner_request_open {
-            checks.missing.push(Gap::new(QUOIN, "M02-OwnerApprovalRequested", "exact current open request unverified"));
+            checks.missing.push(Gap::new(
+                QUOIN,
+                "M02-OwnerApprovalRequested",
+                "exact current open request unverified",
+            ));
             return;
         }
         let adverse = matches!(self.evidence.approval, Fact::Known(Approval::Denied(_)));
-        if adverse || self.state.authors.contains(&self.policy.actor) || self.policy.current_governing {
+        if adverse
+            || self.state.authors.contains(&self.policy.actor)
+            || self.policy.current_governing
+        {
             checks.result = row == T13;
             return;
         }
@@ -340,7 +576,9 @@ impl Selection<'_> {
         checks.check(&self.evidence.findings, |findings| {
             findings.as_ref().is_some_and(Vec::is_empty)
         });
-        checks.check(&self.evidence.approval, |result| matches!(result, Approval::Allowed(_)));
+        checks.check(&self.evidence.approval, |result| {
+            matches!(result, Approval::Allowed(_))
+        });
         if row == T13 && checks.missing.is_empty() {
             checks.result = !checks.result;
         }
@@ -351,7 +589,11 @@ impl Selection<'_> {
             Input::Retirement(request) if matches!(row, T16a | T17a) => &request.disposition,
             Input::Prepared(receipt) if matches!(row, T16 | T17) => {
                 if self.state.preparation.as_ref() != Some(receipt) {
-                    checks.missing.push(Gap::new(QUOIN, "M02-RetirementPrepared", "exact stored receipt unverified"));
+                    checks.missing.push(Gap::new(
+                        QUOIN,
+                        "M02-RetirementPrepared",
+                        "exact stored receipt unverified",
+                    ));
                     return;
                 }
                 &receipt.disposition
@@ -385,7 +627,13 @@ pub(crate) fn transition(
     evidence: &Evidence,
     policy: &Policy,
 ) -> Result<Transition, Rejection> {
-    let selection = Selection { state, event, input, evidence, policy };
+    let selection = Selection {
+        state,
+        event,
+        input,
+        evidence,
+        policy,
+    };
     let mut missing = Vec::new();
     let mut matched = Vec::new();
     let mut false_guards = Vec::new();
@@ -413,25 +661,36 @@ pub(crate) fn transition(
     match matched.as_slice() {
         [rule] => selection.apply(rule),
         [] if matches!(state.phase, Approved | Superseded | Withdrawn)
-            && !policy.pending_obligations && !policy.registered_wait => Err(Rejection::Terminal),
+            && !policy.pending_obligations
+            && !policy.registered_wait =>
+        {
+            Err(Rejection::Terminal)
+        }
         [] if policy.registered_wait => Err(Rejection::Waiting),
-        [] if !false_guards.is_empty() => Err(Rejection::Blocked { guards: false_guards }),
+        [] if !false_guards.is_empty() => Err(Rejection::Blocked {
+            guards: false_guards,
+        }),
         [] => Err(Rejection::NoApplicableTransition {
             phase: state.phase,
             actor: policy.role,
             trigger: event.event_kind,
             model: super::model::MODEL.into(),
         }),
-        _ => Err(Rejection::Ambiguous { rows: matched.iter().map(|rule| rule.row).collect() }),
+        _ => Err(Rejection::Ambiguous {
+            rows: matched.iter().map(|rule| rule.row).collect(),
+        }),
     }
 }
 
 impl Selection<'_> {
     fn apply(&self, rule: &Rule) -> Result<Transition, Rejection> {
         let mut state = self.state.clone();
-        state.version = state.version.checked_add(1).ok_or_else(|| Rejection::Blocked {
-            guards: vec!["revision version exhausted".into()],
-        })?;
+        state.version = state
+            .version
+            .checked_add(1)
+            .ok_or_else(|| Rejection::Blocked {
+                guards: vec!["revision version exhausted".into()],
+            })?;
         state.phase = rule.target;
         let mut decision = Decision {
             row: rule.row,
@@ -462,7 +721,9 @@ impl Selection<'_> {
                 }
             }
             T08 | T10 | T11 => self.review_output(rule.row, &mut state, &mut decision),
-            T09 => decision.diagnostics.push("reviewer authored this revision".into()),
+            T09 => decision
+                .diagnostics
+                .push("reviewer authored this revision".into()),
             T12 | T13 => self.approval_output(rule.row, &mut state, &mut decision),
             T16a | T17a | T16 | T17 => self.retirement_output(&mut state, &mut decision),
             T02 | T04 | T15a | T15b | T15c | T15d | T15e | T18 => {}
@@ -486,9 +747,11 @@ impl Selection<'_> {
                 }
             }
             T10 => {
-                if let (Some(review), Some(projected), Some(Some(required))) =
-                    (&state.review, &state.projected_review, self.evidence.findings.as_ref())
-                {
+                if let (Some(review), Some(projected), Some(Some(required))) = (
+                    &state.review,
+                    &state.projected_review,
+                    self.evidence.findings.as_ref(),
+                ) {
                     let mut output = self.output(Kind::E019, json!({
                         "occurred_at": self.policy.occurred_at.timestamp,
                         "revision": state.revision,
@@ -516,13 +779,18 @@ impl Selection<'_> {
     fn approval_output(&self, row: Row, state: &mut RevisionState, decision: &mut Decision) {
         if row == T12 {
             if let Some(Approval::Allowed(evidence)) = self.evidence.approval.as_ref() {
-                let output = self.output(Kind::E018, json!({
-                    "occurred_at": self.policy.occurred_at.timestamp,
-                    "revision": state.revision,
-                    "acceptance_evidence": evidence.iter().flatten().collect::<Vec<_>>(),
-                }));
+                let output = self.output(
+                    Kind::E018,
+                    json!({
+                        "occurred_at": self.policy.occurred_at.timestamp,
+                        "revision": state.revision,
+                        "acceptance_evidence": evidence.iter().flatten().collect::<Vec<_>>(),
+                    }),
+                );
                 state.governing_event = Some(output.event.event_id.clone());
-                decision.permitted_effects.push(Effect::PublishGoverningRevision);
+                decision
+                    .permitted_effects
+                    .push(Effect::PublishGoverningRevision);
                 decision.emitted_events.push(output);
             }
             return;
@@ -531,13 +799,19 @@ impl Selection<'_> {
             decision.diagnostics.extend(reasons.iter().cloned());
         }
         if self.policy.current_governing {
-            decision.diagnostics.push("specification already has a governing revision".into());
+            decision
+                .diagnostics
+                .push("specification already has a governing revision".into());
         }
         if self.state.authors.contains(&self.policy.actor) {
-            decision.diagnostics.push("approver authored this revision".into());
+            decision
+                .diagnostics
+                .push("approver authored this revision".into());
         }
         if decision.diagnostics.is_empty() {
-            decision.diagnostics.push("current independent review or finding closure failed".into());
+            decision
+                .diagnostics
+                .push("current independent review or finding closure failed".into());
         }
     }
 
@@ -547,7 +821,10 @@ impl Selection<'_> {
                 let prepared = Prepared {
                     owner_retirement_request_id: request.owner_retirement_request_id.clone(),
                     retirement_receipt_id: self.policy.next_id.clone(),
-                    retirement_event_identity: EventId { issuer: QUOIN.into(), event_id: self.policy.retirement_id.clone() },
+                    retirement_event_identity: EventId {
+                        issuer: QUOIN.into(),
+                        event_id: self.policy.retirement_id.clone(),
+                    },
                     revision: state.revision.clone(),
                     disposition: request.disposition.clone(),
                     occurred_at: self.policy.occurred_at.timestamp.clone(),
@@ -558,14 +835,36 @@ impl Selection<'_> {
                 decision.emitted_events.push(output);
             }
             Input::Prepared(prepared) => {
-                let mut output = self.output(Kind::E020, json!({
-                    "occurred_at": self.policy.occurred_at.timestamp,
-                    "revision": prepared.revision,
-                    "disposition": prepared.disposition,
-                }));
+                let mut output = self.output(
+                    Kind::E020,
+                    json!({
+                        "occurred_at": self.policy.occurred_at.timestamp,
+                        "revision": prepared.revision,
+                        "disposition": prepared.disposition,
+                    }),
+                );
                 output.event.event_id = prepared.retirement_event_identity.clone();
                 state.retirement = Some(prepared.retirement_event_identity.clone());
                 decision.emitted_events.push(output);
+                if let Some(cases) = self.evidence.ready_cases.as_ref() {
+                    for (case, id) in cases.iter().zip(&self.policy.case_ids) {
+                        let mut request = self.output(
+                            Kind::ReadinessEvaluationRequested,
+                            json!({
+                                "occurred_at": self.policy.occurred_at.timestamp,
+                                "original_cause": prepared.retirement_event_identity,
+                                "case": case.case,
+                                "case_revision": case.case_revision,
+                                "governing_plan_revision": case.governing_plan_revision,
+                            }),
+                        );
+                        request.event.event_id.event_id.clone_from(id);
+                        request.event.case_revision = Some(case.case_revision.clone());
+                        request.event.causation_event_id =
+                            Some(prepared.retirement_event_identity.clone());
+                        decision.emitted_events.push(request);
+                    }
+                }
             }
             _ => {}
         }
@@ -573,10 +872,17 @@ impl Selection<'_> {
 
     fn output(&self, event_kind: Kind, payload: serde_json::Value) -> Output {
         let event = self.event;
-        let occurred_at = if event_kind == E017 { event.occurred_at.clone() } else { self.policy.occurred_at.clone() };
+        let occurred_at = if event_kind == E017 {
+            event.occurred_at.clone()
+        } else {
+            self.policy.occurred_at.clone()
+        };
         Output {
             event: Envelope {
-                event_id: EventId { issuer: QUOIN.into(), event_id: self.policy.next_id.clone() },
+                event_id: EventId {
+                    issuer: QUOIN.into(),
+                    event_id: self.policy.next_id.clone(),
+                },
                 event_kind,
                 schema_version: "1".into(),
                 producer: self.policy.role,
@@ -603,3 +909,7 @@ impl Selection<'_> {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "reducer_tests.rs"]
+mod tests;

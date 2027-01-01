@@ -5,10 +5,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
-use quoin_quire::{ModuleRoot, ModuleSelection, ScopeRoot, coverage, design_join, design_matrix, validate};
+use quoin_quire::{
+    ModuleRoot, ModuleSelection, ScopeRoot, coverage, design_join, design_matrix, validate,
+};
 use quoin_store::trusted_git;
 
-use crate::ops::design_approval::model::{Input, QUOIN, Reference, RequirementRef, Submission, exact_nonempty};
+use crate::ops::design_approval::model::{
+    Input, QUOIN, Reference, RequirementRef, Submission, exact_nonempty,
+};
 use crate::ops::design_approval::reducer::{Coverage, Evidence, Fact, Validation};
 
 use super::enrollment::{EnrolledRevision, Enrollment, digest, git_document, relative_path};
@@ -27,7 +31,9 @@ pub(super) fn read(
     let requirements = match input {
         Input::Declaration(declaration) => &declaration.requirements,
         Input::Submission(_) => {
-            let Some(stored) = state.revision(&enrolled.subject) else { return; };
+            let Some(stored) = state.revision(&enrolled.subject) else {
+                return;
+            };
             &stored.requirements
         }
         _ => return,
@@ -38,7 +44,9 @@ pub(super) fn read(
     let Some(validation) = documents.validate(enrolled) else {
         return;
     };
-    evidence.evidence.push(documents.receipt("quire-validation", &validation.diagnostics));
+    evidence
+        .evidence
+        .push(documents.receipt("quire-validation", &validation.diagnostics));
     evidence.validation = Fact::Known(validation);
     evidence.scope_and_requirements = documents.scope(enrolled, requirements);
     if let Input::Submission(submission) = input {
@@ -57,7 +65,10 @@ struct Documents {
 impl Documents {
     fn open(enrollment: &Enrollment, enrolled: &EnrolledRevision) -> Option<Self> {
         let files = read_documents(&enrollment.document_repository, &enrolled.subject.revision)?;
-        let scratch = tempfile::Builder::new().prefix("m02-documents-").tempdir_in(&enrollment.store).ok()?;
+        let scratch = tempfile::Builder::new()
+            .prefix("m02-documents-")
+            .tempdir_in(&enrollment.store)
+            .ok()?;
         let mut ids = BTreeMap::<String, Vec<String>>::new();
         for (path, text) in &files {
             let output = scratch.path().join(path);
@@ -67,7 +78,12 @@ impl Documents {
                 ids.entry(id).or_default().push(path.clone());
             }
         }
-        let modules = enrollment.modules.iter().map(ModuleRoot::open).collect::<Result<Vec<_>, _>>().ok()?;
+        let modules = enrollment
+            .modules
+            .iter()
+            .map(ModuleRoot::open)
+            .collect::<Result<Vec<_>, _>>()
+            .ok()?;
         if modules.is_empty() {
             return None;
         }
@@ -85,9 +101,14 @@ impl Documents {
     }
 
     fn validate(&self, enrolled: &EnrolledRevision) -> Option<Validation> {
-        let paths = enrolled.documents.iter().map(|path| path.to_str()).collect::<Option<Vec<_>>>()?;
+        let paths = enrolled
+            .documents
+            .iter()
+            .map(|path| path.to_str())
+            .collect::<Option<Vec<_>>>()?;
         if !exact_nonempty(paths.iter().copied())
-            || paths.iter().any(|path| !self.files.contains_key(*path)) {
+            || paths.iter().any(|path| !self.files.contains_key(*path))
+        {
             return None;
         }
         let outcome = validate::run(&validate::Request {
@@ -95,18 +116,33 @@ impl Documents {
             modules: self.request.modules.clone(),
             documents: enrolled.documents.clone(),
             bundle_package: Some(enrolled.subject.specification.repository.clone()),
-        }).ok()?;
-        if !outcome.evaluations.iter().map(|item| item.document.as_str()).eq(paths)
-            || outcome.evaluations.iter().any(|item| item.outcome == validate::DocumentOutcome::CouldNotRun)
+        })
+        .ok()?;
+        if !outcome
+            .evaluations
+            .iter()
+            .map(|item| item.document.as_str())
+            .eq(paths)
+            || outcome
+                .evaluations
+                .iter()
+                .any(|item| item.outcome == validate::DocumentOutcome::CouldNotRun)
         {
             return None;
         }
-        let valid = outcome.evaluations.iter().all(|item| item.outcome == validate::DocumentOutcome::Pass);
-        let diagnostics = outcome.evaluations.iter().flat_map(|item| {
-            item.diagnostics.iter().map(|diagnostic| {
-                format!("{}: {}", item.document, diagnostic.message)
+        let valid = outcome
+            .evaluations
+            .iter()
+            .all(|item| item.outcome == validate::DocumentOutcome::Pass);
+        let diagnostics = outcome
+            .evaluations
+            .iter()
+            .flat_map(|item| {
+                item.diagnostics
+                    .iter()
+                    .map(|diagnostic| format!("{}: {}", item.document, diagnostic.message))
             })
-        }).collect();
+            .collect();
         Some(Validation { valid, diagnostics })
     }
 
@@ -117,12 +153,29 @@ impl Documents {
                 matches!(paths.as_slice(), [one] if enrolled.documents.iter().any(|path| one == &path.to_string_lossy()))
             });
         let scope = exact_nonempty(&enrolled.scope.paths)
-            && enrolled.scope.paths.iter().chain(&enrolled.scope.exclusions).all(|path| {
-                relative_path(path) && self.files.keys().any(|name| Path::new(name).starts_with(path))
-            })
+            && enrolled
+                .scope
+                .paths
+                .iter()
+                .chain(&enrolled.scope.exclusions)
+                .all(|path| {
+                    relative_path(path)
+                        && self
+                            .files
+                            .keys()
+                            .any(|name| Path::new(name).starts_with(path))
+                })
             && enrolled.documents.iter().all(|document| {
-                enrolled.scope.paths.iter().any(|scope| document.starts_with(scope))
-                    && !enrolled.scope.exclusions.iter().any(|exclusion| document.starts_with(exclusion))
+                enrolled
+                    .scope
+                    .paths
+                    .iter()
+                    .any(|scope| document.starts_with(scope))
+                    && !enrolled
+                        .scope
+                        .exclusions
+                        .iter()
+                        .any(|exclusion| document.starts_with(exclusion))
             });
         Fact::Known(required && scope)
     }
@@ -136,47 +189,83 @@ impl Documents {
             return Fact::missing(QUOIN, "design-coverage/quire-linked-relations");
         }
         if !unique_inventory(enrolled)
-            || enrolled.governing_machines.iter().any(|item| !self.matches(&item.path, &item.id))
-            || enrolled.boundary_contracts.iter().any(|item| !self.matches(&item.path, &item.subject.specification_id))
+            || enrolled
+                .governing_machines
+                .iter()
+                .any(|item| !self.matches(&item.path, &item.id))
+            || enrolled
+                .boundary_contracts
+                .iter()
+                .any(|item| !self.matches(&item.path, &item.subject.specification_id))
         {
             return Fact::missing(QUOIN, "design-coverage/owner-inventory");
         }
         let mut missing = Vec::new();
         for machine in &enrolled.governing_machines {
-            let declared = submission.machines.iter().filter(|id| **id == machine.id).count();
+            let declared = submission
+                .machines
+                .iter()
+                .filter(|id| **id == machine.id)
+                .count();
             if declared != 1 {
                 missing.push(format!("governing machine {}", machine.id));
             }
         }
         for contract in &enrolled.boundary_contracts {
-            let declared = submission.contracts.iter().filter(|id| **id == contract.subject).count();
+            let declared = submission
+                .contracts
+                .iter()
+                .filter(|id| **id == contract.subject)
+                .count();
             if declared != 1 {
-                missing.push(format!("boundary contract {}", contract.subject.specification_id));
+                missing.push(format!(
+                    "boundary contract {}",
+                    contract.subject.specification_id
+                ));
             }
         }
-        let no_further_design = enrolled.design_assessment.as_ref().is_some_and(|assessment| {
-            assessment.subject == enrolled.subject
-                && !enrolled.authors.contains(&assessment.decided_by)
-                && super::enrollment::reference(&assessment.original)
-                && assessment.no_further_design
-        });
-        Fact::Known(Coverage { missing, no_further_design })
+        let no_further_design = enrolled
+            .design_assessment
+            .as_ref()
+            .is_some_and(|assessment| {
+                assessment.subject == enrolled.subject
+                    && !enrolled.authors.contains(&assessment.decided_by)
+                    && super::enrollment::reference(&assessment.original)
+                    && assessment.no_further_design
+            });
+        Fact::Known(Coverage {
+            missing,
+            no_further_design,
+        })
     }
 
     fn matches(&self, path: &Path, id: &str) -> bool {
-        self.ids.get(id).is_some_and(|names| matches!(names.as_slice(), [name] if Path::new(name) == path))
+        self.ids
+            .get(id)
+            .is_some_and(|names| matches!(names.as_slice(), [name] if Path::new(name) == path))
     }
 
     fn receipt(&self, kind: &str, diagnostics: &[String]) -> Reference {
-        let bytes = crate::protocol::canonical_json(&(&self.digest, diagnostics)).unwrap_or_else(|_| self.digest.clone());
-        Reference { kind: kind.into(), issuer: QUOIN.into(), issued_id: digest(bytes.as_bytes()) }
+        let bytes = crate::protocol::canonical_json(&(&self.digest, diagnostics))
+            .unwrap_or_else(|_| self.digest.clone());
+        Reference {
+            kind: kind.into(),
+            issuer: QUOIN.into(),
+            issued_id: digest(bytes.as_bytes()),
+        }
     }
 }
 
 fn unique_inventory(enrolled: &EnrolledRevision) -> bool {
     let mut items = BTreeSet::new();
-    enrolled.governing_machines.iter().all(|item| items.insert((&item.path, &item.id)))
-        && enrolled.boundary_contracts.iter().all(|item| items.insert((&item.path, &item.subject.specification_id)))
+    enrolled
+        .governing_machines
+        .iter()
+        .all(|item| items.insert((&item.path, &item.id)))
+        && enrolled
+            .boundary_contracts
+            .iter()
+            .all(|item| items.insert((&item.path, &item.subject.specification_id)))
 }
 
 fn document_id(input: &str) -> Option<String> {
@@ -198,7 +287,11 @@ fn read_documents(repo: &Path, revision: &str) -> Option<BTreeMap<String, String
         }
         let data = git_document(repo, revision, path)?;
         total = total.checked_add(data.len())?;
-        if total > MAX_BYTES || files.insert(path.into(), String::from_utf8(data).ok()?).is_some() {
+        if total > MAX_BYTES
+            || files
+                .insert(path.into(), String::from_utf8(data).ok()?)
+                .is_some()
+        {
             return None;
         }
     }

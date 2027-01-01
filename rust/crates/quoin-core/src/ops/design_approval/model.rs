@@ -14,49 +14,69 @@ pub(crate) const COMMON: &str = "ix://agent-ix/dev-team/FR-020";
 pub(crate) const COMMON_REVISION: &str = "aba3ce767b18eb268c1bbbb18876d9297d0da7a9";
 pub(crate) const MACHINE: &str = include_str!("../../../../../../spec/machines/design-approval.md");
 
-pub(crate) type Object = serde_json::Map<String, serde_json::Value>;
+/// An original logical JSON object with its owner codec still intact.
+pub type Object = serde_json::Map<String, serde_json::Value>;
 
 #[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct EventId {
-    pub(crate) issuer: String,
-    pub(crate) event_id: String,
-}
-
-#[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct SpecRef {
-    pub(crate) repository: String,
-    pub(crate) specification_id: String,
+/// Stable original identity, qualified by the issuing authority.
+pub struct EventId {
+    /// Exact issuing authority.
+    pub issuer: String,
+    /// UUID issued for the original event.
+    pub event_id: String,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Revision {
-    pub(crate) specification: SpecRef,
-    pub(crate) revision: String,
+/// A specification identity within its owning repository.
+pub struct SpecRef {
+    /// Owning repository identity.
+    pub repository: String,
+    /// Stable specification ID within the repository.
+    pub specification_id: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(deny_unknown_fields)]
+/// Immutable revision of a fully qualified specification.
+pub struct Revision {
+    /// Fully qualified specification identity.
+    pub specification: SpecRef,
+    /// Exact immutable revision coordinate.
+    pub revision: String,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Principal {
-    pub(crate) issuer: String,
-    pub(crate) id: String,
+/// Original principal identified by its own issuer.
+pub struct Principal {
+    /// Exact issuing authority.
+    pub issuer: String,
+    /// Stable identity under the original issuing authority.
+    pub id: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(deny_unknown_fields)]
+/// An original FR-020 issuer-qualified identity.
+pub struct Reference {
+    /// FR-020 identity kind.
+    pub kind: String,
+    /// Exact issuing authority.
+    pub issuer: String,
+    /// ID allocated by its issuer.
+    pub issued_id: String,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Reference {
-    pub(crate) kind: String,
-    pub(crate) issuer: String,
-    pub(crate) issued_id: String,
-}
-
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct Coordinate {
-    pub(crate) subject: Reference,
-    pub(crate) revision: String,
+/// Exact referenced owner identity and its independent revision.
+pub struct Coordinate {
+    /// The owner identity to which the coordinate applies.
+    pub subject: Reference,
+    /// Exact immutable revision coordinate.
+    pub revision: String,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -156,20 +176,30 @@ pub(crate) enum Retirement {
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Finding {
-    pub(crate) id: Reference,
-    pub(crate) record: Object,
+/// An original Board finding identity and its unchanged body.
+pub struct Finding {
+    /// Stable identity under the original issuing authority.
+    pub id: Reference,
+    /// Unchanged original owner record body.
+    pub record: Object,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Review {
-    pub(crate) id: String,
-    pub(crate) original: EventId,
-    pub(crate) revision: Revision,
-    pub(crate) reviewer: Principal,
-    pub(crate) methods: Vec<Object>,
-    pub(crate) findings: Vec<Finding>,
+/// Current exact-head Board assessment and ordered review members.
+pub struct Review {
+    /// Stable identity under the original issuing authority.
+    pub id: String,
+    /// Original E191 identity.
+    pub original: EventId,
+    /// Exact immutable revision coordinate.
+    pub revision: Revision,
+    /// Exact assigned reviewer who supplied the assessment.
+    pub reviewer: Principal,
+    /// Original review methods in owner order.
+    pub methods: Vec<Object>,
+    /// Original findings in owner order.
+    pub findings: Vec<Finding>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -194,10 +224,14 @@ pub(crate) struct Prepared {
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct ReadyCase {
-    pub(crate) case: Reference,
-    pub(crate) case_revision: Coordinate,
-    pub(crate) governing_plan_revision: Coordinate,
+/// Current M04 case with exact governing plan and case revisions.
+pub struct ReadyCase {
+    /// Original case identity.
+    pub case: Reference,
+    /// Current immutable case revision.
+    pub case_revision: Coordinate,
+    /// Exact current governing plan revision.
+    pub governing_plan_revision: Coordinate,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

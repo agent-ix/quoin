@@ -16,27 +16,77 @@ use crate::error::{CoreError, CoreErrorCode};
 use crate::ops::design_approval::model::{
     Envelope, EventId, Input, Kind, Object, Occurrence, Phase, Revision, RevisionState, Role,
 };
-use crate::ops::design_approval::reducer::{self, Decision, Evidence, Fact, Policy, Rejection, Row};
-use crate::ops::design_approval::{Current, Receipt, Reconcile, Submit, payload};
+use crate::ops::design_approval::reducer::{
+    self, Decision, Evidence, Fact, Policy, Rejection, Row,
+};
+use crate::ops::design_approval::{Apply, Current, Receipt, Reconcile, Submit, payload};
 use crate::protocol::Response;
 
 mod documents;
 mod enrollment;
+/// Owner readback contracts used by the trusted runtime embedder.
+pub mod owners;
 mod store;
+mod workflow;
+
+pub use workflow::{LaunchLocator, attach_workflow, require_workflow, reserve_workflow};
 
 use enrollment::{Enrollment, event_identity};
-use store::{Locked, Provenance, Record, Snapshot, event_key};
+use store::{Locked, Record, Snapshot, event_key};
 
 const INSTALLATION_ENROLLMENT: &str = "/etc/quoin/design-approval.json";
+
+/// Parse an M02 request without ignoring duplicate keys at any depth.
+///
+/// # Errors
+///
+/// Returns an invalid-request diagnostic for malformed or oversized input.
+pub fn parse_request(bytes: &[u8]) -> Result<Value, CoreError> {
+    if bytes.len() > 32 * 1024 {
+        return Err(CoreError::new(
+            CoreErrorCode::Refused,
+            "design-approval request exceeds 32 KiB",
+        ));
+    }
+    decode_strict(bytes).map_err(|error| CoreError::new(CoreErrorCode::BadJson, error.message))
+}
+
+/// Run the normal Quoin dispatcher with the embedding service's protected M02
+/// enrollment and original owner services. The path and authority are host
+/// grants. Operation arguments cannot select them.
+///
+/// # Errors
+///
+/// Returns the operation's refusal or runtime error.
+pub fn dispatch_embedded(
+    operation: &str,
+    request: &Value,
+    settings: &super::RuntimeSettings,
+    enrollment_path: &Path,
+    authority_uid: u32,
+    owners: &dyn owners::OwnerSource,
+) -> Result<Response, CoreError> {
+    let host = Host {
+        enrollment_path,
+        uid: authority_uid,
+        owners: Some(owners),
+    };
+    super::dispatch_impl(operation, request, settings, None, Some(&host))
+}
 
 pub(super) struct Host<'a> {
     enrollment_path: &'a Path,
     uid: u32,
+    owners: Option<&'a dyn owners::OwnerSource>,
 }
 
 impl Host<'_> {
     pub(super) fn native() -> Self {
-        Self { enrollment_path: Path::new(INSTALLATION_ENROLLMENT), uid: 0 }
+        Self {
+            enrollment_path: Path::new(INSTALLATION_ENROLLMENT),
+            uid: 0,
+            owners: None,
+        }
     }
 
     fn open(&self, repository: &str) -> Result<Enrollment, CoreError> {
@@ -68,6 +118,60 @@ enum Applied<'a> {
 }
 
 impl DesignApprovalHost for Host<'_> {
+    fn apply(&self, request: &Apply) -> Result<Response, CoreError> {
+        let enrollment = self.open(&request.repository)?;
+        let enrolled = enrollment.revision(&request.subject)?;
+        let query = owners::OwnerQuery {
+            revision: request.subject.clone(),
+            original: request.original.clone(),
+            program_revision: enrollment.program_revision.clone(),
+        };
+        let Some(source) = self.owners else {
+            return Err(fail(
+                "M45/M46-owner-event",
+                "original Board event source is unavailable",
+            ));
+        };
+        let original = source.event(&query)?.ok_or_else(|| {
+            fail(
+                "M45/M46-owner-event",
+                "the exact original Board event is unavailable",
+            )
+        })?;
+        let (event, input, provenance) = enrollment.project_board(&query, original)?;
+        let key = event_key(&request.original)?;
+        let lock = Locked::open(&enrollment.store, self.uid)?;
+        let mut state = lock.read(self.uid)?;
+        if let Some(record) = state.inputs.get(&key) {
+            if record.original != event || record.provenance.digest != provenance.digest {
+                return Err(conflict(
+                    "changed immutable Board event under the same identity",
+                ));
+            }
+        } else {
+            let source = admit_subject(
+                &mut state,
+                &event,
+                &input,
+                request.expected_version,
+                &enrolled.authors,
+            )?;
+            let record = Record {
+                request_id: None,
+                admitted_version: source,
+                admitted_phase: source_phase(&state, &event, &input).unwrap_or(Phase::Draft),
+                original: event,
+                provenance,
+                decision: None,
+                rejection: None,
+            };
+            admit(&mut state, &key, record)?;
+            lock.write(&state)?;
+        }
+        drop(lock);
+        self.continue_original(&enrollment, &query, &key, &input)
+    }
+
     #[implements("FR-311-AC-1")]
     fn submit(&self, request: &Submit) -> Result<Response, CoreError> {
         let enrollment = self.open(&request.repository)?;
@@ -78,16 +182,25 @@ impl DesignApprovalHost for Host<'_> {
         let enrolled = enrollment.revision(&request.subject)?;
         let lock = Locked::open(&enrollment.store, self.uid)?;
         let mut state = lock.read(self.uid)?;
+        workflow::check_signed_run(&enrollment, &state, &event)?;
         let key = event_key(&event.event_id)?;
         if let Some(record) = state.inputs.get(&key) {
             if record.original != event || record.provenance.digest != provenance.digest {
-                return Err(conflict("changed immutable input under the same event identity"));
+                return Err(conflict(
+                    "changed immutable input under the same event identity",
+                ));
             }
             if let Some(decision) = &record.decision {
                 return response(&applied(&event.event_id, decision, true));
             }
         } else {
-            let source = admit_subject(&mut state, &event, &input, request.expected_version, &enrolled.authors)?;
+            let source = admit_subject(
+                &mut state,
+                &event,
+                &input,
+                request.expected_version,
+                &enrolled.authors,
+            )?;
             let record = Record {
                 request_id: request_id(&input).map(ToOwned::to_owned),
                 admitted_version: source,
@@ -100,13 +213,18 @@ impl DesignApprovalHost for Host<'_> {
             admit(&mut state, &key, record)?;
             lock.write(&state)?;
         }
-        self.advance(&enrollment, &lock, &mut state, &key, &input)
+        let query = owner_query(&enrollment, &state, &key)?;
+        drop(lock);
+        self.continue_original(&enrollment, &query, &key, &input)
     }
 
     fn current(&self, request: &Current) -> Result<Response, CoreError> {
         let enrollment = self.open(&request.repository)?;
         if request.specification.repository != enrollment.repository_id {
-            return Err(fail("specification", "specification belongs to a different repository"));
+            return Err(fail(
+                "specification",
+                "specification belongs to a different repository",
+            ));
         }
         let lock = Locked::open(&enrollment.store, self.uid)?;
         let state = lock.read(self.uid)?;
@@ -123,8 +241,12 @@ impl DesignApprovalHost for Host<'_> {
             return Err(fail("immutable-input", "invalid event identity"));
         }
         let key = event_key(&request.original)?;
-        let record = find(&state, &key, &request.subject)?;
-        response(record)
+        if let Ok(record) = find(&state, &key, &request.subject) {
+            return response(record);
+        }
+        let (_, output) = original_output(&state, &request.subject, &request.original)
+            .ok_or_else(|| fail("immutable-output", "exact original output is unavailable"))?;
+        response(output)
     }
 
     fn reconcile(&self, request: &Reconcile) -> Result<Response, CoreError> {
@@ -133,48 +255,189 @@ impl DesignApprovalHost for Host<'_> {
         let lock = Locked::open(&enrollment.store, self.uid)?;
         let mut state = lock.read(self.uid)?;
         let key = event_key(&request.original)?;
-        let record = find(&state, &key, &request.subject)?;
-        let (event, provenance, signer) = enrollment.signed::<Envelope<Object>>(
-            &record.provenance.commit, &record.provenance.path,
-        )?;
-        if event != record.original || provenance.digest != record.provenance.digest {
-            return Err(conflict("retained original no longer agrees with its installed source"));
+        if find(&state, &key, &request.subject).is_err() {
+            self.prepare_completion(&enrollment, &lock, &mut state, request, &key)?;
         }
-        let input = enrollment.check_envelope(&request.subject, &event)?;
+        let record = find(&state, &key, &request.subject)?;
+        if record.provenance.signer.is_none() {
+            drop(lock);
+            return self.apply(&Apply {
+                repository: request.repository.clone(),
+                subject: request.subject.clone(),
+                original: request.original.clone(),
+                expected_version: request.expected_version,
+            });
+        }
+        let (event, provenance, signer) = enrollment
+            .signed::<Envelope<Object>>(&record.provenance.commit, &record.provenance.path)?;
+        let prepared = record.original.event_kind == Kind::RetirementPrepared;
+        if (!prepared && event != record.original) || provenance.digest != record.provenance.digest
+        {
+            return Err(conflict(
+                "retained original no longer agrees with its installed source",
+            ));
+        }
+        let input = if prepared {
+            Input::Prepared(enrollment::from_payload(&record.original)?)
+        } else {
+            enrollment.check_envelope(&request.subject, &event)?
+        };
         enrollment.authorize(&signer, &event)?;
         if let Some(decision) = &record.decision {
-            return response(&applied(&event.event_id, decision, true));
+            return response(&applied(&record.original.event_id, decision, true));
         }
-        if source_state(&state, &event, &input).is_none_or(|revision| revision.version != request.expected_version) {
+        if source_state(&state, &record.original, &input)
+            .is_none_or(|revision| revision.version != request.expected_version)
+        {
             return Err(conflict("expected lifecycle version is stale"));
         }
-        self.advance(&enrollment, &lock, &mut state, &key, &input)
+        let query = owner_query(&enrollment, &state, &key)?;
+        drop(lock);
+        self.continue_original(&enrollment, &query, &key, &input)
     }
 }
 
 impl Host<'_> {
-    fn advance(
-        &self, enrollment: &Enrollment, lock: &Locked<'_>, snapshot: &mut Snapshot,
-        key: &str, input: &Input,
+    fn prepare_completion(
+        &self,
+        enrollment: &Enrollment,
+        lock: &Locked<'_>,
+        state: &mut Snapshot,
+        request: &Reconcile,
+        key: &str,
+    ) -> Result<(), CoreError> {
+        let (original, output) = original_output(state, &request.subject, &request.original)
+            .filter(|(_, output)| output.event.event_kind == Kind::RetirementPrepared)
+            .ok_or_else(|| {
+                fail(
+                    "M02-RetirementPrepared",
+                    "exact original preparation receipt is unavailable",
+                )
+            })?;
+        let (owner_event, provenance, signer) = enrollment
+            .signed::<Envelope<Object>>(&original.provenance.commit, &original.provenance.path)?;
+        enrollment.authorize(&signer, &owner_event)?;
+        if owner_event != original.original || provenance.digest != original.provenance.digest {
+            return Err(conflict(
+                "original retirement authority differs from prepared custody",
+            ));
+        }
+        let prepared: Envelope<Object> =
+            serde_json::from_value(payload(&output.event)?).map_err(store_error)?;
+        let input = Input::Prepared(enrollment::from_payload(&prepared)?);
+        let revision = source_state(state, &prepared, &input)
+            .filter(|revision| {
+                revision.version == request.expected_version && revision.phase == Phase::Approved
+            })
+            .ok_or_else(|| conflict("prepared retirement is for a stale governing revision"))?;
+        let record = Record {
+            request_id: None,
+            admitted_version: revision.version,
+            admitted_phase: revision.phase,
+            original: prepared,
+            provenance,
+            decision: None,
+            rejection: None,
+        };
+        admit(state, key, record)?;
+        lock.write(state)
+    }
+
+    fn continue_original(
+        &self,
+        enrollment: &Enrollment,
+        query: &owners::OwnerQuery,
+        key: &str,
+        input: &Input,
     ) -> Result<Response, CoreError> {
-        let record = snapshot.inputs.get(key).ok_or_else(|| store_error("M02 custody is missing"))?;
+        let mut result = None;
+        if let Some(owners) = self.owners
+            && matches!(
+                input,
+                Input::Approval(_)
+                    | Input::Withdrawal(_)
+                    | Input::Prepared(_)
+                    | Input::Review
+                    | Input::Finding
+                    | Input::Verification
+            )
+        {
+            owners.compare(query, &mut |cut| {
+                if result.is_some() {
+                    return Err(store_error("owner compared the same M02 publication twice"));
+                }
+                result = Some(self.advance(enrollment, key, input, Some(cut)));
+                result
+                    .as_ref()
+                    .and_then(|result| result.as_ref().err())
+                    .map_or(Ok(()), |error| Err(error.clone()))
+            })?;
+        }
+        result.unwrap_or_else(|| self.advance(enrollment, key, input, None))
+    }
+
+    fn advance(
+        &self,
+        enrollment: &Enrollment,
+        key: &str,
+        input: &Input,
+        cut: Option<&owners::OwnerCut>,
+    ) -> Result<Response, CoreError> {
+        let lock = Locked::open(&enrollment.store, self.uid)?;
+        let mut state = lock.read(self.uid)?;
+        let snapshot = &mut state;
+        let record = snapshot
+            .inputs
+            .get(key)
+            .ok_or_else(|| store_error("M02 custody is missing"))?;
         let original = &record.original;
+        if let Some(decision) = &record.decision {
+            return response(&applied(&original.event_id, decision, true));
+        }
+        // Reload the deployment while comparing the local revision. A
+        // recorded grant identifies the authority to recheck for fresh use.
+        let current = Enrollment::load(self.enrollment_path, self.uid)?;
+        if current.program_revision != enrollment.program_revision
+            || current.store != enrollment.store
+        {
+            return Err(conflict(
+                "enrollment changed during the protected comparison",
+            ));
+        }
+        if let Some(signer) = &record.provenance.signer {
+            current.authorize(signer, original)?;
+        }
         let revision = source_state(snapshot, original, input)
             .ok_or_else(|| conflict("admitted revision is no longer current"))?;
         if revision.phase != record.admitted_phase {
-            return Err(conflict("original input is retained for a different lifecycle phase"));
+            return Err(conflict(
+                "original input is retained for a different lifecycle phase",
+            ));
         }
-        let enrolled = enrollment.revision(&original.subject_revision)?;
+        let enrolled = current.revision(&original.subject_revision)?;
         if enrolled.authors != revision.authors && revision.revision == original.subject_revision {
             return Err(conflict("original revision's complete author set changed"));
         }
         let mut evidence = Evidence {
             owner_request_open: record.request_id.as_ref().is_some_and(|id| {
-                snapshot.owner_requests.get(id).is_some_and(|owner| owner == key)
+                snapshot
+                    .owner_requests
+                    .get(id)
+                    .is_some_and(|owner| owner == key)
             }),
             ..Evidence::default()
         };
-        documents::read(enrollment, enrolled, input, snapshot, &mut evidence);
+        if let Some(cut) = cut {
+            owners::populate(
+                cut,
+                revision,
+                original,
+                &record.provenance.digest,
+                input,
+                &mut evidence,
+            );
+        }
+        documents::read(&current, enrolled, input, snapshot, &mut evidence);
         if let Input::Declaration(declaration) = input
             && original.producer == Role::Planner
             && revision.requirements != declaration.requirements
@@ -182,17 +445,42 @@ impl Host<'_> {
             evidence.scope_and_requirements = Fact::Known(false);
         }
         if let Input::Retirement(request) = input
-            && let crate::ops::design_approval::model::Retirement::Successor(successor) = &request.disposition
+            && let crate::ops::design_approval::model::Retirement::Successor(successor) =
+                &request.disposition
         {
-            evidence.successor = Fact::Known(*successor != revision.revision.specification && snapshot.governing(successor).is_some());
+            evidence.successor = Fact::Known(
+                *successor != revision.revision.specification
+                    && snapshot.governing(successor).is_some(),
+            );
         }
-        let now = OffsetDateTime::now_utc().format(&Rfc3339).map_err(store_error)?;
+        if let Input::Prepared(receipt) = input
+            && let crate::ops::design_approval::model::Retirement::Successor(successor) =
+                &receipt.disposition
+        {
+            evidence.successor = Fact::Known(
+                *successor != revision.revision.specification
+                    && snapshot.governing(successor).is_some(),
+            );
+        }
+        let now = OffsetDateTime::now_utc()
+            .format(&Rfc3339)
+            .map_err(store_error)?;
         let policy = Policy {
             actor: original.producer_identity.clone(),
             role: original.producer,
             next_id: Uuid::new_v4().to_string(),
             retirement_id: Uuid::new_v4().to_string(),
-            occurred_at: Occurrence { clock: enrollment.clock.clone(), timestamp: now.clone() },
+            case_ids: evidence
+                .ready_cases
+                .as_ref()
+                .into_iter()
+                .flatten()
+                .map(|_| Uuid::new_v4().to_string())
+                .collect(),
+            occurred_at: Occurrence {
+                clock: enrollment.clock.clone(),
+                timestamp: now.clone(),
+            },
             observed_at: now,
             current_governing: snapshot.governing(&original.subject_id).is_some(),
             pending_obligations: revision.preparation.is_some() && revision.retirement.is_none(),
@@ -201,26 +489,43 @@ impl Host<'_> {
         let event_id = original.event_id.clone();
         let subject = original.subject_revision.clone();
         if matches!(input, Input::Submission(_)) && revision.phase == Phase::ChangesRequested {
-            let Some(changes) = &revision.changes else { return Err(store_error("outstanding M02 changes missing")); };
-            if original.causation_event_id.as_ref() != Some(&changes.requested) || revision.resubmission.is_some() {
-                return Err(conflict("resubmission is not a fresh input for the current E019"));
+            let Some(changes) = &revision.changes else {
+                return Err(store_error("outstanding M02 changes missing"));
+            };
+            if original.causation_event_id.as_ref() != Some(&changes.requested)
+                || revision.resubmission.is_some()
+            {
+                return Err(conflict(
+                    "resubmission is not a fresh input for the current E019",
+                ));
             }
             let version = revision.version;
-            let state = snapshot.revision_mut(&subject).ok_or_else(|| store_error("M02 revision missing"))?;
+            let state = snapshot
+                .revision_mut(&subject)
+                .ok_or_else(|| store_error("M02 revision missing"))?;
             state.resubmission = Some(event_id.clone());
             lock.write(snapshot)?;
-            return response(&Applied::Custody { original: &event_id, version });
+            return response(&Applied::Custody {
+                original: &event_id,
+                version,
+            });
         }
         let selection = reducer::transition(revision, original, input, &evidence, &policy);
         match selection {
             Ok(move_) => {
-                let changed = snapshot.revision_mut(&move_.state.revision)
+                let changed = snapshot
+                    .revision_mut(&move_.state.revision)
                     .ok_or_else(|| store_error("selected M02 revision missing"))?;
                 *changed = move_.state;
                 if move_.decision.row == Row::T18 {
-                    snapshot.revisions.push(RevisionState::draft(subject, enrolled.authors.clone()));
+                    snapshot
+                        .revisions
+                        .push(RevisionState::draft(subject, enrolled.authors.clone()));
                 }
-                let record = snapshot.inputs.get_mut(key).ok_or_else(|| store_error("selected M02 custody missing"))?;
+                let record = snapshot
+                    .inputs
+                    .get_mut(key)
+                    .ok_or_else(|| store_error("selected M02 custody missing"))?;
                 record.decision = Some(move_.decision.clone());
                 record.rejection = None;
                 lock.write(snapshot)?;
@@ -228,13 +533,20 @@ impl Host<'_> {
             }
             Err(rejection) => {
                 let version = revision.version;
-                let stored = snapshot.inputs.get_mut(key).ok_or_else(|| store_error("pending M02 custody missing"))?;
+                let stored = snapshot
+                    .inputs
+                    .get_mut(key)
+                    .ok_or_else(|| store_error("pending M02 custody missing"))?;
                 if stored.rejection.as_ref() != Some(&rejection) {
                     stored.rejection = Some(rejection.clone());
                     lock.write(snapshot)?;
                 }
                 Ok(Response::partial(
-                    payload(&Applied::Pending { original: &event_id, version, rejection: &rejection })?,
+                    payload(&Applied::Pending {
+                        original: &event_id,
+                        version,
+                        rejection: &rejection,
+                    })?,
                     &CoreError::new(CoreErrorCode::Inconclusive, "M02 has no selected move"),
                 ))
             }
@@ -242,25 +554,55 @@ impl Host<'_> {
     }
 }
 
+fn owner_query(
+    enrollment: &Enrollment,
+    state: &Snapshot,
+    key: &str,
+) -> Result<owners::OwnerQuery, CoreError> {
+    let record = state
+        .inputs
+        .get(key)
+        .ok_or_else(|| store_error("original custody missing"))?;
+    Ok(owners::OwnerQuery {
+        revision: record.original.subject_revision.clone(),
+        original: record.original.event_id.clone(),
+        program_revision: enrollment.program_revision.clone(),
+    })
+}
+
 fn applied<'a>(original: &'a EventId, decision: &'a Decision, replayed: bool) -> Applied<'a> {
     Applied::Applied {
-        original, replayed,
-        executed_effects: if replayed { 0 } else { decision.permitted_effects.len() },
-        published_events: if replayed { 0 } else {
-            decision.emitted_events.iter().filter(|output| !output.local_receipt).count()
+        original,
+        replayed,
+        executed_effects: if replayed {
+            0
+        } else {
+            decision.permitted_effects.len()
+        },
+        published_events: if replayed {
+            0
+        } else {
+            decision
+                .emitted_events
+                .iter()
+                .filter(|output| !output.local_receipt)
+                .count()
         },
         decision,
     }
 }
 
 fn adapt_subject_phase(snapshot: &Snapshot, event: &Envelope<Object>, input: &Input) -> bool {
-    matches!(input, Input::Declaration(_)) && event.producer == Role::SpecSteward
+    matches!(input, Input::Declaration(_))
+        && event.producer == Role::SpecSteward
         && snapshot.revision(&event.subject_revision).is_none()
         && snapshot.governing(&event.subject_id).is_some()
 }
 
 fn source_state<'a>(
-    snapshot: &'a Snapshot, event: &Envelope<Object>, input: &Input,
+    snapshot: &'a Snapshot,
+    event: &Envelope<Object>,
+    input: &Input,
 ) -> Option<&'a RevisionState> {
     if adapt_subject_phase(snapshot, event, input) {
         snapshot.governing(&event.subject_id)
@@ -274,8 +616,11 @@ fn source_phase(snapshot: &Snapshot, event: &Envelope<Object>, input: &Input) ->
 }
 
 fn admit_subject(
-    snapshot: &mut Snapshot, event: &Envelope<Object>, input: &Input,
-    expected_version: u64, authors: &[crate::ops::design_approval::model::Principal],
+    snapshot: &mut Snapshot,
+    event: &Envelope<Object>,
+    input: &Input,
+    expected_version: u64,
+    authors: &[crate::ops::design_approval::model::Principal],
 ) -> Result<u64, CoreError> {
     let existing = source_state(snapshot, event, input);
     if let Some(state) = existing {
@@ -285,30 +630,46 @@ fn admit_subject(
         check_cause(state, event, input)?;
         return Ok(state.version);
     }
-    if expected_version != 0 || !matches!(input, Input::Declaration(_))
-        || event.producer != Role::SpecSteward || event.causation_event_id.is_some()
+    if expected_version != 0
+        || !matches!(input, Input::Declaration(_))
+        || event.producer != Role::SpecSteward
+        || event.causation_event_id.is_some()
     {
-        return Err(conflict("no matching revision and only a fresh steward declaration can admit one"));
+        return Err(conflict(
+            "no matching revision and only a fresh steward declaration can admit one",
+        ));
     }
-    snapshot.revisions.push(RevisionState::draft(event.subject_revision.clone(), authors.to_owned()));
+    snapshot.revisions.push(RevisionState::draft(
+        event.subject_revision.clone(),
+        authors.to_owned(),
+    ));
     Ok(0)
 }
 
-fn check_cause(state: &RevisionState, event: &Envelope<Object>, input: &Input) -> Result<(), CoreError> {
+fn check_cause(
+    state: &RevisionState,
+    event: &Envelope<Object>,
+    input: &Input,
+) -> Result<(), CoreError> {
     let cause = &event.causation_event_id;
     let expected = match input {
         Input::Declaration(_) if event.producer == Role::Planner => &state.declaration,
         Input::Start(_) => &state.declaration,
         Input::Submission(_) if state.phase == Phase::ChangesRequested => {
-            let Some(changes) = &state.changes else { return Err(conflict("current changes are missing")); };
-            return (cause.as_ref() == Some(&changes.requested)).then_some(())
+            let Some(changes) = &state.changes else {
+                return Err(conflict("current changes are missing"));
+            };
+            return (cause.as_ref() == Some(&changes.requested))
+                .then_some(())
                 .ok_or_else(|| conflict("E016 does not name the originating E019"));
         }
         Input::Submission(_) => &state.declaration,
         _ => return Ok(()),
     };
     if expected.is_none() || cause != expected {
-        return Err(conflict("event does not preserve current original causation"));
+        return Err(conflict(
+            "event does not preserve current original causation",
+        ));
     }
     Ok(())
 }
@@ -316,7 +677,9 @@ fn check_cause(state: &RevisionState, event: &Envelope<Object>, input: &Input) -
 fn admit(snapshot: &mut Snapshot, key: &str, record: Record) -> Result<(), CoreError> {
     if let Some(id) = &record.request_id {
         if snapshot.owner_requests.contains_key(id) {
-            return Err(conflict("owner request UUID was previously bound to a different event"));
+            return Err(conflict(
+                "owner request UUID was previously bound to a different event",
+            ));
         }
         snapshot.owner_requests.insert(id.clone(), key.into());
     }
@@ -332,9 +695,34 @@ fn request_id(input: &Input) -> Option<&str> {
     }
 }
 
-fn find<'a>(snapshot: &'a Snapshot, key: &str, requested: &Revision) -> Result<&'a Record, CoreError> {
-    snapshot.inputs.get(key).filter(|record| record.original.subject_revision == *requested)
+fn find<'a>(
+    snapshot: &'a Snapshot,
+    key: &str,
+    requested: &Revision,
+) -> Result<&'a Record, CoreError> {
+    snapshot
+        .inputs
+        .get(key)
+        .filter(|record| record.original.subject_revision == *requested)
         .ok_or_else(|| fail("immutable-input", "exact original input is unavailable"))
+}
+
+fn original_output<'a>(
+    snapshot: &'a Snapshot,
+    revision: &Revision,
+    original: &EventId,
+) -> Option<(&'a Record, &'a reducer::Output)> {
+    snapshot.inputs.values().find_map(|record| {
+        record
+            .decision
+            .as_ref()?
+            .emitted_events
+            .iter()
+            .find(|output| {
+                output.event.subject_revision == *revision && output.event.event_id == *original
+            })
+            .map(|output| (record, output))
+    })
 }
 
 fn response<T: Serialize>(value: &T) -> Result<Response, CoreError> {
@@ -352,7 +740,9 @@ fn bounded_file(path: &Path, limit: u64) -> Result<Vec<u8>, CoreError> {
         return Err(store_error("M02 source is not a regular file"));
     }
     let mut bytes = Vec::new();
-    file.take(limit + 1).read_to_end(&mut bytes).map_err(store_error)?;
+    file.take(limit + 1)
+        .read_to_end(&mut bytes)
+        .map_err(store_error)?;
     if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > limit {
         return Err(store_error("M02 source exceeds byte bound"));
     }
@@ -362,20 +752,35 @@ fn bounded_file(path: &Path, limit: u64) -> Result<Vec<u8>, CoreError> {
 #[cfg(unix)]
 fn trusted_path(path: &Path, uid: u32) -> Result<(), CoreError> {
     use std::os::unix::fs::MetadataExt as _;
-    if !path.is_absolute() || path.canonicalize().map_err(|error| io_unknown("protected-path", error))? != path {
-        return Err(fail("protected-path", "trust path is redirected or not absolute"));
+    if !path.is_absolute()
+        || path
+            .canonicalize()
+            .map_err(|error| io_unknown("protected-path", error))?
+            != path
+    {
+        return Err(fail(
+            "protected-path",
+            "trust path is redirected or not absolute",
+        ));
     }
     for component in path.ancestors() {
         let metadata = enrollment::metadata(component)?;
         let trusted_owner = metadata.uid() == uid || metadata.uid() == 0;
         let writable_by_other = metadata.mode() & 0o022 != 0;
         // An administrative sticky ancestor can hold dedicated protected roots.
-        let sticky_ancestor = component != path && metadata.is_dir()
-            && metadata.uid() == 0 && metadata.mode() & 0o1000 != 0;
-        if !trusted_owner || (writable_by_other && !sticky_ancestor)
-            || metadata.file_type().is_symlink() || (component == path && metadata.uid() != uid)
+        let sticky_ancestor = component != path
+            && metadata.is_dir()
+            && metadata.uid() == 0
+            && metadata.mode() & 0o1000 != 0;
+        if !trusted_owner
+            || (writable_by_other && !sticky_ancestor)
+            || metadata.file_type().is_symlink()
+            || (component == path && metadata.uid() != uid)
         {
-            return Err(fail("protected-path", "trust path has unprotected ownership or permissions"));
+            return Err(fail(
+                "protected-path",
+                "trust path has unprotected ownership or permissions",
+            ));
         }
     }
     Ok(())
@@ -383,7 +788,10 @@ fn trusted_path(path: &Path, uid: u32) -> Result<(), CoreError> {
 
 #[cfg(not(unix))]
 fn trusted_path(_: &Path, _: u32) -> Result<(), CoreError> {
-    Err(fail("protected-path", "native protected enrollment is unavailable for this host"))
+    Err(fail(
+        "protected-path",
+        "native protected enrollment is unavailable for this host",
+    ))
 }
 
 fn conflict(detail: &str) -> CoreError {

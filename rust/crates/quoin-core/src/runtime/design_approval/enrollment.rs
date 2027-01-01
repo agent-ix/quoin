@@ -17,7 +17,7 @@ use crate::ops::design_approval::model::{
 };
 
 use super::store::Provenance;
-use super::{bounded_file, decode_strict, fail, io_unknown, trusted_path};
+use super::{bounded_file, decode_strict, fail, io_unknown, owners, trusted_path};
 
 const ENROLLMENT_BOUND: u64 = 4 * 1024 * 1024;
 pub(super) const DOCUMENT_BOUND: u64 = 2 * 1024 * 1024;
@@ -113,7 +113,10 @@ impl Enrollment {
             || enrollment.approved_common_contract != COMMON
             || enrollment.approved_common_revision != COMMON_REVISION
         {
-            return Err(fail(SOURCE, "approved M02 and FR-020 artifact binding unavailable"));
+            return Err(fail(
+                SOURCE,
+                "approved M02 and FR-020 artifact binding unavailable",
+            ));
         }
         if !token(&enrollment.repository_id)
             || enrollment.program_revision.subject.kind != "program"
@@ -122,7 +125,10 @@ impl Enrollment {
             || !enrollment.command_head_ref.starts_with("refs/heads/")
             || !reference(&enrollment.clock)
         {
-            return Err(fail(SOURCE, "deployment identity or command scope is invalid"));
+            return Err(fail(
+                SOURCE,
+                "deployment identity or command scope is invalid",
+            ));
         }
         for trusted in [
             &enrollment.command_repository,
@@ -130,16 +136,30 @@ impl Enrollment {
             &enrollment.verifier,
             &enrollment.allowed_signers,
             &enrollment.store,
-        ].into_iter().chain(&enrollment.modules) {
+        ]
+        .into_iter()
+        .chain(&enrollment.modules)
+        {
             trusted_path(trusted, uid)?;
             if trusted.starts_with(&enrollment.repository_root) {
-                return Err(fail(SOURCE, "trust source is inside the candidate checkout"));
+                return Err(fail(
+                    SOURCE,
+                    "trust source is inside the candidate checkout",
+                ));
             }
         }
-        for source in [&enrollment.command_repository, &enrollment.document_repository] {
+        for source in [
+            &enrollment.command_repository,
+            &enrollment.document_repository,
+        ] {
             let git_dir = source.join(".git");
             trusted_path(&git_dir, uid)?;
-            if !git_dir.is_dir() || git_dir.join("objects/info/alternates").symlink_metadata().is_ok() {
+            if !git_dir.is_dir()
+                || git_dir
+                    .join("objects/info/alternates")
+                    .symlink_metadata()
+                    .is_ok()
+            {
                 return Err(fail(SOURCE, "enrolled Git object database is redirected"));
             }
         }
@@ -151,28 +171,47 @@ impl Enrollment {
 
     pub(super) fn repository(&self, actual: &str) -> Result<(), CoreError> {
         let actual = Path::new(actual);
-        let canonical = actual.canonicalize().map_err(|error| io_unknown("repository", error))?;
+        let canonical = actual
+            .canonicalize()
+            .map_err(|error| io_unknown("repository", error))?;
         if canonical != self.repository_root || actual != canonical {
-            return Err(fail(SOURCE, "repository is not the exact enrolled candidate root"));
+            return Err(fail(
+                SOURCE,
+                "repository is not the exact enrolled candidate root",
+            ));
         }
         Ok(())
     }
 
     pub(super) fn revision(&self, subject: &Revision) -> Result<&EnrolledRevision, CoreError> {
-        let mut records = self.revisions.iter().filter(|record| record.subject == *subject);
+        let mut records = self
+            .revisions
+            .iter()
+            .filter(|record| record.subject == *subject);
         let Some(record) = records.next() else {
-            return Err(fail(SOURCE, "exact revision authorship and scope are unavailable"));
+            return Err(fail(
+                SOURCE,
+                "exact revision authorship and scope are unavailable",
+            ));
         };
         if subject.specification.repository != self.repository_id
             || !token(&subject.specification.specification_id)
             || !object_id(&subject.revision)
-            || !model::exact_nonempty(record.authors.iter().map(|author| (&author.issuer, &author.id)))
+            || !model::exact_nonempty(
+                record
+                    .authors
+                    .iter()
+                    .map(|author| (&author.issuer, &author.id)),
+            )
             || !record.authors.iter().all(principal)
             || records.next().is_some()
         {
             return Err(fail(SOURCE, "revision authorship or scope is ambiguous"));
         }
-        let object = trusted_git::read(&self.document_repository, &["cat-file", "-t", &subject.revision]);
+        let object = trusted_git::read(
+            &self.document_repository,
+            &["cat-file", "-t", &subject.revision],
+        );
         if object.as_deref() != Some(b"commit\n") {
             return Err(fail(SOURCE, "enrolled document revision is unreadable"));
         }
@@ -181,33 +220,64 @@ impl Enrollment {
 
     #[implements("FR-311-AC-1")]
     pub(super) fn signed<T: serde::de::DeserializeOwned>(
-        &self, commit: &str, path: &str,
+        &self,
+        commit: &str,
+        path: &str,
     ) -> Result<(T, Provenance, String), CoreError> {
         let requested_path = Path::new(path);
-        if !object_id(commit) || !relative_path(requested_path)
+        if !object_id(commit)
+            || !relative_path(requested_path)
             || !requested_path.starts_with(&self.command_prefix)
             || requested_path.extension().and_then(std::ffi::OsStr::to_str) != Some("json")
         {
-            return Err(fail("signed-input", "invalid immutable commit or input path"));
+            return Err(fail(
+                "signed-input",
+                "invalid immutable commit or input path",
+            ));
         }
         let repo = &self.command_repository;
-        if !git_succeeds(repo, &["merge-base", "--is-ancestor", commit, self.command_head_ref.as_str()]) {
-            return Err(fail("signed-input", "introducing commit is outside the enrolled command history"));
+        if !git_succeeds(
+            repo,
+            &[
+                "merge-base",
+                "--is-ancestor",
+                commit,
+                self.command_head_ref.as_str(),
+            ],
+        ) {
+            return Err(fail(
+                "signed-input",
+                "introducing commit is outside the enrolled command history",
+            ));
         }
-        let bytes = git_document(repo, commit, path).ok_or_else(|| fail("signed-input", "input bytes unavailable"))?;
+        let bytes = git_document(repo, commit, path)
+            .ok_or_else(|| fail("signed-input", "input bytes unavailable"))?;
         let parents = trusted_git::read(repo, &["show", "-s", "--format=%P", commit])
             .and_then(|bytes| String::from_utf8(bytes).ok())
-            .ok_or_else(|| fail("signed-input", "introducing commit provenance is unreadable"))?;
+            .ok_or_else(|| {
+                fail(
+                    "signed-input",
+                    "introducing commit provenance is unreadable",
+                )
+            })?;
         if parents.split_whitespace().any(|parent| {
-            !object_id(parent) || git_succeeds(repo, &["cat-file", "-e", &format!("{parent}:{path}")])
+            !object_id(parent)
+                || git_succeeds(repo, &["cat-file", "-e", &format!("{parent}:{path}")])
         }) {
-            return Err(fail("signed-input", "the specified commit did not introduce this input path"));
+            return Err(fail(
+                "signed-input",
+                "the specified commit did not introduce this input path",
+            ));
         }
         let signer = self.signer(commit)?;
         let input = decode_strict(&bytes)?;
         let provenance = Provenance {
-            commit: commit.into(), path: path.into(), digest: digest(&bytes),
-            original: String::from_utf8(bytes).map_err(|error| io_unknown("signed-input", error))?,
+            commit: commit.into(),
+            path: path.into(),
+            digest: digest(&bytes),
+            original: String::from_utf8(bytes)
+                .map_err(|error| io_unknown("signed-input", error))?,
+            signer: Some(signer.clone()),
         };
         Ok((input, provenance, signer))
     }
@@ -223,27 +293,40 @@ impl Enrollment {
                 "kind": "commit",
                 "allowed_signers": self.allowed_signers,
             }),
-        ).map_err(|error| io_unknown("signature-verify", error))?;
-        let verified: serde_json::Value = decode_strict(&result.stdout)
-            .map_err(|error| io_unknown("signature-verify", error))?;
+        )
+        .map_err(|error| io_unknown("signature-verify", error))?;
+        let verified: serde_json::Value =
+            decode_strict(&result.stdout).map_err(|error| io_unknown("signature-verify", error))?;
         let field = |name| verified.get(name).and_then(serde_json::Value::as_str);
         let signer = verified.get("signer");
-        let signing_principal = signer.and_then(|value| value.get("principal"))
-            .and_then(serde_json::Value::as_str).filter(|value| token(value));
+        let signing_principal = signer
+            .and_then(|value| value.get("principal"))
+            .and_then(serde_json::Value::as_str)
+            .filter(|value| token(value));
         if result.status.success()
             && field("protocol") == Some("engineering-assurance.signature-verify-result/v1")
             && field("kind") == Some("commit")
             && field("status") == Some("signed_valid")
             && field("verified_commit_id") == Some(commit)
-            && signer.and_then(|value| value.get("mapping")).and_then(serde_json::Value::as_str) == Some("mapped")
+            && signer
+                .and_then(|value| value.get("mapping"))
+                .and_then(serde_json::Value::as_str)
+                == Some("mapped")
             && let Some(principal) = signing_principal
         {
             return Ok(principal.into());
         }
-        Err(fail("signature-verify", "original introducing commit lacks an exact verified signer"))
+        Err(fail(
+            "signature-verify",
+            "original introducing commit lacks an exact verified signer",
+        ))
     }
 
-    pub(super) fn authorize(&self, signer: &str, event: &Envelope<Object>) -> Result<(), CoreError> {
+    pub(super) fn authorize(
+        &self,
+        signer: &str,
+        event: &Envelope<Object>,
+    ) -> Result<(), CoreError> {
         let mut matching = self.grants.iter().filter(|grant| {
             grant.signer == signer
                 && grant.principal == event.producer_identity
@@ -251,9 +334,9 @@ impl Enrollment {
                 && grant.subject == event.subject_revision
                 && grant.authority == event.authority_reference
         });
-        let authorized = matching.next().is_some_and(|grant| {
-            !grant.revoked && self.delegation_current(grant)
-        });
+        let authorized = matching
+            .next()
+            .is_some_and(|grant| !grant.revoked && self.delegation_current(grant));
         if !authorized || matching.next().is_some() {
             return Err(fail(SOURCE, "current exact principal grant is unavailable"));
         }
@@ -263,11 +346,17 @@ impl Enrollment {
     fn delegation_current(&self, grant: &Grant) -> bool {
         let mut cursor = grant;
         for _ in 0..self.grants.len() {
-            let Some(parent) = &cursor.delegated_by else { return true; };
+            let Some(parent) = &cursor.delegated_by else {
+                return true;
+            };
             let mut parents = self.grants.iter().filter(|other| {
-                other.authority == *parent && other.subject == grant.subject && other.role == grant.role
+                other.authority == *parent
+                    && other.subject == grant.subject
+                    && other.role == grant.role
             });
-            let Some(parent) = parents.next() else { return false; };
+            let Some(parent) = parents.next() else {
+                return false;
+            };
             if parent.revoked || parents.next().is_some() {
                 return false;
             }
@@ -277,7 +366,9 @@ impl Enrollment {
     }
 
     pub(super) fn check_envelope(
-        &self, subject: &Revision, event: &Envelope<Object>,
+        &self,
+        subject: &Revision,
+        event: &Envelope<Object>,
     ) -> Result<Input, CoreError> {
         let occurred = OffsetDateTime::parse(&event.occurred_at.timestamp, &Rfc3339);
         let observed = OffsetDateTime::parse(&event.observed_at, &Rfc3339);
@@ -297,49 +388,234 @@ impl Enrollment {
             || !reference(&event.occurred_at.clock)
             || !matches!((occurred, observed), (Ok(before), Ok(after)) if before <= after)
             || !event.evidence_references.iter().all(reference)
-            || event.causation_event_id.as_ref().is_some_and(|cause| {
-                !event_identity(cause) || *cause == event.event_id
-            })
+            || event
+                .causation_event_id
+                .as_ref()
+                .is_some_and(|cause| !event_identity(cause) || *cause == event.event_id)
             || [
-                &event.case_revision, &event.assignment_epoch,
-                &event.session_generation, &event.provider_generation,
-            ].into_iter().flatten().any(|value| !coordinate(value))
-            || event.effect_intent_id.as_ref().is_some_and(|value| !reference(value))
+                &event.case_revision,
+                &event.assignment_epoch,
+                &event.session_generation,
+                &event.provider_generation,
+            ]
+            .into_iter()
+            .flatten()
+            .any(|value| !coordinate(value))
+            || event
+                .effect_intent_id
+                .as_ref()
+                .is_some_and(|value| !reference(value))
         {
-            return Err(fail("signed-input", "event envelope is outside its enrolled authority or subject"));
+            return Err(fail(
+                "signed-input",
+                "event envelope is outside its enrolled authority or subject",
+            ));
         }
         input(event)
     }
+
+    pub(super) fn project_board(
+        &self,
+        query: &owners::OwnerQuery,
+        source: owners::PeerEvent,
+    ) -> Result<(Envelope<Object>, Input, Provenance), CoreError> {
+        let invalid = || {
+            fail(
+                "M45/M46-owner-event",
+                "original Board scope, envelope or provider readback is unverified",
+            )
+        };
+        if source.revision != query.revision
+            || !principal(&source.principal)
+            || !reference(&source.provider_receipt)
+            || !event_identity(&query.original)
+        {
+            return Err(invalid());
+        }
+        let raw = crate::protocol::canonical_json(&source.original)?;
+        if raw.len() > 2 * 1024 * 1024 {
+            return Err(invalid());
+        }
+        let original: BoardEnvelope = decode_strict(raw.as_bytes())?;
+        let (role, input, body_fields, subject) = match original.event_kind {
+            Kind::E191 => (
+                Role::Reviewer,
+                Input::Review,
+                &["review", "exact_head", "method", "author", "record_id"][..],
+                "review",
+            ),
+            Kind::E192 => (
+                Role::FindingReader,
+                Input::Finding,
+                &["review", "finding", "evidence", "severity"][..],
+                "finding",
+            ),
+            Kind::E194 => (
+                Role::FindingReader,
+                Input::Verification,
+                &["finding", "correction_head", "targeted_tests"][..],
+                "finding",
+            ),
+            _ => return Err(invalid()),
+        };
+        if original.event_id != query.original
+            || original.event_id.issuer != model::BOARD
+            || original.producer_identity != source.principal
+            || original.producer.is_empty()
+            || original.schema_version != "1"
+            || original.program_revision != query.program_revision
+            || original.subject_kind != subject
+            || original.subject_id.is_empty()
+            || original.subject_revision.is_empty()
+            || original.model_revision.subject.issuer != model::BOARD
+            || original.model_revision.revision != "afd561e4c1af20fdad5173eed03e8ee83703547b"
+            || !coordinate(&original.authority_reference)
+            || !original.evidence_references.iter().all(reference)
+            || !token(&original.correlation_id)
+            || !reference(&original.occurred_at.clock)
+            || !matches!(
+                (OffsetDateTime::parse(&original.occurred_at.timestamp, &Rfc3339),
+                    OffsetDateTime::parse(&original.observed_at, &Rfc3339)),
+                (Ok(before), Ok(after)) if before <= after
+            )
+            || original
+                .payload
+                .get("occurred_at")
+                .and_then(serde_json::Value::as_str)
+                != Some(original.occurred_at.timestamp.as_str())
+            || original.payload.len() != 1 + body_fields.len()
+            || !body_fields
+                .iter()
+                .all(|field| board_value(&original.payload, field))
+        {
+            return Err(invalid());
+        }
+        let mut evidence_references = original.evidence_references;
+        evidence_references.push(source.provider_receipt);
+        let event = Envelope {
+            event_id: original.event_id,
+            event_kind: original.event_kind,
+            schema_version: original.schema_version,
+            producer: role,
+            producer_identity: original.producer_identity,
+            subject_kind: "specification".into(),
+            subject_id: query.revision.specification.clone(),
+            subject_revision: query.revision.clone(),
+            occurred_at: original.occurred_at,
+            observed_at: original.observed_at,
+            authority_reference: original.authority_reference,
+            model_revision: original.model_revision,
+            correlation_id: original.correlation_id,
+            causation_event_id: original.causation_event_id,
+            evidence_references,
+            program_revision: original.program_revision,
+            case_revision: original.case_revision,
+            assignment_epoch: original.assignment_epoch,
+            session_generation: original.session_generation,
+            provider_generation: original.provider_generation,
+            effect_intent_id: original.effect_intent_id,
+            payload: original.payload,
+        };
+        let provenance = Provenance {
+            commit: String::new(),
+            path: String::new(),
+            digest: digest(raw.as_bytes()),
+            original: raw,
+            signer: None,
+        };
+        Ok((event, input, provenance))
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BoardEnvelope {
+    event_id: model::EventId,
+    event_kind: Kind,
+    schema_version: String,
+    producer: String,
+    producer_identity: Principal,
+    subject_kind: String,
+    subject_id: Object,
+    subject_revision: Object,
+    occurred_at: model::Occurrence,
+    observed_at: String,
+    authority_reference: Coordinate,
+    model_revision: Coordinate,
+    correlation_id: String,
+    causation_event_id: Option<model::EventId>,
+    evidence_references: Vec<Reference>,
+    program_revision: Coordinate,
+    case_revision: Option<Coordinate>,
+    assignment_epoch: Option<Coordinate>,
+    session_generation: Option<Coordinate>,
+    provider_generation: Option<Coordinate>,
+    effect_intent_id: Option<Reference>,
+    payload: Object,
+}
+
+fn board_value(payload: &Object, field: &str) -> bool {
+    let value = payload.get(field);
+    if matches!(field, "evidence" | "targeted_tests") {
+        return value
+            .and_then(serde_json::Value::as_array)
+            .is_some_and(|items| {
+                items
+                    .iter()
+                    .all(|item| item.as_object().is_some_and(|item| !item.is_empty()))
+            });
+    }
+    value
+        .and_then(serde_json::Value::as_object)
+        .is_some_and(|item| !item.is_empty())
 }
 
 fn input(event: &Envelope<Object>) -> Result<Input, CoreError> {
-    let invalid = || fail("signed-input", "event kind, payload and authenticated producer do not agree");
+    let invalid = || {
+        fail(
+            "signed-input",
+            "event kind, payload and authenticated producer do not agree",
+        )
+    };
     let revision = &event.subject_revision;
-    let timestamp = event.payload.get("occurred_at").and_then(serde_json::Value::as_str);
+    let timestamp = event
+        .payload
+        .get("occurred_at")
+        .and_then(serde_json::Value::as_str);
     if timestamp != Some(&event.occurred_at.timestamp) {
         return Err(invalid());
     }
-    match (event.event_kind, event.producer, event.event_id.issuer.as_str()) {
+    match (
+        event.event_kind,
+        event.producer,
+        event.event_id.issuer.as_str(),
+    ) {
         (Kind::E015, Role::SpecSteward | Role::Planner, QUOIN) => {
             let item: model::Declaration = from_payload(event)?;
-            if &item.revision == revision && item.specification == revision.specification
+            if &item.revision == revision
+                && item.specification == revision.specification
                 && item.requirements.iter().all(|requirement| {
                     requirement.specification == item.specification && token(&requirement.id)
-                }) {
+                })
+            {
                 return Ok(Input::Declaration(item));
             }
         }
         (Kind::E016, Role::Designer, QUOIN) => {
             let item: model::Submission = from_payload(event)?;
-            if &item.design_revision == revision && item.machines.iter().all(|id| token(id))
-                && event.causation_event_id.is_some() {
+            if &item.design_revision == revision
+                && item.machines.iter().all(|id| token(id))
+                && event.causation_event_id.is_some()
+            {
                 return Ok(Input::Submission(item));
             }
         }
         (Kind::E322, Role::Designer, QUOIN) => {
             let item: model::Started = from_payload(event)?;
-            if &item.specification_revision == revision && item.designer == event.producer_identity
-                && event.causation_event_id.is_some() {
+            if &item.specification_revision == revision
+                && item.designer == event.producer_identity
+                && event.causation_event_id.is_some()
+            {
                 return Ok(Input::Start(item));
             }
         }
@@ -351,31 +627,47 @@ fn input(event: &Envelope<Object>) -> Result<Input, CoreError> {
         }
         (Kind::ApprovalRequested, Role::Owner, QUOIN) => {
             let item: model::ApprovalRequest = from_payload(event)?;
-            if &item.specification_revision == revision && item.requested_by == event.producer_identity
-                && uuid(&item.owner_approval_request_id) && item.owner_approval_request_id != event.event_id.event_id {
+            if &item.specification_revision == revision
+                && item.requested_by == event.producer_identity
+                && uuid(&item.owner_approval_request_id)
+                && item.owner_approval_request_id != event.event_id.event_id
+            {
                 return Ok(Input::Approval(item));
             }
         }
         (Kind::RetirementRequested, Role::Owner, QUOIN) => {
             let item: model::RetirementRequest = from_payload(event)?;
             let disposition = match &item.disposition {
-                model::Retirement::Successor(specification) => token(&specification.repository) && token(&specification.specification_id),
+                model::Retirement::Successor(specification) => {
+                    token(&specification.repository) && token(&specification.specification_id)
+                }
                 model::Retirement::Withdrawn(reason_value) => reason(reason_value),
             };
-            if &item.revision == revision && item.requested_by == event.producer_identity
-                && uuid(&item.owner_retirement_request_id) && item.owner_retirement_request_id != event.event_id.event_id
-                && disposition {
+            if &item.revision == revision
+                && item.requested_by == event.producer_identity
+                && uuid(&item.owner_retirement_request_id)
+                && item.owner_retirement_request_id != event.event_id.event_id
+                && disposition
+            {
                 return Ok(Input::Retirement(item));
             }
         }
         (Kind::E017, Role::Reviewer, QUOIN) => {
             #[derive(Deserialize)]
             #[serde(deny_unknown_fields)]
-            struct Attempt { occurred_at: String, revision: Revision, methods: Vec<Object>, findings: Vec<Object> }
+            struct Attempt {
+                occurred_at: String,
+                revision: Revision,
+                methods: Vec<Object>,
+                findings: Vec<Object>,
+            }
             let attempt: Attempt = from_payload(event)?;
-            if &attempt.revision == revision && Some(attempt.occurred_at.as_str()) == timestamp
-                && attempt.methods.len() <= 128 && attempt.findings.len() <= 2_048
-                && event.causation_event_id.is_some() {
+            if &attempt.revision == revision
+                && Some(attempt.occurred_at.as_str()) == timestamp
+                && attempt.methods.len() <= 128
+                && attempt.findings.len() <= 2_048
+                && event.causation_event_id.is_some()
+            {
                 return Ok(Input::SelfReview);
             }
         }
@@ -384,7 +676,9 @@ fn input(event: &Envelope<Object>) -> Result<Input, CoreError> {
     Err(invalid())
 }
 
-pub(super) fn from_payload<T: serde::de::DeserializeOwned>(event: &Envelope<Object>) -> Result<T, CoreError> {
+pub(super) fn from_payload<T: serde::de::DeserializeOwned>(
+    event: &Envelope<Object>,
+) -> Result<T, CoreError> {
     serde_json::from_value(serde_json::Value::Object(event.payload.clone()))
         .map_err(|error| io_unknown("signed-input", error))
 }
@@ -404,26 +698,40 @@ pub(super) fn git_document(repo: &Path, commit: &str, path: &str) -> Option<Vec<
 }
 
 fn git_succeeds(repo: &Path, arguments: &[&str]) -> bool {
-    trusted_git::command(repo, arguments).stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null()).status().is_ok_and(|status| status.success())
+    trusted_git::command(repo, arguments)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
 }
 
 pub(super) fn relative_path(value: &Path) -> bool {
-    value.to_str().is_some_and(|value| value.len() <= 1024 && !value.contains([':', '\\', '\n', '\r']))
+    value
+        .to_str()
+        .is_some_and(|value| value.len() <= 1024 && !value.contains([':', '\\', '\n', '\r']))
         && value.components().next().is_some()
-        && value.components().all(|part| matches!(part, Component::Normal(_)))
+        && value
+            .components()
+            .all(|part| matches!(part, Component::Normal(_)))
 }
 
 pub(super) fn object_id(value: &str) -> bool {
-    matches!(value.len(), 40 | 64) && value.bytes().all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+    matches!(value.len(), 40 | 64)
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
 }
 
 pub(super) fn token(value: &str) -> bool {
-    !value.is_empty() && value.len() <= 256 && value.trim() == value && !value.chars().any(char::is_control)
+    !value.is_empty()
+        && value.len() <= 256
+        && value.trim() == value
+        && !value.chars().any(char::is_control)
 }
 
 pub(super) fn uuid(value: &str) -> bool {
-    uuid::Uuid::parse_str(value).is_ok_and(|uuid| !uuid.is_nil() && uuid.hyphenated().to_string() == value)
+    uuid::Uuid::parse_str(value)
+        .is_ok_and(|uuid| !uuid.is_nil() && uuid.hyphenated().to_string() == value)
 }
 
 fn principal(value: &Principal) -> bool {

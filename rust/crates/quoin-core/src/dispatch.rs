@@ -63,6 +63,7 @@ pub const OPERATIONS: &[&str] = &[
     "config.resolve_org",
     "config.unresolved_org_message",
     "core.ping",
+    "design_approval.apply",
     "design_approval.current",
     "design_approval.receipt",
     "design_approval.reconcile",
@@ -193,9 +194,12 @@ fn dispatch_core(
         "completeness.read_frontmatter" => crate::ops::completeness::read_frontmatter(request),
         "completeness.schema_refs" => crate::ops::completeness::schema_refs(request),
         "core.ping" => crate::ops::core::ping(request),
+        "design_approval.apply" => crate::ops::design_approval::apply(request, capabilities),
         "design_approval.current" => crate::ops::design_approval::current(request, capabilities),
         "design_approval.receipt" => crate::ops::design_approval::receipt(request, capabilities),
-        "design_approval.reconcile" => crate::ops::design_approval::reconcile(request, capabilities),
+        "design_approval.reconcile" => {
+            crate::ops::design_approval::reconcile(request, capabilities)
+        }
         "design_approval.submit" => crate::ops::design_approval::submit(request, capabilities),
         "quire.coverage" => crate::ops::quire::coverage(request, capabilities),
         "quire.advise_inputs" => crate::ops::quire::advise_inputs(request, capabilities),

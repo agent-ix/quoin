@@ -10,7 +10,9 @@ use quoin_store::store::{Content, StorePath, fsync_directory, publish};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{CoreError, CoreErrorCode};
-use crate::ops::design_approval::model::{Envelope, EventId, Object, Phase, Revision, RevisionState};
+use crate::ops::design_approval::model::{
+    Envelope, EventId, Object, Phase, Revision, RevisionState,
+};
 use crate::ops::design_approval::reducer::{Decision, Rejection};
 use crate::protocol::canonical_json;
 
@@ -26,6 +28,7 @@ pub(super) struct Provenance {
     pub(super) path: String,
     pub(super) digest: String,
     pub(super) original: String,
+    pub(super) signer: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -47,6 +50,8 @@ pub(super) struct Launch {
     pub(super) subject: Revision,
     pub(super) request: EventId,
     pub(super) scope_revision: String,
+    pub(super) generation: String,
+    pub(super) targets: Vec<std::path::PathBuf>,
     pub(super) attached: bool,
 }
 
@@ -74,14 +79,21 @@ impl Default for Snapshot {
 
 impl Snapshot {
     pub(super) fn revision(&self, subject: &Revision) -> Option<&RevisionState> {
-        self.revisions.iter().find(|revision| revision.revision == *subject)
+        self.revisions
+            .iter()
+            .find(|revision| revision.revision == *subject)
     }
 
     pub(super) fn revision_mut(&mut self, subject: &Revision) -> Option<&mut RevisionState> {
-        self.revisions.iter_mut().find(|revision| revision.revision == *subject)
+        self.revisions
+            .iter_mut()
+            .find(|revision| revision.revision == *subject)
     }
 
-    pub(super) fn governing(&self, specification: &crate::ops::design_approval::model::SpecRef) -> Option<&RevisionState> {
+    pub(super) fn governing(
+        &self,
+        specification: &crate::ops::design_approval::model::SpecRef,
+    ) -> Option<&RevisionState> {
         self.revisions.iter().find(|revision| {
             revision.revision.specification == *specification && revision.phase == Phase::Approved
         })
@@ -90,25 +102,33 @@ impl Snapshot {
     fn validate(&self) -> Result<(), CoreError> {
         let mut revisions = BTreeSet::new();
         let mut governing = BTreeSet::new();
-        if self.format != FORMAT || !self.revisions.iter().all(|revision| {
-            revisions.insert(&revision.revision)
-                && !revision.authors.is_empty()
-                && (revision.phase != Phase::Approved
-                    || (revision.governing_event.is_some()
-                        && governing.insert(&revision.revision.specification)))
-        }) {
+        if self.format != FORMAT
+            || !self.revisions.iter().all(|revision| {
+                revisions.insert(&revision.revision)
+                    && !revision.authors.is_empty()
+                    && (revision.phase != Phase::Approved
+                        || (revision.governing_event.is_some()
+                            && governing.insert(&revision.revision.specification)))
+            })
+        {
             return Err(store_error("invalid M02 aggregate or format"));
         }
         for (key, record) in &self.inputs {
             if key != &event_key(&record.original.event_id)?
-                || (self.revision(&record.original.subject_revision).is_none() && record.admitted_phase != Phase::Approved)
-                || record.request_id.as_ref().is_some_and(|id| self.owner_requests.get(id) != Some(key))
+                || (self.revision(&record.original.subject_revision).is_none()
+                    && record.admitted_phase != Phase::Approved)
+                || record
+                    .request_id
+                    .as_ref()
+                    .is_some_and(|id| self.owner_requests.get(id) != Some(key))
             {
                 return Err(store_error("invalid M02 immutable input index"));
             }
         }
         if !self.owner_requests.iter().all(|(id, key)| {
-            self.inputs.get(key).is_some_and(|record| record.request_id.as_ref() == Some(id))
+            self.inputs
+                .get(key)
+                .is_some_and(|record| record.request_id.as_ref() == Some(id))
         }) {
             return Err(store_error("invalid M02 owner request index"));
         }
@@ -128,13 +148,20 @@ pub(super) struct Locked<'a> {
 impl<'a> Locked<'a> {
     pub(super) fn open(dir: &'a Path, authority_uid: u32) -> Result<Self, CoreError> {
         let lock_path = dir.join("state.lock");
-        match File::options().write(true).create_new(true).open(&lock_path) {
+        match File::options()
+            .write(true)
+            .create_new(true)
+            .open(&lock_path)
+        {
             Ok(_) => {}
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
             Err(error) => return Err(store_error(error)),
         }
         super::trusted_path(&lock_path, authority_uid)?;
-        let lock = File::options().write(true).open(&lock_path).map_err(store_error)?;
+        let lock = File::options()
+            .write(true)
+            .open(&lock_path)
+            .map_err(store_error)?;
         lock.try_lock().map_err(|error| {
             CoreError::new(CoreErrorCode::Refused, error.to_string())
                 .with_context("source", "M02-state-lock")
@@ -167,7 +194,8 @@ impl<'a> Locked<'a> {
         publish(
             &StorePath::Named(self.dir.join("state.json")),
             Content::Artifact(data.as_bytes()),
-        ).map_err(store_error)?;
+        )
+        .map_err(store_error)?;
         Ok(())
     }
 }

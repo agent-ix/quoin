@@ -49,30 +49,64 @@ pub(crate) struct Reconcile {
     pub(crate) expected_version: u64,
 }
 
-pub(crate) fn submit(request: &Value, capabilities: &Capabilities<'_>) -> Result<Response, CoreError> {
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Apply {
+    pub(crate) repository: String,
+    pub(crate) subject: Revision,
+    pub(crate) original: EventId,
+    pub(crate) expected_version: u64,
+}
+
+pub(crate) fn apply(
+    request: &Value,
+    capabilities: &Capabilities<'_>,
+) -> Result<Response, CoreError> {
+    host(capabilities)?.apply(&decode(request, "design_approval.apply")?)
+}
+
+pub(crate) fn submit(
+    request: &Value,
+    capabilities: &Capabilities<'_>,
+) -> Result<Response, CoreError> {
     host(capabilities)?.submit(&decode(request, "design_approval.submit")?)
 }
 
-pub(crate) fn current(request: &Value, capabilities: &Capabilities<'_>) -> Result<Response, CoreError> {
+pub(crate) fn current(
+    request: &Value,
+    capabilities: &Capabilities<'_>,
+) -> Result<Response, CoreError> {
     host(capabilities)?.current(&decode(request, "design_approval.current")?)
 }
 
-pub(crate) fn receipt(request: &Value, capabilities: &Capabilities<'_>) -> Result<Response, CoreError> {
+pub(crate) fn receipt(
+    request: &Value,
+    capabilities: &Capabilities<'_>,
+) -> Result<Response, CoreError> {
     host(capabilities)?.receipt(&decode(request, "design_approval.receipt")?)
 }
 
-pub(crate) fn reconcile(request: &Value, capabilities: &Capabilities<'_>) -> Result<Response, CoreError> {
+pub(crate) fn reconcile(
+    request: &Value,
+    capabilities: &Capabilities<'_>,
+) -> Result<Response, CoreError> {
     host(capabilities)?.reconcile(&decode(request, "design_approval.reconcile")?)
 }
 
 fn host<'a>(capabilities: &Capabilities<'a>) -> Result<&'a dyn DesignApprovalHost, CoreError> {
     capabilities.design_approval.ok_or_else(|| {
-        CoreError::new(CoreErrorCode::Refused, "M02 design approval host is unavailable")
-            .with_context("source", "design-approval-enrollment")
+        CoreError::new(
+            CoreErrorCode::Refused,
+            "M02 design approval host is unavailable",
+        )
+        .with_context("source", "design-approval-enrollment")
     })
 }
 
-fn decode<T: serde::de::DeserializeOwned>(request: &Value, operation: &'static str) -> Result<T, CoreError> {
+fn decode<T: serde::de::DeserializeOwned>(
+    request: &Value,
+    operation: &'static str,
+) -> Result<T, CoreError> {
     let size = super::request_size(request)?;
     if size > REQUEST_LIMIT {
         return Err(super::refusal(operation, REQUEST_LIMIT, size));
@@ -83,5 +117,6 @@ fn decode<T: serde::de::DeserializeOwned>(request: &Value, operation: &'static s
 }
 
 pub(crate) fn payload<T: Serialize>(value: &T) -> Result<Value, CoreError> {
-    serde_json::to_value(value).map_err(|error| CoreError::new(CoreErrorCode::Io, error.to_string()))
+    serde_json::to_value(value)
+        .map_err(|error| CoreError::new(CoreErrorCode::Io, error.to_string()))
 }

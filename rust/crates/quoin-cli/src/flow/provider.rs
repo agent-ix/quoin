@@ -510,6 +510,13 @@ fn check_with_details(
         return Err(fail(Code::Unknown, &instance.name));
     }
     let context = context(instance)?;
+    quoin_core::runtime::design_approval::require_workflow(
+        &context.repo_root,
+        &context.targets,
+        &instance.name,
+        run_id,
+    )
+    .map_err(|error| fail(Code::ContextInvalid, error.to_string()))?;
     match (instance.name.as_str(), name) {
         ("review", "review_selection_consistent") => {
             let review: ReviewInput = one(instance, "operation_request")?;
