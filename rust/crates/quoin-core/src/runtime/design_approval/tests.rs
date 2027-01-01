@@ -1734,4 +1734,5 @@ fn tc_m02_same_specification_reapproval_refuses_and_distinct_successor_retires()
     );
 }
 
+#[path = "tests/assessment.rs"]
 mod assessment;
