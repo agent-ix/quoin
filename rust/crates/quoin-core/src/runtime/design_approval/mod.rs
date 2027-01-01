@@ -1225,13 +1225,13 @@ pub(super) fn verify_assessment_source(
     let key = event_key(&cut.original)?;
     if let Ok(record) = find(&snapshot, &key, revision)
         && (record.decision.is_some() || record.original.event_kind == Kind::E331)
-            && format!("{:?}", record.original.event_kind) == cut.kind
-            && record.provenance.original.as_bytes() == cut.bytes
-        {
-            if let Some(signer) = &record.provenance.signer {
-                enrolled.authorize(signer, &record.original)?;
-            }
-            return Ok(());
+        && format!("{:?}", record.original.event_kind) == cut.kind
+        && record.provenance.original.as_bytes() == cut.bytes
+    {
+        if let Some(signer) = &record.provenance.signer {
+            enrolled.authorize(signer, &record.original)?;
+        }
+        return Ok(());
     }
     if let Some((_, output)) = original_output(&snapshot, revision, &cut.original)
         && format!("{:?}", output.event.event_kind) == cut.kind

@@ -153,11 +153,15 @@ fn approval(state: &Snapshot, cut: &Cut) -> Option<m02::ApprovalReadback> {
             },
         });
     }
-    read.qualification = Some(qualification_readback(current,scope,index)?);
+    read.qualification = Some(qualification_readback(current, scope, index)?);
     Some(read)
 }
 
-fn qualification_readback(current:&super::Current,scope:m02::PlanScope,index:&Coordinate)->Option<m02::Qualification>{
+fn qualification_readback(
+    current: &super::Current,
+    scope: m02::PlanScope,
+    index: &Coordinate,
+) -> Option<m02::Qualification> {
     let mut latest_indexes = vec![];
     let mut runs = vec![];
     for entry in current.latest.as_ref()? {

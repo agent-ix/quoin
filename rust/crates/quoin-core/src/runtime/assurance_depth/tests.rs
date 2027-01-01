@@ -385,7 +385,7 @@ fn tc_m70_lost_ack_recovers_original_before_custody_in_both_claim_orders() {
             lab.call(&w, "assurance_depth.submit", &cut, 4).unwrap()["source"],
             "M68/M31/frozen-custody"
         );
-        let disposition=settlement_disposition(claim_first);
+        let disposition = settlement_disposition(claim_first);
         let mut proof = Settlement {
             duty,
             disposition,
@@ -415,14 +415,19 @@ fn tc_m70_lost_ack_recovers_original_before_custody_in_both_claim_orders() {
     }
 }
 
-fn settlement_disposition(claim_first:bool)->DutyResult{
+fn settlement_disposition(claim_first: bool) -> DutyResult {
     let board = |kind| {
         let mut id = c(kind);
         id.subject.issuer = BOARD.into();
         id
     };
     if claim_first {
-        DutyResult::Closed(board("closed"),r("acceptance"),r("clock_retired"),r("custody"))
+        DutyResult::Closed(
+            board("closed"),
+            r("acceptance"),
+            r("clock_retired"),
+            r("custody"),
+        )
     } else {
         DutyResult::NeverAdmitted(board("request"), board("agreement_index"), board("fence"))
     }
@@ -451,9 +456,13 @@ fn tc_m70_hold_refusal_successor_and_untimed_duties() {
     lab.submit(&w, &cut, 3, "M70-T09-Agreed");
     cut.current.receipts = Some(vec![receipt]);
     local(&mut cut, "M70-ScopedReadback", 24, Actor::SourceReader);
-    cut.observation = Some(Observation::Scheduled(Box::new(Watch{
-        duty:duties[0].clone(),event:event(80),job:c("job"),registration:c("registration"),
-        watch:c("watch"),missing:r("missing"),
+    cut.observation = Some(Observation::Scheduled(Box::new(Watch {
+        duty: duties[0].clone(),
+        event: event(80),
+        job: c("job"),
+        registration: c("registration"),
+        watch: c("watch"),
+        missing: r("missing"),
     })));
     cut.bytes = vec![24];
     lab.submit(&w, &cut, 4, "M70-T18-Readback-Gathering");
@@ -607,7 +616,7 @@ fn tc_m70_observation_and_adverse_rejection_fence_before_output() {
     cut.bytes = vec![40];
     let seen = lab.submit(&w, &cut, 3, "M70-T29-Agreed");
     assert_eq!(seen["result"]["transition"]["emitted_events"], json!([]));
-    assert_eq!(lab.state().plans[0].evidence.len(),0);
+    assert_eq!(lab.state().plans[0].evidence.len(), 0);
     local(&mut cut, "E282", 41, Actor::EvidenceProducer);
     let mut item = proof(&cut, "qualification");
     item.ordinary_fit = None;
@@ -754,7 +763,12 @@ fn tc_m70_one_shot_expiry_and_historical_workflow_do_not_award_evidence() {
         lab.call(&w, "assurance_depth.submit", &cut, 4).unwrap()["source"],
         "M70/owner-observation"
     );
-    cut.observation = Some(Observation::Expired(Box::new(duty), c("admission"), clock, due));
+    cut.observation = Some(Observation::Expired(
+        Box::new(duty),
+        c("admission"),
+        clock,
+        due,
+    ));
     lab.submit(&w, &cut, 4, "M70-T18-Readback-Enough");
     cut.original = event(25);
     cut.bytes = vec![25];

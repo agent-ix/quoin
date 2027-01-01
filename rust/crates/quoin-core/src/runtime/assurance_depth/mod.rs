@@ -295,37 +295,41 @@ fn invalidation(selection: &Selection) -> Option<&'static str> {
     }
 }
 
-fn prepare_admission(state: &Snapshot, query: &Locator, cut: &Cut) -> Result<Change, reducer::Rejection> {
+fn prepare_admission(
+    state: &Snapshot,
+    query: &Locator,
+    cut: &Cut,
+) -> Result<Change, reducer::Rejection> {
     let live = state.live(&query.subject);
     let conflict = || reducer::refuse("M70-T23/current-plan");
-        let (plan, selected) = reducer::admission(cut)?;
-        if state.fenced(&query.subject) {
-            return Err(reducer::refuse("M70/withdrawal-fence"));
-        }
-        if let Some(existing) = live {
-            if existing.scope != cut.scope {
-                return Err(conflict());
-            }
-            return Ok(Change::local(
-                ResultRecord::DuplicatePlan(existing.key.clone()),
-                existing.version,
-                None,
-            ));
-        }
-        if query.expected_version != 0 || state.history.iter().any(|r| r.cut.plan == plan.key) {
+    let (plan, selected) = reducer::admission(cut)?;
+    if state.fenced(&query.subject) {
+        return Err(reducer::refuse("M70/withdrawal-fence"));
+    }
+    if let Some(existing) = live {
+        if existing.scope != cut.scope {
             return Err(conflict());
         }
-        let prior = state
-            .plans
-            .iter()
-            .rev()
-            .find(|p| p.scope.subject == query.subject && p.phase == Phase::Accepted);
-        Ok(Change {
-            plan: Some((None, plan)),
-            version: prior.map_or(0, |p| p.version),
-            result: ResultRecord::Transition(selected),
-            invalidation: prior.map(|_| "admission-replacement"),
-        })
+        return Ok(Change::local(
+            ResultRecord::DuplicatePlan(existing.key.clone()),
+            existing.version,
+            None,
+        ));
+    }
+    if query.expected_version != 0 || state.history.iter().any(|r| r.cut.plan == plan.key) {
+        return Err(conflict());
+    }
+    let prior = state
+        .plans
+        .iter()
+        .rev()
+        .find(|p| p.scope.subject == query.subject && p.phase == Phase::Accepted);
+    Ok(Change {
+        plan: Some((None, plan)),
+        version: prior.map_or(0, |p| p.version),
+        result: ResultRecord::Transition(selected),
+        invalidation: prior.map(|_| "admission-replacement"),
+    })
 }
 
 #[implements("FR-312-AC-1", "FR-312-AC-3", "FR-312-AC-5")]
@@ -333,7 +337,7 @@ fn prepare(state: &Snapshot, query: &Locator, cut: &Cut) -> Result<Change, reduc
     let live = state.live(&query.subject);
     let conflict = || reducer::refuse("M70-T23/current-plan");
     if matches!(cut.kind.as_str(), "E015" | "E016" | "E189") {
-        return prepare_admission(state,query,cut);
+        return prepare_admission(state, query, cut);
     }
     if cut.kind == "E331" {
         if cut.grant.actor != Actor::SourceReader

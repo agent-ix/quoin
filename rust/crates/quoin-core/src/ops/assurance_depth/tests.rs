@@ -345,8 +345,8 @@ fn remove_guard(cut: &mut Cut, guard: &str) {
     }
 }
 
-type Rows=BTreeMap<&'static str,(&'static str,&'static str,&'static str)>;
-fn reachable_rows(operating:&MachineOperatingContract)->Rows{
+type Rows = BTreeMap<&'static str, (&'static str, &'static str, &'static str)>;
+fn reachable_rows(operating: &MachineOperatingContract) -> Rows {
     let table = MACHINE
         .split_once("## Transitions\n")
         .unwrap()
@@ -399,7 +399,7 @@ fn tc_m70_all_operating_rows_and_unknown_dispositions() {
     assert_eq!(operating.common_revision, COMMON_REVISION);
     assert_eq!(operating.guards.len(), 25);
     assert_eq!(operating.transitions.len(), 70);
-    let mut rows=reachable_rows(&operating);
+    let mut rows = reachable_rows(&operating);
     for row in operating.transitions {
         let (from, to, guard) = rows.remove(row.operation.as_str()).unwrap();
         let actor = serde_json::from_value(json!(row.actor)).unwrap();

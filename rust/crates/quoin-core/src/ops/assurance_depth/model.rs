@@ -246,17 +246,17 @@ pub struct Settlement {
 #[serde(deny_unknown_fields)]
 pub struct Watch {
     /// Exact underlying proof request.
-    pub duty:Duty,
+    pub duty: Duty,
     /// Original E248.
-    pub event:EventId,
+    pub event: EventId,
     /// Scheduler job.
-    pub job:Coordinate,
+    pub job: Coordinate,
     /// Deadline registration.
-    pub registration:Coordinate,
+    pub registration: Coordinate,
     /// Independent watch.
-    pub watch:Coordinate,
+    pub watch: Coordinate,
     /// Missing proof kind.
-    pub missing:Reference,
+    pub missing: Reference,
 }
 
 /// Independently read owner originals.
