@@ -20,6 +20,7 @@ workspace = true
 
 [dependencies]
 ix-trace-rs = { workspace = true }
+ix-factory-contracts = { workspace = true }
 quire-canonical = { workspace = true }
 ix-cli-kit = { workspace = true }
 # The policy-analysis question set (FR-275); its reader checks what is written.

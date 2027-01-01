@@ -68,6 +68,10 @@ confidence-threshold = 0.9
 crate = "ix-trace-rs"
 allow = ["AGPL-3.0-or-later"]
 
+[[licenses.exceptions]]
+crate = "ix-factory-contracts"
+allow = ["AGPL-3.0-or-later"]
+
 # FR-116: the signed response library and its Windows helper crate.
 [[licenses.exceptions]]
 crate = "ix-signet"
@@ -222,6 +226,7 @@ allow-wildcard-paths = true
 # of the same crate — still fails. This concedes these resolutions, not the
 # check.
 skip = [
+    { crate = "ix-trace-rs@0.1.1", reason = "Board ix-factory-contracts pins its own proc macro. Quoin checks 0.1.3." },
     # PLAT-2369: mcp-oauth 0.3.1 requires base64 ^0.22 and sha2 ^0.11;
     # rmcp 3.16.0's selected Streamable HTTP feature requires base64 ^0.23.
     # Keep workspace base64 0.22.1 and sha2 0.10.9 checked; these exact upstream
@@ -407,6 +412,7 @@ unknown-git = "deny"
 # "deny"` still refuses every unlisted Git repository. Every newly required
 # source is listed here in the same commit that adds it, or this check refuses it.
 allow-git = [
+    "https://github.com/agent-ix/ix-board", # Native M31 permission contract.
     # VER-80: the report validator quoin-evidence links, and its transitive
     # agent-ix git crates.
     "https://github.com/agent-ix/filament-analyze",

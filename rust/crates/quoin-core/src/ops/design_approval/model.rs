@@ -57,27 +57,7 @@ pub struct Principal {
     pub id: String,
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
-#[serde(deny_unknown_fields)]
-/// An original FR-020 issuer-qualified identity.
-pub struct Reference {
-    /// FR-020 identity kind.
-    pub kind: String,
-    /// Exact issuing authority.
-    pub issuer: String,
-    /// ID allocated by its issuer.
-    pub issued_id: String,
-}
-
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
-/// Exact referenced owner identity and its independent revision.
-pub struct Coordinate {
-    /// The owner identity to which the coordinate applies.
-    pub subject: Reference,
-    /// Exact immutable revision coordinate.
-    pub revision: String,
-}
+pub use ix_factory_contracts::identity::{QualifiedRef as Reference, SubjectRevision as Coordinate};
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -122,15 +102,15 @@ pub(crate) enum Kind {
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Envelope<T> {
+pub(crate) struct Envelope<T, K = Kind, R = Role, S = SpecRef, V = Revision> {
     pub(crate) event_id: EventId,
-    pub(crate) event_kind: Kind,
+    pub(crate) event_kind: K,
     pub(crate) schema_version: String,
-    pub(crate) producer: Role,
+    pub(crate) producer: R,
     pub(crate) producer_identity: Principal,
     pub(crate) subject_kind: String,
-    pub(crate) subject_id: SpecRef,
-    pub(crate) subject_revision: Revision,
+    pub(crate) subject_id: S,
+    pub(crate) subject_revision: V,
     pub(crate) occurred_at: Occurrence,
     pub(crate) observed_at: String,
     pub(crate) authority_reference: Coordinate,
