@@ -185,9 +185,7 @@ impl Enrollment {
                 return Err(fail(SOURCE, "enrolled Git object database is redirected"));
             }
         }
-        if !enrollment.store.is_dir() {
-            return Err(fail(SOURCE, "protected state directory is unavailable"));
-        }
+        super::private_store(&enrollment.store, uid)?;
         Ok(enrollment)
     }
 

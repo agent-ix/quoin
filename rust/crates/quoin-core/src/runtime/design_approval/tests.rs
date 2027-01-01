@@ -90,9 +90,16 @@ fn git(path: &Path, args: &[&str]) -> String {
 
 fn bare_fixture(path: &Path) {
     fs::create_dir_all(path).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
     git(path, &["init", "-q", "-b", "m02"]);
+    fs::set_permissions(path.join(".git"), fs::Permissions::from_mode(0o700)).unwrap();
     git(path, &["config", "user.name", "M02 fixture"]);
     git(path, &["config", "user.email", "fixture@example.invalid"]);
+}
+
+fn write_trusted(path: &Path, content: impl AsRef<[u8]>) {
+    fs::write(path, content).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
 }
 
 #[derive(Default)]
@@ -160,11 +167,12 @@ impl Fixture {
         let enrolled_verifier = root.path().join("engineering-assurance");
         fs::create_dir(&candidate).unwrap();
         fs::create_dir(&module).unwrap();
+        fs::set_permissions(&module, fs::Permissions::from_mode(0o700)).unwrap();
         fs::create_dir(&store).unwrap();
         fs::set_permissions(&store, fs::Permissions::from_mode(0o700)).unwrap();
         fs::copy(verifier, &enrolled_verifier).unwrap();
         fs::set_permissions(&enrolled_verifier, fs::Permissions::from_mode(0o755)).unwrap();
-        fs::write(module.join("manifest.yaml"), FIXTURE_MANIFEST).unwrap();
+        write_trusted(&module.join("manifest.yaml"), FIXTURE_MANIFEST);
         bare_fixture(&command);
         bare_fixture(&document);
         git(&command, &["config", "gpg.format", "ssh"]);
@@ -210,7 +218,7 @@ impl Fixture {
                 "revoked": false,
             }));
         }
-        fs::write(&allowed, allowed_lines.concat()).unwrap();
+        write_trusted(&allowed, allowed_lines.concat());
         let authorities = json!({
             "schema": "quoin.m02-enrollment/v1",
             "repository_root": candidate,
@@ -246,7 +254,7 @@ impl Fixture {
                 },
             }],
         });
-        fs::write(&enrollment, canonical_json(&authorities).unwrap()).unwrap();
+        write_trusted(&enrollment, canonical_json(&authorities).unwrap());
         Self {
             _root: root,
             uid,

@@ -171,6 +171,7 @@ pub(super) struct Locked<'a> {
 
 impl<'a> Locked<'a> {
     pub(super) fn open(dir: &'a Path, authority_uid: u32) -> Result<Self, CoreError> {
+        super::private_store(dir, authority_uid)?;
         let lock_path = dir.join("state.lock");
         match File::options()
             .write(true)
@@ -181,7 +182,7 @@ impl<'a> Locked<'a> {
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
             Err(error) => return Err(store_error(error)),
         }
-        super::trusted_path(&lock_path, authority_uid)?;
+        super::protected_store_file(&lock_path, authority_uid)?;
         let lock = File::options()
             .write(true)
             .open(&lock_path)
@@ -198,7 +199,7 @@ impl<'a> Locked<'a> {
         let path = self.dir.join("state.json");
         match fs::symlink_metadata(&path) {
             Ok(_) => {
-                super::trusted_path(&path, authority_uid)?;
+                super::protected_store_file(&path, authority_uid)?;
                 let state: Snapshot = decode_strict(&bounded_file(&path, MAX_SNAPSHOT)?)?;
                 state.validate()?;
                 Ok(state)

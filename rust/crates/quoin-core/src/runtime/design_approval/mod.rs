@@ -1041,6 +1041,45 @@ fn trusted_path(_: &Path, _: u32) -> Result<(), CoreError> {
     ))
 }
 
+#[cfg(unix)]
+fn private_store(path: &Path, uid: u32) -> Result<(), CoreError> {
+    use std::os::unix::fs::MetadataExt as _;
+    trusted_path(path, uid)?;
+    let metadata = enrollment::metadata(path)?;
+    if !metadata.is_dir() || metadata.mode() & 0o077 != 0 {
+        return Err(fail(
+            "M02-store",
+            "state directory must be private to the authority owner",
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn protected_store_file(path: &Path, uid: u32) -> Result<(), CoreError> {
+    use std::os::unix::fs::MetadataExt as _;
+    let metadata = enrollment::metadata(path)?;
+    // The private state directory protects the atomically published file even
+    // when the invoking service inherited a group-writable umask.
+    if !metadata.is_file() || metadata.uid() != uid || metadata.nlink() != 1 {
+        return Err(fail(
+            "M02-store",
+            "state file is redirected or outside the enrolled authority",
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn private_store(path: &Path, uid: u32) -> Result<(), CoreError> {
+    trusted_path(path, uid)
+}
+
+#[cfg(not(unix))]
+fn protected_store_file(path: &Path, uid: u32) -> Result<(), CoreError> {
+    trusted_path(path, uid)
+}
+
 fn conflict(detail: &str) -> CoreError {
     fail("M02-state-compare", detail)
 }
