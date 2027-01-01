@@ -46,7 +46,7 @@ pub(super) fn read(
         return;
     };
     evidence
-        .evidence
+        .references
         .push(documents.receipt("quire-validation", &validation.diagnostics));
     evidence.validation = Fact::Known(validation);
     evidence.scope_and_requirements = documents.scope(enrolled, requirements);
