@@ -44,7 +44,7 @@ function observe using v(c:Cut,fault:Int[0,24]):Cut pure {
  latestA:if fault = 7 then Outcome::Failed else if fault = 10 then Outcome::Inconclusive else if fault = 20 then Outcome::Running
  else if fault = 21 then Outcome::Unknown else if fault = 22 then Outcome::Missing else c.latestA,
  latestB:if fault = 12 then Outcome::Missing else c.latestB,selectedA:if fault = 7 or fault = 10 or fault = 20 or fault = 21 or fault = 22 then 2 else c.selectedA,latestAOrdinal:if fault = 7 or fault = 10 or fault = 14 or fault = 20 or fault = 21 or fault = 22 then 2 else c.latestAOrdinal,
- selectedB:c.selectedB,latestBOrdinal:c.latestBOrdinal,runScopeA:if fault = 13 then false else c.runScopeA,
+ selectedB:if fault = 12 then 2 else c.selectedB,latestBOrdinal:if fault = 12 then 2 else c.latestBOrdinal,runScopeA:if fault = 13 then false else c.runScopeA,
  runScopeB:c.runScopeB,fitA:if fault = 11 then false else c.fitA,fitB:c.fitB,orderedEvidence:c.orderedEvidence}
 }
 function qualification using v(required:Boolean,indexComplete:Boolean,latest:Outcome,selected:Integer,ordinal:Integer,runScope:Boolean,fit:Boolean,mut:Int[0,4]):Boolean pure {
