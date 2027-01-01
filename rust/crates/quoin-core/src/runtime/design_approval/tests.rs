@@ -24,6 +24,7 @@ use crate::ops::design_approval::model::{
     BOARD, COMMON, COMMON_REVISION, Coordinate, MODEL, MODEL_SHA256, Principal, QUOIN, Reference,
     SpecRef,
 };
+use crate::protocol::canonical_json;
 use crate::runtime::RuntimeSettings;
 
 const DATE: &str = "2026-12-31T20:00:00Z";

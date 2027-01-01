@@ -367,6 +367,7 @@ mod tests {
                 graph: None,
                 quire: None,
                 approval: None,
+                design_approval: None,
             },
         )
         .expect("catalog loads");
@@ -396,6 +397,7 @@ mod tests {
                 graph: None,
                 quire: None,
                 approval: None,
+                design_approval: None,
             },
         )
         .expect("the duplicate module is ignored before semantic reading");

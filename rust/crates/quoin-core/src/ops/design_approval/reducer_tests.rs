@@ -321,9 +321,9 @@ fn witness(case: &Case) -> Witness {
     let evidence = Evidence {
         validation: Fact::Known(Validation {
             valid: case.operation != "reject_invalid",
+            source_digest: "source".into(),
             diagnostics: Vec::new(),
         }),
-        source_digest: "source".into(),
         scope_and_requirements: Fact::Known(true),
         coverage: Fact::Known(Coverage {
             missing: if case.operation == "refuse_incomplete" {
