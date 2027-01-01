@@ -5,6 +5,10 @@ type: FR
 relationships:
   - type: references
     target: ix://agent-ix/quoin/M02
+  - type: depends_on
+    target: ix://agent-ix/quoin/FR-021
+  - type: depends_on
+    target: ix://agent-ix/quoin/FR-096
 ---
 # FR-311: Native operation of specification and design approval
 
@@ -49,3 +53,12 @@ artifact supplies the states, transitions, and guards.
 | FR-311-AC-3 | A qualified same-cut owner comparison and revision compare protect governing publication. Missing source coverage or invalidated evidence leaves the applicable guard unknown. Proof of a current applicable adverse veto denies approval. | Test |
 | FR-311-AC-4 | Exact original input, receipt, and output identities survive restart and replay. Caller-version drift does not erase pending custody or change the returned committed result. Conflicting reuse cannot publish. Historical approval and current governing readbacks are distinct. | Test |
 | FR-311-AC-5 | Independent conformance cases from the pinned M02 states, typed transitions, and output bindings exercise all rows and cover refusal, unknown evidence, exact outputs, and aggregate invariants through the implemented lifecycle authority. | Test |
+
+## Dependencies
+
+- [M02](../machines/design-approval.md) supplies lifecycle semantics and the
+  approved common operating contract.
+- [FR-021](./FR-021-launch-ix-flow-runs.md) supplies native ix-flow
+  launch and run identity.
+- [FR-096](./FR-096-versioned-rust-engine-boundary.md) supplies the native
+  command boundary, response taxonomy, and diagnostics.
