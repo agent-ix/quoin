@@ -433,6 +433,18 @@ fn exercise_managed_run(workflow: &str, skill_name: &str) {
         result,
         json!({"invariant":"human_acceptance_required","status":"passed"})
     );
+    let mut outside = run_data(&fixture.home, run_id);
+    let context = &mut outside["items"]["quoin_context"][0];
+    context["repo_root"] = json!(fixture.commands);
+    context["targets"] = json!([fixture.commands.join("events/2.json")]);
+    let refused = evaluate_provider(&deployment, &outside, run_id);
+    assert_eq!(refused["code"], "WORKFLOW_CONTEXT_INVALID", "{refused}");
+    assert!(
+        refused["details"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("exact attached managed workflow binding")
+    );
     let sent = fixture.dispatch("design_approval.submit", &signed).unwrap();
     assert_eq!(sent.payload["decision"]["row"], "M02-T05");
     let receipt = fixture

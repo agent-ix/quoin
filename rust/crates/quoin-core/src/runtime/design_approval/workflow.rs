@@ -223,13 +223,19 @@ impl<'a> WorkflowHost<'a> {
         workflow: &str,
         run_id: &str,
     ) -> Result<(), CoreError> {
-        let Some((enrollment, _authority)) = self.managed(repository, workflow)? else {
+        let Some((enrollment, _authority)) = self.workflow_enrollment(workflow)? else {
             return Ok(());
         };
+        let enrolled = enrolled_repository(&enrollment, repository)?;
         let lock = Locked::open(&enrollment.store, self.host.uid)?;
         let state = lock.read(self.host.uid)?;
-        if state.launches.get(run_id).is_some_and(|launch| {
-            launch.attached
+        let launch = state.launches.get(run_id);
+        if !enrolled && launch.is_none() {
+            return Ok(());
+        }
+        if launch.is_some_and(|launch| {
+            enrolled
+                && launch.attached
                 && launch.workflow == workflow
                 && launch.scope_revision == enrollment.program_revision.revision
                 && launch.enrollment_generation == enrollment.generation
@@ -250,6 +256,16 @@ impl<'a> WorkflowHost<'a> {
         repository: &Path,
         workflow: &str,
     ) -> Result<Option<(Enrollment, fs::File)>, CoreError> {
+        let Some((enrollment, authority)) = self.workflow_enrollment(workflow)? else {
+            return Ok(None);
+        };
+        Ok(enrolled_repository(&enrollment, repository)?.then_some((enrollment, authority)))
+    }
+
+    fn workflow_enrollment(
+        &self,
+        workflow: &str,
+    ) -> Result<Option<(Enrollment, fs::File)>, CoreError> {
         if !matches!(workflow, "review" | "design-gate") {
             return Ok(None);
         }
@@ -265,19 +281,23 @@ impl<'a> WorkflowHost<'a> {
         }
         let authority = self.host.enrollment_lock()?;
         let enrollment = Enrollment::load(self.host.enrollment_path, self.host.uid)?;
-        let repository = repository
-            .canonicalize()
-            .map_err(|error| io_unknown("M02-workflow-scope", error))?;
-        if repository != enrollment.repository_root
-            && repository.starts_with(&enrollment.repository_root)
-        {
-            return Err(fail(
-                "M02-workflow-scope",
-                "launch from the exact enrolled repository root",
-            ));
-        }
-        Ok((repository == enrollment.repository_root).then_some((enrollment, authority)))
+        Ok(Some((enrollment, authority)))
     }
+}
+
+fn enrolled_repository(enrollment: &Enrollment, repository: &Path) -> Result<bool, CoreError> {
+    let repository = repository
+        .canonicalize()
+        .map_err(|error| io_unknown("M02-workflow-scope", error))?;
+    if repository != enrollment.repository_root
+        && repository.starts_with(&enrollment.repository_root)
+    {
+        return Err(fail(
+            "M02-workflow-scope",
+            "launch from the exact enrolled repository root",
+        ));
+    }
+    Ok(repository == enrollment.repository_root)
 }
 
 pub(super) fn check_signed_run(
@@ -289,8 +309,10 @@ pub(super) fn check_signed_run(
         let board_event = matches!(event.event_kind, Kind::E191 | Kind::E192 | Kind::E194);
         if (!board_event && matches!(event.correlation_id.as_str(), "review" | "design-gate"))
             || state.launches.iter().any(|(id, launch)| {
-                launch.subject == event.subject_revision
-                    && (id == &event.correlation_id || (board_event && launch.workflow == "review"))
+                id == &event.correlation_id
+                    || (launch.subject == event.subject_revision
+                        && board_event
+                        && launch.workflow == "review")
             })
         {
             return Err(fail(
