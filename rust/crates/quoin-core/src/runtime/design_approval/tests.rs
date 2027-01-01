@@ -903,6 +903,15 @@ fn tc_m02_signed_steward_and_planner_use_normal_dispatch() {
             .call("design_approval.submit", &fixture.append(&conflicting, 2))
             .is_err()
     );
+    write_trusted(
+        &fixture.command.join(".git/shallow"),
+        format!("{}\n", git(&fixture.command, &["rev-parse", "HEAD"])),
+    );
+    let shallow = fixture
+        .call("design_approval.submit", &request)
+        .unwrap_err();
+    assert_eq!(shallow.context["source"], "signed-input");
+    assert!(format!("{shallow:?}").contains("complete introducing commit and parent provenance"));
 }
 
 #[trace("FR-311-AC-3", "FR-311-AC-4")]
@@ -1006,6 +1015,37 @@ fn accepted_locator(fixture: &Fixture, accepted: &Value) -> Value {
     json!({"repository":fixture.candidate,"subject":fixture.revision,"original":accepted["original"]})
 }
 
+#[trace("FR-311-AC-3", "FR-311-AC-4")]
+#[test]
+#[ignore = "requires an explicit compatible signature-verify executable"]
+fn tc_m02_applicable_original_v2_adverse_needs_no_second_owner_list() {
+    let fixture = Fixture::new();
+    let declaration = fixture.specify();
+    fixture.submit_and_review(&declaration);
+    let mut cut = fixture.mixed_approval_cut();
+    let original = cut.evidence[1].original.clone();
+    cut.evidence[1].result = owner::EvidenceResult::OriginalV2Adverse;
+    cut.evidence[1].scope.cut = "irrelevant".into();
+    cut.qualification = None;
+    let mut owner = fixture.owners.current.borrow_mut();
+    owner.approval = Some(cut);
+    owner.review = None;
+    drop(owner);
+    let signed = fixture.approval_request();
+    let pending = fixture.call("design_approval.submit", &signed).unwrap();
+    assert_eq!(pending.payload["rejection"]["status"], "unknown");
+    let mut owner = fixture.owners.current.borrow_mut();
+    let cut = owner.approval.as_mut().unwrap();
+    cut.evidence[1].scope = cut.scope.clone();
+    drop(owner);
+    let refused = fixture.moved("design_approval.submit", &signed, "M02-T13");
+    assert_eq!(
+        refused["decision"]["owner_proof"]["approval"]["evidence"][1]["original"],
+        json!(original)
+    );
+    assert_eq!(refused["decision"]["emitted_events"], json!([]));
+}
+
 fn verify_retirement(fixture: &Fixture, governing: &Value) {
     let request = fixture.envelope("M02-OwnerRetirementRequested", "owner", "owner", None,
         json!({"occurred_at":DATE,"owner_retirement_request_id":Uuid::new_v4(),"revision":fixture.revision,
@@ -1055,6 +1095,23 @@ fn verify_retirement(fixture: &Fixture, governing: &Value) {
         outputs[1]["event"]["event_id"],
         outputs[2]["event"]["event_id"]
     );
+    for (output, case) in outputs[1..].iter().zip(["case-one", "case-two"]) {
+        let event = &output["event"];
+        assert_eq!(event["event_id"]["issuer"], QUOIN);
+        assert_eq!(
+            event["payload"]["case"],
+            json!(reference("case", BOARD, case))
+        );
+        assert_eq!(
+            event["payload"]["case_revision"],
+            json!(coordinate("case", BOARD, case))
+        );
+        assert_eq!(event["case_revision"], event["payload"]["case_revision"]);
+        assert_eq!(
+            event["payload"]["governing_plan_revision"],
+            json!(coordinate("plan", BOARD, "plan-before-retirement"))
+        );
+    }
     assert!(
         fixture
             .call("design_approval.current", governing)

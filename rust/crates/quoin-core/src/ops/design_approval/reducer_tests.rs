@@ -786,3 +786,28 @@ fn tc_m02_proved_adverse_denies_even_when_other_sources_are_unknown() {
         Err(Rejection::Unknown { .. })
     ));
 }
+
+#[trace("FR-311-AC-3", "FR-311-AC-5")]
+#[test]
+fn tc_m02_owner_independence_and_existing_governing_cannot_spend_an_unknown_cut() {
+    let case = contract_cases()
+        .into_iter()
+        .find(|case| case.operation == "approve")
+        .unwrap();
+    for author in [true, false] {
+        let mut proof = witness(&case);
+        proof.policy.current_governing = !author;
+        if author {
+            proof.data.authors.push(proof.policy.actor.clone());
+        }
+        proof.evidence.approval = Fact::missing(QUOIN, "current protected M70 comparison");
+        let result = transition(
+            &proof.data,
+            &proof.event,
+            &proof.input,
+            &proof.evidence,
+            &proof.policy,
+        );
+        assert!(matches!(result, Err(Rejection::Unknown { .. })));
+    }
+}
