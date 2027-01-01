@@ -17,6 +17,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use ix_trace_rs::trace;
+use owner::FenceOwner::{
+    Agreement, Evidence, Findings, Plan, Policy, Qualification, Subject, Withdrawal,
+};
 
 use super::owners as owner;
 use super::*;
@@ -410,35 +413,7 @@ impl Fixture {
             revision: git(&document, &["rev-parse", "HEAD"]),
         };
         let program = coordinate("program", BOARD, "fixture-program");
-        let mut grants = Vec::new();
-        let mut keys = BTreeMap::new();
-        let mut allowed_lines = Vec::new();
-        for (role, actor) in [
-            ("spec_steward", "steward"),
-            ("planner", "planner"),
-            ("designer", "designer"),
-            ("owner", "owner"),
-        ] {
-            let key = root.path().join(format!("{actor}-signing-key"));
-            unix_ok(
-                Command::new("ssh-keygen")
-                    .args(["-q", "-t", "ed25519", "-N", "", "-f"])
-                    .arg(&key),
-            );
-            let public = unix_ok(Command::new("ssh-keygen").args(["-y", "-f"]).arg(&key));
-            let signer = format!("{actor}@example.invalid");
-            allowed_lines.push(format!("{signer} namespaces=\"git\" {public}\n"));
-            keys.insert(actor, key);
-            grants.push(json!({
-                "signer": signer,
-                "principal": principal(actor),
-                "role": role,
-                "authority": coordinate("grant", QUOIN, actor),
-                "subject": revision,
-                "revoked": false,
-            }));
-        }
-        write_trusted(&allowed, allowed_lines.concat());
+        let (keys, grants) = fixture_grants(root.path(), &allowed, &revision);
         let authorities = json!({
             "schema": "quoin.m02-enrollment/v1",
             "repository_root": candidate,
@@ -519,7 +494,7 @@ impl Fixture {
     ) -> Value {
         let mut model = coordinate("model_revision", QUOIN, "M02");
         model.revision = MODEL.into();
-        json!({
+        let mut original = json!({
             "event_id": identity(QUOIN), "event_kind": kind, "schema_version":"1",
             "producer": role, "producer_identity": principal(actor),
             "subject_kind":"specification", "subject_id": self.revision.specification,
@@ -530,8 +505,9 @@ impl Fixture {
             "model_revision": model, "correlation_id":"test",
             "causation_event_id": cause, "evidence_references": [],
             "program_revision": self.program,
-            "payload": body,
-        })
+        });
+        original["payload"] = body;
+        original
     }
 
     fn declaration(&self, role: &str, brand: Option<&EventId>) -> Value {
@@ -644,9 +620,6 @@ impl Fixture {
         };
         let original = identity(QUOIN);
         let method = coordinate("method", QUOIN, "base");
-        use owner::FenceOwner::{
-            Agreement, Evidence, Findings, Plan, Policy, Qualification, Subject, Withdrawal,
-        };
         let fences = [
             Plan,
             Agreement,
@@ -817,6 +790,39 @@ impl Fixture {
         );
         self.append(&approval, 4)
     }
+}
+
+fn fixture_grants(
+    root: &Path,
+    allowed: &Path,
+    revision: &Revision,
+) -> (BTreeMap<&'static str, PathBuf>, Vec<Value>) {
+    let mut grants = Vec::new();
+    let mut keys = BTreeMap::new();
+    let mut allowed_lines = Vec::new();
+    for (role, actor) in [
+        ("spec_steward", "steward"),
+        ("planner", "planner"),
+        ("designer", "designer"),
+        ("owner", "owner"),
+    ] {
+        let key = root.join(format!("{actor}-signing-key"));
+        unix_ok(
+            Command::new("ssh-keygen")
+                .args(["-q", "-t", "ed25519", "-N", "", "-f"])
+                .arg(&key),
+        );
+        let public = unix_ok(Command::new("ssh-keygen").args(["-y", "-f"]).arg(&key));
+        let signer = format!("{actor}@example.invalid");
+        allowed_lines.push(format!("{signer} namespaces=\"git\" {public}\n"));
+        keys.insert(actor, key);
+        grants.push(json!({
+            "signer":signer,"principal":principal(actor),"role":role,"authority":coordinate("grant",QUOIN,actor),
+            "subject":revision,"revoked":false,
+        }));
+    }
+    write_trusted(allowed, allowed_lines.concat());
+    (keys, grants)
 }
 
 fn install_review_fixture(
@@ -1545,7 +1551,9 @@ fn finding_event(
     template["subject_id"] = json!(finding.id);
     template["subject_revision"] = json!({"id":finding.id,"revision":"current-finding"});
     template["model_revision"]["subject"]["issued_id"] = json!("M46");
-    let mut body = object(&extra);
+    let Value::Object(mut body) = extra else {
+        panic!("expected the original finding body")
+    };
     body.insert("occurred_at".into(), json!(DATE));
     body.insert("finding".into(), json!(finding.record));
     template["payload"] = json!(body);

@@ -85,33 +85,15 @@ fn contract_cases() -> Vec<Case> {
         .filter(|line| line.starts_with("| ") && !line.starts_with("| From"))
         .map(|line| {
             let values = columns(line);
-            assert!(values[4].is_empty());
+            assert_eq!(values[4], "");
             (values[2], (values[0], values[1], values[3]))
         })
         .collect::<BTreeMap<_, _>>();
-    let mut reachable = BTreeSet::from(["Draft"]);
-    loop {
-        let previous = reachable.len();
-        for (from, to, _) in body.values() {
-            if reachable.contains(from) {
-                reachable.insert(to);
-            }
-        }
-        if reachable.len() == previous {
-            break;
-        }
-    }
-    assert_eq!(names, reachable);
-    assert_eq!(names.len(), 8);
-    let terminals = operating["terminal_states"].as_array().unwrap();
-    for state in names {
-        if !terminals.iter().any(|value| value == state) {
-            assert!(
-                body.values()
-                    .any(|(source, target, _)| *source == state && target != source)
-            );
-        }
-    }
+    assert_reachability(
+        names,
+        &body,
+        operating["terminal_states"].as_array().unwrap(),
+    );
     let transitions = operating["transitions"].as_array().unwrap();
     assert_eq!(transitions.len(), 23);
     assert_eq!(body.len(), transitions.len());
@@ -157,6 +139,35 @@ fn contract_cases() -> Vec<Case> {
         .collect()
 }
 
+fn assert_reachability(
+    names: BTreeSet<&str>,
+    body: &BTreeMap<&str, (&str, &str, &str)>,
+    terminals: &[Value],
+) {
+    let mut reachable = BTreeSet::from(["Draft"]);
+    loop {
+        let previous = reachable.len();
+        for (from, to, _) in body.values() {
+            if reachable.contains(from) {
+                reachable.insert(to);
+            }
+        }
+        if reachable.len() == previous {
+            break;
+        }
+    }
+    assert_eq!(names, reachable);
+    assert_eq!(names.len(), 8);
+    for state in names {
+        if !terminals.iter().any(|value| value == state) {
+            assert!(
+                body.values()
+                    .any(|(source, target, _)| *source == state && target != source)
+            );
+        }
+    }
+}
+
 fn short_kind(uri: &str) -> &str {
     uri.rsplit('/').next().unwrap()
 }
@@ -184,7 +195,10 @@ fn event(id: &str) -> EventId {
 }
 
 fn object(value: Value) -> Object {
-    value.as_object().unwrap().clone()
+    let Value::Object(object) = value else {
+        panic!("expected a fixture object")
+    };
+    object
 }
 
 fn who(id: &str) -> Principal {
@@ -257,6 +271,33 @@ fn witness(case: &Case) -> Witness {
         required: vec![finding.clone()],
     });
     state.resubmission = Some(event("resubmission"));
+    let input = witness_input(case, &mut state, &actor);
+    Witness {
+        event: witness_envelope(case, specification, revision, &actor, incoming),
+        input,
+        data: state,
+        evidence: witness_evidence(case, review, finding),
+        policy: Policy {
+            actor,
+            role: case.actor,
+            next_id: ALLOCATED_EVENT.into(),
+            retirement_id: ALLOCATED_RETIREMENT.into(),
+            case_ids: vec!["allocated-M04".into()],
+            occurred_at: Occurrence {
+                clock: reference("host-clock"),
+                timestamp: NEW_DATE.into(),
+            },
+            observed_at: NEW_DATE.into(),
+            current_governing: false,
+            pending_obligations: false,
+            registered_wait: false,
+        },
+    }
+}
+
+fn witness_input(case: &Case, state: &mut RevisionState, actor: &Principal) -> Input {
+    let revision = &state.revision;
+    let specification = &revision.specification;
     let successor = if case.operation.contains("with_successor") {
         Retirement::Successor(SpecRef {
             specification_id: "replacement".into(),
@@ -266,7 +307,7 @@ fn witness(case: &Case) -> Witness {
         Retirement::Withdrawn(reason())
     };
     let request_id = "04c846af-2468-4092-9c1d-bc95422425ad".to_owned();
-    let input = match case.event {
+    match case.event {
         E015 => Input::Declaration(Declaration {
             occurred_at: DATE.into(),
             specification: specification.clone(),
@@ -319,8 +360,11 @@ fn witness(case: &Case) -> Witness {
             Input::Prepared(receipt)
         }
         _ => panic!("no witness for {}", case.operation),
-    };
-    let evidence = Evidence {
+    }
+}
+
+fn witness_evidence(case: &Case, review: Review, finding: Finding) -> Evidence {
+    Evidence {
         validation: Fact::Known(Validation {
             valid: case.operation != "reject_invalid",
             source_digest: "source".into(),
@@ -362,53 +406,42 @@ fn witness(case: &Case) -> Witness {
         }]),
         references: vec![reference("original-evidence")],
         owner_proof: None,
-    };
-    Witness {
-        event: Envelope {
-            event_kind: case.event,
-            event_id: incoming,
-            producer: case.actor,
-            producer_identity: actor.clone(),
-            schema_version: "1".into(),
-            subject_kind: "specification".into(),
-            subject_id: specification,
-            subject_revision: revision,
-            occurred_at: Occurrence {
-                clock: reference("clock"),
-                timestamp: DATE.into(),
-            },
-            observed_at: DATE.into(),
-            authority_reference: coordinate("grant"),
-            model_revision: coordinate("model"),
-            correlation_id: "original".into(),
-            causation_event_id: None,
-            evidence_references: vec![],
-            program_revision: coordinate("program"),
-            case_revision: None,
-            assignment_epoch: None,
-            session_generation: None,
-            provider_generation: None,
-            effect_intent_id: None,
-            payload: Object::new(),
+    }
+}
+
+fn witness_envelope(
+    case: &Case,
+    specification: SpecRef,
+    revision: Revision,
+    actor: &Principal,
+    incoming: EventId,
+) -> Envelope<Object> {
+    Envelope {
+        event_kind: case.event,
+        event_id: incoming,
+        producer: case.actor,
+        producer_identity: actor.clone(),
+        schema_version: "1".into(),
+        subject_kind: "specification".into(),
+        subject_id: specification,
+        subject_revision: revision,
+        occurred_at: Occurrence {
+            clock: reference("clock"),
+            timestamp: DATE.into(),
         },
-        input,
-        data: state,
-        evidence,
-        policy: Policy {
-            actor,
-            role: case.actor,
-            next_id: ALLOCATED_EVENT.into(),
-            retirement_id: ALLOCATED_RETIREMENT.into(),
-            case_ids: vec!["allocated-M04".into()],
-            occurred_at: Occurrence {
-                clock: reference("host-clock"),
-                timestamp: NEW_DATE.into(),
-            },
-            observed_at: NEW_DATE.into(),
-            current_governing: false,
-            pending_obligations: false,
-            registered_wait: false,
-        },
+        observed_at: DATE.into(),
+        authority_reference: coordinate("grant"),
+        model_revision: coordinate("model"),
+        correlation_id: "original".into(),
+        causation_event_id: None,
+        evidence_references: vec![],
+        program_revision: coordinate("program"),
+        case_revision: None,
+        assignment_epoch: None,
+        session_generation: None,
+        provider_generation: None,
+        effect_intent_id: None,
+        payload: Object::new(),
     }
 }
 
@@ -573,17 +606,17 @@ fn assert_envelopes(proof: &Witness, decision: &Decision) {
         let event = &output.event;
         let mut expected_id = event_id_for_output(event.event_kind);
         let mut cause = &proof.event.event_id;
-        let case = if event.event_kind == Kind::ReadinessEvaluationRequested {
-            let case = &proof.evidence.ready_cases.as_ref().unwrap()[requests];
+        let expected_case_revision = if event.event_kind == Kind::ReadinessEvaluationRequested {
+            let affected = &proof.evidence.ready_cases.as_ref().unwrap()[requests];
             cause = &decision.emitted_events[0].event.event_id;
             expected_id = &proof.policy.case_ids[requests];
             requests += 1;
             assert_eq!(
                 event.payload,
                 json!({"occurred_at":NEW_DATE,"original_cause":cause,
-                "case":case.case,"case_revision":case.case_revision,"governing_plan_revision":case.governing_plan_revision})
+                "case":affected.case,"case_revision":affected.case_revision,"governing_plan_revision":affected.governing_plan_revision})
             );
-            Some(&case.case_revision)
+            Some(&affected.case_revision)
         } else {
             None
         };
@@ -634,7 +667,7 @@ fn assert_envelopes(proof: &Witness, decision: &Decision) {
         assert_eq!(event.causation_event_id.as_ref(), Some(cause));
         assert_eq!(event.evidence_references, proof.evidence.references);
         assert_eq!(event.program_revision, proof.event.program_revision);
-        assert_eq!(event.case_revision.as_ref(), case);
+        assert_eq!(event.case_revision.as_ref(), expected_case_revision);
         assert!(
             event.assignment_epoch.is_none()
                 && event.session_generation.is_none()
@@ -717,20 +750,20 @@ fn tc_m02_missing_authority_does_not_select_a_complement() {
         let source = Fact::<bool>::missing(QUOIN, "owner-original");
         match case.operation.as_str() {
             "declare" | "reject_invalid" | "specify" => {
-                input.evidence.validation = Fact::missing(QUOIN, "quire")
+                input.evidence.validation = Fact::missing(QUOIN, "quire");
             }
             "submit_specified" | "submit_designed" | "refuse_incomplete" => {
-                input.evidence.coverage = Fact::missing(QUOIN, "coverage")
+                input.evidence.coverage = Fact::missing(QUOIN, "coverage");
             }
             "record_review" | "request_changes" | "resubmit_changes" => {
-                input.evidence.review = Fact::missing(BOARD, "M45")
+                input.evidence.review = Fact::missing(BOARD, "M45");
             }
             "approve" | "refuse_approval" => input.evidence.owner_request_open = false,
             "withdraw_draft" | "withdraw_specified" | "withdraw_design" | "withdraw_review"
             | "withdraw_changes" => input.evidence.withdrawal = source,
             "prepare_retirement_with_successor" => input.evidence.successor = source,
             "retire_with_successor" | "retire_without_successor" => {
-                input.evidence.ready_cases = Fact::missing(BOARD, "M04")
+                input.evidence.ready_cases = Fact::missing(BOARD, "M04");
             }
             "start_design" | "refuse_self_review" | "prepare_retirement_without_successor" => {
                 continue;
@@ -773,7 +806,7 @@ fn tc_m02_proved_adverse_denies_even_when_other_sources_are_unknown() {
     .decision;
     assert_eq!(decision.row, T13);
     assert_eq!(decision.diagnostics, ["current adverse proof"]);
-    assert!(decision.emitted_events.is_empty());
+    assert_eq!(decision.emitted_events, []);
     proof.evidence.owner_request_open = false;
     assert!(matches!(
         transition(

@@ -9,6 +9,7 @@
     reason = "failed fixtures report the exact managed-workflow step"
 )]
 
+use std::fmt::Write as _;
 use std::fs;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -149,14 +150,16 @@ impl Managed {
     fn event(&self, kind: &str, role: &str, id: &Value, cause: &Value, body: Value) -> Value {
         let mut model = coordinate("model_revision", "M02");
         model["revision"] = json!(MODEL);
-        json!({
+        let mut original = json!({
             "event_id":id,"event_kind":kind,"schema_version":"1","producer":role,"producer_identity":principal(role),
             "subject_kind":"specification","subject_id":self.revision["specification"],"subject_revision":self.revision,
             "occurred_at":{"clock":reference("clock","managed-fixture"),"timestamp":DATE},"observed_at":DATE,
             "authority_reference":coordinate("grant",role),"model_revision":model,"correlation_id":"standalone",
             "causation_event_id":cause,"evidence_references":[],
-            "program_revision":coordinate("program","managed-fixture"),"payload":body
-        })
+            "program_revision":coordinate("program","managed-fixture")
+        });
+        original["payload"] = body;
+        original
     }
 
     fn append(&self, input: &Value, version: u64) -> Value {
@@ -230,7 +233,6 @@ fn fixture_grants(root: &Path, signer_file: &Path, revision: &Value) -> Vec<Valu
         checked(ProcessCommand::new("ssh-keygen").args(["-q", "-t", "ed25519", "-N", "", "-f"]).arg(&key));
         let public = checked(ProcessCommand::new("ssh-keygen").args(["-y", "-f"]).arg(&key));
         let signer = format!("{role}@example.invalid");
-        use std::fmt::Write;
         writeln!(&mut signers, "{signer} namespaces=\"git\" {public}").unwrap();
         json!({"signer":signer,"principal":principal(role),"role":role,"authority":coordinate("grant",role),
             "subject":revision,"revoked":false})
@@ -375,38 +377,9 @@ fn exercise_managed_run(workflow: &'static str, skill_name: &str) {
             )
             .unwrap()
     );
-    // The real runner publishes, and this test discards the launch response before attachment.
-    drop(launched(execute(
-        runner(&fixture.home, "run")
-            .arg(workflow)
-            .arg("--path")
-            .arg(&skill)
-            .arg("--id")
-            .arg(run_id)
-            .arg("--target")
-            .arg(&fixture.target),
-    )));
-    let host_entry = (workflow == "design-gate")
-        .then(|| host_entrypoint().unwrap_or_else(|_| panic!("missing ix-flow host entrypoint")));
-    let context = json!({"id":if workflow == "design-gate" {run_id} else {"quoin-launch-context"},
-        "repo_root":fixture.candidate,"config_root":fixture.home,"targets":targets});
-    launched(record_context(
-        workflow,
-        &fixture.home,
-        &fixture.candidate,
-        run_id,
-        &context,
-        host_entry.as_deref(),
-    ));
+    seed_unattached_run(&fixture, workflow, &skill, run_id, &targets);
     let result = evaluate_provider(&deployment, &run_data(&fixture.home, run_id), run_id);
-    assert_eq!(result["code"], "WORKFLOW_CONTEXT_INVALID", "{result}");
-    assert!(
-        result["details"]["message"]
-            .as_str()
-            .unwrap()
-            .contains("exact attached managed workflow binding"),
-        "{result}"
-    );
+    assert_missing_attachment(&result);
     assert_eq!(
         fixture
             .dispatch("design_approval.submit", &signed)
@@ -428,23 +401,7 @@ fn exercise_managed_run(workflow: &'static str, skill_name: &str) {
             panic!("{message}")
         }
     });
-    let result = evaluate_provider(&deployment, &run_data(&fixture.home, run_id), run_id);
-    assert_eq!(
-        result,
-        json!({"invariant":"human_acceptance_required","status":"passed"})
-    );
-    let mut outside = run_data(&fixture.home, run_id);
-    let context = &mut outside["items"]["quoin_context"][0];
-    context["repo_root"] = json!(fixture.commands);
-    context["targets"] = json!([fixture.commands.join("events/2.json")]);
-    let refused = evaluate_provider(&deployment, &outside, run_id);
-    assert_eq!(refused["code"], "WORKFLOW_CONTEXT_INVALID", "{refused}");
-    assert!(
-        refused["details"]["message"]
-            .as_str()
-            .unwrap()
-            .contains("exact attached managed workflow binding")
-    );
+    assert_managed_provider(&fixture, &deployment, run_id);
     let sent = fixture.dispatch("design_approval.submit", &signed).unwrap();
     assert_eq!(sent.payload["decision"]["row"], "M02-T05");
     let receipt = fixture
@@ -455,4 +412,60 @@ fn exercise_managed_run(workflow: &'static str, skill_name: &str) {
         )
         .unwrap();
     assert_eq!(receipt.payload["decision"], sent.payload["decision"]);
+}
+
+fn seed_unattached_run(
+    fixture: &Managed,
+    workflow: &str,
+    skill: &Path,
+    run_id: &str,
+    targets: &[PathBuf],
+) {
+    // The real runner publishes, and this test discards the launch response before attachment.
+    drop(launched(execute(
+        runner(&fixture.home, "run")
+            .arg(workflow)
+            .arg("--path")
+            .arg(skill)
+            .arg("--id")
+            .arg(run_id)
+            .arg("--target")
+            .arg(&fixture.target),
+    )));
+    let host_entry = (workflow == "design-gate")
+        .then(|| host_entrypoint().unwrap_or_else(|_| panic!("missing ix-flow host entrypoint")));
+    let context = json!({"id":if workflow == "design-gate" {run_id} else {"quoin-launch-context"},
+        "repo_root":fixture.candidate,"config_root":fixture.home,"targets":targets});
+    launched(record_context(
+        workflow,
+        &fixture.home,
+        &fixture.candidate,
+        run_id,
+        &context,
+        host_entry.as_deref(),
+    ));
+}
+
+fn assert_missing_attachment(result: &Value) {
+    assert_eq!(result["code"], "WORKFLOW_CONTEXT_INVALID", "{result}");
+    assert!(
+        result["details"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("exact attached managed workflow binding"),
+        "{result}"
+    );
+}
+
+fn assert_managed_provider(fixture: &Managed, deployment: &WorkflowHost<'_>, run_id: &str) {
+    let result = evaluate_provider(deployment, &run_data(&fixture.home, run_id), run_id);
+    assert_eq!(
+        result,
+        json!({"invariant":"human_acceptance_required","status":"passed"})
+    );
+    let mut outside = run_data(&fixture.home, run_id);
+    let context = &mut outside["items"]["quoin_context"][0];
+    context["repo_root"] = json!(fixture.commands);
+    context["targets"] = json!([fixture.commands.join("events/2.json")]);
+    assert_missing_attachment(&evaluate_provider(deployment, &outside, run_id));
 }
