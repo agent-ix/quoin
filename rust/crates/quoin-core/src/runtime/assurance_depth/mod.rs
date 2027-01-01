@@ -570,6 +570,7 @@ impl Writer<'_> {
     }
 
     #[cfg(unix)]
+    #[implements("FR-312-AC-3", "FR-312-AC-6")]
     fn recover_permission(
         &self,
         state: &Snapshot,
