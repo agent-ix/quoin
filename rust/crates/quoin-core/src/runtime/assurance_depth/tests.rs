@@ -521,11 +521,11 @@ fn tc_m70_lost_ack_recovers_original_before_custody_in_both_claim_orders() {
             w.compare_duty(&admission, &duty.request, &mut |_| panic!("late admission"))
                 .is_err()
         );
-        finalize(&lab, cut, duty, winner, claim_first);
+        finalize(&lab, cut, duty, &winner, claim_first);
     }
 }
 
-fn finalize(lab: &Lab, mut cut: Cut, duty: Duty, winner: EventId, claim_first: bool) {
+fn finalize(lab: &Lab, mut cut: Cut, duty: Duty, winner: &EventId, claim_first: bool) {
     let w = lab.writer();
     local(&mut cut, "M70-ScopedReadback", 27, Actor::SourceReader);
     cut.bytes = vec![27];
@@ -559,11 +559,11 @@ fn finalize(lab: &Lab, mut cut: Cut, duty: Duty, winner: EventId, claim_first: b
         assert_eq!(
             lab.call(&w, "assurance_depth.submit", &cut, 4).unwrap()["source"],
             "M68/M31/frozen-custody"
-        )
+        );
     };
     lab.custody.borrow_mut()[0].key.winner = event(98);
     held();
-    lab.custody.borrow_mut()[0].key.winner.clone_from(&winner);
+    lab.custody.borrow_mut()[0].key.winner.clone_from(winner);
     lab.effects.borrow_mut()[0].key.frozen = c("foreign");
     held();
     lab.effects.borrow_mut()[0].key.frozen = c("cut");

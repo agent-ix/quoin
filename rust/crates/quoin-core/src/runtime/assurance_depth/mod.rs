@@ -544,7 +544,6 @@ impl Writer<'_> {
         Ok(())
     }
 
-    #[cfg(unix)]
     #[implements("FR-312-AC-3", "FR-312-AC-6")]
     fn recover(
         &self,
@@ -553,7 +552,6 @@ impl Writer<'_> {
         cut: &Cut,
         intent: &Intent,
     ) -> Result<(Change, Option<OriginalGroupPermissionDisposition>), CoreError> {
-        use permission::Lookup;
         if intent.original != cut.original
             || intent.request.causal_input.bytes != cut.bytes
             || intent.scope != cut.scope
@@ -562,6 +560,24 @@ impl Writer<'_> {
         {
             return Err(failure("M70/original-pend-unresolved"));
         }
+        #[cfg(not(unix))]
+        {
+            let _ = (state, query);
+            Err(failure("M31/unsupported-transport"))
+        }
+        #[cfg(unix)]
+        self.recover_permission(state, query, cut, intent)
+    }
+
+    #[cfg(unix)]
+    fn recover_permission(
+        &self,
+        state: &Snapshot,
+        query: &Locator,
+        cut: &Cut,
+        intent: &Intent,
+    ) -> Result<(Change, Option<OriginalGroupPermissionDisposition>), CoreError> {
+        use permission::Lookup;
         let request = &intent.request;
         let previous = request
             .previous_owner_revision
@@ -629,17 +645,6 @@ impl Writer<'_> {
             return Err(failure("M31/enrollment-changed"));
         }
         Ok((planned, Some(receipt)))
-    }
-
-    #[cfg(not(unix))]
-    fn recover(
-        &self,
-        _: &Snapshot,
-        _: &Locator,
-        _: &Cut,
-        _: &Intent,
-    ) -> Result<(Change, Option<OriginalGroupPermissionDisposition>), CoreError> {
-        Err(failure("M31/unsupported-transport"))
     }
 
     fn deadline(&self) -> Result<Instant, CoreError> {
