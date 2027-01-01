@@ -10,7 +10,7 @@ use crate::error::CoreError;
 use crate::ops::design_approval::model::{Envelope, Kind, Object, QUOIN};
 
 use super::store::Launch;
-use super::{Enrollment, Host, Locked, Snapshot, fail, io_unknown};
+use super::{Enrollment, EnrollmentLock, Host, Locked, Snapshot, fail, io_unknown};
 
 /// Exact signed launch input locator. Host enrollment chooses its source.
 pub struct LaunchLocator<'a> {
@@ -255,7 +255,7 @@ impl<'a> WorkflowHost<'a> {
         &self,
         repository: &Path,
         workflow: &str,
-    ) -> Result<Option<(Enrollment, fs::File)>, CoreError> {
+    ) -> Result<Option<(Enrollment, EnrollmentLock)>, CoreError> {
         let Some((enrollment, authority)) = self.workflow_enrollment(workflow)? else {
             return Ok(None);
         };
@@ -265,7 +265,7 @@ impl<'a> WorkflowHost<'a> {
     fn workflow_enrollment(
         &self,
         workflow: &str,
-    ) -> Result<Option<(Enrollment, fs::File)>, CoreError> {
+    ) -> Result<Option<(Enrollment, EnrollmentLock)>, CoreError> {
         if !matches!(workflow, "review" | "design-gate") {
             return Ok(None);
         }

@@ -80,6 +80,16 @@ pub(super) struct Host<'a> {
     owners: Option<&'a dyn owners::OwnerSource>,
 }
 
+struct EnrollmentLock(File);
+
+impl Drop for EnrollmentLock {
+    fn drop(&mut self) {
+        // An unrelated concurrent fork can temporarily hold a copy of this file.
+        // Release the flock explicitly when the protected comparison ends.
+        let _ = self.0.unlock();
+    }
+}
+
 impl Host<'_> {
     pub(super) fn native() -> Self {
         Self {
@@ -96,7 +106,7 @@ impl Host<'_> {
     }
 
     #[cfg(unix)]
-    fn enrollment_lock(&self) -> Result<File, CoreError> {
+    fn enrollment_lock(&self) -> Result<EnrollmentLock, CoreError> {
         use std::os::unix::fs::OpenOptionsExt as _;
         trusted_path(self.enrollment_path, self.uid)?;
         let mut name = self.enrollment_path.as_os_str().to_os_string();
@@ -117,11 +127,11 @@ impl Host<'_> {
         let file = File::open(path).map_err(|error| io_unknown("M02-enrollment-lock", error))?;
         file.try_lock_shared()
             .map_err(|error| io_unknown("M02-enrollment-lock", error))?;
-        Ok(file)
+        Ok(EnrollmentLock(file))
     }
 
     #[cfg(not(unix))]
-    fn enrollment_lock(&self) -> Result<File, CoreError> {
+    fn enrollment_lock(&self) -> Result<EnrollmentLock, CoreError> {
         Err(fail(
             "M02-enrollment-lock",
             "protected enrollment comparison is unavailable for this host",

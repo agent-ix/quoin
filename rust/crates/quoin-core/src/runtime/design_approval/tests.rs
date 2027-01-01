@@ -937,13 +937,18 @@ fn tc_m02_signed_steward_and_planner_use_normal_dispatch() {
     );
     write_trusted(
         &fixture.command.join(".git/shallow"),
-        format!("{}\n", git(&fixture.command, &["rev-parse", "HEAD"])),
+        format!("{}\n", request["commit"].as_str().unwrap()),
     );
     let shallow = fixture
         .call("design_approval.submit", &request)
         .unwrap_err();
     assert_eq!(shallow.context["source"], "signed-input");
-    assert!(format!("{shallow:?}").contains("complete introducing commit and parent provenance"));
+    assert!(
+        shallow
+            .message
+            .contains("complete introducing commit and parent provenance"),
+        "{shallow:?}"
+    );
 }
 
 #[trace("FR-311-AC-3", "FR-311-AC-4")]
