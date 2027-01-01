@@ -73,6 +73,7 @@ pub(crate) fn base(subject: Subject) -> Cut {
             mandatory: vec![method("review")],
             risk: Ok(c("risk")),
             duration: None,
+            agreement_duration:None,
         }),
         original: event(20),
         kind: "E015".into(),
@@ -91,6 +92,8 @@ pub(crate) fn base(subject: Subject) -> Cut {
         proof: None,
         run: None,
         observation: None,
+        peer:None,
+        committed_at:None,
         clearance: None,
         timestamp: AT.into(),
         clock: r("clock"),
@@ -260,6 +263,7 @@ fn witness(phase: Phase, guard: &str, kind: &str, actor: Actor) -> (Plan, Cut) {
         "DecisionSupersedes" | "OriginalRetirement" | "OriginalReviewSupersedes" => {
             cut.observation = Some(Observation::Retirement(cut.original.clone(), c("reason")));
             if guard == "DecisionSupersedes" {
+                bind_successor(&mut cut);
                 evaluation(&mut cut, "superseded");
             }
         }
@@ -327,21 +331,36 @@ fn evidence_case(plan: &mut Plan, cut: &mut Cut, guard: &str) {
     );
 }
 
-fn remove_guard(cut: &mut Cut, guard: &str) {
+fn remove_guard(plan:&mut Plan, cut: &mut Cut, guard: &str)->&'static str {
     match guard {
-        "DepthCurrent" | "DepthAgreement" | "DepthDispute" | "RiskUnverified" | "HoldRequested" => {
-            cut.bytes = vec![0];
+        "DepthCurrent"=>{cut.policy.as_mut().unwrap().risk=Err(vec![c("risk-index")]);"M70/current-risk-methods"}
+        "RiskUnverified"=>{cut.policy.as_mut().unwrap().risk=Err(vec![]);"M70/risk-sources"}
+        "DepthAgreement"=>{plan.proposal.as_mut().unwrap().1=cut.grant.principal.clone();"M70/independent-reviewer"}
+        "DepthDispute"=>{plan.proposal.as_mut().unwrap().0=event(99);"M70/original-proposal"}
+        "HoldRequested"=>{plan.scope.authors.push(cut.grant.principal.clone());cut.scope=plan.scope.clone();"M70/independent-decider"}
+        "DecideAccepted"=>{cut.current.findings=None;"M46/closure"}
+        "DecideRejected"=>{cut.current.findings=None;"M70/rejection-basis"}
+        "DecideIncomplete"=>{cut.current.latest=None;"M70/missing-methods"}
+        "VerifiedEmptyCoverage"=>{cut.current.agreement=None;"M70/empty-coverage"}
+        "QualificationObservation"=>{cut.run.as_mut().unwrap().outbox=event(98);"M76/basis"}
+        "EligibleComplete"=>{cut.current.receipts=None;"M70/current-coverage"}
+        "EligiblePartial"=>{cut.current.agreement.as_mut().unwrap().1.pop();"M70/current-coverage"}
+        "HeldEligibleComplete"=>{cut.clearance=None;"M70/hold-clearance"}
+        "HeldEligiblePartial"=>{cut.clearance=Some((event(94),true));"M70/hold-clearance"}
+        "BoundFailure"=>{
+            let run=cut.proof.as_mut().unwrap().qualification.as_mut().unwrap();
+            let Basis::Sealed{mismatches,..}=&mut run.basis else{panic!("expected comparator")};
+            mismatches[0].2=None;"E282/method-fit"
         }
-        "DecideAccepted" | "DecideRejected" => cut.current.findings = None,
-        "DecideIncomplete" | "VerifiedEmptyCoverage" => cut.current.agreement = None,
-        "QualificationObservation" => cut.run = None,
-        "EligibleComplete"
-        | "EligiblePartial"
-        | "BoundFailure"
-        | "HeldEligibleComplete"
-        | "HeldEligiblePartial"
-        | "InsufficientOrStillHeld" => cut.proof = None,
-        _ => cut.observation = None,
+        "InsufficientOrStillHeld"=>{cut.proof.as_mut().unwrap().ordinary_fit=None;"E282/method-fit"}
+        "OriginalRetirement"|"OriginalReviewSupersedes"=>{cut.observation=Some(Observation::Retirement(event(90),c("reason")));"M70/first-candidate"}
+        "DecisionSupersedes"=>{cut.peer=None;"M70/first-candidate"}
+        "RetirementProgress"=>{cut.observation=Some(Observation::Progress(event(6),r("pending")));"M68/M31/frozen-custody"}
+        "RetirementSettled"=>{cut.observation=Some(Observation::Settled(event(5),c("foreign"),vec![]));"M68/M31/frozen-custody"}
+        "SourceObservation"|"BoardFindingObservation"|"DesignChanges"|"GroundedApprovalObservation"=>{
+             cut.observation=Some(Observation::Source(cut.original.clone(),r("unrelated-proof")));"M70/owner-observation"
+        }
+        _=>panic!("uncovered guard {guard}"),
     }
 }
 
@@ -458,8 +477,16 @@ fn tc_m70_all_operating_rows_and_unknown_dispositions() {
             "{}",
             row.id
         );
-        remove_guard(&mut cut, guard);
-        let missing = reducer::transition(&plan, &cut, plan.version, event(30)).unwrap_err();
+        let mut source=plan.clone();
+        let expected=remove_guard(&mut source,&mut cut,guard);
+        if matches!(cut.kind.as_str(),"E280"|"E281"|"E501"|"E282"|"M70-DepthRequest"|"M70-DecisionEvaluation"){
+            assert!(super::wire::decode(&cut).is_some(),"{}",row.id);
+        }
+        let before=source.clone();
+        let missing = reducer::transition(&source, &cut, source.version, event(30)).unwrap_err();
+        assert_eq!(before,source);
+        assert_eq!(missing.source,expected,"{}",row.id);
+        assert_eq!(serde_json::to_value(&missing).unwrap(),json!({"source":expected,"disposition":missing.disposition}));
         let binding = operating.guards.iter().find(|g| g.clause == guard).unwrap();
         assert_eq!(missing.disposition, binding.on_unknown, "{}", row.id);
     }
@@ -507,6 +534,7 @@ fn tc_m70_creation_risk_independence_and_history() {
     let (mut plan, cut) = witness(Phase::Held, "DepthCurrent", "E280", Actor::DepthProposer);
     plan.evidence.push(proof(&cut, "review"));
     plan.duties.push(Duty {
+        request:c("request"),program:cut.program.clone(),scope:plan.scope.clone(),methods:plan.methods.clone(),
         plan: plan.key.clone(),
         method: c("review"),
         agreement: plan.agreement.clone().unwrap(),
@@ -602,3 +630,13 @@ fn tc_m70_qualification_versions_fit_and_precedence() {
         "M70-T08-Agreed"
     );
 }
+
+pub(crate) fn bind_successor(cut:&mut Cut){
+    let mut source=event(91);
+    source.issuer=crate::ops::design_approval::model::BOARD.into();
+    cut.observation=Some(Observation::Retirement(source.clone(),c("replacement")));
+    cut.peer=Some(Peer::Retirement(Box::new(RetirementSource{kind:"E196".into(),event:source,
+        bytes:b"frozen original E196".to_vec(),occurred_at:AT.into(),scope:cut.scope.clone(),
+        reason:c("replacement"),successor:Some(c("successor"))})));
+}
+

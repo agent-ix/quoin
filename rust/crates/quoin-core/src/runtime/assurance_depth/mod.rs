@@ -17,7 +17,7 @@ use crate::protocol::{Response, canonical_json};
 use ix_factory_contracts::{
     codec,
     permission::{
-        OriginalGroupPermissionDisposition, PendSourcePermissionDomain, SourcePermissionDomain,
+        OriginalGroupPermissionDisposition, PendSourcePermissionDomain, SourcePermissionDomain,ReadOriginalGroupPermissionDisposition,
     },
     scope::OriginalEvidence,
 };
@@ -32,7 +32,7 @@ pub use crate::ops::assurance_depth::{
     model::{
         Actor, Basis, Coordinate, Current, Cut, Duty, DutyResult, EventId, Grant, Latest,
         Observation, Outcome, Policy, Principal, Proof, Reference, RequiredMethod, Revision, Run,
-        Scope, Settlement, Subject, Watch,
+        Scope, Settlement, Subject, Watch,Bound,Deadline,EffectResult,FrozenRequest,Issuance,Peer,RetirementSource,
     },
 };
 mod joins;
@@ -58,7 +58,38 @@ pub trait Sources {
 
     /// Return the enrolled whole source family for this subject and prior
     /// revision. Unsupported topology or expiration must return None.
-    fn domain(&self, subject: &Subject, previous: u64) -> Option<SourcePermissionDomain>;
+    fn domain(&self, subject: &Subject, prior_plan:Option<&Coordinate>, previous: u64) -> Option<SourcePermissionDomain>;
+
+    /// Read a qualified commit clock under the protected writer lock.
+    fn commit_time(&self,_clock:&Reference)->Option<String>{None}
+
+    /// Resolve a fresh M68 issuance grant at both reserved indexes.
+    fn issuance(&self,_request:&Coordinate)->Option<Issuance>{None}
+
+    /// Read the authoritative M68 terminal disposition. Closed includes
+    /// independent acceptance or waiver, terminal clock and final custody.
+    /// NeverAdmitted requires permanent no-application and complete absence
+    /// at both original indexes under the same native reservation fence.
+    fn duty_custody(&self,_key:&FrozenRequest)->Option<Bound<DutyResult>>{None}
+
+    /// Resolve the actual M31 conflict key, intent, attempt, arguments and
+    /// target to the original terminal receipt or accepted custody.
+    fn effect_custody(&self,_key:&FrozenRequest)->Option<Bound<EffectResult>>{None}
+
+    /// Read the independent M45/M02, M68/Scheduler or M71 records for this
+    /// original in the same protected comparison. Use the actual owner codecs.
+    fn peer(&self,_query:&Locator)->Option<Peer>{None}
+
+    /// Resolve Runtime's original from independent native custody in the
+    /// enrolled tenant and namespace. The candidate receipt is never an input.
+    ///
+    /// # Errors
+    /// Unqualified deployment, clock or namespace must hold publication.
+    fn permission_custody(&self,_:&ReadOriginalGroupPermissionDisposition,_:Instant)
+        -> Result<OriginalGroupPermissionDisposition,ix_factory_contracts::error::ContractError>{
+        use ix_factory_contracts::error::{ContractError,ErrorCode};
+        Err(ContractError::new(ErrorCode::UnsupportedBoundary,"native permission custody unavailable"))
+    }
 
     /// Supply a fresh private channel to the same authenticated source owner.
     /// No request, credential or process launch crosses the assessment boundary.
@@ -192,15 +223,30 @@ impl Writer<'_> {
             return Err(failure("M70-T23/operation-reused"));
         }
         self.verify_design(cut)?;
-        if let Some(intent) = state.intents.iter().find(|i| i.subject == query.subject)
-            && (intent.original != cut.original || intent.request.causal_input.bytes != cut.bytes)
-        {
-            return Err(failure("M70/original-pend-unresolved"));
-        }
-        let mut planned = match prepare(&state, query, cut) {
-            Ok(value) => value,
-            Err(rejection) => return response(&rejection),
+        let mut resolved=cut.clone();
+        self.resolve(query,&mut resolved)?;
+        let cut=&resolved;
+        let (mut planned,permission) = if let Some(intent)=state.intents.iter().find(|i|i.subject==query.subject){
+            self.recover(&state,query,cut,intent)?
+        }else{
+            let planned=match prepare(&state,query,cut){
+                Ok(value)=>value,
+                Err(rejection)=>return response(&rejection),
+            };
+            if let Some(reason)=planned.invalidation{
+                self.stage(&guard,&mut state,cut,planned.version,reason)?;
+                let intent=state.intents.last().ok_or_else(||failure("M31/missing-intent"))?;
+                self.recover(&state,query,cut,intent)?
+            }else{(planned,None)}
         };
+        if cut.kind=="E280"&&planned.invalidation.is_some()
+            &&let Some((_,next))=planned.plan.as_mut()
+            &&let ResultRecord::Transition(selected)=&mut planned.result{
+            self.sample_clock(&mut resolved);
+            next.agreement_deadline=reducer::deadline(&resolved,resolved.policy.as_ref().and_then(|p|p.agreement_duration.as_ref())).map_err(|e|failure(e.source))?;
+            selected.agreement_deadline.clone_from(&next.agreement_deadline);
+        }
+        let cut=&resolved;
         if let ResultRecord::Transition(selection) = &mut planned.result {
             for publication in &mut selection.emitted_events {
                 publication.producer_identity = Principal {
@@ -210,14 +256,6 @@ impl Writer<'_> {
                 publication.authority_reference = self.authority.clone();
             }
         }
-        let permission = if let Some(reason) = planned.invalidation {
-            Some(self.pend(&guard, &mut state, cut, planned.version, reason)?)
-        } else {
-            if state.intents.iter().any(|i| i.original == cut.original) {
-                return Err(failure("M31/changed-intent"));
-            }
-            None
-        };
         if let Some((previous, next)) = planned.plan {
             if let Some(previous) = previous {
                 let stored = state
@@ -352,7 +390,7 @@ fn prepare(state: &Snapshot, query: &Locator, cut: &Cut) -> Result<Change, reduc
             }
             return Ok(Change::local(
                 ResultRecord::NoMatch(cut.id.clone()),
-                0,
+                state.prior(&query.subject).map_or(0,|p|p.version),
                 Some("withdrawal-fence"),
             ));
         };
@@ -419,23 +457,95 @@ fn prepare(state: &Snapshot, query: &Locator, cut: &Cut) -> Result<Change, reduc
 }
 
 impl Writer<'_> {
+    fn sample_clock(&self,cut:&mut Cut){
+        let duration=cut.policy.as_ref().and_then(|p|match cut.kind.as_str(){
+            "E280"=>p.agreement_duration.as_ref(),"E281"=>p.duration.as_ref(),_=>None,
+        });
+        cut.committed_at=duration.and_then(|(_,clock)|self.sources.commit_time(clock).map(|time|(clock.clone(),time)));
+    }
+
+    fn resolve(&self,query:&Locator,cut:&mut Cut)->Result<(),CoreError>{
+        self.sample_clock(cut);
+        cut.peer=self.sources.peer(query);
+        if cut.kind=="M70-DecisionEvaluation"&&let Some(Peer::Retirement(source))=&cut.peer
+            &&matches!(source.kind.as_str(),"E020"|"E331"){
+            let mut original=cut.clone();
+            original.original.clone_from(&source.event);
+            original.kind.clone_from(&source.kind);
+            original.bytes.clone_from(&source.bytes);
+            self.verify_design(&original)?;
+        }
+        if let Some(Observation::Settled(winner,frozen,results))=&mut cut.observation{
+            for receipt in results{
+                let key=FrozenRequest{duty:receipt.duty.clone(),winner:winner.clone(),frozen:frozen.clone()};
+                receipt.duty_proof=if receipt.duty.deadline.is_some(){self.sources.duty_custody(&key)}else{None};
+                receipt.effect_proof=self.sources.effect_custody(&key);
+            }
+        }
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    fn recover(&self,state:&Snapshot,query:&Locator,cut:&Cut,intent:&Intent)->Result<(Change,Option<OriginalGroupPermissionDisposition>),CoreError>{
+        use permission::Lookup;
+        if intent.original!=cut.original||intent.request.causal_input.bytes!=cut.bytes||intent.scope!=cut.scope||intent.plan!=cut.plan||intent.kind!=cut.kind{
+            return Err(failure("M70/original-pend-unresolved"));
+        }
+        let request=&intent.request;
+        let previous=request.previous_owner_revision.parse().map_err(|_|failure("M31/invalid-version"))?;
+        let enrolled=||self.sources.domain(&intent.subject,intent.previous_plan.as_ref(),previous);
+        if enrolled().as_ref()!=Some(&request.domain){return Err(failure("M31/enrollment-changed"));}
+        let deadline=self.deadline()?;
+        let lookup=permission::read_original(|domain,until|self.sources.open(domain,until),
+            |read,until|self.sources.permission_custody(read,until),deadline,&request.domain,request,&intent.canonical)
+            .map_err(|_|failure("M31/original-unconfirmed"))?;
+        // Only now compare the renewed owner facts. A recovered denial belongs
+        // to Runtime even if the requested local change has ceased to apply.
+        let planned=match prepare(state,query,cut){
+            Ok(change) if change.version==previous&&change.invalidation==Some(request.reason.as_str())=>change,
+            _ if request.reason=="current-use-lost" && state.plan(&cut.plan).is_some_and(|p|p.version==query.expected_version&&qualification::eligible(p,cut).is_ok())=>{
+                let receipt=match lookup{Lookup::Found(r)=>Some(*r),Lookup::Absent(_)=>None};
+                if enrolled().as_ref()!=Some(&request.domain){return Err(failure("M31/enrollment-changed"));}
+                return Ok((Change::local(ResultRecord::Reconciled(Box::new(intent.clone()),receipt.is_some()),previous,None),receipt));
+            }
+            _=>return Err(failure("M31/renewed-guard-unqualified")),
+        };
+        let receipt=match lookup{
+            Lookup::Found(r)=>*r,
+            Lookup::Absent(absent)=>permission::pend_absent(absent,|domain,until|self.sources.open(domain,until),
+                |read,until|self.sources.permission_custody(read,until)).map_err(|_|failure("M31/original-unconfirmed"))?,
+        };
+        if enrolled().as_ref()!=Some(&request.domain){return Err(failure("M31/enrollment-changed"));}
+        Ok((planned,Some(receipt)))
+    }
+
+    #[cfg(not(unix))]
+    fn recover(&self,_:&Snapshot,_:&Locator,_:&Cut,_:&Intent)->Result<(Change,Option<OriginalGroupPermissionDisposition>),CoreError>{
+        Err(failure("M31/unsupported-transport"))
+    }
+
+    fn deadline(&self)->Result<Instant,CoreError>{
+        Instant::now().checked_add(self.timeout).ok_or_else(||failure("M31/exchange-budget"))
+    }
+
     #[implements("FR-312-AC-6")]
-    fn pend(
+    fn stage(
         &self,
         guard: &Guard<'_>,
         state: &mut Snapshot,
         cut: &Cut,
         previous: u64,
         reason: &'static str,
-    ) -> Result<OriginalGroupPermissionDisposition, CoreError> {
+    ) -> Result<(), CoreError> {
         let subject = &cut.scope.subject;
+        let previous_plan=state.prior(subject).map(|p|p.key.clone());
         let domain = self
             .sources
-            .domain(subject, previous)
+            .domain(subject,previous_plan.as_ref(), previous)
             .filter(|d| d.source_authority == self.authority)
             .ok_or_else(|| failure("M31/unsupported-enrollment"))?;
         let invalidation_bytes =
-            canonical_json(&(subject, &cut.plan, previous, &cut.original, reason))?.into_bytes();
+            canonical_json(&(subject, &previous_plan, previous, &cut.original, reason))?.into_bytes();
         if !state.intents.iter().any(|i| i.original == cut.original) {
             let operation = Reference {
                 issuer: QUOIN.into(),
@@ -469,6 +579,7 @@ impl Writer<'_> {
             let canonical =
                 codec::encode(&request).map_err(|_| failure("M31/invalid-original-request"))?;
             state.intents.push(Intent {
+                previous_plan:previous_plan.clone(),kind:cut.kind.clone(),scope:cut.scope.clone(),plan:cut.plan.clone(),
                 subject: subject.clone(),
                 original: cut.original.clone(),
                 request,
@@ -476,44 +587,7 @@ impl Writer<'_> {
             });
             guard.publish(self, state)?;
         }
-        let intent = state
-            .intents
-            .iter()
-            .find(|i| {
-                i.subject == *subject
-                    && i.original == cut.original
-                    && i.request.reason == reason
-                    && i.request.previous_owner_revision == previous.to_string()
-                    && i.request.causal_input.bytes == cut.bytes
-                    && i.request.invalidation.bytes == invalidation_bytes
-                    && i.request.domain == domain
-            })
-            .ok_or_else(|| failure("M31/changed-intent"))?;
-        #[cfg(unix)]
-        {
-            let deadline = Instant::now()
-                .checked_add(self.timeout)
-                .ok_or_else(|| failure("M31/exchange-budget"))?;
-            let original = permission::require_original(
-                |until| self.sources.open(&domain, until),
-                deadline,
-                &domain,
-                &intent.request,
-                &intent.canonical,
-            )
-            .map_err(|error| {
-                failure("M31/original-unconfirmed").with_context("condition", error.code.as_str())
-            })?;
-            if self.sources.domain(subject, previous).as_ref() != Some(&domain) {
-                return Err(failure("M31/enrollment-changed"));
-            }
-            Ok(original)
-        }
-        #[cfg(not(unix))]
-        {
-            let _ = intent;
-            Err(failure("M31/unsupported-transport"))
-        }
+        Ok(())
     }
 }
 #[cfg(all(test, unix))]

@@ -61,6 +61,8 @@ pub enum Actor {
     ApprovalReader,
     /// M76 owner.
     QualificationReader,
+    /// Independently authorized M68 one-shot issuer.
+    DutyIssuer,
 }
 
 /// Current scoped, authenticated authority from the owning grant reader.
@@ -93,6 +95,8 @@ pub struct Policy {
     pub risk: Result<Coordinate, Vec<Coordinate>>,
     /// Optional evidence duration in seconds and its clock.
     pub duration: Option<(u64, Reference)>,
+    /// Independently optional Chosen-to-agreement interval and clock.
+    pub agreement_duration:Option<(u64,Reference)>,
 }
 
 /// Independently checked E282 method proof.
@@ -205,6 +209,14 @@ pub struct Latest {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Duty {
+    /// Stable exact owner key for the plan, revision and method.
+    pub request:Coordinate,
+    /// Program at the agreement comparison.
+    pub program:Coordinate,
+    /// Immutable candidate and complete subject pins.
+    pub scope:Scope,
+    /// Ordered methods agreed by E281.
+    pub methods:Vec<RequiredMethod>,
     /// Plan revision.
     pub plan: Coordinate,
     /// Required method.
@@ -213,8 +225,69 @@ pub struct Duty {
     pub agreement: (EventId, Coordinate),
     /// Governing policy.
     pub policy: Coordinate,
-    /// Arming instant, clock and absolute deadline in Unix seconds.
-    pub deadline: Option<(String, Reference, i64)>,
+    /// Protected Agreed clock and exact due instant.
+    pub deadline: Option<Deadline>,
+}
+
+/// Protected original clock sample. Fractional seconds are retained.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Deadline{
+    /// Original Chosen or Agreed event.
+    pub cause:EventId,
+    /// Clock domain selected by policy.
+    pub clock:Reference,
+    /// Commit instant in that domain.
+    pub armed:String,
+    /// Exact RFC3339 deadline.
+    pub due:String,
+}
+
+/// Current issuance authority, independently read under the Board reservation.
+pub struct Issuance{
+    /// Exact original terms approved by this grant.
+    pub duty:Duty,
+    /// Scoped role, principal and task-kind authority.
+    pub grant:Grant,
+    /// Assignment and case binding or authorized autonomous scope.
+    pub binding:Coordinate,
+    /// Scoped M68 receiver profile.
+    pub receiver:Coordinate,
+}
+
+/// Protected lookup shared by the independent M68 and M31 settlement reads.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct FrozenRequest{
+    /// Exact terms, owner request, scope and original agreement.
+    pub duty:Duty,
+    /// First protected candidate.
+    pub winner:EventId,
+    /// Original frozen owner comparison.
+    pub frozen:Coordinate,
+}
+
+/// A terminal owner readback. The owner resolves the original keys and
+/// validates the actual receipts under the comparison before returning.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Bound<T>{
+    /// Identity from the original owner record.
+    pub key:FrozenRequest,
+    /// Original qualified outcome.
+    pub outcome:T,
+}
+
+/// Independent M31 effect result or accepted reconciliation transfer.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub enum EffectResult{
+    /// Owner proved no application and fenced later dispatch.
+    FinalNonapplication(Coordinate,Coordinate),
+    /// Original effect intent, attempt and settlement.
+    Settled(Coordinate,Coordinate,Coordinate),
+    /// Original effect intent, attempt and accepted transfer.
+    Custody(Coordinate,Coordinate,Coordinate),
 }
 
 /// Owner proof for an admitted or definitively unadmitted duty.
@@ -239,6 +312,10 @@ pub struct Settlement {
     pub disposition: DutyResult,
     /// M31 settlement, final nonapplication or custody.
     pub effect: Coordinate,
+    /// Native finality at both duty indexes, fetched by the writer.
+    pub duty_proof:Option<Bound<DutyResult>>,
+    /// Independent proof at the original protected-effect key.
+    pub effect_proof:Option<Bound<EffectResult>>,
 }
 
 /// Original Scheduler watch registration and observed missing proof.
@@ -257,6 +334,44 @@ pub struct Watch {
     pub watch: Coordinate,
     /// Missing proof kind.
     pub missing: Reference,
+    /// Watched duty instance and revision.
+    pub instance:Coordinate,
+    /// Separately configured Scheduler deadline.
+    pub deadline:String,
+}
+
+/// Original retirement source, distinct from an assessment request.
+#[derive(Clone,Debug,Deserialize,Eq,PartialEq,Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RetirementSource{
+    /// M02 E331/E020 or M45 E196.
+    pub kind:String,
+    /// Original issuer and event id.
+    pub event:EventId,
+    /// Exact original authenticated bytes.
+    pub bytes:Vec<u8>,
+    /// Original occurrence.
+    pub occurred_at:String,
+    /// Original subject and pins.
+    pub scope:Scope,
+    /// Authorized reason.
+    pub reason:Coordinate,
+    /// Verified replacement, or withdrawal for M02.
+    pub successor:Option<Coordinate>,
+}
+
+/// Independently resolved original readbacks, supplied by the owning services.
+#[derive(Clone,Debug,Deserialize,Eq,PartialEq,Serialize)]
+#[serde(deny_unknown_fields)]
+pub enum Peer{
+    /// Actual retirement source.
+    Retirement(Box<RetirementSource>),
+    /// M68 original admission, current duty, deadline and winning expiry fence.
+    Expiry(Box<Duty>,Coordinate,Coordinate,Box<Deadline>,Coordinate),
+    /// Scheduler E248 and M68 registration at the same current duty revision.
+    Scheduled(Box<Watch>,Box<Watch>),
+    /// M71 workflow and gate bound to the exact method, subject and plan.
+    Workflow(Coordinate,Box<Scope>,Coordinate,Coordinate,EventId,Reference),
 }
 
 /// Independently read owner originals.
@@ -266,7 +381,7 @@ pub enum Observation {
     /// Exact attributable observation.
     Source(EventId, Reference),
     /// One-shot expiry, duty revision, clock and deadline.
-    Expired(Box<Duty>, Coordinate, Reference, i64),
+    Expired(Box<Duty>, Coordinate, Coordinate, Box<Deadline>),
     /// Scheduler E248, job, registration, watch and missing proof.
     Scheduled(Box<Watch>),
     /// Verified withdrawal or replacement record.
@@ -330,6 +445,10 @@ pub struct Cut {
     pub run: Option<Run>,
     /// Peer original, retirement or clock readback.
     pub observation: Option<Observation>,
+    /// Independent owner projection for the observed event.
+    pub peer:Option<Peer>,
+    /// Sample taken under the writer's protected commit comparison.
+    pub committed_at:Option<(Reference,String)>,
     /// Exact hold independently verified cleared or outstanding.
     pub clearance: Option<(EventId, bool)>,
     /// Original time of this protected comparison.
@@ -367,6 +486,7 @@ pub(crate) struct Plan {
     pub(crate) version: u64,
     pub(crate) phase: Phase,
     pub(crate) proposal: Option<(EventId, Principal)>,
+    pub(crate) agreement_deadline:Option<Deadline>,
     pub(crate) risk: Option<Coordinate>,
     pub(crate) methods: Vec<RequiredMethod>,
     pub(crate) agreement: Option<(EventId, Coordinate)>,
@@ -417,6 +537,9 @@ pub(crate) struct Selection {
     pub(crate) permitted_effects: Vec<Reference>,
     pub(crate) emitted_events: Vec<Publication>,
     pub(crate) diagnostics: Vec<Coordinate>,
+    pub(crate) agreement_deadline:Option<Deadline>,
+    pub(crate) handoffs:Vec<Duty>,
+    pub(crate) settlement_requests:Vec<FrozenRequest>,
 }
 
 /// A required method resolved from original policy and agreement.

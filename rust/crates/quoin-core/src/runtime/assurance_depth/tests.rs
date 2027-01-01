@@ -85,6 +85,14 @@ pub(in crate::runtime) struct Lab {
     owner: Arc<Mutex<Runtime>>,
     lose_ack: Cell<bool>,
     enrolled: Cell<bool>,
+    disconnected:Cell<bool>,
+    expected_prior:RefCell<Option<(Coordinate,u64)>>,
+    issuance:RefCell<Option<Duty>>,
+    time:RefCell<String>,
+    peer:RefCell<Option<Peer>>,
+    custody:RefCell<Vec<Bound<DutyResult>>>,
+    effects:RefCell<Vec<Bound<EffectResult>>>,
+    lose_local:Cell<bool>,
 }
 impl Sources for Lab {
     fn compare(
@@ -92,9 +100,34 @@ impl Sources for Lab {
         _: &Locator,
         visit: &mut dyn FnMut(&Cut) -> Result<(), CoreError>,
     ) -> Result<(), CoreError> {
-        visit(&self.cut.borrow())
+        let compared=self.cut.borrow().clone();
+        visit(&compared)?;
+        if self.lose_local.replace(false){return Err(failure("lab/lost-local-reply"));}
+        Ok(())
     }
-    fn domain(&self, subject: &Subject, _: u64) -> Option<SourcePermissionDomain> {
+    fn commit_time(&self,clock:&Reference)->Option<String>{
+        (clock==&r("clock")).then(||self.time.borrow().clone())
+    }
+    fn issuance(&self,key:&Coordinate)->Option<Issuance>{
+        let duty=self.issuance.borrow().clone().filter(|d|d.request==*key)?;
+        let mut grant=self.cut.borrow().grant.clone();
+        grant.authority=c("issuance");grant.principal.id="issuer".into();grant.actor=Actor::DutyIssuer;
+        Some(Issuance{duty,grant,binding:c("assignment"),receiver:c("receiver")})
+    }
+    fn peer(&self,_:&Locator)->Option<Peer>{self.peer.borrow().clone()}
+    fn duty_custody(&self,key:&FrozenRequest)->Option<Bound<DutyResult>>{
+        self.custody.borrow().iter().find(|d|d.key.duty.request==key.duty.request).cloned()
+    }
+    fn effect_custody(&self,key:&FrozenRequest)->Option<Bound<EffectResult>>{
+        self.effects.borrow().iter().find(|e|e.key.duty.request==key.duty.request).cloned()
+    }
+    fn permission_custody(&self,read:&ReadOriginalGroupPermissionDisposition,deadline:Instant)->Result<OriginalGroupPermissionDisposition,ContractError>{
+        assert!(deadline>Instant::now());
+        self.owner.lock().unwrap().originals.iter().find(|v|v.operation==read.operation&&v.domain==read.domain)
+            .cloned().ok_or_else(||ContractError::new(ErrorCode::NoRecord,"no owner original"))
+    }
+    fn domain(&self, subject: &Subject,prior:Option<&Coordinate>,previous:u64) -> Option<SourcePermissionDomain> {
+        if self.expected_prior.borrow().as_ref().is_some_and(|(key,version)|Some(key)!=prior||*version!=previous){return None;}
         self.enrolled.get().then(|| SourcePermissionDomain {
             native_authority: r("runtime"),
             tenant: r("tenant"),
@@ -116,6 +149,7 @@ impl Sources for Lab {
         deadline: Instant,
     ) -> Result<UnixStream, ContractError> {
         assert!(deadline > Instant::now());
+        if self.disconnected.get(){return Err(ContractError::new(ErrorCode::Unavailable,"parent channel unavailable"));}
         let (client, server) = UnixStream::pair().unwrap();
         let owner = Arc::clone(&self.owner);
         let lost = self.lose_ack.get();
@@ -137,7 +171,27 @@ impl Lab {
             owner: Arc::default(),
             lose_ack: Cell::new(false),
             enrolled: Cell::new(true),
+            disconnected:Cell::new(false),expected_prior:RefCell::default(),issuance:RefCell::default(),
+            time:RefCell::new("2027-01-01T00:10:05.789Z".into()),peer:RefCell::default(),
+            custody:RefCell::default(),effects:RefCell::default(),lose_local:Cell::new(false),
         }
+    }
+    pub(in crate::runtime) fn prior(&self,key:Coordinate,version:u64){self.expected_prior.replace(Some((key,version)));}
+    pub(in crate::runtime) fn owner_peer(&self,peer:Option<Peer>){self.peer.replace(peer);}
+    pub(in crate::runtime) fn lose_local(&self){self.lose_local.set(true);}
+    pub(in crate::runtime) fn disconnect(&self,value:bool){self.disconnected.set(value);}
+    pub(in crate::runtime) fn authorize(&self,duty:Duty){self.issuance.replace(Some(duty));}
+    pub(in crate::runtime) fn settle(&self,winner:EventId,frozen:Coordinate,proof:&Settlement){
+        let key=FrozenRequest{duty:proof.duty.clone(),winner,frozen};
+        self.custody.borrow_mut().push(Bound{key:key.clone(),outcome:proof.disposition.clone()});
+        self.effects.borrow_mut().push(Bound{key,outcome:match proof.disposition{
+            DutyResult::Closed(..)=>EffectResult::Custody(c("intent"),c("attempt"),proof.effect.clone()),
+            _=>EffectResult::FinalNonapplication(proof.effect.clone(),c("effect-fence")),
+        }});
+    }
+    pub(in crate::runtime) fn handoffs(&self,w:&Writer<'_>,cut:&Cut)->Vec<Duty>{
+        let value=self.call(w,"assurance_depth.original",cut,0).unwrap();
+        serde_json::from_value(value["result"]["transition"]["handoffs"].clone()).unwrap()
     }
     pub(in crate::runtime) fn writer(&self) -> Writer<'_> {
         Writer {
@@ -319,8 +373,10 @@ fn tc_m70_lost_ack_recovers_original_before_custody_in_both_claim_orders() {
         let lab = agreed(&mut cut);
         let w = lab.writer();
         let admission = locator(&cut, 3);
-        let duty = lab.state().plans[0].duties[0].clone();
-        w.compare_duty(&admission, &duty, &mut |exact| {
+        let duty=lab.handoffs(&w,&cut).remove(0);
+        assert!(w.compare_duty(&admission,&duty.request,&mut |_|panic!("missing independent authority")).is_err());
+        lab.authorize(duty.clone());
+        w.compare_duty(&admission, &duty.request, &mut |exact| {
             assert_eq!(*exact, duty);
             assert!(Guard::open(&w).is_err());
             Ok(())
@@ -375,7 +431,7 @@ fn tc_m70_lost_ack_recovers_original_before_custody_in_both_claim_orders() {
         }
         lab.cut.replace(agreement_cut);
         assert!(
-            w.compare_duty(&admission, &duty, &mut |_| panic!("late admission"))
+            w.compare_duty(&admission, &duty.request, &mut |_| panic!("late admission"))
                 .is_err()
         );
         local(&mut cut, "M70-ScopedReadback", 27, Actor::SourceReader);
@@ -390,6 +446,7 @@ fn tc_m70_lost_ack_recovers_original_before_custody_in_both_claim_orders() {
             duty,
             disposition,
             effect: c("settled"),
+            duty_proof:None,effect_proof:None,
         };
         proof.effect.revision.clear();
         cut.observation = Some(Observation::Settled(
@@ -402,6 +459,7 @@ fn tc_m70_lost_ack_recovers_original_before_custody_in_both_claim_orders() {
             "M68/M31/frozen-custody"
         );
         proof.effect = c("settled");
+        lab.settle(winner.clone(),c("cut"),&proof);
         cut.observation = Some(Observation::Settled(winner.clone(), c("cut"), vec![proof]));
         let final_ = lab.submit(&w, &cut, 4, "M70-Retirement-Finalize");
         assert_eq!(
@@ -445,9 +503,9 @@ fn tc_m70_hold_refusal_successor_and_untimed_duties() {
     cut.current.agreement = Some((c("record"), cut.policy.as_ref().unwrap().mandatory.clone()));
     let lab = agreed(&mut cut);
     let w = lab.writer();
-    let duties = lab.state().plans[0].duties.clone();
+    let duties = lab.handoffs(&w,&cut);
     assert!(
-        w.compare_duty(&locator(&cut, 3), &duties[0], &mut |_| panic!("untimed"))
+        w.compare_duty(&locator(&cut, 3), &duties[0].request, &mut |_| panic!("untimed"))
             .is_err()
     );
     local(&mut cut, "E282", 23, Actor::EvidenceProducer);
@@ -463,9 +521,16 @@ fn tc_m70_hold_refusal_successor_and_untimed_duties() {
         registration: c("registration"),
         watch: c("watch"),
         missing: r("missing"),
+        instance:c("instance"),deadline:"2027-01-01T02:00:00Z".into(),
     })));
     cut.bytes = vec![24];
-    lab.submit(&w, &cut, 4, "M70-T18-Readback-Gathering");
+    let Some(Observation::Scheduled(watch))=&cut.observation else{panic!("watch")};
+    let mut wrong=watch.clone();wrong.deadline=AT.into();
+    lab.owner_peer(Some(Peer::Scheduled(wrong,watch.clone())));
+    assert_eq!(lab.call(&w,"assurance_depth.submit",&cut,4).unwrap()["source"],"M70/owner-observation");
+    lab.owner_peer(Some(Peer::Scheduled(watch.clone(),watch.clone())));
+    let seen=lab.submit(&w, &cut, 4, "M70-T18-Readback-Gathering");
+    assert_eq!(lab.call(&lab.writer(),"assurance_depth.original",&cut,4).unwrap(),seen);
     assert_eq!(lab.state().plans[0].evidence.len(), 1);
     local(
         &mut cut,
@@ -506,6 +571,9 @@ fn tc_m70_hold_refusal_successor_and_untimed_duties() {
         c("retirement"),
     ));
     evaluation(&mut cut, "superseded");
+    assert_eq!(lab.call(&w,"assurance_depth.submit",&cut,7).unwrap()["source"],"M70/first-candidate");
+    bind_successor(&mut cut);
+    lab.owner_peer(cut.peer.clone());
     lab.submit(&w, &cut, 7, "M70-T22-Chosen");
     local(&mut cut, "M70-ScopedReadback", 29, Actor::SourceReader);
     cut.bytes = vec![29];
@@ -515,17 +583,19 @@ fn tc_m70_hold_refusal_successor_and_untimed_duties() {
         duties
             .into_iter()
             .map(|duty| Settlement {
-                duty,
+                effect:c(&format!("final-{}",duty.method.subject.kind)),duty,
                 disposition: DutyResult::LocalOnly,
-                effect: c("final"),
+                duty_proof:None,effect_proof:None,
             })
             .collect(),
     ));
+    let Some(Observation::Settled(winner,frozen,requests))=&cut.observation else{panic!("settlement")};
+    for proof in requests{lab.settle(winner.clone(),frozen.clone(),proof);}
     lab.submit(&w, &cut, 8, "M70-Retirement-Finalize");
     assert_eq!(lab.owner.lock().unwrap().selectors, [2, 1, 2, 1, 2, 1]);
 }
 
-fn qualifying(cut: &Cut, name: &str, n: u128, outcome: Outcome) -> Proof {
+pub(in crate::runtime) fn qualifying(cut: &Cut, name: &str, n: u128, outcome: Outcome) -> Proof {
     let mut item = proof(cut, name);
     item.receipt.issued_id = name.into();
     item.ordinary_fit = None;
@@ -544,7 +614,7 @@ fn qualifying(cut: &Cut, name: &str, n: u128, outcome: Outcome) -> Proof {
     item.qualification = Some(result);
     item
 }
-fn index(item: &Proof) -> Latest {
+pub(in crate::runtime) fn index(item: &Proof) -> Latest {
     let run = item.qualification.as_ref().unwrap();
     Latest {
         method: item.method.clone(),
@@ -555,7 +625,7 @@ fn index(item: &Proof) -> Latest {
 }
 
 #[test]
-#[trace("FR-312-AC-2", "FR-312-AC-4", "FR-312-AC-6")]
+#[trace("FR-312-AC-2", "FR-312-AC-4")]
 fn tc_m70_ordered_current_qualification_and_adverse_divergence() {
     let mut cut = candidate();
     let methods = vec![method("qualification"), method("qualification2")];
@@ -588,13 +658,20 @@ fn tc_m70_ordered_current_qualification_and_adverse_divergence() {
     cut.current.latest = Some(vec![index(&first), index(&second)]);
     let accepted = lab.submit(&w, &cut, 5, "M70-T15");
     let current = |cut: &Cut| lab.call(&w, "assurance_depth.current", cut, 6).unwrap();
-    assert_eq!(current(&cut)["verdict"], "allowed");
+    let live=current(&cut);
+    assert_eq!(live["verdict"], "allowed");
+    assert_eq!(live["comparison"]["receipts"],json!(cut.current.receipts));
+    assert_eq!(live["comparison"]["latest"],json!(cut.current.latest));
+    assert_eq!(live["original_outbox"]["event_id"],live["original"]);
+    let mut unknown=cut.clone();unknown.current.receipts=None;
+    assert!(current(&unknown)["comparison"]["receipts"].is_null());
     cut.current.latest.as_mut().unwrap()[1].run = None;
     assert_eq!(current(&cut)["verdict"], "unknown");
     let failed = qualifying(&cut, "qualification", 44, Outcome::Failed);
     cut.current.latest.as_mut().unwrap()[0] = index(&failed);
     cut.current.findings = None;
     assert_eq!(current(&cut)["source"], "M76/applicable-adverse");
+    assert_eq!(current(&cut)["adverse"],json!(failed.qualification));
     assert_eq!(
         lab.call(&w, "assurance_depth.original", &cut, 6).unwrap(),
         accepted
@@ -745,36 +822,108 @@ fn tc_m70_one_shot_expiry_and_historical_workflow_do_not_award_evidence() {
     cut.policy.as_mut().unwrap().duration = Some((60, cut.clock.clone()));
     let lab = agreed(&mut cut);
     let w = lab.writer();
-    let duty = lab.state().plans[0].duties[0].clone();
-    let (_, clock, due) = duty.deadline.clone().unwrap();
-    local(&mut cut, "E282", 23, Actor::EvidenceProducer);
-    let first = proof(&cut, "review");
-    attach(&mut cut, first.clone(), "accepted");
-    lab.submit(&w, &cut, 3, "M70-T08-Agreed");
-    local(&mut cut, "M70-ScopedReadback", 24, Actor::SourceReader);
-    cut.bytes = vec![24];
-    cut.observation = Some(Observation::Expired(
-        Box::new(duty.clone()),
-        c("admission"),
-        clock.clone(),
-        due + 1,
-    ));
-    assert_eq!(
-        lab.call(&w, "assurance_depth.submit", &cut, 4).unwrap()["source"],
-        "M70/owner-observation"
-    );
-    cut.observation = Some(Observation::Expired(
-        Box::new(duty),
-        c("admission"),
-        clock,
-        due,
-    ));
-    lab.submit(&w, &cut, 4, "M70-T18-Readback-Enough");
-    cut.original = event(25);
-    cut.bytes = vec![25];
-    let mut workflow = r("historical");
-    workflow.issued_id = "M71-run-and-gate".into();
-    cut.observation = Some(Observation::Source(event(86), workflow));
-    lab.submit(&w, &cut, 5, "M70-T18-Readback-Enough");
-    assert_eq!(lab.state().plans[0].evidence, [first]);
+
+    let duty=lab.handoffs(&w,&cut).remove(0);
+    let due=Box::new(duty.deadline.clone().unwrap());
+    assert_eq!(due.armed,"2027-01-01T00:10:05.789Z");
+    assert_eq!(due.due,"2027-01-01T00:11:05.789Z");
+    assert_eq!(due.cause,event(22));
+    local(&mut cut,"E282",23,Actor::EvidenceProducer);
+    let first=proof(&cut,"review");
+    attach(&mut cut,first.clone(),"accepted");
+    lab.submit(&w,&cut,3,"M70-T08-Agreed");
+    local(&mut cut,"M70-ScopedReadback",24,Actor::SourceReader);
+    cut.bytes=vec![24];
+    let admission=c("admission");let instance=c("instance");
+    let mut fence=c("expiry");fence.subject.issuer=BOARD.into();
+    lab.owner_peer(Some(Peer::Expiry(Box::new(duty.clone()),admission.clone(),instance.clone(),due.clone(),fence)));
+    let mut wrong=due.clone();wrong.due=AT.into();
+    for (id,time) in [(admission.clone(),wrong),(c("other"),due.clone())]{
+        cut.observation=Some(Observation::Expired(Box::new(duty.clone()),id,instance.clone(),time));
+        assert_eq!(lab.call(&w,"assurance_depth.submit",&cut,4).unwrap()["source"],"M70/owner-observation");
+    }
+    cut.observation=Some(Observation::Expired(Box::new(duty),admission,instance,due));
+    lab.submit(&w,&cut,4,"M70-T18-Readback-Enough");
+    cut.original=event(25);
+    let owner=Peer::Workflow(cut.plan.clone(),Box::new(cut.scope.clone()),c("review"),c("run"),event(86),r("workflow"));
+    cut.bytes=canonical_json(&owner).unwrap().into_bytes();
+    cut.observation=Some(Observation::Source(event(86),r("workflow")));
+    for wrong_method in [false,true]{
+        let mut wrong=owner.clone();
+        if let Peer::Workflow(_,scope,method,..)=&mut wrong{
+            if wrong_method{*method=c("unrelated");}else{scope.subject=design();}
+        }
+        lab.owner_peer(Some(wrong));
+        assert_eq!(lab.call(&w,"assurance_depth.submit",&cut,5).unwrap()["source"],"M70/owner-observation");
+    }
+    lab.owner_peer(Some(owner));
+    let seen=lab.submit(&w,&cut,5,"M70-T18-Readback-Enough");
+    assert_eq!(seen["result"]["transition"]["emitted_events"],json!([]));
+    assert_eq!(lab.state().plans[0].evidence,[first]);
 }
+
+#[test]
+#[trace("FR-312-AC-3","FR-312-AC-5")]
+fn tc_m70_separate_commit_clocks_and_original_authority(){
+    let mut cut=candidate();
+    let p=cut.policy.as_mut().unwrap();
+    p.agreement_duration=Some((30,r("clock")));
+    p.duration=Some((60,r("clock")));
+    let lab=Lab::new(&cut);
+    let w=lab.writer();
+    lab.submit(&w,&cut,0,"M70-T02");
+    choose(&lab,&w,&mut cut);
+    let original=lab.call(&w,"assurance_depth.original",&cut,0).unwrap();
+    let clock=&original["result"]["transition"]["agreement_deadline"];
+    assert_eq!(clock["due"],"2027-01-01T00:10:35.789Z");
+    assert_eq!(clock["cause"],json!(event(21)));
+    lab.time.replace("2027-01-01T00:10:15.111Z".into());
+    assert_eq!(lab.call(&w,"assurance_depth.reconcile",&cut,0).unwrap(),original);
+    agreement(&lab,&w,&mut cut);
+    let duty=lab.handoffs(&w,&cut).remove(0);
+    assert_eq!(duty.deadline.as_ref().unwrap().due,"2027-01-01T00:11:15.111Z");
+    let key=duty.request.clone();
+    let mut altered=duty.clone();altered.method=c("alias");
+    lab.authorize(altered);
+    let query=locator(&cut,3);
+    assert!(w.compare_duty(&query,&key,&mut |_|panic!("wrong grant")).is_err());
+    lab.authorize(duty);
+    cut.bytes.push(32);lab.replace(cut.clone());
+    assert!(w.compare_duty(&query,&key,&mut |_|panic!("changed envelope")).is_err());
+}
+
+#[test]
+#[trace("FR-312-AC-3","FR-312-AC-4","FR-312-AC-6")]
+fn tc_m70_recovery_resolves_runtime_before_changed_current_use(){
+    for committed in [false,true]{
+        let mut cut=candidate();let lab=agreed(&mut cut);let w=lab.writer();
+        local(&mut cut,"E282",23,Actor::EvidenceProducer);
+        let evidence=proof(&cut,"review");
+        attach(&mut cut,evidence.clone(),"accepted");
+        lab.submit(&w,&cut,3,"M70-T08-Agreed");
+        cut.current.receipts=Some(vec![evidence]);
+        local(&mut cut,"M70-DecisionEvaluation",24,Actor::AssessmentDecider);evaluation(&mut cut,"accepted");
+        lab.submit(&w,&cut,4,"M70-T15");
+        let mut loss=cut.clone();local(&mut loss,"M70-ScopedReadback",25,Actor::SourceReader);
+        loss.bytes=vec![25];loss.current.status=Some((c("withdrawal"),false));
+        loss.observation=Some(Observation::Source(loss.original.clone(),r("subject")));
+        lab.disconnect(!committed);lab.lose_ack.set(committed);
+        assert!(lab.call(&w,"assurance_depth.submit",&loss,5).is_err());
+        let request=lab.state().intents.remove(0).canonical;
+        if !committed{
+            assert_eq!(lab.call(&lab.writer(),"assurance_depth.current",&cut,5).unwrap()["verdict"],"allowed");
+            assert!(lab.owner.lock().unwrap().selectors.is_empty());
+        }
+        lab.disconnect(false);lab.lose_ack.set(false);
+        loss.current.status.clone_from(&cut.current.status);
+        let result=lab.call(&lab.writer(),"assurance_depth.reconcile",&loss,5).unwrap();
+        assert_eq!(result["result"]["reconciled"][1],committed);
+        assert_eq!(result["result"]["reconciled"][0]["canonical"],json!(request));
+        assert!(lab.state().intents.is_empty());
+        assert_eq!(lab.call(&w,"assurance_depth.original",&loss,5).unwrap(),result);
+        assert_eq!(lab.owner.lock().unwrap().selectors,if committed{vec![2,1,2]}else{vec![2]});
+        assert_eq!(lab.call(&w,"assurance_depth.current",&cut,5).unwrap()["verdict"],if committed{"denied"}else{"allowed"});
+        assert_eq!(lab.state().plans[0].phase,Phase::Accepted);
+    }
+}
+

@@ -21,13 +21,18 @@ struct Use<'a> {
     protected_version: u64,
     cut: &'a Coordinate,
     original: &'a EventId,
-    evidence: &'a [super::Proof],
+    scope:&'a super::Scope,
+    policy:&'a Coordinate,
+    current_policy:Option<&'a super::Policy>,
+    agreement:&'a Option<(EventId,Coordinate)>,
+    methods:&'a [super::RequiredMethod],
+    comparison:&'a super::Current,
+    adverse:Option<&'a super::Run>,
+    original_outbox:&'a crate::ops::assurance_depth::model::Publication,
+    withdrawal:Option<&'a EventId>,
 }
 
 fn assessed<'a>(state: &'a Snapshot, cut: &Cut) -> Result<(&'a Plan, &'a EventId), CoreError> {
-    if state.intents.iter().any(|i| i.subject == cut.scope.subject) {
-        return Err(failure("M31/original-pend-unresolved"));
-    }
     let plan = state
         .plan(&cut.plan)
         .filter(|p| p.phase == Phase::Accepted && p.scope == cut.scope)
@@ -75,7 +80,13 @@ pub(super) fn current(state: &Snapshot, cut: &Cut, expected: u64) -> Result<Resp
         protected_version: plan.version,
         cut: &cut.id,
         original: event,
-        evidence: cut.current.receipts.as_deref().unwrap_or_default(),
+        scope:&plan.scope,policy:&plan.policy,current_policy:cut.policy.as_ref(),agreement:&plan.agreement,
+        methods:&plan.methods,comparison:&cut.current,adverse:qualification::adverse(plan,cut),
+        original_outbox:state.history.iter().find_map(|r|{
+            let ResultRecord::Transition(t)=&r.result else{return None};
+            t.emitted_events.iter().find(|e|e.event_id==*event)
+        }).ok_or_else(||failure("M70/original-outbox"))?,
+        withdrawal:state.history.iter().find(|r|r.cut.scope.subject==plan.scope.subject&&r.cut.kind=="E331").map(|r|&r.cut.original),
     })
 }
 
@@ -342,7 +353,7 @@ impl Writer<'_> {
     pub fn compare_duty(
         &self,
         query: &Locator,
-        request: &Duty,
+        request_key: &Coordinate,
         visit: &mut dyn FnMut(&Duty) -> Result<(), CoreError>,
     ) -> Result<(), CoreError> {
         self.validate()?;
@@ -350,6 +361,13 @@ impl Writer<'_> {
         self.sources.compare(query, &mut |cut| {
             self.authenticated(query, cut)?;
             let (_guard, state) = Guard::open(self)?;
+            let original=state.find(&query.original).filter(|r|
+                r.cut.kind=="E281"&&cut.kind=="E281"&&r.cut.bytes==cut.bytes&&r.cut.scope==cut.scope
+                &&r.cut.grant==cut.grant&&r.cut.plan==cut.plan)
+                .ok_or_else(||failure("M68/original-agreement"))?;
+            let ResultRecord::Transition(selected)=&original.result else{return Err(failure("M68/original-agreement"))};
+            let request=selected.handoffs.iter().find(|d|&d.request==request_key&&selected.row=="M70-T06")
+                .ok_or_else(||failure("M68/request-key"))?;
             let plan = state
                 .live(&query.subject)
                 .filter(|p| {
@@ -361,12 +379,22 @@ impl Writer<'_> {
                         && p.duties.contains(request)
                 })
                 .ok_or_else(|| failure("M68/current-agreement-fence"))?;
+            let issuance=self.sources.issuance(request_key).ok_or_else(||failure("M68/issuance-authority"))?;
+            let mut authorized=cut.clone();authorized.grant=issuance.grant;
+            if issuance.duty!=*request||authorized.grant.actor!=super::Actor::DutyIssuer
+                ||!crate::ops::assurance_depth::reducer::authority(&authorized)
+                ||authorized.grant.authority==cut.grant.authority
+                || !crate::ops::design_approval::model::coordinate(&issuance.binding)
+                || !crate::ops::design_approval::model::coordinate(&issuance.receiver){
+                return Err(failure("M68/issuance-authority"));
+            }
             if called
                 || cut.plan != plan.key
                 || request.deadline.is_none()
                 || state.fenced(&query.subject)
-                || state.intents.iter().any(|i| i.subject == query.subject)
                 || query.original != request.agreement.0
+                ||cut.current.agreement.as_ref()!=Some(&(request.agreement.1.clone(),request.methods.clone()))
+                ||!matches!(cut.current.status,Some((_,true)))
                 || cut.policy.as_ref().map(|p| &p.revision) != Some(&plan.policy)
             {
                 return Err(failure("M68/issuance-unavailable"));

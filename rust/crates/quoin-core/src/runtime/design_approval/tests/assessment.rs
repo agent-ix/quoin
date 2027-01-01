@@ -232,3 +232,9 @@ fn tc_m70_original_design_changes_hold_without_an_assessment_decision() {
     assert_eq!(held["result"]["transition"]["phase"], "Held");
     assert!(held["permission"].is_object());
 }
+
+#[path = "assessment/ordered.rs"]
+mod ordered;
+
+#[path = "assessment/withdrawal.rs"]
+mod withdrawal;
