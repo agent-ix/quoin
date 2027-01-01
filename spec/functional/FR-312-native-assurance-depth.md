@@ -35,14 +35,14 @@ through one protected writer for each enrolled assessment authority.
   authorized publication together. Original readback SHALL preserve the exact
   input, decision and outbox through recovery. Current use SHALL requalify
   the applicable owner records through the downstream publication.
-- Before a local invalidation becomes effective, the writer SHALL confirm
+- The writer SHALL confirm
   the original Runtime permission disposition for the whole affected source
-  family. Only a non-authoritative intent may precede this confirmation.
+  family before publishing any local invalidation. Only a non-authoritative intent may precede this confirmation.
   Unavailable authority, expiry qualification or readback SHALL hold the
   affected operation. Recovery SHALL reuse its exact original request.
 - Retirement SHALL retain the first candidate, frozen original obligations
-  and independent duty and effect proofs. Before agreement, withdrawal
-  SHALL require positive proof that no agreement was committed for the
+  and independent duty and effect proofs. Pre-agreement withdrawal
+  requires positive proof that no agreement was committed for the
   captured Proposed or Chosen revision and that later admission is fenced.
   Earlier revisions retain their own obligations.
 
