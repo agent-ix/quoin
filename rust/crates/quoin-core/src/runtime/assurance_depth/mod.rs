@@ -42,6 +42,31 @@ mod joins;
 mod permission;
 mod store;
 
+/// One guarded source selection for a Runtime invalidation.
+#[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PriorPlan {
+    /// The exact owning plan, even if later plans share its protected version.
+    pub key: Coordinate,
+    /// Protected version of this plan at the comparison.
+    pub version: u64,
+}
+
+impl PriorPlan {
+    fn matches(&self, plan: &Plan) -> bool {
+        self.key == plan.key && self.version == plan.version
+    }
+}
+
+impl From<&Plan> for PriorPlan {
+    fn from(plan: &Plan) -> Self {
+        Self {
+            key: plan.key.clone(),
+            version: plan.version,
+        }
+    }
+}
+
 /// Host grants for independently authenticated owner reads.
 pub trait Sources {
     /// Visit the immutable cut once inside the owner serialization boundary.
@@ -58,13 +83,13 @@ pub trait Sources {
         visit: &mut dyn FnMut(&Cut) -> Result<(), CoreError>,
     ) -> Result<(), CoreError>;
 
-    /// Return the enrolled whole source family for this subject and prior
-    /// revision. Unsupported topology or expiration must return None.
+    /// Resolve the enrolled source family for this exact prior plan. Only a
+    /// subject with no prior plan uses the unversioned admission namespace.
+    /// Unsupported topology or expiration must return None.
     fn domain(
         &self,
         subject: &Subject,
-        prior_plan: Option<&Coordinate>,
-        previous: u64,
+        prior: Option<&PriorPlan>,
     ) -> Option<SourcePermissionDomain>;
 
     /// Read a qualified commit clock under the protected writer lock.
@@ -259,7 +284,7 @@ impl Writer<'_> {
                     Err(rejection) => return response(&rejection),
                 };
                 if let Some(reason) = planned.invalidation {
-                    self.stage(&guard, &mut state, cut, planned.version, reason)?;
+                    self.stage(&guard, &mut state, cut, planned.prior, reason)?;
                     let intent = state
                         .intents
                         .last()
@@ -297,18 +322,7 @@ impl Writer<'_> {
                 publication.authority_reference = self.authority.clone();
             }
         }
-        if let Some((previous, next)) = planned.plan {
-            if let Some(previous) = previous {
-                let stored = state
-                    .plans
-                    .iter_mut()
-                    .find(|p| p.key == previous && p.version == planned.version)
-                    .ok_or_else(|| failure("M70-T23/stale-plan"))?;
-                *stored = next;
-            } else {
-                state.plans.push(next);
-            }
-        }
+        planned.install(&mut state)?;
         let original = Original {
             cut: cut.clone(),
             result: planned.result,
@@ -342,16 +356,41 @@ impl AssessmentHost for Writer<'_> {
 
 struct Change {
     plan: Option<(Option<Coordinate>, Plan)>,
-    version: u64,
+    prior: Option<PriorPlan>,
     result: ResultRecord,
     invalidation: Option<&'static str>,
 }
 
 impl Change {
-    fn local(result: ResultRecord, version: u64, invalidation: Option<&'static str>) -> Self {
+    fn install(&mut self, state: &mut Snapshot) -> Result<(), CoreError> {
+        match self.plan.take() {
+            Some((Some(key), next)) => {
+                let prior = self
+                    .prior
+                    .as_ref()
+                    .filter(|p| p.key == key)
+                    .ok_or_else(|| failure("M70-T23/stale-plan"))?;
+                let stored = state
+                    .plans
+                    .iter_mut()
+                    .find(|p| prior.matches(p))
+                    .ok_or_else(|| failure("M70-T23/stale-plan"))?;
+                *stored = next;
+            }
+            Some((None, next)) => state.plans.push(next),
+            None => {}
+        }
+        Ok(())
+    }
+
+    fn local(
+        result: ResultRecord,
+        prior: Option<PriorPlan>,
+        invalidation: Option<&'static str>,
+    ) -> Self {
         Self {
             plan: None,
-            version,
+            prior,
             result,
             invalidation,
         }
@@ -392,7 +431,7 @@ fn prepare_admission(
         }
         return Ok(Change::local(
             ResultRecord::DuplicatePlan(existing.key.clone()),
-            existing.version,
+            Some(existing.into()),
             None,
         ));
     }
@@ -406,7 +445,7 @@ fn prepare_admission(
         .find(|p| p.scope.subject == query.subject && p.phase == Phase::Accepted);
     Ok(Change {
         plan: Some((None, plan)),
-        version: prior.map_or(0, |p| p.version),
+        prior: prior.map(PriorPlan::from),
         result: ResultRecord::Transition(Box::new(selected)),
         invalidation: prior.map(|_| "admission-replacement"),
     })
@@ -431,7 +470,7 @@ fn prepare(state: &Snapshot, query: &Locator, cut: &Cut) -> Result<Change, reduc
             }
             return Ok(Change::local(
                 ResultRecord::NoMatch(cut.id.clone()),
-                state.prior(&query.subject).map_or(0, |p| p.version),
+                state.prior(&query.subject).map(PriorPlan::from),
                 Some("withdrawal-fence"),
             ));
         };
@@ -442,7 +481,7 @@ fn prepare(state: &Snapshot, query: &Locator, cut: &Cut) -> Result<Change, reduc
         if let Some(existing) = &plan.retirement {
             return Ok(Change::local(
                 ResultRecord::BoundWithdrawal(existing.first.clone()),
-                plan.version,
+                Some(plan.into()),
                 Some("withdrawal-fence"),
             ));
         }
@@ -472,7 +511,7 @@ fn prepare(state: &Snapshot, query: &Locator, cut: &Cut) -> Result<Change, reduc
         }
         return Ok(Change::local(
             ResultRecord::Invalidated(plan.key.clone()),
-            plan.version,
+            Some(plan.into()),
             Some("current-use-lost"),
         ));
     }
@@ -491,7 +530,7 @@ fn prepare(state: &Snapshot, query: &Locator, cut: &Cut) -> Result<Change, reduc
     let invalidation = invalidation(&selected);
     Ok(Change {
         plan: Some((Some(plan.key.clone()), next)),
-        version: plan.version,
+        prior: Some(plan.into()),
         result: ResultRecord::Transition(Box::new(selected)),
         invalidation,
     })
@@ -580,14 +619,7 @@ impl Writer<'_> {
     ) -> Result<(Change, Option<OriginalGroupPermissionDisposition>), CoreError> {
         use permission::Lookup;
         let request = &intent.request;
-        let previous = request
-            .previous_owner_revision
-            .parse()
-            .map_err(|_| failure("M31/invalid-version"))?;
-        let enrolled = || {
-            self.sources
-                .domain(&intent.subject, intent.previous_plan.as_ref(), previous)
-        };
+        let enrolled = || self.sources.domain(&intent.subject, intent.prior.as_ref());
         if enrolled().as_ref() != Some(&request.domain) {
             return Err(failure("M31/enrollment-changed"));
         }
@@ -605,14 +637,16 @@ impl Writer<'_> {
         // to Runtime even if the requested local change has ceased to apply.
         let planned = match prepare(state, query, cut) {
             Ok(change)
-                if change.version == previous
+                if change.prior == intent.prior
                     && change.invalidation == Some(request.reason.as_str()) =>
             {
                 change
             }
             _ if request.reason == "current-use-lost"
                 && state.plan(&cut.plan).is_some_and(|p| {
-                    p.version == query.expected_version && qualification::eligible(p, cut).is_ok()
+                    p.version == query.expected_version
+                        && intent.prior.as_ref().is_some_and(|prior| prior.matches(p))
+                        && qualification::eligible(p, cut).is_ok()
                 }) =>
             {
                 let receipt = match lookup {
@@ -625,7 +659,7 @@ impl Writer<'_> {
                 return Ok((
                     Change::local(
                         ResultRecord::Reconciled(Box::new(intent.clone()), receipt.is_some()),
-                        previous,
+                        intent.prior.clone(),
                         None,
                     ),
                     receipt,
@@ -660,14 +694,15 @@ impl Writer<'_> {
         guard: &Guard<'_>,
         state: &mut Snapshot,
         cut: &Cut,
-        previous: u64,
+        prior: Option<PriorPlan>,
         reason: &'static str,
     ) -> Result<(), CoreError> {
         let subject = &cut.scope.subject;
-        let previous_plan = state.prior(subject).map(|p| p.key.clone());
+        let previous_plan = prior.as_ref().map(|p| &p.key);
+        let previous = prior.as_ref().map_or(0, |p| p.version);
         let domain = self
             .sources
-            .domain(subject, previous_plan.as_ref(), previous)
+            .domain(subject, prior.as_ref())
             .filter(|d| d.source_authority == self.authority)
             .ok_or_else(|| failure("M31/unsupported-enrollment"))?;
         let invalidation_bytes =
@@ -705,7 +740,7 @@ impl Writer<'_> {
         let canonical =
             codec::encode(&request).map_err(|_| failure("M31/invalid-original-request"))?;
         state.intents.push(Intent {
-            previous_plan,
+            prior,
             kind: cut.kind.clone(),
             scope: cut.scope.clone(),
             plan: cut.plan.clone(),

@@ -51,7 +51,7 @@ pub(super) struct Original {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Intent {
-    pub(super) previous_plan: Option<Coordinate>,
+    pub(super) prior: Option<super::PriorPlan>,
     pub(super) scope: super::Scope,
     pub(super) plan: Coordinate,
     pub(super) kind: String,
@@ -211,7 +211,14 @@ impl Snapshot {
             }
         }
         for pending in &self.intents {
+            let version = pending.prior.as_ref().map_or(0, |p| p.version);
             if self.find(&pending.original).is_some()
+                || pending.request.previous_owner_revision != version.to_string()
+                || pending.prior.as_ref().is_some_and(|prior| {
+                    self.plan(&prior.key).is_none_or(|plan| {
+                        !prior.matches(plan) || plan.scope.subject != pending.subject
+                    })
+                })
                 || pending.request.domain.source_authority != self.authority
                 || pending.request.causal_input.source.subject.issued_id
                     != pending.original.event_id

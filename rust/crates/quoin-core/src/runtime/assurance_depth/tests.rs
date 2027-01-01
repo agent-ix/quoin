@@ -30,6 +30,8 @@ use std::os::unix::{
 };
 use std::sync::{Arc, Mutex};
 
+mod prior;
+
 #[derive(Default)]
 struct Runtime {
     selectors: Vec<u8>,
@@ -86,7 +88,7 @@ pub(in crate::runtime) struct Lab {
     lose_ack: Cell<bool>,
     enrolled: Cell<bool>,
     disconnected: Cell<bool>,
-    expected_prior: RefCell<Option<(Coordinate, u64)>>,
+    expected_prior: RefCell<Option<PriorPlan>>,
     issuance: RefCell<Option<Duty>>,
     time: RefCell<String>,
     peer: RefCell<Option<Peer>>,
@@ -162,14 +164,13 @@ impl Sources for Lab {
     fn domain(
         &self,
         subject: &Subject,
-        prior: Option<&Coordinate>,
-        previous: u64,
+        prior: Option<&PriorPlan>,
     ) -> Option<SourcePermissionDomain> {
         if self
             .expected_prior
             .borrow()
             .as_ref()
-            .is_some_and(|(key, version)| Some(key) != prior || *version != previous)
+            .is_some_and(|expected| Some(expected) != prior)
         {
             return None;
         }
@@ -181,10 +182,10 @@ impl Sources for Lab {
             participant_epoch: "1".into(),
             domain: c("domain"),
             membership_rule: c("rule"),
-            source: c("source"),
+            source: prior.map_or_else(|| c("source"), |p| p.key.clone()),
             scope: OriginalEvidence {
                 source: c("subject"),
-                bytes: serde_json::to_vec(subject).unwrap(),
+                bytes: serde_json::to_vec(&(subject, prior)).unwrap(),
             },
         })
     }
@@ -232,7 +233,8 @@ impl Lab {
         }
     }
     pub(in crate::runtime) fn prior(&self, key: Coordinate, version: u64) {
-        self.expected_prior.replace(Some((key, version)));
+        self.expected_prior
+            .replace(Some(PriorPlan { key, version }));
     }
     pub(in crate::runtime) fn owner_peer(&self, peer: Option<Peer>) {
         self.peer.replace(peer);
