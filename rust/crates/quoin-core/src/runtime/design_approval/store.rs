@@ -74,6 +74,8 @@ pub(super) struct Launch {
     pub(super) scope_revision: String,
     pub(super) generation: String,
     pub(super) targets: Vec<std::path::PathBuf>,
+    pub(super) config_root: std::path::PathBuf,
+    pub(super) skill_root: std::path::PathBuf,
     pub(super) attached: bool,
 }
 

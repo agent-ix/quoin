@@ -314,7 +314,7 @@ impl Fixture {
         git(&self.command, &["add", &path]);
         git(
             &self.command,
-            &["commit", "-qSm", "introduce immutable input"],
+            &["commit", "-q", "-S", "-m", "introduce immutable input"],
         );
         json!({
             "repository": self.candidate, "subject": self.revision,

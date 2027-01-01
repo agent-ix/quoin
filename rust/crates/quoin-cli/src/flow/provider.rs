@@ -512,6 +512,7 @@ fn check_with_details(
     let context = context(instance)?;
     quoin_core::runtime::design_approval::require_workflow(
         &context.repo_root,
+        &context.config_root,
         &context.targets,
         &instance.name,
         run_id,

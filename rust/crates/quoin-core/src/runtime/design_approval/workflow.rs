@@ -22,6 +22,14 @@ pub struct LaunchLocator<'a> {
     pub run_id: &'a str,
 }
 
+/// Canonical ix-flow locations bound to the original launch.
+pub struct WorkflowRoots<'a> {
+    /// The configuration root whose state directory holds the run.
+    pub config: &'a Path,
+    /// The installed skill root resolving this workflow definition.
+    pub skill: &'a Path,
+}
+
 /// Reserve the original managed launch before invoking ix-flow.
 ///
 /// Returns false for a positively out-of-scope launch.
@@ -34,6 +42,7 @@ pub fn reserve_workflow(
     repository: &Path,
     targets: &[PathBuf],
     workflow: &str,
+    roots: WorkflowRoots<'_>,
     locator: Option<LaunchLocator<'_>>,
 ) -> Result<bool, CoreError> {
     let host = Host::native();
@@ -98,6 +107,8 @@ pub fn reserve_workflow(
         scope_revision: enrollment.program_revision.revision,
         generation: session.revision.clone(),
         targets: targets.to_owned(),
+        config_root: roots.config.to_owned(),
+        skill_root: roots.skill.to_owned(),
         attached: false,
     };
     if let Some(known) = state.launches.get(locator.run_id) {
@@ -107,6 +118,8 @@ pub fn reserve_workflow(
             || known.scope_revision != launch.scope_revision
             || known.generation != launch.generation
             || known.targets != launch.targets
+            || known.config_root != launch.config_root
+            || known.skill_root != launch.skill_root
         {
             return Err(fail(
                 "M02-workflow-launch",
@@ -166,6 +179,7 @@ pub fn attach_workflow(repository: &Path, workflow: &str, run_id: &str) -> Resul
 #[implements("FR-311-AC-2")]
 pub fn require_workflow(
     repository: &Path,
+    config_root: &Path,
     targets: &[PathBuf],
     workflow: &str,
     run_id: &str,
@@ -181,6 +195,7 @@ pub fn require_workflow(
             && launch.workflow == workflow
             && launch.scope_revision == enrollment.program_revision.revision
             && launch.targets == targets
+            && launch.config_root == config_root
             && enrollment.revision(&launch.subject).is_ok()
     }) {
         return Ok(());
@@ -237,5 +252,13 @@ fn managed(
     let repository = repository
         .canonicalize()
         .map_err(|error| io_unknown("M02-workflow-scope", error))?;
+    if repository != enrollment.repository_root
+        && repository.starts_with(&enrollment.repository_root)
+    {
+        return Err(fail(
+            "M02-workflow-scope",
+            "launch from the exact enrolled repository root",
+        ));
+    }
     Ok((repository == enrollment.repository_root).then_some(enrollment))
 }

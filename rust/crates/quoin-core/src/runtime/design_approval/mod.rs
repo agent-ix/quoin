@@ -29,7 +29,9 @@ pub mod owners;
 mod store;
 mod workflow;
 
-pub use workflow::{LaunchLocator, attach_workflow, require_workflow, reserve_workflow};
+pub use workflow::{
+    LaunchLocator, WorkflowRoots, attach_workflow, require_workflow, reserve_workflow,
+};
 
 use enrollment::{Enrollment, event_identity};
 use store::{Handoff, Locked, Record, Snapshot, event_key};
