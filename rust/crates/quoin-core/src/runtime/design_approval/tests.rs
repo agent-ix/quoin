@@ -208,10 +208,10 @@ fn tc_m02_shared_store_survives_parallel_redelivery_and_interrupted_comparison()
         )
         .unwrap();
     assert_eq!(receipt.payload["decision"], recovered["decision"]);
-    let original =
-        fixture.prepare_review(&serde_json::from_value(submission["event_id"].clone()).unwrap());
+    let submission_id = serde_json::from_value(submission["event_id"].clone()).unwrap();
+    let original = fixture.prepare_review(&submission_id);
     let locator = fixture.request(&original, 3);
-    let board = fixture.owners.original.borrow().clone().unwrap();
+    let board = json!({"event":fixture.owners.original.borrow().as_ref().unwrap(),"submission":submission_id});
     let (first_path, mut first) = launch("first", &locator, false, &board);
     let (second_path, mut second) = launch("second", &locator, false, &board);
     assert!(first.wait().unwrap().success());
@@ -259,8 +259,9 @@ fn store_worker(path: &Path) {
     } else {
         install_review_fixture(
             &owners,
-            request["board"].clone(),
+            request["board"]["event"].clone(),
             &serde_json::from_value(request["input"]["subject"].clone()).unwrap(),
+            &serde_json::from_value(request["board"]["submission"].clone()).unwrap(),
         );
         "design_approval.apply"
     };
@@ -609,16 +610,16 @@ impl Fixture {
         let receipt = reference("provider_receipt", BOARD, "original-record");
         let envelope = json!({
             "event_id": original, "event_kind": "E191", "schema_version":"1",
-            "producer":"reviewer", "producer_identity": principal("reviewer"),
+            "producer":"review_authority", "producer_identity": principal("board-review-authority"),
             "subject_kind":"review", "subject_id":{"id":review_id}, "subject_revision":{"id":review_id,"head":self.revision.revision},
             "occurred_at":{"clock":reference("clock", BOARD, "board-clock"),"timestamp":DATE},
-            "observed_at":DATE, "authority_reference":coordinate("assignment", BOARD, "current-M45"),
+            "observed_at":DATE, "authority_reference":coordinate("readback", BOARD, "original-M45-posting"),
             "model_revision":model, "correlation_id":"review",
-            "causation_event_id":submission, "evidence_references": [], "program_revision":self.program,
+            "causation_event_id":identity(BOARD), "evidence_references": [], "program_revision":self.program,
             "payload":{"occurred_at":DATE,"review":{"id":review_id},"exact_head":{"commit":self.revision.revision},
                 "method":{"id":"base"},"author":principal("reviewer"),"record_id":receipt},
         });
-        install_review_fixture(&self.owners, envelope, &self.revision);
+        install_review_fixture(&self.owners, envelope, &self.revision, submission);
         original
     }
 
@@ -818,13 +819,18 @@ impl Fixture {
     }
 }
 
-fn install_review_fixture(owners: &Owners, envelope: Value, revision: &Revision) {
+fn install_review_fixture(
+    owners: &Owners,
+    envelope: Value,
+    revision: &Revision,
+    submission: &EventId,
+) {
     let read = |name: &str| envelope[name].clone();
     let review = owner::Review {
         id: envelope["payload"]["review"]["id"].as_str().unwrap().into(),
         original: serde_json::from_value(read("event_id")).unwrap(),
         revision: revision.clone(),
-        reviewer: serde_json::from_value(read("producer_identity")).unwrap(),
+        reviewer: serde_json::from_value(envelope["payload"]["author"].clone()).unwrap(),
         methods: vec![object(&envelope["payload"]["method"])],
         findings: vec![],
     };
@@ -851,9 +857,13 @@ fn install_review_fixture(owners: &Owners, envelope: Value, revision: &Revision)
         assigned: Some(review.reviewer.clone()),
         current: Some(review),
         provider_receipt: Some(receipt),
-        fence: serde_json::from_value(read("authority_reference")).unwrap(),
+        fence: coordinate("assignment", BOARD, "current-M45"),
+        recording: Some(owner::ReviewRecording {
+            cause: serde_json::from_value(read("causation_event_id")).unwrap(),
+            authority: serde_json::from_value(read("authority_reference")).unwrap(),
+        }),
         authors: vec![principal("steward"), principal("designer")],
-        submission: serde_json::from_value(read("causation_event_id")).unwrap(),
+        submission: submission.clone(),
     });
     owners.original.replace(Some(envelope));
     owners.serialized.set(true);
@@ -1455,7 +1465,7 @@ fn tc_m02_resubmission_reopens_partial_handoffs_with_revised_current_keys() {
 
 fn open_findings(fixture: &Fixture) -> (EventId, Value, Vec<owner::Finding>) {
     let review = fixture.owners.original.borrow().clone().unwrap();
-    let review_id: EventId = serde_json::from_value(review["event_id"].clone()).unwrap();
+    let finding_cause = identity(BOARD);
     let findings = ["first-finding", "second-finding"]
         .into_iter()
         .map(|id| {
@@ -1475,6 +1485,7 @@ fn open_findings(fixture: &Fixture) -> (EventId, Value, Vec<owner::Finding>) {
         .zip(&findings)
         .map(|(id, finding)| owner::OpenFinding {
             original: id.clone(),
+            cause: finding_cause.clone(),
             finding: finding.clone(),
         })
         .collect();
@@ -1483,7 +1494,7 @@ fn open_findings(fixture: &Fixture) -> (EventId, Value, Vec<owner::Finding>) {
         review.clone(),
         "E192",
         &openings[0],
-        &review_id,
+        &finding_cause,
         &findings[0],
         json!({
             "review":review["payload"]["review"],"evidence":[{"id":"original-review-evidence"}],"severity":{"id":"blocking"}
@@ -1518,6 +1529,11 @@ fn finding_event(
     extra: Value,
 ) -> Value {
     template["event_kind"] = json!(kind);
+    template["producer_identity"] = json!(principal(if kind == "E194" {
+        "code-lead"
+    } else {
+        "reviewer"
+    }));
     template["event_id"] = json!(event);
     template["causation_event_id"] = json!(cause);
     template["subject_kind"] = json!("finding");

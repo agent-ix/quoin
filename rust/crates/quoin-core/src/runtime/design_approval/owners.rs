@@ -166,6 +166,8 @@ pub struct ReviewReadback {
     pub revision: Revision,
     /// Source returned by the protected M45 review index.
     pub current: Option<Review>,
+    /// Provenance of the original Board posting transition for the current E191.
+    pub recording: Option<ReviewRecording>,
     /// Exact current assessment disposition, independently read from M45.
     pub acceptance: Option<ReviewAcceptance>,
     /// Reviewer from the original assignment in scope.
@@ -178,6 +180,14 @@ pub struct ReviewReadback {
     pub authors: Vec<Principal>,
     /// Original submitted event bound to this review admission.
     pub submission: EventId,
+}
+
+/// Independently verified original cause and authority of Board's E191 occurrence.
+pub struct ReviewRecording {
+    /// The exact original local posting readback that caused E191.
+    pub cause: EventId,
+    /// The attribution of Board's protected original posting transition.
+    pub authority: Coordinate,
 }
 
 /// Original scoped M45 assessment disposition, independent of E191 recording.
@@ -199,6 +209,8 @@ pub struct ReviewAcceptance {
 pub struct OpenFinding {
     /// Original E192.
     pub original: EventId,
+    /// The independently verified original cause of this E192.
+    pub cause: EventId,
     /// The unchanged finding body.
     pub finding: Finding,
 }
@@ -628,8 +640,10 @@ fn review_matches_event(
         && review.original == event.event_id
         && head.value == state.revision.revision
         && source.provider_receipt.as_ref() == Some(&receipt.value)
-        && source.fence == event.authority_reference
-        && event.causation_event_id.as_ref() == Some(&source.submission)
+        && source.recording.as_ref().is_some_and(|recording| {
+            event.authority_reference == recording.authority
+                && event.causation_event_id.as_ref() == Some(&recording.cause)
+        })
         && event
             .payload
             .get("method")
@@ -681,6 +695,7 @@ impl FindingsReadback {
                 .is_none_or(|review| review.id != self.review_id)
             || self.blocking.iter().any(|item| {
                 !valid_event(&item.original)
+                    || !valid_event(&item.cause)
                     || !valid_ref(&item.finding.id)
                     || item.finding.record.is_empty()
             })
@@ -702,9 +717,7 @@ impl FindingsReadback {
                 item.original == event.event_id
                     && matches!(binding, Some(BoardBinding::Finding { review, finding, .. })
                         if review.value == self.review_id && *finding == item.finding)
-                    && state.review.as_ref().is_some_and(|review| {
-                        event.causation_event_id.as_ref() == Some(&review.original)
-                    })
+                    && event.causation_event_id.as_ref() == Some(&item.cause)
             });
         evidence.findings = Fact::Known(original_in_set.then(|| {
             self.blocking

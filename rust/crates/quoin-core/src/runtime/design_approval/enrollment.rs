@@ -526,6 +526,10 @@ impl Enrollment {
         {
             return Err(invalid());
         }
+        let actor = match &source.binding {
+            owners::BoardBinding::Review { author, .. } => author.value.clone(),
+            _ => original.producer_identity,
+        };
         let mut evidence_references = original.evidence_references;
         evidence_references.push(source.provider_receipt);
         let event = Envelope {
@@ -533,7 +537,7 @@ impl Enrollment {
             event_kind: original.event_kind,
             schema_version: original.schema_version,
             producer: role,
-            producer_identity: original.producer_identity,
+            producer_identity: actor,
             subject_kind: "specification".into(),
             subject_id: query.revision.specification.clone(),
             subject_revision: query.revision.clone(),
@@ -750,7 +754,7 @@ impl owners::BoardBinding {
                 && member("exact_head") == Some(&head.raw)
                 && member("record_id") == Some(&receipt.raw)
                 && member("author") == Some(&author.raw)
-                && event.producer_identity == author.value =>
+                && principal(&author.value) =>
             {
                 (&subject.raw, subject_revision)
             }
