@@ -53,6 +53,7 @@ pub struct PriorPlan {
 }
 
 impl PriorPlan {
+    #[implements("FR-312-AC-6")]
     fn matches(&self, plan: &Plan) -> bool {
         self.key == plan.key && self.version == plan.version
     }
@@ -362,6 +363,7 @@ struct Change {
 }
 
 impl Change {
+    #[implements("FR-312-AC-3", "FR-312-AC-6")]
     fn install(&mut self, state: &mut Snapshot) -> Result<(), CoreError> {
         match self.plan.take() {
             Some((Some(key), next)) => {
