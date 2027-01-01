@@ -498,6 +498,7 @@ fn prepare(state: &Snapshot, query: &Locator, cut: &Cut) -> Result<Change, reduc
 }
 
 impl Writer<'_> {
+    #[implements("FR-312-AC-5")]
     fn sample_clock(&self, cut: &mut Cut) {
         let duration = cut.policy.as_ref().and_then(|p| match cut.kind.as_str() {
             "E280" => p.agreement_duration.as_ref(),
@@ -511,6 +512,7 @@ impl Writer<'_> {
         });
     }
 
+    #[implements("FR-312-AC-2", "FR-312-AC-5")]
     fn resolve(&self, query: &Locator, cut: &mut Cut) -> Result<(), CoreError> {
         self.sample_clock(cut);
         cut.peer = self.sources.peer(query);
@@ -543,6 +545,7 @@ impl Writer<'_> {
     }
 
     #[cfg(unix)]
+    #[implements("FR-312-AC-3", "FR-312-AC-6")]
     fn recover(
         &self,
         state: &Snapshot,

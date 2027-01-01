@@ -32,6 +32,7 @@ struct Use<'a> {
     withdrawal: Option<&'a EventId>,
 }
 
+#[implements("FR-312-AC-4")]
 fn assessed<'a>(state: &'a Snapshot, cut: &Cut) -> Result<(&'a Plan, &'a Publication), CoreError> {
     let plan = state
         .plan(&cut.plan)

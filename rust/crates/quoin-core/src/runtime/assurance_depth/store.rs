@@ -96,6 +96,7 @@ impl Snapshot {
             .iter()
             .any(|r| &r.cut.scope.subject == subject && r.cut.kind == "E331")
     }
+    #[implements("FR-312-AC-4", "FR-312-AC-6")]
     pub(super) fn denied(&self, plan: &Plan) -> bool {
         self.fenced(&plan.scope.subject)
             || self

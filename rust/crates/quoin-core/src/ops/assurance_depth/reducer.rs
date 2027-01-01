@@ -287,6 +287,7 @@ fn propose(plan: &mut Plan, cut: &Cut, input: Input) -> Result<Rule, Rejection> 
     }
 }
 
+#[implements("FR-312-AC-5")]
 pub(crate) fn deadline(
     cut: &Cut,
     duration: Option<&(u64, Reference)>,
