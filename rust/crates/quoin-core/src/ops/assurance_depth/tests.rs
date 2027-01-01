@@ -211,14 +211,14 @@ fn witness(phase: Phase, guard: &str, kind: &str, actor: Actor) -> (Plan, Cut) {
     let (mut plan, _) = reducer::admission(&cut).unwrap();
     plan.phase = phase;
     plan.proposal = Some((event(1), principal("lead")));
-    plan.risk=Some(c("risk"));
+    plan.risk = Some(c("risk"));
     plan.methods = vec![method("review")];
     plan.agreement = Some((event(2), c("record")));
     plan.hold = Some(event(3));
     cut.clearance = Some((event(3), true));
     local(&mut cut, kind, 20, actor);
-    if matches!(kind,"E192"|"E193"|"E195"|"E196"){
-        cut.original.issuer=crate::ops::design_approval::model::BOARD.into();
+    if matches!(kind, "E192" | "E193" | "E195" | "E196") {
+        cut.original.issuer = crate::ops::design_approval::model::BOARD.into();
     }
     match guard {
         "DepthCurrent" => {

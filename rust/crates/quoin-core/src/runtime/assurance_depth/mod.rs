@@ -368,10 +368,10 @@ fn prepare(state: &Snapshot, query: &Locator, cut: &Cut) -> Result<Change, reduc
     if cut.kind == "M70-ScopedReadback"
         && plan.phase == Phase::Accepted
         && cut.grant.actor == Actor::SourceReader
-        && let Some(Observation::Source(id,receipt))=&cut.observation
-        && id==&cut.original
+        && let Some(Observation::Source(id, receipt)) = &cut.observation
+        && id == &cut.original
     {
-        if !qualification::loss(plan,cut,&receipt.kind) {
+        if !qualification::loss(plan, cut, &receipt.kind) {
             return Err(conflict());
         }
         return Ok(Change::local(

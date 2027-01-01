@@ -630,7 +630,9 @@ fn tc_m70_observation_and_adverse_rejection_fence_before_output() {
     let path = lab.dir.path().join("assessment.json");
     let mut stored: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     stored["snapshot"]["history"][4]["permission"] = Value::Null;
-    stored["checksum"]=json!(digest(canonical_json(&stored["snapshot"]).unwrap().as_bytes()));
+    stored["checksum"] = json!(digest(
+        canonical_json(&stored["snapshot"]).unwrap().as_bytes()
+    ));
     fs::write(&path, serde_json::to_vec(&stored).unwrap()).unwrap();
     assert!(lab.call(&w, "assurance_depth.original", &cut, 4).is_err());
 }

@@ -25,12 +25,17 @@ fn tc_m70_unenrolled_dispatch_cannot_install_a_caller_supplied_owner() {
         "assurance_depth.current",
         "assurance_depth.reconcile",
     ] {
-        let native=dispatch(op,&locator,&settings);
-        assert!(matches!(&native,Err(error) if error.code==CoreErrorCode::Refused),"{op}: {native:?}");
-        let mut injected=locator.clone();
-        injected["owner"]=json!("caller");
-        let response=dispatch(op,&injected,&settings);
-        assert!(matches!(&response,Err(error) if error.code==CoreErrorCode::BadRequest),"{op}: {response:?}");
+        let native = dispatch(op, &locator, &settings);
+        assert!(
+            matches!(&native,Err(error) if error.code==CoreErrorCode::Refused),
+            "{op}: {native:?}"
+        );
+        let mut injected = locator.clone();
+        injected["owner"] = json!("caller");
+        let response = dispatch(op, &injected, &settings);
+        assert!(
+            matches!(&response,Err(error) if error.code==CoreErrorCode::BadRequest),
+            "{op}: {response:?}"
+        );
     }
 }
-

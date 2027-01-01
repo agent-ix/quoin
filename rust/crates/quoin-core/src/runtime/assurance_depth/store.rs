@@ -24,8 +24,8 @@ const MAX: u64 = 64 * 1024 * 1024;
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Publication<T> {
-    checksum:String,
-    snapshot:T,
+    checksum: String,
+    snapshot: T,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -109,7 +109,7 @@ impl Snapshot {
             if !originals.insert(&item.cut.original) || item.cut.program != self.program {
                 return Err(invalid());
             }
-            if !crate::ops::assurance_depth::reducer::authority(&item.cut){
+            if !crate::ops::assurance_depth::reducer::authority(&item.cut) {
                 return Err(invalid());
             }
             let expected = match &item.result {
@@ -156,23 +156,34 @@ impl Snapshot {
             }
         }
         for (i, plan) in self.plans.iter().enumerate() {
-            let conflict=self.plans.iter().take(i).any(|other|{
-                other.key==plan.key||(!plan.phase.terminal()&&!other.phase.terminal()
-                    &&other.scope.subject==plan.scope.subject)
+            let conflict = self.plans.iter().take(i).any(|other| {
+                other.key == plan.key
+                    || (!plan.phase.terminal()
+                        && !other.phase.terminal()
+                        && other.scope.subject == plan.scope.subject)
             });
-            let current=self.history.iter().rev().find_map(|r|{
-                let ResultRecord::Transition(selected)=&r.result else{return None;};
-                (selected.plan==plan.key).then_some(selected)
+            let current = self.history.iter().rev().find_map(|r| {
+                let ResultRecord::Transition(selected) = &r.result else {
+                    return None;
+                };
+                (selected.plan == plan.key).then_some(selected)
             });
-            if plan.version==0||conflict||current.is_none_or(|r|r.version!=plan.version||r.phase!=plan.phase){
+            if plan.version == 0
+                || conflict
+                || current.is_none_or(|r| r.version != plan.version || r.phase != plan.phase)
+            {
                 return Err(invalid());
             }
         }
-        for pending in &self.intents{
-            if self.find(&pending.original).is_some()||pending.request.domain.source_authority!=self.authority
-            ||pending.request.causal_input.source.subject.issued_id!=pending.original.event_id
-            ||pending.request.causal_input.source.subject.issuer!=pending.original.issuer
-            || ix_factory_contracts::codec::encode(&pending.request).map_err(|_| invalid())?!=pending.canonical{
+        for pending in &self.intents {
+            if self.find(&pending.original).is_some()
+                || pending.request.domain.source_authority != self.authority
+                || pending.request.causal_input.source.subject.issued_id
+                    != pending.original.event_id
+                || pending.request.causal_input.source.subject.issuer != pending.original.issuer
+                || ix_factory_contracts::codec::encode(&pending.request).map_err(|_| invalid())?
+                    != pending.canonical
+            {
                 return Err(invalid());
             }
         }
@@ -205,8 +216,8 @@ impl<'a> Guard<'a> {
         };
         let initialized = exists(&marker)?;
         let state: Snapshot = if exists(&path)? {
-            let saved:Publication<Snapshot>=decode_strict(&bounded_file(&path, MAX)?)?;
-            if digest(canonical_json(&saved.snapshot)?.as_bytes())!=saved.checksum{
+            let saved: Publication<Snapshot> = decode_strict(&bounded_file(&path, MAX)?)?;
+            if digest(canonical_json(&saved.snapshot)?.as_bytes()) != saved.checksum {
                 return Err(failure("M70/incomplete-original-store"));
             }
             saved.snapshot
@@ -243,7 +254,10 @@ impl<'a> Guard<'a> {
     }
     pub(super) fn publish(&self, writer: &Writer<'_>, state: &Snapshot) -> Result<(), CoreError> {
         state.validate(writer)?;
-        let data = canonical_json(&Publication{checksum:digest(canonical_json(state)?.as_bytes()),snapshot:state})?;
+        let data = canonical_json(&Publication {
+            checksum: digest(canonical_json(state)?.as_bytes()),
+            snapshot: state,
+        })?;
         if u64::try_from(data.len()).unwrap_or(u64::MAX) > MAX {
             return Err(failure("M70/store-size"));
         }
