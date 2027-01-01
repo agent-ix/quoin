@@ -1027,7 +1027,8 @@ fn trusted_path(path: &Path, uid: u32) -> Result<(), CoreError> {
             return Err(fail(
                 "protected-path",
                 "trust path has unprotected ownership or permissions",
-            ));
+            )
+            .with_context("path", component.display().to_string()));
         }
     }
     Ok(())

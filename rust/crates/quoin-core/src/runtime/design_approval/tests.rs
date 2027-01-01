@@ -156,7 +156,10 @@ impl Fixture {
             .map(PathBuf::from)
             .expect("set QUOIN_TEST_ENGINEERING_ASSURANCE to a compatible executable");
         unix_ok(Command::new(&verifier).args(["signature-verify", "--help"]));
-        let root = tempfile::tempdir().unwrap();
+        let root = tempfile::Builder::new()
+            .permissions(fs::Permissions::from_mode(0o700))
+            .tempdir_in(Path::new("/tmp").canonicalize().unwrap())
+            .unwrap();
         let uid = fs::metadata(root.path()).unwrap().uid();
         let candidate = root.path().join("candidate");
         let command = root.path().join("commands");
