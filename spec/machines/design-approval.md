@@ -30,17 +30,17 @@ relationships:
     target: ix://agent-ix/ix-board/E192
   - type: consumes
     target: ix://agent-ix/ix-board/E194
-  - type: depends_on
+  - type: references
     target: ix://agent-ix/dev-team/E189
-  - type: depends_on
+  - type: references
     target: ix://agent-ix/ix-board/M04
-  - type: depends_on
+  - type: references
     target: ix://agent-ix/ix-board/M14
-  - type: depends_on
+  - type: references
     target: ix://agent-ix/ix-board/M45
-  - type: depends_on
+  - type: references
     target: ix://agent-ix/ix-board/M46
-  - type: depends_on
+  - type: references
     target: ix://agent-ix/quoin/M70
   - type: raises
     target: ix://agent-ix/ix-board/M04-ReadinessEvaluationRequested
@@ -251,7 +251,7 @@ operating_contract:
 One revision of a specification or design is reviewed and either approved as
 the governing revision, superseded by an approved successor, or withdrawn.
 Approval remains governing until retirement. A later edit creates a new Draft
-revision; it does not mutate the approved revision.
+revision; it does not mutate the approved revision. The schema-allowed references links below preserve the exact original E189/M04/M14/M45/M46/M70 source dependencies; they grant no authority and make none of their normative or typed-evidence prerequisites optional.
 
 ## Properties
 
@@ -314,7 +314,7 @@ validation_result = "invalid" and validation_receipt_id != ""
 
 ### ApprovalEvidenceAccepted
 
-Independently resolve the single [M70 current-use cut](assurance-depth/current-use-readback.md) and its [qualification disposition](assurance-depth/qualification-disposition.md), including complete original policy/method/run-index coverage and every exact required result. The normalized values below are established only by those owner contracts, not receipt presence or caller projections. At the protected owner-approval compare, re-resolve and compare the attributable current owner revisions/fences against the exact retained cut and owner request. Unsupported serialization or a changed/unreadable source leaves approval unknown; an applicable proved adverse fact denies it. Preserve every required method/run binding instead of selecting one unrelated earlier pass.
+Independently resolve the single [M70 current-use cut](assurance-depth/current-use-readback.md) and its [qualification disposition](assurance-depth/qualification-disposition.md), including complete original policy/method/run-index coverage and every exact required result. The normalized values below are established only by those owner contracts, not receipt presence or caller projections. Complete required-method coverage, original producer receipt/reference identity and eligibility at the exact plan/subject/pin/method scope remain mandatory there. Do not impose a copied raw disposition=resolved test across original E282 versions: the actual v2 values are accepted/adverse/insufficient and the owner recomputes method fit. Resolve the qualification_disposition reference to that same exact owner record/cut; no dependency becomes optional. At the protected owner-approval compare, re-resolve and compare the attributable current owner revisions/fences against the exact retained cut and owner request. Unsupported serialization or a changed/unreadable source leaves approval unknown; an applicable proved adverse fact denies it. Preserve every required method/run binding instead of selecting one unrelated earlier pass.
 
 ```filament
 open_blocking_findings = 0
@@ -357,9 +357,7 @@ and qualification_disposition.protected_plan_version = current_M70_current_use_r
 and qualification_disposition.governing_policy = current_M70_current_use_readback.governing_policy
 and qualification_disposition.evidence_cut = current_M70_current_use_readback.evidence_cut
 and qualification_disposition.completeness_disposition = "complete"
-and set(current_M70_plan.required_methods) = set(current_M70_plan.current_evidence.required_method)
-and all(current_M70_plan.current_evidence, disposition = "resolved" and len(evidence_references) >= 1 and producer_receipt != "")
-and all(current_M70_plan.current_evidence, all(evidence_references, accepted_for(current_M70_plan.plan_id, current_M70_plan.plan_revision, current_M70_plan.subject, current_M70_plan.subject_revision, current_M70_plan.subject_pins, required_method, producer_receipt)))
+and current_M70_current_use_readback.qualification_disposition = qualification_disposition
 and current_M45_review.result = "accepted"
 and current_M45_review.id != ""
 and current_M45_review.original_event_id = E191.id
@@ -713,7 +711,7 @@ Require the distinct typed immutable owner approval request for this exact revis
 
 At the same protected approval comparison, bind the original owner-request UUID/content and current qualified owner revision/fence map. Relevant invalidation winning after read denies fresh publication; missing or unsupported currentness serialization is unknown. Preserve current_M76_run only when it resolves the complete required scope; multiple required methods/runs use the owner's per-method all-required predicate. Do not copy an eligibility list or select a convenient visible pass.
 
-One protected publish commits the governing revision and emits exactly one canonical E018 with that revision and acceptance_evidence equal to the ordered concatenation of each qualified current evidence record's evidence_references, preserving both outer and inner order. Retain the distinct owner-request UUID, canonical event UUID and original outbox. Exact replay reads that committed receipt and ordered evidence without another write/event; conflicting request-content reuse refuses. A later invalidation does not undo an approval that already won or reopen the historical M70 decision.
+One protected publish commits the governing revision and emits exactly one canonical E018 with that revision and acceptance_evidence equal to the ordered concatenation of current_M70_current_use_readback.current_evidence records' evidence_references, preserving both outer and inner order. Retain the distinct owner-request UUID, canonical event UUID and original outbox. Exact replay reads that committed receipt and ordered evidence without another write/event; conflicting request-content reuse refuses. A later invalidation does not undo an approval that already won or reopen the historical M70 decision.
 
 **M70-owned readback contract:** M02 uses those concrete logical owner readbacks, with no invented canonical M70 event or peer wire. Required/positively not-required/unknown and complete/latest applicability follow the one owner definition. Its [E331 lookup/settlement readback](assurance-depth/preapproval-withdrawal-readback.md) independently supplies complete fenced no-match without a plan, or the exact matched original first-candidate settlement. Until the actual owning records/codecs/current comparison qualify, affected guards remain unknown despite publication of this specification.
 
