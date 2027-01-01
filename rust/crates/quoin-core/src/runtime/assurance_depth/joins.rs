@@ -157,6 +157,7 @@ fn approval(state: &Snapshot, cut: &Cut) -> Option<m02::ApprovalReadback> {
     Some(read)
 }
 
+#[implements("FR-312-AC-4")]
 fn qualification_readback(
     current: &super::Current,
     scope: m02::PlanScope,

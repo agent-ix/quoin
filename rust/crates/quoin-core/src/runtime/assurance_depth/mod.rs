@@ -295,6 +295,7 @@ fn invalidation(selection: &Selection) -> Option<&'static str> {
     }
 }
 
+#[implements("FR-312-AC-1", "FR-312-AC-5")]
 fn prepare_admission(
     state: &Snapshot,
     query: &Locator,
