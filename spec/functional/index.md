@@ -191,3 +191,4 @@ description: "Index of functional requirements (FR) for quoin."
 - [FR-306: Accept a signed recovery drill as evidence](./FR-306-recovery-drill-evidence.md)
 - [FR-307: Ship quoin as the ix quoin module](./FR-307-ix-module.md)
 - [FR-311: Native operation of specification and design approval](./FR-311-native-design-approval.md)
+- [FR-312: Native operation of assurance depth and assessment](./FR-312-native-assurance-depth.md)
