@@ -182,6 +182,23 @@ fn the_embedded_contract_admits_a_module_with_an_evidence_kind_registry() {
     );
 }
 
+#[trace("FR-070-AC-16")]
+#[test]
+fn a_module_whose_type_provides_facts_installs() {
+    let (dir, home) = scratch();
+    let module = module_copy(dir.path(), "providing", "");
+    let manifest_path = module.join("manifest.yaml");
+    let manifest = fs::read_to_string(&manifest_path).unwrap();
+    let line = "- name: entity\n  provides: {known-entity: {properties: properties}}\n";
+    let changed = manifest.replace("- name: entity\n", line);
+    assert_ne!(changed, manifest, "the fixture's object type moved");
+    fs::write(&manifest_path, changed).unwrap();
+
+    install(&home, &module).ok();
+    let copy = fs::read_to_string(home.join("filament/modules/providing/manifest.yaml")).unwrap();
+    assert!(copy.contains(line), "{copy}");
+}
+
 /// A module that lists a crosswalk set installs with the file, and is refused
 /// without it.
 #[trace("FR-070-AC-15")]

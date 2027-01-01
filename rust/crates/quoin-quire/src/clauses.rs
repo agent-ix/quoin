@@ -165,7 +165,7 @@ fn set_ref(set: &quire_rs::clauses::ClauseSet) -> Result<ClauseSetRef> {
     })
 }
 
-#[implements("FR-211-AC-1")]
+#[implements("FR-211-AC-1", "FR-211-AC-64")]
 fn set_policy(set: &quire_rs::clauses::ClauseSet) -> SetPolicy {
     set.clauses
         .iter()
@@ -205,8 +205,9 @@ fn set_policy(set: &quire_rs::clauses::ClauseSet) -> SetPolicy {
 /// result.
 ///
 /// # Errors
-/// [`Error::ModuleLoad`] when any installed module fails strict loading, or
-/// when `module` is not present in `module_roots`.
+/// [`Error::ModuleLoad`] when any installed module fails strict loading, when
+/// `module` is not present in `module_roots`, or when one of its clauses needs
+/// evidence that no record can show ([`refuse_unknown_facts`]).
 pub fn clause_policies_in_module_set(
     module: &ModuleRoot,
     module_roots: &[ModuleRoot],
@@ -222,13 +223,70 @@ pub fn clause_policies_in_module_set(
             reason: "module is not present in the installed module set".to_owned(),
         })?;
 
-    let _registry = load_profile_registry(&roots, requested)?;
+    let registry = load_profile_registry(&roots, requested)?;
+    refuse_unknown_facts(loaded, &registry)?;
 
     loaded
         .clause_sets
         .iter()
         .map(|set| Ok((set_ref(set)?, set_policy(set))))
         .collect()
+}
+
+/// Refuse `module` when one of its clauses needs a fact that its kind of evidence
+/// does not have, or a kind that two installed modules declare differently: the
+/// clause could then never close, or by the wrong meaning.
+///
+/// Only the clauses of `module` are looked at, so a fault of another module stops
+/// no pack that does not need the same kind. A kind that no module declares is let
+/// through, because a pack also loads without the module that owns its kinds.
+#[implements("FR-070-AC-17")]
+fn refuse_unknown_facts(
+    module: &quire_rs::loader::LoadedModule,
+    registry: &quire_rs::Registry,
+) -> Result<()> {
+    let declared_differently = |kind: &str| {
+        registry
+            .diagnostics()
+            .iter()
+            .find_map(|diagnostic| match diagnostic {
+                quire_rs::Diagnostic::DuplicateEvidenceKind { name, modules } if name == kind => {
+                    Some(modules)
+                }
+                _ => None,
+            })
+    };
+    for set in &module.clause_sets {
+        for clause in &set.clauses {
+            for (kind, facts) in clause.needs.values().flatten() {
+                let Some(declared) = registry.evidence_kinds().get(kind) else {
+                    continue;
+                };
+                let reason = if let Some(modules) = declared_differently(kind) {
+                    format!(
+                        "which the modules {} declare differently",
+                        modules.join(", ")
+                    )
+                } else if let Some(fact) = facts
+                    .iter()
+                    .find(|fact| !declared.facts.contains_key(*fact))
+                {
+                    format!("which does not have the fact '{fact}'")
+                } else {
+                    continue;
+                };
+                return Err(Error::ModuleLoad {
+                    path: module.root.clone(),
+                    reason: format!(
+                        "clause '{}' of {} needs the evidence kind '{kind}', {reason}",
+                        clause.id,
+                        set.key()
+                    ),
+                });
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The exact clause-set keys the module rooted at `module` declares, in the
@@ -738,7 +796,74 @@ mod tests {
         assert!(!policy("without-roles").approval_class());
     }
 
-    #[trace("FR-211-AC-59")]
+    #[trace("FR-070-AC-17")]
+    #[test]
+    fn a_fact_that_its_kind_does_not_have_is_refused_in_the_module_set() {
+        const KINDS: &str = "name: kinds\nversion: 1.0.0\nevidence_kinds:\n  approved-procedure:\n    \
+             description: A procedure.\n    facts: {approval: Who approved it.}\n";
+        let other_kinds = KINDS
+            .replace("name: kinds", "name: other-kinds")
+            .replace("Who approved it.", "When it was approved.");
+        let open = |scratch: &Scratch, manifest: &str| {
+            std::fs::write(scratch.path().join("manifest.yaml"), manifest).expect("a manifest");
+            ModuleRoot::open(scratch.path()).expect("a module root")
+        };
+        let scratch = Scratch::new("needs-in-a-set");
+        let pack = write_module(&scratch, &[("with-needs", "none")]);
+        let path = scratch.path().join("with-needs.yaml");
+        let plain = std::fs::read_to_string(&path).expect("the clause set is readable");
+        let needing = |fact: &str| {
+            plain.replace(
+                "clauses:\n  - id: C-1\n    force: mandatory",
+                &format!(
+                    "outputCatalog:\n  procedure: {{kind: procedure, description: A procedure.}}\n\
+                     clauses:\n  - id: C-1\n    force: mandatory\n    expectedOutputs: [procedure]\n    \
+                     needs:\n      procedure:\n        approved-procedure: [{fact}]"
+                ),
+            )
+        };
+        let kinds_at = Scratch::new("needs-kinds");
+        let kinds = open(&kinds_at, KINDS);
+        let other_at = Scratch::new("needs-other-kinds");
+        let other = open(&other_at, &other_kinds);
+        let read = |beside: &[&ModuleRoot]| {
+            let roots: Vec<ModuleRoot> = std::iter::once(&pack)
+                .chain(beside.iter().copied())
+                .cloned()
+                .collect();
+            clause_policies_in_module_set(&pack, &roots).map(|sets| sets.len())
+        };
+
+        std::fs::write(&path, needing("approval")).expect("the needs are written");
+        assert_eq!(read(&[]).expect("without the kinds"), 1);
+        assert_eq!(read(&[&kinds]).expect("with the kinds"), 1);
+        let twice = read(&[&kinds, &other])
+            .expect_err("two meanings")
+            .to_string();
+        for part in ["C-1", "approved-procedure", "kinds, other-kinds"] {
+            assert!(twice.contains(part), "{part}: {twice}");
+        }
+
+        std::fs::write(&path, needing("aproval")).expect("the needs are written");
+        let misspelt = read(&[&kinds]).expect_err("a misspelt fact").to_string();
+        assert!(
+            misspelt.contains("'aproval'") && misspelt.contains("C-1"),
+            "{misspelt}"
+        );
+
+        // The fault of one pack, or a kind that only others use, stops no pack.
+        let sound_at = Scratch::new("needs-nothing");
+        write_module(&sound_at, &[("without-needs", "none")]);
+        let sound = open(
+            &sound_at,
+            "name: sound-pack\nversion: 0.1.0\nclause_sets: [without-needs.yaml]\n",
+        );
+        let all = [pack.clone(), kinds, other, sound.clone()];
+        let policies = clause_policies_in_module_set(&sound, &all).expect("another pack");
+        assert_eq!(policies.len(), 1);
+    }
+
+    #[trace("FR-211-AC-64")]
     #[test]
     fn what_a_clause_needs_reaches_the_policy_of_its_output_alone() {
         let scratch = Scratch::new("clause-needs");
