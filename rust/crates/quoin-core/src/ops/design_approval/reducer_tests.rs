@@ -580,8 +580,8 @@ fn assert_envelopes(proof: &Witness, decision: &Decision) {
             requests += 1;
             assert_eq!(
                 event.payload,
-                object(json!({"occurred_at":NEW_DATE,"original_cause":cause,
-                "case":case.case,"case_revision":case.case_revision,"governing_plan_revision":case.governing_plan_revision}))
+                json!({"occurred_at":NEW_DATE,"original_cause":cause,
+                "case":case.case,"case_revision":case.case_revision,"governing_plan_revision":case.governing_plan_revision})
             );
             Some(&case.case_revision)
         } else {
