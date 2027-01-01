@@ -13,6 +13,7 @@ use std::io::Read;
 use ix_trace_rs::implements;
 
 use crate::capabilities::Capabilities;
+use crate::ops::assurance_depth as assessment;
 use crate::error::{CoreError, CoreErrorCode};
 use crate::protocol::{MAX_REQUEST_BYTES, Response};
 
@@ -43,6 +44,10 @@ pub trait OperationExtension {
 /// Exposed so a caller — and the native fixture suite — can enumerate the surface
 /// rather than discover it by trying names.
 pub const OPERATIONS: &[&str] = &[
+    "assurance_depth.current",
+    "assurance_depth.original",
+    "assurance_depth.reconcile",
+    "assurance_depth.submit",
     "auditor.advise",
     "auditor.audit",
     "auditor.vocabulary",
@@ -172,6 +177,10 @@ fn dispatch_core(
     capabilities: &Capabilities<'_>,
 ) -> Result<Response, CoreError> {
     match op {
+        "assurance_depth.current" => assessment::execute(assessment::Operation::Current,request,capabilities),
+        "assurance_depth.original" => assessment::execute(assessment::Operation::Original,request,capabilities),
+        "assurance_depth.reconcile" => assessment::execute(assessment::Operation::Reconcile,request,capabilities),
+        "assurance_depth.submit" => assessment::execute(assessment::Operation::Submit,request,capabilities),
         "matrix.build" => crate::ops::matrix::build(request),
         "config.resolve_org" => crate::ops::config::resolve_org(request),
         "config.unresolved_org_message" => crate::ops::config::unresolved_org_message(request),

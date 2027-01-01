@@ -1,0 +1,139 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Agent-IX
+
+//! FR-312 durable plan history, first-input custody and serialized admission.
+use std::path::Path;
+use std::fs;
+use ix_factory_contracts::permission::{OriginalGroupPermissionDisposition,PendSourcePermissionDomain};
+use quoin_store::store::{publish,Content,StorePath};
+use serde::{Deserialize,Serialize};
+use crate::ops::assurance_depth::model::{Coordinate,Cut,EventId,Plan,Selection,Subject};
+use crate::protocol::canonical_json;
+use crate::error::CoreError;
+use crate::runtime::design_approval::{bounded_file,decode_strict,protected_store_file,store::Locked};
+use super::{failure,Writer};
+
+const FORMAT:&str="quoin.m70-state/v1";
+const MAX:u64=64*1024*1024;
+
+#[derive(Clone,Debug,Deserialize,Serialize)]
+#[serde(deny_unknown_fields,rename_all="snake_case")]
+pub(super) enum ResultRecord{
+    Transition(Selection),
+    DuplicatePlan(Coordinate),
+    NoMatch(Coordinate),
+    BoundWithdrawal(EventId),
+    Invalidated(Coordinate),
+}
+
+#[derive(Clone,Debug,Deserialize,Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Original {
+    pub(super) cut:Cut,
+    pub(super) result:ResultRecord,
+    pub(super) permission:Option<OriginalGroupPermissionDisposition>,
+}
+
+#[derive(Debug,Deserialize,Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Intent{
+    pub(super) subject:Subject,
+    pub(super) original:EventId,
+    pub(super) request:PendSourcePermissionDomain,
+    pub(super) canonical:Vec<u8>,
+}
+
+#[derive(Debug,Deserialize,Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Snapshot{
+    format:String,
+    program:Coordinate,
+    authority:Coordinate,
+    pub(super) history:Vec<Original>,
+    pub(super) intents:Vec<Intent>,
+    pub(super) plans:Vec<Plan>,
+}
+
+impl Snapshot{
+    pub(super) fn find(&self,event:&EventId)->Option<&Original>{
+        self.history.iter().find(|r|r.cut.original==*event)
+    }
+    pub(super) fn plan(&self,key:&Coordinate)->Option<&Plan>{
+        self.plans.iter().find(|plan|plan.key==*key)
+    }
+    pub(super) fn live(&self,subject:&Subject)->Option<&Plan>{
+        self.plans.iter().find(|plan|&plan.scope.subject==subject&&!plan.phase.terminal())
+    }
+    pub(super) fn fenced(&self,subject:&Subject)->bool {
+        self.history.iter().any(|r|&r.cut.scope.subject==subject && matches!(r.result,ResultRecord::NoMatch(_)|ResultRecord::BoundWithdrawal(_)))
+    }
+    pub(super) fn denied(&self,plan:&Plan)->bool{
+        self.fenced(&plan.scope.subject)||self.history.iter().any(|r|matches!(&r.result,ResultRecord::Invalidated(key) if key==&plan.key))
+    }
+    fn validate(&self,writer:&Writer<'_>)->Result<(),CoreError>{
+        let invalid=||failure("M70/invalid-original-index");
+        if self.format!=FORMAT || self.program!=writer.program || self.authority!=writer.authority{return Err(invalid());}
+        let mut originals=std::collections::BTreeSet::new();
+        for item in &self.history{
+            if !originals.insert(&item.cut.original)||item.cut.program!=self.program{return Err(invalid());}
+            #[cfg(unix)]
+            if let Some(receipt)=&item.permission{
+                let request=ix_factory_contracts::codec::decode::<PendSourcePermissionDomain>(&receipt.request_bytes).map_err(|_|invalid())?;
+                super::permission::check_original(&request.domain,&request,&receipt.request_bytes,receipt).map_err(|_|invalid())?;
+                if request.causal_input.bytes!=item.cut.bytes||request.domain.source_authority!=self.authority{return Err(invalid());}
+            }
+        }
+        for (i,plan) in self.plans.iter().enumerate(){
+            if plan.version==0||self.plans.iter().take(i).any(|other|other.key==plan.key||(!plan.phase.terminal()&&!other.phase.terminal()&&other.scope.subject==plan.scope.subject))
+                || !self.history.iter().any(|r|matches!(&r.result,ResultRecord::Transition(move_) if move_.plan==plan.key && move_.version==plan.version&&move_.phase==plan.phase)){
+                return Err(invalid());
+            }
+        }
+        Ok(())
+    }
+}
+
+pub(super) struct Guard<'a>{
+    _lock:Locked<'a>,
+    dir:&'a Path,
+}
+
+impl<'a> Guard<'a>{
+    pub(super) fn open(writer:&'a Writer<'_>)->Result<(Self,Snapshot),CoreError>{
+        let dir=writer.store;
+        if writer.uid==0{return Err(failure("M70/private-service-owner"));}
+        let lock=Locked::open(dir,writer.uid)?;
+        let guard=Self{_lock:lock,dir};
+        let path=dir.join("assessment.json");
+        let marker=dir.join("assessment.initialized");
+        let exists=|file:&Path|match fs::symlink_metadata(file){
+            Ok(_)=>{protected_store_file(file,writer.uid)?;Ok(true)}
+            Err(error) if error.kind()==std::io::ErrorKind::NotFound=>Ok(false),
+            Err(_)=>Err(failure("M70/unreadable-store")),
+        };
+        let initialized=exists(&marker)?;
+        let state:Snapshot=if exists(&path)?{
+            decode_strict(&bounded_file(&path,MAX)?)?
+        }else if initialized{return Err(failure("M70/missing-initialized-store"));}
+        else{
+            let new=Snapshot{format:FORMAT.into(),authority:writer.authority.clone(),program:writer.program.clone(),history:vec![],intents:vec![],plans:vec![]};
+            guard.publish(writer,&new)?;
+            new
+        };
+        state.validate(writer)?;
+        if initialized{
+            if bounded_file(&marker,128)?!=FORMAT.as_bytes(){return Err(failure("M70/store-format"));}
+        }else{
+            if !state.history.is_empty()||!state.intents.is_empty()||!state.plans.is_empty(){return Err(failure("M70/uninitialized-store"));}
+            publish(&StorePath::Named(marker),Content::Artifact(FORMAT.as_bytes())).map_err(|_|failure("M70/store-initialize"))?;
+        }
+        Ok((guard,state))
+    }
+    pub(super) fn publish(&self,writer:&Writer<'_>,state:&Snapshot)->Result<(),CoreError>{
+        state.validate(writer)?;
+        let data=canonical_json(state)?;
+        if u64::try_from(data.len()).unwrap_or(u64::MAX)>MAX{return Err(failure("M70/store-size"));}
+        publish(&StorePath::Named(self.dir.join("assessment.json")),Content::Artifact(data.as_bytes())).map_err(|_|failure("M70/store-publication"))
+    }
+}
+

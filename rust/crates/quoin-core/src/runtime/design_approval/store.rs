@@ -167,13 +167,13 @@ pub(super) fn event_key(id: &EventId) -> Result<String, CoreError> {
     canonical_json(&(&id.issuer, &id.event_id))
 }
 
-pub(super) struct Locked<'a> {
+pub(in crate::runtime) struct Locked<'a> {
     dir: &'a Path,
     _lock: File,
 }
 
 impl<'a> Locked<'a> {
-    pub(super) fn open(dir: &'a Path, authority_uid: u32) -> Result<Self, CoreError> {
+    pub(in crate::runtime) fn open(dir: &'a Path, authority_uid: u32) -> Result<Self, CoreError> {
         super::private_store(dir, authority_uid)?;
         let lock_path = dir.join("state.lock");
         match File::options()

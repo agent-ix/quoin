@@ -26,7 +26,7 @@ mod documents;
 mod enrollment;
 /// Owner readback contracts used by the trusted runtime embedder.
 pub mod owners;
-mod store;
+pub(super) mod store;
 mod workflow;
 
 pub use workflow::{LaunchLocator, WorkflowHost, WorkflowRoots};
@@ -71,7 +71,7 @@ pub fn dispatch_embedded(
         uid: authority_uid,
         owners: Some(owners),
     };
-    super::dispatch_impl(operation, request, settings, None, Some(&host))
+    super::dispatch_impl(operation, request, settings, None, Some(&host), None)
 }
 
 pub(super) struct Host<'a> {
@@ -1071,16 +1071,16 @@ fn original_output<'a>(
     })
 }
 
-fn response<T: Serialize>(value: &T) -> Result<Response, CoreError> {
+pub(super) fn response<T: Serialize>(value: &T) -> Result<Response, CoreError> {
     Ok(Response::ok(payload(value)?))
 }
 
-fn decode_strict<T: serde::de::DeserializeOwned>(data: &[u8]) -> Result<T, CoreError> {
+pub(super) fn decode_strict<T: serde::de::DeserializeOwned>(data: &[u8]) -> Result<T, CoreError> {
     quoin_store::parse_strict_json(data).map_err(|error| io_unknown("strict-json", error))?;
     serde_json::from_slice(data).map_err(|error| io_unknown("strict-json", error))
 }
 
-fn bounded_file(path: &Path, limit: u64) -> Result<Vec<u8>, CoreError> {
+pub(super) fn bounded_file(path: &Path, limit: u64) -> Result<Vec<u8>, CoreError> {
     let file = File::open(path).map_err(store_error)?;
     if !file.metadata().map_err(store_error)?.is_file() {
         return Err(store_error("M02 source is not a regular file"));
@@ -1156,7 +1156,7 @@ fn private_store(path: &Path, uid: u32) -> Result<(), CoreError> {
 }
 
 #[cfg(unix)]
-fn protected_store_file(path: &Path, uid: u32) -> Result<(), CoreError> {
+pub(super) fn protected_store_file(path: &Path, uid: u32) -> Result<(), CoreError> {
     use std::os::unix::fs::MetadataExt as _;
     let metadata = enrollment::metadata(path)?;
     // The private state directory protects the atomically published file even
@@ -1176,7 +1176,7 @@ fn private_store(path: &Path, uid: u32) -> Result<(), CoreError> {
 }
 
 #[cfg(not(unix))]
-fn protected_store_file(path: &Path, uid: u32) -> Result<(), CoreError> {
+pub(super) fn protected_store_file(path: &Path, uid: u32) -> Result<(), CoreError> {
     trusted_path(path, uid)
 }
 
@@ -1192,10 +1192,34 @@ fn io_unknown(source: &str, error: impl std::fmt::Display) -> CoreError {
     fail(source, &error.to_string())
 }
 
-fn store_error(error: impl std::fmt::Display) -> CoreError {
+pub(super) fn store_error(error: impl std::fmt::Display) -> CoreError {
     CoreError::new(CoreErrorCode::Io, error.to_string()).with_context("source", "M02-store")
 }
 
 #[cfg(all(test, unix))]
 #[path = "tests.rs"]
 mod tests;
+
+/// Read the original M02 inbox or outbox. E331 is visible during custody,
+/// before the M70 settlement needed for M02 to finish the withdrawal.
+pub(super) fn verify_assessment_source(path:&Path,uid:u32,revision:&Revision,cut:&crate::ops::assurance_depth::model::Cut)->Result<(),CoreError>{
+    let host=Host{enrollment_path:path,uid,owners:None};
+    let _guard=host.enrollment_lock()?;
+    let enrolled=Enrollment::load(path,uid)?;
+    let scope=enrolled.revision(revision)?;
+    let lock=Locked::open(&enrolled.store,uid)?;
+    let snapshot=lock.read(uid)?;
+    if scope.authors!=cut.scope.authors || enrolled.program_revision!=cut.program{return Err(conflict("M02 assessment scope changed"));}
+    let key=event_key(&cut.original)?;
+    if let Ok(record)=find(&snapshot,&key,revision){
+        if (record.decision.is_some()||record.original.event_kind==Kind::E331)
+            && format!("{:?}",record.original.event_kind)==cut.kind && record.provenance.original.as_bytes()==cut.bytes{
+            if let Some(signer)=&record.provenance.signer{enrolled.authorize(signer,&record.original)?;}
+            return Ok(());
+        }
+    }
+    if let Some((_,output))=original_output(&snapshot,revision,&cut.original)
+        && format!("{:?}",output.event.event_kind)==cut.kind
+        && crate::protocol::canonical_json(&output.event)?.as_bytes()==cut.bytes{return Ok(());}
+    Err(conflict("M02 assessment original is absent or changed"))
+}

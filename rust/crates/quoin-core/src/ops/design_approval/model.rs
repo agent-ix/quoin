@@ -4,6 +4,7 @@
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest,Sha256};
 
 pub(crate) const QUOIN: &str = "ix://agent-ix/quoin";
 pub(crate) const BOARD: &str = "ix://agent-ix/ix-board";
@@ -338,3 +339,31 @@ pub(crate) fn exact_nonempty<T: Ord>(items: impl IntoIterator<Item = T>) -> bool
     let mut seen = BTreeSet::new();
     items.into_iter().all(|item| seen.insert(item)) && !seen.is_empty()
 }
+pub(crate) fn token(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 256
+        && value.trim() == value
+        && !value.chars().any(char::is_control)
+}
+
+pub(crate) fn uuid(value: &str) -> bool {
+    uuid::Uuid::parse_str(value)
+        .is_ok_and(|uuid| !uuid.is_nil() && uuid.hyphenated().to_string() == value)
+}
+
+pub(crate) fn event_identity(value: &EventId) -> bool {
+    token(&value.issuer) && uuid(&value.event_id)
+}
+
+pub(crate) fn reference(value: &Reference) -> bool {
+    token(&value.kind) && token(&value.issuer) && token(&value.issued_id)
+}
+
+pub(crate) fn coordinate(value: &Coordinate) -> bool {
+    reference(&value.subject) && token(&value.revision)
+}
+
+pub(crate) fn digest(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+

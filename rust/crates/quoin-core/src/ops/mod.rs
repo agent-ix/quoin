@@ -7,6 +7,7 @@
 //! function (quoin#373). One module per domain; one entry per operation in
 //! [`crate::dispatch`].
 
+pub(crate) mod assurance_depth;
 pub mod auditor;
 pub mod catalog;
 pub mod change_assurance;

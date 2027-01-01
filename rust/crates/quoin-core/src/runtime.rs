@@ -48,6 +48,7 @@ use crate::protocol::Response;
 
 /// Native enrollment and protected M02 owner integration.
 pub mod design_approval;
+pub mod assurance_depth;
 mod verifier_process;
 
 /// Explicit host settings for one in-process command invocation.
@@ -78,7 +79,7 @@ pub fn dispatch(
     request: &serde_json::Value,
     settings: &RuntimeSettings,
 ) -> Result<Response, CoreError> {
-    dispatch_impl(operation, request, settings, None, None)
+    dispatch_impl(operation, request, settings, None, None,None)
 }
 
 /// Dispatch one request with a caller-supplied operation extension.
@@ -94,7 +95,7 @@ pub fn dispatch_with(
     settings: &RuntimeSettings,
     extension: &dyn OperationExtension,
 ) -> Result<Response, CoreError> {
-    dispatch_impl(operation, request, settings, Some(extension), None)
+    dispatch_impl(operation, request, settings, Some(extension), None,None)
 }
 
 fn dispatch_impl(
@@ -103,6 +104,7 @@ fn dispatch_impl(
     settings: &RuntimeSettings,
     extension: Option<&dyn OperationExtension>,
     design_approval_override: Option<&dyn crate::capabilities::DesignApprovalHost>,
+    assessment: Option<&dyn crate::ops::assurance_depth::AssessmentHost>,
 ) -> Result<Response, CoreError> {
     let modules = HostModules::new(settings);
     let catalog = HostCatalog::new(settings);
@@ -133,6 +135,7 @@ fn dispatch_impl(
         &approval,
     );
     capabilities.design_approval = Some(design_approval_override.unwrap_or(&design_approval));
+    capabilities.assurance_depth=assessment;
     match extension {
         Some(extension) => {
             dispatch_with_extension_request(operation, request, &capabilities, extension)
