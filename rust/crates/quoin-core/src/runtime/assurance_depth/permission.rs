@@ -2,6 +2,8 @@
 // Copyright (C) 2026 Agent-IX
 
 //! Runtime source permission request framing and original disposition checks for FR-312.
+//! The custody reader uses Runtime's protected original index for the enrolled native
+//! tenant and authority. It resolves the winner's full member set, commit, audit and fence.
 
 use std::io::{self, Read, Write};
 use std::num::NonZeroU64;
@@ -34,44 +36,102 @@ const MAX_ERROR_BYTES: usize = 16 * 1024;
 const PEND_GROUP: u8 = 1;
 const READ_ORIGINAL_GROUP: u8 = 2;
 
-/// Obtain the original Runtime disposition through a connector pinned to one enrollment.
-/// The parent authenticates every fresh stream against that deployment within `deadline`.
+/// Result of reading the exact original from the enrolled Runtime deployment.
+pub(super) enum Lookup<'a> {
+    /// Runtime's committed custody matches the complete original disposition.
+    Found(Box<OriginalGroupPermissionDisposition>),
+    /// Runtime explicitly reported no original for this exact request.
+    Absent(Absent<'a>),
+}
+
+/// A qualified absence tied to one exact request and one exchange deadline.
+pub(super) struct Absent<'a> {
+    enrolled: &'a SourcePermissionDomain,
+    request: &'a PendSourcePermissionDomain,
+    canonical: &'a [u8],
+    deadline: Instant,
+}
+
+/// Read the original Runtime disposition through a connector pinned to one enrollment.
+/// The parent authenticates the stream against that deployment within `deadline`.
+/// The custody reader resolves the owner-qualified original under the same enrollment.
 ///
 /// # Errors
-/// Refuses a failed open, ambiguous exchange, bad record or mismatched binding.
+/// Refuses a failed open, ambiguous exchange, bad record or unavailable custody.
 #[implements("FR-312-AC-6")]
-pub(super) fn require_original(
-    mut open: impl FnMut(Instant) -> Result<UnixStream, ContractError>,
+pub(super) fn read_original<'a>(
+    open: impl FnOnce(&SourcePermissionDomain, Instant) -> Result<UnixStream, ContractError>,
+    custody: impl FnOnce(
+        &ReadOriginalGroupPermissionDisposition,
+        Instant,
+    ) -> Result<OriginalGroupPermissionDisposition, ContractError>,
     deadline: Instant,
-    enrolled: &SourcePermissionDomain,
-    request: &PendSourcePermissionDomain,
-    canonical: &[u8],
-) -> Result<OriginalGroupPermissionDisposition, ContractError> {
+    enrolled: &'a SourcePermissionDomain,
+    request: &'a PendSourcePermissionDomain,
+    canonical: &'a [u8],
+) -> Result<Lookup<'a>, ContractError> {
     check_request(enrolled, request, canonical)?;
-    let read = codec::encode(&ReadOriginalGroupPermissionDisposition {
-        operation: request.operation.clone(),
-        domain: enrolled.clone(),
-    })?;
+    let read = codec::encode(&readback(enrolled, request))?;
     remaining(deadline).map_err(|_| unavailable())?;
-    let original = match exchange(open(deadline)?, deadline, READ_ORIGINAL_GROUP, &read) {
+    let original = match exchange(
+        open(enrolled, deadline)?,
+        deadline,
+        READ_ORIGINAL_GROUP,
+        &read,
+    ) {
         Err(error) if error.code == ErrorCode::NoRecord => {
-            // Runtime #303 closes the read stream after sending NoRecord.
             remaining(deadline).map_err(|_| unavailable())?;
-            exchange(open(deadline)?, deadline, PEND_GROUP, canonical)?
+            return Ok(Lookup::Absent(Absent {
+                enrolled,
+                request,
+                canonical,
+                deadline,
+            }));
         }
         result => result?,
     };
-    check_binding(enrolled, request, canonical, &original)?;
+    check_binding(custody, deadline, enrolled, request, canonical, &original)?;
+    Ok(Lookup::Found(Box::new(original)))
+}
+
+/// Submit the exact request after the parent has refreshed the guarded comparison.
+/// Runtime #303 closes the lookup stream after sending `NoRecord`, so `open` must
+/// authenticate a fresh stream to the same enrollment within the original deadline.
+///
+/// # Errors
+/// Refuses a failed open, ambiguous exchange, bad record or unavailable custody.
+#[implements("FR-312-AC-6")]
+pub(super) fn pend_absent(
+    absent: Absent<'_>,
+    open: impl FnOnce(&SourcePermissionDomain, Instant) -> Result<UnixStream, ContractError>,
+    custody: impl FnOnce(
+        &ReadOriginalGroupPermissionDisposition,
+        Instant,
+    ) -> Result<OriginalGroupPermissionDisposition, ContractError>,
+) -> Result<OriginalGroupPermissionDisposition, ContractError> {
+    let Absent {
+        enrolled,
+        request,
+        canonical,
+        deadline,
+    } = absent;
     remaining(deadline).map_err(|_| unavailable())?;
+    let original = exchange(open(enrolled, deadline)?, deadline, PEND_GROUP, canonical)?;
+    check_binding(custody, deadline, enrolled, request, canonical, &original)?;
     Ok(original)
 }
 
 /// Recheck a retained Runtime disposition against the exact enrolled request.
 ///
 /// # Errors
-/// Refuses malformed records and any difference in the original request, group or native commit.
+/// Refuses malformed records, unavailable custody or any difference from the Runtime original.
 #[implements("FR-312-AC-6")]
 pub(super) fn check_original(
+    custody: impl FnOnce(
+        &ReadOriginalGroupPermissionDisposition,
+        Instant,
+    ) -> Result<OriginalGroupPermissionDisposition, ContractError>,
+    deadline: Instant,
     enrolled: &SourcePermissionDomain,
     request: &PendSourcePermissionDomain,
     canonical: &[u8],
@@ -79,7 +139,17 @@ pub(super) fn check_original(
 ) -> Result<(), ContractError> {
     check_request(enrolled, request, canonical)?;
     original.validate()?;
-    check_binding(enrolled, request, canonical, original)
+    check_binding(custody, deadline, enrolled, request, canonical, original)
+}
+
+fn readback(
+    enrolled: &SourcePermissionDomain,
+    request: &PendSourcePermissionDomain,
+) -> ReadOriginalGroupPermissionDisposition {
+    ReadOriginalGroupPermissionDisposition {
+        operation: request.operation.clone(),
+        domain: enrolled.clone(),
+    }
 }
 
 fn check_request(
@@ -101,6 +171,11 @@ fn check_request(
 }
 
 fn check_binding(
+    custody: impl FnOnce(
+        &ReadOriginalGroupPermissionDisposition,
+        Instant,
+    ) -> Result<OriginalGroupPermissionDisposition, ContractError>,
+    deadline: Instant,
     enrolled: &SourcePermissionDomain,
     request: &PendSourcePermissionDomain,
     canonical: &[u8],
@@ -149,6 +224,16 @@ fn check_binding(
             ));
         }
     }
+    // Runtime owns the namespace, audit and fence formats. Resolve the
+    // committed original by its enrolled operation key before comparing proof bytes.
+    remaining(deadline).map_err(|_| unavailable())?;
+    let committed = custody(&readback(enrolled, request), deadline)?;
+    if &committed != original {
+        return Err(mismatched(
+            "permission disposition differs from Runtime's committed custody",
+        ));
+    }
+    remaining(deadline).map_err(|_| unavailable())?;
     Ok(())
 }
 
