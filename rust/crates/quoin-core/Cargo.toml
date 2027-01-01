@@ -100,7 +100,7 @@ ssh-key = { workspace = true }
 thiserror = { workspace = true }
 time = { workspace = true, features = ["parsing"] }
 tempfile = { workspace = true }
-uuid = { workspace = true, features = ["serde"] }
+uuid = { workspace = true }
 # Optional, and enabled by `quoin-schemas` rather than by this crate: the
 # derives are what let the SCHEMA be read off the canonical type, but nothing
 # on the boundary's own execution path needs them, so the shipped binary does
@@ -134,7 +134,3 @@ quire-fixtures = { workspace = true }
 # quoin does not grow its own syn-based source auditor: `source_audit` is the
 # shared home for "is this library half actually I/O-free".
 engineering-assurance = { workspace = true, features = ["source-audit"] }
-# The reconcile re-validation test (quoin#446) drives the real binary against a
-# real `~/.ix` home, because that path exists precisely to catch a module whose
-# manifest changed on DISK after it was installed. Same pin as `quoin-modules`
-# and `quoin-config` use for the same reason.

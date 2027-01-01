@@ -32,7 +32,7 @@ mod workflow;
 pub use workflow::{LaunchLocator, attach_workflow, require_workflow, reserve_workflow};
 
 use enrollment::{Enrollment, event_identity};
-use store::{Locked, Record, Snapshot, event_key};
+use store::{Handoff, Locked, Record, Snapshot, event_key};
 
 const INSTALLATION_ENROLLMENT: &str = "/etc/quoin/design-approval.json";
 
@@ -114,6 +114,7 @@ enum Applied<'a> {
     Custody {
         original: &'a EventId,
         version: u64,
+        missing_source: Option<&'static str>,
     },
 }
 
@@ -160,10 +161,13 @@ impl DesignApprovalHost for Host<'_> {
                 request_id: None,
                 admitted_version: source,
                 admitted_phase: source_phase(&state, &event, &input).unwrap_or(Phase::Draft),
+                admitted_revision: source_revision(&state, &event, &input),
                 original: event,
                 provenance,
                 decision: None,
                 rejection: None,
+                handoffs: Vec::new(),
+                validation: None,
             };
             admit(&mut state, &key, record)?;
             lock.write(&state)?;
@@ -205,10 +209,13 @@ impl DesignApprovalHost for Host<'_> {
                 request_id: request_id(&input).map(ToOwned::to_owned),
                 admitted_version: source,
                 admitted_phase: source_phase(&state, &event, &input).unwrap_or(Phase::Draft),
+                admitted_revision: source_revision(&state, &event, &input),
                 original: event,
                 provenance,
                 decision: None,
                 rejection: None,
+                handoffs: Vec::new(),
+                validation: None,
             };
             admit(&mut state, &key, record)?;
             lock.write(&state)?;
@@ -334,10 +341,13 @@ impl Host<'_> {
             request_id: None,
             admitted_version: revision.version,
             admitted_phase: revision.phase,
+            admitted_revision: revision.revision.clone(),
             original: prepared,
             provenance,
             decision: None,
             rejection: None,
+            handoffs: Vec::new(),
+            validation: None,
         };
         admit(state, key, record)?;
         lock.write(state)
@@ -360,6 +370,7 @@ impl Host<'_> {
                     | Input::Review
                     | Input::Finding
                     | Input::Verification
+                    | Input::Submission(_)
             )
         {
             owners.compare(query, &mut |cut| {
@@ -409,7 +420,27 @@ impl Host<'_> {
         }
         let revision = source_state(snapshot, original, input)
             .ok_or_else(|| conflict("admitted revision is no longer current"))?;
+        if revision.revision != record.admitted_revision
+            || (revision.version != record.admitted_version
+                && !matches!(
+                    input,
+                    Input::Approval(_) | Input::Withdrawal(_) | Input::Verification
+                )
+                && !(matches!(input, Input::Submission(_))
+                    && record.admitted_phase == Phase::ChangesRequested))
+        {
+            return Err(conflict("admitted source lifecycle coordinate changed"));
+        }
         if revision.phase != record.admitted_phase {
+            if matches!(input, Input::Submission(_))
+                && record.admitted_phase == Phase::ChangesRequested
+            {
+                return response(&Applied::Custody {
+                    original: &original.event_id,
+                    version: record.admitted_version,
+                    missing_source: None,
+                });
+            }
             return Err(conflict(
                 "original input is retained for a different lifecycle phase",
             ));
@@ -425,6 +456,10 @@ impl Host<'_> {
                     .get(id)
                     .is_some_and(|owner| owner == key)
             }),
+            evidence: vec![
+                original.authority_reference.subject.clone(),
+                enrolled.authorship.clone(),
+            ],
             ..Evidence::default()
         };
         if let Some(cut) = cut {
@@ -436,6 +471,14 @@ impl Host<'_> {
                 input,
                 &mut evidence,
             );
+            if matches!(input, Input::Verification)
+                && !verification_matches(snapshot, revision, cut)?
+            {
+                evidence.findings_answered = Fact::missing(
+                    crate::ops::design_approval::model::BOARD,
+                    "M46/original-verification-handoff-keys",
+                );
+            }
         }
         documents::read(&current, enrolled, input, snapshot, &mut evidence);
         if let Input::Declaration(declaration) = input
@@ -488,26 +531,42 @@ impl Host<'_> {
         };
         let event_id = original.event_id.clone();
         let subject = original.subject_revision.clone();
+        check_cause(revision, original, input)?;
         if matches!(input, Input::Submission(_)) && revision.phase == Phase::ChangesRequested {
             let Some(changes) = &revision.changes else {
                 return Err(store_error("outstanding M02 changes missing"));
             };
             if original.causation_event_id.as_ref() != Some(&changes.requested)
-                || revision.resubmission.is_some()
+                || revision
+                    .resubmission
+                    .as_ref()
+                    .is_some_and(|accepted| *accepted != event_id)
             {
                 return Err(conflict(
                     "resubmission is not a fresh input for the current E019",
                 ));
             }
             let version = revision.version;
+            let mut handoffs = record.handoffs.clone();
+            if let Some(cut) = cut {
+                record_verification_handoffs(&mut handoffs, changes, &event_id, &subject, cut);
+            }
+            let complete = handoffs.len() == changes.required.len();
             let state = snapshot
                 .revision_mut(&subject)
                 .ok_or_else(|| store_error("M02 revision missing"))?;
             state.resubmission = Some(event_id.clone());
+            snapshot
+                .inputs
+                .get_mut(key)
+                .ok_or_else(|| store_error("M02 resubmission custody missing"))?
+                .handoffs = handoffs;
             lock.write(snapshot)?;
             return response(&Applied::Custody {
                 original: &event_id,
                 version,
+                missing_source: (!complete)
+                    .then_some("Board independently authorized M46 proposal-verification handoff"),
             });
         }
         let selection = reducer::transition(revision, original, input, &evidence, &policy);
@@ -528,6 +587,14 @@ impl Host<'_> {
                     .ok_or_else(|| store_error("selected M02 custody missing"))?;
                 record.decision = Some(move_.decision.clone());
                 record.rejection = None;
+                record.validation = evidence.validation.as_ref().cloned();
+                if matches!(move_.decision.row, Row::T05 | Row::T06) {
+                    record.handoffs.push(Handoff::BoardReview {
+                        id: Uuid::new_v4().to_string(),
+                        revision: record.original.subject_revision.clone(),
+                        submission: event_id.clone(),
+                    });
+                }
                 lock.write(snapshot)?;
                 response(&applied(&event_id, &move_.decision, false))
             }
@@ -552,6 +619,74 @@ impl Host<'_> {
             }
         }
     }
+}
+
+fn record_verification_handoffs(
+    handoffs: &mut Vec<Handoff>,
+    changes: &crate::ops::design_approval::model::Changes,
+    resubmission: &EventId,
+    revision: &Revision,
+    cut: &owners::OwnerCut,
+) {
+    for finding in &changes.required {
+        let mut proposals = cut.proposals.iter().filter(|proposal| {
+            proposal.requested == changes.requested
+                && proposal.resubmission == *resubmission
+                && proposal.finding == finding.id
+                && enrollment::coordinate(&proposal.proposal)
+                && enrollment::object_id(&proposal.applicable_head)
+        });
+        let Some(proposal) = proposals.next() else {
+            continue;
+        };
+        if proposals.next().is_some() || handoffs.iter().any(|handoff| {
+            matches!(handoff, Handoff::BoardVerification { original_finding, .. } if *original_finding == finding.id)
+        }) {
+            continue;
+        }
+        handoffs.push(Handoff::BoardVerification {
+            id: Uuid::new_v4().to_string(),
+            revision: revision.clone(),
+            resubmission: resubmission.clone(),
+            changes: changes.requested.clone(),
+            original_finding: finding.id.clone(),
+            proposal: proposal.proposal.clone(),
+            applicable_head: proposal.applicable_head.clone(),
+        });
+    }
+}
+
+fn verification_matches(
+    snapshot: &Snapshot,
+    revision: &RevisionState,
+    cut: &owners::OwnerCut,
+) -> Result<bool, CoreError> {
+    let (Some(original), Some(changes), Some(findings)) =
+        (&revision.resubmission, &revision.changes, &cut.findings)
+    else {
+        return Ok(false);
+    };
+    let key = event_key(original)?;
+    let Some(record) = snapshot.inputs.get(&key) else {
+        return Ok(false);
+    };
+    Ok(record.handoffs.len() == changes.required.len()
+        && record.handoffs.iter().all(|handoff| {
+            let Handoff::BoardVerification {
+                original_finding,
+                proposal,
+                applicable_head,
+                ..
+            } = handoff
+            else {
+                return false;
+            };
+            findings.answers.iter().any(|answer| {
+                answer.finding == *original_finding
+                    && answer.proposal == *proposal
+                    && answer.applicable_head == *applicable_head
+            })
+        }))
 }
 
 fn owner_query(
@@ -615,6 +750,13 @@ fn source_phase(snapshot: &Snapshot, event: &Envelope<Object>, input: &Input) ->
     source_state(snapshot, event, input).map(|state| state.phase)
 }
 
+fn source_revision(snapshot: &Snapshot, event: &Envelope<Object>, input: &Input) -> Revision {
+    source_state(snapshot, event, input).map_or_else(
+        || event.subject_revision.clone(),
+        |state| state.revision.clone(),
+    )
+}
+
 fn admit_subject(
     snapshot: &mut Snapshot,
     event: &Envelope<Object>,
@@ -626,6 +768,23 @@ fn admit_subject(
     if let Some(state) = existing {
         if state.version != expected_version {
             return Err(conflict("expected lifecycle version is stale"));
+        }
+        if state.phase == Phase::Approved
+            && matches!(input, Input::Declaration(_))
+            && state.revision == event.subject_revision
+        {
+            return Err(conflict(
+                "a new draft requires a distinct immutable revision",
+            ));
+        }
+        if state.declaration.is_some()
+            && matches!(input, Input::Declaration(_))
+            && event.producer == Role::SpecSteward
+            && state.revision == event.subject_revision
+        {
+            return Err(conflict(
+                "this revision already has its immutable steward declaration",
+            ));
         }
         check_cause(state, event, input)?;
         return Ok(state.version);
@@ -653,6 +812,11 @@ fn check_cause(
 ) -> Result<(), CoreError> {
     let cause = &event.causation_event_id;
     let expected = match input {
+        Input::Declaration(_)
+            if event.producer == Role::SpecSteward && state.phase == Phase::Approved =>
+        {
+            &state.governing_event
+        }
         Input::Declaration(_) if event.producer == Role::Planner => &state.declaration,
         Input::Start(_) => &state.declaration,
         Input::Submission(_) if state.phase == Phase::ChangesRequested => {
@@ -809,3 +973,7 @@ fn io_unknown(source: &str, error: impl std::fmt::Display) -> CoreError {
 fn store_error(error: impl std::fmt::Display) -> CoreError {
     CoreError::new(CoreErrorCode::Io, error.to_string()).with_context("source", "M02-store")
 }
+
+#[cfg(all(test, unix))]
+#[path = "tests.rs"]
+mod tests;

@@ -81,7 +81,7 @@ impl Documents {
         let modules = enrollment
             .modules
             .iter()
-            .map(ModuleRoot::open)
+            .map(|module| ModuleRoot::open(&module.root))
             .collect::<Result<Vec<_>, _>>()
             .ok()?;
         if modules.is_empty() {
@@ -143,7 +143,11 @@ impl Documents {
                     .map(|diagnostic| format!("{}: {}", item.document, diagnostic.message))
             })
             .collect();
-        Some(Validation { valid, diagnostics })
+        Some(Validation {
+            valid,
+            diagnostics,
+            source_digest: self.digest.clone(),
+        })
     }
 
     fn scope(&self, enrolled: &EnrolledRevision, requirements: &[RequirementRef]) -> Fact<bool> {
@@ -227,12 +231,12 @@ impl Documents {
         let no_further_design = enrolled
             .design_assessment
             .as_ref()
-            .is_some_and(|assessment| {
+            .filter(|assessment| {
                 assessment.subject == enrolled.subject
                     && !enrolled.authors.contains(&assessment.decided_by)
                     && super::enrollment::reference(&assessment.original)
-                    && assessment.no_further_design
-            });
+            })
+            .map(|assessment| assessment.no_further_design);
         Fact::Known(Coverage {
             missing,
             no_further_design,

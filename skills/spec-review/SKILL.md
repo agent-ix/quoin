@@ -146,6 +146,13 @@ Do not proceed to implementation until the review is done.
 
 ## Enforced runs (workflow mode)
 
+In an M02-enrolled repository, start the run with its signed launch locator
+using `--m02-launch-commit`, `--m02-launch-path`, and the prebound `--id`.
+For lifecycle review evidence, pass the original Board E191 identity to
+`quoin design-approval apply` with the exact subject and expected lifecycle
+version. Read the resulting receipt before treating a review as recorded in
+M02. The workflow's own checks govern its analysis artifacts and human gate.
+
 This installed skill contains `workflows/review/def.yaml`. Start from the subject
 repository, using the absolute directory containing this SKILL.md:
 

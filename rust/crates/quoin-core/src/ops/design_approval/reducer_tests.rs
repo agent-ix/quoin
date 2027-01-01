@@ -48,70 +48,108 @@ fn contract_cases() -> Vec<Case> {
     assert_eq!(operating["common_revision"], COMMON_REVISION);
     assert_eq!(operating["initial_state"], "Draft");
     assert_eq!(operating["clocks"], json!([]));
-    let (states, table) = MACHINE.split_once("## States\n").unwrap().1
-        .split_once("## Transitions\n").unwrap();
-    let names = states.lines().filter(|line| line.starts_with("| ") && !line.starts_with("| State"))
-        .map(|line| columns(line)[0]).collect::<BTreeSet<_>>();
+    let (states, table) = MACHINE
+        .split_once("## States\n")
+        .unwrap()
+        .1
+        .split_once("## Transitions\n")
+        .unwrap();
+    let names = states
+        .lines()
+        .filter(|line| line.starts_with("| ") && !line.starts_with("| State"))
+        .map(|line| columns(line)[0])
+        .collect::<BTreeSet<_>>();
     let (rows, output_table) = table.split_once("## Output bindings\n").unwrap();
-    let bindings = output_table.split_once("## Operating rules").unwrap().0.lines()
-        .filter(|line| line.starts_with("| M02-T")).map(|line| {
+    let bindings = output_table
+        .split_once("## Operating rules")
+        .unwrap()
+        .0
+        .lines()
+        .filter(|line| line.starts_with("| M02-T"))
+        .map(|line| {
             let values = columns(line);
-            let outputs = if values[2] == "—" { Vec::new() } else {
+            let outputs = if values[2] == "—" {
+                Vec::new()
+            } else {
                 values[2].split(", ").map(ToOwned::to_owned).collect()
             };
             (values[0], (values[1], outputs))
-        }).collect::<BTreeMap<_, _>>();
-    let body = rows.lines().filter(|line| line.starts_with("| ") && !line.starts_with("| From"))
+        })
+        .collect::<BTreeMap<_, _>>();
+    let body = rows
+        .lines()
+        .filter(|line| line.starts_with("| ") && !line.starts_with("| From"))
         .map(|line| {
             let values = columns(line);
             assert!(values[4].is_empty());
             (values[2], (values[0], values[1], values[3]))
-        }).collect::<BTreeMap<_, _>>();
+        })
+        .collect::<BTreeMap<_, _>>();
     let mut reachable = BTreeSet::from(["Draft"]);
     loop {
         let previous = reachable.len();
         for (from, to, _) in body.values() {
-            if reachable.contains(from) { reachable.insert(to); }
+            if reachable.contains(from) {
+                reachable.insert(to);
+            }
         }
-        if reachable.len() == previous { break; }
+        if reachable.len() == previous {
+            break;
+        }
     }
     assert_eq!(names, reachable);
     assert_eq!(names.len(), 8);
     let terminals = operating["terminal_states"].as_array().unwrap();
     for state in names {
         if !terminals.iter().any(|value| value == state) {
-            assert!(body.values().any(|(source, target, _)| *source == state && target != source));
+            assert!(
+                body.values()
+                    .any(|(source, target, _)| *source == state && target != source)
+            );
         }
     }
     let transitions = operating["transitions"].as_array().unwrap();
     assert_eq!(transitions.len(), 23);
     assert_eq!(body.len(), transitions.len());
     assert_eq!(bindings.len(), transitions.len());
-    let ids = transitions.iter().map(|row| row["id"].as_str().unwrap()).collect::<BTreeSet<_>>();
+    let ids = transitions
+        .iter()
+        .map(|row| row["id"].as_str().unwrap())
+        .collect::<BTreeSet<_>>();
     assert_eq!(ids.len(), 23);
-    transitions.iter().map(|entry| {
-        let id = entry["id"].as_str().unwrap();
-        let operation = entry["operation"].as_str().unwrap();
-        let (from, to, guard) = body[operation];
-        let (bound, outputs) = &bindings[id];
-        assert_eq!(*bound, operation);
-        assert_eq!(entry["emitted_events"], json!(outputs));
-        assert_eq!(entry["guard_mode"] == "unconditional", guard.is_empty());
-        if !guard.is_empty() {
-            assert!(operating["guards"].as_array().unwrap().iter().any(|value| value["clause"] == guard));
-        }
-        Case {
-            id: id.into(),
-            operation: operation.into(),
-            from: serde_json::from_value(json!(from)).unwrap(),
-            to: serde_json::from_value(json!(to)).unwrap(),
-            actor: serde_json::from_value(entry["actor"].clone()).unwrap(),
-            event: serde_json::from_value(json!(short_kind(entry["event"].as_str().unwrap()))).unwrap(),
-            guard: guard.into(),
-            effects: serde_json::from_value(entry["permitted_effects"].clone()).unwrap(),
-            outputs: outputs.clone(),
-        }
-    }).collect()
+    transitions
+        .iter()
+        .map(|entry| {
+            let id = entry["id"].as_str().unwrap();
+            let operation = entry["operation"].as_str().unwrap();
+            let (from, to, guard) = body[operation];
+            let (bound, outputs) = &bindings[id];
+            assert_eq!(*bound, operation);
+            assert_eq!(entry["emitted_events"], json!(outputs));
+            assert_eq!(entry["guard_mode"] == "unconditional", guard.is_empty());
+            if !guard.is_empty() {
+                assert!(
+                    operating["guards"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|value| value["clause"] == guard)
+                );
+            }
+            Case {
+                id: id.into(),
+                operation: operation.into(),
+                from: serde_json::from_value(json!(from)).unwrap(),
+                to: serde_json::from_value(json!(to)).unwrap(),
+                actor: serde_json::from_value(entry["actor"].clone()).unwrap(),
+                event: serde_json::from_value(json!(short_kind(entry["event"].as_str().unwrap())))
+                    .unwrap(),
+                guard: guard.into(),
+                effects: serde_json::from_value(entry["permitted_effects"].clone()).unwrap(),
+                outputs: outputs.clone(),
+            }
+        })
+        .collect()
 }
 
 fn short_kind(uri: &str) -> &str {
@@ -119,15 +157,25 @@ fn short_kind(uri: &str) -> &str {
 }
 
 fn reference(id: &str) -> Reference {
-    Reference { kind: "fixture".into(), issuer: QUOIN.into(), issued_id: id.into() }
+    Reference {
+        kind: "fixture".into(),
+        issuer: QUOIN.into(),
+        issued_id: id.into(),
+    }
 }
 
 fn coordinate(id: &str) -> Coordinate {
-    Coordinate { subject: reference(id), revision: "1".into() }
+    Coordinate {
+        subject: reference(id),
+        revision: "1".into(),
+    }
 }
 
 fn event(id: &str) -> EventId {
-    EventId { issuer: QUOIN.into(), event_id: id.into() }
+    EventId {
+        issuer: QUOIN.into(),
+        event_id: id.into(),
+    }
 }
 
 fn object(value: Value) -> Object {
@@ -135,11 +183,17 @@ fn object(value: Value) -> Object {
 }
 
 fn who(id: &str) -> Principal {
-    Principal { issuer: QUOIN.into(), id: id.into() }
+    Principal {
+        issuer: QUOIN.into(),
+        id: id.into(),
+    }
 }
 
 fn reason() -> Reason {
-    Reason { code: "cancelled".into(), detail: "Original authorized withdrawal".into() }
+    Reason {
+        code: "cancelled".into(),
+        detail: "Original authorized withdrawal".into(),
+    }
 }
 
 struct Witness {
@@ -151,20 +205,41 @@ struct Witness {
 }
 
 fn witness(case: &Case) -> Witness {
-    let specification = SpecRef { repository: "example/design".into(), specification_id: "design".into() };
-    let revision = Revision { specification: specification.clone(), revision: "one".into() };
+    let specification = SpecRef {
+        repository: "example/design".into(),
+        specification_id: "design".into(),
+    };
+    let revision = Revision {
+        specification: specification.clone(),
+        revision: "one".into(),
+    };
     let mut state = RevisionState::draft(revision.clone(), vec![who("author"), who("coauthor")]);
     state.declaration = Some(event("original-declaration"));
     state.submission = Some(event("original-submission"));
     state.phase = case.from;
-    let actor = if case.operation == "refuse_self_review" { who("coauthor") } else { who("actor") };
+    let actor = match case.operation.as_str() {
+        "refuse_self_review" => who("coauthor"),
+        "request_changes" => who("reviewer"),
+        _ => who("actor"),
+    };
     let incoming = event("source");
-    let finding = Finding { id: reference("finding-1"), record: object(json!({"id":"finding-1","detail":"original"})) };
+    let finding = Finding {
+        id: reference("finding-1"),
+        record: object(json!({"id":"finding-1","detail":"original"})),
+    };
     let review = Review {
         id: "review-1".into(),
-        original: if case.event == Kind::E191 { incoming.clone() } else { event("review") },
+        original: if case.event == Kind::E191 {
+            incoming.clone()
+        } else {
+            event("review")
+        },
         revision: revision.clone(),
-        reviewer: if case.event == Kind::E191 { actor.clone() } else { who("reviewer") },
+        reviewer: if case.event == Kind::E191 {
+            actor.clone()
+        } else {
+            who("reviewer")
+        },
         methods: vec![object(json!({"id":"base"}))],
         findings: vec![finding.clone()],
     };
@@ -178,38 +253,62 @@ fn witness(case: &Case) -> Witness {
     });
     state.resubmission = Some(event("resubmission"));
     let successor = if case.operation.contains("with_successor") {
-        Retirement::Successor(SpecRef { specification_id: "replacement".into(), ..specification.clone() })
-    } else { Retirement::Withdrawn(reason()) };
+        Retirement::Successor(SpecRef {
+            specification_id: "replacement".into(),
+            ..specification.clone()
+        })
+    } else {
+        Retirement::Withdrawn(reason())
+    };
     let request_id = "retirement-request".to_owned();
     let input = match case.event {
         E015 => Input::Declaration(Declaration {
-            occurred_at: DATE.into(), specification: specification.clone(), revision: revision.clone(),
+            occurred_at: DATE.into(),
+            specification: specification.clone(),
+            revision: revision.clone(),
             requirements: Vec::new(),
         }),
         E016 => Input::Submission(Submission {
-            occurred_at: DATE.into(), design_revision: revision.clone(), machines: Vec::new(), contracts: Vec::new(),
+            occurred_at: DATE.into(),
+            design_revision: revision.clone(),
+            machines: Vec::new(),
+            contracts: Vec::new(),
         }),
         E322 => Input::Start(Started {
-            occurred_at: DATE.into(), specification_revision: revision.clone(), designer: actor.clone(),
+            occurred_at: DATE.into(),
+            specification_revision: revision.clone(),
+            designer: actor.clone(),
         }),
         E191 => Input::Review,
         E017 => Input::SelfReview,
         E192 => Input::Finding,
         E194 => Input::Verification,
-        E331 => Input::Withdrawal(Withdrawal { occurred_at: DATE.into(), revision: revision.clone(), reason: reason() }),
+        E331 => Input::Withdrawal(Withdrawal {
+            occurred_at: DATE.into(),
+            revision: revision.clone(),
+            reason: reason(),
+        }),
         Kind::ApprovalRequested => Input::Approval(ApprovalRequest {
-            occurred_at: DATE.into(), owner_approval_request_id: "original-owner-request".into(),
-            specification_revision: revision.clone(), requested_by: actor.clone(),
+            occurred_at: DATE.into(),
+            owner_approval_request_id: "original-owner-request".into(),
+            specification_revision: revision.clone(),
+            requested_by: actor.clone(),
         }),
         Kind::RetirementRequested => Input::Retirement(RetirementRequest {
-            occurred_at: DATE.into(), owner_retirement_request_id: request_id,
-            revision: revision.clone(), disposition: successor, requested_by: actor.clone(),
+            occurred_at: DATE.into(),
+            owner_retirement_request_id: request_id,
+            revision: revision.clone(),
+            disposition: successor,
+            requested_by: actor.clone(),
         }),
         Kind::RetirementPrepared => {
             let receipt = Prepared {
-                owner_retirement_request_id: request_id, retirement_receipt_id: "retirement-receipt".into(),
-                retirement_event_identity: event("prepared-E020"), revision: revision.clone(),
-                disposition: successor, occurred_at: DATE.into(),
+                owner_retirement_request_id: request_id,
+                retirement_receipt_id: "retirement-receipt".into(),
+                retirement_event_identity: event("prepared-E020"),
+                revision: revision.clone(),
+                disposition: successor,
+                occurred_at: DATE.into(),
             };
             state.preparation = Some(receipt.clone());
             Input::Prepared(receipt)
@@ -217,21 +316,36 @@ fn witness(case: &Case) -> Witness {
         _ => panic!("no witness for {}", case.operation),
     };
     let evidence = Evidence {
-        validation: Fact::Known(Validation { valid: case.operation != "reject_invalid", diagnostics: Vec::new() }),
+        validation: Fact::Known(Validation {
+            valid: case.operation != "reject_invalid",
+            diagnostics: Vec::new(),
+        }),
+        source_digest: "source".into(),
         scope_and_requirements: Fact::Known(true),
         coverage: Fact::Known(Coverage {
-            missing: if case.operation == "refuse_incomplete" { vec!["M02".into()] } else { Vec::new() },
-            no_further_design: true,
+            missing: if case.operation == "refuse_incomplete" {
+                vec!["M02".into()]
+            } else {
+                Vec::new()
+            },
+            no_further_design: Some(true),
         }),
         review: Fact::Known(Some(review)),
         owner_request_open: true,
-        findings: Fact::Known(Some(if case.event == E192 { vec![finding] } else { vec![] })),
+        findings: Fact::Known(Some(if case.event == E192 {
+            vec![finding]
+        } else {
+            vec![]
+        })),
         findings_answered: Fact::Known(true),
         approval: Fact::Known(if case.operation == "refuse_approval" {
             Approval::Denied(vec!["current adverse proof".into()])
         } else {
             let repeated = object(json!({"id":"same"}));
-            Approval::Allowed(vec![vec![object(json!({"id":"first"})), repeated.clone()], vec![repeated, object(json!({"id":"last"}))]])
+            Approval::Allowed(vec![
+                vec![object(json!({"id":"first"})), repeated.clone()],
+                vec![repeated, object(json!({"id":"last"}))],
+            ])
         }),
         withdrawal: Fact::Known(true),
         successor: Fact::Known(true),
@@ -244,22 +358,49 @@ fn witness(case: &Case) -> Witness {
     };
     Witness {
         event: Envelope {
-            event_kind: case.event, event_id: incoming, producer: case.actor, producer_identity: actor.clone(),
-            schema_version: "1".into(), subject_kind: "specification".into(), subject_id: specification,
-            subject_revision: revision, occurred_at: Occurrence { clock: reference("clock"), timestamp: DATE.into() },
-            observed_at: DATE.into(), authority_reference: coordinate("grant"), model_revision: coordinate("model"),
-            correlation_id: "original".into(), causation_event_id: None, evidence_references: vec![],
-            program_revision: coordinate("program"), case_revision: None, assignment_epoch: None,
-            session_generation: None, provider_generation: None, effect_intent_id: None,
+            event_kind: case.event,
+            event_id: incoming,
+            producer: case.actor,
+            producer_identity: actor.clone(),
+            schema_version: "1".into(),
+            subject_kind: "specification".into(),
+            subject_id: specification,
+            subject_revision: revision,
+            occurred_at: Occurrence {
+                clock: reference("clock"),
+                timestamp: DATE.into(),
+            },
+            observed_at: DATE.into(),
+            authority_reference: coordinate("grant"),
+            model_revision: coordinate("model"),
+            correlation_id: "original".into(),
+            causation_event_id: None,
+            evidence_references: vec![],
+            program_revision: coordinate("program"),
+            case_revision: None,
+            assignment_epoch: None,
+            session_generation: None,
+            provider_generation: None,
+            effect_intent_id: None,
             payload: Object::new(),
         },
         input,
         data: state,
         evidence,
         policy: Policy {
-            actor, role: case.actor, next_id: "allocated".into(), retirement_id: "allocated-E020".into(),
-            case_ids: vec!["allocated-M04".into()], occurred_at: Occurrence { clock: reference("host-clock"), timestamp: NEW_DATE.into() },
-            observed_at: NEW_DATE.into(), current_governing: false, pending_obligations: false, registered_wait: false,
+            actor,
+            role: case.actor,
+            next_id: "allocated".into(),
+            retirement_id: "allocated-E020".into(),
+            case_ids: vec!["allocated-M04".into()],
+            occurred_at: Occurrence {
+                clock: reference("host-clock"),
+                timestamp: NEW_DATE.into(),
+            },
+            observed_at: NEW_DATE.into(),
+            current_governing: false,
+            pending_obligations: false,
+            registered_wait: false,
         },
     }
 }
@@ -267,13 +408,31 @@ fn witness(case: &Case) -> Witness {
 #[trace("FR-311-AC-5")]
 #[test]
 fn tc_m02_pinned_table_all_rows_and_outputs() {
-    assert_eq!(format!("{:x}", Sha256::digest(MACHINE.as_bytes())), MODEL_SHA256);
-    let table = MACHINE.lines().skip(795).take(62).collect::<Vec<_>>().join("\n") + "\n";
-    assert_eq!(format!("{:x}", Sha256::digest(table.as_bytes())), TABLE_SHA256);
+    assert_eq!(
+        format!("{:x}", Sha256::digest(MACHINE.as_bytes())),
+        MODEL_SHA256
+    );
+    let table = MACHINE
+        .lines()
+        .skip(795)
+        .take(62)
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n";
+    assert_eq!(
+        format!("{:x}", Sha256::digest(table.as_bytes())),
+        TABLE_SHA256
+    );
     for case in contract_cases() {
         let proof = witness(&case);
-        let actual = transition(&proof.data, &proof.event, &proof.input, &proof.evidence, &proof.policy)
-            .unwrap_or_else(|error| panic!("{} should move: {error:?}", case.id));
+        let actual = transition(
+            &proof.data,
+            &proof.event,
+            &proof.input,
+            &proof.evidence,
+            &proof.policy,
+        )
+        .unwrap_or_else(|error| panic!("{} should move: {error:?}", case.id));
         let decision = actual.decision;
         assert_eq!(json!(decision.row), case.id, "{}", case.operation);
         assert_eq!(decision.next, case.to);
@@ -282,37 +441,70 @@ fn tc_m02_pinned_table_all_rows_and_outputs() {
         assert_eq!(decision.target_version, proof.data.version + 1);
         assert_eq!(decision.evidence, proof.evidence.evidence);
         assert_eq!(json!(decision.permitted_effects), json!(case.effects));
-        let kinds = decision.emitted_events.iter().map(|output| json!(output.event.event_kind)).collect::<Vec<_>>();
-        assert_eq!(kinds, case.outputs.iter().map(|kind| json!(short_kind(kind))).collect::<Vec<_>>());
+        let kinds = decision
+            .emitted_events
+            .iter()
+            .map(|output| json!(output.event.event_kind))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            kinds,
+            case.outputs
+                .iter()
+                .map(|kind| json!(short_kind(kind)))
+                .collect::<Vec<_>>()
+        );
         assert_outputs(&case, &decision);
     }
 }
 
 fn assert_outputs(case: &Case, decision: &Decision) {
-    let Some(output) = decision.emitted_events.first() else { return; };
+    let Some(output) = decision.emitted_events.first() else {
+        return;
+    };
     let body = &output.event.payload;
     assert_eq!(body["occurred_at"], output.event.occurred_at.timestamp);
     match case.operation.as_str() {
-        "approve" => assert_eq!(body["acceptance_evidence"], json!([{"id":"first"},{"id":"same"},{"id":"same"},{"id":"last"}])),
+        "approve" => assert_eq!(
+            body["acceptance_evidence"],
+            json!([{"id":"first"},{"id":"same"},{"id":"same"},{"id":"last"}])
+        ),
         "record_review" => {
             assert_eq!(body["occurred_at"], DATE);
             assert_eq!(body["methods"], json!([{"id":"base"}]));
-            assert_eq!(body["findings"], json!([{"id":"finding-1","detail":"original"}]));
+            assert_eq!(
+                body["findings"],
+                json!([{"id":"finding-1","detail":"original"}])
+            );
         }
         "request_changes" => {
             assert_eq!(output.event.producer_identity, who("reviewer"));
-            assert_eq!(body["required_changes"], json!([{"id":"finding-1","detail":"original"}]));
+            assert_eq!(
+                body["required_changes"],
+                json!([{"id":"finding-1","detail":"original"}])
+            );
         }
         "prepare_retirement_with_successor" | "prepare_retirement_without_successor" => {
             assert!(output.local_receipt);
-            assert_ne!(body["retirement_receipt_id"], body["owner_retirement_request_id"]);
-            assert_ne!(body["retirement_event_identity"]["event_id"], body["retirement_receipt_id"]);
+            assert_ne!(
+                body["retirement_receipt_id"],
+                body["owner_retirement_request_id"]
+            );
+            assert_ne!(
+                body["retirement_event_identity"]["event_id"],
+                body["retirement_receipt_id"]
+            );
         }
         "retire_with_successor" | "retire_without_successor" => {
             assert_eq!(output.event.event_id, event("prepared-E020"));
             let request = &decision.emitted_events[1].event;
-            assert_eq!(request.payload["original_cause"], json!(output.event.event_id));
-            assert_eq!(request.causation_event_id, Some(output.event.event_id.clone()));
+            assert_eq!(
+                request.payload["original_cause"],
+                json!(output.event.event_id)
+            );
+            assert_eq!(
+                request.causation_event_id,
+                Some(output.event.event_id.clone())
+            );
             assert_eq!(request.payload["occurred_at"], body["occurred_at"]);
         }
         _ => panic!("unexpected output for {}", case.operation),
@@ -322,36 +514,80 @@ fn assert_outputs(case: &Case, decision: &Decision) {
 #[trace("FR-311-AC-5")]
 #[test]
 fn tc_m02_missing_authority_does_not_select_a_complement() {
-    for case in contract_cases().into_iter().filter(|case| !case.guard.is_empty()) {
+    for case in contract_cases()
+        .into_iter()
+        .filter(|case| !case.guard.is_empty())
+    {
         let mut input = witness(&case);
         let source = Fact::<bool>::missing(QUOIN, "owner-original");
         match case.operation.as_str() {
-            "declare" | "reject_invalid" | "specify" => input.evidence.validation = Fact::missing(QUOIN, "quire"),
-            "submit_specified" | "submit_designed" | "refuse_incomplete" => input.evidence.coverage = Fact::missing(QUOIN, "coverage"),
-            "record_review" | "request_changes" | "resubmit_changes" => input.evidence.review = Fact::missing(BOARD, "M45"),
+            "declare" | "reject_invalid" | "specify" => {
+                input.evidence.validation = Fact::missing(QUOIN, "quire")
+            }
+            "submit_specified" | "submit_designed" | "refuse_incomplete" => {
+                input.evidence.coverage = Fact::missing(QUOIN, "coverage")
+            }
+            "record_review" | "request_changes" | "resubmit_changes" => {
+                input.evidence.review = Fact::missing(BOARD, "M45")
+            }
             "approve" | "refuse_approval" => input.evidence.owner_request_open = false,
-            "withdraw_draft" | "withdraw_specified" | "withdraw_design" | "withdraw_review" | "withdraw_changes" => input.evidence.withdrawal = source,
+            "withdraw_draft" | "withdraw_specified" | "withdraw_design" | "withdraw_review"
+            | "withdraw_changes" => input.evidence.withdrawal = source,
             "prepare_retirement_with_successor" => input.evidence.successor = source,
-            "retire_with_successor" | "retire_without_successor" => input.evidence.ready_cases = Fact::missing(BOARD, "M04"),
-            "start_design" | "refuse_self_review" | "prepare_retirement_without_successor" => continue,
+            "retire_with_successor" | "retire_without_successor" => {
+                input.evidence.ready_cases = Fact::missing(BOARD, "M04")
+            }
+            "start_design" | "refuse_self_review" | "prepare_retirement_without_successor" => {
+                continue;
+            }
             _ => panic!("missing unknown witness for {}", case.operation),
         }
-        let result = transition(&input.data, &input.event, &input.input, &input.evidence, &input.policy);
-        assert!(matches!(result, Err(Rejection::Unknown { missing }) if missing.iter().any(|gap| gap.guard == case.guard)), "{}", case.id);
+        let result = transition(
+            &input.data,
+            &input.event,
+            &input.input,
+            &input.evidence,
+            &input.policy,
+        );
+        assert!(
+            matches!(result, Err(Rejection::Unknown { missing }) if missing.iter().any(|gap| gap.guard == case.guard)),
+            "{}",
+            case.id
+        );
     }
 }
 
 #[trace("FR-311-AC-3", "FR-311-AC-5")]
 #[test]
 fn tc_m02_proved_adverse_denies_even_when_other_sources_are_unknown() {
-    let case = contract_cases().into_iter().find(|case| case.operation == "refuse_approval").unwrap();
+    let case = contract_cases()
+        .into_iter()
+        .find(|case| case.operation == "refuse_approval")
+        .unwrap();
     let mut proof = witness(&case);
     proof.evidence.review = Fact::missing(BOARD, "unknown-review");
     proof.evidence.findings = Fact::missing(BOARD, "unknown-findings");
-    let decision = transition(&proof.data, &proof.event, &proof.input, &proof.evidence, &proof.policy).unwrap().decision;
+    let decision = transition(
+        &proof.data,
+        &proof.event,
+        &proof.input,
+        &proof.evidence,
+        &proof.policy,
+    )
+    .unwrap()
+    .decision;
     assert_eq!(decision.row, T13);
     assert_eq!(decision.diagnostics, ["current adverse proof"]);
     assert!(decision.emitted_events.is_empty());
     proof.evidence.owner_request_open = false;
-    assert!(matches!(transition(&proof.data, &proof.event, &proof.input, &proof.evidence, &proof.policy), Err(Rejection::Unknown { .. })));
+    assert!(matches!(
+        transition(
+            &proof.data,
+            &proof.event,
+            &proof.input,
+            &proof.evidence,
+            &proof.policy
+        ),
+        Err(Rejection::Unknown { .. })
+    ));
 }

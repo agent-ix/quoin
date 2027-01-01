@@ -26,6 +26,12 @@ it.
 
 ## Start the run
 
+For an M02-enrolled design, start the workflow using the signed launch's
+`--m02-launch-commit`, `--m02-launch-path`, and prebound `--id`. Submit an
+authorized designer's original E322 or E016 with
+`quoin design-approval submit` at the corresponding lifecycle action. A
+managed submission carries the same signed run identity and generation.
+
 From the repository root, ask Quoin to start the workflow and seed its
 protected context through the ix-flow host API:
 
@@ -105,6 +111,11 @@ returns `design_agent_unavailable`. Keep the run in its current `proposing` or
 denial or evaluator failure.
 
 ## Human decision
+
+When the enrolled design owner requests governing approval, submit the
+original signed `M02-OwnerApprovalRequested` through
+`quoin design-approval submit`. Read the M02 receipt for the governing
+decision. The workflow human gate records the person's flow assessment.
 
 The `passed` and `escalated` phases both wait for a person at the HITL gate.
 Show the person the last valid flow report and any unresolved denials. An

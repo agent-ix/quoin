@@ -324,16 +324,17 @@ impl<T> Fact<T> {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub(crate) struct Validation {
     pub(crate) valid: bool,
     pub(crate) diagnostics: Vec<String>,
+    pub(crate) source_digest: String,
 }
 
 #[derive(Clone, Debug)]
 pub(crate) struct Coverage {
     pub(crate) missing: Vec<String>,
-    pub(crate) no_further_design: bool,
+    pub(crate) no_further_design: Option<bool>,
 }
 
 #[derive(Clone, Debug)]
@@ -504,11 +505,25 @@ impl Selection<'_> {
                 checks.check(&evidence.scope_and_requirements, |value| *value);
             }
             T04 | T18 => {}
-            T05 | T06 | T07 => checks.check(&evidence.coverage, |cover| match row {
-                T05 => cover.missing.is_empty() && cover.no_further_design,
-                T06 => cover.missing.is_empty(),
-                _ => !cover.missing.is_empty(),
-            }),
+            T05 | T06 | T07 => {
+                checks.check(&evidence.coverage, |cover| match row {
+                    T05 => cover.missing.is_empty() && cover.no_further_design == Some(true),
+                    T06 => cover.missing.is_empty(),
+                    _ => !cover.missing.is_empty(),
+                });
+                if row == T05
+                    && evidence
+                        .coverage
+                        .as_ref()
+                        .is_some_and(|cover| cover.no_further_design.is_none())
+                {
+                    checks.missing.push(Gap::new(
+                        QUOIN,
+                        "no-further-design-assessment",
+                        "current independent assessment unavailable",
+                    ));
+                }
+            }
             T08 => {
                 checks.check(&evidence.review, |review| {
                     review.as_ref().is_some_and(|review| {
@@ -522,7 +537,10 @@ impl Selection<'_> {
             T09 => checks.result = self.state.authors.contains(&self.policy.actor),
             T10 => {
                 checks.check(&evidence.review, |review| {
-                    review.is_some() && *review == self.state.review
+                    review
+                        .as_ref()
+                        .is_some_and(|review| review.reviewer == self.policy.actor)
+                        && *review == self.state.review
                 });
                 checks.check(&evidence.findings, |finding| {
                     finding.as_ref().is_some_and(|set| {
@@ -893,7 +911,14 @@ impl Selection<'_> {
                 occurred_at,
                 observed_at: self.policy.observed_at.clone(),
                 authority_reference: event.authority_reference.clone(),
-                model_revision: event.model_revision.clone(),
+                model_revision: super::model::Coordinate {
+                    subject: Reference {
+                        kind: "model_revision".into(),
+                        issuer: QUOIN.into(),
+                        issued_id: "M02".into(),
+                    },
+                    revision: super::model::MODEL.into(),
+                },
                 correlation_id: event.correlation_id.clone(),
                 causation_event_id: Some(event.event_id.clone()),
                 evidence_references: self.evidence.evidence.clone(),

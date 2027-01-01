@@ -37,7 +37,7 @@ pub(super) struct Enrollment {
     pub(super) verifier: PathBuf,
     pub(super) allowed_signers: PathBuf,
     pub(super) store: PathBuf,
-    pub(super) modules: Vec<PathBuf>,
+    pub(super) modules: Vec<ModulePin>,
     pub(super) clock: Reference,
     approved_model: String,
     approved_model_sha256: String,
@@ -64,11 +64,19 @@ struct Grant {
 pub(super) struct EnrolledRevision {
     pub(super) subject: Revision,
     pub(super) authors: Vec<Principal>,
+    pub(super) authorship: Reference,
     pub(super) scope: Scope,
     pub(super) documents: Vec<PathBuf>,
     pub(super) governing_machines: Vec<MachineDocument>,
     pub(super) boundary_contracts: Vec<ContractDocument>,
     pub(super) design_assessment: Option<DesignAssessment>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ModulePin {
+    pub(super) root: PathBuf,
+    digest: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -138,13 +146,21 @@ impl Enrollment {
             &enrollment.store,
         ]
         .into_iter()
-        .chain(&enrollment.modules)
+        .chain(enrollment.modules.iter().map(|module| &module.root))
         {
             trusted_path(trusted, uid)?;
             if trusted.starts_with(&enrollment.repository_root) {
                 return Err(fail(
                     SOURCE,
                     "trust source is inside the candidate checkout",
+                ));
+            }
+        }
+        for module in &enrollment.modules {
+            if module.digest != module_digest(&module.root, uid)? {
+                return Err(fail(
+                    SOURCE,
+                    "actual validation modules differ from the enrolled pins",
                 ));
             }
         }
@@ -204,6 +220,7 @@ impl Enrollment {
                     .map(|author| (&author.issuer, &author.id)),
             )
             || !record.authors.iter().all(principal)
+            || !reference(&record.authorship)
             || records.next().is_some()
         {
             return Err(fail(SOURCE, "revision authorship or scope is ambiguous"));
@@ -525,6 +542,48 @@ impl Enrollment {
         };
         Ok((event, input, provenance))
     }
+}
+
+pub(super) fn module_digest(root: &Path, uid: u32) -> Result<String, CoreError> {
+    let mut directories = vec![root.to_path_buf()];
+    let mut files = std::collections::BTreeMap::new();
+    let mut visited = 0_usize;
+    let mut bytes = 0_usize;
+    while let Some(directory) = directories.pop() {
+        for entry in fs::read_dir(directory).map_err(|error| io_unknown("module-pin", error))? {
+            let path = entry
+                .map_err(|error| io_unknown("module-pin", error))?
+                .path();
+            visited += 1;
+            if visited > 2_048 {
+                return Err(fail(
+                    "module-pin",
+                    "enrolled module exceeds the entry bound",
+                ));
+            }
+            trusted_path(&path, uid)?;
+            if path.is_dir() {
+                directories.push(path);
+            } else {
+                let file = bounded_file(&path, DOCUMENT_BOUND)?;
+                bytes += file.len();
+                if bytes > 32 * 1024 * 1024 {
+                    return Err(fail("module-pin", "enrolled module exceeds the byte bound"));
+                }
+                let name = path
+                    .strip_prefix(root)
+                    .map_err(|error| io_unknown("module-pin", error))?;
+                let name = name
+                    .to_str()
+                    .ok_or_else(|| fail("module-pin", "module filename is not UTF-8"))?;
+                files.insert(name.to_owned(), digest(&file));
+            }
+        }
+    }
+    if !files.contains_key("manifest.yaml") {
+        return Err(fail("module-pin", "module manifest is unavailable"));
+    }
+    Ok(digest(crate::protocol::canonical_json(&files)?.as_bytes()))
 }
 
 #[derive(Deserialize)]

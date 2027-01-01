@@ -39,8 +39,30 @@ pub(super) struct Record {
     pub(super) request_id: Option<String>,
     pub(super) admitted_version: u64,
     pub(super) admitted_phase: Phase,
+    pub(super) admitted_revision: Revision,
     pub(super) decision: Option<Decision>,
     pub(super) rejection: Option<Rejection>,
+    pub(super) handoffs: Vec<Handoff>,
+    pub(super) validation: Option<crate::ops::design_approval::reducer::Validation>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub(super) enum Handoff {
+    BoardReview {
+        id: String,
+        revision: Revision,
+        submission: EventId,
+    },
+    BoardVerification {
+        id: String,
+        revision: Revision,
+        resubmission: EventId,
+        changes: EventId,
+        original_finding: crate::ops::design_approval::model::Reference,
+        proposal: crate::ops::design_approval::model::Coordinate,
+        applicable_head: String,
+    },
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

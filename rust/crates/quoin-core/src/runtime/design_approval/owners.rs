@@ -82,6 +82,22 @@ pub struct OwnerCut {
     pub withdrawal: Option<WithdrawalReadback>,
     /// M04's complete current Ready-case coverage.
     pub ready: Option<ReadyReadback>,
+    /// Original scoped E193 proposals for an E016 resubmission.
+    pub proposals: Vec<VerificationProposal>,
+}
+
+/// Original Board proposal eligible for an independently authorized verification request.
+pub struct VerificationProposal {
+    /// Exact original E019 that requested this change.
+    pub requested: EventId,
+    /// Fresh E016 that answers it.
+    pub resubmission: EventId,
+    /// Exact original finding.
+    pub finding: Reference,
+    /// Exact immutable Board-reviewed proposal revision.
+    pub proposal: Coordinate,
+    /// Exact head the authorized verifier must examine.
+    pub applicable_head: String,
 }
 
 /// Original M45 assessment with exact provider and assignment readbacks.
