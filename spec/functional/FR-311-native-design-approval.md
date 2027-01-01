@@ -3,6 +3,10 @@ id: FR-311
 title: "Native operation of specification and design approval"
 type: FR
 relationships:
+  - type: traces_to
+    target: ix://agent-ix/quoin/StR-004
+  - type: implements
+    target: ix://agent-ix/quoin/US-005
   - type: references
     target: ix://agent-ix/quoin/M02
   - type: depends_on
@@ -24,6 +28,10 @@ artifact supplies the states, transitions, and guards.
   candidate and caller. Enrollment SHALL pin the approved model and common
   contract, command source, verifier and allowed signers, principal grants,
   exact enrolled program and specification scope, modules, and store.
+  The operator SHALL serialize changes to the enrollment and its verifier
+  and signer sources with Quoin using the stable sibling
+  `<enrollment-file>.lock`. An enrolled store SHALL retain its protected
+  initialization record together with its snapshot.
 - The submit operation SHALL resolve an exact introducing commit and input
   path in the enrolled Git source. It SHALL verify that commit and bind its
   original command, principal, current grant, model, and subject before
@@ -58,6 +66,10 @@ artifact supplies the states, transitions, and guards.
 
 - [M02](../machines/design-approval.md) supplies lifecycle semantics and the
   approved common operating contract.
+- [StR-004](../stakeholder/StR-004-governed-workflows.md) and
+  [US-005](../usecase/US-005-start-gated-spec-workflow.md) identify the
+  spec authors and reviewers who need durable, governed review runs. ix-flow
+  owns run progression and human gates. M02 owns governing-revision approval.
 - [FR-021](./FR-021-launch-ix-flow-runs.md) supplies native ix-flow
   launch and run identity.
 - [FR-096](./FR-096-versioned-rust-engine-boundary.md) supplies the native
