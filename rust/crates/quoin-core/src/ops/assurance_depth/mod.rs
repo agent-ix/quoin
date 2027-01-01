@@ -53,3 +53,5 @@ pub(crate) fn execute(
         .ok_or_else(|| CoreError::new(CoreErrorCode::Refused, "M70 owner comparison unavailable"))?
         .execute(op, &query)
 }
+#[cfg(test)]
+pub(crate) mod tests;

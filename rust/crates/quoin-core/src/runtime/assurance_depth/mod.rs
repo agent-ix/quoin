@@ -193,13 +193,22 @@ impl Writer<'_> {
         {
             return Err(failure("M70/original-pend-unresolved"));
         }
-        let planned = match prepare(&state, query, cut) {
+        let mut planned = match prepare(&state, query, cut) {
             Ok(value) => value,
             Err(rejection) => return response(&rejection),
         };
+        if let ResultRecord::Transition(selection)=&mut planned.result{
+            for publication in &mut selection.emitted_events {
+                publication.producer_identity=Principal{issuer:self.authority.subject.issuer.clone(),id:self.authority.subject.issued_id.clone()};
+                publication.authority_reference=self.authority.clone();
+            }
+        }
         let permission = if let Some(reason) = planned.invalidation {
             Some(self.pend(&guard, &mut state, cut, planned.version, reason)?)
         } else {
+            if state.intents.iter().any(|i|i.original==cut.original){
+                return Err(failure("M31/changed-intent"));
+            }
             None
         };
         if let Some((previous, next)) = planned.plan {
@@ -299,11 +308,12 @@ fn prepare(state: &Snapshot, query: &Locator, cut: &Cut) -> Result<Change, reduc
         if query.expected_version != 0 || state.history.iter().any(|r| r.cut.plan == plan.key) {
             return Err(conflict());
         }
+        let prior=state.plans.iter().rev().find(|p|p.scope.subject==query.subject&&p.phase==Phase::Accepted);
         return Ok(Change {
             plan: Some((None, plan)),
-            version: 0,
+            version: prior.map_or(0,|p|p.version),
             result: ResultRecord::Transition(selected),
-            invalidation: None,
+            invalidation: prior.map(|_|"admission-replacement"),
         });
     }
     if cut.kind == "E331" {
@@ -313,7 +323,7 @@ fn prepare(state: &Snapshot, query: &Locator, cut: &Cut) -> Result<Change, reduc
             return Err(reducer::refuse("M70/E331-original"));
         }
         let Some(plan) = live else {
-            if query.expected_version != 0 {
+            if query.expected_version != 0 || cut.plan!=cut.id {
                 return Err(conflict());
             }
             return Ok(Change::local(
@@ -342,6 +352,9 @@ fn prepare(state: &Snapshot, query: &Locator, cut: &Cut) -> Result<Change, reduc
     .ok_or_else(conflict)?;
     if plan.version != query.expected_version || plan.scope != cut.scope {
         return Err(conflict());
+    }
+    if cut.kind=="M70-ScopedReadback"&&matches!(&cut.observation,Some(Observation::Retirement(..))){
+        return Err(reducer::refuse("M02/original-retirement"));
     }
     if cut.kind == "M70-ScopedReadback"
         && plan.phase == Phase::Accepted
@@ -393,6 +406,7 @@ impl Writer<'_> {
             .domain(subject, previous)
             .filter(|d| d.source_authority == self.authority)
             .ok_or_else(|| failure("M31/unsupported-enrollment"))?;
+        let invalidation_bytes=canonical_json(&(subject,&cut.plan,previous,&cut.original,reason))?.into_bytes();
         if !state.intents.iter().any(|i| i.original == cut.original) {
             let operation = Reference {
                 issuer: QUOIN.into(),
@@ -409,8 +423,7 @@ impl Writer<'_> {
                         subject: operation,
                         revision: previous.to_string(),
                     },
-                    bytes: canonical_json(&(subject, &cut.plan, previous, &cut.original, reason))?
-                        .into_bytes(),
+                    bytes: invalidation_bytes.clone(),
                 },
                 causal_input: OriginalEvidence {
                     source: Coordinate {
@@ -443,6 +456,7 @@ impl Writer<'_> {
                     && i.request.reason == reason
                     && i.request.previous_owner_revision == previous.to_string()
                     && i.request.causal_input.bytes == cut.bytes
+                    && i.request.invalidation.bytes == invalidation_bytes
                     && i.request.domain == domain
             })
             .ok_or_else(|| failure("M31/changed-intent"))?;
@@ -473,3 +487,5 @@ impl Writer<'_> {
         }
     }
 }
+#[cfg(all(test,unix))]
+pub(in crate::runtime) mod tests;

@@ -78,7 +78,7 @@ fn member(domain: &SourcePermissionDomain) -> SourcePermissionKey {
     }
 }
 
-fn original(request: &PendSourcePermissionDomain) -> OriginalGroupPermissionDisposition {
+pub(in crate::runtime::assurance_depth) fn original(request: &PendSourcePermissionDomain) -> OriginalGroupPermissionDisposition {
     let coordinate = |kind: &str| SubjectRevision {
         subject: QualifiedRef {
             kind: kind.into(),
@@ -118,13 +118,13 @@ fn header(status: u8, length: usize) -> Vec<u8> {
     bytes
 }
 
-fn frame(status: u8, body: &[u8]) -> Vec<u8> {
+pub(in crate::runtime::assurance_depth) fn frame(status: u8, body: &[u8]) -> Vec<u8> {
     let mut bytes = header(status, body.len());
     bytes.extend_from_slice(body);
     bytes
 }
 
-fn error_frame(code: ErrorCode) -> Vec<u8> {
+pub(in crate::runtime::assurance_depth) fn error_frame(code: ErrorCode) -> Vec<u8> {
     let bytes = serde_json::to_vec(&ContractError::new(code, "synthetic owner result")).unwrap();
     frame(1, &bytes)
 }

@@ -27,7 +27,7 @@ use ix_trace_rs::implements;
     clippy::panic,
     reason = "in a test, a panic IS the failure report; the production lints stand"
 )]
-mod tests;
+pub(super) mod tests;
 
 const PROFILE: RecordProfile = RecordProfile::PermissionGroup;
 const MAX_ERROR_BYTES: usize = 16 * 1024;

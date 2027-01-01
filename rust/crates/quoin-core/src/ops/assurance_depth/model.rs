@@ -297,7 +297,8 @@ pub struct Cut {
     pub bytes: Vec<u8>,
     /// Owner-decoded kind.
     pub kind: String,
-    /// Bound plan coordinate allocated by the assessment authority.
+    /// Bound plan coordinate allocated by the assessment authority. An E331
+    /// absence lookup uses the lookup coordinate itself, without a plan.
     pub plan: Coordinate,
     /// Exact predecessor revision for T14.
     pub predecessor: Option<Coordinate>,

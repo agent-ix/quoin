@@ -171,12 +171,10 @@ pub(crate) fn missing(plan: &Plan, cut: &Cut, incoming: Option<&Proof>) -> Optio
         return None;
     }
     let receipts = cut.current.receipts.as_ref()?;
-    if receipts.len() != plan.evidence.len()
-        || !receipts
-            .iter()
-            .zip(&plan.evidence)
-            .all(|(current, stored)| current == stored && classify(plan, current) == Some(Accepted))
-    {
+    // A complete owner read can withdraw eligibility. Its surviving receipts
+    // must be an ordered subsequence of the exact committed originals.
+    let mut stored=plan.evidence.iter();
+    if !receipts.iter().all(|current|stored.any(|item|item==current)&&classify(plan,current)==Some(Accepted)){
         return None;
     }
     Some(
@@ -201,6 +199,7 @@ pub(crate) fn eligible(plan: &Plan, cut: &Cut) -> Result<(), &'static str> {
         return Err("M70/policy");
     };
     if policy.revision != plan.policy || !policy.mandatory.iter().all(|m| plan.methods.contains(m))
+        || !matches!(&policy.risk,Ok(risk) if coordinate(risk))
     {
         return Err("M70/current-methods");
     }
@@ -220,4 +219,13 @@ pub(crate) fn eligible(plan: &Plan, cut: &Cut) -> Result<(), &'static str> {
         return Err("M76/current-index");
     }
     Ok(())
+}
+
+pub(super) fn indexes_known(plan:&Plan,cut:&Cut)->bool{
+    let Some(latest)=cut.current.latest.as_ref() else{return false};
+    let mut indexes=latest.iter();
+    plan.methods.iter().filter(|m|m.qualification).all(|method|{
+        indexes.next().is_some_and(|entry|entry.method==method.method&&coordinate(&entry.index)
+            && ((entry.selected.is_none()&&entry.run.is_none())||current_run(plan,entry).is_some()))
+    }) && indexes.next().is_none()
 }

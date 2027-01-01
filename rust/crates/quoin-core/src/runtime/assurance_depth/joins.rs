@@ -24,6 +24,9 @@ struct Use<'a> {
 }
 
 fn assessed<'a>(state: &'a Snapshot, cut: &Cut) -> Result<(&'a Plan, &'a EventId), CoreError> {
+    if state.intents.iter().any(|i| i.subject==cut.scope.subject){
+        return Err(failure("M31/original-pend-unresolved"));
+    }
     let plan = state
         .plan(&cut.plan)
         .filter(|p| p.phase == Phase::Accepted && p.scope == cut.scope)
@@ -70,7 +73,7 @@ pub(super) fn current(state: &Snapshot, cut: &Cut, expected: u64) -> Result<Resp
         protected_version: plan.version,
         cut: &cut.id,
         original: event,
-        evidence: &plan.evidence,
+        evidence: cut.current.receipts.as_deref().unwrap_or_default(),
     })
 }
 
@@ -132,7 +135,7 @@ fn approval(state: &Snapshot, cut: &Cut) -> Option<m02::ApprovalReadback> {
         (FenceOwner::Qualification, index.clone()),
         (FenceOwner::Withdrawal, cut.id.clone()),
     ]);
-    for p in &plan.evidence {
+    for p in current.receipts.as_ref()? {
         read.evidence.push(m02::MethodEvidence {
             original: p.original.clone(),
             version: p.version,
@@ -153,8 +156,8 @@ fn approval(state: &Snapshot, cut: &Cut) -> Option<m02::ApprovalReadback> {
         let run = entry.run.as_ref()?;
         let basis = match &run.basis {
             Basis::Sealed { comparison, .. } => comparison.clone(),
-            Basis::Legacy => plan
-                .evidence
+            Basis::Legacy => current
+                .receipts.as_ref()?
                 .iter()
                 .find(|item| item.qualification.as_ref() == Some(run))?
                 .original
@@ -346,6 +349,7 @@ impl Writer<'_> {
                 || cut.plan != plan.key
                 || request.deadline.is_none()
                 || state.fenced(&query.subject)
+                || state.intents.iter().any(|i| i.subject==query.subject)
                 || query.original != request.agreement.0
                 || cut.policy.as_ref().map(|p| &p.revision) != Some(&plan.policy)
             {
