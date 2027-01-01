@@ -162,6 +162,10 @@ pub fn dispatch_with_extension(
     dispatch_core(op, request, capabilities)
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "each operation has one explicit dispatch arm"
+)]
 fn dispatch_core(
     op: &str,
     request: &serde_json::Value,

@@ -356,7 +356,7 @@ pub(crate) struct Evidence {
     pub(crate) withdrawal: Fact<bool>,
     pub(crate) successor: Fact<bool>,
     pub(crate) ready_cases: Fact<Vec<ReadyCase>>,
-    pub(crate) evidence: Vec<Reference>,
+    pub(crate) references: Vec<Reference>,
 }
 
 impl Default for Evidence {
@@ -384,7 +384,7 @@ impl Default for Evidence {
             ]),
             successor: Fact::missing(QUOIN, "successor-specification"),
             ready_cases: Fact::missing(BOARD, "M04-current-affected-ready-case"),
-            evidence: Vec::new(),
+            references: Vec::new(),
         }
     }
 }
@@ -717,7 +717,7 @@ impl Selection<'_> {
             next: rule.target,
             permitted_effects: Vec::new(),
             emitted_events: Vec::new(),
-            evidence: self.evidence.evidence.clone(),
+            evidence: self.evidence.references.clone(),
             diagnostics: Vec::new(),
         };
         match rule.row {
@@ -746,7 +746,7 @@ impl Selection<'_> {
             T16a | T17a | T16 | T17 => self.retirement_output(&mut state, &mut decision),
             T02 | T04 | T15a | T15b | T15c | T15d | T15e | T18 => {}
         }
-        Ok(Transition { state, decision })
+        Ok(Transition { decision, state })
     }
 
     fn review_output(&self, row: Row, state: &mut RevisionState, decision: &mut Decision) {
@@ -921,7 +921,7 @@ impl Selection<'_> {
                 },
                 correlation_id: event.correlation_id.clone(),
                 causation_event_id: Some(event.event_id.clone()),
-                evidence_references: self.evidence.evidence.clone(),
+                evidence_references: self.evidence.references.clone(),
                 program_revision: event.program_revision.clone(),
                 case_revision: None,
                 assignment_epoch: None,

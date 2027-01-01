@@ -2,7 +2,9 @@
 // Copyright (C) 2026 Agent-IX
 
 use std::fs;
+use std::io::Read as _;
 use std::path::{Component, Path, PathBuf};
+use std::process::Stdio;
 
 use ix_trace_rs::implements;
 use quoin_store::trusted_git;
@@ -91,6 +93,8 @@ pub(super) struct Scope {
 pub(super) struct MachineDocument {
     pub(super) id: String,
     pub(super) path: PathBuf,
+    pub(super) relation: String,
+    pub(super) related_from: PathBuf,
 }
 
 #[derive(Debug, Deserialize)]
@@ -98,6 +102,8 @@ pub(super) struct MachineDocument {
 pub(super) struct ContractDocument {
     pub(super) subject: model::SpecRef,
     pub(super) path: PathBuf,
+    pub(super) relation: String,
+    pub(super) related_from: PathBuf,
 }
 
 #[derive(Debug, Deserialize)]
@@ -431,6 +437,10 @@ impl Enrollment {
         input(event)
     }
 
+    #[allow(
+        clippy::too_many_lines,
+        reason = "validate and project the complete original Board envelope together"
+    )]
     pub(super) fn project_board(
         &self,
         query: &owners::OwnerQuery,
@@ -443,6 +453,7 @@ impl Enrollment {
             )
         };
         if source.revision != query.revision
+            || self.program_revision != query.program_revision
             || !principal(&source.principal)
             || !reference(&source.provider_receipt)
             || !event_identity(&query.original)
@@ -629,6 +640,10 @@ fn board_value(payload: &Object, field: &str) -> bool {
         .is_some_and(|item| !item.is_empty())
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "one typed payload and exact scope check per admitted kind"
+)]
 fn input(event: &Envelope<Object>) -> Result<Input, CoreError> {
     let invalid = || {
         fail(
@@ -752,8 +767,33 @@ pub(super) fn git_document(repo: &Path, commit: &str, path: &str) -> Option<Vec<
     if size > DOCUMENT_BOUND {
         return None;
     }
-    let bytes = trusted_git::read(repo, &["cat-file", "blob", &object])?;
+    let bytes = bounded_git_read(repo, &["cat-file", "blob", &object], DOCUMENT_BOUND)?;
     (u64::try_from(bytes.len()).ok() == Some(size)).then_some(bytes)
+}
+
+pub(super) fn bounded_git_read(repo: &Path, args: &[&str], limit: u64) -> Option<Vec<u8>> {
+    let mut child = trusted_git::command(repo, args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut bytes = Vec::new();
+    let read = child
+        .stdout
+        .take()
+        .and_then(|stdout| stdout.take(limit + 1).read_to_end(&mut bytes).ok());
+    let within_limit = read
+        .and_then(|read| u64::try_from(read).ok())
+        .is_some_and(|read| read <= limit);
+    if !within_limit {
+        let _ = child.kill();
+    }
+    child
+        .wait()
+        .ok()
+        .filter(|status| within_limit && status.success())
+        .map(|_| bytes)
 }
 
 fn git_succeeds(repo: &Path, arguments: &[&str]) -> bool {

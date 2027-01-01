@@ -8,14 +8,15 @@ use std::path::Path;
 use quoin_quire::{
     ModuleRoot, ModuleSelection, ScopeRoot, coverage, design_join, design_matrix, validate,
 };
-use quoin_store::trusted_git;
 
 use crate::ops::design_approval::model::{
     Input, QUOIN, Reference, RequirementRef, Submission, exact_nonempty,
 };
 use crate::ops::design_approval::reducer::{Coverage, Evidence, Fact, Validation};
 
-use super::enrollment::{EnrolledRevision, Enrollment, digest, git_document, relative_path};
+use super::enrollment::{
+    EnrolledRevision, Enrollment, bounded_git_read, digest, git_document, relative_path,
+};
 use super::store::Snapshot;
 
 const MAX_FILES: usize = 2048;
@@ -185,10 +186,15 @@ impl Documents {
     }
 
     fn design(&self, enrolled: &EnrolledRevision, submission: &Submission) -> Fact<Coverage> {
-        let matrix = design_matrix::compute(&self.request);
-        let join = design_join::compute(&self.request);
-        if !matches!(matrix, Ok(ref result) if result.unread.is_empty() && result.design_matrix.errors.is_empty())
-            || !matches!(join, Ok(ref result) if result.errors.is_empty())
+        let (Ok(matrix), Ok(join)) = (
+            design_matrix::compute(&self.request),
+            design_join::compute(&self.request),
+        ) else {
+            return Fact::missing(QUOIN, "design-coverage/quire-linked-relations");
+        };
+        if !matrix.unread.is_empty()
+            || !matrix.design_matrix.errors.is_empty()
+            || !join.errors.is_empty()
         {
             return Fact::missing(QUOIN, "design-coverage/quire-linked-relations");
         }
@@ -204,6 +210,36 @@ impl Documents {
         {
             return Fact::missing(QUOIN, "design-coverage/owner-inventory");
         }
+        let linked =
+            |relation: &str, request: &Path, target: &Path, id: &str| {
+                let section = join
+                    .relations
+                    .iter()
+                    .find(|section| section.name == relation)?;
+                let row = section
+                    .rows
+                    .iter()
+                    .find(|row| Path::new(&row.document.path) == request)?;
+                if !row.dangling.is_empty()
+                    || !row.kind_mismatch.is_empty()
+                    || !matrix.design_matrix.entries.iter().any(|entry| {
+                        Path::new(&entry.document) == request && entry.design.is_some()
+                    })
+                {
+                    return None;
+                }
+                Some(row.linked.iter().any(|entry| {
+                    serde_json::to_value(entry).ok().is_some_and(|value| {
+                        value.get("id").and_then(serde_json::Value::as_str) == Some(id)
+                            && value
+                                .get("path")
+                                .and_then(serde_json::Value::as_str)
+                                .is_some_and(|path| Path::new(path) == target)
+                            && value.get("resolution").and_then(serde_json::Value::as_str)
+                                == Some("resolved")
+                    })
+                }))
+            };
         let mut missing = Vec::new();
         for machine in &enrolled.governing_machines {
             let declared = submission
@@ -211,7 +247,15 @@ impl Documents {
                 .iter()
                 .filter(|id| **id == machine.id)
                 .count();
-            if declared != 1 {
+            let Some(covered) = linked(
+                &machine.relation,
+                &machine.related_from,
+                &machine.path,
+                &machine.id,
+            ) else {
+                return Fact::missing(QUOIN, "design-coverage/governing-machine-relation");
+            };
+            if declared != 1 || !covered {
                 missing.push(format!("governing machine {}", machine.id));
             }
         }
@@ -221,7 +265,15 @@ impl Documents {
                 .iter()
                 .filter(|id| **id == contract.subject)
                 .count();
-            if declared != 1 {
+            let Some(covered) = linked(
+                &contract.relation,
+                &contract.related_from,
+                &contract.path,
+                &contract.subject.specification_id,
+            ) else {
+                return Fact::missing(QUOIN, "design-coverage/boundary-contract-relation");
+            };
+            if declared != 1 || !covered {
                 missing.push(format!(
                     "boundary contract {}",
                     contract.subject.specification_id
@@ -278,7 +330,11 @@ fn document_id(input: &str) -> Option<String> {
 }
 
 fn read_documents(repo: &Path, revision: &str) -> Option<BTreeMap<String, String>> {
-    let tree = trusted_git::read(repo, &["ls-tree", "-r", "-z", revision, "--", "spec"])?;
+    let tree = bounded_git_read(
+        repo,
+        &["ls-tree", "-r", "-z", revision, "--", "spec"],
+        2 * 1024 * 1024,
+    )?;
     let mut files = BTreeMap::new();
     let mut total = 0_usize;
     for entry in std::str::from_utf8(&tree).ok()?.split_terminator('\0') {

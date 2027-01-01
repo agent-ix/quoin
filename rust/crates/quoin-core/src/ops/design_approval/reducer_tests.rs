@@ -354,7 +354,7 @@ fn witness(case: &Case) -> Witness {
             case_revision: coordinate("affected-case"),
             governing_plan_revision: coordinate("governing-plan"),
         }]),
-        evidence: vec![reference("original-evidence")],
+        references: vec![reference("original-evidence")],
     };
     Witness {
         event: Envelope {
@@ -439,7 +439,7 @@ fn tc_m02_pinned_table_all_rows_and_outputs() {
         assert_eq!(actual.state.phase, case.to);
         assert_eq!(decision.source_version, proof.data.version);
         assert_eq!(decision.target_version, proof.data.version + 1);
-        assert_eq!(decision.evidence, proof.evidence.evidence);
+        assert_eq!(decision.evidence, proof.evidence.references);
         assert_eq!(json!(decision.permitted_effects), json!(case.effects));
         let kinds = decision
             .emitted_events

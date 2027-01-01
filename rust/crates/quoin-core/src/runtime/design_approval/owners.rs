@@ -199,7 +199,7 @@ pub enum WithdrawalLookup {
     /// The frozen first candidate and all its custody have settled.
     Settled {
         /// Current exact matched plan, version, subject, policy and pins.
-        scope: PlanScope,
+        scope: Box<PlanScope>,
         /// The first winning original candidate.
         first_candidate: EventId,
         /// Binding from E331 to the original winner cut.
@@ -388,7 +388,7 @@ pub(super) fn populate(
     if let Some(review) = &cut.review {
         evidence.review = qualify_review(review, state);
         if evidence.review.as_ref().is_some() {
-            evidence.evidence.push(review.fence.subject.clone());
+            evidence.references.push(review.fence.subject.clone());
         }
     }
     if let Some(finding) = &cut.findings {
@@ -397,7 +397,7 @@ pub(super) fn populate(
     if let Input::Approval(_) = input
         && let Some(approval) = &cut.approval
     {
-        evidence.approval = approval.qualify(state, &mut evidence.evidence);
+        evidence.approval = approval.qualify(state, &mut evidence.references);
     }
     if let Input::Withdrawal(_) = input
         && let Some(withdrawal) = &cut.withdrawal
@@ -407,7 +407,7 @@ pub(super) fn populate(
             state,
             event,
             source_digest,
-            &mut evidence.evidence,
+            &mut evidence.references,
         );
     }
     if let Input::Prepared(_) = input
@@ -429,7 +429,9 @@ pub(super) fn populate(
             == ready.cases.len()
     {
         evidence.ready_cases = Fact::Known(ready.cases.clone());
-        evidence.evidence.push(ready.complete_index.subject.clone());
+        evidence
+            .references
+            .push(ready.complete_index.subject.clone());
     }
 }
 
@@ -484,7 +486,9 @@ impl FindingsReadback {
         {
             return;
         }
-        evidence.evidence.push(self.complete_index.subject.clone());
+        evidence
+            .references
+            .push(self.complete_index.subject.clone());
         let original_in_set = event.event_kind != Kind::E192
             || self
                 .blocking

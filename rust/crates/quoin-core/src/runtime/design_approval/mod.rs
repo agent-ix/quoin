@@ -98,7 +98,7 @@ impl Host<'_> {
 
 #[derive(Serialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
-enum Applied<'a> {
+enum Application<'a> {
     Applied {
         original: &'a EventId,
         replayed: bool,
@@ -263,7 +263,7 @@ impl DesignApprovalHost for Host<'_> {
         let mut state = lock.read(self.uid)?;
         let key = event_key(&request.original)?;
         if find(&state, &key, &request.subject).is_err() {
-            self.prepare_completion(&enrollment, &lock, &mut state, request, &key)?;
+            Self::prepare_completion(&enrollment, &lock, &mut state, request, &key)?;
         }
         let record = find(&state, &key, &request.subject)?;
         if record.provenance.signer.is_none() {
@@ -306,7 +306,6 @@ impl DesignApprovalHost for Host<'_> {
 
 impl Host<'_> {
     fn prepare_completion(
-        &self,
         enrollment: &Enrollment,
         lock: &Locked<'_>,
         state: &mut Snapshot,
@@ -435,7 +434,7 @@ impl Host<'_> {
             if matches!(input, Input::Submission(_))
                 && record.admitted_phase == Phase::ChangesRequested
             {
-                return response(&Applied::Custody {
+                return response(&Application::Custody {
                     original: &original.event_id,
                     version: record.admitted_version,
                     missing_source: None,
@@ -449,176 +448,259 @@ impl Host<'_> {
         if enrolled.authors != revision.authors && revision.revision == original.subject_revision {
             return Err(conflict("original revision's complete author set changed"));
         }
-        let mut evidence = Evidence {
-            owner_request_open: record.request_id.as_ref().is_some_and(|id| {
-                snapshot
-                    .owner_requests
-                    .get(id)
-                    .is_some_and(|owner| owner == key)
-            }),
-            evidence: vec![
-                original.authority_reference.subject.clone(),
-                enrolled.authorship.clone(),
-            ],
-            ..Evidence::default()
-        };
-        if let Some(cut) = cut {
-            owners::populate(
-                cut,
-                revision,
-                original,
-                &record.provenance.digest,
-                input,
-                &mut evidence,
-            );
-            if matches!(input, Input::Verification)
-                && !verification_matches(snapshot, revision, cut)?
-            {
-                evidence.findings_answered = Fact::missing(
-                    crate::ops::design_approval::model::BOARD,
-                    "M46/original-verification-handoff-keys",
-                );
-            }
-        }
-        documents::read(&current, enrolled, input, snapshot, &mut evidence);
-        if let Input::Declaration(declaration) = input
-            && original.producer == Role::Planner
-            && revision.requirements != declaration.requirements
-        {
-            evidence.scope_and_requirements = Fact::Known(false);
-        }
-        if let Input::Retirement(request) = input
-            && let crate::ops::design_approval::model::Retirement::Successor(successor) =
-                &request.disposition
-        {
-            evidence.successor = Fact::Known(
-                *successor != revision.revision.specification
-                    && snapshot.governing(successor).is_some(),
-            );
-        }
-        if let Input::Prepared(receipt) = input
-            && let crate::ops::design_approval::model::Retirement::Successor(successor) =
-                &receipt.disposition
-        {
-            evidence.successor = Fact::Known(
-                *successor != revision.revision.specification
-                    && snapshot.governing(successor).is_some(),
-            );
-        }
-        let now = OffsetDateTime::now_utc()
-            .format(&Rfc3339)
-            .map_err(store_error)?;
-        let policy = Policy {
-            actor: original.producer_identity.clone(),
-            role: original.producer,
-            next_id: Uuid::new_v4().to_string(),
-            retirement_id: Uuid::new_v4().to_string(),
-            case_ids: evidence
-                .ready_cases
-                .as_ref()
-                .into_iter()
-                .flatten()
-                .map(|_| Uuid::new_v4().to_string())
-                .collect(),
-            occurred_at: Occurrence {
-                clock: enrollment.clock.clone(),
-                timestamp: now.clone(),
-            },
-            observed_at: now,
-            current_governing: snapshot.governing(&original.subject_id).is_some(),
-            pending_obligations: revision.preparation.is_some() && revision.retirement.is_none(),
-            registered_wait: false,
-        };
-        let event_id = original.event_id.clone();
-        let subject = original.subject_revision.clone();
         check_cause(revision, original, input)?;
         if matches!(input, Input::Submission(_)) && revision.phase == Phase::ChangesRequested {
-            let Some(changes) = &revision.changes else {
-                return Err(store_error("outstanding M02 changes missing"));
-            };
-            if original.causation_event_id.as_ref() != Some(&changes.requested)
-                || revision
-                    .resubmission
-                    .as_ref()
-                    .is_some_and(|accepted| *accepted != event_id)
-            {
-                return Err(conflict(
-                    "resubmission is not a fresh input for the current E019",
-                ));
-            }
-            let version = revision.version;
-            let mut handoffs = record.handoffs.clone();
-            if let Some(cut) = cut {
-                record_verification_handoffs(&mut handoffs, changes, &event_id, &subject, cut);
-            }
-            let complete = handoffs.len() == changes.required.len();
-            let state = snapshot
-                .revision_mut(&subject)
-                .ok_or_else(|| store_error("M02 revision missing"))?;
-            state.resubmission = Some(event_id.clone());
-            snapshot
-                .inputs
-                .get_mut(key)
-                .ok_or_else(|| store_error("M02 resubmission custody missing"))?
-                .handoffs = handoffs;
-            lock.write(snapshot)?;
-            return response(&Applied::Custody {
-                original: &event_id,
-                version,
-                missing_source: (!complete)
-                    .then_some("Board independently authorized M46 proposal-verification handoff"),
-            });
+            return retain_resubmission(&lock, snapshot, key, cut);
         }
-        let selection = reducer::transition(revision, original, input, &evidence, &policy);
-        match selection {
-            Ok(move_) => {
-                let changed = snapshot
-                    .revision_mut(&move_.state.revision)
-                    .ok_or_else(|| store_error("selected M02 revision missing"))?;
-                *changed = move_.state;
-                if move_.decision.row == Row::T18 {
-                    snapshot
-                        .revisions
-                        .push(RevisionState::draft(subject, enrolled.authors.clone()));
-                }
-                let record = snapshot
-                    .inputs
-                    .get_mut(key)
-                    .ok_or_else(|| store_error("selected M02 custody missing"))?;
-                record.decision = Some(move_.decision.clone());
-                record.rejection = None;
-                record.validation = evidence.validation.as_ref().cloned();
-                if matches!(move_.decision.row, Row::T05 | Row::T06) {
-                    record.handoffs.push(Handoff::BoardReview {
-                        id: Uuid::new_v4().to_string(),
-                        revision: record.original.subject_revision.clone(),
-                        submission: event_id.clone(),
-                    });
-                }
-                lock.write(snapshot)?;
-                response(&applied(&event_id, &move_.decision, false))
-            }
-            Err(rejection) => {
-                let version = revision.version;
-                let stored = snapshot
-                    .inputs
-                    .get_mut(key)
-                    .ok_or_else(|| store_error("pending M02 custody missing"))?;
-                if stored.rejection.as_ref() != Some(&rejection) {
-                    stored.rejection = Some(rejection.clone());
-                    lock.write(snapshot)?;
-                }
-                Ok(Response::partial(
-                    payload(&Applied::Pending {
-                        original: &event_id,
-                        version,
-                        rejection: &rejection,
-                    })?,
-                    &CoreError::new(CoreErrorCode::Inconclusive, "M02 has no selected move"),
-                ))
-            }
+        let witness = SourceWitness {
+            snapshot,
+            record,
+            revision,
+        };
+        let evidence = qualified_evidence(&current, enrolled, input, cut, &witness)?;
+        let policy = decision_policy(&current, &witness, &evidence)?;
+        let version = revision.version;
+        match reducer::transition(revision, original, input, &evidence, &policy) {
+            Ok(selected) => commit_move(&lock, snapshot, key, selected, enrolled, &evidence),
+            Err(rejection) => keep_pending(&lock, snapshot, key, version, rejection),
         }
     }
+}
+
+struct SourceWitness<'a> {
+    snapshot: &'a Snapshot,
+    record: &'a Record,
+    revision: &'a RevisionState,
+}
+
+fn qualified_evidence(
+    current: &Enrollment,
+    enrolled: &enrollment::EnrolledRevision,
+    input: &Input,
+    cut: Option<&owners::OwnerCut>,
+    witness: &SourceWitness<'_>,
+) -> Result<Evidence, CoreError> {
+    let SourceWitness {
+        snapshot,
+        record,
+        revision,
+    } = witness;
+    let original = &record.original;
+    let key = event_key(&original.event_id)?;
+    let mut evidence = Evidence {
+        owner_request_open: record.request_id.as_ref().is_some_and(|id| {
+            snapshot
+                .owner_requests
+                .get(id)
+                .is_some_and(|owner| owner == &key)
+        }),
+        references: vec![
+            original.authority_reference.subject.clone(),
+            enrolled.authorship.clone(),
+        ],
+        ..Evidence::default()
+    };
+    if let Some(cut) = cut {
+        owners::populate(
+            cut,
+            revision,
+            original,
+            &record.provenance.digest,
+            input,
+            &mut evidence,
+        );
+        if matches!(input, Input::Verification) && !verification_matches(snapshot, revision, cut)? {
+            evidence.findings_answered = Fact::missing(
+                crate::ops::design_approval::model::BOARD,
+                "M46/original-verification-handoff-keys",
+            );
+        }
+    }
+    documents::read(current, enrolled, input, snapshot, &mut evidence);
+    if let Input::Declaration(declaration) = input
+        && original.producer == Role::Planner
+        && revision.requirements != declaration.requirements
+    {
+        evidence.scope_and_requirements = Fact::Known(false);
+    }
+    if let Input::Retirement(request) = input
+        && let crate::ops::design_approval::model::Retirement::Successor(successor) =
+            &request.disposition
+    {
+        evidence.successor = Fact::Known(
+            *successor != revision.revision.specification
+                && snapshot.governing(successor).is_some(),
+        );
+    }
+    if let Input::Prepared(receipt) = input
+        && let crate::ops::design_approval::model::Retirement::Successor(successor) =
+            &receipt.disposition
+    {
+        evidence.successor = Fact::Known(
+            *successor != revision.revision.specification
+                && snapshot.governing(successor).is_some(),
+        );
+    }
+    Ok(evidence)
+}
+
+fn decision_policy(
+    enrollment: &Enrollment,
+    witness: &SourceWitness<'_>,
+    evidence: &Evidence,
+) -> Result<Policy, CoreError> {
+    let SourceWitness {
+        snapshot,
+        record,
+        revision,
+    } = witness;
+    let original = &record.original;
+    let now = OffsetDateTime::now_utc()
+        .format(&Rfc3339)
+        .map_err(store_error)?;
+    let policy = Policy {
+        actor: original.producer_identity.clone(),
+        role: original.producer,
+        next_id: Uuid::new_v4().to_string(),
+        retirement_id: Uuid::new_v4().to_string(),
+        case_ids: evidence
+            .ready_cases
+            .as_ref()
+            .into_iter()
+            .flatten()
+            .map(|_| Uuid::new_v4().to_string())
+            .collect(),
+        occurred_at: Occurrence {
+            clock: enrollment.clock.clone(),
+            timestamp: now.clone(),
+        },
+        observed_at: now,
+        current_governing: snapshot.governing(&original.subject_id).is_some(),
+        pending_obligations: revision.preparation.is_some() && revision.retirement.is_none(),
+        registered_wait: false,
+    };
+    Ok(policy)
+}
+
+fn retain_resubmission(
+    lock: &Locked<'_>,
+    snapshot: &mut Snapshot,
+    key: &str,
+    cut: Option<&owners::OwnerCut>,
+) -> Result<Response, CoreError> {
+    let record = snapshot
+        .inputs
+        .get(key)
+        .ok_or_else(|| store_error("M02 resubmission custody missing"))?;
+    let original = &record.original;
+    let event_id = original.event_id.clone();
+    let subject = original.subject_revision.clone();
+    let revision = snapshot
+        .revision(&subject)
+        .ok_or_else(|| store_error("M02 revision missing"))?;
+    let Some(changes) = &revision.changes else {
+        return Err(store_error("outstanding M02 changes missing"));
+    };
+    if original.causation_event_id.as_ref() != Some(&changes.requested)
+        || revision
+            .resubmission
+            .as_ref()
+            .is_some_and(|accepted| *accepted != event_id)
+    {
+        return Err(conflict(
+            "resubmission is not a fresh input for the current E019",
+        ));
+    }
+    let version = revision.version;
+    let mut handoffs = record.handoffs.clone();
+    if let Some(cut) = cut {
+        record_verification_handoffs(&mut handoffs, changes, &event_id, &subject, cut);
+    }
+    let complete = handoffs.len() == changes.required.len();
+    let state = snapshot
+        .revision_mut(&subject)
+        .ok_or_else(|| store_error("M02 revision missing"))?;
+    state.resubmission = Some(event_id.clone());
+    snapshot
+        .inputs
+        .get_mut(key)
+        .ok_or_else(|| store_error("M02 resubmission custody missing"))?
+        .handoffs = handoffs;
+    lock.write(snapshot)?;
+    response(&Application::Custody {
+        original: &event_id,
+        version,
+        missing_source: (!complete)
+            .then_some("Board independently authorized M46 proposal-verification handoff"),
+    })
+}
+
+fn commit_move(
+    lock: &Locked<'_>,
+    snapshot: &mut Snapshot,
+    key: &str,
+    move_: reducer::Transition,
+    enrolled: &enrollment::EnrolledRevision,
+    evidence: &Evidence,
+) -> Result<Response, CoreError> {
+    let original = &snapshot
+        .inputs
+        .get(key)
+        .ok_or_else(|| store_error("selected M02 custody missing"))?
+        .original;
+    let event_id = original.event_id.clone();
+    let subject = original.subject_revision.clone();
+    let changed = snapshot
+        .revision_mut(&move_.state.revision)
+        .ok_or_else(|| store_error("selected M02 revision missing"))?;
+    *changed = move_.state;
+    if move_.decision.row == Row::T18 {
+        snapshot
+            .revisions
+            .push(RevisionState::draft(subject, enrolled.authors.clone()));
+    }
+    let record = snapshot
+        .inputs
+        .get_mut(key)
+        .ok_or_else(|| store_error("selected M02 custody missing"))?;
+    record.decision = Some(move_.decision.clone());
+    record.rejection = None;
+    record.validation = evidence.validation.as_ref().cloned();
+    if matches!(move_.decision.row, Row::T05 | Row::T06) {
+        record.handoffs.push(Handoff::BoardReview {
+            id: Uuid::new_v4().to_string(),
+            revision: record.original.subject_revision.clone(),
+            submission: event_id.clone(),
+        });
+    }
+    lock.write(snapshot)?;
+    response(&applied(&event_id, &move_.decision, false))
+}
+
+fn keep_pending(
+    lock: &Locked<'_>,
+    snapshot: &mut Snapshot,
+    key: &str,
+    version: u64,
+    rejection: Rejection,
+) -> Result<Response, CoreError> {
+    let stored = snapshot
+        .inputs
+        .get_mut(key)
+        .ok_or_else(|| store_error("pending M02 custody missing"))?;
+    let event_id = stored.original.event_id.clone();
+    if stored.rejection.as_ref() != Some(&rejection) {
+        stored.rejection = Some(rejection.clone());
+        lock.write(snapshot)?;
+    }
+    Ok(Response::partial(
+        payload(&Application::Pending {
+            original: &event_id,
+            version,
+            rejection: &rejection,
+        })?,
+        &CoreError::new(CoreErrorCode::Inconclusive, "M02 has no selected move"),
+    ))
 }
 
 fn record_verification_handoffs(
@@ -650,7 +732,7 @@ fn record_verification_handoffs(
             resubmission: resubmission.clone(),
             changes: changes.requested.clone(),
             original_finding: finding.id.clone(),
-            proposal: proposal.proposal.clone(),
+            proposal: Box::new(proposal.proposal.clone()),
             applicable_head: proposal.applicable_head.clone(),
         });
     }
@@ -683,7 +765,7 @@ fn verification_matches(
             };
             findings.answers.iter().any(|answer| {
                 answer.finding == *original_finding
-                    && answer.proposal == *proposal
+                    && answer.proposal == **proposal
                     && answer.applicable_head == *applicable_head
             })
         }))
@@ -705,8 +787,8 @@ fn owner_query(
     })
 }
 
-fn applied<'a>(original: &'a EventId, decision: &'a Decision, replayed: bool) -> Applied<'a> {
-    Applied::Applied {
+fn applied<'a>(original: &'a EventId, decision: &'a Decision, replayed: bool) -> Application<'a> {
+    Application::Applied {
         original,
         replayed,
         executed_effects: if replayed {
@@ -818,7 +900,6 @@ fn check_cause(
             &state.governing_event
         }
         Input::Declaration(_) if event.producer == Role::Planner => &state.declaration,
-        Input::Start(_) => &state.declaration,
         Input::Submission(_) if state.phase == Phase::ChangesRequested => {
             let Some(changes) = &state.changes else {
                 return Err(conflict("current changes are missing"));
@@ -827,7 +908,7 @@ fn check_cause(
                 .then_some(())
                 .ok_or_else(|| conflict("E016 does not name the originating E019"));
         }
-        Input::Submission(_) => &state.declaration,
+        Input::Start(_) | Input::Submission(_) => &state.declaration,
         _ => return Ok(()),
     };
     if expected.is_none() || cause != expected {

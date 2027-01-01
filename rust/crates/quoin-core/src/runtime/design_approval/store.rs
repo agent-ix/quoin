@@ -60,7 +60,7 @@ pub(super) enum Handoff {
         resubmission: EventId,
         changes: EventId,
         original_finding: crate::ops::design_approval::model::Reference,
-        proposal: crate::ops::design_approval::model::Coordinate,
+        proposal: Box<crate::ops::design_approval::model::Coordinate>,
         applicable_head: String,
     },
 }
