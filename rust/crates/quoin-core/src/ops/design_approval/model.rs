@@ -4,6 +4,7 @@
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 pub(crate) const QUOIN: &str = "ix://agent-ix/quoin";
 pub(crate) const BOARD: &str = "ix://agent-ix/ix-board";
@@ -57,27 +58,9 @@ pub struct Principal {
     pub id: String,
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
-#[serde(deny_unknown_fields)]
-/// An original FR-020 issuer-qualified identity.
-pub struct Reference {
-    /// FR-020 identity kind.
-    pub kind: String,
-    /// Exact issuing authority.
-    pub issuer: String,
-    /// ID allocated by its issuer.
-    pub issued_id: String,
-}
-
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
-/// Exact referenced owner identity and its independent revision.
-pub struct Coordinate {
-    /// The owner identity to which the coordinate applies.
-    pub subject: Reference,
-    /// Exact immutable revision coordinate.
-    pub revision: String,
-}
+pub use ix_factory_contracts::identity::{
+    QualifiedRef as Reference, SubjectRevision as Coordinate,
+};
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -122,15 +105,15 @@ pub(crate) enum Kind {
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Envelope<T> {
+pub(crate) struct Envelope<T, K = Kind, R = Role, S = SpecRef, V = Revision> {
     pub(crate) event_id: EventId,
-    pub(crate) event_kind: Kind,
+    pub(crate) event_kind: K,
     pub(crate) schema_version: String,
-    pub(crate) producer: Role,
+    pub(crate) producer: R,
     pub(crate) producer_identity: Principal,
     pub(crate) subject_kind: String,
-    pub(crate) subject_id: SpecRef,
-    pub(crate) subject_revision: Revision,
+    pub(crate) subject_id: S,
+    pub(crate) subject_revision: V,
     pub(crate) occurred_at: Occurrence,
     pub(crate) observed_at: String,
     pub(crate) authority_reference: Coordinate,
@@ -357,4 +340,31 @@ impl RevisionState {
 pub(crate) fn exact_nonempty<T: Ord>(items: impl IntoIterator<Item = T>) -> bool {
     let mut seen = BTreeSet::new();
     items.into_iter().all(|item| seen.insert(item)) && !seen.is_empty()
+}
+pub(crate) fn token(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 256
+        && value.trim() == value
+        && !value.chars().any(char::is_control)
+}
+
+pub(crate) fn uuid(value: &str) -> bool {
+    uuid::Uuid::parse_str(value)
+        .is_ok_and(|uuid| !uuid.is_nil() && uuid.hyphenated().to_string() == value)
+}
+
+pub(crate) fn event_identity(value: &EventId) -> bool {
+    token(&value.issuer) && uuid(&value.event_id)
+}
+
+pub(crate) fn reference(value: &Reference) -> bool {
+    token(&value.kind) && token(&value.issuer) && token(&value.issued_id)
+}
+
+pub(crate) fn coordinate(value: &Coordinate) -> bool {
+    reference(&value.subject) && token(&value.revision)
+}
+
+pub(crate) fn digest(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
 }

@@ -301,7 +301,7 @@ pub enum WithdrawalLookup {
     /// The frozen first candidate and all its custody have settled.
     Settled {
         /// Current exact matched plan, version, subject, policy and pins.
-        scope: Box<PlanScope>,
+        scope: Box<PlanScope<WithdrawalAgreement>>,
         /// The first winning original candidate.
         first_candidate: EventId,
         /// Binding from E331 to the original winner cut.
@@ -351,7 +351,7 @@ pub struct ReadyReadback {
 
 /// Scope identities shared by each current M70 and M76 record.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-pub struct PlanScope {
+pub struct PlanScope<A = Coordinate> {
     /// Original plan identity and plan revision.
     pub plan: Coordinate,
     /// Current record version protected by the plan owner.
@@ -363,19 +363,12 @@ pub struct PlanScope {
     /// Governing policy and its exact revision.
     pub policy: Coordinate,
     /// Original independent method agreement and its revision.
-    pub agreement: Coordinate,
+    pub agreement: A,
     /// Current evidence cut identifier.
     pub cut: String,
 }
 
-/// A required method resolved from original policy and agreement.
-#[derive(Serialize)]
-pub struct RequiredMethod {
-    /// Exact method and method revision.
-    pub method: Coordinate,
-    /// This method requires M76 qualification.
-    pub qualification: bool,
-}
+pub use crate::ops::assurance_depth::model::RequiredMethod;
 
 /// Original E282 evidence and recomputed method fit.
 #[derive(Serialize)]
@@ -765,6 +758,7 @@ impl FindingsReadback {
     }
 }
 
+#[implements("FR-312-AC-5", "FR-311-AC-3")]
 fn qualify_withdrawal(
     source: &WithdrawalReadback,
     state: &RevisionState,
@@ -813,7 +807,8 @@ fn qualify_withdrawal(
             settlement,
             frozen_scope,
         } if scope.subject == state.revision
-            && scope.valid()
+            && scope.pins_valid()
+            && scope.agreement.valid()
             && valid_event(first_candidate)
             && source_to_winner.source == source.original
             && source_to_winner.winner == *first_candidate
@@ -861,7 +856,10 @@ impl ApprovalReadback {
         state: &RevisionState,
         references: &mut Vec<Reference>,
     ) -> Fact<ApprovalVerdict> {
-        if self.scope.subject != state.revision || !self.scope.valid() {
+        if self.scope.subject != state.revision
+            || !self.scope.pins_valid()
+            || !valid_coord(&self.scope.agreement)
+        {
             return Fact::missing(QUOIN, "M70/current-plan-subject-pins");
         }
         for adverse in &self.adverse {
@@ -1026,11 +1024,11 @@ impl ApprovalReadback {
     }
 }
 
-impl PlanScope {
-    fn valid(&self) -> bool {
+impl<A> PlanScope<A> {
+    #[implements("FR-312-AC-4", "FR-312-AC-5")]
+    fn pins_valid(&self) -> bool {
         valid_coord(&self.plan)
             && valid_coord(&self.policy)
-            && valid_coord(&self.agreement)
             && super::enrollment::token(&self.protected_version)
             && super::enrollment::token(&self.cut)
             && !self.pins.is_empty()
@@ -1041,3 +1039,67 @@ impl PlanScope {
 use super::enrollment::{
     coordinate as valid_coord, event_identity as valid_event, reference as valid_ref,
 };
+
+/// The only capture phases that precede a method agreement.
+#[derive(Clone, Copy, Debug, Serialize)]
+pub enum EarlyPhase {
+    /// Plan admitted without a proposal.
+    Proposed,
+    /// Proposal recorded without agreement.
+    Chosen,
+}
+
+/// The captured agreement or a protected proof that T06 never ran.
+#[derive(Debug, Serialize)]
+pub enum WithdrawalAgreement {
+    /// Original agreement and its immutable E281 publication.
+    Agreed {
+        /// Authoritative agreement revision.
+        record: Coordinate,
+        /// Exact published agreement.
+        original: EventId,
+    },
+    /// Complete original negative index and fence for the same cut.
+    BeforeAgreement {
+        /// Phase frozen by the first winner.
+        phase: EarlyPhase,
+        /// No T06 or handoff for this revision.
+        index: Coordinate,
+        /// Later agreement and issuance are barred.
+        fence: Coordinate,
+    },
+}
+
+impl WithdrawalAgreement {
+    #[implements("FR-312-AC-5")]
+    fn valid(&self) -> bool {
+        match self {
+            Self::Agreed { record, original } => {
+                valid_coord(record) && valid_event(original) && original.issuer == QUOIN
+            }
+            Self::BeforeAgreement { index, fence, .. } => {
+                valid_coord(index)
+                    && valid_coord(fence)
+                    && index.subject.issuer == QUOIN
+                    && fence.subject.issuer == QUOIN
+                    && index.subject != fence.subject
+                    && index.revision == fence.revision
+            }
+        }
+    }
+}
+
+impl<A> PlanScope<A> {
+    /// Preserve the protected scope while binding its actual agreement arm.
+    pub fn with_agreement<B>(self, agreement: B) -> PlanScope<B> {
+        PlanScope {
+            plan: self.plan,
+            protected_version: self.protected_version,
+            subject: self.subject,
+            pins: self.pins,
+            policy: self.policy,
+            agreement,
+            cut: self.cut,
+        }
+    }
+}

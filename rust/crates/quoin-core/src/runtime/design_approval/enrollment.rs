@@ -6,10 +6,12 @@ use std::io::Read as _;
 use std::path::{Component, Path, PathBuf};
 use std::process::Stdio;
 
+pub(super) use crate::ops::design_approval::model::{
+    coordinate, digest, event_identity, reference, token, uuid,
+};
 use ix_trace_rs::implements;
 use quoin_store::trusted_git;
 use serde::Deserialize;
-use sha2::{Digest, Sha256};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 use crate::error::CoreError;
@@ -992,40 +994,12 @@ pub(super) fn object_id(value: &str) -> bool {
             .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
 }
 
-pub(super) fn token(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= 256
-        && value.trim() == value
-        && !value.chars().any(char::is_control)
-}
-
-pub(super) fn uuid(value: &str) -> bool {
-    uuid::Uuid::parse_str(value)
-        .is_ok_and(|uuid| !uuid.is_nil() && uuid.hyphenated().to_string() == value)
-}
-
 fn principal(value: &Principal) -> bool {
     token(&value.issuer) && token(&value.id)
 }
 
 fn reason(value: &model::Reason) -> bool {
     token(&value.code) && !value.detail.trim().is_empty() && value.detail.len() <= 4096
-}
-
-pub(super) fn event_identity(value: &model::EventId) -> bool {
-    token(&value.issuer) && uuid(&value.event_id)
-}
-
-pub(super) fn reference(value: &Reference) -> bool {
-    token(&value.kind) && token(&value.issuer) && token(&value.issued_id)
-}
-
-pub(super) fn coordinate(value: &Coordinate) -> bool {
-    reference(&value.subject) && token(&value.revision)
-}
-
-pub(super) fn digest(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
 }
 
 pub(super) fn metadata(path: &Path) -> Result<fs::Metadata, CoreError> {

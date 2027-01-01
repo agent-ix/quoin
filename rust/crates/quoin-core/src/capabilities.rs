@@ -525,6 +525,7 @@ pub struct Capabilities<'a> {
     pub quire: Option<&'a dyn QuireHost>,
     /// The approval verifier, absent when nothing granted one.
     pub approval: Option<&'a dyn ApprovalHost>,
+    pub(crate) assurance_depth: Option<&'a dyn crate::ops::assurance_depth::AssessmentHost>,
     pub(crate) design_approval: Option<&'a dyn DesignApprovalHost>,
 }
 
@@ -545,6 +546,7 @@ impl<'a> Capabilities<'a> {
             graph: None,
             quire: None,
             approval: None,
+            assurance_depth: None,
             design_approval: None,
         }
     }
@@ -658,6 +660,7 @@ impl<'a> Capabilities<'a> {
             graph: Some(graph),
             quire: Some(quire),
             approval: Some(approval),
+            assurance_depth: None,
             design_approval: None,
         }
     }

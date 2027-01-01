@@ -1290,7 +1290,12 @@ fn tc_m02_preposting_supersession_preserves_the_settled_withdrawal_winner() {
             provider: reference("receipt", BOARD, "original-E196"),
         })),
         lookup: owner::WithdrawalLookup::Settled {
-            scope: Box::new(fixture.approval_cut().scope),
+            scope: Box::new(fixture.approval_cut().scope.with_agreement(
+                owner::WithdrawalAgreement::Agreed {
+                    record: fixture.approval_cut().scope.agreement,
+                    original: identity(QUOIN),
+                },
+            )),
             first_candidate: winner.clone(),
             source_to_winner: Box::new(owner::WithdrawalWinnerBinding {
                 source: original.clone(),
@@ -1728,3 +1733,6 @@ fn tc_m02_same_specification_reapproval_refuses_and_distinct_successor_retires()
         "Approved"
     );
 }
+
+#[path = "tests/assessment.rs"]
+mod assessment;
