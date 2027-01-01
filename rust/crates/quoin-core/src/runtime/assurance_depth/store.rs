@@ -197,5 +197,6 @@ impl<'a> Guard<'a> {
             Content::Artifact(data.as_bytes()),
         )
         .map_err(|_| failure("M70/store-publication"))
+        .map(|_| ())
     }
 }
