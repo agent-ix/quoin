@@ -134,7 +134,7 @@ struct Fixture {
     uid: u32,
     candidate: PathBuf,
     command: PathBuf,
-    key: PathBuf,
+    keys: BTreeMap<&'static str, PathBuf>,
     enrollment: PathBuf,
     authorities: Value,
     revision: Revision,
@@ -153,7 +153,6 @@ impl Fixture {
         let candidate = root.path().join("candidate");
         let command = root.path().join("commands");
         let document = root.path().join("document");
-        let key = root.path().join("signing-key");
         let module = root.path().join("module");
         let store = root.path().join("state");
         let enrollment = root.path().join("enrollment.json");
@@ -166,24 +165,9 @@ impl Fixture {
         fs::copy(verifier, &enrolled_verifier).unwrap();
         fs::set_permissions(&enrolled_verifier, fs::Permissions::from_mode(0o755)).unwrap();
         fs::write(module.join("manifest.yaml"), FIXTURE_MANIFEST).unwrap();
-        unix_ok(
-            Command::new("ssh-keygen")
-                .args(["-q", "-t", "ed25519", "-N", "", "-f"])
-                .arg(&key),
-        );
-        let public = unix_ok(Command::new("ssh-keygen").args(["-y", "-f"]).arg(&key));
-        fs::write(
-            &allowed,
-            format!("fixture@example.invalid namespaces=\"git\" {public}\n"),
-        )
-        .unwrap();
         bare_fixture(&command);
         bare_fixture(&document);
         git(&command, &["config", "gpg.format", "ssh"]);
-        git(
-            &command,
-            &["config", "user.signingkey", key.to_str().unwrap()],
-        );
         fs::create_dir(command.join("inputs")).unwrap();
         fs::create_dir(document.join("spec")).unwrap();
         fs::write(document.join("spec/FR-001-example.md"), FIXTURE_REQUIREMENT).unwrap();
@@ -199,14 +183,26 @@ impl Fixture {
         };
         let program = coordinate("program", BOARD, "fixture-program");
         let mut grants = Vec::new();
+        let mut keys = BTreeMap::new();
+        let mut allowed_lines = Vec::new();
         for (role, actor) in [
             ("spec_steward", "steward"),
             ("planner", "planner"),
             ("designer", "designer"),
             ("owner", "owner"),
         ] {
+            let key = root.path().join(format!("{actor}-signing-key"));
+            unix_ok(
+                Command::new("ssh-keygen")
+                    .args(["-q", "-t", "ed25519", "-N", "", "-f"])
+                    .arg(&key),
+            );
+            let public = unix_ok(Command::new("ssh-keygen").args(["-y", "-f"]).arg(&key));
+            let signer = format!("{actor}@example.invalid");
+            allowed_lines.push(format!("{signer} namespaces=\"git\" {public}\n"));
+            keys.insert(actor, key);
             grants.push(json!({
-                "signer": "fixture@example.invalid",
+                "signer": signer,
                 "principal": principal(actor),
                 "role": role,
                 "authority": coordinate("grant", QUOIN, actor),
@@ -214,6 +210,7 @@ impl Fixture {
                 "revoked": false,
             }));
         }
+        fs::write(&allowed, allowed_lines.concat()).unwrap();
         let authorities = json!({
             "schema": "quoin.m02-enrollment/v1",
             "repository_root": candidate,
@@ -255,7 +252,7 @@ impl Fixture {
             uid,
             candidate,
             command,
-            key,
+            keys,
             enrollment,
             authorities,
             revision,
@@ -306,7 +303,12 @@ impl Fixture {
     }
 
     fn append(&self, event: &Value, version: u64) -> Value {
-        assert!(self.key.is_file());
+        let actor = event["producer_identity"]["id"].as_str().unwrap();
+        let key = self.keys.get(actor).unwrap();
+        git(
+            &self.command,
+            &["config", "user.signingkey", key.to_str().unwrap()],
+        );
         let path = format!("inputs/{}.json", Uuid::new_v4());
         fs::write(self.command.join(&path), canonical_json(event).unwrap()).unwrap();
         git(&self.command, &["add", &path]);

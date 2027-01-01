@@ -23,6 +23,9 @@ use crate::ops::design_approval::model::{
 
 const DATE: &str = "2026-12-31T20:00:00Z";
 const NEW_DATE: &str = "2026-12-31T21:00:00Z";
+const RETIREMENT_EVENT: &str = "0fbbd721-bfcc-4b8a-b825-112c0cd5a531";
+const ALLOCATED_EVENT: &str = "17513925-bfba-4cf8-ba09-7be726e3e745";
+const ALLOCATED_RETIREMENT: &str = "57915c87-5610-4500-a0eb-adc07027d204";
 const TABLE_SHA256: &str = "ca476d45bf5adbb8a018cf8d92d3c4e737bfe4a78571dfb46d160d05e3566db2";
 
 struct Case {
@@ -260,7 +263,7 @@ fn witness(case: &Case) -> Witness {
     } else {
         Retirement::Withdrawn(reason())
     };
-    let request_id = "retirement-request".to_owned();
+    let request_id = "04c846af-2468-4092-9c1d-bc95422425ad".to_owned();
     let input = match case.event {
         E015 => Input::Declaration(Declaration {
             occurred_at: DATE.into(),
@@ -305,7 +308,7 @@ fn witness(case: &Case) -> Witness {
             let receipt = Prepared {
                 owner_retirement_request_id: request_id,
                 retirement_receipt_id: "retirement-receipt".into(),
-                retirement_event_identity: event("prepared-E020"),
+                retirement_event_identity: event(RETIREMENT_EVENT),
                 revision: revision.clone(),
                 disposition: successor,
                 occurred_at: DATE.into(),
@@ -390,8 +393,8 @@ fn witness(case: &Case) -> Witness {
         policy: Policy {
             actor,
             role: case.actor,
-            next_id: "allocated".into(),
-            retirement_id: "allocated-E020".into(),
+            next_id: ALLOCATED_EVENT.into(),
+            retirement_id: ALLOCATED_RETIREMENT.into(),
             case_ids: vec!["allocated-M04".into()],
             occurred_at: Occurrence {
                 clock: reference("host-clock"),
@@ -454,6 +457,66 @@ fn tc_m02_pinned_table_all_rows_and_outputs() {
                 .collect::<Vec<_>>()
         );
         assert_outputs(&case, &decision);
+        validate_schema(&decision);
+    }
+}
+
+fn validate_schema(decision: &Decision) {
+    use quoin_jsonschema::{FormatCheck, SchemaValidator};
+    use std::path::Path;
+
+    for output in &decision.emitted_events {
+        let spec = match output.event.event_kind {
+            Kind::E017 => include_str!("../../../../../../spec/events/E017.md"),
+            Kind::E018 => include_str!("../../../../../../spec/events/E018.md"),
+            Kind::E019 => include_str!("../../../../../../spec/events/E019.md"),
+            Kind::E020 => include_str!("../../../../../../spec/events/E020.md"),
+            Kind::RetirementPrepared => {
+                include_str!("../../../../../../spec/events/M02-RetirementPrepared.md")
+            }
+            Kind::ReadinessEvaluationRequested => {
+                assert_eq!(output.event.payload.as_object().unwrap().len(), 5);
+                continue;
+            }
+            kind => panic!("M02 emitted unsupported event {kind:?}"),
+        };
+        let schema: Value = serde_json::from_str(
+            spec.split_once("```json\n")
+                .unwrap()
+                .1
+                .split_once("\n```")
+                .unwrap()
+                .0,
+        )
+        .unwrap();
+        let validator = SchemaValidator::compile_with_formats(
+            Path::new("pinned-M02-event-schema"),
+            &schema,
+            &[],
+            &[
+                FormatCheck {
+                    name: "uuid",
+                    check: |value| uuid::Uuid::parse_str(value).is_ok(),
+                },
+                FormatCheck {
+                    name: "date-time",
+                    check: |value| {
+                        time::OffsetDateTime::parse(
+                            value,
+                            &time::format_description::well_known::Rfc3339,
+                        )
+                        .is_ok()
+                    },
+                },
+            ],
+        )
+        .unwrap();
+        assert!(
+            validator.is_valid(&output.event.payload),
+            "{:?}: {:?}",
+            output.event.event_kind,
+            validator.errors(&output.event.payload)
+        );
     }
 }
 
@@ -495,7 +558,7 @@ fn assert_outputs(case: &Case, decision: &Decision) {
             );
         }
         "retire_with_successor" | "retire_without_successor" => {
-            assert_eq!(output.event.event_id, event("prepared-E020"));
+            assert_eq!(output.event.event_id, event(RETIREMENT_EVENT));
             let request = &decision.emitted_events[1].event;
             assert_eq!(
                 request.payload["original_cause"],

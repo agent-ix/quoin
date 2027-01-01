@@ -129,6 +129,7 @@ rustix = { workspace = true }
 signal-hook = { workspace = true }
 
 [dev-dependencies]
+quoin-jsonschema = { workspace = true }
 quoin-test-support = { path = "../quoin-test-support" }
 quire-fixtures = { workspace = true }
 # quoin does not grow its own syn-based source auditor: `source_audit` is the

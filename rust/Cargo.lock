@@ -4564,6 +4564,7 @@ dependencies = [
  "quoin-evidence",
  "quoin-finding-types",
  "quoin-graph-analysis",
+ "quoin-jsonschema",
  "quoin-measurement",
  "quoin-measurement-graph",
  "quoin-modules",

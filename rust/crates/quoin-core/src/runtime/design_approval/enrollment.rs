@@ -350,6 +350,16 @@ impl Enrollment {
         signer: &str,
         event: &Envelope<Object>,
     ) -> Result<(), CoreError> {
+        if self
+            .grants
+            .iter()
+            .any(|grant| grant.signer == signer && grant.principal != event.producer_identity)
+        {
+            return Err(fail(
+                SOURCE,
+                "the verified signer does not map to one exact principal",
+            ));
+        }
         let mut matching = self.grants.iter().filter(|grant| {
             grant.signer == signer
                 && grant.principal == event.producer_identity
