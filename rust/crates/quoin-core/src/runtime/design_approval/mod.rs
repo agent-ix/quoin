@@ -1202,6 +1202,7 @@ mod tests;
 
 /// Read the original M02 inbox or outbox. E331 is visible during custody,
 /// before the M70 settlement needed for M02 to finish the withdrawal.
+#[implements("FR-312-AC-1", "FR-312-AC-5")]
 pub(super) fn verify_assessment_source(
     path: &Path,
     uid: u32,

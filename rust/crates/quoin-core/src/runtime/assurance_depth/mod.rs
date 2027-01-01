@@ -21,6 +21,7 @@ use ix_factory_contracts::{
     },
     scope::OriginalEvidence,
 };
+use ix_trace_rs::implements;
 use serde_json::Value;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -98,6 +99,7 @@ pub struct Writer<'a> {
 ///
 /// # Errors
 /// Returns typed host or input failure when authority is unavailable.
+#[implements("FR-312-AC-1", "FR-312-AC-3")]
 pub fn dispatch_embedded(
     op: &str,
     request: &Value,
@@ -132,6 +134,7 @@ impl Writer<'_> {
         Ok(())
     }
 
+    #[implements("FR-312-AC-1")]
     fn authenticated(&self, query: &Locator, cut: &Cut) -> Result<(), CoreError> {
         self.validate()?;
         if cut.program != self.program
@@ -161,6 +164,7 @@ impl Writer<'_> {
         design_approval::verify_assessment_source(path, self.uid, revision, cut)
     }
 
+    #[implements("FR-312-AC-3", "FR-312-AC-6")]
     fn apply(&self, op: Operation, query: &Locator, cut: &Cut) -> Result<Response, CoreError> {
         self.authenticated(query, cut)?;
         let (guard, mut state) = Guard::open(self)?;
@@ -275,6 +279,7 @@ impl Change {
     }
 }
 
+#[implements("FR-312-AC-6")]
 fn invalidation(selection: &Selection) -> Option<&'static str> {
     match selection.guard.as_str() {
         "DepthCurrent" if selection.row.starts_with("M70-T14") => Some("plan-replacement"),
@@ -290,6 +295,7 @@ fn invalidation(selection: &Selection) -> Option<&'static str> {
     }
 }
 
+#[implements("FR-312-AC-1", "FR-312-AC-3", "FR-312-AC-5")]
 fn prepare(state: &Snapshot, query: &Locator, cut: &Cut) -> Result<Change, reducer::Rejection> {
     let live = state.live(&query.subject);
     let conflict = || reducer::refuse("M70-T23/current-plan");
@@ -402,6 +408,7 @@ fn prepare(state: &Snapshot, query: &Locator, cut: &Cut) -> Result<Change, reduc
 }
 
 impl Writer<'_> {
+    #[implements("FR-312-AC-6")]
     fn pend(
         &self,
         guard: &Guard<'_>,

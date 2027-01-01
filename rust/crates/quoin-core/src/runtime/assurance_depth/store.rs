@@ -13,6 +13,7 @@ use crate::runtime::design_approval::{
 use ix_factory_contracts::permission::{
     OriginalGroupPermissionDisposition, PendSourcePermissionDomain,
 };
+use ix_trace_rs::implements;
 use quoin_store::store::{Content, StorePath, publish};
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -78,6 +79,7 @@ impl Snapshot {
             .iter()
             .find(|plan| &plan.scope.subject == subject && !plan.phase.terminal())
     }
+    #[implements("FR-312-AC-5")]
     pub(super) fn fenced(&self, subject: &Subject) -> bool {
         self.history
             .iter()
@@ -96,6 +98,7 @@ impl Snapshot {
                 .iter()
                 .any(|r| matches!(&r.result,ResultRecord::Invalidated(key) if key==&plan.key))
     }
+    #[implements("FR-312-AC-3", "FR-312-AC-6")]
     fn validate(&self, writer: &Writer<'_>) -> Result<(), CoreError> {
         let invalid = || failure("M70/invalid-original-index");
         if self.format != FORMAT
@@ -197,6 +200,7 @@ pub(super) struct Guard<'a> {
 }
 
 impl<'a> Guard<'a> {
+    #[implements("FR-312-AC-3")]
     pub(super) fn open(writer: &'a Writer<'_>) -> Result<(Self, Snapshot), CoreError> {
         let dir = writer.store;
         if writer.uid == 0 {
@@ -252,6 +256,7 @@ impl<'a> Guard<'a> {
         }
         Ok((guard, state))
     }
+    #[implements("FR-312-AC-3")]
     pub(super) fn publish(&self, writer: &Writer<'_>, state: &Snapshot) -> Result<(), CoreError> {
         state.validate(writer)?;
         let data = canonical_json(&Publication {

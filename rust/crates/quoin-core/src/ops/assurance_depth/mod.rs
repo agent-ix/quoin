@@ -11,6 +11,7 @@ mod wire;
 use crate::capabilities::Capabilities;
 use crate::error::{CoreError, CoreErrorCode};
 use crate::protocol::Response;
+use ix_trace_rs::implements;
 use model::{EventId, Subject};
 use serde::{Deserialize, Serialize};
 
@@ -38,6 +39,7 @@ pub(crate) trait AssessmentHost {
     fn execute(&self, operation: Operation, query: &Locator) -> Result<Response, CoreError>;
 }
 
+#[implements("FR-312-AC-1", "FR-312-AC-3")]
 pub(crate) fn execute(
     op: Operation,
     value: &serde_json::Value,

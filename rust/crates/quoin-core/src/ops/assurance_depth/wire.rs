@@ -7,6 +7,7 @@ use super::model::{
 };
 use super::qualification::Fit;
 use crate::ops::design_approval::model::{Envelope, QUOIN, coordinate, reference};
+use ix_trace_rs::implements;
 use serde::Deserialize;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
@@ -130,6 +131,7 @@ pub(super) enum Input {
     Evidence(Option<Fit>),
 }
 
+#[implements("FR-312-AC-2")]
 fn proof(event: Local, cut: &Cut) -> Option<Input> {
     let proof = cut.proof.as_ref()?;
     if proof.original != cut.original
@@ -157,6 +159,7 @@ fn proof(event: Local, cut: &Cut) -> Option<Input> {
         .then_some(Input::Evidence(None))
 }
 
+#[implements("FR-312-AC-1", "FR-312-AC-2")]
 pub(super) fn decode(cut: &Cut) -> Option<Input> {
     quoin_store::parse_strict_json(&cut.bytes).ok()?;
     let event: Local = serde_json::from_slice(&cut.bytes).ok()?;
@@ -240,6 +243,7 @@ pub(super) fn decode(cut: &Cut) -> Option<Input> {
         _ => None,
     }
 }
+#[implements("FR-312-AC-3")]
 pub(crate) fn operation(cut: &Cut) -> Option<Reference> {
     match decode(cut)? {
         Input::Risk(op) | Input::Evaluation(_, op) => Some(op),

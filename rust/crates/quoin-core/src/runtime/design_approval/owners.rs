@@ -758,6 +758,7 @@ impl FindingsReadback {
     }
 }
 
+#[implements("FR-312-AC-5", "FR-311-AC-3")]
 fn qualify_withdrawal(
     source: &WithdrawalReadback,
     state: &RevisionState,
@@ -1024,6 +1025,7 @@ impl ApprovalReadback {
 }
 
 impl<A> PlanScope<A> {
+    #[implements("FR-312-AC-4", "FR-312-AC-5")]
     fn pins_valid(&self) -> bool {
         valid_coord(&self.plan)
             && valid_coord(&self.policy)
@@ -1069,6 +1071,7 @@ pub enum WithdrawalAgreement {
 }
 
 impl WithdrawalAgreement {
+    #[implements("FR-312-AC-5")]
     fn valid(&self) -> bool {
         match self {
             Self::Agreed { record, original } => {

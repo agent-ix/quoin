@@ -6,6 +6,7 @@ use super::model::{Basis, Cut, Latest, Outcome, Plan, Proof, Run};
 use crate::ops::design_approval::model::{
     Coordinate, Object, coordinate, event_identity, reference,
 };
+use ix_trace_rs::implements;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -16,6 +17,7 @@ pub(super) enum Fit {
 }
 use Fit::{Accepted, Adverse, Insufficient};
 
+#[implements("FR-312-AC-2")]
 pub(super) fn classify_run(
     plan: &Plan,
     method: &Coordinate,
@@ -98,6 +100,7 @@ pub(super) fn classify_run(
     }
 }
 
+#[implements("FR-312-AC-2")]
 pub(super) fn classify(plan: &Plan, proof: &Proof) -> Option<Fit> {
     if proof.plan != plan.key
         || proof.scope != plan.scope
@@ -135,6 +138,7 @@ fn current_run(plan: &Plan, index: &Latest) -> Option<Fit> {
     classify_run(plan, &index.method, version, run)
 }
 
+#[implements("FR-312-AC-4")]
 pub(crate) fn adverse<'a>(plan: &Plan, cut: &'a Cut) -> Option<&'a Run> {
     cut.current.latest.as_ref()?.iter().find_map(|index| {
         (current_run(plan, index) == Some(Adverse))
@@ -143,6 +147,7 @@ pub(crate) fn adverse<'a>(plan: &Plan, cut: &'a Cut) -> Option<&'a Run> {
     })
 }
 
+#[implements("FR-312-AC-4")]
 pub(crate) fn qualified(plan: &Plan, cut: &Cut) -> bool {
     let Some(indexes) = &cut.current.latest else {
         return false;
@@ -168,6 +173,7 @@ pub(crate) fn qualified(plan: &Plan, cut: &Cut) -> bool {
     indexes.next().is_none()
 }
 
+#[implements("FR-312-AC-1", "FR-312-AC-2")]
 pub(crate) fn missing(plan: &Plan, cut: &Cut, incoming: Option<&Proof>) -> Option<Vec<Coordinate>> {
     let (agreement, methods) = cut.current.agreement.as_ref()?;
     if plan.agreement.as_ref().map(|a| &a.1) != Some(agreement) || methods != &plan.methods {
@@ -196,6 +202,7 @@ pub(crate) fn missing(plan: &Plan, cut: &Cut, incoming: Option<&Proof>) -> Optio
     )
 }
 
+#[implements("FR-312-AC-4")]
 pub(crate) fn eligible(plan: &Plan, cut: &Cut) -> Result<(), &'static str> {
     if adverse(plan, cut).is_some() {
         return Err("M76/applicable-adverse");
@@ -248,6 +255,7 @@ pub(super) fn indexes_known(plan: &Plan, cut: &Cut) -> bool {
 
 /// Only a positive owner fact can end current use durably. A missing read
 /// blocks this comparison but does not prove a change to historical eligibility.
+#[implements("FR-312-AC-4", "FR-312-AC-6")]
 pub(crate) fn loss(plan: &Plan, cut: &Cut, source: &str) -> bool {
     match source {
         "subject" => matches!(&cut.current.status,Some((id,false)) if coordinate(id)),

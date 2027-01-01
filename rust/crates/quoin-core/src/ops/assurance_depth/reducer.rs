@@ -17,6 +17,7 @@ use Phase::{
     Superseded,
 };
 use ix_factory_contracts::machine::MachineUnknownDisposition as Disposition;
+use ix_trace_rs::implements;
 use serde::Serialize;
 use std::collections::BTreeSet;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
@@ -43,6 +44,7 @@ fn require(ok: bool, reason: Rejection) -> Result<(), Rejection> {
     if ok { Ok(()) } else { Err(reason) }
 }
 
+#[implements("FR-312-AC-1")]
 pub(crate) fn authority(cut: &Cut) -> bool {
     let grant = &cut.grant;
     let subject = match &cut.scope.subject {
@@ -103,6 +105,7 @@ fn valid_methods(methods: &[RequiredMethod]) -> bool {
         .all(|m| coordinate(&m.method) && unique.insert(&m.method.subject))
 }
 
+#[implements("FR-312-AC-1")]
 pub(crate) fn admission(cut: &Cut) -> Result<(Plan, Selection), Rejection> {
     require(authority(cut), refuse("M70/admission-authority"))?;
     let id = match (&cut.scope.subject, cut.kind.as_str(), cut.grant.actor) {
@@ -199,6 +202,7 @@ impl Rule {
     }
 }
 
+#[implements("FR-312-AC-1")]
 fn propose(plan: &mut Plan, cut: &Cut, input: Input) -> Result<Rule, Rejection> {
     let policy = policy(cut)?;
     require(
@@ -259,6 +263,7 @@ fn propose(plan: &mut Plan, cut: &Cut, input: Input) -> Result<Rule, Rejection> 
     }
 }
 
+#[implements("FR-312-AC-1", "FR-312-AC-5")]
 fn respond(plan: &mut Plan, cut: &Cut, input: Input) -> Result<Rule, Rejection> {
     let policy = policy(cut)?;
     let (proposal, proposer) = plan
@@ -309,6 +314,7 @@ fn respond(plan: &mut Plan, cut: &Cut, input: Input) -> Result<Rule, Rejection> 
     }
 }
 
+#[implements("FR-312-AC-2")]
 fn evidence(plan: &mut Plan, cut: &Cut, claim: Option<Fit>) -> Result<Rule, Rejection> {
     let phase = plan.phase;
     require(
@@ -355,6 +361,7 @@ fn evidence(plan: &mut Plan, cut: &Cut, claim: Option<Fit>) -> Result<Rule, Reje
     })
 }
 
+#[implements("FR-312-AC-1", "FR-312-AC-4")]
 fn evaluate(plan: &mut Plan, cut: &Cut, request: Decision) -> Result<Rule, Rejection> {
     let phase = plan.phase;
     require(
@@ -405,6 +412,7 @@ fn evaluate(plan: &mut Plan, cut: &Cut, request: Decision) -> Result<Rule, Rejec
     }
 }
 
+#[implements("FR-312-AC-5")]
 fn capture(plan: &mut Plan, cut: &Cut, row: &str, guard: &'static str) -> Result<Rule, Rejection> {
     let Some(Observation::Retirement(source, cause)) = &cut.observation else {
         return Err(wait("M70/retirement-source"));
@@ -427,6 +435,7 @@ fn capture(plan: &mut Plan, cut: &Cut, row: &str, guard: &'static str) -> Result
     Ok(Rule::from_phase(row, guard, RetirePending, plan.phase))
 }
 
+#[implements("FR-312-AC-5")]
 fn settled(request: &Duty, proof: &Settlement) -> bool {
     if request != &proof.duty || !coordinate(&proof.effect) {
         return false;
@@ -448,6 +457,7 @@ fn settled(request: &Duty, proof: &Settlement) -> bool {
     }
 }
 
+#[implements("FR-312-AC-5")]
 fn retirement(plan: &mut Plan, cut: &Cut) -> Result<Rule, Rejection> {
     require(
         cut.kind == "M70-ScopedReadback" && cut.grant.actor == Actor::SourceReader,
@@ -490,6 +500,7 @@ fn retirement(plan: &mut Plan, cut: &Cut) -> Result<Rule, Rejection> {
     }
 }
 
+#[implements("FR-312-AC-2")]
 fn readback(plan: &Plan, cut: &Cut) -> bool {
     match &cut.observation {
         Some(Observation::Source(id, proof)) => {
@@ -520,6 +531,7 @@ fn readback(plan: &Plan, cut: &Cut) -> bool {
     }
 }
 
+#[implements("FR-312-AC-2", "FR-312-AC-5")]
 fn observe(plan: &mut Plan, cut: &Cut) -> Result<Rule, Rejection> {
     let phase = plan.phase;
     match (cut.kind.as_str(), cut.grant.actor, phase) {
@@ -615,6 +627,7 @@ fn decide(plan: &mut Plan, cut: &Cut) -> Result<Rule, Rejection> {
     }
 }
 
+#[implements("FR-312-AC-3")]
 fn publication(
     plan: &Plan,
     cut: &Cut,
@@ -666,6 +679,7 @@ fn publication(
     }
 }
 
+#[implements("FR-312-AC-3", "FR-312-AC-7")]
 pub(crate) fn transition(
     state: &Plan,
     cut: &Cut,

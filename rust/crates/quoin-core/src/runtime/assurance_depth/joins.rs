@@ -9,6 +9,7 @@ use super::{
 use crate::ops::assurance_depth::qualification;
 use crate::ops::design_approval::model::{QUOIN, digest};
 use crate::runtime::design_approval::owners::{self as m02, FenceOwner};
+use ix_trace_rs::implements;
 use serde::Serialize;
 use std::collections::BTreeMap;
 
@@ -50,6 +51,7 @@ fn assessed<'a>(state: &'a Snapshot, cut: &Cut) -> Result<(&'a Plan, &'a EventId
     Ok((plan, &event.event_id))
 }
 
+#[implements("FR-312-AC-4")]
 pub(super) fn current(state: &Snapshot, cut: &Cut, expected: u64) -> Result<Response, CoreError> {
     let (plan, event) = assessed(state, cut)?;
     if plan.version != expected {
@@ -92,6 +94,7 @@ fn scope<A>(plan: &Plan, cut: &Coordinate, agreement: A) -> Option<m02::PlanScop
     })
 }
 
+#[implements("FR-312-AC-4", "FR-311-AC-3")]
 fn approval(state: &Snapshot, cut: &Cut) -> Option<m02::ApprovalReadback> {
     let (plan, event) = assessed(state, cut).ok()?;
     let agreement = &plan.agreement.as_ref()?.1;
@@ -207,6 +210,7 @@ fn fence(original: &Coordinate, kind: &str) -> Coordinate {
     }
 }
 
+#[implements("FR-312-AC-5")]
 fn withdrawal(state: &Snapshot, id: &EventId) -> Option<m02::WithdrawalLookup> {
     let original = state.find(id)?;
     if original.cut.kind != "E331" {
@@ -275,6 +279,7 @@ impl Writer<'_> {
     ///
     /// # Errors
     /// Propagates unavailable original sources, changed enrollments and commit failures.
+    #[implements("FR-312-AC-4", "FR-312-AC-5")]
     pub fn compare_design(
         &self,
         query: &m02::OwnerQuery,
@@ -324,6 +329,7 @@ impl Writer<'_> {
     ///
     /// # Errors
     /// Refuses unknown, stale, untimed or retired requests and propagates owner failure.
+    #[implements("FR-312-AC-5")]
     pub fn compare_duty(
         &self,
         query: &Locator,
