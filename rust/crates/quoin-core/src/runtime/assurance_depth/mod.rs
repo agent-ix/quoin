@@ -8,7 +8,7 @@ use crate::error::{CoreError, CoreErrorCode};
 use crate::ops::assurance_depth::{
     AssessmentHost, Operation,
     model::{HASH, MACHINE, MODEL, Phase, Plan, Selection},
-    operation, reducer,
+    operation, qualification, reducer,
 };
 use crate::ops::design_approval::model::{
     COMMON_REVISION, QUOIN, coordinate, digest, event_identity,
@@ -368,9 +368,10 @@ fn prepare(state: &Snapshot, query: &Locator, cut: &Cut) -> Result<Change, reduc
     if cut.kind == "M70-ScopedReadback"
         && plan.phase == Phase::Accepted
         && cut.grant.actor == Actor::SourceReader
-        && matches!(&cut.observation,Some(Observation::Source(id,receipt)) if id==&cut.original && matches!(receipt.kind.as_str(),"policy"|"subject"|"method"|"finding"|"qualification"|"evidence"))
+        && let Some(Observation::Source(id,receipt))=&cut.observation
+        && id==&cut.original
     {
-        if super::super::ops::assurance_depth::qualification::eligible(plan, cut).is_ok() {
+        if !qualification::loss(plan,cut,&receipt.kind) {
             return Err(conflict());
         }
         return Ok(Change::local(

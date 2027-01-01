@@ -5,6 +5,7 @@
 use super::{Writer, failure};
 use crate::error::CoreError;
 use crate::ops::assurance_depth::model::{Coordinate, Cut, EventId, Plan, Selection, Subject};
+use crate::ops::design_approval::model::digest;
 use crate::protocol::canonical_json;
 use crate::runtime::design_approval::{
     bounded_file, decode_strict, protected_store_file, store::Locked,
@@ -19,6 +20,13 @@ use std::path::Path;
 
 const FORMAT: &str = "quoin.m70-state/v1";
 const MAX: u64 = 64 * 1024 * 1024;
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Publication<T> {
+    checksum:String,
+    snapshot:T,
+}
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
@@ -101,6 +109,9 @@ impl Snapshot {
             if !originals.insert(&item.cut.original) || item.cut.program != self.program {
                 return Err(invalid());
             }
+            if !crate::ops::assurance_depth::reducer::authority(&item.cut){
+                return Err(invalid());
+            }
             let expected = match &item.result {
                 ResultRecord::Transition(t) if t.row == "M70-T01" || t.row == "M70-T02" => self
                     .history
@@ -145,8 +156,23 @@ impl Snapshot {
             }
         }
         for (i, plan) in self.plans.iter().enumerate() {
-            if plan.version==0||self.plans.iter().take(i).any(|other|other.key==plan.key||(!plan.phase.terminal()&&!other.phase.terminal()&&other.scope.subject==plan.scope.subject))
-                || !self.history.iter().any(|r|matches!(&r.result,ResultRecord::Transition(move_) if move_.plan==plan.key && move_.version==plan.version&&move_.phase==plan.phase)){
+            let conflict=self.plans.iter().take(i).any(|other|{
+                other.key==plan.key||(!plan.phase.terminal()&&!other.phase.terminal()
+                    &&other.scope.subject==plan.scope.subject)
+            });
+            let current=self.history.iter().rev().find_map(|r|{
+                let ResultRecord::Transition(selected)=&r.result else{return None;};
+                (selected.plan==plan.key).then_some(selected)
+            });
+            if plan.version==0||conflict||current.is_none_or(|r|r.version!=plan.version||r.phase!=plan.phase){
+                return Err(invalid());
+            }
+        }
+        for pending in &self.intents{
+            if self.find(&pending.original).is_some()||pending.request.domain.source_authority!=self.authority
+            ||pending.request.causal_input.source.subject.issued_id!=pending.original.event_id
+            ||pending.request.causal_input.source.subject.issuer!=pending.original.issuer
+            || ix_factory_contracts::codec::encode(&pending.request).map_err(|_| invalid())?!=pending.canonical{
                 return Err(invalid());
             }
         }
@@ -179,7 +205,11 @@ impl<'a> Guard<'a> {
         };
         let initialized = exists(&marker)?;
         let state: Snapshot = if exists(&path)? {
-            decode_strict(&bounded_file(&path, MAX)?)?
+            let saved:Publication<Snapshot>=decode_strict(&bounded_file(&path, MAX)?)?;
+            if digest(canonical_json(&saved.snapshot)?.as_bytes())!=saved.checksum{
+                return Err(failure("M70/incomplete-original-store"));
+            }
+            saved.snapshot
         } else if initialized {
             return Err(failure("M70/missing-initialized-store"));
         } else {
@@ -213,7 +243,7 @@ impl<'a> Guard<'a> {
     }
     pub(super) fn publish(&self, writer: &Writer<'_>, state: &Snapshot) -> Result<(), CoreError> {
         state.validate(writer)?;
-        let data = canonical_json(state)?;
+        let data = canonical_json(&Publication{checksum:digest(canonical_json(state)?.as_bytes()),snapshot:state})?;
         if u64::try_from(data.len()).unwrap_or(u64::MAX) > MAX {
             return Err(failure("M70/store-size"));
         }

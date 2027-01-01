@@ -349,6 +349,7 @@ pub(crate) struct Plan {
     pub(crate) version: u64,
     pub(crate) phase: Phase,
     pub(crate) proposal: Option<(EventId, Principal)>,
+    pub(crate) risk: Option<Coordinate>,
     pub(crate) methods: Vec<RequiredMethod>,
     pub(crate) agreement: Option<(EventId, Coordinate)>,
     pub(crate) duties: Vec<Duty>,

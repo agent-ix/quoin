@@ -154,8 +154,7 @@ pub(crate) fn qualified(plan: &Plan, cut: &Cut) -> bool {
         };
         if index.method != method.method
             || current_run(plan, index) != Some(Accepted)
-            || !plan
-                .evidence
+            || !cut.current.receipts.as_deref().unwrap_or_default()
                 .iter()
                 .any(|proof| proof.method == method.method && proof.qualification == index.run)
         {
@@ -202,7 +201,7 @@ pub(crate) fn eligible(plan: &Plan, cut: &Cut) -> Result<(), &'static str> {
     };
     if policy.revision != plan.policy
         || !policy.mandatory.iter().all(|m| plan.methods.contains(m))
-        || !matches!(&policy.risk,Ok(risk) if coordinate(risk))
+        || !matches!(&policy.risk,Ok(risk) if coordinate(risk)&&Some(risk)==plan.risk.as_ref())
     {
         return Err("M70/current-methods");
     }
@@ -241,4 +240,20 @@ pub(super) fn indexes_known(plan: &Plan, cut: &Cut) -> bool {
             })
         })
         && indexes.next().is_none()
+}
+
+/// Only a positive owner fact can end current use durably. A missing read
+/// blocks this comparison but does not prove a change to historical eligibility.
+pub(crate) fn loss(plan:&Plan,cut:&Cut,source:&str)->bool{
+    match source{
+        "subject"=>matches!(&cut.current.status,Some((id,false)) if coordinate(id)),
+        "policy"=>cut.policy.as_ref().is_some_and(|p|coordinate(&p.revision)&&
+            (p.revision!=plan.policy||p.risk.as_ref().is_ok_and(|r|coordinate(r)&&Some(r)!=plan.risk.as_ref()))),
+        "method"=>cut.current.agreement.as_ref().is_some_and(|(id,methods)|coordinate(id)&&
+            (plan.agreement.as_ref().map(|a|&a.1)!=Some(id)||methods!=&plan.methods)),
+        "finding"=>matches!(&cut.current.findings,Some((id,open)) if coordinate(id)&&open.iter().any(reference)),
+        "qualification"=>adverse(plan,cut).is_some()||indexes_known(plan,cut)&&cut.current.receipts.is_some()&&!qualified(plan,cut),
+        "evidence"=>missing(plan,cut,None).is_some_and(|missing|!missing.is_empty()),
+        _=>false,
+    }
 }

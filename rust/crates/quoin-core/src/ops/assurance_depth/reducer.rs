@@ -125,6 +125,7 @@ pub(crate) fn admission(cut: &Cut) -> Result<(Plan, Selection), Rejection> {
         version: 1,
         phase: Proposed,
         proposal: None,
+        risk: None,
         methods: vec![],
         agreement: None,
         duties: vec![],
@@ -250,6 +251,7 @@ fn propose(plan: &mut Plan, cut: &Cut, input: Input) -> Result<Rule, Rejection> 
                 Rule::from_phase("T14", "DepthCurrent", Chosen, phase)
             };
             plan.methods = methods;
+            plan.risk=Some(risk);
             plan.proposal = Some((cut.original.clone(), cut.grant.principal.clone()));
             Ok(rule)
         }
@@ -268,12 +270,15 @@ fn respond(plan: &mut Plan, cut: &Cut, input: Input) -> Result<Rule, Rejection> 
             && cut.grant.actor == Actor::IndependentReviewer
             && proposer != &cut.grant.principal
             && !plan.scope.authors.contains(&cut.grant.principal)
+            && plan.risk.as_ref()==policy.risk.as_ref().ok()
+            && plan.risk.is_some()
             && policy.mandatory.iter().all(|m| plan.methods.contains(m)),
         refuse("M70/independent-reviewer"),
     )?;
     match input {
         Input::Disputed(cause) if &cause == proposal => {
             plan.proposal = None;
+            plan.risk=None;
             plan.methods.clear();
             Ok(Rule::new("T07", "DepthDispute", Proposed))
         }
@@ -524,7 +529,7 @@ fn observe(plan: &mut Plan, cut: &Cut) -> Result<Rule, Rejection> {
             plan.hold = Some(cut.original.clone());
             Ok(Rule::from_phase("T19", "DesignChanges", Held, phase))
         }
-        ("E196", Actor::ReviewReader, _) => {
+        ("E196", Actor::ReviewReader, _) if cut.original.issuer==BOARD => {
             capture(plan, cut, "T20-Review", "OriginalReviewSupersedes")
         }
         ("M70-ScopedReadback", Actor::SourceReader, _)
@@ -538,7 +543,7 @@ fn observe(plan: &mut Plan, cut: &Cut) -> Result<Rule, Rejection> {
             Ok(Rule::new("T21", "GroundedApprovalObservation", Accepted))
         }
         ("E192" | "E193" | "E195", Actor::FindingReader, Gathering | Held | Enough)
-            if readback(plan, cut) =>
+            if cut.original.issuer==BOARD && readback(plan, cut) =>
         {
             Ok(Rule::from_phase(
                 &format!("T18-{}", cut.kind),
