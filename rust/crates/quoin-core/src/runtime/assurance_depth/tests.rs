@@ -696,3 +696,60 @@ fn tc_m70_latest_coverage_loss_findings_and_rejection_each_pend() {
     );
     assert_eq!(lab.state().plans[0].evidence.len(), 3);
 }
+
+#[test]
+#[trace("FR-312-AC-1","FR-312-AC-3")]
+fn tc_m70_exact_local_risk_refusal_and_distinct_dispute(){
+    let mut cut=candidate();
+    let lab=Lab::new(&cut);
+    let w=lab.writer();
+    lab.submit(&w,&cut,0,"M70-T02");
+    local(&mut cut,"M70-DepthRequest",83,Actor::DepthProposer);
+    cut.policy.as_mut().unwrap().risk=Err(vec![c("missing")]);
+    let request=json!({"occurred_at":AT,"plan":cut.plan,"expected_revision":"1",
+        "original_operation":r("attempt"),"proposed_scope":cut.scope.subject});
+    envelope(&mut cut,request.clone(),"1",None);
+    let refused=lab.submit(&w,&cut,1,"M70-T05");
+    assert_eq!(refused["result"]["transition"]["diagnostics"],json!([c("missing")]));
+    assert_eq!(lab.state().plans[0].version,1);
+    cut.policy.as_mut().unwrap().risk=Ok(c("risk"));
+    assert_eq!(lab.call(&w,"assurance_depth.reconcile",&cut,1).unwrap(),refused);
+    cut.original=event(84);envelope(&mut cut,request,"1",None);
+    assert!(lab.call(&w,"assurance_depth.submit",&cut,1).is_err());
+    choose(&lab,&w,&mut cut);
+    local(&mut cut,"E501",85,Actor::IndependentReviewer);
+    cut.grant.principal.id="reviewer".into();
+    let objection=json!({"occurred_at":AT,"plan":cut.plan,"objection":c("reason")});
+    envelope(&mut cut,objection,"1",Some(&event(21)));
+    lab.submit(&w,&cut,2,"M70-T07");
+    let plan=lab.state().plans.remove(0);
+    assert_eq!(plan.phase,Phase::Proposed);
+    assert!(plan.duties.is_empty()&&plan.agreement.is_none());
+}
+
+#[test]
+#[trace("FR-312-AC-2","FR-312-AC-5")]
+fn tc_m70_one_shot_expiry_and_historical_workflow_do_not_award_evidence(){
+    let mut cut=candidate();
+    cut.policy.as_mut().unwrap().duration=Some((60,cut.clock.clone()));
+    let lab=agreed(&mut cut);
+    let w=lab.writer();
+    let duty=lab.state().plans[0].duties[0].clone();
+    let (_,clock,due)=duty.deadline.clone().unwrap();
+    local(&mut cut,"E282",23,Actor::EvidenceProducer);
+    let first=proof(&cut,"review");
+    attach(&mut cut,first.clone(),"accepted");
+    lab.submit(&w,&cut,3,"M70-T08-Agreed");
+    local(&mut cut,"M70-ScopedReadback",24,Actor::SourceReader);
+    cut.bytes=vec![24];
+    cut.observation=Some(Observation::Expired(duty.clone(),c("admission"),clock.clone(),due+1));
+    assert_eq!(lab.call(&w,"assurance_depth.submit",&cut,4).unwrap()["source"],"M70/owner-observation");
+    cut.observation=Some(Observation::Expired(duty,c("admission"),clock,due));
+    lab.submit(&w,&cut,4,"M70-T18-Readback-Enough");
+    cut.original=event(25);cut.bytes=vec![25];
+    let mut workflow=r("historical");workflow.issued_id="M71-run-and-gate".into();
+    cut.observation=Some(Observation::Source(event(86),workflow));
+    lab.submit(&w,&cut,5,"M70-T18-Readback-Enough");
+    assert_eq!(lab.state().plans[0].evidence,[first]);
+}
+
