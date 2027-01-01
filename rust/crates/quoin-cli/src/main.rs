@@ -20,6 +20,7 @@ mod clause_text;
 mod config;
 mod contracts;
 mod core_runtime;
+mod design_approval;
 mod effective_access;
 mod embedded_evidence;
 mod entitlement_snapshots;
@@ -275,6 +276,8 @@ fn run(args: impl IntoIterator<Item = OsString>) -> Result<Response, ShellError>
             matches.subcommand()
         {
             flow::run(name, arguments)
+        } else if let Some(("design-approval", arguments)) = matches.subcommand() {
+            Ok(design_approval::run(arguments, std::io::stdin().lock()))
         } else if let Some(("formal-rules", arguments)) = matches.subcommand() {
             formal_rules::run(arguments)
         } else if let Some(("role-independence", arguments)) = matches.subcommand() {
@@ -519,6 +522,7 @@ fn command() -> Command {
         .subcommand(matrix::command())
         .subcommand(flow::command("to-plan"))
         .subcommand(flow::command("design-gate"))
+        .subcommand(design_approval::command())
         .subcommand(
             Command::new("graph")
                 .about("Read-only evidence graph views")

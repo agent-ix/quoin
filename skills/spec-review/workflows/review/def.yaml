@@ -1,6 +1,6 @@
 name: review
 version: 1.0.0
-description: Quoin-owned specification review with validated per-analysis artifacts.
+description: Quoin-owned specification review with validated per-analysis artifacts and host-verified managed-run binding.
 initialPhase: intake
 phases:
   - {name: intake}

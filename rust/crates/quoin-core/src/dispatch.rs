@@ -63,6 +63,11 @@ pub const OPERATIONS: &[&str] = &[
     "config.resolve_org",
     "config.unresolved_org_message",
     "core.ping",
+    "design_approval.apply",
+    "design_approval.current",
+    "design_approval.receipt",
+    "design_approval.reconcile",
+    "design_approval.submit",
     "evidence.audit_inputs",
     "evidence.composed_proofs",
     "evidence.gc",
@@ -157,6 +162,10 @@ pub fn dispatch_with_extension(
     dispatch_core(op, request, capabilities)
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "each operation has one explicit dispatch arm"
+)]
 fn dispatch_core(
     op: &str,
     request: &serde_json::Value,
@@ -189,6 +198,13 @@ fn dispatch_core(
         "completeness.read_frontmatter" => crate::ops::completeness::read_frontmatter(request),
         "completeness.schema_refs" => crate::ops::completeness::schema_refs(request),
         "core.ping" => crate::ops::core::ping(request),
+        "design_approval.apply" => crate::ops::design_approval::apply(request, capabilities),
+        "design_approval.current" => crate::ops::design_approval::current(request, capabilities),
+        "design_approval.receipt" => crate::ops::design_approval::receipt(request, capabilities),
+        "design_approval.reconcile" => {
+            crate::ops::design_approval::reconcile(request, capabilities)
+        }
+        "design_approval.submit" => crate::ops::design_approval::submit(request, capabilities),
         "quire.coverage" => crate::ops::quire::coverage(request, capabilities),
         "quire.advise_inputs" => crate::ops::quire::advise_inputs(request, capabilities),
         "quire.document_snapshot" => crate::ops::quire::document_snapshot(request, capabilities),

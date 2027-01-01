@@ -103,6 +103,7 @@ mod tc_go_evidence;
 mod tc_graph_command;
 mod tc_ix_config_root;
 mod tc_live_help_contracts;
+mod tc_m02_design_approval;
 mod tc_module_command;
 #[cfg(unix)]
 mod tc_monitor_command;

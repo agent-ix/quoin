@@ -13,6 +13,7 @@ pub mod change_assurance;
 pub mod completeness;
 pub mod config;
 pub mod core;
+pub(crate) mod design_approval;
 pub mod evidence;
 pub mod graph;
 pub mod matrix;

@@ -78,6 +78,16 @@ use quoin_modules::{ModulesError, ReconcileMode, ReconcileReport};
 use quoin_semantic::{CorpusRoot, SemanticError, SemanticReadResult, SweepIdentity, SweepReport};
 
 use crate::error::CoreError;
+use crate::ops::design_approval::{Apply, Current, Receipt, Reconcile, Submit};
+use crate::protocol::Response;
+
+pub(crate) trait DesignApprovalHost {
+    fn apply(&self, request: &Apply) -> Result<Response, CoreError>;
+    fn submit(&self, request: &Submit) -> Result<Response, CoreError>;
+    fn current(&self, request: &Current) -> Result<Response, CoreError>;
+    fn receipt(&self, request: &Receipt) -> Result<Response, CoreError>;
+    fn reconcile(&self, request: &Reconcile) -> Result<Response, CoreError>;
+}
 
 /// Installing, listing and removing spec modules in one `~/.ix` home.
 ///
@@ -515,6 +525,7 @@ pub struct Capabilities<'a> {
     pub quire: Option<&'a dyn QuireHost>,
     /// The approval verifier, absent when nothing granted one.
     pub approval: Option<&'a dyn ApprovalHost>,
+    pub(crate) design_approval: Option<&'a dyn DesignApprovalHost>,
 }
 
 impl<'a> Capabilities<'a> {
@@ -534,6 +545,7 @@ impl<'a> Capabilities<'a> {
             graph: None,
             quire: None,
             approval: None,
+            design_approval: None,
         }
     }
 
@@ -646,6 +658,7 @@ impl<'a> Capabilities<'a> {
             graph: Some(graph),
             quire: Some(quire),
             approval: Some(approval),
+            design_approval: None,
         }
     }
 }

@@ -70,6 +70,13 @@ examples in [references/writing-good-requirements.md](references/writing-good-re
 
 ## Process
 
+For an M02-enrolled specification, use `quoin design-approval submit` for
+the steward's signed E015 declaration and the planner's separate signed E015
+for the same immutable revision. Supply JSON on stdin with the canonical
+`repository` path, exact `subject` (its `specification` and `revision`),
+the introducing `commit`, the enrolled input `path`, and
+`expected_version`. Use the committed M02 result as lifecycle evidence.
+
 Run only the steps the request needs; stop after the requested artifact set.
 
 1. Identify the repository that owns the spec files, and which artifact types the
