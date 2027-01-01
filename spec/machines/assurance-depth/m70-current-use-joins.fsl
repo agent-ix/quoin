@@ -1,0 +1,132 @@
+language "ix:native" edition "1-draft";
+profile v = "filament.value.complete/v1";
+enum Outcome { Passed, Failed, Inconclusive, Running, Missing, Unknown }
+enum MethodScope { Qualification, Ordinary, Empty }
+enum UseVerdict { Allowed, Denied, Unknown }
+record Cut {
+ observation:Int[0,2]; planVersion:Int[1,2]; policyRevision:Int[1,2]; subjectRevision:Int[1,2]; pinRevision:Int[1,2];
+ methodARevision:Int[1,2]; methodBRevision:Int[1,2]; findingsRevision:Int[1,2]; qualificationRevision:Int[1,2]; evidenceRevision:Int[1,2]; sourceFenceRevision:Int[1,2];
+ policyKnown:Boolean; agreementComplete:Boolean; membershipComplete:Boolean; requiredA:Boolean; requiredB:Boolean;
+ qualificationA:Boolean; qualificationB:Boolean; applicabilityKnown:Boolean; indexAComplete:Boolean; indexBComplete:Boolean;
+ evidenceA:Boolean; evidenceB:Boolean; eligibilityA:Boolean; eligibilityB:Boolean; findingsClosed:Boolean;
+ subjectCurrent:Boolean; retiring:Boolean; ownerReadable:Boolean; fenceQualified:Boolean; acceptedDecision:String;
+ oldA:Outcome; latestA:Outcome; latestB:Outcome; selectedA:Integer; latestAOrdinal:Integer; selectedB:Integer; latestBOrdinal:Integer;
+ runScopeA:Boolean; runScopeB:Boolean; fitA:Boolean; fitB:Boolean; orderedEvidence:String;
+}
+record Approval {
+ readCut:Cut; hasRead:Boolean; requestId:String; requestContent:String; committed:Boolean; conflict:Boolean;
+ receiptId:String; eventId:String; outboxId:String; evidence:String; approvals:Integer;
+}
+function cut using v(methodScope:MethodScope):Cut pure {
+ Cut {observation:0,planVersion:1,policyRevision:1,subjectRevision:1,pinRevision:1,methodARevision:1,methodBRevision:1,
+ findingsRevision:1,qualificationRevision:1,evidenceRevision:1,sourceFenceRevision:1,policyKnown:true,agreementComplete:true,membershipComplete:true,
+ requiredA:methodScope != MethodScope::Empty,requiredB:methodScope != MethodScope::Empty,
+ qualificationA:methodScope = MethodScope::Qualification,qualificationB:methodScope = MethodScope::Qualification,
+ applicabilityKnown:true,indexAComplete:true,indexBComplete:true,evidenceA:true,evidenceB:true,eligibilityA:true,eligibilityB:true,
+ findingsClosed:true,subjectCurrent:true,retiring:false,ownerReadable:true,fenceQualified:true,acceptedDecision:"original-accepted-decision",
+ oldA:Outcome::Passed,latestA:if methodScope = MethodScope::Qualification then Outcome::Passed else Outcome::Missing,latestB:if methodScope = MethodScope::Qualification then Outcome::Passed else Outcome::Missing,selectedA:1,latestAOrdinal:1,selectedB:1,latestBOrdinal:1,
+ runScopeA:true,runScopeB:true,fitA:true,fitB:true,orderedEvidence:if methodScope = MethodScope::Empty then "[]" else "record-A:[a1,a2];record-B:[b1,b2]"}
+}
+function observe using v(c:Cut,fault:Int[0,24]):Cut pure {
+ Cut {observation:1,planVersion:if fault = 8 then 2 else c.planVersion,policyRevision:if fault = 1 then 2 else c.policyRevision,
+ subjectRevision:if fault = 3 then 2 else c.subjectRevision,pinRevision:if fault = 4 then 2 else c.pinRevision,
+ methodARevision:c.methodARevision,methodBRevision:if fault = 2 then 2 else c.methodBRevision,
+ findingsRevision:if fault = 5 then 2 else c.findingsRevision,qualificationRevision:if fault = 7 or fault = 10 or fault = 11 or fault = 12 or fault = 14 or fault = 20 or fault = 21 or fault = 22 then 2 else c.qualificationRevision,evidenceRevision:if fault = 6 then 2 else c.evidenceRevision,sourceFenceRevision:if fault = 8 or fault = 23 then 2 else c.sourceFenceRevision,
+ policyKnown:if fault = 15 then false else c.policyKnown,agreementComplete:c.agreementComplete,
+ membershipComplete:if fault = 19 then false else c.membershipComplete,requiredA:c.requiredA,requiredB:c.requiredB,
+ qualificationA:c.qualificationA,qualificationB:c.qualificationB,applicabilityKnown:if fault = 24 then false else c.applicabilityKnown,
+ indexAComplete:if fault = 9 then false else c.indexAComplete,indexBComplete:c.indexBComplete,
+ evidenceA:c.evidenceA,evidenceB:if fault = 2 then false else c.evidenceB,eligibilityA:if fault = 6 then false else c.eligibilityA,
+ eligibilityB:c.eligibilityB,findingsClosed:if fault = 5 then false else c.findingsClosed,
+ subjectCurrent:if fault = 3 or fault = 4 or fault = 23 then false else c.subjectCurrent,retiring:fault = 8 or fault = 23 or c.retiring,
+ ownerReadable:if fault = 17 then false else c.ownerReadable,fenceQualified:if fault = 18 then false else c.fenceQualified,
+ acceptedDecision:if fault = 16 then "foreign-accepted-decision" else c.acceptedDecision,oldA:c.oldA,
+ latestA:if fault = 7 then Outcome::Failed else if fault = 10 then Outcome::Inconclusive else if fault = 20 then Outcome::Running
+ else if fault = 21 then Outcome::Unknown else if fault = 22 then Outcome::Missing else c.latestA,
+ latestB:if fault = 12 then Outcome::Missing else c.latestB,selectedA:if fault = 7 or fault = 10 or fault = 20 or fault = 21 or fault = 22 then 2 else c.selectedA,latestAOrdinal:if fault = 7 or fault = 10 or fault = 14 or fault = 20 or fault = 21 or fault = 22 then 2 else c.latestAOrdinal,
+ selectedB:if fault = 12 then 2 else c.selectedB,latestBOrdinal:if fault = 12 then 2 else c.latestBOrdinal,runScopeA:if fault = 13 then false else c.runScopeA,
+ runScopeB:c.runScopeB,fitA:if fault = 11 then false else c.fitA,fitB:c.fitB,orderedEvidence:c.orderedEvidence}
+}
+function qualification using v(required:Boolean,indexComplete:Boolean,latest:Outcome,selected:Integer,ordinal:Integer,runScope:Boolean,fit:Boolean,mut:Int[0,4]):Boolean pure {
+ if not required then true else if mut = 2 and latest = Outcome::Missing then true
+ else indexComplete and latest = Outcome::Passed and selected = ordinal and runScope and fit
+}
+function qualifies using v(c:Cut,mut:Int[0,4]):Boolean pure {
+ c.policyKnown and c.agreementComplete and c.membershipComplete and c.applicabilityKnown
+ and c.acceptedDecision = "original-accepted-decision" and c.findingsClosed and c.subjectCurrent and not c.retiring
+ and c.ownerReadable and c.fenceQualified and (not c.requiredA or (c.evidenceA and c.eligibilityA))
+ and (not c.requiredB or (c.evidenceB and c.eligibilityB))
+ and qualification(c.qualificationA,c.indexAComplete,c.latestA,c.selectedA,c.latestAOrdinal,c.runScopeA,c.fitA,mut)
+ and qualification(c.qualificationB,c.indexBComplete,c.latestB,c.selectedB,c.latestBOrdinal,c.runScopeB,c.fitB,mut)
+}
+function sameRevisions using v(a:Cut,b:Cut):Boolean pure {
+ a.planVersion = b.planVersion and a.policyRevision = b.policyRevision and a.subjectRevision = b.subjectRevision
+ and a.pinRevision = b.pinRevision and a.methodARevision = b.methodARevision and a.methodBRevision = b.methodBRevision
+ and a.findingsRevision = b.findingsRevision and a.qualificationRevision = b.qualificationRevision and a.evidenceRevision = b.evidenceRevision and a.sourceFenceRevision = b.sourceFenceRevision
+ and a.requiredA = b.requiredA and a.requiredB = b.requiredB and a.qualificationA = b.qualificationA and a.qualificationB = b.qualificationB
+}
+function currentAdverse using v(c:Cut):Boolean pure {
+ c.qualificationA and c.runScopeA and c.latestA = Outcome::Failed and c.selectedA = c.latestAOrdinal
+ and c.subjectRevision = 1 and c.pinRevision = 1 and c.methodARevision = 1
+}
+function verdict using v(c:Cut,mut:Int[0,4]):UseVerdict pure {
+ if currentAdverse(c) or c.retiring or not c.subjectCurrent then UseVerdict::Denied else if qualifies(c,mut) then UseVerdict::Allowed else UseVerdict::Unknown
+}
+function initial using v():Approval pure {
+ Approval {readCut:cut(MethodScope::Qualification),hasRead:false,requestId:"",requestContent:"",committed:false,conflict:false,
+ receiptId:"",eventId:"",outboxId:"",evidence:"",approvals:0}
+}
+function readForApproval using v(s:Approval,c:Cut,requestId:String,content:String):Approval pure {
+ if s.hasRead or s.committed then s else
+ Approval {readCut:c,hasRead:true,requestId:requestId,requestContent:content,committed:false,conflict:false,
+ receiptId:"",eventId:"",outboxId:"",evidence:"",approvals:0}
+}
+function approve using v(s:Approval,ownerNow:Cut,requestId:String,content:String,mut:Int[0,4]):Approval pure {
+ let sameRequest:Boolean = s.hasRead and s.requestId = requestId and s.requestContent = content in
+ let selectedCut:Cut = if mut = 1 then s.readCut else ownerNow in
+ let allowed:Boolean = sameRequest and verdict(selectedCut,mut) = UseVerdict::Allowed and sameRevisions(s.readCut,selectedCut) in
+ if s.committed and sameRequest and mut != 4 then s
+ else if not sameRequest then Approval {readCut:s.readCut,hasRead:s.hasRead,requestId:s.requestId,requestContent:s.requestContent,
+ committed:s.committed,conflict:true,receiptId:s.receiptId,eventId:s.eventId,outboxId:s.outboxId,evidence:s.evidence,approvals:s.approvals}
+ else if allowed or (s.committed and mut = 4) then
+ Approval {readCut:s.readCut,hasRead:s.hasRead,requestId:s.requestId,requestContent:s.requestContent,committed:true,conflict:false,
+ receiptId:"original-E018-receipt",eventId:if s.committed then "second-E018-event" else "original-E018-event",outboxId:"original-E018-outbox",
+ evidence:if mut = 3 then "record-B:[b2,b1];record-A:[a2,a1]" else s.readCut.orderedEvidence,approvals:s.approvals+1}
+ else s
+}
+function prepared using v(c:Cut):Approval pure { readForApproval(initial(),c,"owner-request-UUID","immutable-request-content") }
+function exactApproval using v(c:Cut):Approval pure { approve(prepared(c),observe(c,0),"owner-request-UUID","immutable-request-content",0) }
+function checkAll using v():Boolean pure {
+ let scopes:Sequence<MethodScope>[3,3] = sequence[MethodScope::Qualification,MethodScope::Ordinary,MethodScope::Empty] in
+ let faults:Sequence<Int[0,24]>[24,24] = sequence[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24] in
+ let originalCut:Cut = cut(MethodScope::Qualification) in
+ forall(methodScope in scopes:
+ let c:Cut = cut(methodScope) in let committed:Approval = exactApproval(c) in
+ let replayed:Approval = approve(committed,observe(c,7),"owner-request-UUID","immutable-request-content",0) in
+ let conflict:Approval = approve(committed,observe(c,0),"owner-request-UUID","changed-content",0) in
+ committed.committed and committed.approvals = 1 and committed.evidence = c.orderedEvidence
+ and committed.requestId != committed.eventId and committed.eventId != committed.receiptId and committed.outboxId != committed.requestId
+ and replayed.approvals = 1 and replayed.eventId = committed.eventId and replayed.evidence = committed.evidence
+ and conflict.conflict and conflict.approvals = 1 and conflict.eventId = committed.eventId)
+ and forall(f in faults: approve(prepared(originalCut),observe(originalCut,f),"owner-request-UUID","immutable-request-content",0).approvals = 0)
+ and qualifies(observe(originalCut,1),0) and not sameRevisions(originalCut,observe(originalCut,1))
+ and observe(originalCut,7).oldA = Outcome::Passed and observe(originalCut,7).latestA = Outcome::Failed
+ and observe(originalCut,7).latestAOrdinal = 2 and observe(originalCut,7).selectedA = 2
+ and verdict(observe(observe(originalCut,7),9),0) = UseVerdict::Denied
+ and verdict(observe(originalCut,9),0) = UseVerdict::Unknown
+ and observe(originalCut,23).planVersion = 1 and observe(originalCut,23).sourceFenceRevision = 2 and verdict(observe(originalCut,23),0) = UseVerdict::Denied
+ and not qualifies(observe(cut(MethodScope::Empty),15),0)
+ and approve(prepared(originalCut),observe(originalCut,0),"owner-request-UUID","changed-content",0).conflict
+}
+function negativeHistoricalSnapshot using v():Boolean pure {
+ let c:Cut = cut(MethodScope::Qualification) in approve(prepared(c),observe(c,7),"owner-request-UUID","immutable-request-content",1).approvals = 0
+}
+function negativeAbsentRunNotRequired using v():Boolean pure {
+ let c:Cut = observe(cut(MethodScope::Qualification),22) in approve(prepared(c),c,"owner-request-UUID","immutable-request-content",2).approvals = 0
+}
+function negativeFlattenReordered using v():Boolean pure {
+ let c:Cut = cut(MethodScope::Qualification) in approve(prepared(c),observe(c,0),"owner-request-UUID","immutable-request-content",3).evidence = c.orderedEvidence
+}
+function negativeRepeatPublication using v():Boolean pure {
+ let c:Cut = cut(MethodScope::Qualification) in approve(exactApproval(c),observe(c,0),"owner-request-UUID","immutable-request-content",4).approvals = 1
+}

@@ -36,6 +36,8 @@ present(self.subject_pins) and size(value(self.subject_pins)) >= 1
 
 ## Exact decision readback
 
+Prospective accepted use resolves the single [complete current-use cut](current-use-readback.md) and its [qualification disposition](qualification-disposition.md). Their protected plan version and attributable source revision/fence map qualify the original decision at the downstream protected compare; a historical accepted E283 or stored Boolean supplies no shortcut. The original plan, policy, agreement, evidence order and accepted decision remain immutable history when fresh use is denied or unknown.
+
 `governing_policy` resolves the original [assurance policy](assurance-depth-policy.md) and each `current_evidence` entry resolves the original [revision-bound evidence](assessment-evidence.md). These mandatory readbacks establish scope and eligibility independently of the structural carrier.
 
 After T06, `evidence_duty_handoffs` is the exact [request set](evidence-duty-handoff.md) committed with the original agreement. An independently verified empty method set creates zero requests. A missing index or incomplete owner response cannot stand for an empty set. `pending_retirement` references the immutable [first protected capture](pending-retirement.md) and the original request cut. The current protected plan version and absence of that fence are required for every fresh plan mutation and duty-creation admission. Terminal supersession records the independently verified complete duty and custody readbacks against the same first candidate and frozen cut.

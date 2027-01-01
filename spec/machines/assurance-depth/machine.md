@@ -45,6 +45,14 @@ relationships:
   - type: references
     target: ix://agent-ix/quoin/M70PendingRetirement
   - type: references
+    target: ix://agent-ix/quoin/M70-current-use-readback
+  - type: references
+    target: ix://agent-ix/quoin/qualification-disposition
+  - type: references
+    target: ix://agent-ix/quoin/M70-preapproval-withdrawal-readback
+  - type: references
+    target: ix://agent-ix/quoin/E331
+  - type: references
     target: ix://agent-ix/dev-team/E318
   - type: references
     target: ix://agent-ix/dev-team/E512
@@ -910,7 +918,7 @@ self.decisionSupersedes = true
 
 ### OriginalRetirement
 
-The exact local `subject_retirement` readback resolves original authorized M02 E020 for this current subject revision and verifies its replacement or withdrawal. A retirement for a different revision has no authority. Compare the same protected plan version to capture [pending retirement](pending-retirement.md) as the first candidate.
+The exact local subject_retirement readback independently authenticates original authorized M02 E020 or pre-approval E331 for this exact current specification/subject revision and pins, original source identity/content/occurrence and replacement/withdrawal reason. E331 follows this existing T20 source_reader/captureT20Design* route, not T22/assessment_decider. A foreign/stale source has no current authority. Compare the same protected plan version to promptly capture [pending retirement](pending-retirement.md) as the first candidate without terminal M68/M31 proof. An already captured valid winner remains unchanged; retain its actual E331-to-winner/scope coverage for the [owner readback](preapproval-withdrawal-readback.md).
 
 ```filament
 self.originalRetirement = true
@@ -1194,37 +1202,37 @@ Pre: DesignChanges
 
 ### captureT20DesignProposed
 
-M70-T20-Design-Proposed captures the verified original M02 E020 through M70-ScopedReadback under `source_reader`. Commit [pending retirement](pending-retirement.md), the frozen request cut and original settlement requests in the same protected write. Capture emits no E283.
+M70-T20-Design-Proposed captures the verified original M02 E020 or E331 subject_retirement through M70-ScopedReadback under `source_reader`. Commit [pending retirement](pending-retirement.md), the frozen request cut and original settlement requests in the same protected write. Capture emits no E283.
 
 Pre: OriginalRetirement
 
 ### captureT20DesignChosen
 
-M70-T20-Design-Chosen captures the verified original M02 E020 through M70-ScopedReadback under `source_reader`. Commit [pending retirement](pending-retirement.md), the frozen request cut and original settlement requests in the same protected write. Capture emits no E283.
+M70-T20-Design-Chosen captures the verified original M02 E020 or E331 subject_retirement through M70-ScopedReadback under `source_reader`. Commit [pending retirement](pending-retirement.md), the frozen request cut and original settlement requests in the same protected write. Capture emits no E283.
 
 Pre: OriginalRetirement
 
 ### captureT20DesignAgreed
 
-M70-T20-Design-Agreed captures the verified original M02 E020 through M70-ScopedReadback under `source_reader`. Commit [pending retirement](pending-retirement.md), the frozen request cut and original settlement requests in the same protected write. Capture emits no E283.
+M70-T20-Design-Agreed captures the verified original M02 E020 or E331 subject_retirement through M70-ScopedReadback under `source_reader`. Commit [pending retirement](pending-retirement.md), the frozen request cut and original settlement requests in the same protected write. Capture emits no E283.
 
 Pre: OriginalRetirement
 
 ### captureT20DesignGathering
 
-M70-T20-Design-Gathering captures the verified original M02 E020 through M70-ScopedReadback under `source_reader`. Commit [pending retirement](pending-retirement.md), the frozen request cut and original settlement requests in the same protected write. Capture emits no E283.
+M70-T20-Design-Gathering captures the verified original M02 E020 or E331 subject_retirement through M70-ScopedReadback under `source_reader`. Commit [pending retirement](pending-retirement.md), the frozen request cut and original settlement requests in the same protected write. Capture emits no E283.
 
 Pre: OriginalRetirement
 
 ### captureT20DesignHeld
 
-M70-T20-Design-Held captures the verified original M02 E020 through M70-ScopedReadback under `source_reader`. Commit [pending retirement](pending-retirement.md), the frozen request cut and original settlement requests in the same protected write. Capture emits no E283.
+M70-T20-Design-Held captures the verified original M02 E020 or E331 subject_retirement through M70-ScopedReadback under `source_reader`. Commit [pending retirement](pending-retirement.md), the frozen request cut and original settlement requests in the same protected write. Capture emits no E283.
 
 Pre: OriginalRetirement
 
 ### captureT20DesignEnough
 
-M70-T20-Design-Enough captures the verified original M02 E020 through M70-ScopedReadback under `source_reader`. Commit [pending retirement](pending-retirement.md), the frozen request cut and original settlement requests in the same protected write. Capture emits no E283.
+M70-T20-Design-Enough captures the verified original M02 E020 or E331 subject_retirement through M70-ScopedReadback under `source_reader`. Commit [pending retirement](pending-retirement.md), the frozen request cut and original settlement requests in the same protected write. Capture emits no E283.
 
 Pre: OriginalRetirement
 
@@ -1496,7 +1504,7 @@ Pre: QualificationObservation
 
 ### Initial admission and decision ownership
 
-1. M70-T01 and T02 are a creation boundary. Begin from the original authenticated Quoin M02 E015 or E016 through local plan-admission readback, or from the shared E189 through its authorized request route. Resolve the exact frozen subject, pins and original proof. Under the one-live-plan index, compare that scope and allocate the original plan id and revision in Proposed. M70-T03 returns the durable same-event result. A separately authenticated caller entitled to the exact indexed scope receives the existing live plan id with the duplicate refusal. A conflicting or unreadable scope supplies neither another plan id nor a new admission. For an E189 batch, read the full M43 frozen member set and check its exact original anchor. A shared head alone cannot identify the subject.
+1. M70-T01 and T02 are a creation boundary. Their one-live-plan admission index and protected creation compare also check the same-specification/revision withdrawal/no-match fence defined by the [E331 owner readback](preapproval-withdrawal-readback.md). Complete no-match lookup and its durable negative fence commit under this very boundary; every prepared/queued/delayed/alias admission rechecks it. Missing/partial/in-flight coverage yields unknown, not final absence. Retained negative fences survive pruning/replay. No new plan is fabricated for that arm. Begin from the original authenticated Quoin M02 E015 or E016 through local plan-admission readback, or from the shared E189 through its authorized request route. Resolve the exact frozen subject, pins and original proof. Under the one-live-plan index, compare that scope and allocate the original plan id and revision in Proposed. M70-T03 returns the durable same-event result. A separately authenticated caller entitled to the exact indexed scope receives the existing live plan id with the duplicate refusal. A conflicting or unreadable scope supplies neither another plan id nor a new admission. For an E189 batch, read the full M43 frozen member set and check its exact original anchor. A shared head alone cannot identify the subject.
 2. E280, E281, E282 and E501 are original named submissions or evidence from the declared issuer. This machine preserves those identities and never republishes them. The M70 protected decision evaluation writes one original E283 for each scoped committed held, accepted, rejected or superseded decision. Required local disposition, evidence and outbox identity share one protected compare-and-write.
 3. D-114 supplies the [declared capability policy](assurance-depth-policy.md). Authoritative policy binds mandatory methods and risk rules. The reviewer agreeing or disputing the exact proposal is independent of its proposer and every author. An owner exception is an original independently authorized record with exact scope and revision. It cannot bypass D-125 or make self-approval authoritative.
 4. The [plan](assessment-plan.md) stores exact [eligible evidence](assessment-evidence.md). Resolve the original authenticated E282 version, plan and method pins and every original producer reference on one cut. For v2 qualification, independently bind original E319 to its sealed E318 or original E512 winning interruption proof. An exact in-scope mismatch on a qualified E282 selects T25 even with unrelated unknown coverage. The corresponding no-adverse prerequisite evaluates false for every competing E282 branch under FR-020. A verified outside mismatch set is diagnostic; unknown applicability without an in-scope mismatch holds classification. Passes require verified fit. Verified interruption-only Inconclusive selects insufficient diagnostic T27, with all competing guards false for the same incoming receipt. No owning evidence creates an E282. The after-append candidate set is calculated before persistence and committed under the same compare. E283 acceptance reads the stored accepted set alone. T28 requires an explicitly empty approved method set.
@@ -1522,9 +1530,11 @@ The [duration policy](assurance-depth-policy.md) declares optional agreement and
 
 ### T3 register and evaluation
 
-T01/T02 are the initial creation boundary. T03/T23/T24 define admission, replay and terminal refusals. T05 names unavailable risk inputs, and T17 names the affirmatively uncovered required methods from the stored-only cut. This specification uses E501 as the declared independent dispute; E190 is reviewer dispatch, outside the assessment subscription. E191 and E194 are qualified readbacks. The original E319 readback, T28 empty coverage path and T29 attribution row make source duties explicit. T09 also permits fresh re-evaluation of Enough when current coverage definitively became incomplete. The existing M70 state vocabulary and D-125 outcome semantics are preserved.
+T01/T02 are the initial creation boundary. T03/T23/T24 define admission, replay and terminal refusals. T05 names unavailable risk inputs, and T17 names the affirmatively uncovered required methods from the stored-only cut. This specification uses E501 as the declared independent dispute; E190 is reviewer dispatch, outside the assessment subscription. E191 and E194 are qualified readbacks. The original E319 readback, T28 empty coverage path and T29 attribution row make source duties explicit. Accepted downstream use additionally resolves the single [current-use cut](current-use-readback.md) with [qualification disposition](qualification-disposition.md); an old accepted E283 or unrelated pass grants no current approval. T20 also receives original E331 through the existing source_reader subject_retirement boundary; its complete no-match and actual matched first-winner settlement are defined in [the owner readback](preapproval-withdrawal-readback.md). T22's independent decision request, guard, actor and original capture remain unchanged. T09 also permits fresh re-evaluation of Enough when current coverage definitively became incomplete. The existing M70 state vocabulary and D-125 outcome semantics are preserved.
 
 Reachability witnesses are Proposed (creation), Chosen (T04), Agreed (T06), Gathering (T09), Held (T12 or T19), Enough (T08 or T28), Accepted (T15), Rejected (T25), RetirePending (T20 or T22 capture), and Superseded (finalization with owning duty and effect readback). Every nonterminal reaches a terminal with the corresponding verified evidence. The [refusal and duty witness](m70-refusal-and-duty.fsl) covers agreement and retirement order. The [E282 version and fit witness](m70-e282-fit.fsl) and [run request](m70-e282-fit.run.json) exercise adverse precedence, outside and unknown fit, version and proof binding, and replay. These finite paths do not assume that a provider eventually answers.
+
+The focused [current-use and original E331 owner-interface evidence](m70-current-use-withdrawal-checks.md) retains ordered current cuts, required qualification, same-admission negative fencing and actual first-candidate M68/M31 settlement, with stale-cut, absent-run and retirement mutants. It preserves T20 source-reader and independent T22 decision routes and establishes no installed-provider or human acceptance.
 
 ### Did I fully develop this?
 
