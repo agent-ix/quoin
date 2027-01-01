@@ -14,6 +14,32 @@ use super::*;
 use crate::ops::assurance_depth::tests::{agree, bind_successor, event, propose};
 use crate::runtime::assurance_depth::{DutyResult, FrozenRequest, Locator, Settlement};
 
+fn settle_mixed(lab: &Lab, requests: Vec<FrozenRequest>) -> Vec<Settlement> {
+    let mut proofs = vec![];
+    for request in requests {
+        let disposition = if request.duty.deadline.is_some() {
+            DutyResult::Closed(
+                coordinate("closed", BOARD, "original-duty"),
+                r("accepted"),
+                r("clock"),
+                r("custody"),
+            )
+        } else {
+            DutyResult::LocalOnly
+        };
+        let proof = Settlement {
+            effect: c(&format!("effect-{}", request.duty.plan.revision)),
+            duty: request.duty,
+            disposition,
+            duty_proof: None,
+            effect_proof: None,
+        };
+        lab.settle(request.winner, request.frozen, &proof);
+        proofs.push(proof);
+    }
+    proofs
+}
+
 fn withdraw(fixture: &Fixture, declaration: &EventId) -> Cut {
     let withdrawal=fixture.envelope("E331","owner","owner",Some(declaration),
         json!({"occurred_at":DATE,"revision":fixture.revision,"reason":{"code":"cancelled","detail":"original withdrawal"}}));
@@ -203,28 +229,7 @@ fn tc_m70_mixed_retirement_keeps_t22_winner_through_lost_replies_and_e331() {
         )
     };
     assert_eq!(reconcile()["rejection"]["status"], "unknown");
-    let mut proofs = vec![];
-    for request in requests {
-        let disposition = if request.duty.deadline.is_some() {
-            DutyResult::Closed(
-                coordinate("closed", BOARD, "original-duty"),
-                r("accepted"),
-                r("clock"),
-                r("custody"),
-            )
-        } else {
-            DutyResult::LocalOnly
-        };
-        let proof = Settlement {
-            effect: c(&format!("effect-{}", request.duty.plan.revision)),
-            duty: request.duty,
-            disposition,
-            duty_proof: None,
-            effect_proof: None,
-        };
-        lab.settle(request.winner, request.frozen, &proof);
-        proofs.push(proof);
-    }
+    let proofs = settle_mixed(&lab, requests);
     local(&mut cut, "M70-ScopedReadback", 27, Actor::SourceReader);
     cut.bytes = vec![27];
     let mut altered = proofs.clone();

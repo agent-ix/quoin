@@ -30,7 +30,7 @@ fn publish_after_read(allow: bool) {
     writer.design_enrollment = Some(&fixture.enrollment);
 
     let methods = vec![method("qualification-a"), method("qualification-b")];
-    cut.policy.as_mut().unwrap().mandatory = methods.clone();
+    cut.policy.as_mut().unwrap().mandatory.clone_from(&methods);
     cut.current.agreement = Some((c("record"), methods));
     lab.submit(&writer, &cut, 0, "M70-T01");
     choose(&lab, &writer, &mut cut);

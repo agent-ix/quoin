@@ -521,44 +521,64 @@ fn tc_m70_lost_ack_recovers_original_before_custody_in_both_claim_orders() {
             w.compare_duty(&admission, &duty.request, &mut |_| panic!("late admission"))
                 .is_err()
         );
-        local(&mut cut, "M70-ScopedReadback", 27, Actor::SourceReader);
-        cut.bytes = vec![27];
-        cut.observation = Some(Observation::Settled(winner.clone(), c("cut"), vec![]));
-        assert_eq!(
-            lab.call(&w, "assurance_depth.submit", &cut, 4).unwrap()["source"],
-            "M68/M31/frozen-custody"
-        );
-        let disposition = settlement_disposition(claim_first);
-        let mut proof = Settlement {
-            duty,
-            disposition,
-            effect: c("settled"),
-            duty_proof: None,
-            effect_proof: None,
-        };
-        proof.effect.revision.clear();
-        cut.observation = Some(Observation::Settled(
-            winner.clone(),
-            c("cut"),
-            vec![proof.clone()],
-        ));
-        assert_eq!(
-            lab.call(&w, "assurance_depth.submit", &cut, 4).unwrap()["source"],
-            "M68/M31/frozen-custody"
-        );
-        proof.effect = c("settled");
-        lab.settle(winner.clone(), c("cut"), &proof);
-        cut.observation = Some(Observation::Settled(winner.clone(), c("cut"), vec![proof]));
-        let final_ = lab.submit(&w, &cut, 4, "M70-Retirement-Finalize");
-        assert_eq!(
-            final_["result"]["transition"]["emitted_events"][0]["causation_event_id"],
-            json!(winner)
-        );
-        assert_eq!(
-            lab.call(&w, "assurance_depth.submit", &cut, 4).unwrap(),
-            final_
-        );
+        finalize(&lab, cut, duty, winner, claim_first);
     }
+}
+
+fn finalize(lab: &Lab, mut cut: Cut, duty: Duty, winner: EventId, claim_first: bool) {
+    let w = lab.writer();
+    local(&mut cut, "M70-ScopedReadback", 27, Actor::SourceReader);
+    cut.bytes = vec![27];
+    cut.observation = Some(Observation::Settled(winner.clone(), c("cut"), vec![]));
+    assert_eq!(
+        lab.call(&w, "assurance_depth.submit", &cut, 4).unwrap()["source"],
+        "M68/M31/frozen-custody"
+    );
+    let disposition = settlement_disposition(claim_first);
+    let mut proof = Settlement {
+        duty,
+        disposition,
+        effect: c("settled"),
+        duty_proof: None,
+        effect_proof: None,
+    };
+    proof.effect.revision.clear();
+    cut.observation = Some(Observation::Settled(
+        winner.clone(),
+        c("cut"),
+        vec![proof.clone()],
+    ));
+    assert_eq!(
+        lab.call(&w, "assurance_depth.submit", &cut, 4).unwrap()["source"],
+        "M68/M31/frozen-custody"
+    );
+    proof.effect = c("settled");
+    lab.settle(winner.clone(), c("cut"), &proof);
+    cut.observation = Some(Observation::Settled(winner.clone(), c("cut"), vec![proof]));
+    let held = || {
+        assert_eq!(
+            lab.call(&w, "assurance_depth.submit", &cut, 4).unwrap()["source"],
+            "M68/M31/frozen-custody"
+        )
+    };
+    lab.custody.borrow_mut()[0].key.winner = event(98);
+    held();
+    lab.custody.borrow_mut()[0].key.winner.clone_from(&winner);
+    lab.effects.borrow_mut()[0].key.frozen = c("foreign");
+    held();
+    lab.effects.borrow_mut()[0].key.frozen = c("cut");
+    lab.custody.borrow_mut()[0].outcome = settlement_disposition(!claim_first);
+    held();
+    lab.custody.borrow_mut()[0].outcome = settlement_disposition(claim_first);
+    let final_ = lab.submit(&w, &cut, 4, "M70-Retirement-Finalize");
+    assert_eq!(
+        final_["result"]["transition"]["emitted_events"][0]["causation_event_id"],
+        json!(winner)
+    );
+    assert_eq!(
+        lab.call(&w, "assurance_depth.submit", &cut, 4).unwrap(),
+        final_
+    );
 }
 
 fn settlement_disposition(claim_first: bool) -> DutyResult {
@@ -603,36 +623,7 @@ fn tc_m70_hold_refusal_successor_and_untimed_duties() {
     attach(&mut cut, receipt.clone(), "accepted");
     lab.submit(&w, &cut, 3, "M70-T09-Agreed");
     cut.current.receipts = Some(vec![receipt]);
-    local(&mut cut, "M70-ScopedReadback", 24, Actor::SourceReader);
-    cut.observation = Some(Observation::Scheduled(Box::new(Watch {
-        duty: duties[0].clone(),
-        event: event(80),
-        job: c("job"),
-        registration: c("registration"),
-        watch: c("watch"),
-        missing: r("missing"),
-        instance: c("instance"),
-        deadline: "2027-01-01T02:00:00Z".into(),
-    })));
-    cut.bytes = vec![24];
-    let Some(Observation::Scheduled(watch)) = &cut.observation else {
-        panic!("watch")
-    };
-    let mut wrong = watch.clone();
-    wrong.deadline = AT.into();
-    lab.owner_peer(Some(Peer::Scheduled(wrong, watch.clone())));
-    assert_eq!(
-        lab.call(&w, "assurance_depth.submit", &cut, 4).unwrap()["source"],
-        "M70/owner-observation"
-    );
-    lab.owner_peer(Some(Peer::Scheduled(watch.clone(), watch.clone())));
-    let seen = lab.submit(&w, &cut, 4, "M70-T18-Readback-Gathering");
-    assert_eq!(
-        lab.call(&lab.writer(), "assurance_depth.original", &cut, 4)
-            .unwrap(),
-        seen
-    );
-    assert_eq!(lab.state().plans[0].evidence.len(), 1);
+    check_watch(&lab, &mut cut, &duties[0]);
     local(
         &mut cut,
         "M70-DecisionEvaluation",
@@ -703,6 +694,40 @@ fn tc_m70_hold_refusal_successor_and_untimed_duties() {
     }
     lab.submit(&w, &cut, 8, "M70-Retirement-Finalize");
     assert_eq!(lab.owner.lock().unwrap().selectors, [2, 1, 2, 1, 2, 1]);
+}
+
+fn check_watch(lab: &Lab, cut: &mut Cut, duty: &Duty) {
+    let w = lab.writer();
+    local(cut, "M70-ScopedReadback", 24, Actor::SourceReader);
+    cut.observation = Some(Observation::Scheduled(Box::new(Watch {
+        duty: duty.clone(),
+        event: event(80),
+        job: c("job"),
+        registration: c("registration"),
+        watch: c("watch"),
+        missing: r("missing"),
+        instance: c("instance"),
+        deadline: "2027-01-01T02:00:00Z".into(),
+    })));
+    cut.bytes = vec![24];
+    let Some(Observation::Scheduled(watch)) = &cut.observation else {
+        panic!("watch")
+    };
+    let mut wrong = watch.clone();
+    wrong.deadline = AT.into();
+    lab.owner_peer(Some(Peer::Scheduled(wrong, watch.clone())));
+    assert_eq!(
+        lab.call(&w, "assurance_depth.submit", cut, 4).unwrap()["source"],
+        "M70/owner-observation"
+    );
+    lab.owner_peer(Some(Peer::Scheduled(watch.clone(), watch.clone())));
+    let seen = lab.submit(&w, cut, 4, "M70-T18-Readback-Gathering");
+    assert_eq!(
+        lab.call(&lab.writer(), "assurance_depth.original", cut, 4)
+            .unwrap(),
+        seen
+    );
+    assert_eq!(lab.state().plans[0].evidence.len(), 1);
 }
 
 pub(in crate::runtime) fn qualifying(cut: &Cut, name: &str, n: u128, outcome: Outcome) -> Proof {
@@ -1088,7 +1113,7 @@ fn tc_m70_recovery_resolves_runtime_before_changed_current_use() {
                     .unwrap()["verdict"],
                 "allowed"
             );
-            assert!(lab.owner.lock().unwrap().selectors.is_empty());
+            assert_eq!(lab.owner.lock().unwrap().selectors, Vec::<u8>::new());
         }
         lab.disconnect(false);
         lab.lose_ack.set(false);

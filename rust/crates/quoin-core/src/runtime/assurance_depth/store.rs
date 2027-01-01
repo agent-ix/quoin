@@ -32,7 +32,7 @@ struct Publication<T> {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
 pub(super) enum ResultRecord {
-    Transition(Selection),
+    Transition(Box<Selection>),
     DuplicatePlan(Coordinate),
     NoMatch(Coordinate),
     BoundWithdrawal(EventId),
@@ -184,6 +184,11 @@ impl Snapshot {
                 }
             }
         }
+        self.validate_index()
+    }
+
+    fn validate_index(&self) -> Result<(), CoreError> {
+        let invalid = || failure("M70/invalid-original-index");
         for (i, plan) in self.plans.iter().enumerate() {
             let conflict = self.plans.iter().take(i).any(|other| {
                 other.key == plan.key

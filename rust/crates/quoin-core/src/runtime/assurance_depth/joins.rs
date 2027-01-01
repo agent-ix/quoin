@@ -6,7 +6,7 @@ use super::{
     Basis, Coordinate, CoreError, Cut, Duty, EventId, Guard, Locator, Phase, Plan, Reference,
     Response, ResultRecord, Snapshot, Subject, Writer, failure, response,
 };
-use crate::ops::assurance_depth::qualification;
+use crate::ops::assurance_depth::{model::Publication, qualification};
 use crate::ops::design_approval::model::{QUOIN, digest};
 use crate::runtime::design_approval::owners::{self as m02, FenceOwner};
 use ix_trace_rs::implements;
@@ -28,11 +28,11 @@ struct Use<'a> {
     methods: &'a [super::RequiredMethod],
     comparison: &'a super::Current,
     adverse: Option<&'a super::Run>,
-    original_outbox: &'a crate::ops::assurance_depth::model::Publication,
+    original_outbox: &'a Publication,
     withdrawal: Option<&'a EventId>,
 }
 
-fn assessed<'a>(state: &'a Snapshot, cut: &Cut) -> Result<(&'a Plan, &'a EventId), CoreError> {
+fn assessed<'a>(state: &'a Snapshot, cut: &Cut) -> Result<(&'a Plan, &'a Publication), CoreError> {
     let plan = state
         .plan(&cut.plan)
         .filter(|p| p.phase == Phase::Accepted && p.scope == cut.scope)
@@ -53,7 +53,7 @@ fn assessed<'a>(state: &'a Snapshot, cut: &Cut) -> Result<(&'a Plan, &'a EventId
             })
         })
         .ok_or_else(|| failure("M70/original-outbox"))?;
-    Ok((plan, &event.event_id))
+    Ok((plan, event))
 }
 
 #[implements("FR-312-AC-4")]
@@ -79,7 +79,7 @@ pub(super) fn current(state: &Snapshot, cut: &Cut, expected: u64) -> Result<Resp
         plan: &plan.key,
         protected_version: plan.version,
         cut: &cut.id,
-        original: event,
+        original: &event.event_id,
         scope: &plan.scope,
         policy: &plan.policy,
         current_policy: cut.policy.as_ref(),
@@ -87,16 +87,7 @@ pub(super) fn current(state: &Snapshot, cut: &Cut, expected: u64) -> Result<Resp
         methods: &plan.methods,
         comparison: &cut.current,
         adverse: qualification::adverse(plan, cut),
-        original_outbox: state
-            .history
-            .iter()
-            .find_map(|r| {
-                let ResultRecord::Transition(t) = &r.result else {
-                    return None;
-                };
-                t.emitted_events.iter().find(|e| e.event_id == *event)
-            })
-            .ok_or_else(|| failure("M70/original-outbox"))?,
+        original_outbox: event,
         withdrawal: state
             .history
             .iter()
@@ -132,7 +123,7 @@ fn approval(state: &Snapshot, cut: &Cut) -> Option<m02::ApprovalReadback> {
     let mut read = m02::ApprovalReadback {
         scope: scope.clone(),
         decision: plan.accepted.clone()?,
-        original_outbox: event.clone(),
+        original_outbox: event.event_id.clone(),
         findings: cut.id.clone(),
         subject_status: cut.id.clone(),
         subject_live: false,

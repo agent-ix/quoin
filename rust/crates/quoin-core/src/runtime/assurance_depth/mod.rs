@@ -79,7 +79,7 @@ pub trait Sources {
 
     /// Read the authoritative M68 terminal disposition. Closed includes
     /// independent acceptance or waiver, terminal clock and final custody.
-    /// NeverAdmitted requires permanent no-application and complete absence
+    /// `NeverAdmitted` requires permanent no-application and complete absence
     /// at both original indexes under the same native reservation fence.
     fn duty_custody(&self, _key: &FrozenRequest) -> Option<Bound<DutyResult>> {
         None
@@ -407,7 +407,7 @@ fn prepare_admission(
     Ok(Change {
         plan: Some((None, plan)),
         version: prior.map_or(0, |p| p.version),
-        result: ResultRecord::Transition(selected),
+        result: ResultRecord::Transition(Box::new(selected)),
         invalidation: prior.map(|_| "admission-replacement"),
     })
 }
@@ -492,7 +492,7 @@ fn prepare(state: &Snapshot, query: &Locator, cut: &Cut) -> Result<Change, reduc
     Ok(Change {
         plan: Some((Some(plan.key.clone()), next)),
         version: plan.version,
-        result: ResultRecord::Transition(selected),
+        result: ResultRecord::Transition(Box::new(selected)),
         invalidation,
     })
 }
@@ -664,51 +664,48 @@ impl Writer<'_> {
         let invalidation_bytes =
             canonical_json(&(subject, &previous_plan, previous, &cut.original, reason))?
                 .into_bytes();
-        if !state.intents.iter().any(|i| i.original == cut.original) {
-            let operation = Reference {
-                issuer: QUOIN.into(),
-                kind: "invalidation".into(),
-                issued_id: fresh().event_id,
-            };
-            let request = PendSourcePermissionDomain {
-                operation: operation.clone(),
-                domain: domain.clone(),
-                previous_owner_revision: previous.to_string(),
-                reason: reason.into(),
-                invalidation: OriginalEvidence {
-                    source: Coordinate {
-                        subject: operation,
-                        revision: previous.to_string(),
-                    },
-                    bytes: invalidation_bytes.clone(),
+        let operation = Reference {
+            issuer: QUOIN.into(),
+            kind: "invalidation".into(),
+            issued_id: fresh().event_id,
+        };
+        let request = PendSourcePermissionDomain {
+            operation: operation.clone(),
+            domain,
+            previous_owner_revision: previous.to_string(),
+            reason: reason.into(),
+            invalidation: OriginalEvidence {
+                source: Coordinate {
+                    subject: operation,
+                    revision: previous.to_string(),
                 },
-                causal_input: OriginalEvidence {
-                    source: Coordinate {
-                        subject: Reference {
-                            kind: "event".into(),
-                            issuer: cut.original.issuer.clone(),
-                            issued_id: cut.original.event_id.clone(),
-                        },
-                        revision: cut.plan.revision.clone(),
+                bytes: invalidation_bytes,
+            },
+            causal_input: OriginalEvidence {
+                source: Coordinate {
+                    subject: Reference {
+                        kind: "event".into(),
+                        issuer: cut.original.issuer.clone(),
+                        issued_id: cut.original.event_id.clone(),
                     },
-                    bytes: cut.bytes.clone(),
+                    revision: cut.plan.revision.clone(),
                 },
-            };
-            let canonical =
-                codec::encode(&request).map_err(|_| failure("M31/invalid-original-request"))?;
-            state.intents.push(Intent {
-                previous_plan: previous_plan.clone(),
-                kind: cut.kind.clone(),
-                scope: cut.scope.clone(),
-                plan: cut.plan.clone(),
-                subject: subject.clone(),
-                original: cut.original.clone(),
-                request,
-                canonical,
-            });
-            guard.publish(self, state)?;
-        }
-        Ok(())
+                bytes: cut.bytes.clone(),
+            },
+        };
+        let canonical =
+            codec::encode(&request).map_err(|_| failure("M31/invalid-original-request"))?;
+        state.intents.push(Intent {
+            previous_plan,
+            kind: cut.kind.clone(),
+            scope: cut.scope.clone(),
+            plan: cut.plan.clone(),
+            subject: subject.clone(),
+            original: cut.original.clone(),
+            request,
+            canonical,
+        });
+        guard.publish(self, state)
     }
 }
 #[cfg(all(test, unix))]

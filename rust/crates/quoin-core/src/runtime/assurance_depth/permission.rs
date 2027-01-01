@@ -101,6 +101,10 @@ pub(super) fn read_original<'a>(
 /// # Errors
 /// Refuses a failed open, ambiguous exchange, bad record or unavailable custody.
 #[implements("FR-312-AC-6")]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "consume explicit absence once to prevent repeated pend"
+)]
 pub(super) fn pend_absent(
     absent: Absent<'_>,
     open: impl FnOnce(&SourcePermissionDomain, Instant) -> Result<UnixStream, ContractError>,
