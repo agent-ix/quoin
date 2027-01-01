@@ -806,7 +806,8 @@ fn qualify_withdrawal(
             settlement,
             frozen_scope,
         } if scope.subject == state.revision
-            && scope.pins_valid() && scope.agreement.valid()
+            && scope.pins_valid()
+            && scope.agreement.valid()
             && valid_event(first_candidate)
             && source_to_winner.source == source.original
             && source_to_winner.winner == *first_candidate
@@ -854,7 +855,10 @@ impl ApprovalReadback {
         state: &RevisionState,
         references: &mut Vec<Reference>,
     ) -> Fact<ApprovalVerdict> {
-        if self.scope.subject != state.revision || !self.scope.pins_valid() || !valid_coord(&self.scope.agreement) {
+        if self.scope.subject != state.revision
+            || !self.scope.pins_valid()
+            || !valid_coord(&self.scope.agreement)
+        {
             return Fact::missing(QUOIN, "M70/current-plan-subject-pins");
         }
         for adverse in &self.adverse {
@@ -1067,9 +1071,12 @@ pub enum WithdrawalAgreement {
 impl WithdrawalAgreement {
     fn valid(&self) -> bool {
         match self {
-            Self::Agreed { record, original } => valid_coord(record) && valid_event(original) && original.issuer == QUOIN,
+            Self::Agreed { record, original } => {
+                valid_coord(record) && valid_event(original) && original.issuer == QUOIN
+            }
             Self::BeforeAgreement { index, fence, .. } => {
-                valid_coord(index) && valid_coord(fence)
+                valid_coord(index)
+                    && valid_coord(fence)
                     && index.subject.issuer == QUOIN
                     && fence.subject.issuer == QUOIN
                     && index.subject != fence.subject
@@ -1082,6 +1089,14 @@ impl WithdrawalAgreement {
 impl<A> PlanScope<A> {
     /// Preserve the protected scope while binding its actual agreement arm.
     pub fn with_agreement<B>(self, agreement: B) -> PlanScope<B> {
-        PlanScope {plan: self.plan, protected_version: self.protected_version, subject:self.subject, pins:self.pins, policy:self.policy, agreement, cut:self.cut}
+        PlanScope {
+            plan: self.plan,
+            protected_version: self.protected_version,
+            subject: self.subject,
+            pins: self.pins,
+            policy: self.policy,
+            agreement,
+            cut: self.cut,
+        }
     }
 }

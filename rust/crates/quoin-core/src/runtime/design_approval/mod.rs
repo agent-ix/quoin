@@ -1202,24 +1202,42 @@ mod tests;
 
 /// Read the original M02 inbox or outbox. E331 is visible during custody,
 /// before the M70 settlement needed for M02 to finish the withdrawal.
-pub(super) fn verify_assessment_source(path:&Path,uid:u32,revision:&Revision,cut:&crate::ops::assurance_depth::model::Cut)->Result<(),CoreError>{
-    let host=Host{enrollment_path:path,uid,owners:None};
-    let _guard=host.enrollment_lock()?;
-    let enrolled=Enrollment::load(path,uid)?;
-    let scope=enrolled.revision(revision)?;
-    let lock=Locked::open(&enrolled.store,uid)?;
-    let snapshot=lock.read(uid)?;
-    if scope.authors!=cut.scope.authors || enrolled.program_revision!=cut.program{return Err(conflict("M02 assessment scope changed"));}
-    let key=event_key(&cut.original)?;
-    if let Ok(record)=find(&snapshot,&key,revision){
-        if (record.decision.is_some()||record.original.event_kind==Kind::E331)
-            && format!("{:?}",record.original.event_kind)==cut.kind && record.provenance.original.as_bytes()==cut.bytes{
-            if let Some(signer)=&record.provenance.signer{enrolled.authorize(signer,&record.original)?;}
+pub(super) fn verify_assessment_source(
+    path: &Path,
+    uid: u32,
+    revision: &Revision,
+    cut: &crate::ops::assurance_depth::model::Cut,
+) -> Result<(), CoreError> {
+    let host = Host {
+        enrollment_path: path,
+        uid,
+        owners: None,
+    };
+    let _guard = host.enrollment_lock()?;
+    let enrolled = Enrollment::load(path, uid)?;
+    let scope = enrolled.revision(revision)?;
+    let lock = Locked::open(&enrolled.store, uid)?;
+    let snapshot = lock.read(uid)?;
+    if scope.authors != cut.scope.authors || enrolled.program_revision != cut.program {
+        return Err(conflict("M02 assessment scope changed"));
+    }
+    let key = event_key(&cut.original)?;
+    if let Ok(record) = find(&snapshot, &key, revision) {
+        if (record.decision.is_some() || record.original.event_kind == Kind::E331)
+            && format!("{:?}", record.original.event_kind) == cut.kind
+            && record.provenance.original.as_bytes() == cut.bytes
+        {
+            if let Some(signer) = &record.provenance.signer {
+                enrolled.authorize(signer, &record.original)?;
+            }
             return Ok(());
         }
     }
-    if let Some((_,output))=original_output(&snapshot,revision,&cut.original)
-        && format!("{:?}",output.event.event_kind)==cut.kind
-        && crate::protocol::canonical_json(&output.event)?.as_bytes()==cut.bytes{return Ok(());}
+    if let Some((_, output)) = original_output(&snapshot, revision, &cut.original)
+        && format!("{:?}", output.event.event_kind) == cut.kind
+        && crate::protocol::canonical_json(&output.event)?.as_bytes() == cut.bytes
+    {
+        return Ok(());
+    }
     Err(conflict("M02 assessment original is absent or changed"))
 }

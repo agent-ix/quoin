@@ -2,24 +2,27 @@
 // Copyright (C) 2026 Agent-IX
 
 //! FR-312 owner evidence and immutable assessment facts.
-use serde::{Deserialize, Serialize};
-pub use crate::ops::design_approval::model::{Coordinate, EventId, Object, Principal, Reference, Revision};
 use crate::ops::design_approval::model::Envelope;
+pub use crate::ops::design_approval::model::{
+    Coordinate, EventId, Object, Principal, Reference, Revision,
+};
+use serde::{Deserialize, Serialize};
 
 pub(crate) const MODEL: &str = "faf0023b37873efcadceea966a929a14c99ae77c";
 pub(crate) const HASH: &str = "b9a308d6dfd02b51489610a15178e7d0a1851e2b02d090099d68ba8573a1f9c3";
-pub(crate) const MACHINE: &str = include_str!("../../../../../../spec/machines/assurance-depth/machine.md");
+pub(crate) const MACHINE: &str =
+    include_str!("../../../../../../spec/machines/assurance-depth/machine.md");
 
 /// Frozen owner identity. An entire batch is the subject of one assessment.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all="snake_case", deny_unknown_fields)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Subject {
     /// Original M02 specification/design revision.
     Design(Revision),
     /// Repository-qualified pull request and exact head.
     Candidate(Coordinate),
     /// M43 batch, anchor and complete ordered membership.
-    Batch(Coordinate,Coordinate,Vec<Coordinate>),
+    Batch(Coordinate, Coordinate, Vec<Coordinate>),
 }
 
 /// Complete original subject record.
@@ -36,7 +39,7 @@ pub struct Scope {
 
 /// Declared capability for this actor.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all="snake_case")]
+#[serde(rename_all = "snake_case")]
 pub enum Actor {
     /// Authorized code lead.
     DepthProposer,
@@ -87,9 +90,9 @@ pub struct Policy {
     /// Complete mandatory methods.
     pub mandatory: Vec<RequiredMethod>,
     /// Current risk or exact unavailable original sources.
-    pub risk: Result<Coordinate,Vec<Coordinate>>,
+    pub risk: Result<Coordinate, Vec<Coordinate>>,
     /// Optional evidence duration in seconds and its clock.
-    pub duration: Option<(u64,Reference)>,
+    pub duration: Option<(u64, Reference)>,
 }
 
 /// Independently checked E282 method proof.
@@ -161,7 +164,7 @@ pub struct Run {
 
 /// M76 comparison or interruption proof joined by the native owner.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all="snake_case", deny_unknown_fields)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Basis {
     /// Original qualifying v1 binding.
     Legacy,
@@ -181,7 +184,7 @@ pub enum Basis {
         mismatches: Vec<(Coordinate, Coordinate, Option<bool>)>,
     },
     /// E512, same run, winning journal fence and absence of an eligible seal.
-    Interrupted(EventId,Coordinate,Coordinate,Coordinate),
+    Interrupted(EventId, Coordinate, Coordinate, Coordinate),
 }
 
 /// Current original M76 selection.
@@ -197,7 +200,6 @@ pub struct Latest {
     /// Terminal record when available.
     pub run: Option<Run>,
 }
-
 
 /// Frozen M68 handoff key and terms.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -217,7 +219,7 @@ pub struct Duty {
 
 /// Owner proof for an admitted or definitively unadmitted duty.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all="snake_case", deny_unknown_fields)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum DutyResult {
     /// Closed or authorized waiver, acceptance, clock retirement and custody.
     Closed(Coordinate, Reference, Reference, Reference),
@@ -241,7 +243,7 @@ pub struct Settlement {
 
 /// Independently read owner originals.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all="snake_case", deny_unknown_fields)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Observation {
     /// Exact attributable observation.
     Source(EventId, Reference),
@@ -318,10 +320,23 @@ pub struct Cut {
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-pub(crate) enum Phase { Proposed, Chosen, Agreed, Gathering, Held, Enough, RetirePending, Accepted, Rejected, Superseded }
+pub(crate) enum Phase {
+    Proposed,
+    Chosen,
+    Agreed,
+    Gathering,
+    Held,
+    Enough,
+    RetirePending,
+    Accepted,
+    Rejected,
+    Superseded,
+}
 
 impl Phase {
-    pub(crate) const fn terminal(self) -> bool { matches!(self, Self::Accepted | Self::Rejected | Self::Superseded) }
+    pub(crate) const fn terminal(self) -> bool {
+        matches!(self, Self::Accepted | Self::Rejected | Self::Superseded)
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -349,12 +364,17 @@ pub(crate) struct Retirement {
     pub(crate) phase: Phase,
     pub(crate) frozen: Coordinate,
     pub(crate) requests: Vec<Duty>,
-    pub(crate) settlement: Option<(Coordinate,Vec<Settlement>)>,
+    pub(crate) settlement: Option<(Coordinate, Vec<Settlement>)>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all="snake_case")]
-pub(crate) enum ResultKind { Held, Accepted, Rejected, Superseded }
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ResultKind {
+    Held,
+    Accepted,
+    Rejected,
+    Superseded,
+}
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -362,7 +382,7 @@ pub(crate) struct DecisionPayload {
     pub(crate) occurred_at: String,
     pub(crate) result: ResultKind,
 }
-pub(crate) type Publication = Envelope<DecisionPayload,String,String,Reference,Coordinate>;
+pub(crate) type Publication = Envelope<DecisionPayload, String, String, Reference, Coordinate>;
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]

@@ -6,10 +6,12 @@ use std::io::Read as _;
 use std::path::{Component, Path, PathBuf};
 use std::process::Stdio;
 
+pub(super) use crate::ops::design_approval::model::{
+    coordinate, digest, event_identity, reference, token, uuid,
+};
 use ix_trace_rs::implements;
 use quoin_store::trusted_git;
 use serde::Deserialize;
-pub(super) use crate::ops::design_approval::model::{coordinate,digest,event_identity,reference,token,uuid};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 use crate::error::CoreError;

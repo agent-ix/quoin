@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
-use sha2::{Digest,Sha256};
+use sha2::{Digest, Sha256};
 
 pub(crate) const QUOIN: &str = "ix://agent-ix/quoin";
 pub(crate) const BOARD: &str = "ix://agent-ix/ix-board";
@@ -58,7 +58,9 @@ pub struct Principal {
     pub id: String,
 }
 
-pub use ix_factory_contracts::identity::{QualifiedRef as Reference, SubjectRevision as Coordinate};
+pub use ix_factory_contracts::identity::{
+    QualifiedRef as Reference, SubjectRevision as Coordinate,
+};
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -366,4 +368,3 @@ pub(crate) fn coordinate(value: &Coordinate) -> bool {
 pub(crate) fn digest(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
-

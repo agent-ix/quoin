@@ -367,7 +367,7 @@ mod tests {
                 graph: None,
                 quire: None,
                 approval: None,
-            assurance_depth: None,
+                assurance_depth: None,
                 design_approval: None,
             },
         )
@@ -398,7 +398,7 @@ mod tests {
                 graph: None,
                 quire: None,
                 approval: None,
-            assurance_depth: None,
+                assurance_depth: None,
                 design_approval: None,
             },
         )
