@@ -639,44 +639,60 @@ fn tc_m70_observation_and_adverse_rejection_fence_before_output() {
 
 #[test]
 #[trace("FR-312-AC-2", "FR-312-AC-3", "FR-312-AC-6")]
-fn tc_m70_latest_coverage_loss_findings_and_rejection_each_pend(){
-    let mut cut=candidate();
-    let methods=vec![method("review"),method("second")];
-    cut.policy.as_mut().unwrap().mandatory=methods.clone();
-    cut.current.agreement=Some((c("record"),methods));
-    let lab=agreed(&mut cut);
-    let w=lab.writer();
-    local(&mut cut,"E282",23,Actor::EvidenceProducer);
-    let first=proof(&cut,"review");
-    attach(&mut cut,first.clone(),"accepted");
-    lab.submit(&w,&cut,3,"M70-T09-Agreed");
-    cut.current.receipts=Some(vec![first.clone()]);
-    local(&mut cut,"E282",24,Actor::EvidenceProducer);
-    let mut second=proof(&cut,"second");
-    second.receipt=r("second-proof");
-    attach(&mut cut,second,"accepted");
-    lab.submit(&w,&cut,4,"M70-T08-Gathering");
-    local(&mut cut,"E282",25,Actor::EvidenceProducer);
-    let mut fresh=proof(&cut,"review");fresh.receipt=r("fresh-proof");
-    attach(&mut cut,fresh,"accepted");
-    cut.current.receipts=None;
-    assert_eq!(lab.call(&w,"assurance_depth.submit",&cut,5).unwrap()["source"],"M70/current-coverage");
-    cut.current.receipts=Some(vec![first]);
-    lab.submit(&w,&cut,5,"M70-T09-Enough");
-    for (version,kind) in [(6_u64,"E192"),(7,"E193"),(8,"E195")]{
-        local(&mut cut,kind,20+u128::from(version),Actor::FindingReader);
-        cut.original.issuer=BOARD.into();
-        cut.bytes=kind.as_bytes().to_vec();
-        cut.observation=Some(Observation::Source(cut.original.clone(),r(kind)));
-        let result=lab.submit(&w,&cut,version,&format!("M70-T18-{kind}-Gathering"));
+fn tc_m70_latest_coverage_loss_findings_and_rejection_each_pend() {
+    let mut cut = candidate();
+    let methods = vec![method("review"), method("second")];
+    cut.policy.as_mut().unwrap().mandatory = methods.clone();
+    cut.current.agreement = Some((c("record"), methods));
+    let lab = agreed(&mut cut);
+    let w = lab.writer();
+    local(&mut cut, "E282", 23, Actor::EvidenceProducer);
+    let first = proof(&cut, "review");
+    attach(&mut cut, first.clone(), "accepted");
+    lab.submit(&w, &cut, 3, "M70-T09-Agreed");
+    cut.current.receipts = Some(vec![first.clone()]);
+    local(&mut cut, "E282", 24, Actor::EvidenceProducer);
+    let mut second = proof(&cut, "second");
+    second.receipt = r("second-proof");
+    attach(&mut cut, second, "accepted");
+    lab.submit(&w, &cut, 4, "M70-T08-Gathering");
+    local(&mut cut, "E282", 25, Actor::EvidenceProducer);
+    let mut fresh = proof(&cut, "review");
+    fresh.receipt = r("fresh-proof");
+    attach(&mut cut, fresh, "accepted");
+    cut.current.receipts = None;
+    assert_eq!(
+        lab.call(&w, "assurance_depth.submit", &cut, 5).unwrap()["source"],
+        "M70/current-coverage"
+    );
+    cut.current.receipts = Some(vec![first]);
+    lab.submit(&w, &cut, 5, "M70-T09-Enough");
+    for (version, kind) in [(6_u64, "E192"), (7, "E193"), (8, "E195")] {
+        local(
+            &mut cut,
+            kind,
+            20 + u128::from(version),
+            Actor::FindingReader,
+        );
+        cut.original.issuer = BOARD.into();
+        cut.bytes = kind.as_bytes().to_vec();
+        cut.observation = Some(Observation::Source(cut.original.clone(), r(kind)));
+        let result = lab.submit(&w, &cut, version, &format!("M70-T18-{kind}-Gathering"));
         assert!(result["permission"].is_object());
-        assert_eq!(result["result"]["transition"]["emitted_events"],json!([]));
+        assert_eq!(result["result"]["transition"]["emitted_events"], json!([]));
     }
-    local(&mut cut,"M70-DecisionEvaluation",29,Actor::AssessmentDecider);
-    cut.current.findings=Some((c("index"),vec![r("blocking")]));
-    evaluation(&mut cut,"rejected");
-    lab.submit(&w,&cut,9,"M70-T16-Gathering");
-    assert_eq!(lab.owner.lock().unwrap().selectors,[2,1,2,1,2,1,2,1,2,1]);
-    assert_eq!(lab.state().plans[0].evidence.len(),3);
+    local(
+        &mut cut,
+        "M70-DecisionEvaluation",
+        29,
+        Actor::AssessmentDecider,
+    );
+    cut.current.findings = Some((c("index"), vec![r("blocking")]));
+    evaluation(&mut cut, "rejected");
+    lab.submit(&w, &cut, 9, "M70-T16-Gathering");
+    assert_eq!(
+        lab.owner.lock().unwrap().selectors,
+        [2, 1, 2, 1, 2, 1, 2, 1, 2, 1]
+    );
+    assert_eq!(lab.state().plans[0].evidence.len(), 3);
 }
-

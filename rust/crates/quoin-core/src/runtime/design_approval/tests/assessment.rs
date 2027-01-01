@@ -179,48 +179,56 @@ fn tc_m70_signed_m02_publication_compares_original_accepted_evidence() {
     };
     let accepted = join.dispatch("design_approval.submit", &fixture.approval_request());
     assert_eq!(accepted["decision"]["row"], "M02-T12", "{accepted}");
-    let issued=&accepted["decision"]["emitted_events"][0]["event"];
-    assert_eq!(issued["event_kind"],"E018");
-    assert_eq!(issued["payload"]["acceptance_evidence"],json!([{"id":"first"},{"id":"second"}]));
-    cut.kind="E018".into();
-    cut.original=serde_json::from_value(issued["event_id"].clone()).unwrap();
-    cut.bytes=canonical_json(issued).unwrap().into_bytes();
-    cut.grant.actor=Actor::ApprovalReader;
-    cut.observation=Some(Observation::Source(cut.original.clone(),r("E018")));
-    let recorded=lab.submit(&writer,&cut,5,"M70-T21");
-    assert_eq!(recorded["result"]["transition"]["emitted_events"],json!([]));
+    let issued = &accepted["decision"]["emitted_events"][0]["event"];
+    assert_eq!(issued["event_kind"], "E018");
+    assert_eq!(
+        issued["payload"]["acceptance_evidence"],
+        json!([{"id":"first"},{"id":"second"}])
+    );
+    cut.kind = "E018".into();
+    cut.original = serde_json::from_value(issued["event_id"].clone()).unwrap();
+    cut.bytes = canonical_json(issued).unwrap().into_bytes();
+    cut.grant.actor = Actor::ApprovalReader;
+    cut.observation = Some(Observation::Source(cut.original.clone(), r("E018")));
+    let recorded = lab.submit(&writer, &cut, 5, "M70-T21");
+    assert_eq!(
+        recorded["result"]["transition"]["emitted_events"],
+        json!([])
+    );
 }
 
 #[test]
 #[ignore = "requires an explicit compatible signature-verify executable"]
-#[trace("FR-311-AC-3","FR-312-AC-2","FR-312-AC-6")]
-fn tc_m70_original_design_changes_hold_without_an_assessment_decision(){
-    let fixture=Fixture::new();
-    let declaration=fixture.specify();
+#[trace("FR-311-AC-3", "FR-312-AC-2", "FR-312-AC-6")]
+fn tc_m70_original_design_changes_hold_without_an_assessment_decision() {
+    let fixture = Fixture::new();
+    let declaration = fixture.specify();
     fixture.submit_and_review(&declaration);
-    let mut cut=original(&fixture,&declaration);
-    let lab=Lab::new(&cut);
-    let mut writer=lab.writer();
-    writer.design_enrollment=Some(&fixture.enrollment);
-    lab.submit(&writer,&cut,0,"M70-T01");
-    choose(&lab,&writer,&mut cut);
-    agreement(&lab,&writer,&mut cut);
-    local(&mut cut,"E282",23,Actor::EvidenceProducer);
-    let accepted=proof(&cut,"review");
-    attach(&mut cut,accepted,"accepted");
-    lab.submit(&writer,&cut,3,"M70-T08-Agreed");
-    let (changes,_,_)=open_findings(&fixture);
-    let enrollment=Enrollment::load(&fixture.enrollment,fixture.uid).unwrap();
-    let snapshot=Locked::open(&enrollment.store,fixture.uid).unwrap().read(fixture.uid).unwrap();
-    let (_,output)=original_output(&snapshot,&fixture.revision,&changes).unwrap();
-    cut.original=changes;
-    cut.kind="E019".into();
-    cut.bytes=canonical_json(&output.event).unwrap().into_bytes();
-    cut.grant.actor=Actor::DesignReviewReader;
-    cut.observation=Some(Observation::Source(cut.original.clone(),r("E019")));
-    let held=lab.submit(&writer,&cut,4,"M70-T19-Enough");
-    assert_eq!(held["result"]["transition"]["emitted_events"],json!([]));
-    assert_eq!(held["result"]["transition"]["phase"],"Held");
+    let mut cut = original(&fixture, &declaration);
+    let lab = Lab::new(&cut);
+    let mut writer = lab.writer();
+    writer.design_enrollment = Some(&fixture.enrollment);
+    lab.submit(&writer, &cut, 0, "M70-T01");
+    choose(&lab, &writer, &mut cut);
+    agreement(&lab, &writer, &mut cut);
+    local(&mut cut, "E282", 23, Actor::EvidenceProducer);
+    let accepted = proof(&cut, "review");
+    attach(&mut cut, accepted, "accepted");
+    lab.submit(&writer, &cut, 3, "M70-T08-Agreed");
+    let (changes, _, _) = open_findings(&fixture);
+    let enrollment = Enrollment::load(&fixture.enrollment, fixture.uid).unwrap();
+    let snapshot = Locked::open(&enrollment.store, fixture.uid)
+        .unwrap()
+        .read(fixture.uid)
+        .unwrap();
+    let (_, output) = original_output(&snapshot, &fixture.revision, &changes).unwrap();
+    cut.original = changes;
+    cut.kind = "E019".into();
+    cut.bytes = canonical_json(&output.event).unwrap().into_bytes();
+    cut.grant.actor = Actor::DesignReviewReader;
+    cut.observation = Some(Observation::Source(cut.original.clone(), r("E019")));
+    let held = lab.submit(&writer, &cut, 4, "M70-T19-Enough");
+    assert_eq!(held["result"]["transition"]["emitted_events"], json!([]));
+    assert_eq!(held["result"]["transition"]["phase"], "Held");
     assert!(held["permission"].is_object());
 }
-
