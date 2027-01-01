@@ -197,16 +197,19 @@ impl Writer<'_> {
             Ok(value) => value,
             Err(rejection) => return response(&rejection),
         };
-        if let ResultRecord::Transition(selection)=&mut planned.result{
+        if let ResultRecord::Transition(selection) = &mut planned.result {
             for publication in &mut selection.emitted_events {
-                publication.producer_identity=Principal{issuer:self.authority.subject.issuer.clone(),id:self.authority.subject.issued_id.clone()};
-                publication.authority_reference=self.authority.clone();
+                publication.producer_identity = Principal {
+                    issuer: self.authority.subject.issuer.clone(),
+                    id: self.authority.subject.issued_id.clone(),
+                };
+                publication.authority_reference = self.authority.clone();
             }
         }
         let permission = if let Some(reason) = planned.invalidation {
             Some(self.pend(&guard, &mut state, cut, planned.version, reason)?)
         } else {
-            if state.intents.iter().any(|i|i.original==cut.original){
+            if state.intents.iter().any(|i| i.original == cut.original) {
                 return Err(failure("M31/changed-intent"));
             }
             None
@@ -308,12 +311,16 @@ fn prepare(state: &Snapshot, query: &Locator, cut: &Cut) -> Result<Change, reduc
         if query.expected_version != 0 || state.history.iter().any(|r| r.cut.plan == plan.key) {
             return Err(conflict());
         }
-        let prior=state.plans.iter().rev().find(|p|p.scope.subject==query.subject&&p.phase==Phase::Accepted);
+        let prior = state
+            .plans
+            .iter()
+            .rev()
+            .find(|p| p.scope.subject == query.subject && p.phase == Phase::Accepted);
         return Ok(Change {
             plan: Some((None, plan)),
-            version: prior.map_or(0,|p|p.version),
+            version: prior.map_or(0, |p| p.version),
             result: ResultRecord::Transition(selected),
-            invalidation: prior.map(|_|"admission-replacement"),
+            invalidation: prior.map(|_| "admission-replacement"),
         });
     }
     if cut.kind == "E331" {
@@ -323,7 +330,7 @@ fn prepare(state: &Snapshot, query: &Locator, cut: &Cut) -> Result<Change, reduc
             return Err(reducer::refuse("M70/E331-original"));
         }
         let Some(plan) = live else {
-            if query.expected_version != 0 || cut.plan!=cut.id {
+            if query.expected_version != 0 || cut.plan != cut.id {
                 return Err(conflict());
             }
             return Ok(Change::local(
@@ -353,7 +360,9 @@ fn prepare(state: &Snapshot, query: &Locator, cut: &Cut) -> Result<Change, reduc
     if plan.version != query.expected_version || plan.scope != cut.scope {
         return Err(conflict());
     }
-    if cut.kind=="M70-ScopedReadback"&&matches!(&cut.observation,Some(Observation::Retirement(..))){
+    if cut.kind == "M70-ScopedReadback"
+        && matches!(&cut.observation, Some(Observation::Retirement(..)))
+    {
         return Err(reducer::refuse("M02/original-retirement"));
     }
     if cut.kind == "M70-ScopedReadback"
@@ -406,7 +415,8 @@ impl Writer<'_> {
             .domain(subject, previous)
             .filter(|d| d.source_authority == self.authority)
             .ok_or_else(|| failure("M31/unsupported-enrollment"))?;
-        let invalidation_bytes=canonical_json(&(subject,&cut.plan,previous,&cut.original,reason))?.into_bytes();
+        let invalidation_bytes =
+            canonical_json(&(subject, &cut.plan, previous, &cut.original, reason))?.into_bytes();
         if !state.intents.iter().any(|i| i.original == cut.original) {
             let operation = Reference {
                 issuer: QUOIN.into(),
@@ -487,5 +497,5 @@ impl Writer<'_> {
         }
     }
 }
-#[cfg(all(test,unix))]
+#[cfg(all(test, unix))]
 pub(in crate::runtime) mod tests;

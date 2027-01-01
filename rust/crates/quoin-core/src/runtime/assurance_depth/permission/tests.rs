@@ -78,7 +78,9 @@ fn member(domain: &SourcePermissionDomain) -> SourcePermissionKey {
     }
 }
 
-pub(in crate::runtime::assurance_depth) fn original(request: &PendSourcePermissionDomain) -> OriginalGroupPermissionDisposition {
+pub(in crate::runtime::assurance_depth) fn original(
+    request: &PendSourcePermissionDomain,
+) -> OriginalGroupPermissionDisposition {
     let coordinate = |kind: &str| SubjectRevision {
         subject: QualifiedRef {
             kind: kind.into(),

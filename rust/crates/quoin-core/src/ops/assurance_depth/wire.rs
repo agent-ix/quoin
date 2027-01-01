@@ -160,10 +160,10 @@ fn proof(event: Local, cut: &Cut) -> Option<Input> {
 pub(super) fn decode(cut: &Cut) -> Option<Input> {
     quoin_store::parse_strict_json(&cut.bytes).ok()?;
     let event: Local = serde_json::from_slice(&cut.bytes).ok()?;
-    let producer=match cut.kind.as_str(){
-        "E281"|"E501"=>"Authorized reviewer",
-        "E282"=>"Review or proof producer",
-        _=>"Assessment authority",
+    let producer = match cut.kind.as_str() {
+        "E281" | "E501" => "Authorized reviewer",
+        "E282" => "Review or proof producer",
+        _ => "Assessment authority",
     };
     if event.event_id != cut.original
         || event.event_id.issuer != QUOIN

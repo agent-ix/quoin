@@ -83,7 +83,7 @@ pub(crate) fn authority(cut: &Cut) -> bool {
         && coordinate(&cut.plan)
         && coordinate(&cut.id)
         && ((cut.plan.subject.issuer == QUOIN && cut.plan.subject.kind == "assurance_plan")
-            || (cut.kind=="E331"&&cut.plan==cut.id))
+            || (cut.kind == "E331" && cut.plan == cut.id))
         && !cut.bytes.is_empty()
         && reference(&cut.clock)
         && OffsetDateTime::parse(&cut.timestamp, &Rfc3339).is_ok()
@@ -380,7 +380,7 @@ fn evaluate(plan: &mut Plan, cut: &Cut, request: Decision) -> Result<Rule, Rejec
             require(
                 !missing.is_empty()
                     && qualification::adverse(plan, cut).is_none()
-                    && qualification::indexes_known(plan,cut),
+                    && qualification::indexes_known(plan, cut),
                 wait("M70/missing-methods"),
             )?;
             Ok(Rule::refusal("T17", "DecideIncomplete", phase, missing))

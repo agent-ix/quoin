@@ -24,7 +24,7 @@ struct Use<'a> {
 }
 
 fn assessed<'a>(state: &'a Snapshot, cut: &Cut) -> Result<(&'a Plan, &'a EventId), CoreError> {
-    if state.intents.iter().any(|i| i.subject==cut.scope.subject){
+    if state.intents.iter().any(|i| i.subject == cut.scope.subject) {
         return Err(failure("M31/original-pend-unresolved"));
     }
     let plan = state
@@ -157,7 +157,8 @@ fn approval(state: &Snapshot, cut: &Cut) -> Option<m02::ApprovalReadback> {
         let basis = match &run.basis {
             Basis::Sealed { comparison, .. } => comparison.clone(),
             Basis::Legacy => current
-                .receipts.as_ref()?
+                .receipts
+                .as_ref()?
                 .iter()
                 .find(|item| item.qualification.as_ref() == Some(run))?
                 .original
@@ -349,7 +350,7 @@ impl Writer<'_> {
                 || cut.plan != plan.key
                 || request.deadline.is_none()
                 || state.fenced(&query.subject)
-                || state.intents.iter().any(|i| i.subject==query.subject)
+                || state.intents.iter().any(|i| i.subject == query.subject)
                 || query.original != request.agreement.0
                 || cut.policy.as_ref().map(|p| &p.revision) != Some(&plan.policy)
             {

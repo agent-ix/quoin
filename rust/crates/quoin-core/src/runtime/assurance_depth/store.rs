@@ -71,13 +71,18 @@ impl Snapshot {
             .find(|plan| &plan.scope.subject == subject && !plan.phase.terminal())
     }
     pub(super) fn fenced(&self, subject: &Subject) -> bool {
-        self.history.iter().any(|r| {
-            &r.cut.scope.subject == subject && r.cut.kind=="E331"
-        })
+        self.history
+            .iter()
+            .any(|r| &r.cut.scope.subject == subject && r.cut.kind == "E331")
     }
     pub(super) fn denied(&self, plan: &Plan) -> bool {
         self.fenced(&plan.scope.subject)
-            || self.plans.iter().rev().find(|p|p.scope.subject==plan.scope.subject).is_none_or(|p|p.key!=plan.key)
+            || self
+                .plans
+                .iter()
+                .rev()
+                .find(|p| p.scope.subject == plan.scope.subject)
+                .is_none_or(|p| p.key != plan.key)
             || self
                 .history
                 .iter()
@@ -96,18 +101,26 @@ impl Snapshot {
             if !originals.insert(&item.cut.original) || item.cut.program != self.program {
                 return Err(invalid());
             }
-            let expected=match &item.result {
-                ResultRecord::Transition(t) if t.row=="M70-T01" || t.row=="M70-T02"=>{
-                    self.history.iter().take_while(|r|r.cut.original!=item.cut.original).any(|r|{
-                        r.cut.scope.subject==item.cut.scope.subject&&matches!(&r.result,ResultRecord::Transition(t) if t.row=="M70-T15")
-                    }).then_some("admission-replacement")
+            let expected = match &item.result {
+                ResultRecord::Transition(t) if t.row == "M70-T01" || t.row == "M70-T02" => self
+                    .history
+                    .iter()
+                    .take_while(|r| r.cut.original != item.cut.original)
+                    .any(|r| {
+                        r.cut.scope.subject == item.cut.scope.subject
+                            && matches!(&r.result,ResultRecord::Transition(t) if t.row=="M70-T15")
+                    })
+                    .then_some("admission-replacement"),
+                ResultRecord::Transition(t) => super::invalidation(t),
+                ResultRecord::NoMatch(_) | ResultRecord::BoundWithdrawal(_) => {
+                    Some("withdrawal-fence")
                 }
-                ResultRecord::Transition(t)=>super::invalidation(t),
-                ResultRecord::NoMatch(_)|ResultRecord::BoundWithdrawal(_)=>Some("withdrawal-fence"),
-                ResultRecord::Invalidated(_)=>Some("current-use-lost"),
-                ResultRecord::DuplicatePlan(_)=>None,
+                ResultRecord::Invalidated(_) => Some("current-use-lost"),
+                ResultRecord::DuplicatePlan(_) => None,
             };
-            if item.permission.is_some()!=expected.is_some(){return Err(invalid());}
+            if item.permission.is_some() != expected.is_some() {
+                return Err(invalid());
+            }
             #[cfg(unix)]
             if let Some(receipt) = &item.permission {
                 let request = ix_factory_contracts::codec::decode::<PendSourcePermissionDomain>(
@@ -122,9 +135,9 @@ impl Snapshot {
                 )
                 .map_err(|_| invalid())?;
                 if request.causal_input.bytes != item.cut.bytes
-                    || request.causal_input.source.subject.issued_id!=item.cut.original.event_id
-                    || request.causal_input.source.subject.issuer!=item.cut.original.issuer
-                    || Some(request.reason.as_str())!=expected
+                    || request.causal_input.source.subject.issued_id != item.cut.original.event_id
+                    || request.causal_input.source.subject.issuer != item.cut.original.issuer
+                    || Some(request.reason.as_str()) != expected
                     || request.domain.source_authority != self.authority
                 {
                     return Err(invalid());
