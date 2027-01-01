@@ -1223,8 +1223,8 @@ pub(super) fn verify_assessment_source(
         return Err(conflict("M02 assessment scope changed"));
     }
     let key = event_key(&cut.original)?;
-    if let Ok(record) = find(&snapshot, &key, revision) {
-        if (record.decision.is_some() || record.original.event_kind == Kind::E331)
+    if let Ok(record) = find(&snapshot, &key, revision)
+        && (record.decision.is_some() || record.original.event_kind == Kind::E331)
             && format!("{:?}", record.original.event_kind) == cut.kind
             && record.provenance.original.as_bytes() == cut.bytes
         {
@@ -1232,7 +1232,6 @@ pub(super) fn verify_assessment_source(
                 enrolled.authorize(signer, &record.original)?;
             }
             return Ok(());
-        }
     }
     if let Some((_, output)) = original_output(&snapshot, revision, &cut.original)
         && format!("{:?}", output.event.event_kind) == cut.kind

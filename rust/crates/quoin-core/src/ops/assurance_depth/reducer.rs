@@ -518,14 +518,14 @@ fn readback(plan: &Plan, cut: &Cut) -> bool {
                 && coordinate(admission)
                 && matches!(&duty.deadline,Some((_,c,t)) if c==clock && t==deadline)
         }
-        Some(Observation::Scheduled(duty, event, job, registration, watch, missing)) => {
+        Some(Observation::Scheduled(watch)) => {
             cut.kind == "M70-ScopedReadback"
-                && plan.duties.contains(duty)
-                && event_identity(event)
-                && coordinate(job)
-                && coordinate(registration)
-                && coordinate(watch)
-                && reference(missing)
+                && plan.duties.contains(&watch.duty)
+                && event_identity(&watch.event)
+                && coordinate(&watch.job)
+                && coordinate(&watch.registration)
+                && coordinate(&watch.watch)
+                && reference(&watch.missing)
         }
         _ => false,
     }

@@ -241,6 +241,24 @@ pub struct Settlement {
     pub effect: Coordinate,
 }
 
+/// Original Scheduler watch registration and observed missing proof.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Watch {
+    /// Exact underlying proof request.
+    pub duty:Duty,
+    /// Original E248.
+    pub event:EventId,
+    /// Scheduler job.
+    pub job:Coordinate,
+    /// Deadline registration.
+    pub registration:Coordinate,
+    /// Independent watch.
+    pub watch:Coordinate,
+    /// Missing proof kind.
+    pub missing:Reference,
+}
+
 /// Independently read owner originals.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
@@ -248,9 +266,9 @@ pub enum Observation {
     /// Exact attributable observation.
     Source(EventId, Reference),
     /// One-shot expiry, duty revision, clock and deadline.
-    Expired(Duty, Coordinate, Reference, i64),
+    Expired(Box<Duty>, Coordinate, Reference, i64),
     /// Scheduler E248, job, registration, watch and missing proof.
-    Scheduled(Duty, EventId, Coordinate, Coordinate, Coordinate, Reference),
+    Scheduled(Box<Watch>),
     /// Verified withdrawal or replacement record.
     Retirement(EventId, Coordinate),
     /// First candidate and partial settlement.

@@ -30,8 +30,9 @@ fn tc_m70_unenrolled_dispatch_cannot_install_a_caller_supplied_owner() {
             matches!(&native,Err(error) if error.code==CoreErrorCode::Refused),
             "{op}: {native:?}"
         );
-        let mut injected = locator.clone();
-        injected["owner"] = json!("caller");
+        let serde_json::Value::Object(mut fields)=locator.clone() else{unreachable!()};
+        fields.insert("owner".into(),json!("caller"));
+        let injected=serde_json::Value::Object(fields);
         let response = dispatch(op, &injected, &settings);
         assert!(
             matches!(&response,Err(error) if error.code==CoreErrorCode::BadRequest),

@@ -153,6 +153,11 @@ fn approval(state: &Snapshot, cut: &Cut) -> Option<m02::ApprovalReadback> {
             },
         });
     }
+    read.qualification = Some(qualification_readback(current,scope,index)?);
+    Some(read)
+}
+
+fn qualification_readback(current:&super::Current,scope:m02::PlanScope,index:&Coordinate)->Option<m02::Qualification>{
     let mut latest_indexes = vec![];
     let mut runs = vec![];
     for entry in current.latest.as_ref()? {
@@ -184,7 +189,7 @@ fn approval(state: &Snapshot, cut: &Cut) -> Option<m02::ApprovalReadback> {
             passed: true,
         });
     }
-    read.qualification = Some(if runs.is_empty() {
+    Some(if runs.is_empty() {
         m02::Qualification::NotRequired {
             scope,
             applicability: index.subject.clone(),
@@ -195,8 +200,7 @@ fn approval(state: &Snapshot, cut: &Cut) -> Option<m02::ApprovalReadback> {
             latest_indexes,
             current: runs,
         }
-    });
-    Some(read)
+    })
 }
 
 fn fence(original: &Coordinate, kind: &str) -> Coordinate {
@@ -274,7 +278,7 @@ fn withdrawal(state: &Snapshot, id: &EventId) -> Option<m02::WithdrawalLookup> {
 }
 
 impl Writer<'_> {
-    /// Complete M02's OwnerSource::compare inside its already-held peer
+    /// Complete M02's `OwnerSource::compare` inside its already-held peer
     /// comparison. The callback publishes M02 while the M70 writer is locked.
     ///
     /// # Errors

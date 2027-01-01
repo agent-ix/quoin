@@ -79,12 +79,12 @@ struct Legacy {
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 enum Evidence {
     ReviewProof(Legacy),
-    Qualification(Box<Qualification>),
+    Qualification(Box<MethodResult>),
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Qualification {
+struct MethodResult {
     occurred_at: String,
     required_method: Coordinate,
     evidence: Vec<Object>,
@@ -101,7 +101,7 @@ struct Qualification {
     disposition: Fit,
 }
 
-impl Qualification {
+impl MethodResult {
     fn matches(&self, proof: &Proof, at: &str) -> bool {
         let Some(run) = &proof.qualification else {
             return false;

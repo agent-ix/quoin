@@ -142,7 +142,7 @@ pub(crate) fn run(cut: &Cut, outcome: Outcome) -> Run {
     }
 }
 
-pub(crate) fn envelope(cut: &mut Cut, payload: Value, version: &str, cause: Option<&EventId>) {
+pub(crate) fn envelope(cut: &mut Cut, payload: &Value, version: &str, cause: Option<&EventId>) {
     let mut model = c("machine");
     model.revision = MODEL.into();
     model.subject.issued_id = "M70".into();
@@ -171,16 +171,16 @@ pub(crate) fn evaluation(cut: &mut Cut, kind: &str) {
     let mut operation = r("decision");
     operation.issued_id.clone_from(&cut.original.event_id);
     let payload = json!({"occurred_at":AT,"plan":cut.plan,"expected_revision":cut.plan.revision,"decision_kind":kind,"governing_authority":cut.grant.authority,"original_operation":operation,"decision_evidence":cut.record});
-    envelope(cut, payload, "1", None);
+    envelope(cut, &payload, "1", None);
 }
 
 pub(crate) fn propose(cut: &mut Cut) {
     let payload = json!({"occurred_at":AT,"risk":c("risk"),"methods":cut.policy.as_ref().unwrap().mandatory,"scope":cut.scope.subject});
-    envelope(cut, payload, "1", None);
+    envelope(cut, &payload, "1", None);
 }
 pub(crate) fn agree(cut: &mut Cut, proposal: &EventId) {
     let payload = json!({"occurred_at":AT,"assessment_plan":cut.plan,"acceptance":cut.record});
-    envelope(cut, payload, "1", Some(proposal));
+    envelope(cut, &payload, "1", Some(proposal));
 }
 pub(crate) fn attach(cut: &mut Cut, p: Proof, disposition: &str) {
     let mut payload = json!({"occurred_at":AT,"required_method":p.method,"evidence":p.references});
@@ -193,7 +193,7 @@ pub(crate) fn attach(cut: &mut Cut, p: Proof, disposition: &str) {
             payload["kind"] = json!("review_proof");
         }
     }
-    envelope(cut, payload, &p.version.to_string(), None);
+    envelope(cut, &payload, &p.version.to_string(), None);
     cut.proof = Some(p);
 }
 pub(crate) fn design() -> Subject {
@@ -231,12 +231,12 @@ fn witness(phase: Phase, guard: &str, kind: &str, actor: Actor) -> (Plan, Cut) {
         "RiskUnverified" => {
             cut.policy.as_mut().unwrap().risk = Err(vec![c("source")]);
             let payload = json!({"occurred_at":AT,"plan":cut.plan,"expected_revision":"1","original_operation":r("attempt"),"proposed_scope":cut.scope.subject});
-            envelope(&mut cut, payload, "1", None);
+            envelope(&mut cut, &payload, "1", None);
         }
         "DepthAgreement" => agree(&mut cut, &event(1)),
         "DepthDispute" => {
             let payload = json!({"occurred_at":AT,"plan":cut.plan,"objection":c("reason")});
-            envelope(&mut cut, payload, "1", Some(&event(1)));
+            envelope(&mut cut, &payload, "1", Some(&event(1)));
         }
         "DecideAccepted" => {
             let mut previous = proof(&cut, "review");
@@ -330,7 +330,7 @@ fn evidence_case(plan: &mut Plan, cut: &mut Cut, guard: &str) {
 fn remove_guard(cut: &mut Cut, guard: &str) {
     match guard {
         "DepthCurrent" | "DepthAgreement" | "DepthDispute" | "RiskUnverified" | "HoldRequested" => {
-            cut.bytes = vec![0]
+            cut.bytes = vec![0];
         }
         "DecideAccepted" | "DecideRejected" => cut.current.findings = None,
         "DecideIncomplete" | "VerifiedEmptyCoverage" => cut.current.agreement = None,
@@ -345,17 +345,8 @@ fn remove_guard(cut: &mut Cut, guard: &str) {
     }
 }
 
-#[test]
-#[trace("FR-312-AC-7", "FR-312-AC-1", "FR-312-AC-2", "FR-312-AC-5")]
-fn tc_m70_all_operating_rows_and_unknown_dispositions() {
-    assert_eq!(digest(MACHINE.as_bytes()), HASH);
-    let doc = quoin_quire::validate::frontmatter(MACHINE).unwrap();
-    let operating: MachineOperatingContract =
-        serde_json::from_value(doc["operating_contract"].clone()).unwrap();
-    operating.validate().unwrap();
-    assert_eq!(operating.common_revision, COMMON_REVISION);
-    assert_eq!(operating.guards.len(), 25);
-    assert_eq!(operating.transitions.len(), 70);
+type Rows=BTreeMap<&'static str,(&'static str,&'static str,&'static str)>;
+fn reachable_rows(operating:&MachineOperatingContract)->Rows{
     let table = MACHINE
         .split_once("## Transitions\n")
         .unwrap()
@@ -363,7 +354,7 @@ fn tc_m70_all_operating_rows_and_unknown_dispositions() {
         .split_once("## Operating Rules")
         .unwrap()
         .0;
-    let mut rows: BTreeMap<_, _> = table
+    let rows: Rows = table
         .lines()
         .filter(|line| line.starts_with("| ") && !line.starts_with("| From"))
         .map(|line| {
@@ -394,6 +385,21 @@ fn tc_m70_all_operating_rows_and_unknown_dispositions() {
     }
     assert_eq!(reached.len(), 10);
     assert_eq!(reached, exits);
+    rows
+}
+
+#[test]
+#[trace("FR-312-AC-7", "FR-312-AC-1", "FR-312-AC-2", "FR-312-AC-5")]
+fn tc_m70_all_operating_rows_and_unknown_dispositions() {
+    assert_eq!(digest(MACHINE.as_bytes()), HASH);
+    let doc = quoin_quire::validate::frontmatter(MACHINE).unwrap();
+    let operating: MachineOperatingContract =
+        serde_json::from_value(doc["operating_contract"].clone()).unwrap();
+    operating.validate().unwrap();
+    assert_eq!(operating.common_revision, COMMON_REVISION);
+    assert_eq!(operating.guards.len(), 25);
+    assert_eq!(operating.transitions.len(), 70);
+    let mut rows=reachable_rows(&operating);
     for row in operating.transitions {
         let (from, to, guard) = rows.remove(row.operation.as_str()).unwrap();
         let actor = serde_json::from_value(json!(row.actor)).unwrap();
