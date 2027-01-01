@@ -226,7 +226,7 @@ allow-wildcard-paths = true
 # of the same crate — still fails. This concedes these resolutions, not the
 # check.
 skip = [
-    { crate = "ix-trace-rs@0.1.1", reason = "Board ix-factory-contracts pins its own proc macro. Quoin checks 0.1.3." },
+    { crate = "ix-trace-rs@0.1.0", reason = "Board ix-factory-contracts pins its own proc macro. Quoin checks 0.1.3." },
     # PLAT-2369: mcp-oauth 0.3.1 requires base64 ^0.22 and sha2 ^0.11;
     # rmcp 3.16.0's selected Streamable HTTP feature requires base64 ^0.23.
     # Keep workspace base64 0.22.1 and sha2 0.10.9 checked; these exact upstream
