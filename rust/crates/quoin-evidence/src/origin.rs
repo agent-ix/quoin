@@ -21,7 +21,7 @@ use crate::monitoring::{is_bound_by_session, is_session_run};
 pub use crate::results::FailedTest;
 use crate::results::Own;
 use crate::skip::SkipMarks;
-use crate::types::{Binding, RunEntry, RunRecord, SymbolOrigin};
+use crate::types::{Binding, Outcome, RunEntry, RunRecord, SymbolOrigin};
 
 /// The files that hold a test of one name, each with the line and column of every test
 /// of that name in it.
@@ -461,6 +461,121 @@ pub struct Counted {
     pub unbacked: Vec<UnbackedTest>,
 }
 
+/// A criterion whose results all come from tests that do not carry its tag, while the
+/// tests that do carry it have no result.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct OtherTests {
+    /// The criterion.
+    pub criterion: String,
+    /// The tests whose results name the criterion.
+    pub counted: BTreeSet<String>,
+    /// The tests that carry its tag and are in no newest run.
+    pub not_run: BTreeSet<String>,
+    /// The tests that carry its tag and were only skipped in the newest runs.
+    pub skipped: BTreeSet<String>,
+}
+
+/// The criteria of `counted` that only the results of other tests back, because
+/// the tests that carry the tag have no result, or only the one that they were
+/// skipped.
+///
+/// A result may name its criterion itself, so the binding counts. A test that the
+/// source does not hold is left out: its name there can be another one.
+#[implements("FR-032-AC-69", "FR-032-AC-70")]
+#[must_use]
+pub fn backed_by_other_tests(
+    counted: &[Binding],
+    runs: &[RunRecord],
+    source: &SourceState,
+) -> Vec<OtherTests> {
+    let entries = || runs.iter().flat_map(|run| &run.entries);
+    let has_result: BTreeSet<&str> = entries().map(|entry| entry.symbol.as_str()).collect();
+    let ran: BTreeSet<&str> = entries()
+        .filter(|entry| entry.outcome != Outcome::Skip)
+        .map(|entry| entry.symbol.as_str())
+        .collect();
+    let mut tests: BTreeMap<&str, BTreeMap<&str, Option<SymbolOrigin>>> = BTreeMap::new();
+    for binding in counted {
+        let of_criterion = tests.entry(binding.obligation.as_str()).or_default();
+        for symbol in &binding.symbols {
+            // A skip is no result that could back anything.
+            if ran.contains(symbol.as_str()) || !has_result.contains(symbol.as_str()) {
+                of_criterion.insert(symbol.as_str(), binding.origins.get(symbol).copied());
+            }
+        }
+    }
+    tests
+        .into_iter()
+        .filter_map(|(criterion, tests)| {
+            let carriers = source.carriers.get(criterion)?;
+            let is_other = |origin: &Option<SymbolOrigin>| *origin == Some(SymbolOrigin::Untagged);
+            let is_backed_by_others = !carriers.is_empty()
+                && !tests.is_empty()
+                && tests.values().all(is_other)
+                && !carriers.keys().any(|test| ran.contains(test.as_str()));
+            is_backed_by_others.then(|| {
+                let (skipped, not_run) = (carriers.keys().cloned())
+                    .partition(|test: &String| has_result.contains(test.as_str()));
+                OtherTests {
+                    criterion: criterion.to_owned(),
+                    counted: tests.into_keys().map(str::to_owned).collect(),
+                    not_run,
+                    skipped,
+                }
+            })
+        })
+        .collect()
+}
+
+/// A criterion with a result of one test that carries its tag, while another test
+/// with the tag was only skipped.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SkippedBeside {
+    /// The criterion.
+    pub criterion: String,
+    /// The tests with the tag and a result.
+    pub ran: BTreeSet<String>,
+    /// The tests with the tag that were only skipped in the newest runs.
+    pub skipped: BTreeSet<String>,
+}
+
+/// The criteria of `counted` for which one tagged test has a result and another
+/// one was only skipped, so that the audit rests on a part of the tests.
+#[implements("FR-032-AC-71")]
+#[must_use]
+pub fn skipped_beside_a_result(
+    counted: &[Binding],
+    runs: &[RunRecord],
+    source: &SourceState,
+) -> Vec<SkippedBeside> {
+    let mut has_run: BTreeMap<&str, bool> = BTreeMap::new();
+    for entry in runs.iter().flat_map(|run| &run.entries) {
+        *has_run.entry(entry.symbol.as_str()).or_default() |= entry.outcome != Outcome::Skip;
+    }
+    let criteria: BTreeSet<&str> = counted
+        .iter()
+        .map(|binding| binding.obligation.as_str())
+        .collect();
+    criteria
+        .into_iter()
+        .filter_map(|criterion| {
+            let carriers = source.carriers.get(criterion)?;
+            let with = |state: bool| -> BTreeSet<String> {
+                let tests = carriers
+                    .keys()
+                    .filter(|test| has_run.get(test.as_str()) == Some(&state));
+                tests.cloned().collect()
+            };
+            let (ran, skipped) = (with(true), with(false));
+            (!ran.is_empty() && !skipped.is_empty()).then(|| SkippedBeside {
+                criterion: criterion.to_owned(),
+                ran,
+                skipped,
+            })
+        })
+        .collect()
+}
+
 /// Apply the rule to `bindings`, with the newest run of each suite in `runs`.
 ///
 /// Only passing evidence is taken away: a test that failed in the newest run
@@ -576,4 +691,45 @@ fn judge(
     }
     counted.unbacked.sort();
     counted
+}
+
+#[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    reason = "in a test, a panic IS the failure report; the production lints stand"
+)]
+mod tests {
+    use super::{Files, OtherTests, Places, SourceState, backed_by_other_tests};
+    use crate::types::{Binding, RunRecord};
+
+    /// A tagged test that ran has a result, also where the count took it away.
+    #[test]
+    #[ix_trace_rs::trace("FR-032-AC-69")]
+    fn a_tagged_test_with_a_result_is_not_called_one_without() {
+        let binding: Binding = serde_json::from_str(
+            r#"{"obligation":"FR-001-AC-1","suite":"SUITE-1","symbols":["other"],"origins":{"other":"untagged"}}"#,
+        )
+        .unwrap();
+        let mut source = SourceState::default();
+        let works = Places::from([("works".to_owned(), Files::default())]);
+        source.carriers.insert("FR-001-AC-1".to_owned(), works);
+        let run = |tests: &[&str]| -> RunRecord {
+            let entries: Vec<_> = (tests.iter())
+                .map(|test| serde_json::json!({"symbol": test, "outcome": "pass", "traceIds": []}))
+                .collect();
+            serde_json::from_value(serde_json::json!({"schemaVersion": 1, "suite": "SUITE-1",
+                "tool": "runner 1", "timestamp": "2026-08-17T00:00:00Z", "entries": entries}))
+            .unwrap()
+        };
+        let ask =
+            |tests| backed_by_other_tests(std::slice::from_ref(&binding), &[run(tests)], &source);
+        let named = OtherTests {
+            criterion: "FR-001-AC-1".to_owned(),
+            counted: ["other".to_owned()].into(),
+            not_run: ["works".to_owned()].into(),
+            skipped: [].into(),
+        };
+        assert_eq!(ask(&["other"]), [named]);
+        assert_eq!(ask(&["other", "works"]), []);
+    }
 }

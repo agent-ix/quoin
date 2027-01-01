@@ -14,9 +14,10 @@ use ix_trace_rs::implements;
 use super::differential_report;
 
 use super::{
-    AdapterResult, CoverageResult, FindingResult, agent_eval, audit_script, cargo_deny,
-    cargo_mutants, cedar_analysis, cobertura, contract_conformance, entries, fsl_monitor, gremlins,
-    junit, lcov, licence_policy, mutmut, osv_scanner, sarif, sbom, security_testing, stryker,
+    AdapterResult, CoverageResult, FindingResult, agent_eval, audit_script, cargo_clippy,
+    cargo_deny, cargo_mutants, cedar_analysis, cobertura, contract_conformance, entries,
+    fsl_monitor, gremlins, junit, lcov, licence_policy, mutmut, osv_scanner, sarif, sbom,
+    security_testing, stryker,
 };
 use crate::error::EvidenceError;
 use crate::mcdc::MCDC_ADAPTER;
@@ -91,6 +92,13 @@ pub struct FindingInputs<'a> {
 }
 
 impl FindingAdapter {
+    /// Whether it reads a static analysis of source files, whose findings a person can
+    /// accept and whose record states the files that it read (FR-310).
+    #[must_use]
+    pub fn reads_source(self) -> bool {
+        matches!(self.name, "sarif" | "cargo-clippy")
+    }
+
     /// Run the adapter for a caller that holds no input but a policy.
     ///
     /// # Errors
@@ -297,6 +305,12 @@ pub static FINDING_ADAPTERS: &[FindingAdapter] = &[
         summary: "SARIF 2.1.0 — semgrep --sarif, CodeQL, ESLint, ZAP via converter.",
         tools: &["sarif", "semgrep", "codeql"],
         parse: FindingParser::Results(sarif::parse_sarif),
+    },
+    FindingAdapter {
+        name: "cargo-clippy",
+        summary: "cargo clippy --message-format=json — lints and the packages that were checked; a failed run is refused.",
+        tools: &["cargo-clippy", "cargo clippy", "clippy"],
+        parse: FindingParser::Results(cargo_clippy::parse_cargo_clippy),
     },
     FindingAdapter {
         name: MCDC_ADAPTER,
@@ -618,6 +632,7 @@ mod tests {
                 "fsl-monitor",
                 "fsl-monitor-session",
                 "sarif",
+                "cargo-clippy",
                 "llvm-cov-mcdc",
                 "audit-script",
                 "cargo-audit",

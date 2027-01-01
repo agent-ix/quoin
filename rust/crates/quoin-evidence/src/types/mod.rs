@@ -50,8 +50,8 @@ pub use run::{
 };
 pub(crate) use scan::qualified_spec_reference;
 pub use scan::{
-    Finding, FindingRecord, FuzzCrashEvidence, FuzzMetric, PenTestFindingEvidence, RetestState,
-    SecurityTestEvidence,
+    Acceptance, Finding, FindingRecord, FuzzCrashEvidence, FuzzMetric, PenTestFindingEvidence,
+    RetestState, SecurityTestEvidence,
 };
 pub use source::{
     NotKnownReason, RunSource, SourceMode, SourceObject, UnstatedReason, is_source_path,

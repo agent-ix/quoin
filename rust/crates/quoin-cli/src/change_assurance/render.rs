@@ -168,7 +168,7 @@ fn claimed_time_line(claim: &serde_json::Value) -> String {
 }
 
 /// What an import formed, why its source is partial, and what was not read.
-#[implements("FR-294-AC-8")]
+#[implements("FR-294-AC-8", "FR-294-AC-13")]
 pub(super) fn import_text(
     report: &serde_json::Map<String, serde_json::Value>,
 ) -> Result<String, String> {
@@ -215,6 +215,9 @@ pub(super) fn import_text(
     let unread = list("unread_columns");
     if !unread.is_empty() {
         lines.push(format!("  columns not read: {}", unread.join(", ")));
+    }
+    for doubt in list("doubts") {
+        lines.push(format!("  check the export: {doubt}"));
     }
     Ok(lines.join("\n"))
 }

@@ -2013,3 +2013,140 @@ fn cli_names_a_late_correction_of_the_previous_point() {
         })]
     );
 }
+
+/// Tracked by PLAT-3552: a hundred unapproved accesses gave an empty list of findings.
+#[test]
+#[trace("FR-270-AC-18")]
+fn cli_names_an_evaluation_that_a_limit_cut_short() {
+    let stopped = |point: &Value| -> Vec<Value> {
+        let findings = point["findings"].as_array().expect("findings").iter();
+        findings
+            .filter(|finding| finding["kind"] == "evaluation_stopped")
+            .cloned()
+            .collect()
+    };
+    let validator = report_validator();
+    let mut cli = CliFixture::new();
+    let enough = cli.run();
+    let report = read_release_report(&enough, &validator);
+    assert_eq!(stopped(&report["current"]), Vec::<Value>::new());
+    assert_eq!(stopped(&report["previous"]), Vec::<Value>::new());
+    assert!(!String::from_utf8_lossy(&enough.stderr).contains("cut short"));
+
+    cli.request["evaluation"]["limits"]["max_work"] = json!(1);
+    let output = cli.run();
+    let report = read_release_report(&output, &validator);
+    for point in ["current", "previous"] {
+        assert_eq!(
+            stopped(&report[point]),
+            [
+                json!({"kind": "evaluation_stopped", "evaluation": "approved", "limits": ["max_work"]}),
+                json!({"kind": "evaluation_stopped", "evaluation": "configured", "limits": ["max_work"]}),
+            ],
+            "{point}"
+        );
+    }
+    let advice = String::from_utf8_lossy(&output.stderr);
+    for point in ["current", "previous"] {
+        let line = format!("the configured access of the {point} point is cut short at max_work");
+        assert!(advice.contains(&line), "{advice}");
+    }
+    assert!(advice.contains("raise evaluation.limits"), "{advice}");
+}
+
+/// Tracked by PLAT-3552: a partial, an old and a missing export of an application gave
+/// an empty list of findings and no word.
+#[test]
+#[trace("FR-270-AC-19")]
+fn cli_names_a_source_without_a_fresh_and_complete_export() {
+    let validator = report_validator();
+    let not_covered = |cli: &CliFixture| {
+        let output = cli.run();
+        let report = read_release_report(&output, &validator);
+        let findings = report["current"]["findings"]
+            .as_array()
+            .expect("findings")
+            .clone();
+        let found: Vec<Value> = (findings.into_iter())
+            .filter(|finding| finding["kind"] == "source_not_covered")
+            .collect();
+        (found, String::from_utf8_lossy(&output.stderr).into_owned())
+    };
+    let whole = CliFixture::new();
+    let (found, said) = not_covered(&whole);
+    assert_eq!(found, Vec::<Value>::new());
+    assert!(!said.contains("does not cover"), "{said}");
+
+    let (name, text) = FIXTURES.last().expect("an export");
+    let export: Value = serde_json::from_str(text).expect("JSON");
+    let source = json!({
+        "source_authority": export["source_authority"], "source_kind": export["source_kind"],
+    });
+    let mut partial = export.clone();
+    partial["completeness"] = json!("partial");
+    let mut old = export.clone();
+    old["fresh_until"] = json!(MID);
+    for (changed, coverage, words) in [
+        (Some(partial), "partial", "is partial"),
+        (Some(old), "stale", "is too old"),
+        (None, "unavailable", "the request has no export of it"),
+    ] {
+        let mut cli = CliFixture::new();
+        if let Some(changed) = &changed {
+            fs::write(cli.scratch.path().join(name), changed.to_string()).expect("export");
+        } else {
+            let exports = cli.request["exports"].as_array_mut().expect("exports");
+            exports.retain(|listed| listed != name);
+        }
+        let (found, said) = not_covered(&cli);
+        let mut expected = json!({
+            "kind": "source_not_covered", "source": source, "coverage": coverage,
+        });
+        if changed.is_some() {
+            expected["export_id"] = export["export_id"].clone();
+        }
+        assert_eq!(found, [expected], "{coverage}");
+        assert!(
+            said.contains("does not cover") && said.contains(words),
+            "{said}"
+        );
+    }
+}
+
+/// Tracked by PLAT-3552: an unapproved access that stands in a partial export was in
+/// no finding, only the source was.
+#[test]
+#[trace("FR-270-AC-20")]
+fn cli_names_an_access_beyond_approval_that_stands_in_a_partial_or_old_export() {
+    let validator = report_validator();
+    let of_kind = |cli: &CliFixture, kind: &str| {
+        let output = cli.run();
+        let report = read_release_report(&output, &validator);
+        let findings = report["current"]["findings"].as_array().expect("findings");
+        let named = findings.iter().filter(|finding| finding["kind"] == kind);
+        let named: Vec<_> = named.map(|finding| finding["access"].clone()).collect();
+        (named, String::from_utf8_lossy(&output.stderr).into_owned())
+    };
+    let whole = CliFixture::new();
+    let (beyond, _) = of_kind(&whole, "widened_permission");
+    assert_ne!(beyond, Vec::<Value>::new());
+    let (open, _) = of_kind(&whole, "widening_unproven");
+    assert_eq!(open, Vec::<Value>::new(), "each export is whole");
+
+    let (name, text) = FIXTURES.last().expect("an export");
+    for (member, value) in [
+        ("completeness", json!("partial")),
+        ("fresh_until", json!(MID)),
+    ] {
+        let mut export: Value = serde_json::from_str(text).expect("JSON");
+        export[member] = value;
+        let cli = CliFixture::new();
+        fs::write(cli.scratch.path().join(name), export.to_string()).expect("export");
+        assert_eq!(of_kind(&cli, "widened_permission").0, Vec::<Value>::new());
+        let (open, said) = of_kind(&cli, "widening_unproven");
+        for access in &beyond {
+            assert!(open.contains(access), "{member}: {open:?}");
+        }
+        assert!(said.contains("is widening_unproven"), "{said}");
+    }
+}

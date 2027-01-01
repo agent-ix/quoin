@@ -17,6 +17,7 @@
 
 mod agent_eval;
 mod audit_script;
+mod cargo_clippy;
 mod cargo_deny;
 mod cargo_mutants;
 mod cedar_analysis;
@@ -47,6 +48,7 @@ mod xml;
 
 pub use agent_eval::parse_agent_eval;
 pub use audit_script::parse_audit_script;
+pub use cargo_clippy::parse_cargo_clippy;
 pub use cargo_deny::parse_cargo_deny;
 pub use cargo_mutants::parse_cargo_mutants;
 pub use cedar_analysis::{

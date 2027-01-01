@@ -28,6 +28,7 @@ fn scan(suite: &str, timestamp: &str, rule_id: &str) -> FindingRecord {
         notes: Vec::new(),
         security_test: None,
         structural_coverage: None,
+        source: None,
     }
 }
 

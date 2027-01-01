@@ -95,6 +95,7 @@ fn scan_of(suite: &str, rules_evaluated: u64) -> FindingRecord {
         notes: Vec::new(),
         security_test: None,
         structural_coverage: None,
+        source: None,
     }
 }
 

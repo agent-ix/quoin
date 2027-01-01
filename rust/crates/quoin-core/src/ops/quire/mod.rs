@@ -156,7 +156,7 @@ pub fn coverage(
     ok_with_source_warnings(
         &coverage_payload(&outcome, request.include_formalization_identities),
         &outcome.notices,
-        &outcome.report.unread_documents,
+        &outcome.report,
     )
 }
 
@@ -184,7 +184,7 @@ pub fn advise_inputs(
             properties: properties_payload(&inputs.properties),
         },
         &inputs.coverage.notices,
-        &inputs.coverage.report.unread_documents,
+        &inputs.coverage.report,
     )
 }
 
@@ -328,10 +328,10 @@ pub fn design_matrix(
             recognition: outcome.recognition,
             design_matrix_errors,
             parented_target_groups,
-            carried_vocabulary: outcome.report.carried_vocabulary,
+            carried_vocabulary: outcome.report.carried_vocabulary.clone(),
         },
         &outcome.notices,
-        &outcome.report.unread_documents,
+        &outcome.report,
     )
 }
 
@@ -580,12 +580,82 @@ const MAX_WARNINGS_PER_KIND: usize = 10;
 fn ok_with_source_warnings<T: Serialize>(
     payload: &T,
     notices: &[quoin_quire::Notice],
-    unread: &[quoin_quire::model::UnreadInput],
+    report: &quoin_quire::model::CoverageReport,
 ) -> Result<Response, CoreError> {
     let mut response = ok(payload)?;
-    response.diagnostics = source_warnings(notices);
-    response.diagnostics.extend(document_warnings(unread));
+    let diagnostics = &mut response.diagnostics;
+    *diagnostics = source_warnings(notices);
+    diagnostics.extend(document_warnings(&report.unread_documents));
+    diagnostics.extend(ambiguous_requirements(&report.diagnostics));
+    diagnostics.extend(unknown_trace_ids(&report.untracked_symbols));
     Ok(response)
+}
+
+/// At most [`MAX_WARNINGS_PER_KIND`] of `messages` under `code`, each with its
+/// path, then one line with the number left.
+fn first_of_each<'a>(
+    code: &str,
+    messages: impl IntoIterator<Item = (String, Option<&'a str>)>,
+) -> Vec<Diagnostic> {
+    let one = |message: String, key: &str, value: Option<String>| Diagnostic {
+        code: code.to_owned(),
+        message,
+        context: value
+            .map(|value| (key.to_owned(), value))
+            .into_iter()
+            .collect(),
+    };
+    let mut messages = messages.into_iter();
+    let mut named: Vec<Diagnostic> = messages
+        .by_ref()
+        .take(MAX_WARNINGS_PER_KIND)
+        .map(|(message, path)| one(message, "path", path.map(str::to_owned)))
+        .collect();
+    let left = messages.count();
+    if left > 0 {
+        let message = format!("{left} more of this kind are not listed");
+        named.push(one(message, "left", Some(left.to_string())));
+    }
+    named
+}
+
+/// What the documents state and the counts cannot hold: a number given twice, a
+/// repeated frontmatter key, a row that was not read. `quire matrix --strict`
+/// refuses each of them (quire-rs FR-050-AC-84, FR-050-AC-91).
+#[implements("FR-029-AC-38")]
+fn ambiguous_requirements(found: &[quoin_quire::model::CoverageDiagnostic]) -> Vec<Diagnostic> {
+    let is_ambiguous = |one: &&quoin_quire::model::CoverageDiagnostic| match one.reason.as_str() {
+        "id-outside-id-column"
+        | "repeated-document-id"
+        | "repeated-frontmatter-key"
+        | "repeated-row-id" => true,
+        "obligation-row-states-nothing" => one.value.is_some(),
+        _ => false,
+    };
+    let messages = found.iter().filter(is_ambiguous).map(|one| {
+        let mut message = format!("{}: {}", one.reason, one.message);
+        // Some of the engine's sentences name the document themselves.
+        if let Some(path) = one.path.iter().find(|path| !one.message.contains(*path)) {
+            let line = one.line.map_or_else(String::new, |line| format!(":{line}"));
+            message = format!("{message} ({path}{line})");
+        }
+        (message, one.path.as_deref())
+    });
+    first_of_each("requirement-ambiguous", messages)
+}
+
+/// The tests whose trace id the documents give to no criterion or test case, so they back nothing.
+#[implements("FR-029-AC-40")]
+fn unknown_trace_ids(found: &[quoin_quire::model::UntrackedSymbol]) -> Vec<Diagnostic> {
+    let messages = found.iter().map(|one| {
+        let line = one.line.map_or_else(String::new, |line| format!(":{line}"));
+        let message = format!(
+            "the test {} names {}, which the documents give to no criterion or test case ({}{line})",
+            one.symbol, one.trace_id, one.path
+        );
+        (message, Some(one.path.as_str()))
+    });
+    first_of_each("trace-id-unknown", messages)
 }
 
 /// The documents that the engine did not read, so their criteria and test cases

@@ -111,6 +111,23 @@ pub struct LogSource {
     pub clock_tolerance_seconds: u32,
     /// Its log files. An empty list is a source that did not report.
     pub logs: Vec<PathBuf>,
+    /// Whether the source numbers its rows without a hole, so that a number that no
+    /// log has is a missing row.
+    #[serde(default)]
+    pub numbers_every_row: bool,
+    /// The actions that begin and end a session.
+    #[serde(default)]
+    pub sessions: Vec<Session>,
+}
+
+/// The actions that begin and end a session, in the words of the log.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Session {
+    /// The action that begins it, such as `login`.
+    pub start: String,
+    /// The action that ends it, such as `logout`.
+    pub end: String,
 }
 
 impl LogSource {
@@ -235,6 +252,13 @@ impl ComparisonRequest {
             }
             if source.clock_tolerance_seconds > MAX_TOLERANCE_SECONDS {
                 return Some("a clock tolerance is over 86400 seconds");
+            }
+            if (source.sessions.iter()).any(|session| {
+                session.start == session.end
+                    || !self.names.actions.contains_key(&session.start)
+                    || !self.names.actions.contains_key(&session.end)
+            }) {
+                return Some("a session needs two different actions of names.actions");
             }
             if !source.logs.iter().all(|log| logs.insert(log)) {
                 return Some("a log is listed twice");

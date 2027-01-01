@@ -75,6 +75,7 @@ const COMMANDS: &[(&str, &str)] = &[
         "Read private clause text from the user configuration directory.",
     ),
     ("config", "Read a stored quoin config value."),
+    ("continuity", crate::continuity::ABOUT),
     ("design-gate", "Start the Quoin design-gate workflow."),
     ("access-comparison", crate::access_comparison::ABOUT),
     ("effective-access", crate::effective_access::ABOUT),
@@ -167,18 +168,6 @@ pub(crate) fn retained_help(arguments: &[OsString], version: &str) -> Option<Str
     // their current Clap grammar instead of the historical bundled-flow page.
     if matches!(argv.as_slice(), [name, flag] if matches!(name.as_str(), "formalize" | "review" | "to-plan") && flag == "--help")
     {
-        return None;
-    }
-    // These routes gained current native options after the retained help was
-    // captured. Render their Clap metadata so policy inputs are discoverable.
-    if matches!(
-        argv.as_slice(),
-        [command, flag] if command == "matrix" && flag == "--help"
-    ) || matches!(
-        argv.as_slice(),
-        [topic, command, flag]
-            if topic == "evidence" && command == "audit" && flag == "--help"
-    ) {
         return None;
     }
     let retained = serde_json::from_str::<serde_json::Value>(RETAINED_HELP).ok()?;

@@ -196,6 +196,9 @@ impl StoredRecord for FindingRecord {
         )?;
         optional_text(Self::LABEL, "evidenceKind", self.evidence_kind.as_deref())?;
         optional_text(Self::LABEL, "ruleset", self.ruleset.as_deref())?;
+        if let Some(problem) = self.source.as_ref().and_then(RunSource::problem) {
+            return Err(invalid(Self::LABEL, problem));
+        }
         for (index, finding) in self.findings.iter().enumerate() {
             identity(
                 Self::LABEL,

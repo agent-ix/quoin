@@ -401,3 +401,57 @@ fn a_failure_takes_no_criterion_from_an_ended_one() {
 
     assert_eq!(assert_healthy(&fixture), before);
 }
+
+/// Tracked by PLAT-3550: the tagged test never ran, and another one's result named the id.
+#[trace("FR-032-AC-69", "FR-032-AC-70")]
+#[test]
+fn a_criterion_that_only_another_test_backs_is_named() {
+    let fixture = Fixture::new();
+    source(&fixture, &format!("{WORKS}{UNTAGGED}"));
+    run_with_id(&fixture, 1, &[("other", "pass", None)]);
+    let text = assert_healthy(&fixture);
+    let named = "FR-001-AC-1: the result comes from other, which carries no tag of the \
+                 criterion, and there is no result of works, which does";
+    assert!(text.contains(named), "{text}");
+    assert!(!text.contains("nothing to report"), "{text}");
+    assert_eq!(fixture.json()["resultsOfOtherTests"], json!([named]));
+    let matrix = fixture.quoin(&["matrix"]);
+    let said = String::from_utf8_lossy(&matrix.stderr).into_owned();
+    assert!(said.contains(named), "{said}");
+
+    // The tagged test ran as well, or it is the only one: nothing to name.
+    run_with_id(&fixture, 2, &[("other", "pass", None), WORKS_PASSED]);
+    assert!(!assert_healthy(&fixture).contains("carries no tag"));
+    assert_eq!(fixture.json().get("resultsOfOtherTests"), None);
+
+    // It was skipped: that is no result either, and the sentence says so.
+    let skipped = [("other", "pass", None), ("works", "skip", None)];
+    run_with_id(&fixture, 3, &skipped);
+    let text = assert_healthy(&fixture);
+    let named = "FR-001-AC-1: the result comes from other, which carries no tag of the \
+                 criterion, and works, which does, was skipped";
+    assert!(text.contains(named), "{text}");
+    assert!(!text.contains("nothing to report"), "{text}");
+    assert_eq!(fixture.json()["resultsOfOtherTests"], json!([named]));
+}
+
+/// Tracked by PLAT-3589: one of two tagged tests passed and the other one was skipped.
+#[trace("FR-032-AC-71")]
+#[test]
+fn a_tagged_test_that_was_skipped_beside_a_result_is_named() {
+    let fixture = Fixture::new();
+    source(&fixture, &format!("{WORKS}{OTHER}"));
+    run_with_id(&fixture, 1, &[WORKS_PASSED, ("other", "pass", None)]);
+    assert!(assert_healthy(&fixture).contains("nothing to report"));
+
+    run_with_id(&fixture, 2, &[WORKS_PASSED, ("other", "skip", None)]);
+    let text = assert_healthy(&fixture);
+    let named = "FR-001-AC-1: the result comes from works alone. The tag is also on other, which \
+                 was skipped";
+    assert!(text.contains(named), "{text}");
+    assert!(!text.contains("nothing to report"), "{text}");
+    assert_eq!(fixture.json()["taggedTestsSkipped"], json!([named]));
+    let matrix = fixture.quoin(&["matrix"]);
+    let said = String::from_utf8_lossy(&matrix.stderr).into_owned();
+    assert!(said.contains(named), "{said}");
+}

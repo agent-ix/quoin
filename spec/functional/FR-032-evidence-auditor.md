@@ -454,6 +454,10 @@ text, and `--json` SHALL carry it as `healthyLimits`:
 | FR-032-AC-65 | `evidence audit` and `matrix` accept `--external-source SUITE=CHECKOUT` to evaluate declared external evidence. A passing retained result whose test and mock inspection are supported by the pinned file can discharge the criterion. Worktree edits and the consumer's mock inspection cannot replace those bytes. | Test |
 | FR-032-AC-66 | A missing checkout, an origin or commit that cannot be verified, an unavailable test, or a historical result with no retained command is unevaluated and does not make the criterion healthy. A newer run than the source declaration makes that external evidence stale until the declaration names the new run. | Test |
 | FR-032-AC-67 | `evidence inspect-mocks` on a declared external suite reports its tests as externally uninspected. It does not inspect a consumer file of the same name. | Test |
+| FR-032-AC-68 | `quoin evidence audit --help` says what each group of findings means, that a run's revision is not compared with the present state, and that evidence stays healthy until its suite is recorded again. | Test |
+| FR-032-AC-69 | (PLAT-3550) When every counted result of a criterion comes from a test that the source holds without the tag of the criterion, and no newest run has a result of a test that carries it, the audit names the criterion and both tests: in the text, which then does not say that there is nothing to report, in the JSON member `resultsOfOtherTests`, and on stderr, also of `quoin matrix`. The criterion stays healthy, because a result may name its criterion itself (FR-030, row 7), and `--strict` does not fail for it. With a result of the tagged test other than a skip nothing is named, and a test that the source does not hold is not judged. | Test |
+| FR-032-AC-70 | (PLAT-3550) A tagged test that was only skipped in the newest runs has no result in this sense: the criterion that another test's result backs is named as in FR-032-AC-69, with the words that the tagged test was skipped. | Test |
+| FR-032-AC-71 | (PLAT-3589) When one test with the tag of a criterion has a result and another one with the tag was only skipped in the newest runs, the audit names the criterion and both: in the text, which then does not say that there is nothing to report, in the JSON member `taggedTestsSkipped`, and on stderr, also of `quoin matrix`. The verdict stays, and `--strict` does not fail for it. | Test |
 
 ## Dependencies
 
@@ -593,3 +597,6 @@ text, and `--json` SHALL carry it as `healthyLimits`:
 > half the injected identifier's words to be the statement's own — which is what
 > `Confirmation::allow` against a *trusted-UI confirmation* criterion looks
 > like, and what `FakeClock` does not.
+
+> **CR note (PLAT-3550, 2026-12-30):** FR-032-AC-68 is new: the help states the limit that AC-3 has had since
+> its finding for a run behind HEAD was withdrawn. The captured help page that still named the finding is removed.

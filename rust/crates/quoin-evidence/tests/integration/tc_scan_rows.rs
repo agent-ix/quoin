@@ -98,6 +98,7 @@ fn a_sarif_result_without_a_rule_keeps_its_other_facts() {
             line: Some(3),
             trace_ids: None,
             closed: None,
+            accepted: None,
         }]
     );
 }

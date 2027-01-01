@@ -37,6 +37,7 @@ use quoin_evidence::record::{
     Covered, RecordRequest as StoreRecordRequest, covered_files, entries_with_files,
     record_run_with_coverage_matrix,
 };
+use quoin_evidence::scan_exceptions::{accept, scan_exceptions};
 use quoin_evidence::scenario::{INTAKE_CONTRACT, INTAKE_OWNER, write_scenario_evidence};
 use quoin_evidence::source::EvidenceSource;
 use quoin_evidence::store::{
@@ -681,7 +682,7 @@ fn record_scan(
         )
         .with_context("op", op));
     }
-    let result = adapter
+    let mut result = adapter
         .run_with(
             &request.results,
             FindingInputs {
@@ -692,7 +693,49 @@ fn record_scan(
         )
         .map_err(|e| map_error(&e, op))?;
     require_tool_identity(request, adapter, result.tool.as_deref(), op)?;
-    write_scan_record(request, &result, None, host, op)
+    let source = if adapter.reads_source() {
+        read_analysed_source(request, &mut result, host, op)?
+    } else {
+        None
+    };
+    write_scan_record(request, &result, None, source.as_ref(), host, op)
+}
+
+/// Close the findings that a person accepts, and state the files that the store
+/// declares for the suite, as the scan read them.
+#[implements("FR-310-AC-3", "FR-310-AC-6")]
+fn read_analysed_source(
+    request: &RecordRequest,
+    result: &mut quoin_evidence::adapters::FindingResult,
+    host: &dyn EvidenceHost,
+    op: &'static str,
+) -> Result<Option<RunSource>, CoreError> {
+    let suite = SuiteId::new(&request.suite);
+    let mut exceptions = Vec::new();
+    let mut declared = BTreeSet::new();
+    host.with_store(Path::new(&request.repo), &mut |source| {
+        exceptions = scan_exceptions(source, &suite).map_err(|e| map_error(&e, op))?;
+        declared = declared_paths(source, &suite).map_err(|e| map_error(&e, op))?;
+        Ok(serde_json::Value::Null)
+    })?;
+    if !exceptions.is_empty() {
+        let files = exceptions.iter().map(|it| it.path.clone()).collect();
+        let objects = match run_source(request, host, files, Covered::default()) {
+            RunSource::Read { objects, .. } => objects,
+            RunSource::NotKnown { .. } => BTreeMap::new(),
+        };
+        let notes = accept(&mut result.findings, &exceptions, &objects);
+        result.notes.extend(notes);
+    }
+    if declared.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(run_source(
+        request,
+        host,
+        declared,
+        Covered::default(),
+    )))
 }
 
 /// Write the scan of `result` and bind what `--discharges` names.
@@ -700,6 +743,7 @@ pub(super) fn write_scan_record(
     request: &RecordRequest,
     result: &quoin_evidence::adapters::FindingResult,
     structural_coverage: Option<&McdcEvidence>,
+    source_read: Option<&RunSource>,
     host: &dyn EvidenceHost,
     op: &'static str,
 ) -> Result<serde_json::Value, CoreError> {
@@ -726,6 +770,7 @@ pub(super) fn write_scan_record(
                 notes: result.notes.clone(),
                 security_test: result.security_test.clone(),
                 structural_coverage: structural_coverage.cloned(),
+                source: source_read.cloned(),
             },
         )
         .map_err(|e| map_error(&e, op))?;
@@ -775,6 +820,7 @@ pub(super) fn write_scan_record(
             security_test: result.security_test.clone(),
             notes: result.notes.clone(),
             unrepresented: result.unrepresented.as_deref().map(unrepresented_views),
+            source: source_read.cloned(),
         })
     })
 }

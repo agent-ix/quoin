@@ -18,6 +18,7 @@ mod catalog;
 mod change_assurance;
 mod clause_text;
 mod config;
+mod continuity;
 mod contracts;
 mod core_runtime;
 mod effective_access;
@@ -402,6 +403,9 @@ fn dispatch_primary(matches: &ArgMatches) -> Option<Result<Response, String>> {
     if let Some(("access-comparison", comparison)) = matches.subcommand() {
         return Some(access_comparison::run(comparison));
     }
+    if let Some(("continuity", continuity)) = matches.subcommand() {
+        return Some(continuity::run(continuity));
+    }
     if let Some(("recovery", recovery)) = matches.subcommand() {
         return Some(recovery::run(recovery));
     }
@@ -501,6 +505,7 @@ fn command() -> Command {
         .subcommand(plugin::command())
         .subcommand(policy_analysis::command())
         .subcommand(reconcile::command())
+        .subcommand(continuity::command())
         .subcommand(recovery::command())
         .subcommand(recovery_evidence::command())
         .subcommand(formal_rules::command())

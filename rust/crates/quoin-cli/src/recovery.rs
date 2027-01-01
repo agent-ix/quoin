@@ -34,14 +34,27 @@ pub(crate) fn command() -> Command {
     ))
 }
 
-/// The arguments that both recovery commands take.
+/// The arguments that the commands about a system take.
 pub(crate) fn arguments(command: Command) -> Command {
+    subject_arguments(
+        command,
+        "SYSTEM",
+        "The system: an ix:// address, or an id that one record has",
+    )
+}
+
+/// The arguments of a question about the one record that `SUBJECT` names.
+pub(crate) fn subject_arguments(
+    command: Command,
+    name: &'static str,
+    help: &'static str,
+) -> Command {
     command
         .arg(
-            Arg::new("system")
-                .value_name("SYSTEM")
+            Arg::new("subject")
+                .value_name(name)
                 .required(true)
-                .help("The system: an ix:// address, or an id that one record has"),
+                .help(help),
         )
         .arg(
             Arg::new("repo")
@@ -81,11 +94,11 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
     Ok(Response::ok(serde_json::json!({ "rendered": rendered })))
 }
 
-/// The records, the system and the time that a recovery command asks about.
+/// The records, the subject and the time that a recovery command asks about.
 pub(crate) fn question(arguments: &ArgMatches) -> Result<(Corpus, String, String), String> {
-    let system = arguments
-        .get_one::<String>("system")
-        .ok_or("missing system")?;
+    let subject = arguments
+        .get_one::<String>("subject")
+        .ok_or("missing subject")?;
     let as_of = match arguments.get_one::<String>("as-of") {
         Some(time) => time.clone(),
         None => OffsetDateTime::now_utc()
@@ -113,7 +126,7 @@ pub(crate) fn question(arguments: &ArgMatches) -> Result<(Corpus, String, String
     let here = std::env::current_dir().map_err(|error| error.to_string())?;
     let scope = ScopeRoot::open(&here).map_err(|error| error.to_string())?;
     let corpus = Corpus::open(&modules, &scope, members).map_err(|error| error.to_string())?;
-    Ok((corpus, system.clone(), as_of))
+    Ok((corpus, subject.clone(), as_of))
 }
 
 fn member(value: &str) -> Result<SnapshotRoot, String> {

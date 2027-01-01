@@ -7,6 +7,7 @@ mod access_comparison;
 #[path = "../access_modules/mod.rs"]
 mod access_modules;
 mod clause_text;
+mod continuity;
 mod effective_access;
 mod entitlement_snapshots;
 mod field_lineage;
@@ -24,6 +25,7 @@ mod policy_analysis;
 mod reconcile;
 mod recovery;
 mod recovery_evidence;
+mod recovery_on_paper;
 mod release_tools;
 #[path = "../signed_observation_support/mod.rs"]
 mod signed_observation_support;
@@ -78,6 +80,7 @@ mod tc_3003_nfr_populations;
 mod tc_304_evidence_age;
 mod tc_3054_repair_gone;
 mod tc_3160_upgrade_defaults;
+mod tc_3408_static_analysis;
 mod tc_3513_paired_verify_command;
 mod tc_961_verify_command;
 mod tc_985_tamper_command;

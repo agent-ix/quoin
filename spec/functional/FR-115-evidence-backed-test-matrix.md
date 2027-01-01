@@ -36,8 +36,8 @@ answer the question the static matrix cannot: was a criterion discharged by a
 `untagged` / `tagged-by-ignored-test` / `method-without-symbol` /
 `inspection-record` / `gated` — whether a
 test *exists* for the obligation. It is silent on whether that test *ran and
-passed*, whether the passing run is *current*, or whether the binding backing
-it is *suspect*. Those three questions are exactly what
+passed*, or whether the binding backing it is *suspect*. Those two questions
+are exactly what
 [FR-030](./FR-030-evidence-store.md)'s binding graph and
 [FR-032](./FR-032-evidence-auditor.md)'s auditor already answer per
 obligation — `matrix.build` is a join, not a new check.
@@ -51,6 +51,14 @@ questions and neither is derived from the other: a criterion can be `tagged`
 and `undischarged` (a test exists, tagged, but no passing run is recorded —
 the tag alone proves nothing), or `untagged` and, trivially, carry no
 evidence status worth reporting beyond `no run evidence`.
+
+### What `bound` does not say
+
+No status says that a run is *current*. The revision that a run tested is not
+compared with the present state (FR-032-AC-3, withdrawn finding), so a
+requirement, a test or a program that changed after the run stays `bound` until
+its suite is recorded again. `quoin matrix --help` SHALL say so, and SHALL
+explain each evidence status in the words of the table below.
 
 ### The evidence-status vocabulary is closed and total
 
@@ -413,6 +421,7 @@ does not change quire-rs FR-078 or its `CoverageReport` schema.
 | FR-115-AC-43 | When the matrix has criteria whose `static_status` is `inspection-record`, `matrix.build` gives their number in the member `inspection_records`, and the text of `quoin matrix` states that number and that a record is not backing. Without one, the JSON has no `inspection_records` member and the text has no such line. A record changes no `evidence_status`: the criterion is never `bound` because of it. | Test |
 | FR-115-AC-44 | Over a module that declares a metric-row obligation source, `quoin matrix` shows the criterion of an `NFR` and a metric row `NFR-nnn-M-n`, each named by a passing row of an `Inspections` document, as `inspection-record`, and reports no dangling reference. | Test |
 | FR-115-AC-45 | A criterion that only tests running under some condition back (quire-rs FR-050-AC-88), such as a Rust test under an undecided `cfg`, has the status `gated`, which `quire.coverage` and `quoin matrix` carry verbatim; each such binder has `gated: true`, a member that is absent otherwise. A gated test backs its criterion: it is matched to run evidence as any other test is. | Test |
+| FR-115-AC-46 | `quoin matrix --help` names the five evidence statuses with their meaning, says that the revision of a run is not compared with the present state, and does not promise a current run. | Test |
 
 ## Dependencies
 
@@ -507,3 +516,7 @@ does not change quire-rs FR-078 or its `CoverageReport` schema.
 > `design_elements`. (2) Behavior: `quoin matrix` assembles `coverage` by calling `quire.design_matrix`, not
 > by running `quire coverage`. (3) Outputs: with entries that have no criteria, `reason` and a non-empty
 > `requirements` can coexist. Everything else here is unchanged.
+
+> **CR note (PLAT-3550, 2026-12-30):** FR-115-AC-46 is new. The captured help page of the retired
+> shell said that `stale` covers a run behind HEAD and that `bound` is a current run. That finding was
+> withdrawn (FR-032-AC-3), and the current help explained no status. The behavior is unchanged.

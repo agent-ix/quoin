@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::ids::SuiteId;
 use crate::mcdc::McdcEvidence;
+use crate::types::RunSource;
 
 /// Whether a reference is a fully qualified authored specification identity.
 ///
@@ -190,6 +191,22 @@ pub struct Finding {
     /// of a SARIF result, or `suppressed` (FR-034-AC-44).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub closed: Option<String>,
+    /// Who accepts it, when a person does; `closed` is then `excepted` (FR-310-AC-3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accepted: Option<Acceptance>,
+}
+
+/// The person who accepts a finding, and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct Acceptance {
+    /// Who accepts it.
+    pub name: String,
+    /// Why.
+    pub reason: String,
+    /// When, `YYYY-MM-DD`.
+    pub date: String,
 }
 
 impl Finding {
@@ -204,6 +221,7 @@ impl Finding {
             line: None,
             trace_ids: None,
             closed: None,
+            accepted: None,
         }
     }
 }
@@ -251,6 +269,10 @@ pub struct FindingRecord {
     /// Decisions and conditions, when the scan is an MC/DC measurement (FR-298).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub structural_coverage: Option<McdcEvidence>,
+    /// The files that a static analysis read, when the store declares them for its suite
+    /// (FR-310-AC-6).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<RunSource>,
 }
 
 #[cfg(test)]

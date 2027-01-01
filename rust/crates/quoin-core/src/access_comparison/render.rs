@@ -9,6 +9,7 @@ use ix_trace_rs::implements;
 use quoin_quire::paths::ReportStatus;
 use serde::Serialize;
 
+use super::log::RowNumbers;
 use super::report::{ComparisonReport, Entry, List};
 use crate::effective_access::Decision;
 
@@ -70,7 +71,19 @@ impl ComparisonReport {
         self.read_logs(&mut text);
         self.snapshots(&mut text);
         text.push_str("\n### What this does not show\n\n");
-        for sentence in self.not_established {
+        for RowNumbers {
+            source,
+            first,
+            last,
+        } in &self.row_numbers
+        {
+            let source = code(source);
+            let _ = writeln!(
+                text,
+                "- The numbers of {source} go from {first} to {last}. Rows before the first and after the last can be missing without a hole."
+            );
+        }
+        for sentence in &self.not_established {
             let _ = writeln!(text, "- {sentence}");
         }
         text.truncate(text.trim_end().len());
@@ -121,7 +134,16 @@ impl ComparisonReport {
                 [
                     code(&found.log),
                     found.line.map_or_default(|line| line.to_string()),
-                    code(found.problem.as_str()),
+                    match found.missing {
+                        Some(numbers) if numbers.first == numbers.last => {
+                            format!("{}: {}", code(found.problem.as_str()), numbers.first)
+                        }
+                        Some(numbers) => {
+                            let (first, last) = (numbers.first, numbers.last);
+                            format!("{}: {first} to {last}", code(found.problem.as_str()))
+                        }
+                        None => code(found.problem.as_str()),
+                    },
                 ]
             })
             .collect();

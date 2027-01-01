@@ -3,8 +3,10 @@
 
 //! What is needed to recover a system and the systems it depends on (FR-305).
 
+mod continuity;
 mod draft;
 mod evidence;
+mod on_paper;
 mod read;
 mod signature;
 mod types;
@@ -15,6 +17,10 @@ use ix_trace_rs::implements;
 use quoin_quire::paths::{Address, Corpus, Record};
 use time::{Date, Duration, OffsetDateTime, format_description::well_known::Rfc3339};
 
+pub use self::continuity::{
+    Contact, ContinuityPlan, ContinuityReport, StaffNeed, WorkSite, Workaround, WorkaroundStep,
+    keep_going,
+};
 pub use self::draft::{RecoveryDraft, draft_recovery};
 pub use self::evidence::{
     ClauseEvidence, Counted, DRILL_KIND, DrillEvidence, EvidenceReport, drill_evidence,
@@ -56,7 +62,7 @@ pub fn recover(
     as_of: &str,
 ) -> Result<RecoveryReport, RecoveryError> {
     let now = instant(as_of).ok_or_else(|| RecoveryError::InvalidTime(as_of.to_owned()))?;
-    let requested = find(corpus, system)?;
+    let requested = find(corpus, system, SYSTEM)?;
     let mut gaps = BTreeSet::new();
     let (query, mut broken) = prepare(corpus, now, &mut gaps);
     let Scope {
@@ -78,6 +84,7 @@ pub fn recover(
             plan_gaps.insert(cycle(address));
         }
         let mut plan = query.system(address, record, &mut plan_gaps);
+        query.backups_on_paper(address, &mut plan_gaps);
         plan.order = level;
         plan.requested = *address == requested;
         if let Some(needs) = query.needs.get(address) {
@@ -87,6 +94,8 @@ pub fn recover(
         plan.gaps = plan_gaps.into_iter().collect();
         plans.push(plan);
     }
+
+    query.plans_on_paper(&restored, &mut gaps);
 
     let complete = gaps.is_empty() && plans.iter().all(|plan| plan.gaps.is_empty());
     Ok(RecoveryReport {
@@ -108,7 +117,7 @@ fn prepare<'a>(
     gaps: &mut BTreeSet<Gap>,
 ) -> (Query<'a>, BTreeMap<Address, Vec<Gap>>) {
     corpus_gaps(corpus, gaps);
-    record_gaps(corpus, gaps);
+    record_gaps(corpus, &RECORD_KINDS, gaps);
     let mut query = Query {
         corpus,
         now,
@@ -122,8 +131,9 @@ fn prepare<'a>(
     (query, broken)
 }
 
-/// The one system that `name` names.
-fn find(corpus: &Corpus, name: &str) -> Result<Address, RecoveryError> {
+/// The one record of `kind`, a system or a process, that `name` names.
+fn find(corpus: &Corpus, name: &str, kind: &'static str) -> Result<Address, RecoveryError> {
+    let subject = if kind == SYSTEM { "system" } else { kind };
     let name = name.trim();
     let matches = |address: &Address| match name.strip_prefix("ix://") {
         Some(_) => address.as_str() == name,
@@ -140,16 +150,21 @@ fn find(corpus: &Corpus, name: &str) -> Result<Address, RecoveryError> {
         .collect();
     match (found.as_slice(), shared.as_slice()) {
         ([one], []) => {
-            if corpus.record(one).and_then(Record::kind) == Some(SYSTEM) {
+            if corpus.record(one).and_then(Record::kind) == Some(kind) {
                 Ok((*one).clone())
             } else {
-                Err(RecoveryError::NotASystem(one.as_str().to_owned()))
+                Err(RecoveryError::NotOfKind {
+                    subject,
+                    kind,
+                    found: one.as_str().to_owned(),
+                })
             }
         }
         ([], []) => {
             let unread = corpus.unread_files().count();
             Err(RecoveryError::Unknown {
-                system: name.to_owned(),
+                subject,
+                name: name.to_owned(),
                 unread: if unread == 0 {
                     String::new()
                 } else {
@@ -158,7 +173,8 @@ fn find(corpus: &Corpus, name: &str) -> Result<Address, RecoveryError> {
             })
         }
         _ => Err(RecoveryError::Ambiguous {
-            system: name.to_owned(),
+            subject,
+            name: name.to_owned(),
             found: found
                 .iter()
                 .map(|address| address.as_str().to_owned())
@@ -218,8 +234,8 @@ fn cycle(address: &Address) -> Gap {
 /// What can change which record belongs to which system: a key given twice, a
 /// link row without a verb and hidden text.
 #[implements("FR-305-AC-7")]
-fn record_gaps(corpus: &Corpus, gaps: &mut BTreeSet<Gap>) {
-    for kind in RECORD_KINDS {
+fn record_gaps(corpus: &Corpus, kinds: &[&str], gaps: &mut BTreeSet<Gap>) {
+    for &kind in kinds {
         for (address, _) in corpus.of_kind(kind) {
             for key in corpus.repeated_keys(address) {
                 let detail = if key.is_empty() {

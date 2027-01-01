@@ -34,7 +34,10 @@ pub(super) fn read_export(
 
 /// Read delimited text in the quoting of RFC 4180. Empty lines are no rows.
 fn read_csv(text: &str, delimiter: char) -> Result<ExportTable, ChangeAssuranceError> {
-    let mut table = ExportTable::default();
+    let mut table = ExportTable {
+        open_end: !text.ends_with(['\n', '\r']),
+        ..ExportTable::default()
+    };
     let mut rest = text;
     let mut number = 0;
     while !rest.is_empty() {

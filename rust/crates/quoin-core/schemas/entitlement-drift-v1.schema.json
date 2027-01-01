@@ -157,8 +157,8 @@
       "properties": {
         "kind": { "enum": [
           "overdue_membership", "orphaned_account", "principal_missing_from_directory",
-          "widened_permission", "missing_configured_permission", "missing_removal", "withdrawal_unproven",
-          "export_not_used"
+          "widened_permission", "widening_unproven", "missing_configured_permission", "missing_removal", "withdrawal_unproven",
+          "export_not_used", "evaluation_stopped", "source_not_covered"
         ] },
         "edge": { "$ref": "#/$defs/membershipOrigin" },
         "principal": { "$ref": "entitlement-snapshot-v1.schema.json#/$defs/address" },
@@ -166,15 +166,25 @@
         "export_id": { "type": "string" },
         "origin": { "$ref": "#/$defs/rowOrigin" },
         "access": { "$ref": "#/$defs/accessKey" },
-        "reason": { "enum": ["effective_after_as_of", "captured_after_known_at"] }
+        "reason": { "enum": ["effective_after_as_of", "captured_after_known_at"] },
+        "evaluation": { "enum": ["approved", "configured"] },
+        "coverage": { "enum": ["partial", "stale", "unavailable"] },
+        "limits": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "enum": ["max_depth", "max_paths", "max_work"] }
+        }
       },
       "additionalProperties": false,
       "allOf": [
+        { "if": { "properties": { "kind": { "const": "evaluation_stopped" } } }, "then": { "required": ["evaluation", "limits"] } },
+        { "if": { "properties": { "kind": { "const": "source_not_covered" } } }, "then": { "required": ["source", "coverage"] } },
         { "if": { "properties": { "kind": { "const": "export_not_used" } } }, "then": { "required": ["source", "export_id", "reason"] } },
         { "if": { "properties": { "kind": { "const": "overdue_membership" } } }, "then": { "required": ["edge"] } },
         { "if": { "properties": { "kind": { "const": "orphaned_account" } } }, "then": { "required": ["principal", "source", "export_id"] } },
         { "if": { "properties": { "kind": { "const": "principal_missing_from_directory" } } }, "then": { "required": ["principal", "origin"] } },
-        { "if": { "properties": { "kind": { "enum": ["widened_permission", "missing_configured_permission", "missing_removal", "withdrawal_unproven"] } } }, "then": { "required": ["access"] } }
+        { "if": { "properties": { "kind": { "enum": ["widened_permission", "widening_unproven", "missing_configured_permission", "missing_removal", "withdrawal_unproven"] } } }, "then": { "required": ["access"] } }
       ]
     },
     "accessChange": {

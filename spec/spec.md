@@ -203,6 +203,7 @@ index; the files are authoritative.
 - [FR-033](./functional/FR-033-evidence-format-adapters.md) — transcribe supported evidence formats.
 - [FR-034](./functional/FR-034-finding-shaped-evidence.md) — retain finding-shaped evidence.
 - [FR-298](./functional/FR-298-mcdc-evidence.md) — retain MC/DC coverage read from llvm-cov and report it per decision.
+- [FR-310](./functional/FR-310-static-analysis-evidence.md) — read Clippy and SARIF results with named exceptions and the source that was read.
 - [FR-035](./functional/FR-035-combinatorial-coverage.md) — compute declared combinatorial coverage.
 - [FR-036](./functional/FR-036-architecture-conformance.md) — verify architecture conformance.
 - [FR-037](./functional/FR-037-declared-vocabulary-completeness.md) — verify declared-vocabulary completeness.
@@ -236,6 +237,7 @@ index; the files are authoritative.
 - [FR-305](./functional/FR-305-recovery-query.md) — answer what is needed to recover a system and every system that needs it.
 - [FR-306](./functional/FR-306-recovery-drill-evidence.md) — say which clauses a signed recovery drill is evidence for.
 - [FR-307](./functional/FR-307-ix-module.md) — ship quoin as the `ix quoin` module, beside its own install.
+- [FR-308](./functional/FR-308-continuity-query.md) — answer what is needed to keep a process going while its systems are down.
 **Tool verification evidence**
 
 - [FR-235](./functional/FR-235-quoin-selftest.md) — run self-tests against the installed binary.

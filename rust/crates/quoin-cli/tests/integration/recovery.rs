@@ -164,7 +164,7 @@ pub(super) fn copy(files: &mut Files, name: &str, id: &str, changes: &[(&str, &s
     }
 }
 
-fn run(files: &Files, system: &str, at: &str) -> Output {
+pub(super) fn run(files: &Files, system: &str, at: &str) -> Output {
     run_with(files, system, at, &[])
 }
 

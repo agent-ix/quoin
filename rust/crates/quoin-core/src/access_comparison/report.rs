@@ -11,7 +11,7 @@ use quoin_quire::paths::{Address, PathGap, QueryMember, ReportStatus, Truncation
 use serde::Serialize;
 
 use super::coverage::{CoverageState, CoveredItem};
-use super::log::Problem;
+use super::log::{Problem, RowNumbers};
 use super::request::{Flow, Names};
 use super::wire::Event;
 use crate::effective_access::{ConditionInput, Decision};
@@ -26,6 +26,10 @@ pub const NOT_ESTABLISHED: [&str; 5] = [
     "The periods in which the approved records were in force, whether the condition of a grant held, the meaning of the names and the clock tolerances are statements of the person who made the request.",
     "That an action was allowed does not say that it was done correctly, or that the data arrived.",
 ];
+
+/// What a report says beside [`NOT_ESTABLISHED`] when the rows of a source have
+/// numbers with holes and the request does not say what a hole means.
+pub const NUMBERS_NOT_JUDGED: &str = "Some row numbers are missing in the logs of a source. Whether rows are missing is open, because the request does not state it with numbers_every_row.";
 
 /// The answer about one entry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -241,6 +245,9 @@ pub struct ComparisonReport {
     pub logs: Vec<LogRead>,
     /// What is wrong with the logs.
     pub problems: Vec<Problem>,
+    /// The first and last number of each source that numbers every row.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub row_numbers: Vec<RowNumbers>,
     /// The approved access.
     pub approved: Vec<ApprovedAccess>,
     /// The meaning of the words in the logs.
@@ -248,7 +255,7 @@ pub struct ComparisonReport {
     /// The flows that the request names.
     pub flows: Vec<Flow>,
     /// What this report does not establish.
-    pub not_established: [&'static str; 5],
+    pub not_established: Vec<&'static str>,
 }
 
 impl ComparisonReport {

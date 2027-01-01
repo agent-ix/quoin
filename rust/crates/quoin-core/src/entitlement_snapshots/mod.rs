@@ -12,7 +12,7 @@ mod wire;
 use std::collections::{BTreeMap, BTreeSet};
 
 use ix_trace_rs::implements;
-use quoin_quire::paths::{Address, Corpus, LoadError, UtcTime};
+use quoin_quire::paths::{Address, Corpus, Coverage, LoadError, UtcTime};
 use quoin_quire::{ModuleSelection, ScopeRoot};
 use serde::Serialize;
 
@@ -21,8 +21,8 @@ use crate::protocol::Diagnostic;
 
 pub use account_state::AccountRestriction;
 pub use drift::{
-    AccessChange, AccessDelta, AccessKey, BindingChange, Finding, LeftOut, RowChange, RowDelta,
-    RowValue, UnjudgedAccess, UnjudgedReason,
+    AccessChange, AccessDelta, AccessKey, BindingChange, Evaluated, Finding, LeftOut, RowChange,
+    RowDelta, RowValue, UnjudgedAccess, UnjudgedReason,
 };
 pub use history::{History, Ingestion, SourceEvidence};
 pub use projection::{MembershipOrigin, RowOrigin};
@@ -193,10 +193,19 @@ pub struct DriftReport<'history> {
 
 impl DriftReport<'_> {
     /// What a caller has to give so that the report can decide more.
-    #[implements("FR-270-AC-13", "FR-270-AC-14", "FR-270-AC-15")]
+    #[implements(
+        "FR-270-AC-13",
+        "FR-270-AC-14",
+        "FR-270-AC-15",
+        "FR-270-AC-18",
+        "FR-270-AC-19"
+    )]
     #[must_use]
     pub fn advice(&self) -> Vec<Diagnostic> {
-        self.unjudged_accesses
+        let mut advice = self.stopped_evaluations();
+        advice.extend(self.uncovered_sources());
+        let unjudged = self
+            .unjudged_accesses
             .iter()
             .map(|UnjudgedAccess { access, reason }| {
                 let AccessKey {
@@ -230,6 +239,88 @@ impl DriftReport<'_> {
                         ("principal".to_owned(), principal.to_string()),
                         ("security_asset".to_owned(), security_asset.to_string()),
                         ("action".to_owned(), action.clone()),
+                    ]),
+                }
+            });
+        advice.extend(unjudged);
+        advice
+    }
+
+    fn uncovered_sources(&self) -> Vec<Diagnostic> {
+        let points = [
+            ("current", Some(&self.current)),
+            ("previous", self.previous.as_ref()),
+        ];
+        let findings = points.into_iter().flat_map(|(name, point)| {
+            let findings = point.into_iter().flat_map(|point| &point.findings);
+            findings.map(move |finding| (name, finding))
+        });
+        findings
+            .filter_map(|(point, finding)| {
+                let Finding::SourceNotCovered {
+                    source,
+                    export_id,
+                    coverage,
+                } = finding
+                else {
+                    return None;
+                };
+                let export = export_id.as_deref().unwrap_or_default();
+                let why = match coverage {
+                    Coverage::Complete => return None,
+                    Coverage::Partial => format!("its export {export} is partial"),
+                    Coverage::Stale => format!("its export {export} is too old"),
+                    Coverage::Unavailable => "the request has no export of it".to_owned(),
+                };
+                Some(Diagnostic {
+                    code: "source_not_covered".to_owned(),
+                    message: format!(
+                        "the {point} point does not cover {source}: {why}, so an access that is \
+                         missing there is not judged, and one beyond approval that stands there \
+                         is widening_unproven"
+                    ),
+                    context: BTreeMap::from([
+                        ("point".to_owned(), point.to_owned()),
+                        ("source".to_owned(), source.source_authority.clone()),
+                        ("coverage".to_owned(), coverage.as_str().to_owned()),
+                    ]),
+                })
+            })
+            .collect()
+    }
+
+    fn stopped_evaluations(&self) -> Vec<Diagnostic> {
+        let points = [
+            ("current", Some(&self.current)),
+            ("previous", self.previous.as_ref()),
+        ];
+        let stops = points.into_iter().flat_map(|(name, point)| {
+            let findings = point.into_iter().flat_map(|point| &point.findings);
+            findings.filter_map(move |finding| match finding {
+                Finding::EvaluationStopped { evaluation, limits } => {
+                    Some((name, *evaluation, limits))
+                }
+                _ => None,
+            })
+        });
+        stops
+            .map(|(point, evaluation, limits)| {
+                let evaluation = match evaluation {
+                    Evaluated::Approved => "approved",
+                    Evaluated::Configured => "configured",
+                };
+                let limits: Vec<_> = limits.iter().map(|limit| limit.as_str()).collect();
+                let limits = limits.join(", ");
+                Diagnostic {
+                    code: "evaluation_stopped".to_owned(),
+                    message: format!(
+                        "the {evaluation} access of the {point} point is cut short at {limits}, so \
+                         the findings do not cover every access: raise evaluation.limits"
+                    ),
+                    context: BTreeMap::from([
+                        ("point".to_owned(), point.to_owned()),
+                        ("evaluation".to_owned(), evaluation.to_owned()),
+                        ("limits".to_owned(), limits),
                     ]),
                 }
             })

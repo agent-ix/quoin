@@ -105,6 +105,7 @@ pub fn import_baseline(request: &serde_json::Value) -> Result<Response, CoreErro
             .to_owned(),
         not_stated,
         unread_columns: mapping.unread_columns(&table),
+        doubts: mapping.doubts(&table),
     })
 }
 

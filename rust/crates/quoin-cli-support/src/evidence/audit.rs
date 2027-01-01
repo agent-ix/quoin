@@ -14,7 +14,10 @@ use quoin_evidence::independence::assess_independence;
 use quoin_evidence::join::ObligationJoin;
 use quoin_evidence::mock_inspection::{is_exempt_image, mock_inspection_input};
 use quoin_evidence::monitoring::{SeriesReport, SessionReport, is_session_run};
-use quoin_evidence::origin::{FailedTest, SourceState, count};
+use quoin_evidence::origin::{
+    FailedTest, OtherTests, SkippedBeside, SourceState, backed_by_other_tests, count,
+    skipped_beside_a_result,
+};
 use quoin_evidence::paths::{RUNS_DIR, TEST_FILES_DIR};
 use quoin_evidence::source::DiskEvidence;
 use quoin_evidence::store::AuditRuns;
@@ -41,11 +44,28 @@ use crate::analysis_evidence::HostInputs;
 use crate::core_runtime::invoke;
 use crate::installed_modules::{self, InstalledModules, defaults_not_loaded, module_command};
 
+/// What the audit's findings say, and that none of them looks at the state of the source.
+const FINDINGS_HELP: &str = "\
+What the audit reports:
+  stale-evidence        the bound suite has no recorded run, or its newest run failed
+  mocked-confirmation   the bound tests replace what the criterion is about
+  vacuous-evidence      every bound test was skipped or is not in the run
+  undischarged          no evidence is bound
+  method-conformance, unknown-method, multiplicity, mutation and independence findings
+                        the evidence does not fit the declared method or the selected policy
+
+Evidence is judged as it was recorded. The audit does not compare the revision that a
+run tested with the present state: a requirement, a test or a program that changed after
+the run stays healthy until its suite is recorded again. Record the suites at the state
+you want to judge.";
+
 /// Define the evidence audit command.
+#[implements("FR-032-AC-68")]
 #[must_use]
 pub fn command() -> Command {
     Command::new("audit")
         .about("Audit the evidence store: staleness, vacuity")
+        .after_long_help(FINDINGS_HELP)
         .arg(repo_arg())
         .arg(module_arg())
         .arg(external::source_arg())
@@ -310,6 +330,11 @@ fn assemble_with_operation(
     }
     if let Some(maximum_days) = store.payload.get("maximum_ages") {
         add_evidence_age(&mut input, maximum_days)?;
+    }
+    if let (Some(outdated), Some(input)) =
+        (store.payload.get("outdated_scans"), input.as_object_mut())
+    {
+        input.insert("outdatedScans".to_owned(), outdated.clone());
     }
     if let Some(path) = options.class_policy.as_deref() {
         add_class_inputs(&mut input, path, &coverage.payload)?;
@@ -587,6 +612,8 @@ fn count_with_external(
     }
     let open = open_tests(&bindings, local(), &source, &known);
     let mut counted = count(bindings, &runs, &source);
+    let others = backed_by_other_tests(&counted.bindings, &runs, &source);
+    let skipped = skipped_beside_a_result(&counted.bindings, &runs, &source);
     let external_count = external::count(external_bindings, &runs, external, supplied)?;
     counted.bindings.extend(external_count.bindings);
     counted.bindings.sort_by(|left, right| {
@@ -619,7 +646,58 @@ fn count_with_external(
         let unbacked = serde_json::json!(counted.unbacked);
         store.insert("unbacked_tests".to_owned(), unbacked);
     }
-    Ok(external_count.diagnostics)
+    let mut diagnostics = external_count.diagnostics;
+    diagnostics.extend(others.iter().map(from_other_tests));
+    diagnostics.extend(skipped.iter().map(skipped_beside));
+    Ok(diagnostics)
+}
+
+const SKIPPED_BESIDE: &str = "tagged-test-skipped";
+
+fn skipped_beside(found: &SkippedBeside) -> Diagnostic {
+    let names = |tests: &BTreeSet<String>| tests.iter().cloned().collect::<Vec<_>>().join(", ");
+    let (ran, skipped, criterion) = (names(&found.ran), names(&found.skipped), &found.criterion);
+    Diagnostic {
+        code: SKIPPED_BESIDE.to_owned(),
+        message: format!(
+            "{criterion}: the result comes from {ran} alone. The tag is also on {skipped}, which \
+             was skipped"
+        ),
+        context: BTreeMap::from([
+            ("criterion".to_owned(), criterion.clone()),
+            ("tests".to_owned(), ran),
+            ("skipped".to_owned(), skipped),
+        ]),
+    }
+}
+
+const FROM_OTHER_TESTS: &str = "result-from-other-test";
+
+fn from_other_tests(found: &OtherTests) -> Diagnostic {
+    let names = |tests: &BTreeSet<String>| tests.iter().cloned().collect::<Vec<_>>().join(", ");
+    let (counted, not_run) = (names(&found.counted), names(&found.not_run));
+    let skipped = names(&found.skipped);
+    let criterion = &found.criterion;
+    let of_carriers = match (not_run.is_empty(), skipped.is_empty()) {
+        (false, true) => format!("there is no result of {not_run}, which does"),
+        (true, _) => format!("{skipped}, which does, was skipped"),
+        (false, false) => format!(
+            "there is no result of {not_run}, which does, and {skipped}, which does too, was skipped"
+        ),
+    };
+    Diagnostic {
+        code: FROM_OTHER_TESTS.to_owned(),
+        message: format!(
+            "{criterion}: the result comes from {counted}, which carries no tag of the \
+             criterion, and {of_carriers}"
+        ),
+        context: BTreeMap::from([
+            ("criterion".to_owned(), criterion.clone()),
+            ("tests".to_owned(), counted),
+            ("not_run".to_owned(), not_run),
+            ("skipped".to_owned(), skipped),
+        ]),
+    }
 }
 
 /// An inspection made in the consumer cannot answer for a declared external
@@ -1234,7 +1312,7 @@ times before relying on this result.";
 /// # Errors
 ///
 /// Returns an error if evidence assembly or rendering fails.
-#[implements("FR-283-AC-6", "FR-032-AC-63")]
+#[implements("FR-283-AC-6", "FR-032-AC-63", "FR-032-AC-69", "FR-029-AC-39")]
 pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
     let repo = required(arguments, "repo")?;
     let assembled = match assemble(arguments, &repo)? {
@@ -1261,12 +1339,14 @@ pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
         .map(|diagnostic| diagnostic.message.as_str())
         .collect();
     let not_audited = &assembled.criteria_not_audited;
-    let unread: Vec<&str> = audited
-        .diagnostics
-        .iter()
-        .filter(|diagnostic| names_unread_input(diagnostic))
-        .map(|diagnostic| diagnostic.message.as_str())
-        .collect();
+    let messages = |is_named: fn(&Diagnostic) -> bool| -> Vec<&str> {
+        let named = audited.diagnostics.iter().filter(|one| is_named(one));
+        named.map(|one| one.message.as_str()).collect()
+    };
+    let unread = messages(names_unread_input);
+    let ambiguous = messages(|one| one.code == "requirement-ambiguous");
+    let others = messages(|one| one.code == FROM_OTHER_TESTS);
+    let skipped = messages(|one| one.code == SKIPPED_BESIDE);
     let rendered = if arguments.get_flag("json") {
         let mut output = json_report(
             report,
@@ -1289,9 +1369,23 @@ pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
         if let (Some(output), false) = (output.as_object_mut(), unread.is_empty()) {
             output.insert("unreadInputs".to_owned(), unread.clone().into());
         }
+        if let (Some(output), false) = (output.as_object_mut(), ambiguous.is_empty()) {
+            output.insert("ambiguousRequirements".to_owned(), ambiguous.clone().into());
+        }
+        if let (Some(output), false) = (output.as_object_mut(), others.is_empty()) {
+            output.insert("resultsOfOtherTests".to_owned(), others.clone().into());
+        }
+        if let (Some(output), false) = (output.as_object_mut(), skipped.is_empty()) {
+            output.insert("taggedTestsSkipped".to_owned(), skipped.clone().into());
+        }
         serde_json::to_string_pretty(&output).map_err(|error| error.to_string())?
     } else {
-        let saw_all = not_seen.is_empty() && not_audited.is_empty() && unread.is_empty();
+        let saw_all = not_seen.is_empty()
+            && not_audited.is_empty()
+            && unread.is_empty()
+            && ambiguous.is_empty()
+            && others.is_empty()
+            && skipped.is_empty();
         let mut rendered = render_text(report, reported, saw_all)?;
         if !not_seen.is_empty() {
             rendered.push_str("\n\nRequirements that this audit did not see:\n- ");
@@ -1305,13 +1399,26 @@ pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
             rendered.push_str("\n\nInputs that this audit did not read:\n- ");
             rendered.push_str(&unread.join("\n- "));
         }
+        if !ambiguous.is_empty() {
+            rendered
+                .push_str("\n\nRequirements that this audit cannot tell apart or read whole:\n- ");
+            rendered.push_str(&ambiguous.join("\n- "));
+        }
+        if !others.is_empty() {
+            rendered.push_str("\n\nResults of tests that do not carry the criterion's tag:\n- ");
+            rendered.push_str(&others.join("\n- "));
+        }
+        if !skipped.is_empty() {
+            rendered.push_str("\n\nTests with the criterion's tag that were skipped:\n- ");
+            rendered.push_str(&skipped.join("\n- "));
+        }
         rendered.push_str(&render_security_tests(&security_test_records(
             &assembled.store_inputs,
         )));
         let _ = write!(rendered, "\n\n{HEALTHY_LIMITS}");
         rendered
     };
-    let unread_input = !unread.is_empty();
+    let unread_input = !unread.is_empty() || !ambiguous.is_empty();
     Ok(Response {
         payload: serde_json::json!({ "rendered": rendered }),
         diagnostics: audited.diagnostics,

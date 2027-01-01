@@ -6,7 +6,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ix_trace_rs::implements;
-use quoin_quire::paths::{Address, Corpus, Coverage, PathWitness, ReportStatus, UtcTime};
+use quoin_quire::paths::{
+    Address, Corpus, Coverage, PathWitness, ReportStatus, Truncation, UtcTime,
+};
 use serde::Serialize;
 
 use crate::effective_access::{
@@ -137,6 +139,12 @@ pub enum Finding {
         /// Affected access identity.
         access: AccessKey,
     },
+    /// Observed configuration has a path to a permission beyond approval, and the
+    /// evidence leaves open whether something else denies it.
+    WideningUnproven {
+        /// Affected access identity.
+        access: AccessKey,
+    },
     /// Approval allows access absent from the covered configuration.
     MissingConfiguredPermission {
         /// Affected access identity.
@@ -161,6 +169,34 @@ pub enum Finding {
         /// The time that leaves it out.
         reason: LeftOut,
     },
+    /// The evaluation reached a limit, so the findings do not cover every access.
+    EvaluationStopped {
+        /// The answer that is cut short.
+        evaluation: Evaluated,
+        /// Each limit that it reached.
+        limits: Vec<Truncation>,
+    },
+    /// A source has no fresh and complete export, so the findings say nothing about
+    /// what it leaves out.
+    SourceNotCovered {
+        /// The expected source.
+        source: Source,
+        /// The export that was used.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        export_id: Option<String>,
+        /// What it covers.
+        coverage: Coverage,
+    },
+}
+
+/// One of the two answers that a point compares.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Evaluated {
+    /// Access by the approved declarations.
+    Approved,
+    /// Access by the observed configuration.
+    Configured,
 }
 
 /// Why a point does not use a supplied export.
@@ -461,7 +497,10 @@ fn earlier_unjudged(previous: &PointReport<'_>, approved: &Corpus) -> BTreeSet<A
 pub(super) fn findings(point: &PointReport<'_>, configured: &Corpus) -> Vec<Finding> {
     let approved = access_map(&point.approved);
     let access = access_map(&point.configured);
-    let mut findings = population_findings(point, configured);
+    let mut findings = stopped(point);
+    findings.extend(uncovered(point));
+    findings.extend(population_findings(point, configured));
+    let has_path = with_path(&point.configured);
     let keys: BTreeSet<_> = approved.keys().chain(access.keys()).collect();
     for key in keys {
         let approval = approved.get(key).copied().unwrap_or(point.approved.absence);
@@ -470,6 +509,11 @@ pub(super) fn findings(point: &PointReport<'_>, configured: &Corpus) -> Vec<Find
             (Decision::Deny, Decision::Allow) => findings.push(Finding::WidenedPermission {
                 access: key.clone(),
             }),
+            (Decision::Deny, Decision::Unknown) if has_path.contains(key) => {
+                findings.push(Finding::WideningUnproven {
+                    access: key.clone(),
+                });
+            }
             (Decision::Allow, Decision::Deny)
                 if complete(point) && !point.adjusted_allowances.contains(key) =>
             {
@@ -481,6 +525,51 @@ pub(super) fn findings(point: &PointReport<'_>, configured: &Corpus) -> Vec<Find
         }
     }
     findings
+}
+
+/// The accesses that some path gives or may give. An export that is partial or too
+/// old leaves the decision open, and the path stands in it all the same.
+#[implements("FR-270-AC-20")]
+fn with_path(report: &AccessReport) -> BTreeSet<AccessKey> {
+    let can_give = |candidate: &Candidate| {
+        matches!(
+            candidate.outcome,
+            CandidateOutcome::Allow | CandidateOutcome::Unknown
+        )
+    };
+    let decisions = report.decisions.iter();
+    decisions
+        .filter(|decision| decision.candidates.iter().any(can_give))
+        .filter_map(AccessKey::operational)
+        .collect()
+}
+
+/// An answer that a limit cut short leaves accesses without a verdict.
+#[implements("FR-270-AC-18")]
+fn stopped(point: &PointReport<'_>) -> Vec<Finding> {
+    [
+        (Evaluated::Approved, &point.approved),
+        (Evaluated::Configured, &point.configured),
+    ]
+    .into_iter()
+    .filter(|(_, report)| !report.truncation.is_empty())
+    .map(|(evaluation, report)| Finding::EvaluationStopped {
+        evaluation,
+        limits: report.truncation.clone(),
+    })
+    .collect()
+}
+
+/// The sources whose evidence is partial, too old or not there.
+#[implements("FR-270-AC-19")]
+fn uncovered<'point>(point: &'point PointReport<'_>) -> impl Iterator<Item = Finding> + 'point {
+    (point.sources.iter())
+        .filter(|evidence| evidence.coverage != Coverage::Complete)
+        .map(|evidence| Finding::SourceNotCovered {
+            source: evidence.source.clone(),
+            export_id: evidence.snapshot.map(|used| used.export_id.clone()),
+            coverage: evidence.coverage,
+        })
 }
 
 fn population_findings(point: &PointReport<'_>, configured: &Corpus) -> Vec<Finding> {

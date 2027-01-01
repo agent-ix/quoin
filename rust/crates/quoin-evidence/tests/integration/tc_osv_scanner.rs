@@ -148,6 +148,7 @@ fn synthetic_vulnerability_is_transcribed_and_tool_selection_is_registered() {
             line: None,
             trace_ids: None,
             closed: None,
+            accepted: None,
         }]
     );
 }
