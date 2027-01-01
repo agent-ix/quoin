@@ -46,6 +46,7 @@ use crate::dispatch::{
 use crate::error::CoreError;
 use crate::protocol::Response;
 
+mod design_approval;
 mod verifier_process;
 
 /// Explicit host settings for one in-process command invocation.
@@ -115,7 +116,8 @@ fn dispatch_impl(
         ix_home: settings.ix_home.clone(),
     };
     let approval = HostApproval;
-    let capabilities = Capabilities::with_hosts(
+    let design_approval = design_approval::Host::native();
+    let mut capabilities = Capabilities::with_hosts(
         &modules,
         &catalog,
         &semantic,
@@ -128,6 +130,7 @@ fn dispatch_impl(
         &quire,
         &approval,
     );
+    capabilities.design_approval = Some(&design_approval);
     match extension {
         Some(extension) => {
             dispatch_with_extension_request(operation, request, &capabilities, extension)

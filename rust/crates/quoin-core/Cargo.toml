@@ -99,6 +99,8 @@ serde_json = { workspace = true, features = ["raw_value"] }
 ssh-key = { workspace = true }
 thiserror = { workspace = true }
 time = { workspace = true, features = ["parsing"] }
+tempfile = { workspace = true }
+uuid = { workspace = true, features = ["serde"] }
 # Optional, and enabled by `quoin-schemas` rather than by this crate: the
 # derives are what let the SCHEMA be read off the canonical type, but nothing
 # on the boundary's own execution path needs them, so the shipped binary does
@@ -136,4 +138,3 @@ engineering-assurance = { workspace = true, features = ["source-audit"] }
 # real `~/.ix` home, because that path exists precisely to catch a module whose
 # manifest changed on DISK after it was installed. Same pin as `quoin-modules`
 # and `quoin-config` use for the same reason.
-tempfile = "=3.27.0"
