@@ -413,6 +413,7 @@ unknown-git = "deny"
 # source is listed here in the same commit that adds it, or this check refuses it.
 allow-git = [
     "https://github.com/agent-ix/ix-board", # Native M31 permission contract.
+    "https://github.com/agent-ix/ix-flow", # Authenticated M71 workflow readback owner.
     "https://github.com/agent-ix/ix-runtime", # Authenticated native source permission owner for M70.
     "https://github.com/agent-ix/ix-build", # Runtime lifecycle type dependency on supported Linux builds.
     "https://github.com/agent-ix/ix-relay", # Runtime authority audit and session identity graph.

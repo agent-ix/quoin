@@ -89,7 +89,7 @@ quire-fixtures = { git = "https://github.com/agent-ix/quire-rs", rev = "b512ab59
 agent-ix-semantic-schema = { version = "=0.3.1", git = "https://github.com/agent-ix/filament-core-data", rev = "86ff52b54f8985ecf24fe83012d6933ce80ed3dd" }
 ix-trace-rs = { git = "https://github.com/agent-ix/ix-trace-rs", tag = "v0.1.3" }
 # SWM-2134: M70 reads exact M72 decisions under the M71 owner's authenticated read fence.
-ix-flow = { version = "=0.4.1", git = "https://github.com/agent-ix/ix-flow", rev = "cff8f31e4fb48e41e73e7c9eceed557c2cf67366" }
+ix-flow = { version = "=0.4.1", git = "https://github.com/agent-ix/ix-flow", rev = "471fc7557099194d462038fb51a270e60108d616" }
 ix-runtime = { version = "=0.1.0", git = "https://github.com/agent-ix/ix-runtime", rev = "03099665b2b8750f8630df6909a251c9985cfbfe", default-features = false, features = ["identity-postgres"] }
 native-tls = { version = "=0.2.18", default-features = false }
 ix-factory-contracts = { git = "https://github.com/agent-ix/ix-board", rev = "0c730a8aeaece713a3b6b1b2a9364aeeba86f61c", version = "=0.1.0" }

@@ -579,7 +579,9 @@ fn runtime_actor(
     let store = PostgresStore::connect(
         config,
         ix_runtime::identity::postgres::PostgresTlsConnector::new(
-            tls_verifier.build().expect("build Runtime PostgreSQL verifier"),
+            tls_verifier
+                .build()
+                .expect("build Runtime PostgreSQL verifier"),
         ),
     )
     .expect("connect Runtime owner to trusted PostgreSQL endpoint");
