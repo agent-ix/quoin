@@ -5,7 +5,7 @@ use super::*;
 use crate::ops::assurance_depth::tests::{attach, base, c, evaluation, local, proof, r};
 use crate::ops::design_approval::model::digest;
 use crate::runtime::assurance_depth::{
-    Actor, Cut, Observation, Subject as PlanSubject, Writer,
+    Actor, Cut, Observation, Sources, Subject as PlanSubject, Writer,
     tests::{Lab, agreement, choose},
 };
 
@@ -60,13 +60,18 @@ impl owner::OwnerSource for Joined<'_> {
 }
 impl Joined<'_> {
     fn dispatch(&self, op: &str, request: &Value) -> Value {
-        dispatch_with_assessment(
+        let flow =
+            ix_flow::runner::Runner::new(self.fixture.root.path().to_owned(), Path::new("."));
+        let domain = self.lab.domain(&self.cut.scope.subject, None);
+        crate::runtime::production::dispatch_with_owner_callbacks(
             op,
             request,
             &RuntimeSettings::default(),
             &self.fixture.enrollment,
             self.fixture.uid,
-            self,
+            Some(self),
+            Some(&flow),
+            domain,
             self.writer,
         )
         .unwrap()
