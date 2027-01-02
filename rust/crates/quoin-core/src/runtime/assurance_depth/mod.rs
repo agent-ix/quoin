@@ -41,6 +41,9 @@ mod joins;
 #[cfg(unix)]
 mod permission;
 mod store;
+mod workflow_source;
+
+pub use workflow_source::WorkflowSources;
 
 /// One guarded source selection for a Runtime invalidation.
 #[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
@@ -118,9 +121,30 @@ pub trait Sources {
     }
 
     /// Read the independent M45/M02, M68/Scheduler or M71 records for this
-    /// original in the same protected comparison. Use the actual owner codecs.
-    fn peer(&self, _query: &Locator) -> Option<Peer> {
+    /// original in the same protected comparison. The authenticated M70
+    /// original cut supplies the exact plan, scope and method being assessed.
+    /// For a workflow join, use the EventId in its `Observation::Source` as
+    /// the M72 original; `Locator::original` is the separate M70 input
+    /// identity. Use the actual owner codecs.
+    fn peer(&self, _query: &Locator, _original: &Cut) -> Option<Peer> {
         None
+    }
+
+    /// Allow a peer owner with a callback boundary, such as M71, to hold its
+    /// fence through the entire M70 acceptance and publication callback. For
+    /// M71, resolve the observed M72 EventId from `original.observation`; do
+    /// not use `query.original`, which names the M70 readback input. The
+    /// default adapts the existing one-shot readbacks above.
+    ///
+    /// # Errors
+    /// Propagates owner unavailability or the M70 callback failure.
+    fn with_peer(
+        &self,
+        query: &Locator,
+        original: &Cut,
+        visit: &mut dyn FnMut(Option<Peer>) -> Result<(), CoreError>,
+    ) -> Result<(), CoreError> {
+        visit(self.peer(query, original))
     }
 
     /// Resolve Runtime's original from independent native custody in the
@@ -264,7 +288,27 @@ impl Writer<'_> {
         if op == Operation::Original {
             return Err(failure("M70/original-unavailable"));
         }
-        if let Some(key) = operation(cut)
+        let mut reply = None;
+        self.sources.with_peer(query, cut, &mut |peer| {
+            if reply.is_some() {
+                return Err(failure("M70/repeated-peer-comparison"));
+            }
+            reply = Some(self.apply_with_peer(query, cut, &guard, &mut state, peer)?);
+            Ok(())
+        })?;
+        reply.ok_or_else(|| failure("M70/peer-comparison-unavailable"))
+    }
+
+    #[implements("FR-312-AC-3", "FR-312-AC-6")]
+    fn apply_with_peer(
+        &self,
+        query: &Locator,
+        original: &Cut,
+        guard: &Guard<'_>,
+        state: &mut Snapshot,
+        peer: Option<Peer>,
+    ) -> Result<Response, CoreError> {
+        if let Some(key) = operation(original)
             && state
                 .history
                 .iter()
@@ -272,25 +316,25 @@ impl Writer<'_> {
         {
             return Err(failure("M70-T23/operation-reused"));
         }
-        self.verify_design(cut)?;
-        let mut resolved = cut.clone();
-        self.resolve(query, &mut resolved)?;
+        self.verify_design(original)?;
+        let mut resolved = original.clone();
+        self.resolve(query, &mut resolved, peer)?;
         let cut = &resolved;
         let (mut planned, permission) =
             if let Some(intent) = state.intents.iter().find(|i| i.subject == query.subject) {
-                self.recover(&state, query, cut, intent)?
+                self.recover(state, query, cut, intent)?
             } else {
-                let planned = match prepare(&state, query, cut) {
+                let planned = match prepare(state, query, cut) {
                     Ok(value) => value,
                     Err(rejection) => return response(&rejection),
                 };
                 if let Some(reason) = planned.invalidation {
-                    self.stage(&guard, &mut state, cut, planned.prior, reason)?;
+                    self.stage(guard, state, cut, planned.prior, reason)?;
                     let intent = state
                         .intents
                         .last()
                         .ok_or_else(|| failure("M31/missing-intent"))?;
-                    self.recover(&state, query, cut, intent)?
+                    self.recover(state, query, cut, intent)?
                 } else {
                     (planned, None)
                 }
@@ -323,7 +367,7 @@ impl Writer<'_> {
                 publication.authority_reference = self.authority.clone();
             }
         }
-        planned.install(&mut state)?;
+        planned.install(state)?;
         let original = Original {
             cut: cut.clone(),
             result: planned.result,
@@ -332,7 +376,7 @@ impl Writer<'_> {
         state.intents.retain(|i| i.original != cut.original);
         let reply = response(&original)?;
         state.history.push(original);
-        guard.publish(self, &state)?;
+        guard.publish(self, state)?;
         Ok(reply)
     }
 }
@@ -554,9 +598,14 @@ impl Writer<'_> {
     }
 
     #[implements("FR-312-AC-2", "FR-312-AC-5")]
-    fn resolve(&self, query: &Locator, cut: &mut Cut) -> Result<(), CoreError> {
+    fn resolve(
+        &self,
+        _query: &Locator,
+        cut: &mut Cut,
+        peer: Option<Peer>,
+    ) -> Result<(), CoreError> {
         self.sample_clock(cut);
-        cut.peer = self.sources.peer(query);
+        cut.peer = peer;
         if cut.kind == "M70-DecisionEvaluation"
             && let Some(Peer::Retirement(source)) = &cut.peer
             && matches!(source.kind.as_str(), "E020" | "E331")

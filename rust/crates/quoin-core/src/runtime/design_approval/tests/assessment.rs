@@ -55,18 +55,19 @@ impl owner::OwnerSource for Joined<'_> {
             self.lab.replace(source);
             self.fixture.owners.current.take()
         };
-        self.writer.compare_design(query, peers, visit)
+        visit(&peers)
     }
 }
 impl Joined<'_> {
     fn dispatch(&self, op: &str, request: &Value) -> Value {
-        dispatch_embedded(
+        dispatch_with_assessment(
             op,
             request,
             &RuntimeSettings::default(),
             &self.fixture.enrollment,
             self.fixture.uid,
             self,
+            self.writer,
         )
         .unwrap()
         .payload

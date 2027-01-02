@@ -1,0 +1,201 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Agent-IX
+
+//! Fenced M71 workflow readback for M70's real source owner.
+
+use super::{
+    Bound, CoreError, Cut, DutyResult, EffectResult, FrozenRequest, Issuance, Locator, Observation,
+    Peer, PriorPlan, Reference, SourcePermissionDomain, Sources, Subject,
+};
+use crate::ops::assurance_depth::model::Coordinate;
+use crate::protocol::canonical_json;
+use ix_factory_contracts::{
+    error::ContractError,
+    permission::{OriginalGroupPermissionDisposition, ReadOriginalGroupPermissionDisposition},
+};
+use ix_flow::{
+    runner::Runner,
+    workflow::{Command, Consumer, Proof as FlowProof},
+};
+use ix_trace_rs::implements;
+use std::time::Instant;
+
+/// Adds the real ix-flow M71 owner read to an existing authenticated M70 source.
+///
+/// The wrapped source continues to own every non-workflow M70 read. For an
+/// original workflow observation, this adapter resolves the exact M72 event
+/// named by the authenticated M70 cut and holds Flow's owner fence until the
+/// wrapped M70 callback has accepted and durably published its result.
+pub struct WorkflowSources<'a> {
+    inner: &'a dyn Sources,
+    flow: &'a Runner,
+}
+
+impl<'a> WorkflowSources<'a> {
+    /// Compose an existing deployment M70 source with its authenticated Flow owner.
+    #[must_use]
+    pub const fn new(inner: &'a dyn Sources, flow: &'a Runner) -> Self {
+        Self { inner, flow }
+    }
+}
+
+impl Sources for WorkflowSources<'_> {
+    fn compare(
+        &self,
+        query: &Locator,
+        visit: &mut dyn FnMut(&Cut) -> Result<(), CoreError>,
+    ) -> Result<(), CoreError> {
+        self.inner.compare(query, visit)
+    }
+
+    fn domain(
+        &self,
+        subject: &Subject,
+        prior: Option<&PriorPlan>,
+    ) -> Option<SourcePermissionDomain> {
+        self.inner.domain(subject, prior)
+    }
+
+    fn commit_time(&self, clock: &Reference) -> Option<String> {
+        self.inner.commit_time(clock)
+    }
+
+    fn issuance(&self, request: &Coordinate) -> Option<Issuance> {
+        self.inner.issuance(request)
+    }
+
+    fn duty_custody(&self, key: &FrozenRequest) -> Option<Bound<DutyResult>> {
+        self.inner.duty_custody(key)
+    }
+
+    fn effect_custody(&self, key: &FrozenRequest) -> Option<Bound<EffectResult>> {
+        self.inner.effect_custody(key)
+    }
+
+    fn peer(&self, query: &Locator, original: &Cut) -> Option<Peer> {
+        self.inner.peer(query, original)
+    }
+
+    #[implements("FR-312-AC-2", "FR-312-AC-5")]
+    fn with_peer(
+        &self,
+        query: &Locator,
+        original: &Cut,
+        visit: &mut dyn FnMut(Option<Peer>) -> Result<(), CoreError>,
+    ) -> Result<(), CoreError> {
+        let Some((event, source_reference)) = workflow_observation(original)? else {
+            return self.inner.with_peer(query, original, visit);
+        };
+        let expected: Peer = serde_json::from_slice(&original.bytes)
+            .map_err(|_| super::failure("M70/workflow-source-record"))?;
+        let Peer::Workflow(plan, scope, .., expected_gate, receipt) = &expected else {
+            return Err(super::failure("M70/workflow-source-record"));
+        };
+        if canonical_json(&expected)?.as_bytes() != original.bytes.as_slice()
+            || plan != &original.plan
+            || scope.as_ref() != &original.scope
+            || expected_gate != event
+            || receipt != source_reference
+            || receipt.kind != "workflow"
+            || receipt.issuer != event.issuer
+            || receipt.issued_id != event.event_id
+            || event.issuer != "ix-flow"
+        {
+            return Err(super::failure("M70/workflow-source-binding"));
+        }
+
+        let flow_original = FlowProof {
+            authority: event.issuer.clone(),
+            reference: event.event_id.clone(),
+        };
+        let result = self.flow.with_assurance_readback(
+            &flow_original,
+            &expected,
+            |flow_cut, reply, expected, decision| {
+                let Peer::Workflow(plan, scope, method, expected_run, expected_gate, receipt) =
+                    expected
+                else {
+                    return Err(super::failure("M70/workflow-source-record"));
+                };
+                let run_id = &flow_cut.original.run;
+                let Some(reply_run) = reply.instance.get("id").and_then(serde_json::Value::as_str)
+                else {
+                    return Err(super::failure("M70/workflow-run"));
+                };
+                let Some(revision) = reply
+                    .instance
+                    .get("stateVersion")
+                    .and_then(serde_json::Value::as_u64)
+                else {
+                    return Err(super::failure("M70/workflow-run"));
+                };
+                let run = Coordinate {
+                    subject: Reference {
+                        kind: "workflow_run".into(),
+                        issuer: "ix-flow".into(),
+                        issued_id: run_id.clone(),
+                    },
+                    revision: revision.to_string(),
+                };
+                if flow_cut.original.command != Command::Read
+                    || flow_cut.admission_request.command != Command::Create
+                    || flow_cut.admission_request.run.as_str() != run_id.as_str()
+                    || !matches!(&flow_cut.consumer, Consumer::Assurance)
+                    || !flow_cut.read
+                    || flow_cut.read_token
+                    || reply_run != run_id
+                    || flow_cut.original.revision != revision
+                    || decision.id != event.event_id
+                    || !matches!(decision.event_kind.as_str(), "E287" | "E288")
+                    || expected_run != &run
+                    || expected_gate != event
+                    || receipt != source_reference
+                    || plan != &original.plan
+                    || scope.as_ref() != &original.scope
+                {
+                    return Err(super::failure("M70/workflow-source-binding"));
+                }
+                visit(Some(Peer::Workflow(
+                    plan.clone(),
+                    scope.clone(),
+                    method.clone(),
+                    run,
+                    event.clone(),
+                    receipt.clone(),
+                )))
+            },
+        );
+        result.map_err(|_| super::failure("M70/workflow-owner-unavailable"))?
+    }
+
+    fn permission_custody(
+        &self,
+        request: &ReadOriginalGroupPermissionDisposition,
+        deadline: Instant,
+    ) -> Result<OriginalGroupPermissionDisposition, ContractError> {
+        self.inner.permission_custody(request, deadline)
+    }
+
+    #[cfg(unix)]
+    fn open(
+        &self,
+        domain: &SourcePermissionDomain,
+        deadline: Instant,
+    ) -> Result<std::os::unix::net::UnixStream, ContractError> {
+        self.inner.open(domain, deadline)
+    }
+}
+
+fn workflow_observation(
+    cut: &Cut,
+) -> Result<Option<(&crate::ops::assurance_depth::model::EventId, &Reference)>, CoreError> {
+    if cut.kind != "M70-ScopedReadback" {
+        return Ok(None);
+    }
+    match &cut.observation {
+        Some(Observation::Source(event, receipt)) if receipt.kind == "workflow" => {
+            Ok(Some((event, receipt)))
+        }
+        _ => Ok(None),
+    }
+}

@@ -129,7 +129,7 @@ impl Sources for Lab {
             receiver: c("receiver"),
         })
     }
-    fn peer(&self, _: &Locator) -> Option<Peer> {
+    fn peer(&self, _: &Locator, _: &Cut) -> Option<Peer> {
         self.peer.borrow().clone()
     }
     fn duty_custody(&self, key: &FrozenRequest) -> Option<Bound<DutyResult>> {
