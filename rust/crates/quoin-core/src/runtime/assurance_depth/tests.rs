@@ -206,19 +206,23 @@ impl Sources for Lab {
         {
             return None;
         }
-        self.enrolled.get().then(|| SourcePermissionDomain {
-            native_authority: r("runtime"),
-            tenant: r("tenant"),
-            source_authority: c("authority"),
-            participant: r("participant"),
-            participant_epoch: "1".into(),
-            domain: c("domain"),
-            membership_rule: c("whole-source-subject"),
-            source: prior.map_or_else(|| c("source"), |p| p.key.clone()),
-            scope: OriginalEvidence {
-                source: c("subject"),
-                bytes: serde_json::to_vec(&(subject, prior)).unwrap(),
-            },
+        self.enrolled.get().then(|| {
+            let mut membership_rule = c("whole-source-subject");
+            membership_rule.subject.issued_id = "whole-source-subject".into();
+            SourcePermissionDomain {
+                native_authority: r("runtime"),
+                tenant: r("tenant"),
+                source_authority: c("authority"),
+                participant: r("participant"),
+                participant_epoch: "1".into(),
+                domain: c("domain"),
+                membership_rule,
+                source: prior.map_or_else(|| c("source"), |p| p.key.clone()),
+                scope: OriginalEvidence {
+                    source: c("subject"),
+                    bytes: serde_json::to_vec(&(subject, prior)).unwrap(),
+                },
+            }
         })
     }
     fn open(
