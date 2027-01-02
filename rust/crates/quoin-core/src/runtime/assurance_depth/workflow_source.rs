@@ -21,6 +21,7 @@ use ix_flow::{
     },
 };
 use ix_trace_rs::implements;
+use std::cell::RefCell;
 use std::time::Instant;
 
 /// In-process request tying Flow's exact M72 gate proof to the M70 input
@@ -35,6 +36,7 @@ struct WorkflowEnrollment<'a> {
     sources: &'a dyn Sources,
     locator: &'a Locator,
     original: &'a Cut,
+    definition_id: RefCell<Option<String>>,
 }
 
 impl M70AssuranceEnrollment<WorkflowReadQuery> for WorkflowEnrollment<'_> {
@@ -48,14 +50,19 @@ impl M70AssuranceEnrollment<WorkflowReadQuery> for WorkflowEnrollment<'_> {
         if query.locator.original != self.locator.original {
             return None;
         }
-        self.sources.workflow_assurance_enrollment(
+        let owner = self.sources.workflow_assurance_enrollment(
             self.locator,
             self.original,
             &query.peer,
             request,
             admission,
             gate,
-        )
+        )?;
+        if owner.definition_id.is_empty() {
+            return None;
+        }
+        *self.definition_id.borrow_mut() = Some(owner.definition_id);
+        Some(owner.fence)
     }
 }
 
@@ -181,6 +188,7 @@ impl Sources for WorkflowSources<'_> {
             sources: self.inner,
             locator: query,
             original,
+            definition_id: RefCell::new(None),
         };
         let result = flow.with_assurance_readback(
             &flow_original,
@@ -204,6 +212,11 @@ impl Sources for WorkflowSources<'_> {
                 else {
                     return Err(super::failure("M70/workflow-source-record"));
                 };
+                let enrolled_definition_id = enrollment
+                    .definition_id
+                    .borrow()
+                    .clone()
+                    .ok_or_else(|| super::failure("M70/workflow-enrollment-unavailable"))?;
                 let run_id = &flow_cut.original.run;
                 let Some(reply_run) = reply.instance.get("id").and_then(serde_json::Value::as_str)
                 else {
@@ -247,7 +260,7 @@ impl Sources for WorkflowSources<'_> {
                     || admission.issuer != "ix-flow"
                     || admission.subject_id != reply_run
                     || admission.correlation_id != *expected_invocation
-                    || admission.definition_id.is_empty()
+                    || admission.definition_id != enrolled_definition_id
                     || admission.definition_hash != *expected_definition_hash
                     || admission.subject_revision > revision
                     || admission.effect_intent_kind != "effect_intent"
@@ -270,7 +283,7 @@ impl Sources for WorkflowSources<'_> {
                     receipt.clone(),
                     expected_invocation.clone(),
                     expected_definition_hash.clone(),
-                    admission.definition_id.clone(),
+                    enrolled_definition_id,
                     Box::new(WorkflowAdmission {
                         id: admission.id.clone(),
                         kind: admission.kind.clone(),

@@ -119,7 +119,7 @@ impl Sources for EnrolledPermissionSources<'_> {
         request: &ix_flow::workflow::Request,
         admission: &ix_flow::workflow::M71OriginalReceipt,
         gate: &ix_flow::workflow::Proof,
-    ) -> Option<Box<dyn ix_flow::workflow::Fence + 'a>> {
+    ) -> Option<super::WorkflowAssuranceOwner<'a>> {
         self.inner
             .workflow_assurance_enrollment(query, original, peer, request, admission, gate)
     }
