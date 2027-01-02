@@ -70,7 +70,7 @@ fn peer(cut: &Cut) -> Peer {
 }
 
 #[test]
-#[trace("FR-312-AC-2", "FR-312-AC-5")]
+#[trace("FR-312-AC-2")]
 fn only_the_one_enrolled_relation_reaches_the_read_owner() {
     let cut = candidate();
     let request = Request {
@@ -123,13 +123,15 @@ fn only_the_one_enrolled_relation_reaches_the_read_owner() {
     method.method = c("other-method");
     let mut plan = exact.clone();
     plan.plan = c("other-plan");
+    let mut scope = exact.clone();
+    scope.scope.pins.push(cut.plan.subject.clone());
     let mut invocation = exact.clone();
     invocation.invocation = "invocation-2".into();
     let mut definition = exact.clone();
     definition.definition_id = "definition-2".into();
     let mut hash = exact.clone();
     hash.definition_hash = "hash-2".into();
-    for wrong in [method, plan, invocation, definition, hash] {
+    for wrong in [method, plan, scope, invocation, definition, hash] {
         assert_eq!(reads(&[wrong]), 0);
     }
     assert_eq!(reads(&[]), 0);
@@ -137,7 +139,7 @@ fn only_the_one_enrolled_relation_reaches_the_read_owner() {
 }
 
 #[test]
-#[trace("FR-312-AC-2", "FR-312-AC-5")]
+#[trace("FR-312-AC-2")]
 fn production_dispatch_refuses_a_workflow_gate_flow_does_not_hold() {
     let mut cut = candidate();
     let lab = agreed(&mut cut);

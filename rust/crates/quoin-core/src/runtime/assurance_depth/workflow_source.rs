@@ -101,7 +101,7 @@ impl M70AssuranceEnrollment<WorkflowReadQuery> for WorkflowEnrollment<'_> {
 impl<'a> EnrolledWorkflow<'a> {
     /// Require exactly one relation for the assessed method that names the
     /// invocation and definition Flow resolved, then hold the owner's fence.
-    #[implements("FR-312-AC-2", "FR-312-AC-5")]
+    #[implements("FR-312-AC-2")]
     fn hold(
         self,
         request: &Request,
