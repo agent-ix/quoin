@@ -28,14 +28,25 @@ use std::time::Instant;
 /// wrapped M70 callback has accepted and durably published its result.
 pub struct WorkflowSources<'a> {
     inner: &'a dyn Sources,
-    flow: &'a Runner,
+    flow: Option<&'a Runner>,
 }
 
 impl<'a> WorkflowSources<'a> {
     /// Compose an existing deployment M70 source with its authenticated Flow owner.
     #[must_use]
     pub const fn new(inner: &'a dyn Sources, flow: &'a Runner) -> Self {
-        Self { inner, flow }
+        Self {
+            inner,
+            flow: Some(flow),
+        }
+    }
+
+    /// Keep workflow observations refusing until the deployment supplies the
+    /// Flow-owned runner with its authenticated owner boundary.
+    #[must_use]
+    #[implements("FR-312-AC-2", "FR-312-AC-5")]
+    pub const fn refusing(inner: &'a dyn Sources) -> Self {
+        Self { inner, flow: None }
     }
 }
 
@@ -115,6 +126,9 @@ impl Sources for WorkflowSources<'_> {
         {
             return Err(super::failure("M70/workflow-source-binding"));
         }
+        let flow = self
+            .flow
+            .ok_or_else(|| super::failure("M70/Flow-owner-unavailable"))?;
         let enrollment = self
             .inner
             .workflow_enrollment(plan, scope, method)
@@ -133,7 +147,7 @@ impl Sources for WorkflowSources<'_> {
             authority: event.issuer.clone(),
             reference: event.event_id.clone(),
         };
-        let result = self.flow.with_assurance_readback(
+        let result = flow.with_assurance_readback(
             &flow_original,
             &expected,
             |flow_cut, reply, expected, assurance_event: &AssuranceEvent| {

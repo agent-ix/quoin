@@ -106,7 +106,14 @@ pub fn dispatch_with_assessment(
         uid: authority_uid,
         owners: Some(&owners),
     };
-    super::dispatch_impl(operation, request, settings, None, Some(&host), None)
+    super::dispatch_impl(
+        operation,
+        request,
+        settings,
+        None,
+        Some(&host),
+        Some(assessment),
+    )
 }
 
 struct AssessmentOwners<'a, 'writer> {

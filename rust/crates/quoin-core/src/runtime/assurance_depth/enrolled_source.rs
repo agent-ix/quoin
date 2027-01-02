@@ -11,6 +11,7 @@ use ix_factory_contracts::{
     error::{ContractError, ErrorCode},
     permission::{OriginalGroupPermissionDisposition, ReadOriginalGroupPermissionDisposition},
 };
+use ix_trace_rs::implements;
 use std::time::Instant;
 
 /// Deployment wrapper for the Runtime M31 private source-permission service.
@@ -21,20 +22,42 @@ use std::time::Instant;
 /// against the same full pin before it reaches either callback.
 pub struct EnrolledPermissionSources<'a> {
     inner: &'a dyn Sources,
-    enrolled: SourcePermissionDomain,
+    enrolled: Option<SourcePermissionDomain>,
 }
 
 impl<'a> EnrolledPermissionSources<'a> {
     /// Bind a trusted host source to the exact Runtime deployment enrollment.
     #[must_use]
     pub const fn new(inner: &'a dyn Sources, enrolled: SourcePermissionDomain) -> Self {
-        Self { inner, enrolled }
+        Self {
+            inner,
+            enrolled: Some(enrolled),
+        }
+    }
+
+    /// Keep Runtime permission reads refusing until the deployment has a
+    /// complete enrolled source domain.
+    #[must_use]
+    #[implements("FR-312-AC-6")]
+    pub const fn refusing(inner: &'a dyn Sources) -> Self {
+        Self {
+            inner,
+            enrolled: None,
+        }
     }
 
     fn pin_error() -> ContractError {
         ContractError::new(
             ErrorCode::MismatchedPins,
             "source permission domain differs from Runtime enrollment",
+        )
+    }
+
+    #[implements("FR-312-AC-6")]
+    fn enrollment_error() -> ContractError {
+        ContractError::new(
+            ErrorCode::UnsupportedBoundary,
+            "M70/Runtime-source-permission-owner-unavailable",
         )
     }
 }
@@ -53,9 +76,10 @@ impl Sources for EnrolledPermissionSources<'_> {
         subject: &Subject,
         prior: Option<&PriorPlan>,
     ) -> Option<SourcePermissionDomain> {
+        let enrolled = self.enrolled.as_ref()?;
         self.inner
             .domain(subject, prior)
-            .filter(|domain| domain == &self.enrolled)
+            .filter(|domain| domain == enrolled)
     }
 
     fn commit_time(&self, clock: &Reference) -> Option<String> {
@@ -101,7 +125,10 @@ impl Sources for EnrolledPermissionSources<'_> {
         request: &ReadOriginalGroupPermissionDisposition,
         deadline: Instant,
     ) -> Result<OriginalGroupPermissionDisposition, ContractError> {
-        if request.domain != self.enrolled {
+        let Some(enrolled) = &self.enrolled else {
+            return Err(Self::enrollment_error());
+        };
+        if request.domain != *enrolled {
             return Err(Self::pin_error());
         }
         self.inner.permission_custody(request, deadline)
@@ -113,7 +140,10 @@ impl Sources for EnrolledPermissionSources<'_> {
         domain: &SourcePermissionDomain,
         deadline: Instant,
     ) -> Result<std::os::unix::net::UnixStream, ContractError> {
-        if domain != &self.enrolled {
+        let Some(enrolled) = &self.enrolled else {
+            return Err(Self::enrollment_error());
+        };
+        if domain != enrolled {
             return Err(Self::pin_error());
         }
         self.inner.open(domain, deadline)

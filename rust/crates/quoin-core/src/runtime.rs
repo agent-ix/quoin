@@ -49,6 +49,8 @@ use crate::protocol::Response;
 pub mod assurance_depth;
 /// Native enrollment and protected M02 owner integration.
 pub mod design_approval;
+/// Production composition of the M02 and M70 protected service owners.
+pub mod production;
 mod verifier_process;
 
 /// Explicit host settings for one in-process command invocation.
