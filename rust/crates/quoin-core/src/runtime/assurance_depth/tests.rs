@@ -1068,8 +1068,10 @@ fn tc_m70_one_shot_expiry_and_historical_workflow_do_not_award_evidence() {
     cut.bytes = canonical_json(&legacy).unwrap().into_bytes();
     cut.observation = Some(Observation::Source(gate, r("workflow")));
     lab.owner_peer(Some(legacy));
-    let seen = lab.submit(&w, &cut, 5, "M70-T18-Readback-Enough");
-    assert_eq!(seen["result"]["transition"]["emitted_events"], json!([]));
+    assert_eq!(
+        lab.call(&w, "assurance_depth.submit", &cut, 5).unwrap()["source"],
+        "M70/owner-observation"
+    );
     assert_eq!(lab.state().plans[0].evidence, [first]);
 }
 
