@@ -73,6 +73,7 @@ impl Joined<'_> {
             quoin_sources: self.writer.sources,
             #[cfg(target_os = "linux")]
             runtime_permission: None,
+            workflow: None,
             design_enrollment: self.writer.design_enrollment,
             timeout: self.writer.timeout,
         };

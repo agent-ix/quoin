@@ -19,7 +19,7 @@ use super::RuntimeSettings;
 #[cfg(target_os = "linux")]
 use super::assurance_depth::RuntimePermissionCustody;
 use super::assurance_depth::{
-    EnrolledPermissionSources, WorkflowSources, Writer as AssessmentWriter,
+    EnrolledPermissionSources, EnrolledWorkflow, WorkflowSources, Writer as AssessmentWriter,
 };
 use super::design_approval::{self, owners::OwnerSource};
 
@@ -43,6 +43,8 @@ pub struct AssessmentEnrollment<'a> {
     /// Authenticated Runtime owner for protected source-permission originals.
     #[cfg(target_os = "linux")]
     pub runtime_permission: Option<&'a dyn RuntimePermissionCustody>,
+    /// Independently enrolled M70-to-M71 relations and their Flow read fence.
+    pub workflow: Option<EnrolledWorkflow<'a>>,
     /// M02 enrollment path for original specification events.
     pub design_enrollment: Option<&'a Path>,
     /// Service-owned end-to-end exchange budget.
@@ -97,6 +99,10 @@ pub fn dispatch_with_owner_callbacks(
     let sources = match flow {
         Some(flow) => WorkflowSources::new(&enrolled, flow),
         None => WorkflowSources::refusing(&enrolled),
+    };
+    let sources = match enrollment.workflow {
+        Some(workflow) => sources.with_enrollment(workflow),
+        None => sources,
     };
     let writer = AssessmentWriter {
         uid: enrollment.uid,
@@ -250,6 +256,7 @@ mod tests {
             quoin_sources: &sources,
             #[cfg(target_os = "linux")]
             runtime_permission: None,
+            workflow: None,
             design_enrollment: None,
             timeout: std::time::Duration::from_secs(1),
         };
@@ -291,6 +298,7 @@ mod tests {
             quoin_sources: &sources,
             #[cfg(target_os = "linux")]
             runtime_permission: None,
+            workflow: None,
             design_enrollment: None,
             timeout: std::time::Duration::from_secs(1),
         };

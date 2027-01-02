@@ -49,7 +49,7 @@ mod workflow_source;
 pub use enrolled_source::EnrolledPermissionSources;
 #[cfg(target_os = "linux")]
 pub use runtime_permission::{RuntimePermissionCaller, RuntimePermissionCustody};
-pub use workflow_source::WorkflowSources;
+pub use workflow_source::{EnrolledWorkflow, WorkflowReadCustody, WorkflowSources};
 
 /// Authenticated M70 enrollment result held through a Flow assurance read.
 /// The definition ID comes from the same owner comparison as the fence.

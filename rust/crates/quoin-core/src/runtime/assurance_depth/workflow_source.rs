@@ -6,6 +6,7 @@
 use super::{
     Bound, CoreError, Cut, DutyResult, EffectResult, FrozenRequest, Issuance, Locator, Observation,
     Peer, PriorPlan, Reference, SourcePermissionDomain, Sources, Subject, WorkflowAdmission,
+    WorkflowEnrollment as MethodRelation,
 };
 use crate::ops::assurance_depth::model::Coordinate;
 use crate::protocol::canonical_json;
@@ -35,8 +36,31 @@ struct WorkflowReadQuery {
     peer: Peer,
 }
 
+/// The embedding service's held Flow read authority for one enrolled relation.
+pub trait WorkflowReadCustody {
+    /// Authenticate the current reader of this exact Flow original and hold the
+    /// owner fence until the returned guard drops. `None` refuses the read.
+    fn hold_assurance_read<'a>(
+        &'a self,
+        relation: &MethodRelation,
+        request: &Request,
+        admission: &M71OriginalReceipt,
+        gate: &FlowProof,
+    ) -> Option<Box<dyn Fence + 'a>>;
+}
+
+/// Relations the embedding service enrolled independently of any request.
+#[derive(Clone, Copy)]
+pub struct EnrolledWorkflow<'a> {
+    /// Plan, scope and required method to one M71 invocation and definition.
+    pub relations: &'a [MethodRelation],
+    /// Holder of the Flow read fence for a matched relation.
+    pub custody: &'a dyn WorkflowReadCustody,
+}
+
 struct WorkflowEnrollment<'a> {
     sources: &'a dyn Sources,
+    enrolled: Option<EnrolledWorkflow<'a>>,
     locator: &'a Locator,
     original: &'a Cut,
     definition_id: RefCell<Option<String>>,
@@ -53,19 +77,57 @@ impl M70AssuranceEnrollment<WorkflowReadQuery> for WorkflowEnrollment<'_> {
         if query.locator.original != self.locator.original {
             return None;
         }
-        let owner = self.sources.workflow_assurance_enrollment(
-            self.locator,
-            self.original,
-            &query.peer,
-            request,
-            admission,
-            gate,
-        )?;
-        if owner.definition_id.is_empty() {
+        let (definition_id, fence) = if let Some(enrolled) = self.enrolled {
+            enrolled.hold(request, admission, gate, &query.peer)?
+        } else {
+            let owner = self.sources.workflow_assurance_enrollment(
+                self.locator,
+                self.original,
+                &query.peer,
+                request,
+                admission,
+                gate,
+            )?;
+            (owner.definition_id, owner.fence)
+        };
+        if definition_id.is_empty() {
             return None;
         }
-        *self.definition_id.borrow_mut() = Some(owner.definition_id);
-        Some(owner.fence)
+        *self.definition_id.borrow_mut() = Some(definition_id);
+        Some(fence)
+    }
+}
+
+impl<'a> EnrolledWorkflow<'a> {
+    /// Require exactly one relation for the assessed method that names the
+    /// invocation and definition Flow resolved, then hold the owner's fence.
+    #[implements("FR-312-AC-2", "FR-312-AC-5")]
+    fn hold(
+        self,
+        request: &Request,
+        admission: &M71OriginalReceipt,
+        gate: &FlowProof,
+        peer: &Peer,
+    ) -> Option<(String, Box<dyn Fence + 'a>)> {
+        let Peer::WorkflowBound(plan, scope, method, _, _, _, invocation, _) = peer else {
+            return None;
+        };
+        let mut matching = self.relations.iter().filter(|relation| {
+            relation.plan == *plan && relation.scope == *scope && relation.method == *method
+        });
+        let relation = matching.next()?;
+        if matching.next().is_some()
+            || relation.invocation != *invocation
+            || relation.invocation != admission.correlation_id
+            || relation.definition_id != admission.definition_id
+            || relation.definition_hash != admission.definition_hash
+        {
+            return None;
+        }
+        let fence = self
+            .custody
+            .hold_assurance_read(relation, request, admission, gate)?;
+        Some((relation.definition_id.clone(), fence))
     }
 }
 
@@ -78,6 +140,7 @@ impl M70AssuranceEnrollment<WorkflowReadQuery> for WorkflowEnrollment<'_> {
 pub struct WorkflowSources<'a> {
     inner: &'a dyn Sources,
     flow: Option<&'a Runner>,
+    enrolled: Option<EnrolledWorkflow<'a>>,
 }
 
 impl<'a> WorkflowSources<'a> {
@@ -87,7 +150,15 @@ impl<'a> WorkflowSources<'a> {
         Self {
             inner,
             flow: Some(flow),
+            enrolled: None,
         }
+    }
+
+    /// Take the method relation from the service's enrollment, not the wrapped source.
+    #[must_use]
+    pub const fn with_enrollment(mut self, enrolled: EnrolledWorkflow<'a>) -> Self {
+        self.enrolled = Some(enrolled);
+        self
     }
 
     /// Keep workflow observations refusing until the deployment supplies the
@@ -95,7 +166,11 @@ impl<'a> WorkflowSources<'a> {
     #[must_use]
     #[implements("FR-312-AC-2", "FR-312-AC-5")]
     pub const fn refusing(inner: &'a dyn Sources) -> Self {
-        Self { inner, flow: None }
+        Self {
+            inner,
+            flow: None,
+            enrolled: None,
+        }
     }
 }
 
@@ -189,6 +264,7 @@ impl Sources for WorkflowSources<'_> {
         };
         let enrollment = WorkflowEnrollment {
             sources: self.inner,
+            enrolled: self.enrolled,
             locator: query,
             original,
             definition_id: RefCell::new(None),
@@ -359,3 +435,7 @@ fn workflow_observation(
         _ => Ok(None),
     }
 }
+
+#[cfg(all(test, unix))]
+#[path = "workflow_source/tests.rs"]
+mod tests;
