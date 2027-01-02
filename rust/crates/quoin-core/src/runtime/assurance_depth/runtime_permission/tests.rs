@@ -340,9 +340,14 @@ fn m70_writer_consumes_runtime_original_and_recovers_lost_reply() {
         .map(|response| response.payload)
     };
 
-    assert!(dispatch("assurance_depth.submit").is_err());
+    let submit_error = dispatch("assurance_depth.submit")
+        .expect_err("first submit should lose its Runtime original acknowledgement");
     let pending = lab.state_json();
-    assert_eq!(pending["intents"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        pending["intents"].as_array().unwrap().len(),
+        1,
+        "initial dispatch error: {submit_error:?}"
+    );
     let request: ix_factory_contracts::permission::PendSourcePermissionDomain =
         serde_json::from_value(pending["intents"][0]["request"].clone()).unwrap();
     let runtime_original = caller
