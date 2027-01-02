@@ -277,6 +277,7 @@ fn m70_writer_consumes_runtime_original_and_recovers_lost_reply() {
     let postgres = PostgresEndpoint::start();
     let (authority, actor) = runtime_actor(&postgres);
     let mut cut = crate::runtime::assurance_depth::tests::candidate();
+    cut.policy.as_mut().unwrap().duration = Some((60, cut.clock.clone()));
     let lab = crate::runtime::assurance_depth::tests::agreed(&mut cut);
     let writer = lab.writer();
     let admission = crate::runtime::assurance_depth::tests::locator(&cut, 3);
