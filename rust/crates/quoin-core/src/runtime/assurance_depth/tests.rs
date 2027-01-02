@@ -206,19 +206,23 @@ impl Sources for Lab {
         {
             return None;
         }
-        self.enrolled.get().then(|| SourcePermissionDomain {
-            native_authority: r("runtime"),
-            tenant: r("tenant"),
-            source_authority: c("authority"),
-            participant: r("participant"),
-            participant_epoch: "1".into(),
-            domain: c("domain"),
-            membership_rule: c("rule"),
-            source: prior.map_or_else(|| c("source"), |p| p.key.clone()),
-            scope: OriginalEvidence {
-                source: c("subject"),
-                bytes: serde_json::to_vec(&(subject, prior)).unwrap(),
-            },
+        self.enrolled.get().then(|| {
+            let mut membership_rule = c("whole-source-subject");
+            membership_rule.subject.issued_id = "whole-source-subject".into();
+            SourcePermissionDomain {
+                native_authority: r("runtime"),
+                tenant: r("tenant"),
+                source_authority: c("authority"),
+                participant: r("participant"),
+                participant_epoch: "1".into(),
+                domain: c("domain"),
+                membership_rule,
+                source: prior.map_or_else(|| c("source"), |p| p.key.clone()),
+                scope: OriginalEvidence {
+                    source: c("subject"),
+                    bytes: serde_json::to_vec(&(subject, prior)).unwrap(),
+                },
+            }
         })
     }
     fn open(
@@ -352,15 +356,18 @@ impl Lab {
     fn state(&self) -> Snapshot {
         Guard::open(&self.writer()).unwrap().1
     }
+    pub(in crate::runtime) fn state_json(&self) -> serde_json::Value {
+        serde_json::to_value(self.state()).unwrap()
+    }
 }
-fn locator(cut: &Cut, n: u64) -> Locator {
+pub(in crate::runtime) fn locator(cut: &Cut, n: u64) -> Locator {
     Locator {
         subject: cut.scope.subject.clone(),
         original: cut.original.clone(),
         expected_version: n,
     }
 }
-fn candidate() -> Cut {
+pub(in crate::runtime) fn candidate() -> Cut {
     let mut cut = base(Subject::Candidate(c("head")));
     local(&mut cut, "E189", 20, Actor::ReviewReader);
     cut.original.issuer = BOARD.into();
@@ -378,7 +385,7 @@ pub(in crate::runtime) fn agreement(lab: &Lab, w: &Writer<'_>, cut: &mut Cut) {
     agree(cut, &event(21));
     lab.submit(w, cut, 2, "M70-T06");
 }
-fn agreed(cut: &mut Cut) -> Lab {
+pub(in crate::runtime) fn agreed(cut: &mut Cut) -> Lab {
     let lab = Lab::new(cut);
     let w = lab.writer();
     lab.submit(&w, cut, 0, "M70-T02");

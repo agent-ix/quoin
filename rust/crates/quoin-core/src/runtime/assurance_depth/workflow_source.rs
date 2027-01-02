@@ -11,7 +11,10 @@ use crate::ops::assurance_depth::model::Coordinate;
 use crate::protocol::canonical_json;
 use ix_factory_contracts::{
     error::ContractError,
-    permission::{OriginalGroupPermissionDisposition, ReadOriginalGroupPermissionDisposition},
+    permission::{
+        OriginalGroupPermissionDisposition, PendSourcePermissionDomain,
+        ReadOriginalGroupPermissionDisposition,
+    },
 };
 use ix_flow::{
     runner::Runner,
@@ -315,6 +318,22 @@ impl Sources for WorkflowSources<'_> {
         deadline: Instant,
     ) -> Result<OriginalGroupPermissionDisposition, ContractError> {
         self.inner.permission_custody(request, deadline)
+    }
+
+    fn permission_pend_and_read(
+        &self,
+        request: &PendSourcePermissionDomain,
+        deadline: Instant,
+    ) -> Option<Result<OriginalGroupPermissionDisposition, ContractError>> {
+        self.inner.permission_pend_and_read(request, deadline)
+    }
+
+    fn permission_lookup_original(
+        &self,
+        request: &PendSourcePermissionDomain,
+        deadline: Instant,
+    ) -> Option<Result<Option<OriginalGroupPermissionDisposition>, ContractError>> {
+        self.inner.permission_lookup_original(request, deadline)
     }
 
     #[cfg(unix)]

@@ -94,6 +94,25 @@ pub(super) fn read_original<'a>(
     Ok(Lookup::Found(Box::new(original)))
 }
 
+/// Preserve Runtime's explicit NoRecord as a one-shot absence that can be
+/// consumed only after the writer renews its guarded comparison.
+#[implements("FR-312-AC-6")]
+pub(super) fn authoritative_absence<'a>(
+    enrolled: &'a SourcePermissionDomain,
+    request: &'a PendSourcePermissionDomain,
+    canonical: &'a [u8],
+    deadline: Instant,
+) -> Result<Lookup<'a>, ContractError> {
+    check_request(enrolled, request, canonical)?;
+    remaining(deadline).map_err(|_| unavailable())?;
+    Ok(Lookup::Absent(Absent {
+        enrolled,
+        request,
+        canonical,
+        deadline,
+    }))
+}
+
 /// Submit the exact request after the parent has refreshed the guarded comparison.
 /// Runtime #303 closes the lookup stream after sending `NoRecord`, so `open` must
 /// authenticate a fresh stream to the same enrollment within the original deadline.

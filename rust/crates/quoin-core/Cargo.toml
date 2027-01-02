@@ -130,6 +130,9 @@ schema = [
 rustix = { workspace = true }
 signal-hook = { workspace = true }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+ix-runtime = { workspace = true }
+
 [dev-dependencies]
 quoin-jsonschema = { workspace = true }
 quoin-test-support = { path = "../quoin-test-support" }
@@ -137,3 +140,6 @@ quire-fixtures = { workspace = true }
 # quoin does not grow its own syn-based source auditor: `source_audit` is the
 # shared home for "is this library half actually I/O-free".
 engineering-assurance = { workspace = true, features = ["source-audit"] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+ix-runtime = { workspace = true, features = ["test-support"] }
