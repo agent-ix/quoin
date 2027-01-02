@@ -370,7 +370,7 @@ pub enum Peer {
     Expiry(Box<Duty>, Coordinate, Coordinate, Box<Deadline>, Coordinate),
     /// Scheduler E248 and M68 registration at the same current duty revision.
     Scheduled(Box<Watch>, Box<Watch>),
-    /// M71 workflow and gate bound to the exact method, subject and plan.
+    /// Legacy M71 workflow and gate record. Retained for v1 history decoding.
     Workflow(
         Coordinate,
         Box<Scope>,
@@ -379,6 +379,33 @@ pub enum Peer {
         EventId,
         Reference,
     ),
+    /// M71 workflow and gate joined to an independently enrolled invocation.
+    WorkflowBound(
+        Coordinate,
+        Box<Scope>,
+        Coordinate,
+        Coordinate,
+        EventId,
+        Reference,
+        String,
+        String,
+    ),
+}
+
+/// Independently enrolled M70-to-M71 binding for one plan, subject and method.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkflowEnrollment {
+    /// Exact owning plan.
+    pub plan: Coordinate,
+    /// Exact protected assessment scope.
+    pub scope: Box<Scope>,
+    /// Method whose evidence the assessment accepts.
+    pub method: Coordinate,
+    /// Exact M71 invocation authorized for this assessment.
+    pub invocation: String,
+    /// Pinned M71 workflow definition hash.
+    pub definition_hash: String,
 }
 
 /// Independently read owner originals.

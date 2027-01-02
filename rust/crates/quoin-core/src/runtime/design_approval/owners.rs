@@ -26,8 +26,21 @@ pub struct OwnerQuery {
     pub revision: Revision,
     /// Exact original input, including its producer instance.
     pub original: EventId,
+    /// M02 transition family that determines which owner comparison is joined.
+    pub purpose: OwnerPurpose,
     /// Current enrolled scope revision.
     pub program_revision: Coordinate,
+}
+
+/// Owner path requested by the already admitted M02 original.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum OwnerPurpose {
+    /// Board M45/M46 readback for a review, finding, or correction event.
+    BoardEvent,
+    /// Current M70 assessment readback for M02-T12/T13.
+    Approval,
+    /// M70's exact preapproval E331 withdrawal lookup.
+    PreapprovalWithdrawal,
 }
 
 /// Trusted in-process access to original Board and Quoin owner readbacks.
@@ -128,7 +141,7 @@ pub enum BoardBinding {
 }
 
 /// Readbacks from cooperating owners at one protected comparison.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct OwnerCut {
     /// Current M45 review, or a qualified no-current-review result.
     pub review: Option<ReviewReadback>,
@@ -145,6 +158,7 @@ pub struct OwnerCut {
 }
 
 /// Original Board proposal eligible for an independently authorized verification request.
+#[derive(Clone)]
 pub struct VerificationProposal {
     /// Exact original E019 that requested this change.
     pub requested: EventId,
@@ -161,6 +175,7 @@ pub struct VerificationProposal {
 }
 
 /// Original M45 assessment with exact provider and assignment readbacks.
+#[derive(Clone)]
 pub struct ReviewReadback {
     /// Current subject at the M45 owner.
     pub revision: Revision,
@@ -183,6 +198,7 @@ pub struct ReviewReadback {
 }
 
 /// Independently verified original cause and authority of Board's E191 occurrence.
+#[derive(Clone)]
 pub struct ReviewRecording {
     /// The exact original local posting readback that caused E191.
     pub cause: EventId,
@@ -206,6 +222,7 @@ pub struct ReviewAcceptance {
 }
 
 /// One original M46 finding opening.
+#[derive(Clone)]
 pub struct OpenFinding {
     /// Original E192.
     pub original: EventId,
@@ -216,6 +233,7 @@ pub struct OpenFinding {
 }
 
 /// A verification answer bound to the original E194/E195 and correction head.
+#[derive(Clone)]
 pub struct FindingAnswer {
     /// Original finding ID in E019.
     pub finding: Reference,
@@ -234,6 +252,7 @@ pub struct FindingAnswer {
 }
 
 /// Complete original M46 records with current qualified scope coverage.
+#[derive(Clone)]
 pub struct FindingsReadback {
     /// Exact original revision under review.
     pub revision: Revision,
@@ -250,7 +269,7 @@ pub struct FindingsReadback {
 }
 
 /// Original retirement lookup and Board review closure.
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct WithdrawalReadback {
     /// Source E331 and exact scoped occurrence.
     pub original: EventId,
@@ -265,7 +284,7 @@ pub struct WithdrawalReadback {
 }
 
 /// Readback from M45 for the exact input scope.
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub enum ReviewClosure {
     /// The complete original index proves no open review.
     NoOpenReview(Coordinate),
@@ -274,7 +293,7 @@ pub enum ReviewClosure {
 }
 
 /// An original E196 joined to its independently admitted review round.
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct ReviewSupersession {
     /// Original M45 admission of the superseded review round.
     pub admission: Coordinate,
@@ -289,7 +308,7 @@ pub struct ReviewSupersession {
 }
 
 /// The mutually exclusive settled M70 withdrawal arms.
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub enum WithdrawalLookup {
     /// A complete lookup durably fenced the exact absent admission.
     NoMatch {
@@ -318,7 +337,7 @@ pub enum WithdrawalLookup {
 }
 
 /// An independently read binding from the original E331 to the first winner.
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct WithdrawalWinnerBinding {
     /// Original E331 submitted to M02.
     pub source: EventId,
@@ -329,7 +348,7 @@ pub struct WithdrawalWinnerBinding {
 }
 
 /// M70's settled result for one exact winner and frozen duty/effect cut.
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct WithdrawalSettlement {
     /// Original candidate whose frozen obligations settled.
     pub winner: EventId,
@@ -340,6 +359,7 @@ pub struct WithdrawalSettlement {
 }
 
 /// Original complete M04 readback for the exact retired design.
+#[derive(Clone)]
 pub struct ReadyReadback {
     /// Original governing specification revision.
     pub revision: Revision,
@@ -371,7 +391,7 @@ pub struct PlanScope<A = Coordinate> {
 pub use crate::ops::assurance_depth::model::RequiredMethod;
 
 /// Original E282 evidence and recomputed method fit.
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct MethodEvidence {
     /// Original E282 event identity.
     pub original: EventId,
@@ -390,7 +410,7 @@ pub struct MethodEvidence {
 }
 
 /// Recomputed method evidence result from the version-aware owner codec.
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub enum EvidenceResult {
     /// Original v1 observation with proved sufficient fit.
     OriginalV1Sufficient,
@@ -403,7 +423,7 @@ pub enum EvidenceResult {
 }
 
 /// Original qualification coverage and results retained at this cut.
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub enum Qualification {
     /// Complete positive policy proof that qualification is not required.
     NotRequired {
@@ -424,7 +444,7 @@ pub enum Qualification {
 }
 
 /// The current original M76 index selection for one required method.
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct QualificationIndex {
     /// Exact plan, subject, policy and evidence cut covered by this index.
     pub scope: PlanScope,
@@ -437,7 +457,7 @@ pub struct QualificationIndex {
 }
 
 /// Independently selected latest applicable M76 result.
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct QualificationRun {
     /// Exact method and revision.
     pub method: Coordinate,
@@ -456,7 +476,7 @@ pub struct QualificationRun {
 }
 
 /// Original M70 decision and protected current use.
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct ApprovalReadback {
     /// Current plan, pins, policy, agreement and evidence cut.
     pub scope: PlanScope,
@@ -504,7 +524,7 @@ pub enum FenceOwner {
 }
 
 /// An original adverse fact that independently denies this exact use.
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct Adverse {
     /// Exact current plan scope the original denial applies to.
     pub scope: PlanScope,
@@ -1050,7 +1070,7 @@ pub enum EarlyPhase {
 }
 
 /// The captured agreement or a protected proof that T06 never ran.
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub enum WithdrawalAgreement {
     /// Original agreement and its immutable E281 publication.
     Agreed {

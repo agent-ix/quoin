@@ -96,6 +96,7 @@ fn tc_m70_signed_no_match_pends_real_accepted_revision_only_after_delivery() {
     let query = owner::OwnerQuery {
         revision: fixture.revision.clone(),
         original: cut.original.clone(),
+        purpose: owner::OwnerPurpose::PreapprovalWithdrawal,
         program_revision: cut.program.clone(),
     };
     let mut allowed = false;

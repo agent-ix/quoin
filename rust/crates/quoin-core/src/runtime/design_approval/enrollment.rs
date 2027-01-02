@@ -26,6 +26,8 @@ use super::{bounded_file, decode_strict, fail, io_unknown, owners, trusted_path}
 const ENROLLMENT_BOUND: u64 = 4 * 1024 * 1024;
 pub(super) const DOCUMENT_BOUND: u64 = 2 * 1024 * 1024;
 const SOURCE: &str = "design-approval-enrollment";
+const BOARD_M45_MODEL_REVISION: &str = "35c79953d3a2661d7d2524ff33f8bed0f5478fcb";
+const BOARD_M46_MODEL_REVISION: &str = "41f48ac162370be75959a8ef48259690cb5130a1";
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -506,7 +508,12 @@ impl Enrollment {
                 .as_ref()
                 .is_none_or(|cause| !event_identity(cause) || *cause == original.event_id)
             || original.model_revision.subject.issuer != model::BOARD
-            || original.model_revision.revision != "afd561e4c1af20fdad5173eed03e8ee83703547b"
+            || original.model_revision.revision
+                != match original.event_kind {
+                    Kind::E191 => BOARD_M45_MODEL_REVISION,
+                    Kind::E192 | Kind::E194 => BOARD_M46_MODEL_REVISION,
+                    _ => return Err(invalid()),
+                }
             || !coordinate(&original.authority_reference)
             || !original.evidence_references.iter().all(reference)
             || !token(&original.correlation_id)

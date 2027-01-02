@@ -629,7 +629,7 @@ fn readback(plan: &Plan, cut: &Cut) -> bool {
                 && reference(proof)
                 && if cut.kind == "M70-ScopedReadback" {
                     matches!(proof.kind.as_str(), "E017" | "E191" | "E194")
-                        || matches!(&cut.peer,Some(Peer::Workflow(key,scope,method,run,gate,receipt))
+                        || matches!(&cut.peer,Some(Peer::WorkflowBound(key,scope,method,run,gate,receipt,_,_))
                         if proof.kind=="workflow"&&receipt==proof&&key==&plan.key&&scope.as_ref()==&plan.scope
                         &&plan.methods.iter().any(|m|m.method==*method)&&coordinate(run)&&gate==id)
                 } else {

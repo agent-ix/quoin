@@ -21,6 +21,8 @@ use crate::ops::design_approval::reducer::{
 };
 use crate::ops::design_approval::{Apply, Current, Receipt, Reconcile, Submit, payload};
 use crate::protocol::Response;
+use crate::runtime::assurance_depth::Writer as AssessmentWriter;
+use owners::OwnerPurpose;
 
 mod documents;
 mod enrollment;
@@ -72,6 +74,64 @@ pub fn dispatch_embedded(
         owners: Some(owners),
     };
     super::dispatch_impl(operation, request, settings, None, Some(&host), None)
+}
+
+/// Run the normal dispatcher with the enrolled M02 writer, authenticated
+/// Board owner source, and protected M70 assessment writer supplied by the
+/// deployment host.
+///
+/// The M02 approval path nests the M70 current-use comparison inside the
+/// Board owner comparison and keeps both comparisons active through M02's
+/// durable publication. The operation request cannot choose any of these
+/// host grants. Other M02 owner routes use the Board source directly; an E331
+/// request is additionally joined through M70's existing withdrawal lookup.
+///
+/// # Errors
+///
+/// Returns the operation's refusal or runtime error. Missing or unavailable
+/// owner evidence remains pending/unknown through the existing M02 contract.
+#[implements("FR-311-AC-3", "FR-312-AC-4", "FR-312-AC-5")]
+pub fn dispatch_with_assessment(
+    operation: &str,
+    request: &Value,
+    settings: &super::RuntimeSettings,
+    enrollment_path: &Path,
+    authority_uid: u32,
+    board: &dyn owners::OwnerSource,
+    assessment: &AssessmentWriter<'_>,
+) -> Result<Response, CoreError> {
+    let owners = AssessmentOwners { board, assessment };
+    let host = Host {
+        enrollment_path,
+        uid: authority_uid,
+        owners: Some(&owners),
+    };
+    super::dispatch_impl(operation, request, settings, None, Some(&host), None)
+}
+
+struct AssessmentOwners<'a, 'writer> {
+    board: &'a dyn owners::OwnerSource,
+    assessment: &'a AssessmentWriter<'writer>,
+}
+
+impl owners::OwnerSource for AssessmentOwners<'_, '_> {
+    fn event(&self, query: &owners::OwnerQuery) -> Result<Option<owners::PeerEvent>, CoreError> {
+        self.board.event(query)
+    }
+
+    #[implements("FR-312-AC-4", "FR-312-AC-5")]
+    fn compare(
+        &self,
+        query: &owners::OwnerQuery,
+        visit: &mut dyn FnMut(&owners::OwnerCut) -> Result<(), CoreError>,
+    ) -> Result<(), CoreError> {
+        if query.purpose == OwnerPurpose::BoardEvent {
+            return self.board.compare(query, visit);
+        }
+        self.board.compare(query, &mut |peers| {
+            self.assessment.compare_design(query, peers.clone(), visit)
+        })
+    }
 }
 
 pub(super) struct Host<'a> {
@@ -179,6 +239,7 @@ impl DesignApprovalHost for Host<'_> {
         let query = owners::OwnerQuery {
             revision: request.subject.clone(),
             original: request.original.clone(),
+            purpose: OwnerPurpose::BoardEvent,
             program_revision: enrollment.program_revision.clone(),
         };
         let Some(source) = self.owners else {
@@ -868,6 +929,11 @@ fn owner_query(
     Ok(owners::OwnerQuery {
         revision: record.original.subject_revision.clone(),
         original: record.original.event_id.clone(),
+        purpose: match record.original.event_kind {
+            Kind::ApprovalRequested => OwnerPurpose::Approval,
+            Kind::E331 => OwnerPurpose::PreapprovalWithdrawal,
+            _ => OwnerPurpose::BoardEvent,
+        },
         program_revision: enrollment.program_revision.clone(),
     })
 }
