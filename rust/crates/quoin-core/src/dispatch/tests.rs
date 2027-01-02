@@ -704,6 +704,14 @@ fn census_of_the_evidence_domain() -> Vec<(&'static str, usize)> {
             crate::ops::evidence::MAX_ASSURANCE_RECORD_BYTES,
         ),
         (
+            "ops::evidence::MAX_COMPOSED_PROOF_BYTES",
+            crate::ops::evidence::MAX_COMPOSED_PROOF_BYTES,
+        ),
+        (
+            "ops::evidence::MAX_COMPOSED_PROOF_PAIR_BYTES",
+            crate::ops::evidence::MAX_COMPOSED_PROOF_PAIR_BYTES,
+        ),
+        (
             "ops::evidence::MAX_CUSTOMER_ARTIFACT_BYTES",
             crate::ops::evidence::MAX_CUSTOMER_ARTIFACT_BYTES,
         ),

@@ -20,6 +20,7 @@ use ix_trace_rs::trace;
 use owner::FenceOwner::{
     Agreement, Evidence, Findings, Plan, Policy, Qualification, Subject, Withdrawal,
 };
+use quoin_test_support::copy_unlinked_executable;
 
 use super::owners as owner;
 use super::*;
@@ -369,12 +370,17 @@ struct Fixture {
     owners: Owners,
 }
 
+fn compatible_verifier() -> PathBuf {
+    let verifier = std::env::var_os("QUOIN_TEST_ENGINEERING_ASSURANCE")
+        .map(PathBuf::from)
+        .expect("set QUOIN_TEST_ENGINEERING_ASSURANCE to a compatible executable");
+    unix_ok(Command::new(&verifier).args(["signature-verify", "--help"]));
+    verifier
+}
+
 impl Fixture {
     fn new() -> Self {
-        let verifier = std::env::var_os("QUOIN_TEST_ENGINEERING_ASSURANCE")
-            .map(PathBuf::from)
-            .expect("set QUOIN_TEST_ENGINEERING_ASSURANCE to a compatible executable");
-        unix_ok(Command::new(&verifier).args(["signature-verify", "--help"]));
+        let verifier = compatible_verifier();
         let root = tempfile::Builder::new()
             .permissions(fs::Permissions::from_mode(0o700))
             .tempdir_in(Path::new("/tmp").canonicalize().unwrap())
@@ -393,8 +399,7 @@ impl Fixture {
         fs::set_permissions(&module, fs::Permissions::from_mode(0o700)).unwrap();
         fs::create_dir(&store).unwrap();
         fs::set_permissions(&store, fs::Permissions::from_mode(0o700)).unwrap();
-        fs::copy(verifier, &enrolled_verifier).unwrap();
-        fs::set_permissions(&enrolled_verifier, fs::Permissions::from_mode(0o755)).unwrap();
+        copy_unlinked_executable(&verifier, &enrolled_verifier).unwrap();
         write_trusted(&module.join("manifest.yaml"), FIXTURE_MANIFEST);
         bare_fixture(&command);
         bare_fixture(&document);

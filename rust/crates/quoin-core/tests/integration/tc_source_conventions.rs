@@ -588,7 +588,6 @@ const EXPECTED_EXECUTABLES: &[&str] = &[
     "$OPERATOR_COMMAND",
     "/bin/sh",
     "cargo",
-    "engineering-assurance",
     "fsl",
     "gh",
     "git",
@@ -631,11 +630,6 @@ const KNOWN_ARGUMENTS: &[(&str, &str, &str)] = &[
         "quoin-cli/src/selftest.rs",
         "runner_binary",
         "quoin-selftest-runner",
-    ),
-    (
-        "quoin-cli-support/src/formal_rules.rs",
-        "ea",
-        "engineering-assurance",
     ),
     // `evidence monitor` runs the monitor that the person chose with `--fsl`.
     ("quoin-cli/src/evidence/monitor/run.rs", "self.fsl", "fsl"),

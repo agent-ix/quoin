@@ -120,18 +120,17 @@ pub(crate) fn check(bytes: &[u8]) -> Checked {
     let mut length_off = 0;
     let mut cut = false;
     let first = sources.iter().position(|packages| !packages.is_empty());
+    let first_vulnerable = sources.iter().position(|packages| {
+        packages
+            .iter()
+            .any(|package| !package.vulnerabilities.is_empty())
+    });
     let mut results: Value = Value::Null;
     let mut broken_package = None;
     match choices.below(18) {
-        6 => {
-            let vulnerable = sources
-                .iter()
-                .flatten()
-                .any(|package| !package.vulnerabilities.is_empty());
-            if vulnerable {
-                checked.has("vulnerability without an id");
-                broken_package = Some("no id");
-            }
+        6 if first_vulnerable.is_some() => {
+            checked.has("vulnerability without an id");
+            broken_package = Some("no id");
         }
         7 if first.is_some() => {
             checked.has("source without packages");
@@ -188,7 +187,12 @@ pub(crate) fn check(bytes: &[u8]) -> Checked {
         .iter()
         .map(|packages| json!({"source": {"path": "/lock", "type": "lockfile"}, "packages": packages.iter().map(Package::json).collect::<Vec<_>>()}))
         .collect();
-    if let (Some(kind), Some(at)) = (broken_package, first) {
+    // Only a source with a vulnerability can lose the id of one.
+    let broken_at = match broken_package {
+        Some("no id") => first_vulnerable,
+        _ => first,
+    };
+    if let (Some(kind), Some(at)) = (broken_package, broken_at) {
         let source = &mut listed_sources[at];
         match kind {
             "no packages" => drop(source.as_object_mut().and_then(|it| it.remove("packages"))),

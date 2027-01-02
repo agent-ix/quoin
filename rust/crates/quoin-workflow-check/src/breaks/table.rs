@@ -226,8 +226,8 @@ pub(super) const BREAKS: &[Break] = &[
         "history-newer",
         "FR-032-AC-28",
         "quoin-auditor/src/audit/failures.rs",
-        "*pass > at &&",
-        "*pass >= at &&",
+        "*pass > at\n",
+        "*pass >= at\n",
         LADDER
     ),
     broke!(

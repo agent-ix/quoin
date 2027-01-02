@@ -911,9 +911,12 @@ mod tests {
             )
         };
         assert_eq!(components(&nested(60)).len(), 60);
-        for depth in [70, 100_000] {
+        for (depth, said) in [
+            (70, "recursion limit"),
+            (100_000, "JSON nesting exceeds the adapter limit"),
+        ] {
             let error = read_inventory(&nested(depth)).unwrap_err().to_string();
-            assert!(error.contains("recursion limit"), "{error}");
+            assert!(error.contains(said), "{error}");
         }
     }
 

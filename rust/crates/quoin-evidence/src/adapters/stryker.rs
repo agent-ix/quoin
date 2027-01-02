@@ -285,7 +285,11 @@ mod tests {
             ("\"status\"", "\"state\"", "missing field `status`"),
             ("\"line\"", "\"row\"", "missing field `line`"),
             ("\"line\":3", "\"line\":0", "line 0"),
-            (file, &format!("{file},{file}"), "duplicate object name"),
+            (
+                file,
+                &format!("{file},{file}"),
+                "member `a.ts` is repeated in one object",
+            ),
         ] {
             assert!(good.contains(from), "{from} is in {good}");
             let message = refusal(&good.replace(from, to));
