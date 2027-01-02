@@ -88,12 +88,24 @@ impl Sources for WorkflowSources<'_> {
         };
         let expected: Peer = serde_json::from_slice(&original.bytes)
             .map_err(|_| super::failure("M70/workflow-source-record"))?;
-        let Peer::Workflow(plan, scope, .., expected_gate, receipt) = &expected else {
+        let Peer::Workflow(
+            plan,
+            scope,
+            _,
+            _,
+            expected_gate,
+            receipt,
+            expected_invocation,
+            expected_definition_hash,
+        ) = &expected
+        else {
             return Err(super::failure("M70/workflow-source-record"));
         };
         if canonical_json(&expected)?.as_bytes() != original.bytes.as_slice()
             || plan != &original.plan
             || scope.as_ref() != &original.scope
+            || expected_invocation.is_empty()
+            || expected_definition_hash.is_empty()
             || expected_gate != event
             || receipt != source_reference
             || receipt.kind != "workflow"
@@ -111,9 +123,17 @@ impl Sources for WorkflowSources<'_> {
         let result = self.flow.with_assurance_readback(
             &flow_original,
             &expected,
-            |flow_cut, reply, expected, decision| {
-                let Peer::Workflow(plan, scope, method, expected_run, expected_gate, receipt) =
-                    expected
+            |flow_cut, reply, decision, expected| {
+                let Peer::Workflow(
+                    plan,
+                    scope,
+                    method,
+                    expected_run,
+                    expected_gate,
+                    receipt,
+                    expected_invocation,
+                    expected_definition_hash,
+                ) = expected
                 else {
                     return Err(super::failure("M70/workflow-source-record"));
                 };
@@ -138,15 +158,17 @@ impl Sources for WorkflowSources<'_> {
                     revision: revision.to_string(),
                 };
                 if flow_cut.original.command != Command::Read
-                    || flow_cut.admission_request.command != Command::Create
-                    || flow_cut.admission_request.run.as_str() != run_id.as_str()
                     || !matches!(&flow_cut.consumer, Consumer::Assurance)
                     || !flow_cut.read
                     || flow_cut.read_token
+                    || flow_cut.invocation != *expected_invocation
+                    || flow_cut.definition_hash != *expected_definition_hash
+                    || flow_cut.invocation.is_empty()
+                    || flow_cut.definition_hash.is_empty()
                     || reply_run != run_id
                     || flow_cut.original.revision != revision
-                    || decision.id != event.event_id
-                    || !matches!(decision.event_kind.as_str(), "E287" | "E288")
+                    || decision.authority != event.issuer
+                    || decision.reference != event.event_id
                     || expected_run != &run
                     || expected_gate != event
                     || receipt != source_reference
@@ -162,6 +184,8 @@ impl Sources for WorkflowSources<'_> {
                     run,
                     event.clone(),
                     receipt.clone(),
+                    expected_invocation.clone(),
+                    expected_definition_hash.clone(),
                 )))
             },
         );

@@ -371,6 +371,8 @@ pub enum Peer {
     /// Scheduler E248 and M68 registration at the same current duty revision.
     Scheduled(Box<Watch>, Box<Watch>),
     /// M71 workflow and gate bound to the exact method, subject and plan.
+    /// The final pair retains the exact authenticated M71 invocation and
+    /// pinned workflow definition hash in the M70 source original.
     Workflow(
         Coordinate,
         Box<Scope>,
@@ -378,6 +380,8 @@ pub enum Peer {
         Coordinate,
         EventId,
         Reference,
+        String,
+        String,
     ),
 }
 

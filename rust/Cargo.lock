@@ -2042,7 +2042,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1c91d8cffac8849493a82233811bd02b2b183b8cf39bf704de0fa0841b737595"
 dependencies = [
  "bstr",
- "hashbrown 0.16.1",
+ "hashbrown 0.17.1",
 ]
 
 [[package]]
@@ -3188,7 +3188,7 @@ dependencies = [
 [[package]]
 name = "ix-flow"
 version = "0.4.1"
-source = "git+https://github.com/agent-ix/ix-flow?rev=16f4273c77f072d857ab7595b55cb8d68a6056fb#16f4273c77f072d857ab7595b55cb8d68a6056fb"
+source = "git+https://github.com/agent-ix/ix-flow?rev=64885f7b370fe2a03c1b892e3ad46d88b236d590#64885f7b370fe2a03c1b892e3ad46d88b236d590"
 dependencies = [
  "chrono",
  "icu_collator",
@@ -6270,7 +6270,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",

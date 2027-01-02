@@ -582,7 +582,7 @@ impl Fixture {
         let original = identity(BOARD);
         let review_id = Uuid::new_v4().to_string();
         let mut model = coordinate("model_revision", BOARD, "M45");
-        model.revision = "afd561e4c1af20fdad5173eed03e8ee83703547b".into();
+        model.revision = "35c79953d3a2661d7d2524ff33f8bed0f5478fcb".into();
         let receipt = reference("provider_receipt", BOARD, "original-record");
         let envelope = json!({
             "event_id": original, "event_kind": "E191", "schema_version":"1",

@@ -1012,6 +1012,8 @@ fn tc_m70_one_shot_expiry_and_historical_workflow_do_not_award_evidence() {
         c("run"),
         event(86),
         r("workflow"),
+        "Board/intent".into(),
+        "definition-hash".into(),
     );
     cut.bytes = canonical_json(&owner).unwrap().into_bytes();
     cut.observation = Some(Observation::Source(event(86), r("workflow")));
