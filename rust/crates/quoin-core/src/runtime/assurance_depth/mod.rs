@@ -47,6 +47,15 @@ mod workflow_source;
 pub use enrolled_source::EnrolledPermissionSources;
 pub use workflow_source::WorkflowSources;
 
+/// Authenticated M70 enrollment result held through a Flow assurance read.
+/// The definition ID comes from the same owner comparison as the fence.
+pub struct WorkflowAssuranceOwner<'a> {
+    /// Exact current M70 workflow-definition identity.
+    pub definition_id: String,
+    /// M70 owner boundary retained through the Flow visitor.
+    pub fence: Box<dyn ix_flow::workflow::Fence + 'a>,
+}
+
 /// One guarded source selection for a Runtime invalidation.
 #[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
@@ -141,6 +150,23 @@ pub trait Sources {
         _scope: &Scope,
         _method: &Coordinate,
     ) -> Option<WorkflowEnrollment> {
+        None
+    }
+
+    /// Acquire the authenticated M70 enrollment fence for Flow's exact
+    /// assurance read. Implementations must bind the current M70 locator,
+    /// source original, plan, scope, and required method to this Flow request,
+    /// admission, and gate before returning the held owner fence. A copied
+    /// enrollment value is not sufficient. The default refuses the read.
+    fn workflow_assurance_enrollment<'a>(
+        &'a self,
+        _query: &Locator,
+        _original: &Cut,
+        _peer: &Peer,
+        _request: &ix_flow::workflow::Request,
+        _admission: &ix_flow::workflow::M71OriginalReceipt,
+        _gate: &ix_flow::workflow::Proof,
+    ) -> Option<WorkflowAssuranceOwner<'a>> {
         None
     }
 

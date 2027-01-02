@@ -111,6 +111,19 @@ impl Sources for EnrolledPermissionSources<'_> {
         self.inner.workflow_enrollment(plan, scope, method)
     }
 
+    fn workflow_assurance_enrollment<'a>(
+        &'a self,
+        query: &Locator,
+        original: &Cut,
+        peer: &Peer,
+        request: &ix_flow::workflow::Request,
+        admission: &ix_flow::workflow::M71OriginalReceipt,
+        gate: &ix_flow::workflow::Proof,
+    ) -> Option<super::WorkflowAssuranceOwner<'a>> {
+        self.inner
+            .workflow_assurance_enrollment(query, original, peer, request, admission, gate)
+    }
+
     fn with_peer(
         &self,
         query: &Locator,
