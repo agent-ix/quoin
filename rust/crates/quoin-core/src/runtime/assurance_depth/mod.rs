@@ -821,7 +821,10 @@ impl Writer<'_> {
             Lookup::Found(r) => *r,
             Lookup::Absent(absent) => {
                 if let Some(result) = self.sources.permission_pend_and_read(request, deadline) {
-                    let original = result.map_err(|_| failure("M31/original-unconfirmed"))?;
+                    let original = result.map_err(|error| {
+                        failure("M31/original-unconfirmed")
+                            .with_context("runtime_permission_error", error.message.to_string())
+                    })?;
                     permission::check_original(
                         |read, until| self.sources.permission_custody(read, until),
                         deadline,

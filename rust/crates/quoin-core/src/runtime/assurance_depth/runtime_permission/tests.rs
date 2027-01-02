@@ -361,7 +361,9 @@ fn m70_writer_consumes_runtime_original_and_recovers_lost_reply() {
             },
             Instant::now() + Duration::from_secs(5),
         )
-        .expect("Runtime committed the original before the lost acknowledgement");
+        .unwrap_or_else(|error| {
+            panic!("Runtime original read failed after submit error {submit_error:?}: {error:?}")
+        });
     assert_eq!(runtime_original.operation, request.operation);
     assert_eq!(runtime_original.domain, request.domain);
     let staged_canonical: Vec<u8> =
