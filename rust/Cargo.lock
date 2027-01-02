@@ -3474,7 +3474,7 @@ dependencies = [
 [[package]]
 name = "ix-runtime"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/ix-runtime?rev=dfb8f4c07db6ea2b61152e273a057970b1ee2101#dfb8f4c07db6ea2b61152e273a057970b1ee2101"
+source = "git+https://github.com/agent-ix/ix-runtime?rev=7726fb46be84c016c6ae1e3e94b92513143723a9#7726fb46be84c016c6ae1e3e94b92513143723a9"
 dependencies = [
  "bytes",
  "chrono",
@@ -5799,8 +5799,8 @@ dependencies = [
 
 [[package]]
 name = "relay-core"
-version = "0.13.2"
-source = "git+https://github.com/agent-ix/ix-relay?rev=3b701c2b06054c303c797c5144708f4c9b7868cf#3b701c2b06054c303c797c5144708f4c9b7868cf"
+version = "0.13.3"
+source = "git+https://github.com/agent-ix/ix-relay?rev=77c4f08d8875bbb394d2763b8048859d13f73fc7#77c4f08d8875bbb394d2763b8048859d13f73fc7"
 dependencies = [
  "gethostname",
  "ix-cli-kit 0.1.0 (git+https://github.com/agent-ix/ix-cli-kit?branch=main)",
@@ -5814,12 +5814,13 @@ dependencies = [
  "sha2 0.10.9",
  "thiserror 2.0.20",
  "toml 1.2.3+spec-1.1.0",
+ "uuid",
 ]
 
 [[package]]
 name = "relay-work-wire"
-version = "0.13.2"
-source = "git+https://github.com/agent-ix/ix-relay?rev=3b701c2b06054c303c797c5144708f4c9b7868cf#3b701c2b06054c303c797c5144708f4c9b7868cf"
+version = "0.13.3"
+source = "git+https://github.com/agent-ix/ix-relay?rev=77c4f08d8875bbb394d2763b8048859d13f73fc7#77c4f08d8875bbb394d2763b8048859d13f73fc7"
 dependencies = [
  "serde",
 ]
@@ -7784,6 +7785,7 @@ dependencies = [
  "getrandom 0.4.3",
  "js-sys",
  "serde_core",
+ "sha1_smol",
  "wasm-bindgen",
 ]
 
