@@ -134,6 +134,7 @@ signal-hook = { workspace = true }
 ix-runtime = { workspace = true }
 
 [dev-dependencies]
+ix-runtime = { workspace = true, features = ["test-support"] }
 quoin-jsonschema = { workspace = true }
 quoin-test-support = { path = "../quoin-test-support" }
 quire-fixtures = { workspace = true }
