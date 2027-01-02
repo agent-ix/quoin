@@ -22,8 +22,8 @@ use ix_runtime::identity::{
     RecoveryEnrollment, RecoveryRole, RoleId, Setup, TenantId,
     postgres::PostgresStore,
     provider::{
-        Binding, Connection, ConnectionRef, CredentialKind, EnrollmentVerifier, Subject,
-        VerifiedAssertion, VerifiedEnrollment, Verifier,
+        Binding, Connection, ConnectionRef, CredentialKind, EnrollmentVerifier, StatusObservation,
+        Subject, VerifiedAssertion, VerifiedEnrollment, Verifier,
     },
     source_permission_owner::{SourcePermissionOwner, SourcePermissionOwnerBinding},
 };
@@ -110,7 +110,9 @@ fn unix_now() -> u64 {
 fn runtime_actor(
     endpoint: &PostgresEndpoint,
 ) -> (Authority<PostgresStore>, ix_runtime::identity::Actor) {
-    let tenant = TenantId(NonZeroU64::new(1).unwrap());
+    let tenant_number = u64::from_be_bytes(Uuid::new_v4().as_bytes()[..8].try_into().unwrap());
+    let tenant = TenantId(NonZeroU64::new(tenant_number.max(1)).unwrap());
+    let now = unix_now();
     let connection = Connection {
         id: ConnectionId(NonZeroU64::new(1).unwrap()),
         revision: NonZeroU64::new(1).unwrap(),
@@ -134,7 +136,7 @@ fn runtime_actor(
             tenant,
             &enrollment.enrollment,
             &verifier.token,
-            unix_now(),
+            now,
             &verifier,
         )
         .expect("verify generated lab enrollment");
@@ -168,7 +170,6 @@ fn runtime_actor(
         ix_runtime::identity::test_support::postgres_store_transactions_fixture(&endpoint.url)
             .expect("connect Runtime owner to trusted PostgreSQL endpoint");
     let authority = Authority::new(store);
-    let now = unix_now();
     authority
         .provision(
             Setup {
@@ -192,11 +193,30 @@ fn runtime_actor(
             now,
         )
         .expect("provision Runtime lab authority");
+    let lifecycle = connection
+        .observe_status(
+            tenant,
+            StatusObservation {
+                tenant,
+                connection: connection.reference(),
+                issuer: connection.issuer.clone(),
+                subject: enrollment.enrollment.directory_subject.clone(),
+                revision: 1,
+                active: true,
+                observed_at: now,
+                fresh_through: now + 3600,
+            },
+            now,
+        )
+        .expect("observe generated active lab enrollment");
+    authority
+        .observe(lifecycle, now)
+        .expect("record Runtime lab enrollment status");
     let credential = connection
         .authenticate(tenant, &Binding::Human, &verifier.token, now, &verifier)
         .expect("authenticate generated lab credential");
     let actor = authority
-        .sign_in(&credential, unix_now())
+        .sign_in(&credential, now)
         .expect("sign in generated lab credential");
     (authority, actor)
 }
