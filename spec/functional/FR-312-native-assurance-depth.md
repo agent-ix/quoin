@@ -31,6 +31,10 @@ through one protected writer for each enrolled assessment authority.
   original source readers, authority and clock independently of the requester.
   Native submit and reconciliation SHALL resolve authenticated original bytes
   and compare the expected plan version under the current owner fences.
+- The service SHALL read a workflow observation only under its independently
+  enrolled relation of plan, scope and required method to one invocation and
+  definition, with the owner's read fence held through publication. The request
+  or a Flow run key SHALL NOT supply that relation.
 - The writer SHALL commit the original result, evidence cut, plan change and
   authorized publication together. Original readback SHALL preserve the exact
   input, decision and outbox through recovery. Current use SHALL requalify
