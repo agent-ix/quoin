@@ -871,6 +871,10 @@ fn tc_2993_013_record_data_that_is_not_delivered_gives_no_report() {
             format!("\n{FOUR_CELLS}\n"),
         ),
         (
+            "more cells than the table, and no end of a sentence",
+            "\nThe roles run verifier | validator | assessor | tester | designer\n".to_owned(),
+        ),
+        (
             "after a number sign",
             format!("\n#12 adds one more row:\n{BAD}"),
         ),
@@ -926,6 +930,13 @@ fn tc_2993_013_record_data_that_is_not_delivered_gives_no_report() {
     .map(|(name, below)| (name, placed("", &below, "")))
     .collect();
     assert_no_report_for(cases);
+
+    // The refusal of extraction names the line, as the ones of the command do.
+    let project = placed("", &format!("\n{FOUR_CELLS}\n"), "");
+    let record = fs::read_to_string(project.dir.path().join(ROLES_FILE)).unwrap();
+    let at = record.lines().position(|line| line == FOUR_CELLS).unwrap() + 1;
+    let error = text(&project.run(&["--strict"]).stderr);
+    assert!(error.contains(&format!("at line {at} ")), "{error}");
 }
 
 #[trace("FR-299-AC-10")]
