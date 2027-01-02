@@ -17,8 +17,6 @@ use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use super::tc_2512_recorded_failures::ACCESS_LOG;
-
 const DEFAULT_MODULES: &str = include_str!("../../../../../default-modules.yaml");
 /// The default module that knows the document types, but no criterion.
 const TYPES: &str = "spec-artifacts-iso";
@@ -38,6 +36,9 @@ const CRITERIA_MODEL: &str = "  trace_targets:\n    - name: acceptance-criterion
 const REQUIREMENT: &str = "---\nid: FR-001\ntype: FR\ntitle: Fixture\n---\n\n## Acceptance Criteria\n\n| ID | Criteria |\n|----|----------|\n| FR-001-AC-1 | It works. |\n";
 const QUALITY: &str = "---\nid: NFR-001\ntype: NFR\ntitle: Fixture\nquality_attribute: security\n---\n\n# NFR-001\n\nText.\n";
 const MEASURED: &str = "---\nid: NFR-001\ntype: NFR\ntitle: Fixture\nquality_attribute: security\n---\n\n## Measurement and Evaluation\n\n| Metric | Target | Threshold | Method |\n|--------|--------|-----------|--------|\n| Start time | 1 s | 2 s | Test |\n";
+const SATISFIED: &str = include_str!(
+    "../../../../../tests/fixtures/evidence/differential-report-v2/agreement-satisfied.json"
+);
 const BINDINGS: &str = r#"{"schemaVersion":1,"bindings":[{"obligation":"FR-009-AC-7","suite":"SUITE-1","symbols":["a_test"]}]}"#;
 
 fn write(root: &Path, relative: &str, text: &str) {
@@ -181,19 +182,10 @@ impl Site {
         self.losing(name)
     }
 
-    /// Record a passing run for this criterion, with nothing left to evaluate.
+    /// Record an analysis that satisfies this criterion, with nothing left to evaluate.
     fn discharging(self, criterion: &str) -> Self {
-        let summary = json!({
-            "format": "filament.monitor-summary/1", "records": 2, "refused": 0,
-            "clauses": [{
-                "clause": "A", "settled": false, "category": "success", "basis": "closed-scope",
-                "disposition": { "category": "success", "stage": "evaluate" },
-                "settlement": { "step": "0", "trigger": "finish" }
-            }],
-        });
-        write(self.home.path(), "log", ACCESS_LOG);
-        write(self.home.path(), "results", &summary.to_string());
-        let [log, results] = ["log", "results"].map(|name| self.home.path().join(name));
+        write(self.home.path(), "results", SATISFIED);
+        let results = self.home.path().join("results");
         let suite = format!("SUITE-{criterion}");
         crate::suite_registry::declare_suites(self.repo.path(), &[&suite]);
         let record = [
@@ -202,13 +194,13 @@ impl Site {
             "--suite",
             &suite,
             "--adapter",
-            "fsl-monitor",
+            "differential-report",
             "--tool",
-            "fsl monitor 1.0.0",
+            "filament-analyze 0.1.0",
+            "--run-kind",
+            "analysis",
             "--timestamp",
             "2026-12-22T00:00:01Z",
-            "--log",
-            log.to_str().unwrap(),
             "--results",
             results.to_str().unwrap(),
             "--discharges",

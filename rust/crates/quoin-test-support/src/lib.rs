@@ -91,6 +91,33 @@ pub fn replace_script(path: &Path, contents: &[u8]) -> io::Result<()> {
 /// Returns an I/O error if the source cannot be read or the destination cannot
 /// be linked or copied.
 pub fn copy_executable(source: &Path, destination: &Path) -> io::Result<()> {
+    publish_executable(destination, |staging| {
+        fs::hard_link(source, staging).or_else(|_| copy_to_path(source, staging))
+    })
+}
+
+/// [`copy_executable`] without the hard link, for a program that refuses an
+/// executable with more than one link. The copy has mode `0o755`, and the
+/// source keeps its own.
+///
+/// # Errors
+///
+/// As [`copy_executable`], and when the mode cannot be set.
+#[cfg(unix)]
+pub fn copy_unlinked_executable(source: &Path, destination: &Path) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+
+    publish_executable(destination, |staging| {
+        copy_to_path(source, staging)?;
+        fs::set_permissions(staging, fs::Permissions::from_mode(0o755))
+    })
+}
+
+/// Let `fill` make the executable beside `destination`, then rename it there.
+fn publish_executable(
+    destination: &Path,
+    fill: impl FnOnce(&Path) -> io::Result<()>,
+) -> io::Result<()> {
     if let Some(parent) = destination
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
@@ -111,9 +138,7 @@ pub fn copy_executable(source: &Path, destination: &Path) -> io::Result<()> {
             sequence
         ));
     let staging = StagingPath(staging_path);
-    if fs::hard_link(source, &staging.0).is_err() {
-        copy_to_path(source, &staging.0)?;
-    }
+    fill(&staging.0)?;
     #[cfg(windows)]
     if destination.exists() {
         fs::remove_file(destination)?;

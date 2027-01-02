@@ -114,6 +114,11 @@ fn is_withdrawn(text: &str) -> bool {
         })
 }
 
+/// The other repositories whose requirements this tree cites as
+/// `` `<repository>` FR-053 ``.
+const OTHER_REPOSITORIES: [&str; 4] =
+    ["ix-cli", "ix-module", "quire-cli", "spec-artifacts-process"];
+
 /// Spec ids cited on one line, minus those that name another repository's
 /// requirement (`quire-rs FR-053`, `ix://agent-ix/<other>/FR-053`).
 fn local_citations(line: &str) -> Vec<String> {
@@ -138,7 +143,9 @@ fn local_citations(line: &str) -> Vec<String> {
                     || before
                         .trim_end_matches(['[', ' ', '`'])
                         .ends_with("quire-rs")
-                    || before.ends_with("spec-artifacts-process` ")
+                    || OTHER_REPOSITORIES
+                        .iter()
+                        .any(|name| before.ends_with(&format!("`{name}` ")))
                     || before.rfind("ix://agent-ix/").is_some_and(|i| {
                         !before[i..].starts_with("ix://agent-ix/quoin/")
                             && !before[i..].contains(')')

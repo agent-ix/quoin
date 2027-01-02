@@ -798,6 +798,8 @@ const BAD: &str = "| brake | implementer | ver | none |\n";
 /// The same facts without outer pipes.
 const BARE: &str = "brake | implementer | ver | none\n";
 const HEADER: &str = "| Item | Role | Person | Approval |\n| --- | --- | --- | --- |\n";
+/// A sentence that splits at its pipes into as many cells as a row of Roles.
+const FOUR_CELLS: &str = "The roles are verifier | validator | assessor | tester.";
 const LAST_ROLE: &str = "| brake | assessor | ass | CAR-ASS |\n";
 
 /// Put `below` directly below the table of Roles, `after` at the end of the
@@ -865,6 +867,14 @@ fn tc_2993_013_record_data_that_is_not_delivered_gives_no_report() {
         ),
         ("without outer pipes, apart", format!("\n{BARE}")),
         (
+            "a sentence with as many cells as the table",
+            format!("\n{FOUR_CELLS}\n"),
+        ),
+        (
+            "more cells than the table, and no end of a sentence",
+            "\nThe roles run verifier | validator | assessor | tester | designer\n".to_owned(),
+        ),
+        (
             "after a number sign",
             format!("\n#12 adds one more row:\n{BAD}"),
         ),
@@ -920,6 +930,13 @@ fn tc_2993_013_record_data_that_is_not_delivered_gives_no_report() {
     .map(|(name, below)| (name, placed("", &below, "")))
     .collect();
     assert_no_report_for(cases);
+
+    // The refusal of extraction names the line, as the ones of the command do.
+    let project = placed("", &format!("\n{FOUR_CELLS}\n"), "");
+    let record = fs::read_to_string(project.dir.path().join(ROLES_FILE)).unwrap();
+    let at = record.lines().position(|line| line == FOUR_CELLS).unwrap() + 1;
+    let error = text(&project.run(&["--strict"]).stderr);
+    assert!(error.contains(&format!("at line {at} ")), "{error}");
 }
 
 #[trace("FR-299-AC-10")]
@@ -1053,7 +1070,7 @@ fn tc_2993_014_a_sentence_with_a_pipe_leaves_the_report() {
         "A role is a verifier|validator, or another one.",
         "The verifier|validator signs after the test, and this\nsentence goes on.",
         "Write a row as `| item | role | person | approval |`.",
-        "The roles are verifier | validator | assessor | tester.",
+        "The roles are verifier | validator | assessor.",
         "Approvals are written as `id | none`",
     ]
     .into_iter()
@@ -1070,7 +1087,7 @@ fn tc_2993_014_a_sentence_with_a_pipe_leaves_the_report() {
             &items,
             ROLES_FILE,
             "## People",
-            "A level is `SIL 3 | SIL 4`, or SIL 1|SIL 2.\n\n## People",
+            "A level is `SIL 3 | SIL 4`, or SIL 0|SIL 1|SIL 2.\n\n## People",
         );
         [
             (format!("above: {sentence}"), above),
@@ -1108,6 +1125,7 @@ fn tc_2993_014_a_sentence_with_a_pipe_leaves_the_report() {
             "<!-- `Reports to` is a person, or `none`. -->\n",
         ),
         ("text above a rule", "Use a|b.\n---\n"),
+        ("a sentence with the cells of a role", FOUR_CELLS),
     ] {
         cases.push((
             name.to_owned(),
