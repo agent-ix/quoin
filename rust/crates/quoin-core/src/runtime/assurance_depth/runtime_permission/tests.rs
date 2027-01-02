@@ -318,6 +318,7 @@ fn m70_writer_refuses_unconfirmed_runtime_original() {
         authority: writer.authority.clone(),
         quoin_sources: &lab,
         runtime_permission: Some(&caller),
+        workflow: None,
         design_enrollment: None,
         timeout: Duration::from_secs(5),
     };
