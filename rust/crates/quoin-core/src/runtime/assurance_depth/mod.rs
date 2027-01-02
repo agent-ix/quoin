@@ -34,7 +34,7 @@ pub use crate::ops::assurance_depth::{
         Actor, Basis, Bound, Coordinate, Current, Cut, Deadline, Duty, DutyResult, EffectResult,
         EventId, FrozenRequest, Grant, Issuance, Latest, Observation, Outcome, Peer, Policy,
         Principal, Proof, Reference, RequiredMethod, RetirementSource, Revision, Run, Scope,
-        Settlement, Subject, Watch,
+        Settlement, Subject, Watch, WorkflowEnrollment,
     },
 };
 mod joins;
@@ -127,6 +127,18 @@ pub trait Sources {
     /// the M72 original; `Locator::original` is the separate M70 input
     /// identity. Use the actual owner codecs.
     fn peer(&self, _query: &Locator, _original: &Cut) -> Option<Peer> {
+        None
+    }
+
+    /// Resolve the independently enrolled M70-to-M71 invocation binding.
+    /// Implementations must read it from the protected owner enrollment, not
+    /// from the workflow fields embedded in the assessment's source bytes.
+    fn workflow_enrollment(
+        &self,
+        _plan: &Coordinate,
+        _scope: &Scope,
+        _method: &Coordinate,
+    ) -> Option<WorkflowEnrollment> {
         None
     }
 

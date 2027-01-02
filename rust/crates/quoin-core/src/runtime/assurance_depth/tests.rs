@@ -954,6 +954,22 @@ fn tc_m70_exact_local_risk_refusal_and_distinct_dispute() {
 }
 
 #[test]
+#[trace("FR-312-AC-3")]
+fn tc_m70_legacy_workflow_peer_history_remains_decodable() {
+    let cut = candidate();
+    let legacy = Peer::Workflow(
+        cut.plan.clone(),
+        Box::new(cut.scope.clone()),
+        c("review"),
+        c("run"),
+        event(86),
+        r("workflow"),
+    );
+    let bytes = canonical_json(&legacy).unwrap();
+    assert_eq!(serde_json::from_str::<Peer>(&bytes).unwrap(), legacy);
+}
+
+#[test]
 #[trace("FR-312-AC-2", "FR-312-AC-5")]
 fn tc_m70_one_shot_expiry_and_historical_workflow_do_not_award_evidence() {
     let mut cut = candidate();
@@ -1005,7 +1021,7 @@ fn tc_m70_one_shot_expiry_and_historical_workflow_do_not_award_evidence() {
     ));
     lab.submit(&w, &cut, 4, "M70-T18-Readback-Enough");
     cut.original = event(25);
-    let owner = Peer::Workflow(
+    let owner = Peer::WorkflowBound(
         cut.plan.clone(),
         Box::new(cut.scope.clone()),
         c("review"),
@@ -1019,7 +1035,7 @@ fn tc_m70_one_shot_expiry_and_historical_workflow_do_not_award_evidence() {
     cut.observation = Some(Observation::Source(event(86), r("workflow")));
     for wrong_method in [false, true] {
         let mut wrong = owner.clone();
-        if let Peer::Workflow(_, scope, method, ..) = &mut wrong {
+        if let Peer::WorkflowBound(_, scope, method, ..) = &mut wrong {
             if wrong_method {
                 *method = c("unrelated");
             } else {

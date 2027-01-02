@@ -88,10 +88,10 @@ impl Sources for WorkflowSources<'_> {
         };
         let expected: Peer = serde_json::from_slice(&original.bytes)
             .map_err(|_| super::failure("M70/workflow-source-record"))?;
-        let Peer::Workflow(
+        let Peer::WorkflowBound(
             plan,
             scope,
-            _,
+            method,
             _,
             expected_gate,
             receipt,
@@ -115,6 +115,18 @@ impl Sources for WorkflowSources<'_> {
         {
             return Err(super::failure("M70/workflow-source-binding"));
         }
+        let enrollment = self
+            .inner
+            .workflow_enrollment(plan, scope, method)
+            .ok_or_else(|| super::failure("M70/workflow-enrollment-unavailable"))?;
+        if enrollment.plan != *plan
+            || enrollment.scope.as_ref() != scope.as_ref()
+            || enrollment.method != *method
+            || enrollment.invocation != *expected_invocation
+            || enrollment.definition_hash != *expected_definition_hash
+        {
+            return Err(super::failure("M70/workflow-enrollment-mismatch"));
+        }
 
         let flow_original = FlowProof {
             authority: event.issuer.clone(),
@@ -124,7 +136,7 @@ impl Sources for WorkflowSources<'_> {
             &flow_original,
             &expected,
             |flow_cut, reply, decision, expected| {
-                let Peer::Workflow(
+                let Peer::WorkflowBound(
                     plan,
                     scope,
                     method,
@@ -177,7 +189,7 @@ impl Sources for WorkflowSources<'_> {
                 {
                     return Err(super::failure("M70/workflow-source-binding"));
                 }
-                visit(Some(Peer::Workflow(
+                visit(Some(Peer::WorkflowBound(
                     plan.clone(),
                     scope.clone(),
                     method.clone(),
