@@ -41,10 +41,12 @@ mod enrolled_source;
 mod joins;
 #[cfg(unix)]
 mod permission;
+mod runtime_permission;
 mod store;
 mod workflow_source;
 
 pub use enrolled_source::EnrolledPermissionSources;
+pub use runtime_permission::{RuntimePermissionCaller, RuntimePermissionCustody};
 pub use workflow_source::WorkflowSources;
 
 /// One guarded source selection for a Runtime invalidation.
@@ -177,6 +179,18 @@ pub trait Sources {
             ErrorCode::UnsupportedBoundary,
             "native permission custody unavailable",
         ))
+    }
+
+    /// Handle a source pend and original read through an authenticated in-process Runtime
+    /// owner when the embedding service has installed one. `None` keeps the existing
+    /// authenticated private-channel path in use.
+    fn permission_pend_and_read(
+        &self,
+        _: &PendSourcePermissionDomain,
+        _: Instant,
+    ) -> Option<Result<OriginalGroupPermissionDisposition, ix_factory_contracts::error::ContractError>>
+    {
+        None
     }
 
     /// Supply a fresh private channel to the same authenticated source owner.
@@ -689,15 +703,31 @@ impl Writer<'_> {
             return Err(failure("M31/enrollment-changed"));
         }
         let deadline = self.deadline()?;
-        let lookup = permission::read_original(
-            |domain, until| self.sources.open(domain, until),
-            |read, until| self.sources.permission_custody(read, until),
-            deadline,
-            &request.domain,
-            request,
-            &intent.canonical,
-        )
-        .map_err(|_| failure("M31/original-unconfirmed"))?;
+        let lookup = if let Some(original) =
+            self.sources.permission_pend_and_read(request, deadline)
+        {
+            let original = original.map_err(|_| failure("M31/original-unconfirmed"))?;
+            permission::check_original(
+                |read, until| self.sources.permission_custody(read, until),
+                deadline,
+                &request.domain,
+                request,
+                &intent.canonical,
+                &original,
+            )
+            .map_err(|_| failure("M31/original-unconfirmed"))?;
+            Lookup::Found(Box::new(original))
+        } else {
+            permission::read_original(
+                |domain, until| self.sources.open(domain, until),
+                |read, until| self.sources.permission_custody(read, until),
+                deadline,
+                &request.domain,
+                request,
+                &intent.canonical,
+            )
+            .map_err(|_| failure("M31/original-unconfirmed"))?
+        };
         // Only now compare the renewed owner facts. A recovered denial belongs
         // to Runtime even if the requested local change has ceased to apply.
         let planned = match prepare(state, query, cut) {

@@ -17,7 +17,8 @@ use crate::protocol::Response;
 
 use super::RuntimeSettings;
 use super::assurance_depth::{
-    EnrolledPermissionSources, WorkflowSources, Writer as AssessmentWriter,
+    EnrolledPermissionSources, RuntimePermissionCustody, WorkflowSources,
+    Writer as AssessmentWriter,
 };
 use super::design_approval::{self, owners::OwnerSource};
 
@@ -38,6 +39,8 @@ pub struct AssessmentEnrollment<'a> {
     pub authority: crate::ops::assurance_depth::model::Coordinate,
     /// Quoin's protected original and local owner readers.
     pub quoin_sources: &'a dyn super::assurance_depth::Sources,
+    /// Authenticated Runtime owner for protected source-permission originals.
+    pub runtime_permission: Option<&'a dyn RuntimePermissionCustody>,
     /// M02 enrollment path for original specification events.
     pub design_enrollment: Option<&'a Path>,
     /// Service-owned end-to-end exchange budget.
@@ -83,6 +86,10 @@ pub fn dispatch_with_owner_callbacks(
     let enrolled = match runtime_domain {
         Some(domain) => EnrolledPermissionSources::new(enrollment.quoin_sources, domain),
         None => EnrolledPermissionSources::refusing(enrollment.quoin_sources),
+    };
+    let enrolled = match enrollment.runtime_permission {
+        Some(owner) => enrolled.with_runtime_permission(owner),
+        None => enrolled,
     };
     let sources = match flow {
         Some(flow) => WorkflowSources::new(&enrolled, flow),
@@ -238,6 +245,7 @@ mod tests {
             program: coordinate("program", "Board", "p1"),
             authority: coordinate("authority", crate::ops::design_approval::model::QUOIN, "r1"),
             quoin_sources: &sources,
+            runtime_permission: None,
             design_enrollment: None,
             timeout: std::time::Duration::from_secs(1),
         };
@@ -277,6 +285,7 @@ mod tests {
             program: coordinate("program", "Board", "p1"),
             authority: coordinate("authority", crate::ops::design_approval::model::QUOIN, "r1"),
             quoin_sources: &sources,
+            runtime_permission: None,
             design_enrollment: None,
             timeout: std::time::Duration::from_secs(1),
         };
