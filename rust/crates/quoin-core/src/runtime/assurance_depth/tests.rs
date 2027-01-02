@@ -32,6 +32,38 @@ use std::sync::{Arc, Mutex};
 
 mod prior;
 
+#[test]
+#[trace("FR-312-AC-6")]
+fn tc_m70_runtime_enrollment_rejects_a_different_full_domain() {
+    let cut = candidate();
+    let lab = Lab::new(&cut);
+    lab.enrolled.set(true);
+    let domain = lab.domain(&cut.scope.subject, None).unwrap();
+    let source = EnrolledPermissionSources::new(&lab, domain.clone());
+    assert_eq!(
+        source.domain(&cut.scope.subject, None),
+        Some(domain.clone())
+    );
+
+    let mut wrong = domain.clone();
+    wrong.participant_epoch = "2".into();
+    assert_eq!(
+        source.domain(&cut.scope.subject, None),
+        Some(domain.clone())
+    );
+    let read = ReadOriginalGroupPermissionDisposition {
+        operation: r("operation"),
+        domain: wrong,
+    };
+    assert_eq!(
+        source
+            .permission_custody(&read, Instant::now() + Duration::from_secs(1))
+            .unwrap_err()
+            .code,
+        ErrorCode::MismatchedPins
+    );
+}
+
 #[derive(Default)]
 struct Runtime {
     selectors: Vec<u8>,
@@ -1021,36 +1053,25 @@ fn tc_m70_one_shot_expiry_and_historical_workflow_do_not_award_evidence() {
     ));
     lab.submit(&w, &cut, 4, "M70-T18-Readback-Enough");
     cut.original = event(25);
-    let owner = Peer::WorkflowBound(
+    let gate = EventId {
+        issuer: "ix-flow".into(),
+        event_id: "evt_0123e456-e89b-12d3-a456-426614174000".into(),
+    };
+    let legacy = Peer::Workflow(
         cut.plan.clone(),
         Box::new(cut.scope.clone()),
         c("review"),
         c("run"),
-        event(86),
+        gate.clone(),
         r("workflow"),
-        "Board/intent".into(),
-        "definition-hash".into(),
     );
-    cut.bytes = canonical_json(&owner).unwrap().into_bytes();
-    cut.observation = Some(Observation::Source(event(86), r("workflow")));
-    for wrong_method in [false, true] {
-        let mut wrong = owner.clone();
-        if let Peer::WorkflowBound(_, scope, method, ..) = &mut wrong {
-            if wrong_method {
-                *method = c("unrelated");
-            } else {
-                scope.subject = design();
-            }
-        }
-        lab.owner_peer(Some(wrong));
-        assert_eq!(
-            lab.call(&w, "assurance_depth.submit", &cut, 5).unwrap()["source"],
-            "M70/owner-observation"
-        );
-    }
-    lab.owner_peer(Some(owner));
-    let seen = lab.submit(&w, &cut, 5, "M70-T18-Readback-Enough");
-    assert_eq!(seen["result"]["transition"]["emitted_events"], json!([]));
+    cut.bytes = canonical_json(&legacy).unwrap().into_bytes();
+    cut.observation = Some(Observation::Source(gate, r("workflow")));
+    lab.owner_peer(Some(legacy));
+    assert_eq!(
+        lab.call(&w, "assurance_depth.submit", &cut, 5).unwrap()["source"],
+        "M70/owner-observation"
+    );
     assert_eq!(lab.state().plans[0].evidence, [first]);
 }
 

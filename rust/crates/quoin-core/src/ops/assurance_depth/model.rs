@@ -390,6 +390,59 @@ pub enum Peer {
         String,
         String,
     ),
+    /// Fenced M71 assurance with the exact immutable E284 admission receipt.
+    WorkflowAssured(
+        Coordinate,
+        Box<Scope>,
+        Coordinate,
+        Coordinate,
+        EventId,
+        Reference,
+        String,
+        String,
+        String,
+        Box<WorkflowAdmission>,
+    ),
+}
+
+/// Complete token-free original M71 E284 receipt retained with M70 evidence.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkflowAdmission {
+    /// Exact E284 event id.
+    pub id: String,
+    /// Persisted Flow event kind.
+    pub kind: String,
+    /// Event issuer.
+    pub issuer: String,
+    /// Declared M71 event kind.
+    pub event_kind: String,
+    /// Original schema version.
+    pub schema_version: String,
+    /// Persisted hash.
+    pub hash: String,
+    /// Workflow run subject id.
+    pub subject_id: String,
+    /// Workflow run subject revision.
+    pub subject_revision: u64,
+    /// Optional Board case revision.
+    pub case_revision: Option<String>,
+    /// Optional Board assignment epoch.
+    pub assignment_epoch: Option<u64>,
+    /// M71 invocation correlation identity.
+    pub correlation_id: String,
+    /// Effect intent event kind.
+    pub effect_intent_kind: String,
+    /// Effect intent issuer.
+    pub effect_intent_issuer: String,
+    /// Effect intent event id.
+    pub effect_intent_id: String,
+    /// Workflow definition identity.
+    pub definition_id: String,
+    /// Pinned workflow definition hash.
+    pub definition_hash: String,
+    /// Exact canonical E284 bytes from the owner.
+    pub canonical_bytes: Vec<u8>,
 }
 
 /// Independently enrolled M70-to-M71 binding for one plan, subject and method.
@@ -404,6 +457,8 @@ pub struct WorkflowEnrollment {
     pub method: Coordinate,
     /// Exact M71 invocation authorized for this assessment.
     pub invocation: String,
+    /// Exact workflow definition identity selected by enrollment.
+    pub definition_id: String,
     /// Pinned M71 workflow definition hash.
     pub definition_hash: String,
 }

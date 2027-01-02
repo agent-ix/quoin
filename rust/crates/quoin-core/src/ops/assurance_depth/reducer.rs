@@ -10,7 +10,7 @@ use super::model::{
 use super::qualification::{self, Fit};
 use super::wire::{self, Decision, Input};
 use crate::ops::design_approval::model::{
-    BOARD, Occurrence, QUOIN, coordinate, event_identity, reference, token,
+    BOARD, Occurrence, QUOIN, coordinate, event_identity, reference, token, uuid,
 };
 use Phase::{
     Accepted, Agreed, Chosen, Enough, Gathering, Held, Proposed, Rejected, RetirePending,
@@ -625,13 +625,25 @@ fn retirement(plan: &mut Plan, cut: &Cut) -> Result<Rule, Rejection> {
 fn readback(plan: &Plan, cut: &Cut) -> bool {
     match &cut.observation {
         Some(Observation::Source(id, proof)) => {
-            event_identity(id)
+            source_event_identity(id, proof)
                 && reference(proof)
                 && if cut.kind == "M70-ScopedReadback" {
                     matches!(proof.kind.as_str(), "E017" | "E191" | "E194")
-                        || matches!(&cut.peer,Some(Peer::WorkflowBound(key,scope,method,run,gate,receipt,_,_))
+                        || matches!(&cut.peer,Some(Peer::WorkflowAssured(key,scope,method,run,gate,receipt,invocation,definition_hash,definition_id,admission))
                         if proof.kind=="workflow"&&receipt==proof&&key==&plan.key&&scope.as_ref()==&plan.scope
-                        &&plan.methods.iter().any(|m|m.method==*method)&&coordinate(run)&&gate==id)
+                        &&plan.methods.iter().any(|m|m.method==*method)&&coordinate(run)&&gate==id
+                        && !invocation.is_empty() && !definition_hash.is_empty()
+                        && admission.issuer=="ix-flow" && admission.event_kind=="E284"
+                        && !admission.id.is_empty() && !admission.kind.is_empty()
+                        && !admission.schema_version.is_empty() && !admission.hash.is_empty()
+                        && !admission.canonical_bytes.is_empty()
+                        && admission.subject_id==run.subject.issued_id
+                        && admission.correlation_id==*invocation
+                        && admission.definition_id==*definition_id
+                        && admission.definition_hash==*definition_hash
+                        && admission.effect_intent_kind=="effect_intent"
+                        && admission.effect_intent_issuer=="Board"
+                        && admission.effect_intent_id==*invocation)
                 } else {
                     id == &cut.original && proof.kind == cut.kind
                 }
@@ -661,6 +673,44 @@ fn readback(plan: &Plan, cut: &Cut) -> bool {
                 && matches!(&cut.peer,Some(Peer::Scheduled(e248,registration)) if e248==watch&&registration==watch)
         }
         _ => false,
+    }
+}
+
+fn source_event_identity(id: &EventId, proof: &Reference) -> bool {
+    if proof.kind == "workflow" {
+        id.issuer == "ix-flow" && id.event_id.strip_prefix("evt_").is_some_and(uuid)
+    } else {
+        event_identity(id)
+    }
+}
+
+#[cfg(test)]
+mod workflow_identity_tests {
+    use super::source_event_identity;
+    use crate::ops::assurance_depth::model::{EventId, Reference};
+
+    #[test]
+    fn tc_m70_flow_event_identity_is_issuer_specific() {
+        let proof = Reference {
+            kind: "workflow".into(),
+            issuer: "ix-flow".into(),
+            issued_id: "evt_0123e456-e89b-12d3-a456-426614174000".into(),
+        };
+        let valid = EventId {
+            issuer: "ix-flow".into(),
+            event_id: "evt_0123e456-e89b-12d3-a456-426614174000".into(),
+        };
+        let bare = EventId {
+            issuer: "ix-flow".into(),
+            event_id: "0123e456-e89b-12d3-a456-426614174000".into(),
+        };
+        let foreign = EventId {
+            issuer: "quoin".into(),
+            event_id: "evt_0123e456-e89b-12d3-a456-426614174000".into(),
+        };
+        assert!(source_event_identity(&valid, &proof));
+        assert!(!source_event_identity(&bare, &proof));
+        assert!(!source_event_identity(&foreign, &proof));
     }
 }
 

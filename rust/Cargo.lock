@@ -3188,7 +3188,7 @@ dependencies = [
 [[package]]
 name = "ix-flow"
 version = "0.4.1"
-source = "git+https://github.com/agent-ix/ix-flow?rev=64885f7b370fe2a03c1b892e3ad46d88b236d590#64885f7b370fe2a03c1b892e3ad46d88b236d590"
+source = "git+https://github.com/agent-ix/ix-flow?rev=cff8f31e4fb48e41e73e7c9eceed557c2cf67366#cff8f31e4fb48e41e73e7c9eceed557c2cf67366"
 dependencies = [
  "chrono",
  "icu_collator",

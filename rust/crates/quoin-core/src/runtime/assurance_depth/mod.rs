@@ -34,15 +34,17 @@ pub use crate::ops::assurance_depth::{
         Actor, Basis, Bound, Coordinate, Current, Cut, Deadline, Duty, DutyResult, EffectResult,
         EventId, FrozenRequest, Grant, Issuance, Latest, Observation, Outcome, Peer, Policy,
         Principal, Proof, Reference, RequiredMethod, RetirementSource, Revision, Run, Scope,
-        Settlement, Subject, Watch, WorkflowEnrollment,
+        Settlement, Subject, Watch, WorkflowAdmission, WorkflowEnrollment,
     },
 };
+mod enrolled_source;
 mod joins;
 #[cfg(unix)]
 mod permission;
 mod store;
 mod workflow_source;
 
+pub use enrolled_source::EnrolledPermissionSources;
 pub use workflow_source::WorkflowSources;
 
 /// One guarded source selection for a Runtime invalidation.
